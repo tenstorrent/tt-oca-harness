@@ -184,7 +184,7 @@ DTCM_ELF_SECTIONS := --only-section=.data --only-section=.data.* --only-section=
 .DELETE_ON_ERROR:
 
 .PHONY: all clean bl1_test ensure-pack-deps toolchain-images toolchain-images-build \
-        pio-toolchain-images debug release decrypt_negative_images
+        pio-toolchain-images debug release decrypt_negative_images size-report
 
 # Release builds must not emit flash images signed by private test keys.
 ifeq ($(BUILD_TYPE),release)
@@ -240,7 +240,16 @@ toolchain-images: key-digests
 	  exit 1; \
 	fi
 
-toolchain-images-build: $(VMEM) $(ITCM_HEX) $(DTCM_HEX) $(CHECK_OBJS) bl1_test
+toolchain-images-build: $(VMEM) $(ITCM_HEX) $(DTCM_HEX) $(CHECK_OBJS) bl1_test size-report
+
+# rom.ld fails the link on overflow; this reports the headroom left.
+size-report: $(ELF)
+	@set -e; \
+	syms=$$($(GCC_PREFIX)-nm "$(ELF)"); \
+	end=$$(awk '$$3 == "__rom_image_end" { print "0x"$$1 }' <<< "$$syms"); \
+	limit=$$(awk '$$3 == "__rom_region_end" { print "0x"$$1 }' <<< "$$syms"); \
+	[ -n "$$end" ] && [ -n "$$limit" ] || { echo "error: ROM end symbols not found in $(ELF)" >&2; exit 1; }; \
+	echo "[bootrom] $(BUILD_TYPE) ROM: $$(( end - $(ROM_BASE) )) of $$(( limit - $(ROM_BASE) )) bytes used, $$(( limit - end )) bytes headroom"
 
 # Every release build checks that its image carries no part of the ML-DSA-87 test
 # key before it writes any image file, whichever target asked for one.

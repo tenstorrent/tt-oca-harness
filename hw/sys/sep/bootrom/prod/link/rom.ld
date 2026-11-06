@@ -54,6 +54,12 @@ SECTIONS {
   } > dccm AT> rom
   __data_load_start = LOADADDR(.data);
 
+  /* The .data load image is the last ROM-resident content. The Makefile
+   * size-report target reads both symbols. */
+  __rom_image_end = __data_load_start + SIZEOF(.data);
+  __rom_region_end = ORIGIN(rom) + LENGTH(rom);
+  ASSERT(__rom_image_end <= __rom_region_end, "Boot ROM overflow: .text, .metadata, .rodata and the .data load image exceed the rom region")
+
   /* Global pointer for small data accesses (gp-relative). */
   PROVIDE(__global_pointer$ = __data_start + 0x800);
 
