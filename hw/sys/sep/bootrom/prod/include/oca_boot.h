@@ -93,3 +93,8 @@ uint32_t rom_clear_ext_sram(void);
 // Zero all of SEP EXT SRAM between SPI manifest slots (src/rom_mem_clear.c).
 // Returns 0, or OCA_BOOT_ERR_DMA if the clear failed.
 uint32_t rom_clear_sram_for_retry(void);
+
+// Zero all of SEP SRAM with CPU stores before a fault halt, so no staged image
+// outlives it. CPU stores rather than the DMA, which may be the engine that
+// faulted.
+void rom_clear_staging_sram(void);

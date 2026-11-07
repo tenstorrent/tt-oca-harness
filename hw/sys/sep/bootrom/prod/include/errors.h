@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
-// Status reporting interface.  Status values (SEP_MSG_*) are generated from
-// meta/status/status_values.tsv.
+// Status reporting interface. status_values.h is maintained by hand;
+// hw/sys/sep/doc/gen_status_table.py generates the documentation table from it.
 
 #ifndef __ERRORS_H_DEFINED__
 #define __ERRORS_H_DEFINED__
@@ -30,7 +30,6 @@
 #define STATUS_ENCODE(type, value) \
     (((type & 0xFF) << 24) | ((SEP_STATUS_ID & 0xFF) << 16) | ((value & 0xFFFF)))
 
-// Generated from meta/status/status_values.tsv
 #include "status_values.h"
 
 // ROM_ERR_STACK_TOP_MISMATCH for vector.S: the assembler reads neither the enum
@@ -81,12 +80,43 @@ enum {
     ROM_ERR_SBOOT_DIS_RSVD_SET = 0x0000F008u,
     ROM_ERR_ENTROPY_INIT_FAILED = 0x0000F009u,
     ROM_ERR_STACK_TOP_MISMATCH = 0x0000F00Au,
+    ROM_ERR_CRYPTO_HW_FAULT_OTBN = 0x0000F00Bu,
+    ROM_ERR_CRYPTO_HW_FAULT_ABR = 0x0000F00Cu,
+    ROM_ERR_CRYPTO_HW_FAULT_HMAC = 0x0000F00Du,
+    ROM_ERR_CRYPTO_HW_FAULT_AES = 0x0000F00Eu,
+    ROM_ERR_CRYPTO_HW_FAULT_KDF = 0x0000F00Fu,
+    ROM_ERR_SIGNATURE_POSTURE = 0x0000F010u,
+    ROM_ERR_VERDICT_INCOHERENT = 0x0000F011u,
+    ROM_ERR_DMA_ABORT_STUCK = 0x0000F012u,
 };
 _Static_assert(ROM_ERR_STACK_TOP_MISMATCH == ROM_ERR_STACK_TOP_MISMATCH_ASM,
                "vector.S raises a stack-top code that differs from errors.h");
 
 // Records error_code and halts; defined in rom_main.c.
 __attribute__((noreturn)) void rom_err_fail_ext(uint32_t error_code);
+
+// Engine ids, reported in the INFO_EXT word after ERROR CRYPTO_HW_FAULT. They
+// follow the order of ROM_ERR_CRYPTO_HW_FAULT_OTBN..KDF.
+enum rom_crypto_engine {
+    ROM_ENGINE_OTBN = 1,
+    ROM_ENGINE_ABR = 2,
+    ROM_ENGINE_HMAC = 3,
+    ROM_ENGINE_AES = 4,
+    ROM_ENGINE_KDF = 5,
+};
+
+// Halts for device faults, which no other manifest slot can get past. Each
+// masks interrupts, locks the fuse secrets, reports, zeroes SEP SRAM and stops
+// through rom_err_fail_ext(). Raw values are reported in one 16-bit INFO_EXT
+// word. Defined in rom_main.c.
+//
+// ERROR CRYPTO_HW_FAULT, INFO_EXT engine, INFO_EXT raw driver error or ABR diag
+// stage; fatal ROM_ERR_CRYPTO_HW_FAULT_<engine>.
+__attribute__((noreturn)) void rom_crypto_fault_halt(enum rom_crypto_engine engine, uint32_t raw);
+// ERROR SIGNATURE_POSTURE_INVALID, INFO_EXT raw; fatal ROM_ERR_SIGNATURE_POSTURE.
+__attribute__((noreturn)) void rom_posture_halt(uint32_t raw);
+// ERROR CRYPTO_HW_FAULT, INFO_EXT raw; fatal ROM_ERR_VERDICT_INCOHERENT.
+__attribute__((noreturn)) void rom_verdict_incoherent_halt(uint32_t raw);
 
 // ── Final verdict channel: cold_scratch[0] ──
 // Only the terminal outcome goes here, so one read gives one answer. It is

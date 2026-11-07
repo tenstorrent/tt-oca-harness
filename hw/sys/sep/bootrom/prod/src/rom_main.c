@@ -172,7 +172,16 @@ __attribute__((noreturn)) void rom_err_fail_ext(uint32_t error_code) {
     rom_err_fail(error_code);
 }
 
+// Any value the compiler cannot fold; the terminal loop re-reads it laundered.
+#define ROM_HALT_TOKEN 0x5A3C96E1u
+
+static inline void rom_mask_interrupts(void) {
+    __asm__ volatile("csrci mstatus, 0x8" ::: "memory");
+}
+
 __attribute__((noreturn)) static void rom_err_fail(uint32_t error_code) {
+    rom_mask_interrupts();
+
     // Record in bl0_state if initialized.
     struct bl0_state *s = get_bl0_state();
     if (s->start_magic == BL0_STATE_MAGIC) {
@@ -190,10 +199,49 @@ __attribute__((noreturn)) static void rom_err_fail(uint32_t error_code) {
     rom_test_fail();
 
     // Terminal: a ROM error is not recoverable, so stop rather than return into
-    // a caller that has no way to handle it.
+    // a caller that has no way to handle it. Both branches lead back to the
+    // top, so skipping either one with a single fault still stays in the loop.
+    const uint32_t halt = ROM_HALT_TOKEN;
     for (;;) {
         __asm__ volatile("wfi");
+        if (harden_u32(halt) == ROM_HALT_TOKEN) continue;
+        __asm__ volatile("wfi");
+        if (harden_u32(halt) != ROM_HALT_TOKEN) continue;
     }
+}
+
+_Static_assert(ROM_ERR_CRYPTO_HW_FAULT_KDF - ROM_ERR_CRYPTO_HW_FAULT_OTBN ==
+                   ROM_ENGINE_KDF - ROM_ENGINE_OTBN,
+               "crypto fault codes must follow the engine id order");
+
+// Fuse secrets stay readable until [S25], so a fault halt locks them before it
+// reports anything.
+static void rom_fault_halt_begin(uint16_t msg) {
+    rom_mask_interrupts();
+    lock_fuse_secrets();
+    report_status(STATUS_TYPE_ERROR, msg);
+}
+
+__attribute__((noreturn)) static void rom_fault_halt_end(uint32_t raw, uint32_t error_code) {
+    report_status(STATUS_TYPE_INFO_EXT, (uint16_t)raw);
+    rom_clear_staging_sram();
+    rom_err_fail(error_code);
+}
+
+__attribute__((noreturn)) void rom_crypto_fault_halt(enum rom_crypto_engine engine, uint32_t raw) {
+    rom_fault_halt_begin(SEP_MSG_CRYPTO_HW_FAULT);
+    report_status(STATUS_TYPE_INFO_EXT, (uint16_t)engine);
+    rom_fault_halt_end(raw, ROM_ERR_CRYPTO_HW_FAULT_OTBN + (uint32_t)(engine - ROM_ENGINE_OTBN));
+}
+
+__attribute__((noreturn)) void rom_posture_halt(uint32_t raw) {
+    rom_fault_halt_begin(SEP_MSG_SIGNATURE_POSTURE_INVALID);
+    rom_fault_halt_end(raw, ROM_ERR_SIGNATURE_POSTURE);
+}
+
+__attribute__((noreturn)) void rom_verdict_incoherent_halt(uint32_t raw) {
+    rom_fault_halt_begin(SEP_MSG_CRYPTO_HW_FAULT);
+    rom_fault_halt_end(raw, ROM_ERR_VERDICT_INCOHERENT);
 }
 
 static inline void rom_check_runtime_init_or_fail(void) {

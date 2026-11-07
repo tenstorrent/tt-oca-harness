@@ -150,6 +150,13 @@ static uint32_t manifest_src_read(uint32_t dst, uint32_t src, uint32_t len, bool
     return (sep_dma_copy(dst, src, len) != 0u) ? OCA_BOOT_ERR_DMA : 0u;
 }
 
+void rom_clear_staging_sram(void) {
+    volatile uint32_t *p = (volatile uint32_t *)(uintptr_t)SRAM_BASE;
+    for (uint32_t i = 0; i < SRAM_SIZE / 4u; ++i) {
+        p[i] = 0u;
+    }
+}
+
 static bool storage_source_aligned(uint32_t addr) {
     const bool aligned_first = (addr & (BOOT_STORAGE_ALIGNMENT - 1u)) == 0u;
     const uint32_t addr_second = harden_u32(addr);

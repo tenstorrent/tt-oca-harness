@@ -4,7 +4,7 @@
 // Source: hw/sys/sep/bootrom/prod/include/status_values.h
 
 [[tbl:sep_msg_codes]]
-.SEP_MSG_* status codes (156 defined)
+.SEP_MSG_* status codes (161 defined)
 [width="100%",cols="25%,75%",options="header"]
 [grid=rows]
 [frame=ends]
@@ -118,6 +118,11 @@
 |`0x0099` |`SEP_MSG_USING_SEP_SRAM`
 |`0x009D` |`SEP_MSG_DMA_ERROR`
 |`0x009E` |`SEP_MSG_FUSE_SENSE_WAIT`
+|`0x009F` |`SEP_MSG_CRYPTO_HW_FAULT`
+|`0x00A0` |`SEP_MSG_SIGNATURE_POSTURE_INVALID`
+|`0x00A1` |`SEP_MSG_SIGNATURE_COHORT_REQUIRED`
+|`0x00A2` |`SEP_MSG_SIGNATURE_ALGORITHM_REVOKED`
+|`0x00A3` |`SEP_MSG_UNSUPPORTED_ALGORITHM`
 |`0x012B` |`SEP_MSG_BL1_ENTRY_INVALID`
 |`0x0131` |`SEP_MSG_ROM_HASH`
 |`0x0200` |`SEP_MSG_DFT_GATE_CHECK`
