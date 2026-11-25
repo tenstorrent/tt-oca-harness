@@ -326,10 +326,10 @@ def payload_entry_offset(sym_path: str) -> int:
 
 def rom_symbol_ranges(names: tuple[str, ...]) -> dict[str, tuple[int, int]]:
     """[start, next symbol) of each named label in the staged production ROM symbols."""
-    rom = cocotb.plusargs.get("rom_bin64")
-    sym = symbol_file_for_image("rom_bin64", str(rom)) if rom is not None else None
+    rom = cocotb.plusargs.get("smc_rom_image")
+    sym = symbol_file_for_image("smc_rom_image", str(rom)) if rom is not None else None
     if sym is None or not Path(sym).exists():
-        raise AssertionError(f"no symbol file for +rom_bin64={rom!r}; cannot locate {names}")
+        raise AssertionError(f"no symbol file for +smc_rom_image={rom!r}; cannot locate {names}")
     # `nm -B -n` lines, sorted by address: "<addr> <type> <name>".
     addrs = sorted(
         {

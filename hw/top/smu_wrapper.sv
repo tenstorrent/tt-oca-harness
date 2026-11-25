@@ -41,6 +41,7 @@ module smu_wrapper #(
   parameter bit   SUPPLEMENTARY_FUSE_EXAMPLE = 1'b1,  // Set to replace the CFG supplementary fuse region
   // with the example map.
   parameter string SEP_BOOT_ROM_INIT_FILE = "",  // SEP boot ROM $readmemh image; "" loads none.
+  parameter string SMC_ROM_INIT_FILE = "",  // SMC CPU ROM $readmemh image; "" loads none.
 
   localparam int unsigned  XtrigNumCtp          = CFG.XTRIG_NUM_CTP,
   localparam int unsigned  XtrigNumIntCt        = CFG.XTRIG_NUM_INT_CT,
@@ -601,7 +602,9 @@ module smu_wrapper #(
   // SMC IP Integration  //
   /////////////////////////
 
-  smc_ip_integration u_smc_ip_integration (
+  smc_ip_integration #(
+    .ROM_INIT_FILE(SMC_ROM_INIT_FILE)
+  ) u_smc_ip_integration (
     .clk_ref_o    (clk_ref),
     .clk_sys_o    (clk_sys),
     .clk_periph_o (clk_periph),

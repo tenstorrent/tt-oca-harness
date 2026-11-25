@@ -3,8 +3,8 @@
 """Boot the real SMC production ROM and follow its POST code to OCCP_PROC.
 
 Runs product firmware rather than a DV stub: the image is
-hw/sys/smc/bootrom/prod built with I3C_CORE=chipsalliance and preloaded into the CPU ROM
-array via +rom_bin64.
+hw/sys/smc/bootrom/prod built with I3C_CORE=chipsalliance, which +smc_rom_image selects
+and the pre-sim hook stages as the CPU ROM's init file.
 
 The ROM publishes its own progress. smc_post_code_set_boot_phase() writes
 scratch register 1 (CPU_CTRL_SCRATCH_1, 0xC0039088) with boot phase in bits
@@ -14,6 +14,8 @@ hardcodes a value the ROM does not document.
 """
 
 from __future__ import annotations
+
+from pathlib import PurePath
 
 import cocotb
 from cocotb.triggers import ClockCycles
@@ -35,6 +37,11 @@ from .smc_prod_rom_defs import (
     post_code_boot_phase,
     post_code_error,
 )
+
+# The production ROM build output, staged into the sim directory by c_compile.
+PROD_ROM_IMAGE = "prod_rom.bin64"
+# ROM image plusargs the bench rejects at time 0.
+RETIRED_ROM_PLUSARGS = ("rom_bin64", "rom_hex", "smc_rom_hex", "bfm_rom_hex", "bfm_rom_bin64")
 
 
 class smc_prod_rom_boot_seq(SmcCsrSeq):
@@ -72,21 +79,24 @@ class smc_prod_rom_boot_seq(SmcCsrSeq):
                 "smc_prod_rom_boot_seq requires +smc_hold_cpu_boot so the reset "
                 "vector is programmed before the cores fetch"
             )
-        if "rom_bin64" not in cocotb.plusargs:
+        retired = [name for name in RETIRED_ROM_PLUSARGS if name in cocotb.plusargs]
+        if retired:
             raise AssertionError(
-                "smc_prod_rom_boot_seq requires +rom_bin64=<prod_rom.bin64>; the "
-                "production ROM is 16384 64-bit words and only loads through "
-                "OCAH4CORECluster_rom_ext's $readmemb path"
+                f"smc_prod_rom_boot_seq: retired ROM plusargs {retired} are present; the "
+                "CPU ROM loads only its init file, which +smc_rom_image selects"
+            )
+        image = cocotb.plusargs.get("smc_rom_image")
+        if image is None or PurePath(str(image)).name != PROD_ROM_IMAGE:
+            raise AssertionError(
+                f"smc_prod_rom_boot_seq requires +smc_rom_image=<{PROD_ROM_IMAGE}>, the "
+                f"production ROM build output, but the leaf selects {image!r}"
             )
 
         # Clear the SIM pass/fail scratch the ROM also writes, so a stale value
         # can never be mistaken for this boot's result.
         await self.csr_write("PROD_ROM_SCRATCH0_CLEAR", CPU_CTRL_SCRATCH_0, 0)
 
-        self._log(
-            f"STEP prod_rom boot: vector={CPU_RESET_VECTOR_ROM:#010x} "
-            f"image={cocotb.plusargs.get('rom_bin64')}"
-        )
+        self._log(f"STEP prod_rom boot: vector={CPU_RESET_VECTOR_ROM:#010x} image={image}")
         await _release_held_cpu_boot(self, CPU_RESET_VECTOR_ROM)
 
     async def wait_for_boot_phase(self, target_phase: int) -> int:

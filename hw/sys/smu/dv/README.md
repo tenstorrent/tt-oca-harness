@@ -319,8 +319,8 @@ entry selects none, and `smu_base_test` logs the hook's record as
 is absent or the run names the retired `+sep_boot_rom_hex`. The SV-UVM shape
 runs no pre-sim hook; its init file is the all-zero `tb/sep_boot_rom_zero.hex`.
 
-The same holds for every file-path plusarg the bench consumes (`+rom_hex`,
-`+rom_bin64`, `+smc_efuse_hex`, `+sep_efuse_hex`,
+The same holds for every file-path plusarg the bench consumes
+(`+smc_efuse_hex`, `+sep_efuse_hex`,
 `+smc_scratch_ram_hex`, `+*_shadow_reg_preload`, ...): `tb/tb_wrapper_top.sv`
 opens each one present through `ocah_require_file_plusargs`
 (`hw/common/dv/vip/ocah_lib/uvm/ocah_path_plusargs.svh`) and
@@ -329,6 +329,19 @@ at time 0, so a run whose log carries
 `[ocah_path_plusargs] +<name>=<path> is not a readable file` named a file that
 does not exist in the simulator directory. Fix the testlist entry or the
 firmware stage that stages it; an absent plusarg is not an error.
+
+The SMC CPU ROM loads `smc_rom_init.hex` at time 0 through the
+`SMC_ROM_INIT_FILE` parameter of `smu_wrapper`.
+`cocotb_wrapper/dv_sim_prestage.py` writes that file in the leaf's sim
+directory before the simulator starts, from the `+smc_rom_image=<path>`
+selector in the testlist entry. Without the selector the ROM is all zeros. A
+relative path resolves against the leaf directory first, then the repository
+root, and a missing file fails the leaf. The hook records the image and its
+SHA-256 in `smc_rom_init.sha256`, and the base test prints them as `ROM-IMAGE`
+lines. A selector given with `run_dv.py --plusarg` or `--sim-arg` does not
+reach the hook, so the leaf fails. The bench ends a run at time 0 that has no
+`smc_rom_init.hex`, or that passes `+rom_bin64`, `+rom_hex` or `+smc_rom_hex`.
+The SV-UVM shape loads no SMC ROM image.
 
 The SMC boot path's MEM_ZERO FSM writes every word of scratch RAM after the
 time-zero backdoor load unless held off; `tb_wrapper_top.sv` asserts that hold

@@ -3232,13 +3232,13 @@ when git is missing, fails, or does not answer `git status` within 60
 seconds.
 
 Every `+key=value` simulator argument whose value is an existing regular file
-(firmware, ROM, eFuse and shadow-register images such as `+rom_hex`,
+(firmware, ROM, eFuse and shadow-register images such as `+smc_rom_image`,
 `+sep_itcm_hex`, `+smc_efuse_hex` or `+smc_shadow_reg_preload`) is digested
 as well. Each one adds a line directly after `PROVENANCE`:
 
 ----
 PROVENANCE commit=<sha> branch=<name> dirty=false build_fingerprint=<fp> filelist=<path> filelist_sha256=<digest>
-FW-PROVENANCE rom_hex=hw/sys/smc/dv/assets/smc_rom_default.hex sha256=<64 hex>
+FW-PROVENANCE smc_rom_image=hw/sys/smc/dv/assets/min_pass.rom.hex sha256=<64 hex>
 FW-PROVENANCE smc_efuse_hex=hw/sys/smc/dv/assets/smc_efuse_default.hex sha256=<64 hex>
 ----
 

@@ -4,8 +4,10 @@
 
 ``tools/dv/run_dv.py`` calls :func:`stage` in the leaf's sim directory before the
 simulator starts. It writes the SEP boot ROM init file that ``tb/tb_wrapper_top.sv``
-names, from the image ``+sep_boot_rom_image`` selects in the test's testlist args;
-see :func:`_stage_sep_boot_rom`.
+names, from the image ``+sep_boot_rom_image`` selects in the test's testlist args
+(see :func:`_stage_sep_boot_rom`), and ``smc_rom_init.hex``, the init file it names
+for the SMC's ROM, from the image ``+smc_rom_image`` selects (see
+``hw/sys/smc/dv/cocotb/smc_rom_init.py``).
 """
 
 from __future__ import annotations
@@ -16,11 +18,19 @@ import os
 from pathlib import Path
 
 _SEP_HOOK = Path(__file__).resolve().parents[3] / "sep" / "dv" / "cocotb" / "dv_sim_prestage.py"
+_SMC_ROM_INIT = Path(__file__).resolve().parents[3] / "smc" / "dv" / "cocotb" / "smc_rom_init.py"
 
 
 def _load_sep_hook():
     # Both hooks are named dv_sim_prestage, so the SEP one loads under its own name.
     spec = importlib.util.spec_from_file_location("sep_dv_sim_prestage", _SEP_HOOK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _rom_init():
+    spec = importlib.util.spec_from_file_location("_smu_prestage_rom_init", _SMC_ROM_INIT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -69,6 +79,14 @@ def _stage_sep_boot_rom(item: str, cwd, sim_args) -> None:
     print(f"[dv_sim_prestage] SEP-BOOT-ROM-IMAGE {line}", flush=True)
 
 
+def _stage_smc_rom(item: str, cwd, sim_args, root) -> None:
+    """Write the SMC ROM init file and its record into ``cwd``."""
+    rom = _rom_init()
+    for line in rom.stage(item, cwd, sim_args, root, rom.SMU_INSTANCES):
+        print(f"[dv_sim_prestage] ROM-IMAGE {line}", flush=True)
+
+
 def stage(item: str, seed: int, cwd, *, sim_args=None, root=None) -> None:
     """Write the time-0 images of the leaf into ``cwd``."""
     _stage_sep_boot_rom(item, cwd, sim_args)
+    _stage_smc_rom(item, cwd, sim_args, root)

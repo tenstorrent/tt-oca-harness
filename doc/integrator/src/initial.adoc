@@ -171,7 +171,9 @@ The macros that are needed for the SMC are the following:
 
 * *ROM*
   The four-core cluster in the SMC expects a ROM. In the example, this is
-  implemented with a `prim_rom` instance.
+  implemented with a `prim_rom` instance. Its init file comes from the
+  `ROM_INIT_FILE` parameter of `smc_wrapper` (`SMC_ROM_INIT_FILE` of
+  `smu_wrapper`), default `""`, which loads nothing.
 
 * *SRAM implementations*
   The SMC expects SRAM implementations for the following components.
