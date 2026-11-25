@@ -5,8 +5,9 @@
 The boot ROM macro (``sep_ip_integration`` ``u_sep_boot_rom``, a ``prim_rom``)
 holds 8192 words of 64 bits for the 64 KiB aperture at 0x1004_0000. Word ``i``
 holds bytes ``8*i`` to ``8*i+7`` of the aperture, little-endian: byte offset 0
-is bits 7:0. ``tb_backdoor_mem`` loads it at time 0 from ``+sep_boot_rom_hex``
-(``$readmemh``, one 16-digit word per line, word 0 first).
+is bits 7:0. It loads at time 0 from its init file, which ``cocotb/dv_sim_prestage.py``
+stages from ``+sep_boot_rom_image`` (``$readmemh``, one 16-digit word per line, word 0
+first).
 
 The aperture base and size come from the generated RDL register map
 (``sep_reg_meta.sym``). The module has no simulator import at load time, so the pre-sim stage hook

@@ -2165,15 +2165,29 @@ core. The TB does not back those ports with responders.
 
 ==== Memory macros
 
-Real `prim_ram_1p` / `prim_rom` / EL2 TCM (`ram_16384x39`) macros. They have no
-runtime init, so `tb_backdoor_mem` (in `tb/tb_top.sv`) pre-fills correct
-power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid parity, OTBN
-SECDED-valid zero) and backdoor-loads images:
+Real `prim_ram_1p` / `prim_rom` / EL2 TCM (`ram_16384x39`) macros.
 
-* boot-ROM / SEP-SRAM / KM-ROM via the `+sep_boot_rom_hex` / `+sep_sram_hex` /
-  `+km_rom_hex` plusargs, with a CWD-default fallback to `sep_boot_rom.hex` /
-  `sep_sram.hex` / `km_rom.parhex`. A named `+km_rom_hex` file must exist at
-  t=0 (`$fatal`); `rom_main` tests declare
+The boot ROM (`u_sep_boot_rom`) loads its contents only from its `prim_rom` init
+file: `sep_wrapper` passes `BOOT_ROM_INIT_FILE` to `sep_ip_integration`, and the
+cocotb shape of `tb/tb_top.sv` sets it to `sep_boot_rom_init.hex` in the sim
+directory. The pre-sim hook `cocotb/dv_sim_prestage.py` writes that file for every
+cocotb leaf before the simulator starts: the image `+sep_boot_rom_image=<path>`
+selects (a relative path resolves against the sim directory), or the committed
+stub `cocotb/tests/sep_boot_rom.hex` when the test selects none, expanded under
+`$readmemh` rules and zero-padded to the ROM depth. A selector that names no
+readable file fails the stage. The hook records the source and staged sha256 in
+`sep_boot_rom_init.sha256`, which the leaf log repeats as `RUN-IDENTITY-BOOT-ROM`.
+The bench ends a run at time 0 when the init file is absent or when the retired
+`+sep_boot_rom_hex` plusarg is present. The SV-UVM shape sets no init file, since no
+SV-UVM test fetches or reads the boot ROM.
+
+The other macros have no runtime init, so `tb_backdoor_mem` (in `tb/tb_top.sv`)
+pre-fills correct power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid
+parity, OTBN SECDED-valid zero) and backdoor-loads images:
+
+* SEP-SRAM / KM-ROM via the `+sep_sram_hex` / `+km_rom_hex` plusargs, with a
+  CWD-default fallback to `sep_sram.hex` / `km_rom.parhex`. A named
+  `+km_rom_hex` file must exist at t=0 (`$fatal`); `rom_main` tests declare
   `firmware = { name = "rom_main", mode = "km_rom_main" }` so `c_compile` builds
   it.
 * the ICCM/DCCM firmware on `tcm_load_i`, de-interleaved with per-word Hsiao ECC.

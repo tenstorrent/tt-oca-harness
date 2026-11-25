@@ -21,7 +21,8 @@ module sep_wrapper
   parameter bit ABR_MASKING_EN = 1'b1,
   parameter int unsigned ABR_SRAM_LATENCY = 1,
   parameter int unsigned EXT_TRNG_NUM_AXIS = sep_crypto_pkg::SepCryptoEdnEndpointCount,
-  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0
+  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,
+  parameter string BOOT_ROM_INIT_FILE = ""  // $readmemh image the boot ROM loads at time 0; "" loads none
 ) (
   input  logic clk_i,
   input  logic clk_wdt_i,
@@ -294,8 +295,9 @@ module sep_wrapper
   /////////////////////////
 
   sep_ip_integration #(
-    .EXT_TRNG_NUM_AXIS (EXT_TRNG_NUM_AXIS),
-    .ABR_MASKING_EN    (ABR_MASKING_EN)
+    .EXT_TRNG_NUM_AXIS  (EXT_TRNG_NUM_AXIS),
+    .ABR_MASKING_EN     (ABR_MASKING_EN),
+    .BOOT_ROM_INIT_FILE (BOOT_ROM_INIT_FILE)
   ) u_sep_ip_integration (
     .clk_i  (clk_i),
     .rst_ni (rst_ni),

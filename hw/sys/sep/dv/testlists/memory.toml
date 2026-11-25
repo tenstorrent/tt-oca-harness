@@ -13,7 +13,7 @@ seed = 1
 timeout_sec = 900
 tags = ["smoke", "boot", "cpu", "rom", "memory", "ci"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+axi_sva_need_ifu"]
+args = ["+skip_fuse_sense", "+axi_sva_need_ifu", "+sep_boot_rom_image=sep_boot_rom.hex"]
 
 [[tests]]
 name = "sep_sram_smoke_test"
@@ -71,7 +71,7 @@ seed = 1
 timeout_sec = 900
 tags = ["boot", "cpu", "rom", "memory", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_boot_rom_hex=rom_sanity_rom.hex"]
+args = ["+skip_fuse_sense", "+sep_boot_rom_image=rom_sanity_rom.hex"]
 
 [[tests]]
 # LSU reads of the boot ROM match the preloaded image; a store is ignored, NOT DECERR.
@@ -83,7 +83,7 @@ seed = 1
 timeout_sec = 900
 tags = ["boot", "cpu", "rom", "memory", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+sep_boot_rom_hex=mem_rom_test_rom.hex"]
+args = ["+skip_fuse_sense", "+sep_boot_rom_image=mem_rom_test_rom.hex"]
 
 [[tests]]
 # sep_reset_n and sep_cpu_reset_n release only after rst_ni is high, fuse sensing is done

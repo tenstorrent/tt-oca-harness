@@ -2,6 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Pre-sim image staging hook for the SEP OSS DV flow.
 
+Every leaf gets its boot ROM image here: ``u_sep_boot_rom`` loads
+``<cwd>/sep_boot_rom_init.hex`` (its ``prim_rom`` init file, set by ``tb/tb_top.sv``)
+at simulation time 0. ``+sep_boot_rom_image=<path>`` on a test's args selects the
+source image, and a test that selects none gets the committed stub
+``cocotb/tests/sep_boot_rom.hex``. See ``_stage_boot_rom``.
+
 The `sep_wrapper` DUT's generic efuse model self-preloads its OTP bank from
 ``<cwd>/out/sep_efuse.hex`` in an RTL ``initial $readmemh`` at simulation time 0 —
 BEFORE any cocotb Python runs. The efuse tests, however, build their golden OTP
@@ -36,8 +42,10 @@ to catch drift.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -388,6 +396,103 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
 }
 
 
+# The boot ROM init file and the record of its digests, both in the sim directory.
+# tb/tb_top.sv names the same init file, and sep_base_test copies the record into
+# the leaf log.
+BOOT_ROM_INIT_FILE = "sep_boot_rom_init.hex"
+BOOT_ROM_RECORD_FILE = "sep_boot_rom_init.sha256"
+BOOT_ROM_SELECTOR = "+sep_boot_rom_image"
+DEFAULT_BOOT_ROM_IMAGE = _DV_ROOT / "cocotb" / "tests" / "sep_boot_rom.hex"
+
+_READMEMH_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+_READMEMH_ADDR = re.compile(r"@([0-9a-fA-F][0-9a-fA-F_]*)")
+_READMEMH_WORD = re.compile(r"[0-9a-fA-F][0-9a-fA-F_]*")
+
+
+def readmemh_words(text: str, depth: int, width: int) -> list[int]:
+    """The memory a ``$readmemh`` file describes, ``depth`` words of ``width`` bits.
+
+    Comments are skipped and ``@<hex>`` sets the word address of the next word.
+    A word no record or data line reaches is zero. A word past ``depth``, a word
+    wider than ``width`` bits, or a token that is not a hex word raises
+    ``ValueError``.
+    """
+    words = [0] * depth
+    addr = 0
+    for tok in _READMEMH_COMMENT.sub(" ", text).split():
+        m = _READMEMH_ADDR.fullmatch(tok)
+        if m:
+            addr = int(m.group(1).replace("_", ""), 16)
+            continue
+        if not _READMEMH_WORD.fullmatch(tok):
+            raise ValueError(f"{tok!r} is not a $readmemh hex word or address record")
+        value = int(tok.replace("_", ""), 16)
+        if addr >= depth:
+            raise ValueError(f"word {tok} at address 0x{addr:x} is past the ROM depth {depth}")
+        if value >> width:
+            raise ValueError(f"word {tok} at address 0x{addr:x} is wider than {width} bits")
+        words[addr] = value
+        addr += 1
+    return words
+
+
+def _boot_rom_source(sim_args, cwd) -> Path:
+    """The source image ``+sep_boot_rom_image`` selects; the last occurrence wins.
+
+    A relative path resolves against the sim directory, where the leaf finds the
+    committed ``cocotb/tests/*.hex`` images. No selector gives the committed stub.
+    A selector that names no regular file raises, so a leaf never boots the stub
+    in place of the image its test asked for.
+    """
+    value = None
+    for arg in sim_args or []:
+        if arg == BOOT_ROM_SELECTOR or arg.startswith(BOOT_ROM_SELECTOR + "="):
+            value = arg.partition("=")[2]
+    if value is None:
+        return DEFAULT_BOOT_ROM_IMAGE
+    if not value:
+        raise FileNotFoundError(f"{BOOT_ROM_SELECTOR} names no image file")
+    path = Path(value)
+    if not path.is_absolute():
+        path = Path(cwd) / path
+    if not path.is_file():
+        raise FileNotFoundError(f"{BOOT_ROM_SELECTOR}={value} is not a file ({path})")
+    return path
+
+
+def _stage_boot_rom(item: str, cwd, sim_args) -> None:
+    """Write the selected boot ROM image as the ROM's init file in ``cwd``.
+
+    The staged file holds one word per line for every ROM word, so the ROM model
+    and the testbench write nothing at load time. The record file names the source
+    and the sha256 of the source and of the staged file. Both files are removed
+    first, so a failed stage leaves no init file and the bench ends the run at
+    time 0.
+    """
+    cwd = Path(cwd)
+    dst = cwd / BOOT_ROM_INIT_FILE
+    record = cwd / BOOT_ROM_RECORD_FILE
+    dst.unlink(missing_ok=True)
+    record.unlink(missing_ok=True)
+    src = _boot_rom_source(sim_args, cwd)
+    with open(src, "rb") as fh:
+        data = fh.read()
+    rom = _load_env_module("sep_rom_image", "sep_rom_image.py")
+    width = 8 * rom.ROM_WORD_BYTES
+    words = readmemh_words(data.decode("ascii"), rom.ROM_WORDS, width)
+    text = "".join(f"{w:0{width // 4}x}\n" for w in words)
+    tmp = cwd / f".{BOOT_ROM_INIT_FILE}.tmp.{os.getpid()}"
+    tmp.write_text(text, encoding="ascii")
+    os.replace(tmp, dst)
+    line = (
+        f"item={item} source={src} source_sha256={hashlib.sha256(data).hexdigest()} "
+        f"staged={dst.name} staged_sha256={hashlib.sha256(dst.read_bytes()).hexdigest()} "
+        f"words={len(words)}"
+    )
+    record.write_text(line + "\n", encoding="ascii")
+    print(f"[dv_sim_prestage] BOOT-ROM-IMAGE {line}", flush=True)
+
+
 def _preload_from_args(sim_args) -> str | None:
     """Parse the ``+sep_efuse_preload`` selector out of a test's rendered plusargs.
 
@@ -535,7 +640,8 @@ def _stage_km_img_param(item: str, seed: int, cwd) -> bool:
 def stage(item: str, seed: int, cwd, *, sim_args=None, root=None) -> bool:
     """Stage the pre-sim images a leaf loads at time 0.
 
-    Copies this run's KM rom_main image when the leaf boots it (see
+    Writes the boot ROM init file of every leaf (see ``_stage_boot_rom``). Copies
+    this run's KM rom_main image when the leaf boots it (see
     ``_stage_km_rom_main``), and writes the KM ROM image with the parameter
     block of the seed for a registered scripted-image test (see
     ``_stage_km_img_param``). Writes ``<cwd>/out/sep_efuse.hex`` for a registered
@@ -543,6 +649,7 @@ def stage(item: str, seed: int, cwd, *, sim_args=None, root=None) -> bool:
     overrides the registry, matching the runtime ``select_efuse_image``
     contract). Returns True if an eFuse image was staged, False if the test is
     neither registered nor carrying a preload plusarg."""
+    _stage_boot_rom(item, cwd, sim_args)
     _stage_km_rom_main(item, cwd, sim_args)
     _stage_km_img_param(item, seed, cwd)
     preload_sel = _preload_from_args(sim_args)
