@@ -387,11 +387,11 @@ which one waits for the other.
 [[smu-boot-phase-smc-bl0]]
 === SMC BL0
 
-. [[req-SMU-BOOT-SMC-010]]*[SMU-BOOT-SMC-010]* *Early start-up* (every hart, assembly): check
-  memory health (MBIST and repair, unless bypassed), set the trap vector, and on the boot hart
-  clear the coordination scratch registers 3, 8, 9, 11, 13 and 14 while keeping register 15.
-  An MBIST abort, an MBIST failure or a memory-repair failure stops the hart unless eFuse
-  `SMC_CONFIG.dft_ignore_error` is set.
+. [[req-SMU-BOOT-SMC-010]]*[SMU-BOOT-SMC-010]* *Early start-up* (assembly): the boot hart alone
+  checks memory health (MBIST and repair, unless bypassed). Every hart then sets its trap
+  vector, and the boot hart clears the coordination scratch registers 3, 8, 9, 11, 13 and 14
+  while keeping register 15. An MBIST abort, an MBIST failure or a memory-repair failure stops
+  the boot hart unless eFuse `SMC_CONFIG.dft_ignore_error` is set.
   Harts 1 to 3 then wait in `wfi`.
 . [[req-SMU-BOOT-SMC-020]]*[SMU-BOOT-SMC-020]* *Coordination* (hart 0, POST phases 0 and 2):
   initialize both status rings, publish the SEP ring offset and the SEP-safe SRAM range, and
@@ -580,7 +580,7 @@ help diagnose a failure, but a check never passes on console output alone.
 |Failure |Effect |Signature
 
 |SMC MBIST abort, MBIST failure or memory-repair failure
-|SMC hart stops in `wfi` without parking, and the SEP waits at SMU-BOOT-WAIT-010, unless eFuse
+|The SMC boot hart stops in `wfi` without parking, and the SEP waits at SMU-BOOT-WAIT-010, unless eFuse
 `SMC_CONFIG.dft_ignore_error` is set. Then the boot continues as if the check had passed.
 |SMC scratch 15 abort or failure code, kept for the rest of the boot whether or not the boot
 continues; with the eFuse unset, no `BUFFER_READY`
@@ -684,13 +684,6 @@ SEP BL1's lifecycle cross-check.
 specification's decision (SMU-BOOT-SB-010) is the implemented one.
 |SMU-BOOT-SB-010
 |The validator's decision, as SMU-BOOT-SB-010 states it.
-
-|SMC MBIST abort
-|The SMC Boot ROM stops on an MBIST abort without reading `SMC_CONFIG.dft_ignore_error`, so
-the abort stops the hart even when the eFuse is set. Tracked by issue #3608.
-|SMU-BOOT-SMC-010; the memory-health row of <<smu-boot-failure-table>>
-|With the eFuse clear, the hart stops. With it set, the boot continues; that case is an
-expected failure until #3608 is fixed.
 
 |Debug-locked SMC policy
 |In debug-locked TEST_DEV and RMA_SiP, the SEP enforces secure boot while the SMC Boot ROM
