@@ -1910,7 +1910,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 f"write_resp={resp_rw}/{'/'.join(map(str, resps))} control_pre_lock_landed=1"
             )
             # The lock keeps the range registers "from further modification", and
-            # only a reset unlocks it (dma.hjson:338-341, :341): no write after the
+            # only a reset unlocks it (dma.hjson:338-341): no write after the
             # lock lands, whatever the later RANGE_REGWEN writes are.
             if base != pre[0] or limit != pre[1] or valid != 1:
                 self._fail("CHK-DMA-LOCK", line)

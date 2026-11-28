@@ -110,7 +110,7 @@ Checkers:
                    sense done, APB accesses to the MAP window return SLVERR),
                    ``:41-46`` (the JTAG port merges into the same AXI-Lite to APB
                    bridge; any other or blocked access answers SLVERR),
-                   ``:130-131`` (programming only after LOCKS is sensed);
+                   ``:136-137`` (programming only after LOCKS is sensed);
                    ``hw/sys/sep/doc/lifecycle_controller.adoc:714-721`` (TEST_DEV
                    JTAG reaches the shadow map and the program controls, so the
                    filter blocks neither access; nothing on the path executes
