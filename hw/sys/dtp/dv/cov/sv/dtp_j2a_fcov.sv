@@ -4,8 +4,9 @@
 // JTAG2AXI functional coverage: the DMI operations each bridge's DTM updates
 // with the status their own scan captured, and the dmireset strobes with the
 // sticky status they clear (cg_j2a_dmi_status); the Debug Module registers
-// each bridge reads and writes with dmactive 0 and 1, and the sbcs writes
-// that set a read-only bit (cg_j2a_dm_access); the size, byte offset and
+// each bridge reads and writes with dmactive 0 and 1, the SMC fabric
+// bridge's sbaddress1 and sbdata1 among them, and the sbcs writes that set a
+// read-only bit (cg_j2a_dm_access); the size, byte offset and
 // sbautoincrement of each bus access a bridge's Debug Module starts, and the
 // autoincrements that carry into address bit 32 (cg_j2a_sba_access); the
 // errors each Debug Module records from its bus accesses, and the DMI writes
@@ -28,7 +29,8 @@
 // with the state of each bridge then (cg_j2a_isolation); and the first DMI
 // capture after each read and the first DMI update after each read or write,
 // with their distance from it and whether it was still in progress
-// (cg_j2a_idle).
+// (cg_j2a_idle); and the band of the TCK to clk_i period ratio at each DMI
+// read and write each bridge accepts (cg_j2a_ratio).
 //
 // One instance in the shared tb_top serves both flows. Each bridge's DMI
 // capture and update strobes, its captured status, the DMI value its bridge
@@ -90,6 +92,10 @@
 // it makes 1. The first DMI capture after a read and the first DMI update
 // after a read or write are sampled with that count and the state machine's
 // busy.
+//
+// The ratio samples are taken on TCK at each DMI read or write update whose
+// own capture presented status 0, with the TCK and clk_i periods measured
+// between each clock's last two rising edges.
 //
 // Covergroups follow the cross rules dtp_fcov.sv states.
 //
@@ -301,6 +307,14 @@ module dtp_j2a_fcov (
     // An active sbcs write that sets no read-only bit, or one that sets some.
     cp_sbcs_ro: coverpoint ro_set iff (address == AddrSbcs && op == 2'd2 && dmactive) {
       bins none = {1'b0}; bins some = {1'b1};
+    }
+    // 8 * bridge + 4 * sbdata1 + 2 * write + dmactive. Only the SMC fabric
+    // bridge has an address above 32 bits and a 64-bit data width.
+    cp_wide: coverpoint {
+      bridge, address == AddrSbdata1, op == DmiOpWrite, dmactive
+    } iff ((address == AddrSbaddress1 || address == AddrSbdata1) &&
+           (op == DmiOpRead || op == DmiOpWrite)) {
+      bins smc_axi[] = {[0 : 7]}; ignore_bins narrow = {[8 : 23]}; illegal_bins none = {[24 : 31]};
     }
     x_access: cross cp_bridge, cp_register, cp_op, cp_dmactive;
     x_sbcs_ro: cross cp_bridge, cp_sbcs_ro;
@@ -765,6 +779,22 @@ module dtp_j2a_fcov (
     }
   endgroup
 
+  // One sample per DMI read or write update a bridge accepts, with the band
+  // of the TCK period over the clk_i period: 0 up to 1.25, 1 up to 3, 2 up
+  // to 12, 3 above 12.
+  covergroup cg_j2a_ratio with function sample (logic [1:0] bridge, logic write, logic [1:0] band);
+    option.per_instance = 1;
+    // 8 * bridge + 4 * write + band
+    cp_ratio: coverpoint {
+      bridge, write, band
+    } {
+      bins smc_axi[] = {[0 : 7]};
+      bins smc_otp[] = {[8 : 15]};
+      bins sep_otp[] = {[16 : 23]};
+      illegal_bins none = {[24 : 31]};
+    }
+  endgroup
+
   cg_j2a_dmi_status u_cg_j2a_dmi_status = new();
   cg_j2a_dm_access u_cg_j2a_dm_access = new();
   cg_j2a_sba_access u_cg_j2a_sba_access = new();
@@ -775,6 +805,30 @@ module dtp_j2a_fcov (
   cg_j2a_reset u_cg_j2a_reset = new();
   cg_j2a_isolation u_cg_j2a_isolation = new();
   cg_j2a_idle u_cg_j2a_idle = new();
+  cg_j2a_ratio u_cg_j2a_ratio = new();
+
+  // The time of each clock's last rising edge and its period before it, 0
+  // until the clock has risen twice.
+  realtime tck_rise_q;
+  realtime tck_period_q;
+  realtime clk_rise_q;
+  realtime clk_period_q;
+
+  always_ff @(posedge tck_i) begin
+    if (tck_rise_q != 0.0) tck_period_q <= $realtime - tck_rise_q;
+    tck_rise_q <= $realtime;
+  end
+
+  always_ff @(posedge clk_i) begin
+    if (clk_rise_q != 0.0) clk_period_q <= $realtime - clk_rise_q;
+    clk_rise_q <= $realtime;
+  end
+
+  function automatic logic [1:0] ratio_band(realtime tck, realtime clk);
+    if (tck * 4 <= clk * 5) return 2'd0;
+    if (tck <= clk * 3) return 2'd1;
+    return (tck <= clk * 12) ? 2'd2 : 2'd3;
+  endfunction
 
   always_ff @(posedge tck_i) begin
     if (tap_rst_ni) begin
@@ -784,6 +838,10 @@ module dtp_j2a_fcov (
           if (scan_status_q[b] == 2'd0)
             u_cg_j2a_dm_access.sample(2'(b), update_dmi_i[b][40:34], update_dmi_i[b][1:0],
                                       dmactive_i[b], |(update_dmi_i[b][33:2] & SbcsReadOnly));
+          if (scan_status_q[b] == 2'd0 && tck_period_q != 0.0 && clk_period_q != 0.0 &&
+              (update_dmi_i[b][1:0] == DmiOpRead || update_dmi_i[b][1:0] == DmiOpWrite))
+            u_cg_j2a_ratio.sample(2'(b), update_dmi_i[b][1], ratio_band(tck_period_q, clk_period_q
+                                  ));
         end
         if (dmireset_i[b]) u_cg_j2a_dmi_status.sample(2'(b), 1'b1, 2'd3, capture_status_i[b]);
       end

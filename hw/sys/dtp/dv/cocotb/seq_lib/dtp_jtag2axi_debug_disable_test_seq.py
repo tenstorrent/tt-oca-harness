@@ -138,16 +138,20 @@ class dtp_jtag2axi_debug_disable_test_seq(dtp_jtag2axi_base_test_seq):
                 self._ledger_target = None
 
     async def race_case(self, rng: random.Random) -> None:
-        """On each bridge, ``RACES`` accesses in each direction whose disable changes a number
-        of clk_i cycles after the Update-DR that starts them. The delays close in on the cycle
-        in which the access takes its path: two races in three bisect the window between the
-        latest delay that took the new path and the earliest that took the old one, and the
-        third draws a seeded delay just past that window, while the access is open."""
+        """On each bridge, accesses whose disable changes a number of clk_i cycles after the
+        Update-DR that starts them, closing in on the cycle in which the access takes its
+        path. The first pass runs ``boundary_races``. Every later pass runs ``RACES`` in each
+        direction: two in three bisect the window between the latest delay that took the new
+        path and the earliest that took the old one, and the third draws a seeded delay just
+        past that window, while the access is open."""
         targets = list(JTAG2AXI_TARGETS)
         rng.shuffle(targets)
         tck = math.ceil(self.cfg.jtag_period_ns / self.cfg.sys_clk_period_ns)
         for target in targets:
             early, late = 0, 2 * tck + RACE_SPREAD
+            if self.loop_index == 0:
+                await self.boundary_races(target, rng, late)
+                continue
             directions = [False, True]
             rng.shuffle(directions)
             for to_disabled in directions:
@@ -158,25 +162,58 @@ class dtp_jtag2axi_debug_disable_test_seq(dtp_jtag2axi_base_test_seq):
                         delay = rng.randint(late, late + RACE_SPREAD)
                     else:
                         delay = (early + late + 1) // 2
-                    self._ledger_target = target
-                    self.open_bus_ledger()
-                    direction = "disable" if to_disabled else "enable"
-                    on_port = await self.race_access(
-                        target,
-                        rng,
-                        read=read,
-                        to_disabled=to_disabled,
-                        delay=delay,
-                        ctx=f"{target}.race.{direction}{index}",
-                    )
-                    self.close_bus_ledger()
-                    self._ledger_target = None
+                    on_port = await self.race(target, rng, read, to_disabled, delay, index)
                     if on_port != to_disabled:
                         early = max(early, delay)
                         late = max(late, early + 1)
                     else:
                         late = min(late, delay)
                         early = max(0, min(early, late - 1))
+
+    async def boundary_races(self, target: str, rng: random.Random, window: int) -> None:
+        """For each direction and op in a seeded order, races that bisect delays from 0 to
+        ``window`` until the earliest delay that took the old path is one past the latest
+        that took the new one. A race at that earliest delay changes the disable in the
+        cycle the bridge requests, and for a change to enabled a race one cycle later
+        changes it while the access is open at the error slave."""
+        directions = [False, True]
+        rng.shuffle(directions)
+        for to_disabled in directions:
+            reads = [False, True]
+            rng.shuffle(reads)
+            index = 0
+            for read in reads:
+                early, late = 0, window
+                while late - early > 1:
+                    delay = (early + late) // 2
+                    if await self.race(target, rng, read, to_disabled, delay, index) != to_disabled:
+                        early = delay
+                    else:
+                        late = delay
+                    index += 1
+                for delay in [late] if to_disabled else [late, late + 1]:
+                    await self.race(target, rng, read, to_disabled, delay, index)
+                    index += 1
+
+    async def race(
+        self, target: str, rng: random.Random, read: bool, to_disabled: bool, delay: int, index: int
+    ) -> bool:
+        """One race on ``target`` with its own bus ledger; True when the access reached the
+        port."""
+        self._ledger_target = target
+        self.open_bus_ledger()
+        direction = "disable" if to_disabled else "enable"
+        on_port = await self.race_access(
+            target,
+            rng,
+            read=read,
+            to_disabled=to_disabled,
+            delay=delay,
+            ctx=f"{target}.race.{direction}{index}",
+        )
+        self.close_bus_ledger()
+        self._ledger_target = None
+        return on_port
 
     async def reset_case(self, rng: random.Random) -> None:
         """A system reset under a seeded mix of disables, at least one 0 and one 1, then one

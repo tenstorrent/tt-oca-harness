@@ -147,12 +147,13 @@ class dtp_jtag2axi_debug_disable_test_seq extends dtp_jtag2axi_base_test_seq;
     end
   endtask
 
-  // On each bridge, Races accesses in each direction whose disable changes a
-  // number of clk_i cycles after the Update-DR that starts them. The delays
-  // close in on the cycle in which the access takes its path: two races in
-  // three bisect the window between the latest delay that took the new path
-  // and the earliest that took the old one, and the third draws a seeded
-  // delay just past that window, while the access is open.
+  // On each bridge, accesses whose disable changes a number of clk_i cycles
+  // after the Update-DR that starts them, closing in on the cycle in which
+  // the access takes its path. The first pass runs boundary_races. Every
+  // later pass runs Races in each direction: two in three bisect the window
+  // between the latest delay that took the new path and the earliest that
+  // took the old one, and the third draws a seeded delay just past that
+  // window, while the access is open.
   task race_case();
     string       names[$] = bridge_names();
     int unsigned tck = tck_sys_ratio();
@@ -162,10 +163,13 @@ class dtp_jtag2axi_debug_disable_test_seq extends dtp_jtag2axi_base_test_seq;
       bit              directions[$] = '{1'b0, 1'b1};
       int unsigned     early = 0;
       int unsigned     late = 2 * tck + RaceSpread;
+      if (loop_index == 0) begin
+        boundary_races(t, late);
+        continue;
+      end
       directions.shuffle();
       foreach (directions[d]) begin
-        bit    reads[$];
-        string direction = pick(directions[d], "disable", "enable");
+        bit reads[$];
         for (int unsigned r = 0; r < Races / 2; r++) begin
           reads.push_back(1'b0);
           reads.push_back(1'b1);
@@ -174,14 +178,9 @@ class dtp_jtag2axi_debug_disable_test_seq extends dtp_jtag2axi_base_test_seq;
         foreach (reads[i]) begin
           int unsigned delay;
           bit          on_port;
-          string       ctx = $sformatf("%s.race.%s%0d", t.name, direction, i);
           if (i % 3 == 2) delay = $urandom_range(late + RaceSpread, late);
           else delay = (early + late + 1) / 2;
-          m_ledger = t.name;
-          open_bus_ledger();
-          race_access(t, reads[i], directions[d], delay, ctx, on_port);
-          close_bus_ledger();
-          m_ledger = "";
+          race(t, reads[i], directions[d], delay, i, on_port);
           if (on_port != directions[d]) begin
             if (delay > early) early = delay;
             if (late <= early) late = early + 1;
@@ -192,6 +191,52 @@ class dtp_jtag2axi_debug_disable_test_seq extends dtp_jtag2axi_base_test_seq;
         end
       end
     end
+  endtask
+
+  // For each direction and op in a seeded order, races that bisect delays
+  // from 0 to `window` until the earliest delay that took the old path is one
+  // past the latest that took the new one. A race at that earliest delay
+  // changes the disable in the cycle the bridge requests, and for a change to
+  // enabled a race one cycle later changes it while the access is open at the
+  // error slave.
+  task boundary_races(dtp_j2a_target_t t, int unsigned window);
+    bit directions[$] = '{1'b0, 1'b1};
+    directions.shuffle();
+    foreach (directions[d]) begin
+      bit          reads[$] = '{1'b0, 1'b1};
+      int unsigned index = 0;
+      reads.shuffle();
+      foreach (reads[r]) begin
+        int unsigned early = 0;
+        int unsigned late = window;
+        bit          on_port;
+        while (late - early > 1) begin
+          int unsigned delay = (early + late) / 2;
+          race(t, reads[r], directions[d], delay, index, on_port);
+          index += 1;
+          if (on_port != directions[d]) early = delay;
+          else late = delay;
+        end
+        race(t, reads[r], directions[d], late, index, on_port);
+        index += 1;
+        if (!directions[d]) begin
+          race(t, reads[r], directions[d], late + 1, index, on_port);
+          index += 1;
+        end
+      end
+    end
+  endtask
+
+  // One race on t with its own bus ledger; on_port is 1 when the access
+  // reached the port.
+  task race(input dtp_j2a_target_t t, input bit is_read, input bit to_disabled,
+            input int unsigned delay, input int unsigned index, output bit on_port);
+    string ctx = $sformatf("%s.race.%s%0d", t.name, pick(to_disabled, "disable", "enable"), index);
+    m_ledger = t.name;
+    open_bus_ledger();
+    race_access(t, is_read, to_disabled, delay, ctx, on_port);
+    close_bus_ledger();
+    m_ledger = "";
   endtask
 
   // A system reset under a seeded mix of disables, at least one 0 and one 1,

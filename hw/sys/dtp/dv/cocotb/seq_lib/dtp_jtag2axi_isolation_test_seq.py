@@ -268,12 +268,17 @@ class dtp_jtag2axi_isolation_test_seq(dtp_jtag2axi_base_test_seq):
     async def disturb(
         self, victim: str, rng: random.Random, holds: list[_HeldAccess], *, held: bool, ctx: str
     ) -> None:
-        """One access on each other bridge and seeded scans of the other bridges and of
+        """One access on each other bridge, a DTMCS scan of a seeded other bridge, a scan
+        of a seeded non-bridge instruction, and seeded scans of the other bridges and of
         non-bridge instructions, 4 to 8 in all, in a seeded order. With ``held`` one seeded
         other bridge's access is held."""
         others = [name for name in JTAG2AXI_TARGETS if name != victim]
         held_other = rng.choice(others) if held else None
         items: list[tuple[str, str | None]] = [("access", name) for name in others]
+        items += [
+            ("dtmcs", rng.choice(others)),
+            (rng.choice(("idcode", "bypass", "undefined")), None),
+        ]
         for _ in range(rng.randint(*DISTURB_SCANS) - len(items)):
             kind = rng.choice(DISTURB_KINDS)
             items.append(

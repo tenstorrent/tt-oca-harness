@@ -302,9 +302,10 @@ class dtp_jtag2axi_isolation_test_seq extends dtp_jtag2axi_base_test_seq;
     end
   endtask
 
-  // One access on each other bridge and seeded scans of the other bridges
-  // and of non-bridge instructions, 4 to 8 in all, in a seeded order. With
-  // `held` one seeded other bridge's access is held.
+  // One access on each other bridge, a DTMCS scan of a seeded other bridge, a
+  // scan of a seeded non-bridge instruction, and seeded scans of the other
+  // bridges and of non-bridge instructions, 4 to 8 in all, in a seeded order.
+  // With `held` one seeded other bridge's access is held.
   task disturb(input dtp_j2a_target_t victim, input bit held, input string ctx,
                ref held_access_t holds[$]);
     names_t        others;
@@ -315,6 +316,8 @@ class dtp_jtag2axi_isolation_test_seq extends dtp_jtag2axi_base_test_seq;
     foreach (names[n]) if (names[n] != victim.name) others.push_back(names[n]);
     if (held) held_other = others[$urandom_range(others.size()-1)];
     foreach (others[o]) items.push_back('{DISTURB_ACCESS, others[o]});
+    items.push_back('{DISTURB_DTMCS, others[$urandom_range(others.size()-1)]});
+    items.push_back('{disturb_kind_e'($urandom_range(DISTURB_UNDEFINED)), others[0]});
     while (items.size() < total) begin
       disturb_item_t item;
       item.kind   = disturb_kind_e'($urandom_range(NumScanKinds - 1));

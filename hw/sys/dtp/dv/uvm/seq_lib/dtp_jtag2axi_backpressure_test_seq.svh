@@ -115,7 +115,58 @@ class dtp_jtag2axi_backpressure_test_seq extends dtp_jtag2axi_base_test_seq;
     end
     clear_responder_timing(t);
     busy_attempt_case(t);
+    if (loop_index == 0) sbcs_race_case(t);
     check_one_transfer(t, since, {t.name, ".backpressure"});
+  endtask
+
+  // Two writes whose response is held through an sbcs read. The first is
+  // released on the last clk_i rising edge before the PTAP leaves the read's
+  // Update-DR, so it completes after the update and before the Debug Module
+  // reads sbcs, and the read may return sbbusy 0. The second is released
+  // DtpDmiSettleTck TCK periods after the update, once the Debug Module has
+  // answered, and the read returns sbbusy 1. Each write lands with its data.
+  task sbcs_race_case(dtp_j2a_target_t t);
+    int unsigned size = t.default_size;
+    bit [7:0]    wstrb = dtp_j2a_full_wstrb(size);
+    for (int early = 1; early >= 0; early--) begin
+      string       ctx = $sformatf("%s.sbcs_race.%s", t.name, early ? "early" : "late");
+      bit   [63:0] addr = random_target_addr(t);
+      bit   [63:0] data = random_distinct_word(t);
+      int unsigned held = held_count(t, 1'b0);
+      bit          reached;
+      bit   [31:0] sbcs;
+      if (target_enabled(t))
+        target_cfgs[t.name].arm_expected_write(addr & bit_mask(t.addr_width), data, wstrb);
+      sba_setup(t, addr, size, 1'b0, ctx);
+      hold_responses(t, 1'b1, 1'b0);
+      if (size == 3) dmi_write(t, DTP_DM_SBDATA1, data[63:32], {ctx, ".sbdata1"});
+      dmi_write(t, DTP_DM_SBDATA0, data[31:0], {ctx, ".sbdata0"});
+      wait_response_held(t, 1'b0, held, reached);
+      fork
+        release_at_update(t, early[0]);
+        dmi_read(t, DTP_DM_SBCS, {ctx, ".sbcs"}, sbcs);
+      join
+      expect_bus_request(t, 1'b0, addr, size, data, wstrb, ctx);
+      wait_sba_idle(t, {ctx, ".released"});
+      check_target_word(t, addr, data, size, {ctx, ".mem"});
+    end
+  endtask
+
+  // Release t's response holds around the PTAP's next Update-DR: with
+  // `early`, on the last clk_i rising edge before it leaves Update-DR, two
+  // TCK periods after it enters Exit1-DR; otherwise DtpDmiSettleTck TCK
+  // periods after it leaves.
+  task release_at_update(dtp_j2a_target_t t, bit early);
+    if (early) begin
+      realtime leave;
+      wait (tb_vif.tap_state == EXIT1_DR);
+      leave = $realtime + 2 * test_cfg.tck_period_ns * 1ns;
+      do @(posedge tb_vif.clk); while ($realtime + tb_vif.clk_period_ns * 1ns < leave);
+    end else begin
+      wait_update_dr_exit();
+      wait_tck_periods(DtpDmiSettleTck);
+    end
+    hold_responses(t, 1'b0, 1'b0);
   endtask
 
   // A second access requested while one is open: under a held write, an
