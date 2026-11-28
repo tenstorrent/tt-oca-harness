@@ -50,7 +50,7 @@ rows DMA :42, watchdog :43, AES :49, EDN :52, CSRNG :53, SPI host :75; notes
 read data 0xFFFFFFFF and latches the flag the note names: PIC source 41
 (DMA_BUS_ERR_STATUS.reg_path_err, vector bit 40) for the DMA, the
 PERIPH_BUS_ERR_STATUS bit of the block (vector bit 42) for the watchdog, AES,
-EDN and CSRNG, no flag for the SPI host. Past that offset the row's Past Extent
+EDN, CSRNG and SPI host. Past that offset the row's Past Extent
 cell applies as stated, SLVERR 0xBADCAB1E, and no note latches anything. The
 spans, the codes and the flags come from the generated map
 (env/sep_decode_resp.expected_unbacked). Per row, the first and the last word
@@ -69,7 +69,7 @@ read and written once:
   CHK-BUSERR-PAST     an access past the note span answers the map's code and
                       read data, and both STATUS words, vector bits 40 to 42
                       and those tap bits stay 0
-A DUT that does not latch CSRNG or EDN, latches the wrong bit, latches past the
+A DUT that does not latch CSRNG, EDN or SPI, latches the wrong bit, latches past the
 note's offset, or answers the span with the wrong data fails here. The leg runs
 twice: with the graded FCOV window closed, then open, so a sep_ras_cg bin of
 this owner samples only an access that already passed once.
@@ -183,7 +183,7 @@ def _baseline_x_field() -> str:
 
 # Note-span leg: the flags the generated map names, the bus-error bits of the
 # sep_ras_probe_o tap, and the data written to each probed word.
-NOTE_FLAGS = frozenset(("dma_reg", "aes", "csrng", "edn", "wdt"))
+NOTE_FLAGS = frozenset(("dma_reg", "aes", "csrng", "edn", "wdt", "spi"))
 RAS_FLAG_BIT = {
     "dma_reg": ras_bit("dma_reg_bus_err"),
     **{n: ras_bit("periph_bus_err", k) for k, n in enumerate(PERIPH_BUS_ERR_BLOCKS)},

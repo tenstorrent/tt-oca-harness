@@ -69,8 +69,9 @@ addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
 The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
 (memory_map.adoc:60, SEP eFuse Wrapper row). The first two words past the SPI
 host extent answer SLVERR with read data 0xFFFFFFFF and the rest of its page
-SLVERR, 0xBADCAB1E (memory_map.adoc:75 and its note); no probe lies in a span
-whose note latches a bus-error flag.
+SLVERR, 0xBADCAB1E (memory_map.adoc:75 and its note). Those two words also
+latch PERIPH_BUS_ERR_STATUS.spi, which sep_irq_ip_to_aggregator_test grades; no
+other probe lies in a span whose note latches a bus-error flag.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
 again: they answer the Hole in Extent cell of their row (memory_map.adoc:66,

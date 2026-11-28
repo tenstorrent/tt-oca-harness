@@ -672,7 +672,7 @@ class SepUnmappedCfg:
         }
         for p in self.probes:
             e = self.expect[(p.addr, p.op)] = expected_unbacked(p.addr, p.op)
-            if e.latch:
+            if e.latch and p.group != GROUP_SPI:
                 raise RuntimeError(f"{_probe_desc(p)}: the map states it also latches {e.latch}")
             if p.group == GROUP_INEXTENT:
                 if e.column != "Hole in Extent" or p.addr in backed:
