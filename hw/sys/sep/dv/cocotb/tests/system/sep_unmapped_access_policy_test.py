@@ -73,8 +73,8 @@ SLVERR, 0xBADCAB1E (memory_map.adoc:75 and its note); no probe lies in a span
 whose note latches a bus-error flag.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
-again: they answer the Hole in Extent cell of their row (memory_map.adoc:71,
-SLVERR, 0x0; :85, OKAY, 0x0), so the second read shows the write was
+again: they answer the Hole in Extent cell of their row (memory_map.adoc:66,
+SLVERR, 0x0; :73, OKAY, 0x0), so the second read shows the write was
 discarded.
 
 CHK-CPU-CTRL-BASE-CODE: offset 0 of SEP CPU control lies below its first
