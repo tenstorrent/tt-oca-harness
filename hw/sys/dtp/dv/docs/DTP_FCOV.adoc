@@ -123,6 +123,7 @@ checkers. Toggle and FSM coverage are not collected.
 |JTAG2AXI TAP and bridge resets |`cg_j2a_reset` |`dtp_j2a_fcov`
 |JTAG2AXI decode and isolation |`cg_j2a_isolation` |`dtp_j2a_fcov`
 |JTAG2AXI Run-Test/Idle across clock ratios |`cg_j2a_idle` |`dtp_j2a_fcov`
+|JTAG2AXI TCK to `clk_i` ratio |`cg_j2a_ratio` |`dtp_j2a_fcov`
 |Cross-trigger CTP |`cg_ctp`, `cg_ctp_p2p`, `cg_ctp_reset`, `cg_ctp_wire_or_rx` |`dtp_xtrig_fcov`
 |Cross-trigger CTM |`cg_ctm`, `cg_ctm_route`, `cg_ctm_fanout` |`dtp_xtrig_fcov`
 |XTRIG CSR map and port |`cg_xtrig_csr_write`, `cg_xtrig_csr_read`, `cg_xtrig_axil_flow` |`dtp_xtrig_fcov`
@@ -481,7 +482,8 @@ bin on each bridge in every pass.
 ==== `cg_j2a_dm_access`
 
 *Description*: Covers the Debug Module registers each JTAG2AXI bridge reads
-and writes with `dmcontrol.dmactive` 0 and 1, and the `sbcs` writes that set a
+and writes with `dmcontrol.dmactive` 0 and 1, the SMC fabric bridge's
+`sbaddress1` and `sbdata1` among them, and the `sbcs` writes that set a
 read-only field.
 
 [cols=",",options="header",]
@@ -492,6 +494,7 @@ read-only field.
 |`cp_op` |`read`, `write`
 |`cp_dmactive` |`inactive`, `active`: the bridge's `dmactive` at the update
 |`cp_sbcs_ro` |`none`, `some`: whether an `sbcs` write with `dmactive` 1 sets a bit of `sbversion`, `sbbusy`, `sbasize`, or `sbaccess128` to `sbaccess8`
+|`cp_wide` |One bin per register, op, and `dmactive` of an `sbaddress1` or `sbdata1` read or write on the SMC fabric bridge, the one bridge with an address above 32 bits and a 64-bit data width; the OTP bridges' accesses to them are ignored
 |`x_access` |`cp_bridge` x `cp_register` x `cp_op` x `cp_dmactive`
 |`x_sbcs_ro` |`cp_bridge` x `cp_sbcs_ro`
 |===
@@ -502,7 +505,7 @@ update whose own scan captured status 0, which the bridge carries out. A
 `dmcontrol` write sets `dmactive` before the next scan, so the sample has the
 value the access finds.
 `dtp_jtag2axi_dm_regs_test` reaches every `x_access` and `x_sbcs_ro` bin on
-each bridge in every pass.
+each bridge, and every `cp_wide` bin, in every pass.
 
 ==== `cg_j2a_sba_access`
 
@@ -578,8 +581,9 @@ counts the `sbcs` reads the Debug Module receives with `sbbusy` 1 from each
 grant.
 `dtp_jtag2axi_sba_busy_test` reaches every `cp_under_error` bin in every
 pass and every `cp_first` bin in every two passes, since each pass holds every
-kind under the op the previous pass did not. Its poll counts are seeded, so
-`cp_polls` is closed across the passes and seeds of a run.
+kind under the op the previous pass did not. The seven cases of a pass take the
+poll counts 9 to 16 in turn from a seeded start, so every pass reaches both
+`cp_polls` bins on each bridge.
 
 ==== `cg_j2a_axi_timing`
 
@@ -605,8 +609,11 @@ Debug Module's `sbbusy` from its `jtag_dmi2axi` instance and samples at the
 capture on TCK.
 `dtp_jtag2axi_backpressure_test` reaches every `cp_aw_stall`, `cp_w_stall`,
 `cp_ar_stall`, `cp_b_delay`, `cp_r_delay`, and `cp_w_order` bin in every pass.
-A completion inside an `sbcs` read's window is a matter of timing, so
-`cp_sbcs_race` is closed across the passes and seeds of a run.
+Its first pass reaches every `cp_sbcs_race` bin: on each bridge it holds a
+write's response through two `sbcs` reads. It releases the first on the last
+`clk_i` edge before the read leaves Update-DR, so the write completes after
+the update and before the Debug Module reads `sbcs`, and the second
+`DTP_DMI_SETTLE_TCK` TCK cycles after the update, so it completes after.
 
 ==== `cg_j2a_dbg_disable`
 
@@ -641,10 +648,14 @@ error slave, in the cycle the Debug Module accepts the access or records the
 error.
 `dtp_jtag2axi_debug_disable_test` reaches every `cp_access`, `cp_matrix`,
 `cp_live`, `cp_refused`, `cp_reset`, and `cp_reset_select` bin, and every
-`cp_switch` bin with no transfer open or one open at the port, in every pass. A
-disable that changes in the cycles a request or an error-slave transfer is open
-is a matter of timing, so `cp_held` and the `cp_switch` bins with an
-error-slave transfer open are closed across the passes and seeds of a run.
+`cp_switch` bin with no transfer open or one open at the port, in every pass.
+Its first pass reaches every `cp_held` bin and the `cp_switch` bins with an
+error-slave transfer open: on each bridge, for each direction and op, it halves
+the window of disable delays until the earliest that leaves the access on its
+old side is one cycle past the latest that moves it, races at that earliest
+delay, which changes the disable in the cycle the bridge requests, and for a
+change to enabled races one cycle later, while the access is open at the error
+slave.
 
 ==== `cg_j2a_reset`
 
@@ -705,10 +716,10 @@ edges of each scan of a selected bridge register from Capture-DR and samples
 the count when the scan leaves Update-DR. Every other Update-DR is sampled for
 each bridge it did not select, and every Update-IR for every bridge.
 `dtp_jtag2axi_isolation_test` reaches every `cp_length` bin and every
-`cp_disturb` bin with `sbbusy` 0 in every pass. The scans while an access is
-held fall in its odd passes, and the sources the disturbance mixes are
-seeded, so the `cp_disturb` bins with `sbbusy` 1 are closed across the passes
-of a run.
+`cp_disturb` bin with `sbbusy` 0 in every pass, and every `cp_disturb` bin with
+`sbbusy` 1 in its odd passes, which hold the access. Each disturbance has an
+access on every other bridge, a DTMCS scan of another bridge, and a scan of a
+non-bridge instruction among its scans, so it has all four sources.
 
 ==== `cg_j2a_idle`
 
@@ -733,6 +744,30 @@ most 6 cycles away and from 24 on in every pass, and from 7 to 23 the
 operation in progress in its passes at the lower ratios and complete in its
 passes at the higher ones. Every other JTAG2AXI test reaches the bins from 24
 on for the bridges it accesses.
+
+==== `cg_j2a_ratio`
+
+*Description*: Covers the ratio of the TCK period to the `clk_i` period at the
+DMI reads and writes each JTAG2AXI bridge carries out.
+
+[cols=",",options="header",]
+|===
+|Coverpoint |Bins
+|`cp_ratio` |One bin per bridge, op, and ratio band: up to 1.25, above 1.25 to 3, above 3 to 12, and above 12, the bands of `dtp_jtag2axi_clock_ratio_test`; each bridge has a read and a write in each band
+|===
+
+`dtp_j2a_fcov` takes each bridge's DMI update strobe, update value, and the
+status its capture presented from its `jtag_dmi2axi`, and samples on the TCK
+edge that leaves Update-DR, for a read or write whose own scan captured status
+0, as `cg_j2a_dm_access` does. The TCK and `clk_i` periods are each measured
+between that clock's last two rising edges, so a retimed `clk_i` is measured
+exactly from its second edge on.
+`dtp_jtag2axi_clock_ratio_test` reaches every bin of the bands up to 12 on
+every bridge in every pass that retimes `clk_i` into them, and the bins above 12
+in its pass for that band when the run's TCK period is above 120 ns. A shorter
+TCK period cannot reach a ratio above 12 with `clk_i` at 10 ns or slower, and
+the bins above 12 then come from the other JTAG2AXI tests, which run at their
+drawn ratios of 1 to 100.
 
 ==== `cg_ctp`
 
@@ -1218,9 +1253,9 @@ review.
 |`dtp_jtag2axi_smc_axi_single_write_read_test` |`cg_jtag_instruction` `cp_opcode` `op[31]` and `op[32]`, `cg_j2a_dbg_disable` `cp_access` port bins of the SMC fabric bridge
 |JTAG instruction scenarios |`cg_jtag_instruction`, `cg_dr_scan`
 |`debug_tdr` group |`cg_tmp`, `cg_ic_reset`, `cg_debug_control`, `cg_clock_stop`, `cg_caps_tdr`, `cg_jtag_instruction`
-|`jtag2axi` group |`cg_jtag_instruction` `cp_opcode` `op[27]` to `op[32]` and `cp_category` `jtag2axi`, `cg_j2a_dbg_disable` `cp_access` port bins
+|`jtag2axi` group |`cg_jtag_instruction` `cp_opcode` `op[27]` to `op[32]` and `cp_category` `jtag2axi`, `cg_j2a_dbg_disable` `cp_access` port bins, `cg_j2a_ratio` `cp_ratio` bins above 12
 |`dtp_jtag2axi_dmi_status_test` |`cg_j2a_dmi_status` `x_update` and `x_dmireset`
-|`dtp_jtag2axi_dm_regs_test` |`cg_j2a_dm_access` `x_access` and `x_sbcs_ro`
+|`dtp_jtag2axi_dm_regs_test` |`cg_j2a_dm_access` `x_access`, `x_sbcs_ro`, and `cp_wide`
 |`dtp_jtag2axi_sba_sizes_test` |`cg_j2a_sba_access` `x_lane`, `x_autoinc`, and `cp_carry`
 |`dtp_jtag2axi_sba_errors_test` |`cg_j2a_sba_error` `cp_code`, `cp_bus`, `cp_size`, `cp_held`, and `cp_autoinc`
 |`dtp_jtag2axi_backpressure_test` |`cg_j2a_axi_timing` `cp_aw_stall`, `cp_w_stall`, `cp_ar_stall`, `cp_b_delay`, `cp_r_delay`, `cp_w_order`, and `cp_sbcs_race`
@@ -1228,7 +1263,7 @@ review.
 |`dtp_jtag2axi_sba_busy_test` |`cg_j2a_busy` `cp_first`, `cp_under_error`, and `cp_polls`
 |`dtp_jtag2axi_reset_test` |`cg_j2a_reset` `cp_tap`, `cp_bridge`, `cp_unreleased`, `cp_scan`, `cp_armed`, `cp_tck_stopped`, and `cp_test_mode`
 |`dtp_jtag2axi_isolation_test` |`cg_j2a_isolation` `cp_length` and `cp_disturb`
-|`dtp_jtag2axi_clock_ratio_test` |`cg_j2a_idle` `cp_probe`
+|`dtp_jtag2axi_clock_ratio_test` |`cg_j2a_idle` `cp_probe`, `cg_j2a_ratio` `cp_ratio`
 |STAP / 3DCR scenarios |`cg_stap_3dcr`, `cg_stap_chain`, `cg_3dcr_hold`, `cg_dbg_disable_scan`
 |iJTAG scenarios |`cg_ijtag_sib`, `cg_dbg_disable_scan`, `cg_instruction_gate` SELECT_IJTAG bins
 |`dtp_scan_dbg_disable_matrix_test` |`DtpDbgDisableFcov` scan-side cells (8 fields); `cg_dbg_disable_scan`, `cg_instruction_gate` SELECT_IJTAG bins

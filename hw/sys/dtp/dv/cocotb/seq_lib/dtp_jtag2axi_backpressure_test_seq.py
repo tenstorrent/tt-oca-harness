@@ -22,9 +22,20 @@ from __future__ import annotations
 import math
 import random
 
+import cocotb
+from cocotb.triggers import ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
-from env.dtp_types import JTAG2AXI_TARGETS, DtpDmiOp, DtpDmiStatus, DtpDmReg, pack_sbcs, unpack_sbcs
+from env.dtp_types import (
+    DTP_DMI_SETTLE_TCK,
+    JTAG2AXI_TARGETS,
+    DtpDmiOp,
+    DtpDmiStatus,
+    DtpDmReg,
+    pack_sbcs,
+    unpack_sbcs,
+)
 from ocah_axi_vip import OcahAxiDelays
+from ocah_jtag_vip import OcahJtagState
 
 from .dtp_jtag2axi_base_test_seq import FAULT_STATUS_CHECK_ID, dtp_jtag2axi_base_test_seq
 
@@ -81,7 +92,7 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
     async def backpressure_case(self, target: str, rng: random.Random) -> None:
         """Every timing mode on every channel of ``target``, each channel but W in its own
         seeded order, with ``ROUNDS`` write-and-read rounds under each timing, then the busy
-        attempts."""
+        attempts, and in the first pass the sbcs races."""
         poll = await self.poll_cycles(target)
         since = self.open_request_count(target)
         schedule = {
@@ -100,7 +111,62 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
                 await self.write_and_read_round(target, rng, context=f"{ctx}.round{index}")
         self.clear_responder_timing(target)
         await self.busy_attempt_case(target, rng)
+        if self.loop_index == 0:
+            await self.sbcs_race_case(target, rng)
         self.check_one_transfer(target, since, context=f"{target}.backpressure")
+
+    async def sbcs_race_case(self, target: str, rng: random.Random) -> None:
+        """Two writes whose response is held through an sbcs read. The first is released on
+        the last clk_i rising edge before the PTAP leaves the read's Update-DR, so it completes
+        after the update and before the Debug Module reads sbcs, and the read may return
+        sbbusy 0. The second is released DTP_DMI_SETTLE_TCK TCK periods after the update, once
+        the Debug Module has answered, and the read returns sbbusy 1. Each write lands with its
+        data."""
+        tb_if = self.cfg.tb_if
+        size = self.target_cfg(target).data_size
+        wstrb = self.full_wstrb(size)
+        for early in (True, False):
+            ctx = f"{target}.sbcs_race.{'early' if early else 'late'}"
+            addr = self.random_target_addr(target, rng)
+            data = self.random_distinct_word(rng, target)
+            self.scoreboard_arm_strobes(target, wstrb, addr, context=ctx)
+            await self.sba_setup(target, addr, size, read=False, context=ctx)
+            held = tb_if.sample(f"{target}_b_held")
+            tb_if.hold_responses(target, b=True, r=False)
+            if size == 3:
+                await self.dmi_write(target, DtpDmReg.SBDATA1, data >> 32, context=f"{ctx}.sbdata1")
+            await self.dmi_write(
+                target, DtpDmReg.SBDATA0, data & 0xFFFF_FFFF, context=f"{ctx}.sbdata0"
+            )
+            await self.wait_response_held(target, read=False, above=held)
+            release = cocotb.start_soon(self.release_at_update(target, early=early))
+            await self.dmi_read(target, DtpDmReg.SBCS, context=f"{ctx}.sbcs")
+            await release
+            await self.expect_bus_request(
+                target, read=False, addr=addr, size=size, data=data, wstrb=wstrb, context=ctx
+            )
+            await self.wait_sba_idle(target, context=f"{ctx}.released")
+            self.check_target_word(target, addr, data, size=size, context=f"{ctx}.mem")
+
+    async def release_at_update(self, target: str, *, early: bool) -> None:
+        """Release ``target``'s response holds around the PTAP's next Update-DR: with
+        ``early``, on the last clk_i rising edge before it leaves Update-DR, two TCK periods
+        after it enters Exit1-DR; otherwise DTP_DMI_SETTLE_TCK TCK periods after it leaves."""
+        tb_if = self.cfg.tb_if
+        if early:
+            while True:
+                await RisingEdge(tb_if.jtag.tck)
+                await ReadOnly()
+                if tb_if.sample("jtag_ptap_state") == int(OcahJtagState.EXIT1_DR):
+                    break
+            leave_ns = get_sim_time("ns") + 2 * self.cfg.jtag_period_ns
+            await RisingEdge(tb_if.clk)
+            while get_sim_time("ns") + self.cfg.sys_clk_period_ns < leave_ns:
+                await RisingEdge(tb_if.clk)
+        else:
+            await self.wait_update_dr_exit()
+            await Timer(DTP_DMI_SETTLE_TCK * self.cfg.jtag_period_ns, "ns")
+        tb_if.hold_responses(target, b=False, r=False)
 
     async def busy_attempt_case(self, target: str, rng: random.Random) -> None:
         """A second access requested while one is open: under a held write, an sbdata0 write

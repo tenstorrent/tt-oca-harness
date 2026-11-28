@@ -75,22 +75,27 @@ class dtp_jtag2axi_sba_busy_test_seq extends dtp_jtag2axi_base_test_seq;
   // access is a read when its busy_kind_e value and the pass index differ in
   // parity, so every two passes hold each kind under both. A seeded cycle
   // through the kinds names the kind each case refuses second, so every kind
-  // is also refused once under sbbusyerror.
+  // is also refused once under sbbusyerror. The cases take the sbcs poll
+  // counts from BusyPollsMin to BusyPollsMax in turn from a seeded start, so
+  // each pass polls both above and below their middle.
   task busy_cases(dtp_j2a_target_t t);
-    busy_kind_e kinds[$];
+    localparam int unsigned Span = BusyPollsMax - BusyPollsMin + 1;
+    busy_kind_e  kinds[$];
+    int unsigned start = $urandom_range(Span - 1);
     for (int unsigned k = 0; k < NumKinds; k++) kinds.push_back(busy_kind_e'(k));
     kinds.shuffle();
     foreach (kinds[k]) begin
       bit is_read = 1'((int'(kinds[k]) + loop_index) % 2);
-      held_case(t, is_read, kinds[k], kinds[(k+1)%NumKinds]);
+      held_case(t, is_read, kinds[k], kinds[(k+1)%NumKinds], BusyPollsMin + (start + k) % Span);
     end
     port_access(t, 1'($urandom()), DtpJ2aSbaBusyCheckId, {t.name, ".next"});
   endtask
 
-  // A seeded read or write whose response is held while sbcs is polled and
-  // `first` and then `second` are refused; released, it completes with its
-  // data.
-  task held_case(dtp_j2a_target_t t, bit is_read, busy_kind_e first, busy_kind_e second);
+  // A seeded read or write whose response is held while sbcs is polled
+  // `polls` times and `first` and then `second` are refused; released, it
+  // completes with its data.
+  task held_case(dtp_j2a_target_t t, bit is_read, busy_kind_e first, busy_kind_e second,
+                 int unsigned polls);
     string              ctx = $sformatf("%s.%s.%s", t.name, pick(is_read, "read", "write"),
                                         kind_name(first));
     string              released_ctx = {ctx, ".released"};
@@ -135,7 +140,7 @@ class dtp_jtag2axi_sba_busy_test_seq extends dtp_jtag2axi_base_test_seq;
       dmi_write(t, DTP_DM_SBDATA0, data[31:0], {ctx, ".sbdata0"});
     end
     wait_response_held(t, is_read, held, reached);
-    poll_while_held(t, $urandom_range(BusyPollsMax, BusyPollsMin), {ctx, ".held"}, state.sbcs);
+    poll_while_held(t, polls, {ctx, ".held"}, state.sbcs);
     state.sbaddress = masked;
     read_sbaddress(t, {ctx, ".held"}, sbaddress);
     record_field(t, DtpJ2aSbaBusyCheckId, "held", 64'(reached), 64'd1, {ctx, ".held"});

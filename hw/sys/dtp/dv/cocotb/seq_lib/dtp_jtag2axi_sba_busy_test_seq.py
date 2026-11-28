@@ -81,13 +81,17 @@ class dtp_jtag2axi_sba_busy_test_seq(dtp_jtag2axi_base_test_seq):
         is a read when its ``BUSY_KINDS`` position and the pass index differ in parity, so
         every two passes hold each kind under both. A seeded cycle through the kinds names
         the kind each case refuses second, so every kind is also refused once under
-        sbbusyerror."""
+        sbbusyerror. The cases take the sbcs poll counts in ``BUSY_POLLS`` in turn from a
+        seeded start, so each pass polls both above and below its middle."""
         kinds = list(BUSY_KINDS)
         rng.shuffle(kinds)
+        low, high = BUSY_POLLS
+        start = rng.randrange(high - low + 1)
         for i, kind in enumerate(kinds):
             read = (list(BUSY_KINDS).index(kind) + self.loop_index) % 2 == 1
             second = kinds[(i + 1) % len(kinds)]
-            await self.held_case(target, rng, read=read, first=kind, second=second)
+            polls = low + (start + i) % (high - low + 1)
+            await self.held_case(target, rng, read=read, first=kind, second=second, polls=polls)
         await self.port_access(
             target,
             rng,
@@ -97,10 +101,18 @@ class dtp_jtag2axi_sba_busy_test_seq(dtp_jtag2axi_base_test_seq):
         )
 
     async def held_case(
-        self, target: str, rng: random.Random, *, read: bool, first: str, second: str
+        self,
+        target: str,
+        rng: random.Random,
+        *,
+        read: bool,
+        first: str,
+        second: str,
+        polls: int,
     ) -> None:
-        """A seeded read or write whose response is held while sbcs is polled and ``first``
-        and then ``second`` are refused; released, it completes with its data."""
+        """A seeded read or write whose response is held while sbcs is polled ``polls``
+        times and ``first`` and then ``second`` are refused; released, it completes with its
+        data."""
         cfg = self.target_cfg(target)
         tb_if = self.cfg.tb_if
         ctx = f"{target}.{'read' if read else 'write'}.{first}"
@@ -124,7 +136,7 @@ class dtp_jtag2axi_sba_busy_test_seq(dtp_jtag2axi_base_test_seq):
                 await self.dmi_write(target, DtpDmReg.SBDATA1, data >> 32, context=f"{ctx}.sbdata1")
             await self.dmi_write(target, DtpDmReg.SBDATA0, data & _WORD, context=f"{ctx}.sbdata0")
         reached = await self.wait_response_held(target, read=read, above=held)
-        sbcs = await self.poll_while_held(target, rng.randint(*BUSY_POLLS), context=f"{ctx}.held")
+        sbcs = await self.poll_while_held(target, polls, context=f"{ctx}.held")
         state = {"sbcs": sbcs, "sbaddress": self.masked_addr(target, addr)}
         sbaddress = await self.read_sbaddress(target, context=f"{ctx}.held")
         self.record_fields(
