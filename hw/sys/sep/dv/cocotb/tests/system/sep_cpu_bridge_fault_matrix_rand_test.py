@@ -29,8 +29,8 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
-  source ``i + 1``"; the rows of sources 41 at ``:225-231``, 42 at
-  ``:233-238`` and 43 at ``:240-251``); the other vector bits that move in
+  source ``i + 1``"; the rows of sources 41 at ``:237-243``, 42 at
+  ``:245-250`` and 43 at ``:252-264``); the other vector bits that move in
   the clock of each rise are logged as ``INFO-SRC<n>-COINCIDENT`` and not
   graded, because no sentence states which bits stay still then;
 * each ``PERIPH_BUS_ERR_CLEAR`` bit clears only its own block; both clear
@@ -99,7 +99,7 @@ Checkers:
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
                   (``interrupts.adoc:22-23``; source rows ``:237-243``,
-                  ``:233-238``, ``:240-251``).
+                  ``:245-250``, ``:252-264``).
   INFO-SRC41-COINCIDENT, INFO-SRC42-COINCIDENT, INFO-SRC43-COINCIDENT
                   logged only: the number of rises of that bit at which
                   another vector bit differs from its value of the clock
@@ -133,7 +133,7 @@ Checkers:
                   write. These bits also drive dedicated PIC sources.";
                   ``hw/sys/sep/doc/interrupts.adoc:245-246`` source 42 "DMA
                   host-path integrity/bus fault";
-                  ``hw/sys/sep/doc/dma.adoc:135-136`` "Status completion and
+                  ``hw/sys/sep/doc/dma.adoc:133-134`` "Status completion and
                   error bits are write-one-to-clear". Control: the next cell
                   (``cell=host_only`` of CHK-DMA-CLR) writes 1 to
                   DMA_BUS_ERR_CLEAR and needs host_path_err = 0 and source 42

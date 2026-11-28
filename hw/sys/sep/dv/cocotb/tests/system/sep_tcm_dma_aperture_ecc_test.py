@@ -61,14 +61,14 @@ Checkers:
                  DCCM single 0b0010, DCCM double 0b0001
                  (``hw/sys/sep/doc/interrupts.adoc:426-428``: the ICCM and DCCM
                  single- and double-bit error signals are mirrored there, most
-                 significant first; the DMA-path errors of ``:401-403`` are in
+                 significant first; the DMA-path errors of ``:414-416`` are in
                  the same section). An X or Z sample of the nibble fails. The
                  core is held off, so no CPU access drives the lanes. Control:
                  CHK-TCM-SBE and CHK-TCM-DBE show the stored bits flipped.
   CHK-TCM-SUBWORD-WR a 1- or 2-byte DMA copy into one drawn word of each
                  memory ends with STATUS.error at 1, the BUS_ERROR bit of
                  ERROR_CODE set and ``host_path_err`` set
-                 (``hw/sys/sep/doc/dma.adoc:122-125``: ICCM and DCCM take only
+                 (``hw/sys/sep/doc/dma.adoc:120-123``: ICCM and DCCM take only
                  whole 32-bit words from the DMA, any other write ends in
                  BUS_ERROR and sets the host-path fault; ``:97-98``: error
                  reporting is the same for a copy; VeeR EL2 PRM at
@@ -85,14 +85,14 @@ Checkers:
                  "is cleared by writing the RW1C STATUS.error register",
                  ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/
                  dma.hjson:671-672``; the faults are "cleared through
-                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:70-72``), so
+                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:69-71``), so
                  a stale code or flag cannot pass the check.
   CHK-TCM-DMA-T2T one multi-word DMA copy ICCM -> DCCM and one DCCM -> ICCM
                  (4 to 16 words, 4-byte width, one chunk, 8-byte aligned)
                  end with DONE at 1, ERROR at 0 and ``host_path_err`` at 0, and
                  each destination word, read back by a DMA copy to an SRAM
                  staging word that holds its complement, equals its source
-                 word (``hw/sys/sep/doc/dma.adoc:62-63``: the TCM backdoor
+                 word (``hw/sys/sep/doc/dma.adoc:60-61``: the TCM backdoor
                  range is available to the DMA; ``:120-123``: whole 32-bit
                  words; ``hw/sys/sep/doc/cpu.adoc:46-47``). The source words
                  are written by single-word DMA copies from the SRAM. Controls
@@ -821,7 +821,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         pre_berr = await self._clear_bus_err()
         pre_ecode = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
         pre = (
-            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:70-72 src=0x{src:8x} "
+            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:69-71 src=0x{src:8x} "
             f"dst=0x{dst:08x} bytes={nbytes} error_code=0x{pre_ecode:x} "
             f"dma_bus_err_status=0x{pre_berr:x} expect=0x0/0x0"
         )
@@ -853,7 +853,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             code & ~EC_BUS_ERROR & EC_MASK,
         )
         line = (
-            f"contract=hw/sys/sep/doc/dma.adoc:122-125 mem={mem} dir=write addr=0x{addr:8x} bytes={nbytes} "
+            f"contract=hw/sys/sep/doc/dma.adoc:120-123 mem={mem} dir=write addr=0x{addr:8x} bytes={nbytes} "
             f"error={st.error} bus_error={bus_error} bus_error_mask=0x{EC_BUS_ERROR:x} "
             f"host_path_err={hpe}"
         )
@@ -978,7 +978,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             close_graded_window(self.logger)
             hpe = int(bool(berr & DMA_HOST_PATH_BIT))
             line = (
-                f"contract=hw/sys/sep/doc/dma.adoc:62-63,122-125 dir={smem}->{dmem} "
+                f"contract=hw/sys/sep/doc/dma.adoc:60-61,120-123 dir={smem}->{dmem} "
                 f"src=0x{src:08x} dst=0x{dst:08x} words={n} done={st.done} error={st.error} "
                 f"error_code=0x{ecode:x} host_path_err={hpe} iccm_rose={int(rose['ICCM'])} "
                 f"dccm_rose={int(rose['DCCM'])} mismatches={len(bad)} first={bad[:2]}"

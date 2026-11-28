@@ -117,7 +117,7 @@ writes of the same shapes answer SLVERR. "A narrow read inside a register
 returns OKAY"; a partial write, "a byte strobe that misses a byte the register
 owns", gets a TL-UL error and "the faulting access also received SLVERR
 synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-400``;
-the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:442``). The word after the
+the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:450``). The word after the
 write and the other sub-word targets are logged (``INFO-REG-SUBWORD``). Control
 CTRL-REG-SUBWORD-SHAPE: the LSU (``s_axi``) read address handshake of each shape
 carries the byte address and AxSIZE 0 or 1, since a 32-bit read also answers
@@ -336,7 +336,7 @@ SUBWORD_TARGETS = (
 )
 # A narrow read inside a peripheral register answers OKAY and a partial write
 # answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-400;
-# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :442).
+# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :450).
 SUBWORD_GRADED = "wdt_wkup_thold_lo"
 # Sub-word targets whose unstrobed lanes are not graded: the word holds fields
 # that hardware writes, or the RDL properties do not state the access.

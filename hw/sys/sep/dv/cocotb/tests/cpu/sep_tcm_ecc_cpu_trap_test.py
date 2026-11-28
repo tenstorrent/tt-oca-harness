@@ -42,7 +42,7 @@ records, the trace events, the pulse counts and the field record:
                   independent of execution; ``hw/sys/sep/doc/interrupts.adoc:426-428``:
                   bit 367 pulses once per ICCM single-bit error). Each load of
                   the straight-line DCCM leg retires. A correctable store is not
-                  driven, so the store clause of ``:369`` is not graded.
+                  driven, so the store clause of ``:382`` is not graded.
 * CHK-TCM-SILENT  with mstatus.MIE set and mie clear (every enable, mie[30] and
                   mie.MEIE included) the errors count with no trap and no trace
                   interrupt event, also at a count at or above 2^t. Every silent

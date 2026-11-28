@@ -30,8 +30,8 @@ bit N - 1):
     the commands that EDN hands to CSRNG after the software instantiate are N
     generates, one reseed, then a generate.
   * EDN instantiate and the seed (``doc/programmer/src/sep-programming.adoc``
-    :466-468): "CSRNG cannot acknowledge that command until it has accepted a
-    complete ESRC seed", in the sequence of :457-462 (``AUTO_REQ_MODE`` true,
+    :474-476): "CSRNG cannot acknowledge that command until it has accepted a
+    complete ESRC seed", in the sequence of :465-470 (``AUTO_REQ_MODE`` true,
     ``CMD_STS`` reports success).
   * With both modes false EDN is in software port mode: ``CMD_REG_RDY`` and
     ``CMD_RDY`` are 1 before a command, ``CMD_ACK`` rises once CSRNG acknowledges

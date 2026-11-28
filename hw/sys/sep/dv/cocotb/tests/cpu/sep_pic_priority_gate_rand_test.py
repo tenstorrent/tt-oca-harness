@@ -131,7 +131,7 @@ live (``env/sep_fw_console``: graded window on ``M G`` / ``M C``) and grades:
                  the same as with the pin 0 before and after the window; with
                  the pin 0, ``mip.MSIP`` reads 0
                  (``hw/sys/sep/doc/interrupts.adoc:304-305``: the pin drives
-                 ``mip.MSIP``; ``:261``: the pin bypasses the PIC; RISC-V
+                 ``mip.MSIP``; ``:274``: the pin bypasses the PIC; RISC-V
                  privileged spec section 3.1.9: no trap with ``mie.MSIE`` 0).
 
 Open-value leg (logged, not graded): the priord flip leg arms a drawn source

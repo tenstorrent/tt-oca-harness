@@ -19,7 +19,7 @@ zero-size event sources 9 and 10 are logged when enabled and graded 0 when
 disabled. Single-chunk contract: STATUS.CHUNK_DONE is "Only raised for
 multi-chunk memory-to-memory transfers" (``secure_dma.rdl:329-330``); "Chunk
 completion applies to multi-chunk transfers without hardware handshake; it is
-not a per-trigger interrupt in handshake mode" (``dma.adoc:133-135``); "Since interrupts are implemented as status bits, they are cleared
+not a per-trigger interrupt in handshake mode" (``dma.adoc:131-133``); "Since interrupts are implemented as status bits, they are cleared
 by writing a '1' to the corresponding bit in the STATUS register" (OpenTitan
 DMA ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/programmers_guide.md:39``). So every STATUS read of the single-chunk copy
 gives CHUNK_DONE = 0, INTR_STATE.DMA_CHUNK_DONE reads 0 at the end of the trial
@@ -40,7 +40,7 @@ to SIZE_ERROR alone and INTR_STATE.DMA_ERROR, and assert PIC source 11. Each
 kind has one defect only, and the controller reports every detected error in
 ERROR_CODE (OpenTitan DMA ``programmers_guide.md:102-103``). The hash opcode of
 each hash kind is drawn from SHA-256, SHA-384 and SHA-512 ("inline hashing
-requires 4-byte transfers", ``hw/sys/sep/doc/dma.adoc:137``; opcodes 1, 2 and
+requires 4-byte transfers", ``hw/sys/sep/doc/dma.adoc:135``; opcodes 1, 2 and
 3, ``doc/programmer/src/sep-programming.adoc:772-773``). After a write of 1 to
 STATUS.ERROR, with no reset, ERROR and ERROR_CODE read 0 and a legal copy
 completes with the destination equal to the source. Control: the hash of the
@@ -62,7 +62,7 @@ STATUS.ERROR releases the interrupt: "Since interrupts are implemented as
 status bits, they are cleared by writing a '1' to the corresponding bit in the
 STATUS register" (OpenTitan DMA
 ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/programmers_guide.md:39``); "Status
-completion and error bits are write-one-to-clear" (``dma.adoc:135-136``).
+completion and error bits are write-one-to-clear" (``dma.adoc:133-134``).
 INTR_STATE is read once after that write: DMA_ERROR reads 0 and
 source 11 is low. Its control is INTR_STATE.DMA_ERROR = 1 and source 11 high
 just before the write.
@@ -97,30 +97,32 @@ reason other than the lock fails the control. These values are the pre-lock
 values of that context. After the lock write and after
 each attempt the leaf writes new BASE and LIMIT values and RANGE_VALID=0 and
 reads all four registers back. The RANGE_REGWEN read-back is logged, not
-graded (``INFO-DMA-LOCK-READBACK``); CHK-DMA-LOCK grades that the lock holds.
-The texts disagree on the value: the field is ``onwrite =
-wzc`` (``secure_dma.rdl:146``), a per-bit write-0-to-clear
-(``doc/trm/src/register-field-access.adoc:58,72-74``) that gives 0x0 for 0x9
-written over 0x6, while the field text says the register is "set to
-kMultiBitBool4False" (``secure_dma.rdl:149``, 0x9) and the programmer guide
-writes 0x9 to it (``doc/programmer/src/sep-programming.adoc:790-791``). After a
+graded (``OBS-DMA-LOCK-READBACK``: its golden is an open specification
+question); CHK-DMA-LOCK grades that the lock holds. The texts disagree on the
+value: the field is ``onwrite = wzc`` (``secure_dma.rdl:146``), a per-bit
+write-0-to-clear (``doc/trm/src/register-field-access.adoc:58,72-74``) that
+gives 0x0 for 0x9 written over 0x6, while the field text says "writing
+kMultiBitBool4False (0x9) reads back 0x9" (``secure_dma.rdl:150``). After a
 cold reset the leaf also writes a drawn value that is neither MuBi4 value to
 RANGE_REGWEN, reads it back and writes RANGE_BASE; the read-back and whether
-BASE took the write are logged (``INFO-DMA-REGWEN-NONMUBI``), because
-no TT text states the read-back of a non-MuBi4 write or whether such a value
-locks. Control, else CTRL-MISSING: RANGE_REGWEN reads 0x6 before the write and
+BASE took the write are logged (``OBS-DMA-REGWEN-NONMUBI``). The field text
+says "any value other than 0x6 locks the range" and that a write from the
+reset value stores the written value (``secure_dma.rdl:149-150``); ``wzc``
+leaves w & 0x6. Both texts lock the range for a value w with bits 1 and 2 not
+both set, and agree on the read-back w when w & 0x6 == w (0x0, 0x2, 0x4):
+CHK-DMA-REGWEN-NONMUBI grades those parts. The rest stays OBS. Control, else CTRL-MISSING: RANGE_REGWEN reads 0x6 before the write and
 BASE before the write differs from the value written. An outside-range copy runs
 first, from a cold reset: a copy (OPCODE 0, both ASID 0x7) whose source or destination region lies
 wholly outside BASE..LIMIT, with RANGE_VALID=1, ends with DONE=1, ERROR=0,
 ERROR_CODE.SRC_ADDR_ERROR=0 and DST_ADDR_ERROR=0, and the destination reads back
 equal to the source: "The range does not bound a copy between internal
-addresses." (``hw/sys/sep/doc/dma.adoc:110``). Its control is a zero fill
+addresses." (``hw/sys/sep/doc/dma.adoc:108``). Its control is a zero fill
 (OPCODE 4) from a cold reset with the same range and its destination at the
 same outside region, filled first with a non-zero word: "The fill writes only
 inside the enabled memory range, from ``ENABLED_MEMORY_RANGE_BASE`` to
 ``ENABLED_MEMORY_RANGE_LIMIT`` inclusive, whatever the address spaces. [...]
 The first write that would leave the range is not issued: the fill stops with
-``STATUS.ERROR`` and ``ERROR_CODE.DST_ADDR_ERROR``" (``hw/sys/sep/doc/dma.adoc:102-107``).
+``STATUS.ERROR`` and ``ERROR_CODE.DST_ADDR_ERROR``" (``hw/sys/sep/doc/dma.adoc:100-105``).
 The control reads ERROR=1, DST_ADDR_ERROR=1 and the outside region unchanged,
 so a DMA that ignores the range for every opcode fails the control. A second
 control reads BASE, LIMIT and RANGE_VALID of the copy trial back before GO.
@@ -143,7 +145,7 @@ CTRL-MISSING: the same copy with both ADDR_HI at 0 completes and the
 destination equals the source.
 
 Leg L5, tied-off address spaces: "Selecting the tied-off CTN or SYS address
-space does not complete." (``hw/sys/sep/doc/dma.adoc:74``); "the other address
+space does not complete." (``hw/sys/sep/doc/dma.adoc:72``); "the other address
 spaces are tied off and never complete" (``doc/programmer/src/sep-programming.adoc:750-751``).
 The ASID encodings are SOC_ADDR 0xa and SYS_ADDR 0x9 (ADDR_SPACE_ID enums,
 ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:253-259,272-278``).
@@ -162,7 +164,7 @@ is complete."
 ``abort`` bit [...] The STATUS indicates via the ``aborted`` bit that the DMA
 operation was aborted and the DMA stopped its operation."
 (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/programmers_guide.md:43-45``).
-The tied-off start does not complete (``hw/sys/sep/doc/dma.adoc:74``), so the
+The tied-off start does not complete (``hw/sys/sep/doc/dma.adoc:72``), so the
 ABORT hits an ongoing operation. Control: one STATUS read just before the
 ABORT shows BUSY=1, DONE=0 and ABORTED=0 ("DMA operation is active if this bit
 is set.", ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:617``),
@@ -270,7 +272,7 @@ Checkers:
                     destination equals the source, logged. DST_ADDR_LO "Source
                     and destination address must have the same alignment."
                     (``secure_dma.rdl:92``) states no unit for the alignment
-                    and no ERROR_CODE bit for it (``:333-372``).
+                    and no ERROR_CODE bit for it (``:335-374``).
                     Control, else CTRL-MISSING (CTRL-DMA-ALIGN-GO):
                     TRANSFER_WIDTH and DST_ADDR_LO read back as written before
                     the GO write, and after it a STATUS read shows DONE or
@@ -325,10 +327,11 @@ Checkers:
                     BASE and LIMIT read the values written before the lock
                     and RANGE_VALID reads 1. Source: "Used by firmware to lock
                     the DMA enabled memory range configuration registers from
-                    further modification. Once this register is set to
-                    kMultiBitBool4False, it can only be set to
-                    kMultiBitBool4True through a reset event."
-                    (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:338-339``),
+                    further modification. The range registers are writable
+                    only while this field reads kMultiBitBool4True (0x6), its
+                    reset value." and "the field cannot return to
+                    kMultiBitBool4True before a reset."
+                    (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:338-339``, ``:341``),
                     so no unlock attempt before a reset re-opens the range
                     registers. Every new value differs from the locked one, so
                     a write that lands changes the read-back. Control: before
@@ -336,14 +339,21 @@ Checkers:
                     value 0x6; after the size error and before the lock,
                     new BASE and LIMIT writes landed, RANGE_REGWEN read 0x6
                     and STATUS.ERROR read 1.
-  INFO-DMA-LOCK-READBACK per L3 lock write and unlock attempt, in both
+  OBS-DMA-LOCK-READBACK per L3 lock write and unlock attempt, in both
                     contexts: the RANGE_REGWEN read-back, logged with
                     ``chk=CHK-DMA-LOCK``, which grades the lock hold.
-  INFO-DMA-REGWEN-NONMUBI after a cold reset, the read-back of a first
+  OBS-DMA-REGWEN-NONMUBI after a cold reset, the read-back of a first
                     RANGE_REGWEN write of a drawn value that is neither 0x6
-                    nor 0x9 and whether a following BASE write lands, logged
-                   . Control: RANGE_REGWEN reads 0x6 before the write
-                    and BASE before the write differs from the value written.
+                    nor 0x9 and whether a following BASE write lands, logged.
+  CHK-DMA-REGWEN-NONMUBI for a drawn value with bits 1 and 2 not both set,
+                    the following BASE write does not land; for 0x0, 0x2
+                    and 0x4, RANGE_REGWEN reads back the written value.
+                    A draw of 0x7, 0xE or 0xF grades nothing and logs
+                    INFO-BLOCKED CHK-DMA-REGWEN-NONMUBI.
+                    Control: RANGE_REGWEN reads 0x6 before the write, a
+                    BASE write after the same cold reset and before it
+                    lands, and BASE before the later write differs from
+                    the value written.
   CHK-DMA-SIZE-EDGE one copy of a drawn size 2 bytes past a multiple of 4 at
                     width encoding 2, from a cold reset with the destination
                     and both guards filled with the sentinel byte (no source
@@ -1856,7 +1866,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             self._ctrl_missing(
                 "CTRL-DMA-RANGE-OUT", f"CHK-DMA-RANGE-OUT range read-back before GO: {line}"
             )
-        # dma.adoc:110: the range does not bound a copy between internal addresses.
+        # dma.adoc:108: the range does not bound a copy between internal addresses.
         if not (ended and st.done and not st.error and (src_err, dst_err, out_mism) == (0, 0, 0)):
             self._fail("CHK-DMA-RANGE-OUT", line)
         self._pass("CHK-DMA-RANGE-OUT", line)
@@ -1885,7 +1895,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             limit = await ops.rd(RANGE_LIMIT)
             valid = (await ops.rd(RANGE_VALID) & VALID_MASK) >> _VALID_LSB
             self.logger.info(
-                "INFO-DMA-LOCK-READBACK chk=CHK-DMA-LOCK seed=%d ctx=%s attempt=%s regwen=0x%x "
+                "OBS-DMA-LOCK-READBACK chk=CHK-DMA-LOCK seed=%d ctx=%s attempt=%s regwen=0x%x "
                 "written=0x%x",
                 c.seed,
                 ctx,
@@ -1900,8 +1910,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 f"write_resp={resp_rw}/{'/'.join(map(str, resps))} control_pre_lock_landed=1"
             )
             # The lock keeps the range registers "from further modification", and
-            # only a reset unlocks it (dma.hjson:338-341): no write after the lock
-            # lands, whatever the later RANGE_REGWEN writes are.
+            # only a reset unlocks it (dma.hjson:338-341, :341): no write after the
+            # lock lands, whatever the later RANGE_REGWEN writes are.
             if base != pre[0] or limit != pre[1] or valid != 1:
                 self._fail("CHK-DMA-LOCK", line)
             self._pass("CHK-DMA-LOCK", line)
@@ -1983,6 +1993,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         ops = self.ops
         await self._cold_reset()
         regwen_pre = (await ops.rd(RANGE_REGWEN) & REGWEN_MASK) >> _REGWEN_LSB
+        ub = c.lock_vals[1][0]
+        await self._wr_log(RANGE_BASE, ub)
+        base_open = await ops.rd(RANGE_BASE)
         resp_rw = await self._wr_log(RANGE_REGWEN, c.nonmubi << _REGWEN_LSB)
         regwen = (await ops.rd(RANGE_REGWEN) & REGWEN_MASK) >> _REGWEN_LSB
         base_pre = await ops.rd(RANGE_BASE)
@@ -1990,16 +2003,31 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         resp_b = await self._wr_log(RANGE_BASE, nb)
         base = await ops.rd(RANGE_BASE)
         line = (
-            f"regwen_before=0x{regwen_pre:x}/0x{REGWEN_TRUE:x} written=0x{c.nonmubi:x} "
+            f"regwen_before=0x{regwen_pre:x}/0x{REGWEN_TRUE:x} open_base=0x{base_open:08x}/0x{ub:08x} "
+            f"written=0x{c.nonmubi:x} "
             f"regwen=0x{regwen:x} write_resp={resp_rw} base_before=0x{base_pre:08x} "
             f"base_written=0x{nb:08x} base=0x{base:08x} base_resp={resp_b} "
             f"base_landed={int(base == nb)}"
         )
-        if regwen_pre != REGWEN_TRUE or base_pre == nb:
-            self._ctrl_missing(
-                "CTRL-DMA-REGWEN-NONMUBI", f"INFO-DMA-REGWEN-NONMUBI control: {line}"
+        if regwen_pre != REGWEN_TRUE or base_open != ub or base_pre == nb:
+            self._ctrl_missing("CTRL-DMA-REGWEN-NONMUBI", f"OBS-DMA-REGWEN-NONMUBI control: {line}")
+        # The field text (secure_dma.rdl:149-150) and onwrite = wzc (:146) agree that a
+        # value whose bits 1 and 2 are not both set locks the range: wzc leaves
+        # w & 0x6, which is not 0x6. They agree on the read-back only when w & 0x6 == w.
+        if c.nonmubi & REGWEN_TRUE != REGWEN_TRUE:
+            parts = "lock,readback" if c.nonmubi & REGWEN_TRUE == c.nonmubi else "lock"
+            if base == nb:
+                self._fail("CHK-DMA-REGWEN-NONMUBI", f"parts={parts} {line}")
+            if parts == "lock,readback" and regwen != c.nonmubi:
+                self._fail("CHK-DMA-REGWEN-NONMUBI", f"parts={parts} {line}")
+            self._pass("CHK-DMA-REGWEN-NONMUBI", f"parts={parts} {line}")
+        else:
+            self.logger.info(
+                "INFO-BLOCKED CHK-DMA-REGWEN-NONMUBI reason=disputed_value seed=%d written=0x%x",
+                c.seed,
+                c.nonmubi,
             )
-        self.logger.info("INFO-DMA-REGWEN-NONMUBI LOG seed=%d %s", c.seed, line)
+        self.logger.info("OBS-DMA-REGWEN-NONMUBI LOG seed=%d %s", c.seed, line)
 
     async def _size_edge(self) -> None:
         """A copy and a SHA-256 run of 4k+2 bytes at width encoding 2 (CHK-DMA-SIZE-EDGE, -HASH)."""
@@ -2187,7 +2215,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         st, tie_done_at, err_reads, window = await self._l5_copy(word)
         ecode = await ops.rd(ERROR_CODE)
-        # The tied-off start does not complete (dma.adoc:74), so the ABORT hits an
+        # The tied-off start does not complete (dma.adoc:72), so the ABORT hits an
         # ongoing operation and sets STATUS.ABORTED once complete
         # (dma.hjson:527-528; programmers_guide.md:43-45): graded in _leg_l5.
         # BUSY=1 just before the ABORT shows the start is active (dma.hjson:617).

@@ -249,7 +249,7 @@ Checkers:
                        (bit 17) and ``FATAL_ALERT_CAUSE.dmem_intg_violation`` (bit 1).
                        DMEM_INTG_VIOLATION "Data read from the data memory failed
                        the integrity checks." is fatal (ToO:266-268); ToO:371-373,
-                       :180-189, :311-314; ``registers.md`` :205, :246, :173;
+                       :183-192, :314-317; ``registers.md`` :205, :246, :173;
                        ``crypto.adoc`` :141.
   CHK-OTBN-RND-CLEAN   the ``RND`` run reads ``software_errs_fatal`` = 0 and
                        ``done`` = 0 before the ``CMD`` write, ends at IDLE (never

@@ -99,7 +99,7 @@ Checks (anchor):
                   ``architecture.adoc:404-406``, and program_done states that
                   the status of the program is in program_status,
                   ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:90``,
-                  ``efuse_interface_ctrl.adoc:50``); each KM eFuse write
+                  ``efuse_interface_ctrl.adoc:52``); each KM eFuse write
                   leaves on efuse_req_o in order, and each target shadow word
                   equals the model word (path readback, ``KM-BUS`` write
                   handshakes, ``efuse_read_cmd_req_valid_o``,
@@ -937,7 +937,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         also fails a control first. Its expected readback follows the field's
         SW-writable entry (``otp_fuse_controller.adoc:209,470-473``): the
         written word for a writable field, the staged word OR the written word
-        for a set-only field (``:261,274,279``). The control word comes from the
+        for a set-only field (``:262,274,279``). The control word comes from the
         write class of the write-locked word (set-only or writable, full or
         narrow) when the plan has one, and its write changes only used bits.
         The model is not updated: the next cold reset

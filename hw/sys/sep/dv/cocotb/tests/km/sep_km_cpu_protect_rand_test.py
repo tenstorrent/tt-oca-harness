@@ -735,7 +735,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         """CHK-SRC31-EXCL: at each rise of bit 30 every other bit keeps its value.
 
         interrupts.adoc:22-23 states bit i of the vector is PIC source i + 1, and
-        :33-34 that slots 1 to 43 are individually assigned; :169-171 assigns
+        :33-34 that slots 1 to 43 are individually assigned; :177-179 assigns
         source 31 (bit 30) to the Key Manager unrecoverable error. So no other
         bit moves at its rise. The six bits with an unstated idle level
         (pic_vector_watch) and source 33 (SRC31_SAME_CLOCK) are not compared. A
