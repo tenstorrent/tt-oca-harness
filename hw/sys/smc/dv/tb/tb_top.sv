@@ -6368,8 +6368,8 @@ module smc_dual_inst
 
     // The I3C DAT/DCT/RLT table memories live inside smc_ip_integration, so
     // each of u_dut and u_bfm carries its own set. The OCCP flow depends on
-    // that: the controller's ENTDAA writes its own DAT and the target's core
-    // reads a different one.
+    // that: the controller's ENTDAA or SETDASA writes its own DAT and the
+    // target's core reads a different one.
 
     smc_wrapper u_smc_wrapper (
         .powergood_i                (powergood_i),

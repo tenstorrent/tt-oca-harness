@@ -169,6 +169,7 @@ class SmcDualHarness:
         }
         self.efuse = SmcEfuseStimulus()
         self.fuse_i2c_ids: dict[int, int] = {}
+        self.published_i3c_addr = 0
         self.boot_i2c = False
         self.straps: dict[str, int] = {"dut": 0, "bfm": 0}
         self.chip_id = 0
@@ -367,7 +368,7 @@ class SmcDualHarness:
         # Cores are out of reset (scratch answers AXI) and boot_stall is up (seed not yet latched).
         if seed_firmware_rng:
             await self._seed_firmware_rng(csr, instance, SCRATCH_FW_SEED)
-            await self._publish_i2c_target_ids(csr, instance)
+            await self._publish_target_ids(csr, instance)
             await self._check_boot_interface_strap(csr, instance)
         # Values the firmware must find on its first instruction, written after the seed and
         # straps so that they override them.
@@ -511,8 +512,12 @@ class SmcDualHarness:
         )
         self.log.info("%s: firmware RNG seeded %#010x", instance, seed)
 
-    async def _publish_i2c_target_ids(self, csr: DualCsr, instance: str) -> None:
-        from smc_occp_dual_defs import SCRATCH_I2C_TARGET_IDS, occp_i2c_address
+    async def _publish_target_ids(self, csr: DualCsr, instance: str) -> None:
+        from smc_occp_dual_defs import (
+            SCRATCH_I3C_STATIC_ADDR_SHIFT,
+            SCRATCH_TARGET_IDS,
+            occp_i2c_address,
+        )
 
         # On the target this index is SCRATCH_JUMP_BASE, so writing addresses there collides.
         if instance != "bfm":
@@ -525,7 +530,9 @@ class SmcDualHarness:
             # Unprogrammed slots: the target's ROM falls back to the CHIP_ID-derived address.
             derived = occp_i2c_address(self.chip_id)
             packed = derived | (derived << 8)
-        await csr.write("I2C_TARGET_IDS", SCRATCH_I2C_TARGET_IDS, packed, length=8)
+        self.published_i3c_addr = self._i3c_address_to_publish()
+        packed |= self.published_i3c_addr << SCRATCH_I3C_STATIC_ADDR_SHIFT
+        await csr.write("TARGET_IDS", SCRATCH_TARGET_IDS, packed, length=8)
         self.log.info(
             "%s: OCCP I2C target addresses published %#06x (%s)",
             instance,
@@ -536,6 +543,27 @@ class SmcDualHarness:
                 else f"from CHIP_ID straps {self.chip_id:#x}, slots unprogrammed"
             ),
         )
+        self.log.info(
+            "%s: OCCP I3C static address published %#04x (%s)",
+            instance,
+            self.published_i3c_addr,
+            "0: the controller runs ENTDAA"
+            if not self.published_i3c_addr
+            else f"eFuse I3C slots hold {self.efuse.i3c_static_addr:#04x}",
+        )
+
+    def _i3c_address_to_publish(self) -> int:
+        addr = self.efuse.i3c_static_addr
+        wrong = cocotb.plusargs.get("occp_i3c_wrong_static_addr") is not None
+        if addr is None:
+            if wrong:
+                raise AssertionError(
+                    "+occp_i3c_wrong_static_addr needs +fuse_i3c_static_addr: it publishes the "
+                    "programmed address XOR 0x01"
+                )
+            return 0
+        # Bit 0 keeps the address inside the drawn range, so it is never a reserved one.
+        return addr ^ 0x01 if wrong else addr
 
     def assert_no_fault_latched(self, label: str) -> None:
         dut = self.dut
