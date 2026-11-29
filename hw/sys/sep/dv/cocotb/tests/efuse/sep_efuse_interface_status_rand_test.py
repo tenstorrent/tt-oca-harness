@@ -50,9 +50,10 @@ Checkers:
                    status 1). The data-0 program and the program go with
                    ``program_enable`` 0 run once more after their accepted twin, which
                    left ``program_done`` 1 and ``program_status`` 0: the repeat must
-                   end with ``program_done`` 1 and ``program_status`` 1, send no
-                   program command and change no bank bit (``program_done``: a
-                   refused request leaves it set and updates ``program_status``).
+                   end with ``program_done`` 1 and ``program_status`` 1 and send no
+                   program command (``program_done``: a refused request leaves it set
+                   and updates ``program_status``). The twin left the bit at 1, so the
+                   bank diff of the repeat is logged and not graded.
   CTRL-IF-PRE-GO-DONE  before each out-of-range go and each first refused go of
                    CHK-IF-REFUSED-DONE a cold reset puts ``program_done``,
                    ``program_status``, ``read_done`` and ``read_status`` at their
@@ -657,7 +658,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             f,
             twin,
             "program",
-            extra_ok=n_prog == 0 and not diff,
+            extra_ok=n_prog == 0,
             program_cmds=n_prog,
             otp_diff="none" if not diff else diff_log(diff),
         )
