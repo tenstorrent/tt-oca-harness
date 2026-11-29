@@ -8,12 +8,17 @@ the flag clears by write-one; such a request is not issued. A request that a loc
 blocks sets ``efuse_req_error`` and neither address-error flag. ``program_enable``
 keeps a read from reaching the bank. No bank bit changes from reset release until
 sense completes. A program with data 0 programs nothing and sets no flag. A program go
-with ``program_enable`` 0 sends no program command and programs nothing. A cold reset
-clears the three error flags with no clear write.
+with ``program_enable`` 0 sends no program command and programs nothing. Each refused
+request completes at once with done 1 and status 1, and a refused request made while
+done is 1 leaves done 1 and sets status. A cold reset clears the three error flags with
+no clear write.
 
 Sources: ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 (``EFUSE_INTERFACE_CTRL_STATUS``, ``EFUSE_PROGRAM_CTRL``, ``EFUSE_READ_CTRL``; field
-``efuse_data``: a program with data 0 is ignored); ``hw/ip/efuse/doc/architecture.adoc``
+``efuse_data``, ``efuse_program_go`` and ``efuse_read_go``: a refused request issues no
+command and completes at once with done 1 and status 1; ``program_done`` and
+``read_done``: cleared when the next go is accepted, left set by a refused request);
+``hw/ip/efuse/doc/architecture.adoc``
 (section Command-path ownership); ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (opening
 section: the command multiplexer gives automatic sensing priority until it completes;
 section Fuse Fields: 256 words of 32 bits, so 8192 bits); ``hw/ip/efuse/doc/interface.adoc``
@@ -32,15 +37,25 @@ busy bits must read 0.
 Checkers:
   CHK-IF-STATUS    the error flags and ``read_status`` of each refusal case, of the
                    data-0 program and of the program go with ``program_enable`` 0
-                   equal the case golden (the lock-blocked read grades the three
-                   error flags, not ``read_status``); each clear bit clears its flag
-                   only. Each out-of-range program also ends with ``program_done`` 1
+                   equal the case golden; each clear bit clears its flag only. Each out-of-range program also ends with ``program_done`` 1
                    and ``program_status`` 1, and each out-of-range read with
                    ``read_done`` 1 (``efuse_interface_ctrl.rdl``: an out-of-range
                    address is an error, done reports completion, status 1 is an
                    error).
-  CTRL-IF-PRE-GO-DONE  before each out-of-range go a cold reset puts
-                   ``program_done``, ``program_status`` and ``read_done`` at their
+  CHK-IF-REFUSED-DONE  each refused request (read go with ``read_enable`` 0,
+                   lock-blocked read, write-locked program, data-0 program, program
+                   go with ``program_enable`` 0) ends with done 1, status 1 and both
+                   busy bits 0 (``efuse_read_go``, ``efuse_program_go``,
+                   ``efuse_data``: the request completes at once with done 1 and
+                   status 1). The data-0 program and the program go with
+                   ``program_enable`` 0 run once more after their accepted twin, which
+                   left ``program_done`` 1 and ``program_status`` 0: the repeat must
+                   end with ``program_done`` 1 and ``program_status`` 1, send no
+                   program command and change no bank bit (``program_done``: a
+                   refused request leaves it set and updates ``program_status``).
+  CTRL-IF-PRE-GO-DONE  before each out-of-range go and each first refused go of
+                   CHK-IF-REFUSED-DONE a cold reset puts ``program_done``,
+                   ``program_status``, ``read_done`` and ``read_status`` at their
                    reset value 0 with no flag set, so the done and status of the go
                    are its own.
   CTRL-IF-GO-LANDED  after each refused go (pre-sense, each JTAG pre-sense leg, both
@@ -49,7 +64,7 @@ Checkers:
                    not land fails.
   CHK-IF-CMD       the data-0 program leaves the bank unchanged; the program of a 0 bit
                    of the write-locked field leaves the bank unchanged
-                   (``efuse_program_go``: ignored when the lock bit is set;
+                   (``efuse_program_go``: a request on a locked bit is refused;
                    ``hw/sys/sep/doc/otp_fuse_controller.adoc``: a write-lock blocks
                    fuse programming); no read command at
                    ``efuse_shim_command_req_o`` for the lock-blocked read (go to end of
@@ -79,8 +94,10 @@ Checkers:
                    to the end of W: busy is 1 in exactly one run of one or more
                    clocks, done is 0 on every clock strictly inside that run, and done
                    is 1 on the first clock after it (``read_busy``: the read is in
-                   progress; ``read_done``: the read has completed). The first and
-                   last busy clock are not graded for done.
+                   progress; ``read_done``: the read has completed, cleared when the
+                   next ``efuse_read_go`` is accepted). Done is 1 before each twin go,
+                   from the case frame read or a refused read. The first and last busy
+                   clock are not graded for done.
   CTRL-IF-RESET-FLAGS-SET  after the case loop, an out-of-range program, an
                    out-of-range read and a write-locked program set
                    ``efuse_program_addr_error``, ``efuse_read_addr_error`` and
@@ -130,16 +147,12 @@ to the pass label (``set_ef_hold_pass``) after every check of the step passed. A
 event outside a graded step is dropped.
 
 Log-only: the flags of the pre-sense and both-enables cases
-(``OBS-IF-STATUS-FLAGS``), ``read_status`` (``OBS-IF-LOCK-READ-STATUS``) and the data of
-the lock-blocked read, the status flags, ``program_done``, ``program_status``
+(``OBS-IF-STATUS-FLAGS``), the data of the lock-blocked read, the status flags, ``program_done``, ``program_status``
 and bank diff of the in-range program after the out-of-range programs
 (``INFO-IF-OOR-PROG-TWIN``), and, after the lock-program case, a read held by
 ``program_enable`` with ``program_enable`` cleared first: the READ commands at
 ``efuse_shim_command_req_o`` while held and after the clear, ``read_done`` and the
-flags (``INFO-IF-ENABLE-CLEAR-ORDER``); ``program_done``, ``program_status``, busy
-and the ``EFUSE_PROGRAM_CTRL`` value before the go of the program go with
-``program_enable`` 0 (``OBS-IF-PROG-NO-ENABLE``) and of the data-0 program
-(``OBS-IF-DATA0-DONE``); ``read_done`` on the first and last busy clock of each
+flags (``INFO-IF-ENABLE-CLEAR-ORDER``); ``read_done`` on the first and last busy clock of each
 accepted read twin and the clocks with busy and done both 1
 (``INFO-IF-READ-DONE-CLEAR``). The both-enables case clears
 ``read_enable`` before ``program_enable``, so the held read there cannot reach
@@ -272,6 +285,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         "CHK-IF-PRESENSE-JTAG",
         "CHK-IF-READ-LIFE",
         "CHK-IF-RESET-FLAGS",
+        "CHK-IF-REFUSED-DONE",
     )
 
     # -- grading and the owner window ----------------------------------------
@@ -556,8 +570,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     async def _pre_go_done(self, case: str, addr: int) -> dict[str, int]:
         """Cold reset after the case frame; CTRL-IF-PRE-GO-DONE on the reset values.
 
-        ``program_done``, ``program_status`` and ``read_done`` reset to 0
-        (``efuse_interface_ctrl.rdl``), so a done or status of 1 after the next go is
+        ``program_done``, ``program_status``, ``read_done`` and ``read_status`` reset to
+        0 (``efuse_interface_ctrl.rdl``), so a done or status of 1 after the next go is
         that go's own.
         """
         await self._cold_reset()
@@ -602,6 +616,50 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             cleared=cleared,
             busy=f"{f['rd_busy']}{f['pg_busy']}",
             **extra,
+        )
+
+    def _refused_done(
+        self,
+        case: str,
+        addr: int,
+        f: dict[str, int],
+        pre: dict[str, int],
+        kind: str,
+        *,
+        extra_ok: bool = True,
+        **extra: Any,
+    ) -> bool:
+        """CHK-IF-REFUSED-DONE: a refused ``kind`` go ends with done 1, status 1, idle."""
+        done, status = ("pg_done", "pg_status") if kind == "program" else ("rd_done", "rs")
+        return self._grade(
+            "IF-REFUSED-DONE",
+            f[done] == 1 and f[status] == 1 and self._idle(f) and extra_ok,
+            case=case,
+            kind=kind,
+            addr=addr,
+            before=f"{pre[done]}{pre[status]}",
+            done=f[done],
+            status=f[status],
+            busy=f"{f['rd_busy']}{f['pg_busy']}",
+            **extra,
+        )
+
+    async def _refused_again(self, case: str, bit: int, twin: dict[str, int], **go: int) -> bool:
+        """Repeat a refused program go after its accepted twin left done 1 and status 0."""
+        snap = self.bank.read()
+        mark = self.cmds.mark()
+        f = await self._run_program(bit, **go)
+        diff = self.bank.diff_since(snap)
+        n_prog = len(self.cmds.programs_since(mark))
+        return self._refused_done(
+            f"{case}.after_done",
+            bit,
+            f,
+            twin,
+            "program",
+            extra_ok=n_prog == 0 and not diff,
+            program_cmds=n_prog,
+            otp_diff="none" if not diff else diff_log(diff),
         )
 
     # -- cases --------------------------------------------------------------
@@ -971,9 +1029,11 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """Step 8: read go with read_enable 0 sets read_status only."""
         bit = self.reads["read_go_no_enable"]["addr"]
         await self._frame("read_go_no_enable")
+        pre = await self._pre_go_done("read_go_no_enable", bit)
         tag = self._step()
         f = await self._run_read(bit, enable=0)
         ok = self._status("read_go_no_enable", bit, f, "0b1000", "na", True)
+        ok = self._refused_done("read_go_no_enable", bit, f, pre, "read") and ok
         await self._pass(tag, ok)
         tag = self._step()
         _n, ok = await self._accepted_read("read_go_no_enable", bit)
@@ -1070,9 +1130,11 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """Step 11: program on the write-locked field, then the unlocked twin."""
         bit = self.lock_prog["addr"]
         snap = await self._frame("lock_program")
+        pre = await self._pre_go_done("lock_program", bit)
         tag = self._step()
         pre_bit = (snap[bit >> 5] >> (bit & 31)) & 1
         f = await self._run_program(bit)
+        ok_done = self._refused_done("lock_program", bit, f, pre, "program")
         diff = self.bank.diff_since(snap)
         ok_cmd = self._grade(
             "IF-CMD",
@@ -1085,7 +1147,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         fc = await self._clear(_M_CLR_RE)
         ok_clear = self._s4(fc) == "0b0000"
         ok = self._status("lock_program", bit, f, "0b0001", int(ok_clear), ok_clear)
-        await self._pass(tag, ok and ok_cmd)
+        await self._pass(tag, ok and ok_cmd and ok_done)
         twin = self.progs["lock_twin"]["addr"]
         tag = self._step()
         snap = self.bank.read()
@@ -1130,26 +1192,23 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """Step 12: read on the read-locked field, then the unlocked twin."""
         bit = self.lock_read["addr"]
         await self._frame("lock_read")
+        pre = await self._pre_go_done("lock_read", bit)
         tag = self._step()
         mark = self.cmds.mark()
         f = await self._run_read(bit)
         n_reads = len(self.cmds.reads_since(mark))
-        # In range and blocked by the read lock: efuse_req_error only of the three
-        # status flags. read_status is not stated for this case (logged), and the
-        # clear of efuse_req_error must keep it.
+        ok_done = self._refused_done("lock_read", bit, f, pre, "read")
+        # The clear of efuse_req_error must keep read_status.
         fc = await self._clear(_M_CLR_RE)
         ok_clear = fc["re"] == 0 and fc["rs"] == f["rs"] and fc["rae"] == 0 and fc["pae"] == 0
-        self.chk.obs("IF-LOCK-READ-STATUS", addr=bit, read_status=f["rs"], graded=0)
-        ok_st = self._grade(
-            "IF-STATUS",
-            f["re"] == 1 and f["rae"] == 0 and f["pae"] == 0 and self._idle(f) and ok_clear,
-            case="lock_read",
-            addr=bit,
-            status=self._s4(f),
-            exp="0bx001",
-            cleared=int(ok_clear),
+        ok_st = self._status(
+            "lock_read",
+            bit,
+            f,
+            "0b1001",
+            int(ok_clear),
+            ok_clear,
             status_after_clear=self._s4(fc),
-            busy=f"{f['rd_busy']}{f['pg_busy']}",
         )
         twin = self.reads["lock_read_twin"]["addr"]
         ctl, ok_twin = await self._accepted_read("lock_read", twin)
@@ -1162,7 +1221,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             addr=bit,
             twin_addr=twin,
         )
-        await self._pass(tag, ok_st and ok_twin and ok_cmd)
+        await self._pass(tag, ok_st and ok_twin and ok_cmd and ok_done)
 
     async def _case_both_enables(self) -> None:
         """Step 13: read go with program_enable set; no read command until the cold reset."""
@@ -1219,7 +1278,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """Step 14: program with data 0 changes no bank bit; then the data-1 twin."""
         bit = self.progs["data0"]["addr"]
         snap = await self._frame("data0")
-        pg_before = await self._rd(PROGRAM_CTRL_ADDR)
+        pre = await self._pre_go_done("data0", bit)
         tag = self._step()
         go = program_ctrl_word(data=0)
         f = await self._run_program(bit, data=0)
@@ -1228,15 +1287,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             "data0", "EFUSE_PROGRAM_ADDR", program_addr_word(bit), await self._rd(PROGRAM_ADDR_ADDR)
         )
         diff = self.bank.diff_since(snap)
-        self.chk.obs(
-            "IF-DATA0-DONE",
-            addr=bit,
-            pg_before=f"0x{pg_before:08x}",
-            pg_done=f["pg_done"],
-            pg_status=f["pg_status"],
-            pg_busy=f["pg_busy"],
-            graded=0,
-        )
+        ok_done = self._refused_done("data0", bit, f, pre, "program")
         ok_st = self._status("data0", bit, f, "0b0000", "na", True)
         ok = self._grade(
             "IF-CMD",
@@ -1246,11 +1297,13 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             addr=bit,
             busy=f"{f['rd_busy']}{f['pg_busy']}",
         )
-        await self._pass(tag, ok and ok_st and landed)
+        await self._pass(tag, ok and ok_st and landed and ok_done)
         tag = self._step()
         snap = self.bank.read()
         f = await self._run_program(bit, data=1)
         ok = self._twin_program("data0", f, self.bank.diff_since(snap), bit)
+        if ok:
+            ok = await self._refused_again("data0", bit, f, data=0)
         await self._pass(tag, ok)
 
     async def _case_prog_go_no_enable(self) -> None:
@@ -1261,7 +1314,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """
         bit = self.progs["prog_go_no_enable"]["addr"]
         snap = await self._frame("prog_go_no_enable")
-        pg_before = await self._rd(PROGRAM_CTRL_ADDR)
+        pre = await self._pre_go_done("prog_go_no_enable", bit)
         tag = self._step()
         go = program_ctrl_word(data=1, enable=0)
         mark = self.cmds.mark()
@@ -1271,17 +1324,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         )
         diff = self.bank.diff_since(snap)
         n_prog = len(self.cmds.programs_since(mark))
-        self.chk.obs(
-            "IF-PROG-NO-ENABLE",
-            addr=bit,
-            pg_before=f"0x{pg_before:08x}",
-            pg_done=f["pg_done"],
-            pg_status=f["pg_status"],
-            pg_busy=f["pg_busy"],
-            flags=self._s4(f),
-            program_cmds=n_prog,
-            graded=0,
-        )
+        ok_done = self._refused_done("prog_go_no_enable", bit, f, pre, "program")
         ok_st = self._status("prog_go_no_enable", bit, f, "0b0000", "na", True)
         ok = self._grade(
             "IF-CMD",
@@ -1292,11 +1335,13 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             addr=bit,
             pg_busy=f["pg_busy"],
         )
-        await self._pass(tag, ok and ok_st and landed)
+        await self._pass(tag, ok and ok_st and landed and ok_done)
         tag = self._step()
         snap = self.bank.read()
         f = await self._run_program(bit)
         ok = self._twin_program("prog_go_no_enable", f, self.bank.diff_since(snap), bit)
+        if ok:
+            ok = await self._refused_again("prog_go_no_enable", bit, f, enable=0)
         await self._pass(tag, ok)
 
     async def _reset_flags(self) -> None:
