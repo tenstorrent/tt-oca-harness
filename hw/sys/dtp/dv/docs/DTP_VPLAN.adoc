@@ -1836,7 +1836,7 @@ c. Read `sbdata0` and compare it with the first word written (`CHK-AXI-RDATA`).
 *Test Coverage*:
 
 * All three bridges in a seeded order, each through its DTMCS and DMI TDRs and its manager port, with the seven cases below in a seeded order on each
-* DTMCS `dmistat` at 0 and 3, `dmireset` at status 0 and 3, and `dmihardreset`
+* DTMCS `dmistat` at 0 and 3, `dmireset` at status 0 and 3, and `dmihardreset`, with each bit a DTMCS write ignores written as 0 and as 1
 * DMI ops 0 to 3 at status 0, and each op at status 3
 * Status 3 from each of its causes: a capture during a read, an update while a write is in progress, and a Debug Module busy answer
 * A read the Debug Module refuses, and a read left in progress while TCK is stopped in Run-Test/Idle
@@ -1853,7 +1853,7 @@ with 64 TCK cycles in Run-Test/Idle and the status at 0.
 [arabic]
 . Run the geometry gate as in 2.1, clear every debug disable, and reset the TAP.
 . For each bridge in a seeded order, set `dmcontrol.dmactive`, write `sbcs` with `sbaccess` at the bridge's data width, and run the seven cases in a seeded order:
-a. DTMCS: a `dmireset` scan captures `dmistat` 0. A write of `dmcontrol` chained into a scan that shifts no bit leaves status 3. A `dmihardreset` scan captures `dmistat` 3, a `dmireset` scan captures 3 and clears it, and the next DTMCS scan captures 0. A no-operation scan then captures the address and data of the `dmcontrol` write.
+a. DTMCS: a `dmireset` scan captures `dmistat` 0. A write of `dmcontrol` chained into a scan that shifts no bit leaves status 3. A `dmihardreset` scan captures `dmistat` 3, a `dmireset` scan captures 3 and clears it, and the next DTMCS scan captures 0. The four DTMCS scans set the bits a DTMCS write ignores, [31:18] and [15:0], to a seeded value and its complement in turn. A no-operation scan then captures the address and data of the `dmcontrol` write.
 b. Operations: with status 0, a no-operation scan and an op 3 scan each load their seeded address and data, which the next scan captures. A write of a seeded `sbaddress0` value, a read of `sbaddress0`, and a no-operation scan return it.
 c. Capture during a read: after a write of a seeded `sbaddress0` value, a read of `sbaddress0` chained into a write scan captures status 3 with the read's own address and data, and the write is ignored. After Run-Test/Idle, an op 3 scan captures status 3 with the `sbaddress0` value and clears it, a no-operation scan captures status 0 with the same value, and a read of `sbaddress0` shows it unchanged.
 d. Update during a write: a write of a seeded `sbaddress0` value chained into a scan that shifts no bit updates a no-operation while the write is in progress, which sets status 3. A later `sbdata0` write captures status 3 and is ignored with no bus access. A `dmireset` scan clears the status, and a read of `sbaddress0` returns the value of the first write.
