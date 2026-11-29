@@ -1174,8 +1174,10 @@ DFT ports at their functional values, the boundary-scan chain looped back,
 and every other input free, the extended STAP host scan-in and the resets
 included. The DFT ports reach no listed point other than their own toggles,
 which `dtp_jtag2axi_reset_test` covers and the list leaves out: `scan_rst_ni`
-reaches only the JTAG2AXI bridges, which hold no entry, and `test_en_i` also
-the `testmode_i` of the CSR crossbar's FIFOs, which no logic reads. The analysis starts from the merged database of the
+reaches only the reset multiplexers of the JTAG2AXI bridges, where the list
+holds only a row that no input combination reaches, and `test_en_i` also the
+`testmode_i` of the bridges' and the CSR crossbar's FIFOs, which no logic
+reads. The analysis starts from the merged database of the
 commercial-path `all` regression (<<dtp-fcov-evidence-paths>>), so it targets
 the points that regression left uncovered, and the list holds for the RTL
 that produced that database. No analysis in this repository writes the list:
@@ -1214,10 +1216,12 @@ coverage credits that evaluation, but no settled state of the design holds it.
 
 `cov/config/vcs/dtp_waivers.el` is the URG exclusion list of the points the
 bench reaches by no stimulus the DTP's interface contract allows. Each is a
-DTP input, a bench checker rule, an assertion, or a point the cross-trigger
-network's register map and crossbar flow control rule out, none of which the
-formal unreachability analysis proves, and the `ANNOTATION` before each entry
-states the fact that rules it out:
+DTP input, a bench checker rule, an assertion, a point the cross-trigger
+network's register map and crossbar flow control rule out, or a point of a
+JTAG2AXI bridge that its one access in flight and the AXI rules its
+subordinates keep rule out, none of which the formal unreachability analysis
+proves, and the `ANNOTATION` before each entry states the fact that rules it
+out:
 
 [cols=",",options="header",]
 |===
@@ -1231,6 +1235,17 @@ states the fact that rules it out:
 |`flush_valid` on the five CSR port spill registers |The spill register wrapper ties their flush input low
 |`full_write` of the decode-error subordinate's B FIFO |The demux presents it a W only while its own one-entry B FIFO is empty, and that FIFO stays full until the write's B
 |`ar_select_stable` of the crossbar demux |The demux presents an AR only while its one-entry R FIFO is empty, and a subordinate refuses an AR only while it owes a read its R, which keeps that FIFO full
+|`flush_valid` on the spill registers of the JTAG2AXI bridges' demuxes and of the SMC bridge's cut |The spill register wrapper ties their flush input low
+|`full_write` of the OTP bridges' demux FIFOs and of every bridge error subordinate's B FIFO, and the AW, W and AR stability rules of the OTP bridges' error subordinates and of the SMC bridge's demux |The bridge holds one access in flight, raising a request only while its one-entry response FIFO is empty, so none of these FIFOs fills and no subordinate refuses a request
+|`w_underflow` of the SMC bridge's demux and `full_write` of its error subordinate's W FIFO |The bridge raises a write's AW and W together, and the demux forwards the W in the AW's cycle, where the cut has room and the error subordinate's fall-through W FIFO takes it
+|`lock` and `lock_req` of the SMC bridge demux's B and R arbiters |The bridge holds BREADY and RREADY high while its access is outstanding, so neither arbiter sees a response refused
+|`cnt_underflow` of counter 1 in the SMC bridge demux's ID counters |The bridge issues every request with ID 0, and an AXI subordinate returns the request's ID
+|The B and R IDs inside the SMC bridge, its demux's ID hashes, and counter 1 of the demux's ID counters |The bridge issues every request with ID 0, and an AXI subordinate returns the request's ID
+|A response refused or meeting another inside the SMC bridge: the locks of its demux's B and R arbiters, the second slots of its cut's B and R spill registers, and the BREADY and RREADY these keep high |The bridge holds one access in flight and holds BREADY and RREADY high until its response, and an AXI subordinate answers each request once
+|Two requests or responses held at once in the bridges: the full state of the SMC bridge error subordinate's two-entry B FIFO, both slots of a request spill register with the readies they keep high, and counter 0 of the SMC bridge demux's ID counters above one |The bridge holds one access in flight
+|A request the SMC bridge's demux sees refused: its AW and AR locks and the second slots of its request spill registers, with the readies they keep high |The bridge holds one access in flight, so the demux forwards each request as it arrives and the cut or the error subordinate takes it
+|The SMC bridge demux's open-W counter, and its error subordinate's W FIFO holding an AW |The bridge raises a write's AW and W together, and the demux forwards the W in the AW's cycle
+|An R without `last` in the SMC bridge's demux |The bridge issues every read with ARLEN 0, and an AXI subordinate answers such a read with one beat
 |===
 
 The entries carry the checksums `urg -dump full_exclusions` reports for each
@@ -1303,6 +1318,7 @@ configuration change.
 |Internal cross-trigger lanes in point-to-point mode |The bench elaborates `XTRIG_INT_CT_MODE` = 0, so every internal CT runs pulse mode
 |Static parameter toggles |Compile-time constants; not meaningful runtime coverage
 |`prim_cdc_rand_delay` under every synchronizer primitive (`prim_flop_2sync`, `prim_sync3r` and their siblings) |Simulation-only CDC jitter model with no counterpart in a synthesized DTP; the VCS scope file removes the module from code coverage
+|Reachable code-coverage points of the vendored `tdr2axi` in each JTAG2AXI bridge |The `tdr2axi` IP bench closes them; the DTP report leaves them open, and the unreachability list holds only the `tdr2axi` points the DTP's bridge configuration fixes
 |DFT mode outside the JTAG2AXI bridge reset |`dtp_jtag2axi_reset_test` drives `test_en_i` and `scan_rst_ni` for the bridges' reset selection, and every other scenario holds them at their functional values; outside the bridges `test_en_i` reaches only the `testmode_i` of the CSR crossbar's FIFOs, which no logic reads, and scan behaviour is a scan-insertion level concern
 |Protocol-specific behavior without shared VIP support |Covered by OCAH-local DTP BFMs
 |===

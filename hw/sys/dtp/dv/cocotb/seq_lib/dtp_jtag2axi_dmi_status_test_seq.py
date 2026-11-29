@@ -33,6 +33,8 @@ from .dtp_jtag2axi_base_test_seq import (
 DATA_BUSY = 0xB051_B051
 # System cycles TCK stays stopped in Run-Test/Idle after a read's Update-DR.
 TCK_STOP_CYCLES = (200, 1000)
+# DTMCS bits a write ignores: [31:18] and [15:0].
+DTMCS_IGNORED = 0xFFFC_FFFF
 
 _OK = DtpDmiStatus.SUCCESS
 _BUSY = DtpDmiStatus.BUSY
@@ -94,9 +96,12 @@ class dtp_jtag2axi_dmi_status_test_seq(dtp_jtag2axi_base_test_seq):
     async def dtmcs_case(self, target: str, rng: random.Random) -> None:
         """DTMCS shows the sticky status in dmistat; dmihardreset leaves it and dmireset
         clears it, keeping the DMI address and data, and dmireset with status 0 changes
-        nothing."""
+        nothing. The writes set the bits DTMCS ignores to a seeded value and its complement
+        in turn."""
         ctx = f"{target}.dtmcs"
-        await self.dtmcs_scan(target, DTMCS_DMIRESET, status=_OK, context=f"{ctx}.clear")
+        ignored = rng.getrandbits(32) & DTMCS_IGNORED
+        complement = ~ignored & DTMCS_IGNORED
+        await self.dtmcs_scan(target, ignored | DTMCS_DMIRESET, status=_OK, context=f"{ctx}.clear")
         address, data = int(DtpDmReg.DMCONTROL), 0x1
         await self.select_dmi(target)
         await self.dmi_raw(
@@ -104,9 +109,13 @@ class dtp_jtag2axi_dmi_status_test_seq(dtp_jtag2axi_base_test_seq):
         )
         await self.dmi_zero_shift()
         await self.run_test_idle()
-        await self.dtmcs_scan(target, DTMCS_DMIHARDRESET, status=_BUSY, context=f"{ctx}.hard")
-        await self.dtmcs_scan(target, DTMCS_DMIRESET, status=_BUSY, context=f"{ctx}.dmireset")
-        await self.dtmcs_scan(target, 0, status=_OK, context=f"{ctx}.cleared")
+        await self.dtmcs_scan(
+            target, complement | DTMCS_DMIHARDRESET, status=_BUSY, context=f"{ctx}.hard"
+        )
+        await self.dtmcs_scan(
+            target, ignored | DTMCS_DMIRESET, status=_BUSY, context=f"{ctx}.dmireset"
+        )
+        await self.dtmcs_scan(target, complement, status=_OK, context=f"{ctx}.cleared")
         await self.select_dmi(target)
         await self.dmi_raw(
             target, 0, 0, DtpDmiOp.NOP, status=_OK, expect=(address, data), context=f"{ctx}.kept"

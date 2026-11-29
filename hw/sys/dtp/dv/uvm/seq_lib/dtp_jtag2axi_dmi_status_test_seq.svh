@@ -16,6 +16,8 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
   // System cycles TCK stays stopped in Run-Test/Idle after a read's Update-DR.
   localparam int unsigned TckStopMin = 200;
   localparam int unsigned TckStopMax = 1000;
+  // DTMCS bits a write ignores: [31:18] and [15:0].
+  localparam bit [31:0] DtmcsIgnored = 32'hFFFC_FFFF;
 
   protected string m_ledger;
 
@@ -75,17 +77,20 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
 
   // DTMCS shows the sticky status in dmistat; dmihardreset leaves it and
   // dmireset clears it, keeping the DMI address and data, and dmireset with
-  // status 0 changes nothing.
+  // status 0 changes nothing. The writes set the bits DTMCS ignores to a seeded
+  // value and its complement in turn.
   task dtmcs_case(dtp_j2a_target_t t);
-    string ctx = {t.name, ".dtmcs"};
-    dtmcs_scan(t, 32'(1) << DtpDtmcsDmiresetBit, DTP_DMI_SUCCESS, {ctx, ".clear"});
+    string     ctx = {t.name, ".dtmcs"};
+    bit [31:0] ignored = $urandom() & DtmcsIgnored;
+    bit [31:0] complement = ~ignored & DtmcsIgnored;
+    dtmcs_scan(t, ignored | (32'(1) << DtpDtmcsDmiresetBit), DTP_DMI_SUCCESS, {ctx, ".clear"});
     select_dmi(t);
     dmi_raw(t, DTP_DM_DMCONTROL, 32'h1, DTP_DMI_OP_WRITE, DTP_DMI_SUCCESS, {ctx, ".write"}, 1'b1);
     dmi_zero_shift();
     run_test_idle(DmiIdleTck);
-    dtmcs_scan(t, 32'(1) << DtpDtmcsDmihardresetBit, DTP_DMI_BUSY, {ctx, ".hard"});
-    dtmcs_scan(t, 32'(1) << DtpDtmcsDmiresetBit, DTP_DMI_BUSY, {ctx, ".dmireset"});
-    dtmcs_scan(t, '0, DTP_DMI_SUCCESS, {ctx, ".cleared"});
+    dtmcs_scan(t, complement | (32'(1) << DtpDtmcsDmihardresetBit), DTP_DMI_BUSY, {ctx, ".hard"});
+    dtmcs_scan(t, ignored | (32'(1) << DtpDtmcsDmiresetBit), DTP_DMI_BUSY, {ctx, ".dmireset"});
+    dtmcs_scan(t, complement, DTP_DMI_SUCCESS, {ctx, ".cleared"});
     select_dmi(t);
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".kept"}, 1'b0, 1'b1,
             DTP_DM_DMCONTROL, 32'h1);
