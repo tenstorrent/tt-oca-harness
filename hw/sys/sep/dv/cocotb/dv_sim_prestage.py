@@ -216,10 +216,11 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
         "lc_raw": 0x1,
         "fixed": dict(_SIP_SYS_DIS_PINS),
     },
+    # LOCKS: sip_uid_read_lock | sys_uid_write_lock.
     "sep_sec_dis_override_test": {
         "mode": "random",
         "lc_raw": 0x1,
-        "fixed": dict(_SIP_SYS_DIS_PINS),
+        "fixed": {**_SIP_SYS_DIS_PINS, "LOCKS": 0x4800_0000},
     },
     "sep_lcc_uvm_inbound_filter_gating_test": {
         "mode": "random",
