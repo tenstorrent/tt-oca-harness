@@ -1445,7 +1445,7 @@ clk_periph_i = 10 / 1.25 / 5 ns).
 |`smc_clk_ratio_rand_test` |3 |Seeded `clk_smc_i`, `clk_ref_i` and `clk_periph_i` periods
 inside the stated bounds leave the register traffic of the clock-cell family completing with its
 generated reset words and written patterns, with each measured period equal to the drawn one.
-|`smc_clock_gate_inflight_completes_test` |3 |A read handed to the I2C peripheral before `I2C_CG_EN` is set completes once with its own word, and the leg is idle after it.
+|`smc_clock_gate_inflight_completes_test` |3 |A read handed to the I2C peripheral as `I2C_CG_EN` is set completes once with its own word, and the leg is idle after it.
 |===
 
 ==== CPU
@@ -14375,7 +14375,8 @@ clearing the enable restores the window's reset word.
   `CLOCK_GATE_CONTROL` reads back the value written (`memmap.adoc`, Address Space Organization).
 * A SYS_IN read of the I2C window issued while the SEP_IN write that sets `i2c_cg_en` is in flight
   completes within the 50 us per-access guard with some response; the code is printed and not
-  compared, since no document fixes the outcome of an access that overlaps the enable write.
+  compared, since this leaf does not observe whether the peripheral took the read before the
+  enable landed; `smc_clock_gate_inflight_completes_test` grades that outcome.
 * `CLOCK_GATE_CONTROL` is read at the start, written back at the end and read again; its other
   fields, including `cg_hysteresis` (reset 0x1F, so the register resets to 0x1F00_0000), are left
   as found.
@@ -14446,8 +14447,8 @@ Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The poll count and elapsed cycles until each gated window answers SLVERR are
 measured and printed, not compared against a figure. The response code and data of the SYS_IN read
-that overlaps the enable write are printed and not compared, because no document fixes the outcome
-of an access that overlaps the enable write.
+that overlaps the enable write are printed and not compared, because this leaf does not observe
+whether the peripheral took the read before the enable landed.
 
 '''''
 
@@ -24270,8 +24271,8 @@ stay as the walked corners.
 *Source Module*: `smc_clock_gate_inflight_completes_test`
 
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`) for `CLOCK_GATE_CONTROL`, the
-I2C_CTRL window polls and the I2C0 `STATUS` read, and on JTAG AXI (`env.jtag_axi_agent`) for the
-I2C_CTRL read of each trial; bench probes `tb_top.tb_periph_cdc_arvalid`,
+I2C_CTRL window polls, and on JTAG AXI (`env.jtag_axi_agent`) for the I2C0 `STATUS` read of the
+arm leg and of each trial; bench probes `tb_top.tb_periph_cdc_arvalid`,
 `tb_top.tb_periph_cdc_arready` and `tb_top.tb_periph_cdc_rvalid` (the I2C leg on the peripheral
 side of the AXI-Lite CDC) and `tb_top.tb_i2c_cg_en`, sampled on `clk_periph_i`; `clk_smc_i` for
 the launch offsets.
@@ -24282,7 +24283,7 @@ the launch offsets.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: An I2C register read accepted by the peripheral before its clock-gate enable is set
+*Objective*: An I2C register read handed to the peripheral as its clock-gate enable is set
 completes once with its own word; a read not accepted there answers SLVERR with 0xBADCAB1E.
 
 *Test Coverage*:
@@ -24291,9 +24292,16 @@ completes once with its own word; a read not accepted there answers SLVERR with 
   handed to the peripheral finishes there, and the peripheral's clocks stop only once none is
   outstanding (`clk_rst.adoc` "Subsystem Controls and Clock Gating"): the JTAG read
   launch is swept from 64 cycles before to 64 cycles after the SEP_IN enable write in steps of 4
-  `clk_smc_i` cycles; a read with an AR handshake at the peripheral must answer OKAY with the reset
-  word, a read without one must answer SLVERR with 0xBADCAB1E, no read may time out, and after
-  every read the peripheral side of the leg must idle for 16 `clk_periph_i` rises within 512.
+  `clk_smc_i` cycles; a read with an AR handshake at the peripheral must answer OKAY with the
+  I2C0 `STATUS` reset word 0x0000033C after exactly one handshake, a read without one must answer
+  SLVERR with 0xBADCAB1E, no read may time out, and after every read the peripheral side of the
+  leg must idle for 16 `clk_periph_i` rises within 512.
+* The sweep hands a read to the peripheral with the enable set: for at least one accepted read
+  `tb_i2c_cg_en` is already sampled high on the `clk_periph_i` rise of its AR handshake at the
+  peripheral.
+* No response stays queued on the leg: after every trial, with the enable cleared, the I2C_CTRL
+  window reads its reset word 0x00000000, which differs from the I2C0 `STATUS` reset word of the
+  swept read.
 * Arm leg: with the gate open one read handshakes one AR at the peripheral, shows `rvalid` there,
   answers OKAY and leaves the leg idle; with the gate closed one read handshakes nothing and shows
   no `rvalid` there, answers SLVERR and leaves the leg idle.
@@ -24303,40 +24311,49 @@ completes once with its own word; a read not accepted there answers SLVERR with 
 [arabic]
 . Wait for `tb_fuse_sense_done`; read `CLOCK_GATE_CONTROL`, clear `I2C_CG_EN` if set, read
   I2C_CTRL expecting its reset word.
-. Arm: JTAG read of I2C_CTRL with the gate open, then set `I2C_CG_EN`, poll the window to SLVERR,
-  JTAG read with the gate closed, clear the enable and poll the window to its reset word.
+. Arm: JTAG read of I2C0 `STATUS` with the gate open, then set `I2C_CG_EN`, poll the window to
+  SLVERR, JTAG read with the gate closed, clear the enable and poll the window to its reset word.
 . For each offset from -64 to +64 in steps of 4: start the JTAG read and the SEP_IN
   `CLOCK_GATE_CONTROL` write so the read launches that many `clk_smc_i` cycles after the write
   (before it for negative offsets); wait for the read (bound 20000 ns); wait for the leg to idle;
-  if it does not, clear the enable, read I2C0 `STATUS` and fail with the levels seen and the
-  `STATUS` word; otherwise poll the window to SLVERR (bound 400 cycles), clear the enable and poll
+  if it does not, clear the enable, read I2C_CTRL and fail with the levels seen and the
+  word read; otherwise poll the window to SLVERR (bound 400 cycles), clear the enable and poll
   it to its reset word.
-. Restore `CLOCK_GATE_CONTROL`; require every trial to meet its rule and both outcomes to occur.
+. Restore `CLOCK_GATE_CONTROL`; require every trial to meet its rule, both outcomes to occur and
+  at least one accepted read to have had the enable already high at its AR handshake at the
+  peripheral.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CG-INFLIGHT-ARM` |With the gate open the JTAG read must answer OKAY with the reset word after
+|`CHK-CG-INFLIGHT-ARM` |With the gate open the JTAG read must answer OKAY with the I2C0 `STATUS`
+  reset word after
   exactly one AR handshake and at least one `rvalid` rise at the peripheral and the leg must idle;
   with the gate closed it must answer SLVERR with 0xBADCAB1E after no AR handshake and no `rvalid`
   there and the leg must idle.
-|`CHK-ACCEPTED-ACCESS-COMPLETES-ACROSS-GATE` |Every trial read must answer OKAY with the reset word
-  when the peripheral handshook its AR and SLVERR with 0xBADCAB1E when it did not, none may time
-  out, the leg must idle after each, and both outcomes must occur in the sweep; the first trial
+|`CHK-ACCEPTED-ACCESS-COMPLETES-ACROSS-GATE` |Every trial read must answer OKAY with the I2C0
+  `STATUS` reset word when the peripheral handshook its AR exactly once and SLVERR with 0xBADCAB1E
+  when it did not, none may time out, the leg must idle after each, both outcomes must occur in
+  the sweep, and for at least one accepted read `tb_i2c_cg_en` must already be sampled high on the
+  `clk_periph_i` rise of its AR handshake at the peripheral; the first trial
   after which the leg stays busy fails the run naming whether a completed read left `r_valid`
-  presented or a request is still pending, with the levels seen and the I2C0 `STATUS` word read
+  presented or a request is still pending, with the levels seen and the I2C_CTRL word read
   once the enable is cleared.
 |===
 
 *Pass Criteria*: `CHK-CG-INFLIGHT-ARM` and `CHK-ACCEPTED-ACCESS-COMPLETES-ACROSS-GATE` hold: every
 read the peripheral handshook answers OKAY with its reset word, every other read answers SLVERR with
-0xBADCAB1E, none times out, the leg idles after each, and both outcomes occur in the sweep.
+0xBADCAB1E, none times out, the leg idles after each, both outcomes occur in the sweep, and at
+least one accepted read has the enable already high at its AR handshake at the peripheral.
 Enrolled in: `all`, `hosted`, `clock`.
 
 *Scope limit*: The I2C leg only: it is the one with peripheral-side CDC probes. The UART, AVSBus,
-telemetry and I3C legs share the gating structure and are not swept.
+telemetry and I3C legs share the gating structure and are not swept. Reads only; a write in
+flight is not swept. The leaf observes the bus on the peripheral side of the CDC, not the gated
+clock: that the clock stops once the leg is idle, and the number of cycles from the enable write
+to the redirect, are not graded here.
 
 '''''
 
@@ -42167,7 +42184,8 @@ i3c_cg_en is set and decodes again once it is cleared.
 * In-flight accesses around the gate write: a back-to-back group of a set write, two I3C reads, a
   clear write and two I3C reads completes within 10 us with each member OKAY or SLVERR (printed); a
   read issued together with the set write is measured through a tolerant driver item and its
-  outcome, including no completion, is printed; the specification gives no rule for them.
+  outcome, including no completion, is printed; this leaf does not observe which of them the
+  peripheral took.
 
 *Test Procedure*:
 
@@ -42252,8 +42270,8 @@ end. Enrolled in: `all`, `hosted`.
 measured and printed without a compare, because the specification does not state it. The responses
 of the back-to-back group members are printed and not compared further, and the outcome of the read
 issued together with the set write and of the final tolerant read, including no completion, is
-printed without a compare, because the specification gives no rule for in-flight accesses around the
-gate write. The 5 us and 10 us bounds are bench choices; the specification states none.
+printed without a compare, because this leaf does not observe which of those accesses the
+peripheral took. The 5 us and 10 us bounds are bench choices; the specification states none.
 `CHK-TIMEOUT-PATHS` is a record of the bounded waits, not a compare.
 '''''
 
@@ -54417,8 +54435,8 @@ burst with the watchdog warm reset and asserts the drain reading under `expect_f
 |`smc_periph_cg_window_extent_test` requires the `SLVERR` response and logs the register words before the write and after the enable is cleared; `smc_i2c_clock_gate_response_test` logs `HOST_NACK_HANDLER_TIMEOUT[0]` and `I2C_CTRL[2]` after the gated write; `smc_i3c_clock_gate_window_test` logs DAT slot 15 word 0 of each instance after a gated write and the gate clear. None compares the word.
 |<<smc-vplan-area-clock,CLOCK>>
 |An access the peripheral has already accepted finishes when a clock gate sets, and an access issued while a core is held in reset answers `SLVERR`.
-|What happens to a SEP_IN access accepted before `CLOCK_GATE_CONTROL` sets the peripheral gate, and to a read of a cluster watchdog register while its core is held in level reset: `hw/sys/smc/doc/clk_rst.adoc` says software quiesces first, `hw/sys/smc/doc/memmap.adoc` says a gated window answers `SLVERR` so software does not stall, and `hw/sys/smc/doc/cpu.adoc` says the cluster boundary stays isolated with `SLVERR` while a core is in reset; none states the fate of the in-flight access. Source: `hw/sys/smc/doc/clk_rst.adoc` (Subsystem Controls and Clock Gating); `hw/sys/smc/doc/memmap.adoc` (Access Control and Security); `hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl` (`CLOCK_GATE_CONTROL`); `hw/sys/smc/doc/cpu.adoc` (CPU AXI Isolation).
-|`smc_i2c_clock_gate_response_test` and `smc_i3c_clock_gate_window_test` grade the gated and ungated responses, and `smc_i3c_clock_gate_window_test` logs the accesses in flight around the gate write; `smc_wdt_count_feed_test` grades the watchdog with the cores released and logs the accesses made while core 1 is held in level reset.
+|What happens to an access handed to a peripheral before `CLOCK_GATE_CONTROL` sets its gate, and to a read of a cluster watchdog register while its core is held in level reset: `hw/sys/smc/doc/clk_rst.adoc` states that an access already handed to the peripheral finishes there and its clocks stop only once none is outstanding, `hw/sys/smc/doc/memmap.adoc` says a gated window answers `SLVERR` so software does not stall, and `hw/sys/smc/doc/cpu.adoc` says the cluster boundary stays isolated with `SLVERR` while a core is in reset; none states the fate of an access in flight as a core enters reset. Source: `hw/sys/smc/doc/clk_rst.adoc` (Subsystem Controls and Clock Gating); `hw/sys/smc/doc/memmap.adoc` (Access Control and Security); `hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl` (`CLOCK_GATE_CONTROL`); `hw/sys/smc/doc/cpu.adoc` (CPU AXI Isolation).
+|`smc_clock_gate_inflight_completes_test` grades a read in flight on the I2C leg; a write in flight and the UART, I3C, AVSBus and telemetry legs are not swept. `smc_i2c_clock_gate_response_test` and `smc_i3c_clock_gate_window_test` grade the gated and ungated responses, and `smc_i3c_clock_gate_window_test` logs the accesses in flight around the gate write; `smc_wdt_count_feed_test` grades the watchdog with the cores released and logs the accesses made while core 1 is held in level reset.
 |<<smc-vplan-area-cpu,CPU>>
 |The self-isolate release comes four cycles after SRAM initialisation completes and the cores are out of reset.
 |Which clock edge starts the count of four. Source: `hw/sys/smc/doc/cpu.adoc` (CPU AXI Isolation, the self-isolate release on cold boot).
@@ -58650,8 +58668,9 @@ and the runner grades the recorded failure as PASS; an observed PASS grades
 `expected_fail_passed`, the signal to move the leaf into its feature testlist.
 Members: `smc_warm_domain_access_during_reset_test` (#3408),
 `smc_dfd_cla_clock_halt_release_test` (#3390),
-`smc_spm_write_cut_by_warm_reset_test` (#3510) and
-`smc_flr_hold_edge_requeue_test` (#3601).
+`smc_spm_write_cut_by_warm_reset_test` (#3510),
+`smc_flr_hold_edge_requeue_test` (#3601) and
+`smc_fabric_demux_bucket_limits_test` (#3619).
 `smc_efuse_read_timeout_status_test` is not a member: a read that hits
 `EFUSE_READ_REQ_TIMEOUT` completes with `EFUSE_READ_CTRL.READ_STATUS` set, so
 the leaf passes, proves `READ_STATUS` 0 -> 1 and runs from `efuse.toml` in
