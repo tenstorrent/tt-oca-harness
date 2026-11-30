@@ -174,8 +174,8 @@ its isolate_req_o bit. Cleared only by the cold reset; survives the cool reset.
 | Bits | Field | Access | Reset | Description
 | 31:0 | `isolate_req_pinen_reg` | RW | 0x0 a| Isolate request pin enable. Bit i lets the isolate request pin raise isolate_req_o[i].
 A cold reset clears this register to 0 only if the isolate request pin is low.
-If the pin is high, the register keeps its value through the cold reset. The
-cool reset does not clear it.
+If the isolate request pin is high, the register keeps its value through the
+cold reset. The cool reset does not clear it.
 |===
 
 [#reg-{regmap-instance}-reset_unit-ISOLATE_REQ_SMC_REG]

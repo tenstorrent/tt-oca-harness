@@ -229,8 +229,8 @@ typedef union {
 // reg - reset_unit::ISOLATE_REQ_PINEN_REG
 // Isolate request pin enable. Bit i lets the isolate request pin raise isolate_req_o[i].
 // A cold reset clears this register to 0 only if the isolate request pin is low.
-// If the pin is high, the register keeps its value through the cold reset. The
-// cool reset does not clear it.
+// If the isolate request pin is high, the register keeps its value through the
+// cold reset. The cool reset does not clear it.
 #define RESET_UNIT__ISOLATE_REQ_PINEN_REG__ISOLATE_REQ_PINEN_REG_bm 0xffffffff
 #define RESET_UNIT__ISOLATE_REQ_PINEN_REG__ISOLATE_REQ_PINEN_REG_bp 0
 #define RESET_UNIT__ISOLATE_REQ_PINEN_REG__ISOLATE_REQ_PINEN_REG_bw 32
@@ -239,8 +239,8 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Isolate request pin enable. Bit i lets the isolate request pin raise isolate_req_o[i].
         // A cold reset clears this register to 0 only if the isolate request pin is low.
-        // If the pin is high, the register keeps its value through the cold reset. The
-        // cool reset does not clear it.
+        // If the isolate request pin is high, the register keeps its value through the
+        // cold reset. The cool reset does not clear it.
         uint32_t isolate_req_pinen_reg :32;
     } f;
     uint32_t w;

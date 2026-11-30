@@ -135,8 +135,8 @@ addrmap reset_unit {
             hw = r;
             desc = "Isolate request pin enable. Bit i lets the isolate request pin raise isolate_req_o[i].
                     A cold reset clears this register to 0 only if the isolate request pin is low.
-                    If the pin is high, the register keeps its value through the cold reset. The
-                    cool reset does not clear it.";
+                    If the isolate request pin is high, the register keeps its value through the
+                    cold reset. The cool reset does not clear it.";
         } isolate_req_pinen_reg [31:0] = 0x0;
     };
 
