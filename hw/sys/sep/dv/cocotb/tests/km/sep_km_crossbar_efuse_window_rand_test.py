@@ -2249,7 +2249,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         for path in ("km", "host"):
             r = out[path]
             # program_status is graded in CHK-EFW-TM. In secure test mode a
-            # read start completes with an error (efuse architecture.adoc:404-405),
+            # read start completes with an error (hw/ip/efuse/doc/architecture.adoc:404-405),
             # but blocked commands return all-zero responses (:414-415), so
             # read_status is logged. efuse_req_error is stated for lock refusals
             # only (efuse_interface_ctrl.rdl:24), so it is logged too.

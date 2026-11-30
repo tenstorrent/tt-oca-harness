@@ -7,14 +7,14 @@ the token window (``0x1093_0500``) hold the described registers with their reset
 values and read-write behaviour. No access past the interface-control extent and no
 access in the reserved span at ``0x1093_0600`` changes ``EFUSE_INTERFACE_CTRL_STATUS``,
 ``EFUSE_PROGRAM_CTRL``, ``EFUSE_READ_CTRL``, ``EFUSE_PROGRAM_ADDR`` or
-``EFUSE_READ_ADDR``, or aliases a software-writable shadow word.
+``EFUSE_READ_ADDR``, or aliases an alias-target shadow word.
 
 Sources: ``hw/sys/sep/regs/gen/adoc/memory_map.adoc`` (rows eFuse Interface Control,
 eFuse Token Registers, Reserved); ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 (reset and access columns); ``hw/ip/efuse/regs/gen/adoc/efuse_mmr.adoc`` (token arrays,
 ``TOKEN_MATCH_FAULT``); ``hw/sys/sep/regs/gen/adoc/blocks/sep_lifecycle_ctrl.adoc``
-(``FEAT_CTRL``, access R); ``hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc``
-(registers with access RW); ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse
+(``FEAT_CTRL``, access R); ``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``
+(every shadow field ``sw = rw``); ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse
 Fields, row ``SYS_DIS``: set-only OR-merge; section Fuse Sensing and Boot Sequencing,
 the sense-completion indicator).
 
@@ -36,7 +36,7 @@ Checkers:
   CHK-FEAT-RO     ``FEAT_CTRL`` keeps its value after one 64-bit write of its
                   complement (``sep_lifecycle_ctrl.rdl``: ``FEAT_CTRL`` is ``sw = r``).
   CHK-WIN-DECODE  past-extent and reserved accesses change no graded register and no
-                  software-writable shadow word; the control write of a ``SYS_DIS``
+                  alias-target shadow word; the control write of a ``SYS_DIS``
                   word reads back all ones; the 256-word sweep matches the model.
   CHK-WIN-PRESENSE-RESET  after a cold reset that cut a shadow-map read with a live
                   response, the first OTP JTAG read of the same word answers SLVERR
