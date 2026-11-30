@@ -557,13 +557,13 @@ class SepUnmappedCfg:
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
         # The token span past the efuse_mmr extent, 0x1093_0574 to 0x1093_05FF,
         # answers DECERR with read data 0xBADCAB1E:
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc:64 (eFuse Token Registers
-        # row, Past Extent column) states it, and this generated map is the
-        # golden CHK-UNMAPPED-CODE grades. Its codes were assigned from the RTL.
-        # hw/sys/sep/doc/otp_fuse_controller.adoc:46-47 states SLVERR for an
-        # address of the APB span outside the register windows; the two
-        # documents differ on this span, so the leaf also logs each code of
-        # the span as OBS-EFUSE-TOKEN-PAST-CODE.
+        # hw/sys/sep/regs/include/sep_memory_map.rdl:52 (efuse_mmr past-extent
+        # response; the sibling efuse_interface_ctrl answers SLVERR at :49)
+        # states it, and CHK-UNMAPPED-CODE grades it.
+        # hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the
+        # end of the last register window", which can mean the last token
+        # register (0x1093_0573) or the aperture end (0x1093_05FF), so the
+        # leaf also logs each code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),

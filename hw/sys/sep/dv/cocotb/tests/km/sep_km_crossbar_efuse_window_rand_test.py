@@ -2248,8 +2248,9 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             out[path] = await self._tm_path_goes(path, tgt, out["trace"], out["aw"])
         for path in ("km", "host"):
             r = out[path]
-            # program_status is graded in CHK-EFW-TM. No text states that
-            # read_status carries the error of a blocked read, and
+            # program_status is graded in CHK-EFW-TM. A blocked read completes
+            # with read_status 1 (efuse_interface_ctrl.rdl:115), but whether
+            # "blocked" covers secure test mode is a reading, and
             # efuse_req_error is stated for lock refusals only, so these values
             # are logged.
             self.logger.info(
