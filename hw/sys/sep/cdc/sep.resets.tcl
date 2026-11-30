@@ -69,7 +69,8 @@ set_rdc_define_assertion_sequence -from_reset [cdc_rst {RST_NI}] -to_reset {SEP_
 set_rdc_define_assertion_sequence -from_reset {SEP_INTERMEDIATE_RESET_N} -to_reset {SEP_RESET_N}
 set_rdc_define_assertion_sequence -from_reset [cdc_rst {SEP_RESET_N WDT_RST_NI}] -to_reset {SEP_CPU_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {SEP_SW_RST_KM SEP_SW_RST_OTBN SEP_SW_RST_AES SEP_SW_RST_HMAC SEP_SW_RST_KMAC SEP_SW_RST_TRNG SEP_SW_RST_ABR}
-set_rdc_define_assertion_sequence -from_reset [cdc_rst {RST_NI WDT_RST_NI}] -to_reset {SEP_WDT_RESET_N}
+# WDT_RST_NI reaches SEP_WDT_RESET_N through a two-flop synchroniser, two cycles late.
+set_rdc_define_assertion_sequence -from_reset [cdc_rst {RST_NI}] -to_reset {SEP_WDT_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {SEP_WDT_RESET_N} -to_reset {RST_WDT_AON_CLK_N}
 # SEP_WDT_RESET_N asserts only from RST_NI or WDT_RST_NI, and each also asserts SEP_CPU_RESET_N.
 set_rdc_define_assertion_sequence -from_reset {SEP_WDT_RESET_N} -to_reset {SEP_CPU_RESET_N}
