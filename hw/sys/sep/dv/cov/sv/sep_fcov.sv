@@ -4492,7 +4492,7 @@ module sep_fcov (
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
   // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:127-128: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:139-141: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -4523,7 +4523,7 @@ module sep_fcov (
   // (sep_reset_n high, Key Manager override off) while an engine domain is out
   // of reset. It may fall only when the five Key Manager key paths and the
   // eFuse path (stages 8 to 13) report isolated
-  // (hw/sys/sep/doc/reset_controller.adoc:131, :142).
+  // (hw/sys/sep/doc/reset_controller.adoc:143, :154).
   logic kiso_km_rst_q;
   always_ff @(posedge clk_i) kiso_km_rst_q <= (ip_rst_n_i[0] !== 1'b0);
   wire kiso_km_fall = !in_reset && kiso_km_rst_q && (ip_rst_n_i[0] === 1'b0) &&
