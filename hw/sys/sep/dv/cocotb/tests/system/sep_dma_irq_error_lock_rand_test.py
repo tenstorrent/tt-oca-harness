@@ -249,7 +249,7 @@ Checkers:
                     AXI extension aperture outside the eFuse shim CSR window,
                     which "leaves SEP on the AXI extension port"
                     (``hw/sys/sep/doc/fabric.adoc:162-164``), tied to DECERR
-                    when unused (``hw/sys/sep/doc/port_table.adoc:125``): the
+                    when unused (``hw/sys/sep/doc/port_table.adoc:126``): the
                     end, STATUS, ERROR_CODE with BUS_ERROR and OPCODE_ERROR and
                     the AR and AW counts, logged. The controller checks the
                     configuration before a transfer and may report an error
