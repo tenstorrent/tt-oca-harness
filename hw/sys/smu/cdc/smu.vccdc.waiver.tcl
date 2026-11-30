@@ -61,6 +61,20 @@ waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
+# The DTP dbg_disable synchronizers reconverging at the STAP and SIB scan muxes, reported at
+# the SMU top because their source is the SEP dbg_disable flop. The DTP-level waivers
+# ocah_dtp_CDC_COHERENCY_RECONV_*_dbg_disable_scan_mux cover the same convergence but match
+# only when DTP is the container.
+waive_violation -add {SMU_CDC_COHERENCY_RECONV_SEQ_dtp_dbg_disable_scan_mux} \
+    -comment {Each sep_lifecycle_ctrl dbg_disable_q_n0_scan bit has its own two-flop TCK synchronizer in the DTP, so bits that change on one SMU clock edge can reach the STAP/SIB scan muxes a TCK cycle apart. The vector is built from three nested terms (case_1_dis implies case_2_dis implies case_3_dis), so a mix of old and new values enables nothing the larger of the two does not; the skew can only corrupt a scan shifting across the change. Same disposition as ocah_dtp_CDC_COHERENCY_RECONV_SEQ_dbg_disable_scan_mux.} \
+    -filter [apply_modprefix [apply_prefix {(((ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_sep_dbg.u_stap_sep_dbg/sib_client_scan_in") OR (ConvergencePoint =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_extra_staps.gen_extra_stap[*].u_stap_extra/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/ptap_stap_host_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/u_dft_nonsecure_sib/client_scan_out_o"))) AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { nboettcher } -timestamp { 01-12-2026 12:00:00 }
+
+waive_violation -add {SMU_CDC_COHERENCY_RECONV_COMB_dtp_dbg_disable_scan_mux} \
+    -comment {Same mechanism as SMU_CDC_COHERENCY_RECONV_SEQ_dtp_dbg_disable_scan_mux, reported combinationally at the I/O STAP scan-in mux.} \
+    -filter [apply_modprefix [apply_prefix {(ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_COMB } -user { nboettcher } -timestamp { 01-12-2026 12:00:00 }
+
 # External cross-trigger inputs (xtrig_ctp_*_din_i, ck_feedthru) are synchronized into
 # SMUCLK and reconverge at each port's four-phase handshake busy flag (busy_d) and at the
 # matrix source selectors (ct_src_comb).
