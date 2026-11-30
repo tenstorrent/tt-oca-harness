@@ -32,8 +32,6 @@ _smc_case 0 {jtag_reset_ctrl_i.ovrd*}
 _smc_case 0 {jtag_reset_ctrl_i.val*}
 _smc_case 0 {tdr_dbg_ctrl_clock_stop_en_i}
 
-_smc_case 1 {ext_boot_seq_done_i}
-
 rename _smc_case {}
 
 # GPIO rst_cold_ni: used only as a combinational mux select inside gpio.sv
