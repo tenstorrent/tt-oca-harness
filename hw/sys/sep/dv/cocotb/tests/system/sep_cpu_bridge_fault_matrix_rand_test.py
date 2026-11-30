@@ -178,7 +178,7 @@ the end of the run: after CHK-SRC41/42/43-RISE passes, the leaf sets the bit
 of its source in ``exo_pass`` (``env/sep_fcov_gate.set_exo_pass``), which
 samples the held rises of that source.
 
-``sep_ras_o`` (``hw/sys/sep/doc/port_table.adoc:130``, row ``sep_ras_o``, which indexes
+``sep_ras_o`` (``hw/sys/sep/doc/port_table.adoc:131``, row ``sep_ras_o``, which indexes
 ``periph_bus_err`` "by ``periph_bus_err_e``" and states "The ``sep_pkg::sep_ras_t`` field
 comments state how each one is held and cleared"; ``hw/sys/sep/rtl/sep_pkg.sv``,
 ``sep_ras_t`` and ``periph_bus_err_e``): ``dma_reg_bus_err`` is

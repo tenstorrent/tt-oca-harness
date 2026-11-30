@@ -181,7 +181,7 @@ if any failed:
   CHK-RAS-DMA_ALERT-SHAPE  every high run there is one clock.
   CHK-RAS-DMA_ALERT-MODE2  under the alert pair force ``di0``..``di1``, the
                            field rises and has no fall from the rise to the
-                           release mark ``di1`` (``port_table.adoc:130``: a
+                           release mark ``di1`` (``port_table.adoc:131``: a
                            level for as long as an alert pair fails its
                            integrity check). Control
                            ``CTRL-RAS-DMA_ALERT-MODE2``: the pair reads the
@@ -201,7 +201,7 @@ if any failed:
                               with a handshake (the union of the receiver
                               pulses ``crypto_alert_pulse_probe_o``), and its
                               high runs equal the runs of that union, in order
-                              (``port_table.adoc:130``: each alert handshake
+                              (``port_table.adoc:131``: each alert handshake
                               gives a one-cycle pulse; the delay is not
                               graded). Control
                               ``CTRL-RAS-CRYPTO_ALERT-PAIR``: each of the two
@@ -214,7 +214,7 @@ if any failed:
   ``aw<k>``..``ae<k>``; every high run there is one clock; exactly one rise
   there ("ALERT_TEST sends one").
 * CHK-RAS-ENTROPY_POOL_ERR-IDLE  the ``entropy_pool_err`` level is 0 with no X
-  on every clock that CHK-SRC39 grades (``port_table.adoc:130`` and the
+  on every clock that CHK-SRC39 grades (``port_table.adoc:131`` and the
   ``sep_ras_t`` field comment it delegates to: always 0; the level follows
   ``pool_error``).
 
@@ -251,7 +251,7 @@ adapter fault has its own held interval:
                    keeping the source high; ``interrupts.adoc``, source 33).
 * CHK-RAS-CRYPTO_ALERT-EDN-FAULT  ``sep_ras_o.crypto_alert`` reads 1 with no
                    X on every clock that CHK-PIC-CRYPTO-ALERT-HOLD grades
-                   (``port_table.adoc:130``: ``crypto_alert`` is held high
+                   (``port_table.adoc:131``: ``crypto_alert`` is held high
                    from a crypto or pool EDN adapter fault until reset). The
                    line also logs the field's high runs from the start write
                    and the high clocks of the adapter ``err_o``.
@@ -1717,7 +1717,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         if self.dinj_forced == 0 or self.dinj_lapse or (rise is not None and span < 2):
             raise AssertionError(f"CTRL-MISSING RAS-DMA_ALERT-MODE2: {ctrl}")
         self.logger.info("CTRL-RAS-DMA_ALERT-MODE2 LOG %s", ctrl)
-        # port_table.adoc:130: a level for as long as an alert pair fails its
+        # port_table.adoc:131: a level for as long as an alert pair fails its
         # integrity check. The rise delay is not stated and is only logged.
         self._ras(
             rise is not None and not drop,
@@ -2077,7 +2077,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         assert ok, f"{name} FAIL {text}"
         self.logger.info("%s PASS %s", name, text)
         self.n_pass[name] += 1
-        # port_table.adoc:130: crypto_alert is held high from a crypto or pool
+        # port_table.adoc:131: crypto_alert is held high from a crypto or pool
         # EDN adapter fault until reset. An X reads 0, so it fails the count.
         ras_ok = self.ras_chk.ok(
             "RAS-CRYPTO_ALERT-EDN-FAULT",

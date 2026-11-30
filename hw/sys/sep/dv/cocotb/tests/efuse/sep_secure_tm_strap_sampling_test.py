@@ -74,8 +74,8 @@ Checkers:
                    completion samples the strap, no other event of these
                    windows does; ``:26`` the cold-reset clear). The strap is
                    ``secure_tm_req_i`` (``test_mode.adoc:16-17``,
-                   ``port_table.adoc:122``), driven by the bench pin
-                   ``test_en_strap_i`` (``tb_top.sv:686``). The text gives no
+                   ``port_table.adoc:123``), driven by the bench pin
+                   ``test_en_strap_i`` (``tb_top.sv:687``). The text gives no
                    capture edge, so the edge is not graded. The strap at the
                    rise must read 1, so the captured value differs from the
                    cleared value; the line prints the strap, the expected
@@ -199,7 +199,7 @@ _FEAT_MASK = (1 << 64) - 1
 # Strap sampled at the fuse-sense completion rise and retained until the next sampling
 # event; the capture edge is not stated, so the capture is graded within _STM_BOUND.
 _SENSE_CAPTURE_CONTRACT = (
-    "test_mode.adoc:16-17,26,29-30(Entry_and_Exit) port_table.adoc:122(secure_tm_req_i)"
+    "test_mode.adoc:16-17,26,29-30(Entry_and_Exit) port_table.adoc:123(secure_tm_req_i)"
 )
 
 
@@ -340,7 +340,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             f"bound={_STM_BOUND} "
             f"zero_before_rise={sum(1 for v in pre if v == 0)}/{len(pre)} "
             f"held={sum(1 for v in held if v == strap)}/{len(held)} next_rst_fall={nxt} "
-            f"strap_pin=secure_tm_req_i(tb_top.sv:686 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
+            f"strap_pin=secure_tm_req_i(tb_top.sv:687 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
         )
         assert (
             strap == 1
