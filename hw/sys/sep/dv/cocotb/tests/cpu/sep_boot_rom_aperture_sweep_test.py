@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Boot ROM aperture sweep: read sizes, store absorption, no ECC and a reset in flight.
 
-The bench builds a ROM image of 8192 seeded 64-bit words (words 0 to 15 hold a
+The bench builds a ROM image of 8192 seeded 64-bit data words, each stored with its
+byte parity bits (words 0 to 15 hold a
 fixed boot stub with distinct words) and writes it into the ROM macro through
 the backdoor before reset release. The stub jumps to code in the SEP SRAM,
 which the bench generates (``env/sep_rv32_asm``) and stages through the same
@@ -68,14 +69,19 @@ Checks:
                      PR-ROM and PR-ROM-MACRO carry no request. Control: the
                      byte and halfword stores of CHK-ROM-STORE are AWs on
                      PR-LSU-ROM.
-  CHK-ROM-NOECC    : a 1-bit or 2-bit flip in a stored word reads back as the
+  CHK-ROM-NOECC    : a 1-bit or 2-bit data flip in a stored word, applied with
+                     the parity bit of each byte it flips an odd number of bits
+                     in, so the word keeps valid parity, reads back as the
                      whole flipped 64-bit word with no trap and no NMI; the
-                     neighbour words read exact (rom.adoc:58-59, no ECC or
-                     integrity-error sideband). The PR-LSU-ROM R beats are
+                     neighbour words read exact. The boot ROM checks byte
+                     parity and corrects nothing, so a word with valid parity
+                     returns as stored (``hw/ip/memory_interface/README.adoc``,
+                     Parity). The PR-LSU-ROM R beats are
                      counted and their OKAY count is logged in the same line
                      (no TT text states the code). Positive probes in the same
-                     line: every flipped word holds image ^ mask in the macro
-                     before the loads (CTRL-FLIP-STORED), and PR-ROM carries a
+                     line: every flipped word holds the flipped data with valid
+                     parity in the macro before the loads (CTRL-FLIP-STORED),
+                     and PR-ROM carries a
                      request at exactly the planned flip-leg words. Control:
                      one ``ecall`` raises the trap count by one. After that
                      instance passes, a repeat instance reads each flipped
@@ -83,9 +89,9 @@ Checks:
                      word, no trap and no NMI, PR-ROM requests at exactly the
                      flipped words, each flipped word labelled).
   CTRL-FLIP-STORED : after the flip pulses and again before the repeat
-                     instance, each flipped macro word reads back through the
-                     backdoor as image ^ mask and each neighbour as the image
-                     word. A FAIL stops the leaf before the repeat instance
+                     instance, each flipped 72-bit macro word reads back through
+                     the backdoor as image ^ mask with valid parity and each
+                     neighbour as the image word with its parity. A FAIL stops the leaf before the repeat instance
                      opens its window, so no flip label is written.
   CHK-ROM-OTF      : ``rst_ni`` falls after the PR-ROM handshake of the stub
                      fetch at word address 1 and before its response beat,
@@ -186,7 +192,14 @@ from env.sep_fcov_gate import (
     set_rom_noecc_pass,
 )
 from env.sep_mbx_words import SepMbxWords
-from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip
+from env.sep_mem_backdoor import sram_ecc_word
+from env.sep_rom_image import (
+    ROM_WORDS,
+    SepRomImage,
+    rom_flip,
+    rom_parity_keeping_mask,
+    rom_word_with_parity,
+)
 from env.sep_rv32_asm import (
     A0,
     A1,
@@ -646,13 +659,13 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
                 img.setdefault(widx, bytearray(8))[lane] = b
         mem = self._sram_mem()
         for widx, word in sorted(img.items()):
-            mem[widx].value = int.from_bytes(bytes(word), "little")
+            mem[widx].value = sram_ecc_word(int.from_bytes(bytes(word), "little"))
         self.logger.info("INFO-STAGE sram words=%d", len(img))
 
     def _stage_rom(self) -> None:
         mem = self._rom_mem()
-        for i, w in enumerate(self.plan.img.words):
-            mem[i].value = w
+        for i in range(ROM_WORDS):
+            mem[i].value = self.plan.img.stored(i)
         self.logger.info("INFO-STAGE rom words=%d", ROM_WORDS)
 
     def _period_ps(self) -> int:
@@ -839,7 +852,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         await self._ap_passed()
         close_graded_window(self.logger)
         # Past-extent loads, with the graded window closed.
-        self._sram_mem()[(FLAG3 - SRAM_BASE) // 8].value = 1
+        self._sram_mem()[(FLAG3 - SRAM_BASE) // 8].value = sram_ecc_word(1)
         await mbx.wait(OFF_PX_E, LEG_BOUND, what="past-extent end")
         await self._check_fail()
         self._grade_past()
@@ -849,10 +862,10 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         # Step 13: the flips are set-up outside the window.
         await mbx.wait(OFF_FLIP_READY, LEG_BOUND, what="FLIP_READY")
         for w, m in p.flips:
-            await rom_flip(cocotb.top, w, m)
+            await rom_flip(cocotb.top, w, rom_parity_keeping_mask(m))
         self._flip_stored()
         # First instance, graded with the window closed.
-        self._sram_mem()[(FLAG - SRAM_BASE) // 8].value = 1
+        self._sram_mem()[(FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
         self.logger.info("INFO-FLIP: %d flips applied, release flag set", len(p.flips))
         await mbx.wait(OFF_DONE, LEG_BOUND, what="done record")
         await self._check_fail()
@@ -870,7 +883,8 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         await self._otf_wdt()
 
     def _flip_stored(self) -> None:
-        """CTRL-FLIP-STORED: each flipped macro word holds image ^ mask, each neighbour the image."""
+        """CTRL-FLIP-STORED: each flipped macro word holds image ^ mask with valid parity, each
+        neighbour the image word."""
         p = self.plan
         mem = self._rom_mem()
         bad = []
@@ -878,17 +892,17 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         neigh = sorted({x for w, _m in p.flips for x in (w - 1, w + 1)})
         for w, m in p.flips:
             got = self.rd(mem[w])
-            exp = p.img.flipped(w, m)
+            exp = rom_word_with_parity(p.img.flipped(w, m))
             if got == exp:
                 n_flip += 1
             else:
-                bad.append(f"word={w} got=0x{got:016x} exp=0x{exp:016x}")
+                bad.append(f"word={w} got=0x{got:018x} exp=0x{exp:018x}")
         for x in neigh:
             got = self.rd(mem[x])
-            if got == p.img.word(x):
+            if got == p.img.stored(x):
                 n_neigh += 1
             else:
-                bad.append(f"neighbour={x} got=0x{got:016x} exp=0x{p.img.word(x):016x}")
+                bad.append(f"neighbour={x} got=0x{got:018x} exp=0x{p.img.stored(x):018x}")
         self.flip_stored = n_flip
         text = f"flipped_words={n_flip}/{len(p.flips)} neighbours_image={n_neigh}/{len(neigh)}" + (
             "" if not bad else " " + "; ".join(bad[:4])
@@ -906,7 +920,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         label = cocotb.start_soon(self._flip_label())
         try:
             self._open_window()
-            self._sram_mem()[(FLAG2 - SRAM_BASE) // 8].value = 1
+            self._sram_mem()[(FLAG2 - SRAM_BASE) // 8].value = sram_ecc_word(1)
             self.logger.info("INFO-FLIP: repeat instance, release flag set")
             await self.mbx.wait(OFF_DONE2, LEG_BOUND, what="repeat done record")
             await self._check_fail()

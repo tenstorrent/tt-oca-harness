@@ -683,8 +683,9 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
         with open(os.path.join(cwd, "sep_dtcm.hex"), "w") as f:
             f.write(_hex_bytes(dtcm))
         mem = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
-        for i, w in enumerate(build_rom().words):
-            mem[i].value = w
+        rom = build_rom()
+        for i in range(ROM_WORDS):
+            mem[i].value = rom.stored(i)
         self.logger.info(
             "STAGE rom words=%d iccm routine=0x%08x+%d marker=0x%08x+%d W@0x%08x dccm K@0x%08x",
             ROM_WORDS,

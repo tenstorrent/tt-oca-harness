@@ -350,6 +350,7 @@ from env.sep_jtag_dmi import (
     DmiError,
     SepJtagDmi,
 )
+from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagMasterDriver
 from sep_base_test import sep_base_test
@@ -836,14 +837,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
     # ---------------------------------------------------------------- bring-up
     def _stage_rom(self) -> None:
         mem = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
-        mem[0].value = (SPIN_LOOP << 32) | SPIN_LOOP
-        self.logger.info("INFO-STAGE rom word0 <- 0x%016x", (SPIN_LOOP << 32) | SPIN_LOOP)
+        word = rom_word_with_parity((SPIN_LOOP << 32) | SPIN_LOOP)
+        mem[0].value = word
+        self.logger.info("INFO-STAGE rom word0 <- 0x%018x", word)
 
     def _check_rom_stage(self) -> None:
         """CTRL-STAGE-ROM: the staged spin loop is in the ROM array after the bring-up."""
         word = int(cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem[0].value)
-        want = (SPIN_LOOP << 32) | SPIN_LOOP
-        line = f"rom word0=0x{word:016x} expect=0x{want:016x} (jal x0, 0 at 0x{ROM_BASE:08x})"
+        want = rom_word_with_parity((SPIN_LOOP << 32) | SPIN_LOOP)
+        line = f"rom word0=0x{word:018x} expect=0x{want:018x} (jal x0, 0 at 0x{ROM_BASE:08x})"
         if word != want:
             self.logger.error("CTRL-MISSING STAGE-ROM: %s", line)
             self.failures.append(f"CTRL-MISSING STAGE-ROM: {line}")

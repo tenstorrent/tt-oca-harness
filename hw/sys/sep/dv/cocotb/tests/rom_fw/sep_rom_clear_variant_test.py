@@ -71,10 +71,10 @@ class sep_rom_clear_variant_test(sep_rom_ot_dma_boot_test):
 
     def _poison(self) -> None:
         for i in range(mem.SRAM_WORDS):
-            self._sram[i].value = Immediate(_SRAM_POISON)
+            self._sram[i].value = Immediate(mem.sram_ecc_word(_SRAM_POISON))
         for addr in range(mem.ICCM_BASE, mem.ICCM_BASE + mem.ICCM_BYTES, 4):
             mem.iccm_set(self._iccm, addr, _ICCM_POISON)
-        assert int(self._sram[mem.SRAM_WORDS - 1].value) == _SRAM_POISON, (
+        assert int(self._sram[mem.SRAM_WORDS - 1].value) == mem.sram_ecc_word(_SRAM_POISON), (
             "the SEP SRAM poison did not stick"
         )
         probe = mem.ICCM_BASE + mem.ICCM_BYTES - 4

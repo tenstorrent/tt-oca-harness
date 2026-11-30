@@ -6768,7 +6768,7 @@ module sep_fcov (
     // and equals the written byte (owner
     // sep_fabric_extension_port_window_test). No term depends on a response
     // code: the SHIM response is adopter-owned
-    // (doc/integrator/src/smu-sep.adoc:204-207).
+    // (doc/integrator/src/smu-sep.adoc:218-221).
     cp_shim_byte_write: coverpoint fx_shim_byte iff (fx_shim_byte != 2'd0) {
       bins lsu_w = {2'd1}; bins si_w = {2'd2};
     }
@@ -7451,7 +7451,7 @@ module sep_fcov (
   // cp_trng_forward: a single read or write whose reply samples
   // cp_trng_port_reply, with exactly one port AR or AW, and that port address
   // carries the window offset of the LSU request in its low 12 bits
-  // (doc/integrator/src/smu-sep.adoc:130-132, no decode of offsets inside the
+  // (doc/integrator/src/smu-sep.adoc:144-146, no decode of offsets inside the
   // window). Classes: the first word, the last word, any other word.
   // ---------------------------------------------------------------------
   localparam logic [31:0] TqTrngLo = TRNG_APERTURE_MEM_BASE_ADDR;
@@ -8665,7 +8665,7 @@ module sep_fcov (
           c_filter_order = 2'd2;
       end
       // SHIM window burst with no extension-port beat. The response code is
-      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:204-207), so the
+      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:218-221), so the
       // bin does not depend on it.
       if (own_ext && (si_c.len != 8'd0) && (si_local < FXbarLimit) && in_rng(
               l, FExtBase, FShimLast
@@ -45984,7 +45984,10 @@ module sep_fcov (
   localparam int unsigned RasDmaAlert = RasDmaRegBusErr + 1;
   localparam int unsigned RasKmCorrectable = RasDmaAlert + 1;
   localparam int unsigned RasKmUncorrectable = RasKmCorrectable + 1;
-  localparam int unsigned RasDccmEccUe = RasKmUncorrectable + 1;
+  localparam int unsigned RasBootRomParityErr = RasKmUncorrectable + 1;
+  localparam int unsigned RasSramEccUe = RasBootRomParityErr + 1;
+  localparam int unsigned RasSramEccCe = RasSramEccUe + 1;
+  localparam int unsigned RasDccmEccUe = RasSramEccCe + 1;
   localparam int unsigned RasDccmEccCe = RasDccmEccUe + 1;
   localparam int unsigned RasIccmEccUe = RasDccmEccCe + 1;
   localparam int unsigned RasIccmEccCe = RasIccmEccUe + 1;
@@ -46016,6 +46019,9 @@ module sep_fcov (
       bins iccm_ecc_ue = {RasIccmEccUe};
       bins dccm_ecc_ce = {RasDccmEccCe};
       bins dccm_ecc_ue = {RasDccmEccUe};
+      bins sram_ecc_ce = {RasSramEccCe};
+      bins sram_ecc_ue = {RasSramEccUe};
+      bins boot_rom_parity_err = {RasBootRomParityErr};
       bins km_uncorrectable = {RasKmUncorrectable};
       bins km_correctable = {RasKmCorrectable};
       bins dma_alert = {RasDmaAlert};
@@ -46052,6 +46058,8 @@ module sep_fcov (
       RasWdtBark, RasWdtBite: return graded_owner == FcovOwnSepResetWdtSanityTest;
       RasIccmEccCe, RasIccmEccUe, RasDccmEccCe, RasDccmEccUe:
       return graded_owner == FcovOwnSepTcmEccCpuTrapTest;
+      RasSramEccCe, RasSramEccUe: return graded_owner == FcovOwnSepSramEccTest;
+      RasBootRomParityErr: return graded_owner == FcovOwnSepBootRomParityTest;
       RasKmUncorrectable: return graded_owner == FcovOwnSepKmCpuProtectRandTest;
       RasKmCorrectable: return graded_owner == FcovOwnSepKmCommandProtocolRandTest;
       RasDmaAlert, RasCryptoAlert: return graded_owner == FcovOwnSepPicPendingMapWalkRandTest;

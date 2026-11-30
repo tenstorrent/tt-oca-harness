@@ -40,6 +40,9 @@ RAS_FIELDS: tuple[tuple[str, int], ...] = (
     ("iccm_ecc_ue", 1),
     ("dccm_ecc_ce", 1),
     ("dccm_ecc_ue", 1),
+    ("sram_ecc_ce", 1),
+    ("sram_ecc_ue", 1),
+    ("boot_rom_parity_err", 1),
     ("km_uncorrectable", 1),
     ("km_correctable", 1),
     ("dma_alert", 1),
@@ -56,7 +59,7 @@ RAS_FIELDS: tuple[tuple[str, int], ...] = (
 
 # A packed struct puts its first declared field at the MSB, so each field's LSB
 # is the sum of the widths declared after it, and the total is $bits(sep_ras_t).
-RAS_WIDTH = 27
+RAS_WIDTH = 30
 RAS_LSB: dict[str, int] = {}
 RAS_FIELD_WIDTH: dict[str, int] = dict(RAS_FIELDS)
 _lsb = sum(w for _, w in RAS_FIELDS)

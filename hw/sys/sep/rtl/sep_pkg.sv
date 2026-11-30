@@ -335,6 +335,10 @@ SystemCsrDemuxPorts
   // data on the next rising edge of clk.
   parameter int unsigned SEP_MEM_ADDR_WIDTH = 32;
   parameter int unsigned SEP_MEM_DATA_WIDTH = 64;
+  // Each SRAM word holds 64 data bits and 8 Hsiao SECDED check bits.
+  parameter int unsigned SEP_SRAM_WORD_WIDTH = SEP_MEM_DATA_WIDTH + 8;
+  // Each boot ROM word holds 64 data bits and one odd parity bit per byte.
+  parameter int unsigned SEP_BOOT_ROM_WORD_WIDTH = SEP_MEM_DATA_WIDTH + SEP_MEM_DATA_WIDTH / 8;
   parameter int unsigned SEP_SRAM_ADDR_WIDTH = $clog2(
       sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SEP_MEM_DATA_WIDTH / 8)
   );
@@ -347,12 +351,12 @@ SystemCsrDemuxPorts
     logic                           req;    // Read or write request.
     logic                           we;     // Write enable qualifying req.
     logic [SEP_SRAM_ADDR_WIDTH-1:0] addr;   // 64-bit word address.
-    logic [SEP_MEM_DATA_WIDTH-1:0]  wdata;  // Write data.
-    logic [SEP_MEM_DATA_WIDTH-1:0]  wmask;  // Bit write mask.
+    logic [SEP_SRAM_WORD_WIDTH-1:0] wdata;  // Write data with its ECC bits.
+    logic [SEP_SRAM_WORD_WIDTH-1:0] wmask;  // Bit write mask; all ones on every write.
   } sep_sram_req_t;
 
   typedef struct packed {
-    logic [SEP_MEM_DATA_WIDTH-1:0] rdata;  // Read data.
+    logic [SEP_SRAM_WORD_WIDTH-1:0] rdata;  // Read data with its ECC bits.
   } sep_sram_rsp_t;
 
   typedef struct packed {
@@ -362,7 +366,7 @@ SystemCsrDemuxPorts
   } sep_boot_rom_req_t;
 
   typedef struct packed {
-    logic [SEP_MEM_DATA_WIDTH-1:0] rdata;  // Read data.
+    logic [SEP_BOOT_ROM_WORD_WIDTH-1:0] rdata;  // Read data with its parity bits.
   } sep_boot_rom_rsp_t;
 
   // EL2 specific values (computed based on "pt" struct)
@@ -496,6 +500,9 @@ SEP_ROM_MUX_NUM_PORTS
     logic iccm_ecc_ue;         // Pulse per ICCM double-bit ECC error.
     logic dccm_ecc_ce;         // Pulse per DCCM single-bit ECC error.
     logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error.
+    logic sram_ecc_ce;         // Pulse per scratch SRAM single-bit ECC error.
+    logic sram_ecc_ue;         // Pulse per scratch SRAM double-bit ECC error.
+    logic boot_rom_parity_err; // Pulse per boot ROM read with a parity error.
     logic km_uncorrectable;    // Level while the Key Manager CPU is in its trap state; held until
                                // the Key Manager is reset.
     logic km_correctable;      // Level of the firmware-written Key Manager RECOVERABLE_ERR bit.

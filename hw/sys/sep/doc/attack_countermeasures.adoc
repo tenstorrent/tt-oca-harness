@@ -12,8 +12,7 @@ Countermeasures include:
 signature verification
 * Glitch and error detection
 ** SRAMs and other memory structures such as FIFOs and register files
-are protected by parity (byte-wise) or SECDED, except the SEP scratch SRAM,
-which has neither
+are protected by parity (byte-wise) or SECDED
 * Temporal noise injection, masking, secret splitting and obfuscation on
 sensitive operations
 * Transaction filtering and firewalling

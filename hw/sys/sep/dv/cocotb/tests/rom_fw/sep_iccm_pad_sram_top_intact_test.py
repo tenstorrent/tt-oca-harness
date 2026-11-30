@@ -32,7 +32,7 @@ class sep_iccm_pad_sram_top_intact_test(sep_manifest_magic_survives_handoff_test
 
     async def _watch_last_word(self, console: list[str]) -> None:
         await wait_for_line(console, _BL1_COPIED)
-        self._last_at_copied = int(self._sram[mem.SRAM_WORDS - 1].value)
+        self._last_at_copied = int(self._sram[mem.SRAM_WORDS - 1].value) & mem.SRAM_DATA_MASK
 
     def start_watchers(self, console: list[str]) -> None:
         cocotb.start_soon(self._watch_last_word(console))
@@ -40,8 +40,10 @@ class sep_iccm_pad_sram_top_intact_test(sep_manifest_magic_survives_handoff_test
     async def run_scenario(self) -> None:
         self._last_at_copied = None
         self._sram = mem.sram_array()
-        self._sram[mem.SRAM_WORDS - 1].value = Immediate(_SENTINEL)
-        assert int(self._sram[mem.SRAM_WORDS - 1].value) == _SENTINEL, "the sentinel did not stick"
+        self._sram[mem.SRAM_WORDS - 1].value = Immediate(mem.sram_ecc_word(_SENTINEL))
+        assert int(self._sram[mem.SRAM_WORDS - 1].value) == mem.sram_ecc_word(_SENTINEL), (
+            "the sentinel did not stick"
+        )
         await super().run_scenario()
 
     def check_transport(self, console, flash) -> None:

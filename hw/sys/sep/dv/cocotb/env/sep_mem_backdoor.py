@@ -7,7 +7,8 @@ Both arrays are reachable only through the Verilator public scope
 so tests that use this module run on Verilator. Reads and writes take no simulation
 time.
 
-SEP SRAM stores 64-bit words, little-endian. ICCM stores four interleaved banks of
+SEP SRAM stores 72-bit words: 64 data bits, little-endian, in bits 63:0 and the Hsiao
+SECDED check bits of ``prim_secded_72_64_enc`` in bits 71:64. ICCM stores four interleaved banks of
 39-bit words, data in bits 31:0 and ECC above: bank ``off[3:2]``, row ``off[17:4]``
 (``tb/tb_top.sv``, ``BD_ICCM``).
 """
@@ -20,6 +21,19 @@ from sep_reg_meta import sym
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_WORD_BYTES = 8
 SRAM_WORDS = sym("SEP_SRAM_MEM_SIZE") // SRAM_WORD_BYTES
+SRAM_DATA_MASK = (1 << 64) - 1
+
+# Data-bit masks of the eight check bits, from prim_secded_72_64_enc.
+_SRAM_ECC_MASKS = (
+    0xB9000000001FFFFF,
+    0x5E00000FFFE0003F,
+    0x67003FF003E007C1,
+    0xCD0FC0F03C207842,
+    0xB671C711C4438884,
+    0xB5B65926488C9108,
+    0xCBDAAA4A91152210,
+    0x7AED348D221A4420,
+)
 
 ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
 ICCM_BYTES = sym("SEP_ICCM_MEM_SIZE")
@@ -48,8 +62,15 @@ def _walk(parts) -> object:
     return node
 
 
+def sram_ecc_word(data: int) -> int:
+    """72-bit SRAM macro word holding ``data`` and its check bits."""
+    data &= SRAM_DATA_MASK
+    ecc = sum((bin(data & m).count("1") & 1) << i for i, m in enumerate(_SRAM_ECC_MASKS))
+    return (ecc << 64) | data
+
+
 def sram_array():
-    """Handle of the SEP SRAM macro's 64-bit word array."""
+    """Handle of the SEP SRAM macro's 72-bit word array."""
     return _walk(_IPI + ("u_sep_sram", ("gen_ram_inst", 0), "u_mem", "mem"))
 
 

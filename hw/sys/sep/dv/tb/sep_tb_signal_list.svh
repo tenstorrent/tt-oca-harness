@@ -425,10 +425,10 @@
 `SEP_TB_IN(logic [31:0], tcm_flip_addr_i)
 `SEP_TB_IN(logic [38:0], tcm_flip_mask_i)
 // Boot ROM bit-flip (error inject). A rising edge of rom_flip_i XORs
-// rom_flip_mask_i into the stored 64-bit boot ROM word rom_flip_index_i.
+// rom_flip_mask_i into the stored 72-bit boot ROM word (data and parity) rom_flip_index_i.
 `SEP_TB_IN(logic, rom_flip_i)
 `SEP_TB_IN(logic [12:0], rom_flip_index_i)
-`SEP_TB_IN(logic [63:0], rom_flip_mask_i)
+`SEP_TB_IN(logic [sep_pkg::SEP_BOOT_ROM_WORD_WIDTH-1:0], rom_flip_mask_i)
 // Runtime warm-handler deposit (docs/SEP_TB_ARCH.adoc). A rising edge of
 // runtime_cold_scratch7_we_i writes runtime_cold_scratch7_wdata_i into COLD
 // Scratch 7; runtime_cold_scratch7_ack_o rises after the write and falls when

@@ -259,6 +259,8 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
+from env.sep_mem_backdoor import sram_ecc_word
+from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagState
 from sep_base_test import sep_base_test
@@ -856,7 +858,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
             return sram._id("gen_ram_inst[0].u_mem", extended=False).mem
 
     def _write_image(self, which: str, base: int, nwords: int, blobs: dict[int, bytes]) -> None:
-        """Write the 64-bit words that hold ``blobs`` (address -> bytes); other bytes 0."""
+        """Write the words that hold ``blobs`` (address -> bytes), other bytes 0, with the
+        parity or ECC bits of the macro."""
         img: dict[int, bytearray] = {}
         for addr, data in blobs.items():
             for i, b in enumerate(data):
@@ -866,7 +869,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 img.setdefault(widx, bytearray(8))[lane] = b
         mem = self._mem(which)
         for widx, word in sorted(img.items()):
-            mem[widx].value = int.from_bytes(bytes(word), "little")
+            value = int.from_bytes(bytes(word), "little")
+            mem[widx].value = (rom_word_with_parity if which == "rom" else sram_ecc_word)(value)
         self.logger.info(
             "INFO-STAGE %s words=%d %s",
             which,
@@ -2161,7 +2165,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         mark = len(self._mbx())
         mem = self._mem("sram")
-        mem[(ST_FLAG - SRAM_BASE) // 8].value = 1
+        mem[(ST_FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
         self.logger.info("INFO-STORE-LEG: flag set at 0x%08x", ST_FLAG)
         await self._wait_rec(mark, OFF_ST_DONE, PASS_BOUND, "store routine end")
         await self._wait_b_drain()
