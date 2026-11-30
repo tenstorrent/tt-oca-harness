@@ -1449,7 +1449,8 @@ module smc_uvm_top
         .skip_mem_repair_o          (tb_skip_mem_repair_o),
         .ext_boot_seq_done_i        (ext_boot_seq_done),
         // 0 unless +smc_sep_security_disable (eFuse sense bypass: sense FSM never
-        // routed to the bank, shadow regs exposed unsensed, warm domain held in reset).
+        // routed to the bank, shadow regs exposed unsensed, warm domain held in reset
+        // unless the JTAG fuse-reset override releases it).
         .sep_security_disable_i     (tb_sep_security_disable),
         .lc_state_i                 (lc_state_drv),
         .smc_ndmreset_request_i     (tb_ndmreset_request),
@@ -1805,6 +1806,7 @@ module smc_uvm_top
     assign tb_cpu_ref_count_update = `SMC_CPU_CTRL.u_refclk_counter.cnt_update_i;
     assign tb_cpu_uncore_reset_n   = `SMC_CPU_WRAP.cluster_uncore_reset_n;
     assign tb_cpu_core_resets_n    = `SMC_CPU_WRAP.core_reset_n;
+    assign tb_cpu_tile_resets_n    = `SMC_CPU.int_rst_core_n;
     assign tb_cpu_l2_isolated      = `SMC_CPU.l2_frontend_isolated;
     assign tb_cpu_l2_pending_aw    = `SMC_L2_ISO.i_axi_isolate.pending_aw_q;
     assign tb_cpu_l2_pending_w     = `SMC_L2_ISO.i_axi_isolate.pending_w_q;
