@@ -587,7 +587,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         """
         addr = program_addr_word(bit_addr)
         await self.fd.wr(PROGRAM_ADDR_ADDR, addr)
-        await require_addr_readback(self.fd.rd, PROGRAM_ADDR_ADDR, addr)
+        addr_rb = await require_addr_readback(self.fd.rd, PROGRAM_ADDR_ADDR, addr)
         await self.fd.wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=0, go=0))
         mark = self.shim.mark()
         go_word = program_ctrl_word(go=1)
@@ -618,6 +618,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             "word": word,
             "bit": (word >> (bit_addr % 32)) & 1,
             "go_resp": go_resp,
+            "addr_rb": addr_rb,
         }
 
     def _go_issued(self, bit: int, bit_addr: int, res: dict, name: str = "PROG-LC-GO") -> bool:
@@ -632,6 +633,8 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             bit=bit,
             program_ctrl=f"0x{res['pctl']:08x}",
             exp_req=f"0x{exp:08x}",
+            program_addr=f"0x{res['addr_rb']:08x}",
+            exp_addr=f"0x{program_addr_word(bit_addr):08x}",
         )
 
     def _obs_refused(self, bit: int, res: dict) -> None:
