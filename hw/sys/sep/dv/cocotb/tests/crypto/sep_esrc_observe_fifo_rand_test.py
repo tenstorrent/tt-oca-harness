@@ -18,7 +18,7 @@ Entropy Source):
     whose overflow is a write discarded while full (entropy_source.rdl:129): a full
     observe FIFO keeps its words and discards the incoming word.
   * ``FIPS_LOCK.LOCK`` prevents changes of both ``RAW_ENABLE`` fields
-    (entropy_source.adoc:752, :792, :828; architecture.adoc:243-245).
+    (entropy_source.rdl:926, :987, :1034; architecture.adoc:243-245).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. Every set-up selects the

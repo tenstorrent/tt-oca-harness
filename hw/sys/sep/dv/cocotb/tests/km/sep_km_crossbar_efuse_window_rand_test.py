@@ -2248,11 +2248,11 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             out[path] = await self._tm_path_goes(path, tgt, out["trace"], out["aw"])
         for path in ("km", "host"):
             r = out[path]
-            # program_status is graded in CHK-EFW-TM. A blocked read completes
-            # with read_status 1 (efuse_interface_ctrl.rdl:115), but whether
-            # "blocked" covers secure test mode is a reading, and
-            # efuse_req_error is stated for lock refusals only, so these values
-            # are logged.
+            # program_status is graded in CHK-EFW-TM. In secure test mode a
+            # read start completes with an error (efuse architecture.adoc:404-405),
+            # but blocked commands return all-zero responses (:414-415), so
+            # read_status is logged. efuse_req_error is stated for lock refusals
+            # only (efuse_interface_ctrl.rdl:24), so it is logged too.
             self.logger.info(
                 "OBS-EFW-TM-TUPLE path=%s done_before=%d done=%d req_err=%d busy=%d "
                 "read_done=%d read_status=%d read_word=0x%08x read_cmds=%s",

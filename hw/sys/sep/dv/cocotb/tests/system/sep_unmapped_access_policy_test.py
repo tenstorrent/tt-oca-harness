@@ -73,10 +73,11 @@ the last register window", which can mean the last token register
 code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
-again: they answer the hole response of their unit
-(hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35, SLVERR, 0x0;
-hw/sys/sep/regs/include/sep_memory_map.rdl:13, OKAY, 0x0), so the second
-read shows the write was discarded.
+again. The mailbox word answers the gap response of the mailbox wrapper
+(ocah_gap_resp, hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
+SLVERR, 0x0) and the SEP CPU control word the SEP hole response (ocah_hole_resp,
+hw/sys/sep/regs/include/sep_memory_map.rdl:13, OKAY, 0x0), so the second read
+shows the write was discarded.
 
 CHK-CPU-CTRL-BASE-CODE: offset 0 of SEP CPU control lies below its first
 register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
