@@ -36,28 +36,21 @@ set_cdc_ignore_path \
     -type cdc_crossing \
     -comments "GPIO core2pad outputs: SMCCLK register to async pad, no sync needed"
 
-# Separate from the generic async-crossing ignore above: pad outputs are also
-# structurally reconvergent at the padring mux (per-pad DATA_CTRL fields such as
-# interface_enable, lsio_select, lsio_disable, core2pad vs protocol sources —
-# SPI clock, AVS clock, UART TX, etc.). There is no in-block receiving flop past
-# the primary output. Static CDC may still run glitch-stage checks on that
-# terminal reconvergence; we scope glitch suppression to the port without
-# dropping ordinary crossing analysis (the separate `-type cdc_crossing` ignore
-# stays in place). Broadening the ignore to wipe all crossing-class checks on
-# these ports would hide real unsynchronized-path issues—avoid that.
-#
-# User-path glitch APIs (`set_user_ignore_path`, `configure_userpath_glitch`)
-# target a different optional analysis family than CDC-path glitch suppression;
-# product documentation distinguishes them. Use `set_cdc_ignore_path` with
-# `-type` glitch / clock_path_glitch for pad-drive glitch noise on outputs.
-#
-# Keep `-type {glitch clock_path_glitch}` additive to `-type cdc_crossing`.
-# Include clock_path_glitch so bits that behave as exported clocks under muxing
-# remain covered if the tool classifies them that way in a future rev.
+# The pads also reconverge at the padring mux, where per-pad DATA_CTRL fields
+# (interface_enable, lsio_select, lsio_disable) choose between the core2pad
+# register and a protocol source. No in-block flop receives the result, so the
+# glitch checks on every output stop at the port. The exported SPI clock
+# (core2pad_o[9]) and AVS clock (core2pad_o[49]) keep the clock-path glitch
+# check, so glitch-prone logic in the clock path to those pads is reported.
+set core2pad_clock_pads [get_ports {core2pad_o[9] core2pad_o[49]}]
 set_cdc_ignore_path \
     -to [get_ports {core2pad_o*}] \
-    -type {glitch clock_path_glitch} \
-    -comments "GPIO core2pad: limit glitch-stage checks on terminal outputs; padring mux reconvergence is intentional. Ordinary CDC crossing handling stays via the separate cdc_crossing ignore."
+    -type glitch \
+    -comments "GPIO core2pad: padring mux reconvergence at a terminal output with no in-block receiver."
+set_cdc_ignore_path \
+    -to [remove_from_collection [get_ports {core2pad_o*}] $core2pad_clock_pads] \
+    -type clock_path_glitch \
+    -comments "GPIO core2pad: padring mux reconvergence at a terminal output; the exported SPI and AVS clock pads stay checked."
 
 ################################################################################
 # AVS SDATA SERIAL SAMPLE CHAIN AS A USER-DEFINED SYNCHRONIZER (CDC only)
