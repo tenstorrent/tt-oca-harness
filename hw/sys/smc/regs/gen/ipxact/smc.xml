@@ -1214,8 +1214,10 @@ Usage is integration-specific; see the adopter chiplet specification.</ipxact:de
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>config_lock</ipxact:name>
-            <ipxact:description>Written to lock down SS config. If bit 0 is written, then bit 0 of other SS config
-cannot be written to again</ipxact:description>
+            <ipxact:description>SS_CONFIG write lock. Writing 1 to bit i sets it, and SS_CONFIG bit i then ignores
+writes until the primary reset clears the lock. A write to SS_CONFIG that touches
+locked bits completes with OKAY: the locked bits keep their value and the unlocked
+bits of the same write apply.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1357,8 +1359,10 @@ Each bit reads the synchronized live value of its subsystem's signal; it is not 
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>cold_reset_lock</ipxact:name>
-            <ipxact:description>Written to lock down SS cold reset. If bit 0 is written, then bit 0 of other SS cold reset
-cannot be written to again</ipxact:description>
+            <ipxact:description>SS_COLD_RESET_N write lock. Writing 1 to bit i sets it, and SS_COLD_RESET_N bit i then
+ignores writes until the primary reset clears the lock. A write to SS_COLD_RESET_N
+that touches locked bits completes with OKAY: the locked bits keep their value and
+the unlocked bits of the same write apply.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1376,7 +1380,9 @@ cannot be written to again</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>force_ss_to_ref_clk_n</ipxact:name>
-            <ipxact:description>Forces clock to be ref clk. The ensures reset reaches all FFs within a subsystem in same clock cycle</ipxact:description>
+            <ipxact:description>Bit i drives ss_reset_ctrl_o[i].force_to_ref_clk_n unchanged. The reset unit does not use
+it; its effect and polarity are integration-specific, see the adopter chiplet
+specification.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1412,7 +1418,7 @@ cannot be written to again</ipxact:description>
             <ipxact:name>isolate_req_reg</ipxact:name>
             <ipxact:description>Isolate request. Bit i raises isolate_req_o[i]. The reset unit does not gate any
 reset with it; a subsystem that must survive a reset gates its own reset with
-its isolate_req_o bit.</ipxact:description>
+its isolate_req_o bit. Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1429,7 +1435,10 @@ its isolate_req_o bit.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_pinen_reg</ipxact:name>
-            <ipxact:description>Isolate request pin enable. This enables the external isolate request pin to have an effect on ss isolate requests</ipxact:description>
+            <ipxact:description>Isolate request pin enable. Bit i lets the isolate request pin raise isolate_req_o[i].
+A cold reset clears this register to 0 only if the isolate request pin is low.
+If the isolate request pin is high, the register keeps its value through the
+cold reset. The cool reset does not clear it.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1448,7 +1457,8 @@ its isolate_req_o bit.</ipxact:description>
             <ipxact:name>isolate_req_smc_reg</ipxact:name>
             <ipxact:description>Isolate request smc. Set by a rising edge of isolate_sequence_trigger_i; software writes 1
 to clear. A write of 0, or a write whose byte strobes do not select this field,
-leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</ipxact:description>
+leaves it unchanged; a rising edge in the same cycle as a clearing write wins.
+Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1468,7 +1478,7 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
             <ipxact:name>isolate_req_smcen_reg</ipxact:name>
             <ipxact:description>Isolate request smc enable. Bit i raises isolate_req_o[i] while ISOLATE_REQ_SMC_REG
 is set, and makes the isolation sequence wait for isolate_req_ack_i[i] before it
-asserts the cool reset.</ipxact:description>
+asserts the cool reset. Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1542,9 +1552,11 @@ expired</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_flr_counter_value</ipxact:name>
-            <ipxact:description>Timeout, in reference clock cycles after the isolate_sequence_trigger_i rising edge, before
-cool_reset_n is asserted. The sequence asserts it earlier once every subsystem
-enabled in ISOLATE_REQ_SMCEN_REG acknowledges on isolate_req_ack_i.</ipxact:description>
+            <ipxact:description>Isolation sequence timeout N, in reference clock cycles. cool_reset_n asserts N+1
+cycles after the synchronized isolate_sequence_trigger_i rising edge, or earlier
+once every subsystem enabled in ISOLATE_REQ_SMCEN_REG acknowledges on
+isolate_req_ack_i. A trigger edge that arrives before the cool reset hold ends is
+ignored. Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1561,7 +1573,10 @@ enabled in ISOLATE_REQ_SMCEN_REG acknowledges on isolate_req_ack_i.</ipxact:desc
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_flr_reset_counter_value</ipxact:name>
-            <ipxact:description>Number of cycles cool_reset_n is asserted for. NOTE: The cool reset flow requires this value to be greater than 0; a value of 0 will prevent initiation, regardless of ISOLATE_REQ_FLR_COUNTER_VALUE's value</ipxact:description>
+            <ipxact:description>Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
+asserted. A value of 0 prevents the sequence from starting, whatever
+ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
+cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
