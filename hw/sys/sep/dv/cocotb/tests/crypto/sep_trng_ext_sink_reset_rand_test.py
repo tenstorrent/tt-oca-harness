@@ -152,7 +152,14 @@ from seq_lib.sep_entropy_pool_seq import (
     SepEntropyPool,
     pool_level,
 )
-from seq_lib.sep_kmac_seq import KMAC_CMD, SepKmac, SepKmacCfg
+from seq_lib.sep_kmac_seq import (
+    KMAC_CMD,
+    KMAC_ERR_CODE,
+    KMAC_INTR_KMAC_ERR,
+    KMAC_INTR_STATE,
+    SepKmac,
+    SepKmacCfg,
+)
 from seq_lib.sep_otbn_seq import SepOtbn
 
 TEST = "sep_trng_ext_sink_reset_rand_test"
@@ -1384,10 +1391,17 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self.otbn.start_execute()
 
     async def _ac_finish_op(self, client: str) -> dict:
-        """Complete the client operation after the release; an error is returned."""
+        """Complete the client operation after the release; an error is returned.
+        ``err_bits`` is the client's error register, KMAC ``ERR_CODE`` or OTBN
+        ``ERR_BITS``; ``kmac_err`` is KMAC ``INTR_STATE.kmac_err``."""
         try:
             if client == "kmac":
-                return await self._op("kmac")
+                res = await self._op("kmac")
+                res["kmac_err"] = int(
+                    bool(await self.kmac._rd(KMAC_INTR_STATE) & KMAC_INTR_KMAC_ERR)
+                )
+                res["err_bits"] = await self.kmac._rd(KMAC_ERR_CODE)
+                return res
             await self.otbn.wait_idle("post-execute")
             err = await self.otbn.read_errbits()
             words = []
@@ -1447,6 +1461,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             and not pr["bad"]
             and pr["xz"] == 0
             and "error" not in res
+            and res.get("golden_ok")
+            and res.get("err_bits") == 0
+            and not res.get("kmac_err")
         )
         fields = {
             "client": client, "d": d, "phase": _na(phase), "clear_seen": pr["clear_seen"],
@@ -1455,6 +1472,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "unmatched": pr["unmatched"], "xz": pr["xz"],
             "first_bad": pr["bad"][0] if pr["bad"] else "none",
             "pending_at_clear": _na(pr["pending_at_clear"]), "in_flight": pr["in_flight"],
+            "client_golden_ok": int(bool(res.get("golden_ok"))),
+            "client_err": _hx(res.get("err_bits")), "kmac_err": _na(res.get("kmac_err")),
         }  # fmt: skip
         if "error" in res:
             fields["reason"] = f"client_error:{res['error']}"
