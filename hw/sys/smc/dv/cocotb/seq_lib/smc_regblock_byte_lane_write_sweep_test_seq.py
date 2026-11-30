@@ -91,7 +91,7 @@ _UART = "smc_uart_wrap/uart_log_engine_wrap[0]/uart"
 _LOG = "smc_uart_wrap/uart_log_engine_wrap[0]/log_engine"
 _I2C0 = "smc_i2c_wrap/i2c[0]"
 _TEL1 = "smc_telemetry_receiver_wrap/telemetry_receiver[1]"
-_EFUSE = "efuse_interface_ctrl"
+_EFUSE = "smc_efuse_wrap/efuse_interface_ctrl"
 _AVS = "smc_avsbus_controller"
 _GPIO5 = "gpio_intf_wrap/gpio_intf[5]"
 

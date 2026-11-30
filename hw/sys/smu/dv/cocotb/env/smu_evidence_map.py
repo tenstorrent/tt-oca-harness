@@ -3265,10 +3265,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-PAST-EXTENT",
             "CHK-UNMAP-PAST-EXTENT",
-            "under the seed-drawn REGION_SIZE, past-extent reads answer DECERR/0xBADCAB1E and "
-            "DECERR-declared writes answer DECERR, in the drawn order; the writes the RDL and "
-            "memmap declare SLVERR are logged and answered DECERR in this run, a mismatch "
-            "recorded for the owner",
+            "under the seed-drawn REGION_SIZE, each past-extent read answers the response and "
+            "data, and each past-extent write the response, that the generated component map "
+            "gives its cell, in the drawn order",
         ),
         (
             "CHK-UNMAP-MMODE-XVISOR",
@@ -5184,7 +5183,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-EFUSE-SHADOW-SENSE",
             "CHK-SMU-EFUSE-SHADOW-SENSE",
             "with +skip_fuse_sense unset, smc_shadow_regs carries the whole "
-            "SMC_TOP_SMC_EFUSE_MAP_SIZE-wide sensed image, register slice by register "
+            "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE-wide sensed image, register slice by register "
             "slice at the byte offsets smc_addr.h gives them, and holds it after the sense",
         ),
         (
@@ -5788,7 +5787,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-J2A-SERIES-ERRSTATUS",
             "WITH_ERROR_STATUS scans are 33 bits wide, report status 0 on every OKAY beat, land "
             "P0, P2, P3 on words 0 to 2 by the increment bits with the counters up by 4, a "
-            "single-load read returns P0 with status 0, a read of 0xC0017000 followed by two "
+            "single-load read returns P0 with status 0, a read of 0xC000E000 followed by two "
             "scans with increment 0 shifts out status 1 on the second, and SERIES_CTRL.reset "
             "returns op from 2 to 0",
         ),
@@ -5805,7 +5804,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the mailbox STATUS read showing EMPTY, a series read of the empty mailbox "
             "READ_DATA returns 0xFEEDDEAD and SERIES_CTRL.op reads 1, stays 1 after an OKAY beat "
             "and after a DECERR gap read (0xBADCAB1E), and a single-load read of word 6 is clean;"
-            " the 0x1_7000 window write response is measured and logged only",
+            " the 0xE000 window write response is measured and logged only",
         ),
         (
             "CHK-DBG-J2A-STICKY-DECERR-FIRST",
@@ -5878,13 +5877,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-J2A-SINGLE-SLVERR",
             "STATUS reads EMPTY with op 0, the empty-mailbox READ_DATA read captures op 1 with "
             "0xFEEDDEAD and raises the AR counter by 1 after a capture of op 0, the SINGLE_OP "
-            "scan is 132 bits wide, and the response of the 0xC0017000 window write is measured "
+            "scan is 132 bits wide, and the response of the 0xC000E000 window write is measured "
             "and logged only",
         ),
         (
             "CHK-DBG-J2A-SINGLE-DECERR",
             "CHK-DBG-J2A-SINGLE-DECERR",
-            "a read at 0xC0017000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
+            "a read at 0xC000E000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
         ),
         (
             "CHK-DBG-J2A-SINGLE-OKAY",
@@ -5939,14 +5938,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-SEP-OTP-HOLE-SINGLE",
             "CHK-DBG-SEP-OTP-HOLE-SINGLE",
-            "a SINGLE_OP read at 0x1093041C captures op 1 and the SINGLE_OP read of SPARE0 word "
+            "a SINGLE_OP read at 0x10930024 captures op 1 and the SINGLE_OP read of SPARE0 word "
             "0 right after it captures op 0 with 0x13579BDF; the data word of the SLVERR read "
             "is measured and logged only",
         ),
         (
             "CHK-DBG-SEP-OTP-HOLE-SERIES",
             "CHK-DBG-SEP-OTP-HOLE-SERIES",
-            "SERIES_CTRL.op reads 0 before a series beat at 0x1093041C and 1 after it, the "
+            "SERIES_CTRL.op reads 0 before a series beat at 0x10930024 and 1 after it, the "
             "single-load read of SPARE0 word 0 after it returns 0x13579BDF with op 1, and op "
             "stays 1 beside a SINGLE_OP read that captures op 0; the first capture of the SPARE0 "
             "load after the series hole beat is measured and logged only",
@@ -5955,7 +5954,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-SEP-OTP-ISOLATION",
             "CHK-DBG-SEP-OTP-ISOLATION",
             "the AW, AR and B counters equal their baselines after all SEP OTP traffic, then "
-            "the SMC fabric SINGLE_OP read at 0xC0017000 captures op 2 and the read of "
+            "the SMC fabric SINGLE_OP read at 0xC000E000 captures op 2 and the read of "
             "0xC00390E8 captures op 0 with the AR counter up by 2 and the AW and B counters "
             "unchanged",
         ),

@@ -630,7 +630,7 @@ class _Cfg:
         self.p_m_order = rng.choice(("hi_first", "lo_first"))
         self.ts = rng.randrange(40, 201)
         self.g = rng.randrange(16, 33)
-        self.r = rng.randrange(32, 49)
+        self.r = rng.randrange(40, 57)
         self.walk_order = list(WALK_REGS)
         rng.shuffle(self.walk_order)
         self.walk_one = {name: 1 << rng.randrange(32) for name in WALK_REGS}

@@ -1723,7 +1723,7 @@ Exceptions (a closed set):
   `ocah_axi_sva` on `cpu_axil_*` / `rst_warm_sync_n`, with
   `MASTER_SYNC_RESET` = 1: the AR, AW and W valids may be high on the first
   edge that samples the reset low and must be low from the next edge on (AXI
-  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:185-191`,
+  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:183-189`,
   "Reset Conditioning"). No TB master can reach that port.
   Protocol, not data.
 * *VeeR CPU AXI SVA* — four observation-only `ocah_axi_sva` instances in
@@ -1901,9 +1901,9 @@ ownership scan of `cocotb/env/sep_test_en_walk.py` only labels the walked pins
 in the log. The inventory changes only by a reviewed edit.
 
 |Scope
-|`GRADED_PINS` (172 pins: 1 clock gater, 171 AXI cells) and `CPU_GRADED_PINS`
+|`GRADED_PINS` (181 pins: 1 clock gater, 180 AXI cells) and `CPU_GRADED_PINS`
 (3 AXI cells: the `test_i` inputs of `u_ifu_axi_demux`, `u_ifu_axi_err_slv`
-and `u_lsu_axi_demux` in `sep_cpu`), 175 pins on the full-CPU build, as the
+and `u_lsu_axi_demux` in `sep_cpu`), 184 pins on the full-CPU build, as the
 graded set of CHK-TEST-EN-PINS and CTRL-PIN-WALK in
 `sep_test_en_pin_reach_test` (`testlists/system.toml`). No other test grades
 these pins. The leaf also reads the VeeR core `scan_mode` input
@@ -1958,13 +1958,14 @@ paths and from the secure DMA; the initiator's AxUSER on the SMC path) does
 not use this record.
 
 |Approved against
-|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` at commit `566ac589f`,
-`hw/ip/axi_filter/doc/index.adoc` at commit `ebd7951f8` and
-`hw/sys/sep/doc/fabric.adoc` at commit `ea25c9b44`. Recorded 2026-10-19; the
-dated record is the approval.
+|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` with blob `05a7a2ac6`,
+`hw/ip/axi_filter/doc/index.adoc` with blob `b5ec812dd` and
+`hw/sys/sep/doc/fabric.adoc` with blob `170262961` (`git hash-object`, which a
+squash merge does not change). Reviewed 2026-11-25; the approver is named in
+the pull request that changed this row.
 
 |Review and expiry
-|Review again when a later commit changes any of the three files above.
+|Review again when the blob of any of the three files above changes.
 Remove the record, and grade the source ID on the bits that the sentence
 names, when a TRM sentence (`.adoc` or RDL) states the carrier of the source
 ID.
@@ -1988,12 +1989,12 @@ real sense where it needs fuse content), and
 |`test_en_i` pin inventory
 |`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G, CPU_GRADED_PINS as C; print(len(G), len(C), sum(c == "clock_gater" for _, c in G + C))'`,
 then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_en_pin_reach_test`
-|`172 3 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=175 inventory=175 missing=0 class_mismatch=0`.
+|`181 3 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=184 inventory=184 missing=0 class_mismatch=0`.
 
 |Source ID carrier
-|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git log -1 --format=%h -- $f; done`,
+|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
 then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
-|`566ac589f`, `ebd7951f8` and `ea25c9b44` (a different hash is the review
+|`05a7a2ac6`, `b5ec812dd` and `170262961` (a different hash is the review
 trigger of the entry), and the `axi_filter_wrap` description names
 AxUSER[3:0].
 |===
