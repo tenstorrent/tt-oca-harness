@@ -46,12 +46,11 @@ from seq_lib.smu_jtag_helpers import (
     unpack_single_op,
 )
 
-# hw/sys/smc/doc/memmap.adoc: LOCAL_BASE is 0xC000_0000. A read from BASE + 0x001_7000 is an
-# address between unit apertures and answers DECERR with 0xBADCAB1E. A write from BASE + 0x001_7000
-# through BASE + 0x001_7FFF is documented as SLVERR; its response over this bridge is logged and
-# not compared.
+# hw/sys/smc/doc/memmap.adoc: LOCAL_BASE is 0xC000_0000. BASE + 0x000_E000 is an address between
+# unit apertures: a read there answers DECERR with 0xBADCAB1E. The response of a write there over
+# this bridge is logged and not compared.
 LOCAL_BASE = 0xC000_0000
-GAP_ADDR = LOCAL_BASE + 0x001_7000
+GAP_ADDR = LOCAL_BASE + 0x000_E000
 GAP_WRITE_WORD = 0xDEAD_0003
 DECERR_READ_DATA = 0xBADC_AB1E
 # hw/sys/smc/regs/gen/c/smc_addr.h: CPU_CTRL SCRATCH[13], 8-byte stride from 0xC0039080; the

@@ -276,6 +276,19 @@ def generated_unit_at(offset: int) -> str | None:
     return None
 
 
+def generated_aperture_at(offset: int) -> str | None:
+    """Unit whose aperture contains ``offset`` (from ``LOCAL_BASE``), else None.
+
+    None means the generated memory map reserves the address for no unit, so
+    no crossbar rule reaches it and the fabric answers.
+    """
+    addr = LOCAL_BASE_RESET + offset
+    for row in _COMPONENT_ROWS:
+        if row["base"] <= addr <= row["end"]:
+            return row["label"]
+    return None
+
+
 REGION_SIZE_RESET = reg_reset_word(_SMC_BASE_CFG_H, "SMC_BASE_CONFIG", "REGION_SIZE")
 CLOCK_GATE_CONTROL_RESET = reg_reset_word(_SMC_BASE_CFG_H, "SMC_BASE_CONFIG", "CLOCK_GATE_CONTROL")
 

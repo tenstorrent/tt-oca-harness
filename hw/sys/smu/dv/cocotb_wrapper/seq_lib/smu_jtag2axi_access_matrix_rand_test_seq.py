@@ -138,9 +138,9 @@ PAGE = 0x1000
 SERIES_COUNTS = (2, 8)
 EXTRA_CELLS = (2, 6)
 STICKY_DRAW_BOUND = 64
-# hw/sys/smc/doc/memmap.adoc: BASE + 0x001_7000 lies between unit apertures; it is the fixed
+# hw/sys/smc/doc/memmap.adoc: BASE + 0x000_E000 lies between unit apertures; it is the fixed
 # address of the series contention cell, so the draw leaves its span out.
-FIXED_GAP_OFFSET = 0x001_7000
+FIXED_GAP_OFFSET = 0x000_E000
 
 ISSUE_GAP_CYCLES = 32
 POLL_GAP_CYCLES = 16

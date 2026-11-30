@@ -54,8 +54,10 @@ from smc_reg import (  # noqa: E402
 )
 
 AXI_RESP_OKAY = 0
+AXI_RESP_SLVERR = 2
 AXI_RESP_DECERR = 3
 _RESP_NAMES = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR", None: "none"}
+_RESP_CODES = {"SLVERR": AXI_RESP_SLVERR, "DECERR": AXI_RESP_DECERR}
 WRITE_PATTERN = 0x5AA5_A55A_A5A5_5A5A
 PASS_ALL_END = 0x00FF_FFFF_FFFF_FFFF
 FUSE_WAIT_BOUND_SMC_CYCLES = 200_000
@@ -79,8 +81,11 @@ GATED_WINDOW_ENABLES = (
 )
 
 # Row counts of the generated component map the walk is written against.
-PAST_ROWS = 31
-PAST_ROWS_INSIDE = 25
+# A row whose Past Extent column forwards the access to another subsystem states no SMC
+# response; the walk leaves it out.
+PAST_ROWS_FORWARDED = ("dtp_ctrl_reg",)
+PAST_ROWS = 24
+PAST_ROWS_INSIDE = 18
 PAST_ROWS_BEYOND = (
     "smc_cluster_plic",
     "smc_cluster_clint",
@@ -89,7 +94,7 @@ PAST_ROWS_BEYOND = (
     "smc_cluster_core2_beu",
     "smc_cluster_core3_beu",
 )
-GAPS_INSIDE = 6
+GAPS_INSIDE = 5
 GAPS_BEYOND = 1
 
 # Step 2, the draw, takes no simulation time and is not stamped.
@@ -110,6 +115,8 @@ class _Cell:
     """One drawn probe point: a read and a write of ``size`` bytes at ``addr``."""
 
     def __init__(self, kind, name, addr, size, port, order, inside, compare_data):
+        self.want_rresp = AXI_RESP_DECERR
+        self.want_bresp = AXI_RESP_DECERR
         self.kind = kind
         self.name = name
         self.addr = addr
@@ -159,7 +166,7 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         agent = {"SEP": self.env.sys_axi_agent, "SYS": self.env.sys_in_axi_agent}[port]
         return agent.sequencer
 
-    async def _access(self, cell: _Cell, op: SmcSysAxiOp, expect_decerr: bool) -> SmcSysAxiItem:
+    async def _access(self, cell: _Cell, op: SmcSysAxiOp, compare_resp: bool) -> SmcSysAxiItem:
         item = SmcSysAxiItem(f"{cell.port.lower()}_{cell.name}_{op.name}")
         item.op = op
         item.addr = cell.addr
@@ -167,9 +174,9 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         item.wdata = WRITE_PATTERN & ((1 << (8 * cell.size)) - 1)
         item.expected = None
         item.allow_error = True
-        if expect_decerr:
+        if compare_resp:
             item.expect_error = True
-            item.expected_resp = AXI_RESP_DECERR
+            item.expected_resp = cell.want_rresp if op == SmcSysAxiOp.READ else cell.want_bresp
         await _OneShot(item, f"{cell.port.lower()}_{cell.name}_{op.name}_os").start(
             self._sequencer(cell.port)
         )
@@ -179,8 +186,12 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         return item
 
     async def _probe(self, cell: _Cell, compare_resp: bool) -> None:
-        """Read and write ``cell`` in its drawn order; record both answers."""
-        self.env.axi_monitor.expected_decerr_addrs.add(cell.addr)
+        """Read and write ``cell`` in its drawn order; record both answers.
+
+        A compared cell is held to the exact read and write codes its row states.
+        """
+        if not compare_resp or AXI_RESP_DECERR in (cell.want_rresp, cell.want_bresp):
+            self.env.axi_monitor.expected_decerr_addrs.add(cell.addr)
         ops = (
             (SmcSysAxiOp.READ, SmcSysAxiOp.WRITE)
             if cell.order == "RW"
@@ -194,13 +205,13 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
             else:
                 cell.bresp = item.resp_code
         if compare_resp:
-            assert cell.rresp == AXI_RESP_DECERR, (
-                f"{cell.drawn()}: rresp {_RESP_NAMES[cell.rresp]}, want DECERR "
-                f"(rdata 0x{cell.rdata:x}; drawn={cell.drawn()})"
+            assert cell.rresp == cell.want_rresp, (
+                f"{cell.drawn()}: rresp {_RESP_NAMES[cell.rresp]}, want "
+                f"{_RESP_NAMES[cell.want_rresp]} (rdata 0x{cell.rdata:x}; drawn={cell.drawn()})"
             )
-            assert cell.bresp == AXI_RESP_DECERR, (
-                f"{cell.drawn()}: bresp {_RESP_NAMES[cell.bresp]}, want DECERR "
-                f"(drawn={cell.drawn()})"
+            assert cell.bresp == cell.want_bresp, (
+                f"{cell.drawn()}: bresp {_RESP_NAMES[cell.bresp]}, want "
+                f"{_RESP_NAMES[cell.want_bresp]} (drawn={cell.drawn()})"
             )
 
     def _compare_data(self, cell: _Cell, want: int) -> None:
@@ -222,7 +233,10 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
     def _build_tables(self) -> None:
         window_end = LOCAL_BASE_RESET + self.region_size
         rows = sorted(_COMPONENT_ROWS, key=lambda r: r["base"])
-        self.past_rows = [r for r in rows if r["past_response"] is not None]
+        stated = [r for r in rows if r["past_response"] is not None]
+        forwarded = tuple(_unit(r) for r in stated if r["past_response"]["rresp"] == "FORWARD")
+        assert forwarded == PAST_ROWS_FORWARDED, f"rows whose Past Extent forwards: {forwarded}"
+        self.past_rows = [r for r in stated if _unit(r) not in PAST_ROWS_FORWARDED]
         assert len(self.past_rows) == PAST_ROWS, (
             f"{len(self.past_rows)} rows state a Past Extent response, the walk expects {PAST_ROWS}"
         )
@@ -232,9 +246,14 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         assert len(inside) == PAST_ROWS_INSIDE, f"{len(inside)} past-extent rows inside the window"
         for row in self.past_rows:
             past = row["past_response"]
-            assert (past["rresp"], past["bresp"]) == ("DECERR", "DECERR"), (
+            assert past["rresp"] in _RESP_CODES and past["bresp"] in _RESP_CODES, (
                 f"{_unit(row)}: Past Extent {past['text']}"
             )
+            if _unit(row) in PAST_ROWS_BEYOND:
+                # Beyond BASE + REGION_SIZE the inbound window answers, whatever the row states.
+                assert (past["rresp"], past["bresp"]) == ("DECERR", "DECERR"), (
+                    f"{_unit(row)}: Past Extent {past['text']}"
+                )
             assert row["base"] + row["occupied_size"] <= row["end"], f"{_unit(row)}: no span"
         gaps = []
         for prev, nxt in zip(rows, rows[1:]):
@@ -268,6 +287,9 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
             pinned = self._cell("ROW", f"{unit}.4B", first, last, 4, inside)
             size = self.rng.choice(SIZES)
             drawn = self._cell("ROW", f"{unit}.{size}B", first, last, size, inside, pinned.port)
+            for cell in (pinned, drawn):
+                cell.want_rresp = _RESP_CODES[row["past_response"]["rresp"]]
+                cell.want_bresp = _RESP_CODES[row["past_response"]["bresp"]]
             self.row_cells += [pinned, drawn]
         for name, first, last, inside in self.gaps:
             pinned = self._cell("GAP", f"{name}.4B", first, last, 4, inside)
@@ -386,11 +408,15 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
                 )
             else:
                 await self._probe(cell, compare_resp=True)
+                want = f"{_RESP_NAMES[cell.want_rresp]}/{_RESP_NAMES[cell.want_bresp]}"
                 if cell.compare_data:
                     self._compare_data(cell, row["past_response"]["rdata"])
-                    parts.append(f"{cell.drawn()} DECERR/0x{cell.rdata:08X}/DECERR")
+                    parts.append(
+                        f"{cell.drawn()} {_RESP_NAMES[cell.want_rresp]}/0x{cell.rdata:08X}/"
+                        f"{_RESP_NAMES[cell.want_bresp]}"
+                    )
                 else:
-                    parts.append(f"{cell.drawn()} DECERR/DECERR rdata=0x{cell.rdata:x} printed")
+                    parts.append(f"{cell.drawn()} {want} rdata=0x{cell.rdata:x} printed")
             self.visited["ROW"].add(unit)
         assert len(self.visited["ROW"]) == PAST_ROWS, f"{len(self.visited['ROW'])} rows visited"
         return (

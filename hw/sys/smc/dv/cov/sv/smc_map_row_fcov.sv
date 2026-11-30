@@ -5,14 +5,16 @@
 // smc_map_row_response_cg of SMC_FCOV.adoc. Every SEP_IN and SYS_IN
 // completion whose address lies past a unit's decoded extent, between two
 // unit apertures or outside both inbound apertures is classed into one of
-// the 44 kinds of the group (30 past-extent rows, 7 gaps, 7 outside-window
+// the 37 kinds of the group (24 past-extent rows, 6 gaps, 7 outside-window
 // classes) and counted with its direction, AxSIZE and port against the
-// DECERR response the map states.
+// response the map states for that kind: SLVERR past the registers of a
+// block that owns its page, DECERR from a wrapper's address demux, between
+// apertures and outside the windows.
 //
 // The decode is a table of the generated component map: every row's base and
 // decoded extent are the smc_top_addrmap_pkg symbols, the aperture end of a
 // row is the next row's base less one or, where the decoded extent fills the
-// aperture, base plus extent less one. Three rows are followed by a gap and
+// aperture, base plus extent less one. Two rows are followed by a gap and
 // their aperture size has no generated SV symbol: it is the RDL property
 // ocah_aperture_size of hw/sys/smc/regs/include/smc_memory_map.rdl, kept as
 // a localparam below. The window edge BASE + REGION_SIZE is the DUT's
@@ -23,8 +25,9 @@
 // gate rose (the owner's pass-all for the SYS_IN legs), which keeps the
 // outside-window DECERR accesses other owners issue under their own gates
 // out, and while the sampler's shadow of CLOCK_GATE_CONTROL holds the five
-// peripheral-window enables clear (a gated window answers SLVERR, which no
-// cell counts). A completion whose code or read word is not the stated one
+// peripheral-window enables clear (a gated window answers SLVERR
+// whatever its row states, so its completions are kept out). A completion whose code or read word
+// is not the stated one
 // samples no cell.
 //
 // One instance in the shared tb_top. Every port is a smc_tb_signal_list.svh
@@ -124,49 +127,44 @@ module smc_map_row_fcov (
   localparam logic [55:0] MapTop = 56'(SMC_TOP_BASE_ADDR) + 56'(SMC_TOP_SIZE);
   localparam logic [55:0] FourGib = 56'h100_0000_0000;
 
-  // The aperture sizes the generated SV collateral does not carry:
+  // The aperture size the generated SV collateral does not carry:
   // ocah_aperture_size of hw/sys/smc/regs/include/smc_memory_map.rdl for
-  // the three rows a gap follows.
-  localparam logic [55:0] DfxCtrlAperture = 56'h800;
-  localparam logic [55:0] OutboundFilterAperture = 56'h1000;
-  localparam logic [55:0] ZeroerCtrlAperture = 56'h100;
+  // the two rows a gap follows (the eFuse wrapper and the misc wrapper).
+  localparam logic [55:0] PageAperture = 56'h1000;
 
   // ------------------------------------------------------------------
   // The component map, in address order (memory_map.adoc, SMC Component
   // Address Map): base, decoded extent and aperture end of every row, and
   // the kind code of the rows whose Past Extent cell states a response.
   // ------------------------------------------------------------------
-  localparam int unsigned NumRows = 41;
-  localparam int unsigned NumKinds = 44;
-  localparam logic [5:0] KindNone = 6'd44;
+  localparam int unsigned NumRows = 38;
+  localparam int unsigned NumKinds = 37;
+  localparam logic [5:0] KindNone = 6'd37;
 
   localparam logic [55:0] RowBase[NumRows] = '{
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR),
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_BASE_ADDR),
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_BASE_ADDR),
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR),
+      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_BASE_ADDR),
       56'(SMC_TOP_DEBUG_MODULE_BASE_ADDR),
       56'(SMC_TOP_SMC_RESET_UNIT_BASE_ADDR),
-      56'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR),
       56'(SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_AVSBUS_CONTROLLER_BASE_ADDR),
       56'(SMC_TOP_SMC_I2C_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_UART_WRAP_BASE_ADDR),
-      56'(SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR),
-      56'(SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR),
+      56'(SMC_TOP_SMC_EFUSE_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_SYSTEM_TIMER_OCTS_BASE_ADDR),
       56'(SMC_TOP_DTP_CTRL_REG_BASE_ADDR),
-      56'(SMC_TOP_DFX_CTRL_BASE_ADDR),
+      56'(SMC_TOP_SMC_PWM_BASE_ADDR),
+      56'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR),
+      56'(SMC_TOP_ZEROER_CTRL_BASE_ADDR),
       56'(SMC_TOP_SMC_ALIAS_REMAP_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_MMODE_REMAP_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_XVISOR_REMAP_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_BASE_ADDR),
       56'(SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_BASE_ADDR),
+      56'(SMC_TOP_DFX_CTRL_BASE_ADDR),
       56'(SMC_TOP_SMC_MAILBOX_BASE_ADDR),
       56'(SMC_TOP_DMA_CTRL_BASE_ADDR),
-      56'(SMC_TOP_ZEROER_CTRL_BASE_ADDR),
       56'(SMC_TOP_SMC_CPU_CTRL_BASE_ADDR),
       56'(SMC_TOP_OCA_I3C_WRAP_BASE_ADDR),
       56'(SMC_TOP_SPM_ROM_MEMORY_BASE_ADDR),
@@ -184,32 +182,29 @@ module smc_map_row_fcov (
       56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR)
   };
   localparam logic [55:0] RowExtent[NumRows] = '{
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE),
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_SIZE),
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_SIZE),
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_SIZE),
+      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_SIZE),
       56'(SMC_TOP_DEBUG_MODULE_SIZE),
       56'(SMC_TOP_SMC_RESET_UNIT_SIZE),
-      56'(SMC_TOP_SMC_MISC_WRAP_SIZE),
       56'(SMC_TOP_GPIO_INTF_WRAP_SIZE),
       56'(SMC_TOP_SMC_AVSBUS_CONTROLLER_SIZE),
       56'(SMC_TOP_SMC_I2C_WRAP_SIZE),
       56'(SMC_TOP_SMC_UART_WRAP_SIZE),
-      56'(SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE),
-      56'(SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_SIZE),
+      56'(SMC_TOP_SMC_EFUSE_WRAP_SIZE),
       56'(SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_SIZE),
       56'(SMC_TOP_SMC_SYSTEM_TIMER_OCTS_SIZE),
       56'(SMC_TOP_DTP_CTRL_REG_SIZE),
-      56'(SMC_TOP_DFX_CTRL_SIZE),
+      56'(SMC_TOP_SMC_PWM_SIZE),
+      56'(SMC_TOP_SMC_MISC_WRAP_SIZE),
       56'(SMC_TOP_SMC_BASE_CONFIG_SIZE),
+      56'(SMC_TOP_ZEROER_CTRL_SIZE),
       56'(SMC_TOP_SMC_ALIAS_REMAP_WRAP_SIZE),
       56'(SMC_TOP_SMC_MMODE_REMAP_WRAP_SIZE),
       56'(SMC_TOP_SMC_XVISOR_REMAP_WRAP_SIZE),
       56'(SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_SIZE),
       56'(SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_SIZE),
+      56'(SMC_TOP_DFX_CTRL_SIZE),
       56'(SMC_TOP_SMC_MAILBOX_SIZE),
       56'(SMC_TOP_DMA_CTRL_SIZE),
-      56'(SMC_TOP_ZEROER_CTRL_SIZE),
       56'(SMC_TOP_SMC_CPU_CTRL_SIZE),
       56'(SMC_TOP_OCA_I3C_WRAP_SIZE),
       56'(SMC_TOP_SPM_ROM_MEMORY_SIZE),
@@ -228,35 +223,32 @@ module smc_map_row_fcov (
   };
   // The last address of each aperture: the next row's base less one where
   // the rows abut, base plus extent less one where the extent fills the
-  // aperture, base plus the RDL aperture size less one for the three rows a
+  // aperture, base plus the RDL aperture size less one for the two rows a
   // gap follows.
   localparam logic [55:0] RowLast[NumRows] = '{
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_DEBUG_MODULE_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_DEBUG_MODULE_BASE_ADDR) + 56'(SMC_TOP_DEBUG_MODULE_SIZE) - 56'd1,
-      56'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_AVSBUS_CONTROLLER_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_I2C_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_UART_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_UART_WRAP_BASE_ADDR) + 56'(SMC_TOP_SMC_UART_WRAP_SIZE) - 56'd1,
-      56'(SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR) - 56'd1,
+      56'(SMC_TOP_SMC_EFUSE_WRAP_BASE_ADDR) + PageAperture - 56'd1,
       56'(SMC_TOP_SMC_SYSTEM_TIMER_OCTS_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_DTP_CTRL_REG_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_DTP_CTRL_REG_BASE_ADDR) + 56'(SMC_TOP_DTP_CTRL_REG_SIZE) - 56'd1,
-      56'(SMC_TOP_DFX_CTRL_BASE_ADDR) + DfxCtrlAperture - 56'd1,
+      56'(SMC_TOP_SMC_PWM_BASE_ADDR) - 56'd1,
+      56'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR) - 56'd1,
+      56'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR) + PageAperture - 56'd1,
+      56'(SMC_TOP_ZEROER_CTRL_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_ALIAS_REMAP_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_MMODE_REMAP_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_XVISOR_REMAP_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_BASE_ADDR) + OutboundFilterAperture - 56'd1,
+      56'(SMC_TOP_DFX_CTRL_BASE_ADDR) - 56'd1,
+      56'(SMC_TOP_SMC_MAILBOX_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_DMA_CTRL_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_ZEROER_CTRL_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_ZEROER_CTRL_BASE_ADDR) + ZeroerCtrlAperture - 56'd1,
+      56'(SMC_TOP_SMC_CPU_CTRL_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_OCA_I3C_WRAP_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_OCA_I3C_WRAP_BASE_ADDR) + 56'(SMC_TOP_OCA_I3C_WRAP_SIZE) - 56'd1,
       56'(SMC_TOP_SPM_ROM_MEMORY_BASE_ADDR) + 56'(SMC_TOP_SPM_ROM_MEMORY_SIZE) - 56'd1,
@@ -271,72 +263,156 @@ module smc_map_row_fcov (
       56'(SMC_TOP_SMC_CLUSTER_CORE2_BEU_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_CLUSTER_CORE3_BEU_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR) - 56'd1,
-      56'(
-      SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR
-      ) + 56'(
-      SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_SIZE
-      ) - 56'd1
+      56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR)
+          + 56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_SIZE) - 56'd1
   };
-  // The kind code of the 30 rows whose Past Extent cell states a response
-  // (0 to 29 in map order); the 11 rows whose decoded extent fills the
-  // aperture have no past-extent address and no code.
+  // The kind code of the 24 rows whose Past Extent cell states a response
+  // (0 to 23 in map order); the 14 rows whose decoded extent fills
+  // the aperture, or whose past-extent accesses are forwarded, have no
+  // past-extent address and no code.
   localparam logic [5:0] RowKind[NumRows] = '{
+      KindNone,
+      KindNone,
       6'd0,
       6'd1,
       6'd2,
       6'd3,
       KindNone,
+      KindNone,
       6'd4,
       6'd5,
+      KindNone,
       6'd6,
       6'd7,
       6'd8,
-      KindNone,
       6'd9,
       6'd10,
       6'd11,
       6'd12,
-      KindNone,
       6'd13,
       6'd14,
       6'd15,
+      KindNone,
       6'd16,
       6'd17,
+      KindNone,
+      KindNone,
+      KindNone,
+      KindNone,
+      KindNone,
+      KindNone,
+      KindNone,
       6'd18,
       6'd19,
       6'd20,
       6'd21,
       6'd22,
       6'd23,
-      KindNone,
-      KindNone,
-      KindNone,
-      KindNone,
-      KindNone,
-      KindNone,
-      KindNone,
-      6'd24,
-      6'd25,
-      6'd26,
-      6'd27,
-      6'd28,
-      6'd29,
       KindNone
   };
-  // The gaps between consecutive rows take codes 30 to 36 in address order;
-  // the outside-window classes codes 37 to 43.
-  localparam logic [5:0] KindGap0 = 6'd30;
-  localparam logic [5:0] KindBelowBoth = 6'd37;
-  localparam logic [5:0] KindBetween = 6'd38;
-  localparam logic [5:0] KindAboveBoth = 6'd39;
-  localparam logic [5:0] KindAbove4Gib = 6'd40;
-  localparam logic [5:0] KindRegionEndLocal = 6'd41;
-  localparam logic [5:0] KindRegionEndGlobal = 6'd42;
-  localparam logic [5:0] KindXvisorFirst = 6'd43;
+  // The gaps between consecutive rows take codes 24 to 29 in address order;
+  // the outside-window classes codes 30 to 36.
+  localparam logic [5:0] KindGap0 = 6'd24;
+  localparam logic [5:0] KindBelowBoth = 6'd30;
+  localparam logic [5:0] KindBetween = 6'd31;
+  localparam logic [5:0] KindAboveBoth = 6'd32;
+  localparam logic [5:0] KindAbove4Gib = 6'd33;
+  localparam logic [5:0] KindRegionEndLocal = 6'd34;
+  localparam logic [5:0] KindRegionEndGlobal = 6'd35;
+  localparam logic [5:0] KindXvisorFirst = 6'd36;
+
+  localparam logic [31:0] PastWord = 32'hBADCAB1E;
+  localparam logic [1:0] RespSlverr = 2'b10;
+  localparam logic [1:0] RespDecerr = 2'b11;
+
+  // The response each kind's map cell states (memory_map.adoc, SMC Component
+  // Address Map, Past Extent cells; Decode Response Codes): SLVERR past the
+  // registers of a block that owns its page, with read data 0 from a
+  // generated register block and 0xBADCAB1E from the DMA page; DECERR with
+  // 0xBADCAB1E from a wrapper's address demux, from the fabric between
+  // apertures and outside the windows.
+  localparam logic [1:0] KindResp[NumKinds] = '{
+      RespSlverr,
+      RespDecerr,
+      RespSlverr,
+      RespDecerr,
+      RespDecerr,
+      RespSlverr,
+      RespDecerr,
+      RespDecerr,
+      RespSlverr,
+      RespSlverr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespSlverr,
+      RespSlverr,
+      RespSlverr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr,
+      RespDecerr
+  };
+  localparam logic [31:0] KindWord[NumKinds] = '{
+      32'd0,
+      PastWord,
+      32'd0,
+      PastWord,
+      PastWord,
+      32'd0,
+      PastWord,
+      PastWord,
+      32'd0,
+      32'd0,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      32'd0,
+      PastWord,
+      32'd0,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord,
+      PastWord
+  };
 
   // The decode of a request address: the kind, whether the kind is a
-  // past-extent row and whether it lies inside the window (the 24 rows and 6
-  // gaps whose 4-byte read answers 0xBADCAB1E). The pinned classes take
+  // past-extent row and whether it lies inside the window (the 18 rows and 5
+  // gaps whose 4-byte read word the map states). The pinned classes take
   // precedence over the rows they sit in: BASE + REGION_SIZE is the first
   // word of the M-mode region at the reset value.
   typedef struct packed {
@@ -530,13 +606,11 @@ module smc_map_row_fcov (
   end
 
   // The word a read returns in the lane its address selects (the manager
-  // takes the addressed bytes), compared with the stated 0xBADCAB1E on a
+  // takes the addressed bytes), compared with the word its row states on a
   // 4-byte read of an inside row or gap (ocah_gap_resp and
   // ocah_past_extent_resp of smc_memory_map.rdl, memmap.adoc, Address Space
   // Organization).
-  localparam logic [31:0] PastWord = 32'hBADCAB1E;
   localparam logic [1:0] SizeFour = 2'd2;
-  localparam logic [1:0] RespDecerr = 2'b11;
 
   function automatic logic [31:0] lane_word(input logic [63:0] data, input logic [2:0] lo);
     logic [63:0] shifted;
@@ -562,8 +636,9 @@ module smc_map_row_fcov (
   wire [31:0] sep_word = lane_word(sep_rdata_i, sep_p.addr_lo);
   wire [31:0] sys_word = lane_word(sys_rdata_i, sys_p.addr_lo);
 
-  // Per completion: a counted cell needs DECERR, and 0xBADCAB1E on a 4-byte
-  // read of an inside row or gap; the 1-, 2- and 8-byte accesses of an inside
+  // Per completion: a counted cell needs the code its kind states, and the
+  // read word its kind states on a 4-byte read of an inside row or gap; the 1-, 2- and 8-byte
+  // accesses of an inside
   // row are recorded (their code), as is the read word of a 1-, 2- or 8-byte
   // read of an inside row or gap.
   function automatic logic goal_of(input probe_t p);
@@ -574,8 +649,8 @@ module smc_map_row_fcov (
 
   function automatic logic outcome_of(input probe_t p, input logic write, input logic [1:0] resp,
                                       input logic [31:0] word);
-    if (resp !== RespDecerr) return 1'b0;
-    if (!write && p.dec.in_win && (p.size == SizeFour)) return (word === PastWord);
+    if (resp !== KindResp[p.dec.kind]) return 1'b0;
+    if (!write && p.dec.in_win && (p.size == SizeFour)) return (word === KindWord[p.dec.kind]);
     return 1'b1;
   endfunction
 
@@ -644,154 +719,133 @@ module smc_map_row_fcov (
       logic graded, logic [5:0] kind, logic [1:0] flag, logic write, logic [1:0] size, logic port
   );
     option.per_instance = 1;
-    // {graded, kind}: the 30 past-extent rows, 7 gaps and 7 outside-window
-    // classes, 44 bins.
+    // {graded, kind}: the 24 past-extent rows, 6 gaps and 7 outside-window
+    // classes, 37 bins.
     cp_row_kind: coverpoint {
       graded, kind
     } {
-      bins core0_wdt = {{1'b1, 6'd0}};
-      bins core1_wdt = {{1'b1, 6'd1}};
-      bins core2_wdt = {{1'b1, 6'd2}};
-      bins core3_wdt = {{1'b1, 6'd3}};
-      bins reset_unit = {{1'b1, 6'd4}};
-      bins misc_wrap = {{1'b1, 6'd5}};
-      bins gpio_intf = {{1'b1, 6'd6}};
-      bins avsbus = {{1'b1, 6'd7}};
-      bins i2c = {{1'b1, 6'd8}};
-      bins efuse_map = {{1'b1, 6'd9}};
-      bins efuse_if = {{1'b1, 6'd10}};
-      bins telemetry = {{1'b1, 6'd11}};
-      bins octs = {{1'b1, 6'd12}};
-      bins dfx = {{1'b1, 6'd13}};
-      bins base_config = {{1'b1, 6'd14}};
-      bins alias_remap = {{1'b1, 6'd15}};
-      bins mmode_remap = {{1'b1, 6'd16}};
-      bins xvisor_remap = {{1'b1, 6'd17}};
-      bins inbound_filter = {{1'b1, 6'd18}};
-      bins outbound_filter = {{1'b1, 6'd19}};
-      bins mailbox = {{1'b1, 6'd20}};
-      bins dma = {{1'b1, 6'd21}};
-      bins zeroer = {{1'b1, 6'd22}};
-      bins cpu_ctrl = {{1'b1, 6'd23}};
-      bins plic = {{1'b1, 6'd24}};
-      bins clint = {{1'b1, 6'd25}};
-      bins core0_beu = {{1'b1, 6'd26}};
-      bins core1_beu = {{1'b1, 6'd27}};
-      bins core2_beu = {{1'b1, 6'd28}};
-      bins core3_beu = {{1'b1, 6'd29}};
-      bins gap_debug_module = {{1'b1, 6'd30}};
-      bins gap_dfx = {{1'b1, 6'd31}};
-      bins gap_outbound_filter = {{1'b1, 6'd32}};
-      bins gap_zeroer = {{1'b1, 6'd33}};
-      bins gap_cla = {{1'b1, 6'd34}};
-      bins gap_external = {{1'b1, 6'd35}};
-      bins gap_xvisor = {{1'b1, 6'd36}};
-      bins below_both = {{1'b1, 6'd37}};
-      bins between = {{1'b1, 6'd38}};
-      bins above_both = {{1'b1, 6'd39}};
-      bins above_4gib = {{1'b1, 6'd40}};
-      bins region_end_local = {{1'b1, 6'd41}};
-      bins region_end_global = {{1'b1, 6'd42}};
-      bins xvisor_first = {{1'b1, 6'd43}};
+      bins reset_unit = {{1'b1, 6'd0}};
+      bins gpio_intf = {{1'b1, 6'd1}};
+      bins avsbus = {{1'b1, 6'd2}};
+      bins i2c = {{1'b1, 6'd3}};
+      bins telemetry = {{1'b1, 6'd4}};
+      bins octs = {{1'b1, 6'd5}};
+      bins pwm = {{1'b1, 6'd6}};
+      bins misc_wrap = {{1'b1, 6'd7}};
+      bins base_config = {{1'b1, 6'd8}};
+      bins zeroer = {{1'b1, 6'd9}};
+      bins alias_remap = {{1'b1, 6'd10}};
+      bins mmode_remap = {{1'b1, 6'd11}};
+      bins xvisor_remap = {{1'b1, 6'd12}};
+      bins inbound_filter = {{1'b1, 6'd13}};
+      bins outbound_filter = {{1'b1, 6'd14}};
+      bins dfx = {{1'b1, 6'd15}};
+      bins dma = {{1'b1, 6'd16}};
+      bins cpu_ctrl = {{1'b1, 6'd17}};
+      bins plic = {{1'b1, 6'd18}};
+      bins clint = {{1'b1, 6'd19}};
+      bins core0_beu = {{1'b1, 6'd20}};
+      bins core1_beu = {{1'b1, 6'd21}};
+      bins core2_beu = {{1'b1, 6'd22}};
+      bins core3_beu = {{1'b1, 6'd23}};
+      bins gap_debug_module = {{1'b1, 6'd24}};
+      bins gap_efuse = {{1'b1, 6'd25}};
+      bins gap_misc = {{1'b1, 6'd26}};
+      bins gap_cla = {{1'b1, 6'd27}};
+      bins gap_external = {{1'b1, 6'd28}};
+      bins gap_xvisor = {{1'b1, 6'd29}};
+      bins below_both = {{1'b1, 6'd30}};
+      bins between = {{1'b1, 6'd31}};
+      bins above_both = {{1'b1, 6'd32}};
+      bins above_4gib = {{1'b1, 6'd33}};
+      bins region_end_local = {{1'b1, 6'd34}};
+      bins region_end_global = {{1'b1, 6'd35}};
+      bins xvisor_first = {{1'b1, 6'd36}};
     }
-    // {flag, kind, direction, AxSIZE}: 208 counted cells and 234 recorded
+    // {flag, kind, direction, AxSIZE}: 188 counted cells and 177 recorded
     // bins (SMC_FCOV.adoc, cp_dir_size).
     cp_dir_size: coverpoint {
       flag, kind, write, size
     } {
-      `SMC_MRR_INSIDE_ROW_BINS(core0_wdt, 6'd0)
-      `SMC_MRR_INSIDE_ROW_BINS(core1_wdt, 6'd1)
-      `SMC_MRR_INSIDE_ROW_BINS(core2_wdt, 6'd2)
-      `SMC_MRR_INSIDE_ROW_BINS(core3_wdt, 6'd3)
-      `SMC_MRR_INSIDE_ROW_BINS(reset_unit, 6'd4)
-      `SMC_MRR_INSIDE_ROW_BINS(misc_wrap, 6'd5)
-      `SMC_MRR_INSIDE_ROW_BINS(gpio_intf, 6'd6)
-      `SMC_MRR_INSIDE_ROW_BINS(avsbus, 6'd7)
-      `SMC_MRR_INSIDE_ROW_BINS(i2c, 6'd8)
-      `SMC_MRR_INSIDE_ROW_BINS(efuse_map, 6'd9)
-      `SMC_MRR_INSIDE_ROW_BINS(efuse_if, 6'd10)
-      `SMC_MRR_INSIDE_ROW_BINS(telemetry, 6'd11)
-      `SMC_MRR_INSIDE_ROW_BINS(octs, 6'd12)
-      `SMC_MRR_INSIDE_ROW_BINS(dfx, 6'd13)
-      `SMC_MRR_INSIDE_ROW_BINS(base_config, 6'd14)
-      `SMC_MRR_INSIDE_ROW_BINS(alias_remap, 6'd15)
-      `SMC_MRR_INSIDE_ROW_BINS(mmode_remap, 6'd16)
-      `SMC_MRR_INSIDE_ROW_BINS(xvisor_remap, 6'd17)
-      `SMC_MRR_INSIDE_ROW_BINS(inbound_filter, 6'd18)
-      `SMC_MRR_INSIDE_ROW_BINS(outbound_filter, 6'd19)
-      `SMC_MRR_INSIDE_ROW_BINS(mailbox, 6'd20)
-      `SMC_MRR_INSIDE_ROW_BINS(dma, 6'd21)
-      `SMC_MRR_INSIDE_ROW_BINS(zeroer, 6'd22)
-      `SMC_MRR_INSIDE_ROW_BINS(cpu_ctrl, 6'd23)
-      `SMC_MRR_FULL_BINS(plic, 6'd24)
-      `SMC_MRR_FULL_BINS(clint, 6'd25)
-      `SMC_MRR_FULL_BINS(core0_beu, 6'd26)
-      `SMC_MRR_FULL_BINS(core1_beu, 6'd27)
-      `SMC_MRR_FULL_BINS(core2_beu, 6'd28)
-      `SMC_MRR_FULL_BINS(core3_beu, 6'd29)
-      `SMC_MRR_INSIDE_GAP_BINS(gap_debug_module, 6'd30)
-      `SMC_MRR_INSIDE_GAP_BINS(gap_dfx, 6'd31)
-      `SMC_MRR_INSIDE_GAP_BINS(gap_outbound_filter, 6'd32)
-      `SMC_MRR_INSIDE_GAP_BINS(gap_zeroer, 6'd33)
-      `SMC_MRR_INSIDE_GAP_BINS(gap_cla, 6'd34)
-      `SMC_MRR_INSIDE_GAP_BINS(gap_external, 6'd35)
-      `SMC_MRR_FULL_BINS(gap_xvisor, 6'd36)
-      `SMC_MRR_FULL_BINS(below_both, 6'd37)
-      `SMC_MRR_FULL_BINS(between, 6'd38)
-      `SMC_MRR_FULL_BINS(above_both, 6'd39)
-      `SMC_MRR_FULL_BINS(above_4gib, 6'd40)
-      `SMC_MRR_FULL_BINS(region_end_local, 6'd41)
-      `SMC_MRR_FULL_BINS(region_end_global, 6'd42)
-      `SMC_MRR_FULL_BINS(xvisor_first, 6'd43)
+      `SMC_MRR_INSIDE_ROW_BINS(reset_unit, 6'd0)
+      `SMC_MRR_INSIDE_ROW_BINS(gpio_intf, 6'd1)
+      `SMC_MRR_INSIDE_ROW_BINS(avsbus, 6'd2)
+      `SMC_MRR_INSIDE_ROW_BINS(i2c, 6'd3)
+      `SMC_MRR_INSIDE_ROW_BINS(telemetry, 6'd4)
+      `SMC_MRR_INSIDE_ROW_BINS(octs, 6'd5)
+      `SMC_MRR_INSIDE_ROW_BINS(pwm, 6'd6)
+      `SMC_MRR_INSIDE_ROW_BINS(misc_wrap, 6'd7)
+      `SMC_MRR_INSIDE_ROW_BINS(base_config, 6'd8)
+      `SMC_MRR_INSIDE_ROW_BINS(zeroer, 6'd9)
+      `SMC_MRR_INSIDE_ROW_BINS(alias_remap, 6'd10)
+      `SMC_MRR_INSIDE_ROW_BINS(mmode_remap, 6'd11)
+      `SMC_MRR_INSIDE_ROW_BINS(xvisor_remap, 6'd12)
+      `SMC_MRR_INSIDE_ROW_BINS(inbound_filter, 6'd13)
+      `SMC_MRR_INSIDE_ROW_BINS(outbound_filter, 6'd14)
+      `SMC_MRR_INSIDE_ROW_BINS(dfx, 6'd15)
+      `SMC_MRR_INSIDE_ROW_BINS(dma, 6'd16)
+      `SMC_MRR_INSIDE_ROW_BINS(cpu_ctrl, 6'd17)
+      `SMC_MRR_FULL_BINS(plic, 6'd18)
+      `SMC_MRR_FULL_BINS(clint, 6'd19)
+      `SMC_MRR_FULL_BINS(core0_beu, 6'd20)
+      `SMC_MRR_FULL_BINS(core1_beu, 6'd21)
+      `SMC_MRR_FULL_BINS(core2_beu, 6'd22)
+      `SMC_MRR_FULL_BINS(core3_beu, 6'd23)
+      `SMC_MRR_INSIDE_GAP_BINS(gap_debug_module, 6'd24)
+      `SMC_MRR_INSIDE_GAP_BINS(gap_efuse, 6'd25)
+      `SMC_MRR_INSIDE_GAP_BINS(gap_misc, 6'd26)
+      `SMC_MRR_INSIDE_GAP_BINS(gap_cla, 6'd27)
+      `SMC_MRR_INSIDE_GAP_BINS(gap_external, 6'd28)
+      `SMC_MRR_FULL_BINS(gap_xvisor, 6'd29)
+      `SMC_MRR_FULL_BINS(below_both, 6'd30)
+      `SMC_MRR_FULL_BINS(between, 6'd31)
+      `SMC_MRR_FULL_BINS(above_both, 6'd32)
+      `SMC_MRR_FULL_BINS(above_4gib, 6'd33)
+      `SMC_MRR_FULL_BINS(region_end_local, 6'd34)
+      `SMC_MRR_FULL_BINS(region_end_global, 6'd35)
+      `SMC_MRR_FULL_BINS(xvisor_first, 6'd36)
     }
-    // {graded, kind, port}: 88 cells.
+    // {graded, kind, port}: 74 cells.
     cp_port: coverpoint {
       graded, kind, port
     } {
-      `SMC_MRR_PORT_BINS(core0_wdt, 6'd0)
-      `SMC_MRR_PORT_BINS(core1_wdt, 6'd1)
-      `SMC_MRR_PORT_BINS(core2_wdt, 6'd2)
-      `SMC_MRR_PORT_BINS(core3_wdt, 6'd3)
-      `SMC_MRR_PORT_BINS(reset_unit, 6'd4)
-      `SMC_MRR_PORT_BINS(misc_wrap, 6'd5)
-      `SMC_MRR_PORT_BINS(gpio_intf, 6'd6)
-      `SMC_MRR_PORT_BINS(avsbus, 6'd7)
-      `SMC_MRR_PORT_BINS(i2c, 6'd8)
-      `SMC_MRR_PORT_BINS(efuse_map, 6'd9)
-      `SMC_MRR_PORT_BINS(efuse_if, 6'd10)
-      `SMC_MRR_PORT_BINS(telemetry, 6'd11)
-      `SMC_MRR_PORT_BINS(octs, 6'd12)
-      `SMC_MRR_PORT_BINS(dfx, 6'd13)
-      `SMC_MRR_PORT_BINS(base_config, 6'd14)
-      `SMC_MRR_PORT_BINS(alias_remap, 6'd15)
-      `SMC_MRR_PORT_BINS(mmode_remap, 6'd16)
-      `SMC_MRR_PORT_BINS(xvisor_remap, 6'd17)
-      `SMC_MRR_PORT_BINS(inbound_filter, 6'd18)
-      `SMC_MRR_PORT_BINS(outbound_filter, 6'd19)
-      `SMC_MRR_PORT_BINS(mailbox, 6'd20)
-      `SMC_MRR_PORT_BINS(dma, 6'd21)
-      `SMC_MRR_PORT_BINS(zeroer, 6'd22)
-      `SMC_MRR_PORT_BINS(cpu_ctrl, 6'd23)
-      `SMC_MRR_PORT_BINS(plic, 6'd24)
-      `SMC_MRR_PORT_BINS(clint, 6'd25)
-      `SMC_MRR_PORT_BINS(core0_beu, 6'd26)
-      `SMC_MRR_PORT_BINS(core1_beu, 6'd27)
-      `SMC_MRR_PORT_BINS(core2_beu, 6'd28)
-      `SMC_MRR_PORT_BINS(core3_beu, 6'd29)
-      `SMC_MRR_PORT_BINS(gap_debug_module, 6'd30)
-      `SMC_MRR_PORT_BINS(gap_dfx, 6'd31)
-      `SMC_MRR_PORT_BINS(gap_outbound_filter, 6'd32)
-      `SMC_MRR_PORT_BINS(gap_zeroer, 6'd33)
-      `SMC_MRR_PORT_BINS(gap_cla, 6'd34)
-      `SMC_MRR_PORT_BINS(gap_external, 6'd35)
-      `SMC_MRR_PORT_BINS(gap_xvisor, 6'd36)
-      `SMC_MRR_PORT_BINS(below_both, 6'd37)
-      `SMC_MRR_PORT_BINS(between, 6'd38)
-      `SMC_MRR_PORT_BINS(above_both, 6'd39)
-      `SMC_MRR_PORT_BINS(above_4gib, 6'd40)
-      `SMC_MRR_PORT_BINS(region_end_local, 6'd41)
-      `SMC_MRR_PORT_BINS(region_end_global, 6'd42)
-      `SMC_MRR_PORT_BINS(xvisor_first, 6'd43)
+      `SMC_MRR_PORT_BINS(reset_unit, 6'd0)
+      `SMC_MRR_PORT_BINS(gpio_intf, 6'd1)
+      `SMC_MRR_PORT_BINS(avsbus, 6'd2)
+      `SMC_MRR_PORT_BINS(i2c, 6'd3)
+      `SMC_MRR_PORT_BINS(telemetry, 6'd4)
+      `SMC_MRR_PORT_BINS(octs, 6'd5)
+      `SMC_MRR_PORT_BINS(pwm, 6'd6)
+      `SMC_MRR_PORT_BINS(misc_wrap, 6'd7)
+      `SMC_MRR_PORT_BINS(base_config, 6'd8)
+      `SMC_MRR_PORT_BINS(zeroer, 6'd9)
+      `SMC_MRR_PORT_BINS(alias_remap, 6'd10)
+      `SMC_MRR_PORT_BINS(mmode_remap, 6'd11)
+      `SMC_MRR_PORT_BINS(xvisor_remap, 6'd12)
+      `SMC_MRR_PORT_BINS(inbound_filter, 6'd13)
+      `SMC_MRR_PORT_BINS(outbound_filter, 6'd14)
+      `SMC_MRR_PORT_BINS(dfx, 6'd15)
+      `SMC_MRR_PORT_BINS(dma, 6'd16)
+      `SMC_MRR_PORT_BINS(cpu_ctrl, 6'd17)
+      `SMC_MRR_PORT_BINS(plic, 6'd18)
+      `SMC_MRR_PORT_BINS(clint, 6'd19)
+      `SMC_MRR_PORT_BINS(core0_beu, 6'd20)
+      `SMC_MRR_PORT_BINS(core1_beu, 6'd21)
+      `SMC_MRR_PORT_BINS(core2_beu, 6'd22)
+      `SMC_MRR_PORT_BINS(core3_beu, 6'd23)
+      `SMC_MRR_PORT_BINS(gap_debug_module, 6'd24)
+      `SMC_MRR_PORT_BINS(gap_efuse, 6'd25)
+      `SMC_MRR_PORT_BINS(gap_misc, 6'd26)
+      `SMC_MRR_PORT_BINS(gap_cla, 6'd27)
+      `SMC_MRR_PORT_BINS(gap_external, 6'd28)
+      `SMC_MRR_PORT_BINS(gap_xvisor, 6'd29)
+      `SMC_MRR_PORT_BINS(below_both, 6'd30)
+      `SMC_MRR_PORT_BINS(between, 6'd31)
+      `SMC_MRR_PORT_BINS(above_both, 6'd32)
+      `SMC_MRR_PORT_BINS(above_4gib, 6'd33)
+      `SMC_MRR_PORT_BINS(region_end_local, 6'd34)
+      `SMC_MRR_PORT_BINS(region_end_global, 6'd35)
+      `SMC_MRR_PORT_BINS(xvisor_first, 6'd36)
     }
   endgroup
   `undef SMC_MRR_INSIDE_ROW_BINS

@@ -12,8 +12,8 @@ sequence must emit them:
                        is read back, then the same patterns with every writable bit flipped.
   CHK-PWM-STROBE       a single-lane (wstrb=0b0001) write to PWM_PARAM_0 answers SLVERR
                        and leaves the register unchanged.
-  CHK-PWM-PAST-END     a read of the first word past the decoded extent answers DECERR
-                       with the memory map's past-extent read data.
+  CHK-PWM-PAST-END     a read of the first word past the PWM registers answers SLVERR
+                       with the memory map's past-pwm-registers read data.
   CHK-PWM-PAD-SW       with PAD_EN=0, software GPIO drives pad 60 to 1, then 0, then
                        releases it.
   CHK-PWM-PAD-CLAIM    with PAD_EN and PWM_EN set on every channel, each of pads 59-62

@@ -925,7 +925,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
     async def _lowest_hit_leg(self, idx: int, scen: str, cell: str, value: int, t_by: int) -> None:
         """Rewrite entry ``idx`` from SYS_IN as a deny entry over T and grade the decode.
 
-        The fields are sw=rw and only a locked entry steers writes to DECERR
+        The fields are sw=rw and only a locked entry refuses writes with SLVERR
         (filter_ctrl.rdl:20-35, 80-84), so each SYS_IN write must read back from SEP_IN as
         programmed (KEY-FWIN-LANDED), and T must be decided by entry ``t_by``
         (KEY-FWIN-DECIDER) before the exposure is graded.
@@ -1044,7 +1044,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
         return n9
 
     async def _locked_write(
-        self, port: str, tag: str, addr: int, data: int, beats: int = 1, code: int | None = DECERR
+        self, port: str, tag: str, addr: int, data: int, beats: int = 1, code: int | None = SLVERR
     ) -> tuple[int | None, dict[str, int | None]]:
         bresp = await self._write("WRLOCKED", port, tag, addr, data, code=code, beats=beats)
         self.locked_writes += 1
@@ -1474,9 +1474,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             assert sig.value.is_resolvable, f"{name} is X/Z after the wait"
             states.append(f"{name}={int(sig.value)}")
         self.fuse_state = ",".join(states)
-        self.env.axi_monitor.expected_decerr_addrs.update(
-            {FC(L_IDX), SA(L_IDX), EA(L_IDX), LOCAL_BASE_REG, REGION_SIZE_REG}
-        )
+        self.env.axi_monitor.expected_decerr_addrs.update({LOCAL_BASE_REG, REGION_SIZE_REG})
         self.sampler = SmcPortHandshakeSampler(dut)
         cocotb.start_soon(self.sampler.run())
         try:
@@ -1539,7 +1537,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             ),
             "WRLOCKED": (
                 "CHK-FWIN-WRLOCKED",
-                f"pre-lock SEP_IN write OKAY, {self.locked_writes - 1} locked writes DECERR "
+                f"pre-lock SEP_IN write OKAY, {self.locked_writes - 1} locked writes SLVERR "
                 f"(cg 0 and 1, lock clear, AxLEN=2 burst, SEP_IN) with every W beat and one B, "
                 f"L unchanged in {self.locked_reads} reads, window read OKAY",
             ),

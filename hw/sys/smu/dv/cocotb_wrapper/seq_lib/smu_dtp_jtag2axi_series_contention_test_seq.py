@@ -59,10 +59,10 @@ from seq_lib.smu_jtag_helpers import (
 
 # hw/sys/smc/doc/memmap.adoc: LOCAL_BASE is 0xC000_0000.
 LOCAL_BASE = 0xC000_0000
-# hw/sys/smc/doc/memmap.adoc: BASE + 0x001_7000 through BASE + 0x001_7FFF lies between unit
+# hw/sys/smc/doc/memmap.adoc: BASE + 0x000_E000 through BASE + 0x000_FFFF lies between unit
 # apertures, which answer DECERR. The response of a write over this bridge is logged and not
 # compared.
-SLVERR_WINDOW = LOCAL_BASE + 0x001_7000
+SLVERR_WINDOW = LOCAL_BASE + 0x000_E000
 WINDOW_WRITE_WORD = 0xDEAD_0001
 # hw/sys/smc/regs/gen/c/smc_addr.h: outbound mailbox 0 READ_DATA and STATUS.
 MBX_READ_DATA = smc_addr("SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_READ_DATA_BASE_ADDR")

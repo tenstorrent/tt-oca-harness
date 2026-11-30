@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import cocotb
@@ -32,10 +33,20 @@ IDENTITY_WORD = 0x1D5A9C3E
 #: Base of the per-word pattern across the sensed I2C_I3C_ID and SPARE fields.
 FILL_WORD = 0x3C5AA5C3
 _WORD_MASK = 0xFFFF_FFFF
-# 32-bit words per field, from the generated map (efuse_schema.toml regwidth / 32).
-_IDENTITY_WORDS = 8
-_I2C_I3C_ID_WORDS = 18
-_SPARE_WORDS = 224
+# 32-bit words per field: the block's regwidth in efuse_schema.toml, which the image
+# generator holds to the size of the generated map, divided by 32.
+_SCHEMA = tomllib.loads((_EFUSE_DIR / "efuse_schema.toml").read_text(encoding="utf-8"))
+
+
+def _field_words(block: str) -> int:
+    bits = _SCHEMA[block]["regwidth"]
+    assert bits % 32 == 0, f"{block} is {bits} bits wide, not a whole number of 32-bit words"
+    return bits // 32
+
+
+_IDENTITY_WORDS = _field_words("JTAG_PUBLIC_IDENTITY")
+_I2C_I3C_ID_WORDS = _field_words("I2C_I3C_ID")
+_SPARE_WORDS = _field_words("SPARE")
 
 
 def identity_word(i: int) -> int:
@@ -75,13 +86,13 @@ _CONFIG_TEMPLATE = f"""\
     write_locked = "False"
     read_locked = "False"
     [JTAG_PUBLIC_IDENTITY.fields.value]
-    value = "{_IDENTITY_VALUE:#066x}"
+    value = "{_IDENTITY_VALUE:#0{2 + 8 * _IDENTITY_WORDS}x}"
 
 [I2C_I3C_ID]
     write_locked = "False"
     read_locked = "False"
     [I2C_I3C_ID.fields.interface_id]
-    value = "{_I2C_I3C_ID_VALUE:#0146x}"
+    value = "{_I2C_I3C_ID_VALUE:#0{2 + 8 * _I2C_I3C_ID_WORDS}x}"
 
 [SMC_CONFIG]
     write_locked = "False"
@@ -99,7 +110,7 @@ _CONFIG_TEMPLATE = f"""\
     write_locked = "False"
     read_locked = "False"
     [SPARE.fields.spare_data]
-    value = "{_SPARE_VALUE:#01794x}"
+    value = "{_SPARE_VALUE:#0{2 + 8 * _SPARE_WORDS}x}"
 """
 
 
