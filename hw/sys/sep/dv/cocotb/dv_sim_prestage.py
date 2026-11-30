@@ -93,6 +93,16 @@ def _locked_field_irq_fixed(seed: int) -> dict[str, int]:
     return mod.SepLockedFieldIrqCfg(seed).image_fixed()
 
 
+def _sec_dis_locks_fixed() -> dict[str, int]:
+    """Same pins as ``sep_sec_dis_override_test``'s ``select_efuse_image(fixed=...)``."""
+    mod = _load_env_module("sep_locked_field_irq", "sep_locked_field_irq.py")
+    efuse_map = mod.RegBlock("SEP_EFUSE_MAP")
+    locks = efuse_map.field_mask("LOCKS", "sip_uid_read_lock") | efuse_map.field_mask(
+        "LOCKS", "sys_uid_write_lock"
+    )
+    return {**_SIP_SYS_DIS_PINS, "LOCKS": locks}
+
+
 def _program_lock_spares_fixed() -> dict[str, int]:
     """Same pins as ``sep_efuse_program_lock_matrix_test``: every spare field at 0."""
     mod = _load_env_module("sep_locked_field_irq", "sep_locked_field_irq.py")
@@ -216,11 +226,10 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
         "lc_raw": 0x1,
         "fixed": dict(_SIP_SYS_DIS_PINS),
     },
-    # LOCKS: sip_uid_read_lock | sys_uid_write_lock.
     "sep_sec_dis_override_test": {
         "mode": "random",
         "lc_raw": 0x1,
-        "fixed": {**_SIP_SYS_DIS_PINS, "LOCKS": 0x4800_0000},
+        "fixed_from": "sec_dis_locks",
     },
     "sep_lcc_uvm_inbound_filter_gating_test": {
         "mode": "random",
@@ -575,6 +584,8 @@ def stage(item: str, seed: int, cwd, *, sim_args=None, root=None) -> bool:
             fixed = _set_only_fixed(seed + int(spec.get("seed_offset", 0)))
         elif spec.get("fixed_from") == "lc_transition":
             fixed = _lc_transition_fixed(seed + int(spec.get("seed_offset", 0)))
+        elif spec.get("fixed_from") == "sec_dis_locks":
+            fixed = _sec_dis_locks_fixed()
         elif spec.get("fixed_from") == "program_lock_spares":
             fixed = _program_lock_spares_fixed()
         elif spec.get("fixed_from") == "locked_field_irq":
