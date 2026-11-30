@@ -12,8 +12,12 @@ command can leave the engine in: idle at READY, waiting for a streamed message
 (``MSG_STREAM_READY``, read back set before the zeroize:
 CTRL-ABR-ZEROIZE-STREAMING), and parked at ``VALID`` after a completed VERIFY.
 At the VALID park it grades VALID set and READY clear (CHK-ABR-PARKED), so the
-zeroize from there moves both bits. After each zeroize it grades READY alone: READY set,
-and VALID, ERROR and MSG_STREAM_READY clear (CHK-ABR-ZEROIZE-READY).
+zeroize from there moves both bits. For each zeroize, ``abr_zeroize_ready_probe_o``
+must show the zeroize request, the ready state falling and the ready state
+returning (CTRL-ABR-ZEROIZE-REACHED, with those three clk_i edges), so the
+zeroize reached the engine even from idle, where STATUS reads READY alone before
+it. After each zeroize it grades READY alone: READY set, and VALID, ERROR and
+MSG_STREAM_READY clear (CHK-ABR-ZEROIZE-READY).
 
 No document states how long the zeroize takes, so the leaf measures it and logs
 the result without grading it (``INFO-ABR-ZEROIZE-CYCLES``). The engine-side count
@@ -92,11 +96,11 @@ class sep_abr_zeroize_latency_test(sep_base_test):
                 raise AssertionError(f"{what}: the command completed first, STATUS 0x{st:08x}")
         raise AssertionError(f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x}")
 
-    async def _sweep_cycles(self) -> int:
-        """clk_i edges from the zeroize request to the sequencer's return to RESET.
+    async def _sweep_cycles(self) -> tuple[int, int, int]:
+        """clk_i edges at which the zeroize request appears, ready falls, and ready returns.
 
         Ready can still read high on the edge the request first appears, so the
-        count ends at ready rising again after it has fallen."""
+        sweep ends at ready rising again after it has fallen."""
         probe = cocotb.top.abr_zeroize_ready_probe_o
         clk = cocotb.top.clk_i
         start = fell = None
@@ -113,9 +117,10 @@ class sep_abr_zeroize_latency_test(sep_base_test):
                     fell = cycle
                 continue
             if v & _PROBE_READY:
-                return cycle - start
+                return start, fell, cycle
         raise AssertionError(
-            f"zeroize request {'seen' if start is not None else 'never seen'}, ready "
+            f"CTRL-MISSING ABR-ZEROIZE-REACHED: zeroize request "
+            f"{'seen' if start is not None else 'never seen'}, ready "
             f"{'fell' if fell is not None else 'never fell'}, and never returned in "
             f"{_SWEEP_CYCLES_MAX} cycles"
         )
@@ -139,7 +144,15 @@ class sep_abr_zeroize_latency_test(sep_base_test):
                 after_sweep += 1
                 if after_sweep > _POLLS_AFTER_SWEEP:
                     break
-        engine = await sweep
+        req, fell, back = await sweep
+        self.logger.info(
+            "CTRL-ABR-ZEROIZE-REACHED seen: state=%s request=%d ready_fell=%d ready_back=%d "
+            "(clk_i edges from the issue of the ZEROIZE write)",
+            state,
+            req,
+            fell,
+            back,
+        )
         st = await abr.rd32(ABR_STATUS)
         assert (st & _ST_FLAGS) == ST_READY, (
             f"CHK-ABR-ZEROIZE-READY FAIL: state={state}: STATUS 0x{st:08x} after ZEROIZE, "
@@ -151,7 +164,7 @@ class sep_abr_zeroize_latency_test(sep_base_test):
         self.logger.info(
             "INFO-ABR-ZEROIZE-CYCLES: state=%s engine=%d bus=%s first=%s",
             state,
-            engine,
+            back - req,
             "unseen" if bus is None else bus,
             "ready" if first & ST_READY else "busy",
         )

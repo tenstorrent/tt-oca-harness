@@ -32,10 +32,10 @@ runs before the first external-mu reject case, so a fault on the
 ``MLDSA_EXTERNAL_MU`` path (``sw = w``, no readback) fails there on a known
 answer too.
 
-Once VALID rises, the leaf reads back the hint words of ``MLDSA_SIGNATURE``
-(``sw = rw``, abr_reg.rdl) and requires the written values
-(``CTRL-HINT-SIG-LOADED``), so a reject is graded only on a malformed hint that
-reached the engine. The readback follows VALID, where the driver reads c~ back
+Once VALID rises, the leaf reads back all 1157 words of ``MLDSA_SIGNATURE``
+(``sw = rw``, abr_reg.rdl): c~, z and the hint. It requires the written values
+(``CTRL-HINT-SIG-LOADED``), so a reject is graded only on the case's own
+signature, malformed hint included, held by the engine. The readback follows VALID, where the driver reads c~ back
 from the signature (``hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:80-83``);
 no text states what the signature reads before an operation completes. It
 also reads back ``MLDSA_PUBKEY`` (``sw = rw``) and requires the written key
@@ -44,8 +44,19 @@ also reads back ``MLDSA_PUBKEY`` (``sw = rw``) and requires the written key
 write.
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
-is preceded by one. After the last case the leaf requires that both controls
+is preceded by one, and one STATUS read after it shows VALID clear and READY set
+(``CTRL-HINT-VALID-CLEAR``). After the last case the leaf requires that both controls
 verified and every reject case of the table was rejected (``CTRL-HINT-CASES``).
+
+``MLDSA_EXTERNAL_MU``, ``MLDSA_CTX_CONFIG`` and ``MLDSA_CTX`` are ``sw = w``, so
+after VALID the leaf reads the register storage the engine reads through
+read-only probes (``abr_mldsa_mu_probe_o``, ``abr_mldsa_ctx_size_probe_o``,
+``abr_mldsa_ctx_probe_o``; SEP_TB_ARCH observation probes) and requires the
+case's own values (``CTRL-HINT-INPUTS-LOADED``): the mu on an external-mu case,
+the context length and context words on a pure case. VERIFY with external mu
+does not compute mu, so the stored mu is the one the engine used. The streamed
+``MLDSA_MSG`` words have no stored copy; the message path is shown only by the
+pure control, which streams the same way and must verify.
 no_cpu / +skip_fuse_sense; the vectors are fixed.
 """
 
@@ -121,6 +132,12 @@ _TABLE = (
 )
 
 
+def _probe_words(sig, n: int) -> list[int]:
+    """Words 0..n-1 of a probe that holds word i at bits [32*i +: 32]."""
+    v = sep_base_test.rd_known(sig)
+    return [(v >> (32 * i)) & 0xFFFF_FFFF for i in range(n)]
+
+
 @pyuvm.test()
 class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
     """ML-DSA-87 VERIFY on the NIST malformed-hint cases, after one that must verify."""
@@ -146,8 +163,43 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
 
     async def _zeroize(self, abr: SepAbr, *, what: str) -> None:
         await abr.wr32(ABR_CTRL, CTRL_ZEROIZE)
-        await self._wait_status(abr, ST_VALID, 0, what=f"{what} post-zeroize VALID clear")
-        await self._wait_status(abr, ST_READY, ST_READY, what=f"{what} post-zeroize READY")
+        st = await self._wait_status(
+            abr,
+            ST_VALID | ST_READY,
+            ST_READY,
+            what=f"CTRL-MISSING HINT-VALID-CLEAR: {what}: post-zeroize VALID clear and READY set",
+        )
+        self.logger.info(
+            "CTRL-HINT-VALID-CLEAR seen: %s: STATUS=0x%08x after ZEROIZE, VALID clear and READY set",
+            what,
+            st,
+        )
+
+    def _inputs_loaded(self, case: SimpleNamespace, *, what: str) -> None:
+        """Require that the sw = w VERIFY inputs the engine holds are the case's."""
+        top = cocotb.top
+        if case.external_mu:
+            checks = [("mu", _probe_words(top.abr_mldsa_mu_probe_o, len(case.mu)), list(case.mu))]
+        else:
+            checks = [
+                (
+                    "context length",
+                    [self.rd_known(top.abr_mldsa_ctx_size_probe_o)],
+                    [case.ctx_bytes],
+                ),
+                ("context", _probe_words(top.abr_mldsa_ctx_probe_o, len(case.ctx)), list(case.ctx)),
+            ]
+        for name, got, exp in checks:
+            assert got == exp, (
+                f"CTRL-MISSING HINT-INPUTS-LOADED: {what}: engine {name} "
+                f"{[hex(w) for w in got]} differs from the written {[hex(w) for w in exp]}"
+            )
+        self.logger.info(
+            "CTRL-HINT-INPUTS-LOADED: %s: engine %s match the written values (%s)",
+            what,
+            " and ".join(name for name, _, _ in checks),
+            ", ".join(f"{name} {len(exp)} word(s)" for name, _, exp in checks),
+        )
 
     async def _stream(self, abr: SepAbr, words: list[int], nbytes: int, *, what: str) -> bool:
         """Stream a message once the engine asks for it, and return True. The strobe
@@ -230,19 +282,21 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
             res = await abr.read_words(ABR_VERIFY_RES, VERIFY_RES_WORDS)
             if label:
                 set_abr_reject_class(0, self.logger)
-            hint = list(case.sig[_HINT_WORD0:])
-            hint_rb = await abr.read_words(ABR_SIGNATURE + 4 * _HINT_WORD0, len(hint))
-            assert hint_rb == hint, (
-                f"CTRL-MISSING HINT-SIG-LOADED: {what}: MLDSA_SIGNATURE hint words "
-                f"{_HINT_WORD0}..{_HINT_WORD0 + len(hint) - 1} read back "
-                f"{sum(a != b for a, b in zip(hint_rb, hint))} word(s) different from the written values"
+            sig_rb = await abr.read_words(ABR_SIGNATURE, len(case.sig))
+            diff = [i for i, (a, b) in enumerate(zip(sig_rb, case.sig)) if a != b]
+            assert not diff, (
+                f"CTRL-MISSING HINT-SIG-LOADED: {what}: MLDSA_SIGNATURE read back "
+                f"{len(diff)} word(s) different from the written values, first at word {diff[0]} "
+                f"(c~ 0..{VERIFY_RES_WORDS - 1}, z {VERIFY_RES_WORDS}..{_HINT_WORD0 - 1}, "
+                f"hint {_HINT_WORD0}..{len(case.sig) - 1})"
             )
             self.logger.info(
-                "CTRL-HINT-SIG-LOADED: %s: MLDSA_SIGNATURE words %d..%d read back as written",
+                "CTRL-HINT-SIG-LOADED: %s: MLDSA_SIGNATURE words 0..%d (c~, z and hint) "
+                "read back as written",
                 what,
-                _HINT_WORD0,
-                _HINT_WORD0 + len(hint) - 1,
+                len(case.sig) - 1,
             )
+            self._inputs_loaded(case, what=what)
             pk_rb = await abr.read_words(ABR_PUBKEY, len(case.pk))
             assert pk_rb == case.pk, (
                 f"CTRL-MISSING HINT-PK-LOADED: {what}: MLDSA_PUBKEY read back "

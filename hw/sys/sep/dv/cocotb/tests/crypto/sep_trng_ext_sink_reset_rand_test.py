@@ -110,8 +110,10 @@ Checkers:
                    passes.
   CHK-ADAPTER-CLEAR-RND   per OTBN RND trial of the leg: the program ends with
                    ``ERR_BITS`` 0 and all 128 DMEM words are sent words (no
-                   sentinel left). Controls: a trial with phase 1 to 3 exists, and
-                   a trial with phase 5 to 9 passes.
+                   sentinel left). Controls: before EXECUTE of each trial, all
+                   128 DMEM words read back as the sentinel, so a word kept from
+                   an earlier trial cannot pass; a trial with phase 1 to 3
+                   exists, and a trial with phase 5 to 9 passes.
 """
 
 from __future__ import annotations
@@ -1346,7 +1348,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         self.chk.ctrl("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
         self.chk.ctrl("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
 
-    async def _ac_start_op(self, client: str, sentinel: int) -> None:
+    async def _ac_start_op(self, client: str, d: int, sentinel: int) -> None:
         """The bus accesses that start the entropy burst of the client. No bus access
         follows until the TRNG reset write of the trial."""
         if client == "kmac":
@@ -1357,6 +1359,15 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         if client == "otbn_rnd":
             for i in range(AC_RND_WORDS):
                 await self.otbn.write_dmem(4 * i, sentinel)
+            filled = await self.otbn.read_dmem_words(0, AC_RND_WORDS)
+            n = sum(1 for w in filled if w == sentinel)
+            self.chk.ctrl(
+                "ADAPTER-CLEAR-RND",
+                n == AC_RND_WORDS,
+                d=d,
+                sentinel=f"0x{sentinel:08x}",
+                sentinel_filled=f"{n}/{AC_RND_WORDS}",
+            )
             await self.otbn.load_program(otbn_rnd_wsr_prog(AC_RND_FETCHES))
         else:
             await self.otbn.load_program(otbn_csr_prog(CSR_URND, 1))
@@ -1386,7 +1397,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         mon.arm(client)
         self._start_feeder(1, self.sent_s)
-        await self._ac_start_op(client, sentinel)
+        await self._ac_start_op(client, d, sentinel)
         # No bus access from the first acknowledge to the rise of the clear, so the
         # write-to-clear latency is the same in every trial.
         if await self._until(lambda: mon.trig_clk is not None, AC_TRIGGER_CAP) is None:
