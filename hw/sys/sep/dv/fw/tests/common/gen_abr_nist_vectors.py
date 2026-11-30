@@ -127,9 +127,10 @@ HINT_OUT = os.path.join(os.path.dirname(__file__), "abr_nist_hint_vectors.h")
 # The pure-with-context case that must verify, run first so a broken context or
 # message stream fails on a case with a known answer.
 HINT_ACCEPT_TCID = 63
-# Pure-with-context tgId 5 cases that must verify, written as stream controls: their
-# messages end on byte tails that the hint cases use and tcId 63 does not.
-STREAM_CONTROL_TCIDS = (73,)
+# Pure-with-context tgId 5 cases that must verify, written as stream controls in
+# this order: tcId 73 ends its message on a byte tail that the hint cases use and
+# tcId 63 does not; tcId 65 (8018 bytes) is longer than every hint case message.
+STREAM_CONTROL_TCIDS = (73, 65)
 
 # ML-DSA-87 (FIPS 204 Table 1) and the signature layout c~ || z || h.
 MLDSA_N, MLDSA_K, MLDSA_L = 256, 8, 7
@@ -431,7 +432,8 @@ def main_hint():
     cases = [(5, next(t for t in pure["tests"] if t["tcId"] == HINT_ACCEPT_TCID))]
     for tgid, g in ((5, pure), (11, ext)):
         cases += [(tgid, t) for t in g["tests"] if t["reason"] == "modified signature - hint"]
-    streams = [t for t in pure["tests"] if t["tcId"] in STREAM_CONTROL_TCIDS]
+    by_tcid = {t["tcId"]: t for t in pure["tests"]}
+    streams = [by_tcid[n] for n in STREAM_CONTROL_TCIDS if n in by_tcid]
     if len(streams) != len(STREAM_CONTROL_TCIDS) or not all(t["testPassed"] for t in streams):
         sys.exit(f"tgId 5 does not hold accepting cases {STREAM_CONTROL_TCIDS}")
 

@@ -27,14 +27,16 @@ once VERIFY is accepted: the accelerator preloads it then
 Case 0 is a pure-with-context signature that must verify, run first: the
 streamed message and the context are new to this aperture's DV, and a stream or
 context fault fails there on a known answer rather than reading as a reject.
-Its 1790-byte message ends on a 2-byte tail. Three more pure signatures that
-must verify follow it, so the stream is shown on every message ending: NIST
-tcId 73 (tgId 5, a 1-byte message, tail 1) and two empty-context signatures
+Its 1790-byte message ends on a 2-byte tail. Four more pure signatures that
+must verify follow it, so the stream is shown on every message ending and on a
+message longer than every reject message: NIST tgId 5 tcId 73 (a 1-byte
+message, tail 1) and tcId 65 (8018 bytes), and two empty-context signatures
 under the committed test key (``fw/tests/abr_mldsa87_verify_test/mldsa87_vectors.h``),
 over a 5903-byte message (tail 3) and its first 5900 bytes (tail 0, which ends
 with strobe 0 and a dummy word). After the last case the leaf requires that the
 byte tails of the pure reject messages are among those of the verified pure
-controls (``CTRL-HINT-STREAM-TAILS``).
+controls, and that no reject message is longer than the longest verified
+control message (``CTRL-HINT-STREAM-COVER``).
 The ACVP tgId 11 external-mu sigVer case that must verify (``NIST_SV_ACCEPT``)
 runs before the first external-mu reject case, so a fault on the
 ``MLDSA_EXTERNAL_MU`` path (``sw = w``, no readback) fails there on a known
@@ -64,7 +66,8 @@ case's own values (``CTRL-HINT-INPUTS-LOADED``): the mu on an external-mu case,
 the context length and context words on a pure case. VERIFY with external mu
 does not compute mu, so the stored mu is the one the engine used. The streamed
 ``MLDSA_MSG`` words have no stored copy; the message path is shown by the pure
-controls, which stream the same way, end on every byte tail, and must verify.
+controls, which stream the same way, end on every byte tail, reach past the
+longest reject message, and must verify.
 no_cpu / +skip_fuse_sense; the vectors are fixed.
 """
 
@@ -261,6 +264,7 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
         n_control = n_pure = n_ext = 0
         control_tails: set[int] = set()
         reject_tails: set[int] = set()
+        control_longest = reject_longest = 0
 
         open_graded_window(TEST, self.logger)
         for case in _CASES:
@@ -355,6 +359,7 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
                 n_control += 1
                 if not case.external_mu:
                     control_tails.add(case.msg_bytes % 4)
+                    control_longest = max(control_longest, case.msg_bytes)
             else:
                 assert res != c_tilde, (
                     f"CHK-HINT-REJECT FAIL: {what}: MLDSA_VERIFY_RES equals c~, so the "
@@ -388,6 +393,7 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
                 else:
                     n_pure += 1
                     reject_tails.add(case.msg_bytes % 4)
+                    reject_longest = max(reject_longest, case.msg_bytes)
 
         await self._zeroize(abr, what="after the last case")
         close_graded_window(self.logger)
@@ -401,14 +407,17 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
             "%d pure and %d external-mu malformed-hint cases rejected",
             *ran,
         )
-        assert reject_tails <= control_tails, (
-            f"CTRL-MISSING HINT-STREAM-TAILS: the pure reject cases end their messages on "
-            f"byte tails {sorted(reject_tails)}, the verified pure controls only on "
-            f"{sorted(control_tails)}"
+        assert reject_tails <= control_tails and reject_longest <= control_longest, (
+            f"CTRL-MISSING HINT-STREAM-COVER: the pure reject messages end on byte tails "
+            f"{sorted(reject_tails)} and reach {reject_longest} bytes; the verified pure "
+            f"controls end only on {sorted(control_tails)} and reach {control_longest} bytes"
         )
         self.logger.info(
-            "CTRL-HINT-STREAM-TAILS: verified pure controls end their messages on byte tails "
-            "%s, which hold the tails %s of the pure reject cases",
+            "CTRL-HINT-STREAM-COVER: verified pure controls end their messages on byte tails "
+            "%s and reach %d bytes, which hold the tails %s and the %d bytes of the pure "
+            "reject messages",
             sorted(control_tails),
+            control_longest,
             sorted(reject_tails),
+            reject_longest,
         )
