@@ -27,6 +27,14 @@ once VERIFY is accepted: the accelerator preloads it then
 Case 0 is a pure-with-context signature that must verify, run first: the
 streamed message and the context are new to this aperture's DV, and a stream or
 context fault fails there on a known answer rather than reading as a reject.
+Its 1790-byte message ends on a 2-byte tail. Three more pure signatures that
+must verify follow it, so the stream is shown on every message ending: NIST
+tcId 73 (tgId 5, a 1-byte message, tail 1) and two empty-context signatures
+under the committed test key (``fw/tests/abr_mldsa87_verify_test/mldsa87_vectors.h``),
+over a 5903-byte message (tail 3) and its first 5900 bytes (tail 0, which ends
+with strobe 0 and a dummy word). After the last case the leaf requires that the
+byte tails of the pure reject messages are among those of the verified pure
+controls (``CTRL-HINT-STREAM-TAILS``).
 The ACVP tgId 11 external-mu sigVer case that must verify (``NIST_SV_ACCEPT``)
 runs before the first external-mu reject case, so a fault on the
 ``MLDSA_EXTERNAL_MU`` path (``sw = w``, no readback) fails there on a known
@@ -45,7 +53,7 @@ write.
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
 is preceded by one, and one STATUS read after it shows VALID clear and READY set
-(``CTRL-HINT-VALID-CLEAR``). After the last case the leaf requires that both controls
+(``CTRL-HINT-VALID-CLEAR``). After the last case the leaf requires that every control
 verified and every reject case of the table was rejected (``CTRL-HINT-CASES``).
 
 ``MLDSA_EXTERNAL_MU``, ``MLDSA_CTX_CONFIG`` and ``MLDSA_CTX`` are ``sw = w``, so
@@ -55,8 +63,8 @@ read-only probes (``abr_mldsa_mu_probe_o``, ``abr_mldsa_ctx_size_probe_o``,
 case's own values (``CTRL-HINT-INPUTS-LOADED``): the mu on an external-mu case,
 the context length and context words on a pure case. VERIFY with external mu
 does not compute mu, so the stored mu is the one the engine used. The streamed
-``MLDSA_MSG`` words have no stored copy; the message path is shown only by the
-pure control, which streams the same way and must verify.
+``MLDSA_MSG`` words have no stored copy; the message path is shown by the pure
+controls, which stream the same way, end on every byte tail, and must verify.
 no_cpu / +skip_fuse_sense; the vectors are fixed.
 """
 
@@ -67,7 +75,12 @@ from types import SimpleNamespace
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
-from env.sep_abr_nist import NIST_HINT_CASES, NIST_SV_ACCEPT
+from env.sep_abr_nist import (
+    NIST_HINT_CASES,
+    NIST_STREAM_CASES,
+    NIST_SV_ACCEPT,
+    TEST_KEY_STREAM_CASES,
+)
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_abr_reject_class
 from env.sep_spec_tables import abr_field_mask, abr_off
 from sep_base_test import sep_base_test
@@ -113,6 +126,7 @@ _HINT_WORD0 = (64 + 7 * 640) // 4
 
 _EXT_MU_ACCEPT = SimpleNamespace(
     tcid=NIST_SV_ACCEPT.tcid,
+    label=f"tcId {NIST_SV_ACCEPT.tcid}",
     verdict=NIST_SV_ACCEPT.verdict,
     external_mu=True,
     interface="external mu",
@@ -125,7 +139,14 @@ _EXT_MU_ACCEPT = SimpleNamespace(
     ctx_bytes=0,
 )
 _FIRST_EXT = next(i for i, c in enumerate(NIST_HINT_CASES) if c.external_mu)
-_CASES = [*NIST_HINT_CASES[:_FIRST_EXT], _EXT_MU_ACCEPT, *NIST_HINT_CASES[_FIRST_EXT:]]
+_CASES = [
+    NIST_HINT_CASES[0],
+    *NIST_STREAM_CASES,
+    *TEST_KEY_STREAM_CASES,
+    *NIST_HINT_CASES[1:_FIRST_EXT],
+    _EXT_MU_ACCEPT,
+    *NIST_HINT_CASES[_FIRST_EXT:],
+]
 # (controls, pure rejects, external-mu rejects) in _CASES.
 _TABLE = (
     sum(bool(c.verdict) for c in _CASES),
@@ -238,10 +259,12 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
         await self.bring_up_no_cpu()
         abr = SepAbr(self)
         n_control = n_pure = n_ext = 0
+        control_tails: set[int] = set()
+        reject_tails: set[int] = set()
 
         open_graded_window(TEST, self.logger)
         for case in _CASES:
-            what = f"tcId {case.tcid} ({case.interface})"
+            what = f"{case.label} ({case.interface})"
             c_tilde = list(case.sig[:VERIFY_RES_WORDS])
             inverse = [~w & 0xFFFF_FFFF for w in c_tilde]
             # The sampler compares every word of one VERIFY_RES read pass with c~
@@ -330,6 +353,8 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
                         case.ctx_bytes,
                     )
                 n_control += 1
+                if not case.external_mu:
+                    control_tails.add(case.msg_bytes % 4)
             else:
                 assert res != c_tilde, (
                     f"CHK-HINT-REJECT FAIL: {what}: MLDSA_VERIFY_RES equals c~, so the "
@@ -362,6 +387,7 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
                     n_ext += 1
                 else:
                     n_pure += 1
+                    reject_tails.add(case.msg_bytes % 4)
 
         await self._zeroize(abr, what="after the last case")
         close_graded_window(self.logger)
@@ -374,4 +400,15 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
             "CTRL-HINT-CASES: ran every case of the table: %d controls verified, "
             "%d pure and %d external-mu malformed-hint cases rejected",
             *ran,
+        )
+        assert reject_tails <= control_tails, (
+            f"CTRL-MISSING HINT-STREAM-TAILS: the pure reject cases end their messages on "
+            f"byte tails {sorted(reject_tails)}, the verified pure controls only on "
+            f"{sorted(control_tails)}"
+        )
+        self.logger.info(
+            "CTRL-HINT-STREAM-TAILS: verified pure controls end their messages on byte tails "
+            "%s, which hold the tails %s of the pure reject cases",
+            sorted(control_tails),
+            sorted(reject_tails),
         )

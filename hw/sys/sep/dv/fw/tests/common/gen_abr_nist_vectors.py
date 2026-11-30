@@ -78,7 +78,10 @@ NIST_KEM_DEC_MOD_COUNT.
 
 --hint reads the same ML-DSA sigVer file. It writes one pure-with-context case
 that must verify (tgId 5), then every case NIST marks "modified signature - hint"
-on the pure-with-context and external-mu interfaces (tgIds 5 and 11). It checks
+on the pure-with-context and external-mu interfaces (tgIds 5 and 11), then the
+pure-with-context cases of STREAM_CONTROL_TCIDS that must verify, as
+nist_hs<i>_{pk,sig,msg,ctx} with NIST_HS<i>_{TCID,MSG_BYTES,CTX_BYTES} and
+NIST_HS_CASES. It checks
 each case independently of the ACVP verdict before writing, and for that needs
 Python cryptography with ML-DSA (the uv vp group).
 
@@ -124,6 +127,9 @@ HINT_OUT = os.path.join(os.path.dirname(__file__), "abr_nist_hint_vectors.h")
 # The pure-with-context case that must verify, run first so a broken context or
 # message stream fails on a case with a known answer.
 HINT_ACCEPT_TCID = 63
+# Pure-with-context tgId 5 cases that must verify, written as stream controls: their
+# messages end on byte tails that the hint cases use and tcId 63 does not.
+STREAM_CONTROL_TCIDS = (73,)
 
 # ML-DSA-87 (FIPS 204 Table 1) and the signature layout c~ || z || h.
 MLDSA_N, MLDSA_K, MLDSA_L = 256, 8, 7
@@ -425,11 +431,14 @@ def main_hint():
     cases = [(5, next(t for t in pure["tests"] if t["tcId"] == HINT_ACCEPT_TCID))]
     for tgid, g in ((5, pure), (11, ext)):
         cases += [(tgid, t) for t in g["tests"] if t["reason"] == "modified signature - hint"]
+    streams = [t for t in pure["tests"] if t["tcId"] in STREAM_CONTROL_TCIDS]
+    if len(streams) != len(STREAM_CONTROL_TCIDS) or not all(t["testPassed"] for t in streams):
+        sys.exit(f"tgId 5 does not hold accepting cases {STREAM_CONTROL_TCIDS}")
 
     # Each case is checked here, independently of the ACVP verdict: the accepting
     # one verifies, and every hint case has z in range and a malformed hint, so the
     # core reaches the hint decode and must reject there.
-    for tgid, t in cases:
+    for tgid, t in [*cases, *((5, t) for t in streams)]:
         sig = bytes.fromhex(t["signature"])
         if tgid == 5:
             pk = mldsa.MLDSA87PublicKey.from_public_bytes(bytes.fromhex(t["pk"]))
@@ -467,6 +476,18 @@ def main_hint():
                 name = "msg" if field == "message" else "ctx"
                 f.append(f"#define NIST_HR{i}_{name.upper()}_BYTES {nbytes}\n")
                 emit(f, f"{tag}_{name}", words, nbytes, field)
+    f.append(f"#define NIST_HS_CASES {len(streams)}\n\n")
+    for i, t in enumerate(streams):
+        tag = f"nist_hs{i}"
+        f.append(f"/* sigVer  ACVP tgId 5 tcId {t['tcId']}: {t['reason']} */\n")
+        f.append(f"#define NIST_HS{i}_TCID {t['tcId']}\n")
+        emit(f, f"{tag}_pk", *hex_to_words(t["pk"]), "public key")
+        emit(f, f"{tag}_sig", *hex_to_words(t["signature"]), "signature")
+        for field in ("message", "context"):
+            words, nbytes = hex_to_words(t[field])
+            name = "msg" if field == "message" else "ctx"
+            f.append(f"#define NIST_HS{i}_{name.upper()}_BYTES {nbytes}\n")
+            emit(f, f"{tag}_{name}", words, nbytes, field)
     f.append("#endif /* SEP_ABR_NIST_HINT_VECTORS_H */\n")
     write_header(HINT_OUT, f)
 

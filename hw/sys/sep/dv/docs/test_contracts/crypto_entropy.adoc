@@ -5328,16 +5328,21 @@ only if `MLDSA_VERIFY_RES` equals c~
 (`vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl`,
 `MLDSA_VERIFY_RES`).
 
-*Test Coverage*: Six malformed-hint rejections, one pure-with-context
-verify that must pass (tcId 63), and one external-mu verify that must pass
-(ACVP tgId 11 tcId 154, the `NIST_SV_ACCEPT` vector), run before the first
-external-mu reject case.
+*Test Coverage*: Six malformed-hint rejections, four pure verifies that must
+pass, and one external-mu verify that must pass (ACVP tgId 11 tcId 154, the
+`NIST_SV_ACCEPT` vector), run before the first external-mu reject case. The pure
+controls end their streamed messages on every byte tail: tcId 63 (1790 bytes,
+tail 2) and tcId 73 (1 byte, tail 1), ACVP tgId 5 with a context, and two
+empty-context signatures under the committed test key
+(`hw/sys/sep/dv/fw/tests/abr_mldsa87_verify_test/mldsa87_vectors.h`, checked by
+`gen_mldsa87_vectors.py --check` with the `cryptography` package) over the
+5903-byte blob (tail 3) and its first 5900 bytes (tail 0).
 
 *Test Procedure*:
 
 [arabic]
 . Bring up in `no_cpu`.
-. For each case, tcId 63 first and tcId 154 just before tcId 153: write
+. For each case, the four pure controls first and tcId 154 just before tcId 153: write
   `ZEROIZE` and poll `MLDSA_STATUS` until one read shows VALID clear and READY
   set (`CTRL-HINT-VALID-CLEAR`). Write the public key and the signature.
 . For an external-mu case, write mu to `MLDSA_EXTERNAL_MU` and issue VERIFYING
@@ -5366,7 +5371,8 @@ external-mu reject case.
   case, the context length and context words on a pure case
   (`CTRL-HINT-INPUTS-LOADED`).
 . After the last case, zeroize and require that the leaf ran every case of the
-  table (`CTRL-HINT-CASES`).
+  table (`CTRL-HINT-CASES`), and that the byte tails of the pure reject messages
+  are among those of the verified pure controls (`CTRL-HINT-STREAM-TAILS`).
 
 *Checkers*:
 
@@ -5377,8 +5383,9 @@ external-mu reject case.
 |For each case, `MLDSA_STATUS.VALID` rises after the VERIFYING command, from a
 VALID that the zeroize before it cleared (`CTRL-HINT-VALID-CLEAR`).
 |CHK-HINT-CONTROL
-|tcId 63 completes VALID with ERROR=0 and `MLDSA_VERIFY_RES` equals c~: the
-streamed message and the context reach the engine intact. tcId 154 (external
+|Each pure control (tcId 63, tcId 73 and the two test-key signatures) completes
+VALID with ERROR=0 and `MLDSA_VERIFY_RES` equals c~: the streamed message and the
+context reach the engine intact. tcId 154 (external
 mu) completes VALID with ERROR=0 and `MLDSA_VERIFY_RES` equals c~: the
 `MLDSA_EXTERNAL_MU` path, which software cannot read back (`sw = w`,
 `abr_reg.rdl`), delivers mu intact. Evidence: `CHK-HINT-CONTROL PASS: tcId 63
@@ -5396,8 +5403,8 @@ for the same case, so the written public key is in `MLDSA_PUBKEY`; a lost key
 write fails the control. Control: `CTRL-HINT-INPUTS-LOADED` for the same case,
 so the engine holds the case's own mu (external-mu case) or context length and
 context (pure case); a lost write fails the control. On a pure case the streamed
-message has no stored copy; the tcId 63 control shows that the same stream
-sequence delivers it.
+message has no stored copy; the pure controls show that the same stream
+sequence delivers a message on every byte tail (`CTRL-HINT-STREAM-TAILS`).
 |CHK-HINT-PRELOAD
 |On each pure (streamed) case, `MLDSA_VERIFY_RES` reads ~c~, the bitwise inverse of the c~ of the signature, right after VERIFYING is accepted and before the message stream: the driver is to "require `MLDSA_VERIFY_RES` to read `~c~`: the accelerator preloads it when it accepts VERIFY" (`hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:70-72`). tcId 63 is a pure case, so every run grades it. A DUT that leaves the register at 0, at c~ or at another value fails. Anchor: `MLDSA_VERIFY_RES` readback. Evidence: `CHK-HINT-PRELOAD PASS: <case>: MLDSA_VERIFY_RES after VERIFY accept is ~c~`.
 |CTRL-HINT-SIG-LOADED
@@ -5436,8 +5443,16 @@ sets ERROR, or never shows both within the poll bound, fails the leaf
 of controls that verified and of pure and external-mu cases that were rejected each
 equal the number of such cases in the table, so a case that the leaf skipped
 fails the leaf rather than leaving a reject ungraded (`CTRL-MISSING HINT-CASES`).
-Evidence: `CTRL-HINT-CASES: ran every case of the table: 2 controls verified,
+Evidence: `CTRL-HINT-CASES: ran every case of the table: 5 controls verified,
 <p> pure and <e> external-mu malformed-hint cases rejected`.
+|CTRL-HINT-STREAM-TAILS
+|Control for CHK-HINT-REJECT on the pure cases: after the last case, every byte
+tail (message length modulo 4) of a pure reject message is the tail of a pure
+control that verified, so a stream that loses or corrupts the end of a message
+fails a control on a known answer rather than reading as a reject
+(`CTRL-MISSING HINT-STREAM-TAILS`). Evidence: `CTRL-HINT-STREAM-TAILS: verified
+pure controls end their messages on byte tails [0, 1, 2, 3], which hold the
+tails <t> of the pure reject cases`.
 |===
 
 The leaf also logs two lines per reject case.
