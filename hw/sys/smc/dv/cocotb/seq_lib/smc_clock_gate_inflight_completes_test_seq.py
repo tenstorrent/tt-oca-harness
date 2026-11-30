@@ -1,25 +1,29 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""A read the I2C peripheral has accepted completes once when its clock-gate enable is set.
+"""A read handed to the I2C peripheral completes once as its clock-gate enable is set.
 
 ``clk_rst.adoc`` "Subsystem Controls and Clock Gating": the leg is redirected as soon as the
-``CLOCK_GATE_CONTROL`` write completes; an access the peripheral has already accepted finishes
-there, since its clock stops only after the enable has crossed into its domain.
+``CLOCK_GATE_CONTROL`` write completes; an access already handed to the peripheral finishes
+there, and the peripheral's clocks stop only once none is outstanding.
 
 The I2C leg is the one the bench probes on the peripheral side of the AXI-Lite CDC
 (``tb_periph_cdc_arvalid``, ``tb_periph_cdc_arready`` and ``tb_periph_cdc_rvalid`` on
-``clk_periph_i``). The arm leg reads I2C_CTRL over JTAG AXI with the gate open and then closed:
-the open read handshakes one AR at the peripheral, answers OKAY with the reset word and leaves
-the leg idle; the closed read handshakes nothing there and answers SLVERR with 0xBADCAB1E. Each
-trial then issues one I2C_CTRL read on JTAG AXI and the ``I2C_CG_EN`` set on SEP_IN, with the
-read launched a swept number of ``clk_smc_i`` cycles before or after the write. The
-peripheral-side AR handshake decides which rule the read is held to: accepted there, it must
-answer OKAY with the reset word; not accepted, it must answer SLVERR with 0xBADCAB1E. A read
-that gets no response within its bound fails, and so does a leg that is still presenting a
-response after the read has completed: that response belongs to no outstanding read, and the
-I2C_STATUS word read after the enable is cleared shows whether later reads receive it. Both
-outcomes must occur within the sweep, and after every trial the window reads SLVERR until the
-enable is cleared and its reset word afterwards.
+``clk_periph_i``). The swept read is of I2C0 STATUS, whose reset word 0x0000033C differs from
+the I2C_CTRL reset word the window polls expect. The arm leg reads it over JTAG AXI with the
+gate open and then closed: the open read handshakes one AR at the peripheral, answers OKAY with
+the reset word and leaves the leg idle; the closed read handshakes nothing there and answers
+SLVERR with 0xBADCAB1E. Each trial then issues one I2C0 STATUS read on JTAG AXI and the
+``I2C_CG_EN`` set on SEP_IN, with the read launched a swept number of ``clk_smc_i`` cycles
+before or after the write. The peripheral-side AR handshake decides which rule the read is held
+to: accepted there, it must answer OKAY with the STATUS reset word after exactly one AR
+handshake; not accepted, it must answer SLVERR with 0xBADCAB1E. A read that gets no response
+within its bound fails, and so does a leg that is still presenting a response after the read
+has completed: that response belongs to no outstanding read. Both outcomes must occur within
+the sweep, and for at least one accepted read ``tb_i2c_cg_en`` must already be sampled high on
+the ``clk_periph_i`` rise of its AR handshake at the peripheral, so the sweep is shown to hand a
+read to the peripheral with the enable set. After every trial the window reads SLVERR until the
+enable is cleared and the I2C_CTRL reset word afterwards: a STATUS response left queued on the
+leg would be delivered to that read instead.
 """
 
 from __future__ import annotations
@@ -50,8 +54,8 @@ if str(_SMC_REG_PY) not in sys.path:
 from smc_reg import I2C_STATUS_REG_DEFAULT  # noqa: E402
 
 _I2C_NAME, I2C_CG_EN, I2C_WINDOW, I2C_RESET = PERIPHERALS[2]
-#: I2C0 STATUS, a read-only word with a non-zero reset on the same CDC leg; a read of it that
-#: returns another register's word shows a response delivered to the wrong read.
+#: I2C0 STATUS, a read-only word with a non-zero reset on the same CDC leg: the word every
+#: swept read expects, distinct from the I2C_CTRL reset word the window polls expect.
 I2C_STATUS = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_STATUS_BASE_ADDR", 0)
 #: Launch offsets of the JTAG read relative to the SEP_IN enable write, in clk_smc_i cycles;
 #: negative launches the read first.
@@ -79,12 +83,14 @@ class _CdcMon:
         self.edge = 0
         self.ar_edges: list[int] = []
         self.r_edges: list[int] = []
+        self.cg_edge: int | None = None
         self._task = None
 
     def arm(self) -> None:
         self.edge = 0
         self.ar_edges = []
         self.r_edges = []
+        self.cg_edge = None
 
     def start(self) -> None:
         self._task = cocotb.start_soon(self._run())
@@ -103,6 +109,8 @@ class _CdcMon:
                 self.ar_edges.append(self.edge)
             if _int(dut.tb_periph_cdc_rvalid):
                 self.r_edges.append(self.edge)
+            if self.cg_edge is None and _int(dut.tb_i2c_cg_en):
+                self.cg_edge = self.edge
 
 
 class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
@@ -180,7 +188,7 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
     async def _jtag_read(self, label: str) -> SmcSysAxiItem:
         item = SmcSysAxiItem(f"rd_jtag_{label}")
         item.op = SmcSysAxiOp.READ
-        item.addr = I2C_WINDOW
+        item.addr = I2C_STATUS
         item.length = 4
         item.allow_error = True
         item.allow_timeout = True
@@ -196,9 +204,13 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         busy = await self._await_quiet("ARM_OPEN")
         open_ar = list(self._mon.ar_edges)
         open_r = len(self._mon.r_edges)
-        assert not item.timed_out and item.resp_code == AXI_RESP_OKAY and item.rdata == I2C_RESET, (
+        assert (
+            not item.timed_out
+            and item.resp_code == AXI_RESP_OKAY
+            and item.rdata == I2C_STATUS_REG_DEFAULT
+        ), (
             f"{CHK_ARM} FAIL: gate open: JTAG read timed_out={item.timed_out} resp={item.resp_code} "
-            f"rdata=0x{item.rdata:08x}, want OKAY 0x{I2C_RESET:08x}"
+            f"rdata=0x{item.rdata:08x}, want OKAY 0x{I2C_STATUS_REG_DEFAULT:08x}"
         )
         assert len(open_ar) == 1 and open_r >= 1 and busy is None, (
             f"{CHK_ARM} FAIL: gate open: AR handshakes at the peripheral {open_ar} (want one), "
@@ -225,12 +237,12 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         )
         await self._ungate("ARM")
         cocotb.log.info(
-            "%s: gate open: JTAG I2C_CTRL read OKAY 0x%08x with one AR handshake at the "
+            "%s: gate open: JTAG I2C0 STATUS read OKAY 0x%08x with one AR handshake at the "
             "peripheral (clk_periph_i rise %d), rvalid seen on %d rises and the leg idle for %d "
             "rises after it; gate closed: SLVERR 0x%08x with no AR handshake and no rvalid there "
             "and the leg idle; enable cleared, window reads its reset word",
             CHK_ARM,
-            I2C_RESET,
+            I2C_STATUS_REG_DEFAULT,
             open_ar[0],
             open_r,
             _QUIET_PERIPH,
@@ -242,7 +254,7 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         label = f"OFF{offset:+d}"
         item = SmcSysAxiItem(f"rd_jtag_{label}")
         item.op = SmcSysAxiOp.READ
-        item.addr = I2C_WINDOW
+        item.addr = I2C_STATUS
         item.length = 4
         item.allow_error = True
         item.allow_timeout = True
@@ -264,11 +276,16 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         await read_task
         self.jtag_accesses += 1
         busy = await self._await_quiet(label)
+        cg_edge = self._mon.cg_edge
         row = {
             "offset": offset,
             "accepted_periph": bool(self._mon.ar_edges),
             "ar_edges": list(self._mon.ar_edges),
             "r_edges": len(self._mon.r_edges),
+            "cg_edge": cg_edge,
+            "enable_set_at_ar": bool(
+                self._mon.ar_edges and cg_edge is not None and cg_edge <= self._mon.ar_edges[0]
+            ),
             "timed_out": item.timed_out,
             "resp": item.resp_code,
             "rdata": item.rdata,
@@ -276,7 +293,7 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         if busy is not None:
             await self.csr_write(f"CGC_CLR_{label}", CLOCK_GATE_CONTROL, self.base)
             await self.csr_read(f"CGC_CLR_RB_{label}", CLOCK_GATE_CONTROL, expected=self.base)
-            status = await self.csr_read(f"I2C_STATUS_AFTER_{label}", I2C_STATUS)
+            ctrl = await self.csr_read(f"I2C_CTRL_AFTER_{label}", I2C_WINDOW)
             if item.timed_out or busy["arvalid"] or not busy["rvalid"]:
                 what = "a request or no response still pending"
             else:
@@ -286,8 +303,8 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
                 f"completed timed_out={item.timed_out} resp={item.resp_code} "
                 f"rdata=0x{item.rdata:08x} with AR handshakes at the peripheral "
                 f"{row['ar_edges']}, then the peripheral side of the I2C CDC never idled: {what}, "
-                f"rises high {busy}; with the enable cleared the I2C0 STATUS read returned "
-                f"0x{status:08x}, reset 0x{I2C_STATUS_REG_DEFAULT:08x}; trials before this one: "
+                f"rises high {busy}; with the enable cleared the I2C_CTRL read returned "
+                f"0x{ctrl:08x}, reset 0x{I2C_RESET:08x}; trials before this one: "
                 f"{len(self.trials)} completed with the leg idle"
             )
         _, gated_after = await self._poll(f"GATED_{label}", AXI_RESP_SLVERR)
@@ -300,7 +317,11 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         if row["timed_out"]:
             return "HANG"
         if row["accepted_periph"]:
-            ok = row["resp"] == AXI_RESP_OKAY and row["rdata"] == I2C_RESET
+            ok = (
+                row["resp"] == AXI_RESP_OKAY
+                and row["rdata"] == I2C_STATUS_REG_DEFAULT
+                and len(row["ar_edges"]) == 1
+            )
             return "ACCEPTED-OKAY" if ok else "ACCEPTED-WRONG"
         ok = row["resp"] == AXI_RESP_SLVERR and row["rdata"] == GATED_RDATA
         return "REDIRECTED-SLVERR" if ok else "REDIRECTED-WRONG"
@@ -335,6 +356,7 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
         verdicts = [self._verdict(r) for r in self.trials]
         table = "; ".join(
             f"off={r['offset']:+d} ar={r['ar_edges']} rvalid_rises={r['r_edges']} "
+            f"cg_en_rise={r['cg_edge']} "
             f"resp={r['resp']} rdata=0x{r['rdata']:08x} {v}"
             for r, v in zip(self.trials, verdicts)
         )
@@ -352,21 +374,35 @@ class smc_clock_gate_inflight_completes_test_seq(SmcCsrSeq):
             f"{_OFFSETS[-1]:+d} clk_smc_i did not produce both outcomes (accepted-and-OKAY "
             f"{accepted}, redirected-SLVERR {redirected}); {table}"
         )
+        enable_set = sum(
+            1
+            for r, v in zip(self.trials, verdicts)
+            if v == "ACCEPTED-OKAY" and r["enable_set_at_ar"]
+        )
+        assert enable_set >= 1, (
+            f"{CHK} FAIL: in the sweep of {len(self.trials)} launch offsets {_OFFSETS[0]:+d}.."
+            f"{_OFFSETS[-1]:+d} clk_smc_i no accepted read had tb_i2c_cg_en already sampled high "
+            f"on the clk_periph_i rise of its AR handshake at the peripheral, so no read was "
+            f"handed to the peripheral with the enable set; {table}"
+        )
         cocotb.log.info(
             "%s: %d trials, read launched %+d..%+d clk_smc_i cycles around the I2C_CG_EN write: "
-            "%d reads accepted at the peripheral-side AR of the CDC answered OKAY 0x%08x, %d "
-            "reads not accepted there answered SLVERR 0x%08x, 0 hung within %d ns, the leg idled "
-            "after every read; after every trial the window read SLVERR within %d cycles and its "
-            "reset word once the enable cleared; %s",
+            "%d reads accepted at the peripheral-side AR of the CDC answered OKAY 0x%08x after "
+            "one AR handshake each, %d of them with tb_i2c_cg_en already high at that handshake, "
+            "%d reads not accepted there answered SLVERR 0x%08x, 0 hung within %d ns, the leg "
+            "idled after every read; after every trial the window read SLVERR within %d cycles "
+            "and the I2C_CTRL reset word 0x%08x once the enable cleared; %s",
             CHK,
             len(self.trials),
             _OFFSETS[0],
             _OFFSETS[-1],
             accepted,
-            I2C_RESET,
+            I2C_STATUS_REG_DEFAULT,
+            enable_set,
             redirected,
             GATED_RDATA,
             _READ_TIMEOUT_NS,
             POLL_BOUND_CYCLES,
+            I2C_RESET,
             table,
         )
