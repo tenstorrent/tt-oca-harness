@@ -120,7 +120,9 @@ module efuse_guard #(
   logic field_read_lock;
   logic sensed_rma_sip_level, sensed_rma_sip_sigint, sensed_rma_sip;
 
-  prim_diff_decode_multi #(.WIDTH(1)) u_sensed_rma_sip_dec (
+  prim_diff_decode_multi #(
+    .WIDTH(1)
+  ) u_sensed_rma_sip_dec (
     .clk_i,
     .rst_ni,
     .data_i  (sensed_rma_sip_diff_i),
@@ -149,9 +151,9 @@ module efuse_guard #(
       if ((program_target_addr_i == SipTokenBitAddr) && (rma_sip_token_match_i != TOKEN_MATCH_CODE)) begin
         token_write_lock = 1'b1;
       end
-      // The chiplet token bit also needs bit 1 in the fuses, not just in the shadow.
       else if ((program_target_addr_i == ChipletTokenBitAddr) &&
                ((rma_chiplet_token_match_i != TOKEN_MATCH_CODE) || !sensed_rma_sip)) begin
+        // The chiplet token bit also needs bit 1 in the fuses, not just in the shadow.
         token_write_lock = 1'b1;
       end
     end
