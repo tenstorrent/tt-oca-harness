@@ -253,8 +253,10 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_CTRL_clk_stop_sync} \
 # Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by
 # definition; deassertion is governed by the host-protocol constraint in
 # Recommendation 4.6.1(d) (hold TMS=1 while TRST* deasserts, with TCK either
-# inactive or stably clocking). At chip power-on, TCK is quiescent (no JTAG host
-# activity yet), so any pwr_on_rst_ni deassertion is safe by construction. A
+# inactive or stably clocking). With TMS held high the TAP stays in
+# Test-Logic-Reset across the release, and the other TCK-domain flops update only
+# in data-register states, so each flop's next state equals its reset value on
+# the edges around the release. A
 # pwr_on_rst_ni assertion during JTAG activity would be a chip-level fault
 # requiring host re-synchronisation anyway; no in-chip synchronizer is expected.
 # Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst

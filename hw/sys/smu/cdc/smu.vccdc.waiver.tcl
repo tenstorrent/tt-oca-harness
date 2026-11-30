@@ -55,11 +55,9 @@ waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_stap_trst_out} \
 
 # The SMC powergood/primary reset (REFCLK, powergood_stretcher) async-deasserts
 # into DTP JTAG-TAP flops (JTAG_TCK domain) inside u_jtag_intf_unit. This is the
-# exact pattern the DTP block signed off (ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst
-# _to_jtag_flops): per IEEE 1149.1 Rule 4.6.1, TRST* assertion is async to TCK and
-# at power-on TCK is quiescent, so the deassertion is safe by construction.
+# same pattern as ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops.
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag} \
-    -comment {SMC power-on reset async deassertion into DTP JTAG-TCK flops (u_jtag_intf_unit); IEEE 1149.1: TRST async to TCK, TCK static at power-on -> safe. Mirrors DTP block ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops signoff.} \
+    -comment {SMC power-on reset async deassertion into DTP JTAG-TCK flops (u_jtag_intf_unit). The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state. tdo_retimed is the exception, and TDO is not driven in Test-Logic-Reset.} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
@@ -91,13 +89,13 @@ waive_violation -add {SMU_CDC_UNSYNC_CTRL_dtp_clock_stop} \
     -app { cdc } -tag { CDC_UNSYNC_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_cpu_sep_jtag} \
-    -comment {SMC power-on reset (REFCLK powergood stretcher) async assertion/deassertion into SMC CPU tlDM/dtm and SEP EL2 DMI JTAG-TCK flops via the DTP PTAP trst AND-gate; IEEE 1149.1: TRST async to TCK, TCK static at power-on -> safe. Extends SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag to the CPU/SEP TCK domains that only connect flat.} \
+    -comment {SMC power-on reset (REFCLK powergood stretcher) async assertion/deassertion into SMC CPU tlDM/dtm and SEP EL2 DMI JTAG-TCK flops via the DTP PTAP trst AND-gate. The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state. Extends SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag to the CPU/SEP TCK domains that only connect flat.} \
     -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND (DestClockInfoList:DestClockInfo:ClockName =~ "JTAG*") AND ((DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/*"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_smc_porst_to_jtag_tck} \
-    -comment {SMC power-on reset (REFCLK powergood stretcher) used-as-data into JTAG-TCK-domain debug logic through the DTP PTAP trst AND-gate / Chipyard dmiReset reset-bypass network (trace-verified: no functional datapath). IEEE 1149.1: TRST async to TCK, TCK static at power-on -> safe. Same family as SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag.} \
-    -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND (DestClockInfoList:DestClockInfo:ClockName =~ "JTAG*")}]] \
+    -comment {SMC power-on reset (REFCLK powergood stretcher) used-as-data into JTAG-TCK-domain debug logic through the DTP PTAP trst AND-gate / Chipyard dmiReset reset-bypass network (trace-verified: no functional datapath). The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state.} \
+    -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND (DestClockInfoList:DestClockInfo:ClockName =~ "JTAG*") AND ((DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/dtm/*") OR (DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/dmi_wrapper/*") OR (DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_CTRL_smc_cpu_dm} \
@@ -111,7 +109,7 @@ waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_smc_cpu_dm} \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_sep_dbg} \
-    -comment {SMC power-on reset (REFCLK powergood stretcher = DBG_RSTB_I at SMU) async deassertion into the SEP VeeR debug-reset-domain registers and the DMI jtag-to-core synchronizers; powergood low => all clocks absent (signed-off SMC sequence), release precedes clock start and RST_NI still holds all functional sources -> no edge to race.} \
+    -comment {SMC power-on reset (REFCLK powergood stretcher = DBG_RSTB_I at SMU) async deassertion into the SEP VeeR debug-reset-domain registers and the DMI jtag-to-core synchronizers; when it releases, PRIMARY (RST_NI) still holds every functional source in reset and the debug transport is idle, so each destination's next state equals its reset value on the edges around release and the race cannot change state.} \
     -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND ((DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/veer/dbg/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_mpc_reset_run_req_sync/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/dmi_wrapper/i_dmi_jtag_to_core_sync/*"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
