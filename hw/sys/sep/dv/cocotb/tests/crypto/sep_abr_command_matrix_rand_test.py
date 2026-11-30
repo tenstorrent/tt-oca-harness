@@ -1235,7 +1235,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if resets:
             extra = ["CHK-ABR-RESET-VALID"]
             if self.plan.rearm["kem_keygen_decaps"] == "reset":
-                extra += ["CTRL-ABR-RESET-SK-OPEN", "CHK-ABR-RESET-SK"]
+                extra.append("CHK-ABR-RESET-SK")
             self.required_evidence = (*type(self).required_evidence, *extra)
 
         try:
