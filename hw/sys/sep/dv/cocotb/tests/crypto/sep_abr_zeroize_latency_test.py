@@ -88,6 +88,8 @@ class sep_abr_zeroize_latency_test(sep_base_test):
                 return st
             if st & ST_ERROR:
                 raise AssertionError(f"{what}: STATUS.ERROR set (0x{st:08x})")
+            if st & ST_VALID and not mask & ST_VALID:
+                raise AssertionError(f"{what}: the command completed first, STATUS 0x{st:08x}")
         raise AssertionError(f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x}")
 
     async def _sweep_cycles(self) -> int:
