@@ -97,8 +97,10 @@ CTRL_STREAM_MSG = abr_field_mask("MLDSA_CTRL", "STREAM_MSG")
 ST_MSG_STREAM_READY = abr_field_mask("MLDSA_STATUS", "MSG_STREAM_READY")
 STROBE_FULL = abr_field_mask("MLDSA_MSG_STROBE", "STROBE")
 
-# Backstop so a hang fails the wait rather than the simulation timeout.
+# Backstops so a hang fails the wait rather than the simulation timeout. A
+# VERIFY takes a few hundred thousand cycles; a zeroize under two thousand.
 _POLL_ITERS = 40000
+_ZEROIZE_POLLS = 100
 _POLL_GAP = 200
 
 TEST = "sep_abr_mldsa_hint_reject_kat_test"
@@ -149,17 +151,17 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
         "CHK-HINT-REJECT",
     )
 
-    async def _wait_status(self, abr: SepAbr, mask: int, expect: int, *, what: str) -> int:
-        for _ in range(_POLL_ITERS):
+    async def _wait_status(
+        self, abr: SepAbr, mask: int, expect: int, *, what: str, polls: int = _POLL_ITERS
+    ) -> int:
+        for _ in range(polls):
             st = await abr.rd32(ABR_STATUS)
             if (st & mask) == expect:
                 return st
             if st & ST_ERROR:
                 raise AssertionError(f"{what}: STATUS.ERROR set (0x{st:08x})")
             await ClockCycles(cocotb.top.clk_i, _POLL_GAP)
-        raise AssertionError(
-            f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x} in {_POLL_ITERS} polls"
-        )
+        raise AssertionError(f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x} in {polls} polls")
 
     async def _zeroize(self, abr: SepAbr, *, what: str) -> None:
         await abr.wr32(ABR_CTRL, CTRL_ZEROIZE)
@@ -168,6 +170,7 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
             ST_VALID | ST_READY,
             ST_READY,
             what=f"CTRL-MISSING HINT-VALID-CLEAR: {what}: post-zeroize VALID clear and READY set",
+            polls=_ZEROIZE_POLLS,
         )
         self.logger.info(
             "CTRL-HINT-VALID-CLEAR seen: %s: STATUS=0x%08x after ZEROIZE, VALID clear and READY set",
