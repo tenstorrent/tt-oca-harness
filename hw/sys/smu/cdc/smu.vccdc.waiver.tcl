@@ -61,13 +61,12 @@ waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
-# External cross-trigger inputs (xtrig_ctp_*_din_i, ck_feedthru) are synchronized
-# into SMUCLK and reconverge at the DTP cross-trigger handshake (busy_d). Gray-coded
-# handshake (GRAY_CHECK_IGNORED_SEQ_CONV); the reconvergence is internal to the DTP
-# cross-trigger network and was signed off in the DTP block run (20 RECONV_SEQ).
+# External cross-trigger inputs (xtrig_ctp_*_din_i, ck_feedthru) are synchronized into
+# SMUCLK and reconverge at each port's four-phase handshake busy flag (busy_d) and at the
+# matrix source selectors (ct_src_comb).
 waive_violation -add {SMU_CDC_COHERENCY_RECONV_SEQ_dtp_xtrig} \
-    -comment {DTP cross-trigger handshake reconvergence (u_cross_trigger_network, gray-coded sync); signed off in DTP block CDC run (RECONV_SEQ).} \
-    -filter [apply_modprefix [apply_prefix {(ConvergencePoint =~ "${PREFIX}u_dtp/u_cross_trigger_network/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -comment {busy_d is the OR of a port's sender and receiver handshake FSM states, each advanced by its own synchronized req/ack input; a cycle of skew between the two only shifts when busy reads high. ct_src_comb is the OR of the selected, separately synchronized trigger pulses from independent ports, which ct_src_o registers; the pulses carry no coherency requirement.} \
+    -filter [apply_modprefix [apply_prefix {((ConvergencePoint =~ "${PREFIX}u_dtp/u_cross_trigger_network/gen_ext_ctp[*].u_ctp/u_core/u_handshake_ctrl/busy_d") OR (ConvergencePoint =~ "${PREFIX}u_dtp/u_cross_trigger_network/u_ctm/gen_src_selectors[*].u_src_selector/ct_src_comb")) AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 waive_violation -add {SMU_CDC_GLITCH_CTRL_smc_cpu_dm} \
@@ -76,9 +75,14 @@ waive_violation -add {SMU_CDC_GLITCH_CTRL_smc_cpu_dm} \
     -exact_match {GlitchSrcInfoList:GlitchSrcInfo:SrcObject} -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 waive_violation -add {SMU_CDC_GLITCH_CTRL_dtp} \
-    -comment {DTP-internal glitch control (u_jtag_ptap / u_clock_stop_ctrl); signed off in DTP block CDC run (CDC_GLITCH_CTRL).} \
-    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_dtp/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -comment {DTP JTAG status capture of the cross-trigger clock-stop OR (u_cla_clock_stop_sync): its only consumer is the read-only DEBUG_CONTROL status bit, so a glitch can at worst return one wrong status read. Same disposition as ocah_dtp_CDC_GLITCH_CTRL_cla_clock_stop_sync.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_cla_clock_stop_sync/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
+
+waive_violation -add {SMU_CDC_GLITCH_CTRL_dtp_clk_stop_or} \
+    -comment {u_clk_stop_sync samples the OR of the SMU clock-stop lanes, lane 0 (the SMC AND of DEBUG_CONTROL cla_clock_stop_en with the CLA halt) and DEBUG_CONTROL jtag_clock_stop. The OR of clean levels cannot pulse high and only dips when one request falls as another rises; the AND only pulses high when one input rises as the other falls. Either is the same as the two events arriving in the other order, so the synchronizer sees no value the requests could not produce by their timing alone.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject == "${PREFIX}u_dtp/u_cross_trigger_network/u_clock_stop_ctrl/u_clk_stop_sync/u_sync_1/q_o/Q[0]") AND ((GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}xtrig_clk_stop_req_i*") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_debug_ctrl_scan_reg/u_update_flop/q_o/Q[3:2]") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_debug_ctrl_scan_reg/u_update_flop/q_o/Q[3]")) AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {GlitchSrcInfoList:GlitchSrcInfo:SrcObject} -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
 
 # DTP clock-stop syncs: xtrig_clk_stop_req / SMC CLA halt -> DTP clock-stop
 # and CLA-clock-stop 2-flop syncs (u_clk_stop_sync, u_cla_clock_stop_sync). Sync
