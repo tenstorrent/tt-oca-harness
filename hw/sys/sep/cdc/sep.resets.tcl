@@ -76,3 +76,16 @@ set_rdc_define_assertion_sequence -from_reset {SEP_WDT_RESET_N} -to_reset {SEP_C
 set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {KM_COLD_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {KM_COLD_RESET_N} -to_reset {KM_WARM_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {SEP_RESET_N_REFCNT_SEP_CLK SEP_RESET_N_REFCNT_REF_CLK}
+
+# SEP_INTERMEDIATE_RESET_N is the SEP eFuse controller's reset output, which asserts only
+# through its rst_ni; fuse sense and ext_boot_seq_done_i only delay its release, because
+# ext_boot_seq_done_i stays high until the next cold reset: SMU drives it from the SMC's
+# sticky qualifier, and a standalone SEP integration must hold it (smu-smc.adoc,
+# Integration Requirements). SEP_RESET_N adds the JTAG override, which this scenario pins
+# off. Both therefore assert only with RST_NI, so a destination on RST_NI is already in
+# reset. Under a parent VC matches no crossing to it; SEP_RDC_CORRUPT_SEP_RESET_CONDITIONED
+# disposes of them there.
+if { [cdc_is_block_top] } {
+    set_app_var rdc_new_asyncrst_commands true
+    asyncrst_assert_sequence -from_reset {SEP_INTERMEDIATE_RESET_N SEP_RESET_N} -to_reset {RST_NI}
+}
