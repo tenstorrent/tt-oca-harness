@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""A read the I2C peripheral has accepted completes once when its clock-gate enable is set.
+"""A read handed to the I2C peripheral completes once as its clock-gate enable is set.
 
 Source: ``hw/sys/smc/doc/clk_rst.adoc`` "Subsystem Controls and Clock Gating".
 """
