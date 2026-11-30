@@ -33,7 +33,4 @@ _sep_case 0 {scan_rst_ni}
 _sep_case 0 {jtag_sep_reset_ctrl_i.ovrd*}
 _sep_case 0 {jtag_sep_reset_ctrl_i.val*}
 
-# Boot sequence done
-_sep_case 1 {ext_boot_seq_done_i}
-
 rename _sep_case {}

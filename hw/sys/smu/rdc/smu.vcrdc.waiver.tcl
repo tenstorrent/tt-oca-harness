@@ -45,6 +45,11 @@ waive_violation -add {SMU_SETUP_RESET_ASSERT_MISSING_sep_wdt_loop} \
     -filter [apply_modprefix [apply_prefix {((ReasonInfoList:ReasonInfo:ReasonCode == "WRONG_ASSERT_VALUE") OR (ReasonInfoList:ReasonInfo:ReasonCode == "BLOCKED_ASSERT_VALUE")) AND ((SeqObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_sync/u_rst_wdt_smc_sync/*") OR (SeqObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_wdt_reset_stretcher_n0_scan/*")) AND ((ResetInfoList:ResetInfo:ResetName == "PRIMARY_RESET_N") OR (ResetInfoList:ResetInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK") OR (ResetInfoList:ResetInfo:ResetName == "SEP_WDT_RESET_N") OR (ResetInfoList:ResetInfo:ResetName == "RST_WDT_AON_CLK_N"))}]] \
     -app { rdc } -tag { SETUP_RESET_ASSERT_MISSING } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
+waive_violation -add {SMU_SETUP_RESET_ASSERT_MISSING_veer_ndmreset_leg} \
+    -comment {The VeeR core reset is core_rst_l = rst_l & (dbg_core_rst_l | scan_mode), where dbg_core_rst_l is the inverted dmcontrol.ndmreset flop. POWERGOOD_STABLE_N resets that flop through dbg_rst_l, which drives the deasserted value down the ndmreset leg; it also asserts PRIMARY, which SMU drives into the SEP rst_ni and so into rst_l, so core_rst_l asserts. Only the ndmreset leg carries the wrong value.} \
+    -filter [apply_modprefix [apply_prefix {(ReasonInfoList:ReasonInfo:ReasonCode == "WRONG_ASSERT_VALUE") AND (SeqObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/veer/*") AND (ResetInfoList:ResetInfo:ResetName == "POWERGOOD_STABLE_N")}]] \
+    -exact_match {ResetInfoList:ResetInfo:ResetName} -app { rdc } -tag { SETUP_RESET_ASSERT_MISSING } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
+
 # =====================================================================================
 # RDC_CORRUPT WAIVERS
 # These can only see the flop directly affected by an async-reset metastability event
