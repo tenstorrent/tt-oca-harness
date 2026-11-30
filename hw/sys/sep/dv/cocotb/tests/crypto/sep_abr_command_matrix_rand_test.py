@@ -92,7 +92,8 @@ Checkers:
                     secret output window, so its ZEROIZE leg grades READY and logs
                     the wipe part as ``INFO-BLOCKED`` when every window is empty.
   CHK-ABR-ORDER     the single-step result equals its ACVP vector whatever ran
-                    before it.
+                    before it. An ML-DSA KEYGEN cell starts with the complement
+                    of the vector key in ``MLDSA_PUBKEY``.
   CHK-ABR-TAMPER    for the drawn reject case ``MLDSA_VERIFY_RES`` differs from
                     c~ (the first 16 signature words as written).
   CHK-ABR-KEM-FLIP  each drawn modified-ciphertext case returns its ACVP key K.
@@ -122,6 +123,8 @@ CHK-ABR-PARK carry it in an ``obs_error`` field.
 Controls: ``CTRL-ABR-PARK`` (READY reads 1 after the re-arm of the
 single-step cell), ``CTRL-ABR-VALID-PRE`` (VALID reads 0 at the READY read
 before each command write, so the VALID wait sees the VALID of that command), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
+``CTRL-ABR-TAMPER-INPUTS`` (at the reject VALID the public key and signature
+windows read back as the reject row written),
 ``CTRL-ABR-KEM-FLIP`` (the valid decapsulation case gives its K).
 Controls of CHK-ABR-PARKED-CMD: ``CTRL-ABR-PARKED-Y`` (Y alone from READY
 completes: ML-DSA ``MLDSA_VERIFY_RES`` equals c~ of the signature it verifies,
@@ -760,7 +763,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             )
         r = SINGLE_ROWS[cell][row]
         if cell == "dsa_keygen":
-            return DSA, [(ABR_SEED, r[0]), ent], CMD_KEYGEN
+            # The public key window starts as the complement of the vector key,
+            # so a KEYGEN that leaves any part of it unwritten fails the compare.
+            stale = [~w & 0xFFFFFFFF for w in r[1]]
+            return DSA, [(ABR_PUBKEY, stale), (ABR_SEED, r[0]), ent], CMD_KEYGEN
         if cell == "dsa_sign":
             return (
                 DSA,
@@ -1139,12 +1145,24 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         # class (the order of REASON_CLASSES is the sampler's class order). It stays
         # set until the reject verify has ended, and is 0 for every other verify.
         set_abr_reject_class(REASON_CLASSES.index(self.plan.reason) + 1, self.logger)
-        res, st, why = await self._verify(_row(rej, "pk"), _row(rej, "mu"), sig)
+        pk = list(_row(rej, "pk"))
+        res, st, why = await self._verify(pk, _row(rej, "mu"), sig)
         if res is None:
             self._ok("ABR-TAMPER", False, tcid=tcid, reason_class=self.plan.reason, reason=why)
             await self._recover("tamper/reject")
             set_abr_reject_class(0, self.logger)
             return
+        pk_rb = await self.abr.read_words(ABR_PUBKEY, len(pk))
+        sig_rb = await self.abr.read_words(ABR_SIGNATURE, len(sig))
+        pk_bad = _first_diff(pk_rb, pk)
+        sig_bad = _first_diff(sig_rb, sig)
+        self._ctl(
+            "ABR-TAMPER-INPUTS",
+            pk_bad is None and sig_bad is None,
+            tcid=tcid,
+            pk_first_diff="none" if pk_bad is None else pk_bad,
+            sig_first_diff="none" if sig_bad is None else sig_bad,
+        )
         c_tilde = sig[:VERIFY_RES_WORDS]
         bad = _first_diff(res, c_tilde)
         self.chk.info("ABR-TAMPER-ERROR", tcid=tcid, error=int(bool(st & ST_ERROR)))
