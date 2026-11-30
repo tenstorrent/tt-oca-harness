@@ -105,7 +105,7 @@ waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_SEQ_ctm_src_selector} \
 #=======================================================================================================================
 waive_violation -add {ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst} \
     -comment {pwr_on_rst_ni is forwarded directly to STAP TRST_N outputs (stap_extra, stap_io, stap_sep, stap_smc). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion (1->0) shall be asynchronous to TCK by definition. Deassertion (0->1) has a documented race if TRST* and TCK rise simultaneously with TMS=0 (Recommendation 4.6.1(d)); the standard resolves this via a host protocol constraint (hold TMS=1 during deassertion) rather than a synchronizer on TRST* itself. No in-chip synchronizer is expected or appropriate.} \
-    -filter [apply_modprefix {(SrcObject == "pwr_on_rst_ni") AND (DestObject =~ "*jtag_stap_*host_tap_ctrl_o*.trst_n") AND (Module == "${MODPREFIX}dtp")}] \
+    -filter [apply_modprefix [apply_prefix {(SrcObject == "${PREFIX}pwr_on_rst_ni") AND (DestObject =~ "${PREFIX}jtag_stap_*host_tap_ctrl_o*.trst_n") AND (Module == "${MODPREFIX}dtp")}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
 
 #=======================================================================================================================
@@ -253,16 +253,18 @@ waive_violation -add {ocah_dtp_CDC_UNSYNC_CTRL_clk_stop_sync} \
 # Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by
 # definition; deassertion is governed by the host-protocol constraint in
 # Recommendation 4.6.1(d) (hold TMS=1 while TRST* deasserts, with TCK either
-# inactive or stably clocking). At chip power-on, TCK is quiescent (no JTAG host
-# activity yet), so any pwr_on_rst_ni deassertion is safe by construction. A
+# inactive or stably clocking). With TMS held high the TAP stays in
+# Test-Logic-Reset across the release, and the other TCK-domain flops update only
+# in data-register states, so each flop's next state equals its reset value on
+# the edges around the release. A
 # pwr_on_rst_ni assertion during JTAG activity would be a chip-level fault
 # requiring host re-synchronisation anyway; no in-chip synchronizer is expected.
 # Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst
 # (which covers the dtp.sv boundary STAP TRST_N outputs).
 #=======================================================================================================================
 waive_violation -add {ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops} \
-    -comment {pwr_on_rst_ni (DTPCLK-domain primary reset) is gated with TRST_N via prim_and2 (u_trst_n_and) into trst_n_combined and further per-STAP rst_n gates. All 27 destinations are JTAG-domain flop async-reset pins inside u_jtag_intf_unit (TAP FSM flops, dr_scan_select_reg, tdo_retimed, per-STAP config_hold_sticky_flop, *_3dcr update flops, jtag_ic_reset_reg update flop, jtag_tmp state flop). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by definition; deassertion is governed by Recommendation 4.6.1(d) (host holds TMS=1 with TCK inactive or stably clocking). At chip power-on TCK is quiescent so pwr_on_rst_ni deassertion is safe by construction. Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst.} \
-    -filter [apply_modprefix {(Tag == "CDC_UNSYNC_ASYNCRESET") AND (SrcObject == "pwr_on_rst_ni") AND (Module == "${MODPREFIX}dtp") AND (DestObject =~ "*u_jtag_intf_unit*")}] \
+    -comment {pwr_on_rst_ni (DTPCLK-domain primary reset) is gated with TRST_N via prim_and2 (u_trst_n_and) into trst_n_combined and further per-STAP rst_n gates. All 27 destinations are JTAG-domain flop async-reset pins inside u_jtag_intf_unit (TAP FSM flops, dr_scan_select_reg, tdo_retimed, per-STAP config_hold_sticky_flop, *_3dcr update flops, jtag_ic_reset_reg update flop, jtag_tmp state flop). Per IEEE 1149.1 Rule 4.6.1(a), TRST* assertion is asynchronous to TCK by definition; deassertion is governed by Recommendation 4.6.1(d) (host holds TMS=1 with TCK inactive or stably clocking). With TMS held high through power-on (pad pull-up or board) the TAP sits in Test-Logic-Reset across the release, and every other listed flop updates only in data-register states, so its next state equals its reset value on the edges around the release. Same justification family as ocah_dtp_CDC_UNSYNC_NOSCHEME_pwr_on_rst_to_stap_trst.} \
+    -filter [apply_modprefix [apply_prefix {(Tag == "CDC_UNSYNC_ASYNCRESET") AND (SrcObject == "${PREFIX}pwr_on_rst_ni") AND (Module == "${MODPREFIX}dtp") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/*")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { bmelton } -timestamp { 17-05-2026 22:30:00 }
 
 #=======================================================================================================================
