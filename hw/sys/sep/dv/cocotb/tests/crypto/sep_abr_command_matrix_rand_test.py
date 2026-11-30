@@ -125,6 +125,8 @@ single-step cell), ``CTRL-ABR-VALID-PRE`` (VALID reads 0 at the READY read
 before each command write, so the VALID wait sees the VALID of that command), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
 ``CTRL-ABR-TAMPER-INPUTS`` (at the reject VALID the public key and signature
 windows read back as the reject row written),
+``CTRL-ABR-KEYGEN-PREFILL`` (the complement written to ``MLDSA_PUBKEY`` before
+an ML-DSA KEYGEN cell reads back),
 ``CTRL-ABR-KEM-FLIP`` (the valid decapsulation case gives its K).
 Controls of CHK-ABR-PARKED-CMD: ``CTRL-ABR-PARKED-Y`` (Y alone from READY
 completes: ML-DSA ``MLDSA_VERIFY_RES`` equals c~ of the signature it verifies,
@@ -763,10 +765,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             )
         r = SINGLE_ROWS[cell][row]
         if cell == "dsa_keygen":
-            # The public key window starts as the complement of the vector key,
-            # so a KEYGEN that leaves any part of it unwritten fails the compare.
-            stale = [~w & 0xFFFFFFFF for w in r[1]]
-            return DSA, [(ABR_PUBKEY, stale), (ABR_SEED, r[0]), ent], CMD_KEYGEN
+            return DSA, [(ABR_SEED, r[0]), ent], CMD_KEYGEN
         if cell == "dsa_sign":
             return (
                 DSA,
@@ -810,6 +809,20 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             return [("MLKEM_SHARED_KEY", MLKEM_SHARED_KEY, list(r[2]))]
         raise KeyError(cell)
 
+    async def _keygen_prefill(self, cell: str) -> None:
+        """The public key window starts as the complement of the vector key, so a
+        KEYGEN that leaves any part of it unwritten fails CHK-ABR-ORDER."""
+        stale = [~w & 0xFFFFFFFF for w in SINGLE_ROWS[cell][self.plan.row][1]]
+        await self.abr.write_words(ABR_PUBKEY, stale)
+        bad = _first_diff(await self.abr.read_words(ABR_PUBKEY, len(stale)), stale)
+        self._ctl(
+            "ABR-KEYGEN-PREFILL",
+            bad is None,
+            cell=cell,
+            words=len(stale),
+            first_diff="none" if bad is None else bad,
+        )
+
     async def _trial(self, cell: str, via: str) -> None:
         """Steps 4-9 of one trial: inputs, command, results, park read, re-arm."""
         combined = cell in COMBINED
@@ -820,6 +833,8 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             if cell == "dsa_keygen_sign":
                 await self._sign_alt(cell)
         self.ops.append(cell)
+        if cell == "dsa_keygen":
+            await self._keygen_prefill(cell)
 
         st, why = await self._command(blk, inputs, cmd)
         if st is None:
