@@ -85,5 +85,5 @@ last carried.
   where that word is in another range, otherwise DECERR with read data
   `0xBADCAB1E`).
 * `addr_demux_sweep_test` — every word of the ranges' page and of the pages
-  either side of it, then 512 random words across the 32-bit space; the
-  testlist runs it with three seeds.
+  either side of it, then the first word of every range with each address bit
+  above the page offset flipped in turn.
