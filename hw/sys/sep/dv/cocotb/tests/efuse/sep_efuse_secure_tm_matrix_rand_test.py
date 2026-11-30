@@ -44,7 +44,9 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     staged state has it clear, else bit 3; with no token, the write
                     rules set it (``otp_fuse_controller.adoc:226-230``;
                     ``lifecycle_controller.adoc:86-92``; ``sep_efuse_map.rdl:584-589``,
-                    ``sw = rw; onwrite = woset``). Control (``CTRL-STM-LC-WR-LAND``):
+                    ``sw = rw; onwrite = woset``). Control (``CTRL-STM-LC-WR-ISSUED``):
+                    each of the two writes completes with a B response. Control
+                    (``CTRL-STM-LC-WR-LAND``):
                     the same write at strap 0, after the SEC_DIS control and before the
                     demotion leg resenses, lands: bits [7:0] of the word and of the
                     probe read ``{~r, r}`` of the next state r, and bits [31:8] keep
@@ -458,6 +460,7 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
         probe_before = shadow_word(self, LC_WORD_IDX)
         resp = await self.fd.wr_graded_by_readback(addr, 1 << b)
         self.chk.info("STM-LC-WR-RESP", strap=strap, bit=b, resp=resp_name(resp))
+        self._ctrl("STM-LC-WR-ISSUED", resp in _B_RESPS, strap=strap, bit=b, resp=resp)
         nxt = lc_state_next(raw, 1 << b, sip_match=False, chiplet_match=False)
         return {
             "bit": b,

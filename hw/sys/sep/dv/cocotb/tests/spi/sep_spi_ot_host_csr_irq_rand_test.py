@@ -87,9 +87,11 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   samples ``sep_ras_cg.cp_ras_rise.periph_bus_err_spi``.
                   The controls are those of CHK-SPI-ALERT-TEST: the alert
                   pair reads idle before the write and fired inside the
-                  window (CTRL-SPI-ALERT-REACH), so the bit comes from the
-                  alert (hw/sys/sep/doc/spi.adoc:99-102). The response code
-                  of the write is logged, not graded (INFO-SPI-ALERT-RESP).
+                  window (CTRL-SPI-ALERT-REACH), and the write does not
+                  answer SLVERR (CTRL-SPI-ALERT-NO-BRIDGE-ERR; a bridge
+                  error also sets the bit, hw/sys/sep/doc/spi.adoc:97-99), so
+                  the bit comes from the alert (spi.adoc:99-102). The
+                  response code of the write is logged (INFO-SPI-ALERT-RESP).
   CHK-SPI-INTG-FAULT: the bench input ``spi_host_intg_inject_i`` forces the
                   command-integrity checker input of the SPI host register
                   block for one STATUS read. The fatal_fault alert is sent,
@@ -1151,6 +1153,16 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             "CTRL-SPI-ALERT-RESP seed=%d reg=ALERT_TEST data=0x1 write response received", seed
         )
         self.logger.info("INFO-SPI-ALERT-RESP seed=%d bresp=%d", seed, alert_wr.resp_code)
+        # spi.adoc:97-99: a bridge SLVERR also sets the SPI bit of
+        # PERIPH_BUS_ERR_STATUS, so the bit follows the alert only without one.
+        if alert_wr.resp_code == _RESP_SLVERR:
+            msg = (
+                f"CTRL-MISSING SPI-ALERT-NO-BRIDGE-ERR seed={seed} the ALERT_TEST write "
+                f"answered SLVERR, so the bridge can set the SPI bit"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-SPI-ALERT-NO-BRIDGE-ERR seed=%d bresp=%d", seed, alert_wr.resp_code)
         high, _first, diff, alert_clk = await window
         close_graded_window(self.logger)
         await self._drop_held()

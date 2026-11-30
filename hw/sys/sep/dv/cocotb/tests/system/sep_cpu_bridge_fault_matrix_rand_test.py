@@ -776,6 +776,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-PARTIAL-CLR": len(PARTIAL_BLOCKS),
             "CHK-RESP": n_wr + self.race_wr_faults,
             "CTRL-SPI-ALERT-TX": n_spi,
+            "CTRL-SPI-ALERT-NO-BRIDGE-ERR": n_spi,
             "CHK-LATCH": n_blk,
             "CHK-OR": n_blk,
             "CHK-BRIDGE-HOLE-SI": 1,
@@ -930,8 +931,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         The fault of spi is the ALERT_TEST write; it ignores ``op`` and logs the
         response as ``INFO-RESP`` without a grade. CTRL-SPI-ALERT-TX requires the
         fatal_fault alert on spi_alert_tx_probe_o (``hw/sys/sep/doc/spi.adoc:100-101``)
-        within SPI_ALERT_WIN clocks of the write issue, so the spi bit that
-        CHK-LATCH grades follows the alert.
+        within SPI_ALERT_WIN clocks of the write issue, and
+        CTRL-SPI-ALERT-NO-BRIDGE-ERR requires a response other than SLVERR, so the
+        spi bit that CHK-LATCH grades follows the alert and not a bridge error.
         """
         if b in RAS_LATCH:
             self.ras.begin_rise(b)
@@ -944,6 +946,12 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 SPI_ALERT_ADDR,
                 RESP_NAME.get(resp, resp),
             )
+            # spi.adoc:97-99: a bridge SLVERR also sets the spi bit, so the bit
+            # follows the alert only when the write does not answer SLVERR.
+            resp_line = f"block=spi op=alert_test resp={RESP_NAME.get(resp, resp)}"
+            if resp == RESP_SLVERR:
+                self._fail("CTRL-SPI-ALERT-NO-BRIDGE-ERR", resp_line)
+            self._pass("CTRL-SPI-ALERT-NO-BRIDGE-ERR", resp_line)
             clk = await watch
             line = (
                 f"block=spi idle=0b{idle:02b} fired=0b{idle ^ SPI_ALERT_PAIR:02b} "
