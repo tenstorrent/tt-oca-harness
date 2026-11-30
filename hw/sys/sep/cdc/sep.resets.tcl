@@ -29,6 +29,10 @@ create_reset -name SEP_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_reset_no"] -both 
 # CPU reset = sep_reset_n & wdt_rst_ni
 create_reset -name SEP_CPU_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_cpu_reset_no"] -both -type reset -value low -disable_assertions_db
 
+# VeeR debug-module ndmreset (dmcontrol[1], active high): a debugger write that resets the
+# core, including its LSU and IFU AXI masters into the SEP fabric (core_rst_l in el2_veer).
+create_reset -name SEP_DM_NDMRESET [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/veer/dbg/dmcontrolff/genblock.dffs/dout/Q\[0\]"] -async -type reset -value high -disable_assertions_db
+
 # SEP's watchdog timer reset = wdt_rst_ni after a 2-flop sync on clk_i (flops reset by rst_ni)
 create_reset -name SEP_WDT_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_wdt_reset_no"] -both -type reset -value low -disable_assertions_db
 
