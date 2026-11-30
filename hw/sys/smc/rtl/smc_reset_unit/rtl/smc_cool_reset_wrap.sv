@@ -609,7 +609,7 @@ module smc_cool_reset_wrap (
           reset_unit_reg_pkg::reset_unit__cool_reset_cause_enum__seq_timeout;
       cool_reset_record_ref.ack_capture <= isolate_req_ack_sync_ref;
     end else if (rst_cool_pin_negedge) begin
-      cool_reset_record_ref.cause       <= reset_unit_reg_pkg::reset_unit__cool_reset_cause_enum__pin;
+      cool_reset_record_ref.cause <= reset_unit_reg_pkg::reset_unit__cool_reset_cause_enum__pin;
     end
   end
 
