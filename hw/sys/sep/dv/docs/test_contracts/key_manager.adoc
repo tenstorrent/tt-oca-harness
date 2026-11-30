@@ -933,7 +933,7 @@ consumable by the KM.
 *Test Coverage*: the 16-dword seed read lane carrying D then Z, the message
 read lane, and the shared-key write lane with its `KEY_VALID` latch and its
 interrupt, plus the `CMD_ABR_SK_TRANSFER` refusal when no key has been posted.
-The shared key read after a vault-sourced ENCAPS is logged, not graded.
+The shared key read after a vault-sourced ENCAPS, with the response of each read, is logged, not graded.
 
 *Test Procedure*:
 
@@ -958,7 +958,7 @@ require the two ciphertexts to differ. The shared key of the first must read
 non-zero, the control `CTRL-KEM-SK-READBACK`. The last message written is REF.
 . `ZEROIZE`, sideload the ALT message to dest `abr_mlkem_msg` (CHK-KEM-KEY-OFFSETS on its transfer), set the KV
 message-read enable, and ENCAPS. The ciphertext must equal the ALT one. The
-shared key of that same ENCAPS is logged as `OBS-KEM-SK-CONFIDENTIAL`. Then `ZEROIZE`, write `MLKEM_KV_MSG_RD_CTRL` with the read enable and the entry field set to all ones, poll the read enable to clear, and log the written word, the control word, `MLKEM_STATUS` and the message-lane read status (`INFO-ABR-KV-ENTRY`). The step grades nothing, and the `ZEROIZE` before the writeback ENCAPS clears the lane again.
+shared key of that same ENCAPS is read word by word and logged as `OBS-KEM-SK-CONFIDENTIAL`, with the bus response of each of the 8 reads. Then `ZEROIZE`, write `MLKEM_KV_MSG_RD_CTRL` with the read enable and the entry field set to all ones, poll the read enable to clear, and log the written word, the control word, `MLKEM_STATUS` and the message-lane read status (`INFO-ABR-KV-ENTRY`). The step grades nothing, and the `ZEROIZE` before the writeback ENCAPS clears the lane again.
 . With nothing yet posted on the write lane, `CMD_ABR_SK_TRANSFER` must be
 refused. Then set the KV shared-key write enable and ENCAPS again. The KM must
 post the unsolicited `RESP_ABR_SHARED_KEY_READY` announcement, and the same
@@ -992,7 +992,7 @@ frame are in, then wait a bounded window and read every further frame. Send
 |INFO-ABR-KV-ENTRY
 |A logged line, not a graded check: one read of the message lane with the entry field set to all ones. The specification does not state which entry values the Adams Bridge key-vault ports accept or what the facade answers for another entry. Evidence: `INFO-ABR-KV-ENTRY LOG ctrl_wr=0x<v> ctrl=0x<v> mlkem_status=0x<v> kv_rd_status=0x<v>`.
 |OBS-KEM-SK-CONFIDENTIAL
-|Observation, not graded. No spec states the read value of the engine's `MLKEM_SHARED_KEY` registers after an ENCAPS whose message came from the vault. The leaf logs whether those words read all zero, the indexes of the non-zero words and a digest of the words (the first 8 hex digits of SHA-256; the key values are not logged): `OBS-KEM-SK-CONFIDENTIAL LOG words_zero=<0/1> nonzero_at=[<i>,...] words_sha=<h>`. Control: the shared key of the register-driven ENCAPS on fixed inputs reads non-zero, so an all-zero read is not a dead read path (`CTRL-KEM-SK-READBACK seen: words_nonzero=1`; a zero read fails the leaf with `CTRL-MISSING KEM-SK-READBACK`). The row is graded again when the spec states the value.
+|Observation, not graded. No spec states the read value or the read response of the engine's `MLKEM_SHARED_KEY` registers after an ENCAPS whose message came from the vault (`hw/sys/sep/doc/adams_bridge.adoc:151-157` states the Key Manager path only). The leaf logs whether those words read all zero, the indexes of the non-zero words, a digest of the words (the first 8 hex digits of SHA-256; the key values are not logged) and the response name of each of the 8 reads. A non-OKAY response is logged and does not fail the leaf; a read that does not complete fails it. Evidence: `OBS-KEM-SK-CONFIDENTIAL LOG words_zero=<0/1> nonzero_at=[<i>,...] words_sha=<h> resp=[<r0>,...,<r7>]`. Control: the shared key of the register-driven ENCAPS on fixed inputs reads non-zero, so an all-zero read is not a dead read path (`CTRL-KEM-SK-READBACK seen: words_nonzero=1`; a zero read fails the leaf with `CTRL-MISSING KEM-SK-READBACK`). The row is graded again when the spec states the value.
 |INFO-ABR-MLKEM-NAME
 |Observation, not graded. `abr_reg.rdl` declares `MLKEM_NAME` read-only with no reset, and no SEP document gives its value. Evidence: `INFO-ABR-MLKEM-NAME LOG name0=0x<v> name1=0x<v>`.
 |CHK-KEM-SK-REARM
@@ -1019,7 +1019,7 @@ be non-zero. The `Z` probe reads the REF `Z` after the REF KEYGEN and a value
 other than the ALT `Z` before the KV read, so the ALT `Z` compare after the
 sideloaded KEYGEN can fail. The shared key read on the register-driven path is required to be
 non-zero; the shared-key readback after the vault-sourced ENCAPS is logged
-(`OBS-KEM-SK-CONFIDENTIAL`) and is not graded. Each sideload leg is preceded by a run on different words and a `ZEROIZE`.
+with its read responses (`OBS-KEM-SK-CONFIDENTIAL`) and is not graded; the strict `CTRL-KEM-SK-READBACK` read requires OKAY. Each sideload leg is preceded by a run on different words and a `ZEROIZE`.
 A lane that delivers nothing therefore fails: if the `ZEROIZE` cleared the
 register the lane bypasses, the result differs from the ALT one and the
 equality fails (the logged `Z` before the KV read is 0); if the register still

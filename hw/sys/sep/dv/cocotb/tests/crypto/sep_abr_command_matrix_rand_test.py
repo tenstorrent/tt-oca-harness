@@ -60,6 +60,24 @@ Checkers:
                     reach it and does not require it. Seed 1 draws the reset
                     re-arm on its single-step cell. ``INFO-ABR-VALID`` logs VALID
                     at the READY read after a ZEROIZE re-arm.
+  CHK-ABR-RESET-SK  after an ABR reset of a combined cell, in the window read
+                    after the READY read that CHK-ABR-RESET-VALID grades, all
+                    8 words of
+                    ``MLKEM_SHARED_KEY`` equal their RDL reset value
+                    (``abr_reg.rdl``:392-393, ``default resetsignal = reset_b``,
+                    ``KEY[32] = 32'b0``; reset chain ``reset_controller.adoc``:102
+                    and ``abr_reg.rdl``:25), taken from the generated IP-XACT.
+                    ``CTRL-ABR-RESET-SK-PRE`` is its control: before the reset
+                    the window holds a non-zero word, so a window that the
+                    reset does not clear fails the check. The ML-KEM
+                    KEYGEN+DECAPS cell must show the control, else
+                    ``CTRL-MISSING ABR-RESET-SK-PRE`` fails the leaf and the
+                    check is not graded; a seed that draws the
+                    reset re-arm on that cell requires the check. The ML-DSA
+                    KEYGEN+SIGN cell grades the check only when its pre-reset
+                    read holds a non-zero word, else it logs
+                    ``INFO-BLOCKED CHK-ABR-RESET-SK``. Seed 4 draws the reset
+                    re-arm on both combined cells.
   CHK-ABR-PARK      after the result reads and before the re-arm READY reads 0;
                     a combined cell also holds VALID=1.
   CHK-ABR-REARM     after a combined cell, ZEROIZE or an ABR reset gives
@@ -120,6 +138,10 @@ write response of that CTRL write. READY and VALID are graded by
 ZEROIZE; a window that held none records ``INFO-ABR-SECRET-EMPTY`` and is not
 graded. A zero window proves that the window is not readable, not that the
 memory is wiped.
+``OBS-ABR-RESET-WINDOW`` logs whether ``MLDSA_PRIVKEY_OUT`` and
+``MLKEM_DECAPS_KEY`` hold a non-zero word after an ABR reset of a combined
+cell and grades nothing: both are memories with no RDL reset value
+(``abr_reg.rdl``:263-272, :407-415).
 
 Waits are bounded. A wait that times out logs the owning check as FAIL with
 ``reason=timeout``, resets ABR and continues with the next step; the leaf fails
@@ -169,6 +191,7 @@ from env.sep_fcov_gate import (
     set_abr_cmd_pass,
     set_abr_reject_class,
 )
+from env.sep_reg_meta import word_reset
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import abr_ctrl_cmd, abr_field_mask, abr_off, abr_words
 from sep_base_test import sep_base_test
@@ -833,6 +856,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if combined:
             await self._parked_leg(cell, park_ok)
 
+        sk_pre: list[int] | None = None
+        if combined and via == "reset":
+            sk_pre = await self._reset_sk_pre(cell)
+
         pre: dict[str, list[int]] = {}
         if combined and via == "zeroize":
             pre = await self._windows()
@@ -878,8 +905,13 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
 
         post = await self._windows()
         if via == "reset":
+            if sk_pre is not None:
+                self._reset_sk(cell, via, sk_pre, post["MLKEM_SHARED_KEY"])
             for name, words in post.items():
-                self.chk.obs("ABR-RESET-WINDOW", cell=cell, window=name, nonzero=int(any(words)))
+                if name != "MLKEM_SHARED_KEY":
+                    self.chk.obs(
+                        "ABR-RESET-WINDOW", cell=cell, window=name, nonzero=int(any(words))
+                    )
             if self._ok("ABR-REARM", True, cell=cell, via=via, ready=1, secret_window="n/a"):
                 await self._pass_label(REARM_PASS, blk)
             return
@@ -913,6 +945,43 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         )
         if rearm_ok:
             await self._pass_label(REARM_PASS, blk)
+
+    async def _reset_sk_pre(self, cell: str) -> list[int] | None:
+        """CTRL-ABR-RESET-SK-PRE: ``MLKEM_SHARED_KEY`` before the ABR reset of ``cell``.
+
+        Returns the words when CHK-ABR-RESET-SK is to be graded after the reset,
+        else None.
+        """
+        words = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
+        live = any(words)
+        if cell == "dsa_keygen_sign" and not live:
+            self.chk.blocked("ABR-RESET-SK", f"{cell}_pre_reset_shared_key_zero")
+            return None
+        seen = self._ctl(
+            "ABR-RESET-SK-PRE",
+            live,
+            cell=cell,
+            words=len(words),
+            pre_nonzero=sum(1 for w in words if w),
+            pre_sha=word_digest(words),
+        )
+        return words if seen else None
+
+    def _reset_sk(self, cell: str, via: str, pre: list[int], post: list[int]) -> None:
+        """CHK-ABR-RESET-SK: after the reset every shared-key word is its RDL reset value."""
+        exp = [word_reset(MLKEM_SHARED_KEY + 4 * i) for i in range(KEM_K_WORDS)]
+        bad = _first_diff(post, exp)
+        self._ok(
+            "ABR-RESET-SK",
+            bad is None,
+            cell=cell,
+            via=via,
+            words=len(post),
+            exp=f"0x{exp[0]:08x}" if len(set(exp)) == 1 else word_digest(exp),
+            nonzero_at="none" if bad is None else bad,
+            post_sha=word_digest(post),
+            pre_sha=word_digest(pre),
+        )
 
     def _ops(self) -> str:
         return ">".join(self.ops) or "none"
@@ -1137,7 +1206,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         resets = sum(1 for via in self.plan.rearm.values() if via == "reset")
         self.chk.info("ABR-RESET-VALID-LEGS", drawn=resets)
         if resets:
-            self.required_evidence = (*type(self).required_evidence, "CHK-ABR-RESET-VALID")
+            extra = ["CHK-ABR-RESET-VALID"]
+            if self.plan.rearm["kem_keygen_decaps"] == "reset":
+                extra.append("CHK-ABR-RESET-SK")
+            self.required_evidence = (*type(self).required_evidence, *extra)
 
         try:
             await self._graded_steps()
