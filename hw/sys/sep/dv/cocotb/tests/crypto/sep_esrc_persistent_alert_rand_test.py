@@ -17,7 +17,7 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
   * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
     block (``architecture.adoc:136``).
-    ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.adoc:140``, reset 0x0)
+    ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,

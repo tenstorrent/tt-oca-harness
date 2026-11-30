@@ -3095,7 +3095,7 @@ the test does.
 |`sep_efuse_transient_rma_rand_test` writes the `TRANSIENT_RMA_EN` shadow to 1 with a match held and logs the state before and after as `OBS-TRMA-EN-RISE-HELD`, as an open question (`CTRL-TRMA-EN-RISE` is its reach control).
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |Program-request outcome at the program timeout
-|What do `program_status`, `program_done` and `program_busy` report when the program timeout fires, and does the interface accept a new request? The register text states `program_status` = 1 on a timeout (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96`); `program_done` (`:90` states it for a completed program only), `program_busy` and the acceptance of a new request are not stated. Source: `hw/ip/efuse/regs/efuse_interface_ctrl.rdl:84`, `:90`, `:96`.
+|What do `program_status`, `program_done` and `program_busy` report when the program timeout fires, and does the interface accept a new request? The register text states `program_status` = 1 on a timeout (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96`); `program_done` (`:90` states it for a completed program and for a refused request, not for a timeout), `program_busy` and the acceptance of a new request are not stated. Source: `hw/ip/efuse/regs/efuse_interface_ctrl.rdl:84`, `:90`, `:96`.
 |`sep_efuse_shim_response_fault_test` grades busy 1 and done 0 of the held request T-1 clocks after busy rises (`CHK-PROG-TIMEOUT-WAIT`), and logs, without a grade, the timeout-enabled cell after T (`OBS-PROG-TIMEOUT`) and the next unheld program request after it (`OBS-PROG-AFTER-TIMEOUT`)
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |Read status and read data after a bank error on a read
