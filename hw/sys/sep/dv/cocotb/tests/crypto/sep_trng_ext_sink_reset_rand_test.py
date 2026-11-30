@@ -486,6 +486,8 @@ class _ClearHoldMon:
         self.zero_taken = 0
         self.unmatched = 0
         self.xz = 0
+        self.pending_at_clear: int | None = None
+        self.taken_after_clear = 0
 
     def start(self) -> "_ClearHoldMon":
         self.life.start(self._run())
@@ -523,6 +525,10 @@ class _ClearHoldMon:
             "zero_taken": self.zero_taken,
             "unmatched": self.unmatched,
             "xz": self.xz,
+            # Acknowledged words of the armed client that its synchronizer had not
+            # handed over at the rise of the clear, and that it handed over after it.
+            "in_flight": min(self.pending_at_clear or 0, self.taken_after_clear),
+            "pending_at_clear": self.pending_at_clear,
         }
         self.armed = None
         return out
@@ -554,6 +560,7 @@ class _ClearHoldMon:
                         continue
                     self.handshakes += 1
                     self.armed_handshakes += int(c == armed)
+                    self.taken_after_clear += int(c == armed and self.rise_clk is not None)
                     self.zero_taken += int(taken == 0)
                     if not self.pending[c]:
                         self.unmatched += 1
@@ -571,6 +578,7 @@ class _ClearHoldMon:
                             self.trig_clk = self.clk
             if armed is not None and ta == 1 and self.prev_ta != 1 and self.rise_clk is None:
                 self.rise_clk = self.clk
+                self.pending_at_clear = len(self.pending[armed])
                 last = self.last_ack[armed]
                 self.phase = None if last is None or last < self.arm_clk else self.clk - last
             self.prev_ta = ta if ta is not None else 0
@@ -1330,11 +1338,13 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         finally:
             await self._stop_feeders()
             await self.ac_mon.stop()
-        # Controls: the sweep put the clear 1 to 3 clocks after an acknowledge, and a
-        # trial with the clear well away from an acknowledge passes the same check.
+        # Controls: the sweep put the clear 1 to 3 clocks after an acknowledge while an
+        # acknowledged word was still in the client synchronizer and was handed over
+        # after the clear, and a trial with the clear well away from an acknowledge
+        # passes the same check.
         for client in AC_CLIENTS:
             res = results[client]
-            window = [r["d"] for r in res if r["phase"] in AC_WINDOW]
+            window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
             away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["hold_ok"]]
             self.chk.ctrl(
                 "ADAPTER-CLEAR-HOLD", bool(window), client=client, window_d=window or "none"
@@ -1343,7 +1353,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                 "ADAPTER-CLEAR-HOLD", bool(away), client=client, clean_away_d=away or "none"
             )
         res = results["otbn_rnd"]
-        window = [r["d"] for r in res if r["phase"] in AC_WINDOW]
+        window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
         away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["rnd_ok"]]
         self.chk.ctrl("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
         self.chk.ctrl("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
@@ -1444,6 +1454,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "mismatches": len(pr["bad"]), "zero_taken": pr["zero_taken"],
             "unmatched": pr["unmatched"], "xz": pr["xz"],
             "first_bad": pr["bad"][0] if pr["bad"] else "none",
+            "pending_at_clear": _na(pr["pending_at_clear"]), "in_flight": pr["in_flight"],
         }  # fmt: skip
         if "error" in res:
             fields["reason"] = f"client_error:{res['error']}"
@@ -1470,7 +1481,13 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             if "error" in res:
                 rfields["reason"] = f"client_error:{res['error']}"
             self.chk.ok("ADAPTER-CLEAR-RND", rnd_ok, **rfields)
-        return {"d": d, "phase": phase, "hold_ok": hold_ok, "rnd_ok": rnd_ok}
+        return {
+            "d": d,
+            "phase": phase,
+            "in_flight": pr["in_flight"],
+            "hold_ok": hold_ok,
+            "rnd_ok": rnd_ok,
+        }
 
 
 class _UrndPacer:
