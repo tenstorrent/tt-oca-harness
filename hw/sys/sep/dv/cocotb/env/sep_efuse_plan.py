@@ -116,8 +116,9 @@ SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if n.startswith("SP
 DIGEST_FIELDS = ("RMA_SIP_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST")
 SECRET_FIELDS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
 VERSION_FIELDS = ("BL1_VERSION", "BL2_VERSION")
-# Shadow registers with writable bits (access RW in
-# hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc).
+# Six software-writable shadow registers (sw = rw in
+# hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl): the alias targets of
+# plan_window_decode_reset and the shadow-write candidates of plan_jtag_access.
 SHADOW_RW_FIELDS = (
     "LOCKS",
     "LOCKS_SPARE",

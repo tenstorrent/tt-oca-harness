@@ -2265,8 +2265,9 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         for path in ("km", "host"):
             r = out[path]
             # program_status is graded in CHK-EFW-TM and the read done and
-            # status in CHK-EFW-TM-READ-STATUS. efuse_req_error is stated for
-            # lock refusals only, so it is logged.
+            # status in CHK-EFW-TM-READ-STATUS (efuse_interface_ctrl.rdl:115).
+            # efuse_req_error is stated for lock refusals only
+            # (efuse_interface_ctrl.rdl:24), so it is logged.
             self.logger.info(
                 "OBS-EFW-TM-TUPLE path=%s done_before=%d done=%d req_err=%d busy=%d "
                 "read_done=%d read_status=%d read_word=0x%08x read_cmds=%s",

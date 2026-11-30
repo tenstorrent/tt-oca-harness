@@ -14,7 +14,7 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
     A write of one clears the sticky bits and does not resume the output.
   * The TRNG reset is a full-IP reset (``architecture.adoc:227``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
-  * ``MAIN_SM_STATUS.ERR`` (``entropy_source.adoc:410``, RW1C, reset 0x0)
+  * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
     block (``architecture.adoc:136``).
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.adoc:140``, reset 0x0)
@@ -1893,7 +1893,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         """CHK-SM-ERR (set, reset_clears, sticky), CHK-SM-ERR-W0, CHK-SM-ERR-W1C and the INFO
         writes, the last leg.
 
-        Golden: entropy_source.adoc:410 (ERR, RW1C, reset 0x0: it latches a
+        Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
         architecture.adoc:136 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
