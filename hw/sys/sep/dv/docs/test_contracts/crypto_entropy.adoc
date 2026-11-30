@@ -5443,18 +5443,22 @@ sets ERROR, or never shows both within the poll bound, fails the leaf
 <when>: STATUS=<s> after ZEROIZE, VALID clear and READY set`.
 |CTRL-HINT-CASES
 |Control for CHK-HINT-CONTROL and CHK-HINT-REJECT: after the last case, the number
-of controls that verified and of pure and external-mu cases that were rejected each
-equal the number of such cases in the table, so a case that the leaf skipped
-fails the leaf rather than leaving a reject ungraded (`CTRL-MISSING HINT-CASES`).
-Evidence: `CTRL-HINT-CASES: ran every case of the table: 6 controls verified,
-<p> pure and <e> external-mu malformed-hint cases rejected`.
+of controls that verified and of pure and external-mu cases that were rejected are
+6, 3 and 3, the counts pinned in the leaf, so a case that the leaf skipped, or a
+regenerated vector header that lost a case, fails the leaf rather than leaving a
+reject ungraded (`CTRL-MISSING HINT-CASES`). Evidence: `CTRL-HINT-CASES: ran every
+case of the table: 6 controls verified, 3 pure and 3 external-mu malformed-hint
+cases rejected`.
 |CTRL-HINT-STREAM-COVER
 |Control for CHK-HINT-REJECT on the pure cases: after the last case, every byte
 tail (message length modulo 4) of a pure reject message is the tail of a pure
 control that verified, and the longest verified pure control message is at least
 as long as every pure reject message, so a stream that loses or corrupts the end
 of a message, or a long message, fails a control on a known answer rather than
-reading as a reject (`CTRL-MISSING HINT-STREAM-COVER`). Evidence:
+reading as a reject (`CTRL-MISSING HINT-STREAM-COVER`). It grades the case table
+from the message lengths; CHK-HINT-CONTROL grades that each control verified. It
+fails when the table loses a tail or its longest control, not on a run-time
+fault. Evidence:
 `CTRL-HINT-STREAM-COVER: verified pure controls end their messages on byte tails
 [0, 1, 2, 3] and reach 8018 bytes, which hold the tails <t> and the <n> bytes of
 the pure reject messages`.
@@ -5487,8 +5491,8 @@ VERIFY command that did not run fails there rather than passing as a reject.
 
 *Not claimed*: that a pure reject case's own streamed message words reached the
 engine. `MLDSA_MSG` is `sw = w` (`abr_reg.rdl`) and the engine keeps no copy of
-the stream; the tcId 63 control shows only that the same stream sequence
-delivers a message. The stage at which the engine rejects a malformed hint, before or
+the stream; the five pure controls show only that the same stream sequence
+delivers a message on every byte tail and up to 8018 bytes. The stage at which the engine rejects a malformed hint, before or
 after the message stream, for each cause; no spec states it, so
 `INFO-HINT-REJECT-TIMING` logs it. Not graded. The
 value `MLDSA_VERIFY_RES` holds after a reject, other than that it differs from c~;
@@ -5564,7 +5568,9 @@ sets ERROR, or never shows `MSG_STREAM_READY` within the poll bound, fails the l
 |CTRL-ABR-ZEROIZE-REACHED
 |Control for each zeroize, and the only proof that the idle zeroize reached the
 engine: on `abr_zeroize_ready_probe_o` the zeroize request rises, then the ready
-state falls, then the ready state returns. A sweep that misses any of the three
+state falls, then the ready state returns. The fall is evidence only from idle:
+in the streaming and VALID states the ready state is already low before the
+request, so there the request and the return are the evidence. A sweep that misses any of the three
 within the cycle bound fails the leaf (`CTRL-MISSING ABR-ZEROIZE-REACHED`).
 Evidence: `CTRL-ABR-ZEROIZE-REACHED seen: state=<s> request=<c> ready_fell=<c>
 ready_back=<c>`, `clk_i` edges counted from the issue of the `ZEROIZE` write.

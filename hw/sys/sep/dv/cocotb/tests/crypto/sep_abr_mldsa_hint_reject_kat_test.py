@@ -150,12 +150,9 @@ _CASES = [
     _EXT_MU_ACCEPT,
     *NIST_HINT_CASES[_FIRST_EXT:],
 ]
-# (controls, pure rejects, external-mu rejects) in _CASES.
-_TABLE = (
-    sum(bool(c.verdict) for c in _CASES),
-    sum(not c.verdict and not c.external_mu for c in _CASES),
-    sum(not c.verdict and c.external_mu for c in _CASES),
-)
+# (controls, pure rejects, external-mu rejects) the case table holds: five pure
+# controls, the external-mu control, and the six NIST malformed-hint cases.
+_TABLE = (6, 3, 3)
 
 
 def _probe_words(sig, n: int) -> list[int]:
