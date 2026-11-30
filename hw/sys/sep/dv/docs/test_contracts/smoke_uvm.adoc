@@ -100,7 +100,7 @@
 
 *BFM / Model*: ocah_axi_vip, CPU FW, `tb/sep_outbound_mbx.sv` (console + verdict mailbox; OKAY / zero read data for any address)
 
-*Objective*: Prove the processor-state monitor reconstructs a known call chain and one breakpoint trap against architectural ground truth. `sep_hello_world_test` only needs the monitor for "PC advanced"; this leaf is the audit that the trap record, symbolization, and shadow stack are the events the core actually took.
+*Objective*: The processor-state monitor reconstructs a known call chain and one breakpoint trap against architectural ground truth. The trap record, the symbolization and the shadow stack match the events that the core took.
 
 *Test Coverage*: Known noinline call chain plus one `ebreak`; monitor trap, symbol, and stack depth vs CSR `mepc`/`mcause`.
 
@@ -344,7 +344,7 @@ accepted exception below.
   `INFO-OTBN-MEM-BUSY-ACCESS` and not graded. The exception ends when a SEP
   sentence or the upstream text states the result in this state; the leaves
   then grade that result.
-* Approver: the SEP DV owner (GitHub `yenhenglai`), 2026-11-06.
+* Approver: the SEP DV owner, 2026-11-06.
 
 *Design context, not a claim*: accesses drive `AxSIZE=2` (4-byte beats). These
 memories are 32-bit SECDED words and reject the 64-bit default beat with SLVERR;
