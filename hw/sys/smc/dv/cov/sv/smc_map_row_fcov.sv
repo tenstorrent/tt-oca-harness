@@ -263,8 +263,11 @@ module smc_map_row_fcov (
       56'(SMC_TOP_SMC_CLUSTER_CORE2_BEU_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_CLUSTER_CORE3_BEU_BASE_ADDR) - 56'd1,
       56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR) - 56'd1,
-      56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR)
-          + 56'(SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_SIZE) - 56'd1
+      56'(
+      SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_BASE_ADDR
+      ) + 56'(
+      SMC_TOP_SMC_CLUSTER_ERROR_DEVICE_SIZE
+      ) - 56'd1
   };
   // The kind code of the 24 rows whose Past Extent cell states a response
   // (0 to 23 in map order); the 14 rows whose decoded extent fills
