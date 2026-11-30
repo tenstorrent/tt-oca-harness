@@ -114,11 +114,15 @@ Checkers:
                    Control: ``lcc_security_disable_probe_o`` reads 1 on every
                    sample of the whole wait, so the match holds sensing off
                    (``CTRL-STM-LATER-SENSE``); a lost match fails the leaf.
-
-``OBS-STM-LATER-SENSE`` logs the strap and ``secure_tm_o`` at the end of the same
-wait. ``test_mode.adoc`` names fuse-sense completion as the later sampling event,
-and no completion occurs while the match holds, so the event that samples the
-strap after the early capture is open.
+  CHK-STM-LATER-HOLD
+                   over the same wait, with the strap at 1 on every sample,
+                   ``secure_tm_o`` reads the strap value of the strap-0 boot's
+                   early capture (0) on every sample; X fails. The strap is
+                   sampled only at the early capture and at a fuse-sense
+                   completion rise, and otherwise the value is retained
+                   (``test_mode.adoc:27-30``); CHK-STM-LATER-SENSE shows no
+                   completion in the wait. A DUT that samples the strap in the
+                   wait reads 1 and fails.
 
 ``OBS-STM-CLEAR-NOCLK`` logs ``secure_tm_o`` after leg A when ``rst_ni`` falls with
 ``clk_i`` stopped (strap 1); a reset release and a sense with the strap at 1 follow
@@ -225,6 +229,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         "CHK-STM-SECDIS-FEAT",
         "CHK-STM-SENSE-CAPTURE",
         "CHK-STM-LATER-SENSE",
+        "CHK-STM-LATER-HOLD",
     )
 
     # -- sampler -------------------------------------------------------------
@@ -556,13 +561,16 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
                 return code
         raise AssertionError(f"SEC_DIS match status did not settle (last code={code})")
 
-    async def _later_sense(self, t_sense: int) -> None:
-        """CHK-STM-LATER-SENSE and OBS-STM-LATER-SENSE after the leg-D hold.
+    async def _later_sense(self, t_sense: int, held: int) -> None:
+        """CHK-STM-LATER-SENSE and CHK-STM-LATER-HOLD after the leg-D hold.
 
         With the match present, ``sep_fuse_sense_done_o`` reads 0 on every sample of
         ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:50-54``).
         The control is that ``security_disable`` reads 1 on every sample of the
         whole bound; otherwise no sense is held off and the check is vacuous.
+        With no sampling event in the wait, ``secure_tm_o`` reads ``held``, the
+        strap value at the early capture, on every sample while the strap reads 1
+        (``test_mode.adoc:27-30``).
         """
         h0 = self._now()
         bound = _LATER_SENSE_MULT * t_sense
@@ -591,11 +599,22 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             "security_disable.adoc:50-54(Fuse_Sensing_and_the_Shadow_Map)",
             line,
         )
+        straps = self._window(h0, end, "strap")
+        stms = self._window(h0, end)
+        hold = f"leg=D strap=1 exp_secure_tm_o={held} samples={len(stms)} bound={bound}"
+        assert held in (0, 1) and all(v == 1 for v in straps), (
+            f"CHK-STM-LATER-HOLD FAIL: {hold}: test_en_strap_i did not read 1 at samples "
+            f"{[h0 + i for i, v in enumerate(straps) if v != 1][:8]}"
+        )
+        assert all(v == held for v in stms), (
+            f"CHK-STM-LATER-HOLD FAIL: {hold}: secure_tm_o left {held} at samples "
+            f"{[(h0 + i, 'X' if v is None else v) for i, v in enumerate(stms) if v != held][:8]}"
+        )
         self.logger.info(
-            "OBS-STM-LATER-SENSE: leg=D strap=%s secure_tm_o_at_end=%s samples=%d",
-            self.rec[end]["strap"],
-            self.rec[end]["stm"],
-            len(done),
+            "CHK-STM-LATER-HOLD PASS: %s secure_tm_o=%s on every sample "
+            "test_mode.adoc:27-30(Entry_and_Exit) security_disable.adoc:50-54",
+            hold,
+            held,
         )
 
     # -- scenario --------------------------------------------------------------
@@ -999,7 +1018,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             f"pre_flip_samples={len(pre_flip)} strap_samples={n_strap}"
         )
         close_graded_window(self.logger)
-        await self._later_sense(t_sense)
+        await self._later_sense(t_sense, self.rec[rel + _CAPTURE_EDGE]["strap"])
 
         # Evaluate the controls read at the end of the leaf.
         captures = [
