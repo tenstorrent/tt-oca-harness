@@ -61,6 +61,12 @@ waive_violation -add {SMU_RDC_CORRUPT_jtag_smc_dtm_to_dtp_stap} \
     -filter [apply_modprefix [apply_prefix {(RdcSourceResets:ResetName == "JTAG_RESET") AND (SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/dtm/*") AND (DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/*") AND ((RdcDestResets:DestResetInfo:ResetName == "'no-reset'") OR (RdcDestResets:DestResetInfo:ResetName == "trst_n_combined") OR (RdcDestResets:DestResetInfo:ResetName == "stap_smc_dbg_rst")) AND (DestClockInfoList:DestClockInfo:ClockName == "JTAG_TCK")}]] \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
+waive_violation -add {SMU_RDC_CORRUPT_sep_reset_into_primary_reset_logic} \
+    -comment {SEP sources reset by SEP_RESET_N or SEP_INTERMEDIATE_RESET_N, which assert only with the SEP rst_ni in this scenario, which pins the IC_RESET overrides off, and SMU drives that rst_ni from PRIMARY_RESET_N_SMC_CLK. Destinations asynchronously reset by PRIMARY (the SMU AXI crossbar, the ID-width converter, the SMC input fabric and its SEP hang detector) are reset at the same instant; the SMC debug-bus lane flops are synchronously reset by PRIMARY_RESET_N_SMC_CLK; the SMC PLIC gateways and pending bits are synchronously reset by the cluster uncore reset, which PRIMARY asserts asynchronously through the warm reset and the cluster_uncore_reset_n_n0_scan_o flop, so they are forced from the next edge.} \
+    -filter [apply_modprefix [apply_prefix {((RdcSourceResets:ResetName == "SEP_RESET_N") OR (RdcSourceResets:ResetName == "SEP_INTERMEDIATE_RESET_N") OR (RdcSourceResets:ResetName == "COLD_RESET_N") OR (RdcSourceResets:ResetName == "COLD_RESET_N_SMC_CLK") OR (RdcSourceResets:ResetName == "PRIMARY_RESET_N") OR (RdcSourceResets:ResetName == "PRIMARY_RESET_N_SMC_CLK")) AND (SrcObject =~ "${PREFIX}gen_sep.u_sep/*") AND ((RdcDestResets:DestResetInfo:ResetName == "PRIMARY_RESET_N") OR (RdcDestResets:DestResetInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK") OR (DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/plic_domain/plic/*") OR (DestObject =~ "${PREFIX}u_smc/u_smc_base/u_internal_regs/u_smc_dfd_wrap/gen_dbm_l*/*"))}]] \
+    -exact_match {RdcSourceResets:ResetName} \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
+
 # =============================================================================
 # Warning-class dispositions
 # =============================================================================
