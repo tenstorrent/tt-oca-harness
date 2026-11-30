@@ -53,9 +53,16 @@ if { [sizeof_collection $avs_refclk_family] && [sizeof_collection $avs_periph_fa
     set_clock_groups -logically_exclusive -group $avs_refclk_family -group $avs_periph_family
 }
 
-# SPI.CLK on the GPIO pads.
-create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO -master_clock SPICLK -divide_by 1 -source [get_pins u_smc/spi_clk_i]
-create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [get_pins u_smc/spi_clk_i]
+# SPI.CLK is the SEP SPI host's SCK, a flop output toggled on SMUCLK, so it and the
+# copy driven onto core2pad_o[9] belong to the SMUCLK domain. The copy returning on
+# pad2core_i[9] crosses the pad and stays its own domain. Without SEP, spi_clk_i is
+# tied off.
+if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
+    create_generated_clock [get_pins u_smc/spi_clk_i] -name SPICLK -master_clock SMUCLK -divide_by 2 -source [get_ports "clk_smu_i"]
+    create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO -master_clock SPICLK -divide_by 1 -source [get_pins u_smc/spi_clk_i]
+    create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [get_pins u_smc/spi_clk_i]
+    cdc_group_extra SMUCLK {SPICLK SPICLK_OUT_GPIO}
+}
 
 # External entropy sample clock. The SEP replay ran sep.resets.tcl before this clock
 # existed, so its power-good sequence to the clock is declared here.
