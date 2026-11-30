@@ -34,7 +34,8 @@ proc _smc_static_pin { path } {
 
 # The following can be marked as Quasi-static
 
-# will transition once to indicate status of POR DFX logic
+# Final before ext_boot_seq_done_i rises and held until the next cold reset, as the
+# integrator guide requires (smu-smc.adoc, Integration Requirements).
 _smc_static_port {mem_repair_done_i}
 _smc_static_port {mem_repair_success_i}
 _smc_static_port {mem_repair_abort_i}
