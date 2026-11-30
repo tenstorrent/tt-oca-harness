@@ -29,7 +29,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
-  (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:64-69``); the register
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-399``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
@@ -91,7 +91,7 @@ Checkers:
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
                   it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
-                  ``sep_cpu_ctrl.adoc:64-69`` "a partial write: a byte strobe
+                  ``sep_cpu_ctrl.rdl:395-399`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);

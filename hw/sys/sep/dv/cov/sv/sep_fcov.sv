@@ -14157,7 +14157,7 @@ module sep_fcov (
       bins kmac = {3'd2};
       bins otbn = {3'd3};
       bins wdt = {3'd6};
-      ignore_bins no_access_reaches_bridge = {3'd4, 3'd5};
+      ignore_bins no_stated_bridge_error = {3'd4, 3'd5};
     }
     cp_set_size: coverpoint s.ss iff (s.ss_v) {
       bins one = {3'd1}; bins two = {3'd2}; bins three = {3'd3};

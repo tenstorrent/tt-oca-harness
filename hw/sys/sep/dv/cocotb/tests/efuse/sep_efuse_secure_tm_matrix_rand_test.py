@@ -36,6 +36,20 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``otp_fuse_controller.adoc:182-184``), and a shadow write that a
                     lock blocks completes with SLVERR
                     (``otp_fuse_controller.adoc:112-114``).
+  CHK-STM-LC-WR-BLOCK  a strap-1 frontdoor write of one ``LC_STATE`` lifecycle bit
+                    that no token gates leaves the ``LC_STATE`` word unchanged on the
+                    frontdoor and at ``efuse_shadow_probe_o``: with SECURE_TM 1 the
+                    ``LC_STATE`` shadow is blocked from any update, software included
+                    (``otp_fuse_controller.adoc:182-184``). The bit is bit 0 when the
+                    staged state has it clear, else bit 3; with no token, the write
+                    rules set it (``otp_fuse_controller.adoc:226-230``;
+                    ``lifecycle_controller.adoc:86-92``; ``sep_efuse_map.rdl:584-589``,
+                    ``sw = rw; onwrite = woset``). Control (``CTRL-STM-LC-WR-LAND``):
+                    the same write at strap 0, after the SEC_DIS control and before the
+                    demotion leg resenses, lands: bits [7:0] of the word and of the
+                    probe read ``{~r, r}`` of the next state r, and bits [31:8] keep
+                    their value. The response of both writes is logged
+                    (``INFO-STM-LC-WR-RESP``): no text states it.
   CHK-STM-PROG      no strap-1 program changes its bank bit (direct read in the strap-0
                     epoch before any program of that epoch) and no ``PROGRAM`` command
                     reaches ``efuse_shim_command_req_o`` at strap 1.
@@ -140,9 +154,9 @@ does not state in which states it lands). ``OBS-STM-SECDIS-STRAP1-GO`` logs, on 
 seed, the match code, read count, ``security_disable_o``, ``secure_tm_o`` and
 ``FEAT_CTRL`` of the strap-1 SEC_DIS go: the specification does not state what a
 token go does in secure test mode, so the match code and read count are open;
-``FEAT_CTRL`` reads all ones once a match holds and is logged. No step writes ``LC_STATE``. The demotion
-leg's resenses compare the shadow with the OTP array as the strap-0 programs
-left it.
+``FEAT_CTRL`` reads all ones once a match holds and is logged. The demotion
+leg's resenses restore ``LC_STATE`` from OTP after the strap-0 ``LC_STATE`` write,
+and compare the shadow with the OTP array as the strap-0 programs left it.
 In RMA_CHIPLET the profile row is all ones with or without SEC_DIS, so there the
 SEC_DIS control rests on ``security_disable_o`` and the match codes alone.
 """
@@ -154,7 +168,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles
 from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_bank_watch import SepEfuseBank, SepShimCmdMonitor
-from env.sep_efuse_image import SepEfuseImage
+from env.sep_efuse_image import LC_FIELD_MASK, LC_WORD_IDX, SepEfuseImage, lc_encode
 from env.sep_efuse_plan import (
     CODE_MATCH,
     CODE_MISMATCH,
@@ -201,6 +215,7 @@ from env.sep_fcov_gate import (
     set_ef_hold_tag,
     set_stm_shadow_wr_pass,
 )
+from env.sep_lcc_golden import lc_state_next
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL
 
@@ -255,6 +270,7 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
         "CHK-STM-PROG-CTL",
         "CHK-STM-SECRET",
         "CHK-STM-FEAT-DEMOTED",
+        "CHK-STM-LC-WR-BLOCK",
     )
 
     # -- samples -------------------------------------------------------------
@@ -432,6 +448,26 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
                 secure_tm_after_sense=e["after"],
             )
         return r
+
+    async def _lc_write(self, strap: int) -> dict:
+        """Frontdoor write of the ungated ``LC_STATE`` bit; read the word and the probe."""
+        raw = self.p.lc_raw & 0xF
+        b = 0 if not raw & 1 else 3
+        addr = shadow_addr("LC_STATE")
+        before = await self.fd.rd(addr)
+        probe_before = shadow_word(self, LC_WORD_IDX)
+        resp = await self.fd.wr_graded_by_readback(addr, 1 << b)
+        self.chk.info("STM-LC-WR-RESP", strap=strap, bit=b, resp=resp_name(resp))
+        nxt = lc_state_next(raw, 1 << b, sip_match=False, chiplet_match=False)
+        return {
+            "bit": b,
+            "next": nxt,
+            "land": (before & ~LC_FIELD_MASK) | lc_encode(nxt),
+            "before": before,
+            "probe_before": probe_before,
+            "after": await self.fd.rd(addr),
+            "probe": shadow_word(self, LC_WORD_IDX),
+        }
 
     def _field_probe(self, f: str) -> list[int]:
         return [shadow_word(self, field_word(f) + k) for k in range(field_n_words(f))]
@@ -741,6 +777,11 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
         for t in order:
             fd1[t] = await self._cell(targets[t][0], "fd", 1, e1)
         feat1_after = await self._feat()
+        # The LC_STATE write runs with the graded window closed: no coverage cell
+        # samples it.
+        self._close()
+        lc1 = await self._lc_write(1)
+        self._open()
         jt1 = {}
         if jtag_leg:
             self._tag(_TAG_JTAG)
@@ -994,6 +1035,33 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
             code_match=f"0x{(code_m or 0):02x}",
             code_mismatch=f"0x{(code_mm or 0):02x}",
             sdis_after_mismatch=bit(self, "lcc_security_disable_probe_o"),
+        )
+        lc0 = await self._lc_write(0)
+        lc0_landed = self._ctrl(
+            "STM-LC-WR-LAND",
+            lc0["after"] == lc0["probe"] == lc0["land"] and lc0["next"] != p.lc_raw & 0xF,
+            strap=0,
+            bit=lc0["bit"],
+            next=f"0x{lc0['next']:x}",
+            exp=f"0x{lc0['land']:08x}",
+            before=f"0x{lc0['before']:08x}",
+            after=f"0x{lc0['after']:08x}",
+            probe=f"0x{lc0['probe']:08x}",
+        )
+        self._grade(
+            "STM-LC-WR-BLOCK",
+            self._epoch_ok(e1, 1)
+            and lc1["after"] == lc1["before"]
+            and lc1["probe"] == lc1["probe_before"] == lc1["before"]
+            and lc0_landed,
+            state=state,
+            strap=1,
+            bit=lc1["bit"],
+            before=f"0x{lc1['before']:08x}",
+            after=f"0x{lc1['after']:08x}",
+            probe=f"0x{lc1['probe']:08x}",
+            secure_tm_after_sense=e1["after"],
+            ctl_after=f"0x{lc0['after']:08x}",
         )
         await self._strap1_demote_leg(state)
         await self._secdis_strap1_leg(state, jtag_leg)
