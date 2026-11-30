@@ -800,6 +800,8 @@ Observation probe groups:
   `sep_cpu_bridge_fault_matrix_rand_test` (CHK-RACE).
 * Adams Bridge ML-KEM seed Z words (`abr_mlkem_seed_z_probe_o`).
 * Adams Bridge zeroize request and ready state (`abr_zeroize_ready_probe_o`).
+* Adams Bridge ML-DSA stored mu, context size and context words
+  (`abr_mldsa_mu_probe_o`, `abr_mldsa_ctx_size_probe_o`, `abr_mldsa_ctx_probe_o`).
 * Fabric-slot register-block W-channel counters (`fabric_slot_w_*`).
 * Fabric port taps, each a read-only copy of a DUT net with the AW and AR
   VALID, READY and request fields and, where named, the W beat
@@ -895,9 +897,8 @@ Observation probe groups:
    CHK-CPU-SINGLE-BEAT).
 ** PR-XBAR-TCM (`pr_xbar_tcm_*`): the local crossbar `cpu_tcm` target, the
    DMA path into the core DMA slave port, same fields with a 6-bit ID. The
-   VPLAN names this tap `xbar_tcm_req` and `cpu_tcm_axi_resp`; no net is
-   named `xbar_tcm_req`, and the tap reads the `sep.sv` nets
-   `cpu_tcm_axi_req` and `cpu_tcm_axi_resp`. Owners:
+   contract name of this tap is `xbar_tcm_req`; the tap reads the `sep.sv`
+   nets `cpu_tcm_axi_req` and `cpu_tcm_axi_resp`. Owners:
    `sep_cpu_demux_unmapped_fetch_test`, `sep_tcm_dma_aperture_ecc_test`,
    `sep_debug_master_target_matrix_test` (CHK-DBG-NC).
 ** PR-DBG-SB (`pr_dbg_sb_*`): the debug-module system-bus master after its
@@ -1710,6 +1711,14 @@ Exceptions (a closed set):
   value `STATUS.READY` reports (bit 1). A STATUS read is a bus round trip, so it can only bound when the
   sweep starts and ends; the probe times it to the cycle. Observation only; it
   drives nothing. Owner: `sep_abr_zeroize_latency_test`.
+* *Adams Bridge ML-DSA input probes* — `abr_mldsa_mu_probe_o` (16 words),
+  `abr_mldsa_ctx_size_probe_o` and `abr_mldsa_ctx_probe_o` (64 words) are
+  read-only XMRs of the `MLDSA_EXTERNAL_MU`, `MLDSA_CTX_CONFIG.CTX_SIZE` and
+  `MLDSA_CTX` register storage that the engine reads
+  (`abr_ctrl_inst.external_mu_reg`, `ctx_size`, `ctx_reg`), word i at bits
+  [32*i +: 32]. The registers are `sw = w` (`abr_reg.rdl`), so a VERIFY reject
+  cannot otherwise show that its own mu or context landed. Observation only; it
+  drives nothing. Owner: `sep_abr_mldsa_hint_reject_kat_test`.
 * *Key Manager internal AXI-Lite SVA bind* — observation-only `bind` of
   `ocah_axi_sva` on `cpu_axil_*` / `rst_warm_sync_n`, with
   `MASTER_SYNC_RESET` = 1: the AR, AW and W valids may be high on the first
@@ -1921,9 +1930,7 @@ SEP outbound traffic carries the source ID in AxUSER, with no bit range.
 |Why the real path is not needed
 |The record replaces a missing sentence, not a missing mechanism: the DUT
 filter decides every graded cell, and the figure is the only document that
-names the bits. The open specification question "Source ID carrier of an
-inbound request" (`SEP_VPLAN.adoc`, specification questions) stays open until
-a TRM sentence answers it.
+names the bits.
 
 |Scope
 |The checks that read the source ID as AxUSER[3:0]:
