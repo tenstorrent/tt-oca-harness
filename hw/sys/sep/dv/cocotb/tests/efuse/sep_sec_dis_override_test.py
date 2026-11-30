@@ -77,8 +77,16 @@ After a later full sense, a fresh match on the PROD image opens
 ``FEAT_CTRL`` with the ``TEST_EN`` strap at 0: the register and the
 feature-control probe are all ones and ``secure_tm_o`` is 0.
 
-Checks (``CHK-<ID> PASS`` lines; every failure raises; OBS-SECDIS-LC-WR,
-OBS-SECDIS-SHADOW-WR, INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
+The staged image read-locks ``SIP_UID`` and write-locks ``SYS_UID`` (``LOCKS``
+bits from the generated map). After the full sense and with SEC_DIS 0, both
+locks are in force (CTRL-SECDIS-LOCK-LIVE, otp_fuse_controller.adoc). The same
+two accesses then run with the SEC_DIS match held. No text orders the SEC_DIS
+opening of the shadow map against a field lock, so their outcome is logged
+(OBS-SECDIS-LOCK-ACCESS).
+
+Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises;
+OBS-SECDIS-LC-WR, OBS-SECDIS-SHADOW-WR, OBS-SECDIS-LOCK-ACCESS, INFO-SECDIS-DBG-BUS
+and OBS-DTP-PORT-LEVEL are log lines):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
                          lc_state_o == LC_STATE reset value 0x0F (INVALID)
@@ -105,9 +113,20 @@ OBS-SECDIS-SHADOW-WR, INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
   CHK-DROP               a mismatch drops SEC_DIS
   CHK-SENSE-CONTROL      a healthy sense finishes inside each stuck window
   CHK-MISMATCH, CHK-NO-OVERRIDE  mismatch code and the fail-closed PROD FEAT_CTRL
+  CTRL-SECDIS-LOCK-LIVE  SEC_DIS 0, both lock bits set at the shadow probe: the
+                         SIP_UID word-0 read answers SLVERR with 0xBADCAB1E and the
+                         word is unchanged (acc=rd); the SYS_UID word-0 write answers
+                         SLVERR, the word is unchanged, and its read-back answers
+                         OKAY with the stored word (acc=wr)
   CHK-MATCH, CHK-OVERRIDE        match code and the all-ones FEAT_CTRL
   CHK-OVERRIDE-TM0       at CHK-OVERRIDE with the strap at 0 (control: CHK-HOOK):
                          FEAT_CTRL == lcc_feat_ctrl_probe_o == all ones, secure_tm_o == 0
+  CTRL-SECDIS-LOCK-RD-REACH, CTRL-SECDIS-LOCK-WR-REACH  with the match held:
+                         SEC_DIS 1 and the lock bit set right before and after the
+                         SIP_UID read and the SYS_UID write
+  OBS-SECDIS-LOCK-ACCESS acc=rd: response, data, staged word; acc=wr: write data,
+                         response, probe word before and after, read-back, landed
+  CTRL-SECDIS-LOCK-WR-RB the read-back of the written SYS_UID word answers OKAY
   CHK-FUSE-DFT-CLASS     each fuse DFT port: pre-sense read == closed control,
                          stopped-sense SEC_DIS read == open control, controls differ
   CHK-DEACTIVATE, CHK-RESTORE    mismatch code and the PROD FEAT_CTRL again
@@ -147,6 +166,9 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_efuse_image import LC_FIELD_MASK, SepEfuseImage, lc_encode
+from env.sep_efuse_plan import field_word, shadow_addr
+from env.sep_efuse_test_lib import SepEfuseFd, shadow_word
+from env.sep_fabric_common import RESP_OKAY, RESP_SLVERR, resp_name
 from env.sep_fcov_gate import (
     OVR_PASS_ALONE_OPEN,
     OVR_PASS_STM0,
@@ -164,9 +186,10 @@ from env.sep_lcc_golden import (
     is_invalid_lc,
     lc_state_name,
 )
+from env.sep_locked_field_irq import DENY_DATA_MARKER
 from env.sep_rma_token import token_digest
 from sep_base_test import sep_base_test
-from sep_reg_meta import register_fields, word_reset
+from sep_reg_meta import RegBlock, register_fields, word_reset
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_efuse_rma_token_seq import _MATCH_STATUS_LSB as _STATUS_LSB
 from seq_lib.sep_efuse_rma_token_seq import _MATCH_STATUS_MASK as _STATUS_MASK
@@ -209,6 +232,12 @@ _DBG_QUIET_CYCLES = 256
 # the FCOV sampler records a gate condition after 8 stable clocks.
 _GATE_SETTLE_CYCLES = 16
 _FUSE_DFT_PORTS = ("sep_fuse_dft_disable", "smc_fuse_dft_disable")
+# Staged LOCKS bits: SIP_UID is read-locked, SYS_UID is write-locked and stays
+# readable, so a write to it can be read back.
+_SIP_UID_READ_LOCK = RegBlock("SEP_EFUSE_MAP").field_mask("LOCKS", "sip_uid_read_lock")
+_SYS_UID_WRITE_LOCK = RegBlock("SEP_EFUSE_MAP").field_mask("LOCKS", "sys_uid_write_lock")
+# Clocks after the B of a shadow write before the probe and the read-back.
+_WR_SETTLE = 16
 
 
 class _BusChangeWatch:
@@ -1056,8 +1085,18 @@ class sep_sec_dis_override_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         image = self.select_efuse_image(
-            lc_raw=LC_PROD, fixed={"SIP_DIS": _SIP_DIS, "SYS_DIS": _SYS_DIS}
+            lc_raw=LC_PROD,
+            fixed={
+                "SIP_DIS": _SIP_DIS,
+                "SYS_DIS": _SYS_DIS,
+                "LOCKS": _SIP_UID_READ_LOCK | _SYS_UID_WRITE_LOCK,
+            },
         )
+        # A read-locked word staged as the deny marker would read the same with
+        # the lock in force and with the lock bypassed.
+        sip_uid0 = field_word("SIP_UID")
+        if image.words[sip_uid0] == DENY_DATA_MARKER:
+            image.words[sip_uid0] ^= 1
         self.write_efuse_image(image)
 
         zero_digest = token_digest(_MATCH_TOKEN)
@@ -1164,8 +1203,10 @@ class sep_sec_dis_override_test(sep_base_test):
             mm.idle_reads,
         )
         self._keep_gates("closed", await self._check_feat(0, "CHK-NO-OVERRIDE"))
+        await self._check_lock_live()
 
         await self._graded(self._match_override_tm0(), OVR_PASS_STM0)
+        await self._locked_access_under_sec_dis()
         self._check_fuse_dft_class()
         await self._deactivate_restore()
 
@@ -1210,3 +1251,154 @@ class sep_sec_dis_override_test(sep_base_test):
             "CHK-DEACTIVATE PASS: SEC_DISABLE_TOKEN_MATCH=0x%02x after token=1", deact.match_code
         )
         await self._check_feat(0, "CHK-RESTORE")
+
+    def _lock_state(self, mask: int) -> tuple[int, int]:
+        """(``lcc_security_disable_probe_o``, LOCKS bit ``mask`` at ``efuse_shadow_probe_o``)."""
+        off = (mask.bit_length() - 1) // 32
+        locks = shadow_word(self, field_word("LOCKS") + off)
+        sec_dis = self.rd_known(cocotb.top.lcc_security_disable_probe_o) & 0x1
+        return sec_dis, int(locks & (mask >> (32 * off)) != 0)
+
+    @staticmethod
+    def _write_data(staged: int) -> int:
+        """A write value that differs from ``staged``, from 0 and from the deny marker."""
+        wdata = staged ^ _M32
+        if wdata in (0, DENY_DATA_MARKER):
+            wdata ^= 1
+        return wdata
+
+    async def _locked_read(self) -> tuple[int, str, int, int]:
+        """Frontdoor read of ``SIP_UID`` word 0: (address, response name, data, probe word)."""
+        addr = shadow_addr("SIP_UID")
+        resp, rdata = await self._read_back(addr)
+        return addr, resp, rdata, shadow_word(self, field_word("SIP_UID"))
+
+    async def _locked_write(self) -> tuple[int, int, str, int, int]:
+        """Frontdoor write of ``SYS_UID`` word 0 with ``_write_data`` of its probe word.
+
+        Returns (address, write data, response name, probe word before, probe word
+        ``_WR_SETTLE`` clocks after the B).
+        """
+        addr = shadow_addr("SYS_UID")
+        idx = field_word("SYS_UID")
+        before = shadow_word(self, idx)
+        wdata = self._write_data(before)
+        resp = await SepEfuseFd(self).wr_graded_by_readback(addr, wdata)
+        await ClockCycles(cocotb.top.clk_i, _WR_SETTLE)
+        return addr, wdata, resp_name(resp), before, shadow_word(self, idx)
+
+    async def _read_back(self, addr: int) -> tuple[str, int]:
+        """Frontdoor read of ``addr``: (response name, data)."""
+        seq = await SepEfuseFd(self).access(
+            SepAxiOp.READ, addr, ungraded_read=True, allow_timeout=True
+        )
+        return ("TIMEOUT" if seq.timed_out else resp_name(seq.resp_code)), seq.rdata & _M32
+
+    async def _check_lock_live(self) -> None:
+        """CTRL-SECDIS-LOCK-LIVE: with SEC_DIS 0 the two staged locks are in force.
+
+        otp_fuse_controller.adoc, Shadow Register and JTAG Access Control: a read
+        of a read-locked shadow completes with SLVERR and read data ``0xBADCAB1E``;
+        a write to a write-locked shadow completes with SLVERR and leaves it
+        unchanged. ``SYS_UID`` is not read-locked, so its read-back answers OKAY
+        with the stored word. These are the controls of the same two accesses
+        under SEC_DIS.
+        """
+        label = "CTRL-SECDIS-LOCK-LIVE"
+        sec_dis, lock = self._lock_state(_SIP_UID_READ_LOCK)
+        staged = shadow_word(self, field_word("SIP_UID"))
+        addr, resp, rdata, after = await self._locked_read()
+        msg = (
+            f"acc=rd sec_dis={sec_dis} lock={lock} addr=0x{addr:08x} resp={resp} "
+            f"rdata=0x{rdata:08x} staged=0x{staged:08x} probe_after=0x{after:08x}"
+        )
+        assert (
+            sec_dis == 0
+            and lock == 1
+            and resp == resp_name(RESP_SLVERR)
+            and rdata == DENY_DATA_MARKER
+            and after == staged
+        ), (
+            f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR "
+            f"rdata=0x{DENY_DATA_MARKER:08x} probe_after=staged"
+        )
+        self.logger.info("%s PASS: %s", label, msg)
+
+        sec_dis, lock = self._lock_state(_SYS_UID_WRITE_LOCK)
+        addr, wdata, resp, before, after = await self._locked_write()
+        rb_resp, rb = await self._read_back(addr)
+        msg = (
+            f"acc=wr sec_dis={sec_dis} lock={lock} addr=0x{addr:08x} wdata=0x{wdata:08x} "
+            f"resp={resp} staged=0x{before:08x} probe_after=0x{after:08x} "
+            f"rb_resp={rb_resp} rb=0x{rb:08x}"
+        )
+        assert (
+            sec_dis == 0
+            and lock == 1
+            and resp == resp_name(RESP_SLVERR)
+            and after == before
+            and rb_resp == resp_name(RESP_OKAY)
+            and rb == before
+        ), (
+            f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR probe_after=staged "
+            "rb_resp=OKAY rb=staged"
+        )
+        self.logger.info("%s PASS: %s", label, msg)
+
+    async def _locked_access_under_sec_dis(self) -> None:
+        """The two locked accesses of CTRL-SECDIS-LOCK-LIVE with the SEC_DIS match held.
+
+        No text orders the SEC_DIS opening of the shadow map
+        (security_disable.adoc, otp_fuse_controller.adoc) against a field lock, so
+        the read response and data and whether the write lands are logged
+        (OBS-SECDIS-LOCK-ACCESS). CTRL-SECDIS-LOCK-RD-REACH and
+        CTRL-SECDIS-LOCK-WR-REACH sample SEC_DIS 1 and the lock bit set right
+        before and right after each access. CTRL-SECDIS-LOCK-WR-RB: the read-back
+        of the written ``SYS_UID`` word answers OKAY (security_disable.adoc: a
+        read of the shadow map over the SEP bus completes with OKAY; the field is
+        not read-locked).
+        """
+        label = "CTRL-SECDIS-LOCK-RD-REACH"
+        pre = self._lock_state(_SIP_UID_READ_LOCK)
+        staged = shadow_word(self, field_word("SIP_UID"))
+        addr, resp, rdata, _ = await self._locked_read()
+        post = self._lock_state(_SIP_UID_READ_LOCK)
+        msg = f"(sec_dis, lock) pre={pre} post={post}"
+        assert pre == (1, 1) and post == (1, 1), f"{label} FAIL: {msg}; want (1, 1) at both"
+        self.logger.info("%s PASS: %s", label, msg)
+        self.logger.info(
+            "OBS-SECDIS-LOCK-ACCESS acc=rd addr=0x%08x resp=%s rdata=0x%08x staged=0x%08x "
+            "eq_marker=%d eq_staged=%d",
+            addr,
+            resp,
+            rdata,
+            staged,
+            int(rdata == DENY_DATA_MARKER),
+            int(rdata == staged),
+        )
+
+        label = "CTRL-SECDIS-LOCK-WR-REACH"
+        pre = self._lock_state(_SYS_UID_WRITE_LOCK)
+        addr, wdata, resp, before, after = await self._locked_write()
+        post = self._lock_state(_SYS_UID_WRITE_LOCK)
+        msg = f"(sec_dis, lock) pre={pre} post={post}"
+        assert pre == (1, 1) and post == (1, 1), f"{label} FAIL: {msg}; want (1, 1) at both"
+        self.logger.info("%s PASS: %s", label, msg)
+
+        label = "CTRL-SECDIS-LOCK-WR-RB"
+        rb_resp, rb = await self._read_back(addr)
+        assert rb_resp == resp_name(RESP_OKAY), (
+            f"{label} FAIL: read-back @0x{addr:08x} resp={rb_resp} rb=0x{rb:08x}; want OKAY"
+        )
+        self.logger.info("%s PASS: read-back @0x%08x resp=%s rb=0x%08x", label, addr, rb_resp, rb)
+        self.logger.info(
+            "OBS-SECDIS-LOCK-ACCESS acc=wr addr=0x%08x wdata=0x%08x resp=%s staged=0x%08x "
+            "probe_after=0x%08x rb=0x%08x landed=%d",
+            addr,
+            wdata,
+            resp,
+            before,
+            after,
+            rb,
+            int(rb == wdata),
+        )

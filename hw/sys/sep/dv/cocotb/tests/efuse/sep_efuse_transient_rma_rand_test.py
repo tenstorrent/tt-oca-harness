@@ -64,6 +64,42 @@ SIP match alone from the sensed start state and lands RMA_SIP, and a second
 cold reset restores the sensed state. The lone SIP and CHIPLET matches and the
 cold reset after them run with the graded coverage window closed.
 
+Held SIP match (leg-S leaves; ``+sep_pin_cell=legs`` reaches it on every run):
+after the twin, an RMA_CHIPLET match is held and ``TOKEN_T1`` matches on
+RMA_SIP. After W both channels read Match and the ``LC_STATE`` shadow word, its
+probe byte and ``FEAT_CTRL`` and its probe keep the start state
+(CTRL-TRMA-SIP-HELD ``phase=pre``). The CHIPLET match then ends while the SIP
+match stays held; after W the CHIPLET channel reads Mismatch and the SIP channel
+Match (CTRL-TRMA-SIP-HELD ``phase=post``). OBS-TRMA-SIP-HELD logs the codes and,
+before and after the CHIPLET end, the shadow word, its probe byte,
+``FEAT_CTRL``, its probe and ``lc_state_probe_o``. It is not graded: no
+specification text states whether a held SIP match updates the shadow when the
+CHIPLET match that blocks it ends. The SIP match ends
+(CTRL-TRMA-SIP-HELD-END) and a cold reset restores the sensed state. Other
+leaves log INFO-TRMA-SIP-HELD-SKIP.
+
+Enable rise (starts TEST_DEV, PROD and RMA_SIP): a match on the channel that
+moves the start state with the enable at 1 (RMA_SIP from TEST_DEV and PROD,
+RMA_CHIPLET from RMA_SIP) is held with the ``TRANSIENT_RMA_EN`` shadow at 0.
+With the sensed enable at 1 the leaf first writes that shadow to 0
+(CTRL-TRMA-EN-ZERO: the frontdoor reads 1 before the write, and the frontdoor
+and the probe read 0 after it). After the match and W the channel reads Match,
+the enable reads 0 and the start state shows (CTRL-TRMA-EN-RISE ``phase=pre``;
+``otp_fuse_controller.adoc``, row ``TRANSIENT_RMA_EN``: with the enable at 0 a
+match does not update ``LC_STATE``). The leaf writes the enable to 1, and the
+frontdoor and the probe read 1 (``phase=wr``); after W the channel still reads
+Match (``phase=post``). OBS-TRMA-EN-RISE-HELD logs the write responses and,
+before and after the enable write, the shadow word, its probe byte,
+``FEAT_CTRL``, its probe and ``lc_state_probe_o``. It is not graded: no
+specification text states whether the enable acts on a match already held or
+only on a later match. The match ends (CTRL-TRMA-EN-RISE-END) and a cold reset
+re-senses the staged enable and state, which the post-sense shadow compare
+grades. Other starts log INFO-TRMA-EN-RISE-SKIP. The ``legb``, ``prod``,
+``rma_sip`` and ``legs`` cells reach this step on every run. The held-SIP and
+enable-rise steps run after leg S and before leg B, with the graded coverage
+window closed, and each ends with its cold reset, so leg B and the last step
+start from the sensed state.
+
 Every ``LC_STATE`` shadow read is graded as the whole 32-bit word: ``{~r, r}``
 in bits [7:0] and, in the reserved bits [31:8], the staged word's 0: a read of
 those bits returns what the fuse word or the last write left in them
@@ -105,11 +141,13 @@ Time: the window W is a multiple of the sense time the leaf measures, at least
 control programs a free spare bit and must land inside W, so a "never" wait of
 W is as long as a landing wait. Every match ends with a mismatch go on its
 channel before the next cold reset. In leg A a CHIPLET match also ends before
-a later SIP step; leg S holds it on purpose.
+a later SIP step; leg S and the held-SIP step hold it on purpose.
 
 Checkers: CHK-TRANSIENT, CHK-TRANSIENT-NOBURN, CHK-TRANSIENT-RESET (every
 leaf); CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-AFTER-BLOCK and
 CHK-TRANSIENT-AFTER-BLOCK-CHP (leg S); CHK-PROG-LC (leg B). Controls: CTRL-WINDOW-CTL,
+CTRL-TRMA-SIP-HELD, CTRL-TRMA-SIP-HELD-END, CTRL-TRMA-EN-ZERO, CTRL-TRMA-EN-RISE,
+CTRL-TRMA-EN-RISE-END,
 CTRL-TRANSIENT-EN (the sensed ``TRANSIENT_RMA_EN`` shadow equals the staged
 enable, every leaf), CTRL-PROG-LC-ORDER-MATCH, CTRL-PROG-LC-ORDER-GO,
 CTRL-PROG-LC-GO (leg B: after each refused program, ``efuse_data`` and
@@ -123,8 +161,8 @@ leaf verdict.
 
 FCOV (owner ``sep_efuse_transient_rma_rand_test``): the graded window opens
 after the window control and stays open to the end of the leaf, except for the
-lone SIP and CHIPLET matches of leg S and their cold reset and the bit-2
-control program of leg B. The sampler holds each legal outcome of ``x_transient``,
+lone SIP and CHIPLET matches of leg S and their cold reset, the held-SIP and
+enable-rise steps, and the bit-2 control program of leg B. The sampler holds each legal outcome of ``x_transient``,
 ``cp_simultaneous_match``, ``cp_reset_restore`` and ``x_lc_prog_gate`` as
 pending, and samples it only on the rise of its bit of the pass label
 ``tr_pass``, which the leaf writes after the check that grades that outcome
@@ -180,6 +218,7 @@ from env.sep_efuse_test_lib import (
     shadow_word,
     sig_bits,
 )
+from env.sep_fabric_common import resp_name
 from env.sep_fcov_gate import (
     TR_PASS_PROG_LC,
     TR_PASS_RESET,
@@ -201,6 +240,8 @@ _SENSE_BOUND = 100_000
 _POLL_READS = 400
 _LC_WORD = field_word("LC_STATE")
 _EN_MASK = NARROW_USED["TRANSIENT_RMA_EN"]
+_EN_WORD = field_word("TRANSIENT_RMA_EN")
+_EN_ADDR = shadow_addr("TRANSIENT_RMA_EN")
 # Raw LC_STATE bits a token match sets (otp_fuse_controller.adoc:222-230;
 # lifecycle_controller.adoc:88-90): bit 1 with an RMA_SIP match, bit 2 with an
 # RMA_CHIPLET match from a state with bit 1 set.
@@ -282,6 +323,22 @@ def _transient_next(raw: int, ch: str, enable: int) -> int:
     if ch == CH_CHIPLET and cls == ST_RMA_SIP:
         return raw | (1 << _LC_CHP_BIT)
     return raw
+
+
+def _snap_fields(tag: str, got: dict[str, int | None]) -> dict[str, str]:
+    """Log fields of a ``_snap`` read, each name prefixed with ``tag``."""
+
+    def hx(v: int | None, digits: int) -> str:
+        return "x" if v is None else f"0x{v:0{digits}x}"
+
+    probe_byte = None if got["probe_lc"] is None else got["probe_lc"] & LC_FIELD_MASK
+    return {
+        f"{tag}_word": hx(got["word"], 8),
+        f"{tag}_probe_byte": hx(probe_byte, 2),
+        f"{tag}_feat": hx(got["feat"], 16),
+        f"{tag}_probe_feat": hx(got["probe_feat"], 16),
+        f"{tag}_lc_state_port": hx(got["lc_port"], 2),
+    }
 
 
 @pyuvm.test()
@@ -441,6 +498,31 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         probe_feat = int(probe_feat_bits, 2) if set(probe_feat_bits) <= {"0", "1"} else None
         await RisingEdge(dut.clk_i)
         return {"word": word, "feat": feat, "probe_lc": probe_lc, "probe_feat": probe_feat}
+
+    async def _snap(self) -> dict[str, int | None]:
+        """``_lc_and_feat`` with ``lc_state_port``: the ``lc_state_probe_o`` byte."""
+        got = await self._lc_and_feat()
+        await ReadOnly()
+        dut = cocotb.top
+        bits = sig_bits(dut.lc_state_probe_o)
+        got["lc_port"] = int(bits, 2) if set(bits) <= {"0", "1"} else None
+        await RisingEdge(dut.clk_i)
+        return got
+
+    def _shows(self, got: dict[str, int | None], raw: int) -> bool:
+        """The whole LC_STATE word, its probe byte, FEAT_CTRL and its probe show ``raw``."""
+        feat = feat_ctrl_profile(raw, self.plan.sip_dis, self.plan.sys_dis).value
+        probe_byte = None if got["probe_lc"] is None else got["probe_lc"] & LC_FIELD_MASK
+        return (
+            got["word"] == _lc_word(raw)
+            and probe_byte == lc_encode(raw)
+            and got["feat"] == feat
+            and got["probe_feat"] == feat
+        )
+
+    def _en_probe(self) -> int:
+        """``TRANSIENT_RMA_EN`` on the sensed-shadow probe ``efuse_shadow_probe_o``."""
+        return shadow_word(self, _EN_WORD) & _EN_MASK
 
     async def _present(self, ch: str, token: int, until: int, label: str) -> int | None:
         """Write ``token`` to ``ch`` in a drawn word order, go, poll until ``until``.
@@ -703,7 +785,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         set_shadow_golden(self, self.golden)
 
         # Every CHK-TRANSIENT cell rests on the staged enable: the sensed shadow shows it.
-        en_shadow = shadow_word(self, field_word("TRANSIENT_RMA_EN")) & _EN_MASK
+        en_shadow = self._en_probe()
         if not self._ctrl("TRANSIENT-EN", en_shadow == en, staged=en, shadow=en_shadow):
             hook_fail(self.chk, reason="transient_rma_en_shadow", staged=en, shadow=en_shadow)
 
@@ -764,8 +846,11 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         if leg_s:
             await self._simul(raw0)
             await self._twin_reset(raw0)
+            await self._sip_held(raw0)
         else:
             self.chk.info("TRANSIENT-SIMUL-SKIP", en=en, start=start)
+            self.chk.info("TRMA-SIP-HELD-SKIP", en=en, start=start)
+        await self._en_rise(raw0)
         if leg_b:
             await self._leg_b(seed, staged_word)
         if require_legb:
@@ -990,6 +1075,174 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         after = await self._lc_and_feat()
         if self._grade_reset("simul", codes, after, True, pre_reset_word):
             await self._label(TR_PASS_RESET)
+
+    async def _sip_held(self, raw0: int) -> None:
+        """OBS-TRMA-SIP-HELD: a held SIP match when the CHIPLET match that blocks it ends.
+
+        From TEST_DEV or PROD with the enable at 1, a CHIPLET match is held and a
+        SIP match follows. After W both channels read Match and the start state
+        shows (CTRL-TRMA-SIP-HELD ``phase=pre``). The CHIPLET match ends first;
+        after W the CHIPLET channel reads Mismatch and the SIP channel Match
+        (``phase=post``). The OBS line logs the state before and after the
+        CHIPLET end. The SIP match then ends (CTRL-TRMA-SIP-HELD-END; a missing
+        end ends the leaf there) and a cold reset restores the sensed state, all
+        with the window closed.
+        """
+        dut = cocotb.top
+        tag = "h1"
+        close_graded_window(self.logger)
+        codes: dict[str, int | None] = {}
+        codes["chp_go"] = await self._match(CH_CHIPLET, f"{tag}.chp")
+        codes["sip_go"] = await self._match(CH_SIP, f"{tag}.sip")
+        await ClockCycles(dut.clk_i, self.w)
+        codes["chp_held"] = await self.fd.match(CH_CHIPLET)
+        codes["sip_held"] = await self.fd.match(CH_SIP)
+        before = await self._snap()
+        self._ctrl(
+            "TRMA-SIP-HELD",
+            all(c == CODE_MATCH for c in codes.values()) and self._shows(before, raw0),
+            phase="pre",
+            exp_state=lc_state_class(raw0),
+            exp_word=f"0x{_lc_word(raw0):08x}",
+            **{k: _hex2(v) for k, v in codes.items()},
+            **_snap_fields("before", before),
+        )
+        post: dict[str, int | None] = {}
+        post["chp_end"] = await self._mismatch(CH_CHIPLET, f"{tag}.chp_end")
+        await ClockCycles(dut.clk_i, self.w)
+        post["chp_after_w"] = await self.fd.match(CH_CHIPLET)
+        post["sip_after_w"] = await self.fd.match(CH_SIP)
+        after = await self._snap()
+        self._ctrl(
+            "TRMA-SIP-HELD",
+            post["chp_end"] == CODE_MISMATCH
+            and post["chp_after_w"] == CODE_MISMATCH
+            and post["sip_after_w"] == CODE_MATCH,
+            phase="post",
+            **{k: _hex2(v) for k, v in post.items()},
+        )
+        self.chk.obs(
+            "TRMA-SIP-HELD",
+            start=self.start,
+            w_cycles=self.w,
+            **{k: _hex2(v) for k, v in {**codes, **post}.items()},
+            **_snap_fields("before", before),
+            **_snap_fields("after", after),
+        )
+        sip_end = await self._mismatch(CH_SIP, f"{tag}.sip_end")
+        if not self._ctrl(
+            "TRMA-SIP-HELD-END",
+            post["chp_end"] == CODE_MISMATCH and sip_end == CODE_MISMATCH,
+            chp_end=_hex2(post["chp_end"]),
+            sip_end=_hex2(sip_end),
+        ):
+            self.chk.finish()
+        await self.pulse_rst_ni()
+        self._reopen_window()
+
+    async def _en_rise(self, raw0: int) -> None:
+        """OBS-TRMA-EN-RISE-HELD: a held match when ``TRANSIENT_RMA_EN`` goes from 0 to 1.
+
+        The channel is the one whose match moves the start state with the enable
+        at 1: SIP from TEST_DEV and PROD, CHIPLET from RMA_SIP. Other starts log
+        INFO-TRMA-EN-RISE-SKIP. With the sensed enable at 1 the leaf first writes
+        the enable shadow to 0 (CTRL-TRMA-EN-ZERO: the frontdoor reads 1 before
+        the write and the frontdoor and probe read 0 after it). The match is
+        made; after W the channel reads Match, the enable reads 0 and the start
+        state shows (CTRL-TRMA-EN-RISE ``phase=pre``). The leaf writes the enable
+        to 1, and the frontdoor and probe read 1 (``phase=wr``); after W the
+        channel still reads Match (``phase=post``). The OBS line logs the write
+        responses and the state before and after the enable write. The match
+        ends (CTRL-TRMA-EN-RISE-END; a missing end ends the leaf there) and a
+        cold reset re-senses the staged enable and state, all with the window
+        closed. Each write keeps the other bits of the enable word as read.
+        """
+        if self.start in (ST_TEST_DEV, ST_PROD):
+            ch = CH_SIP
+        elif self.start == ST_RMA_SIP:
+            ch = CH_CHIPLET
+        else:
+            self.chk.info("TRMA-EN-RISE-SKIP", en=self.en, start=self.start)
+            return
+        dut = cocotb.top
+        tag = "e1"
+        keep = ~_EN_MASK & 0xFFFF_FFFF
+        close_graded_window(self.logger)
+        zero_resp = None
+        if self.en:
+            en_word = await self.fd.rd(_EN_ADDR)
+            zero_resp = await self.fd.wr_graded_by_readback(_EN_ADDR, en_word & keep)
+            zero_fd = await self.fd.rd(_EN_ADDR) & _EN_MASK
+            zero_probe = self._en_probe()
+            self._ctrl(
+                "TRMA-EN-ZERO",
+                (en_word & _EN_MASK) == 1 and zero_fd == 0 and zero_probe == 0,
+                en_before=en_word & _EN_MASK,
+                wr_resp=resp_name(zero_resp),
+                en_fd=zero_fd,
+                en_probe=zero_probe,
+            )
+        code = await self._match(ch, f"{tag}.{_CH_NAME[ch]}")
+        await ClockCycles(dut.clk_i, self.w)
+        held_pre = await self.fd.match(ch)
+        en_word = await self.fd.rd(_EN_ADDR)
+        pre_probe = self._en_probe()
+        before = await self._snap()
+        self._ctrl(
+            "TRMA-EN-RISE",
+            code == CODE_MATCH
+            and held_pre == CODE_MATCH
+            and (en_word & _EN_MASK) == 0
+            and pre_probe == 0
+            and self._shows(before, raw0),
+            phase="pre",
+            tok=_CH_NAME[ch],
+            code=_hex2(code),
+            held=_hex2(held_pre),
+            en_fd=en_word & _EN_MASK,
+            en_probe=pre_probe,
+            exp_state=lc_state_class(raw0),
+            exp_word=f"0x{_lc_word(raw0):08x}",
+            **_snap_fields("before", before),
+        )
+        rise_resp = await self.fd.wr_graded_by_readback(_EN_ADDR, (en_word & keep) | _EN_MASK)
+        rise_fd = await self.fd.rd(_EN_ADDR) & _EN_MASK
+        rise_probe = self._en_probe()
+        self._ctrl(
+            "TRMA-EN-RISE",
+            rise_fd == 1 and rise_probe == 1,
+            phase="wr",
+            wr_resp=resp_name(rise_resp),
+            en_fd=rise_fd,
+            en_probe=rise_probe,
+        )
+        await ClockCycles(dut.clk_i, self.w)
+        held_post = await self.fd.match(ch)
+        after = await self._snap()
+        self._ctrl("TRMA-EN-RISE", held_post == CODE_MATCH, phase="post", held=_hex2(held_post))
+        self.chk.obs(
+            "TRMA-EN-RISE-HELD",
+            start=self.start,
+            tok=_CH_NAME[ch],
+            sensed_en=self.en,
+            w_cycles=self.w,
+            zero_wr_resp="none" if zero_resp is None else resp_name(zero_resp),
+            rise_wr_resp=resp_name(rise_resp),
+            code=_hex2(code),
+            held_pre=_hex2(held_pre),
+            held_post=_hex2(held_post),
+            en_fd=rise_fd,
+            en_probe=rise_probe,
+            **_snap_fields("before", before),
+            **_snap_fields("after", after),
+        )
+        end = await self._mismatch(ch, f"{tag}.{_CH_NAME[ch]}_end")
+        if not self._ctrl(
+            "TRMA-EN-RISE-END", end == CODE_MISMATCH, tok=_CH_NAME[ch], end=_hex2(end)
+        ):
+            self.chk.finish()
+        await self.pulse_rst_ni()
+        self._reopen_window()
 
     def _leg_b_code(self, step: str, code: int | None, want: int) -> None:
         """Grade the code a leg B match or mismatch go reaches.
