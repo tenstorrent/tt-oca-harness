@@ -895,9 +895,8 @@ Observation probe groups:
    CHK-CPU-SINGLE-BEAT).
 ** PR-XBAR-TCM (`pr_xbar_tcm_*`): the local crossbar `cpu_tcm` target, the
    DMA path into the core DMA slave port, same fields with a 6-bit ID. The
-   VPLAN names this tap `xbar_tcm_req` and `cpu_tcm_axi_resp`; no net is
-   named `xbar_tcm_req`, and the tap reads the `sep.sv` nets
-   `cpu_tcm_axi_req` and `cpu_tcm_axi_resp`. Owners:
+   contract name of this tap is `xbar_tcm_req`; the tap reads the `sep.sv`
+   nets `cpu_tcm_axi_req` and `cpu_tcm_axi_resp`. Owners:
    `sep_cpu_demux_unmapped_fetch_test`, `sep_tcm_dma_aperture_ecc_test`,
    `sep_debug_master_target_matrix_test` (CHK-DBG-NC).
 ** PR-DBG-SB (`pr_dbg_sb_*`): the debug-module system-bus master after its
@@ -1921,9 +1920,7 @@ SEP outbound traffic carries the source ID in AxUSER, with no bit range.
 |Why the real path is not needed
 |The record replaces a missing sentence, not a missing mechanism: the DUT
 filter decides every graded cell, and the figure is the only document that
-names the bits. The open specification question "Source ID carrier of an
-inbound request" (`SEP_VPLAN.adoc`, specification questions) stays open until
-a TRM sentence answers it.
+names the bits.
 
 |Scope
 |The checks that read the source ID as AxUSER[3:0]:
