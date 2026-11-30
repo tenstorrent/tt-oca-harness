@@ -10,7 +10,7 @@
 # cdc_create_port_reset (skipped at the parent when
 # ::cdc_reset_alias maps the name onto a parent reset, created on the instance pin when
 # the reset is genuinely internal there, e.g. JTAG_RESET from DTP). Assertion-sequence
-# name lists map through cdc_rst / cdc_clk.
+# name lists map through cdc_rst.
 
 if { [info procs cdc_conv_apply] eq "" } {
     source $::env(GIT_ROOT)/flows/synth/constraints/hier_reuse_procs.tcl
@@ -151,25 +151,6 @@ create_reset -name AVS_PRE_DIV_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus
 ##############################
 # RESET ASSERTION SEQUENCES #
 ##############################
-
-# POWERGOOD_STABLE_N low ==> all chip clocks are absent.
-#
-# Design knowledge: POWERGOOD_STABLE_N asserting (low) means the chip power
-# rail is not yet stable / has dropped, which means every clock generator
-# feeding the SMC is also unavailable. This includes clocks sourced from
-# dedicated top-level input ports (REFCLK, SMCCLK, PERIPHERALCLK,
-# TELEMETRYCLK, SPICLK, ck_feedthru) and
-# the JTAG TCK — no external agent can drive clocks into an
-# unpowered die, and JTAG in this design shares the chip power rail.
-#
-# Declaring this to VC-RDC lets the tool prune RDC crossings whose capture
-# clock is gated by POWERGOOD_STABLE: when the reset asserts the clock has
-# no edges, so there is nothing to meta-stabilise.
-# Clock names map through cdc_clk (SMCCLK -> SMUCLK at the parent); reset names are the
-# SMC-internal ones and keep their names at every level.
-set_rdc_define_assertion_sequence \
-    -from_reset {POWERGOOD_STABLE_N} \
-    -to_clock [cdc_clk {REFCLK SMCCLK PERIPHERALCLK TELEMETRYCLK JTAG_TCK SPICLK ck_feedthru}]
 
 # For active-low AND gates, any input asserting (going low) forces the output
 # to assert (go low). Therefore child resets always assert when parent resets

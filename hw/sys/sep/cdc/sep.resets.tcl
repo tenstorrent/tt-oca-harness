@@ -8,7 +8,7 @@
 # Hierarchy-reusable: anchored paths go through cdc_inst. Port resets go through
 # cdc_create_port_reset -- at the SMU top they are skipped, because ::cdc_reset_alias maps
 # them onto SMU's reset tree (RST_NI -> PRIMARY_RESET_N_SMC_CLK, DBG_RSTB_I ->
-# POWERGOOD_STABLE_N, ...), and assertion-sequence name lists map through cdc_rst/cdc_clk.
+# POWERGOOD_STABLE_N, ...), and assertion-sequence name lists map through cdc_rst.
 
 if { [info procs cdc_create_port_reset] eq "" } {
     source $::env(GIT_ROOT)/flows/synth/constraints/hier_reuse_procs.tcl
@@ -57,14 +57,10 @@ create_reset -name SEP_RESET_N_REFCNT_REF_CLK [cdc_inst "u_sep_system_peripheral
 # RESET ASSERTION SEQUENCES
 ##############################
 
-# DBG_RSTB_I is powergood_stable at SMU; primary reset (rst_ni) asserts with it and all clocks are absent
-# Port-reset and clock names map through cdc_rst / cdc_clk so these sequences survive at
-# the SMU top with the parent's names; SEP-internal reset names are level-independent.
+# DBG_RSTB_I is powergood_stable at SMU; primary reset (rst_ni) asserts with it.
+# Port-reset names map through cdc_rst so these sequences survive at the SMU top with the
+# parent's names; SEP-internal reset names are level-independent.
 set_rdc_define_assertion_sequence -from_reset [cdc_rst {DBG_RSTB_I}] -to_reset [cdc_rst {RST_NI}]
-# ENTROPY_ROSC_CLK is created by the top that owns the entropy pad: sep_clocks.sdc at
-# the SEP top, smu.pad_boundary.tcl (after this file) at SMU, the integrator otherwise.
-set_rdc_define_assertion_sequence -from_reset [cdc_rst {DBG_RSTB_I}] \
-    -to_clock [get_object_name [get_clocks -quiet [cdc_clk {SEPCLK REFCLK WDTCLK JTAG_TCK ck_feedthru ENTROPY_ROSC_CLK}]]]
 set_rdc_define_assertion_sequence -from_reset [cdc_rst {RST_NI}] -to_reset {SEP_INTERMEDIATE_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {SEP_INTERMEDIATE_RESET_N} -to_reset {SEP_RESET_N}
 set_rdc_define_assertion_sequence -from_reset [cdc_rst {SEP_RESET_N WDT_RST_NI}] -to_reset {SEP_CPU_RESET_N}
