@@ -78,7 +78,7 @@ Checkers:
                    the reset asserts.
   CHK-XRST-CLIENT  before the reset each word a client accepts and each OTBN RND
                    word is a sent word; the AES and KMAC results equal the goldens.
-  CHK-XRST-OTBN    per client: the request pending in the clear stays 1 with no
+  CHK-XRST-CLIENT-CLEAR  per client: the request pending in the clear stays 1 with no
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
                    acknowledged with words sent after the clear; no client accepts
@@ -605,7 +605,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         "CHK-XRST-STALE",
         "CHK-XRST-POOL-INFLIGHT",
         "CHK-XRST-CLIENT",
-        "CHK-XRST-OTBN",
+        "CHK-XRST-CLIENT-CLEAR",
         "CHK-XRST-URNDFIRST",
         "CHK-ADAPTER-CLEAR-HOLD",
         "CHK-ADAPTER-CLEAR-RND",
@@ -1095,7 +1095,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     break
             else:
                 self.chk.ok(
-                    "XRST-OTBN",
+                    "XRST-CLIENT-CLEAR",
                     False,
                     client=client,
                     reason=f"served_before_clear_in_every_trial repeats={TRIAL_REPEATS}",
@@ -1160,7 +1160,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         if n is None:
             self.trace.end()
             await self._stop_feeders()
-            self.chk.ok("XRST-OTBN", False, client=client, reason=f"timeout:req bound={SETTLE_CAP}")
+            self.chk.ok(
+                "XRST-CLIENT-CLEAR", False, client=client, reason=f"timeout:req bound={SETTLE_CAP}"
+            )
             _kill(task)
             return False
         await ClockCycles(dut.clk_i, max(1, plan.trial_delay[client]))
@@ -1234,7 +1236,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                 _kill(task)
             if stale_served:
                 self.chk.ok(
-                    "XRST-OTBN", False, client=client, stale_buffered=stale_buffered,
+                    "XRST-CLIENT-CLEAR", False, client=client, stale_buffered=stale_buffered,
                     stale_served=stale_served, attempt=attempt, reason="stale_word_served",
                 )  # fmt: skip
                 return False
@@ -1264,10 +1266,10 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             w in q for w in rnd_words
         )
         ctrl = self.ack_before.get(client, 0)
-        self.chk.ctrl("XRST-OTBN", ctrl >= 1, client=client, ctrl_ack_before=int(ctrl >= 1))
-        self.chk.ctrl("XRST-OTBN", tvalid_in >= 1, client=client, tvalid_in_clear=tvalid_in)
+        self.chk.ctrl("XRST-CLIENT-CLEAR", ctrl >= 1, client=client, ctrl_ack_before=int(ctrl >= 1))
+        self.chk.ctrl("XRST-CLIENT-CLEAR", tvalid_in >= 1, client=client, tvalid_in_clear=tvalid_in)
         self.chk.ctrl(
-            "XRST-OTBN", stale_buffered >= 1, client=client, stale_buffered=stale_buffered
+            "XRST-CLIENT-CLEAR", stale_buffered >= 1, client=client, stale_buffered=stale_buffered
         )
         fields = {
             "client": client,
@@ -1289,7 +1291,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         if reason:
             fields["reason"] = reason
         self.chk.ok(
-            "XRST-OTBN",
+            "XRST-CLIENT-CLEAR",
             not reason
             and req_in
             and not ack_in

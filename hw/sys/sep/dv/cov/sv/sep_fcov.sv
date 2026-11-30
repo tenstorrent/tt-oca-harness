@@ -21432,12 +21432,13 @@ module sep_fcov (
     option.name = "sep_cpu_ecc_irq_cg";
     cp_ce_counter: coverpoint s.cc iff (s.cc_v) {
       bins iccm_below_mie0 = {4'b0_0_0_0};
+      bins iccm_below_mie1 = {4'b0_0_0_1};
       bins iccm_above_mie0 = {4'b0_0_1_0};
+      bins iccm_above_mie1 = {4'b0_0_1_1};
       bins dccm_below_mie0 = {4'b0_1_0_0};
       bins dccm_below_mie1 = {4'b0_1_0_1};
       bins dccm_above_mie0 = {4'b0_1_1_0};
       bins dccm_above_mie1 = {4'b0_1_1_1};
-      ignore_bins iccm_mie1 = {4'b0_0_0_1, 4'b0_0_1_1};
       illegal_bins request_mismatch = {[4'b1_000 : 4'b1_111]};
     }
     cp_ce_clamp: coverpoint s.cl iff (s.cl_v) {

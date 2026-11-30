@@ -9,9 +9,10 @@ memory (integration/rdl/sep/abr_reg.rdl, MLDSA_CTRL.ZEROIZE); and a zeroize
 leaves STATUS reading READY alone (hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc,
 the driver's zeroize step). This leaf zeroizes from three states an ML-DSA
 command can leave the engine in: idle at READY, waiting for a streamed message
-(``MSG_STREAM_READY``), and parked at ``VALID`` after a completed VERIFY. At the
-VALID park it grades VALID set and READY clear (CHK-ABR-PARKED), so the zeroize
-from there moves both bits. After each zeroize it grades READY alone: READY set,
+(``MSG_STREAM_READY``, read back set before the zeroize:
+CTRL-ABR-ZEROIZE-STREAMING), and parked at ``VALID`` after a completed VERIFY.
+At the VALID park it grades VALID set and READY clear (CHK-ABR-PARKED), so the
+zeroize from there moves both bits. After each zeroize it grades READY alone: READY set,
 and VALID, ERROR and MSG_STREAM_READY clear (CHK-ABR-ZEROIZE-READY).
 
 No document states how long the zeroize takes, so the leaf measures it and logs
@@ -175,8 +176,15 @@ class sep_abr_zeroize_latency_test(sep_base_test):
         await abr.wr32(ABR_CTX_CONFIG, case.ctx_bytes)
         await abr.write_words(ABR_CTX, case.ctx)
         await abr.wr32(ABR_CTRL, CMD_VERIFY | CTRL_STREAM_MSG)
-        await self._wait_status(
-            abr, ST_MSG_STREAM_READY, ST_MSG_STREAM_READY, what="MSG_STREAM_READY"
+        st = await self._wait_status(
+            abr,
+            ST_MSG_STREAM_READY,
+            ST_MSG_STREAM_READY,
+            what="CTRL-MISSING ABR-ZEROIZE-STREAMING: MSG_STREAM_READY",
+        )
+        self.logger.info(
+            "CTRL-ABR-ZEROIZE-STREAMING seen: STATUS=0x%08x, MSG_STREAM_READY set before the zeroize",
+            st,
         )
         await self._zeroize_and_measure(abr, "streaming")
 

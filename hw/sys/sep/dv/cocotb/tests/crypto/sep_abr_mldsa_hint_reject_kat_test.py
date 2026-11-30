@@ -44,7 +44,9 @@ also reads back ``MLDSA_PUBKEY`` (``sw = rw``) and requires the written key
 write.
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
-is preceded by one. no_cpu / +skip_fuse_sense; the vectors are fixed.
+is preceded by one. After the last case the leaf requires that both controls
+verified and every reject case of the table was rejected (``CTRL-HINT-CASES``).
+no_cpu / +skip_fuse_sense; the vectors are fixed.
 """
 
 from __future__ import annotations
@@ -111,6 +113,12 @@ _EXT_MU_ACCEPT = SimpleNamespace(
 )
 _FIRST_EXT = next(i for i, c in enumerate(NIST_HINT_CASES) if c.external_mu)
 _CASES = [*NIST_HINT_CASES[:_FIRST_EXT], _EXT_MU_ACCEPT, *NIST_HINT_CASES[_FIRST_EXT:]]
+# (controls, pure rejects, external-mu rejects) in _CASES.
+_TABLE = (
+    sum(bool(c.verdict) for c in _CASES),
+    sum(not c.verdict and not c.external_mu for c in _CASES),
+    sum(not c.verdict and c.external_mu for c in _CASES),
+)
 
 
 @pyuvm.test()
@@ -300,12 +308,13 @@ class sep_abr_mldsa_hint_reject_kat_test(sep_base_test):
 
         await self._zeroize(abr, what="after the last case")
         close_graded_window(self.logger)
-        assert n_control == 2 and n_control + n_pure + n_ext == len(_CASES), (
-            f"ran {n_control + n_pure + n_ext} of {len(_CASES)} cases, {n_control} controls"
+        ran = (n_control, n_pure, n_ext)
+        assert ran == _TABLE, (
+            f"CTRL-MISSING HINT-CASES: ran controls/pure/external-mu {ran}, "
+            f"the table holds {_TABLE}"
         )
         self.logger.info(
-            "INFO-HINT-CASES: %d malformed-hint cases rejected, %d pure and %d external mu",
-            n_pure + n_ext,
-            n_pure,
-            n_ext,
+            "CTRL-HINT-CASES: ran every case of the table: %d controls verified, "
+            "%d pure and %d external-mu malformed-hint cases rejected",
+            *ran,
         )
