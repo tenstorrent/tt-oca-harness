@@ -4913,10 +4913,10 @@ the acknowledge fails.
 . Pool read in the clear. While the probe is high, issue one pool `STATUS` read. Wait for its response (a bounded wait of 20000 clocks; a read that does not answer fails `CHK-XRST-POOL` with `reason=timeout:read`). Sample the probe at the request and at the response. Sample the external port at every clock of the window. Hold the reset for the drawn extra hold after the response. Log `read_clk` and the window length.
 . Write 1 to bit 5 of `SW_RESET_N` and wait for the fall of the probe (a bounded wait). Do not set up ESRC, CSRNG or EDN. Expect the first transfer on each active stream to complete within 16 times t_xfer plus 64 clocks of the fall (a timeout fails `CHK-XRST-RESUME`).
 . After the release the driver sends all M new pairs (and unique words on stream 1). Wait until the monitor shows 2M beats complete on stream 2 (a bounded wait of 20000 clocks). Read `STATUS` after the pool path is quiet, as in step 3, until two consecutive reads agree, and expect `fifo_level` = M. Pop `DATA` M times: expect each pop to answer OKAY and the pairs to be the M new pairs in order, and none of the N pre-reset pairs. After the pool checks: send one pair {a, a} on stream 2 and wait until the pool holds it, and read the settled `STATUS` level. Start one pool `DATA` pop together with the write of 0 to bit 5 of `SW_RESET_N`, record the clocks from the read address handshake to the rise of `trng_reset_active_probe_o`, wait for the response of the pop (a bounded wait), release the reset, grade the response (`CHK-XRST-POOL-INFLIGHT`) and log which outcome occurred, the data and the two clock counts (`INFO-XRST-POOL-DATA-INFLIGHT`).
-. Consumer trials, for each client in the drawn order. Reset the TRNG domain (write 0 then 1 to bit 5 and wait for the fall of the probe), so that the adapters are empty. Offer four stale words on stream 1 while the clients are idle; they join S, and the words that reach the adapter and no client takes stay buffered (`stale_buffered`, at least 1). Reset the TRNG domain again (the set-up clear). Start the client operation as in step 2. For KMAC the operation starts with a write of `CMD.entropy_req` = 1 while KMAC is idle, so that KMAC requests a new seed in the trial (`kmac.hjson`, `CMD.entropy_req`: manual reseed in EDN mode; KMAC took its first seed in step 2). For AES, KMAC and OTBN URND the driver stays silent. For OTBN RND the driver offers unique words, one beat at a time: it offers a beat only on a clock with `crypto_edn_req_o[3]` (OTBN URND) high, `crypto_edn_ack_o[3]` low and `crypto_edn_req_o[2]` low, and the next beat only after `crypto_edn_ack_o[3]` of the previous one, so no spare word stays in the post-mux staging of the crypto stream (`hw/sys/sep/doc/trng.adoc`, Scan Protection Boundary). It stays silent otherwise. These words belong to S. For OTBN RND, require `crypto_edn_req_o[3]` = 0 on the first traced clock after the `CMD` write is queued (`CTRL-XRST-URNDFIRST`), and require the first rise of `crypto_edn_req_o[3]` (OTBN URND) strictly before the first rise of `crypto_edn_req_o[2]` (OTBN RND) (CHK-XRST-URNDFIRST). Run the client operation in its own task; an error of the operation is returned to the check, not raised. Wait until `crypto_edn_req_o[i]` = 1 (a bounded wait; a timeout fails `CHK-XRST-OTBN`). After the drawn delay write 0 to bit 5 of `SW_RESET_N`. The trial counts only if `crypto_edn_req_o[i]` = 1 and `crypto_edn_ack_o[i]` has not risen since its request at the rise of the probe; otherwise log `INFO-XRST-SERVED` and repeat the trial (at most 4 repeats, a test parameter; reaching the bound fails `CHK-XRST-OTBN`).
-. At the rise of the probe the driver applies its source reset on stream 1, and from then on it offers unique post-clear words Q on stream 1, one beat at a time (`tvalid` = 1 across the window, `tvalid_in_clear` at least 1 clock). Sample `crypto_edn_req_o[i]` and `crypto_edn_ack_o[i]` at every clock of the window: expect the request to stay 1 and no acknowledge. Expect no client to accept a word offered before the set-up clear from the rise of the set-up clear to the end of the trial (`stale_served` = 0). An X or Z on `crypto_edn_req_o` or `crypto_edn_ack_o` on a clock of the window counts as a failure, not as no acknowledge (visible on VCS). Hold the reset for the drawn extra hold, write 1 and wait for the fall of the probe. Wait until the client completes (an outer cap of 400000 clocks, the bound of the longest client operation; a timeout fails `CHK-XRST-OTBN`). Expect the acknowledge to rise after the release, every word that the client accepts after the release to be a member of Q and not of S, every OTBN RND word to be a member of Q, and the AES ciphertext and the KMAC digest to equal their goldens. Control: step 2 shows an acknowledge for the same client.
+. Consumer trials, for each client in the drawn order. Reset the TRNG domain (write 0 then 1 to bit 5 and wait for the fall of the probe), so that the adapters are empty. Offer four stale words on stream 1 while the clients are idle; they join S, and the words that reach the adapter and no client takes stay buffered (`stale_buffered`, at least 1). Reset the TRNG domain again (the set-up clear). Start the client operation as in step 2. For KMAC the operation starts with a write of `CMD.entropy_req` = 1 while KMAC is idle, so that KMAC requests a new seed in the trial (`kmac.hjson`, `CMD.entropy_req`: manual reseed in EDN mode; KMAC took its first seed in step 2). For AES, KMAC and OTBN URND the driver stays silent. For OTBN RND the driver offers unique words, one beat at a time: it offers a beat only on a clock with `crypto_edn_req_o[3]` (OTBN URND) high, `crypto_edn_ack_o[3]` low and `crypto_edn_req_o[2]` low, and the next beat only after `crypto_edn_ack_o[3]` of the previous one, so no spare word stays in the post-mux staging of the crypto stream (`hw/sys/sep/doc/trng.adoc`, Scan Protection Boundary). It stays silent otherwise. These words belong to S. For OTBN RND, require `crypto_edn_req_o[3]` = 0 on the first traced clock after the `CMD` write is queued (`CTRL-XRST-URNDFIRST`), and require the first rise of `crypto_edn_req_o[3]` (OTBN URND) strictly before the first rise of `crypto_edn_req_o[2]` (OTBN RND) (CHK-XRST-URNDFIRST). Run the client operation in its own task; an error of the operation is returned to the check, not raised. Wait until `crypto_edn_req_o[i]` = 1 (a bounded wait; a timeout fails `CHK-XRST-CLIENT-CLEAR`). After the drawn delay write 0 to bit 5 of `SW_RESET_N`. The trial counts only if `crypto_edn_req_o[i]` = 1 and `crypto_edn_ack_o[i]` has not risen since its request at the rise of the probe; otherwise log `INFO-XRST-SERVED` and repeat the trial (at most 4 repeats, a test parameter; reaching the bound fails `CHK-XRST-CLIENT-CLEAR`).
+. At the rise of the probe the driver applies its source reset on stream 1, and from then on it offers unique post-clear words Q on stream 1, one beat at a time (`tvalid` = 1 across the window, `tvalid_in_clear` at least 1 clock). Sample `crypto_edn_req_o[i]` and `crypto_edn_ack_o[i]` at every clock of the window: expect the request to stay 1 and no acknowledge. Expect no client to accept a word offered before the set-up clear from the rise of the set-up clear to the end of the trial (`stale_served` = 0). An X or Z on `crypto_edn_req_o` or `crypto_edn_ack_o` on a clock of the window counts as a failure, not as no acknowledge (visible on VCS). Hold the reset for the drawn extra hold, write 1 and wait for the fall of the probe. Wait until the client completes (an outer cap of 400000 clocks, the bound of the longest client operation; a timeout fails `CHK-XRST-CLIENT-CLEAR`). Expect the acknowledge to rise after the release, every word that the client accepts after the release to be a member of Q and not of S, every OTBN RND word to be a member of Q, and the AES ciphertext and the KMAC digest to equal their goldens. Control: step 2 shows an acknowledge for the same client.
 . Adapter-clear leg. Reset the TRNG domain (write 0 then 1 to bit 5 and wait for the fall of the probe). Run one KMAC operation as in step 2 with the driver offering unique words on stream 1, and log `INFO-ADAPTER-CLEAR-WARMUP`. From here a monitor records, on every clock, the adapter acknowledge `crypto_edn_ack_o[i]` with its word `crypto_edn_bus_o`, and the client synchronizer handshake `crypto_edn_sync_req_o[i]` and `crypto_edn_sync_ack_o[i]` with the word the client takes, `crypto_edn_sync_data_o`. One adapter acknowledge gives one client handshake, in order, so each handshake is paired with the oldest acknowledged word of that client.
-. For each client in the fixed order KMAC, OTBN RND, OTBN URND and each write delay d of 0 to 9 clocks (one trial each, no draw): the driver offers unique words on stream 1 for the whole trial. Start the entropy burst of the client with bus accesses only before it: KMAC writes `CMD.entropy_req` = 1 while idle; OTBN RND fills its first 128 DMEM words with a sentinel that is no plan word, loads a program of 16 reads of the 256-bit RND WSR, each stored whole to DMEM (`bn.wsrr`, `bn.sid`; `otbn/data/bignum-insns.yml`, `otbn/data/wsr.yml`), and writes `CMD` EXECUTE without polling; OTBN URND loads a program that reads URND once and writes `CMD` EXECUTE without polling (the URND reseed at the start of the execution). Wait for the first adapter acknowledge of the client (a bounded wait of 200000 clocks; a timeout fails the leaf). Exactly d clocks after it, write `SW_RESET_N` = 0x16 (bit 5 cleared from the baseline: the TRNG in reset). No other bus access runs from that acknowledge until the rise of the probe, so the clocks from the write to the rise are the same in every trial. Hold the reset 16 clocks after the rise of the probe, write 0x36 and wait for the fall of the probe. Complete the operation: KMAC runs the KMAC operation of step 2; OTBN waits for idle and reads `ERR_BITS`; OTBN RND reads the 128 DMEM words back (an outer cap of 400000 clocks). Log the phase (clocks from the last adapter acknowledge of the client to the rise of the probe), the write-to-clear latency, the clocks from the acknowledge to the write and the acknowledge period as `INFO-ADAPTER-CLEAR-TRIAL`. With a fixed latency and an acknowledge about every ten clocks, the ten delays place the rise at every phase of one period, so at least one trial per client has the rise 1, 2 or 3 clocks after an acknowledge, while the client synchronizer still hands that word to the client.
+. For each client in the fixed order KMAC, OTBN RND, OTBN URND and each write delay d of 0 to 9 clocks (one trial each, no draw): the driver offers unique words on stream 1 for the whole trial. Start the entropy burst of the client with bus accesses only before it: KMAC writes `CMD.entropy_req` = 1 while idle; OTBN RND fills its first 128 DMEM words with a sentinel that is no plan word, reads the 128 words back and requires each to read as the sentinel (`CTRL-ADAPTER-CLEAR-RND`), loads a program of 16 reads of the 256-bit RND WSR, each stored whole to DMEM (`bn.wsrr`, `bn.sid`; `otbn/data/bignum-insns.yml`, `otbn/data/wsr.yml`), and writes `CMD` EXECUTE without polling; OTBN URND loads a program that reads URND once and writes `CMD` EXECUTE without polling (the URND reseed at the start of the execution). Wait for the first adapter acknowledge of the client (a bounded wait of 200000 clocks; a timeout fails the leaf). Exactly d clocks after it, write `SW_RESET_N` = 0x16 (bit 5 cleared from the baseline: the TRNG in reset). No other bus access runs from that acknowledge until the rise of the probe, so the clocks from the write to the rise are the same in every trial. Hold the reset 16 clocks after the rise of the probe, write 0x36 and wait for the fall of the probe. Complete the operation: KMAC runs the KMAC operation of step 2; OTBN waits for idle and reads `ERR_BITS`; OTBN RND reads the 128 DMEM words back (an outer cap of 400000 clocks). Log the phase (clocks from the last adapter acknowledge of the client to the rise of the probe), the write-to-clear latency, the clocks from the acknowledge to the write and the acknowledge period as `INFO-ADAPTER-CLEAR-TRIAL`. With a fixed latency and an acknowledge about every ten clocks, the ten delays place the rise at every phase of one period, so at least one trial per client has the rise 1, 2 or 3 clocks after an acknowledge, while the client synchronizer still hands that word to the client.
 
 *Checkers*:
 
@@ -4933,14 +4933,14 @@ the acknowledge fails.
 |After the release `fifo_level` equals the M new pairs, and every popped pair is one of them, in order (`reset_controller.adoc`: the pool clears its half-packed word, FIFO contents and fill-stall state). A DUT that keeps an old pair or a half-packed word shows a higher level or an old word. Every pop answers OKAY, and all 2M beats complete at the port before the level read. The level read is a settled read (step 8). Controls: the N pre-reset pairs sit in the pool before the reset (`pre_reset_level` at least 1), and the pool packer holds a half-packed word when the reset asserts (`packer_depth_at_reset` non-zero), both in `CTRL-XRST-STALE`. The leaf does not fill the pool to capacity, so it does not grade the clear of the fill-stall state. Anchor: `STATUS` and `DATA` readback. Evidence: `CHK-XRST-STALE PASS seed=<n> source_reset=1 pops=<M> level=<M> expect_level=<M> stale_pairs=0 order_ok=1 bad_resp=0 pre_reset_level=<n>`.
 |CHK-XRST-CLIENT
 |Before the reset each client is served with words from the sent set: the OTBN RND words, and the words that the adapter delivers to AES, KMAC and OTBN URND, are members of the sent set, and the AES ciphertext and the KMAC digest equal their goldens (`trng.adoc`: the crypto adapter distributes the selected stream to the native clients). Each client gets at least one acknowledge. A DUT that fabricates a word, or delivers one that the source did not send, fails. Anchor: OTBN DMEM, AES `DATA_OUT`, KMAC `STATE`, and `crypto_edn_ack_o[i]` with the word probe `crypto_edn_bus_o`. Evidence: `CHK-XRST-CLIENT PASS seed=<n> client=<aes\|kmac\|otbn_rnd\|otbn_urnd> words_in_sent_set=<k>/<k> acks=<a> result==golden=<1 for AES and KMAC, na for OTBN RND and URND>`.
-|CHK-XRST-OTBN
-|A request of each client (AES, KMAC, OTBN RND, OTBN URND) that is pending during the clear stays 1 with no acknowledge in the window, with no X or Z on the request or acknowledge vector in the window, and is served after the release with words sent after the clear; the AES ciphertext and the KMAC digest equal their goldens (`reset_controller.adoc`: requests receive no acknowledgement while the post-mux adapter clears, stay asserted, and are served with fresh entropy). A DUT that acknowledges in the window, drops the request, drives an unknown value in the window, or serves it with a word sent before the clear fails. Control: the same client gets an acknowledge before the reset (step 2, `CTRL-XRST-OTBN`). Anchor: `crypto_edn_req_o[i]`, `crypto_edn_ack_o[i]` and the word probe `crypto_edn_bus_o`. Evidence: `CHK-XRST-OTBN PASS seed=<n> client=<aes\|kmac\|otbn_rnd\|otbn_urnd> req_in_clear=1 ack_in_clear=0 tvalid_in_clear=<t> xz_in_clear=0 stale_buffered=<b> stale_served=0 ack_after_release=1 words_from_post_reset=1 post_words=<k> rnd_words=<r> result==golden=<1 for AES and KMAC, na for OTBN RND and URND> clear_clk=<c> ctrl_ack_before=1 attempt=<a>`; `INFO-XRST-SERVED seed=<n> client=<c> attempt=<a>` for a repeated trial.
+|CHK-XRST-CLIENT-CLEAR
+|A request of each client (AES, KMAC, OTBN RND, OTBN URND) that is pending during the clear stays 1 with no acknowledge in the window, with no X or Z on the request or acknowledge vector in the window, and is served after the release with words sent after the clear; the AES ciphertext and the KMAC digest equal their goldens (`reset_controller.adoc`: requests receive no acknowledgement while the post-mux adapter clears, stay asserted, and are served with fresh entropy). A DUT that acknowledges in the window, drops the request, drives an unknown value in the window, or serves it with a word sent before the clear fails. Control: the same client gets an acknowledge before the reset (step 2, `CTRL-XRST-CLIENT-CLEAR`). Anchor: `crypto_edn_req_o[i]`, `crypto_edn_ack_o[i]` and the word probe `crypto_edn_bus_o`. Evidence: `CHK-XRST-CLIENT-CLEAR PASS seed=<n> client=<aes\|kmac\|otbn_rnd\|otbn_urnd> req_in_clear=1 ack_in_clear=0 tvalid_in_clear=<t> xz_in_clear=0 stale_buffered=<b> stale_served=0 ack_after_release=1 words_from_post_reset=1 post_words=<k> rnd_words=<r> result==golden=<1 for AES and KMAC, na for OTBN RND and URND> clear_clk=<c> ctrl_ack_before=1 attempt=<a>`; `INFO-XRST-SERVED seed=<n> client=<c> attempt=<a>` for a repeated trial.
 |CHK-XRST-URNDFIRST
 |Per OTBN RND trial: after the `CMD` = EXECUTE write, the first rise of `crypto_edn_req_o[3]` (OTBN URND) comes on a clock strictly before the first rise of `crypto_edn_req_o[2]` (OTBN RND). OTBN reseeds the URND PRNG from the EDN when it starts execution, before it fetches the instruction at address zero (`vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md:80`, `:132-134`; `otbn.hjson` `SecSkipUrndReseedAtStart` default 0), and RND asks the EDN only on a read or a prefetch (`theory_of_operation.md:66`, `:70-71`); the program first reads RND at its second instruction. Client numbers: `hw/sys/sep/doc/trng.adoc:95`. A DUT whose RND request comes first, on the same clock, or with no URND request fails. Anchor: `crypto_edn_req_o`. Control: bit 3 reads 0 on the first traced clock (`CTRL-XRST-URNDFIRST seed=<n> urnd_at_begin=0`), so the rise is the EXECUTE reseed and not a request still high from an earlier reseed. Evidence: `CHK-XRST-URNDFIRST PASS seed=<n> urnd_before_rnd=1 urnd_rise_clk=<c3> rnd_rise_clk=<c2 or none> attempt=<a>`.
 |CHK-ADAPTER-CLEAR-HOLD
-|Per adapter-clear trial: on every clock with `src_req_i` and `src_ack_o` high at the synchronizer of a client, the word that the client takes equals the word that the adapter acknowledged to that client, and that word is a sent word; a handshake with no acknowledged word fails, and so does an X or Z on the request or acknowledge of the trial's client. The operation of the client completes with no error after the release (`trng.adoc` lines 190-191: native requests receive no acknowledgement during adapter clear and can resume after fresh data arrives; OpenTitan `edn/README.md` line 45: the acknowledge signals fresh values on the bus). A DUT that withdraws or zeroes an acknowledged word before the client takes it fails: the client takes a zero or another word. Controls per client (`CTRL-ADAPTER-CLEAR-HOLD`): at least one trial has the rise of the probe 1 to 3 clocks after an acknowledge of the client (`window_d`), and at least one trial with the rise 5 to 9 clocks after one passes (`clean_away_d`), so the stimulus reaches the window and the check can pass. Anchor: `crypto_edn_ack_o`, `crypto_edn_bus_o`, `crypto_edn_sync_req_o`, `crypto_edn_sync_ack_o`, `crypto_edn_sync_data_o` and `trng_reset_active_probe_o`. Evidence: `CHK-ADAPTER-CLEAR-HOLD PASS seed=<n> client=<kmac\|otbn_rnd\|otbn_urnd> d=<d> phase=<k> clear_seen=1 handshakes=<h> armed_handshakes=<a> mismatches=0 zero_taken=0 unmatched=0 xz=0 first_bad=none`.
+|Per adapter-clear trial: on every clock with `src_req_i` and `src_ack_o` high at the synchronizer of a client, the word that the client takes equals the word that the adapter acknowledged to that client, and that word is a sent word; a handshake with no acknowledged word fails, and so does an X or Z on the request or acknowledge of the trial's client. The operation of the client completes with no error after the release: KMAC returns the golden digest with `ERR_CODE` 0 and `INTR_STATE.kmac_err` 0, and OTBN RND and URND end with `ERR_BITS` 0 (`trng.adoc` lines 190-191: native requests receive no acknowledgement during adapter clear and can resume after fresh data arrives; OpenTitan `edn/README.md` line 45: the acknowledge signals fresh values on the bus). A DUT that withdraws or zeroes an acknowledged word before the client takes it fails: the client takes a zero or another word. Controls per client (`CTRL-ADAPTER-CLEAR-HOLD`): at least one trial has the rise of the probe 1 to 3 clocks after an acknowledge of the client while at least one acknowledged word of the client is not yet handed over at its synchronizer, and the synchronizer hands that word over after the rise (`window_d`; per trial `pending_at_clear` and `in_flight`), so a withdrawn or zeroed word reaches the check, and at least one trial with the rise 5 to 9 clocks after one passes (`clean_away_d`), so the stimulus reaches the window and the check can pass. Anchor: `crypto_edn_ack_o`, `crypto_edn_bus_o`, `crypto_edn_sync_req_o`, `crypto_edn_sync_ack_o`, `crypto_edn_sync_data_o` and `trng_reset_active_probe_o`. Evidence: `CHK-ADAPTER-CLEAR-HOLD PASS seed=<n> client=<kmac\|otbn_rnd\|otbn_urnd> d=<d> phase=<k> clear_seen=1 handshakes=<h> armed_handshakes=<a> mismatches=0 zero_taken=0 unmatched=0 xz=0 first_bad=none pending_at_clear=<p> in_flight=<f> client_golden_ok=1 client_err=0x00000000 kmac_err=<0 for KMAC, na for OTBN>`.
 |CHK-ADAPTER-CLEAR-RND
-|Per OTBN RND trial of the adapter-clear leg: the program ends with `ERR_BITS` 0, and all 128 DMEM words, the eight 32-bit words of each of the 16 RND values, are sent words, so no sentinel is left (OpenTitan `otbn/doc/theory_of_operation.md` line 58: RND provides bits taken directly from the EDN; lines 254-257: `RND_FIPS_CHK_FAIL`; `trng.adoc` lines 122-123 and 141-144: the external source mux attaches FIPS provenance 1 to every word, the adapter forwards it into `edn_fips`, and OTBN RND checks that tag; `trng.adoc` lines 190-191). A DUT that hands OTBN a zero word with `edn_fips` 0 across the clear fails: OTBN sets `rnd_fips_chk_fail` and stores no value, or stores a word that the driver did not send. Controls (`CTRL-ADAPTER-CLEAR-RND`): at least one OTBN RND trial has the rise 1 to 3 clocks after an acknowledge, and at least one trial with the rise 5 to 9 clocks after one passes. Anchor: OTBN `ERR_BITS` and DMEM readback. Evidence: `CHK-ADAPTER-CLEAR-RND PASS seed=<n> d=<d> phase=<k> err_bits=0x00000000 rnd_fips_chk_fail=0 words_in_sent_set=128/128 sentinel_left=0 zero_words=0`; `INFO-ADAPTER-CLEAR-TRIAL seed=<n> client=<c> d=<d> phase=<k> latency_write_to_clear=<l> eff_d=<e> ack_period=<p> acks_before_clear=<a> golden_ok=<0 or 1>` per trial.
+|Per OTBN RND trial of the adapter-clear leg: the program ends with `ERR_BITS` 0, and all 128 DMEM words, the eight 32-bit words of each of the 16 RND values, are sent words, so no sentinel is left (OpenTitan `otbn/doc/theory_of_operation.md` line 58: RND provides bits taken directly from the EDN; lines 254-257: `RND_FIPS_CHK_FAIL`; `trng.adoc` lines 122-123 and 141-144: the external source mux attaches FIPS provenance 1 to every word, the adapter forwards it into `edn_fips`, and OTBN RND checks that tag; `trng.adoc` lines 190-191). A DUT that hands OTBN a zero word with `edn_fips` 0 across the clear fails: OTBN sets `rnd_fips_chk_fail` and stores no value, or stores a word that the driver did not send. Controls (`CTRL-ADAPTER-CLEAR-RND`): before EXECUTE of each OTBN RND trial, all 128 DMEM words read back as the sentinel (`CTRL-ADAPTER-CLEAR-RND seen seed=<n> d=<d> sentinel=<s> sentinel_filled=128/128`), so a sent word that DMEM keeps from an earlier trial cannot satisfy the check when a store of this trial does not land; at least one OTBN RND trial has the rise 1 to 3 clocks after an acknowledge with an acknowledged word handed over after the rise (`in_flight` at least 1), and at least one trial with the rise 5 to 9 clocks after one passes. Anchor: OTBN `ERR_BITS` and DMEM readback. Evidence: `CHK-ADAPTER-CLEAR-RND PASS seed=<n> d=<d> phase=<k> err_bits=0x00000000 rnd_fips_chk_fail=0 words_in_sent_set=128/128 sentinel_left=0 zero_words=0`; `INFO-ADAPTER-CLEAR-TRIAL seed=<n> client=<c> d=<d> phase=<k> latency_write_to_clear=<l> eff_d=<e> ack_period=<p> acks_before_clear=<a> golden_ok=<0 or 1>` per trial.
 |CHK-XRST-POOL-INFLIGHT
 |The pool `DATA` read that is in flight when the TRNG reset asserts completes, with `SLVERR` or with OKAY and the sent pair {a, a} (`reset_controller.adoc`: the fabric entropy-pool AXI responder is not reset, so accesses remain responsive; `entropy_pool.adoc`, Access Policy: a read of `DATA` pops one word, and a read of an empty pool returns `SLVERR`). A DUT that hangs the read (the bounded wait times out), answers with another response code, or returns OKAY with a word that was not sent fails. Control (`CTRL-XRST-POOL-INFLIGHT`): the pool holds one word before the read, the read address handshake is at or before the rise of the probe and the response is not before it. Anchor: the AXI read response and `trng_reset_active_probe_o`. Evidence: `CHK-XRST-POOL-INFLIGHT PASS seed=<n> timed_out=0 resp=<0 or 2> legal=SLVERR\|OKAY+sent_pair`; `CTRL-XRST-POOL-INFLIGHT PASS seed=<n> level_before=1 ar_to_rise_clk=<c>`.
 |INFO-XRST-POOL-DATA-INFLIGHT
@@ -5310,7 +5310,8 @@ dropped command. No check reads that event in this leaf.
 
 *Source Module*: `sep_abr_mldsa_hint_reject_kat_test`
 
-*BFM / Model*: ocah_axi_vip
+*BFM / Model*: ocah_axi_vip, `abr_mldsa_mu_probe_o`,
+`abr_mldsa_ctx_size_probe_o`, `abr_mldsa_ctx_probe_o`
 
 *Objective*: Proves that ML-DSA-87 VERIFY rejects a signature whose hint
 encoding FIPS 204 HintBitUnpack (Algorithm 21) rejects, on both interfaces the
@@ -5327,17 +5328,24 @@ only if `MLDSA_VERIFY_RES` equals c~
 (`vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg.rdl`,
 `MLDSA_VERIFY_RES`).
 
-*Test Coverage*: Six malformed-hint rejections, one pure-with-context
-verify that must pass (tcId 63), and one external-mu verify that must pass
-(ACVP tgId 11 tcId 154, the `NIST_SV_ACCEPT` vector), run before the first
-external-mu reject case.
+*Test Coverage*: Six malformed-hint rejections, five pure verifies that must
+pass, and one external-mu verify that must pass (ACVP tgId 11 tcId 154, the
+`NIST_SV_ACCEPT` vector), run before the first external-mu reject case. The pure
+controls end their streamed messages on every byte tail, and one is longer than
+every reject message: tcId 63 (1790 bytes, tail 2), tcId 73 (1 byte, tail 1) and
+tcId 65 (8018 bytes, tail 2), ACVP tgId 5 with a context, and two
+empty-context signatures under the committed test key
+(`hw/sys/sep/dv/fw/tests/abr_mldsa87_verify_test/mldsa87_vectors.h`, checked by
+`gen_mldsa87_vectors.py --check` with the `cryptography` package) over the
+5903-byte blob (tail 3) and its first 5900 bytes (tail 0).
 
 *Test Procedure*:
 
 [arabic]
 . Bring up in `no_cpu`.
-. For each case, tcId 63 first and tcId 154 just before tcId 153: write
-  `ZEROIZE` and wait for VALID to drop and READY to rise. Write the public key and the signature.
+. For each case, the five pure controls first and tcId 154 just before tcId 153: write
+  `ZEROIZE` and poll `MLDSA_STATUS` until one read shows VALID clear and READY
+  set (`CTRL-HINT-VALID-CLEAR`). Write the public key and the signature.
 . For an external-mu case, write mu to `MLDSA_EXTERNAL_MU` and issue VERIFYING
   with `MLDSA_CTRL.EXTERNAL_MU` set. For an external-mu reject case, set the
   `sep_abr_completion_cg` reject-class label to 3 (hint) before VERIFYING and
@@ -5351,17 +5359,22 @@ external-mu reject case.
   strobe of the trailing bytes, or `0x0` and a dummy word for a whole-word
   message.
 . Wait for VALID with ERROR=0 and read `MLDSA_VERIFY_RES` (CHK-HINT-CONTROL,
-  CHK-HINT-REJECT). Then read back the hint words of `MLDSA_SIGNATURE` (words
-  1136 to 1156: FIPS 204 sigEncode puts the 83-byte hint after the 64-byte c~
-  and the 4480-byte z) and require the written values (`CTRL-HINT-SIG-LOADED`).
+  CHK-HINT-REJECT). Then read back all 1157 words of `MLDSA_SIGNATURE` (FIPS 204
+  sigEncode: c~ in words 0 to 15, z in words 16 to 1135, the 83-byte hint in
+  words 1136 to 1156) and require the written values (`CTRL-HINT-SIG-LOADED`).
   The readback follows VALID, where the driver reads c~ back from `MLDSA_SIGNATURE`
   (`hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:80-83`); no text states
   what the signature reads before an operation completes. Then read back all
   648 words of `MLDSA_PUBKEY` (`sw = rw`) and require the written key
   (`CTRL-HINT-PK-LOADED`), as the driver does after VALID
-  (`abr-mldsa-driver.adoc:82-83`).
+  (`abr-mldsa-driver.adoc:82-83`). Then read the engine's stored inputs through
+  the probes and require the case's values: the 16 mu words on an external-mu
+  case, the context length and context words on a pure case
+  (`CTRL-HINT-INPUTS-LOADED`).
 . After the last case, zeroize and require that the leaf ran every case of the
-  table (`INFO-HINT-CASES`).
+  table (`CTRL-HINT-CASES`), and that the byte tails of the pure reject messages
+  are among those of the verified pure controls and no reject message is longer
+  than the longest verified control message (`CTRL-HINT-STREAM-COVER`).
 
 *Checkers*:
 
@@ -5370,10 +5383,11 @@ external-mu reject case.
 |Checker |Contract
 |CHK-HINT-VALID
 |For each case, `MLDSA_STATUS.VALID` rises after the VERIFYING command, from a
-VALID that the zeroize before it cleared.
+VALID that the zeroize before it cleared (`CTRL-HINT-VALID-CLEAR`).
 |CHK-HINT-CONTROL
-|tcId 63 completes VALID with ERROR=0 and `MLDSA_VERIFY_RES` equals c~: the
-streamed message and the context reach the engine intact. tcId 154 (external
+|Each pure control (tcId 63, tcId 73, tcId 65 and the two test-key signatures) completes
+VALID with ERROR=0 and `MLDSA_VERIFY_RES` equals c~: the streamed message and the
+context reach the engine intact. tcId 154 (external
 mu) completes VALID with ERROR=0 and `MLDSA_VERIFY_RES` equals c~: the
 `MLDSA_EXTERNAL_MU` path, which software cannot read back (`sw = w`,
 `abr_reg.rdl`), delivers mu intact. Evidence: `CHK-HINT-CONTROL PASS: tcId 63
@@ -5382,16 +5396,72 @@ mu) verifies: MLDSA_VERIFY_RES equals c~`.
 |CHK-HINT-REJECT
 |Each malformed-hint case completes VALID with ERROR=0, and `MLDSA_VERIFY_RES`
 differs from c~ in at least one word: the engine did not accept the signature.
-Control: `CTRL-HINT-SIG-LOADED` for the same case, so the malformed hint is in
-`MLDSA_SIGNATURE` (`sw = rw`, `abr_reg.rdl`) when VERIFYING completes; the
-leaf writes the signature only before VERIFYING, so a hint write that did not
-land fails the control, not passes as a reject. Control: `CTRL-HINT-PK-LOADED`
+Control: `CTRL-HINT-SIG-LOADED` for the same case, so the case's whole
+signature (c~, z and the malformed hint) is in `MLDSA_SIGNATURE` (`sw = rw`,
+`abr_reg.rdl`) when VERIFYING completes; the leaf writes the signature only
+before VERIFYING, so a signature word that did not land fails the control, not
+passes as a reject. Control: `CTRL-HINT-PK-LOADED`
 for the same case, so the written public key is in `MLDSA_PUBKEY`; a lost key
-write fails the control. On an external-mu case the mu write cannot be read
-back; the tcId 154 control of CHK-HINT-CONTROL shows that the same write
-sequence delivers mu.
+write fails the control. Control: `CTRL-HINT-INPUTS-LOADED` for the same case,
+so the engine holds the case's own mu (external-mu case) or context length and
+context (pure case); a lost write fails the control. On a pure case the streamed
+message has no stored copy; the pure controls show that the same stream
+sequence delivers a message on every byte tail and past the length of every
+reject message (`CTRL-HINT-STREAM-COVER`).
 |CHK-HINT-PRELOAD
 |On each pure (streamed) case, `MLDSA_VERIFY_RES` reads ~c~, the bitwise inverse of the c~ of the signature, right after VERIFYING is accepted and before the message stream: the driver is to "require `MLDSA_VERIFY_RES` to read `~c~`: the accelerator preloads it when it accepts VERIFY" (`hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:70-72`). tcId 63 is a pure case, so every run grades it. A DUT that leaves the register at 0, at c~ or at another value fails. Anchor: `MLDSA_VERIFY_RES` readback. Evidence: `CHK-HINT-PRELOAD PASS: <case>: MLDSA_VERIFY_RES after VERIFY accept is ~c~`.
+|CTRL-HINT-SIG-LOADED
+|Control for CHK-HINT-REJECT and CHK-HINT-CONTROL: after VALID, all 1157 words
+of `MLDSA_SIGNATURE` read back as the case wrote them. A word that differs fails
+the leaf (`CTRL-MISSING HINT-SIG-LOADED`, with the count and the first word).
+Evidence: `CTRL-HINT-SIG-LOADED: <case>: MLDSA_SIGNATURE words 0..1156 (c~, z
+and hint) read back as written`.
+|CTRL-HINT-PK-LOADED
+|Control for CHK-HINT-REJECT and CHK-HINT-CONTROL: after VALID, all 648 words of
+`MLDSA_PUBKEY` read back as the case wrote them (`CTRL-MISSING HINT-PK-LOADED`
+otherwise). Evidence: `CTRL-HINT-PK-LOADED: <case>: MLDSA_PUBKEY words 0..647
+read back as written`.
+|CTRL-HINT-INPUTS-LOADED
+|Control for CHK-HINT-REJECT and CHK-HINT-CONTROL: after VALID, the register
+storage the engine reads for the `sw = w` inputs holds the case's values. On an
+external-mu case the 16 words of `MLDSA_EXTERNAL_MU` (`abr_mldsa_mu_probe_o`)
+equal the written mu; VERIFY with `MLDSA_CTRL.EXTERNAL_MU` set does not compute
+mu, so this is the mu the engine used. On a pure case `MLDSA_CTX_CONFIG.CTX_SIZE`
+(`abr_mldsa_ctx_size_probe_o`) equals the written context length and the
+written `MLDSA_CTX` words (`abr_mldsa_ctx_probe_o`) equal the written context.
+A difference fails the leaf (`CTRL-MISSING HINT-INPUTS-LOADED`, with both
+values). Anchor: read-only probes of the `abr_ctrl` register storage
+(SEP_TB_ARCH observation probes). Evidence: `CTRL-HINT-INPUTS-LOADED: <case>:
+engine mu match the written values (mu 16 word(s))` or `CTRL-HINT-INPUTS-LOADED:
+<case>: engine context length and context match the written values (context
+length 1 word(s), context <n> word(s))`.
+|CTRL-HINT-VALID-CLEAR
+|Control for CHK-HINT-VALID: after each `ZEROIZE`, one `MLDSA_STATUS` read shows
+VALID clear and READY set before the next case writes its inputs. A STATUS that
+sets ERROR, or never shows both within the poll bound, fails the leaf
+(`CTRL-MISSING HINT-VALID-CLEAR`). Evidence: `CTRL-HINT-VALID-CLEAR seen:
+<when>: STATUS=<s> after ZEROIZE, VALID clear and READY set`.
+|CTRL-HINT-CASES
+|Control for CHK-HINT-CONTROL and CHK-HINT-REJECT: after the last case, the number
+of controls that verified and of pure and external-mu cases that were rejected are
+6, 3 and 3, the counts pinned in the leaf, so a case that the leaf skipped, or a
+regenerated vector header that lost a case, fails the leaf rather than leaving a
+reject ungraded (`CTRL-MISSING HINT-CASES`). Evidence: `CTRL-HINT-CASES: ran every
+case of the table: 6 controls verified, 3 pure and 3 external-mu malformed-hint
+cases rejected`.
+|CTRL-HINT-STREAM-COVER
+|Control for CHK-HINT-REJECT on the pure cases: after the last case, every byte
+tail (message length modulo 4) of a pure reject message is the tail of a pure
+control that verified, and the longest verified pure control message is at least
+as long as every pure reject message, so a stream that loses or corrupts the end
+of a message, or a long message, fails a control on a known answer rather than
+reading as a reject (`CTRL-MISSING HINT-STREAM-COVER`). It grades the case table
+from the message lengths; CHK-HINT-CONTROL grades that each control verified. It
+fails when the table loses a tail or its longest control, not on a run-time
+fault. Evidence:
+`CTRL-HINT-STREAM-COVER: verified pure controls end their messages on byte tails
+[0, 1, 2, 3] and reach 8018 bytes, which hold the tails <t> and the <n> bytes of
+the pure reject messages`.
 |===
 
 The leaf also logs two lines per reject case.
@@ -5419,7 +5489,10 @@ passing as a reject. The external-mu path has its accept control in
 signature through `MLDSA_EXTERNAL_MU` with `MLDSA_CTRL.EXTERNAL_MU` set. CHK-HINT-VALID runs before each reject comparison, so a
 VERIFY command that did not run fails there rather than passing as a reject.
 
-*Not claimed*: the stage at which the engine rejects a malformed hint, before or
+*Not claimed*: that a pure reject case's own streamed message words reached the
+engine. `MLDSA_MSG` is `sw = w` (`abr_reg.rdl`) and the engine keeps no copy of
+the stream; the five pure controls show only that the same stream sequence
+delivers a message on every byte tail and up to 8018 bytes. The stage at which the engine rejects a malformed hint, before or
 after the message stream, for each cause; no spec states it, so
 `INFO-HINT-REJECT-TIMING` logs it. Not graded. The
 value `MLDSA_VERIFY_RES` holds after a reject, other than that it differs from c~;
@@ -5461,14 +5534,17 @@ which no document states.
 . Zeroize from idle.
 . Write the public key, signature, context length and context of the hint
   table's pure-with-context accept case (tcId 63), issue VERIFY with
-  `MLDSA_CTRL.STREAM_MSG` set, wait for `MSG_STREAM_READY`, and zeroize.
+  `MLDSA_CTRL.STREAM_MSG` set, poll `MLDSA_STATUS` until `MSG_STREAM_READY`
+  reads set (CTRL-ABR-ZEROIZE-STREAMING), and zeroize.
 . Write the public key, signature and mu of the ACVP external-mu sigVer accept
   case, issue VERIFY with `MLDSA_CTRL.EXTERNAL_MU` set, wait for VALID, check
   READY clear at the park (CHK-ABR-PARKED), and zeroize.
 . For each zeroize: from the `ZEROIZE` write, poll `MLDSA_STATUS` back to back, and
   watch `abr_zeroize_ready_probe_o` (the engine's zeroize request and its ready
-  state) on every `clk_i` edge until the sequencer is back at RESET. Then read
-  `MLDSA_STATUS` once (CHK-ABR-ZEROIZE-READY).
+  state) on every `clk_i` edge until the probe has shown the zeroize request,
+  the ready state falling and the ready state returning
+  (CTRL-ABR-ZEROIZE-REACHED). Then read `MLDSA_STATUS` once
+  (CHK-ABR-ZEROIZE-READY).
 
 *Checkers*:
 
@@ -5483,6 +5559,21 @@ reset).
 |After each zeroize, once the engine is back at RESET, `MLDSA_STATUS` reads READY
 alone: READY set, and VALID, ERROR and MSG_STREAM_READY clear (`adams_bridge.adoc`;
 `abr-mldsa-driver.adoc`, READY alone after a zeroize).
+|CTRL-ABR-ZEROIZE-STREAMING
+|Control for the streaming zeroize: after the streamed VERIFY is issued, an
+`MLDSA_STATUS` read shows `MSG_STREAM_READY` set before the zeroize. A STATUS that
+sets ERROR, or never shows `MSG_STREAM_READY` within the poll bound, fails the leaf
+(`CTRL-MISSING ABR-ZEROIZE-STREAMING`). Evidence:
+`CTRL-ABR-ZEROIZE-STREAMING seen: STATUS=<s>, MSG_STREAM_READY set before the zeroize`.
+|CTRL-ABR-ZEROIZE-REACHED
+|Control for each zeroize, and the only proof that the idle zeroize reached the
+engine: on `abr_zeroize_ready_probe_o` the zeroize request rises, then the ready
+state falls, then the ready state returns. The fall is evidence only from idle:
+in the streaming and VALID states the ready state is already low before the
+request, so there the request and the return are the evidence. A sweep that misses any of the three
+within the cycle bound fails the leaf (`CTRL-MISSING ABR-ZEROIZE-REACHED`).
+Evidence: `CTRL-ABR-ZEROIZE-REACHED seen: state=<s> request=<c> ready_fell=<c>
+ready_back=<c>`, `clk_i` edges counted from the issue of the `ZEROIZE` write.
 |===
 
 The leaf also logs one line per zeroize that no checker grades.
@@ -5499,13 +5590,16 @@ states are entered with NIST vectors whose outcome other tests grade
 (<<sep_abr_mldsa_hint_reject_kat_test>>, <<sep_abr_mldsa_sign_verify_kat_test>>).
 
 *Anti-vacuity*: The graded STATUS read is taken only after the probe has seen the
-zeroize request, the ready state fall and the ready state return, so a zeroize
-that never reached the engine, or a READY read before the sweep began, fails the
-wait rather than passing the check. The streaming and VALID states are each
-confirmed through STATUS before their zeroize. CHK-ABR-PARKED makes the VALID
+zeroize request, the ready state fall and the ready state return
+(CTRL-ABR-ZEROIZE-REACHED), so a zeroize that never reached the engine, or a
+READY read before the sweep began, fails the control rather than passing the
+check. The streaming state is confirmed by a
+STATUS read with `MSG_STREAM_READY` set (CTRL-ABR-ZEROIZE-STREAMING), and the
+VALID state by the STATUS read that CHK-ABR-PARKED grades. CHK-ABR-PARKED makes the VALID
 zeroize move both bits: READY from clear to set and VALID from set to clear, so a
 READY stuck at 1 or a VALID that never clears fails there. The streaming zeroize
-moves MSG_STREAM_READY from set to clear. From idle, only READY is graded live.
+moves MSG_STREAM_READY from set to clear. From idle, STATUS reads READY alone
+before and after, so CTRL-ABR-ZEROIZE-REACHED is what shows the zeroize ran.
 
 *Not claimed*: the zeroize latency; no document states it, so
 `INFO-ABR-ZEROIZE-CYCLES` logs it and nothing grades it. Whether the sweep clears
