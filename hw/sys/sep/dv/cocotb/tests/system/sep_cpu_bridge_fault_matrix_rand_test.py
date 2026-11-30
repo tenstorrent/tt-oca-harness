@@ -116,8 +116,8 @@ Checkers:
   CHK-LATCH       PERIPH_BUS_ERR_STATUS equals the faulted set.
   CTRL-SPI-ALERT-TX
                   each spi ALERT_TEST write: the SPI host ``fatal_fault`` alert
-                  pair on ``spi_alert_tx_probe_o`` reads idle (complementary)
-                  before the write and the fired pair (both wires flipped) on a
+                  pair on ``spi_alert_tx_probe_o`` reads idle (complementary,
+                  and the pair read before the first such write) before the write and the fired pair (both wires flipped) on a
                   clock of the ``SPI_ALERT_WIN`` window from the write issue
                   (``hw/sys/sep/doc/spi.adoc:100-101``), before the status read
                   of CHK-LATCH.
@@ -897,7 +897,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
     async def _spi_alert_watch(self) -> tuple[int, cocotb.Task]:
         """Read the idle pair of spi_alert_tx_probe_o, then watch for the fired pair.
 
-        The idle pair must be complementary. The watch starts before the
+        The idle pair must be complementary and equal to the pair read before the
+        first ALERT_TEST write, when no alert has been sent since reset, so an
+        alert still in its handshake is not read as idle. The watch starts before the
         ALERT_TEST write is issued, because the alert receiver acknowledges the
         alert before the write response returns, and returns the first of
         SPI_ALERT_WIN clocks with the fired pair, or -1.
@@ -910,6 +912,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         await NextTimeStep()
         if idle not in (0b01, 0b10):
             self._fail("CTRL-SPI-ALERT-TX", f"block=spi alert tap {v} before the write (not idle)")
+        if self.spi_alert_idle is None:
+            self.spi_alert_idle = idle
+        elif idle != self.spi_alert_idle:
+            self._fail(
+                "CTRL-SPI-ALERT-TX",
+                f"block=spi alert tap 0b{idle:02b} before the write, "
+                f"first idle 0b{self.spi_alert_idle:02b} (alert in handshake)",
+            )
         fired = idle ^ SPI_ALERT_PAIR
 
         async def watch() -> int:
@@ -1884,6 +1894,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.race_wr_faults = 0
         self.op_i = 0
         self.latched = 0
+        self.spi_alert_idle: int | None = None
         self.ctrl_reg_path_err = 0
         self.logger.info("INFO-SEED seed=%d", seed)
         for d in c.draw_lines():
