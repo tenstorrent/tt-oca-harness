@@ -1782,7 +1782,8 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         await ClockCycles(clk, SETTLE_CYCLES)
         await ReadOnly()
         healed = self.rd(word)
-        ce, ue = ras.rises_since(ras_mark, "sram_ecc_ce"), ras.rises_since(ras_mark, "sram_ecc_ue")
+        ce_rises = ras.rises_since(ras_mark, "sram_ecc_ce")
+        ue_rises = ras.rises_since(ras_mark, "sram_ecc_ue")
         await RisingEdge(clk)
         await ras.stop()
         rdata = int.from_bytes(rd, "little") if len(rd) == WORD else None
@@ -1794,12 +1795,12 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
             f"seed={seed} @0x{addr:08x} bit={f['bit']} written={_w(value)} "
             f"stored=0x{after:018x} resp={RESP_NAME.get(code, code)} "
             f"rdata={'none' if rdata is None else _w(rdata)} expect={_w(value)} "
-            f"sram_ecc_ce_rises={ce} sram_ecc_ue_rises={ue} after_read=0x{healed:018x} "
+            f"sram_ecc_ce_rises={ce_rises} sram_ecc_ue_rises={ue_rises} after_read=0x{healed:018x} "
             f"expect_after=0x{clean:018x} memif_rdata=[{','.join(memif)}] "
             f"macro_reqs=[{', '.join(macro)}]"
         )
         await self._write_word("inbound", addr, value, WORD, axi_id)
-        if code != OKAY or rdata != value or ce != 1 or ue != 0 or healed != clean:
+        if code != OKAY or rdata != value or ce_rises != 1 or ue_rises != 0 or healed != clean:
             msg = f"CHK-SRAM-FLIP FAIL: {line}"
             self.logger.error(msg)
             raise AssertionError(msg)
