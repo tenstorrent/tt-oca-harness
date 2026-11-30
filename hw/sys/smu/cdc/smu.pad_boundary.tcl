@@ -64,11 +64,9 @@ if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
     cdc_group_extra SMUCLK {SPICLK SPICLK_OUT_GPIO}
 }
 
-# External entropy sample clock. The SEP replay ran sep.resets.tcl before this clock
-# existed, so its power-good sequence to the clock is declared here.
+# External entropy sample clock.
 create_clock -add -name ENTROPY_ROSC_CLK -period $clock_periods(ENTROPY_ROSC_PERIOD) \
     [get_ports "entropy_rosc_sample_clk_i"]
-set_rdc_define_assertion_sequence -from_reset POWERGOOD_STABLE_N -to_clock ENTROPY_ROSC_CLK
 
 ################################################################################
 # GPIO core2pad OUTPUT IGNORE
