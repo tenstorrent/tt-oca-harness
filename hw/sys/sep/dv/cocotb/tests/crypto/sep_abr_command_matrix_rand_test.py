@@ -60,16 +60,20 @@ Checkers:
                     reach it and does not require it. Seed 1 draws the reset
                     re-arm on its single-step cell. ``INFO-ABR-VALID`` logs VALID
                     at the READY read after a ZEROIZE re-arm.
-  CHK-ABR-RESET-SK  after an ABR reset of a combined cell, in the window read
-                    after the READY read that CHK-ABR-RESET-VALID grades, all
-                    8 words of
-                    ``MLKEM_SHARED_KEY`` equal their RDL reset value
+  CHK-ABR-RESET-SK  after an ABR reset of a combined cell and the window
+                    reads that follow it, an ML-KEM KEYGEN on the first
+                    single-step vector sets VALID, because the window reads 0
+                    while VALID is 0. FIPS 203 ML-KEM.KeyGen outputs only the
+                    two keys (``adams_bridge.adoc``:15), so at that VALID all
+                    8 words of ``MLKEM_SHARED_KEY`` equal their RDL reset value
                     (``abr_reg.rdl``:392-393, ``default resetsignal = reset_b``,
                     ``KEY[32] = 32'b0``; reset chain ``reset_controller.adoc``:102
                     and ``abr_reg.rdl``:25), taken from the generated IP-XACT.
                     ``CTRL-ABR-RESET-SK-PRE`` is its control: before the reset
-                    the window holds a non-zero word, so a window that the
-                    reset does not clear fails the check. The ML-KEM
+                    the window holds a non-zero word, so a key that the
+                    reset does not clear fails the check.
+                    ``CTRL-ABR-RESET-SK-OPEN`` shows the KEYGEN ends at VALID=1
+                    with ERROR=0. A ZEROIZE of the ML-KEM block follows. The ML-KEM
                     KEYGEN+DECAPS cell must show the control, else
                     ``CTRL-MISSING ABR-RESET-SK-PRE`` fails the leaf and the
                     check is not graded; a seed that draws the
@@ -905,13 +909,13 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
 
         post = await self._windows()
         if via == "reset":
-            if sk_pre is not None:
-                self._reset_sk(cell, via, sk_pre, post["MLKEM_SHARED_KEY"])
             for name, words in post.items():
                 if name != "MLKEM_SHARED_KEY":
                     self.chk.obs(
                         "ABR-RESET-WINDOW", cell=cell, window=name, nonzero=int(any(words))
                     )
+            if sk_pre is not None:
+                await self._reset_sk(cell, via, sk_pre)
             if self._ok("ABR-REARM", True, cell=cell, via=via, ready=1, secret_window="n/a"):
                 await self._pass_label(REARM_PASS, blk)
             return
@@ -967,8 +971,30 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         )
         return words if seen else None
 
-    def _reset_sk(self, cell: str, via: str, pre: list[int], post: list[int]) -> None:
-        """CHK-ABR-RESET-SK: after the reset every shared-key word is its RDL reset value."""
+    async def _reset_sk(self, cell: str, via: str, pre: list[int]) -> None:
+        """CHK-ABR-RESET-SK: the shared key that the ABR reset left, read at VALID.
+
+        ``MLKEM_SHARED_KEY`` reads 0 while VALID is 0, so the window is read
+        after an ML-KEM KEYGEN on the first single-step vector sets VALID.
+        FIPS 203 ML-KEM.KeyGen outputs the encapsulation and decapsulation
+        keys only (``adams_bridge.adoc``:15), so the window then holds what the
+        reset left: every word equals its RDL reset value.
+        ``CTRL-ABR-RESET-SK-OPEN`` shows the read is taken at VALID=1 with
+        ERROR=0. A ZEROIZE of the ML-KEM block follows.
+        """
+        _, inputs, cmd = self._cell_inputs("kem_keygen", 0)
+        st, why = await self._command(KEM, inputs, cmd)
+        if st is None:
+            self._ctl("ABR-RESET-SK-OPEN", False, cell=cell, via=via, reason=why)
+            await self._recover(f"{cell}/reset_sk")
+            return
+        f = self._fields(KEM, st)
+        if not self._ctl(
+            "ABR-RESET-SK-OPEN", f["valid"] == 1 and f["obs_error"] == 0, cell=cell, via=via, **f
+        ):
+            await self._zeroize_or_recover(KEM, f"{cell}/reset_sk")
+            return
+        post = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
         exp = [word_reset(MLKEM_SHARED_KEY + 4 * i) for i in range(KEM_K_WORDS)]
         bad = _first_diff(post, exp)
         self._ok(
@@ -982,6 +1008,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             post_sha=word_digest(post),
             pre_sha=word_digest(pre),
         )
+        await self._zeroize_or_recover(KEM, f"{cell}/reset_sk")
 
     def _ops(self) -> str:
         return ">".join(self.ops) or "none"
@@ -1208,7 +1235,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if resets:
             extra = ["CHK-ABR-RESET-VALID"]
             if self.plan.rearm["kem_keygen_decaps"] == "reset":
-                extra.append("CHK-ABR-RESET-SK")
+                extra += ["CTRL-ABR-RESET-SK-OPEN", "CHK-ABR-RESET-SK"]
             self.required_evidence = (*type(self).required_evidence, *extra)
 
         try:
