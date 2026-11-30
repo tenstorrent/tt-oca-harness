@@ -104,11 +104,21 @@ Checkers:
                    profile word of the staged disable vectors, which is not all
                    ones.
 
-``OBS-STM-LATER-SENSE``: after the leg-D strap-0 hold, with the match present and
-the strap at 1, the leaf waits ``_LATER_SENSE_MULT`` x ``T_sense`` more clocks with
-no further stimulus and logs whether ``sep_fuse_sense_done_o`` rises, and
-``secure_tm_o`` there. ``test_mode.adoc`` names a later fuse-sense completion as a
-sampling event and states no such completion while the match holds sensing off.
+  CHK-STM-LATER-SENSE
+                   after the leg-D strap-0 hold, with the match present and the
+                   strap at 1, the leaf waits ``_LATER_SENSE_MULT`` x ``T_sense``
+                   more clocks with no further stimulus, and
+                   ``sep_fuse_sense_done_o`` reads 0 on every sample of the wait
+                   (``security_disable.adoc:50-54``: while a SEC_DIS match holds,
+                   fuse sensing does not complete).
+                   Control: ``lcc_security_disable_probe_o`` reads 1 on every
+                   sample of the whole wait, so the match holds sensing off
+                   (``CTRL-STM-LATER-SENSE``); a lost match fails the leaf.
+
+``OBS-STM-LATER-SENSE`` logs the strap and ``secure_tm_o`` at the end of the same
+wait. ``test_mode.adoc`` names fuse-sense completion as the later sampling event,
+and no completion occurs while the match holds, so the event that samples the
+strap after the early capture is open.
 
 ``OBS-STM-CLEAR-NOCLK`` logs ``secure_tm_o`` after leg A when ``rst_ni`` falls with
 ``clk_i`` stopped (strap 1); a reset release and a sense with the strap at 1 follow
@@ -214,6 +224,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         "CHK-STM-LATE",
         "CHK-STM-SECDIS-FEAT",
         "CHK-STM-SENSE-CAPTURE",
+        "CHK-STM-LATER-SENSE",
     )
 
     # -- sampler -------------------------------------------------------------
@@ -546,29 +557,45 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         raise AssertionError(f"SEC_DIS match status did not settle (last code={code})")
 
     async def _later_sense(self, t_sense: int) -> None:
-        """OBS-STM-LATER-SENSE: a sense-done rise after the leg-D hold, or none."""
+        """CHK-STM-LATER-SENSE and OBS-STM-LATER-SENSE after the leg-D hold.
+
+        With the match present, ``sep_fuse_sense_done_o`` reads 0 on every sample of
+        ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:50-54``).
+        The control is that ``security_disable`` reads 1 on every sample of the
+        whole bound; otherwise no sense is held off and the check is vacuous.
+        """
         h0 = self._now()
         bound = _LATER_SENSE_MULT * t_sense
-        rise = None
-        while self._now() < h0 + bound:
-            await RisingEdge(cocotb.top.clk_i)
-            last = len(self.rec) - 1
-            if self.rec[last]["done"] == 1:
-                rise = last
-                break
+        await self._until(h0 + bound)
         end = len(self.rec) - 1
         secdis = self._window(h0, end, "secdis")
+        done = self._window(h0, end, "done")
+        ones = sum(1 for v in secdis if v == 1)
+        rise = next((h0 + i for i, v in enumerate(done) if v != 0), None)
+        line = (
+            f"leg=D strap={self.rec[end]['strap']} "
+            f"sense_rise={'none' if rise is None else f'start+{rise - h0}'} "
+            f"samples={len(done)} bound={bound} T_sense={t_sense} secdis_ones={ones}/{len(secdis)}"
+        )
+        assert len(secdis) >= bound and ones == len(secdis), (
+            f"CTRL-STM-LATER-SENSE FAIL: {line}: the match is not present on every sample "
+            "of the bound, so no fuse sense is held off"
+        )
+        self.logger.info("CTRL-STM-LATER-SENSE seen: match_present=1 %s", line)
+        assert rise is None, (
+            f"CHK-STM-LATER-SENSE FAIL: {line}: sep_fuse_sense_done_o read "
+            f"{self.rec[rise]['done']} with the SEC_DIS match present"
+        )
         self.logger.info(
-            "OBS-STM-LATER-SENSE: leg=D strap=%s sense_rise=%s waited=%d bound=%d T_sense=%d "
-            "secure_tm_o_at_end=%s secdis_ones=%d/%d",
+            "CHK-STM-LATER-SENSE PASS: %s sense_done=0 on every sample "
+            "security_disable.adoc:50-54(Fuse_Sensing_and_the_Shadow_Map)",
+            line,
+        )
+        self.logger.info(
+            "OBS-STM-LATER-SENSE: leg=D strap=%s secure_tm_o_at_end=%s samples=%d",
             self.rec[end]["strap"],
-            "none" if rise is None else f"start+{rise - h0}",
-            end - h0,
-            bound,
-            t_sense,
             self.rec[end]["stm"],
-            sum(1 for v in secdis if v == 1),
-            len(secdis),
+            len(done),
         )
 
     # -- scenario --------------------------------------------------------------

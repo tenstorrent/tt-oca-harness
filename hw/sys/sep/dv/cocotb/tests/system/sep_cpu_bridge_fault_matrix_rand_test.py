@@ -19,7 +19,8 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   spi 7); source 43 (vector bit 42) is the OR of the bits;
 * a write of 1 to the SPI host ``ALERT_TEST.fatal_fault`` raises the SPI host
   fatal alert, which latches the spi bit (``hw/sys/sep/doc/spi.adoc:100-103``).
-  The write is a legal register write and answers OKAY; the alert is one-shot,
+  No specification sentence states the response of that write, so it is
+  logged as ``INFO-RESP`` and not graded; the alert is one-shot,
   so a clear leaves the bit at 0. The bit sets after the alert handshake: the
   leaf waits up to ``SPI_ALERT_WIN`` clocks after the write response for the
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
@@ -106,8 +107,8 @@ Checkers:
                   before, and for the first 16 of them the clock and those
                   bits (the six bits with an unstated idle level are not
                   compared).
-  CHK-RESP        a hole write answers SLVERR; an SPI ALERT_TEST write
-                  answers OKAY.
+  CHK-RESP        a hole write answers SLVERR. The response of an SPI
+                  ALERT_TEST write is logged as ``INFO-RESP`` and not graded.
   CHK-LATCH       PERIPH_BUS_ERR_STATUS equals the faulted set.
   CHK-OR          vector bit 42 equals (status != 0).
   CHK-CLR-MATRIX  a clear bit clears only its own block (every status bit +
@@ -478,19 +479,19 @@ class _Cfg:
         """Hole writes the plan drives outside the race legs.
 
         Replays the latch model of the leaf from the draws alone: the latch leg
-        writes each block once; each restore faults every block of the block
+        writes each hole block once; each restore faults every block of the block
         order that the model holds clear, with the next refault op; a clear
         removes its bits; the re-trigger leg faults its two blocks with the next
-        ops. Every spi fault is a write. The partial-write legs set and clear
-        their own bits only.
+        ops. A spi fault is the ALERT_TEST write, not a hole write, and takes an
+        op too. The partial-write legs set and clear their own bits only.
         """
         ops = itertools.cycle(self.refault_ops)
         latched = set(BLOCKS)
-        n = len(BLOCKS)
+        n = len(TAPPED_BLOCKS)
 
         def fault(b: str) -> None:
             nonlocal n
-            n += next(ops) == "wr" or b == "spi"
+            n += next(ops) == "wr" and b != "spi"
             latched.add(b)
 
         def restore() -> None:
@@ -877,20 +878,19 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
     async def _fault(self, b: str, op: str) -> int:
         """One faulting access to ``b``; grades the response; updates the model.
 
-        The fault of spi is the ALERT_TEST write and ignores ``op``.
+        The fault of spi is the ALERT_TEST write; it ignores ``op`` and logs the
+        response as ``INFO-RESP`` without a grade.
         """
         if b in RAS_LATCH:
             self.ras.begin_rise(b)
         if b == "spi":
-            self.wr_faults += 1
             resp, _ = await self._acc(SepAxiOp.WRITE, SPI_ALERT_ADDR, SPI_ALERT_DATA)
-            line = (
-                f"block=spi op=alert_test addr=0x{SPI_ALERT_ADDR:08x} "
-                f"resp={RESP_NAME.get(resp, resp)} expect=OKAY"
+            self.logger.info(
+                "INFO-RESP seed=%d block=spi op=alert_test addr=0x%08x resp=%s",
+                self.c.seed,
+                SPI_ALERT_ADDR,
+                RESP_NAME.get(resp, resp),
             )
-            if resp != RESP_OKAY:
-                self._fail("CHK-RESP", line)
-            self._pass("CHK-RESP", line)
             await self._spi_alert_wait(bool(self.latched & BIT[b]))
             self.latched |= BIT[b]
             return resp
