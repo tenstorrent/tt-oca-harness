@@ -271,7 +271,8 @@ asyncrst_assert_sequence \
     -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
 
 # AVS_APB_CLK_RESET_N => PRIMARY: AVS_APB is the prim_sync_reset tail of primary_periph,
-# so it co-asserts with primary (cannot assert without it).
+# itself an asynchronously asserting tail of rst_primary_no, so it asserts only when
+# rst_primary_no does, and that also asserts rst_primary_smc_clk_no.
 asyncrst_assert_sequence \
     -from_reset {AVS_APB_CLK_RESET_N} \
-    -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_PERIPH_CLK}
+    -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_PERIPH_CLK}
