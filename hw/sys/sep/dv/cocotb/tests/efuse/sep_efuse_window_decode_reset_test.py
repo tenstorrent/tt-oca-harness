@@ -768,8 +768,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         """Draw the shadow words of step 21: (word i, staged i, word j, staged j).
 
         Candidates hold a staged value that is not 0, not all ones and not the error
-        data, in a field that is not a secret, a digest, ``LC_STATE`` or a shadow
-        register with writable bits, and are not the last word (step 13 control read).
+        data, in a field that is not a secret, a digest, ``LC_STATE`` or an
+        alias-target register, and are not the last word (step 13 control read).
         Word j, read after sense done, is a candidate whose staged value differs from
         that of word i, so a response left from the cut read of word i fails.
         """
