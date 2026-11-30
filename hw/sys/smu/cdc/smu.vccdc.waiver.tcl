@@ -114,7 +114,7 @@ waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_sep_dbg} \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_sep_spi_miso} \
-    -comment {SEP SPI-host MISO readback: external slave launches pad2core_i data from the SEP-generated SCK (SPICLK/SPICLK_OUT_GPIO derive from the controller's own SMUCLK bit timing); the SMUCLK shift-register capture is source-synchronous and closed by IO timing, not an async crossing. Flat-only (SEP block sees the SEPCLK-timed rsp port).} \
+    -comment {SEP SPI-host MISO readback: external slave launches pad2core_i data from the SEP-generated SCK (SPICLK/SPICLK_OUT_GPIO derive from the controller's own SMUCLK bit timing); the SMUCLK shift-register capture is source-synchronous to the controller's own clock, not an async crossing. Its round-trip timing is an IO-timing requirement the SMU constraints do not apply (SPI stays untimed at SMU and the pads fall back to ck_feedthru). Flat-only (SEP block sees the SEPCLK-timed rsp port).} \
     -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}pad2core_i*") AND (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_io/u_sep_ot_spi_wrap/*") AND ((SrcClockInfoList:SrcClockInfo:ClockName =~ "SPICLK*") OR (SrcClockInfoList:SrcClockInfo:ClockName == "ck_feedthru"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
