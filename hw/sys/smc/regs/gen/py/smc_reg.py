@@ -16791,16 +16791,19 @@ class TELEMETRY_RECEIVER_TELEMETRY_COUNTER_reg_u(Union):
 SYSTEM_TIMER_OCTS_TIMER_START_REG_DEFAULT = 0x00000000
 SYSTEM_TIMER_OCTS_TIMER_START_REG_FIELD_ACCESS = (
     ('START', 'rw', '', '', True),
+    ('RESYNC', 'rw', '', '', True),
 )
 
 SYSTEM_TIMER_OCTS_TIMER_START_REG_WIDTH = 32
 SYSTEM_TIMER_OCTS_TIMER_START_REG_FIELDS = (
     ('START', 0, 0, 'rw', 'r', '', '', True, True, 0),
+    ('RESYNC', 1, 1, 'rw', 'r', '', '', True, True, 0),
 )
 
 class SYSTEM_TIMER_OCTS_TIMER_START_reg_t(Structure):
     _fields_ = [
         ('start', c_uint8, 1),
+        ('resync', c_uint8, 1),
     ]
 
 SYSTEM_TIMER_OCTS_TIMER_START_REG_DEFAULT = 0x00000000
@@ -16872,19 +16875,23 @@ SYSTEM_TIMER_OCTS_STATUS_REG_DEFAULT = 0x00000000
 SYSTEM_TIMER_OCTS_STATUS_REG_FIELD_ACCESS = (
     ('MODE', 'r', '', '', False),
     ('RUNNING', 'r', '', '', False),
+    ('SYNCED', 'r', '', '', False),
 )
 
 SYSTEM_TIMER_OCTS_STATUS_REG_WIDTH = 32
 SYSTEM_TIMER_OCTS_STATUS_REG_FIELDS = (
     ('MODE', 0, 0, 'r', 'w', '', '', False, True, 0),
     ('RUNNING', 4, 4, 'r', 'w', '', '', False, True, 0),
+    ('SYNCED', 8, 8, 'r', 'w', '', '', False, True, 0),
 )
 
 class SYSTEM_TIMER_OCTS_STATUS_reg_t(Structure):
     _fields_ = [
-        ('mode', c_uint8, 1),
-        ('rsvd_0', c_uint8, 3),
-        ('running', c_uint8, 1),
+        ('mode', c_uint16, 1),
+        ('rsvd_0', c_uint16, 3),
+        ('running', c_uint16, 1),
+        ('rsvd_1', c_uint16, 3),
+        ('synced', c_uint16, 1),
     ]
 
 SYSTEM_TIMER_OCTS_STATUS_REG_DEFAULT = 0x00000000

@@ -174,8 +174,8 @@ module smc_peripherals #(
                                                           // count.
   output logic        system_timer_octs_credits_left_debug_o,  // High while system timer
                                                                // credits remain.
-  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulse FSM
-                                                              // state.
+  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulses:
+                                                              // [1] credit, [0] sync load.
 
   output smc_pkg::smc_axil_32_32_req_t  fuse_bank_ctrl_req_o,  // Request to the vendor eFuse
                                                                // shim CSRs.

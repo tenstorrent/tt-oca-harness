@@ -313,6 +313,10 @@ module system_timer_octs_reg (
                 logic next;
                 logic load_next;
             } START;
+            struct {
+                logic next;
+                logic load_next;
+            } RESYNC;
         } TIMER_START;
         struct {
             struct {
@@ -354,6 +358,9 @@ module system_timer_octs_reg (
             struct {
                 logic value;
             } START;
+            struct {
+                logic value;
+            } RESYNC;
         } TIMER_START;
         struct {
             struct {
@@ -410,6 +417,32 @@ module system_timer_octs_reg (
         end
     end
     assign hwif_out.TIMER_START.START.value = field_storage.TIMER_START.START.value;
+    // Field: system_timer_octs.TIMER_START.RESYNC
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.TIMER_START.RESYNC.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.TIMER_START && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.TIMER_START.RESYNC.value & ~decoded_wr_biten[1:1]) | (decoded_wr_data[1:1] & decoded_wr_biten[1:1]);
+            load_next_c = '1;
+        end else begin // singlepulse clears back to 0
+            next_c = '0;
+            load_next_c = '1;
+        end
+        field_combo.TIMER_START.RESYNC.next = next_c;
+        field_combo.TIMER_START.RESYNC.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.TIMER_START.RESYNC.value <= 1'h0;
+        end else begin
+            if(field_combo.TIMER_START.RESYNC.load_next) begin
+                field_storage.TIMER_START.RESYNC.value <= field_combo.TIMER_START.RESYNC.next;
+            end
+        end
+    end
+    assign hwif_out.TIMER_START.RESYNC.value = field_storage.TIMER_START.RESYNC.value;
     // Field: system_timer_octs.CTRL.CREDIT_VAL
     always_comb begin
         automatic logic [7:0] next_c;
@@ -525,6 +558,7 @@ module system_timer_octs_reg (
         end
     end
     assign hwif_out.TIMER_PRESET_HI.PRESET_HI.value = field_storage.TIMER_PRESET_HI.PRESET_HI.value;
+    assign hwif_out.TIMER_PRESET_HI.PRESET_HI.swmod = decoded_reg_strb.TIMER_PRESET_HI && decoded_req_is_wr && |(decoded_wr_biten[31:0]);
     // External register: system_timer_octs.CREDIT_EXPIRED
     assign hwif_out.CREDIT_EXPIRED.req = decoded_reg_strb.CREDIT_EXPIRED;
     assign hwif_out.CREDIT_EXPIRED.req_is_wr = decoded_req_is_wr;
@@ -602,6 +636,7 @@ module system_timer_octs_reg (
         readback_data_var = '0;
         if(rd_mux_addr == 6'h0) begin
             readback_data_var[0] = field_storage.TIMER_START.START.value;
+            readback_data_var[1] = field_storage.TIMER_START.RESYNC.value;
         end
         if(rd_mux_addr == 6'h4) begin
             readback_data_var[7:0] = field_storage.CTRL.CREDIT_VAL.value;
@@ -611,6 +646,7 @@ module system_timer_octs_reg (
         if(rd_mux_addr == 6'h8) begin
             readback_data_var[0] = hwif_in.STATUS.MODE.next;
             readback_data_var[4] = hwif_in.STATUS.RUNNING.next;
+            readback_data_var[8] = hwif_in.STATUS.SYNCED.next;
         end
         if(rd_mux_addr == 6'hc) begin
             readback_data_var[31:0] = field_storage.TIMER_PRESET_LO.PRESET_LO.value;

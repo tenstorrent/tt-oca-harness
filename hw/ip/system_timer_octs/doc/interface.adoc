@@ -26,13 +26,17 @@ types, with 32-bit address and data, are defined in `system_timer_octs_pkg`.
 
 When operating in PRIMARY mode, the timer generates synchronization
 pulses: `timer_sync_load_o` is asserted for `CTRL.PULSE_WIDTH` cycles when
-the START register is written, and `timer_cnt_credit_o` is asserted for
-`CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles. Any
+the START register is written and when the running count reaches the
+preset, and `timer_cnt_credit_o` is asserted for
+`CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles. The two outputs
+can be high together. Any
 synchronization input signals are ignored in PRIMARY mode. In contrast,
 SECONDARY mode relies on input from the PRIMARY: `timer_sync_load_i`
-directs the timer to initialize using a preset value, and
+directs the timer to initialize using a preset value while `STATUS.SYNCED`
+is clear, and
 `timer_cnt_credit_i` delivers credit pulses that allow continuous
 synchronization. In this mode, the outputs remain inactive.
+<<octs-counting>> and <<octs-resync>> describe the conditions.
 
 === Timer Count
 

@@ -40,7 +40,7 @@ module system_timer_octs
                                                             // and rising-edge detected.
                                                             // Loads the count from the preset and
                                                             // starts the timer. Ignored in PRIMARY
-                                                            // mode.
+                                                            // mode and while STATUS.SYNCED is set.
   input  logic                         timer_cnt_credit_i,  // Inbound credit pulse.
                                                             // Active high, synchronized into clk_i
                                                             // and rising-edge detected.
@@ -50,9 +50,9 @@ module system_timer_octs
   output logic                         timer_sync_load_o,   // Outbound sync-load pulse.
                                                             // Active high. The PRIMARY timer pulses
                                                             // it for CTRL.PULSE_WIDTH cycles on a
-                                                            // write to START for system-wide
-                                                            // initialization. Held low
-                                                            // in SECONDARY mode.
+                                                            // write to START and when its count
+                                                            // reaches the preset. Held low in
+                                                            // SECONDARY mode.
   output logic                         timer_cnt_credit_o,  // Outbound credit pulse.
                                                             // Active high. The PRIMARY timer pulses
                                                             // it every CTRL.CREDIT_VAL cycles, for
@@ -71,11 +71,12 @@ module system_timer_octs
                                                             // the timer.
 
   output logic [8:0]                   cur_credits_debug_o, // SECONDARY steps consumed since the
-                                                            // last credit or sync pulse.
+                                                            // last accepted credit or sync pulse.
   output logic                         credits_left_debug_o, // High while cur_credits_debug_o is
                                                              // below CTRL.CREDIT_VAL.
-  output logic [1:0]                   pulse_state_debug_o   // Outbound pulse FSM state: 00 idle,
-                                                             // 01 sync load, 10 credit.
+  output logic [1:0]                   pulse_state_debug_o   // Outbound pulse generators: bit 0
+                                                             // is high during a sync-load pulse,
+                                                             // bit 1 during a credit pulse.
 );
 
   /////////////////////////
@@ -88,12 +89,15 @@ module system_timer_octs
 
   // Register interface signals
   logic        start;
+  logic        resync;
   logic [7:0]  credit_val;
   logic [7:0]  step;
   logic [31:0] preset_lo;
   logic [31:0] preset_hi;
+  logic        preset_commit;
   logic        mode;
   logic        running;
+  logic        synced;
   logic [31:0] count_lo;
   logic [31:0] count_hi;
   logic [7:0]  pulse_width;
@@ -113,13 +117,16 @@ module system_timer_octs
 
     // Register interface
     .reg_start_i          (start),
+    .reg_resync_i         (resync),
     .reg_credit_val_i     (credit_val),
     .reg_preset_lo_i      (preset_lo),
     .reg_preset_hi_i      (preset_hi),
+    .reg_preset_commit_i  (preset_commit),
     .reg_pulse_width_i    (pulse_width),
 
     .reg_mode_o           (mode),
     .reg_running_o        (running),
+    .reg_synced_o         (synced),
     .reg_count_lo_o       (count_lo),
     .reg_count_hi_o       (count_hi),
 
@@ -174,6 +181,7 @@ module system_timer_octs
   //////////
 
   assign start                = hwif_out.TIMER_START.START.value;
+  assign resync               = hwif_out.TIMER_START.RESYNC.value;
   assign credit_val           = hwif_out.CTRL.CREDIT_VAL.value;
   assign pulse_width          = hwif_out.CTRL.PULSE_WIDTH.value;
   assign step                 = hwif_out.CTRL.STEP.value;
@@ -181,8 +189,18 @@ module system_timer_octs
   assign preset_hi            = hwif_out.TIMER_PRESET_HI.PRESET_HI.value;
   assign timer_gpio_enable_o  = hwif_out.TIMER_GPIO_ENABLE.GPIO_ENABLE.value;
 
+  // swmod pulses in the write cycle, one cycle before the register holds the new value.
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (~rst_ni) begin
+      preset_commit <= 1'b0;
+    end else begin
+      preset_commit <= hwif_out.TIMER_PRESET_HI.PRESET_HI.swmod;
+    end
+  end
+
   assign hwif_in.STATUS.MODE.next             = mode;
   assign hwif_in.STATUS.RUNNING.next          = running;
+  assign hwif_in.STATUS.SYNCED.next           = synced;
   assign hwif_in.TIMER_COUNT_LO.COUNT_LO.next = count_lo;
   assign hwif_in.TIMER_COUNT_HI.COUNT_HI.next = count_hi;
 

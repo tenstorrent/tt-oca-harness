@@ -162,8 +162,9 @@ module smc_base #(
   input  logic         system_timer_octs_credits_left_debug_i,  // OCTS credits-left status from the
                                                                 // system timer, placed on the debug
                                                                 // bus.
-  input  logic [1:0]   system_timer_octs_pulse_state_debug_i,  // OCTS outbound pulse FSM state,
-                                                               // placed on the debug bus.
+  input  logic [1:0]   system_timer_octs_pulse_state_debug_i,  // OCTS outbound pulses, [1] credit
+                                                               // and [0] sync load, placed on the
+                                                               // debug bus.
   input  logic [2:0]   cpu_mem_zero_state_debug_i,  // CPU scratch RAM zero-fill FSM state,
                                                     // placed on the debug bus.
 
@@ -437,7 +438,7 @@ module smc_base #(
   assign debug_bus[16*9-1:16*8]       = `OCAH_DEBUG_AXIL_LANE(axil_log_engine_req_i,
                                                               axil_log_engine_resp_o);
 
-  // [9] dma_backend_busy  [8] dma_frontend_busy  [7:6] octs pulse state
+  // [9] dma_backend_busy  [8] dma_frontend_busy  [7] octs credit pulse  [6] octs sync-load pulse
   // [5:3] cpu scratch RAM zero-fill state  [2:0] zeroer state
   assign debug_bus[16*10-1:16*9]      = {6'h0, dma_backend_busy, dma_frontend_busy,
                                           system_timer_octs_pulse_state_debug_i,

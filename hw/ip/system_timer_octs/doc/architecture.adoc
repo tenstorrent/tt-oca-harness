@@ -11,25 +11,33 @@ sync-load and credit pulses cross into `clk_i` through a flop and a `prim_edge_d
 which synchronizes them with two flops and turns each rising edge into a one-cycle pulse;
 an AND gate with `is_primary_i` on its inverted input masks each pulse in PRIMARY mode.
 The enable flop is sticky: an OR gate holds it set once a PRIMARY-mode
-`TIMER_START.START` or a sync-load pulse has set it. In SECONDARY mode, the
-sync-load pulse loads the preset, a credit pulse moves the count to the
-expected count plus CREDIT_VAL, and between pulses
-the count advances by `CTRL.STEP`, which drives the core's `timer_cnt_step_i`, while
-credits are left. The credit tracking block holds the `cur_credits` accumulator, which
-adds STEP each cycle while it is below CREDIT_VAL (`credits_left`); the expected count,
-which `u_adder_expected_credit` advances by CREDIT_VAL on each credit pulse; and the
-`credit_expired_o` counter of cycles spent without credits. Both inbound pulses reset
-`cur_credits` and `credit_expired_o`. In PRIMARY mode, the count advances by one, and the
-credit counter and pulse state machine drive the outbound pulses. The wrapper keeps the
-longest credit-starved run reported by the core in a flop that loads the larger of its
-own value and `credit_expired_o`, and reads it back as `CREDIT_EXPIRED`; a write to
-`CREDIT_EXPIRED` clears both. In the
-SMC, the timer pulses use GPIO pads 55 and 56, which drive them on the primary chiplet and
-sample them on a secondary one.
+`TIMER_START.START` or a sync-load pulse has set it.
+
+In SECONDARY mode, the sync and credit tracking block first decides which inbound pulses
+the timer acts on. Its `SYNCED` flop, which `STATUS.SYNCED` reads, drops sync-load pulses
+once the timer has loaded. Its load guard drops credit pulses from a load until the
+sync-load input falls. A dropped pulse changes nothing. A sync-load pulse loads the
+preset, a credit pulse moves the count to the expected count plus CREDIT_VAL, and between
+pulses the count advances by `CTRL.STEP`, which drives the core's `timer_cnt_step_i`,
+while credits are left. The block also holds the `cur_credits` accumulator, which adds
+STEP each cycle while it is below CREDIT_VAL (`credits_left`); the expected count, which
+`u_adder_expected_credit` advances by CREDIT_VAL on each credit pulse; and the
+`credit_expired_o` counter of cycles spent without credits. Both pulses reset
+`cur_credits` and `credit_expired_o`.
+
+In PRIMARY mode, the count advances by one. The credit counter triggers the credit pulse
+generator, and `TIMER_START.START` or the count reaching the preset triggers the sync-load
+pulse generator.
+
+The wrapper keeps the longest credit-starved run reported by the core in a flop that loads
+the larger of its own value and `credit_expired_o`, and reads it back as
+`CREDIT_EXPIRED`; a write to `CREDIT_EXPIRED` clears both. In the SMC, the timer pulses
+use GPIO pads 55 and 56, which drive them on the primary chiplet and sample them on a
+secondary one.
 
 [[system-timer-octs-diagram]]
 .System Timer OCTS primary/secondary synchronization and credit CDC
-image::system-timer-octs.svg[alt="System Timer OCTS with synchronized sync-load and credit inputs masked in primary mode, secondary credit tracking, the sticky enable flop and 64-bit count, primary credit counter and pulse state machine, the CREDIT_EXPIRED maximum-hold flop, and the AXI-Lite register block",width=100%,pdfwidth=100%]
+image::system-timer-octs.svg[alt="System Timer OCTS with synchronized sync-load and credit inputs masked in primary mode, secondary sync and credit tracking, the sticky enable flop and 64-bit count, primary credit counter and the sync-load and credit pulse generators, the CREDIT_EXPIRED maximum-hold flop, and the AXI-Lite register block",width=100%,pdfwidth=100%]
 
 ifdef::backend-html5[]
 ++++
@@ -51,8 +59,22 @@ A write of 1 to `TIMER_START.START` starts the primary and loads
 cycle. It ignores synchronization inputs and generates load and credit
 pulses for the secondaries.
 
-A secondary loads its own preset when it detects a rising edge on
-`timer_sync_load_i`. On each credit edge, it advances its expected count by
+The primary generates a load pulse on START, and again whenever its running
+count reaches the preset. The pulse rises in the cycle the count equals the
+preset; the count is not reloaded and the credit interval is not restarted.
+The comparison uses a copy of the preset taken on each write to
+`TIMER_PRESET_HI`, so the primary never matches a half-written preset. Write
+`TIMER_PRESET_LO` first. A preset that the count has already passed
+generates no pulse.
+
+A secondary loads its own preset on a rising edge of `timer_sync_load_i`,
+and the load sets `STATUS.SYNCED`. While `STATUS.SYNCED` is set, the
+secondary ignores load edges. Reset and a write of 1 to
+`TIMER_START.RESYNC` clear it. After RESYNC, the timer keeps counting and
+following credit edges until the next load edge. An edge the secondary
+ignores changes nothing in the timer.
+
+On each credit edge, a secondary advances its expected count by
 `CTRL.CREDIT_VAL` and replaces its actual count with that expected value.
 Between edges, it increments by `CTRL.STEP` while credits remain. This
 replacement is a correction, not just a diagnostic comparison: a secondary
@@ -64,16 +86,45 @@ count can move backward if its previous increments overshot the boundary.
 |===
 |Role |Behavior
 |Primary |An 8-bit interval counter generates a credit event every
-`CREDIT_VAL` cycles while enabled. START clears this interval counter.
+`CREDIT_VAL` cycles while enabled. START clears this interval counter; a
+preset match does not.
 |Secondary |A 9-bit consumed-credit counter starts at zero on load or
-credit edges. While it is less than `CREDIT_VAL`, both it and the timer
-advance by `STEP`. Counting pauses once the credit limit is reached.
+credit edges. While it is less than `CREDIT_VAL`, both it and the
+timer advance by `STEP`. Counting pauses once the credit limit is reached.
 |===
 
 Choose a nonzero secondary `STEP` appropriate to the clock ratio.
 The limit is checked before adding the step, so the last increment can
 cross it. A lost credit pulse also leaves the expected count behind the
 primary; receiving a later credit does not recover the missing interval.
+To recover, synchronize the secondary again as <<octs-resync>> describes.
+
+[[octs-resync]]
+=== Synchronizing to a Running Primary
+
+A secondary with `STATUS.SYNCED` clear, after reset or RESYNC, can join a
+primary that is already running. Software writes the same future count into
+the preset of both timers. When the primary's count reaches it, the primary
+generates a load pulse and the secondary loads that count. The primary keeps
+counting undisturbed, and secondaries with `STATUS.SYNCED` set ignore the
+pulse.
+
+The preset must lie on a credit boundary, a count at which the primary
+raises a credit pulse. Only START restarts the credit interval, so the
+boundaries are the START preset plus a multiple of `CREDIT_VAL`. On a
+boundary, the load and credit pulses rise in the same cycle, and the
+secondary starts its first credit interval in step with the primary. Off a
+boundary, the first credit pulse after the load comes early, and the
+secondary stays ahead of the primary by the distance from the preceding
+boundary to the preset.
+
+The credit pulse that rises with the load belongs to the interval before the
+load, so the secondary must not apply it. The secondary ignores credit edges
+from the load edge until `timer_sync_load_i` falls. This requires the two
+pulses to reach the secondary less than one pulse width apart.
+
+A credit edge before a secondary's first load leaves its count and expected
+count at zero.
 
 ifdef::backend-html5[]
 ++++
@@ -91,21 +142,24 @@ endif::backend-html5[]
 [[octs-pulses]]
 === Pulse Generation and Clock Crossing
 
-[[octs-pulse-states-table]]
-.OCTS pulse states
+[[octs-pulse-generators-table]]
+.OCTS pulse generators
 [cols="1,3",options="header"]
 |===
-|State |Behavior
-|`PULSE_IDLE` |Accept START, or a credit event while enabled. START has priority.
-|`PULSE_SYNC_LOAD` |Assert the primary load output for the configured width.
-|`PULSE_CREDIT` |Assert the primary credit output for the configured width.
+|Output |Trigger
+|`timer_sync_load_o` |START, or the running count reaching the preset.
+<<octs-counting>> describes the comparison.
+|`timer_cnt_credit_o` |The interval counter reaching `CREDIT_VAL` - 1 while
+enabled.
 |===
 
-`CTRL.PULSE_WIDTH` sets the high duration in primary clock cycles; zero
-is treated as one. `CREDIT_VAL` must exceed this effective width. The FSM
-accepts triggers only while idle and does not queue them. In particular,
-START can reload the primary count while an active pulse prevents a new
-load pulse; use a coordinated reset and setup sequence for restarting.
+`CTRL.PULSE_WIDTH` sets the high duration of both outputs in primary clock
+cycles; zero is treated as one. `CREDIT_VAL` must exceed this effective
+width. The two generators are independent, so a load pulse on a credit
+boundary is high together with a credit pulse. Each generator drops, rather
+than queues, a trigger that arrives while its own pulse is high. A START
+written during a load pulse therefore reloads the primary count without a
+second load pulse.
 
 Each synchronization input passes through an input flop, a two-flop
 synchronizer and an edge detector in the receiving clock domain. Pulses
@@ -122,6 +176,10 @@ when the internal enable is set and the count is nonzero. It can therefore
 remain set while a secondary is paused for lack of credit, or remain clear
 immediately after loading a zero preset. It is not a synchronization check.
 
+On a secondary, `STATUS.SYNCED` is set from its load until reset or RESYNC.
+It reports that the secondary has loaded a preset, not that every credit
+pulse since then arrived. It reads 0 on a primary.
+
 The secondary core counts cycles spent without credit. Load and credit
 edges clear this interval counter. The register wrapper retains the largest
 observed value in `CREDIT_EXPIRED`; writing any value clears the saved
@@ -131,7 +189,10 @@ maximum. In a primary configured from reset, it stays zero.
 
 Use this value to detect waiting for credit, with thresholds derived from
 the clock ratio and pulse interval. It does not directly measure timestamp
-error or prove that all credit pulses arrived.
+error or prove that all credit pulses arrived. On a secondary, the interval
+counter runs from reset, before the timer has loaded, so the saved maximum
+is meaningless until `STATUS.SYNCED` is set. Write `CREDIT_EXPIRED` after
+the secondary synchronizes to start a clean observation window.
 
 ifdef::backend-html5[]
 ++++
@@ -142,10 +203,14 @@ endif::backend-html5[]
 [[octs-reset]]
 === Reset
 
-`rst_ni` asynchronously clears the counter, enable, pulse state and
-registers. Reset release must meet the integration's timing requirements;
-this block does not synchronize reset deassertion internally.
+`rst_ni` asynchronously clears the counter, enable, `SYNCED` flop, preset
+copy, pulse generators and registers. Reset release must meet
+the integration's timing requirements; this block does not synchronize
+reset deassertion internally.
 
 Enable is sticky after a PRIMARY-mode START or a received load edge. There is no stop CSR;
-writing START=0 does not stop counting. Configure role and timing before
-starting, and use system reset when a coordinated reconfiguration is needed.
+writing START=0 does not stop counting. Write START once after reset: a
+later START moves the primary's count and credit interval, and secondaries
+with `STATUS.SYNCED` set ignore its load pulse. Configure role and timing
+before starting, and use system reset when a coordinated reconfiguration is
+needed.

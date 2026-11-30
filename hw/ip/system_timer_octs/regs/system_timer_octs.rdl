@@ -19,10 +19,19 @@ addrmap system_timer_octs {
             sw = rw;
             hw = r;
             singlepulse;
-            desc = "Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
+            desc = "Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+                    Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
                     In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
                     Ensure both primary and secondary are out of reset.";
         } START[0:0] = 0x0;
+
+        field {
+            sw = rw;
+            hw = r;
+            singlepulse;
+            desc = "In SECONDARY mode, a write of 1 clears STATUS.SYNCED so that the next sync-load pulse loads the preset again. Until that pulse, the timer keeps counting and following credit pulses.
+                    In PRIMARY mode, the write has no effect.";
+        } RESYNC[1:1] = 0x0;
     };
 
     reg CTRL {
@@ -31,7 +40,9 @@ addrmap system_timer_octs {
         field {
             sw = rw;
             hw = r;
-            desc = "Credit value factor. WARNING: This value must be greater than PULSE_WIDTH";
+            desc = "Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
+                    Program the same value on every timer. To synchronize a secondary to a running primary, use a preset equal to the primary's START preset plus a multiple of this value.
+                    WARNING: This value must be greater than PULSE_WIDTH";
         } CREDIT_VAL[7:0] = 0xA;
 
         field {
@@ -61,6 +72,13 @@ addrmap system_timer_octs {
             hw = w;
             desc = "Timer is enabled and its count is nonzero.";
         } RUNNING[4:4] = 0x0;
+
+        field {
+            sw = r;
+            hw = w;
+            desc = "In SECONDARY mode, 1 once a sync-load pulse has loaded the preset. While it is 1, further sync-load pulses are ignored. Reset and TIMER_START.RESYNC clear it.
+                    In PRIMARY mode, this field is always 0.";
+        } SYNCED[8:8] = 0x0;
     };
 
     reg TIMER_PRESET_LO {
@@ -71,7 +89,7 @@ addrmap system_timer_octs {
         field {
             sw = rw;
             hw = r;
-            desc = "Lower 32 bits of preset value";
+            desc = "Lower 32 bits of preset value. Write this half first; see TIMER_PRESET_HI.";
         } PRESET_LO[31:0] = 0x0;
     };
 
@@ -81,7 +99,9 @@ addrmap system_timer_octs {
         field {
             sw = rw;
             hw = r;
-            desc = "Upper 32 bits of preset value";
+            swmod;
+            desc = "Upper 32 bits of preset value. TIMER_START and a secondary's sync-load pulse load both halves as they read at that moment.
+                    In PRIMARY mode, the running timer also pulses the sync-load output when its count reaches the preset. It compares against a copy of both halves taken on each write to this register, so write TIMER_PRESET_LO first.";
         } PRESET_HI[31:0] = 0x0;
     };
 
@@ -113,7 +133,9 @@ addrmap system_timer_octs {
             hw = w;
             desc = "Maximum number of clock cycles since a count credit expired (SECONDARY only). To reset the value of this register, write anything to it.
                     If this number is very high (exact value depends on clock speed and credit value), this indicates that the secondary has not received a count credit pulse in a while, and is likely not syncing properly with the primary.
-                    This register can also be used to determine the clock skew between the primary and secondary.
+                    A secondary that missed a credit pulse stays behind the primary until it is synchronized again with TIMER_START.RESYNC and a new preset.
+                    A secondary clock faster than the primary's also raises this value.
+                    The value is meaningless before STATUS.SYNCED is set; write this register after the secondary synchronizes.
                     If PRIMARY, this field is always 0.";
         } MAX_CYCLES_EXPIRED[31:0] = 0x0;
     };

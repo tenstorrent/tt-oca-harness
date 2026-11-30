@@ -2255,16 +2255,17 @@ CLA.
 . Program compatible `CTRL` values. Keep `CREDIT_VAL > max(PULSE_WIDTH, 1)`
   and use a nonzero secondary `STEP`. Choose pulse widths for the receiving
   clock domains, not just the primary clock.
-. Write both halves of each timer's preset before any load event. For a common
-  initial count, use the same preset on all timers. There is no high-word
-  commit operation; a load event samples the assembled preset.
+. Write both halves of each timer's preset before any load event, low half
+  first. For a common initial count, use the same preset on all timers. START
+  and a load pulse use the preset as it reads at that moment.
 . Enable the GPIO LSIO path with `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1` where
   used, and establish the required pad ownership and direction.
-. Write `TIMER_START.START = 1` on the primary only. Its load pulse starts
-  the secondaries after propagation and synchronization delay. A secondary
-  ignores the write.
-. Check mode and count progress with a bounded wait. Inspect `CREDIT_EXPIRED`
-  and the synchronization paths; RUNNING alone does not establish alignment.
+. Write `TIMER_START.START = 1` on the primary only, once after reset. Its
+  load pulse starts the secondaries after propagation and synchronization
+  delay. A secondary ignores the write.
+. Check mode, `STATUS.SYNCED` on each secondary and count progress with a
+  bounded wait. Inspect `CREDIT_EXPIRED` and the synchronization paths;
+  RUNNING alone does not establish alignment.
 
 For example, `CTRL = 0x0001020A` selects STEP=1, PULSE_WIDTH=2 and
 CREDIT_VAL=10. These reset settings are an example, not a timing guarantee
@@ -2338,13 +2339,47 @@ a universal good/warning/error scale would be misleading.
 
 If waiting exceeds the expected interval, check primary operation, pulse
 routing, GPIO ownership and capture width. Clearing the diagnostic does not
-resynchronize the timer. A missed pulse or incompatible presets requires
-coordinated recovery.
+resynchronize the timer. A secondary that missed a credit pulse stays behind
+the primary until <<smc-octs-resync>> synchronizes it again.
 
-Do not treat START as stop/resume. For role, preset or timing changes that
-must preserve a common epoch, coordinate all consumers, reset the timers,
-then repeat <<smc-octs-setup>>. An uncoordinated live change can disrupt pulse
-capture or move secondary timestamps backward.
+Do not treat START as stop/resume, and do not write it to a primary that is
+already running: it moves the primary's count and credit interval, and
+secondaries with `STATUS.SYNCED` set ignore its load pulse. For role or
+timing changes that must preserve a common epoch, coordinate all consumers,
+reset the timers, then repeat <<smc-octs-setup>>. An uncoordinated live change
+can disrupt pulse capture or move secondary timestamps backward.
+
+[[smc-octs-resync]]
+===== Synchronize a Secondary to a Running Primary
+
+A secondary that has been reset reads `STATUS.SYNCED = 0` and holds its count
+at zero. It can join a running primary without a START: both timers get the
+same future count as their preset, and the primary sends a load pulse when
+its count reaches it. The primary and the secondaries that are already
+synchronized are not disturbed.
+
+. On a reset secondary, program `CTRL` to match the primary and set
+  `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1`; reset cleared both. Enable the pads
+  well before the chosen count, because a pad enabled while a pulse is high
+  sees a false edge.
+. On a secondary that is still running, for example one that missed a credit
+  pulse, write `TIMER_START.RESYNC = 1` instead. `STATUS.SYNCED` reads 0, and
+  the timer keeps counting until the load.
+. Read the primary's count and choose a preset ahead of it. The preset must
+  equal the primary's START preset plus a multiple of `CREDIT_VAL`. Leave
+  enough margin for the remaining register writes to finish before the
+  primary reaches it.
+. Write the preset to the secondary, then to the primary. On each timer,
+  write `TIMER_PRESET_LO` before `TIMER_PRESET_HI`. The primary starts
+  comparing against the new preset on the `TIMER_PRESET_HI` write.
+. Wait for `STATUS.SYNCED = 1` on the secondary, with a bounded wait. If it
+  stays 0, the primary had already passed the preset; choose a later one and
+  repeat the previous step.
+. Write `CREDIT_EXPIRED` on the secondary to start a new observation window.
+
+Write both halves of the primary's preset, low half first, every time. A low
+half written alone, or the halves written in the other order, leaves the
+primary comparing against a different count than intended.
 
 [[smc-telemetry-receiver]]
 ==== Telemetry Receiver
