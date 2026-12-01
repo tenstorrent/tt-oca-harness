@@ -8,43 +8,43 @@
     "run_dir": "vcs/smu/runs/combined"
   },
   "coverage": {
-    "comparison_key": "COVCMP-ed969ffca760400f",
+    "comparison_key": "COVCMP-719bcdcf3a2e44fd",
     "details_available": true,
     "effective_metrics": {
-      "assertion": 88.29,
-      "branch": 83.43,
-      "condition": 82.66,
-      "functional": 95.98,
-      "line": 95.94,
-      "toggle": 97.7,
-      "user": 91.0628
+      "assertion": 92.09,
+      "branch": 88.37,
+      "condition": 82.71,
+      "functional": 89.55,
+      "line": 93.15,
+      "toggle": 94.52,
+      "user": 92.1569
     },
     "holes_summary": {
       "accepted": 0,
       "by_category": {
-        "user": 37
+        "user": 16
       },
       "by_disposition": {
-        "cover": 37
+        "cover": 16
       },
       "by_metric": {
-        "user": 37
+        "user": 16
       },
       "by_status": {
-        "open": 37
+        "open": 16
       },
       "details_available": true,
       "hole_group_count": 0,
-      "native_point_count": 37,
+      "native_point_count": 16,
       "observations_complete": false,
-      "open": 37,
-      "unclassified": 37
+      "open": 16,
+      "unclassified": 16
     },
     "manifest": "artifacts/smu/coverage/coverage.json",
     "policy_application": "artifacts/smu/coverage/report/policy-application.json",
     "policy_thresholds": [
       {
-        "actual_percent": 91.0628,
+        "actual_percent": 92.1569,
         "id": "user",
         "max_unclassified_points": null,
         "met": false,
@@ -52,17 +52,17 @@
         "minimum_percent": 100.0,
         "population": "effective",
         "scope": "*",
-        "unclassified_points": 37
+        "unclassified_points": 16
       }
     ],
     "raw_metrics": {
-      "assertion": 88.29,
-      "branch": 83.43,
-      "condition": 82.66,
-      "functional": 74.65,
-      "line": 95.94,
-      "toggle": 73.41,
-      "user": 91.0628
+      "assertion": 92.09,
+      "branch": 88.37,
+      "condition": 82.71,
+      "functional": 71.64,
+      "line": 93.15,
+      "toggle": 56.35,
+      "user": 92.1569
     },
     "report": "artifacts/smu/coverage/report",
     "source_manifest": "vcs/smu/runs/combined/cov/coverage.json",
@@ -74,7 +74,7 @@
     "target": "compile_smu_chiplet",
     "threshold": 0.0,
     "threshold_met": false,
-    "total_percent": 90.67
+    "total_percent": 90.07
   },
   "failure_buckets": [
     {
@@ -88,11 +88,11 @@
   ],
   "flow": "smu",
   "framework": "",
-  "generated_at": "2026-11-08T01:12:17+00:00",
+  "generated_at": "2026-12-01T17:19:19+00:00",
   "git": {
-    "branch": "HEAD",
-    "sha": "40fe2d9f0b6b3bb1f61bd4ceac6cbd10b35a224f",
-    "short_sha": "40fe2d9"
+    "branch": "main",
+    "sha": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
+    "short_sha": "3bfd9c7"
   },
   "junit_xml": {
     "missing": 0,
@@ -101,10 +101,10 @@
   "kind": "dv",
   "run_metadata": {
     "executor": "local",
-    "generated_at": "2026-11-08T01:12:15.393222+00:00",
+    "generated_at": "2026-12-01T17:19:12.521010+00:00",
     "git": {
-      "branch": "HEAD",
-      "commit": "40fe2d9f0b6b3bb1f61bd4ceac6cbd10b35a224f",
+      "branch": "main",
+      "commit": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
       "dirty": "false"
     },
     "label": "combine",
@@ -122,16 +122,16 @@
   "status": "FAIL",
   "tests": {
     "completed": true,
-    "failing": 4,
-    "pass_rate": 98.54,
-    "passing": 270,
-    "total": 274
+    "failing": 270,
+    "pass_rate": 2.88,
+    "passing": 8,
+    "total": 278
   },
   "tests_detail": [],
   "timing": {
-    "duration_sec": 11.184,
-    "end_time": "2026-11-08T01:12:14.854614+00:00",
-    "start_time": "2026-11-08T01:12:03.666213+00:00"
+    "duration_sec": 12.394,
+    "end_time": "2026-12-01T17:19:11.187906+00:00",
+    "start_time": "2026-12-01T17:18:58.758926+00:00"
   },
   "tool": "vcs"
 }
