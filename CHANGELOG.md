@@ -24,8 +24,8 @@ minor release it updates.
 - `smu_cfg_t.SMC_CHIPLET_TYPE` sets `CHIP_CONFIG.CHIPLET_TYPE`, which the SMC
   ROM combines with the `ADDR_SEL` straps into the fallback I2C/I3C address;
   the default stays 0 (#3815).
-- SMU input `isolate_req_ack_i[31:0]`: the FLR sequence ends its wait once every
-  subsystem enabled in `ISOLATE_REQ_SMCEN_REG` acknowledges, and the
+- SMU input `isolate_req_ack_i[31:0]`: the isolate sequence ends its wait once
+  every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` acknowledges, and the
   `ISOLATE_REQ_FLR_COUNTER_VALUE` count becomes a timeout. With the
   acknowledges tied low the full count runs, as before. The new
   `ISOLATE_REQ_ACK_CAPTURE` and `ISOLATE_REQ_VIS.cool_reset_cause` (none, pin,
