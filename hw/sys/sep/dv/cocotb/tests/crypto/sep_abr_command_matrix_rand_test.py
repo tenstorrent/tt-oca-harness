@@ -78,10 +78,10 @@ Checkers:
                     ``CTRL-MISSING ABR-RESET-SK-PRE`` fails the leaf and the
                     check is not graded; a seed that draws the
                     reset re-arm on that cell requires the check. The ML-DSA
-                    KEYGEN+SIGN cell grades the check only when its pre-reset
-                    read holds a non-zero word, else it logs
-                    ``INFO-BLOCKED CHK-ABR-RESET-SK``. Seed 4 draws the reset
-                    re-arm on both combined cells.
+                    KEYGEN+SIGN cell does not grade it: the window reads 0
+                    unless ML-KEM VALID is 1, and every cell ends in a re-arm
+                    that clears VALID. Seed 4 draws the reset re-arm on the
+                    KEYGEN+DECAPS cell.
   CHK-ABR-PARK      after the result reads and before the re-arm READY reads 0;
                     a combined cell also holds VALID=1.
   CHK-ABR-REARM     after a combined cell, ZEROIZE or an ABR reset gives
@@ -152,7 +152,9 @@ memory is wiped.
 ``OBS-ABR-RESET-WINDOW`` logs whether ``MLDSA_PRIVKEY_OUT`` and
 ``MLKEM_DECAPS_KEY`` hold a non-zero word after an ABR reset of a combined
 cell and grades nothing: both are memories with no RDL reset value
-(``abr_reg.rdl``:263-272, :407-415).
+(``abr_reg.rdl``:263-272, :407-415). Both read 0 while VALID is 0, and VALID
+is 0 after the reset, so the log reads ``nonzero=0`` whatever the memories
+hold.
 
 Waits are bounded. A wait that times out logs the owning check as FAIL with
 ``reason=timeout``, resets ABR and continues with the next step; the leaf fails
@@ -892,7 +894,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             await self._parked_leg(cell, park_ok)
 
         sk_pre: list[int] | None = None
-        if combined and via == "reset":
+        if cell == "kem_keygen_decaps" and via == "reset":
             sk_pre = await self._reset_sk_pre(cell)
 
         pre: dict[str, list[int]] = {}
@@ -945,10 +947,12 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                     self.chk.obs(
                         "ABR-RESET-WINDOW", cell=cell, window=name, nonzero=int(any(words))
                     )
-            if sk_pre is not None:
-                await self._reset_sk(cell, via, sk_pre)
+            # The pass label precedes the KEYGEN of CHK-ABR-RESET-SK: a CTRL write
+            # ends the re-arm outcome that the label samples.
             if self._ok("ABR-REARM", True, cell=cell, via=via, ready=1, secret_window="n/a"):
                 await self._pass_label(REARM_PASS, blk)
+            if sk_pre is not None:
+                await self._reset_sk(cell, via, sk_pre)
             return
         live = []
         states = []
@@ -984,17 +988,12 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
     async def _reset_sk_pre(self, cell: str) -> list[int] | None:
         """CTRL-ABR-RESET-SK-PRE: ``MLKEM_SHARED_KEY`` before the ABR reset of ``cell``.
 
-        Returns the words when CHK-ABR-RESET-SK is to be graded after the reset,
-        else None.
+        Returns the words when the control is seen, else None.
         """
         words = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
-        live = any(words)
-        if cell == "dsa_keygen_sign" and not live:
-            self.chk.blocked("ABR-RESET-SK", f"{cell}_pre_reset_shared_key_zero")
-            return None
         seen = self._ctl(
             "ABR-RESET-SK-PRE",
-            live,
+            any(words),
             cell=cell,
             words=len(words),
             pre_nonzero=sum(1 for w in words if w),
