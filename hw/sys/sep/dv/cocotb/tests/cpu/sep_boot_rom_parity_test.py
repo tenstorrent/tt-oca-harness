@@ -43,9 +43,8 @@ Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the b
   CHK-ROM-PAR-IDLE  : over the run, ``boot_rom_parity_err`` rises only in legs 1 to 3.
 Controls: CTRL-ROM-PAR-PRE (leg 0 also reads the data-flip and parity-flip words and
 calls the fetch word before the flips: image data, ``a0`` = K, no trap or NMI) and
-CTRL-ROM-PAR-INJECT (each flipped macro word reads its image word with its parity bits
-before the flip and that word XOR the flip mask after it). A missing control fails the
-leaf.
+CTRL-ROM-PAR-INJECT (after the flips, each flipped macro word reads its image word with
+its parity bits XOR the flip mask). A missing control fails the leaf.
 
 The trap handler logs ``mcause``, ``mepc`` and ``mtval``; after an instruction access
 fault it returns to ``ra``, otherwise past the trapping instruction. The NMI handler logs
