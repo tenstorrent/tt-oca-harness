@@ -29,8 +29,9 @@ module sep_lifecycle_ctrl #(
   output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,  // Per-feature enable vector (1 = enabled) derived from the LC state, the SiP and
                                                                      // system disable fuses, and the DEMOTE registers; all ones while security is
                                                                      // disabled, otherwise all zeros on an LC-state integrity error.
-  output sep_lifecycle_ctrl_pkg::dbg_disable_t         dbg_disable_o,  // Per-interface debug disables for the DTP, active-high (1 = disabled); the SEP
-                                                                       // and SMC OTP JTAG-to-AXI disables are tied to 0.
+  output sep_lifecycle_ctrl_pkg::dbg_disable_t         dbg_disable_o,  // Per-interface debug disables for the DTP, active-high (1 = disabled), registered
+                                                                       // on clk_i and reset to disabled; the SEP and SMC OTP JTAG-to-AXI disables are
+                                                                       // tied to 0.
   output logic sep_fuse_dft_disable_o,        // Disables the SEP fuse DFT access path, active-high;
                                               // no functional consumer, provided for DFT insertion.
   output logic smc_fuse_dft_disable_o,        // Disables the SMC fuse DFT access path, active-high;
@@ -252,17 +253,42 @@ module sep_lifecycle_ctrl #(
   assign case_3_dis = case_2_dis || !feat_ctrl_sec_dis_ovrd.sep_debug;
 
   // Debug-disable derivations (active-high; 1 = disabled).
-  assign dbg_disable_o.stap_io          = case_1_dis;
-  assign dbg_disable_o.dfd              = case_1_dis;
-  assign dbg_disable_o.stap_host        = case_1_dis;
-  assign dbg_disable_o.stap_smc         = case_2_dis;
-  assign dbg_disable_o.stap_extra       = case_2_dis;
-  assign dbg_disable_o.dft_nonsecure    = case_2_dis;
-  assign dbg_disable_o.smc_jtag2axi     = case_2_dis;
-  assign dbg_disable_o.dft_secure       = case_3_dis;
-  assign dbg_disable_o.stap_sep         = case_3_dis;
-  assign dbg_disable_o.smc_otp_jtag2axi = 1'b0;
-  assign dbg_disable_o.sep_otp_jtag2axi = 1'b0;
+  sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable_d;
+  sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable_q_n0_scan;
+
+  assign dbg_disable_d.stap_io          = case_1_dis;
+  assign dbg_disable_d.dfd              = case_1_dis;
+  assign dbg_disable_d.stap_host        = case_1_dis;
+  assign dbg_disable_d.stap_smc         = case_2_dis;
+  assign dbg_disable_d.stap_extra       = case_2_dis;
+  assign dbg_disable_d.dft_nonsecure    = case_2_dis;
+  assign dbg_disable_d.smc_jtag2axi     = case_2_dis;
+  assign dbg_disable_d.dft_secure       = case_3_dis;
+  assign dbg_disable_d.stap_sep         = case_3_dis;
+  assign dbg_disable_d.smc_otp_jtag2axi = 1'b0;
+  assign dbg_disable_d.sep_otp_jtag2axi = 1'b0;
+
+  // The DTP samples each disable bit with TCK. The decode above is combinational, so a
+  // clock edge that changes several of its inputs together, such as the shadow map
+  // release at fuse_sense_done, can glitch a bit to 0 (enabled) for a moment, and a TCK
+  // synchronizer can capture that glitch. Register the bits so that each leaves SEP from
+  // a single flop. The flop resets to disabled and stays out of scan, like the DTP
+  // synchronizers it feeds: a scanned-in 0 would reach them directly.
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      dbg_disable_q_n0_scan <= '1;
+    end else begin
+      dbg_disable_q_n0_scan <= dbg_disable_d;
+    end
+  end
+
+  // The OTP JTAG-to-AXI disables are constant and cannot glitch, so they bypass the flop
+  // and stay 0 through reset.
+  always_comb begin
+    dbg_disable_o                  = dbg_disable_q_n0_scan;
+    dbg_disable_o.smc_otp_jtag2axi = 1'b0;
+    dbg_disable_o.sep_otp_jtag2axi = 1'b0;
+  end
 
   // DFT-inserted fuse access paths. No functional logic consumes these;
   // They exist for an adopter's DFT insertion to connect to
