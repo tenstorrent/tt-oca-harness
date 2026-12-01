@@ -38,9 +38,9 @@ divider value D_r (above the reset value, at most 1023), the order of 0 and
 D_r in the period walk and the strobe (1 or 2 after a FIFO word) at which the
 compressor bypass is set and cleared in ``INFO-COND-BYPASS-MIDGROUP``; after
 those, the feedback-on mask class (few = 1 to 3 bits, half = 4, all = 0xFF) and
-its mask, the lane L of ``CHK-COND-ONE-LANE``, the few (2 or 3) or half lane
+its mask, the lane L of ``OBS-COND-ONE-LANE``, the few (2 or 3) or half lane
 set of ``OBS-COND-LANE-POP-FIFO`` and the start bit of each lane's alternating
-fill before ``CHK-COND-LANES-OFF``. The per-lane bit tables of
+fill before ``OBS-COND-LANES-OFF``. The per-lane bit tables of
 ``CHK-COND-BYPASS-ORDER`` come from their own stream (``SepSeededRng`` of the
 seed XOR ``ORDER_SALT``), so they move no draw above.
 
@@ -165,20 +165,6 @@ Checkers:
                        words of each output between two graded strobes equal the packing
                        of its predicted bytes; with it in use only the bytes are graded.
                        Control: at least one predicted unmasked byte is non-zero.
-  CHK-COND-LANES-OFF   every chain first filled with alternating lane bits (SAMPLE_CLK_DIV
-                       0, a strobe per clk_i), then RING_OSC_ENABLE.ENABLE = 0: from the
-                       first clock that ``esrc_ro_enable_o`` reads 0 to 4 x (reset
-                       SAMPLE_CLK_DIV + 1) clocks after the divider write, no strobe of
-                       ``esrc_decor_valid_o`` and all 12 slices of ``esrc_decor_sr_o`` and
-                       ``esrc_decor_bytes_o`` equal their state at that first clock
-                       (architecture.adoc:113: the chain holds while ``enable_i`` is low).
-                       Control ``CTRL-COND-LANES-OFF``: every held chain holds both bit
-                       values, so a shift changes it; the held chains are logged.
-  CHK-COND-ONE-LANE    the live control of the same leg: only lane L enabled, its noise
-                       bit the complement of its held stage 28, feedback bypassed: lane L's
-                       ``esrc_decor_sr_o`` slice changes within RO_OFF_CLKS + 29 clocks and
-                       the other 11 slices of both taps, which hold both bit values,
-                       stay unchanged.
   CHK-COND-BYPASS-ORDER  DECORRELATOR_CTRL.BYPASS on all lanes with SAMPLE_CLK_DIV 0 (a
                        strobe on every clk_i, so the eight stages of a byte hold eight
                        different words), DECORRELATOR_MASK 0xFF, compressor bypassed,
@@ -246,6 +232,21 @@ compressor: not graded; no open specification question.
 ``esrc_compress_data_o`` with the 12 lane bytes of the last two strobes before
 each word, the clocks from the last strobe, and whether the word is in the BIW
 observe words read after the window: not graded; no open specification question.
+``OBS-COND-LANES-OFF`` logs, after every chain is filled with alternating lane
+bits (SAMPLE_CLK_DIV 0, a strobe per clk_i) and RING_OSC_ENABLE.ENABLE is written
+to 0, the strobes of ``esrc_decor_valid_o`` and the slices of ``esrc_decor_sr_o``
+and ``esrc_decor_bytes_o`` that change from the first clock that
+``esrc_ro_enable_o`` reads 0 to 4 x (reset SAMPLE_CLK_DIV + 1) clocks after the
+divider write. ``OBS-COND-ONE-LANE`` logs, with only lane L enabled, its noise bit
+the complement of its held stage 28 and feedback bypassed, the first clock that
+lane L's ``esrc_decor_sr_o`` slice changes within RO_OFF_CLKS + 29 clocks and the
+other slices of both taps that change. Not graded: RING_OSC_ENABLE.ENABLE
+"Enables each generator noise ring oscillator" (entropy_source.adoc:357) and
+architecture.adoc:113 states that the chain holds while the decorrelator's
+``enable_i`` is low, but no text states that RING_OSC_ENABLE bit i drives the
+``enable_i`` of decorrelator i. The link is an open specification question.
+Control ``CTRL-COND-LANES-OFF``: every held chain holds both bit values, so any
+shift changes it; the held chains are logged.
 ``OBS-COND-LANE-POP-FIFO`` logs, with a drawn few (2 or 3) or half (6) set of
 lanes enabled, the strobes, the words offered on ``esrc_compress_vld_o`` and
 ``FIFO_STATUS.LEVEL`` over 16 sample periods: not graded. No text states the
@@ -292,8 +293,6 @@ from env.sep_fcov_gate import (
     ESRC_CNT_PASS_DS_INTERVAL,
     ESRC_CNT_PASS_FIRST_PUSH,
     ESRC_CNT_PASS_FIRST_STROBE,
-    ESRC_CNT_PASS_LANES_OFF,
-    ESRC_CNT_PASS_ONE_LANE,
     ESRC_CNT_PASS_PERIOD,
     close_graded_window,
     open_graded_window,
@@ -665,8 +664,6 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         "CHK-COND-DS-WORDS",
         "CHK-COND-CTRL-CELL",
         "CHK-COND-DECOR-MASK",
-        "CHK-COND-LANES-OFF",
-        "CHK-COND-ONE-LANE",
         "CHK-COND-BYPASS-ORDER",
         "CHK-COND-BYPASS-STREAM",
         "CHK-COND-HT-OFF",
@@ -1014,21 +1011,23 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             await self._cnt_pass(ESRC_CNT_PASS_DECOR_MASK)
 
     async def _lane_population(self, bits: list[int]) -> None:
-        """CHK-COND-LANES-OFF, CHK-COND-ONE-LANE and OBS-COND-LANE-POP-FIFO.
+        """OBS-COND-LANES-OFF, OBS-COND-ONE-LANE and OBS-COND-LANE-POP-FIFO.
 
-        architecture.adoc:113: the chain shifts on every clk_i while ``enable_i`` is
-        high and holds while it is low; RING_OSC_ENABLE.ENABLE is the enable of each
-        generator (entropy_source.adoc:357), and ``esrc_ro_enable_o`` is that enable.
-        First every chain is filled with alternating bits (``_fill_chains``), so each
-        held chain holds both bit values and any shift, whatever the input bit,
-        changes it. Then every lane is turned off: the chain state on the first clock
-        that ``esrc_ro_enable_o`` reads 0 is the state at disable, and on every later
-        clock up to four reset byte periods after the SAMPLE_CLK_DIV write both taps
-        equal that state and no strobe comes. Then only lane L is enabled, feedback
-        bypassed, with its noise bit the complement of its held stage 28: its slice
-        changes and the other 11 slices hold. That window starts at the
-        RING_OSC_ENABLE write response and lasts RO_OFF_CLKS (the enable path) + 29
-        clocks.
+        Logged only, no pass or fail: architecture.adoc:113 states that the chain
+        shifts on every clk_i while the decorrelator's ``enable_i`` is high and holds
+        while it is low, and RING_OSC_ENABLE.ENABLE "Enables each generator noise
+        ring oscillator" (entropy_source.adoc:357); no text states that bit i is
+        the ``enable_i`` of decorrelator i. First every chain is filled with
+        alternating bits (``_fill_chains``), so each held chain holds both bit
+        values and any shift, whatever the input bit, changes it
+        (``CTRL-COND-LANES-OFF``). Then every lane is turned off: the logged held
+        state is the chain state on the first clock that ``esrc_ro_enable_o`` reads
+        0, followed by the strobes and the changed slices of both taps up to four
+        reset byte periods after the SAMPLE_CLK_DIV write. Then only lane L is
+        enabled, feedback bypassed, with its noise bit the complement of its held
+        stage 28: the first clock its slice changes and the other slices that
+        change are logged. That window starts at the RING_OSC_ENABLE write response
+        and lasts RO_OFF_CLKS (the enable path) + 29 clocks.
         """
         plan = self.plan
         dut = cocotb.top
@@ -1085,17 +1084,10 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             constant_lanes=constant,
             held_sr=held_hex,
         )
-        ro_off = _get(ro_rb, "RING_OSC_ENABLE", "ENABLE")
-        if self.chk.ok(
+        self.chk.obs(
             "COND-LANES-OFF",
-            d is not None
-            and ro_off == 0
-            and decor_rb == decor
-            and len(after) >= window
-            and strobes == 0
-            and not sr_changed
-            and not byte_changed,
-            ro_enable_rb=f"0x{ro_off:03x}",
+            ro_enable_rb=f"0x{_get(ro_rb, 'RING_OSC_ENABLE', 'ENABLE'):03x}",
+            decor_rb=f"0x{decor_rb:08x}",
             off_clk="none" if off is None else off,
             window_clk=window,
             held_clk=len(after),
@@ -1103,8 +1095,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             held_sr=held_hex,
             sr_changed_lanes=sorted(sr_changed),
             byte_changed_lanes=sorted(byte_changed),
-        ):
-            await self._cnt_pass(ESRC_CNT_PASS_LANES_OFF)
+            golden="none_decorrelator_enable_unstated",
+        )
 
         # One lane: the bit that differs from its held stage 28.
         b = 1 - ((held_lanes[lane] >> (SR_LENGTH - 1)) & 1)
@@ -1128,19 +1120,19 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             others_bytes |= {j for j in range(NUM_LANES) if j != lane and by[j] != held_by[j]}
         await NextTimeStep()
         ro_one_rb = await self._rd(ESRC_RING_OSC_ENABLE)
-        if self.chk.ok(
+        self.chk.obs(
             "COND-ONE-LANE",
-            ro_one_rb == ro_one and first is not None and not others_sr and not others_bytes,
             lane=lane,
             noise_bit=b,
             held_sr=f"0x{held_lanes[lane]:08x}",
+            ro_enable_wr=f"0x{ro_one:08x}",
             ro_enable_rb=f"0x{ro_one_rb:08x}",
             first_change_clk="none" if first is None else first,
             bound_clk=bound,
             other_sr_changed=sorted(others_sr),
             other_byte_changed=sorted(others_bytes),
-        ):
-            await self._cnt_pass(ESRC_CNT_PASS_ONE_LANE)
+            golden="none_decorrelator_enable_unstated",
+        )
         await self._lane_pop_fifo()
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
 
