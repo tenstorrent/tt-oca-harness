@@ -73,12 +73,12 @@ module smu_wrapper_uvm_top
   end
 
   // Same override tb_top.sv applies: exercise the most-significant configured
-  // DTP cross-trigger mode bit while [1:0] stay SMC-reserved. Without it lane 7
+  // DTP cross-trigger lane while [1:0] stay SMC-reserved. Without it lane 7
   // is wire-OR here and point-to-point there, so the CTM leaves would score a
   // different design on the two DUTs.
   function automatic smu_pkg::smu_cfg_t make_tb_cfg();
     smu_pkg::smu_cfg_t cfg = SmuBaseCfg;
-    cfg.XTRIG_INT_CT_MODE = 8'h80;
+    cfg.XTRIG_INT_CT_MODE[7].mode = cross_trigger_port_pkg::MODE_POINT_TO_POINT;
     cfg.SEP_SEC_DISABLE_TOKEN = SEC_DIS_TB_DIGEST;
     return cfg;
   endfunction
@@ -1705,7 +1705,8 @@ module smu_wrapper_uvm_top
     .smc_ndmreset_process_o (ndmreset_process_w),
     .smc_ext_mailbox_interrupts_o (ext_mailbox_interrupts),
 
-    .cfg_flr_pf_active_i (tb_cfg_flr_pf_active),
+    .isolate_sequence_trigger_i (tb_isolate_sequence_trigger),
+    .isolate_req_ack_i ('0),
     .isolate_req_o (isolate_req_w),
     .ss_reset_complete_i (~tb_ss_reset_incomplete),
     .ss_config_o (ss_config_w),
@@ -1731,6 +1732,7 @@ module smu_wrapper_uvm_top
 
     .sep_cpu_trace_o (sep_cpu_trace),
     .sep_ext_interrupts_i (tb_sep_ext_interrupts),
+    .feat_ctrl_o          (),
     .lcc_demote_state_1_o (lcc_demote_state_1_o),
     .lcc_demote_state_2_o (lcc_demote_state_2_o),
     .sep_fuse_dft_disable_o (),
@@ -3633,7 +3635,7 @@ module smu_wrapper_uvm_top
   assign tb_smc_ext_interrupts   = '0;
   assign tb_sep_ext_interrupts   = '0;
   assign tb_smc_ndmreset_request = '0;
-  assign tb_cfg_flr_pf_active    = 1'b0;
+  assign tb_isolate_sequence_trigger    = 1'b0;
   assign tb_mem_repair_abort     = 1'b0;
   assign tb_mbist_abort          = 1'b0;
   assign tb_mem_repair_hold      = 1'b0;
