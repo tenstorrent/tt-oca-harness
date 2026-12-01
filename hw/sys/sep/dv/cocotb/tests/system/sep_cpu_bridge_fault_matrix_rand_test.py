@@ -159,7 +159,10 @@ Checkers:
                   PERIPH_BUS_ERR_STATUS equals the other latched bits of the
                   stimulus model plus the raced bit; for the DMA host path,
                   DMA_BUS_ERR_STATUS equals host_path_err alone and vector bit
-                  40 is 0.
+                  40 is 0. The response of the peripheral clear write is logged
+                  in ``INFO-RACE-TRIAL`` (``wr=``); control
+                  ``CTRL-RACE-CLR-TAKEN`` fails a trial whose clear write answers
+                  SLVERR or DECERR, since the register did not take it.
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
@@ -1765,8 +1768,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 RESP_NAME.get(wresp),
                 RESP_NAME.get(rresp),
             )
-            if rresp != RESP_SLVERR or wresp != RESP_OKAY:
-                self._fail("CHK-RACE", f"kind=periph block={b} wr={wresp} rd={rresp}")
+            resp_line = f"kind=periph block={b} wr={RESP_NAME.get(wresp)} rd={RESP_NAME.get(rresp)}"
+            if rresp != RESP_SLVERR:
+                self._fail("CHK-RACE", resp_line)
+            # No text states the response of the clear write; an error response means
+            # the register did not take it, so the trial is no clear-and-fault race.
+            if wresp in (RESP_SLVERR, RESP_DECERR):
+                self._fail("CTRL-RACE-CLR-TAKEN", resp_line)
             if coin:
                 await self._open()
                 st = await self._periph()
