@@ -159,7 +159,11 @@ Checkers:
                   PERIPH_BUS_ERR_STATUS equals the other latched bits of the
                   stimulus model plus the raced bit; for the DMA host path,
                   DMA_BUS_ERR_STATUS equals host_path_err alone and vector bit
-                  40 is 0.
+                  40 is 0. The response of the peripheral clear write is logged
+                  in ``INFO-RACE-TRIAL`` (``wr=``) and not graded; control
+                  ``CTRL-RACE-CLR-TAKEN`` requires the clear pulse of the trial
+                  on ``sep_cpu_ctrl_err_pulse_probe_o``, which shows that the
+                  register took the write.
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
@@ -793,6 +797,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-HOST": 1,
             "CHK-DMA-HOST-HOLD": 1,
             "CHK-RACE": len(TAPPED_BLOCKS) + 1,
+            "CTRL-RACE-CLR-TAKEN": len(TAPPED_BLOCKS),
         }
         exp.update({f"CHK-SRC{src}-RISE": 1 for src in RISE_SRC})
         return exp
@@ -837,7 +842,12 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         return v
 
     async def _wr_ok(self, addr: int, v: int) -> str:
-        """Write ``v``; a response other than OKAY raises. Returns the response name.
+        """Write ``v`` to a clear register; SLVERR or DECERR raises. Returns the response name.
+
+        No specification sentence states the response of a clear write, so it is
+        logged (``INFO-CLR-WR-RESP``) and OKAY is not graded; an error response
+        means the register did not take the write.
+        The checks after the write grade the latch state it leaves.
 
         A write of a 1 to a clear register starts the clear span of each
         sep_ras_o latch it names.
@@ -849,9 +859,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         elif addr == DMA_CLEAR_ADDR and v & DMA_CLR_MASK:
             self.ras.begin_clear("dma_reg")
         resp, _ = await self._acc(SepAxiOp.WRITE, addr, v)
-        if resp != RESP_OKAY:
-            raise AssertionError(f"write 0x{addr:08x} answered {RESP_NAME.get(resp, resp)}")
-        return RESP_NAME[resp]
+        name = RESP_NAME.get(resp, str(resp))
+        self.logger.info(
+            "INFO-CLR-WR-RESP seed=%d addr=0x%08x data=0x%x resp=%s", self.c.seed, addr, v, name
+        )
+        if resp in (RESP_SLVERR, RESP_DECERR):
+            raise AssertionError(f"write 0x{addr:08x} answered {name}")
+        return name
 
     async def _dma_clear_wr0(self) -> str:
         """Write 0 to DMA_BUS_ERR_CLEAR; log the response as ``INFO-DMA-CLR-WR0-RESP``.
@@ -1765,9 +1779,16 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 RESP_NAME.get(wresp),
                 RESP_NAME.get(rresp),
             )
-            if rresp != RESP_SLVERR or wresp != RESP_OKAY:
-                self._fail("CHK-RACE", f"kind=periph block={b} wr={wresp} rd={rresp}")
+            resp_line = f"kind=periph block={b} wr={RESP_NAME.get(wresp)} rd={RESP_NAME.get(rresp)}"
+            if rresp != RESP_SLVERR:
+                self._fail("CHK-RACE", resp_line)
+            # No text states the response of the clear write; the clear pulse shows
+            # that the register took it.
+            clr_line = f"{resp_line} clear_clks={clrs}"
+            if not clrs:
+                self._fail("CTRL-RACE-CLR-TAKEN", clr_line)
             if coin:
+                self._pass("CTRL-RACE-CLR-TAKEN", clr_line)
                 await self._open()
                 st = await self._periph()
                 vec = await self._vec()
@@ -1791,10 +1812,8 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             # The race outcome of ``b`` in a trial without a coincidence depends on
             # the order of the two pulses; the other bits stay at the model.
             self.latched = exp_others | (st & BIT[b])
-            if not sets or not clrs:
-                self._fail(
-                    "CHK-RACE", f"kind=periph block={b} missing pulse sets={sets} clrs={clrs}"
-                )
+            if not sets:
+                self._fail("CHK-RACE", f"kind=periph block={b} missing pulse sets={sets}")
             nd = self._next_offset(tried, d, clrs[0] - sets[0])
             if nd is None:
                 break
