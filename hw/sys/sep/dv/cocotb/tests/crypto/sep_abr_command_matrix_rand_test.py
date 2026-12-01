@@ -123,7 +123,10 @@ CHK-ABR-PARK carry it in an ``obs_error`` field.
 
 Controls: ``CTRL-ABR-PARK`` (READY reads 1 after the re-arm of the
 single-step cell), ``CTRL-ABR-VALID-PRE`` (VALID reads 0 at the READY read
-before each command write, so the VALID wait sees the VALID of that command), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
+before each command write, so the VALID wait sees the VALID of that command),
+``CTRL-ABR-INPUTS-READY`` (READY reads 1 and VALID 0 after the input writes and
+before the command write, so the inputs were written while the block takes
+them), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
 ``CTRL-ABR-TAMPER-INPUTS`` (at the reject VALID the public key and signature
 windows read back as the reject row written),
 ``CTRL-ABR-KEM-FLIP`` (the valid decapsulation case gives its K).
@@ -557,6 +560,15 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         )
         for addr, words in inputs:
             await self.abr.write_words(addr, list(words))
+        if inputs:
+            st_in = await self._status(blk)
+            self._ctl(
+                "ABR-INPUTS-READY",
+                bool(st_in & blk.ready) and not st_in & blk.valid,
+                block=blk.name,
+                cmd=f"0x{cmd:x}",
+                **self._fields(blk, st_in),
+            )
         await self.abr.wr32(blk.ctrl, cmd)
         t_b = self._clk_now()
         st = await self._wait_valid(blk)
@@ -1002,6 +1014,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         ERROR=0. A ZEROIZE of the ML-KEM block follows.
         """
         _, inputs, cmd = self._cell_inputs("kem_keygen", 0)
+        self.ops.append("kem_keygen(reset_sk)")
         st, why = await self._command(KEM, inputs, cmd)
         if st is None:
             self._ctl("ABR-RESET-SK-OPEN", False, cell=cell, via=via, reason=why)
