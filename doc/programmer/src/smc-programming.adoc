@@ -2259,7 +2259,9 @@ CLA.
   first. For a common initial count, use the same preset on all timers. START
   and a load pulse use the preset as it reads at that moment.
 . Enable the GPIO LSIO path with `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1` where
-  used, and establish the required pad ownership and direction.
+  used, and establish the required pad ownership and direction. Do this
+  before writing START. A secondary whose pads are enabled while the load
+  pulse is high takes the load late and stays behind the primary.
 . Write `TIMER_START.START = 1` on the primary only, once after reset. Its
   load pulse starts the secondaries after propagation and synchronization
   delay. A secondary ignores the write.
@@ -2359,16 +2361,16 @@ its count reaches it. The primary and the secondaries that are already
 synchronized are not disturbed.
 
 . On a reset secondary, program `CTRL` to match the primary and set
-  `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1`; reset cleared both. Enable the pads
-  well before the chosen count, because a pad enabled while a pulse is high
-  sees a false edge.
+  `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1`; reset cleared both. Do this before
+  writing the presets. A secondary whose pads are enabled while the load
+  pulse is high takes the load late and stays behind the primary.
 . On a secondary that is still running, for example one that missed a credit
   pulse, write `TIMER_START.RESYNC = 1` instead. `STATUS.SYNCED` reads 0, and
   the timer keeps counting until the load.
 . Read the primary's count and choose a preset ahead of it. The preset must
   equal the primary's START preset plus a multiple of `CREDIT_VAL`. Leave
   enough margin for the remaining register writes to finish before the
-  primary reaches it.
+  primary reaches it; a larger margin only delays the join.
 . Write the preset to the secondary, then to the primary. On each timer,
   write `TIMER_PRESET_LO` before `TIMER_PRESET_HI`. The primary starts
   comparing against the new preset on the `TIMER_PRESET_HI` write.
