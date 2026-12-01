@@ -99,8 +99,8 @@ flight, and `init_done_o` rises once the initialization is done; see <<init>>.
 and `rdata_uncorrectable_err_o` per macro read with a double-bit ECC error or a parity
 error. Both stay 0 without `ENABLE_ECC` or `ENABLE_PARITY`. See <<ecc>> and <<parity>>.
 
-Every parameter except `READ_ONLY`, `ENABLE_ECC`, `ENABLE_PARITY` and `INIT_WORDS`
-defaults to `0` or `logic`, so all of them have to be overridden.
+Every parameter except `READ_ONLY`, `READ_FLOP_STAGES`, `ENABLE_ECC`, `ENABLE_PARITY` and
+`INIT_WORDS` defaults to `0` or `logic`, so all of them have to be overridden.
 
 [cols="1,1,2"]
 |===
@@ -130,6 +130,10 @@ defaults to `0` or `logic`, so all of them have to be overridden.
 |Defaults to `0`
 |When set, writes are acknowledged on the AXI4 port but never reach the macro, and
 `mem_req_t` needs no write fields.
+
+|`READ_FLOP_STAGES`
+|Defaults to `0`
+|Flop stages added on the macro read data and its valid; see <<read-flop-stages>>.
 
 |`ENABLE_ECC`
 |`MEM_DATA_WIDTH` of `32` or `64`; defaults to `0`
@@ -213,6 +217,16 @@ The macro has to respect three things:
 `ENABLE_ECC`, `wmask` expands each AXI byte strobe to eight bits, and with `ENABLE_PARITY`
 also sets that byte's parity bit.
 
+[[read-flop-stages]]
+=== Read flop stages
+
+`READ_FLOP_STAGES` registers the macro read word, check bits included, and its valid that
+many times between the macro and the ECC or parity check, so physical design can place the
+flops along a long read path. Each stage adds one clock to every read and write response.
+The `axi_to_mem` response buffer is `1 + READ_FLOP_STAGES` deep, so a request can still be
+accepted on every clock. The data flops have no reset and load only when the valid entering
+them is high.
+
 [[ecc]]
 == ECC
 
@@ -227,8 +241,8 @@ macro write sets the whole `wmask`.
 * A read with a double-bit error returns SLVERR.
 * A write whose strobes do not cover the whole word is a read-modify-write. The memory port
   stops granting requests while the word is read, merged with the write data, re-encoded and
-  written, which takes two clocks. If the read finds a double-bit error the
-  word is left unchanged and the write answers SLVERR.
+  written, which takes `READ_FLOP_STAGES` + 2 clocks. If the read finds a double-bit error
+  the word is left unchanged and the write answers SLVERR.
 
 An all-zero word is a valid codeword. A word that has never been written can decode as an
 error, on a read or on the read half of a partial write, so either `INIT_WORDS` covers the
