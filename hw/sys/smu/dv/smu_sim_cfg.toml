@@ -43,11 +43,9 @@ extra_ignore_patterns = [
   'assert_bad_ext_(wr|rd)_ack: at time 0 [a-z]s$',
   # SEP assertions the SEP bench itself scopes off (hw/sys/sep/dv/tb/tb_top.sv):
   # ValidDigestModeFlag_A on the SHA-256-only prim_sha2_32 instances of the
-  # entropy source's whitener and the eFuse token processing; and otbn_rnd's
-  # UrndNoReseedOnReset_A.
+  # entropy source's whitener and the eFuse token processing.
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_trng\.u_entropy_source_s3c_scan\.u_sha256_whitener\.u_sha2\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_efuse_wrapper\.u_efuse_interface_controller\.gen_mmr_reg\.u_efuse_token_processing\.u_sha256_\w+\.u_prim_sha2_32\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_crypto_otbn_wrapper_s3c_scan\..*\.UrndNoReseedOnReset_A: at time',
   # The SPI host's checks, which fire only on the X of the first microsecond,
   # before its reset completes; the same checks failing later still fail the
   # run. Known-value checks of SEP blocks the wrapper leaves never program,
@@ -68,12 +66,9 @@ extra_ignore_patterns = [
 # first microsecond, so their guards start at ten digits of femtoseconds, where
 # the SPI host's ignore stops.
 #
-# ValidDigestModeFlag_A and otbn_rnd's UrndNoReseedOnReset_A have no guard: no
-# window separates their firings from a real event. The first fires whenever a
-# SHA-256-only whitener or token instance hashes.
-# The second fires on every clock edge that asserts OTBN's flop-generated
-# reset, because its `disable iff` reads the current reset and its property
-# the sampled one.
+# ValidDigestModeFlag_A has no guard: no window separates its firings from a
+# real event. It fires whenever a SHA-256-only whitener or token instance
+# hashes.
 #
 # The `abr_reg` class takes no time bound: on this SEP=1 profile the ABR
 # datapath is not exercised and the assertion fires at time 0 and again after
