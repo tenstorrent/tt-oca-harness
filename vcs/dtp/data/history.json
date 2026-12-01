@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-07T19:49:26+00:00",
+  "generated_at": "2026-12-01T10:26:08+00:00",
   "points": [
     {
       "failed_tests": 0,
@@ -547,6 +547,145 @@
             "functional": 100.0,
             "line": 96.74,
             "toggle": 78.36,
+            "user": 96.1538
+          },
+          "status": "PASS",
+          "target": null,
+          "threshold_met": true,
+          "tool": "vcs"
+        }
+      ],
+      "test_pass_rate": 100.0
+    },
+    {
+      "failed_tests": 0,
+      "flaky_tests": 0,
+      "flow_pass_rate": 100.0,
+      "generated_at": "2026-12-01T10:26:08+00:00",
+      "id": "2916223f6e030e5e",
+      "per_dut": [
+        {
+          "comparison_key": "COVCMP-b47ae0dfa1e69806",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "assertion": 100.0,
+            "branch": 98.59,
+            "condition": 96.85,
+            "fsm_state": 99.65,
+            "functional": 100.0,
+            "line": 99.02,
+            "toggle": 99.32,
+            "user": 100.0
+          },
+          "flow": "dtp",
+          "framework": "cocotb",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {},
+            "by_disposition": {},
+            "by_metric": {},
+            "by_status": {},
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 0,
+            "observations_complete": false,
+            "open": 0,
+            "unclassified": 0
+          },
+          "raw_metrics": {
+            "assertion": 96.88,
+            "branch": 92.89,
+            "condition": 91.97,
+            "fsm_state": 60.21,
+            "functional": 100.0,
+            "line": 95.94,
+            "toggle": 78.29,
+            "user": 96.1538
+          },
+          "status": "PASS",
+          "target": null,
+          "threshold_met": true,
+          "tool": "vcs"
+        },
+        {
+          "comparison_key": "COVCMP-3c7ffa5e76664210",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "assertion": 100.0,
+            "branch": 99.4,
+            "condition": 97.17,
+            "fsm_state": 99.65,
+            "functional": 100.0,
+            "line": 99.85,
+            "toggle": 99.37,
+            "user": 100.0
+          },
+          "flow": "dtp",
+          "framework": "uvm",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {},
+            "by_disposition": {},
+            "by_metric": {},
+            "by_status": {},
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 0,
+            "observations_complete": false,
+            "open": 0,
+            "unclassified": 0
+          },
+          "raw_metrics": {
+            "assertion": 96.88,
+            "branch": 93.67,
+            "condition": 92.3,
+            "fsm_state": 60.21,
+            "functional": 100.0,
+            "line": 96.75,
+            "toggle": 78.33,
+            "user": 96.1538
+          },
+          "status": "PASS",
+          "target": null,
+          "threshold_met": true,
+          "tool": "vcs"
+        },
+        {
+          "comparison_key": "COVCMP-07622f75a203faac",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "assertion": 100.0,
+            "branch": 99.47,
+            "condition": 97.57,
+            "fsm_state": 99.65,
+            "functional": 100.0,
+            "line": 99.87,
+            "toggle": 99.37,
+            "user": 100.0
+          },
+          "flow": "dtp",
+          "framework": "",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {},
+            "by_disposition": {},
+            "by_metric": {},
+            "by_status": {},
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 0,
+            "observations_complete": false,
+            "open": 0,
+            "unclassified": 0
+          },
+          "raw_metrics": {
+            "assertion": 96.88,
+            "branch": 93.73,
+            "condition": 92.68,
+            "fsm_state": 60.21,
+            "functional": 100.0,
+            "line": 96.77,
+            "toggle": 78.33,
             "user": 96.1538
           },
           "status": "PASS",
