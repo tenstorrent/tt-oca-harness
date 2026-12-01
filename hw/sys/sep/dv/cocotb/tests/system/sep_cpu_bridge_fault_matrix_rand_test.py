@@ -7,7 +7,7 @@ VCS. The X-free part of CHK-CTRL is graded on VCS, where a read that returns
 an X bit fails at the AXI master; Verilator logs ``x_free=na``.
 
 Contract (``hw/sys/sep/doc/interrupts.adoc``, sources 41 to 43;
-``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
+``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``,
 ``PERIPH_BUS_ERR_STATUS``, ``PERIPH_BUS_ERR_CLEAR``, ``DMA_BUS_ERR_STATUS``,
 ``DMA_BUS_ERR_CLEAR``; ``hw/sys/sep/doc/crypto.adoc``, "Single-Beat Access
 Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_dma.adoc``,
@@ -133,13 +133,16 @@ Checkers:
   CHK-CLR-READ0   both clear registers read 0 with both status registers set.
   CHK-DMA-CLR     write 0 keeps, write 1 clears both, no cross-set. In
                   ``cell=both`` the DMA register-path fault answers SLVERR and,
-                  before the clear, vector bits 40 and 41 are both 1.
+                  before the clear, vector bits 40 and 41 are both 1. The
+                  response of each write of 0 is logged as
+                  ``INFO-DMA-CLR-WR0-RESP``; control ``CTRL-DMA-CLR-WR0-TAKEN``
+                  requires it to be neither SLVERR nor DECERR.
   CHK-HOST        a SLVERR DMA source read latches host_path_err alone.
   CHK-DMA-HOST-HOLD
                   after the host-path fault, a write of 1 to DMA STATUS.ERROR
                   reads ERROR = 0 and leaves host_path_err = 1 and source 42
                   (vector bit 41) high. Sources:
-                  ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:54-56``
+                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:349-351``
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
@@ -149,7 +152,7 @@ Checkers:
                   error bits are write-one-to-clear". Control: the next cell
                   (``cell=host_only`` of CHK-DMA-CLR) writes 1 to
                   DMA_BUS_ERR_CLEAR and needs host_path_err = 0 and source 42
-                  low (``sep_cpu_ctrl.adoc:61`` "Writing 1 emits a single-cycle
+                  low (``sep_cpu_ctrl.rdl:380-381`` "Writing 1 emits a single-cycle
                   clear pulse to both latches").
   CHK-RACE        a same-cycle fault and clear leaves the latch set. The
                   whole status register is graded: for a peripheral latch,
@@ -186,7 +189,7 @@ the DMA register-bridge fault, a level sticky until DMA_BUS_ERR_CLEAR;
 ``periph_bus_err[i]`` is the register-bridge fault of block ``i`` of
 ``periph_bus_err_e`` (aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6), a
 level sticky until its PERIPH_BUS_ERR_CLEAR bit. A write of 1 is the clear
-(``sep_cpu_ctrl.adoc:61``, ``:67``, ``:78``). The leaf compares the bench tap
+(``sep_cpu_ctrl.rdl:380-381``, ``:398-399``, ``:465-466``). The leaf compares the bench tap
 ``sep_ras_probe_o`` (``env/sep_ras_map``) on every clock with its latch model
 (the faults it drove minus the bits it cleared), per field and per block bit
 of ``periph_bus_err_e``, never through the PERIPH_BUS_ERR_STATUS field mask.
@@ -782,6 +785,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-BRIDGE-HOLE-SI": 1,
             "CHK-CLR-READ0": 1,
             "CHK-DMA-CLR": 4,
+            "CTRL-DMA-CLR-WR0-TAKEN": 3,
             "CTRL-NONVAC": n_bits + n_masks,
             "CHK-CLR-MATRIX": n_bits + n_blk,
             "CHK-MASK": n_masks,
@@ -848,6 +852,23 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         if resp != RESP_OKAY:
             raise AssertionError(f"write 0x{addr:08x} answered {RESP_NAME.get(resp, resp)}")
         return RESP_NAME[resp]
+
+    async def _dma_clear_wr0(self) -> str:
+        """Write 0 to DMA_BUS_ERR_CLEAR; log the response as ``INFO-DMA-CLR-WR0-RESP``.
+
+        No specification sentence states the response of that write, so OKAY is not
+        graded. CTRL-DMA-CLR-WR0-TAKEN requires a response other than SLVERR and
+        DECERR: an error response means the register did not take the write, and
+        "write 0 keeps the latch" would then prove nothing. Returns the response name.
+        """
+        resp, _ = await self._acc(SepAxiOp.WRITE, DMA_CLEAR_ADDR, 0)
+        name = RESP_NAME.get(resp, str(resp))
+        self.logger.info("INFO-DMA-CLR-WR0-RESP seed=%d resp=%s", self.c.seed, name)
+        line = f"addr=0x{DMA_CLEAR_ADDR:08x} data=0 resp={name}"
+        if resp in (RESP_SLVERR, RESP_DECERR):
+            self._fail("CTRL-DMA-CLR-WR0-TAKEN", line)
+        self._pass("CTRL-DMA-CLR-WR0-TAKEN", line)
+        return name
 
     def _ras_model(self) -> dict[str, int]:
         return {n: int(bool(self.latched & BIT[n])) for n in RAS_PBE_GRADED}
@@ -1344,7 +1365,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         await self._release()
         # Register-path write of 0, then the write of 1 (the control).
         await self._arm()
-        r0 = await self._wr_ok(DMA_CLEAR_ADDR, 0)
+        r0 = await self._dma_clear_wr0()
         d0 = await self._dma()
         v0 = await self._vec()
         line = (
@@ -1599,7 +1620,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         # Host-path clear cells; cell=host_only is the control of CHK-DMA-HOST-HOLD.
         before = d & DMA_MASK
         await self._arm()
-        r0 = await self._wr_ok(DMA_CLEAR_ADDR, 0)
+        r0 = await self._dma_clear_wr0()
         a0 = await self._dma()
         await self._wr_ok(DMA_CLEAR_ADDR, 1)
         a1 = await self._dma()
@@ -1630,7 +1651,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         resp_r, d_r = await self._dma_reg_fault()
         before = d_r & DMA_MASK
         vb = await self._vec()
-        r0 = await self._wr_ok(DMA_CLEAR_ADDR, 0)
+        r0 = await self._dma_clear_wr0()
         a0 = await self._dma()
         await self._wr_ok(DMA_CLEAR_ADDR, 1)
         a1 = await self._dma()

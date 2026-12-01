@@ -765,14 +765,17 @@ Observation probe groups:
   nets: it drives nothing and adds no force. Users: `SepDrbgScoreboard`, which
   seeds its decorrelator golden from this state once shifting is live, and the
   ESRC conditioning entry of the crypto and entropy area (CHK-COND-DECOR-MASK
-  takes the state before one start strobe; CHK-COND-LANES-OFF and
-  CHK-COND-ONE-LANE grade the hold and the change of each slice).
+  takes the state before one start strobe; CHK-COND-LANES-OFF grades the hold
+  of each slice with every lane disabled, and OBS-COND-ONE-LANE logs the change
+  of each slice with one lane enabled).
 * ESRC generator enable probe (`esrc_ro_enable_o`): bit i is the enable of
   generator lane i at the generator complex
   (`u_generator_complex.jitter_ro_enable_i`, the stored
   `RING_OSC_ENABLE.ENABLE`). Read-only. A check that anchors on it assumes only
-  a fixed delay from this tap to the lane's oscillator; the decorrelator of
-  lane i takes bit i as its `enable_i`. Users: the ESRC conditioning entry
+  a fixed delay from this tap to the lane's oscillator. The lanes are enabled
+  together through `RING_OSC_ENABLE`; which bit drives the `enable_i` of which
+  decorrelator is not stated, so a graded check switches all twelve bits at
+  once. Users: the ESRC conditioning entry
   of the crypto and entropy area (the lane enable clock of the period walk, and
   the clock of the held state in CHK-COND-LANES-OFF: the first clock the tap
   reads 0), and

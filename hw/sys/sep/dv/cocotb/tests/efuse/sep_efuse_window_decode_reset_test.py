@@ -7,7 +7,7 @@ the token window (``0x1093_0500``) hold the described registers with their reset
 values and read-write behaviour. No access past the interface-control extent and no
 access in the reserved span at ``0x1093_0600`` changes ``EFUSE_INTERFACE_CTRL_STATUS``,
 ``EFUSE_PROGRAM_CTRL``, ``EFUSE_READ_CTRL``, ``EFUSE_PROGRAM_ADDR`` or
-``EFUSE_READ_ADDR``, or aliases an alias-target shadow word.
+``EFUSE_READ_ADDR``, or aliases a software-writable shadow word.
 
 Sources: ``hw/sys/sep/regs/gen/adoc/memory_map.adoc`` (rows eFuse Interface Control,
 eFuse Token Registers, Reserved); ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
@@ -35,9 +35,13 @@ Checkers:
   CHK-TOKEN-RW    each token array reads back the eight words written in drawn order.
   CHK-FEAT-RO     ``FEAT_CTRL`` keeps its value after one 64-bit write of its
                   complement (``sep_lifecycle_ctrl.rdl``: ``FEAT_CTRL`` is ``sw = r``).
-  CHK-WIN-DECODE  past-extent and reserved accesses change no graded register and no
-                  alias-target shadow word; the control write of a ``SYS_DIS``
-                  word reads back all ones; the 256-word sweep matches the model.
+  CHK-WIN-DECODE  past-extent and reserved accesses change no graded register and not
+                  the shadow word at address bits [9:0], graded where the RDL makes
+                  that word software writable and a write of its complement would
+                  change it (``alias_wr``: write-1-to-set bits take old OR written,
+                  other writable bits the written value); the control write of a
+                  ``SYS_DIS`` word reads back the RDL write result, all ones; the
+                  256-word sweep matches the model.
   CHK-WIN-PRESENSE-RESET  after a cold reset that cut a shadow-map read with a live
                   response, the first OTP JTAG read of the same word answers SLVERR
                   while ``sep_fuse_sense_done_o`` reads 0 (``otp_fuse_controller.adoc``,
@@ -55,7 +59,9 @@ bank sets ``efuse_read_addr_error`` before the second status write, so that writ
 has an effect a lost write cannot show. ``CTRL-RO-WR``: the 0x71 write to the status
 register gets an OKAY or SLVERR B response, so a mapped target answered it; which
 of the two is not graded. The second status write shows that the path reaches the
-register. ``CTRL-WIN-RESET-LIVE``: on the rising-edge sample before the ``rst_ni``
+register. ``CTRL-WIN-ALIAS-FLOOR``: the two drawn reserved addresses in the alias
+zones come out ``alias_graded=1``, so the alias half of CHK-WIN-DECODE cannot go
+silent. ``CTRL-WIN-RESET-LIVE``: on the rising-edge sample before the ``rst_ni``
 fall, the shadow APB response tap (``efuse_shadow_apb_pready_o``,
 ``efuse_shadow_apb_pslverr_o``) shows a live OKAY response, sense done reads 1, the
 JTAG read of the word has not completed, and no rising edge lies between that sample
@@ -115,6 +121,8 @@ from env.sep_efuse_plan import (
     read_addr_word,
     read_ctrl_word,
     shadow_addr,
+    shadow_sw_writable_offsets,
+    shadow_sw_written,
     token_words,
 )
 from env.sep_efuse_test_lib import RST_HOLD, SepEfuseFd, clocks_to_sense, log_line
@@ -406,10 +414,13 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         """Procedure step 14 for one address: read, then write the complement."""
         off = addr & 0x3FF
         word_addr = SHADOW_BASE + off
-        graded = off in self.rw_offsets
         exp_word = self.model[off // 4]
         exp_regs = {name: v & _IC.mask32(name) for name, v in self.reg_model.items()}
         wdata = ~exp_word & _WORD
+        alias_wr = shadow_sw_written(off, exp_word, wdata)
+        graded = off in self.sw_offsets and alias_wr != exp_word
+        if graded:
+            self.alias_graded_addrs.add(addr)
 
         regs0 = await self._graded_regs()
         word0, _ok, _c = await self._rd(word_addr)
@@ -449,6 +460,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 alias_addr=f"0x{word_addr:08x}",
                 alias_exp=f"0x{exp_word:08x}",
                 alias_got=f"0x{word:08x}",
+                alias_wr=f"0x{alias_wr:08x}",
                 regs_equal=int(regs_ok),
                 regs_got=",".join(f"0x{regs[n]:08x}" for n, _a in _GRADED),
                 regs_exp=",".join(f"0x{exp_regs[n]:08x}" for n, _a in _GRADED),
@@ -492,6 +504,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         self.write_efuse_image(p.image)
         self.model = list(p.image.words)
         self.rw_offsets = set(p.leg["rw_shadow_offsets"])
+        self.sw_offsets = shadow_sw_writable_offsets()
+        self.alias_graded_addrs: set[int] = set()
         await self.bring_up_no_cpu()
         self.suppress_host_axi_transaction_info()
         if not self.rd_known(dut.sep_fuse_sense_done_o):
@@ -698,6 +712,15 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         # Step 15: reserved leg (three pinned, then the six drawn addresses).
         for addr in (*_RSVD_PINNED, *p.leg["rsvd_addrs"]):
             await self._decode_access("rsvd", addr)
+        # The two drawn alias-zone addresses alias a writable shadow word, so each
+        # grades it; an ungraded one would leave the alias half of CHK-WIN-DECODE silent.
+        floor = p.leg["rsvd_alias_addrs"]
+        self.chk.ctrl(
+            "WIN-ALIAS-FLOOR",
+            all(a in self.alias_graded_addrs for a in floor),
+            alias_zone=",".join(f"0x{a:08x}" for a in floor),
+            graded=len(self.alias_graded_addrs),
+        )
 
         # Step 16: control reads after the last unmapped access.
         await self._control_reads("after")
@@ -709,20 +732,22 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             raise AssertionError("plan control-word address disagrees with the SYS_DIS map")
         staged = self.model[(ctl_addr - SHADOW_BASE) // 4]
         wr = ~staged & _WORD
+        exp = shadow_sw_written(ctl_addr - SHADOW_BASE, staged, wr)
         ok_w, code = await self._wr(ctl_addr, wr, ungraded=True)
         got, _ok, _c = await self._rd(ctl_addr)
         self.chk.ok(
             "WIN-DECODE",
-            ok_w and got == _WORD and staged != _WORD,
+            ok_w and got == exp and exp != staged,
             win="ctlwr",
             word=w,
             addr=f"0x{ctl_addr:08x}",
             staged=f"0x{staged:08x}",
             wr=f"0x{wr:08x}",
+            exp=f"0x{exp:08x}",
             got=f"0x{got:08x}",
             resp=_RESP.get(code, code),
         )
-        self.model[(ctl_addr - SHADOW_BASE) // 4] = _WORD
+        self.model[(ctl_addr - SHADOW_BASE) // 4] = exp
 
         # Step 18: the 256 shadow words equal the model.
         mism = []
