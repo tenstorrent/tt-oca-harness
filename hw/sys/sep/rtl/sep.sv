@@ -23,6 +23,10 @@ module sep #(
                                               // look-ahead.
   parameter bit ABR_MASKING_EN = 1'b1,        // Enable Adams Bridge 2-share DOM masking.
   parameter int unsigned ABR_SRAM_LATENCY = 1,  // Clocks from an abr_mem read enable to its rdata.
+  parameter int unsigned SRAM_READ_FLOP_STAGES = 0,  // Flop stages added on the scratch SRAM
+                                                     // read data and its valid.
+  parameter int unsigned BOOT_ROM_READ_FLOP_STAGES = 0,  // Flop stages added on the boot ROM
+                                                         // read data and its valid.
   parameter int unsigned EXT_TRNG_NUM_AXIS = 3,  // Number of external TRNG AXI-Stream ports; must
                                                  // be 3, one per entropy mux leg.
   parameter int unsigned EFUSE_SHIM_SIZE = 'h4,  // Size in bytes of the eFuse shim CSR window
@@ -799,7 +803,7 @@ NumSramDemuxPorts
     .MEM_ID_WIDTH     (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
     .mem_req_t        (sep_pkg::sep_sram_req_t),
     .mem_rsp_t        (sep_pkg::sep_sram_rsp_t),
-    .READ_FLOP_STAGES (sep_pkg::SEP_SRAM_READ_FLOP_STAGES),
+    .READ_FLOP_STAGES (SRAM_READ_FLOP_STAGES),
     .mem_axi_req_t    (sep_pkg::sep_32_64_6_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_6_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
@@ -871,7 +875,7 @@ NumSramDemuxPorts
     .mem_req_t        (sep_pkg::sep_boot_rom_req_t),
     .mem_rsp_t        (sep_pkg::sep_boot_rom_rsp_t),
     .READ_ONLY        (1'b1),
-    .READ_FLOP_STAGES (sep_pkg::SEP_BOOT_ROM_READ_FLOP_STAGES),
+    .READ_FLOP_STAGES (BOOT_ROM_READ_FLOP_STAGES),
     .mem_axi_req_t    (sep_pkg::sep_32_64_4_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_4_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_4_12_ADDR_WIDTH),

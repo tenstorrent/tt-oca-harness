@@ -335,10 +335,6 @@ SystemCsrDemuxPorts
   // data on the next rising edge of clk.
   parameter int unsigned SEP_MEM_ADDR_WIDTH = 32;
   parameter int unsigned SEP_MEM_DATA_WIDTH = 64;
-  // Flop stages on the SRAM and boot ROM read data and valid, for physical design to place
-  // along the macro read paths.
-  parameter int unsigned SEP_SRAM_READ_FLOP_STAGES = 0;
-  parameter int unsigned SEP_BOOT_ROM_READ_FLOP_STAGES = 0;
   parameter int unsigned SEP_SRAM_ADDR_WIDTH = $clog2(
       sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SEP_MEM_DATA_WIDTH / 8)
   );
