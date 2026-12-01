@@ -649,7 +649,8 @@ Observation probe groups:
   sender output of the OpenTitan SPI host (`u_spi_host.alert_tx_o[0]`), bit 1
   `alert_p` and bit 0 `alert_n`. `sep_ot_spi_wrap` terminates the alert in a
   `prim_alert_receiver` that sets `PERIPH_BUS_ERR_STATUS.spi`. Monitor only: it drives nothing and adds
-  no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH).
+  no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH). User:
+  `sep_cpu_bridge_fault_matrix_rand_test` (CTRL-SPI-ALERT-TX).
 * `SEP_TEST_CTRL` read decode tap (`sep_test_ctrl_rd_probe_o`): the read
   strobe of `SEP_TEST_CTRL` in the CPU control register block
   (`u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL`). It is 1 while a read

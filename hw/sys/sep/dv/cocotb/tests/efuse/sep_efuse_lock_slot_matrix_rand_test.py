@@ -152,6 +152,21 @@ Checkers:
                     profile row of r (``otp_fuse_controller.adoc:9-11, 112-113,
                     219-220``; ``lifecycle_controller.adoc:118-131``;
                     ``sep_efuse_map.adoc`` ``LC_STATE``).
+  CHK-LOCK-EXEMPT-WR exempt cell, before the program of CHK-LOCK-EXEMPT-PROG: a
+                    frontdoor write of ``LC_STATE`` bit 0 or bit 3 (drawn), with no
+                    token, lands with every assigned lock bit burned: the frontdoor
+                    ``LC_STATE`` word and the sensed-shadow word read ``{~r, r}``
+                    with r = PROD (bit 0) or PROD_END (bit 3) in bits [7:0] and
+                    the staged bits [31:8] (``LC_STATE`` ignores its assigned lock
+                    bits and keeps its transition and token checks,
+                    ``otp_fuse_controller.adoc:117-119``; bits 0 and 3 are
+                    set-only with no token, ``:225-226``,
+                    ``lifecycle_controller.adoc:86-92, 119, 127``;
+                    ``sep_efuse_map.rdl:584-595``, ``sw = rw; onwrite = woset``).
+                    The staged word reads TEST_DEV (CHK-LOCK-EXEMPT), so a refused
+                    write fails. ``INFO-LOCK-EXEMPT-WR-RESP`` logs the write
+                    response: no text states it. A resense then restores the
+                    staged word (base post-sense compare) before the program.
   CHK-LOCK-ORDER    order cell: a shadow write lands only before the lock, the lock bit
                     survives a write of 0 to ``LOCKS``, a later write of a third bit
                     leaves the shadow unchanged. ``CHK-LOCK-ORDER-RESP`` grades the
@@ -249,7 +264,7 @@ moves): ``jtag_rlock_twin``, ``jtag_rlock_locked``, ``jtag_wlock_sw_locked``,
 the shadow-write part runs), ``jtag_wlock_prog_locked``, ``jtag_wlock_prog_locked_bit``,
 ``jtag_wlock_prog_twin``, ``jtag_wlock_prog_twin_bit``, ``uid_rlock_slot`` and
 ``uid_rlock_bit`` (lock leg),
-``exempt_prog_bit`` (exempt cell).
+``exempt_prog_bit`` and ``exempt_write_bit`` (exempt cell).
 
 Observations: ``OBS-LOCK-CELL-WR-RESP`` and ``OBS-LOCK-ORDER-RESP`` log the response
 of a legal shadow write, which the specification does not state.
@@ -384,7 +399,7 @@ _EVIDENCE = {
         "CHK-LOCK-JTAG-WR",
     ),
     "single_bit": ("CHK-LOCK-CELL", "CHK-GUARD-NOPULSE"),
-    "exempt": ("CHK-LOCK-EXEMPT", "CHK-LOCK-READ", "CHK-LOCK-EXEMPT-PROG"),
+    "exempt": ("CHK-LOCK-EXEMPT", "CHK-LOCK-READ", "CHK-LOCK-EXEMPT-WR", "CHK-LOCK-EXEMPT-PROG"),
     "order": ("CHK-LOCK-ORDER", "CHK-LOCK-ORDER-RESP", "CHK-LOCK-SLOT0-STORE"),
     "chain": ("CHK-PROG-ROUND", "CHK-PROG-VERSION"),
 }
@@ -1566,6 +1581,32 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await self._pass(tag, ok and ctl_rl and ctl_twin)
         await self._exempt_prog()
 
+    async def _exempt_write(self, b: int) -> None:
+        """CHK-LOCK-EXEMPT-WR: a frontdoor write of ``LC_STATE`` bit ``b`` with every lock
+        bit burned, then a resense that restores the staged word.
+
+        The graded window is closed for the write and the resense, so no coverage
+        cell samples them.
+        """
+        staged = self.plan.image.words[field_word("LC_STATE")] & _WORD
+        exp = (staged & ~LC_FIELD_MASK) | lc_encode(_EXEMPT_PROG_RAW[b])
+        close_graded_window(self.logger)
+        resp = await self._wr(shadow_addr("LC_STATE"), 1 << b, shadow=True)
+        self.chk.info("LOCK-EXEMPT-WR-RESP", bit=b, resp=resp_name(resp))
+        got = await self._rd32(shadow_addr("LC_STATE"))
+        probe = self._probe("LC_STATE")[0]
+        self._grade(
+            "LOCK-EXEMPT-WR",
+            got == exp and probe == exp,
+            bit=b,
+            staged=f"0x{staged:08x}",
+            exp=f"0x{exp:08x}",
+            got=f"0x{got:08x}",
+            probe=f"0x{probe:08x}",
+        )
+        await self._sense("CHK-LOCK-EXEMPT-WR")
+        self._open_window()
+
     async def _exempt_prog(self) -> None:
         """CHK-LOCK-EXEMPT-PROG: program ``LC_STATE`` bit 0 or bit 3 with every lock bit
         burned, then resense (``otp_fuse_controller.adoc:9-11, 112-113, 219-220``)."""
@@ -1575,6 +1616,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         a = bit_address("LC_STATE", 0, b)
         lc_addr = shadow_addr("LC_STATE")
         staged = p.image.words[field_word("LC_STATE")] & _WORD
+        await self._exempt_write(p.draw.choice("exempt_write_bit", tuple(_EXEMPT_PROG_RAW)))
         set_lock_exempt_pass(False, self.logger)
         tag = self._step()
         r = await self._program(a)

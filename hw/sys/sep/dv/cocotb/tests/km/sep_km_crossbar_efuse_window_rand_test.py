@@ -104,6 +104,20 @@ Checks (anchor):
                   ``efuse_program_done_o``, ``efuse_read_busy_o``,
                   ``efuse_program_busy_o``, ``efuse_shim_cmd_*_o``, shadow
                   frontdoor, ``efuse_shadow_probe_o``)
+  CHK-EFW-TM-READ-STATUS
+                  after the secure test read go of each path, EFUSE_READ_CTRL
+                  read back through the path gives read_done = 1 and
+                  read_status = 1: a blocked request is refused, issues no
+                  command and completes at once with read_done 1 and
+                  read_status 1 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:115``;
+                  ``hw/ip/efuse/doc/architecture.adoc:404-405``, read starts
+                  complete with an error). The "default response values (all
+                  zeros)" of ``architecture.adoc:414-415`` is read as the read
+                  data, which CHK-EFW-TM grades. Control
+                  (``CTRL-EFW-TM-READ-STATUS``): the boot-one reads of the
+                  same paths, which issue their command, read read_done = 1
+                  and read_status = 0 (``efuse_interface_ctrl.rdl:133``,
+                  0: No Error), so the field is not stuck at 1
   CTRL-EFW-TM     the control of CHK-EFW-TM: in boot one (``secure_tm_o`` =
                   0) each program go raises 1 program request and each read
                   go 1 read request, and after the goes of each path done = 1
@@ -123,9 +137,9 @@ grades),
 ``CTRL-XBAR`` (cells another open test grades: 0x4000, 0x13108 store),
 ``INFO-EFW-PROG`` / ``INFO-EFW-DENY`` (the host path line of each
 program check), ``OBS-EFW-TM-TUPLE`` (the secure test program done, busy and
-efuse_req_error values and the read done, status and word; no text states that
-read_status carries the error of a blocked read, and efuse_req_error is stated
-for lock refusals only).
+efuse_req_error values and the read done, status and word; efuse_req_error is
+stated for lock refusals only; CHK-EFW-TM-READ-STATUS grades the read done and
+status).
 
 Every drawn value is a pure function of the seed (``SepSeededRng``), and each
 draw is logged on a ``DRAW`` line.
@@ -664,6 +678,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         "CHK-EFW-PROG",
         "CHK-EFW-DENY",
         "CHK-EFW-TM",
+        "CHK-EFW-TM-READ-STATUS",
         "CHK-REMAP-BUS",
         "CHK-REMAP-BASE",
         "CHK-EFW-WLOCK-SHADOW",
@@ -889,6 +904,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         # Boot three: strap held, fresh sense, read the shadow of every target.
         tm2 = await self._cold_reset_strap1(model)
         await self._grade_tm_shadow(fp, model, tm_res, prog, tm2)
+        self._grade_tm_read_status(tm_res, prog)
         await self._km_boot()
         self.result_pass(TEST, seed, len(self.required_evidence))
 
@@ -2248,12 +2264,10 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             out[path] = await self._tm_path_goes(path, tgt, out["trace"], out["aw"])
         for path in ("km", "host"):
             r = out[path]
-            # program_status is graded in CHK-EFW-TM. In secure test mode a
-            # read start completes with an error (hw/ip/efuse/doc/architecture.adoc:404-405;
-            # efuse_interface_ctrl.rdl:115: read_status 1), but blocked commands return
-            # all-zero responses (:414-415); the two sources conflict on read_status,
-            # so read_status is logged. efuse_req_error is stated for lock refusals
-            # only (efuse_interface_ctrl.rdl:24), so it is logged too.
+            # program_status is graded in CHK-EFW-TM and the read done and
+            # status in CHK-EFW-TM-READ-STATUS (efuse_interface_ctrl.rdl:115).
+            # efuse_req_error is stated for lock refusals only
+            # (efuse_interface_ctrl.rdl:24), so it is logged.
             self.logger.info(
                 "OBS-EFW-TM-TUPLE path=%s done_before=%d done=%d req_err=%d busy=%d "
                 "read_done=%d read_status=%d read_word=0x%08x read_cmds=%s",
@@ -2268,6 +2282,40 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 r["otp"].get("rd_cmds", "na"),
             )
         return out
+
+    def _grade_tm_read_status(self, tm_res: dict, prog: dict) -> None:
+        """Grade read_done and read_status of the secure test read go of each path.
+
+        A blocked read request is refused: it issues no command and completes
+        at once with read_done 1 and read_status 1 (efuse_interface_ctrl.rdl:115;
+        architecture.adoc:404-405). The control is the boot-one reads of the
+        same paths, which issue their command and complete with read_status 0
+        (efuse_interface_ctrl.rdl:133, 0: No Error).
+        """
+        ctrl = {p: prog[p]["otp"] for p in ("km", "host")}
+        ctrl["km_via_km"] = prog["km"]["km_read"]
+        self._ctrl(
+            "EFW-TM-READ-STATUS",
+            all((c["done"], c["status"]) == (1, 0) for c in ctrl.values()),
+            " ".join(
+                f"{name}_read_done={c['done']} {name}_read_status={c['status']}"
+                for name, c in ctrl.items()
+            ),
+        )
+        problems = [
+            f"path={p}: secure test read go left read_done={tm_res[p]['otp']['done']} "
+            f"read_status={tm_res[p]['otp']['status']}, expected 1 and 1"
+            for p in ("km", "host")
+            if (tm_res[p]["otp"]["done"], tm_res[p]["otp"]["status"]) != (1, 1)
+        ]
+        self._fail("CHK-EFW-TM-READ-STATUS", problems)
+        self.logger.info(
+            "CHK-EFW-TM-READ-STATUS PASS read_done=%d,%d read_status=%d,%d ctrl_read_status=0",
+            tm_res["km"]["otp"]["done"],
+            tm_res["host"]["otp"]["done"],
+            tm_res["km"]["otp"]["status"],
+            tm_res["host"]["otp"]["status"],
+        )
 
     async def _grade_tm_shadow(
         self, fp: KmFusePlan, model: SepEfuseImage, tm_res: dict, prog: dict, tm: int
@@ -2325,7 +2373,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 problems.append(f"path={path}: efuse_req_error read 1 after its clear (control)")
         # In secure test mode no fuse command is issued, and read and program
         # starts complete without issuing a command (architecture.adoc:404-406);
-        # a blocked read returns all-zero data (architecture.adoc:410-411).
+        # a blocked read returns all-zero data (architecture.adoc:414-415).
         # CTRL-EFW-TM shows that the same goes raise one request each with
         # secure_tm_o = 0, and the staged word is not 0, so a read that issued
         # its request would load other data.

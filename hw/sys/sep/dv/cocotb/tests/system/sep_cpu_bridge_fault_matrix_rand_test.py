@@ -19,13 +19,17 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   spi 7); source 43 (vector bit 42) is the OR of the bits;
 * a write of 1 to the SPI host ``ALERT_TEST.fatal_fault`` raises the SPI host
   fatal alert, which latches the spi bit (``hw/sys/sep/doc/spi.adoc:100-103``).
-  The write is a legal register write and answers OKAY; the alert is one-shot,
-  so a clear leaves the bit at 0. The bit sets after the alert handshake: the
+  No specification sentence states the response of that write, so it is
+  logged as ``INFO-RESP`` and not graded; the alert is one-shot,
+  so a clear leaves the bit at 0. The alert pair on ``spi_alert_tx_probe_o``
+  reads idle before the write and fired within ``SPI_ALERT_WIN`` clocks of its
+  issue (``CTRL-SPI-ALERT-TX``, ``spi.adoc:100-101``), so the bit comes from the
+  alert. The bit sets after the alert handshake: the
   leaf waits up to ``SPI_ALERT_WIN`` clocks after the write response for the
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
-  (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:64-69``); the register
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-399``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
@@ -47,7 +51,8 @@ SLVERR; the outbound port taps ``PR-OUT`` and ``PR-OUT-RSP`` count the source
 reads and their SLVERR responses; the read-only tap
 ``sep_cpu_ctrl_err_pulse_probe_o`` ([8:0] fault pulses, [17:9] clear pulses,
 order aes, hmac, kmac, otbn, csrng, edn, wdt, dma reg_path, dma host_path) is
-the anchor of the same-cycle coincidence. The tap has no spi pair, so the
+the anchor of the same-cycle coincidence; the read-only tap
+``spi_alert_tx_probe_o`` is the SPI host ``fatal_fault`` alert pair. The pulse tap has no spi pair, so the
 races run on hmac, kmac and otbn only. The races drive the clear write and
 the faulting access concurrently on the CPU-LSU master and sweep the offset
 between them: each trial measures the clock of both pulses and moves the
@@ -86,7 +91,7 @@ Checkers:
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
                   it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
-                  ``sep_cpu_ctrl.adoc:64-69`` "a partial write: a byte strobe
+                  ``sep_cpu_ctrl.rdl:395-399`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
@@ -106,9 +111,16 @@ Checkers:
                   before, and for the first 16 of them the clock and those
                   bits (the six bits with an unstated idle level are not
                   compared).
-  CHK-RESP        a hole write answers SLVERR; an SPI ALERT_TEST write
-                  answers OKAY.
+  CHK-RESP        a hole write answers SLVERR. The response of an SPI
+                  ALERT_TEST write is logged as ``INFO-RESP`` and not graded.
   CHK-LATCH       PERIPH_BUS_ERR_STATUS equals the faulted set.
+  CTRL-SPI-ALERT-TX
+                  each spi ALERT_TEST write: the SPI host ``fatal_fault`` alert
+                  pair on ``spi_alert_tx_probe_o`` reads idle (complementary,
+                  and the pair read before the first such write) before the write and the fired pair (both wires flipped) on a
+                  clock of the ``SPI_ALERT_WIN`` window from the write issue
+                  (``hw/sys/sep/doc/spi.adoc:100-101``), before the status read
+                  of CHK-LATCH.
   CHK-OR          vector bit 42 equals (status != 0).
   CHK-CLR-MATRIX  a clear bit clears only its own block (every status bit +
                   drain).
@@ -305,9 +317,13 @@ HOLE_RANGE = {
 # SPI host fault: a write of 1 to ALERT_TEST.fatal_fault (hw/sys/sep/doc/spi.adoc:100-103).
 SPI_ALERT_ADDR = SPI_CONTROLLER.addr("ALERT_TEST")
 SPI_ALERT_DATA = SPI_CONTROLLER.field_mask("ALERT_TEST", "fatal_fault")
-# clk_i cycles from the ALERT_TEST write response to the spi bit on the RAS tap:
+# clk_i cycles from the ALERT_TEST write issue to the fatal_fault alert on
+# spi_alert_tx_probe_o, and from the write response to the spi bit on the RAS tap:
 # the bound of the alert window of sep_spi_ot_host_csr_irq_rand_test.
 SPI_ALERT_WIN = 64
+# spi_alert_tx_probe_o is the pair {alert_p, alert_n}: idle is complementary, and an
+# alert flips both wires.
+SPI_ALERT_PAIR = 0b11
 SPI_RAS_BIT = ras_bit("periph_bus_err", PERIPH_BUS_ERR_BLOCKS.index("spi"))
 LEGAL = {
     "hmac": HMAC.addr("CFG"),
@@ -474,23 +490,24 @@ class _Cfg:
         lo, hi = HOLE_RANGE["hmac"]
         self.si_hole = lo + 4 * rng.randrange((hi - lo) // 4)
 
-    def planned_wr_faults(self) -> int:
-        """Hole writes the plan drives outside the race legs.
+    def planned_faults(self) -> tuple[int, int]:
+        """(hole writes, spi ALERT_TEST writes) the plan drives outside the race legs.
 
         Replays the latch model of the leaf from the draws alone: the latch leg
-        writes each block once; each restore faults every block of the block
+        faults each block once; each restore faults every block of the block
         order that the model holds clear, with the next refault op; a clear
         removes its bits; the re-trigger leg faults its two blocks with the next
-        ops. Every spi fault is a write. The partial-write legs set and clear
-        their own bits only.
+        ops. A spi fault is the ALERT_TEST write, not a hole write, and takes an
+        op too. The partial-write legs set and clear their own bits only.
         """
         ops = itertools.cycle(self.refault_ops)
         latched = set(BLOCKS)
-        n = len(BLOCKS)
+        n, n_spi = len(TAPPED_BLOCKS), 1
 
         def fault(b: str) -> None:
-            nonlocal n
-            n += next(ops) == "wr" or b == "spi"
+            nonlocal n, n_spi
+            n += next(ops) == "wr" and b != "spi"
+            n_spi += b == "spi"
             latched.add(b)
 
         def restore() -> None:
@@ -510,7 +527,7 @@ class _Cfg:
         latched.discard(self.retrig_clear)
         fault(self.retrig_clear)
         fault(self.retrig_set)
-        return n
+        return n, n_spi
 
     def draw_lines(self) -> list[str]:
         return [
@@ -752,11 +769,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         """Number of PASS lines each checker logs for this seed's draws."""
         c = self.c
         n_blk, n_bits, n_masks = len(BLOCKS), len(PERIPH_BITS), len(c.masks)
+        n_wr, n_spi = c.planned_faults()
         exp = {
             "CHK-CTRL": 1,
             "CHK-PARTIAL-WR": len(PARTIAL_BLOCKS),
             "CHK-PARTIAL-CLR": len(PARTIAL_BLOCKS),
-            "CHK-RESP": c.planned_wr_faults() + self.race_wr_faults,
+            "CHK-RESP": n_wr + self.race_wr_faults,
+            "CTRL-SPI-ALERT-TX": n_spi,
+            "CTRL-SPI-ALERT-NO-BRIDGE-ERR": n_spi,
             "CHK-LATCH": n_blk,
             "CHK-OR": n_blk,
             "CHK-BRIDGE-HOLE-SI": 1,
@@ -874,23 +894,82 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 break
         await NextTimeStep()
 
+    async def _spi_alert_watch(self) -> tuple[int, cocotb.Task]:
+        """Read the idle pair of spi_alert_tx_probe_o, then watch for the fired pair.
+
+        The idle pair must be complementary and equal to the pair read before the
+        first ALERT_TEST write, when no alert has been sent since reset, so an
+        alert still in its handshake is not read as idle. The watch starts before the
+        ALERT_TEST write is issued, because the alert receiver acknowledges the
+        alert before the write response returns, and returns the first of
+        SPI_ALERT_WIN clocks with the fired pair, or -1.
+        """
+        tap = cocotb.top.spi_alert_tx_probe_o
+        await RisingEdge(cocotb.top.clk_i)
+        await ReadOnly()
+        v = tap.value
+        idle = int(v) if v.is_resolvable else -1
+        await NextTimeStep()
+        if idle not in (0b01, 0b10):
+            self._fail("CTRL-SPI-ALERT-TX", f"block=spi alert tap {v} before the write (not idle)")
+        if self.spi_alert_idle is None:
+            self.spi_alert_idle = idle
+        elif idle != self.spi_alert_idle:
+            self._fail(
+                "CTRL-SPI-ALERT-TX",
+                f"block=spi alert tap 0b{idle:02b} before the write, "
+                f"first idle 0b{self.spi_alert_idle:02b} (alert in handshake)",
+            )
+        fired = idle ^ SPI_ALERT_PAIR
+
+        async def watch() -> int:
+            for i in range(SPI_ALERT_WIN):
+                await RisingEdge(cocotb.top.clk_i)
+                await ReadOnly()
+                w = tap.value
+                if w.is_resolvable and int(w) == fired:
+                    await NextTimeStep()
+                    return i
+            await NextTimeStep()
+            return -1
+
+        return idle, cocotb.start_soon(watch())
+
     async def _fault(self, b: str, op: str) -> int:
         """One faulting access to ``b``; grades the response; updates the model.
 
-        The fault of spi is the ALERT_TEST write and ignores ``op``.
+        The fault of spi is the ALERT_TEST write; it ignores ``op`` and logs the
+        response as ``INFO-RESP`` without a grade. CTRL-SPI-ALERT-TX requires the
+        fatal_fault alert on spi_alert_tx_probe_o (``hw/sys/sep/doc/spi.adoc:100-101``)
+        within SPI_ALERT_WIN clocks of the write issue, and
+        CTRL-SPI-ALERT-NO-BRIDGE-ERR requires a response other than SLVERR, so the
+        spi bit that CHK-LATCH grades follows the alert and not a bridge error.
         """
         if b in RAS_LATCH:
             self.ras.begin_rise(b)
         if b == "spi":
-            self.wr_faults += 1
+            idle, watch = await self._spi_alert_watch()
             resp, _ = await self._acc(SepAxiOp.WRITE, SPI_ALERT_ADDR, SPI_ALERT_DATA)
-            line = (
-                f"block=spi op=alert_test addr=0x{SPI_ALERT_ADDR:08x} "
-                f"resp={RESP_NAME.get(resp, resp)} expect=OKAY"
+            self.logger.info(
+                "INFO-RESP seed=%d block=spi op=alert_test addr=0x%08x resp=%s",
+                self.c.seed,
+                SPI_ALERT_ADDR,
+                RESP_NAME.get(resp, resp),
             )
-            if resp != RESP_OKAY:
-                self._fail("CHK-RESP", line)
-            self._pass("CHK-RESP", line)
+            # spi.adoc:97-99: a bridge SLVERR also sets the spi bit, so the bit
+            # follows the alert only when the write does not answer SLVERR.
+            resp_line = f"block=spi op=alert_test resp={RESP_NAME.get(resp, resp)}"
+            if resp == RESP_SLVERR:
+                self._fail("CTRL-SPI-ALERT-NO-BRIDGE-ERR", resp_line)
+            self._pass("CTRL-SPI-ALERT-NO-BRIDGE-ERR", resp_line)
+            clk = await watch
+            line = (
+                f"block=spi idle=0b{idle:02b} fired=0b{idle ^ SPI_ALERT_PAIR:02b} "
+                f"alert_clk={clk} window={SPI_ALERT_WIN}"
+            )
+            if clk < 0:
+                self._fail("CTRL-SPI-ALERT-TX", line)
+            self._pass("CTRL-SPI-ALERT-TX", line)
             await self._spi_alert_wait(bool(self.latched & BIT[b]))
             self.latched |= BIT[b]
             return resp
@@ -1815,6 +1894,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.race_wr_faults = 0
         self.op_i = 0
         self.latched = 0
+        self.spi_alert_idle: int | None = None
         self.ctrl_reg_path_err = 0
         self.logger.info("INFO-SEED seed=%d", seed)
         for d in c.draw_lines():
@@ -1859,13 +1939,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._ctrl_missing(f"CTRL-CHK-COUNTS got/expected={diff}")
         self.logger.info(
             "CTRL-CHK-COUNTS seen seed=%d names=%d lines=%d wr_faults=%d planned_wr_faults=%d "
-            "race_wr_faults=%d",
+            "race_wr_faults=%d planned_spi_faults=%d",
             seed,
             len(exp),
             sum(exp.values()),
             self.wr_faults,
-            c.planned_wr_faults(),
+            exp["CHK-RESP"] - self.race_wr_faults,
             self.race_wr_faults,
+            exp["CTRL-SPI-ALERT-TX"],
         )
         close_graded_window(self.logger)
         self._ras_grade()
