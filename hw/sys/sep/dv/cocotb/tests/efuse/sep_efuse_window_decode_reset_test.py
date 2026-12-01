@@ -9,8 +9,10 @@ access in the reserved span at ``0x1093_0600`` changes ``EFUSE_INTERFACE_CTRL_ST
 ``EFUSE_PROGRAM_CTRL``, ``EFUSE_READ_CTRL``, ``EFUSE_PROGRAM_ADDR`` or
 ``EFUSE_READ_ADDR``, or aliases a software-writable shadow word.
 
-Sources: ``hw/sys/sep/regs/gen/adoc/memory_map.adoc`` (rows eFuse Interface Control,
-eFuse Token Registers, Reserved); ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
+Sources: ``hw/sys/sep/regs/sep.rdl:111,114`` and
+``hw/sys/sep/regs/include/sep_memory_map.rdl:14,48-53`` (eFuse interface control and
+token windows, and the reserved span after them);
+``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 (reset and access columns); ``hw/ip/efuse/regs/gen/adoc/efuse_mmr.adoc`` (token arrays,
 ``TOKEN_MATCH_FAULT``); ``hw/sys/sep/regs/gen/adoc/blocks/sep_lifecycle_ctrl.adoc``
 (``FEAT_CTRL``, access R); ``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``

@@ -60,8 +60,7 @@ UNMAPPED-MAP-DISAGREE. Past the efuse_interface_ctrl and spi_controller
 extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
-the memory-map RDL, which the generated map
-hw/sys/sep/regs/gen/adoc/memory_map.adoc follows;
+the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
 hw/sys/sep/doc/fabric.adoc:143-146 states the DECERR class between the
 register blocks of the system CSR windows. The eFuse token span past the
 efuse_mmr extent answers DECERR, 0xBADCAB1E

@@ -5214,8 +5214,8 @@ module sep_fcov (
   localparam logic [2:0] SelStee = 3'(sep_pkg::SEP_EXT_STEE_REMAP);
   localparam logic [2:0] SelLocal = 3'(sep_pkg::SEP_LOCAL);
 
-  // Address classes (hw/sys/sep/regs/gen/adoc/memory_map.adoc;
-  // hw/sys/sep/doc/memory_map.adoc).
+  // Address classes (hw/sys/sep/regs/sep.rdl:57-183;
+  // hw/sys/sep/regs/include/sep_cpu_logical.rdl:22-35; hw/sys/sep/doc/memory_map.adoc).
   localparam logic [31:0] FSramBase = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR);
   localparam logic [31:0] FSramEnd = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR + SEP_TOP_SEP_SRAM_SIZE - 1);
   localparam logic [31:0] FRomBase = 32'(SEP_TOP_SEP_BOOT_ROM_BASE_ADDR);
@@ -6888,12 +6888,13 @@ module sep_fcov (
   // sep_aperture_reserved_access_cg: the address-map row cells. The memory
   // coverage area extends this group with its own coverpoints.
   //
-  // Rows and cells are the generated table
-  // (hw/sys/sep/regs/gen/adoc/memory_map.adoc): {base, end, decoded extent}.
+  // Rows and cells are the SEP memory map (hw/sys/sep/regs/sep.rdl:57-183 and the
+  // aperture sizes of hw/sys/sep/regs/include/sep_memory_map.rdl):
+  // {base, end, decoded extent}.
   // The base and the decoded extent of a unit row come from
   // sep_top_addrmap_pkg, sep_reg.svh or sep_fcov_crypto_reg_addrs.svh; the aperture end of each row and the
   // Reserved rows (13..20, 21..27) have no generated symbol and are copied
-  // from that table. Row 36 is a placeholder that matches no address.
+  // from those RDL lines. Row 36 is a placeholder that matches no address.
   // ---------------------------------------------------------------------
   localparam int unsigned NRows = 38;
   localparam logic [31:0] RowBase[NRows] = '{
@@ -40060,7 +40061,7 @@ module sep_fcov (
   localparam logic [1:0] KmSlverr = 2'b10;
   localparam logic [1:0] KmDecerr = 2'b11;
 
-  // --- KM memory map (hw/ip/key_manager/regs/gen/adoc/memory_map.adoc) ---
+  // --- KM memory map (hw/ip/key_manager/regs/key_manager.rdl:57-203) ---
   localparam logic [31:0] KmRomBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_BASE_ADDR);
   localparam logic [31:0] KmRomEnd = KmRomBase + 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_SIZE);
   localparam logic [31:0] KmSramBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_SRAM_BASE_ADDR);
