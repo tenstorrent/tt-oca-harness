@@ -33,8 +33,9 @@ Checkers:
                         beats. Control: an INCR burst and a single-beat FIXED
                         burst with the same ID write and read back first.
   CHK-SRAM-SINGLE       a single-beat FIXED burst and a single-beat WRAP burst
-                        (AxLEN = 0, error injection) on both masters answer OKAY
-                        and the data lands.
+                        (AxLEN = 0, error injection) on both masters answer OKAY,
+                        the data lands, and the AW and AR handshakes carry the
+                        drawn AxBURST and AxLEN = 0.
   CHK-SRAM-OTF          a CPU-LSU read and write each take ``rst_ni`` at a drawn
                         offset inside the response window; after the release a
                         write reads back with OKAY and no beat with the
@@ -1129,23 +1130,52 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         return beats["W"], beats["R"], changed, pre, post
 
     # ---- steps 6 and 7: single-beat FIXED and WRAP ------------------------------
+    async def _ax_shapes(self, prefix: str, axi_id: int, out: list) -> None:
+        """Record (channel, AxBURST, AxLEN) of every AW and AR handshake of ``axi_id``."""
+        top = cocotb.top
+        sig = {
+            ch: [
+                getattr(top, f"{prefix}_{ch}{f}") for f in ("valid", "ready", "id", "burst", "len")
+            ]
+            for ch in ("aw", "ar")
+        }
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            for ch, (v, r, i, bu, ln) in sig.items():
+                if int(v.value) and int(r.value) and int(i.value) == axi_id:
+                    out.append((ch, int(bu.value), int(ln.value)))
+
     async def _single_case(self, master: str, burst: int, addr: int, value: int, axi_id: int):
         mon = self._mon(master)
         raw = value.to_bytes(WORD, "little")
+        ax: list = []
         open_graded_window(TEST, self.logger)
+        sampler = cocotb.start_soon(self._ax_shapes(mon.prefix, axi_id, ax))
         mark = mon.mark()
         wcode, _ = await self._single(master, "W", addr, WORD, axi_id=axi_id, data=raw, burst=burst)
         rcode, rd = await self._single(master, "R", addr, WORD, axi_id=axi_id, burst=burst)
         await ClockCycles(cocotb.top.clk_i, 2)
+        sampler.cancel()
         bs = [x.resp for x in self._beats(mon, mark, "b", axi_id)]
         rs = [x.resp for x in self._beats(mon, mark, "r", axi_id)]
         close_graded_window(self.logger)
         landed = int(rd == raw)
-        ok = wcode == OKAY and rcode == OKAY and bs == [OKAY] and rs == [OKAY] and landed
+        bus_ax = [(ch, BURST_NAME.get(bu, bu), ln) for ch, bu, ln in ax]
+        want_ax = [("aw", BURST_NAME[burst], 0), ("ar", BURST_NAME[burst], 0)]
+        ok = (
+            wcode == OKAY
+            and rcode == OKAY
+            and bs == [OKAY]
+            and rs == [OKAY]
+            and landed
+            and bus_ax == want_ax
+        )
         line = (
             f"type={BURST_NAME[burst]} master={master} "
             f"resp={'OKAY' if wcode == rcode == OKAY else f'{RESP_NAME.get(wcode)}/{RESP_NAME.get(rcode)}'} "
             f"landed={landed} axlen=0 id={axi_id} @0x{addr:08x} data={_w(value)} "
+            f"bus_ax={bus_ax} want_ax={want_ax} "
             f"bus_b={bs} bus_r={rs} control_incr_landed={int(self.reach_ok)}"
         )
         if not ok:
