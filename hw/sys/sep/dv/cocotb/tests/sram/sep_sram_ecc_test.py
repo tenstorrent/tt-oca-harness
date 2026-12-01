@@ -39,9 +39,9 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
   CHK-SRAM-ECC-RACE     one data bit flipped, then an 8-byte read and an 8-byte write of a
                         new value to the word started on the CPU-LSU master together,
                         the write offset from the read by each of ``RACE_OFFSETS``
-                        clocks: both answer OKAY, the read returns the written value if
-                        the macro read comes before the macro write and the new value
-                        otherwise, ``sram_ecc_ce`` rises once in the first case and not
+                        clocks: both answer OKAY, the read returns the corrected stored
+                        value if the macro read comes before the macro write and the new
+                        value otherwise, ``sram_ecc_ce`` rises once in the first case and not
                         in the second, and the macro word ends as ``sram_ecc_word(new)``,
                         so a write-back of the corrected old word never undoes the
                         write (``hw/ip/memory_interface/README.adoc``, ECC: the
@@ -233,23 +233,27 @@ class _Plan:
         return value
 
     def lines(self) -> list[str]:
-        return [
-            f"{leg} @0x{p['addr']:08x} value=0x{p['value']:016x} bits={p['bits']} "
-            f"partial=off{p['offset']}/len{p['length']}/0x{p['data']:0{2 * p['length']}x}"
-            for leg, p in self.legs.items()
-        ] + [
-            f"INIT-STALL @0x{self.stall['addr']:08x} value=0x{self.stall['value']:016x}",
-            f"INIT-NARROW @0x{self.narrow['addr']:08x} partial=off{self.narrow['offset']}"
-            f"/len{NARROW_BYTES}/0x{self.narrow['data']:08x}",
-            f"INIT-CLEAR @0x{self.clear['addr']:08x} value=0x{self.clear['value']:016x} "
-            f"bits={self.clear['bits']} partial=off{self.clear['offset']}/len{NARROW_BYTES}"
-            f"/0x{self.clear['data']:08x}",
-            f"INIT-KEEP @0x{self.keep['addr']:08x} value=0x{self.keep['value']:016x}",
-        ] + [
-            f"RACE @0x{p['addr']:08x} value=0x{p['value']:016x} new=0x{p['new']:016x} "
-            f"bits={p['bits']} offset={p['offset']}"
-            for p in self.race
-        ]
+        return (
+            [
+                f"{leg} @0x{p['addr']:08x} value=0x{p['value']:016x} bits={p['bits']} "
+                f"partial=off{p['offset']}/len{p['length']}/0x{p['data']:0{2 * p['length']}x}"
+                for leg, p in self.legs.items()
+            ]
+            + [
+                f"INIT-STALL @0x{self.stall['addr']:08x} value=0x{self.stall['value']:016x}",
+                f"INIT-NARROW @0x{self.narrow['addr']:08x} partial=off{self.narrow['offset']}"
+                f"/len{NARROW_BYTES}/0x{self.narrow['data']:08x}",
+                f"INIT-CLEAR @0x{self.clear['addr']:08x} value=0x{self.clear['value']:016x} "
+                f"bits={self.clear['bits']} partial=off{self.clear['offset']}/len{NARROW_BYTES}"
+                f"/0x{self.clear['data']:08x}",
+                f"INIT-KEEP @0x{self.keep['addr']:08x} value=0x{self.keep['value']:016x}",
+            ]
+            + [
+                f"RACE @0x{p['addr']:08x} value=0x{p['value']:016x} new=0x{p['new']:016x} "
+                f"bits={p['bits']} offset={p['offset']}"
+                for p in self.race
+            ]
+        )
 
 
 class _InitWatch:
