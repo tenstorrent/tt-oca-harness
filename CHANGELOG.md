@@ -10,13 +10,120 @@ minor release it updates.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01 (Beta)
+
+### Added
+
+- SMC supplementary fuse region: `smu_cfg_t.SMC_SUPPLEMENTARY_FUSE` gives its
+  window, word count and lock regions; its shadow file sits behind the same
+  JTAG mux and lifecycle policy as the harness map, and the new SMU output
+  `smc_supplementary_shadow_regs_o` carries it to adopter logic (#3487).
+- SMU output `feat_ctrl_o`, the SEP lifecycle feature-control vector that
+  `FEAT_CTRL` reads, so adopter debug, DFT and function features can be gated
+  on it; all ones when `CFG.SEP` is 0 (#3739).
+- `smu_cfg_t.SMC_CHIPLET_TYPE` sets `CHIP_CONFIG.CHIPLET_TYPE`, which the SMC
+  ROM combines with the `ADDR_SEL` straps into the fallback I2C/I3C address;
+  the default stays 0 (#3815).
+- SMU input `isolate_req_ack_i[31:0]`: the FLR sequence ends its wait once every
+  subsystem enabled in `ISOLATE_REQ_SMCEN_REG` acknowledges, and the
+  `ISOLATE_REQ_FLR_COUNTER_VALUE` count becomes a timeout. With the
+  acknowledges tied low the full count runs, as before. The new
+  `ISOLATE_REQ_ACK_CAPTURE` and `ISOLATE_REQ_VIS.cool_reset_cause` (none, pin,
+  sequence acknowledge, sequence timeout) tell boot firmware what ended the
+  last cool reset (#3985).
+- Cross trigger toggle mode: each trigger is one level change on a single wire,
+  with no pulse-width agreement and no acknowledge. Internal cross trigger lanes
+  select it per lane (#3898, #3899).
+- `memory_interface` `READ_FLOP_STAGES` registers macro read data and valid for
+  long SRAM and ROM read paths; `smu_cfg_t.SEP_SRAM_READ_FLOP_STAGES` and
+  `SEP_BOOT_ROM_READ_FLOP_STAGES` set them for the SEP, 0 by default (#4119).
+- TRNG ring oscillators sit in one module, `entropy_rosc_array`, that a build
+  can replace with a hard macro under the same name; the Bender target
+  `entropy_rosc_stub` selects a loop-free stand-in for synthesis. The
+  Integrator Guide states what a replacement must meet (#3905).
+- SEP debug bus: AXI handshake lanes for the SMN, CPU, DMA, SMC and external
+  ports, and the eFuse and crypto isolation FSM states (#3970).
+
+### Changed
+
+- SMU top level: `cfg_flr_pf_active_i` is renamed `isolate_sequence_trigger_i`;
+  it starts the isolate-then-cool-reset sequence for any cause, with the same
+  behaviour (#3985). New ports `isolate_req_ack_i`, `feat_ctrl_o` and
+  `smc_supplementary_shadow_regs_o` (#3985, #3739, #3487).
+- SMC eFuse map: `LOCKS` is renamed `HARNESS_LOCKS` and `SUPPLEMENTARY_LOCKS`
+  takes `0x8`, so every later field moves up 8 bytes (`JTAG_PUBLIC_IDENTITY`
+  `0x10`, `I2C_I3C_ID` `0x30`, `SMC_CONFIG` `0x78`, `OCCP_TRANSPORT_TIMEOUT`
+  `0x80`) and the spare area shrinks (#3487).
+- SMC `CHIP_CONFIG.CHIP_ID` is renamed `CHIPLET_TYPE`, with the encoding 0
+  memory, 1 CPU, 2 AI compute, 3 Ethernet, and the `CHIP_ID[3:0]` strap fields
+  are named `ADDR_SEL`; the pins keep their names (#3815).
+- `XTRIG_INT_CT_MODE` (`cross_trigger_network`, `dtp`, `smu_cfg_t`) holds one
+  `cross_trigger_port_pkg::ctp_int_cfg_t` per lane, a 2-bit mode and the
+  stretch, instead of one bit. A value written for the old vector does not
+  compile; `CtpIntCfgDefault` keeps the previous default. The core input
+  `mode_wire_or_i` becomes `mode_i`, and `dtp_pkg::DefaultIntCtMode` is removed
+  (#3898, #3899).
+- eFuse command interface: `FUSE_COMMAND_PROGRAM_READ_BACK` is removed and
+  `fuse_command_e` is 1 bit wide (READ, PROGRAM). Read-back verification
+  belongs to the adopter shim, and `EFUSE_PROGRAM_CTRL` bit 18 is reserved
+  (#3583).
+- A write to a write-locked or a read of a read-locked eFuse shadow field, and a
+  JTAG eFuse access the lifecycle gate blocks, complete with SLVERR instead of
+  OKAY or DECERR; the data stays `0xBADCAB1E` (#3581).
+- Every SMC initiator issues AxPROT `0x1`. The output paths set NS: 1 through
+  the Xvisor remap, the inverse of address bit 55 through the M-mode remap and
+  the direct path (#4023).
+- SEP `sep_ras_t.periph_bus_err` gains the SPI host bit, and SPI host
+  register-bus faults set `PERIPH_BUS_ERR_STATUS.spi` (#4048).
+- SMC debug bus: the lanes that duplicated CSR-visible state (writeback PCs,
+  interrupts) carry AXI handshakes and the zeroer, iDMA, OCTS, CPU zero-fill,
+  I2C and eFuse FSM states; the SEP drops lanes duplicating PIC and token-match
+  state. The SMC lane map, CLA action codes and DST trace format are documented
+  (#3970, #4022).
+- The SEP VeeR EL2 core uses `load_to_use_plus1`, giving the DCCM read paths
+  an extra cycle at the cost of one stall when an instruction uses the load
+  just before it (#4019).
+- The SMC cluster reset synchronizers take `scan_rst_ni` under `test_en_i`
+  (#3865).
+- `prim_axi_lite_to_apb_single` takes struct ports instead of interfaces
+  (#3986).
+- SEP ROM applies the `STATUS_RPT` fuse policy (force on, force off, follow the
+  strap) to the status ring (#3765). The SMC ROM no longer touches the
+  adopter-owned GPIO `hw2_ovrd` aperture (#4078).
+- CDC and RDC: the SMC and SEP pad-boundary constraints apply only at the
+  block's own top, synchronized reset roots are declared on the stage output
+  port, and the SMU waivers take `PREFIX` tokens, so they hold when the SMU sits
+  under an integrator's top (#3973, #3975, #3980).
+- Documentation: CLA event encodings, the held CLA debug interrupt, DST sink
+  read pointer and timestamp tie-off (#3858, #3859, #3860, #4021); SMC core
+  physical memory attributes (#3913); `ext_boot_seq_done_i` held until every
+  SMC memory, L1 caches included, is safe (#3914); eFuse done-bit and refused
+  start behaviour (#4056); I2C `FIFO_ERROR`, `TSU_DAT` and `T_BUF` (#3709,
+  #3710, #3911); SEP behaviours previously unstated (#4047); the Class 2 scan
+  rule at `secure_tm` = 0 (#4058); and corrections to the SMC programmer's guide
+  on CLINT, eFuse shadow refresh, `LOCKS`, reset vector and straps (#3753,
+  #3754, #3755, #3820, #3821).
+
 ### Removed
 
 - SEP eFuse `ROM_CTL` fields `rom_endianness_ctrl` and `rom_swap_ctrl`. No SEP
   logic read them. `ROM_CTL` is now reserved; its offset and lock slot are
   unchanged (#3883).
 
+### Fixed
+
+- SMC ROM halted after an MBIST abort even with `SMC_CONFIG.dft_ignore_error`
+  set, and every hart, not only the boot hart, ran the memory checks (#4016).
+- SEP ROM left the class key in memory after an `aes_init()` failure, and
+  reported `MANIFEST_LOAD_START` once more than the slots it tried (#3784).
+- `FuseCommandReadWordCountValid_A` failed every boot sense with supplementary
+  fuse words (#4093).
+- SMC DCache marked uncached responses X when unrequested byte lanes were X
+  (#3965).
+
 ### RTL bugs
+
+RTL bugs fixed on `main` since v0.6.0, each with the pull request that fixed it.
 
 - CSRNG `HW_EXC_STS` cleared one cycle after a hardware instance exception,
   so software read 0 (#3733).
@@ -30,6 +137,21 @@ minor release it updates.
   next, when a sample-clock edge landed just before a `clk_i` edge (#3740).
 - Entropy source raw-noise observe FIFO wrote each word before its 32nd sample,
   so the first word after a restart had a 0 in bit 0 (#3729).
+- JTAG2AXI: a series read dequeued on the `SERIES_CTRL` update edge returned
+  the previous programming's word to the new one (#3629).
+- eFuse transient RMA: a CHIPLET token match blocked because `RMA_SIP` was not
+  yet set used up the update, so a later match needed a reset (#3915).
+- SMC peripheral clock gating stopped the I2C, UART, I3C, AVSBus or telemetry
+  clock with an access in flight, which hung that access until a primary reset
+  (#4055).
+- Deselected SMC UART, I2C and I3C input pads returned 0, so a disabled UART
+  received breaks with `MSR.CTS` set and tied-off SMBus inputs read asserted
+  (#3711).
+- The SMC CLA clock-stop interrupt (PLIC source 321) stayed asserted with no way
+  to acknowledge it (#3857).
+- SEP SPI host register-bus integrity faults reached no status bit, interrupt
+  or RAS output (#4048).
+- SMC direct outbound requests left secure whatever their target (#4023).
 
 ## [0.6.0] - 2026-11-07 (Beta)
 
@@ -324,7 +446,8 @@ First public release of the Open Chiplet Atlas (OCA) Harness.
 - Lint, format and DV tooling, and a Nix-based reproducible environment with a
   container for the RISC-V firmware toolchain.
 
-[Unreleased]: https://github.com/tenstorrent/tt-oca-harness/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/tenstorrent/tt-oca-harness/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.7.0
 [0.6.0]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.6.0
 [0.5.3]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.5.3
 [0.5.2]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.5.2
