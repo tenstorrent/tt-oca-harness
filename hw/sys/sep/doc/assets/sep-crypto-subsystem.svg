@@ -210,7 +210,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="876" y="646" text-anchor="middle">and bank</text>
 <rect class="external" x="950" y="608" width="80" height="50" rx="6"/>
 <text class="s" x="990" y="630" text-anchor="middle">ABR SRAMs</text>
-<text class="s" x="990" y="646" text-anchor="middle">13 macros</text>
+<text class="s" x="990" y="646" text-anchor="middle">13 channels</text>
 <path class="sigo" d="M298,424 L298,299"/>
 <path class="sigo" d="M298,440 L298,605"/>
 <path class="sig" d="M425,459 L425,605"/>

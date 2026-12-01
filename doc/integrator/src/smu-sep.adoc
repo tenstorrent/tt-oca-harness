@@ -110,8 +110,11 @@ reference integration's `prim_ram_1r1w` macros answer in one clock and support
 only the default of 1. On an idle cycle (`re` low), ABR expects the channel's
 read data to return 0 the following cycle. Word-write channels are full-word `we` / `re` / address / data.
 `sig_z` and `pk` carry one-bit-per-byte `wstrobe`; map those to the macros'
-byte-write enables. `SEP_ABR_MASKING_EN` (default 1) selects 2-share DOM:
-thirteen 1R1W macros versus nine, plus a second NTT. This changes ABR internal
+byte-write enables. A channel may be built from several narrower macros that
+share its address and enables; split a `wstrobe` channel on a byte boundary, so
+each strobe bit drives one macro. The reference integration stores the 320-bit
+`pk` row in two 160-bit macros. `SEP_ABR_MASKING_EN` (default 1) selects 2-share DOM:
+thirteen 1R1W channels versus nine, plus a second NTT. This changes ABR internal
 behavior (sequencing, SCA, memory topology), not merely throughput. Give the
 same value to SEP and to the SRAM instances. When it is 0, do not instantiate
 the four masked coefficient banks; their response fields read as 0.

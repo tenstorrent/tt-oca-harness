@@ -679,25 +679,41 @@ module sep_ip_integration
     assign abr_pk_wmask[b*8+:8] = {8{abr_mem_req_i.pk_mem.wstrobe[b]}};
   end
 
-  prim_ram_1r1w #(
-    .Width           (sep_crypto_pkg::SEP_CRYPTO_ABR_PK_DATA_W),
-    .Depth           (AbrPkDepth),
-    .DataBitsPerMask (8)
-  ) u_abr_pk_mem (
-    .clk_a_i   (abr_mem_req_i.clk),
-    .clk_b_i   (abr_mem_req_i.clk),
-    .rst_a_ni  (rst_ni),
-    .rst_b_ni  (rst_ni),
-    .a_req_i   (abr_mem_req_i.pk_mem.we),
-    .a_addr_i  (abr_mem_req_i.pk_mem.waddr),
-    .a_wdata_i (abr_mem_req_i.pk_mem.wdata),
-    .a_wmask_i (abr_pk_wmask),
-    .b_req_i   (abr_mem_req_i.pk_mem.re),
-    .b_addr_i  (abr_mem_req_i.pk_mem.raddr),
-    .b_rdata_o (abr_mem_rsp_o.pk_rdata),
-    .cfg_i     ('0),
-    .cfg_rsp_o ()
-  );
+  // The public-key row is stored as equal bit-slices that share address and enables, so
+  // no macro has to be as wide as the row. A slice is a whole number of bytes, which keeps
+  // each wstrobe bit inside one slice.
+  localparam int unsigned AbrPkSlices = 2;
+  localparam int unsigned AbrPkSliceW = sep_crypto_pkg::SEP_CRYPTO_ABR_PK_DATA_W / AbrPkSlices;
+
+  // verilog_format: off
+  `OCAH_ASSERT_STATIC(
+      AbrPkSliceWidth_A,
+      AbrPkSliceW * AbrPkSlices == sep_crypto_pkg::SEP_CRYPTO_ABR_PK_DATA_W &&
+      AbrPkSliceW % 8 == 0,
+      "ABR pk data width must divide into AbrPkSlices byte-aligned slices")
+  // verilog_format: on
+
+  for (genvar s = 0; s < AbrPkSlices; s++) begin : gen_abr_pk_mem
+    prim_ram_1r1w #(
+      .Width           (AbrPkSliceW),
+      .Depth           (AbrPkDepth),
+      .DataBitsPerMask (8)
+    ) u_abr_pk_mem (
+      .clk_a_i   (abr_mem_req_i.clk),
+      .clk_b_i   (abr_mem_req_i.clk),
+      .rst_a_ni  (rst_ni),
+      .rst_b_ni  (rst_ni),
+      .a_req_i   (abr_mem_req_i.pk_mem.we),
+      .a_addr_i  (abr_mem_req_i.pk_mem.waddr),
+      .a_wdata_i (abr_mem_req_i.pk_mem.wdata[s*AbrPkSliceW+:AbrPkSliceW]),
+      .a_wmask_i (abr_pk_wmask[s*AbrPkSliceW+:AbrPkSliceW]),
+      .b_req_i   (abr_mem_req_i.pk_mem.re),
+      .b_addr_i  (abr_mem_req_i.pk_mem.raddr),
+      .b_rdata_o (abr_mem_rsp_o.pk_rdata[s*AbrPkSliceW+:AbrPkSliceW]),
+      .cfg_i     ('0),
+      .cfg_rsp_o ()
+    );
+  end
 `else
   // Adams Bridge compiled out (see above: not reached in any flow today). Hold the
   // response quiescent so smu.sv's mandatory port is never left floating.

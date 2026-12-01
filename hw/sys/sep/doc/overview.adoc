@@ -36,8 +36,8 @@ rest of the external aperture to the AXI4 extension port.
 
 The grey boxes are the memory macros and IP that the integration layer
 instantiates outside the SEP. The Adams Bridge and its SRAMs are present only
-when the build defines `SEP_ABR_EN`; the Adams Bridge uses nine SRAMs, plus
-four masked copies when `ABR_MASKING_EN` is set. The external TRNG is an
+when the build defines `SEP_ABR_EN`; the Adams Bridge uses nine SRAM channels,
+plus four masked copies when `ABR_MASKING_EN` is set. The external TRNG is an
 adopter choice. Interrupt lines to the CPU PIC are not drawn; see
 {sep-interrupts-ref}.
 

@@ -3410,10 +3410,10 @@ item is blocked (<<sep-vplan-credit-rules>>).
 |PERMANENT-HOLE
 |Statement that the key vault storage is not compiled. Structural.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
-|The ABR working SRAM leaves the wrapper as abr_mem_req_t/abr_mem_rsp_t. SEP_ABR_MASKING_EN (default 1) selects 13 macros (masked) or 9 (unmasked). SEP_ABR_SRAM_LATENCY defaults to 1. The integrator instantiates the SRAMs outside SEP.
+|The ABR working SRAM leaves the wrapper as abr_mem_req_t/abr_mem_rsp_t. SEP_ABR_MASKING_EN (default 1) selects 13 channels (masked) or 9 (unmasked). SEP_ABR_SRAM_LATENCY defaults to 1. The integrator instantiates the SRAMs outside SEP.
 |-
 |PERMANENT-HOLE
-|ABR working SRAM structs and macro count. They are not SEP ports.
+|ABR working SRAM structs and channel count. They are not SEP ports.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |RING_OSC_ENABLE.ENABLE enables each noise ring oscillator (reset 0xFFF); FIPS_LOCK.LOCK locks it.
 |-
