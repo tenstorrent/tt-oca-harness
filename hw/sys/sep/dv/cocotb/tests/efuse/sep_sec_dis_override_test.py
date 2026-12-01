@@ -14,7 +14,10 @@ force ``sec_dis``.
 
 hw/sys/sep/doc/security_disable.adoc: a match does not release the SEP
 reset. The IC_RESET ``sep_reset_n`` override is an independent step: it
-releases both reset probes and leaves feature control closed. The match
+releases the SEP reset and leaves feature control closed. The CPU reset follows
+the SEP reset after the SRAM reset zeroing (reset_controller.adoc,
+``sep_cpu_reset_no``), so with sense open the override alone is graded on the
+SEP reset probe and ``lcc_feat_ctrl_probe_o``. The match
 then opens feature control without waiting for sensing
 (hw/sys/sep/doc/token_processing.adoc) and leaves the reset held. Clearing
 the override returns both probes to 0.
@@ -90,7 +93,8 @@ and OBS-DTP-PORT-LEVEL are log lines):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
                          lc_state_o == LC_STATE reset value 0x0F (INVALID)
-  CHK-OVR-ALONE          the IC_RESET override alone releases the reset, FEAT_CTRL closed
+  CHK-OVR-ALONE          the IC_RESET override alone releases the SEP reset while the
+                         SRAM zeroing holds the CPU reset, lcc_feat_ctrl_probe_o closed
   CHK-DBG-DISABLE        sense open: every gated dbg_disable path 1 and the ungated
                          paths 0 before the token; every path 0 under the match
   CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset
@@ -188,6 +192,7 @@ from env.sep_lcc_golden import (
     lc_state_name,
 )
 from env.sep_locked_field_irq import DENY_DATA_MARKER, IRQ_LOCKED_FIELD
+from env.sep_mem_backdoor import SRAM_WORDS
 from env.sep_rma_token import token_digest
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, register_fields, word_reset
@@ -463,21 +468,28 @@ class sep_sec_dis_override_test(sep_base_test):
         dut.jtag_sep_reset_n_ovrd_i.value = ovrd
         dut.jtag_sep_reset_n_val_i.value = val
 
-    async def _wait_resets(self, want: int, label: str, *, sec_dis: int) -> None:
-        """Poll both reset probes until they equal ``want``, while sense stays open."""
+    async def _wait_resets(
+        self, want: int, label: str, *, sec_dis: int, cpu_release: bool = True
+    ) -> None:
+        """Poll both reset probes until they equal ``want``, while sense stays open.
+
+        A release of the SEP reset starts the SRAM reset zeroing, which holds the CPU
+        reset for SRAM_WORDS clocks; ``cpu_release`` False waits for the SEP reset only.
+        """
         dut = cocotb.top
-        for _ in range(_RESET_SYNC_CYCLES):
+        bound = _RESET_SYNC_CYCLES + (SRAM_WORDS if want and cpu_release else 0)
+        for _ in range(bound):
             await RisingEdge(dut.clk_i)
             self._require_sense_open(label, sec_dis=sec_dis)
             cpu_rst = self.rd_known(dut.sep_cpu_reset_n_o)
             fabric_rst = self.rd_known(dut.dbg_sep_reset_n_o)
-            if cpu_rst == want and fabric_rst == want:
+            if fabric_rst == want and (cpu_rst == want or (want and not cpu_release)):
                 return
         cpu_rst = self.rd_known(dut.sep_cpu_reset_n_o)
         fabric_rst = self.rd_known(dut.dbg_sep_reset_n_o)
         raise AssertionError(
             f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
-            f"want {want}/{want} within {_RESET_SYNC_CYCLES} cycles "
+            f"want {want}/{want} within {bound} cycles "
             f"(jtag_sep_reset_n_ovrd_i={int(dut.jtag_sep_reset_n_ovrd_i.value)} "
             f"jtag_sep_reset_n_val_i={int(dut.jtag_sep_reset_n_val_i.value)})"
         )
@@ -637,24 +649,34 @@ class sep_sec_dis_override_test(sep_base_test):
             )
 
     async def _check_override_alone(self) -> None:
-        """The override releases reset and leaves feature control closed.
+        """The override releases the SEP reset and leaves feature control closed.
 
         hw/sys/sep/doc/security_disable.adoc: the override and the token match
-        are independent. This step runs before any match.
+        are independent. This step runs before any match. A healthy sense ends
+        well inside the SRAM reset zeroing that the release starts, so the CPU
+        reset and the CPU-LSU path stay held for the whole open-sense window and
+        feature control is read on ``lcc_feat_ctrl_probe_o``.
         """
+        dut = cocotb.top
         self._require_sense_open("CHK-OVR-ALONE", sec_dis=0)
         self._drive_sep_reset_override(1, 1)
-        await self._wait_resets(1, "CHK-OVR-ALONE", sec_dis=0)
-        await self._check_window_feat(0, "CHK-OVR-ALONE")
-        cpu_rst = self.rd_known(cocotb.top.sep_cpu_reset_n_o)
-        fabric_rst = self.rd_known(cocotb.top.dbg_sep_reset_n_o)
-        assert cpu_rst == 1 and fabric_rst == 1, (
-            f"CHK-OVR-ALONE FAIL: feature control stayed closed but the reset moved "
-            f"sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}, want 1/1"
+        await self._wait_resets(1, "CHK-OVR-ALONE", sec_dis=0, cpu_release=False)
+        self._require_sense_open("CHK-OVR-ALONE", sec_dis=0)
+        closed = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=0)
+        probe = self.rd_known(dut.lcc_feat_ctrl_probe_o)
+        cpu_rst = self.rd_known(dut.sep_cpu_reset_n_o)
+        fabric_rst = self.rd_known(dut.dbg_sep_reset_n_o)
+        init_done = self.rd_known(dut.pr_sram_init_done_o)
+        assert probe == closed and fabric_rst == 1 and cpu_rst == 0 and init_done == 0, (
+            f"CHK-OVR-ALONE FAIL: ovrd=1 sense_done=0 sec_dis=0 "
+            f"lcc_feat_ctrl_probe_o=0x{probe:016x} want 0x{closed:016x} "
+            f"dbg_sep_reset_n_o={fabric_rst} want 1 sep_cpu_reset_n_o={cpu_rst} want 0 "
+            f"pr_sram_init_done_o={init_done} want 0"
         )
         self.logger.info(
-            "CHK-OVR-ALONE PASS: ovrd=1 sense_done=0 sec_dis=0 "
-            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1"
+            "CHK-OVR-ALONE PASS: ovrd=1 sense_done=0 sec_dis=0 lcc_feat_ctrl_probe_o=0x%016x "
+            "dbg_sep_reset_n_o=1 sep_cpu_reset_n_o=0 pr_sram_init_done_o=0",
+            probe,
         )
         self._drive_sep_reset_override(0, 0)
         await self._wait_resets(0, "CHK-OVR-ALONE", sec_dis=0)

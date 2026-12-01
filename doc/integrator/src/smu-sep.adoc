@@ -105,9 +105,9 @@ corrected and written back, a double-bit error answers the access with SLVERR,
 and both are reported on `sep_ras_o`. The macro needs no ECC of its own. The
 scratch SRAM is not scrambled.
 
-The SRAM is not initialized by hardware. A word that has never been written can
-decode as a double-bit error, so firmware writes every word with a full 64-bit
-write before it reads the word or writes part of it.
+Every SEP reset zeroes the whole SRAM with valid check bits, one word per clock,
+and the SEP CPU stays in reset until that is done: 32768 clocks after the SEP
+reset deasserts. A CPU reset alone, such as a watchdog reset, keeps the SRAM.
 
 Each boot ROM word holds 64 data bits in bits 63:0 and one odd parity bit per
 data byte in bits 71:64: bit 64+i is the inverted XOR of byte i. The SEP checks

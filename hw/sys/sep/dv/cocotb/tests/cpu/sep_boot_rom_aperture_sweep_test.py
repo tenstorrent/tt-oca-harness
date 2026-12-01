@@ -7,7 +7,8 @@ byte parity bits (words 0 to 15 hold a
 fixed boot stub with distinct words) and writes it into the ROM macro through
 the backdoor before reset release. The stub jumps to code in the SEP SRAM,
 which the bench generates (``env/sep_rv32_asm``) and stages through the same
-backdoor together with its probe table. The code runs from the SRAM, so only
+backdoor together with its probe table half a clock after the SRAM reset zeroing,
+which holds the CPU in reset, is done. The code runs from the SRAM, so only
 its data loads use the LSU ROM path. It stores every logged value as a 32-bit
 word to the outbound mailbox; the PR-OUT tap decodes the records
 (``env/sep_mbx_words``). The probe plan (addresses, sizes, stores, flips) is
@@ -117,7 +118,7 @@ Logged only (INFO-ROM-WDT-OTF): after CHK-ROM-OTF, with the graded window
 closed, a set-up ``rst_ni`` pulse and the same anchor, ``wdt_rst_ni`` falls at
 the same offset o and is released after RST_HOLD cycles. The ``wdt_rst_ni``
 reset lowers the CPU reset and not the reset of the boot ROM interface
-(reset_controller.adoc:44-52), and no line states whether the accepted fetch
+(reset_controller.adoc:44-57), and no line states whether the accepted fetch
 reaches the ROM request or response channels while the CPU reset is low. The
 line logs the PR-ROM requests and responses and the PR-ROM-MACRO requests
 from the first ``clk_i`` edge with ``sep_cpu_reset_n_o`` at 0 to the release,
@@ -192,7 +193,7 @@ from env.sep_fcov_gate import (
     set_rom_noecc_pass,
 )
 from env.sep_mbx_words import SepMbxWords
-from env.sep_mem_backdoor import sram_ecc_word
+from env.sep_mem_backdoor import sram_ecc_word, wait_sram_init_done
 from env.sep_rom_image import (
     ROM_WORDS,
     SepRomImage,
@@ -792,19 +793,20 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         async def _stage() -> None:
             await self._tap_default()
             self._stage_rom()
-            self._stage_sram(
-                {
-                    FW_BASE: code.to_bytes(),
-                    TABLE: table,
-                    FLAG: bytes(24),
-                    p.sram_ctl: p.sram_ctl_val.to_bytes(4, "little"),
-                }
-            )
             for t in self.taps:
                 t.start()
 
         # Steps 1 to 3: stage, release, calibration boot.
         await self.bring_up_cpu_boot(0, pre_reset_hook=_stage)
+        await wait_sram_init_done()
+        self._stage_sram(
+            {
+                FW_BASE: code.to_bytes(),
+                TABLE: table,
+                FLAG: bytes(24),
+                p.sram_ctl: p.sram_ctl_val.to_bytes(4, "little"),
+            }
+        )
         try:
             await self._legs()
         finally:
@@ -1776,7 +1778,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         """A ``wdt_rst_ni`` pulse with the stub fetch at word 1 in flight; logged, not graded.
 
         ``sep_reset_n`` resets the boot ROM interface and ``wdt_rst_ni`` does
-        not (reset_controller.adoc:44-52), and no line states whether the
+        not (reset_controller.adoc:44-57), and no line states whether the
         accepted fetch reaches the ROM request or response channels while the
         CPU reset is low. The leg runs with the graded window closed, after
         CHK-ROM-OTF, at the same offset o. CTRL-ROM-WDT-OTF fails the leaf

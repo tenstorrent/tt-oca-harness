@@ -63,6 +63,7 @@ from env.sep_cpu_trace_monitor import SepCpuTraceMonitor
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_env import SepEnv
 from env.sep_env_cfg import SepEnvCfg
+from env.sep_mem_backdoor import wait_sram_init_done
 from env.sep_smc_mem import SMC_AXI_GEOMETRY, SMC_MEM_SIZE, preload_smc_mem
 from env.sep_verdict import decode_verdict
 from models.entropy_noise_model import EntropyNoiseModel
@@ -741,9 +742,15 @@ class sep_base_test(uvm_test):
         await ClockCycles(dut.clk_i, 2)
         self.cfg.reset_done.set()
 
-    async def wait_fuse_sense(self, *, max_cycles: int = 20_000) -> None:
-        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare."""
+    async def wait_fuse_sense(self, *, max_cycles: int = 20_000, sram_init: bool = True) -> None:
+        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare.
+
+        With ``sram_init`` it then waits for the SRAM reset zeroing, which holds the CPU
+        reset and so the CPU-LSU path; pass False to act during the zeroing.
+        """
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await wait_sram_init_done()
 
     async def check_pre_sense_fail_closed(self) -> None:
         """AXI-read ``FEAT_CTRL`` while sense is still running; expect fail-closed.
@@ -786,9 +793,11 @@ class sep_base_test(uvm_test):
         *,
         max_cycles: int = 20_000,
         park: tuple[str, ...] = (),
+        sram_init: bool = True,
     ) -> None:
         """Bring up the DUT (CPU held off; the stub drives the LSU AXI from the
-        cocotb master), gating on fuse-sense-done before returning.
+        cocotb master), gating on fuse-sense-done and, with ``sram_init``, on the
+        SRAM reset zeroing before returning.
 
         ``park`` names SW_RESET_N engines to JTAG-hold through ``rst_ni``
         release and fuse sense, then park in the CSR, then drop the override.
@@ -800,7 +809,7 @@ class sep_base_test(uvm_test):
         hardware reset default.
         """
         await self.release_no_cpu_reset(park=park)
-        await self.wait_fuse_sense(max_cycles=max_cycles)
+        await self.wait_fuse_sense(max_cycles=max_cycles, sram_init=sram_init)
         if park:
             from seq_lib.sep_sw_reset_seq import SepSwReset
 
@@ -823,7 +832,8 @@ class sep_base_test(uvm_test):
         await self.bring_up_no_cpu(max_cycles=max_cycles)
 
     async def resense(self, *, hold_cycles: int = 20, max_cycles: int = 20_000) -> None:
-        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running).
+        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running), then wait
+        for the SRAM reset zeroing that holds the CPU reset.
 
         This re-senses whatever the OTP bank currently holds. It does NOT reload
         the image file: ``efuse_bank_model`` deposits the hex in a time-0
@@ -843,6 +853,7 @@ class sep_base_test(uvm_test):
         await RisingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await self._wait_fuse_sense(max_cycles)
+        await wait_sram_init_done()
         self.cfg.reset_done.set()
 
     def _require_sense_restart(self) -> None:
@@ -874,8 +885,9 @@ class sep_base_test(uvm_test):
         waits at most ``release_bound`` clocks for ``dbg_sep_reset_n_o`` to read
         1 (the SEP Reset Controller release of ``sep_reset_n``), and then for
         fuse-sense-done with the post-sense shadow compare (the ``resense``
-        rules apply: the OTP bank keeps its content across the reset). An
-        expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
+        rules apply: the OTP bank keeps its content across the reset), and then
+        for the SRAM reset zeroing that holds the CPU reset. An expired bound
+        raises. Returns ``sep_reset_n_at_hold_end`` (the probe
         level on the last clock of the hold) and ``release_clks`` (clocks from
         the ``rst_ni`` release to the first ``dbg_sep_reset_n_o`` = 1 sample),
         for the leaf to log or grade.
@@ -902,6 +914,7 @@ class sep_base_test(uvm_test):
                 "rst_ni release"
             )
         await self._wait_fuse_sense(max_sense_cycles)
+        await wait_sram_init_done()
         self.cfg.reset_done.set()
         self.logger.info(
             "rst_ni pulse: hold=%d sep_reset_n_at_hold_end=%d release_clks=%d",

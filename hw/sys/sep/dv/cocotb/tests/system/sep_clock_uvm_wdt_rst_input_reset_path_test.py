@@ -8,8 +8,8 @@ Verifies the SEP WDT reset-input path at the reset outputs:
     wdt_rst_ni -> watchdog reset through the 2-flop capture on clk_i
 
 Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller):
-``sep_cpu_reset_no`` is ``sep_reset_n`` ANDed with ``wdt_rst_ni`` and then the
-scan bypass; ``sep_wdt_reset_no`` is ``wdt_rst_ni`` captured by the 2-flop
+``sep_cpu_reset_no`` is ``sep_reset_n`` ANDed with ``wdt_rst_ni`` and with the
+SRAM zeroing done (``pr_sram_init_done_o``) and then the scan bypass; ``sep_wdt_reset_no`` is ``wdt_rst_ni`` captured by the 2-flop
 ``u_wdt_rst_sync`` on ``clk_i``. ``test_en_i`` is 0, so both scan bypasses pass
 the functional reset. The tb observes the ``sep_cpu_reset_n_o`` tb_top probe,
 the real ``sep_reset_n_o`` output (``dbg_sep_reset_n_o``) and the
@@ -29,12 +29,14 @@ Checks (each asserts an exact value, so a stuck or X reset net fails):
           ``clk_i`` rising edge after it, reads 1 at the second, and its rise
           time is that second edge within 1 ps. An X/Z read at either edge
           fails the check.
-  CHK-CPU-RST-AND   on every ``clk_i`` rising edge from the end of bring-up to
-          the end of the leaf, ``sep_cpu_reset_n_o`` equals
-          ``dbg_sep_reset_n_o`` AND ``wdt_rst_ni_i``, and ``test_en_i`` reads 0.
-          Live controls in the same window: the ``wdt_rst_ni`` pulse gives
-          samples with only the watchdog term low and the ``rst_ni`` pulse of
-          [D] samples with ``sep_reset_n`` low; each count must be non-zero.
+  CHK-CPU-RST-AND   on every ``clk_i`` rising edge from the end of the SRAM
+          zeroing after bring-up to the end of the leaf, ``sep_cpu_reset_n_o``
+          equals ``dbg_sep_reset_n_o`` AND ``wdt_rst_ni_i`` AND
+          ``pr_sram_init_done_o``, and ``test_en_i`` reads 0. Live controls in
+          the same window: the ``wdt_rst_ni`` pulse gives samples with only the
+          watchdog term low, the ``rst_ni`` pulse of [D] samples with
+          ``sep_reset_n`` low, and the zeroing after its release samples with
+          only the init-done term low; each count must be non-zero.
 
 Logged, not graded: ``INFO-WDT-RD-IN-RST`` logs, for ``WDOG_CTRL``, ``WDOG_COUNT`` and
 ``INTR_STATE`` read while ``wdt_rst_ni`` is low, the response code, the data
@@ -82,6 +84,8 @@ from seq_lib.sep_wdt_aon_seq import (
 
 # Cycles to let the combinational reset path settle after a wdt_rst_ni edge.
 _SETTLE = 5
+# clk_i cycles from the rst_ni release of [D] to the sep_reset_n release.
+_SEP_RELEASE_BOUND = 20_000
 _WDT_RATIO = 8
 _EDGE_ALLOWANCE_PS = 1
 # Bound of each read while wdt_rst_ni is low, in clk_wdt_i periods.
@@ -144,12 +148,12 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
                 state["bad"] = (state["samples"], str(val))
 
     async def _watch_cpu_and(self, state: dict) -> None:
-        """Sample the CPU reset and its two AND terms on every ``clk_i`` rising edge.
+        """Sample the CPU reset and its three AND terms on every ``clk_i`` rising edge.
 
         ``state["cells"]`` counts the samples per (``sep_reset_n``,
-        ``wdt_rst_ni``) pair. ``state["bad"]`` holds the first sample where the
-        CPU reset is not the AND of the two terms or ``test_en_i`` is not 0.
-        ``rd_known`` raises on an X/Z bit.
+        ``wdt_rst_ni``, SRAM init done) triple. ``state["bad"]`` holds the first
+        sample where the CPU reset is not the AND of the three terms or
+        ``test_en_i`` is not 0. ``rd_known`` raises on an X/Z bit.
         """
         dut = cocotb.top
         while True:
@@ -157,12 +161,13 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             await ReadOnly()
             sep = self.rd_known(dut.dbg_sep_reset_n_o)
             wdt = self.rd_known(dut.wdt_rst_ni_i)
+            done = self.rd_known(dut.pr_sram_init_done_o)
             cpu = self.rd_known(dut.sep_cpu_reset_n_o)
             ten = self.rd_known(dut.test_en_i)
             state["samples"] += 1
-            state["cells"][(sep, wdt)] += 1
-            if state["bad"] is None and (cpu != (sep & wdt) or ten != 0):
-                state["bad"] = (_now_ps(), sep, wdt, cpu, ten)
+            state["cells"][(sep, wdt, done)] += 1
+            if state["bad"] is None and (cpu != (sep & wdt & done) or ten != 0):
+                state["bad"] = (_now_ps(), sep, wdt, done, cpu, ten)
 
     async def _tap_ro(self, sig) -> int:
         """``sig`` in the read-only phase of the next ``clk_i`` edge; returns at the falling edge."""
@@ -311,7 +316,11 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             dut.dbg_sep_reset_n_o, "A baseline sep_reset_n released", 1, "CHK-BASELINE"
         )
 
-        cpu_and = {"samples": 0, "cells": {(s, w): 0 for s in (0, 1) for w in (0, 1)}, "bad": None}
+        cpu_and = {
+            "samples": 0,
+            "cells": {(s, w, d): 0 for s in (0, 1) for w in (0, 1) for d in (0, 1)},
+            "bad": None,
+        }
         and_task = cocotb.start_soon(self._watch_cpu_and(cpu_and))
 
         await self._arm()
@@ -383,19 +392,33 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         )
         dut.rst_ni.value = 1
         await ClockCycles(dut.clk_i, _SETTLE)
+        # The zeroing that follows the SEP reset release gives the samples with
+        # only the init-done term low.
+        for _ in range(_SEP_RELEASE_BOUND):
+            if self.rd(dut.dbg_sep_reset_n_o, allow_unknown=True):
+                break
+            await RisingEdge(dut.clk_i)
+        await ClockCycles(dut.clk_i, _SETTLE)
 
         and_task.kill()
         cells = cpu_and["cells"]
-        cell_str = " ".join(f"sep{s}_wdt{w}={n}" for (s, w), n in sorted(cells.items()))
-        live = cells[(1, 0)] > 0 and cells[(0, 1)] > 0 and cells[(1, 1)] > 0
+        cell_str = " ".join(
+            f"sep{s}_wdt{w}_init{d}={n}" for (s, w, d), n in sorted(cells.items()) if n
+        )
+        live = (
+            cells[(1, 0, 1)] > 0
+            and cells[(0, 1, 0)] + cells[(0, 1, 1)] > 0
+            and cells[(1, 1, 0)] > 0
+            and cells[(1, 1, 1)] > 0
+        )
         if cpu_and["bad"] is not None or not live:
             raise AssertionError(
                 f"CHK-CPU-RST-AND FAIL: samples={cpu_and['samples']} {cell_str} "
-                f"first_bad(t,sep,wdt,cpu,test_en)={cpu_and['bad']}"
+                f"first_bad(t,sep,wdt,init_done,cpu,test_en)={cpu_and['bad']}"
             )
         self.logger.info(
-            "CHK-CPU-RST-AND PASS: sep_cpu_reset_n == sep_reset_n & wdt_rst_ni, test_en=0 "
-            "on all %d clk_i samples: %s",
+            "CHK-CPU-RST-AND PASS: sep_cpu_reset_n == sep_reset_n & wdt_rst_ni & sram_init_done, "
+            "test_en=0 on all %d clk_i samples: %s",
             cpu_and["samples"],
             cell_str,
         )

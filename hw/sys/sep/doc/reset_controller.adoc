@@ -49,8 +49,12 @@ image::sep-reset-ctrl-logic.svg[alt="Gates, muxes and synchronizers in the eFuse
   the Key Manager cold domain, the system peripherals, the SPI host, the DMA and
   the SRAM and boot ROM interfaces.
 * `sep_cpu_reset_no`: `sep_reset_n` ANDed with `wdt_rst_ni`
-  (`u_sep_cpu_rst_and`), then the scan bypass `u_sep_cpu_rst_scan_bypass`. It
-  resets the EL2 core (`rst_l`) and the warm scratch registers.
+  (`u_sep_cpu_rst_and`) and with `sram_init_done_i`
+  (`u_sep_cpu_rst_sram_init_and`), then the scan bypass
+  `u_sep_cpu_rst_scan_bypass`. It resets the EL2 core (`rst_l`) and the warm
+  scratch registers. `sram_init_done_i` stays low after each SEP reset while the
+  SRAM interface zeroes the scratch SRAM, so the core is released 32768 clocks
+  after `sep_reset_no`.
 * `sep_wdt_reset_no`: `wdt_rst_ni` captured by the 2-flop `u_wdt_rst_sync`,
   which `rst_ni` resets, then the scan bypass `u_sep_wdt_rst_scan_bypass`. It
   resets the watchdog timer and its alert receivers. A SEP bite asserts

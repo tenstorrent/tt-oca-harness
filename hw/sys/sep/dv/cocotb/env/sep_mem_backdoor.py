@@ -16,6 +16,7 @@ SECDED check bits of ``prim_secded_72_64_enc`` in bits 71:64. ICCM stores four i
 from __future__ import annotations
 
 import cocotb
+from cocotb.triggers import FallingEdge, RisingEdge
 from sep_reg_meta import sym
 
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
@@ -67,6 +68,25 @@ def sram_ecc_word(data: int) -> int:
     data &= SRAM_DATA_MASK
     ecc = sum((bin(data & m).count("1") & 1) << i for i, m in enumerate(_SRAM_ECC_MASKS))
     return (ecc << 64) | data
+
+
+async def wait_sram_init_done(*, next_reset: bool = False) -> None:
+    """Return on the falling ``clk_i`` edge after the SRAM reset zeroing is done.
+
+    The memory interface writes the zero codeword to every SRAM word after each SEP
+    reset, so a backdoor SRAM write staged before this returns is lost. Before the
+    first reset the done probe can read 1, and it can change at the simulator's
+    first evaluation, so a caller that runs before the reset is asserted passes
+    ``next_reset``: done must then read 0 at a ``clk_i`` edge before its rise counts.
+    """
+    done = cocotb.top.pr_sram_init_done_o
+    clk = cocotb.top.clk_i
+    while next_reset:
+        await RisingEdge(clk)
+        next_reset = str(done.value) != "0"
+    if str(done.value) != "1":
+        await RisingEdge(done)
+    await FallingEdge(clk)
 
 
 def sram_array():

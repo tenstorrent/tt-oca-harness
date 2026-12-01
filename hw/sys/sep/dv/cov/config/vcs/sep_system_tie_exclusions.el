@@ -348,7 +348,7 @@ Toggle readback_data [63:7] "logic readback_data[63:0]"
 
 CHECKSUM: "3683425261 2769646694"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_reset_ctrl
-ANNOTATION: "SEP-RSTCTL-LITE-RESP-TIED: axil_resp is the u_reg response. Its bresp/rresp hold OKAY (SEP-REGBLOCK-A2-NOERROR, sep_reset_ctrl_reg.sv:209-213 never take the SLVERR arm) and its read data [63:7] is 0 (sep_reset_ctrl_reg.sv:498-517). SEP-RSTCTL-AXI-USER-TIED: sep_reset_ctrl_axi_resp_o comes from axi_to_axi_lite (sep_reset_ctrl.sv:129-149). Its B/R user is 0 on every source: axi_to_axi_lite.sv:157-170 default '0, axi_atop_filter.sv:220 and :287 inject '0, axi_err_slv.sv:142 and :193 inject '0. NOT waived: the full-AXI r.data and r/b resp, which the burst splitter error slave and the ATOP filter can drive."
+ANNOTATION: "SEP-RSTCTL-LITE-RESP-TIED: axil_resp is the u_reg response. Its bresp/rresp hold OKAY (SEP-REGBLOCK-A2-NOERROR, sep_reset_ctrl_reg.sv:209-213 never take the SLVERR arm) and its read data [63:7] is 0 (sep_reset_ctrl_reg.sv:498-517). SEP-RSTCTL-AXI-USER-TIED: sep_reset_ctrl_axi_resp_o comes from axi_to_axi_lite (sep_reset_ctrl.sv:142-162). Its B/R user is 0 on every source: axi_to_axi_lite.sv:157-170 default '0, axi_atop_filter.sv:220 and :287 inject '0, axi_err_slv.sv:142 and :193 inject '0. NOT waived: the full-AXI r.data and r/b resp, which the burst splitter error slave and the ATOP filter can drive."
 Toggle axil_resp.r.resp "logic axil_resp.r.resp[1:0]"
 Toggle axil_resp.b.resp "logic axil_resp.b.resp[1:0]"
 Toggle axil_resp.r.data [63:7] "logic axil_resp.r.data[63:0]"
@@ -811,12 +811,12 @@ Toggle status_word [63:8] "logic status_word[63:0]"
 
 CHECKSUM: "1557237986 3866655258"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_outbound_filter
-ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1089 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:433 connects it to filter_skip_i, the only driver of that net. NOT waived: every other filter port and the isolate nets."
+ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1093 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:433 connects it to filter_skip_i, the only driver of that net. NOT waived: every other filter port and the isolate nets."
 Toggle filter_skip_i "logic filter_skip_i"
 
 CHECKSUM: "1951099644 1291595517"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals
-ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1089 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:433 connects it to filter_skip_i, the only driver of that net. NOT waived: inbound_filter_skip_i, which feature control (sep_debug) drives at hw/sys/sep/rtl/sep.sv:1088."
+ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1093 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:433 connects it to filter_skip_i, the only driver of that net. NOT waived: inbound_filter_skip_i, which feature control (sep_debug) drives at hw/sys/sep/rtl/sep.sv:1092."
 Toggle outbound_filter_skip_i "logic outbound_filter_skip_i"
 
 CHECKSUM: "4268271618 3948953717"
@@ -3498,7 +3498,7 @@ Toggle mailbox_from_csr_axil_resp.b.resp [0] "logic mailbox_from_csr_axil_resp.b
 
 CHECKSUM: "3432265777 778853912"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-ENTROPY-POOL-ERR-TIED: hw/sys/sep/rtl/sep_entropy_fifo.sv:191-197 builds the pool FIFO with Secure=0, and each non-secure arm of the vendored prim_fifo_sync ties err_o to 0. hw/sys/sep/rtl/sep_entropy_fifo.sv:210 and hw/sys/sep/rtl/sep.sv:1072,601,614 carry it to PIC source 39 (bit 38). NOT waived: entropy_pool_low, entropy_pool_fill_stall and every other interrupt bit."
+ANNOTATION: "SEP-ENTROPY-POOL-ERR-TIED: hw/sys/sep/rtl/sep_entropy_fifo.sv:191-197 builds the pool FIFO with Secure=0, and each non-secure arm of the vendored prim_fifo_sync ties err_o to 0. hw/sys/sep/rtl/sep_entropy_fifo.sv:210 and hw/sys/sep/rtl/sep.sv:1076,602,615 carry it to PIC source 39 (bit 38). NOT waived: entropy_pool_low, entropy_pool_fill_stall and every other interrupt bit."
 Toggle entropy_pool_err "logic entropy_pool_err"
 Toggle sep_internal_interrupts [38] "logic sep_internal_interrupts[42:0]"
 Toggle sep_interrupts [38] "logic sep_interrupts[254:0]"
@@ -3602,7 +3602,7 @@ Toggle req_opcode_d [1] "logic req_opcode_d[2:0]"
 
 CHECKSUM: "848773853 3826471955"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:881,884 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_boot_rom_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:221-227 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the ROM memory port, which move with bus traffic."
+ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:884,887 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_boot_rom_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:231-237 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the ROM memory port, which move with bus traffic."
 Toggle csr_in_axil_req_i.r_ready "logic csr_in_axil_req_i.r_ready"
 Toggle csr_in_axil_req_i.ar_valid "logic csr_in_axil_req_i.ar_valid"
 Toggle csr_in_axil_req_i.ar.prot "logic csr_in_axil_req_i.ar.prot[2:0]"
@@ -3644,7 +3644,7 @@ Toggle csr_out_axil_resp_i.aw_ready "logic csr_out_axil_resp_i.aw_ready"
 
 CHECKSUM: "848773853 452915742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:810,813 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_sram_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:221-227 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the SRAM memory port, which move with bus traffic."
+ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:812,815 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_sram_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:231-237 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the SRAM memory port, which move with bus traffic."
 Toggle csr_in_axil_req_i.r_ready "logic csr_in_axil_req_i.r_ready"
 Toggle csr_in_axil_req_i.ar_valid "logic csr_in_axil_req_i.ar_valid"
 Toggle csr_in_axil_req_i.ar.prot "logic csr_in_axil_req_i.ar.prot[2:0]"
@@ -3686,37 +3686,32 @@ Toggle csr_out_axil_resp_i.aw_ready "logic csr_out_axil_resp_i.aw_ready"
 
 CHECKSUM: "848773853 3826471955"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:834-836 (align_addr with 8 data bytes) and :873 clear address bits [2:0] of every bank request, and :896 is the only source of the memory address, so mem_addr[2:0] holds 0. NOT waived: mem_addr[31:3]."
-Toggle mem_addr [2:0] "logic mem_addr[31:0]"
+ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:834-836 (align_addr with 8 data bytes) and :873 clear address bits [2:0] of every bank request, and :896 is the only source of the memory address, so axi_to_mem_addr[2:0] holds 0. NOT waived: axi_to_mem_addr[31:3]."
+Toggle axi_to_mem_addr [2:0] "logic axi_to_mem_addr[31:0]"
 
 CHECKSUM: "848773853 452915742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:834-836 (align_addr with 8 data bytes) and :873 clear address bits [2:0] of every bank request, and :896 is the only source of the memory address, so mem_addr[2:0] holds 0. NOT waived: mem_addr[31:3]."
-Toggle mem_addr [2:0] "logic mem_addr[31:0]"
+ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:834-836 (align_addr with 8 data bytes) and :873 clear address bits [2:0] of every bank request, and :896 is the only source of the memory address, so axi_to_mem_addr[2:0] holds 0. NOT waived: axi_to_mem_addr[31:3]."
+Toggle axi_to_mem_addr [2:0] "logic axi_to_mem_addr[31:0]"
 
 CHECKSUM: "848773853 3826471955"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_mem.sv:111 ties mem_err_i to '0, so the SLVERR terms at vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:511,513,522 stay 0 and r.resp[1] and b.resp[1] hold 0; :545,554 drive b.user and r.user to the literal '0. NOT waived: r.resp[0], b.resp[0], r.data, r.id, b.id and r.last."
+ANNOTATION: "SEP-MEMIF-NOERR: with READ_ONLY no write reaches the macro, so mem_err_i of u_axi_to_mem is 0 on every write and b.resp[1] holds 0; vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:545,554 drive b.user and r.user to the literal '0. NOT waived: r.resp, which a parity error sets to SLVERR, b.resp[0], r.data, r.id, b.id and r.last."
 Toggle mem_axi_resp_o.r.user "logic mem_axi_resp_o.r.user[11:0]"
-Toggle mem_axi_resp_o.r.resp [1] "logic mem_axi_resp_o.r.resp[1:0]"
 Toggle mem_axi_resp_o.b.user "logic mem_axi_resp_o.b.user[11:0]"
 Toggle mem_axi_resp_o.b.resp [1] "logic mem_axi_resp_o.b.resp[1:0]"
 
 CHECKSUM: "848773853 452915742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_mem.sv:111 ties mem_err_i to '0, so the SLVERR terms at vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:511,513,522 stay 0 and r.resp[1] and b.resp[1] hold 0; :545,554 drive b.user and r.user to the literal '0. NOT waived: r.resp[0], b.resp[0], r.data, r.id, b.id and r.last."
+ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:545,554 drive b.user and r.user to the literal '0. NOT waived: r.resp and b.resp, which an uncorrectable ECC error sets to SLVERR, r.data, r.id, b.id and r.last."
 Toggle mem_axi_resp_o.r.user "logic mem_axi_resp_o.r.user[11:0]"
-Toggle mem_axi_resp_o.r.resp [1] "logic mem_axi_resp_o.r.resp[1:0]"
 Toggle mem_axi_resp_o.b.user "logic mem_axi_resp_o.b.user[11:0]"
-Toggle mem_axi_resp_o.b.resp [1] "logic mem_axi_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1185615089 1455020830"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-ROM-RESP-NOERR: the only R source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:861-888). There vendor/pulp-platform/axi/upstream/src/axi_to_mem.sv:111 ties mem_err_i to '0, so r.resp[1] holds 0, and vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:554 drives r.user to '0. ifu_demux_resp[0] is the same net (hw/sys/sep/rtl/sep_cpu.sv:624). NOT waived: r.resp[0], r.last, r.data and r.id of the ROM response, and every SRAM-side and merged IFU response field."
+ANNOTATION: "SEP-CPU-IFU-ROM-RESP-USER-TIED: the only R source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:864-891). There vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:554 drives r.user to '0. ifu_demux_resp[0] is the same net (hw/sys/sep/rtl/sep_cpu.sv:624). NOT waived: r.resp, which a ROM parity error sets to SLVERR, r.last, r.data and r.id of the ROM response, and every SRAM-side and merged IFU response field."
 Toggle ifu_rom_axi_resp_i.r.user "logic ifu_rom_axi_resp_i.r.user[11:0]"
-Toggle ifu_rom_axi_resp_i.r.resp [1] "logic ifu_rom_axi_resp_i.r.resp[1:0]"
 Toggle ifu_demux_resp[0].r.user "logic ifu_demux_resp[0].r.user[11:0]"
-Toggle ifu_demux_resp[0].r.resp [1] "logic ifu_demux_resp[0].r.resp[1:0]"
 
 CHECKSUM: "1185615089 1455020830"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
@@ -3725,7 +3720,7 @@ Toggle sep_cpu_trace_o.trace_rv_i_address_ip [0] "logic sep_cpu_trace_o.trace_rv
 
 CHECKSUM: "883981495 759020956"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap
-ANNOTATION: "SEP-WDT-DEBUG-SLEEP-TIED: hw/sys/sep/rtl/sep.sv:322 drives wdt_debug_sleep_mode to 1'b0, connected to wdt_debug_sleep_mode_i at :1163. NOT waived: the watchdog bus, bark, bite and alert signals."
+ANNOTATION: "SEP-WDT-DEBUG-SLEEP-TIED: hw/sys/sep/rtl/sep.sv:323 drives wdt_debug_sleep_mode to 1'b0, connected to wdt_debug_sleep_mode_i at :1163. NOT waived: the watchdog bus, bark, bite and alert signals."
 Toggle wdt_debug_sleep_mode_i "logic wdt_debug_sleep_mode_i"
 
 CHECKSUM: "3568733711 1558512121"

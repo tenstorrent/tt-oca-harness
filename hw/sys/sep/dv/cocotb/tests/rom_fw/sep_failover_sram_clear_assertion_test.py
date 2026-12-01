@@ -3,9 +3,9 @@
 """The SEP EXT SRAM is cleared between the primary failure and the backup fetch.
 
 On a failed SPI slot with a retry left, ``rom_manifest_boot()`` (``bootrom/prod/src/oca_boot.c``)
-calls ``rom_clear_sram_for_retry()`` and then ``boot_flash_reinit()``. The test
-writes a distinct non-zero value to all 32768 SRAM words and reads them back (CHK-SRAM-POISON),
-so a ROM that clears nothing cannot pass on zero-initialised memory. A scoreboard reads the
+calls ``rom_clear_sram_for_retry()`` and then ``boot_flash_reinit()``. Once the SRAM reset
+zeroing is done, the test writes a distinct non-zero value to all 32768 SRAM words and reads
+them back (CHK-SRAM-POISON), so a ROM that clears nothing cannot pass on zeroed memory. A scoreboard reads the
 array through VPI (``sep_public_scope.vlt``: ``prim_ram_1p`` ``mem`` is ``public_flat_rw``).
 It requires, in order: the erased primary's bytes in word 0, every word zero after the primary
 verdict and before ``MANIFEST_BACKUP``, then the backup fetch writing SRAM again.
@@ -240,10 +240,14 @@ class sep_failover_sram_clear_assertion_test(sep_spi_primary_fail_backup_test):
         self._poison_words = 0
         self._console = []
         self._mem = self._resolve_sram()
-        self._poison_sram()
         cocotb.start_soon(rom_console_task(_quiet_logger(), sink=self._console, prefix=""))
-        cocotb.start_soon(self._sram_scoreboard())
+        cocotb.start_soon(self._poison_then_score())
         await super().run_scenario()
+
+    async def _poison_then_score(self) -> None:
+        await mem.wait_sram_init_done(next_reset=True)
+        self._poison_sram()
+        await self._sram_scoreboard()
 
     def log_transport(self, flash) -> None:
         """Dump the SRAM scoreboard before any assertion can abort the test."""

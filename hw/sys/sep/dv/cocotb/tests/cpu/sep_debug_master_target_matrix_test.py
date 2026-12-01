@@ -133,7 +133,7 @@ Checks:
                   retirement follows on the trace port, and the
                   ``sep_cpu_reset_n`` and ``sep_reset_n`` taps stay high from
                   the start of the pulse to the readback
-                  (``hw/sys/sep/doc/reset_controller.adoc:45-53``, the terms of
+                  (``hw/sys/sep/doc/reset_controller.adoc:45-57``, the terms of
                   ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:81``,
                   ``dbg_rstb_i``). Controls:
                   ``dmactive`` reads 1 before the pulse; the ``wdt_rst_ni_i``
@@ -230,7 +230,7 @@ Checks:
                   4-byte read and write of HMAC ``MSG_LENGTH_LOWER`` each show
                   one R or B beat on PR-DBG-SB that answers SLVERR, the R beat
                   carries 0x1501A7ED in the 32-bit lane of the access, and
-                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:139-141``:
+                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:143-145``:
                   new transactions on an isolated path complete with SLVERR and
                   that read data; the HMAC host path is isolated, ``:153``;
                   the debug master reaches ``sep_crypto``,
@@ -501,7 +501,7 @@ HOLE_LAST = 0x108F_FFF8
 DMA_PAST = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
 HMAC_RST_FIELD = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # A new transaction on an isolated path completes SLVERR with this read data in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:139-141).
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:143-145).
 ISO_DATA = 0x1501_A7ED
 # Every DEMOTE_2 field is sw=rw with onwrite=woset
 # (hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45), so a

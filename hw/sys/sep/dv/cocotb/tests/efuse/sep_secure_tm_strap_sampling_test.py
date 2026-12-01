@@ -156,6 +156,7 @@ from cocotb.triggers import ReadOnly, RisingEdge, Timer
 from env.sep_efuse_plan import feat_ctrl_profile
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_lcc_golden import LC_PROD
+from env.sep_mem_backdoor import SRAM_WORDS
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_MMR, sym
@@ -406,6 +407,9 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         await self._stm_after_sense(sense, 1, "no-clock clear resense")
         await self._wait_sample("sep", 1, _TAP_BOUND, "no-clock clear sep_reset_n")
         self._check_efuse_shadow_after_sense()
+        # Leg B follows, and its wdt_rst_ni event needs the CPU reset that the SRAM
+        # reset zeroing holds to have released.
+        await self._wait_sample("cpu", 1, SRAM_WORDS + _TAP_BOUND, "no-clock clear sep_cpu_reset_n")
         open_graded_window(TEST, self.logger)
 
     async def _hold(self, cycles: int = _HOLD) -> int:
@@ -515,6 +519,11 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         dut.jtag_sep_reset_n_ovrd_i.value = 0
         o1 = self._now()
         await self._wait_sample("sep", 1, _TAP_BOUND, "sep_reset_n after the override")
+        # The SRAM reset zeroing that follows holds the CPU reset, and with it the
+        # CPU-LSU path the next event can use.
+        await self._wait_sample(
+            "cpu", 1, SRAM_WORDS + _TAP_BOUND, "sep_cpu_reset_n after the override"
+        )
         # The event is a sep_reset_n pulse only if the override reached it.
         low = sum(1 for i in range(o0, o1) if self.rec[i]["sep"] == 0)
         assert low > 0, (

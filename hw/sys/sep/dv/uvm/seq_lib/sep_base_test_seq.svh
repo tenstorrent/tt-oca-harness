@@ -103,7 +103,8 @@ class sep_base_test_seq extends ocah_sequence;
   // sep_fuse_sense_done_o rises (a cycle after reset release under
   // +skip_fuse_sense, after the full OTP sense otherwise), so the poll is
   // bounded by test_cfg.fuse_sense_timeout_cycles system clocks and
-  // followed by the cocotb settle window.
+  // followed by the cocotb settle window and by the SRAM reset zeroing, which
+  // holds the CPU reset and with it the CPU-LSU path.
   //
   // CHK-FUSE-SENSE-DONE is recorded only for a real sense. Under
   // +skip_fuse_sense, efuse_shadow_regs.sv sets fuse_sense_done one cycle
@@ -126,6 +127,7 @@ class sep_base_test_seq extends ocah_sequence;
     `uvm_info(get_type_name(), $sformatf("fuse sense done after %0d system clocks", cycles),
               UVM_MEDIUM)
     wait_sys_cycles(test_cfg.fuse_sense_settle_cycles);
+    wait_sram_init_done();
     if ($test$plusargs("skip_fuse_sense")) begin
       `uvm_info(get_type_name(), {
                 "+skip_fuse_sense: fuse_sense_done is set by the simulation bypass, ",
@@ -138,6 +140,26 @@ class sep_base_test_seq extends ocah_sequence;
         $sformatf(
             "fuse_sense_done=%0b after %0d system clocks", tb_vif.fuse_sense_done, cycles)
     ));
+  endtask
+
+  // ------------------------------------------------------------------
+  // SRAM reset zeroing. After each SEP reset the SRAM interface zeroes one
+  // SRAM word per clock and holds the CPU reset until it is done, so the
+  // poll is bounded by twice that length.
+  // ------------------------------------------------------------------
+  task wait_sram_init_done();
+    int unsigned cycles = 0;
+    while (tb_vif.sram_init_done !== 1'b1) begin
+      if (cycles >= 2 * sep_pkg::SEP_SRAM_WORDS) begin
+        `uvm_error(get_type_name(),
+                   $sformatf("pr_sram_init_done_o never asserted within %0d system clocks", cycles))
+        break;
+      end
+      wait_sys_cycles(1);
+      cycles++;
+    end
+    `uvm_info(get_type_name(), $sformatf("SRAM init done after %0d system clocks", cycles),
+              UVM_MEDIUM)
   endtask
 
   // ------------------------------------------------------------------

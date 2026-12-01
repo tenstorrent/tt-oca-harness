@@ -623,6 +623,9 @@
 // (u_sram_memory_interface, u_boot_rom_memory_interface). Monitor only.
 `SEP_TB_OUT(logic, pr_sram_memif_rst_n_o)
 `SEP_TB_OUT(logic, pr_rom_memif_rst_n_o)
+// SEP SRAM reset zeroing done (u_sram_memory_interface init_done_o): low from the
+// SEP reset until every SRAM word holds the zero codeword. Monitor only.
+`SEP_TB_OUT(logic, pr_sram_init_done_o)
 `SEP_TB_OUT(logic, dbg_cpu_trace_exc_o)  // retired-instruction exception flag
 `SEP_TB_OUT(logic, sep_fuse_sense_done_o)  // SEP fuse sense completed
 // Sensed eFuse shadow-register array, flattened to a top-level OUTPUT PORT

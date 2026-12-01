@@ -7,8 +7,9 @@ Runs the ``boot_rom_clear`` firmware profile (``build_clear/``), the default Boo
 of SEP SRAM, and at ``[S16]`` all of ICCM, each with one secure DMA zero fill. The ICCM
 clear takes the place of the pad past BL1 that the default build writes at hand-off.
 
-Before the boot the test writes a non-zero word to every SEP SRAM word and every ICCM row,
-so a clear that never ran cannot pass on memory that happened to be zero. Nothing is
+Before the boot the test writes a non-zero word to every ICCM row, and to every SEP SRAM
+word once the SRAM reset zeroing is done, so a clear that never ran cannot pass on memory
+that happened to be zero. Nothing is
 preloaded into SEP SRAM for the boot itself: the manifest comes over SPI after the scrub.
 When ``SRAM_CLR_OK`` reaches the console it requires every SEP SRAM word to be zero. When
 ``BL1_COPIED`` does, it reads every ICCM word outside the span BL1 was copied to
@@ -64,19 +65,24 @@ class sep_rom_clear_variant_test(sep_rom_ot_dma_boot_test):
 
     _sram = None
     _iccm = None
+    _sram_poisoned = False
     _sram_nonzero: list[tuple[int, int]] | None = None
     _iccm_nonzero: list[tuple[int, int]] | None = None
     _iccm_checked = 0
     _bl1_span: tuple[int, int] | None = None
 
-    def _poison(self) -> None:
+    async def _poison_sram(self) -> None:
+        await mem.wait_sram_init_done(next_reset=True)
         for i in range(mem.SRAM_WORDS):
             self._sram[i].value = Immediate(mem.sram_ecc_word(_SRAM_POISON))
-        for addr in range(mem.ICCM_BASE, mem.ICCM_BASE + mem.ICCM_BYTES, 4):
-            mem.iccm_set(self._iccm, addr, _ICCM_POISON)
         assert int(self._sram[mem.SRAM_WORDS - 1].value) == mem.sram_ecc_word(_SRAM_POISON), (
             "the SEP SRAM poison did not stick"
         )
+        self._sram_poisoned = True
+
+    def _poison_iccm(self) -> None:
+        for addr in range(mem.ICCM_BASE, mem.ICCM_BASE + mem.ICCM_BYTES, 4):
+            mem.iccm_set(self._iccm, addr, _ICCM_POISON)
         probe = mem.ICCM_BASE + mem.ICCM_BYTES - 4
         assert mem.iccm_word(self._iccm, probe) == _ICCM_POISON & 0xFFFF_FFFF, (
             "the ICCM poison did not stick"
@@ -121,12 +127,15 @@ class sep_rom_clear_variant_test(sep_rom_ot_dma_boot_test):
     async def run_scenario(self) -> None:
         self._sram_nonzero = None
         self._iccm_nonzero = None
+        self._sram_poisoned = False
         self._sram = mem.sram_array()
         self._iccm = mem.iccm_banks()
-        self._poison()
+        self._poison_iccm()
+        cocotb.start_soon(self._poison_sram())
         await super().run_scenario()
 
     def check_transport(self, console, flash) -> None:
+        assert self._sram_poisoned, "the SEP SRAM poison never ran"
         assert self._sram_nonzero is not None, (
             f"{_SRAM_CLR_OK} reached the console but SEP SRAM was never scanned"
         )

@@ -62,7 +62,7 @@ from env.sep_bit_watch import SepBitWatch
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mbx_words import SepMbxWords
-from env.sep_mem_backdoor import sram_array, sram_ecc_word
+from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
 from env.sep_ras_map import check_tap_width, ras_bit
 from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip
 from env.sep_rv32_asm import (
@@ -290,10 +290,13 @@ class sep_boot_rom_parity_test(sep_base_test):
         self._set_pin(dut, "jtag_trst_n_i", 0)
         await Timer(1, units="ns")
 
-    def _stage(self, code: Asm) -> None:
+    def _stage_rom(self) -> None:
         rom = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
         for i in range(ROM_WORDS):
             rom[i].value = self.plan.img.stored(i)
+
+    async def _stage_sram(self, code: Asm) -> None:
+        await wait_sram_init_done()
         image = code.to_bytes() + bytes(-code.nbytes % 8)
         sram = sram_array()
         for i in range(0, len(image), 8):
@@ -394,13 +397,14 @@ class sep_boot_rom_parity_test(sep_base_test):
 
         async def _pre_reset() -> None:
             await self._tap_default()
-            self._stage(code)
+            self._stage_rom()
             for t in self.taps:
                 t.start()
             self.ras.start()
             self.run_mark = self.ras.mark()
 
         await self.bring_up_cpu_boot(0, pre_reset_hook=_pre_reset)
+        await self._stage_sram(code)
         try:
             await self._legs()
         finally:

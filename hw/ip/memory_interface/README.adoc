@@ -87,15 +87,19 @@ output                  busy_o,
 
 // Read error pulses
 output logic            rdata_correctable_err_o,
-output logic            rdata_uncorrectable_err_o
+output logic            rdata_uncorrectable_err_o,
+
+// Reset initialization
+output logic            init_done_o
 ----
 
-`busy_o` asserts while an AXI request or an ECC write-back is in flight.
+`busy_o` asserts while an AXI request, an ECC write-back or the reset initialization is in
+flight, and `init_done_o` rises once the initialization is done; see <<init>>.
 `rdata_correctable_err_o` pulses for one clock per macro read with a single-bit ECC error,
 and `rdata_uncorrectable_err_o` per macro read with a double-bit ECC error or a parity
 error. Both stay 0 without `ENABLE_ECC` or `ENABLE_PARITY`. See <<ecc>> and <<parity>>.
 
-Every parameter except `READ_ONLY`, `READ_LATENCY`, `ENABLE_ECC` and `ENABLE_PARITY`
+Every parameter except `READ_ONLY`, `ENABLE_ECC`, `ENABLE_PARITY` and `INIT_WORDS`
 defaults to `0` or `logic`, so all of them have to be overridden.
 
 [cols="1,1,2"]
@@ -127,10 +131,6 @@ defaults to `0` or `logic`, so all of them have to be overridden.
 |When set, writes are acknowledged on the AXI4 port but never reach the macro, and
 `mem_req_t` needs no write fields.
 
-|`READ_LATENCY`
-|`>= 1`; defaults to `1`
-|Clocks from a macro request to its read data.
-
 |`ENABLE_ECC`
 |`MEM_DATA_WIDTH` of `32` or `64`; defaults to `0`
 |Stores SECDED check bits with each word. See <<ecc>>.
@@ -138,6 +138,10 @@ defaults to `0` or `logic`, so all of them have to be overridden.
 |`ENABLE_PARITY`
 |Not with `ENABLE_ECC`; defaults to `0`
 |Stores an odd parity bit for each data byte. See <<parity>>.
+
+|`INIT_WORDS`
+|Not with `READ_ONLY`; at most the macro depth; defaults to `0`
+|Words zeroed after reset. See <<init>>.
 
 |`CSR_ADDR_WIDTH`
 |`<= 64`
@@ -200,7 +204,7 @@ A read-only memory built with `READ_ONLY` needs only `clk`, `req` and `addr` in
 The macro has to respect three things:
 
 * It accepts a request on every rising edge of `clk`; there is no grant.
-* It returns read data `READ_LATENCY` rising edges after a read request, with no valid
+* It returns read data on the next rising edge after a read request, with no valid
   strobe, and is pipelined: a new request may follow on every edge.
 * It needs no reset. `memory_interface` holds the response state itself.
 
@@ -223,12 +227,12 @@ macro write sets the whole `wmask`.
 * A read with a double-bit error returns SLVERR.
 * A write whose strobes do not cover the whole word is a read-modify-write. The memory port
   stops granting requests while the word is read, merged with the write data, re-encoded and
-  written, which takes `READ_LATENCY` + 1 clocks. If the read finds a double-bit error the
+  written, which takes two clocks. If the read finds a double-bit error the
   word is left unchanged and the write answers SLVERR.
 
-The macro is not initialized. A word that has never been written can decode as an error,
-on a read or on the read half of a partial write, so software writes every word whole
-before using the memory. An all-zero word is a valid codeword.
+An all-zero word is a valid codeword. A word that has never been written can decode as an
+error, on a read or on the read half of a partial write, so either `INIT_WORDS` covers the
+macro or software writes every word whole before using the memory.
 
 [[parity]]
 == Parity
@@ -241,6 +245,15 @@ byte together with its parity bit, so a partial write needs no read-modify-write
 A read checks every byte of the word. If any byte fails, the read answers SLVERR and
 `rdata_uncorrectable_err_o` pulses. An all-zero word fails parity, so a read-only memory's
 image has to carry its parity bits.
+
+[[init]]
+== Reset initialization
+
+With `INIT_WORDS` above 0, every reset starts a pass that writes zero data with valid ECC or
+parity bits to word addresses 0 to `INIT_WORDS` - 1, one word per clock. The memory port
+grants no request during the pass, so AXI requests wait rather than fail, and
+`init_done_o` rises on the clock edge that writes the last word. With `INIT_WORDS` at 0
+the pass is skipped and `init_done_o` is high from reset.
 
 == Parameter validation
 

@@ -929,7 +929,7 @@ module sep_uvm_top
         ocah_require_file_plusargs(names);
     end
 
-    // Image loads into the ROM/SRAM macros at t=0. Honor the plusarg first, else
+    // Image loads into the ROM macros at t=0. Honor the plusarg first, else
     // the CWD default filename (tests that stage a committed hex into the sim
     // CWD without a plusarg still get it -- e.g. sep_boot_rom_smoke_test relies
     // on the default sep_boot_rom.hex). A missing default file leaves the
@@ -967,18 +967,6 @@ module sep_uvm_top
                 $display("[tb_backdoor_mem] boot ROM image loaded (sep_boot_rom.hex)");
             end
         end
-        // SRAM images hold 64-bit data words; sram_add_ecc() adds each word's check bits.
-        if ($value$plusargs("sep_sram_hex=%s", img)) begin
-            $readmemh(img, `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
-            sram_add_ecc();
-        end else begin
-            fd = $fopen("sep_sram.hex", "r");
-            if (fd != 0) begin
-                $fclose(fd);
-                $readmemh("sep_sram.hex", `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
-                sram_add_ecc();
-            end
-        end
         if ($value$plusargs("km_rom_hex=%s", img)) begin
             fd = $fopen(img, "r");
             if (fd == 0) begin
@@ -992,6 +980,31 @@ module sep_uvm_top
             if (fd != 0) begin
                 $fclose(fd);
                 $readmemh("km_rom.parhex", `SEP_IPI.u_km_rom.mem);
+            end
+        end
+    end
+
+    // The SRAM memory interface zeroes every word after each SEP reset, so the image
+    // loads after that zeroing ends, and again after every later SEP reset. The load
+    // waits for the falling clk_i edge after init done: the last zeroing write
+    // commits on the rising edge that raises it.
+    initial begin : backdoor_sram_image_load
+        string sram_img;
+        int    sram_img_fd;
+        if (!$value$plusargs("sep_sram_hex=%s", sram_img)) begin
+            sram_img = "sep_sram.hex";
+            sram_img_fd = $fopen(sram_img, "r");
+            if (sram_img_fd == 0) sram_img = "";
+            else $fclose(sram_img_fd);
+        end
+        if (sram_img != "") begin
+            forever begin
+                @(posedge `SEP_CORE.sram_init_done);
+                @(negedge clk_i);
+                // SRAM images hold 64-bit data words; sram_add_ecc() adds each word's check bits.
+                $readmemh(sram_img, `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
+                sram_add_ecc();
+                $display("[tb_backdoor_mem] SEP SRAM image loaded after SRAM init (%0s)", sram_img);
             end
         end
     end
@@ -1310,6 +1323,7 @@ module sep_uvm_top
     assign sep_cpu_reset_n_o = `SEP_CORE.sep_cpu_reset_n;
     assign pr_sram_memif_rst_n_o = `SEP_CORE.u_sram_memory_interface.rst_ni;
     assign pr_rom_memif_rst_n_o  = `SEP_CORE.u_boot_rom_memory_interface.rst_ni;
+    assign pr_sram_init_done_o   = `SEP_CORE.sram_init_done;
 
     // IP-interrupt aggregate vector feeding the PIC (sep.sv sep_internal_interrupts):
     // observation-only mirror for the IP->aggregator test. CSRNG INTR sources
@@ -6296,6 +6310,7 @@ module sep_uvm_top
     assign u_tb_if.fuse_sense_done              = sep_fuse_sense_done_o;
     assign u_tb_if.sep_reset_n                  = dbg_sep_reset_n_o;
     assign u_tb_if.sep_cpu_reset_n              = sep_cpu_reset_n_o;
+    assign u_tb_if.sram_init_done               = pr_sram_init_done_o;
     assign u_tb_if.secure_tm                    = secure_tm_o;
     assign u_tb_if.dbg_disable_smc_otp_jtag2axi = dbg_disable_smc_otp_jtag2axi_o;
     assign u_tb_if.dbg_disable_sep_otp_jtag2axi = dbg_disable_sep_otp_jtag2axi_o;

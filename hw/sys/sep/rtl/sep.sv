@@ -250,6 +250,7 @@ module sep #(
   logic cpu_dccm_ecc_double_error;
   logic sram_ecc_correctable_err;
   logic sram_ecc_uncorrectable_err;
+  logic sram_init_done;
   logic boot_rom_parity_err;
 
   logic cpu_dec_tlu_perfcnt0; // toggles when slot0 perf counter 0 has an event inc
@@ -805,6 +806,7 @@ NumSramDemuxPorts
     .mem_req_t        (sep_pkg::sep_sram_req_t),
     .mem_rsp_t        (sep_pkg::sep_sram_rsp_t),
     .ENABLE_ECC       (1'b1),
+    .INIT_WORDS       (sep_pkg::SEP_SRAM_WORDS),
     .mem_axi_req_t    (sep_pkg::sep_32_64_6_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_6_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
@@ -826,7 +828,8 @@ NumSramDemuxPorts
     .mem_rsp_i            (sep_sram_rsp_i),
     .busy_o               (/* UNUSED */),
     .rdata_correctable_err_o   (sram_ecc_correctable_err),
-    .rdata_uncorrectable_err_o (sram_ecc_uncorrectable_err)
+    .rdata_uncorrectable_err_o (sram_ecc_uncorrectable_err),
+    .init_done_o               (sram_init_done)
   );
 
   //////////////////////////
@@ -900,7 +903,8 @@ NumSramDemuxPorts
     .mem_rsp_i            (sep_boot_rom_rsp_i),
     .busy_o               (/* UNUSED */),
     .rdata_correctable_err_o   (/* UNUSED */),
-    .rdata_uncorrectable_err_o (boot_rom_parity_err)
+    .rdata_uncorrectable_err_o (boot_rom_parity_err),
+    .init_done_o               (/* UNUSED */)
   );
 
   ///////////////////
@@ -1189,6 +1193,7 @@ NumSramDemuxPorts
     .clk_i                      (clk_i),
     .rst_ni                     (rst_ni),
     .wdt_rst_ni                 (wdt_rst_ni),
+    .sram_init_done_i           (sram_init_done),
     .jtag_sep_reset_ctrl_i      (jtag_sep_reset_ctrl_i),
     .sep_intermediate_reset_ni  (sep_intermediate_reset_n),
     .sep_reset_no               (sep_reset_n),

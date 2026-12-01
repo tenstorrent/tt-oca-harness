@@ -3,8 +3,8 @@
 """The ICCM pad fill leaves the top of SEP SRAM alone.
 
 Extends ``sep_manifest_magic_survives_handoff_test`` with the last SEP SRAM word, which no
-step of a good boot writes. The test writes a sentinel there before the boot, through the
-Verilator public scope (``env/sep_mem_backdoor.py``), and requires it unchanged when
+step of a good boot writes. The test writes a sentinel there once the SRAM reset zeroing is
+done, before the boot, through the Verilator public scope (``env/sep_mem_backdoor.py``), and requires it unchanged when
 ``BL1_COPIED`` is printed, after the ``[S29]`` pad and the BL1 copy.
 """
 
@@ -37,13 +37,17 @@ class sep_iccm_pad_sram_top_intact_test(sep_manifest_magic_survives_handoff_test
     def start_watchers(self, console: list[str]) -> None:
         cocotb.start_soon(self._watch_last_word(console))
 
-    async def run_scenario(self) -> None:
-        self._last_at_copied = None
-        self._sram = mem.sram_array()
+    async def _write_sentinel(self) -> None:
+        await mem.wait_sram_init_done(next_reset=True)
         self._sram[mem.SRAM_WORDS - 1].value = Immediate(mem.sram_ecc_word(_SENTINEL))
         assert int(self._sram[mem.SRAM_WORDS - 1].value) == mem.sram_ecc_word(_SENTINEL), (
             "the sentinel did not stick"
         )
+
+    async def run_scenario(self) -> None:
+        self._last_at_copied = None
+        self._sram = mem.sram_array()
+        cocotb.start_soon(self._write_sentinel())
         await super().run_scenario()
 
     def check_transport(self, console, flash) -> None:

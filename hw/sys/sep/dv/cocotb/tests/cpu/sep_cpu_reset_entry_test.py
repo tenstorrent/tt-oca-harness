@@ -259,7 +259,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
-from env.sep_mem_backdoor import sram_ecc_word
+from env.sep_mem_backdoor import sram_ecc_word, wait_sram_init_done
 from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagState
@@ -383,9 +383,11 @@ DTM_DMCONTROL_WR = (1 << 8) | (1 << 7) | 0x10
 W_OBS = 10_000  # clk_i cycles from the sep_cpu_reset_n rise: first retire and marker
 RST_HOLD = 20  # clk_i cycles of each rst_ni and wdt_rst_ni pulse
 PASS_BOUND = 400_000  # clk_i cycles for one routine pass record
-RISE_BOUND = 20_000  # clk_i cycles from a reset release to the sep_cpu_reset_n rise
+# clk_i cycles from a reset release to the sep_cpu_reset_n rise. The SRAM reset zeroing
+# holds the CPU reset low for one clock per SRAM word.
+RISE_BOUND = SRAM_WORDS + 20_000
 # The same bound when real fuse sense runs between the release and the rise.
-RISE_BOUND_SENSE = 200_000
+RISE_BOUND_SENSE = SRAM_WORDS + 200_000
 B_BOUND = 2_000  # clk_i cycles for the write responses of the outbound stores
 QUIET = 8  # clk_i cycles after the last write response before a CPU reset
 SPIN = 400  # spin-loop iterations after each routine pass
@@ -898,6 +900,10 @@ class sep_cpu_reset_entry_test(sep_base_test):
             },
         )
 
+    async def _stage_sram_after_init(self) -> None:
+        await wait_sram_init_done(next_reset=True)
+        self._stage_sram()
+
     # ---------------------------------------------------------------- sampler
     async def _sampler(self) -> None:
         dut = cocotb.top
@@ -1103,7 +1109,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         raise AssertionError("the sampler saw no reset assertion")
 
     async def _cold_pulse(self, during=None) -> tuple[_Epoch, int]:
-        """Pulse rst_ni with clocks running; write the SRAM images while it is low.
+        """Pulse rst_ni with clocks running; write the SRAM images once the SRAM reset
+        zeroing that follows it is done.
 
         ``during`` runs while it is held.
         """
@@ -1113,7 +1120,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         n = len(self.epochs)
         dut.rst_ni.value = 0
         ep = await self._new_epoch(n)
-        self._stage_sram()
+        cocotb.start_soon(self._stage_sram_after_init())
         await ClockCycles(dut.clk_i, RST_HOLD)
         if during is not None:
             await during()
@@ -1286,7 +1293,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await Timer(1, units="ns")
         self._set_pin(dut, "dbg_rstb_i", 0)
         self._stage_rom()
-        self._stage_sram()
+        cocotb.start_soon(self._stage_sram_after_init())
         self.start_clocks(dut)
         cocotb.start_soon(self._sampler())
         self._tap_started(self.out_tap)
@@ -1335,7 +1342,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         n = len(self.epochs)
         dut.rst_ni.value = 0
         ep = await self._new_epoch(n)
-        self._stage_sram()
+        cocotb.start_soon(self._stage_sram_after_init())
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
         for _ in range(self.rise_bound):

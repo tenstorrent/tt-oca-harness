@@ -10,7 +10,9 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller;
 
 * ``sep_reset_n`` and ``sep_cpu_reset_n`` stay low until ``rst_ni`` is high,
   fuse sensing is done and ``ext_boot_seq_done_i`` is high, in any arrival
-  order, and rise after the last of the three terms.
+  order, and rise after the last of the three terms; ``sep_cpu_reset_n`` rises
+  after the SRAM reset zeroing that follows ``sep_reset_n``
+  (``reset_controller.adoc``, ``sep_cpu_reset_no``).
 * ``SMC_FUSE_SENSE_STATUS`` follows the level of ``smc_fuse_sense_done_i``.
 * ``SEP_FUSE_SENSE_STATUS`` (``sep_fuse_sense_done``, R, reset 0x0) indicates the
   fuse sense status of SEP. No specification line states the field value after
@@ -36,7 +38,9 @@ fuse-sense model low from time 0.
 Checkers:
   CHK-REL-GATE      in each epoch, both reset taps read 0 on every ``clk_i``
                     sample from the ``rst_ni`` release through the sample of the
-                    last term, and both rise within the release bound after it.
+                    last term; the ``sep_reset_n`` tap rises within the release
+                    bound after it and the ``sep_cpu_reset_n`` tap within the
+                    CPU release bound after the ``sep_reset_n`` tap.
                     On VCS the ``sep_reset_n`` tap is also never X while
                     ``rst_ni`` is low.
                     Control (CTRL-REL-ORDER): the sampled order of the
@@ -93,7 +97,9 @@ is written before the first ``rst_ni`` edge, which loads it into the eFuse bank
 model.
 
 Environment bounds (not from the specification): the tap rise after the last
-term within ``_REL_BOUND`` ``clk_i`` cycles, sensing within ``_SENSE_BOUND``
+term within ``_REL_BOUND`` ``clk_i`` cycles, the CPU tap rise after the
+``sep_reset_n`` tap within ``_CPU_REL_BOUND`` (the SRAM_WORDS clocks of the SRAM
+reset zeroing plus ``_REL_BOUND``), sensing within ``_SENSE_BOUND``
 cycles of the release, and the bench SMC input high within ``_SMC_BOUND`` cycles.
 The calibration boot also measures L, the worst issue-to-response latency of
 ``_CAL_PROBES`` shadow-map reads. A drawn probe clock is capped so that the last
@@ -130,6 +136,7 @@ from env.sep_lcc_golden import (
     LC_TEST_DEV,
     lc_state_name,
 )
+from env.sep_mem_backdoor import SRAM_WORDS
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_CPU_CTRL
@@ -178,6 +185,8 @@ _CAL_W = 20
 _CAL_PROBES = 4
 _SENSE_BOUND = 20_000
 _REL_BOUND = 64
+# The SRAM reset zeroing holds the CPU reset one clock per SRAM word after sep_reset_n.
+_CPU_REL_BOUND = SRAM_WORDS + _REL_BOUND
 _SMC_BOUND = 1_000
 _FRAC_BITS = 32
 _M64 = (1 << 64) - 1
@@ -305,7 +314,7 @@ class sep_boot_release_terms_test(sep_base_test):
         cal_lat: list[int] = []
         cal = cocotb.start_soon(self._cal_probes(cal_lat))
         t = None
-        for cyc in range(1, _SENSE_BOUND + 1):
+        for cyc in range(1, _SENSE_BOUND + _CPU_REL_BOUND + 1):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             if t is None and self.rd(dut.sep_fuse_sense_done_o, allow_unknown=True):
@@ -319,7 +328,7 @@ class sep_boot_release_terms_test(sep_base_test):
         else:
             raise AssertionError(
                 f"calibration boot: sense_done={t} and both reset taps not high within "
-                f"{_SENSE_BOUND} clk_i cycles of the rst_ni release"
+                f"{_SENSE_BOUND + _CPU_REL_BOUND} clk_i cycles of the rst_ni release"
             )
         await RisingEdge(dut.clk_i)
         if not cal.done():
@@ -498,7 +507,7 @@ class sep_boot_release_terms_test(sep_base_test):
                 )
             if ext_k is not None and sense_k is not None:
                 last = max(release_k, sense_k, ext_k)
-                if k > last + _REL_BOUND:
+                if k > last + _REL_BOUND + _CPU_REL_BOUND:
                     break
                 lastrec = ep.rec[-1] if ep.rec else None
                 if (
@@ -552,12 +561,13 @@ class sep_boot_release_terms_test(sep_base_test):
             sep_rise is not None
             and cpu_rise is not None
             and sep_rise - last <= _REL_BOUND
-            and cpu_rise - last <= _REL_BOUND
+            and cpu_rise - sep_rise <= _CPU_REL_BOUND
         )
         assert timeout_ok, (
-            f"CHK-REL-GATE FAIL: {tag} taps did not rise within {_REL_BOUND} clk_i cycles of "
-            f"the last term ({last_name} at sample {last}): sep_reset_n rise={sep_rise} "
-            f"sep_cpu_reset_n rise={cpu_rise}"
+            f"CHK-REL-GATE FAIL: {tag} sep_reset_n tap did not rise within {_REL_BOUND} "
+            f"clk_i cycles of the last term ({last_name} at sample {last}) or "
+            f"sep_cpu_reset_n tap not within {_CPU_REL_BOUND} of it: sep_reset_n "
+            f"rise={sep_rise} sep_cpu_reset_n rise={cpu_rise}"
         )
         order, in_order = _ORDER[ep.kind]
         assert in_order(t_rel, t_sense, t_boot), (
@@ -582,7 +592,7 @@ class sep_boot_release_terms_test(sep_base_test):
         self.logger.info(
             "CHK-REL-GATE PASS: order=%s t_rst_rel=%d t_sense=%d t_boot=%d t_sep_rst_rise=%d "
             "t_cpu_rst_rise=%d last_term=%s premature_high_cycles=0 timeout_ok=1 "
-            "rel_bound=%d x_while_rst_low=%s",
+            "rel_bound=%d cpu_rel_bound=%d x_while_rst_low=%s",
             ep.kind,
             t_rel,
             t_sense,
@@ -591,6 +601,7 @@ class sep_boot_release_terms_test(sep_base_test):
             cpu_rise,
             last_name,
             _REL_BOUND,
+            _CPU_REL_BOUND,
             x_low if four_state else "not-graded(2-state)",
         )
         ep.t = {"rel": t_rel, "sense": t_sense, "boot": t_boot, "sep_rise": sep_rise}

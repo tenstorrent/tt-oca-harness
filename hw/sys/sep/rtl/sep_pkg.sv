@@ -339,9 +339,9 @@ SystemCsrDemuxPorts
   parameter int unsigned SEP_SRAM_WORD_WIDTH = SEP_MEM_DATA_WIDTH + 8;
   // Each boot ROM word holds 64 data bits and one odd parity bit per byte.
   parameter int unsigned SEP_BOOT_ROM_WORD_WIDTH = SEP_MEM_DATA_WIDTH + SEP_MEM_DATA_WIDTH / 8;
-  parameter int unsigned SEP_SRAM_ADDR_WIDTH = $clog2(
-      sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SEP_MEM_DATA_WIDTH / 8)
-  );
+  parameter int unsigned SEP_SRAM_WORDS =
+      32'(sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SEP_MEM_DATA_WIDTH / 8));
+  parameter int unsigned SEP_SRAM_ADDR_WIDTH = $clog2(SEP_SRAM_WORDS);
   parameter int unsigned SEP_BOOT_ROM_ADDR_WIDTH = $clog2(
       sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / (SEP_MEM_DATA_WIDTH / 8)
   );
