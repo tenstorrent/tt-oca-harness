@@ -92,8 +92,9 @@ Checkers:
                     secret output window, so its ZEROIZE leg grades READY and logs
                     the wipe part as ``INFO-BLOCKED`` when every window is empty.
   CHK-ABR-ORDER     the single-step result equals its ACVP vector whatever ran
-                    before it. An ML-DSA KEYGEN cell starts with the complement
-                    of the vector key in ``MLDSA_PUBKEY``.
+                    before it. A KEYGEN cell starts with the complement of the
+                    vector keys in its key windows (``MLDSA_PUBKEY``;
+                    ``MLKEM_ENCAPS_KEY`` and ``MLKEM_DECAPS_KEY``).
   CHK-ABR-TAMPER    for the drawn reject case ``MLDSA_VERIFY_RES`` differs from
                     c~ (the first 16 signature words as written).
   CHK-ABR-KEM-FLIP  each drawn modified-ciphertext case returns its ACVP key K.
@@ -421,6 +422,10 @@ KEM = _Block(
 
 def _block(cell: str) -> _Block:
     return DSA if cell.startswith("dsa") else KEM
+
+
+def _complement(words) -> list[int]:
+    return [~w & 0xFFFF_FFFF for w in words]
 
 
 def _first_diff(got: list[int], exp: list[int]) -> int | None:
@@ -762,11 +767,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                 KEM_CMD_KEYGEN_DECAPS,
             )
         r = SINGLE_ROWS[cell][row]
+        # A KEYGEN key window starts as the complement of the vector key, so a
+        # KEYGEN that leaves any part of it unwritten fails the compare.
         if cell == "dsa_keygen":
-            # The public key window starts as the complement of the vector key,
-            # so a KEYGEN that leaves any part of it unwritten fails the compare.
-            stale = [~w & 0xFFFFFFFF for w in r[1]]
-            return DSA, [(ABR_PUBKEY, stale), (ABR_SEED, r[0]), ent], CMD_KEYGEN
+            return DSA, [(ABR_PUBKEY, _complement(r[1])), (ABR_SEED, r[0]), ent], CMD_KEYGEN
         if cell == "dsa_sign":
             return (
                 DSA,
@@ -780,7 +784,16 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                 CMD_VERIFY | CTRL_EXTERNAL_MU,
             )
         if cell == "kem_keygen":
-            return KEM, [(MLKEM_SEED_D, r[0]), (MLKEM_SEED_Z, r[1])], KEM_CMD_KEYGEN
+            return (
+                KEM,
+                [
+                    (MLKEM_ENCAPS_KEY, _complement(r[2])),
+                    (MLKEM_DECAPS_KEY, _complement(r[3])),
+                    (MLKEM_SEED_D, r[0]),
+                    (MLKEM_SEED_Z, r[1]),
+                ],
+                KEM_CMD_KEYGEN,
+            )
         if cell == "kem_encaps":
             return KEM, [(MLKEM_ENCAPS_KEY, r[0]), (MLKEM_MSG, r[1])], KEM_CMD_ENCAPS
         if cell == "kem_decaps":
@@ -1032,7 +1045,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if self.pk_sig_pre is None:
             return
         blk, inputs, cmd = self._cell_inputs(cell, self.plan.row)
-        alt_mu = [~w & 0xFFFF_FFFF for w in NIST_SG_MU]
+        alt_mu = _complement(NIST_SG_MU)
         inputs = [(addr, alt_mu if addr == ABR_EXTERNAL_MU else words) for addr, words in inputs]
         was_open = self._win_open
         self._win(False)
