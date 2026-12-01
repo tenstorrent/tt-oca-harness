@@ -844,8 +844,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
     async def _wr_ok(self, addr: int, v: int) -> str:
         """Write ``v`` to a clear register; SLVERR or DECERR raises. Returns the response name.
 
-        No specification sentence states the response of a clear write, so OKAY is
-        not graded; an error response means the register did not take the write.
+        No specification sentence states the response of a clear write, so it is
+        logged (``INFO-CLR-WR-RESP``) and OKAY is not graded; an error response
+        means the register did not take the write.
         The checks after the write grade the latch state it leaves.
 
         A write of a 1 to a clear register starts the clear span of each
@@ -859,6 +860,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self.ras.begin_clear("dma_reg")
         resp, _ = await self._acc(SepAxiOp.WRITE, addr, v)
         name = RESP_NAME.get(resp, str(resp))
+        self.logger.info(
+            "INFO-CLR-WR-RESP seed=%d addr=0x%08x data=0x%x resp=%s", self.c.seed, addr, v, name
+        )
         if resp in (RESP_SLVERR, RESP_DECERR):
             raise AssertionError(f"write 0x{addr:08x} answered {name}")
         return name
