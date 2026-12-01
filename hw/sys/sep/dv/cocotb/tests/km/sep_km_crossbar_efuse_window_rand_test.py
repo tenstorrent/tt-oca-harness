@@ -8,8 +8,8 @@ staged at t=0 by ``dv_sim_prestage.py`` from ``env/sep_km_fuse_plan.py``; the
 test rebuilds the same plan from the same seed for its golden.
 
 Contract (spec only):
-``hw/ip/key_manager/regs/gen/adoc/memory_map.adoc`` (decode table and notes;
-note [2]: the range 0x11600 to 0x11FFF is inside the eFuse window and answers
+``hw/ip/key_manager/regs/key_manager.rdl:57-203`` (decode layout and the ``ocah_*``
+responses; :189: the range 0x11600 to 0x11FFF is inside the eFuse window and answers
 SLVERR with 0xBADCAB1E); ``hw/ip/key_manager/doc/index.adoc`` "Memory Map";
 ``hw/ip/key_manager/doc/architecture.adoc`` "OTP Inputs and Readout" and the
 VROM note under the "Key Manager executable regions" table (without
