@@ -1550,7 +1550,7 @@ Exceptions (a closed set):
   are not forced. Owner: `sep_sram_axi_shape_matrix_test`.
 * *SRAM stored-bit flip* — the leaf XORs one or two drawn bits into one 72-bit
   word (64 data bits, 8 SECDED check bits above them) of the scratch SRAM macro
-  array (`u_sep_sram.gen_ram_inst[0].u_mem.mem`, public under Verilator) by a
+  array (`u_sep_sram.gen_ram_inst[0].u_mem.mem`) by a
   cocotb backdoor write, after a frontdoor write of the word and with no access
   in flight. Software cannot store a word other than the one it writes, so a
   stored-bit error has no frontdoor. The leaf reads the array before and after

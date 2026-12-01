@@ -259,7 +259,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
-from env.sep_mem_backdoor import sram_ecc_word, wait_sram_init_done
+from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
 from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagState
@@ -851,13 +851,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ipi = cocotb.top.u_dut.u_sep_ip_integration
         if which == "rom":
             return ipi.u_sep_boot_rom.mem
-        sram = ipi.u_sep_sram
-        try:
-            return sram.gen_ram_inst[0].u_mem.mem
-        except (IndexError, AttributeError):
-            # VCS lists the instance as the child ``gen_ram_inst[0].u_mem`` and
-            # gives no element for the index.
-            return sram._id("gen_ram_inst[0].u_mem", extended=False).mem
+        return sram_array()
 
     def _write_image(self, which: str, base: int, nwords: int, blobs: dict[int, bytes]) -> None:
         """Write the words that hold ``blobs`` (address -> bytes), other bytes 0, with the

@@ -36,9 +36,23 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
                         a write with a partial strobe: OKAY, ``sram_ecc_ce`` rises once,
                         and the macro word is ``sram_ecc_word`` of the written value
                         merged with the new bytes, so the flipped bit is corrected.
-Control: CTRL-SRAM-ECC-INJECT, per leg: the macro word holds ``sram_ecc_word(value)``
-after the 8-byte write and that word with the drawn bits flipped after the backdoor
-write. A missing control fails the leaf at once.
+  CHK-SRAM-ECC-RACE     one data bit flipped, then an 8-byte read and an 8-byte write of a
+                        new value to the word started on the CPU-LSU master together,
+                        the write offset from the read by each of ``RACE_OFFSETS``
+                        clocks: both answer OKAY, the read returns the corrected stored
+                        value if the macro read comes before the macro write and the new
+                        value otherwise, ``sram_ecc_ce`` rises once in the first case and not
+                        in the second, and the macro word ends as ``sram_ecc_word(new)``,
+                        so a write-back of the corrected old word never undoes the
+                        write (``hw/ip/memory_interface/README.adoc``, ECC: the
+                        write-back is skipped when a write to the same word was issued
+                        after the read).
+Controls: CTRL-SRAM-ECC-INJECT, per leg and race attempt: the macro word holds
+``sram_ecc_word(value)`` after the 8-byte write and that word with the drawn bits
+flipped after the backdoor write. CTRL-SRAM-ECC-RACE-WINDOW: at least one race attempt
+has its macro write request (PR-SRAM-MACRO) one clock after the macro read request of
+the word, the clock on which that read returns, so the skip is exercised. A missing
+control fails the leaf.
 
 Reset zeroing (``hw/ip/memory_interface/README.adoc``, Reset initialization;
 ``hw/sys/sep/doc/reset_controller.adoc``, ``sep_cpu_reset_no``): after each SEP reset the
@@ -82,6 +96,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, with
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import SepBitWatch
+from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mem_backdoor import (
     SRAM_BASE,
@@ -124,6 +139,11 @@ WDT_HOLD = 20
 KEEP_WATCH = 64
 CPU_RISE_BOUND = 64
 
+# Environment choice: start of the race write minus start of the race read, in clocks.
+# The span covers the read and write paths of the CPU-LSU master to the macro.
+RACE_OFFSETS = tuple(range(-4, 5))
+RACE_NS = 50_000  # completion bound of one race access
+
 
 def merge(old: int, new: int, offset: int, length: int) -> int:
     """``old`` with bytes ``offset`` to ``offset + length - 1`` taken from ``new``."""
@@ -136,7 +156,7 @@ class _Plan:
 
     def __init__(self, seed: int) -> None:
         rng = SepSeededRng(seed)
-        words = rng.sample(range(SRAM_WORDS), len(LEGS))
+        words = rng.sample(range(SRAM_WORDS), len(LEGS) + len(RACE_OFFSETS))
         self.legs: dict[str, dict] = {}
         for leg, w in zip(LEGS, words):
             value = 0
@@ -155,14 +175,34 @@ class _Plan:
                 bits = [rng.choice(kept)]
             else:
                 bits = []
+            stored = (value >> (8 * offset)) & ((1 << (8 * length)) - 1)
+            data = stored
+            while data == stored:
+                data = rng.getrandbits(8 * length)
             self.legs[leg] = {
                 "addr": SRAM_BASE + w * SRAM_WORD_BYTES,
                 "value": value,
                 "bits": sorted(bits),
                 "offset": offset,
                 "length": length,
-                "data": rng.getrandbits(8 * length),
+                "data": data,
             }
+        self.race: list[dict] = []
+        for d, w in zip(RACE_OFFSETS, words[len(LEGS) :]):
+            value = new = 0
+            while value == 0:
+                value = rng.getrandbits(DATA_BITS)
+            while new in (0, value):
+                new = rng.getrandbits(DATA_BITS)
+            self.race.append(
+                {
+                    "addr": SRAM_BASE + w * SRAM_WORD_BYTES,
+                    "value": value,
+                    "new": new,
+                    "bits": [rng.randrange(DATA_BITS)],
+                    "offset": d,
+                }
+            )
 
         free = [w for w in range(SRAM_WORDS) if w not in set(words)]
         stall_w, narrow_w, clear_w, keep_w = rng.sample(free, 4)
@@ -193,19 +233,27 @@ class _Plan:
         return value
 
     def lines(self) -> list[str]:
-        return [
-            f"{leg} @0x{p['addr']:08x} value=0x{p['value']:016x} bits={p['bits']} "
-            f"partial=off{p['offset']}/len{p['length']}/0x{p['data']:0{2 * p['length']}x}"
-            for leg, p in self.legs.items()
-        ] + [
-            f"INIT-STALL @0x{self.stall['addr']:08x} value=0x{self.stall['value']:016x}",
-            f"INIT-NARROW @0x{self.narrow['addr']:08x} partial=off{self.narrow['offset']}"
-            f"/len{NARROW_BYTES}/0x{self.narrow['data']:08x}",
-            f"INIT-CLEAR @0x{self.clear['addr']:08x} value=0x{self.clear['value']:016x} "
-            f"bits={self.clear['bits']} partial=off{self.clear['offset']}/len{NARROW_BYTES}"
-            f"/0x{self.clear['data']:08x}",
-            f"INIT-KEEP @0x{self.keep['addr']:08x} value=0x{self.keep['value']:016x}",
-        ]
+        return (
+            [
+                f"{leg} @0x{p['addr']:08x} value=0x{p['value']:016x} bits={p['bits']} "
+                f"partial=off{p['offset']}/len{p['length']}/0x{p['data']:0{2 * p['length']}x}"
+                for leg, p in self.legs.items()
+            ]
+            + [
+                f"INIT-STALL @0x{self.stall['addr']:08x} value=0x{self.stall['value']:016x}",
+                f"INIT-NARROW @0x{self.narrow['addr']:08x} partial=off{self.narrow['offset']}"
+                f"/len{NARROW_BYTES}/0x{self.narrow['data']:08x}",
+                f"INIT-CLEAR @0x{self.clear['addr']:08x} value=0x{self.clear['value']:016x} "
+                f"bits={self.clear['bits']} partial=off{self.clear['offset']}/len{NARROW_BYTES}"
+                f"/0x{self.clear['data']:08x}",
+                f"INIT-KEEP @0x{self.keep['addr']:08x} value=0x{self.keep['value']:016x}",
+            ]
+            + [
+                f"RACE @0x{p['addr']:08x} value=0x{p['value']:016x} new=0x{p['new']:016x} "
+                f"bits={p['bits']} offset={p['offset']}"
+                for p in self.race
+            ]
+        )
 
 
 class _InitWatch:
@@ -267,7 +315,7 @@ class _InitWatch:
 class sep_sram_ecc_test(sep_base_test):
     """Stored SRAM errors: correction with write-back, SLVERR refusal and RAS pulses."""
 
-    required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in LEGS) + tuple(
+    required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in (*LEGS, "RACE")) + tuple(
         f"CHK-SRAM-INIT-{chk}" for chk in INIT_CHECKS
     )
 
@@ -615,6 +663,85 @@ class sep_sram_ecc_test(sep_base_test):
             ),
         )
 
+    async def _race(self, p: dict) -> bool:
+        """One race attempt; returns whether the macro write hit the read-return clock."""
+        addr, value, new, d = p["addr"], p["value"], p["new"], p["offset"]
+        widx = (addr - SRAM_BASE) // SRAM_WORD_BYTES
+        mark = self.ras.mark()
+        await self._inject("RACE", p)
+        tmark = self.macro_tap.mark()
+        axi = self.env.axi_agent.driver.axi
+        clk = cocotb.top.clk_i
+
+        def start_read():
+            return axi.init_read(address=addr, length=SRAM_WORD_BYTES, arid=1)
+
+        def start_write():
+            return axi.init_write(
+                address=addr, data=new.to_bytes(SRAM_WORD_BYTES, "little"), awid=2
+            )
+
+        if d >= 0:
+            ev_r = start_read()
+            if d:
+                await ClockCycles(clk, d)
+            ev_w = start_write()
+        else:
+            ev_w = start_write()
+            await ClockCycles(clk, -d)
+            ev_r = start_read()
+        raw = {}
+        for what, ev in (("read", ev_r), ("write", ev_w)):
+            try:
+                await with_timeout(ev.wait(), RACE_NS, "ns")
+            except Exception as exc:
+                raise AssertionError(f"race {what} @0x{addr:08x}: no completion") from exc
+            if ev.data is None:
+                raise AssertionError(f"race {what} @0x{addr:08x}: the master dropped it")
+            raw[what] = ev.data
+        rresp = worst_resp(getattr(raw["read"], "resp", None))
+        wresp = worst_resp(getattr(raw["write"], "resp", None))
+        rdata = int.from_bytes(bytes(getattr(raw["read"], "data", b"") or b""), "little")
+        await ClockCycles(clk, SETTLE_CLOCKS)
+        final = await self._stored(widx)
+        reqs = [(b.t_ps, b.we) for b in self.macro_tap.since(tmark, "req") if b.addr == widx]
+        reads = [t for t, we in reqs if not we]
+        writes = [t for t, we in reqs if we]
+        read_first = bool(reads and writes and reads[0] < writes[0])
+        in_window = read_first and writes[0] - reads[0] == self.clk_ps
+        rises = {f: self.ras.rises_since(mark, f) for f in RAS_FIELDS}
+        highs = {f: self.ras.high_clocks_since(mark, f) for f in RAS_FIELDS}
+        want_rdata = value if read_first else new
+        want_word = sram_ecc_word(new)
+        ok = (
+            rresp == OKAY
+            and wresp == OKAY
+            and rdata == want_rdata
+            and rises == {"sram_ecc_ce": int(read_first), "sram_ecc_ue": 0}
+            and highs == rises
+            and final == want_word
+        )
+        order = " ".join(
+            f"{'W' if we else 'R'}@{(t - reqs[0][0]) // self.clk_ps}" for t, we in reqs
+        )
+        line = (
+            f"seed={self.seed} @0x{addr:08x} offset={d} value=0x{value:016x} "
+            f"new=0x{new:016x} bits={p['bits']} macro=[{order}] in_window={int(in_window)} "
+            f"rresp={RESP_NAME.get(rresp, rresp)} wresp={RESP_NAME.get(wresp, wresp)} "
+            f"rdata=0x{rdata:016x} want_rdata=0x{want_rdata:016x} "
+            f"ce_rises={rises['sram_ecc_ce']} ue_rises={rises['sram_ecc_ue']} "
+            f"ce_high={highs['sram_ecc_ce']} want_ce={int(read_first)} "
+            f"final=0x{final:018x} want_final=0x{want_word:018x}"
+        )
+        if ok:
+            self.logger.info("CHK-SRAM-ECC-RACE PASS: %s", line)
+            self.n_checks += 1
+        else:
+            msg = f"CHK-SRAM-ECC-RACE FAIL: {line}"
+            self.logger.error(msg)
+            self.fails.append(msg)
+        return in_window
+
     async def run_scenario(self) -> None:
         self.seed = self.random_seed()
         plan = _Plan(self.seed)
@@ -646,18 +773,28 @@ class sep_sram_ecc_test(sep_base_test):
         await self._init_stall(plan)
         n = plan.narrow
         await self._narrow("CHK-SRAM-INIT-NARROW", n["addr"], n["offset"], n["data"], "")
+        self.macro_tap = SepFabricTap("PR-SRAM-MACRO").start()
+        self.clk_ps = int(round(self.cfg.sys_clk_period_ns * 1000))
         await RisingEdge(cocotb.top.clk_i)
         open_graded_window(TEST, self.logger)
         try:
             for leg, p in plan.legs.items():
                 await self._leg(leg, p)
+            hits = [p["offset"] for p in plan.race if await self._race(p)]
         finally:
             close_graded_window(self.logger)
+        await self.macro_tap.stop()
         await self._keep(plan)
         await self._cold_reset(plan)
         await self.init.stop()
         self._grade_epochs()
         await self.ras.stop()
+        window = f"seed={self.seed} attempts={len(plan.race)} in_window_offsets={hits}"
+        if not hits:
+            msg = f"CTRL-MISSING SRAM-ECC-RACE-WINDOW: {window}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-SRAM-ECC-RACE-WINDOW seen: %s", window)
         if self.fails:
             raise AssertionError("; ".join(self.fails))
         self.result_pass(TEST, self.seed, self.n_checks)
