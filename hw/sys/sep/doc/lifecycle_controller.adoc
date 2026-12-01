@@ -827,6 +827,13 @@ There is no separate SMC_DBG bit. SMC debug shares Case 2, so opening
 CHIPLET_DBG also admits SMC debug when SIP_DBG is open. A separate SMC
 policy would require an adopter-defined bit and corresponding path gating.
 
+`dbg_disable_o` leaves `sep_lifecycle_ctrl` from flops on `clk_i`, reset to
+disabled and excluded from scan. The DTP synchronizes each bit into TCK on its
+own. Without the flop, an edge that changes several decode inputs at once, such
+as the release of the shadow map when fuse sensing completes, could glitch a bit
+to enabled long enough for TCK to capture it. The two OTP JTAG2AXIL disables are
+constant 0 and do not pass through the flop.
+
 [[non-primary-chiplets]]
 == Non-Primary Chiplets
 
