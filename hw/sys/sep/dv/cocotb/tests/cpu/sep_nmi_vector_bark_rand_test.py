@@ -55,7 +55,7 @@ boot, follows the console live (``env/sep_fw_console``: graded window on
   ``rev`` in ``Bender.yml``); it is the WDT bark
   (``hw/sys/sep/doc/interrupts.adoc:286-287``), which holds until
   ``INTR_STATE`` is cleared (``hw/sys/sep/rtl/sep_pkg.sv``, delegated by
-  ``hw/sys/sep/doc/port_table.adoc:130``). ``CTRL-NMI-NESTED`` (fails the
+  ``hw/sys/sep/doc/port_table.adoc:131``). ``CTRL-NMI-NESTED`` (fails the
   leaf) counts the clocks with ``wdt_bark_probe_o`` 1 between the handler's
   ``REQ m t=h0`` and ``t=h1`` lines and needs one or more. The check also logs
   the bark level the handler reads and the ``mepc`` and ``mcause`` of the

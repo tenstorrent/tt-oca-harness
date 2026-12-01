@@ -60,17 +60,23 @@ UNMAPPED-MAP-DISAGREE. Past the efuse_interface_ctrl and spi_controller
 extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
-the generated map, hw/sys/sep/regs/gen/adoc/memory_map.adoc, whose codes were
-assigned from the RTL; hw/sys/sep/doc/fabric.adoc:143-146 states the DECERR
-class between the register blocks of the system CSR windows. The eFuse token
-span past the efuse_mmr extent answers DECERR, 0xBADCAB1E (memory_map.adoc:66);
-hw/sys/sep/doc/otp_fuse_controller.adoc:46-47 states SLVERR for that span, so
-the leaf also logs each of its codes as OBS-EFUSE-TOKEN-PAST-CODE.
+the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
+hw/sys/sep/doc/fabric.adoc:143-146 states the DECERR class between the
+register blocks of the system CSR windows. The eFuse token span past the
+efuse_mmr extent answers DECERR, 0xBADCAB1E
+(hw/sys/sep/regs/include/sep_memory_map.rdl:52; the sibling
+efuse_interface_ctrl answers SLVERR at :49).
+hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the end of
+the last register window", which can mean the last token register
+(0x1093_0573) or the aperture end (0x1093_05FF), so the leaf also logs each
+code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
-again: they answer the Hole in Extent cell of their row (memory_map.adoc:71,
-SLVERR, 0x0; :85, OKAY, 0x0), so the second read shows the write was
-discarded.
+again. The mailbox word answers the gap response of the mailbox wrapper
+(ocah_gap_resp, hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
+SLVERR, 0x0) and the SEP CPU control word the SEP hole response (ocah_hole_resp,
+hw/sys/sep/regs/include/sep_memory_map.rdl:13, OKAY, 0x0), so the second read
+shows the write was discarded.
 
 CHK-CPU-CTRL-BASE-CODE: offset 0 of SEP CPU control lies below its first
 register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
