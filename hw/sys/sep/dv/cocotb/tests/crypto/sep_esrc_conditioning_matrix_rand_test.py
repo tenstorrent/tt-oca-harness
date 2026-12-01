@@ -17,8 +17,10 @@ BIW Mixing, SHA-256 Whitening):
   * ``DECORRELATOR_CTRL.SAMPLE_CLK_DIV`` = D sets the byte period to D + 1 cycles
     (entropy_source.adoc:387; architecture.adoc:107). While a lane is disabled
     its divider holds at zero, so a D written before the enable sets the distance
-    to the first sample (architecture.adoc:113). The enable of a lane is
-    ``RING_OSC_ENABLE.ENABLE`` (entropy_source.adoc:357).
+    to the first sample (architecture.adoc:114). The lanes are enabled through
+    ``RING_OSC_ENABLE.ENABLE``, "the approved ring oscillators and sample clocks"
+    (sep-programming.adoc:434-435; entropy_source.rdl:563). No text states which
+    bit enables which lane, so the divider legs switch all twelve lanes together.
   * With ``SHA256_WHITENING_ENABLE`` = 1, 16 input words give 8 digest words
     (architecture.adoc:142) and ``SHA256_STATUS.OUTPUT_COUNT`` reports 8 and
     counts down to 0; it stays 0 while bypassed (entropy_source.adoc:206). With
@@ -74,7 +76,7 @@ Checkers:
                        A ratio of two DUT gaps: no time base.
   CHK-COND-FIRST-STROBE  the offset o_D = (distance from the clock where
                        ``esrc_ro_enable_o`` reads all ones to the first strobe) - g_D is
-                       the same for D = 0 and D_r as for D_ref (architecture.adoc:113:
+                       the same for D = 0 and D_r as for D_ref (architecture.adoc:114:
                        the divider holds at zero while disabled); a fixed enable delay
                        cancels. Control: 6 strobes after the enable, five equal gaps, no
                        strobe while disabled, and min(k, D) differs from
@@ -241,8 +243,8 @@ divider write. ``OBS-COND-ONE-LANE`` logs, with only lane L enabled, its noise b
 the complement of its held stage 28 and feedback bypassed, the first clock that
 lane L's ``esrc_decor_sr_o`` slice changes within RO_OFF_CLKS + 29 clocks and the
 other slices of both taps that change. Not graded: RING_OSC_ENABLE.ENABLE
-"Enables each generator noise ring oscillator" (entropy_source.adoc:357) and
-architecture.adoc:113 states that the chain holds while the decorrelator's
+"Enables each generator noise ring oscillator" (entropy_source.rdl:563) and
+architecture.adoc:114 states that the chain holds while the decorrelator's
 ``enable_i`` is low, but no text states that RING_OSC_ENABLE bit i drives the
 ``enable_i`` of decorrelator i. The link is an open specification question.
 Control ``CTRL-COND-LANES-OFF``: every held chain holds both bit values, so any
@@ -251,7 +253,7 @@ shift changes it; the held chains are logged.
 lanes enabled, the strobes, the words offered on ``esrc_compress_vld_o`` and
 ``FIFO_STATUS.LEVEL`` over 16 sample periods: not graded. No text states the
 entropy stream or the FIFO fill rate with only some generators enabled:
-architecture.adoc:113 states that a disabled lane holds and
+architecture.adoc:114 states that a disabled lane holds and
 architecture.adoc:115 that the BIW stage reduces twelve bytes to one word. The
 value is an open specification question.
 """
@@ -389,7 +391,7 @@ FEW_MASK_BITS_MAX = 3
 CTRL_CELLS = ((1, 1), (1, 0), (0, 1), (0, 0))
 # Cell window: CELL_BOUND_FACTOR x (strobes to the first offered word + 1) strobe periods.
 CELL_BOUND_FACTOR = 4
-# SAMPLE_CLK_DIV of the chain fill before CHK-COND-LANES-OFF: a strobe on every clk_i.
+# SAMPLE_CLK_DIV of the chain fill before OBS-COND-LANES-OFF: a strobe on every clk_i.
 FILL_DIV = 0
 # Lane-population window of OBS-COND-LANE-POP-FIFO, in reset sample periods.
 LANE_POP_PERIODS = 16
@@ -418,7 +420,7 @@ FIFO_DEPTH = 64
 
 INTR_ENABLE_ALL = ENTROPY_SOURCE.mask("INTR_ENABLE")
 _RO_ENABLE = ENTROPY_SOURCE.fields("RING_OSC_ENABLE")["ENABLE"]
-# RING_OSC_ENABLE.ENABLE with every lane enabled (the reset value, entropy_source.adoc:357).
+# RING_OSC_ENABLE.ENABLE with every lane enabled (the reset value, entropy_source.rdl:563).
 RO_ENABLE_ALL = _RO_ENABLE["bm"] >> _RO_ENABLE["bp"]
 INTR_FIFO_OVERFLOW = ENTROPY_SOURCE.fields("INTR_STATUS")["FIFO_OVERFLOW"]["bm"]
 
@@ -1013,10 +1015,10 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
     async def _lane_population(self, bits: list[int]) -> None:
         """OBS-COND-LANES-OFF, OBS-COND-ONE-LANE and OBS-COND-LANE-POP-FIFO.
 
-        Logged only, no pass or fail: architecture.adoc:113 states that the chain
+        Logged only, no pass or fail: architecture.adoc:114 states that the chain
         shifts on every clk_i while the decorrelator's ``enable_i`` is high and holds
         while it is low, and RING_OSC_ENABLE.ENABLE "Enables each generator noise
-        ring oscillator" (entropy_source.adoc:357); no text states that bit i is
+        ring oscillator" (entropy_source.rdl:563); no text states that bit i is
         the ``enable_i`` of decorrelator i. First every chain is filled with
         alternating bits (``_fill_chains``), so each held chain holds both bit
         values and any shift, whatever the input bit, changes it
@@ -2006,7 +2008,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         entropy_source.adoc:387 and architecture.adoc:107: the byte period is
         SAMPLE_CLK_DIV + 1 cycles, so the steady gaps of two values D and D_ref meet
         g_D x (D_ref + 1) == g_ref x (D + 1) whatever the unit of a cycle.
-        architecture.adoc:113: while ``enable_i`` is low the divider holds at zero,
+        architecture.adoc:114: while ``enable_i`` is low the divider holds at zero,
         so a value written before the enable sets the first distance. Any fixed
         delay L from the ``esrc_ro_enable_o`` tap to the lane enable is the same for
         every value, so the offset first distance - steady gap is equal for D_ref,
@@ -2018,7 +2020,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         control cannot hold for 0 when the ``held`` of D_ref contains 0, so the walk of
         D_ref repeats, REF_WALK_SHIFT_CLKS clocks later each time, up to REF_WALK_TRIES
         times until its ``held`` has no 0. The enable of a lane is
-        RING_OSC_ENABLE.ENABLE (entropy_source.adoc:357); each value is written with
+        RING_OSC_ENABLE.ENABLE (entropy_source.rdl:563); each value is written with
         every lane disabled and then the lanes are enabled, the order of
         ``doc/programmer/src/sep-programming.adoc:417-419,435``. Anchor:
         ``esrc_ro_enable_o`` and ``esrc_decor_valid_o``.
