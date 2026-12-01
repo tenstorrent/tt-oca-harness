@@ -184,10 +184,13 @@ int main(void) {
 
     // Kick off the long SRAM->SRAM copy (non-blocking), then immediately run the
     // CPU store loop into the disjoint region -- both masters now hit the SRAM.
+    // Each iteration also loads the DMA source word, so the CPU presents SRAM
+    // reads while the DMA reads the source and SRAM writes while it writes.
     sep_dma_copy_start(DMA_SRC_ADDR, DMA_DST_ADDR, DMA_BYTES);
     sep_mbx_puts("STEP DMA copy started (non-blocking)\n");
     sep_mbx_puts("STEP CPU store loop entered\n");
     for (uint32_t i = 0; i < CONT_WORDS; i++) {
+        (void)src[i];
         cont[i] = CPU_SEED + i;
     }
     __asm__ volatile("fence" ::: "memory");

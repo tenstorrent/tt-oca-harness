@@ -170,7 +170,7 @@ shared line is not independent evidence for those contracts.
 . Inherit the global side-effect region marking from startup code; this test performs no per-test region write of its own.
 . Seed the source pattern; clear the destination and the CPU's own region.
 . Start the DMA copy and do not wait.
-. Immediately run the CPU store loop.
+. Immediately run the CPU store loop; each iteration also loads the matching DMA source word.
 . Sample DMA status at store-loop exit, then poll to completion. After firmware completion, require the TB's same-channel CPU/DMA SRAM-request overlap count to be nonzero.
 . Check both regions; read the status again and require done still set, then clear the status bits.
 . DCCM leg: seed a second SRAM source; clear two DCCM arrays, the DMA destination and the CPU region.

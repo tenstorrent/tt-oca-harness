@@ -8,7 +8,12 @@ read with SLVERR and pulses ``boot_rom_parity_err`` of ``sep_ras_o``
 (``doc/integrator/src/smu-sep.adoc``, lines 112-118; ``hw/ip/memory_interface/README.adoc``,
 Parity). The CPU reports a load bus error as an NMI with ``mcause`` 0xF000_0001 and an
 instruction fetch error as an instruction access fault (``hw/sys/sep/doc/cpu.adoc``,
-lines 71-74).
+lines 71-74). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@07a51d817,
+gives the other values: ``mdseac`` holds the target address of the load
+(``docs/source/memory-map.md``, "D-Bus First Error Address Capture Register",
+lines 760-768), a fetch bus error is a precise instruction access fault
+(``memory-map.md``, lines 270-277) and its ``mcause`` is 1
+(``docs/source/physical-memory-protection.md``, "Exceptions", lines 99-107).
 
 The bench builds a seeded ROM image (``env/sep_rom_image``) whose boot stub jumps to a
 routine in the SEP SRAM, generated with ``env/sep_rv32_asm`` and staged through the
@@ -24,10 +29,12 @@ Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the b
   CHK-ROM-PAR-CLEAN : leg 0, two 32-bit loads of the clean word return its image
                       data; their PR-LSU-ROM R beats are OKAY; no NMI, no trap and
                       no ``boot_rom_parity_err`` rise in the leg.
-  CHK-ROM-PAR-DATA  : leg 1, a 32-bit load of the data-flip word: one PR-ROM request
-                      at the word, its PR-LSU-ROM R beat is SLVERR, one NMI with
-                      ``mcause`` 0xF000_0001 and ``mdseac`` in the word, no trap, and
-                      ``boot_rom_parity_err`` rises once for one clock.
+  CHK-ROM-PAR-DATA  : leg 1, a 32-bit load of the half of the data-flip word that does
+                      not hold the flipped byte, so the error shows the whole word is
+                      checked: one PR-ROM request at the word, its PR-LSU-ROM R beat
+                      is SLVERR, one NMI with ``mcause`` 0xF000_0001 and ``mdseac`` at
+                      the load address, no trap, and ``boot_rom_parity_err`` rises
+                      once for one clock.
   CHK-ROM-PAR-PARITY: leg 2, the same for the parity-flip word.
   CHK-ROM-PAR-FETCH : leg 3, a call to the fetch word: one trap with ``mcause`` 1 and
                       ``mepc`` at the word, ``a0`` keeps 0 (``addi`` never retires), no
@@ -196,6 +203,12 @@ class _Plan:
     def addr(self, word: int) -> int:
         return ROM_BASE + 8 * word
 
+    def load_addr(self, word: int) -> int:
+        """Address of the 32-bit half of ``word`` that does not hold the flipped byte."""
+        bit = self.flips[word].bit_length() - 1
+        byte = bit // 8 if bit < 64 else bit - 64
+        return self.addr(word) + (4 if byte < 4 else 0)
+
 
 def _mark(a: Asm, off: int, val_reg: int = ZERO) -> None:
     a.op(FENCE, sw(val_reg, GP, off), FENCE)
@@ -231,7 +244,9 @@ def build_code(p: _Plan) -> Asm:
             a.op(sw(A0, GP, OFF_PRE_F), FENCE)
         elif leg in ("DATA", "PARITY"):
             w = p.w_data if leg == "DATA" else p.w_par
-            a.li(S0, p.addr(w)).op(lw(A0, S0, 0), FENCE, addi(T0, A0, 0), sw(T0, GP, OFF_LV), FENCE)
+            a.li(S0, p.load_addr(w)).op(
+                lw(A0, S0, 0), FENCE, addi(T0, A0, 0), sw(T0, GP, OFF_LV), FENCE
+            )
         else:
             a.li(S0, p.addr(p.w_fetch)).op(addi(A0, ZERO, 0), jalr(RA, S0, 0))
             a.op(sw(A0, GP, OFF_FA0), FENCE)
@@ -479,7 +494,7 @@ class sep_boot_rom_parity_test(sep_base_test):
                     and dn == 1
                     and r.get(OFF_NMI) == NMI_LOAD
                     and nmi_addr is not None
-                    and (nmi_addr - ROM_BASE) >> 3 == w
+                    and nmi_addr == p.load_addr(w)
                     and dt == 0
                     and res["rises"] == 1
                     and res["high"] == 1
@@ -490,7 +505,7 @@ class sep_boot_rom_parity_test(sep_base_test):
                     f"word={w} mask=0x{p.flips[w]:018x} rom_reqs_at_word={len(at_word)} "
                     f"lsu_rom_r={res['lsu_r']} nmis={dn} "
                     f"nmi_mcause=0x{r.get(OFF_NMI, 0):08x} want=0x{NMI_LOAD:08x} "
-                    f"mdseac=0x{nmi_addr or 0:08x} word_addr=0x{p.addr(w):08x} traps={dt} "
+                    f"mdseac=0x{nmi_addr or 0:08x} load_addr=0x{p.load_addr(w):08x} traps={dt} "
                     f"parity_err_rises={res['rises']} parity_err_high={res['high']} "
                     f"loaded=0x{r.get(OFF_LV, 0):08x}",
                 )

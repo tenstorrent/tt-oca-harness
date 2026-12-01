@@ -189,7 +189,7 @@ from env.sep_fcov_gate import (
     set_sram_access_pass,
 )
 from env.sep_field_compare import field_compare
-from env.sep_mem_backdoor import sram_ecc_word
+from env.sep_mem_backdoor import sram_array, sram_ecc_word
 from env.sep_ras_map import check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
@@ -1581,14 +1581,6 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.n_checks += 1
 
     # ---- strobe legs and the stored-bit flip ------------------------------------
-    def _sram_mem(self):
-        sram = cocotb.top.u_dut.u_sep_ip_integration.u_sep_sram
-        try:
-            return sram.gen_ram_inst[0].u_mem.mem
-        except (IndexError, AttributeError):
-            # VCS lists the instance as the child ``gen_ram_inst[0].u_mem``.
-            return sram._id("gen_ram_inst[0].u_mem", extended=False).mem
-
     async def _leg_pass(self, leg: str) -> None:
         clk = cocotb.top.clk_i
         await RisingEdge(clk)
@@ -1750,7 +1742,7 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         widx = (addr - SRAM_BASE) // WORD
         clean = sram_ecc_word(value)
         await self._write_word("inbound", addr, value, WORD, axi_id)
-        word = self._sram_mem()[widx]
+        word = sram_array()[widx]
         await RisingEdge(clk)
         await ReadOnly()
         before = self.rd(word)

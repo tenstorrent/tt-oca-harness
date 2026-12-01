@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Direct access to the SEP SRAM and ICCM storage arrays, for the ROM memory-clear checks.
 
-Both arrays are reachable only through the Verilator public scope
-(``sep_public_scope.vlt``: ``prim_ram_1p`` ``mem`` and ``ram_16384x39`` ``ram_core``),
-so tests that use this module run on Verilator. Reads and writes take no simulation
-time.
+The SRAM array is reachable on Verilator through the public scope
+(``sep_public_scope.vlt``: ``prim_ram_1p`` ``mem``) and on VCS through the instance
+name ``gen_ram_inst[0].u_mem``. The ICCM arrays (``ram_16384x39`` ``ram_core``) are
+reachable only on Verilator. Reads and writes take no simulation time.
 
 SEP SRAM stores 72-bit words: 64 data bits, little-endian, in bits 63:0 and the Hsiao
 SECDED check bits of ``prim_secded_72_64_enc`` in bits 71:64. ICCM stores four interleaved banks of
@@ -58,7 +58,7 @@ def _walk(parts) -> object:
         raise AssertionError(
             f"cannot reach a memory array from cocotb.top; the walk reached "
             f"{'.'.join(walked)} and then failed with {type(exc).__name__}: {exc}. "
-            f"The arrays are public only on Verilator (sep_public_scope.vlt)"
+            f"The ICCM arrays are public only on Verilator (sep_public_scope.vlt)"
         ) from exc
     return node
 
@@ -91,7 +91,12 @@ async def wait_sram_init_done(*, next_reset: bool = False) -> None:
 
 def sram_array():
     """Handle of the SEP SRAM macro's 72-bit word array."""
-    return _walk(_IPI + ("u_sep_sram", ("gen_ram_inst", 0), "u_mem", "mem"))
+    sram = _walk(_IPI + ("u_sep_sram",))
+    try:
+        return sram.gen_ram_inst[0].u_mem.mem
+    except (IndexError, AttributeError):
+        # VCS lists the instance as the child ``gen_ram_inst[0].u_mem``.
+        return sram._id("gen_ram_inst[0].u_mem", extended=False).mem
 
 
 def iccm_banks() -> list:
