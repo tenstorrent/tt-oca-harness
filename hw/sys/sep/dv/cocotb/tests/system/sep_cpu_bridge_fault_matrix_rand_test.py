@@ -135,7 +135,8 @@ Checkers:
                   ``cell=both`` the DMA register-path fault answers SLVERR and,
                   before the clear, vector bits 40 and 41 are both 1. The
                   response of each write of 0 is logged as
-                  ``INFO-DMA-CLR-WR0-RESP`` and not graded.
+                  ``INFO-DMA-CLR-WR0-RESP``; control ``CTRL-DMA-CLR-WR0-TAKEN``
+                  requires it to be neither SLVERR nor DECERR.
   CHK-HOST        a SLVERR DMA source read latches host_path_err alone.
   CHK-DMA-HOST-HOLD
                   after the host-path fault, a write of 1 to DMA STATUS.ERROR
@@ -784,6 +785,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-BRIDGE-HOLE-SI": 1,
             "CHK-CLR-READ0": 1,
             "CHK-DMA-CLR": 4,
+            "CTRL-DMA-CLR-WR0-TAKEN": 3,
             "CTRL-NONVAC": n_bits + n_masks,
             "CHK-CLR-MATRIX": n_bits + n_blk,
             "CHK-MASK": n_masks,
@@ -854,12 +856,18 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
     async def _dma_clear_wr0(self) -> str:
         """Write 0 to DMA_BUS_ERR_CLEAR; log the response as ``INFO-DMA-CLR-WR0-RESP``.
 
-        No specification sentence states the response of that write, so it is not
-        graded. Returns the response name.
+        No specification sentence states the response of that write, so OKAY is not
+        graded. CTRL-DMA-CLR-WR0-TAKEN requires a response other than SLVERR and
+        DECERR: an error response means the register did not take the write, and
+        "write 0 keeps the latch" would then prove nothing. Returns the response name.
         """
         resp, _ = await self._acc(SepAxiOp.WRITE, DMA_CLEAR_ADDR, 0)
         name = RESP_NAME.get(resp, str(resp))
         self.logger.info("INFO-DMA-CLR-WR0-RESP seed=%d resp=%s", self.c.seed, name)
+        line = f"addr=0x{DMA_CLEAR_ADDR:08x} data=0 resp={name}"
+        if resp in (RESP_SLVERR, RESP_DECERR):
+            self._fail("CTRL-DMA-CLR-WR0-TAKEN", line)
+        self._pass("CTRL-DMA-CLR-WR0-TAKEN", line)
         return name
 
     def _ras_model(self) -> dict[str, int]:

@@ -30313,9 +30313,9 @@ module sep_fcov (
   always @(posedge clk_i) cz_pa_q <= 9'(esrc_pa_pass);
   // Pass label of the checks of sep_esrc_conditioning_matrix_rand_test (bits
   // CzCnt*). cp_sample_clk_div, cp_first_strobe, cp_ds_first_push,
-  // x_path_fifo_off, x_decor_mask_class and cp_ds_interval
-  // sample the stored value only when the bit of the check that grades it
-  // rises. The leaf writes the bit through the u_sep_fcov handle after that
+  // x_path_fifo_off, x_decor_mask_class, the no_lane bin of cp_lane_pop and
+  // cp_ds_interval sample the stored value only when the bit of the check that
+  // grades it rises. The leaf writes the bit through the u_sep_fcov handle after that
   // check passes, while the graded value is still stored, holds it two clocks
   // and writes 0. It gates a sample; it is never a DUT value and drives nothing.
   int unsigned esrc_cnt_pass = 0;
@@ -30327,6 +30327,7 @@ module sep_fcov (
   // 5 (0,1), 6 (0,0).
   localparam int unsigned CzCntCtrlCell = 3;
   localparam int unsigned CzCntDecorMask = 7;  // CHK-COND-DECOR-MASK
+  localparam int unsigned CzCntLanesOff = 8;  // CHK-COND-LANES-OFF
   localparam int unsigned CzCntDsInterval = 10;  // CHK-COND-DS-INTERVAL
   logic [10:0] cz_cnt_q = '0;
   wire  [10:0] cz_cnt_rel = 11'(esrc_cnt_pass) & ~cz_cnt_q;
@@ -32061,14 +32062,15 @@ module sep_fcov (
     end
   end
 
-  // x_path_fifo_off, x_decor_mask_class, cp_ds_interval (1.45):
-  // the stored value at the rise of the esrc_cnt_pass bit of the check that
-  // grades it. A stored value other than the graded one samples nothing.
+  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop no_lane, cp_ds_interval
+  // (1.45): the stored value at the rise of the esrc_cnt_pass bit of the check
+  // that grades it. A stored value other than the graded one samples nothing.
   // x_decor_mask_class needs the feedback on for every lane
   // (DECORRELATOR_CTRL.BYPASS 0); its class is few (1 to 3 mask bits set),
-  // half (4) or all (0xFF). cp_lane_pop (1.45, logged only by the owner):
-  // a change of the stored RING_OSC_ENABLE.ENABLE to 0 or to one bit with the
-  // feedback bypassed on every lane; no pass label.
+  // half (4) or all (0xFF). cp_lane_pop no_lane is RING_OSC_ENABLE.ENABLE 0 at
+  // the rise of the CHK-COND-LANES-OFF bit. cp_lane_pop one_lane (logged only
+  // by the owner) is a change of the stored RING_OSC_ENABLE.ENABLE to one bit
+  // with the feedback bypassed on every lane; no pass label.
   localparam logic [1:0] CzCtrlCells[4] = '{2'b11, 2'b10, 2'b01, 2'b00};
   wire [11:0] cz_dbyp = esrc_reg_out_i.DECORRELATOR_CTRL.BYPASS.value;
   wire [1:0] cz_path = {
@@ -32094,11 +32096,11 @@ module sep_fcov (
           cz_cond(24, {1'b0, cz_path[1], 2'd0});
         end
       end
+      if (cz_cnt_rel[CzCntLanesOff] && (cz_roen === 12'h000)) cz_cond(25, 4'd0);
       if ((cz_dbyp === 12'hFFF) && !$isunknown(
               {cz_roen, cz_roen_q}
           ) && (cz_roen != cz_roen_q)) begin
-        if (cz_roen == 12'h000) cz_cond(25, 4'd0);
-        else if ($countones(cz_roen) == 1) cz_cond(25, 4'd1);
+        if ($countones(cz_roen) == 1) cz_cond(25, 4'd1);
       end
       if (cz_cnt_rel[CzCntDsInterval] && cz_bypass && !$isunknown(cz_drate)) begin
         if (cz_drate == 10'd1) cz_cond(26, 4'd0);

@@ -59,7 +59,9 @@ bank sets ``efuse_read_addr_error`` before the second status write, so that writ
 has an effect a lost write cannot show. ``CTRL-RO-WR``: the 0x71 write to the status
 register gets an OKAY or SLVERR B response, so a mapped target answered it; which
 of the two is not graded. The second status write shows that the path reaches the
-register. ``CTRL-WIN-RESET-LIVE``: on the rising-edge sample before the ``rst_ni``
+register. ``CTRL-WIN-ALIAS-FLOOR``: the two drawn reserved addresses in the alias
+zones come out ``alias_graded=1``, so the alias half of CHK-WIN-DECODE cannot go
+silent. ``CTRL-WIN-RESET-LIVE``: on the rising-edge sample before the ``rst_ni``
 fall, the shadow APB response tap (``efuse_shadow_apb_pready_o``,
 ``efuse_shadow_apb_pslverr_o``) shows a live OKAY response, sense done reads 1, the
 JTAG read of the word has not completed, and no rising edge lies between that sample
@@ -417,6 +419,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         wdata = ~exp_word & _WORD
         alias_wr = shadow_sw_written(off, exp_word, wdata)
         graded = off in self.sw_offsets and alias_wr != exp_word
+        if graded:
+            self.alias_graded_addrs.add(addr)
 
         regs0 = await self._graded_regs()
         word0, _ok, _c = await self._rd(word_addr)
@@ -501,6 +505,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         self.model = list(p.image.words)
         self.rw_offsets = set(p.leg["rw_shadow_offsets"])
         self.sw_offsets = shadow_sw_writable_offsets()
+        self.alias_graded_addrs: set[int] = set()
         await self.bring_up_no_cpu()
         self.suppress_host_axi_transaction_info()
         if not self.rd_known(dut.sep_fuse_sense_done_o):
@@ -707,6 +712,15 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         # Step 15: reserved leg (three pinned, then the six drawn addresses).
         for addr in (*_RSVD_PINNED, *p.leg["rsvd_addrs"]):
             await self._decode_access("rsvd", addr)
+        # The two drawn alias-zone addresses alias a writable shadow word, so each
+        # grades it; an ungraded one would leave the alias half of CHK-WIN-DECODE silent.
+        floor = p.leg["rsvd_alias_addrs"]
+        self.chk.ctrl(
+            "WIN-ALIAS-FLOOR",
+            all(a in self.alias_graded_addrs for a in floor),
+            alias_zone=",".join(f"0x{a:08x}" for a in floor),
+            graded=len(self.alias_graded_addrs),
+        )
 
         # Step 16: control reads after the last unmapped access.
         await self._control_reads("after")

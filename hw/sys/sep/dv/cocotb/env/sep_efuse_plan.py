@@ -1175,6 +1175,7 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
             EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS") + o for o in offsets
         ],
         "rsvd_addrs": [SHADOW_BASE + a for a in rsvd],
+        "rsvd_alias_addrs": [SHADOW_BASE + a1, SHADOW_BASE + a2],
         "ctl_word_addr": shadow_addr("SYS_DIS", w),
         "rw_shadow_offsets": sorted(rw_offs),
     }
