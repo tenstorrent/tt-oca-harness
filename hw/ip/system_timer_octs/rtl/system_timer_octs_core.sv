@@ -187,8 +187,9 @@ module system_timer_octs_core
              clk_i, rst_ni)
 
     // A sync pulse on a credit boundary arrives with a credit pulse, and the two synchronizers
-    // can separate them by a cycle. That credit belongs to the interval before the load, so
-    // credit pulses are dropped from the load until the sync pulse falls.
+    // can separate them by a cycle. That credit is for secondaries already in sync. A secondary
+    // that takes the load already holds the count the primary just reached, so it drops credit
+    // pulses from the load until the sync pulse falls.
     `OCAH_FF(load_guard_q,
              ~is_primary_i & ~timer_sync_load_sync_negedge & (load_guard_q | sync_load_accept),
              1'b0, clk_i, rst_ni)

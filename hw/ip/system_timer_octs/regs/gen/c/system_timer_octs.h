@@ -114,14 +114,14 @@ typedef union {
 
 // reg - system_timer_octs::TIMER_PRESET_LO
 // System Timer Preset Value [31:0]
-// Lower 32 bits of preset value. Write this half first; see TIMER_PRESET_HI.
+// Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_bw 32
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Lower 32 bits of preset value. Write this half first; see TIMER_PRESET_HI.
+        // Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.
         uint32_t PRESET_LO :32;
     } f;
     uint32_t w;
@@ -129,16 +129,16 @@ typedef union {
 
 // reg - system_timer_octs::TIMER_PRESET_HI
 // System Timer Preset Value [63:32]
-// Upper 32 bits of preset value. TIMER_START and a secondary's sync-load pulse load both halves as they read at that moment.
-// In PRIMARY mode, the running timer also pulses the sync-load output when its count reaches the preset. It compares against a copy of both halves taken on each write to this register, so write TIMER_PRESET_LO first.
+// Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+// A running primary pulses the sync-load output when its count reaches the committed preset.
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bw 32
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Upper 32 bits of preset value. TIMER_START and a secondary's sync-load pulse load both halves as they read at that moment.
-        // In PRIMARY mode, the running timer also pulses the sync-load output when its count reaches the preset. It compares against a copy of both halves taken on each write to this register, so write TIMER_PRESET_LO first.
+        // Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+        // A running primary pulses the sync-load output when its count reaches the committed preset.
         uint32_t PRESET_HI :32;
     } f;
     uint32_t w;

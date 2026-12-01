@@ -62,10 +62,10 @@ pulses for the secondaries.
 The primary generates a load pulse on START, and again whenever its running
 count reaches the preset. The pulse rises in the cycle the count equals the
 preset; the count is not reloaded and the credit interval is not restarted.
-The comparison uses a copy of the preset taken on each write to
-`TIMER_PRESET_HI`, so the primary never matches a half-written preset. Write
-`TIMER_PRESET_LO` first. A preset that the count has already passed
-generates no pulse.
+The comparison uses the full preset once `TIMER_PRESET_HI` is written, so the
+primary never matches a half-written preset. `TIMER_PRESET_LO` must be
+written first. A preset that the count has already passed generates no
+pulse.
 
 A secondary loads its own preset on a rising edge of `timer_sync_load_i`,
 and the load sets `STATUS.SYNCED`. While `STATUS.SYNCED` is set, the
@@ -118,10 +118,11 @@ boundary, the first credit pulse after the load comes early, and the
 secondary stays ahead of the primary by the distance from the preceding
 boundary to the preset.
 
-The credit pulse that rises with the load belongs to the interval before the
-load, so the secondary must not apply it. The secondary ignores credit edges
-from the load edge until `timer_sync_load_i` falls. This requires the two
-pulses to reach the secondary less than one pulse width apart.
+The credit pulse that rises with the load is for the secondaries that are
+already synchronized. A secondary that takes the load already holds the count
+the primary just reached, so it ignores credit edges from the load edge until
+`timer_sync_load_i` falls. This requires the two pulses to reach the
+secondary less than one pulse width apart.
 
 A credit edge before a secondary's first load leaves its count and expected
 count at zero.

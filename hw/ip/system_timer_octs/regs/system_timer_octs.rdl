@@ -89,7 +89,7 @@ addrmap system_timer_octs {
         field {
             sw = rw;
             hw = r;
-            desc = "Lower 32 bits of preset value. Write this half first; see TIMER_PRESET_HI.";
+            desc = "Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.";
         } PRESET_LO[31:0] = 0x0;
     };
 
@@ -100,8 +100,8 @@ addrmap system_timer_octs {
             sw = rw;
             hw = r;
             swmod;
-            desc = "Upper 32 bits of preset value. TIMER_START and a secondary's sync-load pulse load both halves as they read at that moment.
-                    In PRIMARY mode, the running timer also pulses the sync-load output when its count reaches the preset. It compares against a copy of both halves taken on each write to this register, so write TIMER_PRESET_LO first.";
+            desc = "Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+                    A running primary pulses the sync-load output when its count reaches the committed preset.";
         } PRESET_HI[31:0] = 0x0;
     };
 

@@ -2257,7 +2257,7 @@ CLA.
   clock domains, not just the primary clock.
 . Write both halves of each timer's preset before any load event, low half
   first. For a common initial count, use the same preset on all timers. START
-  and a load pulse use the preset as it reads at that moment.
+  and a load pulse load the preset's current value.
 . Enable the GPIO LSIO path with `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1` where
   used, and establish the required pad ownership and direction. Do this
   before writing START. A secondary whose pads are enabled while the load

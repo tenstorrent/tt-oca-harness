@@ -8477,7 +8477,7 @@ In PRIMARY mode, this field is always 0.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>PRESET_LO</ipxact:name>
-            <ipxact:description>Lower 32 bits of preset value. Write this half first; see TIMER_PRESET_HI.</ipxact:description>
+            <ipxact:description>Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8495,8 +8495,8 @@ In PRIMARY mode, this field is always 0.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>PRESET_HI</ipxact:name>
-            <ipxact:description>Upper 32 bits of preset value. TIMER_START and a secondary's sync-load pulse load both halves as they read at that moment.
-In PRIMARY mode, the running timer also pulses the sync-load output when its count reaches the preset. It compares against a copy of both halves taken on each write to this register, so write TIMER_PRESET_LO first.</ipxact:description>
+            <ipxact:description>Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+A running primary pulses the sync-load output when its count reaches the committed preset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

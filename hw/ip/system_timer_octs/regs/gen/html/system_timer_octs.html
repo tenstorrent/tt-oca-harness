@@ -50,12 +50,12 @@
 <h3 id="TIMER_PRESET_LO">TIMER_PRESET_LO</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>PRESET_LO</td><td>RW</td><td>0x0</td><td>Lower 32 bits of preset value. Write this half first; see TIMER_PRESET_HI.</td></tr>
+<tr><td>31:0</td><td>PRESET_LO</td><td>RW</td><td>0x0</td><td>Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.</td></tr>
 </table>
 <h3 id="TIMER_PRESET_HI">TIMER_PRESET_HI</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>PRESET_HI</td><td>RW</td><td>0x0</td><td>Upper 32 bits of preset value. TIMER_START and a secondary&#x27;s sync-load pulse load both halves as they read at that moment.<br>In PRIMARY mode, the running timer also pulses the sync-load output when its count reaches the preset. It compares against a copy of both halves taken on each write to this register, so write TIMER_PRESET_LO first.</td></tr>
+<tr><td>31:0</td><td>PRESET_HI</td><td>RW</td><td>0x0</td><td>Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.<br>A running primary pulses the sync-load output when its count reaches the committed preset.</td></tr>
 </table>
 <h3 id="TIMER_COUNT_LO">TIMER_COUNT_LO</h3>
 <table>
