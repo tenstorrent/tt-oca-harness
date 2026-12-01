@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-08T00:30:42+00:00",
+  "generated_at": "2026-12-01T21:08:05+00:00",
   "points": [
     {
       "failed_tests": 37,
@@ -508,6 +508,133 @@
         }
       ],
       "test_pass_rate": 93.35
+    },
+    {
+      "failed_tests": 41,
+      "flaky_tests": 0,
+      "flow_pass_rate": 33.33,
+      "generated_at": "2026-12-01T21:08:05+00:00",
+      "id": "26564d0d446a1455",
+      "per_dut": [
+        {
+          "comparison_key": "COVCMP-cb72286f5c8bf43a",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "branch": 96.46,
+            "condition": 89.43,
+            "fsm_state": 87.66,
+            "functional": 94.7,
+            "line": 98.61,
+            "toggle": 89.84
+          },
+          "flow": "sep",
+          "framework": "cocotb",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {},
+            "by_disposition": {},
+            "by_metric": {},
+            "by_status": {},
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 0,
+            "observations_complete": false,
+            "open": 0,
+            "unclassified": 0
+          },
+          "raw_metrics": {
+            "branch": 92.68,
+            "condition": 86.49,
+            "fsm_state": 85.49,
+            "functional": 94.7,
+            "line": 97.99,
+            "toggle": 85.57
+          },
+          "status": "FAIL",
+          "target": "default",
+          "threshold_met": true,
+          "tool": "vcs"
+        },
+        {
+          "comparison_key": "COVCMP-70cd3fb6f82fb7cb",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "branch": 53.43,
+            "condition": 25.31,
+            "fsm_state": 32.28,
+            "functional": 1.4,
+            "line": 67.39,
+            "toggle": 15.38
+          },
+          "flow": "sep",
+          "framework": "uvm",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {},
+            "by_disposition": {},
+            "by_metric": {},
+            "by_status": {},
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 0,
+            "observations_complete": false,
+            "open": 0,
+            "unclassified": 0
+          },
+          "raw_metrics": {
+            "branch": 51.33,
+            "condition": 24.48,
+            "fsm_state": 31.48,
+            "functional": 1.4,
+            "line": 66.96,
+            "toggle": 14.66
+          },
+          "status": "PASS",
+          "target": "default",
+          "threshold_met": true,
+          "tool": "vcs"
+        },
+        {
+          "comparison_key": "COVCMP-3f25def3ef27bd14",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "branch": 96.51,
+            "condition": 89.44,
+            "fsm_state": 87.66,
+            "functional": 94.7,
+            "line": 98.62,
+            "toggle": 89.87
+          },
+          "flow": "sep",
+          "framework": "",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {},
+            "by_disposition": {},
+            "by_metric": {},
+            "by_status": {},
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 0,
+            "observations_complete": false,
+            "open": 0,
+            "unclassified": 0
+          },
+          "raw_metrics": {
+            "branch": 92.73,
+            "condition": 86.49,
+            "fsm_state": 85.49,
+            "functional": 94.7,
+            "line": 98.01,
+            "toggle": 85.6
+          },
+          "status": "FAIL",
+          "target": "default",
+          "threshold_met": true,
+          "tool": "vcs"
+        }
+      ],
+      "test_pass_rate": 92.29
     }
   ],
   "schema_version": "0.2"

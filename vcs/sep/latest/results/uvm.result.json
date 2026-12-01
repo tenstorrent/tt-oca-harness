@@ -4,21 +4,21 @@
     "coverage_policy_application": "artifacts/sep/coverage/report/policy-application.json",
     "coverage_report": "artifacts/sep/coverage/report",
     "coverage_summary": "artifacts/sep/coverage/report/summary.json",
-    "log": "vcs/sep/runs/uvm/sep_irq_ip_to_aggregator_test@default/seed_1367437708/attempt_0/logs/EXTERNAL_HOST",
+    "log": "vcs/sep/runs/uvm/sep_irq_ip_to_aggregator_test@default/seed_1388521232/attempt_0/logs/EXTERNAL_HOST",
     "regression_json": "vcs/sep/runs/uvm/stages/regress/regression.json",
     "result_json": "vcs/sep/runs/uvm/result.json",
     "run_dir": "vcs/sep/runs/uvm"
   },
   "coverage": {
-    "comparison_key": "COVCMP-2a78da37079b195a",
+    "comparison_key": "COVCMP-70cd3fb6f82fb7cb",
     "details_available": true,
     "effective_metrics": {
-      "branch": 53.6,
-      "condition": 25.34,
-      "fsm_state": 32.69,
-      "functional": 1.78,
-      "line": 67.45,
-      "toggle": 15.68
+      "branch": 53.43,
+      "condition": 25.31,
+      "fsm_state": 32.28,
+      "functional": 1.4,
+      "line": 67.39,
+      "toggle": 15.38
     },
     "holes_summary": {
       "accepted": 0,
@@ -37,12 +37,12 @@
     "policy_application": "artifacts/sep/coverage/report/policy-application.json",
     "policy_thresholds": [],
     "raw_metrics": {
-      "branch": 51.37,
-      "condition": 24.51,
-      "fsm_state": 31.88,
-      "functional": 1.78,
-      "line": 66.95,
-      "toggle": 14.96
+      "branch": 51.33,
+      "condition": 24.48,
+      "fsm_state": 31.48,
+      "functional": 1.4,
+      "line": 66.96,
+      "toggle": 14.66
     },
     "report": "artifacts/sep/coverage/report",
     "source_manifest": "vcs/sep/runs/uvm/cov/coverage.json",
@@ -54,16 +54,16 @@
     "target": "default",
     "threshold": 0.0,
     "threshold_met": true,
-    "total_percent": 32.76
+    "total_percent": 32.53
   },
   "failure_buckets": [],
   "flow": "sep",
   "framework": "uvm",
-  "generated_at": "2026-11-08T00:30:40+00:00",
+  "generated_at": "2026-12-01T21:08:03+00:00",
   "git": {
-    "branch": "HEAD",
-    "sha": "40fe2d9f0b6b3bb1f61bd4ceac6cbd10b35a224f",
-    "short_sha": "40fe2d9"
+    "branch": "main",
+    "sha": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
+    "short_sha": "3bfd9c7"
   },
   "junit_xml": {
     "missing": 0,
@@ -76,10 +76,10 @@
   },
   "run_metadata": {
     "executor": "lsf",
-    "generated_at": "2026-11-07T17:26:34.826920+00:00",
+    "generated_at": "2026-12-01T03:11:54.192780+00:00",
     "git": {
-      "branch": "HEAD",
-      "commit": "40fe2d9f0b6b3bb1f61bd4ceac6cbd10b35a224f",
+      "branch": "main",
+      "commit": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
       "dirty": "false"
     },
     "label": "all",
@@ -106,98 +106,98 @@
     {
       "attempt": 0,
       "category": "system",
-      "duration_sec": 16.876,
+      "duration_sec": 26.139,
       "name": "sep_irq_ip_to_aggregator_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 1367437708,
+      "seed": 1388521232,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 22.249,
+      "duration_sec": 29.245,
       "name": "sep_address_map_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 833321029,
+      "seed": 2062786687,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "system",
-      "duration_sec": 9.158,
+      "duration_sec": 8.121,
       "name": "sep_periph_bus_err_misaligned_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 516346036,
+      "seed": 1283844153,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 7.215,
+      "duration_sec": 5.064,
       "name": "sep_efuse_sense_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 609978827,
+      "seed": 1898889618,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 7.525,
+      "duration_sec": 8.393,
       "name": "sep_otbn_mem_smoke_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 1247491866,
+      "seed": 1461810973,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 11.234,
+      "duration_sec": 14.492,
       "name": "sep_axi_smoke_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 345132559,
+      "seed": 1476947905,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 7.339,
+      "duration_sec": 7.958,
       "name": "sep_km_mem_smoke_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 1794456486,
+      "seed": 1262371989,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 8.015,
+      "duration_sec": 8.219,
       "name": "sep_sram_smoke_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 1991753216,
+      "seed": 1028661220,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "system",
-      "duration_sec": 5.57,
+      "duration_sec": 6.519,
       "name": "sep_clock_uvm_wdt_rst_input_reset_path_test@default",
       "reason": "positive pass evidence matched",
-      "seed": 97173364,
+      "seed": 1817043862,
       "stage": "sim",
       "status": "PASS"
     }
   ],
   "timing": {
-    "duration_sec": 243.892,
-    "end_time": "2026-11-07T17:26:34.763357+00:00",
-    "start_time": "2026-11-07T17:23:24.179731+00:00"
+    "duration_sec": 318.658,
+    "end_time": "2026-12-01T03:11:54.101372+00:00",
+    "start_time": "2026-12-01T03:07:02.130579+00:00"
   },
   "tool": "vcs"
 }
