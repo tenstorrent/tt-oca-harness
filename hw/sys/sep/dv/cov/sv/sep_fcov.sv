@@ -32094,8 +32094,9 @@ module sep_fcov (
           cz_cond(24, {1'b0, cz_path[1], 2'd0});
         end
       end
-      if ((cz_dbyp === 12'hFFF) && !$isunknown({cz_roen, cz_roen_q}) &&
-          (cz_roen != cz_roen_q)) begin
+      if ((cz_dbyp === 12'hFFF) && !$isunknown(
+              {cz_roen, cz_roen_q}
+          ) && (cz_roen != cz_roen_q)) begin
         if (cz_roen == 12'h000) cz_cond(25, 4'd0);
         else if ($countones(cz_roen) == 1) cz_cond(25, 4'd1);
       end
