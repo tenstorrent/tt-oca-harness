@@ -168,10 +168,8 @@ module avsbus_controller #(
   logic fall_strobe;
   logic avs_clk_enable;
 
-  // Command fifo signals, APB side:
+  // Command fifo signals:
   logic push_avs_cmd_en;
-
-  // Command fifo signals, AVS side:
   logic pop_avs_cmd_en;
   logic [31:0] avs_cmd_from_fifo;
   logic avs_cmd_buf_empty;
@@ -179,11 +177,8 @@ module avsbus_controller #(
   logic fifos_ready_to_launch_frame_rb_en;
   logic fifos_ready_to_launch_frame_rb_en_b;
 
-  // Readback fifo signals, AVS side:
+  // Readback fifo signals:
   logic push_avs_readback_en;
-
-
-  // Readback fifo signals, APB side:
   logic apb_readback_buf_empty;
   logic pop_apb_readback_en;
   logic [31:0] apb_readback_from_fifo;
@@ -997,54 +992,65 @@ module avsbus_controller #(
   /***********************************************************************/
 
   // Command FIFO:
-  avsbus_async_fifo #(
-    .DEPTH(COMMAND_FIFO_DEPTH),
-    .WIDTH(32)
-  ) u_cmd_async_fifo_inst (
-    .scan_rst_ni(scan_rst_ni),
-    .test_mode_i(test_en_i),
+  logic cmd_fifo_rvalid;
+  logic [$clog2(COMMAND_FIFO_DEPTH):0] cmd_fifo_depth;
 
-    .rst_wr_clk_syncd_ni(reset_n_apb_clk_syncd),
-    .wr_clk_i(clk_reg_i),
-    .wr_en_i(push_avs_cmd_en),
-    .wr_data_i(pwdata),
-    .wr_full_o(R_avs_normal_status_F_cmd_fifo_full),
-    .wr_empty_o(R_avs_normal_status_F_cmd_fifo_empty),
-
-    .rst_rd_clk_syncd_ni(reset_n_apb_clk_syncd),
-    .rd_clk_i(clk_reg_i),
-    .rd_en_i(pop_avs_cmd_en & rise_strobe),
-    .rd_data_o(avs_cmd_from_fifo),
-    .rd_empty_o(avs_cmd_buf_empty),
-    .vacant_slots_o(R_avs_fifos_status_F_cmd_fifo_vacant_slots),
-    .full_slots_o(R_avs_fifos_status_F_cmd_fifo_occupied_slots)
+  prim_fifo_sync #(
+    .Width(32),
+    .Pass(1'b0),
+    .Depth(COMMAND_FIFO_DEPTH),
+    .OutputZeroIfEmpty(1'b0)
+  ) u_cmd_fifo (
+    .clk_i(clk_reg_i),
+    .rst_ni(reset_n_apb_clk_syncd),
+    .clr_i(1'b0),
+    .wvalid_i(push_avs_cmd_en),
+    .wready_o(),
+    .wdata_i(pwdata),
+    .rvalid_o(cmd_fifo_rvalid),
+    .rready_i(pop_avs_cmd_en & rise_strobe),
+    .rdata_o(avs_cmd_from_fifo),
+    .full_o(R_avs_normal_status_F_cmd_fifo_full),
+    .depth_o(cmd_fifo_depth),
+    .err_o()
   );
 
+  assign avs_cmd_buf_empty = ~cmd_fifo_rvalid;
+  assign R_avs_normal_status_F_cmd_fifo_empty = avs_cmd_buf_empty;
+  assign R_avs_fifos_status_F_cmd_fifo_occupied_slots = cmd_fifo_depth;
+  assign R_avs_fifos_status_F_cmd_fifo_vacant_slots =
+      ($clog2(COMMAND_FIFO_DEPTH) + 1)'(COMMAND_FIFO_DEPTH) - cmd_fifo_depth;
 
-  logic [31:0] avs_fifo_data;
+
   // Readback FIFO:
-  avsbus_async_fifo #(
-    .DEPTH(READBACK_FIFO_DEPTH),
-    .WIDTH(32)
-  ) u_readasync_back_fifo_inst (
-    .scan_rst_ni(scan_rst_ni),
-    .test_mode_i(test_en_i),
+  logic [31:0] avs_fifo_data;
+  logic readback_fifo_rvalid;
+  logic [$clog2(READBACK_FIFO_DEPTH):0] readback_fifo_depth;
 
-    .rst_wr_clk_syncd_ni(reset_n_apb_clk_syncd),
-    .wr_clk_i(clk_reg_i),
-    .wr_en_i(push_avs_readback_en & rise_strobe),
-    .wr_data_i(avs_sdata_capture),
-    .wr_full_o(R_avs_normal_status_F_readback_fifo_full),
-    .wr_empty_o(),
-
-    .rst_rd_clk_syncd_ni(reset_n_apb_clk_syncd),
-    .rd_clk_i(clk_reg_i),
-    .rd_en_i(pop_apb_readback_en),
-    .rd_data_o(avs_fifo_data),
-    .rd_empty_o(apb_readback_buf_empty),
-    .vacant_slots_o(R_avs_fifos_status_F_readback_fifo_vacant_slots),
-    .full_slots_o(R_avs_fifos_status_F_readback_fifo_occupied_slots)
+  prim_fifo_sync #(
+    .Width(32),
+    .Pass(1'b0),
+    .Depth(READBACK_FIFO_DEPTH),
+    .OutputZeroIfEmpty(1'b0)
+  ) u_readback_fifo (
+    .clk_i(clk_reg_i),
+    .rst_ni(reset_n_apb_clk_syncd),
+    .clr_i(1'b0),
+    .wvalid_i(push_avs_readback_en & rise_strobe),
+    .wready_o(),
+    .wdata_i(avs_sdata_capture),
+    .rvalid_o(readback_fifo_rvalid),
+    .rready_i(pop_apb_readback_en),
+    .rdata_o(avs_fifo_data),
+    .full_o(R_avs_normal_status_F_readback_fifo_full),
+    .depth_o(readback_fifo_depth),
+    .err_o()
   );
+
+  assign apb_readback_buf_empty = ~readback_fifo_rvalid;
+  assign R_avs_fifos_status_F_readback_fifo_occupied_slots = readback_fifo_depth;
+  assign R_avs_fifos_status_F_readback_fifo_vacant_slots =
+      ($clog2(READBACK_FIFO_DEPTH) + 1)'(READBACK_FIFO_DEPTH) - readback_fifo_depth;
 
   assign apb_readback_from_fifo = apb_readback_buf_empty ? 32'h0 : avs_fifo_data;
 
@@ -1227,8 +1233,9 @@ module avsbus_controller #(
   /***********************************************************************/
 
 
-  // AVS intermediate signals:
-  assign fifos_ready_to_launch_frame = ~R_avs_normal_status_F_readback_fifo_full &
+  // A launch needs a free readback slot for its own reply, plus one more while a reply is being
+  // pushed on this strobe.
+  assign fifos_ready_to_launch_frame =~R_avs_normal_status_F_readback_fifo_full &
                                      ~avs_cmd_buf_empty &
                                      ~(push_avs_readback_en & R_avs_fifos_status_F_readback_fifo_vacant_slots  < 2) &
                                      ~slave_resync_pending;
