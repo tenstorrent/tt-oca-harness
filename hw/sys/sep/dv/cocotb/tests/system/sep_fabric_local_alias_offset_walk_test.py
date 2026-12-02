@@ -45,8 +45,8 @@ unbacked word of the scratch page past the two banks (0x10802100-0x10802FFF); ev
 address below 0x1_0000_0000 returns to the peripheral crossbar
 (``hw/sys/sep/doc/fabric.adoc:187-188``), whose ``SEP_LOCAL`` initiator uses the same
 decode as inbound traffic (``fabric.adoc:142-144``). The memory map gives that span
-DECERR, 0xBADCAB1E (``hw/sys/sep/regs/gen/adoc/memory_map.adoc:44``, Past Extent of the
-SEP Scratch Wrapper row; the column is the inbound
+DECERR, 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:10,24-25``, the
+past-extent response of the scratch wrapper page; the response is the inbound
 answer, ``hw/sys/sep/doc/memory_map.adoc:68-71``). The expected row and cell come
 from the generated memory map (``env/sep_decode_resp.py``).
 

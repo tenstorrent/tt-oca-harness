@@ -63,20 +63,23 @@ UNMAPPED-MAP-DISAGREE. Past the efuse_interface_ctrl and spi_controller
 extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
-the generated map, hw/sys/sep/regs/gen/adoc/memory_map.adoc;
+the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
 hw/sys/sep/doc/fabric.adoc:147-149 states DECERR for the
 addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
 The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
-(memory_map.adoc:60, SEP eFuse Wrapper row). The first two words past the SPI
-host extent answer SLVERR with read data 0xFFFFFFFF and the rest of its page
-SLVERR, 0xBADCAB1E (memory_map.adoc:75 and its note). Those two words also
+(hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:29). The first two
+words past the SPI host extent answer SLVERR with read data 0xFFFFFFFF and the
+rest of its page SLVERR, 0xBADCAB1E (sep_memory_map.rdl:72-73, the past-extent
+response and its note). Those two words also
 latch PERIPH_BUS_ERR_STATUS.spi, which sep_irq_ip_to_aggregator_test grades; no
 other probe lies in a span whose note latches a bus-error flag.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
-again: they answer the Hole in Extent cell of their row (memory_map.adoc:66,
-SLVERR, 0x0; :73, OKAY, 0x0), so the second read shows the write was
-discarded.
+again. The mailbox word answers the gap response of the mailbox wrapper
+(ocah_gap_resp, hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
+SLVERR, 0x0) and the SEP CPU control word the SEP hole response (ocah_hole_resp,
+hw/sys/sep/regs/include/sep_memory_map.rdl:13, OKAY, 0x0), so the second read
+shows the write was discarded.
 
 CHK-CPU-CTRL-BASE-CODE: offset 0 of SEP CPU control lies below its first
 register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded

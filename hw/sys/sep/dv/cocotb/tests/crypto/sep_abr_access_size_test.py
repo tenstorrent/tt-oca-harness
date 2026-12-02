@@ -943,9 +943,8 @@ class sep_abr_access_size_test(sep_base_test):
         # hw/sys/sep/doc/adams_bridge.adoc:108-109: a malformed ABR register
         # address inside the extent returns no bus error. The response codes
         # and the read data (0x0) are the default hole response of the SEP
-        # register description, hw/sys/sep/regs/include/sep_memory_map.rdl (ocah_hole_resp),
-        # generated into the "Hole in Extent" cell of the ABR row of
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc:62 and read through
+        # register description, hw/sys/sep/regs/include/sep_memory_map.rdl:8,13
+        # (ocah_hole_resp, which the abr lines :51-53 do not override), read through
         # env/sep_decode_resp.py. Each word is read, written with all ones (the readback
         # shows no storage at the word), written with zero (an aliased write
         # clears bits of a primed register), read back, and every graded

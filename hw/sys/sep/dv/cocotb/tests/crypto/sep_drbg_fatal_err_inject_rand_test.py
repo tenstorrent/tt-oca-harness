@@ -87,7 +87,7 @@ the type bits after each forced source bit (``INFO-DRBG-ERRCODE-FIELDS``; the
 fatal alert of the cell is graded by ``CHK-DRBG-ALERT``), and ``ERR_CODE`` after
 the write-one clear in the EDN bit 0 cell (``INFO-EDN-STICKY0``).
 
-RAS port checks (``hw/sys/sep/doc/port_table.adoc:130``, row ``sep_ras_o``, which
+RAS port checks (``hw/sys/sep/doc/port_table.adoc:131``, row ``sep_ras_o``, which
 states "The ``sep_pkg::sep_ras_t`` field comments state how each one is held and
 cleared", and those field comments in ``hw/sys/sep/rtl/sep_pkg.sv``): ``csrng_fatal`` and
 ``edn_fatal`` are one-``clk_i``-cycle pulses per fatal alert handshake, and a
@@ -115,7 +115,7 @@ check on its own line (``CHK-RAS-<FIELD>-BOOT``, ``-IDLE``, ``-RISE``, ``-MODE2`
   CHK-RAS-EDN_FATAL-FIFO: the EDN FIFO errors are fatal
   (``vendor/lowRISC/opentitan/overlay/regs/edn/regs/gen/adoc/edn.adoc:321,326``)
   and a fatal error repeats ``edn_fatal`` until reset
-  (``hw/sys/sep/rtl/sep_pkg.sv:503-504``, delegated by ``port_table.adoc:130``).
+  (``hw/sys/sep/rtl/sep_pkg.sv:503-504``, delegated by ``port_table.adoc:131``).
   In each EDN FIFO-error cell the field rises at least twice from the
   ERR_CODE_TEST write to the end of the cell window, before its TRNG reset. In
   each EDN FIFO trial it rises at least twice from the word-14 write to the
@@ -299,7 +299,7 @@ EDN_CMD_FIFO = {
 # interrupts.adoc: source N is vector bit N-1; CSRNG fatal error 27, EDN fatal
 # error 29, Crypto alert 33.
 VEC_BITS = {"cs_fatal": 26, "edn_fatal": 28, "alert": 32}
-# sep_ras_o field of the fatal alert of each unit (port_table.adoc:130).
+# sep_ras_o field of the fatal alert of each unit (port_table.adoc:131).
 RAS_FIELD = {"csrng": "csrng_fatal", "edn": "edn_fatal"}
 # Monitor tap edn_cmd_fifo_depth_o: the level of each EDN command FIFO, 4 bits each.
 FIFO_DEPTH_LSB = {"reseed": 0, "generate": 4}

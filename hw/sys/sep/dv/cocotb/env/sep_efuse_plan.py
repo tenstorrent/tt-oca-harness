@@ -46,6 +46,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 # sep_reg_meta puts regs/gen/py on sys.path, so it comes before sep_reg.
@@ -55,6 +56,7 @@ from sep_reg_meta import (
     SEP_LIFECYCLE_CTRL,
     RegBlock,
     block_size,
+    register_fields,
     sym,
     word_reset,
 )
@@ -117,8 +119,8 @@ SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if n.startswith("SP
 DIGEST_FIELDS = ("RMA_SIP_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST")
 SECRET_FIELDS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
 VERSION_FIELDS = ("BL1_VERSION", "BL2_VERSION")
-# Shadow registers with writable bits (access RW in
-# hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc).
+# The six alias-target shadow registers: the alias targets of
+# plan_window_decode_reset and the shadow-write candidates of plan_jtag_access.
 SHADOW_RW_FIELDS = (
     "LOCKS",
     "LOCKS_SPARE",
@@ -127,6 +129,49 @@ SHADOW_RW_FIELDS = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
 )
+
+
+@lru_cache(maxsize=1)
+def _shadow_write_masks() -> dict[int, tuple[int, int]]:
+    """Byte offset of each shadow word -> (writable bits, write-1-to-set bits).
+
+    From the RDL (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``, through
+    the generated IP-XACT): a field with ``sw = rw`` takes software writes, and one
+    with ``onwrite = woset`` also ORs the written ones into the word. The masks hold
+    while the field's locks are clear and secure test mode is off.
+    """
+    out: dict[int, tuple[int, int]] = {}
+    for f in SepEfuseImage.fields:
+        _width, metas = register_fields(int(SHADOW_BASE) + f.offset)
+        for w in range(f.n_words):
+            wr = set_only = 0
+            for m in metas:
+                if "write" not in m.access:
+                    continue
+                if m.write_modifier not in (None, "oneToSet"):
+                    raise ValueError(f"{f.name}.{m.name}: write rule {m.write_modifier}")
+                bits = (m.mask >> (WORD_BITS * w)) & WORD_MASK
+                wr |= bits
+                if m.one_to_set:
+                    set_only |= bits
+            out[f.offset + 4 * w] = (wr, set_only)
+    return out
+
+
+def shadow_sw_writable_offsets() -> frozenset[int]:
+    """Byte offsets of the shadow words with an RDL software-writable bit."""
+    return frozenset(off for off, (wr, _s) in _shadow_write_masks().items() if wr)
+
+
+def shadow_sw_written(off: int, old: int, data: int) -> int:
+    """RDL value of the shadow word at ``off`` after a software write of ``data``.
+
+    Write-1-to-set bits take ``old | data``, the other writable bits take ``data``,
+    and bits outside every writable field keep ``old``.
+    """
+    wr, set_only = _shadow_write_masks()[off]
+    plain = wr & ~set_only
+    return (old & ~wr) | (data & plain) | ((old | data) & set_only)
 
 
 def field_word(name: str) -> int:
@@ -1138,6 +1183,7 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
         ],
         "rsvd_pinned": list(pinned),
         "rsvd_addrs": rsvd,
+        "rsvd_alias_addrs": [a1, a2],
         "ctl_word_addr": shadow_addr("SYS_DIS", w),
         "rw_shadow_offsets": sorted(rw_offs),
     }

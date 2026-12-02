@@ -8,11 +8,12 @@ inventory; the seed draws the offset inside each cell, the row order, the SI
 AxID (non-zero) and the burst start and AxLEN. The open-value legs draw from
 their own stream (the seed XOR a leg salt), so the cell walk keeps its draws.
 
-The expected cells come from ``hw/sys/sep/regs/gen/adoc/memory_map.adoc`` (Hole
-in Extent and Past Extent columns, through ``env.sep_decode_resp``), the
-``ocah_*`` annotations of ``hw/sys/sep/regs/include/sep_memory_map.rdl`` and the register
-allocation of the generated IP-XACT (``seq_lib.sep_row_response_seq``). The
-table states each cell for a 32-bit access at the inbound AXI port, so every
+The expected cells come from the ``ocah_*`` annotations of
+``hw/sys/sep/regs/include/sep_memory_map.rdl`` (hole and past-extent responses,
+through ``env.sep_decode_resp``) and the register allocation of the generated
+IP-XACT (``seq_lib.sep_row_response_seq``). The map states each cell for a
+32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:68-71``),
+so every
 graded single beat uses AxSIZE 2 in both halves of the 64-bit data bus; an
 AxSIZE 3 access is logged (``INFO-ROW-SIZE3``) and not graded, except the
 straddle cell below. The reset-control rows state what the
@@ -264,7 +265,8 @@ POOL_UNMAPPED_RDATA = 0x0
 # SPI host (hw/sys/sep/doc/peripheral_subsystem.adoc:43-45): the local crossbar
 # sends the 4 KiB page of the SPI host to sep_io, which passes the SPI host only
 # its register window and answers the rest of the page with SLVERR. The extent
-# is the generated register map size (56 B, regs/gen/adoc/memory_map.adoc:75).
+# is the SPI host register map size (56 B; hw/sys/sep/regs/sep.rdl:136,
+# vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl).
 SPI_BASE = sep_reg.SPI_CONTROLLER_REG_MAP_BASE_ADDR
 SPI_END = SPI_BASE + sep_reg.SPI_CONTROLLER_REG_MAP_SIZE
 SPI_CSID = sep_reg.SPI_CONTROLLER_CSID_REG_ADDR
