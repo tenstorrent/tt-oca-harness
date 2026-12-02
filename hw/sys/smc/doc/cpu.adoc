@@ -365,8 +365,8 @@ applies it without waiting and leaves the boundary connected.
 A manager outside the cluster must not send requests to the L2 frontend
 between clearing the uncore reset bit and setting it again. The isolation holds
 such a request until the boundary reconnects, and the held request can block
-that manager's later accesses, including the `RESET_CTRL` write that releases
-the reset.
+that manager's own later accesses, including the `RESET_CTRL` write that
+releases the reset.
 
 === Timeout Recovery
 
