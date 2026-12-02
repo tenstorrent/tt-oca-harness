@@ -66,7 +66,11 @@ _VERDICT_CLAUSES = (
         "the done status holding after the poll and clearing on write-one-to-clear",
     ),
     ("dst==src", "CHK-DMA-DATA", "the DMA destination matching its source"),
-    ("cont==cpu", "CHK-CPU-DATA", "the CPU region holding exactly what the CPU wrote"),
+    (
+        "cont==cpu",
+        "CHK-CPU-DATA",
+        "every CPU pass reading back exactly what it wrote, and the region holding the last pass",
+    ),
 )
 _BANNER = "SEP DMA/CPU contention test"
 

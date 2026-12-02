@@ -170,7 +170,7 @@ shared line is not independent evidence for those contracts.
 . Inherit the global side-effect region marking from startup code; this test performs no per-test region write of its own.
 . Seed the source pattern; clear the destination and the CPU's own region.
 . Start the DMA copy and do not wait.
-. Immediately run CPU passes until the DMA status shows done or error, or the pass bound is reached. Each pass stores the CPU pattern to the CPU region and then loads the DMA source, both in bursts of eight back-to-back word accesses, so a DMA request that arrives during a burst finds a CPU request on the same address channel.
+. Immediately run CPU passes until the DMA status shows done or error, or the pass bound is reached. Each pass stores a pass-unique pattern to the CPU region and then loads the DMA source, both in bursts of eight back-to-back word accesses, so a DMA request that arrives during a burst finds a CPU request on the same address channel; it then reads the CPU region back and counts the words that differ from that pass's pattern.
 . Keep the DMA status read after the first pass, then poll to completion. After firmware completion, require the TB's same-channel CPU/DMA SRAM-request overlap count to be nonzero.
 . Check both regions; read the status again and require done still set, then clear the status bits.
 . DCCM leg: seed a second SRAM source; clear two DCCM arrays, the DMA destination and the CPU region.
@@ -193,7 +193,7 @@ shared line is not independent evidence for those contracts.
 |CHK-DMA-DATA
 |The DMA destination matches its source.
 |CHK-CPU-DATA
-|The CPU's own region holds exactly what the CPU wrote — its traffic was not corrupted by the competing master.
+|Every CPU pass reads back all of its words equal to that pass's pattern, and the CPU's own region holds the pattern of the last pass — its traffic was not corrupted by the competing master.
 |CHK-DCCM-NOERR
 |The SRAM-to-DCCM copy ends with STATUS done set, STATUS error clear and ERROR_CODE 0, read back by the firmware.
 |CHK-DCCM-DMA-DATA

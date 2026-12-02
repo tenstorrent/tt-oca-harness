@@ -637,8 +637,11 @@ Observation probe groups:
   which every SRAM backdoor stager and the no-CPU bring-up and cold-reset
   helpers of `sep_base_test` await, and
   `sep_clock_uvm_wdt_rst_input_reset_path_test` (CHK-CPU-RST-AND).
-* The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`) and the
-  DMA/CPU DCCM write overlap counter (`dma_cpu_dccm_overlap_count_o[31:0]`):
+* The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`): a
+  saturating count, reset with the bench reset, of the clocks in which the
+  CPU-LSU and DMA local-crossbar inputs both present an SRAM-aperture request
+  on the AW channel, or both on the AR channel. Monitor only.
+* The DMA/CPU DCCM write overlap counter (`dma_cpu_dccm_overlap_count_o[31:0]`):
   a saturating count, reset with the bench reset, of the clocks in which the
   VeeR LSU sees a DMA DCCM write request (`lsu.dma_dccm_wen`) and a
   store-buffer DCCM write request (`lsu.stbuf_reqvld_any`) together. It

@@ -59,7 +59,7 @@
 #define SRAM_MAX_PASSES 4096u // bound on CPU passes while the DMA runs
 
 #define SRC_SEED 0xC0DE0000u
-#define CPU_SEED 0x5A5A0000u
+#define CPU_SEED 0x5A5A0000u // pass p, word i: CPU_SEED + (p << 16) + i
 
 #define DMA_WAIT_ITERS 4000000 // bounded poll for DONE/ERROR
 
@@ -227,21 +227,29 @@ int main(void) {
     __asm__ volatile("fence" ::: "memory");
     sep_mbx_puts("STEP source seeded; DMA destination and CPU region cleared\n");
 
-    // Start the long SRAM->SRAM copy (non-blocking). Each CPU pass then stores
-    // its region and loads the DMA source in bursts, so the CPU presents SRAM
-    // writes while the DMA writes and SRAM reads while it reads.
+    // Start the long SRAM->SRAM copy (non-blocking). Each CPU pass then stores a
+    // pass-unique pattern to its region and loads the DMA source, both in bursts,
+    // so the CPU presents SRAM writes while the DMA writes and SRAM reads while
+    // it reads, and then reads its region back.
     sep_dma_copy_start(DMA_SRC_ADDR, DMA_DST_ADDR, DMA_BYTES);
     sep_mbx_puts("STEP DMA copy started (non-blocking)\n");
     sep_mbx_puts("STEP CPU passes entered\n");
     uint32_t st_mid = 0;
     uint32_t st = 0;
     uint32_t sram_passes = 0;
+    uint32_t cpu_mismatches = 0;
     do {
         for (uint32_t i = 0; i < CONT_WORDS; i += BURST_WORDS) {
-            store8(&cont[i], CPU_SEED + i);
+            store8(&cont[i], CPU_SEED + (sram_passes << 16) + i);
         }
         for (uint32_t i = 0; i < CONT_WORDS; i += BURST_WORDS) {
             load8(&src[i]);
+        }
+        __asm__ volatile("fence" ::: "memory");
+        for (uint32_t i = 0; i < CONT_WORDS; i++) {
+            if (cont[i] != CPU_SEED + (sram_passes << 16) + i) {
+                cpu_mismatches++;
+            }
         }
         st = sep_dma_rd(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
         if (sram_passes++ == 0u) {
@@ -318,9 +326,16 @@ int main(void) {
         }
     }
 
-    // CPU data integrity: the CPU's own stores survived the contention intact.
+    // CPU data integrity: every pass read back exactly what it stored, and the
+    // region still holds the last pass's pattern.
+    if (cpu_mismatches != 0u) {
+        sep_mbx_puts("FAIL: CPU pass readback mismatches=");
+        sep_mbx_puthex(cpu_mismatches);
+        sep_mbx_putc('\n');
+        errors++;
+    }
     for (uint32_t i = 0; i < CONT_WORDS; i++) {
-        if (cont[i] != (CPU_SEED + i)) {
+        if (cont[i] != CPU_SEED + ((sram_passes - 1u) << 16) + i) {
             sep_mbx_puts("FAIL: CPU contention-region mismatch\n");
             errors++;
             break;
