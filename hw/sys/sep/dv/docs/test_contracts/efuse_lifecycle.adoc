@@ -999,11 +999,11 @@ runs one seed per regression.
 . After `release_no_cpu_reset`, both reset probes read 0 and `sep_fuse_sense_done_o` is 0.
 . Reset the TDR and select it. Both probes stay 0. The override pins stay 0.
 . Capture-DR and shift in the reset value with `sep_reset_n` `reset_control` cleared. The shifted-out word is all ones. Update-DR leaves both probes at 0.
-. Shift the all-ones word in with no Capture-DR and no Update-DR. Then Capture-DR and shift again with `sep_reset_n` `reset_enable` cleared and `reset_control` at 1. The shifted-out word is the word written in step 3. Both probes read 1 while sensing is still open. The override pins stay 0.
+. Shift the all-ones word in with no Capture-DR and no Update-DR. Then Capture-DR and shift again with `sep_reset_n` `reset_enable` cleared and `reset_control` at 1. The shifted-out word is the word written in step 3. The `sep_reset_n` probe and the SRAM interface reset tap read 1 while sensing is still open, and the CPU reset probe and the SRAM init-done tap stay 0. The override pins stay 0.
 . Read `SW_RESET_N`. The access returns AXI OKAY and the register reset default.
 . `FEAT_CTRL` equals the withheld-map golden and `sec_dis` stays 0.
 . Shift the all-ones word again. Both probes read 0 while sensing is still open.
-. Wait for sense-done. Both probes read 1 with the TDR override off.
+. Wait for sense-done. With the TDR override off, the `sep_reset_n` probe reads 1, and the CPU reset probe reads 1 when the SRAM init-done tap rises, 32768 clocks later.
 . Read `SW_RESET_N` again. The access returns AXI OKAY and the register reset default.
 . Read `FEAT_CTRL`. It equals the PROD golden of the pinned image.
 
@@ -1019,15 +1019,15 @@ runs one seed per regression.
 |CHK-TDR-CTRL
 |An Update-DR that clears `sep_reset_n` `reset_control` with `reset_enable` still 1 leaves both probes at 0 on every clock of the same release bound (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields: `reset_control` is driven only while `reset_enable` is 0). Before the next Capture-DR the leaf shifts the all-ones word in with no capture and no update, so the shift register no longer holds the written word; that Capture-DR shifts out the written word, so the update landed: `reset_control` moves without `reset_enable`. A TDR whose Capture-DR does not load the updated word shifts out all ones and fails.
 |CHK-TDR-RELEASE
-|Clearing `reset_enable` for `sep_reset_n`, with `reset_control` at 1, makes both probes read 1 while `sep_fuse_sense_done_o=0`. The override pins stay 0.
+|Clearing `reset_enable` for `sep_reset_n`, with `reset_control` at 1, makes the `sep_reset_n` probe and the SRAM interface reset tap read 1 within the release bound while `sep_fuse_sense_done_o=0`. The CPU reset probe and the SRAM init-done tap read 0 on every clock of that wait: the SRAM interface zeroes the scratch SRAM after the release and holds the CPU in reset until it ends (`hw/sys/sep/doc/reset_controller.adoc`, `sep_cpu_reset_no`). The override pins stay 0.
 |CHK-REACH
-|That read of `SW_RESET_N` returns AXI OKAY and the register reset default, while sensing is still open and both probes are 1.
+|That read of `SW_RESET_N` returns AXI OKAY and the register reset default, while sensing is still open, the `sep_reset_n` probe is 1 and the CPU reset probe is still 0.
 |CHK-FEAT-CLOSED
 |With no token match, `sec_dis=0` and `FEAT_CTRL` equals the withheld-map golden. `hw/sys/sep/doc/security_disable.adoc`: the override alone leaves life-cycle control closed. The scoreboard judges both halves of the read (OKAY response and value) before the `PASS` line, so a refused read with zero data fails.
 |CHK-TDR-REHOLD
 |Restoring `reset_enable` makes both probes read 0 while sensing is still open.
 |CHK-SENSE-RELEASE
-|After sense-done, with the TDR override off, both probes read 1.
+|After sense-done, with the TDR override off, the `sep_reset_n` probe reads 1 within the release bound. The CPU reset probe reads 0 on every clock where the SRAM init-done tap is 0, and reads 1 between 32768 and 32768 plus the release bound clocks after the `sep_reset_n` probe rose (`hw/sys/sep/doc/reset_controller.adoc`: the core is released 32768 clocks after `sep_reset_no`).
 |CHK-SENSE-REACH
 |After that release, a read of `SW_RESET_N` returns AXI OKAY and the register reset default, with both probes at 1.
 |CHK-FEAT-SENSED

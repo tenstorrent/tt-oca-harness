@@ -1938,6 +1938,7 @@ and the alert bookkeeping the RDL defines is read at that trip. An opening
 
 [arabic]
 . Bring up in `no_cpu` and confirm that the forced noise is routed. Require ALERT, PERSISTENT_FAILURE and PIC source 16 at 0 (CHK-NO-ALERT).
+. Set `HEALTH_TEST_CTRL.ENABLE=0` and read it back as 0 (CTRL-HT-OFF). Log the `INTR_STATUS`, `HEALTH_TEST_STATUS` and per-generator status latches set since reset (INFO-HT-RESET-LATCH), W1C them, and require each at 0 and PIC source 16 at 0 (CTRL-HT-CLEAR).
 . From the clean pre-trip state, with every enable set, pulse each `INTR_TEST` source on its own: require `INTR_STATUS` = 0 and PIC source 16 at 0 before the pulse and only the bit of the source set after it; require PIC source 16 at 1 (CHK-INTR-TEST for `PERSISTENT_FAILURE`, CHK-INTR-TEST-PIC16 for each other source); write 1 to the bit and require `INTR_STATUS` = 0 and PIC source 16 at 0 (CHK-INTR-TEST).
 . Pair walk. For each source as the target i, in a drawn order, with a partner j other than i (one target gets `PERSISTENT_FAILURE` as j, the other partners are drawn): require `INTR_STATUS` = 0 and PIC source 16 at 0; write the bits of i and j to `INTR_TEST` and require exactly those two bits set; write 1 to bit i and require `INTR_STATUS` to hold bit j only; require PIC source 16 at 1 (CHK-INTR-PAIR-W1C when j is `PERSISTENT_FAILURE`, CHK-INTR-PAIR-PIC16 otherwise); write 1 to bit j and require `INTR_STATUS` = 0 and PIC source 16 at 0 (CHK-INTR-PAIR-W1C).
 . Enable only PERSISTENT_FAILURE and read `INTR_ENABLE` back (CTRL-PF-ENABLE), arm a short window, read back `ALERT_THRESHOLD`, `HEALTH_TEST_WINDOW_SIZE` and `HEALTH_TEST_CTRL` (CTRL-ALERT-ARM), and hold the forced noise stuck until it trips `ALERT_THRESHOLD` (CHK-ALERT, CHK-PERSISTENT-FAILURE, CHK-PIC-16, CHK-SM-ERR-ZERO).
@@ -1976,7 +1977,9 @@ exactly once (`pf_sources` = 1). Evidence: `CHK-INTR-TEST PASS: all <n> INTR_TES
 |CTRL-MODULE-OFF
 |Not a counted check. After the write of `CTRL.MODULE_ENABLE` = 0, the field reads back 0 before the W1C of CHK-W1C. A readback that differs fails the leaf.
 |CTRL-HT-OFF
-|Not a counted check. After the write of `HEALTH_TEST_CTRL.ENABLE` = 0, the field reads back 0 before the health-status W1C of CHK-HT-STATUS. A readback that differs fails the leaf.
+|Not a counted check. After each write of `HEALTH_TEST_CTRL.ENABLE` = 0, the field reads back 0 before the W1C that follows: the reset-latch clear of CTRL-HT-CLEAR and the health-status W1C of CHK-HT-STATUS. A readback that differs fails the leaf.
+|CTRL-HT-CLEAR
+|Not a counted check. `HEALTH_TEST_CTRL.ENABLE` resets to 0x7 (`hw/ip/entropy_source/regs/entropy_source.rdl`), so the health tests run on the stuck forced noise from reset and can latch `INTR_STATUS.HEALTH_TEST_FAILED`, `HEALTH_TEST_STATUS` and the per-generator status bytes before bring-up ends. With every test disabled ("Disabling a test clears its state") a W1C of each latched bit leaves `INTR_STATUS`, `HEALTH_TEST_STATUS`, every `GENERATOR_n_HEALTH_STATUS` byte and PIC source 16 at 0, so the sweep starts from `INTR_STATUS` = 0 and the trip latches CHK-HT-STATUS and CHK-GEN-HEALTH bit 0 from 0. A latch that reads nonzero after the W1C fails the leaf. Evidence: `CTRL-HT-CLEAR PASS: after ENABLE=0 and W1C INTR_STATUS=0x00000000 HEALTH_TEST_STATUS=0x00 generators=[...] sep_internal_interrupts[15]=0`.
 |CHK-ALERT
 |`MAIN_SM_STATUS.ALERT` asserts after the threshold.
 |CHK-PERSISTENT-FAILURE

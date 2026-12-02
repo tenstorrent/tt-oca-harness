@@ -350,6 +350,7 @@ from env.sep_jtag_dmi import (
     DmiError,
     SepJtagDmi,
 )
+from env.sep_mem_backdoor import wait_sram_init_done
 from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagMasterDriver
@@ -2369,6 +2370,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             # The uncore never window covers every DMI access from step 1.
             self.uncore_armed = True
             self.uncore_never = True
+            # The core leaves reset only after the SRAM reset zeroing ends, so the
+            # retirement bound starts at the init-done tap.
+            await wait_sram_init_done()
             first = await self._wait_retire(0, "first retirement after the cold reset")
             self.logger.info("CTRL-RETIRE: first retirement seen (count %d)", first)
         await self._gate()
