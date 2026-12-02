@@ -68,18 +68,18 @@ stay 32 bits wide. Tie unused request inputs to 0.
 
 The SMC has a chiplet-visible aperture and an internal local address
 view. Internally, the SMC uses a fixed local base address of
-`0xC000_0000` and a local window whose size `REGION_SIZE` sets (16 MiB at
-reset). SMC-local addresses (registers, memories, remapped regions) are
-defined as offsets from that base. The chiplet-visible aperture is adopter-defined: the
-chiplet or SoC address map assigns the global base and size that
-external masters can use to reach SMC through the SMU crossbar.
+`0xC000_0000` and a fixed local window size of 16 MiB (`REGION_SIZE`,
+read-only). SMC-local addresses (registers, memories, remapped regions) are
+defined as offsets from that base. The chiplet-visible aperture's base is
+adopter-defined: the chiplet or SoC address map assigns the global base that
+external masters use to reach SMC through the SMU crossbar. The aperture is
+16 MiB, the same size as the local window.
 
 When integrating the SMC into a chiplet or SoC, the adopter assigns a
-system base address and reserved size for the SMC window. The system
+16 MiB-aligned system base address for the SMC window. The system
 base (e.g. `0x0800_0000` in a chiplet address map) may be different from
 the SMC-local base `0xC000_0000`. Firmware programs the SMC
-`GLOBAL_BASE` / `REGION_SIZE` CSRs during early boot to match that
-assignment. The adopter's fabric or address decoder must route the
+`GLOBAL_BASE` CSR during early boot to match that assignment. The adopter's fabric or address decoder must route the
 reserved system range to the SMC block so that offsets are preserved:
 system base + offset maps to SMC-local `0xC000_0000` + offset.
 
@@ -101,22 +101,18 @@ three of the SMC base configuration registers:
   base. Together with `REGION_SIZE`, this is the address space the SMC
   CPU and internal fabric use to access SMC resources.
 * `GLOBAL_BASE` (read-write, defaults to `0x4000_0000`): The
-  system-level base address. Firmware must program this during early boot
-  to match the adopter's system address assignment, enabling the SMC to
-  issue outbound transactions using global system addresses.
-* `REGION_SIZE` (read-write, resets to `0x0100_0000` / 16 MiB): The size
+  system-level base address, aligned to 16 MiB. Firmware must program this
+  during early boot to match the adopter's system address assignment,
+  enabling the SMC to issue outbound transactions using global system
+  addresses.
+* `REGION_SIZE` (read-only, fixed at `0x0100_0000` / 16 MiB): The size
   of both the local alias window and the global aperture. It sizes the
   SMC input fabric's local/global split as well as SMU-level routing and
-  SEP-to-SMC decode. Firmware must not program it to zero, and must keep
-  `LOCAL_BASE + REGION_SIZE` inside the 32-bit SMC-local address space.
-  An access from the SMU or the SEP at or above `BASE + REGION_SIZE` answers
-  `DECERR`; a unit that straddles the limit stays reachable below it, so pick a
-  `REGION_SIZE` that no unit straddles. The reset value is also the maximum:
-  above 16 MiB the local window covers the M-mode and Xvisor remap windows at
-  `BASE + 0x100_0000`, which then answer `DECERR`. Leave `REGION_SIZE` at reset
-  unless the chiplet address map needs a smaller aperture. The PLIC, CLINT and
-  bus-error units lie beyond 16 MiB, so only the SMC harts reach them, inside
-  the CPU cluster; the SMU and the SEP do not.
+  SEP-to-SMC decode. An access from the SMU or the SEP at or above
+  `BASE + REGION_SIZE` answers `DECERR`. The M-mode and Xvisor remap windows
+  start at `BASE + 0x100_0000`, just past the window. The PLIC, CLINT and
+  bus-error units lie beyond it, so only the SMC harts reach them, inside the
+  CPU cluster; the SMU and the SEP do not.
 
 For full details on alias remapping and outbound routing, see the SMC
 Fabric documentation (`hw/sys/smc/doc/fabric.adoc`).

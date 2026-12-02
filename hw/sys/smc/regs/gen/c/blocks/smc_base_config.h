@@ -14,14 +14,14 @@ extern "C" {
 #include <assert.h>
 
 // reg - smc_base_config::GLOBAL_BASE
-// Global base address for the CPU
+// Global base address for the CPU. Must be aligned to REGION_SIZE (16MB).
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_bm 0xffffffffffffff
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_bp 0
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_bw 56
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_reset 0x40000000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Global base address for the CPU
+        // Global base address for the CPU. Must be aligned to REGION_SIZE (16MB).
         uint64_t base :56;
         uint64_t :8;
     } f;
@@ -44,14 +44,14 @@ typedef union {
 } smc_base_config__LOCAL_BASE_t;
 
 // reg - smc_base_config::REGION_SIZE
-// Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000), which is also the maximum: leave it at reset unless the chiplet address map needs a smaller aperture. Above 16MB the local window covers the M-mode and Xvisor remap windows at BASE + 0x100_0000, which then answer DECERR instead of reaching the output remaps.
+// Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bm 0xffffffff
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bp 0
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bw 32
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset 0x1000000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000), which is also the maximum: leave it at reset unless the chiplet address map needs a smaller aperture. Above 16MB the local window covers the M-mode and Xvisor remap windows at BASE + 0x100_0000, which then answer DECERR instead of reaching the output remaps.
+        // Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
         uint64_t size :32;
         uint64_t :32;
     } f;

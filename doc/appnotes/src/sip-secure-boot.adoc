@@ -444,9 +444,10 @@ exchanges SRAM locations as offsets from the SRAM base, never as addresses:
 |===
 
 The window's base and size are the SMC's `GLOBAL_BASE` and `REGION_SIZE`
-registers, in its base-configuration block at `0xC001_0000`. These registers are
-writable, with no lock. Neither ROM writes them, and the SEP ROM assumes their
-reset values: it always addresses the SMC at `0x4000_0000`. Firmware that later
+registers, in its base-configuration block at `0xC001_0000`. `REGION_SIZE` is
+read-only and fixed at 16 MiB; `GLOBAL_BASE` is writable, with no lock. Neither
+ROM writes `GLOBAL_BASE`, and the SEP ROM assumes its reset value: it always
+addresses the SMC at `0x4000_0000`. Firmware that later
 reprograms `GLOBAL_BASE` moves the SEP's view of the SMC with it. The Integrator
 Guide describes how the window's base and size are assigned, in its _Address Map
 and Aperture_ section (part of the _SMC Integration_ chapter).
@@ -729,9 +730,8 @@ lifecycle state, the SMC ROM confines OCCP accesses to the OCCP-accessible part
 of SMC SRAM, so an OCCP agent cannot reach them. In other lifecycle states the
 ROM allows OCCP accesses outside SRAM, and an agent can then redirect and
 restart the SMC cores itself. `ExecuteImage` gives the same agent a direct jump
-in those states. In the same states an agent can also rewrite `GLOBAL_BASE` and
-`REGION_SIZE`, and so move the SEP's window onto the SMC while SEP BL0 is using
-it.
+in those states. In the same states an agent can also rewrite `GLOBAL_BASE`,
+and so move the SEP's window onto the SMC while SEP BL0 is using it.
 ====
 
 [[sip-secure-boot-sep-smc-mailbox]]
