@@ -27,9 +27,18 @@ void fake_hmac_digest(uint32_t call, const uint8_t digest[32]) {
     memcpy(g_hmac.steps[call].digest, digest, 32u);
 }
 
-// The driver returns -1 for every fault.
 int fake_hmac_fault_rc(fake_hmac_fault_e fault) {
-    return fault == FAKE_HMAC_OK ? 0 : -1;
+    switch (fault) {
+    case FAKE_HMAC_TIMEOUT:
+        return HMAC_ERR_TIMEOUT;
+    case FAKE_HMAC_ERR:
+        return HMAC_ERR_REJECTED;
+    case FAKE_HMAC_FIFO_TIMEOUT:
+        return HMAC_ERR_FIFO_TIMEOUT;
+    case FAKE_HMAC_OK:
+        break;
+    }
+    return 0;
 }
 
 static int run_step(const uint8_t *data, uint32_t len, uint8_t *digest) {
@@ -57,7 +66,7 @@ int hmac_sha256(const uint8_t *key, uint32_t key_len, const uint8_t *data, uint3
     ++g_hmac.hmac_calls;
     if (key_len > FAKE_HMAC_MAX_KEY) {
         ++g_hmac.calls;
-        return -1;
+        return HMAC_ERR_KEY_LENGTH;
     }
     memcpy(g_hmac.last_key, key, key_len);
     g_hmac.last_key_len = key_len;
