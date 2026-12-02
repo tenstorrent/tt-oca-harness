@@ -285,7 +285,14 @@ base shortens it. An address outside the window is not translated.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:32 | `Reserved` | - | - a| Reserved
-| 31:0 | `size` | RW | 0x1000000 a| -
+| 31:0 | `size` | RW | 0x1000000 a| Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR. The SMU crossbar
+routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR + this size) to the SEP,
+and the SEP inbound remap maps that range onto SEP-local addresses from 0.
+Both decode by range compare, so any size routes correctly, but a power of
+two with SEP_GLOBAL_BASE_ADDR a multiple of it is recommended: the aperture
+then fits one naturally aligned region, such as a single PMP NAPOT entry.
+Zero disables the aperture.
+Defaults to 16 MiB (0x0100_0000); FW reprograms per chiplet spec.
 |===
 
 [#reg-{regmap-instance}-sep_cpu_ctrl-SMU_GLOBAL_BASE_ADDR]
