@@ -314,20 +314,12 @@ package avsbus_controller_reg_pkg;
     } avsbus_controller__AVS_CFG_0__out_t;
 
     typedef struct {
-        logic [1:0] value;
-    } avsbus_controller__AVS_CFG_1__AVS_CLOCK_SELECT__out_t;
-
-    typedef struct {
         logic value;
     } avsbus_controller__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE__out_t;
 
     typedef struct {
         logic value;
     } avsbus_controller__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION__out_t;
-
-    typedef struct {
-        logic value;
-    } avsbus_controller__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS__out_t;
 
     typedef struct {
         logic [7:0] value;
@@ -338,10 +330,8 @@ package avsbus_controller_reg_pkg;
     } avsbus_controller__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR__out_t;
 
     typedef struct {
-        avsbus_controller__AVS_CFG_1__AVS_CLOCK_SELECT__out_t AVS_CLOCK_SELECT;
         avsbus_controller__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE__out_t STOP_AVS_CLOCK_ON_IDLE;
         avsbus_controller__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION__out_t FORCE_SLAVE_RESYNC_OPERATION;
-        avsbus_controller__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS__out_t TURN_OFF_ALL_PREMUX_CLOCKS;
         avsbus_controller__AVS_CFG_1__CLK_DIVIDER_VALUE__out_t CLK_DIVIDER_VALUE;
         avsbus_controller__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR__out_t CLK_DIVIDER_DUTY_CYCLE_NUMERATOR;
     } avsbus_controller__AVS_CFG_1__out_t;
