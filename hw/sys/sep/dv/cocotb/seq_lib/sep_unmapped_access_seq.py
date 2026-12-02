@@ -557,13 +557,13 @@ class SepUnmappedCfg:
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
         # The token span past the efuse_mmr extent, 0x1093_0574 to 0x1093_05FF,
         # answers DECERR with read data 0xBADCAB1E:
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc:64 (eFuse Token Registers
-        # row, Past Extent column) states it, and this generated map is the
-        # golden CHK-UNMAPPED-CODE grades. Its codes were assigned from the RTL.
-        # hw/sys/sep/doc/otp_fuse_controller.adoc:45-46 states SLVERR for an
-        # address of the APB span outside the register windows; the two
-        # documents differ on this span, so the leaf also logs each code of
-        # the span as OBS-EFUSE-TOKEN-PAST-CODE.
+        # hw/sys/sep/regs/include/sep_memory_map.rdl:52 (efuse_mmr past-extent
+        # response; the sibling efuse_interface_ctrl answers SLVERR at :49)
+        # states it, and CHK-UNMAPPED-CODE grades it.
+        # hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the
+        # end of the last register window", which can mean the last token
+        # register (0x1093_0573) or the aperture end (0x1093_05FF), so the
+        # leaf also logs each code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),
@@ -603,12 +603,14 @@ class SepUnmappedCfg:
 
     # --- holes inside an extent ------------------------------------------
     def _build_inextent(self) -> None:
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc states the Hole in Extent
-        # cell of these two units: :69 SEP AXI-Lite Mailbox Wrapper (SLVERR,
-        # 0x0 / SLVERR) and :79 SEP CPU Control (OKAY, 0x0 / OKAY). Its codes
-        # were assigned from the RTL. Each word is read, written with
-        # PROBE_WDATA and read again; the second read shows the write was
-        # discarded. Each unit is probed on both 32-bit lanes of the bus.
+        # The mailbox word between two sub-blocks answers the mailbox wrapper
+        # gap response (ocah_gap_resp,
+        # hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
+        # SLVERR, 0x0 / SLVERR). The SEP CPU control word answers the SEP hole
+        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:13,
+        # OKAY, 0x0 / OKAY). Each word is read, written with PROBE_WDATA and
+        # read again; the second read shows the write was discarded. Each unit
+        # is probed on both 32-bit lanes of the bus.
         g = GROUP_INEXTENT
         out0 = "AXIL_MAILBOX_OUTBOUND_MAILBOX_0"
         out0_end = sym(f"{out0}_REG_MAP_BASE_ADDR") + block_size(out0)

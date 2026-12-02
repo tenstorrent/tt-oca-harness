@@ -88,7 +88,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    reset the shared-key KEY_CTRL.key_valid and the 8 KEY words
                    also read 0. "Each engine wrapper, ``u_sep_trng`` and the Key
                    Manager crossbar are reset by their ``gated_rst_ni`` bit"
-                   (``hw/sys/sep/doc/reset_controller.adoc:129-131``);
+                   (``hw/sys/sep/doc/reset_controller.adoc:130-131``);
                    ``KEY_VALID`` ``reset = 1'b0`` (``aes_wrapper_key.rdl:75``,
                    the same field in each wrapper), shared-key ``KEY``
                    ``reset = 32'h0`` and ``KEY_VALID`` ``reset = 1'b0``
@@ -1230,7 +1230,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             self._grade(
                 "BANK-RST",
                 own_cleared and (not abr or sk_cleared) and after["ok"],
-                contract="sep/doc/reset_controller.adoc:129-131,"
+                contract="sep/doc/reset_controller.adoc:130-131,"
                 "key_manager/regs/aes_wrapper_key.rdl:75,key_manager/regs/abr_wrapper_key.rdl:103,129",
                 eng=eng,
                 sw_reset_n_bit=SW_RESET_N_BIT[eng],

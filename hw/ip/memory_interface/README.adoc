@@ -88,8 +88,8 @@ output                  busy_o
 
 `busy_o` asserts while an AXI request is in flight.
 
-Every parameter except `READ_ONLY` defaults to `0` or `logic`, so all of them have to be
-overridden.
+Every parameter except `READ_ONLY` and `READ_FLOP_STAGES` defaults to `0` or `logic`, so
+all of them have to be overridden.
 
 [cols="1,1,2"]
 |===
@@ -119,6 +119,10 @@ overridden.
 |Defaults to `0`
 |When set, writes are acknowledged on the AXI4 port but never reach the macro, and
 `mem_req_t` needs no write fields.
+
+|`READ_FLOP_STAGES`
+|Defaults to `0`
+|Flop stages added on the macro read data and its valid; see <<read-flop-stages>>.
 
 |`CSR_ADDR_WIDTH`
 |`<= 64`
@@ -186,6 +190,15 @@ The macro has to respect three things:
 `addr` is a word address: the byte address shifted right by
 `$clog2(MEM_DATA_WIDTH/8)`, truncated to the width of the `addr` field. `wmask` expands
 each AXI byte strobe to eight bits.
+
+[[read-flop-stages]]
+=== Read flop stages
+
+`READ_FLOP_STAGES` registers the macro read data and its valid that many times between the
+macro and `axi_to_mem`, so physical design can place the flops along a long read path. Each
+stage adds one clock to every read and write response. The `axi_to_mem` response buffer is
+`1 + READ_FLOP_STAGES` deep, so a request can still be accepted on every clock. The data
+flops have no reset and load only when the valid entering them is high.
 
 == Parameter validation
 

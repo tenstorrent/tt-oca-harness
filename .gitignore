@@ -142,9 +142,6 @@ vendor/**/Bender.lock
 tools/a11y/node_mo#dules/
 tools/a11y/report/
 
-/.dv/artifacts/
-/.dv/lsf/
-
 # Rendered doc output (sep_book.html / sep_book.pdf)
 doc_render/
 

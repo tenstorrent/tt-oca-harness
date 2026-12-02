@@ -67,14 +67,6 @@ top_file = "hw/sys/sep/dv/tb/tb_top.sv"
 # models come from the Bender closure (`sep_wrapper` plus the `any(sep, smc)`
 # groups).
 sources = [
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_regs.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_pcpi_mul.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_pcpi_fast_mul.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_pcpi_div.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_wb.sv",
   # Generated SMC address map. tb_top sizes its SMC window checker from it; the
   # `smc` Bender target that normally carries it is not in the SEP build.
   "hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv",
@@ -94,8 +86,9 @@ sources = [
 ]
 # `stubs` are OVERRIDE sources. Where the runner puts them is tool-dependent
 # (tools/dv/runlib/stages.py), and the one below only takes effect under Verilator:
-#   * Verilator (-Wno-MODDUP, FIRST definition wins) keeps the stub and emits it AHEAD of the
-#     bender filelist, so it shadows the real RTL.
+#   * Verilator (FIRST definition wins) keeps the stub and emits it AHEAD of the bender
+#     filelist, so it shadows the real RTL. MODDUP is an error there, and the runner waives it
+#     for the shadowed bender file alone.
 #   * VCS (LAST definition wins) DROPS any stub whose basename still appears in the bender
 #     filelist -- a stub that has lagged the real port list would otherwise bind silently and
 #     fail elaboration -- and emits the survivors after it. The stub below is inert under
@@ -657,7 +650,8 @@ args = ["+cpu_boot"]
 # Compile and run settings for a target share one [targets.<name>] table.
 # Tool-specific flags live under [targets.<name>.tools.<tool>].
 # Verilator public access: see `public_scope` in [build.verilator].
-# -Wno-MODDUP/REDEFMACRO allow the override stubs to shadow real modules.
+# -Wno-REDEFMACRO and the runner's MODDUP waiver for each shadowed Bender file let the
+# override stubs shadow real modules.
 #
 # NOTE: the common Verilator -Wno-fatal/UNOPTFLAT/... flags come from the profile's
 # [target_defaults.default] (native.toml). Do NOT redefine [target_defaults.default]
