@@ -441,13 +441,14 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         return sum(1 for i in range(NUM_FUSE_WORDS) if before[i] != got[i])
 
     async def _restarted_sense(self, tag: str) -> None:
-        """Release rst_ni (low on entry) and let the next sense complete and compare.
+        """Hold rst_ni low for one clock, release it, and let the next sense complete and compare.
 
         It does not wait for the SRAM reset zeroing: no Phase B check uses a path
         on the CPU reset, so the next rst_ni can land while the zeroing runs.
         """
         top = cocotb.top
         try:
+            top.rst_ni.value = 0
             await ClockCycles(top.clk_i, 1)
             await ReadOnly()
             self._require_sense_restart()

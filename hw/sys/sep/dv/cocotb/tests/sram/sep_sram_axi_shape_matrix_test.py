@@ -58,7 +58,11 @@ Checkers:
                         abandoned burst, and no R or B beat with an ID the bench
                         did not issue after the reset appears on ``m_axi``
                         (``hw/sys/sep/doc/fabric.adoc``,
-                        lines 62-65).
+                        lines 62-65). With ``rst_ni`` still low and the SRAM
+                        interface in reset, before the SRAM reset zeroing
+                        (``hw/sys/sep/doc/reset_controller.adoc``), every word
+                        the burst covers holds its background codeword in the
+                        macro array, so the abandoned write landed no byte.
   CHK-SRAM-STRB         over a word written in full, one single-beat 8-byte
                         inbound write for each WSTRB 0x00 to 0x0F in a seeded
                         order, and one with a drawn 8-bit sparse strobe: the
@@ -1504,6 +1508,11 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         fall_clk = mon.clk
         low = await self._wait_level(top.dbg_sep_reset_n_o, 0, RESET_BOUND, "reset assert")
         await FallingEdge(top.clk_i)
+        # The SRAM reset zeroing after the release overwrites every word, so the
+        # words the abandoned write covered are read from the macro array while
+        # the SRAM interface is still in reset.
+        memif_rst_n = self.rd(top.pr_sram_memif_rst_n_o)
+        held_words = {w: self.rd(sram_array()[(w - SRAM_BASE) // WORD]) for w in v["words"]}
         top.rst_ni.value = 1
         rel = await self._wait_level(top.dbg_sep_reset_n_o, 1, RESET_BOUND, "reset release")
         await self.wait_fuse_sense()
@@ -1542,19 +1551,16 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
             )
             self.logger.error(fails[-1])
         await self._filter()
-        # Read back the words the abandoned write covered, before anything writes
-        # them again. A byte it landed reads its write data; a word that matches
-        # the byte model also kept its value across the reset (logged only).
+        # A byte the abandoned write landed reads its write data; a refused burst
+        # changes no word, so each word must still hold its background codeword.
         landed: list[int] = []
-        retained = 0
+        bg_words = sum(held_words[w] == sram_ecc_word(bg) for w, bg in zip(v["words"], v["bg"]))
         if path == "WR":
-            after = {w: await self._read_word("inbound", w, post_b.axi_id) for w in v["words"]}
-            retained = sum(after[w] == self.model.word(w) for w in v["words"])
             addrs = beat_addrs(b.burst, b.addr, b.beats, b.size)
             for j, a in enumerate(addrs):
                 for i in range(b.size):
                     x = a + i
-                    got = (after[x - x % WORD] >> (8 * (x % WORD))) & 0xFF
+                    got = (held_words[x - x % WORD] >> (8 * (x % WORD))) & 0xFF
                     if got == v["data"][j * b.size + i] and x not in landed:
                         landed.append(x)
         for w, bg in zip(v["words"], v["bg"]):
@@ -1584,12 +1590,14 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
             and [x.last for x in rs] == [0] * (n - 1) + [1]
             and not stale
             and not landed
+            and memif_rst_n == 0
+            and bg_words == len(v["words"])
         )
-        n_ab = len(v["words"]) if path == "WR" else 0
         line = (
             f"path={path} type={BURST_NAME[b.burst]} len={n} landed_after_beat={n_before} "
-            f"abandoned_words={n_ab} abandoned_landed_bytes={len(landed)} "
-            f"abandoned_retained={retained}/{n_ab} "
+            f"in_reset_memif_rst_n={memif_rst_n} abandoned_words={len(v['words'])} "
+            f"abandoned_landed_bytes={len(landed)} "
+            f"abandoned_bg_codeword={bg_words}/{len(v['words'])} "
             f"bresp={'/'.join(RESP_NAME.get(r, str(r)) for r in bresp) or 'none'} "
             f"unchanged={int(not changed)} rbeats={len(rs)} "
             f"{'all_SLVERR' if rresp and all(r == SLVERR for r in rresp) else 'rresp=' + str(rresp)} "
