@@ -154,8 +154,7 @@ _EXCLUDED: dict[str, str] = {
     ),
     "smc_base_config/LOCAL_BASE": "sw = r; read back by smc_dual_base_addressing_test",
     "smc_base_config/REGION_SIZE": (
-        "the local-alias fold mask is REGION_SIZE-1, so a value that is not a "
-        "power of two misroutes every later access of this sequence"
+        "sw = r; the ignored write is graded by smc_clk_ratio_base_config_test"
     ),
     "smc_cpu_ctrl/RESET_CTRL": (
         "per-core and uncore reset levels plus the four core reset-pulse starts"

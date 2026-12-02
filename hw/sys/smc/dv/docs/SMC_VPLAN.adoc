@@ -560,8 +560,7 @@ behaviour has no canonical scenario
 |F13
 |Bus-error units
 |`cpu.adoc` Bus Error Reporting; `interrupts.adoc` Bus Error Units
-|`smc_cluster_beu_test`, `smc_beu_csr_access_test`, `smc_beu_register_test`,
-`smc_region_size_plic_clint_beu_decode_test`
+|`smc_cluster_beu_test`, `smc_beu_csr_access_test`, `smc_beu_register_test`
 |`smc_map_fcov` (`c_beu0_decode`, `c_beu3_decode`, `c_beu_instance_3`, `c_timer_buserror_region`)
 |`DECODE-ONLY`: no point observes an error capture or its interrupt
 |F14
@@ -770,8 +769,7 @@ sources)
 |F37
 |PLIC and CLINT
 |`interrupts.adoc` PLIC Sources and Contexts, CLINT
-|`smc_fw_plic_claim_test` (`fw`), `smc_plic_register_test`, `smc_clint_register_test`,
-`smc_region_size_plic_clint_beu_decode_test`
+|`smc_fw_plic_claim_test` (`fw`), `smc_plic_register_test`, `smc_clint_register_test`
 |`smc_int_fcov` (`c_claim_returns_highest_priority`, `c_claim_returns_zero_when_none_pending`,
 `c_delivery_after_full_initialization`); `smc_map_fcov` (`c_plic_base_access`,
 `c_priority_written_to_zero`, `c_clint_base_access`)
@@ -1096,7 +1094,7 @@ uncore reset pulse.
 |`smc_output_remap_window_test` |3 |Outbound words through the M-mode and hypervisor remap windows, at both their LOCAL_BASE and GLOBAL_BASE copies, land in SYS_OUT memory where the programmed entry puts them.
 |`smc_remap_region_offset_walk_test` |3 |Every alias, M-mode and Xvisor remap address field holds all-ones, zero and a walking one; `valid` sets and clears on all 24 entries; one JTAG read per table leaves SYS_OUT translated, untranslated with `valid` clear, and (alias) untranslated at the region end.
 |`smc_peripheral_instance_decode_test` |2 |Every declared peripheral block reads a non-zero generated reset, multi-instance blocks at their first and last instance.
-|`smc_region_size_plic_clint_beu_decode_test` |2 |At 256 MiB `REGION_SIZE` the PLIC, CLINT and four BEUs decode with co-resident patterns; what the PLIC address answers above the 16 MiB reset aperture is reported, not claimed.
+|`smc_region_size_plic_clint_beu_decode_test` |2 |`REGION_SIZE` reads 16 MiB after a 256 MiB write, and inbound reads and writes of PLIC, CLINT and BEU registers answer DECERR.
 |`smc_remap_cla_test` |2 |ALIAS_REMAP address translation, remap-table reset sweep, CLA window.
 |`smc_sep_in_axi_flow_control_test` |3 |SEP_IN keeps writes and reads outstanding while the manager holds BREADY and RREADY low; every access still returns its own address's word.
 |`smc_sep_in_axi_shape_test` |2 |Narrow AxSIZE with byte strobes, a multi-beat INCR burst, and the FIXED and WRAP bursts the data-width converter rejects.
@@ -9018,7 +9016,7 @@ draws nothing from the seed.
 * **Past a block's generated extent.** The crossbars decode each block to its generated `SIZE` or `TOTAL_SIZE` and send every other address to the error slave. A read and a write at the first word past `GPIO_INTF[66]` (`GPIO_INTF_TOTAL_SIZE`), and a write past misc_wrap (`SIZE`), must each be refused with an error response, and the last register before each must read the same afterwards.
 * **Data-accelerator range.** The crossbar decodes the DMA block to `SMC_TOP_DMA_CTRL_SIZE` and the zeroer block to `SMC_TOP_ZEROER_CTRL_SIZE`, both cross-checked against the decoded extent of the generated memory map (`regs/gen/py/smc_memory_map.py`), whose RDL past-extent response (`ocah_past_extent_resp`) is DECERR for a read and a write. The first word past the DMA block (the gap below the zeroer, `0xC0038138` in the current map) and the first word past the zeroer block (`0xC0038218`) each take a read and an all-ones write, and each access must answer DECERR. Every DMA descriptor register and the zeroer's `DEST_ADDR` read 0 before and after, so a write that reached either block at any offset fails the readback.
 * The 32-bit peripheral CSR blocks behind the AXI-Lite peripheral crossbar are read at their generated-map addresses, and 32-bit reads are required to return values with bits above 16 set, so the 32-bit data path is exercised beyond a 16-bit window.
-* The regions SEP_IN cannot reach in this bench are named in the log and left open rather than claimed: the PLIC and CLINT/BEU windows lie outside the local and global apertures at the reset `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` reaches them after widening it), the generated map declares no register in the debug-module region, and the M-mode/Xvisor remap regions are outbound apertures with no inbound decode pinned by the specification.
+* The regions SEP_IN cannot reach in this bench are named in the log and left open rather than claimed: the PLIC and CLINT/BEU windows lie outside the local and global apertures at the fixed 16 MiB `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` checks that response), the generated map declares no register in the debug-module region, and the M-mode/Xvisor remap regions are outbound apertures with no inbound decode pinned by the specification.
 
 *Test Procedure*:
 
@@ -9036,7 +9034,7 @@ Drive `smc_address_map_region_decode_test_seq` on the SEP_IN AXI sequencer. The 
 
 *Pass Criteria*: every region's generated-reset compare or co-resident readback holds, the three beyond-region addresses each answer DECERR, the external window accesses drive `smc_external_req_o` and the one past the straps block answers DECERR with the straps unchanged, the past-extent probes are refused (DECERR in the data-accelerator range) with their neighbouring registers unchanged, and the scoreboard books at least `EXPECTED_VALUE_CHECKS` exact-value compares. The cells named NOT closed are not part of the claim. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The regions SEP_IN cannot reach in this bench are named in the log as cells not closed and are not part of the claim: the PLIC and CLINT/BEU windows, which lie outside the local and global apertures at the reset `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` reaches them after widening it); the debug-module region, in which the generated map declares no register; and the M-mode/Xvisor remap regions, which are outbound apertures with no inbound decode pinned by the specification.
+*Scope limit*: The regions SEP_IN cannot reach in this bench are named in the log as cells not closed and are not part of the claim: the PLIC and CLINT/BEU windows, which lie outside the local and global apertures at the fixed 16 MiB `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` checks that response); the debug-module region, in which the generated map declares no register; and the M-mode/Xvisor remap regions, which are outbound apertures with no inbound decode pinned by the specification.
 
 '''''
 
@@ -9200,34 +9198,34 @@ Drive `smc_dual_base_addressing_test_seq` on the SEP_IN AXI sequencer: read `REG
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: With `REGION_SIZE` programmed to 256 MiB the PLIC, the CLINT and the four bus error units decode at the addresses the chapters give them; at the 16 MiB reset those addresses lie outside the local and global apertures, and an inbound access there answers DECERR.
+*Objective*: `REGION_SIZE` is read-only at 16 MiB (`smc_base_config.rdl`): a write leaves it unchanged, and an inbound access to the PLIC, the CLINT or a bus error unit, all above `BASE + REGION_SIZE`, answers DECERR.
 
 *Test Coverage*:
 
-* `REGION_SIZE` reads its generated reset and `WDT0.CMP` inside the reset aperture reads its generated reset. The PLIC priority word at the same window offset is read above the reset aperture and must answer DECERR; the address is declared an expected DECERR to the SEP_IN monitor. The proof that the aperture widened is the PLIC, CLINT and BEU legs themselves: co-resident patterns and generated resets at addresses that are outside the aperture at reset.
-* 256 MiB is the smallest legal power of two whose aperture contains the whole documented map up to BASE + 0x801_3FFF; the sequence asserts that relation against the generated reset size rather than hard-coding a verdict.
-* PLIC: the priority and per-core enable words hold distinct co-resident patterns, are then written to the priority-0 / disabled state `interrupts.adoc` requires of firmware and read back exactly; the last word of the PLIC's decoded extent (generated memory map `regs/gen/py/smc_memory_map.py`, cross-checked against the generated `smc_addr.h` size) must answer without returning either pattern, and the top word of the 4 MiB window and the first word above it, both past the decoded extent, must be refused with DECERR, the response the RDL gives an access past a unit's decoded extent (`ocah_past_extent_resp`).
-* CLINT: `MSIP_0` and `MTIMECMP_0` hold distinct co-resident patterns; the last word of the 48 KiB decoded extent must not return them, and the top word of the 64 KiB aperture must be refused.
-* BEU: the four `ENABLE` registers read their generated reset, are each checked against the specified 0x1000 stride, and then hold four distinct co-resident patterns, so the per-core instances are proven separate registers rather than one alias; the last word of core 3's decoded extent answers and the top word of the 80 KiB timer / bus-error region, past it, is refused.
-* `REGION_SIZE` is restored to its generated reset and a local-window register is read afterwards, so the aperture is left as the rest of the suite expects.
+* `REGION_SIZE` reads its generated reset and `WDT0.CMP` inside the aperture reads its generated reset.
+* A write of 256 MiB to `REGION_SIZE` is issued with any response tolerated and the response code recorded; `REGION_SIZE` must read 16 MiB afterwards. 256 MiB is the smallest power of two whose aperture would contain the whole documented map up to BASE + 0x801_3FFF, and the sequence asserts that every probed address lies between the 16 MiB and the 256 MiB limit, so a write that took effect would bring every probe into the aperture.
+* PLIC: reads of `PRIORITY[1]`, `CORE0_MEIP_ENABLE[0]` and the PLIC word at the `WDT0.CMP` window offset must answer DECERR; a write to `PRIORITY[1]` must answer DECERR.
+* CLINT: reads of `MSIP_0` and `MTIMECMP_0` must answer DECERR; a write to `MSIP_0` must answer DECERR.
+* BEU: reads of the four `ENABLE` registers must answer DECERR; a write to core 0's must answer DECERR.
+* `WDT0.CMP` and `REGION_SIZE` read their generated resets after the refused accesses.
 
 *Test Procedure*:
 
-Drive `smc_region_size_plic_clint_beu_decode_test_seq` on the SEP_IN AXI sequencer: read `REGION_SIZE` and a local-window register at reset and record what the PLIC word answers above the aperture, widen `REGION_SIZE`, drive the PLIC, its window edges, the CLINT and the four BEUs, restore `REGION_SIZE` and re-read a local-window register, then require the exact-value compare floor and print the cell ledger. The leaf re-checks the scoreboard compare count and books a protocol-VIP record.
+Drive `smc_region_size_plic_clint_beu_decode_test_seq` on the SEP_IN AXI sequencer: read `REGION_SIZE` and a local-window register at reset, write 256 MiB to `REGION_SIZE` and read it back, read the nine PLIC, CLINT and BEU words and write three of them, re-read the local-window register and `REGION_SIZE`, then require the exact-value compare floor and the access count and print the cell ledger. The leaf re-checks the scoreboard compare count and books a protocol-VIP record.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-REGION-SIZE-PLIC-CLINT-BEU` |The cell ledger: one line per cell closed with the measured evidence -- the reset-aperture reads with the recorded above-aperture answer, the PLIC base, edge and firmware-init cells, the CLINT base and top, and the four BEU instances. A cell is entered only after its compare passed
-|`CHK-REGION-SIZE-PLIC-CLINT-BEU-DECODE` |Summary line: the DECERR and word the PLIC address gave above the reset aperture, the word it gave at 256 MiB, cells closed, accesses issued and the scoreboard exact-value compare count against its floor. Logged after those compares and the floor have held
+|`CHK-REGION-SIZE-PLIC-CLINT-BEU` |The cell ledger: one line per cell closed with the measured evidence -- the reset reads, the `REGION_SIZE` read after the 256 MiB write, the PLIC and CLINT DECERR reads and DECERR writes, the four BEU DECERR reads, the DECERR BEU write and the closing local-window reads. A cell is entered only after its compare passed
+|`CHK-REGION-SIZE-PLIC-CLINT-BEU-DECODE` |Summary line: the value `REGION_SIZE` read after the 256 MiB write and the recorded write response, the number of DECERR reads and refused writes, cells closed, accesses issued and the scoreboard exact-value compare count against its floor. Logged after those compares, the floor and the access count have held
 |`CHK-REGION-SIZE-PLIC-CLINT-BEU-FLOOR` |The leaf requires the scoreboard's `sys_axi_value_checks_seen` to have reached `EXPECTED_VALUE_CHECKS` before this token is logged
 |===
 
-*Pass Criteria*: `REGION_SIZE` and `WDT0.CMP` read their generated resets at the reset aperture, every PLIC, CLINT and BEU co-resident pattern reads back exactly at 256 MiB, the decoded-extent tops answer without returning a resident pattern, the aperture tops past those extents are refused with DECERR, `REGION_SIZE` is restored and the local-window register reads its reset afterwards, and the scoreboard books at least `EXPECTED_VALUE_CHECKS` compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `REGION_SIZE` reads 16 MiB before and after the 256 MiB write and at the end, `WDT0.CMP` reads its generated reset before and after, every PLIC, CLINT and BEU read and each of the three writes answers DECERR, and the scoreboard books at least `EXPECTED_VALUE_CHECKS` compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The word the PLIC address returns above the reset aperture is recorded; that access is held to answering DECERR.
+*Scope limit*: The response code of the write to the read-only `REGION_SIZE` register is recorded and not compared. Every probe is an address of the local-alias copy (`LOCAL_BASE` + offset): the global copy and the first word above the 16 MiB limit are not driven by this leaf. No PLIC, CLINT or BEU register behaviour is claimed: no access from SEP_IN reaches them.
 
 '''''
 
@@ -21955,7 +21953,7 @@ only their completion is required.
 
 *BFM / Model*: SEP_IN AXI driver (`SmcCsrSeq` with `SmcSysAxiItem`; 64-bit reads of `GLOBAL_BASE`,
 `LOCAL_BASE` and `REGION_SIZE`, 32-bit reads and writes of the three `HANG_DET_*_TIMEOUT_THRESHOLD`
-registers, 64-bit write of `LOCAL_BASE`; 50 us access bound) into the `smc_base_config` block at the
+registers, 64-bit writes of `LOCAL_BASE` and `REGION_SIZE`, a 32-bit write of `REGION_SIZE`; 50 us access bound) into the `smc_base_config` block at the
 bench-default `clk_ref_i` / `clk_smc_i` / `clk_periph_i` periods of 10 / 1.25 / 5 ns; the
 fuse-sense-done wait is bounded at 200000 `clk_smc_i` cycles; register addresses come from the
 generated address map; no protocol VIP and no probe is sampled
@@ -21981,6 +21979,9 @@ documented.
   value 0x1000 written back reads as 0x1000.
 * `LOCAL_BASE` is a read-only register (`smc_base_config.rdl`): a write of 0xB0000000 leaves it at
   0xC0000000; the write's response code is measured and printed because the specification does not state the value.
+* `REGION_SIZE` is a read-only register fixed at 16 MiB (`smc_base_config.rdl`): a 64-bit and a
+  32-bit write of 0xFEFFFFFF, the complement of the field, each leave it at 0x01000000; the
+  response codes of the writes are measured and printed.
 
 *Test Procedure*:
 
@@ -21996,9 +21997,15 @@ documented.
   `LOCAL_BASE` still reads 0xC0000000, equal to the read taken before the write; the response code
   is recorded. Read `LOCAL_BASE` and require 0xC0000000 before the write; read `LOCAL_BASE` again
   after it and require it equal to the first read.
+. Error injection. Point: the read-only `REGION_SIZE` register of the `smc_base_config` block. Kind:
+  a 64-bit and then a 32-bit write of 0xFEFFFFFF to a read-only register, with any response
+  tolerated. Expected response: `REGION_SIZE` still reads 0x01000000; the response codes are
+  recorded. Read `REGION_SIZE` and require 0x01000000 before the writes, after the 64-bit write and
+  after the 32-bit write.
 . Log the bounded waits, then require the fence terms BRINGUP_DONE, BASECFG_RESET_READS,
-  THRESHOLD_WRITE_READ, LOCAL_BASE_BEFORE, LOCAL_BASE_WRITE and LOCAL_BASE_AFTER in order with
-  strictly increasing stamps, and the three checker lines in order, each after its step.
+  THRESHOLD_WRITE_READ, LOCAL_BASE_BEFORE, LOCAL_BASE_WRITE, LOCAL_BASE_AFTER, REGION_SIZE_BEFORE,
+  REGION_SIZE_WRITE and REGION_SIZE_AFTER in order with strictly increasing stamps, and the four
+  checker lines in order, each after its step.
 
 *Checkers*:
 
@@ -22011,18 +22018,23 @@ documented.
 clear) after the write and 0x1000 after the restore write, with OKAY responses.
 |`CHK-BASECFG-RO-IGNORED` |`LOCAL_BASE` reads 0xC0000000 both before and after the write of
 0xB0000000; the write response code is measured and printed and is not compared with any value.
+|`CHK-BASECFG-REGION-SIZE-RO-IGNORED` |`REGION_SIZE` reads 0x01000000 before the writes, after the
+64-bit write of 0xFEFFFFFF and after the 32-bit write of it; the write response codes are measured
+and printed and are not compared with any value.
 |`CHK-NONVAC` |The fence terms occur in the listed order with strictly increasing stamps and the
-three checker lines print in order, each after the step it belongs to.
+four checker lines print in order, each after the step it belongs to.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (fuse sense done in clock cycles, SEP_IN access at
 50 us) and that expiry raises an assertion; the line is a record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-BASECFG-RESET-READ`, `CHK-BASECFG-THRESHOLD-WRITE` and
-`CHK-BASECFG-RO-IGNORED` hold after their compares, with `CHK-NONVAC` and `CHK-TIMEOUT-PATHS`
-printed at the end. The response code of the `LOCAL_BASE` write is not claimed. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-BASECFG-RESET-READ`, `CHK-BASECFG-THRESHOLD-WRITE`, `CHK-BASECFG-RO-IGNORED`
+and `CHK-BASECFG-REGION-SIZE-RO-IGNORED` hold after their compares, with `CHK-NONVAC` and
+`CHK-TIMEOUT-PATHS` printed at the end. The response codes of the `LOCAL_BASE` and `REGION_SIZE`
+writes are not claimed. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The response code of the write to the read-only `LOCAL_BASE` register is measured
-and printed and not compared, because the specification does not state it. The bounded waits are
+*Scope limit*: The response codes of the writes to the read-only `LOCAL_BASE` and `REGION_SIZE`
+registers are measured and printed and not compared, because the specification does not state
+them. The bounded waits are
 recorded, not compared.
 
 '''''
@@ -24400,8 +24412,8 @@ Drive `smc_cluster_beu_test_seq`. Each checker below is a named compare the DUT 
 
 *Pass Criteria*: `CHK-BEU-WINDOW-DECERR` holds after its compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: No BEU property is claimed: at the reset aperture no access reaches a bus-error unit,
-and the BEU registers themselves are the subject of `smc_region_size_plic_clint_beu_decode_test`.
+*Scope limit*: No BEU property is claimed: no access reaches a bus-error unit,
+and `smc_region_size_plic_clint_beu_decode_test` checks the DECERR of the four BEU `ENABLE` addresses.
 
 '''''
 
@@ -55087,7 +55099,7 @@ item it rests on.
 |No responder on `smc_wrapper`; the bench leaves the DTP CSR AXI-Lite response idle rather than answered by a placeholder (Verification Scope). `smc_axil_burst_idle_test` and `smc_axil_idle_test` report `dtp_csr_active` without a positive control, and `smc_peripheral_instance_decode_test` names the window as a cell not closed.
 |<<smc-vplan-area-fabric,FABRIC>>
 |The PLIC, CLINT and bus-error-unit windows at the reset `REGION_SIZE`.
-|They lie outside the local and global apertures at the reset aperture and answer `DECERR` from the inbound port (`hw/sys/smc/doc/fabric.adoc`, Local and Remote Resource Access); `smc_region_size_plic_clint_beu_decode_test` reaches them after widening the aperture, and `smc_address_map_region_decode_test` and `smc_cluster_beu_test` take no credit for them.
+|They lie outside the fixed 16 MiB local and global apertures and answer `DECERR` from the inbound port (`hw/sys/smc/doc/fabric.adoc`, Local and Remote Resource Access); `smc_region_size_plic_clint_beu_decode_test` checks that response, and `smc_address_map_region_decode_test` and `smc_cluster_beu_test` take no credit for them.
 |<<smc-vplan-area-reset,RESET>>
 |The SMU integration of the SMC (`smu_wrapper` straps, the cool-reset pin at the SMU boundary, boundary I/O).
 |The SMU plan (`hw/sys/smu/dv/docs/SMU_VPLAN.adoc`).
@@ -55421,7 +55433,7 @@ in <<smc-deferred-disposition>>.
 [cols=",,",options="header",]
 |===
 |Limitation |Impact |Resolution Path
-|At the `REGION_SIZE` reset (`0x0100_0000`) the cluster-local window `0xC800_xxxx` lies outside the local and global apertures, and an inbound SEP_IN access there answers DECERR |No access from this testbench at the reset aperture reaches a Bus Error Unit; `smc_cluster_beu_test` checks the DECERR, and `smc_region_size_plic_clint_beu_decode_test` reaches the BEUs after widening `REGION_SIZE` |By design: the SEP and SMU fabric decodes prevent such an address reaching the port. BEU behaviour needs a path that bypasses the mask
+|At the `REGION_SIZE` reset (`0x0100_0000`) the cluster-local window `0xC800_xxxx` lies outside the local and global apertures, and an inbound SEP_IN access there answers DECERR |No access from this testbench reaches a Bus Error Unit; `smc_cluster_beu_test` and `smc_region_size_plic_clint_beu_decode_test` check the DECERR |By design: the SEP and SMU fabric decodes prevent such an address reaching the port. BEU behaviour needs a path that bypasses the mask
 |Verilator is a 2-state simulator |Resolvability predicates (`is_resolvable`) cannot fail on a Verilator run, so X-propagation claims are not closed there |Retain a VCS or Xcelium run for the scenarios whose evidence depends on 4-state behaviour
 |PLL and PVT are placeholder RTL in this harness |The PLL/PVT scenarios in the wider plan cannot be run: there is no design behind the register interface |Needs the adopter's PLL/PVT blocks integrated
 |The I3C DAT/DCT RAM is not present in `tb_top` |CCC/IBI scenarios that need device-address-table state cannot run; `smc_i3c_to_fabric_test` is decode-only |Add a DAT/DCT model, or drive the sequences from a full I3C host model
