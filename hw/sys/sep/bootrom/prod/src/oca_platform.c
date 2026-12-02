@@ -32,6 +32,7 @@
 #include "lifecycle.h"
 #include "rom_mmio.h"
 #include "errors.h"
+#include "harden.h"
 #include "sep_helpers.h"
 #include "status_values.h"
 #include "key_digests.h"
@@ -102,12 +103,14 @@ static oca_result_t plat_sha256(const uint8_t *msg, size_t msg_len, uint8_t out_
     if (msg_len > (size_t)UINT32_MAX) {
         return OCA_FAIL_INVALID_ARG;
     }
-    if (sha256(msg, (uint32_t)msg_len, out_digest) != 0) {
-        // A wedged or timed-out HMAC core is not a hash mismatch: reporting it
-        // as one would blame the image for a hardware fault.
-        return OCA_FAIL_CALLBACK_UNAVAILABLE;
+    // A wedged or timed-out HMAC core is not a hash mismatch, and no other
+    // manifest slot can get past it, so it halts rather than failing the slot.
+    const int rc = sha256(msg, (uint32_t)msg_len, out_digest);
+    if (rc != 0) {
+        rom_crypto_fault_halt(ROM_ENGINE_HMAC, (uint32_t)rc);
     }
-    return OCA_OK;
+    // Re-derived from rc, so a skipped halt still fails closed.
+    return harden_u32((uint32_t)rc) == 0u ? OCA_OK : OCA_FAIL_CALLBACK_UNAVAILABLE;
 }
 
 // -- signature verification -------------------------------------------------
@@ -478,8 +481,12 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
     // key_digests.c already ships stay valid across the format change and
     // tools/generate_key_digests.py needs no rework.
     uint8_t digest[32];
-    if (sha256(public_key->bytes, 384u, digest) != 0) {
+    const int rc = sha256(public_key->bytes, 384u, digest);
+    if (rc != 0) {
         simputs("PUBK_HASH_TIMEOUT\n");
+        rom_crypto_fault_halt(ROM_ENGINE_HMAC, (uint32_t)rc);
+    }
+    if (harden_u32((uint32_t)rc) != 0u) {
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
