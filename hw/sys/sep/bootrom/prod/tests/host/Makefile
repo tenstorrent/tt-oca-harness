@@ -1,28 +1,44 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
-# Host unit tests for ROM drivers. Needs only a host C compiler: the drivers' MMIO
-# goes to a fake register file through mock/rom_mmio.h, which shadows the ROM's own.
+# Host unit tests for ROM drivers and platform callbacks. Needs only a host C
+# compiler: MMIO goes to a fake register file through mock/rom_mmio.h, which
+# shadows the ROM's own, and the drivers a test does not exercise are replaced by
+# function-level fakes.
 
-HOST_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-PROD_DIR := $(abspath $(HOST_DIR)/../..)
-SEP_REGS := $(abspath $(PROD_DIR)/../../regs/gen/c)
-BUILD    ?= $(HOST_DIR)/build
+HOST_DIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+PROD_DIR  := $(abspath $(HOST_DIR)/../..)
+OCAH_ROOT := $(abspath $(PROD_DIR)/../../../../..)
+BUILD     ?= $(HOST_DIR)/build
 
-CFLAGS := -std=c99 -Wall -Wextra -Werror -pedantic -O1 -g -MMD -MP
+OCAH_FW_REG_OVERLAY_INCLUDE_DIRS_sep :=
+OCAH_FW_REG_OVERLAY_INCLUDE_DIRS_smc :=
+include $(OCAH_ROOT)/hw/common/dv/fw/reg_includes.mk
+include $(PROD_DIR)/oca_config.mk
+
+# The ROM headers include rom_mmio.h by quoted name, which finds the copy beside
+# them before any -I directory. The tests read them through links in ROM_INC,
+# which has no rom_mmio.h, so that lookup falls through to mock/.
+ROM_INC := $(BUILD)/include
+
+CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -MMD -MP
 SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all
-CPPFLAGS := -DABR_DRV_EXPOSE_STEPS -I$(HOST_DIR)/mock -I$(HOST_DIR) -I$(PROD_DIR)/include -I$(SEP_REGS)
+CPPFLAGS := -DABR_DRV_EXPOSE_STEPS -DTEST_BUILD=1 -DDEBUG -DSEP_ENTROPY_BRINGUP=1 \
+	-I$(HOST_DIR)/mock -I$(HOST_DIR) -I$(ROM_INC) $(OCA_CFLAGS) \
+	$(call ocah_fw_reg_includes,sep) $(call ocah_fw_reg_includes,smc)
 
 FAKE_SRCS := $(HOST_DIR)/fake_mmio.c $(HOST_DIR)/fake_abr.c $(HOST_DIR)/fake_fuses.c
 ABR_SRCS := $(HOST_DIR)/test_abr_driver.c $(FAKE_SRCS) $(PROD_DIR)/src/abr_driver.c
+OCA_SRCS := $(HOST_DIR)/test_oca_platform.c $(FAKE_SRCS) $(HOST_DIR)/fake_hmac.c \
+	$(HOST_DIR)/fake_otbn.c $(HOST_DIR)/fake_abr_drv.c $(HOST_DIR)/fake_halt.c \
+	$(HOST_DIR)/fake_rom_deps.c $(PROD_DIR)/src/oca_platform.c
 ABR_TEST := $(BUILD)/test_abr_driver
+OCA_TEST := $(BUILD)/test_oca_platform
 
 # Drivers that include sep.h need the ROM's full register include set, and C11 for
 # the static_assert the generated headers close with. The mock is force-included
 # so that it, not include/rom_mmio.h, defines the MMIO accessors whichever header
 # a source includes first.
-OCAH_ROOT := $(abspath $(PROD_DIR)/../../../../..)
-include $(OCAH_ROOT)/hw/common/dv/fw/reg_includes.mk
 ROM_BUILD := $(BUILD)/rom
 ROM_CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -MMD -MP
 ROM_CPPFLAGS := -DDEBUG -include $(HOST_DIR)/mock/rom_mmio.h -I$(HOST_DIR)/mock -I$(HOST_DIR) \
@@ -40,25 +56,37 @@ CLEAR_TESTS := $(foreach n,$(SCRUB_LENS),$(BUILD)/test_rom_mem_clear_$(n))
 CLEAR_SHARED_OBJS := $(ROM_BUILD)/fake_sep_dma.o $(ROM_BUILD)/sep_dma.o
 
 .PHONY: all clean
-all: $(ABR_TEST) $(DMA_TEST) $(CLEAR_TESTS) scrub-length-must-be-words
+all: $(ABR_TEST) $(OCA_TEST) $(DMA_TEST) $(CLEAR_TESTS) scrub-length-must-be-words
 	$(ABR_TEST)
+	$(OCA_TEST)
 	$(DMA_TEST)
 	$(foreach t,$(CLEAR_TESTS),$(t) &&) true
 
-# The flags are part of the build: a change to them rebuilds the test.
+# The flags are part of the build: a change to them rebuilds the tests.
 $(BUILD)/cflags: FORCE | $(BUILD)
 	@echo '$(CC) $(CFLAGS) $(SANITIZE) $(CPPFLAGS)' | cmp -s - $@ || echo '$(CC) $(CFLAGS) $(SANITIZE) $(CPPFLAGS)' > $@
 
+# Relinked whenever a header is added to or removed from the ROM's include/.
+$(ROM_INC)/.stamp: $(PROD_DIR)/include | $(BUILD)
+	rm -rf $(ROM_INC)
+	mkdir -p $(ROM_INC)
+	for h in $(filter-out %/rom_mmio.h,$(wildcard $(PROD_DIR)/include/*.h)); do ln -s $$h $(ROM_INC)/; done
+	touch $@
+
 ABR_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(ABR_SRCS)))
+OCA_OBJS := $(patsubst %.c,$(BUILD)/%.o,$(notdir $(OCA_SRCS)))
 vpath %.c $(HOST_DIR) $(PROD_DIR)/src
 
 $(ABR_TEST): $(ABR_OBJS)
 	$(CC) $(SANITIZE) -o $@ $^
 
-$(BUILD)/%.o: %.c $(BUILD)/cflags | $(BUILD)
+$(OCA_TEST): $(OCA_OBJS)
+	$(CC) $(SANITIZE) -o $@ $^
+
+$(BUILD)/%.o: %.c $(BUILD)/cflags $(ROM_INC)/.stamp | $(BUILD)
 	$(CC) $(CFLAGS) $(SANITIZE) $(CPPFLAGS) -c -o $@ $<
 
--include $(ABR_OBJS:.o=.d)
+-include $(sort $(ABR_OBJS:.o=.d) $(OCA_OBJS:.o=.d))
 
 $(ROM_BUILD)/cflags: FORCE | $(ROM_BUILD)
 	@echo '$(CC) $(ROM_CFLAGS) $(SANITIZE) $(ROM_CPPFLAGS)' | cmp -s - $@ || echo '$(CC) $(ROM_CFLAGS) $(SANITIZE) $(ROM_CPPFLAGS)' > $@
