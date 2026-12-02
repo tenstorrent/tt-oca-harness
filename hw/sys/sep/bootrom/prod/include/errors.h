@@ -27,8 +27,15 @@
 #define STATUS_TYPE_DEBUG 0x80
 #define STATUS_TYPE_INFO_EXT 0x81
 
+// The type is shifted as an unsigned value in C, where 0x80 << 24 would overflow an int.
+// The assembler has no casts and evaluates the shift without overflow.
+#ifdef __ASSEMBLER__
 #define STATUS_ENCODE(type, value) \
-    (((type & 0xFF) << 24) | ((SEP_STATUS_ID & 0xFF) << 16) | ((value & 0xFFFF)))
+    ((((type)&0xFF) << 24) | ((SEP_STATUS_ID & 0xFF) << 16) | ((value)&0xFFFF))
+#else
+#define STATUS_ENCODE(type, value) \
+    (((uint32_t)((type)&0xFF) << 24) | ((SEP_STATUS_ID & 0xFF) << 16) | ((value)&0xFFFF))
+#endif
 
 #include "status_values.h"
 
