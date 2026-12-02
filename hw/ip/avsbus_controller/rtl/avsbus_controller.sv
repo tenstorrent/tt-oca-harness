@@ -70,9 +70,7 @@ module avsbus_controller #(
                                                             // place of the synchronized reset.
 
   output logic [16:0] cur_state_debug_o                     // FSM state debug bus.
-                                                            // One-hot protocol FSM state,
-                                                            // resynchronized from the AVS clock to
-                                                            // clk_reg_i.
+                                                            // One-hot protocol FSM state.
 );
 
   localparam int unsigned SlaveResyncCycles = 34;
@@ -165,16 +163,6 @@ module avsbus_controller #(
   logic R_avs_cmd_wr_en;
   logic R_avs_readback_rd_en;
 
-  //Register fields resync'd to/from other clock domains:
-  logic [0:0] R_avs_cfg_1_F_stop_avs_clock_on_idle_RS_avs_clk;
-  logic [7:0] R_avs_cfg_0_F_max_retries_RS_avs_clk;
-  logic [0:0] R_avs_normal_status_F_readback_fifo_full_AVSCLK;
-  logic [0:0] R_avs_normal_status_F_readback_fifo_full_AVSCLK_q;
-  logic [0:0] R_avs_interrupt_F_slave_unresponsive_int_AVSCLK;
-  logic [0:0] R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK;
-  logic [15:0] R_avs_normal_status_F_total_retries_AVSCLK;
-
-
   // AVS clock strobes:
   logic rise_strobe;
   logic fall_strobe;
@@ -193,10 +181,6 @@ module avsbus_controller #(
 
   // Readback fifo signals, AVS side:
   logic push_avs_readback_en;
-  logic push_avs_readback_en_q;
-  logic push_avs_readback_en_RS_apb_clk;
-  logic [$clog2(READBACK_FIFO_DEPTH):0] R_avs_fifos_status_F_readback_fifo_vacant_slots_AVSCLK;
-  logic [$clog2(READBACK_FIFO_DEPTH):0] R_avs_fifos_status_F_readback_fifo_occupied_slots_AVSCLK;
 
 
   // Readback fifo signals, APB side:
@@ -212,7 +196,6 @@ module avsbus_controller #(
   logic [5:0] slave_resync_counter;
   logic [15:0] clock_cycles_since_last_resync;
   logic slave_resync_pending;
-  logic slave_resync_pending_RS_avs_clk;
   logic [4:0] avs_subframe_bit_index;
   logic [31:0] avs_mdata_transmit_frame;
   logic [31:0] avs_mdata_prev_transmit_frame;
@@ -222,8 +205,6 @@ module avsbus_controller #(
   logic [7:0] avs_retry_countdown;
   logic [1:0] avs_sdata_interrupt_detect;
   logic avs_max_retries_attempted;
-  logic avs_max_retries_attempted_q;
-  logic avs_max_retries_attempted_RS_apb_clk;
   logic avs_retry_condition_detected;
 
   // AVS_Mdata (master subframe) field enums for waving, debug:
@@ -298,10 +279,9 @@ module avsbus_controller #(
     AVS_PROCESS_PREVIOUS_SDATA             = 17'b10000000000000000
   } state_e;
 
-  state_e cur_state, next_state, cur_state_RS_apb_clk;
-  logic [$bits(state_e)-1:0] cur_state_RS_apb_clk_logic;
+  state_e cur_state, next_state;
 
-  assign cur_state_debug_o = cur_state_RS_apb_clk_logic;
+  assign cur_state_debug_o = cur_state;
 
   /***********************************************************************/
   /*                                                                     */
@@ -386,11 +366,11 @@ module avsbus_controller #(
 
   /***********************************************************************/
   /*                                                                     */
-  /*                         SECTION: RESYNCS                            */
+  /*                         SECTION: RESET                              */
   /*                                                                     */
   /***********************************************************************/
 
-  // Reset synchronizers:
+  // Reset synchronizer:
   prim_sync_reset #(
     .WIDTH(ResetSyncStages)
   ) u_apb_clk_reset_sync (
@@ -399,155 +379,6 @@ module avsbus_controller #(
     .test_mode_i(test_en_i),
     .scan_rst_ni(scan_rst_ni),
     .sync_rst_no(reset_n_apb_clk_syncd)
-  );
-
-  // register re-synchronizers:
-  prim_sync3 u_idle_clk_reg_resync (
-    .clk_i(clk_reg_i),
-    .d_i (R_avs_cfg_1_F_stop_avs_clock_on_idle),
-    .q_o (R_avs_cfg_1_F_stop_avs_clock_on_idle_RS_avs_clk)
-  );
-
-  prim_sync3 u_slave_resync_pending_resync (
-    .clk_i(clk_reg_i),
-    .d_i (slave_resync_pending),
-    .q_o (slave_resync_pending_RS_avs_clk)
-  );
-
-  prim_sync3 u_readback_fifo_full_resync (
-    .clk_i(clk_reg_i),
-    .d_i (R_avs_normal_status_F_readback_fifo_full_AVSCLK_q),
-    .q_o (R_avs_normal_status_F_readback_fifo_full)
-  );
-
-  // flop before re-sync'ing:
-  `OCAH_FFLSRN(R_avs_normal_status_F_readback_fifo_full_AVSCLK_q,
-               R_avs_normal_status_F_readback_fifo_full_AVSCLK, rise_strobe, 1'b0, clk_reg_i,
-               reset_n_apb_clk_syncd)
-
-  prim_sync3 u_slave_unresponsive_resync (
-    .clk_i(clk_reg_i),
-    .d_i (R_avs_interrupt_F_slave_unresponsive_int_AVSCLK),
-    .q_o (R_avs_interrupt_F_slave_unresponsive_int)
-  );
-
-  prim_sync3 u_slave_interrupt_resync (
-    .clk_i(clk_reg_i),
-    .d_i (R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK),
-    .q_o (R_avs_interrupt_F_avs_slave_issued_interrupt)
-  );
-
-  prim_sync3 u_avs_readback_en_resync (
-    .clk_i(clk_reg_i),
-    .d_i (push_avs_readback_en_q),
-    .q_o (push_avs_readback_en_RS_apb_clk)
-  );
-
-  // flop before re-sync'ing:
-  `OCAH_FFLSRN(push_avs_readback_en_q, push_avs_readback_en, rise_strobe, 1'b0, clk_reg_i,
-               reset_n_apb_clk_syncd)
-
-  prim_sync3 u_max_retries_attempted_resync (
-    .clk_i(clk_reg_i),
-    .d_i (avs_max_retries_attempted_q),
-    .q_o (avs_max_retries_attempted_RS_apb_clk)
-  );
-  // flop before re-sync'ing:
-  `OCAH_FFLSRN(avs_max_retries_attempted_q, avs_max_retries_attempted, rise_strobe, 1'b0,
-               clk_reg_i, reset_n_apb_clk_syncd)
-
-  // vectored resyncs:
-  prim_sync_data_autohs #(
-    .WIDTH($size(cur_state)),
-    .DEPTH(3)
-  ) u_cur_state_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i(cur_state),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o(cur_state_RS_apb_clk_logic)
-  );
-  assign cur_state_RS_apb_clk = state_e'(cur_state_RS_apb_clk_logic);
-
-  prim_sync_data_autohs #(
-    .WIDTH($size(R_avs_fifos_status_F_readback_fifo_vacant_slots_AVSCLK)),
-    .DEPTH(3)
-  ) u_readback_vacant_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i(R_avs_fifos_status_F_readback_fifo_vacant_slots_AVSCLK),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o(R_avs_fifos_status_F_readback_fifo_vacant_slots)
-  );
-
-  prim_sync_data_autohs #(
-    .WIDTH($size(R_avs_fifos_status_F_readback_fifo_occupied_slots_AVSCLK)),
-    .DEPTH(3)
-  ) u_readback_occupied_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i(R_avs_fifos_status_F_readback_fifo_occupied_slots_AVSCLK),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o(R_avs_fifos_status_F_readback_fifo_occupied_slots)
-  );
-
-  prim_sync_data_autohs #(
-    .WIDTH($size(R_avs_normal_status_F_total_retries)),
-    .DEPTH(3)
-  ) u_total_retries_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i(R_avs_normal_status_F_total_retries_AVSCLK),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o(R_avs_normal_status_F_total_retries)
-  );
-
-  // Resync avs_clk-domain registers: AVS_SLAVE_STATUS, AVS_LATEST_SLAVE_SUBFRAME
-  // Share one autohs so they stay coherent with each other
-  logic [1:0]  R_avs_slave_status_F_avs_slave_ack_RS_apb_clk;
-  logic [4:0]  R_avs_slave_status_F_avs_slave_status_response_RS_apb_clk;
-  logic [31:0] R_avs_latest_slave_subframe_F_avs_slave_subframe_RS_apb_clk;
-
-  prim_sync_data_autohs #(
-    .WIDTH($size(R_avs_slave_status_F_avs_slave_ack) + $size(R_avs_slave_status_F_avs_slave_status_response)),
-    .DEPTH(3)
-  ) u_slave_status_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i({R_avs_slave_status_F_avs_slave_ack,
-               R_avs_slave_status_F_avs_slave_status_response}),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o({R_avs_slave_status_F_avs_slave_ack_RS_apb_clk,
-               R_avs_slave_status_F_avs_slave_status_response_RS_apb_clk})
-  );
-
-  prim_sync_data_autohs #(
-    .WIDTH($size(R_avs_latest_slave_subframe_F_avs_slave_subframe)),
-    .DEPTH(3)
-  ) u_latest_subframe_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i(R_avs_latest_slave_subframe_F_avs_slave_subframe),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o(R_avs_latest_slave_subframe_F_avs_slave_subframe_RS_apb_clk)
-  );
-
-  prim_sync_data_autohs #(
-    .WIDTH($size(R_avs_cfg_0_F_max_retries)),
-    .DEPTH(3)
-  ) u_max_retries_resync (
-    .clk_src_i(clk_reg_i),
-    .rst_src_ni(reset_n_apb_clk_syncd),
-    .data_i(R_avs_cfg_0_F_max_retries),
-    .clk_dst_i(clk_reg_i),
-    .rst_dst_ni(reset_n_apb_clk_syncd),
-    .data_o(R_avs_cfg_0_F_max_retries_RS_avs_clk)
   );
 
   /***********************************************************************/
@@ -584,14 +415,14 @@ module avsbus_controller #(
       end
       AVS_IDLE: begin
         if (fifos_ready_to_launch_frame_rb_en_b) begin
-          if (R_avs_cfg_1_F_stop_avs_clock_on_idle_RS_avs_clk) begin
+          if (R_avs_cfg_1_F_stop_avs_clock_on_idle) begin
             // Always do a resync after initially restarting the clock:
             next_state = AVS_SLAVE_RESYNC;
           end else begin
             next_state = AVS_SHIFT_1ST_SUBFRAME;
             data_for_crc_calc = {MasterSubframePreamble, avs_cmd_from_fifo[29:3], 3'b000};
           end
-        end else if (slave_resync_pending_RS_avs_clk) begin
+        end else if (slave_resync_pending) begin
           next_state = AVS_SLAVE_RESYNC;
         end else begin
           next_state = AVS_IDLE;
@@ -640,7 +471,7 @@ module avsbus_controller #(
         push_avs_readback_en = 1'b1;
         if (avs_retry_condition_detected) begin
           // retry condition => retry previous frame, but also still need to capture slave response from current frame:
-          if (R_avs_cfg_0_F_max_retries_RS_avs_clk > 0) begin
+          if (R_avs_cfg_0_F_max_retries > 0) begin
             next_state = AVS_RETRY_SHIFT_XMIT_AND_RECV_SUBFRAME;
             data_for_crc_calc = {avs_mdata_prev_transmit_frame[31:3], 3'b000};
             push_avs_readback_en = 1'b0;
@@ -674,7 +505,7 @@ module avsbus_controller #(
         push_avs_readback_en = 1'b1;
         if (avs_retry_condition_detected) begin
           // retry condition => retry previous frame:
-          if (R_avs_cfg_0_F_max_retries_RS_avs_clk > 0) begin
+          if (R_avs_cfg_0_F_max_retries > 0) begin
             next_state = AVS_RETRY_SHIFT_XMIT_SUBFRAME;
             data_for_crc_calc = {avs_mdata_prev_transmit_frame[31:3], 3'b000};
             push_avs_readback_en = 1'b0;
@@ -753,7 +584,7 @@ module avsbus_controller #(
       AVS_PROCESS_PREVIOUS_SDATA: begin
         data_for_crc_check   = avs_previous_sdata_capture;
         push_avs_readback_en = 1'b1;
-        if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries_RS_avs_clk > 0) begin
+        if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries > 0) begin
           // retry condition => retry previous frame:
           next_state = AVS_RETRY_SHIFT_XMIT_SUBFRAME;
           push_avs_readback_en = 1'b0;
@@ -785,7 +616,7 @@ module avsbus_controller #(
       pop_avs_cmd_en <= 1'b0;
       avs_mdata_transmit_frame <= '0;
       avs_mdata_prev_transmit_frame <= '0;
-      avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk;
+      avs_retry_countdown <= R_avs_cfg_0_F_max_retries;
       avs_previous_sdata_capture <= '0;
       avs_got_pending_sdata_from_after_retry_frame <= 1'b0;
       avs_clk_enable <= 1'b1;
@@ -797,7 +628,7 @@ module avsbus_controller #(
           slave_resync_counter <= '0;
           avs_mdata_o <= 1'b1;
           avs_subframe_bit_index <= 'd30;
-          avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk;
+          avs_retry_countdown <= R_avs_cfg_0_F_max_retries;
         end
         AVS_SLAVE_RESYNC: begin
           avs_clk_enable <= 1'b1;
@@ -808,13 +639,13 @@ module avsbus_controller #(
         AVS_IDLE: begin
           if (fifos_ready_to_launch_frame) begin
             avs_clk_enable <= 1'b1;
-            if (R_avs_cfg_1_F_stop_avs_clock_on_idle_RS_avs_clk) begin
+            if (R_avs_cfg_1_F_stop_avs_clock_on_idle) begin
               // Go to RESYNC state first after restarting clock:
               avs_mdata_o <= 1'b1;
               pop_avs_cmd_en <= 1'b0;
             end else begin
               // launch frame:
-              avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk;
+              avs_retry_countdown <= R_avs_cfg_0_F_max_retries;
               pop_avs_cmd_en <= 1'b1;
               avs_mdata_transmit_frame <= {
                 MasterSubframePreamble, avs_cmd_from_fifo[29:3], calculated_crc
@@ -822,12 +653,12 @@ module avsbus_controller #(
               avs_subframe_bit_index <= 'd30;
               avs_mdata_o <= 1'b0;
             end
-          end else if (slave_resync_pending_RS_avs_clk) begin
+          end else if (slave_resync_pending) begin
             avs_clk_enable <= 1'b1;
             avs_mdata_o <= 1'b1;
             pop_avs_cmd_en <= 1'b0;
           end else begin
-            if (R_avs_cfg_1_F_stop_avs_clock_on_idle_RS_avs_clk) begin
+            if (R_avs_cfg_1_F_stop_avs_clock_on_idle) begin
               avs_clk_enable <= 1'b0;
             end else begin
               avs_clk_enable <= 1'b1;
@@ -839,7 +670,7 @@ module avsbus_controller #(
         end
         AVS_LAUNCH_FRAME_POST_RESYNC: begin
           // launch frame:
-          avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk;
+          avs_retry_countdown <= R_avs_cfg_0_F_max_retries;
           pop_avs_cmd_en <= 1'b1;
           avs_mdata_transmit_frame <= {
             MasterSubframePreamble, avs_cmd_from_fifo[29:3], calculated_crc
@@ -875,10 +706,10 @@ module avsbus_controller #(
         AVS_END_MID_SUBFRAME: begin
           avs_mdata_prev_transmit_frame <= avs_mdata_transmit_frame;
           avs_subframe_bit_index <= 'd30;
-          if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries_RS_avs_clk > 0) begin
+          if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries > 0) begin
             // Slave retry condition: retry previous frame:
             pop_avs_cmd_en <= 1'b0;
-            avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk - 1;
+            avs_retry_countdown <= R_avs_cfg_0_F_max_retries - 1;
             avs_mdata_transmit_frame <= avs_mdata_prev_transmit_frame;
             avs_mdata_o <= avs_mdata_prev_transmit_frame[31];
           end else if (fifos_ready_to_launch_frame) begin
@@ -901,10 +732,10 @@ module avsbus_controller #(
         end
         AVS_END_LAST_SUBFRAME: begin
           avs_subframe_bit_index <= 'd30;
-          if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries_RS_avs_clk > 0) begin
+          if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries > 0) begin
             // Slave retry condition: retry previous frame:
             pop_avs_cmd_en <= 1'b0;
-            avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk - 1;
+            avs_retry_countdown <= R_avs_cfg_0_F_max_retries - 1;
             avs_mdata_transmit_frame <= avs_mdata_prev_transmit_frame;
             avs_mdata_o <= avs_mdata_prev_transmit_frame[31];
           end else if (fifos_ready_to_launch_frame) begin
@@ -956,7 +787,7 @@ module avsbus_controller #(
             pop_avs_cmd_en <= 1'b0;
           end else begin
             // Reset retry counter on completion of successful slave transfer:
-            avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk;
+            avs_retry_countdown <= R_avs_cfg_0_F_max_retries;
             // No more commands available to launch => go to IDLE:
             avs_mdata_o <= 1'b1;
             pop_avs_cmd_en <= 1'b0;
@@ -965,14 +796,14 @@ module avsbus_controller #(
         AVS_PROCESS_PREVIOUS_SDATA: begin
           avs_subframe_bit_index <= 'd30;
           avs_got_pending_sdata_from_after_retry_frame <= 1'b0;
-          if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries_RS_avs_clk > 0) begin
-            avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk - 1;
+          if (avs_retry_condition_detected && R_avs_cfg_0_F_max_retries > 0) begin
+            avs_retry_countdown <= R_avs_cfg_0_F_max_retries - 1;
             avs_mdata_o <= avs_mdata_prev_transmit_frame[31];
             avs_mdata_transmit_frame <= avs_mdata_prev_transmit_frame;
             pop_avs_cmd_en <= 1'b0;
           end else begin
             // Reset retry counter on completion of successful slave transfer:
-            avs_retry_countdown <= R_avs_cfg_0_F_max_retries_RS_avs_clk;
+            avs_retry_countdown <= R_avs_cfg_0_F_max_retries;
             // No more commands available to launch => go to IDLE:
             avs_mdata_o <= 1'b1;
             pop_avs_cmd_en <= 1'b0;
@@ -1008,7 +839,7 @@ module avsbus_controller #(
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
       clock_cycles_since_last_resync <= '0;
-    end else if (cur_state_RS_apb_clk == AVS_SLAVE_RESYNC) begin
+    end else if (cur_state == AVS_SLAVE_RESYNC) begin
       clock_cycles_since_last_resync <= '0;
     end else if (clock_cycles_since_last_resync < R_avs_cfg_0_F_resync_interval) begin
       clock_cycles_since_last_resync <= clock_cycles_since_last_resync + 1;
@@ -1019,7 +850,7 @@ module avsbus_controller #(
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
       slave_resync_pending <= 1'b0;
-    end else if (cur_state_RS_apb_clk == AVS_SLAVE_RESYNC) begin
+    end else if (cur_state == AVS_SLAVE_RESYNC) begin
       slave_resync_pending <= '0;
     end else if (clock_cycles_since_last_resync >= R_avs_cfg_0_F_resync_interval || R_avs_cfg_1_F_force_slave_resync_operation == 1) begin
       slave_resync_pending <= 1'b1;
@@ -1087,7 +918,7 @@ module avsbus_controller #(
 
   assign hwif_in.AVS_DEBUG_READBACK.AVS_SLAVE_SUBFRAME.next = R_avs_debug_readback_F_avs_slave_subframe;
 
-  assign hwif_in.AVS_LATEST_SLAVE_SUBFRAME.AVS_SLAVE_SUBFRAME.next = R_avs_latest_slave_subframe_F_avs_slave_subframe_RS_apb_clk;
+  assign hwif_in.AVS_LATEST_SLAVE_SUBFRAME.AVS_SLAVE_SUBFRAME.next = R_avs_latest_slave_subframe_F_avs_slave_subframe;
 
   assign hwif_in.AVS_INTERRUPT.MAX_RETRIES_ATTEMPTED_INT.next = R_avs_interrupt_F_max_retries_attempted_int;
   assign hwif_in.AVS_INTERRUPT.SLAVE_UNRESPONSIVE_INT.next = R_avs_interrupt_F_slave_unresponsive_int;
@@ -1096,21 +927,18 @@ module avsbus_controller #(
   assign hwif_in.AVS_NORMAL_STATUS.READBACK_FIFO_FULL.next = R_avs_normal_status_F_readback_fifo_full;
   assign hwif_in.AVS_NORMAL_STATUS.CMD_FIFO_FULL.next = R_avs_normal_status_F_cmd_fifo_full;
   assign hwif_in.AVS_NORMAL_STATUS.CMD_FIFO_EMPTY.next = R_avs_normal_status_F_cmd_fifo_empty;
-  // Decoded from the APB-domain resynchronized FSM state (u_cur_state_resync)
-  // rather than raw cur_state: these CSR fields are storageless passthrough
-  // reads, so the decode must not sample avs_clk-domain state directly.
   assign hwif_in.AVS_NORMAL_STATUS.AVS_MASTER_IS_RETRYING.next =
-      cur_state_RS_apb_clk inside {AVS_RETRY_SHIFT_XMIT_AND_RECV_SUBFRAME,
+      cur_state inside {AVS_RETRY_SHIFT_XMIT_AND_RECV_SUBFRAME,
                                    AVS_RETRY_END_XMIT_AND_RECV_SUBFRAME,
                                    AVS_RETRY_SHIFT_XMIT_SUBFRAME,
                                    AVS_RETRY_END_XMIT_SUBFRAME,
                                    AVS_RETRY_SHIFT_RECV_SUBFRAME,
                                    AVS_RETRY_END_RECV_SUBFRAME};
-  assign hwif_in.AVS_NORMAL_STATUS.AVS_BUS_IS_IDLE.next = (cur_state_RS_apb_clk == AVS_IDLE);
-  assign hwif_in.AVS_NORMAL_STATUS.AVS_SLAVE_IS_IN_RESYNC.next = (cur_state_RS_apb_clk == AVS_SLAVE_RESYNC);
+  assign hwif_in.AVS_NORMAL_STATUS.AVS_BUS_IS_IDLE.next = (cur_state == AVS_IDLE);
+  assign hwif_in.AVS_NORMAL_STATUS.AVS_SLAVE_IS_IN_RESYNC.next = (cur_state == AVS_SLAVE_RESYNC);
 
-  assign hwif_in.AVS_SLAVE_STATUS.AVS_SLAVE_ACK.next    = R_avs_slave_status_F_avs_slave_ack_RS_apb_clk;
-  assign hwif_in.AVS_SLAVE_STATUS.AVS_SLAVE_STATUS_RESPONSE.next    = R_avs_slave_status_F_avs_slave_status_response_RS_apb_clk;
+  assign hwif_in.AVS_SLAVE_STATUS.AVS_SLAVE_ACK.next    = R_avs_slave_status_F_avs_slave_ack;
+  assign hwif_in.AVS_SLAVE_STATUS.AVS_SLAVE_STATUS_RESPONSE.next    = R_avs_slave_status_F_avs_slave_status_response;
 
   assign hwif_in.AVS_FIFOS_STATUS.READBACK_FIFO_VACANT_SLOTS.next   = R_avs_fifos_status_F_readback_fifo_vacant_slots;
   assign hwif_in.AVS_FIFOS_STATUS.READBACK_FIFO_OCCUPIED_SLOTS.next = R_avs_fifos_status_F_readback_fifo_occupied_slots;
@@ -1206,7 +1034,7 @@ module avsbus_controller #(
     .wr_clk_i(clk_reg_i),
     .wr_en_i(push_avs_readback_en & rise_strobe),
     .wr_data_i(avs_sdata_capture),
-    .wr_full_o(R_avs_normal_status_F_readback_fifo_full_AVSCLK),
+    .wr_full_o(R_avs_normal_status_F_readback_fifo_full),
     .wr_empty_o(),
 
     .rst_rd_clk_syncd_ni(reset_n_apb_clk_syncd),
@@ -1214,8 +1042,8 @@ module avsbus_controller #(
     .rd_en_i(pop_apb_readback_en),
     .rd_data_o(avs_fifo_data),
     .rd_empty_o(apb_readback_buf_empty),
-    .vacant_slots_o(R_avs_fifos_status_F_readback_fifo_vacant_slots_AVSCLK),
-    .full_slots_o(R_avs_fifos_status_F_readback_fifo_occupied_slots_AVSCLK)
+    .vacant_slots_o(R_avs_fifos_status_F_readback_fifo_vacant_slots),
+    .full_slots_o(R_avs_fifos_status_F_readback_fifo_occupied_slots)
   );
 
   assign apb_readback_from_fifo = apb_readback_buf_empty ? 32'h0 : avs_fifo_data;
@@ -1246,24 +1074,24 @@ module avsbus_controller #(
 
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
-      R_avs_interrupt_F_slave_unresponsive_int_AVSCLK <= 1'b0;
+      R_avs_interrupt_F_slave_unresponsive_int <= 1'b0;
     end else if (rise_strobe && (cur_state == AVS_END_MID_SUBFRAME ||
                 cur_state == AVS_END_LAST_SUBFRAME ||
                 cur_state == AVS_RETRY_END_XMIT_AND_RECV_SUBFRAME ||
                 cur_state == AVS_RETRY_END_RECV_SUBFRAME ) && avs_sdata_capture[SdataValidFrameBit]
                 ) begin
-      R_avs_interrupt_F_slave_unresponsive_int_AVSCLK <= 1'b1;
+      R_avs_interrupt_F_slave_unresponsive_int <= 1'b1;
     end else if (R_avs_interrupt_clear_F_clear_slave_unresponsive_int) begin
-      R_avs_interrupt_F_slave_unresponsive_int_AVSCLK <= 1'b0;
+      R_avs_interrupt_F_slave_unresponsive_int <= 1'b0;
     end
   end
 
   // Detect slave interrupt:
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
-      R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK <= 1'b0;
+      R_avs_interrupt_F_avs_slave_issued_interrupt <= 1'b0;
       // These are states where the slave device has the opportunity to signal an interrupt:
-    end else if (rise_strobe && (
+    end else if (rise_strobe && ((
                     (cur_state == AVS_END_1ST_SUBFRAME ||
                      cur_state == AVS_RETRY_END_XMIT_SUBFRAME) &&
                      avs_sdata_capture[31:30] == 2'b00
@@ -1271,20 +1099,20 @@ module avsbus_controller #(
                     (cur_state == AVS_IDLE ||
                      cur_state == AVS_SLAVE_RESYNC ||
                      cur_state == AVS_LAUNCH_FRAME_POST_RESYNC) && avs_sdata_interrupt_detect == 2'b00
-               ))
+               )))
    begin
-      R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK <= 1'b1;
+      R_avs_interrupt_F_avs_slave_issued_interrupt <= 1'b1;
     end else if (R_avs_interrupt_clear_F_clear_avs_slave_issued_interrupt) begin
-      R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK <= 1'b0;
+      R_avs_interrupt_F_avs_slave_issued_interrupt <= 1'b0;
     end
   end
 
 
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
-      R_avs_normal_status_F_total_retries_AVSCLK <= '0;
+      R_avs_normal_status_F_total_retries <= '0;
     end else if (rise_strobe && cur_state == AVS_RETRY_END_RECV_SUBFRAME) begin
-      R_avs_normal_status_F_total_retries_AVSCLK <= R_avs_normal_status_F_total_retries_AVSCLK + 1;
+      R_avs_normal_status_F_total_retries <= R_avs_normal_status_F_total_retries + 1;
     end
   end
 
@@ -1292,7 +1120,7 @@ module avsbus_controller #(
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
       R_avs_interrupt_F_max_retries_attempted_int <= 1'b0;
-    end else if (avs_max_retries_attempted_RS_apb_clk) begin
+    end else if (avs_max_retries_attempted & rise_strobe) begin
       R_avs_interrupt_F_max_retries_attempted_int <= 1'b1;
     end else if (R_avs_interrupt_clear_F_clear_max_retries_attempted_int) begin
       R_avs_interrupt_F_max_retries_attempted_int <= 1'b0;
@@ -1303,7 +1131,7 @@ module avsbus_controller #(
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
       R_avs_interrupt_F_readback_overflow_int <= 1'b0;
-    end else if (push_avs_readback_en_RS_apb_clk & R_avs_normal_status_F_readback_fifo_full) begin
+    end else if (push_avs_readback_en & rise_strobe & R_avs_normal_status_F_readback_fifo_full) begin
       R_avs_interrupt_F_readback_overflow_int <= 1'b1;
     end else if (R_avs_interrupt_clear_F_clear_readback_overflow_int) begin
       R_avs_interrupt_F_readback_overflow_int <= 1'b0;
@@ -1370,7 +1198,7 @@ module avsbus_controller #(
                 cur_state == AVS_SLAVE_RESYNC ||
                 cur_state == AVS_LAUNCH_FRAME_POST_RESYNC)) begin
       avs_sdata_interrupt_detect <= {avs_sdata_interrupt_detect[0], avs_sdata_i};
-    end else if (fall_strobe && R_avs_interrupt_F_avs_slave_issued_interrupt_AVSCLK) begin
+    end else if (fall_strobe && R_avs_interrupt_F_avs_slave_issued_interrupt) begin
       // Reset once an interrupt has been detected:
       avs_sdata_interrupt_detect <= 2'b11;
     end
@@ -1400,21 +1228,21 @@ module avsbus_controller #(
 
 
   // AVS intermediate signals:
-  assign fifos_ready_to_launch_frame = ~R_avs_normal_status_F_readback_fifo_full_AVSCLK &
+  assign fifos_ready_to_launch_frame = ~R_avs_normal_status_F_readback_fifo_full &
                                      ~avs_cmd_buf_empty &
-                                     ~(push_avs_readback_en & R_avs_fifos_status_F_readback_fifo_vacant_slots_AVSCLK  < 2) &
-                                     ~slave_resync_pending_RS_avs_clk;
+                                     ~(push_avs_readback_en & R_avs_fifos_status_F_readback_fifo_vacant_slots  < 2) &
+                                     ~slave_resync_pending;
 
   // push_avs_readback_en == 1
-  assign fifos_ready_to_launch_frame_rb_en   = ~R_avs_normal_status_F_readback_fifo_full_AVSCLK &
+  assign fifos_ready_to_launch_frame_rb_en   = ~R_avs_normal_status_F_readback_fifo_full &
                                                ~avs_cmd_buf_empty &
-                                               ~(R_avs_fifos_status_F_readback_fifo_vacant_slots_AVSCLK < 2) &
-                                               ~slave_resync_pending_RS_avs_clk;
+                                               ~(R_avs_fifos_status_F_readback_fifo_vacant_slots < 2) &
+                                               ~slave_resync_pending;
 
   // push_avs_readback_en == 0
-  assign fifos_ready_to_launch_frame_rb_en_b = ~R_avs_normal_status_F_readback_fifo_full_AVSCLK &
+  assign fifos_ready_to_launch_frame_rb_en_b = ~R_avs_normal_status_F_readback_fifo_full &
                                                ~avs_cmd_buf_empty &
-                                               ~slave_resync_pending_RS_avs_clk;
+                                               ~slave_resync_pending;
 
   assign R_avs_normal_status_F_readback_has_data = ~apb_readback_buf_empty;
   assign R_avs_debug_readback_F_avs_slave_subframe = apb_readback_buf_empty ? 32'hFFFFFFFF : apb_readback_from_fifo ;
