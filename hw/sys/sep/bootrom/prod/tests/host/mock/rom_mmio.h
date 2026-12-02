@@ -2,11 +2,12 @@
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
 // Host stand-in for the ROM's rom_mmio.h: every access goes to the fake register
-// file of the test binary (fake_abr.c or fake_sep_dma.c), which records it.
-// Narrow and wide accesses are recorded as violations, since the registers the
-// drivers touch take 32-bit accesses only. It shares include/rom_mmio.h's
-// include guard, and a test build force-includes it, so it defines the accessors
-// whichever header a source includes.
+// file of the test binary, which records it: fake_mmio.c, which routes each
+// 32-bit access to the fake that owns the address, or fake_sep_dma.c. Narrow and
+// wide accesses are recorded as violations, since the registers the drivers touch
+// take 32-bit accesses only. It shares include/rom_mmio.h's include guard, and a
+// test build force-includes it, so it defines the accessors whichever header a
+// source includes.
 
 #ifndef ROM_MMIO_H
 #define ROM_MMIO_H

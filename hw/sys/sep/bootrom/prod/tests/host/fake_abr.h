@@ -87,4 +87,9 @@ extern fake_abr_t g_fake;
 
 void fake_abr_reset(void);
 
+// The register file, reached through the MMIO router in fake_mmio.c. An address
+// outside the Adams Bridge aperture counts in out_of_window_accesses.
+uint32_t fake_abr_read32(uint32_t addr);
+void fake_abr_write32(uint32_t addr, uint32_t value);
+
 #endif // FAKE_ABR_H
