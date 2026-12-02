@@ -10,10 +10,10 @@ running on the KM CPU can present a transaction to them.
 
 Contract (hw/sys/sep/doc/crypto.adoc:94-95, hw/sys/sep/doc/reset_controller.adoc):
 
-  * :139-140 new transactions on an isolated path complete with SLVERR;
-  * :143 a domain's reset asserts once all of its paths report isolated;
-  * :144 the release reopens the paths;
-  * :154 the Key Manager domain isolates all five key paths and the eFuse path.
+  * :143-144 new transactions on an isolated path complete with SLVERR;
+  * :147 a domain's reset asserts once all of its paths report isolated;
+  * :148 the release reopens the paths;
+  * :158 the Key Manager domain isolates all five key paths and the eFuse path.
 
 The ROM is a store server: per inbound mailbox word it stores 0 to the KM bus
 address in the word and publishes the IRQ_STATUS AXI error bits read before
