@@ -36,7 +36,7 @@ Three registers need more than that, and say so at the call site:
   RTL holds a run-time assertion to it. All ones makes the two equal and all
   zeros makes `CREDIT_VAL` zero, so both would break the constraint. The
   register therefore takes two constrained cycles instead, whose four patterns
-  between them drive every bit of all three fields to 0 and to 1 while keeping
+  between them drive every bit of all four fields to 0 and to 1 while keeping
   `CREDIT_VAL` above `PULSE_WIDTH` in every word written, including the
   rounding the RDL gives a `PULSE_WIDTH` of 0 ("a value of 0 will be rounded up
   to 1"). Both constrained fields sit in the same half of the word, so the
@@ -127,8 +127,8 @@ def _efuse_mask(names: tuple[str, ...]) -> int:
 _TIMER_CTRL = "smc_system_timer_octs/CTRL"
 _TIMER_CTRL_LEGS: tuple[tuple[dict[str, int], dict[str, int]], ...] = (
     (
-        {"CREDIT_VAL": 0xFF, "PULSE_WIDTH": 0xFE, "STEP": 0xFF},
-        {"CREDIT_VAL": 0x02, "PULSE_WIDTH": 0x00, "STEP": 0x00},
+        {"CREDIT_VAL": 0xFF, "PULSE_WIDTH": 0xFE, "STEP": 0xFF, "LOAD_GUARD": 0xFF},
+        {"CREDIT_VAL": 0x02, "PULSE_WIDTH": 0x00, "STEP": 0x00, "LOAD_GUARD": 0x00},
     ),
     (
         {"CREDIT_VAL": 0xFD, "PULSE_WIDTH": 0x01, "STEP": 0x00},

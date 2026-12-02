@@ -13,14 +13,14 @@
 // timer_cnt_step_i each cycle until the steps since the last pulse reach reg_credit_val_i.
 // On each credit pulse it jumps to the expected count, which grows by reg_credit_val_i per
 // pulse. After a load it ignores sync pulses until reset or reg_resync_i, and it ignores
-// credit pulses until the sync pulse it loaded on falls. Inbound pulses are synchronized
-// into clk_i and edge detected.
+// credit pulses for reg_load_guard_i cycles. Inbound pulses are synchronized into clk_i and
+// edge detected.
 // Once started, the timer runs until reset.
 // Register ports are bus-agnostic.
 // credit_expired_o counts clk_i cycles a secondary spends without credits and clears on an
 // accepted credit or sync pulse or on credit_expired_clr_i.
-// timer_cnt_step_i, reg_resync_i, reg_synced_o and credit_expired_* apply in secondary mode
-// only; reg_preset_commit_i applies in primary mode only.
+// timer_cnt_step_i, reg_resync_i, reg_load_guard_i, reg_synced_o and credit_expired_* apply
+// in secondary mode only; reg_preset_commit_i applies in primary mode only.
 
 `include "ocah_registers.svh"
 
@@ -53,6 +53,9 @@ module system_timer_octs_core
                                                             // to pulse timer_sync_load_o.
     input  logic [7:0]            reg_pulse_width_i,        // Sync/credit pulse width in clk_i
                                                             // cycles; zero acts as one.
+    input  logic [7:0]            reg_load_guard_i,         // clk_i cycles after a secondary loads
+                                                            // on a sync pulse in which it drops
+                                                            // credit pulses.
 
     output logic                  reg_mode_o,               // Reports mode: 0 for primary, 1 for
                                                             // secondary.
@@ -115,12 +118,11 @@ module system_timer_octs_core
     logic                      timer_sync_load_sync_posedge_raw;
     logic                      timer_cnt_credit_sync_posedge_raw;
     logic                      timer_sync_load_sync_posedge;
-    logic                      timer_sync_load_sync_negedge;
     logic                      timer_cnt_credit_sync_posedge;
 
     // Inbound pulse qualification (SECONDARY only)
     logic                      in_sync_q;
-    logic                      load_guard_q;
+    logic [7:0]                load_guard_cnt_q, load_guard_cnt_d;
     logic                      sync_load_accept;
     logic                      credit_accept;
 
@@ -165,7 +167,7 @@ module system_timer_octs_core
         .d_i                (timer_sync_load_flopped),
         .q_sync_o           (),
         .q_posedge_pulse_o  (timer_sync_load_sync_posedge_raw),
-        .q_negedge_pulse_o  (timer_sync_load_sync_negedge)
+        .q_negedge_pulse_o  ()
     );
 
     prim_edge_detector u_credit_cnt_detector (
@@ -186,15 +188,25 @@ module system_timer_octs_core
     `OCAH_FF(in_sync_q, ~is_primary_i & ((in_sync_q & ~reg_resync_i) | sync_load_accept), 1'b0,
              clk_i, rst_ni)
 
-    // A sync pulse on a credit boundary arrives with a credit pulse, and the two synchronizers
-    // can separate them by a cycle. That credit is for secondaries already in sync. A secondary
-    // that takes the load already holds the count the primary just reached, so it drops credit
-    // pulses from the load until the sync pulse falls.
-    `OCAH_FF(load_guard_q,
-             ~is_primary_i & ~timer_sync_load_sync_negedge & (load_guard_q | sync_load_accept),
-             1'b0, clk_i, rst_ni)
+    // A primary raises a credit pulse together with a sync pulse on a credit boundary. Nothing
+    // requires the two to reach a secondary in the same cycle, and the synchronizers can move
+    // either edge by a cycle. A secondary that takes the load drops credit edges in the load
+    // cycle and for the next reg_load_guard_i cycles. Software sizes that window so the credit
+    // pulse falls clearly inside or outside it.
+    always_comb begin
+        load_guard_cnt_d = load_guard_cnt_q;
 
-    assign credit_accept = timer_cnt_credit_sync_posedge & ~sync_load_accept & ~load_guard_q;
+        if (sync_load_accept) begin
+            load_guard_cnt_d = reg_load_guard_i;
+        end else if (load_guard_cnt_q != 8'h0) begin
+            load_guard_cnt_d = load_guard_cnt_q - 8'h1;
+        end
+    end
+
+    `OCAH_FF(load_guard_cnt_q, load_guard_cnt_d, 8'h0, clk_i, rst_ni)
+
+    assign credit_accept = timer_cnt_credit_sync_posedge & ~sync_load_accept &
+                           (load_guard_cnt_q == 8'h0);
 
     ///////////////////////////
     // Carry-Select Adders   //

@@ -32,10 +32,10 @@
 <h3 id="CTRL">CTRL</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>31:24</td><td>LOAD_GUARD</td><td>RW</td><td>0x5</td><td>In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.<br>A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.<br>WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer&#x27;s clock cycles when its clock differs from the primary&#x27;s.<br>In PRIMARY mode, this field has no effect.</td></tr>
 <tr><td>23:16</td><td>STEP</td><td>RW</td><td>0x1</td><td>Step amount for secondary timer</td></tr>
 <tr><td>15:8</td><td>PULSE_WIDTH</td><td>RW</td><td>0x2</td><td>Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL</td></tr>
-<tr><td>7:0</td><td>CREDIT_VAL</td><td>RW</td><td>0xA</td><td>Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.<br>Program the same value on every timer. To synchronize a secondary to a running primary, use a preset equal to the primary&#x27;s START preset plus a multiple of this value.<br>WARNING: This value must be greater than PULSE_WIDTH</td></tr>
+<tr><td>7:0</td><td>CREDIT_VAL</td><td>RW</td><td>0xA</td><td>Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.<br>Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.<br>WARNING: This value must be greater than PULSE_WIDTH</td></tr>
 </table>
 <h3 id="STATUS">STATUS</h3>
 <table>

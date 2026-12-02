@@ -16828,11 +16828,12 @@ class SYSTEM_TIMER_OCTS_TIMER_START_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0001020A
+SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0501020A
 SYSTEM_TIMER_OCTS_CTRL_REG_FIELD_ACCESS = (
     ('CREDIT_VAL', 'rw', '', '', False),
     ('PULSE_WIDTH', 'rw', '', '', False),
     ('STEP', 'rw', '', '', False),
+    ('LOAD_GUARD', 'rw', '', '', False),
 )
 
 SYSTEM_TIMER_OCTS_CTRL_REG_WIDTH = 32
@@ -16840,6 +16841,7 @@ SYSTEM_TIMER_OCTS_CTRL_REG_FIELDS = (
     ('CREDIT_VAL', 0, 7, 'rw', 'r', '', '', False, False, 10),
     ('PULSE_WIDTH', 8, 15, 'rw', 'r', '', '', False, False, 2),
     ('STEP', 16, 23, 'rw', 'r', '', '', False, False, 1),
+    ('LOAD_GUARD', 24, 31, 'rw', 'r', '', '', False, False, 5),
 )
 
 class SYSTEM_TIMER_OCTS_CTRL_reg_t(Structure):
@@ -16847,9 +16849,10 @@ class SYSTEM_TIMER_OCTS_CTRL_reg_t(Structure):
         ('credit_val', c_uint32, 8),
         ('pulse_width', c_uint32, 8),
         ('step', c_uint32, 8),
+        ('load_guard', c_uint32, 8),
     ]
 
-SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0001020A
+SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0501020A
 
 class SYSTEM_TIMER_OCTS_CTRL_reg_u(Union):
     _fields_ = [

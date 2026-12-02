@@ -331,6 +331,10 @@ module system_timer_octs_reg (
                 logic [7:0] next;
                 logic load_next;
             } STEP;
+            struct {
+                logic [7:0] next;
+                logic load_next;
+            } LOAD_GUARD;
         } CTRL;
         struct {
             struct {
@@ -372,6 +376,9 @@ module system_timer_octs_reg (
             struct {
                 logic [7:0] value;
             } STEP;
+            struct {
+                logic [7:0] value;
+            } LOAD_GUARD;
         } CTRL;
         struct {
             struct {
@@ -512,6 +519,29 @@ module system_timer_octs_reg (
         end
     end
     assign hwif_out.CTRL.STEP.value = field_storage.CTRL.STEP.value;
+    // Field: system_timer_octs.CTRL.LOAD_GUARD
+    always_comb begin
+        automatic logic [7:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.CTRL.LOAD_GUARD.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.CTRL && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.CTRL.LOAD_GUARD.value & ~decoded_wr_biten[31:24]) | (decoded_wr_data[31:24] & decoded_wr_biten[31:24]);
+            load_next_c = '1;
+        end
+        field_combo.CTRL.LOAD_GUARD.next = next_c;
+        field_combo.CTRL.LOAD_GUARD.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.CTRL.LOAD_GUARD.value <= 8'h5;
+        end else begin
+            if(field_combo.CTRL.LOAD_GUARD.load_next) begin
+                field_storage.CTRL.LOAD_GUARD.value <= field_combo.CTRL.LOAD_GUARD.next;
+            end
+        end
+    end
+    assign hwif_out.CTRL.LOAD_GUARD.value = field_storage.CTRL.LOAD_GUARD.value;
     // Field: system_timer_octs.TIMER_PRESET_LO.PRESET_LO
     always_comb begin
         automatic logic [31:0] next_c;
@@ -642,6 +672,7 @@ module system_timer_octs_reg (
             readback_data_var[7:0] = field_storage.CTRL.CREDIT_VAL.value;
             readback_data_var[15:8] = field_storage.CTRL.PULSE_WIDTH.value;
             readback_data_var[23:16] = field_storage.CTRL.STEP.value;
+            readback_data_var[31:24] = field_storage.CTRL.LOAD_GUARD.value;
         end
         if(rd_mux_addr == 6'h8) begin
             readback_data_var[0] = hwif_in.STATUS.MODE.next;

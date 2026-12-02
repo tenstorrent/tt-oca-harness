@@ -101,6 +101,7 @@ module system_timer_octs
   logic [31:0] count_lo;
   logic [31:0] count_hi;
   logic [7:0]  pulse_width;
+  logic [7:0]  load_guard;
   logic [31:0] credit_expired;
   logic        rst_credit_expired;
 
@@ -123,6 +124,7 @@ module system_timer_octs
     .reg_preset_hi_i      (preset_hi),
     .reg_preset_commit_i  (preset_commit),
     .reg_pulse_width_i    (pulse_width),
+    .reg_load_guard_i     (load_guard),
 
     .reg_mode_o           (mode),
     .reg_running_o        (running),
@@ -185,6 +187,7 @@ module system_timer_octs
   assign credit_val           = hwif_out.CTRL.CREDIT_VAL.value;
   assign pulse_width          = hwif_out.CTRL.PULSE_WIDTH.value;
   assign step                 = hwif_out.CTRL.STEP.value;
+  assign load_guard           = hwif_out.CTRL.LOAD_GUARD.value;
   assign preset_lo            = hwif_out.TIMER_PRESET_LO.PRESET_LO.value;
   assign preset_hi            = hwif_out.TIMER_PRESET_HI.PRESET_HI.value;
   assign timer_gpio_enable_o  = hwif_out.TIMER_GPIO_ENABLE.GPIO_ENABLE.value;

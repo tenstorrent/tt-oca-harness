@@ -28,7 +28,7 @@ endif::backend-html5[]
 |===
 |Register |Offset |Reset |Meaning
 |`TIMER_START` |`0x00` |0 |START and RESYNC are single-cycle commands.
-|`CTRL` |`0x04` |`0x0001020A` |STEP=1, PULSE_WIDTH=2, CREDIT_VAL=10.
+|`CTRL` |`0x04` |`0x0501020A` |LOAD_GUARD=5, STEP=1, PULSE_WIDTH=2, CREDIT_VAL=10.
 |`STATUS` |`0x08` |0 |MODE subsequently reflects the role input; RUNNING reflects enable and nonzero count; SYNCED reports that a secondary has loaded its preset.
 |`TIMER_PRESET_LO/HI` |`0x0C/0x10` |0 |Two independently writable preset halves. A write to the high half also sets the count at which a running primary generates a load pulse.
 |`TIMER_COUNT_LO/HI` |`0x14/0x18` |0 |Live count halves, with no snapshot latch; the

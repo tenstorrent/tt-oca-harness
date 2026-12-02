@@ -87,9 +87,14 @@ package system_timer_octs_reg_pkg;
     } system_timer_octs__CTRL__STEP__out_t;
 
     typedef struct {
+        logic [7:0] value;
+    } system_timer_octs__CTRL__LOAD_GUARD__out_t;
+
+    typedef struct {
         system_timer_octs__CTRL__CREDIT_VAL__out_t CREDIT_VAL;
         system_timer_octs__CTRL__PULSE_WIDTH__out_t PULSE_WIDTH;
         system_timer_octs__CTRL__STEP__out_t STEP;
+        system_timer_octs__CTRL__LOAD_GUARD__out_t LOAD_GUARD;
     } system_timer_octs__CTRL__out_t;
 
     typedef struct {

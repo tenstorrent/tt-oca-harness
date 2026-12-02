@@ -45,6 +45,8 @@ PORTS = (PRIMARY, SECONDARY)
 CREDIT_VAL = 10
 PULSE_WIDTH = 2
 STEP = 1
+# Half the credit interval when both clocks run at the same rate.
+LOAD_GUARD = 5
 PRESET_PRIMARY = 0x64
 PRESET_SECONDARY = 0x6A
 
@@ -70,12 +72,16 @@ def reg_mask(reg_t) -> int:
 
 
 def ctrl_word(
-    credit_val: int = CREDIT_VAL, pulse_width: int = PULSE_WIDTH, step: int = STEP
+    credit_val: int = CREDIT_VAL,
+    pulse_width: int = PULSE_WIDTH,
+    step: int = STEP,
+    load_guard: int = LOAD_GUARD,
 ) -> int:
     ctrl = REG.SYSTEM_TIMER_OCTS_CTRL_reg_u()
     ctrl.f.credit_val = credit_val
     ctrl.f.pulse_width = pulse_width
     ctrl.f.step = step
+    ctrl.f.load_guard = load_guard
     return ctrl.val
 
 
@@ -181,17 +187,21 @@ class SystemTimerOctsTb:
         credit_val: int = CREDIT_VAL,
         pulse_width: int = PULSE_WIDTH,
         step: int = STEP,
+        load_guard: int = LOAD_GUARD,
     ) -> None:
         await self.write(port, REG.TIMER_PRESET_LO_REG_ADDR, preset & 0xFFFF_FFFF)
         await self.write(port, REG.TIMER_PRESET_HI_REG_ADDR, preset >> 32)
-        await self.write(port, REG.CTRL_REG_ADDR, ctrl_word(credit_val, pulse_width, step))
+        await self.write(
+            port, REG.CTRL_REG_ADDR, ctrl_word(credit_val, pulse_width, step, load_guard)
+        )
         self.log.info(
-            "%s: preset 0x%x, credit %d, pulse width %d, step %d",
+            "%s: preset 0x%x, credit %d, pulse width %d, step %d, load guard %d",
             port,
             preset,
             credit_val,
             pulse_width,
             step,
+            load_guard,
         )
 
     async def start_primary(self) -> None:
@@ -247,6 +257,7 @@ class SystemTimerOctsTb:
 __all__ = [
     "CREDIT_VAL",
     "DEFAULT_CLK_PERIOD_NS",
+    "LOAD_GUARD",
     "PORTS",
     "PRESET_PRIMARY",
     "PRESET_SECONDARY",

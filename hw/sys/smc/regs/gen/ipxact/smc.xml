@@ -8388,7 +8388,7 @@ In PRIMARY mode, the write has no effect.</ipxact:description>
           <ipxact:field>
             <ipxact:name>CREDIT_VAL</ipxact:name>
             <ipxact:description>Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
-Program the same value on every timer. To synchronize a secondary to a running primary, use a preset equal to the primary's START preset plus a multiple of this value.
+Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
 WARNING: This value must be greater than PULSE_WIDTH</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
@@ -8418,6 +8418,21 @@ WARNING: This value must be greater than PULSE_WIDTH</ipxact:description>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h1</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>8</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>LOAD_GUARD</ipxact:name>
+            <ipxact:description>In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
+A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
+WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+In PRIMARY mode, this field has no effect.</ipxact:description>
+            <ipxact:bitOffset>24</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h5</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>8</ipxact:bitWidth>

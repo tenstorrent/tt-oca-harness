@@ -15,15 +15,15 @@ The enable flop is sticky: an OR gate holds it set once a PRIMARY-mode
 
 In SECONDARY mode, the sync and credit tracking block first decides which inbound pulses
 the timer acts on. Its `SYNCED` flop, which `STATUS.SYNCED` reads, drops sync-load pulses
-once the timer has loaded. Its load guard drops credit pulses from a load until the
-sync-load input falls. A dropped pulse changes nothing. A sync-load pulse loads the
-preset, a credit pulse moves the count to the expected count plus CREDIT_VAL, and between
-pulses the count advances by `CTRL.STEP`, which drives the core's `timer_cnt_step_i`,
-while credits are left. The block also holds the `cur_credits` accumulator, which adds
-STEP each cycle while it is below CREDIT_VAL (`credits_left`); the expected count, which
-`u_adder_expected_credit` advances by CREDIT_VAL on each credit pulse; and the
-`credit_expired_o` counter of cycles spent without credits. Both pulses reset
-`cur_credits` and `credit_expired_o`.
+once the timer has loaded. Its load guard drops credit pulses in the cycle of a load and
+for the `CTRL.LOAD_GUARD` cycles after it. A dropped pulse changes nothing. A sync-load
+pulse loads the preset, a credit pulse moves the count to the expected count plus
+CREDIT_VAL, and between pulses the count advances by `CTRL.STEP`, which drives the core's
+`timer_cnt_step_i`, while credits are left. The block also holds the `cur_credits`
+accumulator, which adds STEP each cycle while it is below CREDIT_VAL (`credits_left`); the
+expected count, which `u_adder_expected_credit` advances by CREDIT_VAL on each credit
+pulse; and the `credit_expired_o` counter of cycles spent without credits. Both pulses
+reset `cur_credits` and `credit_expired_o`.
 
 In PRIMARY mode, the count advances by one. The credit counter triggers the credit pulse
 generator, and `TIMER_START.START` or the count reaching the preset triggers the sync-load
@@ -60,19 +60,19 @@ cycle. It ignores synchronization inputs and generates load and credit
 pulses for the secondaries.
 
 The primary generates a load pulse on START, and again whenever its running
-count reaches the preset. The pulse rises in the cycle the count equals the
-preset; the count is not reloaded and the credit interval is not restarted.
-The comparison uses the full preset once `TIMER_PRESET_HI` is written, so the
-primary never matches a half-written preset. `TIMER_PRESET_LO` must be
-written first. A preset that the count has already passed generates no
-pulse.
+count reaches the preset. On a match, the pulse rises in the cycle the count
+equals the preset; the count is not reloaded and the credit interval does not
+restart. A preset that the count has already passed generates no pulse.
+The primary compares against a new preset from the `TIMER_PRESET_HI` write,
+so software writes `TIMER_PRESET_LO` first and the primary never matches a
+half-written preset.
 
 A secondary loads its own preset on a rising edge of `timer_sync_load_i`,
 and the load sets `STATUS.SYNCED`. While `STATUS.SYNCED` is set, the
 secondary ignores load edges. Reset and a write of 1 to
 `TIMER_START.RESYNC` clear it. After RESYNC, the timer keeps counting and
-following credit edges until the next load edge. An edge the secondary
-ignores changes nothing in the timer.
+following credit edges until the next load edge. An ignored edge changes
+nothing in the timer.
 
 On each credit edge, a secondary advances its expected count by
 `CTRL.CREDIT_VAL` and replaces its actual count with that expected value.
@@ -99,33 +99,124 @@ cross it. A lost credit pulse also leaves the expected count behind the
 primary; receiving a later credit does not recover the missing interval.
 To recover, synchronize the secondary again as <<octs-resync>> describes.
 
+[[octs-secondary-preset]]
+=== Secondary Preset
+
+A secondary receives the primary's load and credit pulses after a delay,
+because of the wire between the two timers and the synchronizer on each
+input. Delay D is the number of primary clock cycles from the primary raising
+a credit pulse to the secondary updating its count on it.
+
+Software accounts for D when it writes a secondary's preset before a START or
+a load. If the primary's preset is M, a secondary preset of M + D makes the
+two counts equal.
+
+D is the delay of the credit pulse, not of the load pulse. Each credit pulse
+a secondary accepts replaces its count, so the delay of the load pulse
+affects the count only until the first accepted credit pulse.
+
 [[octs-resync]]
 === Synchronizing to a Running Primary
 
 A secondary with `STATUS.SYNCED` clear, after reset or RESYNC, can join a
-primary that is already running. Software writes the same future count into
-the preset of both timers. When the primary's count reaches it, the primary
-generates a load pulse and the secondary loads that count. The primary keeps
-counting undisturbed, and secondaries with `STATUS.SYNCED` set ignore the
-pulse.
+primary that is already running. Software writes a future count M to the
+primary's preset, and writes the secondary's preset as <<octs-load-guard>>
+describes. When the primary's count reaches M, the primary generates a load
+pulse and the secondary loads its own preset. The primary keeps counting
+undisturbed, and secondaries with `STATUS.SYNCED` set ignore the pulse.
 
-The preset must lie on a credit boundary, a count at which the primary
-raises a credit pulse. Only START restarts the credit interval, so the
-boundaries are the START preset plus a multiple of `CREDIT_VAL`. On a
-boundary, the load and credit pulses rise in the same cycle, and the
-secondary starts its first credit interval in step with the primary. Off a
-boundary, the first credit pulse after the load comes early, and the
-secondary stays ahead of the primary by the distance from the preceding
-boundary to the preset.
+The primary raises a credit pulse every `CREDIT_VAL` cycles, counted from
+START, and a preset match does not restart this interval. Software sets M to
+a count at which the primary raises a credit pulse, so that the load pulse
+rises together with a credit pulse. For example, with a START preset of 0
+and a `CREDIT_VAL` of 100, the primary raises credit pulses at counts 100,
+200, 300 and so on, so M can be 1000 but not 1040.
 
-The credit pulse that rises with the load is for the secondaries that are
-already synchronized. A secondary that takes the load already holds the count
-the primary just reached, so it ignores credit edges from the load edge until
-`timer_sync_load_i` falls. This requires the two pulses to reach the
-secondary less than one pulse width apart.
+With a D of 3, as <<octs-secondary-preset>> defines it, the two values give:
+
+* M = 1000. The load pulse reaches the secondary when the primary is at
+  1003, and the secondary loads M + D = 1003. The credit pulse raised with the
+  load falls in the load guard (<<octs-load-guard>>). The next credit pulse
+  leaves the primary at 1100 and arrives at 1103, and the secondary moves to
+  1003 + 100 = 1103. The two counts match.
+* M = 1040. The load pulse reaches the secondary when the primary is at
+  1043, and the secondary loads 1043. The next credit pulse leaves the primary
+  at 1100 and arrives at 1103, but the secondary still advances a full 100,
+  to 1143. It stays 40 counts ahead of the primary.
+
+D delays the load and credit pulses alike, so it does not change which counts
+M can be. The 40-count error comes only from where M falls between credit
+pulses.
 
 A credit edge before a secondary's first load leaves its count and expected
 count at zero.
+
+[[octs-load-guard]]
+=== Load Guard
+
+When a secondary joins a running primary, the primary raises the load pulse
+and a credit pulse in the same cycle. The two pulses do not have to reach the
+secondary in the same cycle: the two wires can differ in delay, and each
+synchronizer can move its pulse by a cycle. A credit pulse that arrives after
+the load advances the new count by `CREDIT_VAL` straight away, so software
+has to know whether that happens to choose the secondary's preset.
+
+A secondary drops credit pulses in the cycle it loads its preset and for the
+next `CTRL.LOAD_GUARD` cycles of its own clock. This window is the load
+guard. Software sets `LOAD_GUARD` so that the credit pulse raised with the
+load arrives clearly before the load guard ends or clearly after it.
+
+The three figures below show where the credit pulse can arrive and the
+preset for each case. M is the primary's preset, P is the secondary's preset
+and D is the credit delay, as <<octs-secondary-preset>> defines it. The
+figures use a `CREDIT_VAL` of 8 and a `LOAD_GUARD` of 3, and draw both timers
+on one clock. Each figure assumes its own load and credit delays, which cover
+the wire and the synchronizer together.
+
+In <<octs-load-guard-credit-inside-figure>>, the credit pulse arrives during
+the load guard and the secondary drops it. The secondary counts from P, and
+the next credit pulse moves it to P + `CREDIT_VAL`. Software programs
+P = M + D.
+
+[[octs-load-guard-credit-inside-figure]]
+.OCTS credit pulse during the load guard
+image::octs-load-guard-credit-inside.svg["The primary raises its sync-load and credit pulses together. The secondary receives the sync-load pulse first and the credit pulse one cycle later, during the load guard, and drops it. The secondary's count runs from P and moves to P + CREDIT_VAL on the next credit pulse. From that cycle, the secondary's count equals the primary's.",scaledwidth=90.0%]
+
+In <<octs-load-guard-credit-before-figure>>, the credit pulse arrives before
+the load. The load replaces the count, so the credit pulse has no effect on
+it. Software programs P = M + D, as in
+<<octs-load-guard-credit-inside-figure>>.
+
+[[octs-load-guard-credit-before-figure]]
+.OCTS credit pulse before the load
+image::octs-load-guard-credit-before.svg["The primary raises its sync-load and credit pulses together. The secondary receives the credit pulse two cycles before the sync-load pulse, and it has no effect on the loaded count. The secondary's count runs from P and moves to P + CREDIT_VAL on the next credit pulse. From that cycle, the secondary's count equals the primary's.",scaledwidth=90.0%]
+
+In <<octs-load-guard-credit-after-figure>>, the credit pulse arrives after
+the load guard and the secondary accepts it. The secondary moves to
+P + `CREDIT_VAL` on that pulse, without waiting for the next one. Software
+programs P = M + D - `CREDIT_VAL`.
+
+[[octs-load-guard-credit-after-figure]]
+.OCTS credit pulse after the load guard
+image::octs-load-guard-credit-after.svg["The primary raises its sync-load and credit pulses together. The secondary receives the sync-load pulse first and the credit pulse five cycles later, after the load guard has ended, and accepts it. The secondary's count runs from P and moves to P + CREDIT_VAL on that credit pulse. From that cycle, the secondary's count equals the primary's.",scaledwidth=90.0%]
+
+The credit pulse must stay away from the end of the load guard. Each
+synchronizer can move a pulse by a cycle, so a credit pulse near the end is
+dropped on some loads and accepted on others, and the count is off by
+`CREDIT_VAL` on some loads.
+
+The load guard must end before the next credit pulse arrives, or the
+secondary drops that pulse as well and stays `CREDIT_VAL` behind the primary.
+Credit pulses are `CREDIT_VAL` primary clock cycles apart, which is fewer
+cycles of a slower secondary's clock.
+
+The recommended `LOAD_GUARD` is half the credit interval counted in the
+secondary's clock cycles. It ends the load guard midway between the credit
+pulse raised with the load and the next one, which suits a secondary whose
+load and credit pulses arrive within a few cycles of each other.
+
+A load from START has no credit pulse with it. The first credit pulse comes
+`CREDIT_VAL` primary clock cycles later, and the secondary's preset is M + D.
 
 ifdef::backend-html5[]
 ++++

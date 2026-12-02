@@ -47,7 +47,7 @@ typedef union {
 // reg - system_timer_octs::CTRL
 // System Timer Control Register
 // Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
-// Program the same value on every timer. To synchronize a secondary to a running primary, use a preset equal to the primary's START preset plus a multiple of this value.
+// Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
 // WARNING: This value must be greater than PULSE_WIDTH
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bm 0xff
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bp 0
@@ -63,17 +63,29 @@ typedef union {
 #define SYSTEM_TIMER_OCTS__CTRL__STEP_bp 16
 #define SYSTEM_TIMER_OCTS__CTRL__STEP_bw 8
 #define SYSTEM_TIMER_OCTS__CTRL__STEP_reset 0x1
+// In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
+// A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
+// WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+// In PRIMARY mode, this field has no effect.
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bm 0xff000000
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bp 24
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bw 8
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_reset 0x5
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
-        // Program the same value on every timer. To synchronize a secondary to a running primary, use a preset equal to the primary's START preset plus a multiple of this value.
+        // Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
         // WARNING: This value must be greater than PULSE_WIDTH
         uint32_t CREDIT_VAL :8;
         // Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
         uint32_t PULSE_WIDTH :8;
         // Step amount for secondary timer
         uint32_t STEP :8;
-        uint32_t :8;
+        // In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
+        // A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
+        // WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+        // In PRIMARY mode, this field has no effect.
+        uint32_t LOAD_GUARD :8;
     } f;
     uint32_t w;
 } system_timer_octs__CTRL_t;
