@@ -718,9 +718,11 @@ system components. Local resources can be addressed using either their
 global address or a local alias address.
 
 The `GLOBAL_BASE`, `LOCAL_BASE`, and `REGION_SIZE` CSRs describe the SMC
-aperture. `REGION_SIZE` resets to `0x0100_0000` (16 MiB), and firmware
-may reprogram it during early boot to match the chiplet address
-assignment.
+aperture. `REGION_SIZE` resets to `0x0100_0000` (16 MiB), which is also its
+maximum. Firmware may lower it during early boot to match the chiplet address
+assignment. Above 16 MiB the input fabric classifies the M-mode and Xvisor
+windows as local, the local crossbar answers `DECERR` for them, and the output
+remaps become unreachable.
 
 The SMC input fabric's local/global split is sized by the same
 `REGION_SIZE` CSR used by SMU-level routing and SEP-to-SMC decode, so

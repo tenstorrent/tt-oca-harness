@@ -50,7 +50,7 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 |===
 | Bits | Field | Access | Reset | Description
 | 63:32 | `Reserved` | - | - a| Reserved
-| 31:0 | `size` | RW | 0x1000000 a| Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.
+| 31:0 | `size` | RW | 0x1000000 a| Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000), which is also the maximum: leave it at reset unless the chiplet address map needs a smaller aperture. Above 16MB the local window covers the M-mode and Xvisor remap windows at BASE + 0x100_0000, which then answer DECERR instead of reaching the output remaps.
 |===
 
 [#reg-{regmap-instance}-smc_base_config-CLOCK_GATE_CONTROL]

@@ -10,7 +10,8 @@
 During early boot, before other chiplets access SEP or SMC resources, program
 the global apertures to match the chiplet's assigned system address map: SEP
 `SEP_GLOBAL_BASE_ADDR` and `SEP_REGION_SIZE`, and SMC `GLOBAL_BASE` and
-`REGION_SIZE`. Both region sizes reset to 16 MiB. The apertures of different
+`REGION_SIZE`. Both region sizes reset to 16 MiB; the SMC `REGION_SIZE` must
+not exceed it. The apertures of different
 chiplets must not overlap, and the hardware does not derive them from the
 chiplet ID: any chiplet-ID-based assignment is platform policy that firmware
 implements. <<smc-address-map>> lists the values firmware can use to identify

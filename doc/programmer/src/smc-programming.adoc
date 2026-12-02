@@ -66,6 +66,13 @@ issued*.
 SMC-local address space. The fabric derives its local-alias address mask as
 `REGION_SIZE - 1`, so any other value misroutes accesses.
 
+`REGION_SIZE` must not exceed its 16 MiB reset value, and changing it has
+consequences across the SMC, the SMU and the SEP: leave it at reset unless the
+chiplet address map needs a smaller aperture. Above 16 MiB the local window
+covers the M-mode and Xvisor remap windows at `BASE + 0x100_0000`, which then
+answer `DECERR` instead of reaching the output remaps. Below 16 MiB, SMC units
+at or above `BASE + REGION_SIZE` become unreachable from the SMU and the SEP.
+
 Never program `REGION_SIZE` to zero. The same register sizes the SMC input
 fabric's local/global split, SMU-level routing and the SEP-to-SMC decode, so
 zero collapses both windows and routes SMC CPU accesses to its own resources
