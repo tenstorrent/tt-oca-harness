@@ -19,8 +19,6 @@ module smc_peripherals_cdc #(
 ) (
   input  logic clk_smc_i,               // SMC core clock.
   input  logic clk_periph_i,            // Ungated peripheral clock.
-  input  logic clk_ref_i,               // Ungated reference clock; destination of the
-                                        // AVSBus reference-clock gate enable.
   input  logic clk_telemetry_i,         // Ungated telemetry clock; destination of the
                                         // telemetry clock-gate enable.
 
@@ -188,9 +186,6 @@ module smc_peripherals_cdc #(
                                         // gates the clock off.
   output logic i3c_cg_en_periph_clk_o,  // I3C clock-gate control synchronized to
                                         // clk_periph_i.
-
-  output logic avs_cg_en_ref_clk_o,     // AVSBus clock-gate control synchronized to
-                                        // clk_ref_i.
 
   input  logic tel_cg_en_smc_clk_i,     // Telemetry clock-gate control on clk_smc_i;
                                         // high gates the clock off.
@@ -546,16 +541,6 @@ module smc_peripherals_cdc #(
       .q_o   (i3c_cg_en_periph_clk_o)
     );
 
-    // Clock gate enable (SMC -> Ref, synced to ungated clk_ref_i)
-    prim_flop_2sync #(
-      .Width(1)
-    ) u_avs_cg_en_ref_sync (
-      .clk_i (clk_ref_i),
-      .rst_ni(1'b1),
-      .d_i   (avs_cg_en_smc_clk_flopped),
-      .q_o   (avs_cg_en_ref_clk_o)
-    );
-
     // Clock gate enable (SMC -> Telemetry, synced to ungated clk_telemetry_i)
     prim_flop_2sync #(
       .Width(1)
@@ -655,13 +640,6 @@ module smc_peripherals_cdc #(
       .clk_i (clk_periph_i),
       .d_i   (i3c_cg_en_smc_clk_flopped),
       .q_o   (i3c_cg_en_periph_clk_o)
-    );
-
-    // Clock gate enable (SMC -> Ref, synced to ungated clk_ref_i)
-    prim_sync3 u_avs_cg_en_ref_sync (
-      .clk_i (clk_ref_i),
-      .d_i   (avs_cg_en_smc_clk_flopped),
-      .q_o   (avs_cg_en_ref_clk_o)
     );
 
     // Clock gate enable (SMC -> Telemetry, synced to ungated clk_telemetry_i)

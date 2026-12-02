@@ -26,8 +26,7 @@ module smc_peripherals #(
                                                  // map is opaque. Passed to the peripheral
                                                  // crossbar.
 ) (
-  input  logic clk_ref_i,               // Reference clock for the reset unit, the AVSBus
-                                        // controller and the peripheral CDC.
+  input  logic clk_ref_i,               // Reference clock for the reset unit.
   input  logic clk_smc_i,               // SMC core clock for the peripheral crossbar and the
                                         // SMC-clock peripherals.
   input  logic clk_periph_i,            // Peripheral clock for the UART, I2C, I3C and
@@ -46,9 +45,8 @@ module smc_peripherals #(
   input  logic i3c_cg_en_i,             // Stops the I3C peripheral clock when high;
                                         // synchronized to the peripheral clock. I3C
                                         // accesses answer SLVERR while high.
-  input  logic avs_cg_en_i,             // Stops the AVSBus controller peripheral and
-                                        // reference clocks when high. AVSBus accesses
-                                        // answer SLVERR while high.
+  input  logic avs_cg_en_i,             // Stops the AVSBus controller peripheral clock when
+                                        // high. AVSBus accesses answer SLVERR while high.
   input  logic i2c_cg_en_i,             // Stops the I2C peripheral clock when high. I2C
                                         // accesses answer SLVERR while high.
   input  logic uart_cg_en_i,            // Stops the UART peripheral clock when high. UART
@@ -447,7 +445,6 @@ module smc_peripherals #(
   logic i2c_cg_en_periph_clk;
   logic uart_cg_en_periph_clk;
   logic avs_cg_en_periph_clk;
-  logic avs_cg_en_ref_clk;
   logic tel_cg_en_telemetry_clk;
 
   // AVSBus control signals
@@ -801,7 +798,6 @@ module smc_peripherals #(
   ) u_smc_peripherals_cdc (
     .clk_smc_i                         (clk_smc_i),
     .clk_periph_i                      (clk_periph_i),
-    .clk_ref_i                         (clk_ref_i),
     .clk_telemetry_i                   (clk_telemetry_i),
 
     .rst_smc_clk_ni                    (rst_primary_smc_clk_no),
@@ -865,8 +861,6 @@ module smc_peripherals #(
     .avs_cg_en_periph_clk_o           (avs_cg_en_periph_clk),
     .i3c_cg_en_smc_clk_i              (i3c_cg_en_i),
     .i3c_cg_en_periph_clk_o           (i3c_cg_en_periph_clk),
-
-    .avs_cg_en_ref_clk_o             (avs_cg_en_ref_clk),
 
     .tel_cg_en_smc_clk_i             (tel_cg_en_i),
     .tel_cg_en_telemetry_clk_o       (tel_cg_en_telemetry_clk),
@@ -998,15 +992,7 @@ module smc_peripherals #(
   // AVSBus Controller //
   ///////////////////////
 
-  logic gated_clk_ref_avs;
   logic gated_clk_periph_avs;
-
-  prim_clock_gating u_avs_clk_ref_gater (
-    .clk_i(clk_ref_i),
-    .en_i(~avs_cg_en_ref_clk),
-    .test_en_i(test_en_i),
-    .clk_o(gated_clk_ref_avs)
-  );
 
   prim_clock_gating u_avs_clk_periph_gater (
     .clk_i(clk_periph_i),

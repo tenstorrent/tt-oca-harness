@@ -822,8 +822,8 @@ hw/common/tlul/rtl/tlul_socket_1n.sv
 hw/common/tlul/rtl/tlul_sram_byte.sv
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller.sv
-hw/ip/avsbus_controller/rtl/submodules/avsbus_async_fifo.sv
 hw/ip/avsbus_controller/rtl/submodules/avsbus_crc3.sv
+hw/ip/avsbus_controller/rtl/submodules/avsbus_strobe_gen.sv
 hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap_wrap.sv
