@@ -486,8 +486,9 @@ The SEP Boot ROM appendix describes each step (<<sep-prod-rom-boot-flow>>,
   for `BUFFER_READY` before it reports any status to the ring.
 . [[req-SMU-BOOT-WAIT-020]]*[SMU-BOOT-WAIT-020]* SEP BL0 shall read no fuse shadow before SMC
   fuse sensing completes. A read taken earlier returns zero, which decodes as TEST_DEV.
-. [[req-SMU-BOOT-WAIT-030]]*[SMU-BOOT-WAIT-030]* For a boot from SMC SRAM, SEP BL0 shall read
-  the manifest offset only after `MANIFEST_READY` is set.
+. [[req-SMU-BOOT-WAIT-030]]*[SMU-BOOT-WAIT-030]* For a boot from SMC SRAM, SEP BL0 shall use
+  the manifest offset to locate the manifest only after `MANIFEST_READY` is set. A diagnostic
+  read of scratch 8 before then is allowed, provided its value is not used.
 
 The three SEP BL0 waits have no timeout: the ROM accepts a hang as the failure mode. A
 verification environment bounds each one with its own watchdog and classifies the hang by the
