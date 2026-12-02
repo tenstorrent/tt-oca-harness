@@ -153,9 +153,8 @@ its own. The resets that `u_smc_cpu_ctrl_wrap` builds for the CPU cluster run
 in a second channel on the left of `u_smc_cpu`.
 
 * `rst_primary_smc_clk_no` resets `u_smc_base`, most of `u_smc_peripherals`,
-  the CPU control registers, the front-port logic of `u_smc_cpu_wrapper` and
-  the cluster AXI isolation blocks. The DFD block resynchronises it to
-  `clk_ref_i` for its reference counter.
+  the CPU control registers and the cluster AXI isolation blocks. The DFD block
+  resynchronises it to `clk_ref_i` for its reference counter.
 * `rst_primary_periph_clk_no` resets the I2C, UART, I3C and AVSBus register
   logic and the peripheral-clock side of `u_smc_peripherals_cdc`. The AVSBus
   reference-clock logic takes `rst_primary_ref_clk_no` and its clock divider

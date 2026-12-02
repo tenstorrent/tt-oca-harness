@@ -517,21 +517,6 @@ module smc_uvm_top
     end
 `endif
 
-    // The force-mode CPU reset withdraws the R beat the CPU is presenting to
-    // the front-port demux without `ready`
-    // (cocotb/seq_lib/README_cpu_isolate_flush.md), and the R arbiter's
-    // request-stability assertions report that withdrawal. Only the leaf that
-    // reaches the state on purpose asks for that arbiter's checks off; the
-    // scope is the one arbiter instance, so every other assertion stays armed.
-`ifndef VERILATOR
-    initial begin
-        if ($test$plusargs("smc_front_port_r_arb_assertoff")) begin
-            $assertoff(0, u_dut.u_smc.u_smc_cpu_wrapper.u_front_port_demux
-                .i_demux_simple.genblk1.i_r_mux);
-        end
-    end
-`endif
-
     localparam logic [31:0] SmcTestPass = 32'hACAF_ACA1;
     localparam logic [31:0] SmcTestFail = 32'hFFFF_FFFF;
 
@@ -3204,10 +3189,9 @@ module smc_uvm_top
 `endif
 
     // The force-mode CPU reset of the read-wedge leaf withdraws the R beat the
-    // CPU presents without ready; that leaf's +smc_front_port_r_arb_assertoff
-    // holds the two CPU-port checkers off, as it holds the front-port R
-    // arbiter assertion off. The SYS_IN checker stays on: the stale R the
-    // isolate flush leaves on SYS_IN is graded there.
+    // CPU presents without ready (cocotb/seq_lib/README_cpu_isolate_flush.md);
+    // that leaf's +smc_front_port_r_arb_assertoff holds the two CPU-port
+    // checkers off. The SYS_IN checker stays on.
     bit cpu_reset_probe = $test$plusargs("smc_front_port_r_arb_assertoff");
 
 `define SMC_AXI_MASTER_KNOWN(REQ) \

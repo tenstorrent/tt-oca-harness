@@ -7,7 +7,7 @@
 // control with a drain handshake and timeout, per-core reset vectors and reset pulses, a
 // second watchdog stage, an eight-entry writeback PC history per core, the reference counter,
 // mutexes, semaphores, scratch registers and SMC_ATTRIBUTES.
-// In smc_cpu_wrapper it sits behind the front-port demux beside the L2 frontend.
+// The local crossbar reaches it on a target of its own, apart from the cluster front port.
 
 `include "ocah_registers.svh"
 

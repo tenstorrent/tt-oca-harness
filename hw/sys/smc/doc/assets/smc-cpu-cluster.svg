@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="924" viewBox="0 0 1040 924" role="img" aria-labelledby="title desc">
 <title id="title">SMC CPU cluster</title>
-<desc id="desc">u_smc_cpu_wrapper holds u_smc_cpu (smc_4core_cpu), which wraps the Chipyard-generated u_digital_top (OCAH4CORECluster_DigitalTop). Inside it, four Rocket tiles each hold an RV64GC Rocket core with its FPU, a 4 KiB L1 instruction cache, a 4 KiB L1 data cache, a bus error unit and a TileLink master crossbar. Each tile master connects to the system bus sbus, which also takes the front bus fbus and drives the control bus cbus, the coherence manager coh_wrapper (TLBroadcast) and the TileLink-to-AXI4 bridge of the MMIO port. The cbus reaches the bus error unit of each tile, the CLINT, the PLIC, the debug module with its JTAG debug transport module, an error device and the periphery bus pbus with the four watchdog timers. The fbus merges the debug module's system bus access with the AXI4-to-TileLink bridge of the L2 frontend port. Behind the coherence manager the memory bus mbus reaches the scratchpad logic, 32 TLRAM banks that hold the SECDED ECC encode and decode, and the boot ROM port. At the u_smc_cpu boundary the L2 frontend port passes an axi_isolate that blocks new transactions, the MMIO port passes an axi_isolate that terminates them, the scratchpad bank interfaces pass the zero-fill sequencer, and reset sequencing and boundary isolation control sit beside them. In the wrapper, u_front_port_demux splits the front port from the SMC fabric (AXI4, 32-bit address, 64-bit data, 8-bit ID) between the L2 frontend and an AXI4-to-AXI-Lite converter for the cpu_ctrl registers in u_smc_cpu_ctrl_wrap, and tilelink_to_rom_mem converts the boot ROM TileLink port to the ROM macro interface. The MMIO port leaves to the SMC fabric as AXI4 with a 56-bit address and 3-bit ID. The scratch RAM macros, 32 banks of 4096 72-bit words holding 1 MiB of data, and the 128 KiB boot ROM macro are outside the wrapper and outside the SMC; the 72-bit bank ports leave the SMC to reach them. The 328 interrupt lines enter the PLIC and JTAG enters the debug module.</desc>
+<desc id="desc">u_smc_cpu_wrapper holds u_smc_cpu (smc_4core_cpu), which wraps the Chipyard-generated u_digital_top (OCAH4CORECluster_DigitalTop). Inside it, four Rocket tiles each hold an RV64GC Rocket core with its FPU, a 4 KiB L1 instruction cache, a 4 KiB L1 data cache, a bus error unit and a TileLink master crossbar. Each tile master connects to the system bus sbus, which also takes the front bus fbus and drives the control bus cbus, the coherence manager coh_wrapper (TLBroadcast) and the TileLink-to-AXI4 bridge of the MMIO port. The cbus reaches the bus error unit of each tile, the CLINT, the PLIC, the debug module with its JTAG debug transport module, an error device and the periphery bus pbus with the four watchdog timers. The fbus merges the debug module's system bus access with the AXI4-to-TileLink bridge of the L2 frontend port. Behind the coherence manager the memory bus mbus reaches the scratchpad logic, 32 TLRAM banks that hold the SECDED ECC encode and decode, and the boot ROM port. At the u_smc_cpu boundary the L2 frontend port passes an axi_isolate that blocks new transactions, the MMIO port passes an axi_isolate that terminates them, the scratchpad bank interfaces pass the zero-fill sequencer, and reset sequencing and boundary isolation control sit beside them. The front port from the SMC fabric (AXI4, 32-bit address, 64-bit data, 8-bit ID) enters the wrapper and connects to the L2 frontend. A separate AXI-Lite port from the SMC fabric (32-bit address, 64-bit data) reaches the cpu_ctrl registers in u_smc_cpu_ctrl_wrap, and tilelink_to_rom_mem converts the boot ROM TileLink port to the ROM macro interface. The MMIO port leaves to the SMC fabric as AXI4 with a 56-bit address and 3-bit ID. The scratch RAM macros, 32 banks of 4096 72-bit words holding 1 MiB of data, and the 128 KiB boot ROM macro are outside the wrapper and outside the SMC; the 72-bit bank ports leave the SMC to reach them. The 328 interrupt lines enter the PLIC and JTAG enters the debug module.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -251,14 +251,6 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="t" x="377.5" y="693" text-anchor="middle">cpu_ctrl</text>
 <text class="s" x="377.5" y="709" text-anchor="middle">u_smc_cpu_ctrl_wrap</text>
 <path class="sig" d="M395,674 L395,636"/>
-<rect class="network" x="478" y="674" width="66" height="44" rx="4"/>
-<text class="s" x="511" y="693.5" text-anchor="middle">AXI4 to</text>
-<text class="s" x="511" y="708.5" text-anchor="middle">AXI-Lite</text>
-<path class="axil" d="M478,696.0 L455,696.0"/>
-<path class="fabric" d="M564,676 L616,676 L603,716 L577,716 Z"/>
-<path class="axi" d="M568.0,696.0 L544,696.0"/>
-<path class="axi" d="M590.0,676 L590.0,636"/>
-<text class="s" x="564" y="742" text-anchor="end">u_front_port_demux</text>
 <rect class="network" x="774" y="674" width="72" height="44" rx="4"/>
 <text class="s" x="810" y="693.5" text-anchor="middle">TL to</text>
 <text class="s" x="810" y="708.5" text-anchor="middle">ROM</text>
@@ -266,9 +258,12 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="axi" d="M590.0,592 L590.0,444"/>
 <path class="sig" d="M700,496 L700,592"/>
 <path class="axi" d="M925,376 L925,592"/>
-<path class="axi" d="M590.0,806 L590.0,714"/>
+<path class="axi" d="M590.0,806 L590.0,636"/>
 <text class="s" x="590" y="824" text-anchor="middle">from the SMC fabric</text>
 <text class="s" x="590" y="840" text-anchor="middle">AXI4, address 32, data 64, ID 8</text>
+<path class="axil" d="M377.5,806 L377.5,718"/>
+<text class="s" x="377.5" y="824" text-anchor="middle">from the SMC fabric</text>
+<text class="s" x="377.5" y="840" text-anchor="middle">AXI-Lite, address 32, data 64</text>
 <path class="axi" d="M925,636 L925,806"/>
 <text class="s" x="905" y="824" text-anchor="middle">MMIO to the SMC fabric</text>
 <text class="s" x="905" y="840" text-anchor="middle">AXI4, address 56, data 64, ID 3</text>
@@ -285,12 +280,10 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="58" y="882.5" text-anchor="start">TileLink bus</text>
 <rect class="network" x="166.8" y="869" width="36" height="18" rx="3"/>
 <text class="s" x="210.8" y="882.5" text-anchor="start">Protocol bridge</text>
-<path class="fabric" d="M340.3,873 L362.3,868 L362.3,888 L340.3,883 Z"/>
-<text class="s" x="370.3" y="882.5" text-anchor="start">Demux</text>
-<rect class="core" x="430.8" y="869" width="36" height="18" rx="4"/>
-<text class="s" x="474.8" y="882.5" text-anchor="start">RTL block</text>
-<rect class="external" x="562.9" y="869" width="36" height="18" rx="4"/>
-<text class="s" x="606.9" y="882.5" text-anchor="start">Error device, or macro outside the SMC</text>
+<rect class="core" x="340.3" y="869" width="36" height="18" rx="4"/>
+<text class="s" x="384.3" y="882.5" text-anchor="start">RTL block</text>
+<rect class="external" x="472.4" y="869" width="36" height="18" rx="4"/>
+<text class="s" x="516.4" y="882.5" text-anchor="start">Error device, or macro outside the SMC</text>
 <text class="s" x="44" y="910.5" text-anchor="start">Subordinate port</text>
 <text class="s" x="210.4" y="910.5" text-anchor="start">Manager port</text>
 <path class="axi" d="M322.20000000000005,906 L364.20000000000005,906"/>
@@ -319,6 +312,8 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="pmt" x="896" y="250.5" text-anchor="middle">M</text>
 <rect class="ps" x="579.0" y="739.0" width="22" height="18" rx="4"/>
 <text class="pst" x="590" y="752.5" text-anchor="middle">S</text>
+<rect class="ps" x="366.5" y="739.0" width="22" height="18" rx="4"/>
+<text class="pst" x="377.5" y="752.5" text-anchor="middle">S</text>
 <rect class="pm" x="914.0" y="739.0" width="22" height="18" rx="4"/>
 <text class="pmt" x="925" y="752.5" text-anchor="middle">M</text>
 <rect class="ps" x="14.0" y="897.0" width="22" height="18" rx="4"/>

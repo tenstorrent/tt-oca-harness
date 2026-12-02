@@ -30,6 +30,9 @@ minor release it updates.
   next, when a sample-clock edge landed just before a `clk_i` edge (#3740).
 - Entropy source raw-noise observe FIFO wrote each word before its 32nd sample,
   so the first word after a restart had a 0 in bit 0 (#3729).
+- A request blocked at the SMC cluster's L2 frontend during a software uncore
+  reset stalled `CPU_CTRL` accesses from every manager, so the reset status
+  could not be read and the reset could not be released (#3594).
 
 ## [0.6.0] - 2026-11-07 (Beta)
 

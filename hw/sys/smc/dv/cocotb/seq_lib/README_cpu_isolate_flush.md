@@ -102,9 +102,9 @@ write channel in `Drain` permanently. That blocks later fabric reads or
 writes into the CPU, and every later drain handshake, until a primary reset.
 Holding the presented beat would not make the outcome AXI-clean: the rest of
 the burst is lost with the CPU, and a master that never accepts would keep the
-shared response path blocked. Arbiters that check request stability, such as
-`rr_arb_tree` in the front-port demux, flag this withdrawal as a
-request-stability violation.
+shared response path blocked. The L2 frontend's responses enter a registered
+port of the local crossbar, so no arbiter sits on that link to flag the
+withdrawal.
 
 In practice, this requires the fabric side to stop accepting L2 responses for
 the whole reset timeout, which means a hung or severely stalled fabric-side

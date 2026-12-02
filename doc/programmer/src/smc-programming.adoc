@@ -285,6 +285,24 @@ cannot read the status registers below during an uncore reset, so request and
 monitor these resets from a manager outside the cluster, normally the SEP,
 which reaches `CPU_CTRL` at `0x4003_9000` in its view of the SMC.
 
+`CPU_CTRL` stays reachable while L2 frontend traffic is stalled, provided the
+manager that accesses it has no request of its own waiting at the cluster
+boundary. The cluster windows are the scratchpad, the boot ROM, the PLIC, the
+CLINT, the core watchdogs and the bus error units. Before clearing the uncore
+reset bit, let the requesting manager's accesses to those windows complete, and
+send it none until the boundary has reconnected. Managers that share a port
+into the SMC share this rule, so the SEP's DMA must also be idle toward those
+windows when the SEP's processor makes the request. A manager that breaks the
+rule can stall its own accesses to `CPU_CTRL`, and the reset must then be
+released by another manager or by a reset of the SMC. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-cpu-ctrl-reachability[CPU control access rules]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-cpu-ctrl-reachability[CPU control access rules]
+endif::backend-pdf[]
+in the Technical Reference Manual give the exact conditions.
+
 To hold a core in reset, clear its reset bit in `RESET_CTRL`, and set the bit
 again to release it. `RESET_TIMEOUT` does not apply to core resets, and
 `reset_applied` does not report them.
