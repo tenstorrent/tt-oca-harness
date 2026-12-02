@@ -3602,7 +3602,7 @@ Toggle req_opcode_d [1] "logic req_opcode_d[2:0]"
 
 CHECKSUM: "848773853 3826471955"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:884,887 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_boot_rom_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:231-237 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the ROM memory port, which move with bus traffic."
+ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:884,887 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_boot_rom_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:524-530 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the ROM memory port, which move with bus traffic."
 Toggle csr_in_axil_req_i.r_ready "logic csr_in_axil_req_i.r_ready"
 Toggle csr_in_axil_req_i.ar_valid "logic csr_in_axil_req_i.ar_valid"
 Toggle csr_in_axil_req_i.ar.prot "logic csr_in_axil_req_i.ar.prot[2:0]"
@@ -3644,7 +3644,7 @@ Toggle csr_out_axil_resp_i.aw_ready "logic csr_out_axil_resp_i.aw_ready"
 
 CHECKSUM: "848773853 452915742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:812,815 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_sram_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:231-237 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the SRAM memory port, which move with bus traffic."
+ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:812,815 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_sram_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:524-530 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the SRAM memory port, which move with bus traffic."
 Toggle csr_in_axil_req_i.r_ready "logic csr_in_axil_req_i.r_ready"
 Toggle csr_in_axil_req_i.ar_valid "logic csr_in_axil_req_i.ar_valid"
 Toggle csr_in_axil_req_i.ar.prot "logic csr_in_axil_req_i.ar.prot[2:0]"

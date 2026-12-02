@@ -6,14 +6,17 @@
 // The two ports are independent; there is no address decode between them.
 // The memory port subtracts MEM_BASE_ADDR from AW and AR addresses and feeds
 // axi_to_detailed_mem. The macro must be pipelined: it takes a request every clock and returns
-// read data on the next clock; mem_req_o carries the clock the macro runs on.
+// read data on the next clock; mem_req_o carries the clock the macro runs on. READ_FLOP_STAGES
+// registers that read word, check bits included, and its valid that many more times before
+// the ECC or parity check and axi_to_mem, whose response buffer is sized to the total latency
+// so the extra stages cost latency but not throughput.
 // With READ_ONLY set, writes are acknowledged but never reach the macro, and mem_req_t needs
 // only the clk, req and addr fields.
 //
 // ENABLE_ECC stores each word with Hsiao SECDED check bits (72/64 or 39/32), so the macro
 // data fields are MEM_DATA_WIDTH plus 8 or 7 bits wide and every macro write covers a whole
 // word. A write that does not cover the whole word is a read-modify-write: the memory port
-// stalls for two clocks while the word is read, merged and written back. A read
+// stalls for READ_FLOP_STAGES + 2 clocks while the word is read, merged and written back. A read
 // that finds a single-bit error returns corrected data and writes the corrected word back,
 // unless a later write to that word is already in flight. A read that finds a double-bit
 // error answers SLVERR; a read-modify-write that does so answers SLVERR and leaves the word
@@ -44,6 +47,8 @@ module memory_interface #(
   parameter type mem_rsp_t                = logic,          // Macro response type: rdata,
                                                             // including the check bits.
   parameter bit  READ_ONLY                = 1'b0,           // Never forward writes to the macro.
+  parameter int unsigned READ_FLOP_STAGES = 0,              // Flop stages added on the macro
+                                                            // read data and its valid.
   parameter bit  ENABLE_ECC               = 1'b0,           // Store SECDED check bits with each
                                                             // word; MEM_DATA_WIDTH 32 or 64.
   parameter bit  ENABLE_PARITY            = 1'b0,           // Store odd parity per data byte;
@@ -85,8 +90,9 @@ module memory_interface #(
   input  csr_axil_resp_t                  csr_out_axil_resp_i, // Forwarded CSR AXI-Lite response.
 
   output mem_req_t                        mem_req_o,        // Macro request.
-  input  mem_rsp_t                        mem_rsp_i,        // Macro read data, returned one
-                                                            // clock after mem_req_o.req.
+  input  mem_rsp_t                        mem_rsp_i,        // Macro read data, returned on the
+                                                            // clock after mem_req_o.req; the
+                                                            // read flop stages follow it.
   output                                  busy_o,           // High while a memory-port
                                                             // transaction, an ECC write-back or
                                                             // the reset zeroing is in progress.
@@ -170,7 +176,7 @@ module memory_interface #(
   localparam int unsigned EccWidth = !ENABLE_ECC ? 0 : (MEM_DATA_WIDTH == 64) ? 8 : 7;
   localparam int unsigned ParityWidth = ENABLE_PARITY ? StrbWidth : 0;
   localparam int unsigned MacroDataWidth = MEM_DATA_WIDTH + EccWidth + ParityWidth;
-  localparam int unsigned MacroReadLatency = 1;
+  localparam int unsigned MacroReadLatency = 1 + READ_FLOP_STAGES;
 
   `OCAH_ASSERT_STATIC(MacroAddrWidthCheck_A, MacroAddrWidth + WordOffset <= MEM_ADDR_WIDTH,
                       "mem_req_o.addr is wider than the word address of the memory port")
@@ -321,6 +327,23 @@ module memory_interface #(
   // axi_to_mem expects a response for writes as well as reads.
   assign axi_to_mem_rvalid = macro_access_returned.owes_axi_rsp;
 
+  // Stage s holds the read word of macro_access_pipe_q[s], so the last stage lines up with
+  // macro_access_returned.
+  logic [READ_FLOP_STAGES:0][MacroDataWidth-1:0] read_flop_rdata;
+  logic [MacroDataWidth-1:0]                     macro_rdata_returned;
+
+  assign read_flop_rdata[0] = mem_rsp_i.rdata;
+
+  for (genvar stage = 1; stage <= READ_FLOP_STAGES; stage++) begin : gen_read_flop_stage
+    always_ff @(posedge clk_i) begin
+      if (macro_access_pipe_q[stage-1].owes_axi_rsp) begin
+        read_flop_rdata[stage] <= read_flop_rdata[stage-1];
+      end
+    end
+  end
+
+  assign macro_rdata_returned = read_flop_rdata[READ_FLOP_STAGES];
+
   //////////////////////////
   // ECC and Parity Check //
   //////////////////////////
@@ -336,19 +359,19 @@ module memory_interface #(
 
     for (genvar i = 0; i < StrbWidth; i++) begin : gen_byte_parity
       assign wdata_parity[i]          = ~^axi_to_mem_wdata[8*i+:8];
-      assign rdata_parity_mismatch[i] = mem_rsp_i.rdata[MEM_DATA_WIDTH+i] ==
-                                        ^mem_rsp_i.rdata[8*i+:8];
+      assign rdata_parity_mismatch[i] = macro_rdata_returned[MEM_DATA_WIDTH+i] ==
+                                        ^macro_rdata_returned[8*i+:8];
     end
 
     assign macro_wdata_encoded   = {wdata_parity, axi_to_mem_wdata};
     assign macro_zero_word       = {{StrbWidth{1'b1}}, {MEM_DATA_WIDTH{1'b0}}};
-    assign macro_rdata_corrected = mem_rsp_i.rdata[MEM_DATA_WIDTH-1:0];
+    assign macro_rdata_corrected = macro_rdata_returned[MEM_DATA_WIDTH-1:0];
     assign macro_rdata_err       = {|rdata_parity_mismatch, 1'b0};
     assign ecc_writeback_word_d  = '0;
   end else if (!ENABLE_ECC) begin : gen_no_ecc
     assign macro_wdata_encoded   = axi_to_mem_wdata;
     assign macro_zero_word       = '0;
-    assign macro_rdata_corrected = mem_rsp_i.rdata;
+    assign macro_rdata_corrected = macro_rdata_returned;
     assign macro_rdata_err       = 2'b00;
     assign ecc_writeback_word_d  = '0;
   end else begin : gen_ecc
@@ -363,7 +386,7 @@ module memory_interface #(
     if (MEM_DATA_WIDTH == 64) begin : gen_secded_72_64
       prim_secded_pkg::secded_72_64_t rdata_decoded;
 
-      assign rdata_decoded         = prim_secded_pkg::prim_secded_72_64_dec(mem_rsp_i.rdata);
+      assign rdata_decoded         = prim_secded_pkg::prim_secded_72_64_dec(macro_rdata_returned);
       assign macro_rdata_corrected = rdata_decoded.data;
       assign macro_rdata_err       = rdata_decoded.err;
       assign macro_wdata_encoded   = prim_secded_pkg::prim_secded_72_64_enc(axi_to_mem_wdata);
@@ -373,7 +396,7 @@ module memory_interface #(
     end else begin : gen_secded_39_32
       prim_secded_pkg::secded_39_32_t rdata_decoded;
 
-      assign rdata_decoded         = prim_secded_pkg::prim_secded_39_32_dec(mem_rsp_i.rdata);
+      assign rdata_decoded         = prim_secded_pkg::prim_secded_39_32_dec(macro_rdata_returned);
       assign macro_rdata_corrected = rdata_decoded.data;
       assign macro_rdata_err       = rdata_decoded.err;
       assign macro_wdata_encoded   = prim_secded_pkg::prim_secded_39_32_enc(axi_to_mem_wdata);
