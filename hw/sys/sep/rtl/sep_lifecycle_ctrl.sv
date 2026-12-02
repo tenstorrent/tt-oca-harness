@@ -18,8 +18,6 @@ module sep_lifecycle_ctrl #(
   input logic clk_i,                          // System clock.
   input logic rst_ni,                         // Active-low reset.
 
-  input logic test_en_i,                      // DFT test-enable (scan-enable).
-
   input logic security_disable_i,             // Security-disable status from the eFuse wrapper;
                                               // forces every feature enable on.
 
@@ -186,7 +184,6 @@ module sep_lifecycle_ctrl #(
   ) u_lifecycle_axi_to_axi_lite (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
     // from AXI (32-bit after DW conversion)
     .slv_req_i (lifecycle_axi_req_i),
     .slv_resp_o(lifecycle_axi_resp_o),

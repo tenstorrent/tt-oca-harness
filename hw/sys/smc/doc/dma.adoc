@@ -18,7 +18,7 @@ SMC instantiates one control interface, one stream and one DMA master.
 |Item |SMC configuration
 |Control aperture |`0xC003_8000–0xC003_81FF` (512 bytes, SMC-local view).
 |Control path |AXI, 9-bit local address and 64-bit data, 8-bit ID, converted internally
-to 32-bit register accesses. This is not an AXI4-Lite-only wrapper.
+to 32-bit AXI4-Lite register accesses. This is not an AXI4-Lite-only wrapper.
 |Data path |56-bit addresses, 64-bit data; 3-bit ID at the DMA wrapper and
 4-bit ID after the shared DMA/zeroer mux. Backend internal IDs are 2 bits.
 |Access policy |Transfers pass through SMC fabric remapping/filtering;
@@ -57,8 +57,8 @@ The DMA and the zeroer share `smc_data_accelerator_wrap`. Its control demux send
 zeroer register window to the zeroer and every other address to the DMA, and each
 control path narrows the address to its own register window. Its master mux merges the
 two master ports onto the port to the input fabric and adds one ID bit to tell their
-responses apart. In the figure, thick lines are AXI4, thin dark lines are the register
-bus, and grey lines are iDMA requests and responses, gated clocks and status outputs.
+responses apart. In the figure, thick lines are AXI4, thin dark lines are AXI4-Lite,
+and grey lines are iDMA requests and responses, gated clocks and status outputs.
 The dashed box is the manager-to-backend FIFO, which is absent because SMC sets
 `M2B_FIFO_DEPTH` to 0. With one control interface and one master interface, the
 request manager is a passthrough, so the arbitration described under
@@ -123,8 +123,11 @@ The generated map contains `NEXT_ID`, `STATUS` and `DONE` banks for 16 streams,
 but only bank 0 is functional in SMC. Reads of `NEXT_ID_1..15` complete with zero
 and launch nothing; their `STATUS` and `DONE` registers also read zero. A read of
 `NEXT_ID_0` is a command, not a status read: any read whose bytes include
-`NEXT_ID_0`, such as a 64-bit read at `0x48`, launches a transfer; a 32-bit read
-of the unused word at `0x4C` does not.
+`NEXT_ID_0` launches a transfer. Each `NEXT_ID_n` sits at `0x48 + 8n` and
+occupies its own 64-bit word, whose upper half is unmapped, so a 64-bit read
+of `NEXT_ID_0` at `0x48` launches one transfer and returns zero in its upper
+half, and no `STATUS` or `DONE` register shares a 64-bit word with a
+`NEXT_ID`. Unmapped words inside the decoded extent read zero.
 
 Source, destination, length, strides, repetitions and `CONFIG` are registers
 shared by all software contexts, with no configuration-lock register. The 64-bit
@@ -158,21 +161,32 @@ ifdef::backend-html5[]
 ++++
 endif::backend-html5[]
 
-A linear copy is one repetition with `CONFIG.ENABLED_ND` set; a 2D copy adds
+A linear copy is one row of `LENGTH` bytes. With `CONFIG.ENABLED_ND` 0 the
+repetition count is forced to one, so the command copies one row whatever
+`NUM_REPETITIONS` holds. A 2D copy sets `ENABLED_ND` non-zero and adds
 source/destination strides and a repetition count. Strides can gather or
 scatter evenly spaced rows; there is no linked-list walker.
 
-The frontend does not validate the command. Every read of `NEXT_ID_0` submits
-the shared registers as they stand, including their reset values, and returns a
-transfer ID, never 0. Two commands move no data but still retire:
+A read of `NEXT_ID_0` completes at once and latches the shared registers as
+they stand, including their reset values, as one command. The latched command
+waits for room in the request FIFO; until the FIFO accepts it, a further read
+of `NEXT_ID_0` launches nothing and returns the ID of the waiting command.
+Read `STATUS_0` before each launch and launch only while it reports readiness.
+A command that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set
+and `COMPUTE_CFG.COMPUTE_OP` non-zero) is refused: it launches nothing and the
+read returns 0. SMC implements no compute operation; `COMPUTE_CFG`, `MX_CFG`,
+`SCALE_ADDRESS` and `SCALE_STRIDE` only store their values.
 
-* A command with zero repetitions. Clearing `CONFIG.ENABLED_ND` forces the
-midend repetition count to zero, so the reset state of the registers is such a
-command. The midend answers it with one internal error response, and it retires
-once.
-* A command with a length of 0 and one or more repetitions. The backend answers
-each row with an error response that it marks as the command's last, so the
-command retires once per repetition, not once.
+The frontend does not otherwise validate the command, and every launched
+command returns a transfer ID, never 0. Two commands move no data but still
+retire:
+
+* A command with `ENABLED_ND` non-zero and zero repetitions. The midend answers
+it with one internal error response, and it retires once.
+* A command with a length of 0. The backend answers each row with an error
+response that it marks as the command's last, so the command retires once per
+row, not once. The reset state of the registers is such a command with one
+row.
 
 The control aperture does not expose the error payload, so a retirement alone
 is not proof that valid data was copied. <<smc-dma-retirement-counting>> gives
@@ -180,7 +194,7 @@ the count for every command.
 
 The names above follow the published register map. The RTL frontend calls the
 configuration `conf`, the ND-enable field `enable_nd`, and the repetition pair
-`reps_2_low/high`; these refer to the same fields.
+`dim[0].reps`; these refer to the same fields.
 
 The frontend requests incrementing AXI bursts and sets the cache attribute to
 modifiable. `CONFIG` supplies decoupling, maximum burst-length and length-reduction
@@ -243,10 +257,10 @@ depends only on its descriptor, taken at the effective widths in
 .Retirements per DMA command
 |===
 |Command |Retirements
-|`CONFIG.ENABLED_ND` clear |1
-|`ENABLED_ND` set, `NUM_REPETITIONS` 0 |1
-|`ENABLED_ND` set, `NUM_REPETITIONS` N of 1 or more, `LENGTH` nonzero |1
-|`ENABLED_ND` set, `NUM_REPETITIONS` N of 1 or more, `LENGTH` 0 |N
+|`CONFIG.ENABLED_ND` 0 |1
+|`ENABLED_ND` non-zero, `NUM_REPETITIONS` 0 |1
+|`ENABLED_ND` non-zero, `NUM_REPETITIONS` N of 1 or more, `LENGTH` nonzero |1
+|`ENABLED_ND` non-zero, `NUM_REPETITIONS` N of 1 or more, `LENGTH` 0 |N
 |===
 
 A command whose bursts receive an AXI error response still retires once.

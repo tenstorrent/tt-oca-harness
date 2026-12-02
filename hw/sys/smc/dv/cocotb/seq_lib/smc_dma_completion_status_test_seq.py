@@ -152,8 +152,8 @@ class _BurstSampler:
 
 class smc_dma_completion_status_test_seq(SmcCsrSeq):
     """DONE_0 and STATUS_0 reporting at idle, for the reset-state command, across two queued
-    copies, for no-data commands and under a hold (dma.adoc, Submission and Completion and
-    Retirement Counting)."""
+    copies, for an ENABLED_ND 0 command, for a zero-repetition command and under a hold
+    (dma.adoc, Submission and Completion and Retirement Counting)."""
 
     def __init__(self, name: str = "smc_dma_completion_status_test_seq") -> None:
         super().__init__(name)
@@ -207,17 +207,17 @@ class smc_dma_completion_status_test_seq(SmcCsrSeq):
             self._responder.write(addr, bytes(_pattern(addr + i) for i in range(j.length)))
         self._responder.write(j.dst, bytes([POISON]) * j.span)
 
-    def _expected_dst(self, j: _Job, copied: bool) -> bytes:
+    def _expected_dst(self, j: _Job, copied: bool, rows: int | None = None) -> bytes:
         image = bytearray([POISON]) * j.span
         if copied:
-            for n in range(j.reps):
+            for n in range(j.reps if rows is None else rows):
                 src = j.src + n * j.src_stride
                 off = n * j.dst_stride
                 image[off : off + j.length] = bytes(_pattern(src + i) for i in range(j.length))
         return bytes(image)
 
-    def _compare_dst(self, j: _Job, copied: bool) -> None:
-        want = self._expected_dst(j, copied)
+    def _compare_dst(self, j: _Job, copied: bool, rows: int | None = None) -> None:
+        want = self._expected_dst(j, copied, rows)
         got = bytes(self._responder.read(j.dst, j.span))
         if got != want:
             idx = next(i for i, (a, b) in enumerate(zip(got, want)) if a != b)
@@ -528,7 +528,36 @@ class smc_dma_completion_status_test_seq(SmcCsrSeq):
         )
 
     async def _s6(self) -> str:
-        return await self._no_data("S6", "ND_CLEAR", 0, ROWS)
+        """CONFIG.ENABLED_ND 0 forces one row whatever NUM_REPETITIONS holds (dma.adoc,
+        Linear and Two-Dimensional Copies)."""
+        s = self.sampler
+        base = self._case_base()
+        j = _Job("ND_CLEAR", base, base + 0x800, ROW_LENGTH, ROWS)
+        j.config = 0
+        self._seed(j)
+        ar0, aw0 = len(s.ar), len(s.aw)
+        await self._program(j)
+        regs = await self._readback(j.name, 0, ROW_LENGTH, ROWS)
+        await self._launch(j)
+        polls = await self._await_done(j)
+        ar, aw = self._tally_window(ar0, aw0)
+        assert ar and all(j.src <= a < j.src + j.length for a in ar), (
+            f"ND_CLEAR: AR handshakes {[hex(a) for a in ar]}, want at least one and every one "
+            f"inside the first source row 0x{j.src:x}+{j.length}"
+        )
+        assert aw and all(j.dst <= a < j.dst + j.length for a in aw), (
+            f"ND_CLEAR: AW handshakes {[hex(a) for a in aw]}, want at least one and every one "
+            f"inside the first destination row 0x{j.dst:x}+{j.length}"
+        )
+        self._compare_dst(j, True, rows=1)
+        self._mark("S6")
+        return (
+            f"command CONFIG 0x0 NUM_REPETITIONS_LO {ROWS} (read back {regs}) returned id "
+            f"{j.id}; DONE_0 equals {j.id} after {polls} polls; AR {len(ar)} AW {len(aw)}, all "
+            f"inside the first row; the first {j.length} destination bytes equal the first "
+            f"source row and the other {j.span - j.length} bytes of the {ROWS}-row span keep "
+            f"the poison"
+        )
 
     async def _s7(self) -> str:
         return await self._no_data("S7", "REPS_ZERO", DMA_CONFIG_ENABLED_ND, 0)
@@ -576,7 +605,7 @@ class smc_dma_completion_status_test_seq(SmcCsrSeq):
             ("S3", self._s3, ("CHK-DMA-STATUS-IDLE",)),
             ("S4", self._s4, ("CHK-DMA-RESET-STATE-COMMAND",)),
             ("S5", self._s5, ("CHK-DMA-STATUS-BIT8-QUEUED", "CHK-DMA-FE-QUEUE-DEPTH")),
-            ("S6", self._s6, ("CHK-DMA-NO-DATA-ND-CLEAR",)),
+            ("S6", self._s6, ("CHK-DMA-ND-CLEAR-ONE-ROW",)),
             ("S7", self._s7, ("CHK-DMA-NO-DATA-REPS-ZERO",)),
             ("S8", self._s8, ("CHK-DMA-POLL-IN-FLIGHT",)),
         )

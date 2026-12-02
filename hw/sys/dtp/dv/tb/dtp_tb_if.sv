@@ -60,11 +60,8 @@ interface dtp_tb_if;
   // sys_rst_n with the read-armed pulse.
   logic rst_n;
 
-  // DFT controls of the DUT: test_en_i (test-mode enable for the JTAG2AXI
-  // bridges and the CTN CSR crossbar) and scan_rst_ni (unused by the DUT),
-  // held at their functional values; DFT mode is outside the bench's scope
-  // (DTP_VPLAN).
-  logic test_en    = 1'b0;
+  // DFT scan reset of the DUT (scan_rst_ni, unused by the DUT), held at its
+  // functional value; DFT mode is outside the bench's scope (DTP_VPLAN).
   logic scan_rst_n = 1'b1;
 
   // Reset-assertion counters (driven by tb_top): the scoreboard predictors

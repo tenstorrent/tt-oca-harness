@@ -119,7 +119,6 @@ common_bender_targets = [
   "common_cells_rtl",
   "common_cell_sync_shim",
   "idma_rtl",
-  "register_interface_l1",
 ]
 # smu pulls smc+dtp; sep+sep_el2 supply the real SEP subsystem and EL2 CPU;
 # smu_wrapper adds hw/top/{smu_wrapper,smc_ip_integration,sep_ip_integration}.
@@ -178,8 +177,8 @@ sources = [
   "hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_sva.sv",
   # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
   "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
-  "vendor/pulp-platform/common_cells/upstream/src/spill_register_flushable.sv",
-  "vendor/pulp-platform/common_cells/upstream/src/spill_register.sv",
+  "vendor/pulp-platform/common_cells/upstream/src/cc_spill_register_flushable.sv",
+  "vendor/pulp-platform/common_cells/upstream/src/cc_spill_register.sv",
   "vendor/pulp-platform/axi/upstream/src/axi_cut.sv",
   # SMC CPU-memory DV hooks: the ROM and scratch image backdoors, the access
   # counters and the firmware mailbox. Binds into smc_ip_integration, which

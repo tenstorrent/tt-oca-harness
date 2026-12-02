@@ -620,7 +620,7 @@ remap tables have no canonical scenario
 |`fabric.adoc` Traffic Managers and Subordinates, Outbound Traffic Flow
 |`smc_sep_in_axi_shape_test`, `smc_sep_in_axi_flow_control_test`, `smc_sys_axi_in_port_test`,
 `smc_sys_out_aw_w_split_test`, `smc_sys_out_path_responder_control_test`, `smc_jtag_axi_shape_test`,
-`smc_fabric_errslv_axil_limits_test`
+`smc_fabric_errslv_axil_limits_test`, `smc_fabric_demux_bucket_limits_test`
 |`smc_fabric_fcov` (`c_sep_in_awburst_incr`, `c_sep_in_wstrb_partial`, `c_sys_out_aw_accept`,
 `c_sys_out_write_count_advanced`, `c_response_id_matches_request_port`); `smc_map_fcov`
 (`c_sys_axi_in_read`)
@@ -952,7 +952,7 @@ extent and its declared error response past it.
 |`smc_avsbus_retry_exhaust_test` |2 |Two unanswered AVS_CMD words walk the AVSBus retry states and exhaust the programmed retry budget.
 |`smc_avsbus_sanity_test` |1 |Run the AVSBus sideband CSR precheck (alias of `smc_sideband_protocol_smoke_test_seq`).
 |`smc_avsbus_status_depth_test` |3 |Run AVSBus status-side decode checks.
-|`smc_dma_reg_byte_enable_error_test` |3 |Every writable DMA register refuses a two-byte write that omits lanes its PERMIT mask requires, and reads back unchanged.
+|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced.
 |`smc_dma_reserved_stream_banks_test` |3 |All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`; reserved banks read their `dma.adoc` value and launch nothing.
 |`smc_dma_sanity_test` |1 |Run DMA copy over output-fabric payload bytes and check the model.
 |`smc_octs_dual_sync_test` |2 |SECONDARY pad inject + PRIMARY sync/credit pad edges.
@@ -1026,10 +1026,10 @@ single-byte writes.
 |`smc_dma_2d_copy_test` |2 |Two-dimensional copies land row by row for each stride and row count.
 |`smc_dma_backpressure_breadth_test` |3 |DMA copies stay exact under stalled and held SYS_OUT channels.
 |`smc_dma_burst_shaping_test` |2 |CONFIG burst bits shape AR and AW bursts of a 4 KiB copy.
-|`smc_dma_completion_status_test` |3 |DONE_0 and STATUS_0 report reset, idle, no-data and held; the busy indication is measured.
+|`smc_dma_completion_status_test` |3 |DONE_0 and STATUS_0 report reset, idle, a one-row ENABLED_ND 0 command, a no-data command and held; the busy indication is measured.
 |`smc_dma_csr_config_test` |3 |DMA descriptor registers and CONFIG hold, keep and alias their values.
 |`smc_dma_field_widths_test` |3 |DMA fields drop bits above their effective widths and keep bits 55:32.
-|`smc_dma_invalid_descriptor_test` |3 |ENABLED_ND-cleared and zero-length DMA commands move no data against a valid copy; every NEXT_ID_0 read returns a non-zero transfer ID and DONE_0 and STATUS_0 are measured.
+|`smc_dma_invalid_descriptor_test` |3 |An ENABLED_ND 0 DMA command copies only its first row and zero-length DMA commands move no data against a valid copy; every NEXT_ID_0 read returns a non-zero transfer ID and DONE_0 and STATUS_0 are measured.
 |`smc_dma_linear_copy_test` |2 |Linear DMA copies match byte for byte across offsets and sizes.
 |`smc_zeroer_busy_outstanding_test` |3 |Zeroer stays busy to the last B; over 32 bursts; AW/W in order.
 |`smc_zeroer_busy_trigger_test` |3 |A `CTRL_STATUS` write in ST_ISSUE_* completes OKAY and starts nothing; in ST_IDLE with responses outstanding it starts a new clear at once, STATUS stays 1 and the completion interrupt pulses once.
@@ -1041,8 +1041,8 @@ single-byte writes.
 |`smc_zeroer_strobe_error_status_test` |3 |CTRL_STATUS writes with WSTRB 0x00, 0x0F and 0xF0 each start a clear; STATUS reads 1 through the CSR in ST_ERROR and 0 after a cold reset.
 |`smc_dma_transfer_matrix_rand_test` |3 |Seeded DMA copy geometry, with a drawn row width,
 row count, strides, unaligned starts and burst-shaping `CONFIG`, copies the bytes exactly and
-retires the transfer ID, while a transfer with `ENABLED_ND` clear moves no data and still retires
-its ID.
+retires the transfer ID, while a transfer with `ENABLED_ND` clear copies only its first row and
+retires its ID once.
 |`smc_dma_backpressure_rand_test` |3 |A seed-drawn hold pattern on the SYS_OUT responder, a
 first hold over every launch and one to three drawn holds that each open a drawn number of rises
 after the first AR or R beat of their drawn chunk following the first hold's release, while that
@@ -1166,9 +1166,9 @@ the next AR until a read retires.
 |`smc_sys_in_filter_idle_clock_gate_test` |3 |The inbound filter clock stops after SYS_IN goes idle,
 stays stopped over an idle window, runs again before the filter accepts the next SYS_IN read, and
 stops again after it.
-|`smc_fabric_demux_bucket_limits_test` |3, held out |The fabric demultiplexers must admit 32 same-ID
-reads per ID bucket and the local crossbar 8 per manager; the vendored `axi_demux` counter admits
-`MaxTrans - 1`, 31 and 7, and withholds the next AR (#3619).
+|`smc_fabric_demux_bucket_limits_test` |3 |With SEP_IN RREADY held the SEP region demultiplexer
+admits exactly 32 same-ID reads on one ID bucket and the local crossbar's SEP_IN demultiplexer
+exactly 8, each withholding the next AR until a read retires.
 |`smc_axi_channel_timing_ports_test` |3 |On SEP_IN, SYS_IN and JTAG the AW and W channels are skewed
 in both orders, BREADY and RREADY are held and AW, W and AR are randomly delayed, and every access
 still completes OKAY with the word of its own address.
@@ -3373,19 +3373,20 @@ the opposite way round; the positive control proves only that the bit moves.
 
 *Randomization*: RAND-NONE: directed, the leaf walks the whole cell set in one run.
 
-*Objective*: All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`: the reserved `STATUS`, `DONE` and `NEXT_ID` registers complete OKAY and read the value `dma.adoc` gives a reserved bank, and no reserved `NEXT_ID` read launches a transfer. A 32-bit read of the unused word at `0x4C`, the other half of `NEXT_ID_0`'s 8-byte word, answers the map's hole response and launches nothing either.
+*Objective*: All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`: the reserved `STATUS`, `DONE` and `NEXT_ID` registers complete OKAY and read the value `dma.adoc` gives a reserved bank, and no reserved `NEXT_ID` read launches a transfer. A 32-bit read of the unused word at `0x4C`, the other half of `NEXT_ID_0`'s 8-byte word, answers the map's hole response and launches nothing either, and a 64-bit read at `STATUS_15`, whose upper half is the hole at `0x44` below `NEXT_ID_0`, reads 0 and launches nothing.
 
 *Test Coverage*:
 
 * The zeros are given teeth: `DST_ADDRESS_LO` in the same block takes and returns a pattern before the sweep and is restored after it, so a bank reading 0 is reading from a block that answers rather than from a dead bus.
 * `tb_dma_busy` is required resolvable and 0 at every sampled `clk_smc_i` edge across the whole sweep, and the watcher is required to have sampled at least one edge, so "no transfer started" is a per-sample compare and not an untaken branch.
 * Bank 0 is the functional stream: its `STATUS_0` and `DONE_0` are hardware status the specification pins to no value, so they are read for an OKAY response only and their values are reported, not compared. `NEXT_ID_0` is not read here, because reading it launches a transfer.
-* A 32-bit read of `0x4C` must answer OKAY with `0xFFFFFFFF`, the hole response the generated map gives the DMA block, while `tb_dma_busy` stays 0: the access reaches only its own half of the 8-byte word and not `NEXT_ID_0` at `0x48`.
+* A 32-bit read of `0x4C` must answer OKAY with 0, the hole response the generated map gives the DMA block, while `tb_dma_busy` stays 0: the access reaches only its own half of the 8-byte word and not `NEXT_ID_0` at `0x48`.
+* A 64-bit read at `STATUS_15` (`0x40`) must answer OKAY with 0 in both halves, `STATUS_15` of an unused stream and the hole at `0x44`, while `tb_dma_busy` stays 0: no `STATUS` read shares a 64-bit word with a `NEXT_ID`.
 * The DMA clock gate is saved, ungated for the sweep, and restored with an exact readback.
 
 *Test Procedure*:
 
-Drive `smc_dma_reserved_stream_banks_test_seq` on the SEP_IN AXI sequencer: ungate the DMA clock, start the busy watcher, write and read back the liveness pattern, read `STATUS_0` and `DONE_0` for a response, sweep `STATUS_1..15`, `DONE_1..15` and `NEXT_ID_1..15` against an exact 0, read `0x4C` against the hole data, restore the pattern and the clock gate, then require the busy count to be 0 and the access count to have reached its floor. The leaf re-checks the scoreboard compare count and books a protocol-VIP record.
+Drive `smc_dma_reserved_stream_banks_test_seq` on the SEP_IN AXI sequencer: ungate the DMA clock, start the busy watcher, write and read back the liveness pattern, read `STATUS_0` and `DONE_0` for a response, sweep `STATUS_1..15`, `DONE_1..15` and `NEXT_ID_1..15` against an exact 0, read `0x4C` against the hole data, read `STATUS_15` 64 bits wide against 0, restore the pattern and the clock gate, then require the busy count to be 0 and the access count to have reached its floor. The leaf re-checks the scoreboard compare count and books a protocol-VIP record.
 
 *Checkers*:
 
@@ -5769,14 +5770,15 @@ draws nothing from the seed.
   (`smc_base_config.rdl`, 0x100_0000) and saves the registers it will disturb.
 * No aliasing: `DST_ADDRESS_LO` of the DMA and `DEST_ADDR` of the zeroer are each written with their
   own pattern in both write orders and must read back only their own pattern.
-* First and last registers: the DMA `CONFIG` and `NUM_REPETITIONS_HI` and the zeroer `DEST_ADDR` and
+* First and last registers: the DMA `CONFIG` and `SCALE_STRIDE_HI` and the zeroer `DEST_ADDR` and
   `CTRL_STATUS` answer OKAY with their own content; the DMA word at `0xC003_81FC`, past the
   decoded extent of the DMA map, answers DECERR with 0xBADCAB1E, and the read at `0xC003_8200`
   returns the zeroer `DEST_ADDR` pattern.
 * Holes and past-extent words inside the apertures are read and written, with the windows taken
-  from the generated memory map. The DMA holes inside its decoded extent (`0x44` and `0x4C` plus 8n
-  for sixteen steps) must answer OKAY with 0xFFFFFFFF on reads and OKAY on writes, as the map gives
-  for a hole. The DMA words past the decoded extent (`0x138` to `0x1FC`) and every eight-byte
+  from the generated memory map. The DMA holes inside its decoded extent (every 32-bit word no
+  register owns: `0x44` and `0x4C` plus 8n for sixteen steps) must answer OKAY with 0 on reads
+  and OKAY on writes, as the map gives for a hole. The DMA words past the decoded extent (`0x150`
+  to `0x1FC`) and every eight-byte
   zeroer word past its decoded extent (`0x18` to `0xF8`, the zeroer aperture being 256 bytes) must
   answer DECERR on reads and writes, the DMA reads carrying 0xBADCAB1E and the low word of the
   zeroer reads carrying 0xBADCAB1E, as the map gives for a past-extent access.
@@ -5810,7 +5812,7 @@ draws nothing from the seed.
 . Error injection. Point: every DMA hole word and past-extent word (four bytes) and every zeroer
   past-extent word (eight bytes). Kind: a read and a write of 0 to each, the past-extent addresses
   first marked as expected DECERR for the monitor. Expected response: the response and read data
-  the generated map gives, OKAY with 0xFFFFFFFF on hole reads and OKAY on hole writes, DECERR on
+  the generated map gives, OKAY with 0 on hole reads and OKAY on hole writes, DECERR on
   past-extent reads and writes with 0xBADCAB1E on the read data. Record the runs.
 . Error injection. Point: the addresses `0xC003_7FFC`, just below the DMA window, and `0xC003_8300`,
   above the zeroer window. Kind: a read of each and a write of `0xC003_8300`. Expected response:
@@ -5837,7 +5839,7 @@ draws nothing from the seed.
 |`CHK-ACCEL-WIN-FIRST-LAST` |The first and last registers of both windows answer OKAY with their own
   content, and the DMA word at `0xC003_81FC` answers DECERR with 0xBADCAB1E while the read at
   `0xC003_8200` returns the zeroer `DEST_ADDR` pattern
-|`CHK-ACCEL-WIN-HOLES` |Every DMA hole inside its decoded extent answers OKAY with 0xFFFFFFFF on
+|`CHK-ACCEL-WIN-HOLES` |Every DMA hole inside its decoded extent answers OKAY with 0 on
   reads and OKAY on writes, and every DMA and zeroer word past the decoded extent answers DECERR on
   reads and writes with 0xBADCAB1E on the read data, as the generated map gives
 |`CHK-ACCEL-WIN-DECERR-NEIGHBOURS` |Reads just below the DMA window and just above the zeroer window
@@ -6058,8 +6060,7 @@ SYS_OUT channels and the AR, AW, W and R delays; the copies must land exact what
   outstanding AR count that is stable for 256 rises and no higher than 32, AR issue must resume
   after the release and the copy must complete exactly. No rise of the plateau window may show
   ARVALID without ARREADY, so the DUT and not the responder (depth 64) set the plateau; its value
-  is printed as an observation, since no document sentence states it (the output-fabric
-  demultiplexer admits `MaxTrans - 1` per ID bucket, #3619, one below `DMA_MST_MAX_TXNS` = 32).
+  is printed as an observation, since no document sentence states it.
   With only B delayed by 24 cycles, the control that the responder's delay landed on the bus is
   that every B handshake comes at least 24 rises after the AW handshake it answers; the outstanding
   AW maximum must reach at least 2 and must not exceed 32 (`dma.adoc`, `DMA_MST_MAX_TXNS`).
@@ -6128,11 +6129,9 @@ least 24 rises after its AW, the outstanding AW maximum lies between 2 and 32 an
 advances during the hold. The plateau value is printed as `OBS-DMA-OUTSTANDING-PLATEAU`. Enrolled
 in: `all`, `hosted`.
 
-*Scope limit*: The plateau value (31 behind a responder depth of 64) is observed, not graded: the
-specification states the backend in-flight limit of 32 and no sentence states the plateau; the
-demultiplexer's `MaxTrans - 1` admission is tracked by #3619, and the plateau becomes a graded 32
-when a document states it and the demultiplexer admits `MaxTrans`. The outstanding AW maximum with
-only B delayed is bounded, not pinned: the specification states only the in-flight limit.
+*Scope limit*: The plateau value is observed, not graded: the specification states the backend
+in-flight limit of 32 and no sentence states the plateau. The outstanding AW maximum with only B
+delayed is bounded, not pinned: the specification states only the in-flight limit.
 
 '''''
 
@@ -6282,7 +6281,7 @@ registers `DONE_0`, `STATUS_0` (bits [7:0], 8 and 9), `NEXT_ID_0`, `CONFIG`, `NU
 draws nothing from the seed.
 
 *Objective*: DONE_0 and STATUS_0 report reset, idle, the reset-state command, two queued commands,
-no-data commands and a held transfer.
+an `ENABLED_ND` 0 command that copies one row, a no-data command and a held transfer.
 
 *Test Coverage*:
 
@@ -6292,8 +6291,8 @@ no-data commands and a held transfer.
   command, and bit 9 is zero (`dma.adoc`, status and notification table): two idle reads must both
   have bits [7:0] equal to 0xFF, bit 9 clear, and be equal to each other.
 * The frontend does not validate the command: every read of `NEXT_ID_0` submits the shared
-  registers as they stand, including their reset values, and the reset state is a zero-repetition
-  command that retires once with one internal error response (`dma.adoc`, Linear and
+  registers as they stand, including their reset values, and the reset state is a one-row command
+  of length 0 that retires once with one error response (`dma.adoc`, Linear and
   Two-Dimensional Copies); `NEXT_ID_0` resets to 2 (`dma.adoc`, Retirement Counting) and the DMA
   interrupt is a one-cycle pulse on the falling edge of combined busy, raw CPU vector bit 322
   (`dma.adoc`, Submission and Completion). With no DMA register written since reset, `CONFIG`,
@@ -6323,13 +6322,18 @@ no-data commands and a held transfer.
   the third or the fourth launch behind the stalled command, it must read 0 on the six further
   reads, and every launched command must retire after the release. The measured launch is
   printed.
-* No-data commands: clearing `CONFIG.ENABLED_ND` forces the repetition count to zero, and a command
-  with a zero repetition count also moves no data, yet each still retires its transfer id
-  (`dma.adoc`, Linear and Two-Dimensional Copies; `dma_ctrl.rdl`, `CONFIG.ENABLED_ND`). For each,
-  `CONFIG`, `LENGTH_LO` and `NUM_REPETITIONS_LO` must read back the written values before the
-  launch, `NEXT_ID_0` must return the next id, `DONE_0` must reach it, no AR or AW handshake may
-  occur during the command, and the destination must keep its poison; the preceding queued copies
-  prove the tally counts real traffic.
+* `CONFIG.ENABLED_ND` 0 forces the repetition count to one, so the command copies one row of
+  `LENGTH` bytes whatever `NUM_REPETITIONS` holds; a command with `ENABLED_ND` non-zero and a zero
+  repetition count moves no data, yet still retires its transfer id (`dma.adoc`, Linear and
+  Two-Dimensional Copies; `dma_ctrl.rdl`, `CONFIG.ENABLED_ND`). For each, `CONFIG`, `LENGTH_LO` and
+  `NUM_REPETITIONS_LO` must read back the written values before the launch, `NEXT_ID_0` must
+  return the next id and `DONE_0` must reach it. The `ENABLED_ND` 0 command, with
+  `NUM_REPETITIONS_LO` 8 and `LENGTH_LO` 16, must issue at least one AR and one AW handshake,
+  every AR inside the first source row and every AW inside the first destination row; the first
+  16 destination bytes must equal the first source row and the rest of the eight-row span must
+  keep its poison. The zero-repetition command must issue no AR or AW handshake and its
+  destination must keep its poison; the preceding queued copies prove the tally counts real
+  traffic.
 * Polling in flight: with the R and B responses held after launch, six `STATUS_0` and `DONE_0` reads
   must complete and every `DONE_0` read must equal the previous id, at least one AR must be issued
   while held, and after the release `DONE_0` must reach the new id and the data must match. Frontend
@@ -6357,11 +6361,14 @@ no-data commands and a held transfer.
   equals the last launched id and read `STATUS_0` once more; require one AW handshake at the last
   job's row and bit 8 clear on every `STATUS_0` read started after it, compare the launched
   destinations with their source rows and require at least one AR and one AW handshake per row.
-. Program the same job with `CONFIG` 0 (`ENABLED_ND` clear), read back `CONFIG`, `LENGTH_LO` and
-  `NUM_REPETITIONS_LO`, launch it, poll `DONE_0` to the id, require no AR or AW handshake and the
-  destination poison unchanged.
+. Program an eight-row job of 16-byte rows with `CONFIG` 0 (`ENABLED_ND` 0), read back `CONFIG`,
+  `LENGTH_LO` and `NUM_REPETITIONS_LO`, launch it, poll `DONE_0` to the id, require at least one
+  AR and one AW handshake, every AR inside the first source row and every AW inside the first
+  destination row, the first destination row equal to the first source row and the rest of the
+  span keeping its poison.
 . Program the job with `ENABLED_ND` set and `NUM_REPETITIONS_LO` 0, read back the same registers,
-  launch it and check the same.
+  launch it, poll `DONE_0` to the id, require no AR or AW handshake and the destination poison
+  unchanged.
 . Program a 64-byte one-row job, hold R and B with `tb_output_axi_resp_hold`, launch it, read
   `STATUS_0` and `DONE_0` six times requiring `DONE_0` to equal the previous id, require an AR to
   have been issued, release the hold, poll `DONE_0` to the new id and compare the destination.
@@ -6389,8 +6396,10 @@ no-data commands and a held transfer.
   reads 0xFF after each launch before the one read of 0, which comes after the third or the fourth
   launch behind it, reads 0 on the six further reads, and every launched command retires after the
   release
-|`CHK-DMA-NO-DATA-ND-CLEAR` |With `ENABLED_ND` clear read back before the launch, the command
-  returns the next id, `DONE_0` reaches it, no AR or AW handshake occurs and the destination keeps
+|`CHK-DMA-ND-CLEAR-ONE-ROW` |With `CONFIG` 0 and `NUM_REPETITIONS_LO` 8 read back before the
+  launch, the command returns the next id, `DONE_0` reaches it, at least one AR and one AW
+  handshake occur, every AR inside the first source row and every AW inside the first destination
+  row, the first 16 destination bytes equal the first source row and the rest of the span keeps
   its poison
 |`CHK-DMA-NO-DATA-REPS-ZERO` |With `ENABLED_ND` set and `NUM_REPETITIONS_LO` 0 read back before the
   launch, the command returns the next id, `DONE_0` reaches it, no AR or AW handshake occurs and
@@ -6405,7 +6414,9 @@ no-data commands and a held transfer.
 *Pass Criteria*: all nine checkers hold and every sequence assert holds: `DONE_0` resets to 1, idle
 `STATUS_0` bits [7:0] are 0xFF with bit 9 clear, the reset-state command returns id 2 and retires
 with one pulse and no bus traffic, bit 8 is set while a command is queued and clear after the last
-row is accepted, readiness clears with four commands in the FIFO, both no-data commands retire their id with no bus traffic and no byte moved, and
+row is accepted, readiness clears with four commands in the FIFO, the `ENABLED_ND` 0 command
+copies only its first row and retires its id, the zero-repetition command retires its id with no
+bus traffic and no byte moved, and
 `DONE_0` does not advance during the hold. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The poll at which `STATUS_0` bit 8 first reads 0 relative to the poll at which
@@ -6430,8 +6441,8 @@ the SMC_BASE_CONFIG `CLOCK_GATE_CONTROL` (`DMA_CG_EN`), `LOCAL_BASE` and `GLOBAL
 the TB SYS_OUT output-fabric responder memory (`cfg.sys_out_mem`) preloaded and read back through
 its backdoor; the thirteen shared DMA registers `CONFIG`, `DST_ADDRESS_LO/HI`, `SRC_ADDRESS_LO/HI`,
 `LENGTH_LO/HI`, `DST_STRIDE_LO/HI`, `SRC_STRIDE_LO/HI`, `NUM_REPETITIONS_LO/HI`, plus `NEXT_ID_0`
-and `DONE_0`; `CONFIG` bits [10:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_LLEN` [9:7]; reserved
-`CONFIG` bits [31:11]; no bench signal is driven
+and `DONE_0`; `CONFIG` bits [17:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_LLEN` [9:7]; reserved
+`CONFIG` bits [31:18]; no bench signal is driven
 
 *Run mode*: one testlist entry in `testlists/dma.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -6445,16 +6456,16 @@ and `DONE_0`; `CONFIG` bits [10:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
 * Software supplies one shared configuration through these registers and submits it by reading
   `NEXT_ID_0`; source, destination, length, strides, repetitions and `CONFIG` are shared by all
   software contexts with no lock register (`dma.adoc`, Stream and Register Ownership). Each register
-  in `dma_ctrl.rdl` is a 32-bit data field and `CONFIG` defines bits [10:0].
+  in `dma_ctrl.rdl` is a 32-bit data field and `CONFIG` defines bits [17:0].
 * Own value: after all thirteen registers are written with distinct patterns (`CONFIG` with 0x5A5),
   each must read back only its own pattern, so no register aliases or shares storage with another.
 * Full 32 bits of the high halves: each `_HI` register must read back all 32 bits written, including
   bits [31:24], although the effective address and length widths are narrower (`dma.adoc`, DMA
   register storage and effective field widths).
-* `CONFIG` fields: writes of each of bits 0 to 10 alone, of `SRC_MAX_LLEN` 0 to 7 and of
-  `DST_MAX_LLEN` 0 to 7 must read back exactly in bits [10:0]. A write of 0xFFFF_FDA5 (0x5A5 with
-  the reserved bits [31:11] set) must read back with bits [31:11] equal to 0, since `dma_ctrl.rdl`
-  defines `CONFIG` [10:0] only.
+* `CONFIG` fields: writes of each of bits 0 to 17 alone, of `SRC_MAX_LLEN` 0 to 7 and of
+  `DST_MAX_LLEN` 0 to 7 must read back exactly in bits [17:0]. A write of 0xFFFE_A5A5 (0x2_A5A5
+  with the reserved bits [31:18] set) must read back 0x2_A5A5, with bits [31:18] equal to 0, since
+  `dma_ctrl.rdl` defines `CONFIG` [17:0] only.
 * Retention: a one-row linear copy and a two-row copy with strides 0x10 and 0x20 must each retire
   with `DONE_0` equal to the launched id and deliver their rows with the guard bytes either side
   unchanged, and afterwards all thirteen registers must still read the programmed values, so
@@ -6473,10 +6484,10 @@ and `DONE_0`; `CONFIG` bits [10:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
 . Write a distinct pattern to each of the thirteen registers (`CONFIG` 0x5A5), then read all of them
   back and compare each with its own pattern.
 . For each `_HI` register write a pattern with bits [31:24] set and read it back in full.
-. Error injection. Point: the DMA `CONFIG` register. Kind: a write of 0xFFFF_FDA5, 0x5A5 with the
-  reserved bits [31:11] set. Expected response: bits [31:11] of the read-back are 0. Before it,
-  write `CONFIG` with each of bits 0 to 10 alone, each `SRC_MAX_LLEN` value 0 to 7 and each
-  `DST_MAX_LLEN` value 0 to 7, reading back and comparing bits [10:0] each time.
+. Error injection. Point: the DMA `CONFIG` register. Kind: a write of 0xFFFE_A5A5, 0x2_A5A5 with
+  the reserved bits [31:18] set. Expected response: the read-back is 0x2_A5A5, bits [31:18] 0.
+  Before it, write `CONFIG` with each of bits 0 to 17 alone, each `SRC_MAX_LLEN` value 0 to 7 and
+  each `DST_MAX_LLEN` value 0 to 7, reading back and comparing bits [17:0] each time.
 . Run the linear copy and then the two-row copy: seed the rows and guard bytes, write all thirteen
   registers, read `NEXT_ID_0` to launch, poll `DONE_0` to the id, compare the destination rows and
   the guards, and read all thirteen registers back against what was programmed.
@@ -6493,9 +6504,9 @@ and `DONE_0`; `CONFIG` bits [10:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
 |`CHK-DMA-CSR-OWN-VALUE` |All thirteen registers each read back their own distinct pattern after all
   were written
 |`CHK-DMA-CSR-HI-FULL32` |Each `_HI` register reads back all 32 bits written, including bits [31:24]
-|`CHK-DMA-CSR-CONFIG-FIELDS` |Writes of each `CONFIG` bit 0 to 10 alone and of `SRC_MAX_LLEN` and
-  `DST_MAX_LLEN` 0 to 7 read back exactly in bits [10:0], and a write with the reserved bits
-  [31:11] set reads back 0 in them
+|`CHK-DMA-CSR-CONFIG-FIELDS` |Writes of each `CONFIG` bit 0 to 17 alone and of `SRC_MAX_LLEN` and
+  `DST_MAX_LLEN` 0 to 7 read back exactly in bits [17:0], and a write with the reserved bits
+  [31:18] set reads back 0 in them
 |`CHK-DMA-CSR-RETAIN-AFTER-COPY` |The linear and two-row copies retire with `DONE_0` equal to their
   ids and deliver their rows, and all thirteen registers read the programmed values after each copy
 |`CHK-DMA-CSR-GLOBAL-ALIAS` |A `LENGTH_LO` pattern written locally reads back at the `GLOBAL_BASE`
@@ -6505,7 +6516,7 @@ and `DONE_0`; `CONFIG` bits [10:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
 |===
 
 *Pass Criteria*: all six checkers hold and every sequence assert holds: every register reads back
-exactly what was written in all 32 bits ([10:0] for `CONFIG`), both copies retire and match, the
+exactly what was written in all 32 bits ([17:0] for `CONFIG`), both copies retire and match, the
 configuration survives them, and the global alias reads and writes reach the same registers. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
@@ -6642,9 +6653,9 @@ and the payload bytes.
 
 *Test Coverage*:
 
-* A linear copy is one repetition with `CONFIG.ENABLED_ND` set; the backend handles alignment and
-  burst splitting (`dma.adoc`, Linear and Two-Dimensional Copies). Every copy here compares the
-  destination with the source, requires eight guard bytes either side of the destination and the
+* A linear copy is one row of `LENGTH` bytes, here one repetition with `CONFIG.ENABLED_ND` set; the
+  backend handles alignment and burst splitting (`dma.adoc`, Linear and Two-Dimensional Copies).
+  Every copy here compares the destination with the source, requires eight guard bytes either side of the destination and the
   source itself to be unchanged, and retires with `DONE_0` equal to the launched id.
 * Unaligned starts: 21 copies of 40 bytes, with source offsets 1 to 7, destination offsets 1 to 7
   and unequal offset pairs inside a word, must all arrive exactly.
@@ -7326,28 +7337,33 @@ of `tb_cpu_interrupts`, `tb_plic_pending_323` and `tb_plic_pending_324` sampled 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: A command with `CONFIG.ENABLED_ND` cleared and a zero-length command move no data and
-issue no AR or AW handshake, while the same descriptor with `ENABLED_ND` set and a nonzero length
-copies; every `NEXT_ID_0` read returns a non-zero transfer ID, and the other register-boundary
-results of the no-data commands are measured.
+*Objective*: A command with `CONFIG.ENABLED_ND` 0 copies only its first row, and a zero-length
+command moves no data and issues no AR or AW handshake, while the same descriptor with
+`ENABLED_ND` set and a nonzero length copies; every `NEXT_ID_0` read returns a non-zero transfer
+ID, and the other register-boundary results of the `ENABLED_ND` 0 and no-data commands are
+measured.
 
 *Test Coverage*:
 
-* Clearing `CONFIG.ENABLED_ND` forces a zero-repetition command that moves no data and still retires
-  its transfer ID (`dma.adoc`, Linear and Two-Dimensional Copies; `dma_ctrl.rdl`,
-  `CONFIG.ENABLED_ND`). After every descriptor is programmed, `CONFIG`, `LENGTH_LO` and
-  `NUM_REPETITIONS_LO` must read back the written values, so the no-data verdicts rest on the
-  landed fields. `DONE_0` must read exactly one above its pre-command value within 3000 reads
-  (`dma.adoc`, Retirement Counting: `ENABLED_ND` clear retires once), all 16 destination bytes
-  must keep their 0xEE poison and no AR or AW handshake may occur between the submit and the
-  `DONE_0` change. Over the whole leaf the AR and AW counts must equal those of the
-  three copy legs, so no handshake occurs outside the copies.
+* `CONFIG.ENABLED_ND` 0 forces the repetition count to one, so the command copies one row of
+  `LENGTH` bytes whatever `NUM_REPETITIONS` holds, and retires its transfer ID once (`dma.adoc`,
+  Linear and Two-Dimensional Copies; `dma_ctrl.rdl`, `CONFIG.ENABLED_ND`). After every descriptor
+  is programmed, `CONFIG`, `LENGTH_LO` and `NUM_REPETITIONS_LO` must read back the written values,
+  so the verdicts rest on the landed fields. The `ENABLED_ND` 0 command programs `LENGTH_LO` 16,
+  `NUM_REPETITIONS_LO` 4 and the strides 0x30 and 0x28 over a 136-byte poisoned span: `DONE_0`
+  must read exactly one above its pre-command value within 3000 reads (`dma.adoc`, Retirement
+  Counting: `ENABLED_ND` 0 retires once), the first 16 destination bytes must equal the first
+  source row and the rest of the span must keep its 0xEE poison, and there must be at least one AR
+  and one AW handshake, every AR inside the first source row and every AW inside the first
+  destination row. Over the whole leaf the AR and AW counts must equal those of the four
+  data-moving commands (the `ENABLED_ND` 0 command and the three copy legs), so no handshake
+  occurs outside them.
 * Every read of `NEXT_ID_0` returns a transfer ID, never 0 (`dma.adoc`, Linear and Two-Dimensional
-  Copies; `dma_ctrl.rdl`, `NEXT_ID`), including the reads that submit the `ENABLED_ND`-cleared and
-  the zero-length commands. The leaf requires the low word of every `NEXT_ID_0` read of its six
+  Copies; `dma_ctrl.rdl`, `NEXT_ID`), including the reads that submit the `ENABLED_ND` 0 and the
+  zero-length commands. The leaf requires the low word of every `NEXT_ID_0` read of its six
   submits to be non-zero and prints the six IDs. The relation of `DONE_0` to `NEXT_ID_0`,
   `STATUS_0[9:0]` before and after and the bit 322 pulse count and widths of the
-  `ENABLED_ND`-cleared command are measured, not compared; the retirement count a no-data command adds to `DONE_0` (`dma.adoc`,
+  `ENABLED_ND` 0 command are measured, not compared; the retirement count a no-data command adds to `DONE_0` (`dma.adoc`,
   Retirement Counting) is graded by `smc_dma_transfer_matrix_rand_test` (`CHK-DXM-ZERO-LENGTH-DONE`).
 * A length-0 command moves no data (`dma.adoc`, Linear and Two-Dimensional Copies, the DMA register
   storage table): a linear command (`NUM_REPETITIONS_LO` 1) and a 2D command (`NUM_REPETITIONS_LO`
@@ -7363,8 +7379,10 @@ results of the no-data commands are measured.
   handshake. Every destination byte the no-data compares require to stay 0xEE is therefore shown
   writable by a command of this leaf.
 * A 32-bit read of `NEXT_ID_0` at 0x48 launches exactly one command: `DONE_0` holds its new value on
-  six further reads. A 64-bit read at 0x48 launches one command as well and counts the same AR and
-  AW handshakes (`dma.adoc`, Stream and Register Ownership; `dma_ctrl.rdl`, `NEXT_ID_0`).
+  six further reads. A 64-bit read at 0x48 covers `NEXT_ID_0` in its low half, which returns the
+  transfer ID, and the unmapped word at 0x4C in its high half, which must read 0; it launches one
+  command as well and counts the same AR and AW handshakes (`dma.adoc`, Stream and Register Ownership;
+  `dma_ctrl.rdl`, `NEXT_ID_0`).
 * The DMA interrupt is a one-cycle pulse on a falling edge of combined busy, raw CPU vector bit 322
   (`dma.adoc`, Submission and Completion): the valid copy gives exactly one pulse, one `clk_smc_i`
   cycle wide, up to one rise after `tb_dma_busy` reads low.
@@ -7381,10 +7399,12 @@ results of the no-data commands are measured.
   outbound filter windows to pass all, start the sampler of AR and AW handshakes, bit 322,
   `tb_dma_busy` and the PLIC pending bits of sources 323 and 324, read `DONE_0` and wait two
   `clk_smc_i` cycles.
-. Write a 16-byte source pattern and 16 bytes of 0xEE at the destination, program `CONFIG` 0, the
-  addresses, `LENGTH_LO` 16, nonzero strides and one repetition, read back `CONFIG`, `LENGTH_LO`
-  and `NUM_REPETITIONS_LO`, read `DONE_0` and `STATUS_0`, read `NEXT_ID_0` (32-bit) to submit, poll `DONE_0` until it differs (3000 reads), read `STATUS_0`,
-  take the handshake counts and bit 322 pulses, and read the destination.
+. Write four 16-byte source rows at stride 0x30 and 0xEE over the 136-byte destination span,
+  program `CONFIG` 0, the addresses, `LENGTH_LO` 16, strides 0x30 and 0x28 and four repetitions,
+  read back `CONFIG`, `LENGTH_LO` and `NUM_REPETITIONS_LO`, read `DONE_0` and `STATUS_0`, read
+  `NEXT_ID_0` (32-bit) to submit, poll `DONE_0` until it differs (3000 reads), read `STATUS_0`,
+  wait for `tb_dma_busy` low, take the handshake counts and bit 322 pulses, and read the 136-byte
+  span.
 . Error injection. Point: the DMA `LENGTH` registers. Kind: a linear command with `ENABLED_ND` set,
   `LENGTH` 0 and one repetition. Expected response: the 16 destination bytes stay 0xEE and no AR or
   AW handshake occurs through the end of the 3000-read `DONE_0` poll. Re-poison the destination
@@ -7401,28 +7421,31 @@ results of the no-data commands are measured.
   descriptor with `ENABLED_ND` set and one repetition, submit with a 32-bit read of `NEXT_ID_0`,
   poll `DONE_0` until it differs, read `DONE_0` six more times, wait for `tb_dma_busy` low and the
   following rise, then read the destination and take the counts and the bit 322 pulses.
-. Re-poison the destination, program the same descriptor, submit with a 64-bit read at 0x48, poll
-  `DONE_0`, read it six more times and read the destination.
+. Re-poison the destination, program the same descriptor, submit with a 64-bit read at
+  `NEXT_ID_0` (0x48) and require its high half 0, poll `DONE_0`, read it six more times and read
+  the destination.
 . Wait two `clk_smc_i` cycles after step 6, require six submits with one `NEXT_ID_0` read each and
   every ID non-zero, require `tb_plic_pending_323` clear before the first bit 322 rise, risen at
   or after it and set on the last sample with `tb_plic_pending_324` clear throughout, require the
   step stamps to strictly increase and the step order to hold, and require the AR and AW counts
-  accumulated since step 1 over the whole leaf to equal the sums of the three copy legs' counts,
-  so any extra handshake fails; record the non-vacuity checker.
+  accumulated since step 1 over the whole leaf to equal the sums of the four data-moving
+  commands' counts, so any extra handshake fails; record the non-vacuity checker.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-ND-CLEAR-NO-DATA` |`CONFIG`, `LENGTH_LO` and `NUM_REPETITIONS_LO` read back the written
-  values; after the `ENABLED_ND`-cleared command retires, all 16 destination bytes read 0xEE and
-  no AR or AW handshake occurs between the submit and the `DONE_0` change
+|`CHK-DMA-ND-CLEAR-ONE-ROW` |`CONFIG` 0, `LENGTH_LO` 16 and `NUM_REPETITIONS_LO` 4 read back the
+  written values; after the `ENABLED_ND` 0 command retires, the first 16 destination bytes equal
+  the first source row and the rest of the four-row span reads 0xEE, with at least one AR and one
+  AW handshake, every AR inside the first source row and every AW inside the first destination
+  row
 |`CHK-DMA-ND-CLEAR-DONE-ADVANCES` |`DONE_0` reads exactly one above its pre-command value within
-  3000 reads after the `ENABLED_ND`-cleared command, and the next submit's pre-command `DONE_0`
+  3000 reads after the `ENABLED_ND` 0 command, and the next submit's pre-command `DONE_0`
   read equals that value
 |`CHK-DMA-ND-CLEAR-MEASURED` |The relation of `DONE_0` to `NEXT_ID_0`, the `STATUS_0[9:0]` and bit
-  322 pulse readings of the `ENABLED_ND`-cleared command are measured and printed without
+  322 pulse readings of the `ENABLED_ND` 0 command are measured and printed without
   comparing them
 |`CHK-DMA-ZEROLEN-NO-DATA` |Both zero-length commands read back their `CONFIG`, `LENGTH_LO` 0 and
   `NUM_REPETITIONS_LO`, and leave their 16 and 136 destination bytes at 0xEE with no AR or AW
@@ -7437,7 +7460,8 @@ results of the no-data commands are measured.
   bytes equals its source after `DONE_0` differs, with at least one AR and one AW handshake
 |`CHK-DMA-SUBMIT-32BIT` |The 32-bit read of `NEXT_ID_0` launches one command: `DONE_0` changes and
   holds on six further reads and the destination equals the source
-|`CHK-DMA-SUBMIT-64BIT` |The 64-bit read at 0x48 launches one command: the destination equals the
+|`CHK-DMA-SUBMIT-64BIT` |The 64-bit read at `NEXT_ID_0` (0x48) returns the transfer ID in its low
+  half and 0 in its unmapped high half and launches one command: the destination equals the
   source, `DONE_0` changes and holds, and the AR and AW counts equal those of the 32-bit copy
 |`CHK-DMA-IRQ-PULSE-COPY` |The valid copy gives exactly one bit 322 pulse, one `clk_smc_i` cycle
   wide, ending low one rise after `tb_dma_busy` reads low
@@ -7445,19 +7469,20 @@ results of the no-data commands are measured.
   rise, rises at or after it and is set on the last sample of the leaf; `tb_plic_pending_324` reads
   0 on every sample
 |`CHK-NONVAC` |The seven step stamps are strictly increasing in step order and the AR and AW counts
-  accumulated since setup equal the sums of the three copy legs' counts; any extra handshake fails
+  accumulated since setup equal the sums of the four data-moving commands' counts; any extra
+  handshake fails
 |===
 
-*Pass Criteria*: all twelve checkers hold and every sequence assert holds: the `ENABLED_ND`-cleared
-command retires its ID and both zero-length commands leave the destination at 0xEE with no bus
-traffic, the 2D copy writes the 136-byte span the zero-length 2D compare covers, the linear copy
+*Pass Criteria*: all twelve checkers hold and every sequence assert holds: the `ENABLED_ND` 0
+command copies only its first row and retires its ID, both zero-length commands leave the
+destination at 0xEE with no bus traffic, the 2D copy writes the 136-byte span the zero-length 2D compare covers, the linear copy
 moves its 16 bytes through both a 32-bit and a 64-bit submit with equal handshake counts, the
 linear copy raises one one-cycle interrupt pulse, the pulses set PLIC pending 323 and never 324,
 and every `NEXT_ID_0` read returns a non-zero ID. The `DONE_0` and `STATUS_0` results of the
 no-data commands are measured, not compared. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The relation of `DONE_0` to `NEXT_ID_0`, `STATUS_0[9:0]` before and after and the
-bit 322 pulse count and widths of the `ENABLED_ND`-cleared command, and the `DONE_0` change, `STATUS_0[9:0]` and
+bit 322 pulse count and widths of the `ENABLED_ND` 0 command, and the `DONE_0` change, `STATUS_0[9:0]` and
 bit 322 pulse count of both zero-length commands, are measured and not compared; the retirement
 count of a no-data command is graded by `smc_dma_transfer_matrix_rand_test`.
 
@@ -7488,8 +7513,9 @@ bytes), the row count (`NUM_REPETITIONS`, 1 to 16), the source and destination s
 width plus 0 to 256 bytes), the source and destination start offsets within a 64-bit word (0 to 7),
 `DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX_LLEN` (0 to 7), `DST_REDUCE_LEN` and `DST_MAX_LLEN` (0 to
 7), and the drawn transfer whose geometry and `CONFIG` the `ENABLED_ND`-clear launch and the
-zero-length launch each reuse, the latter among the transfers with `NUM_REPETITIONS` 2 or more so
-that its retirement count differs from one; every drawn point has a stated outcome. Filters, each asserted in the
+zero-length launch each reuse, both among the transfers with `NUM_REPETITIONS` 2 or more, so that
+the `ENABLED_ND`-clear launch has rows it must not copy and the zero-length retirement count
+differs from one; every drawn point has a stated outcome. Filters, each asserted in the
 sequence: `ENABLED_ND` is set, `DECOUPLE_RW` is clear (it can deadlock), every stride is at least
 the row width so no row overlaps another, source and destination spans (with a 16-byte guard
 either side) do not overlap, and every address is below 2^40, far below 2^56; the 12 transfers are
@@ -7505,7 +7531,7 @@ carries the drawn cells; 3 seeds per regression (`reseed = 3`).
 
 *Objective*: Seeded DMA copy geometry, with a drawn row width, row count, strides, unaligned starts
 and burst-shaping `CONFIG`, copies the bytes exactly and retires the transfer ID, while a transfer
-with `ENABLED_ND` clear moves no data and still retires its ID.
+with `ENABLED_ND` clear copies only its first row and retires its ID once.
 
 *Test Coverage*:
 
@@ -7533,18 +7559,21 @@ with `ENABLED_ND` clear moves no data and still retires its ID.
   and never reading 0, so no launch returns 0 (`dma_ctrl.rdl`, `NEXT_ID`; `dma.adoc`, Transfer
   Configuration and Submission and Completion; `doc/programmer/src/smc-programming.adoc`, DMA
   Engine).
-* The frontend does not validate the command: two commands move no data and still retire, a
-  command with zero repetitions, which clearing `ENABLED_ND` forces, and a command with `LENGTH` 0;
-  the midend or the backend answers it with an error response the control aperture does not expose
-  (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, `NEXT_ID` and `ENABLED_ND`). For each the
-  leaf compares that the launch returns the non-zero ID `DONE_0` plus one and that no destination
-  byte changes, and prints `STATUS_0` after it; after the `ENABLED_ND`-clear command it also
-  compares that `DONE_0` reaches that ID, and after the zero-length command that `DONE_0` advanced
-  by the drawn `NUM_REPETITIONS`: the backend answers each zero-length row with an error response
-  marked as the command's last, so the command retires once per repetition (`dma.adoc`, Retirement
-  Counting; `dma_ctrl.rdl`, `DONE`).
+* Clearing `ENABLED_ND` forces the repetition count to one, so the command copies one row of
+  `LENGTH` bytes whatever `NUM_REPETITIONS` holds (`dma.adoc`, Linear and Two-Dimensional Copies;
+  `dma_ctrl.rdl`, `ENABLED_ND`). The leaf compares that the launch returns the non-zero ID `DONE_0`
+  plus one, that `DONE_0` reaches that ID (one retirement), that the first destination row equals
+  the first source row and that the other rows and every gap keep the sentinel, and prints
+  `STATUS_0` after it.
+* The frontend does not otherwise validate the command: a command with `LENGTH` 0 moves no data
+  and still retires; the backend answers each row with an error response the control aperture does
+  not expose (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, `NEXT_ID`). The leaf compares
+  that the launch returns the non-zero ID `DONE_0` plus one and that no destination byte changes,
+  prints `STATUS_0` after it, and compares that `DONE_0` advanced by the drawn `NUM_REPETITIONS`:
+  the backend marks each zero-length row's error response as the command's last, so the command
+  retires once per repetition (`dma.adoc`, Retirement Counting; `dma_ctrl.rdl`, `DONE`).
 * Measured and logged only: `STATUS_0` after
-  either no-data launch and the place its error response is reported, which neither document
+  the zero-length launch and the place its error response is reported, which neither document
   states (the question is in <<smc-vplan-phase3-blocked-legs>>, the row on the `NEXT_ID` and `DONE`
   values and the meaning of `DONE_0` after a command); that place is why
   `smc_dma_invalid_descriptor_test` (528) logs the same registers without comparing.
@@ -7567,12 +7596,12 @@ golden images; require each sampled AR and AW burst of each transfer inside the 
 bits set, and at least one AR and one AW burst per transfer; print `CHK-DXM-BYTE-EXACT`,
 `CHK-DXM-DONE-ID` and `CHK-DXM-BURST-BOUND`, the last with the binding reduce-set transfers of
 each side.
-. Error injection. Point: `CONFIG.ENABLED_ND` clear on the geometry and `CONFIG` of a drawn copy,
-in a fresh slot. Kind: launch with one `NEXT_ID_0` read. Expected response: the launch returns the
-non-zero ID `DONE_0` plus one, no destination byte changes and `DONE_0` reaches the returned ID
-(`dma_ctrl.rdl`, `ENABLED_ND` and `NEXT_ID`), the cells `CHK-DXM-ND-CLEAR` compares; the
-`NEXT_ID_0` value, `STATUS_0` and the response code of the launch read are printed, not compared,
-as the place the error response the field description names may appear.
+. Error injection. Point: `CONFIG.ENABLED_ND` clear on the geometry and `CONFIG` of a drawn copy
+of two or more rows, in a fresh slot. Kind: launch with one `NEXT_ID_0` read. Expected response:
+the launch returns the non-zero ID `DONE_0` plus one, `DONE_0` reaches the returned ID, the first
+destination row equals the first source row and the other rows and every gap keep the sentinel
+(`dma_ctrl.rdl`, `ENABLED_ND` and `NEXT_ID`), the cells `CHK-DXM-ND-CLEAR` compares; `STATUS_0`
+and the response code of the launch read are printed, not compared.
 . Error injection. Point: `LENGTH` 0 with `ENABLED_ND` set on the geometry and `CONFIG` of a drawn
 copy, in a fresh slot. Kind: `NUM_REPETITIONS_LO` read back equal to the drawn count, then a launch
 with one `NEXT_ID_0` read. Expected response: the launch returns the non-zero ID `DONE_0` plus one
@@ -7611,10 +7640,10 @@ burst issued with it clear is at most 256 beats and stays inside a 2 KiB-aligned
 least one AR and one AW burst per transfer; the line lists the binding transfers, a reduce-set
 transfer with a row crossing a 2^(`*_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB boundary,
 per side (`dma_ctrl.rdl`, `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`, `DST_MAX_LLEN`).
-|`CHK-DXM-ND-CLEAR` |With `ENABLED_ND` clear the launch returns the non-zero ID `DONE_0` plus one,
-moves no destination byte and `DONE_0` reaches that ID; `STATUS_0` after it and the launch read's
-response code are printed, not asserted, because no document states where the error response is
-reported.
+|`CHK-DXM-ND-CLEAR` |With `ENABLED_ND` clear on a drawn copy of two or more rows the launch returns
+the non-zero ID `DONE_0` plus one, `DONE_0` reaches that ID with one retirement, the first
+destination row equals the first source row and the other rows and every gap keep the sentinel;
+`STATUS_0` after it and the launch read's response code are printed, not asserted.
 |`CHK-DXM-ZERO-LENGTH` |With `LENGTH` 0 the launch returns the non-zero ID `DONE_0` plus one and no
 destination byte changes, compared after two `DONE_0` reads 50 `clk_smc_i` cycles apart both
 returned its pre-launch value plus the drawn `NUM_REPETITIONS` with `tb_dma_busy` low after each (a
@@ -7646,11 +7675,12 @@ is a printed report with no compare, each wait raising its own failure when its 
 *Pass Criteria*: `CHK-DXM-BYTE-EXACT`, `CHK-DXM-DONE-ID`, `CHK-DXM-BURST-BOUND`, `CHK-DXM-ND-CLEAR`,
 `CHK-DXM-ZERO-LENGTH`, `CHK-DXM-ZERO-LENGTH-DONE`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all
 printed; every drawn copy is byte-exact with its sentinel intact and retires its ID, every burst
-stays inside its configured bound, the `ENABLED_ND` clear and zero-length launches move no data,
+stays inside its configured bound, the `ENABLED_ND` clear launch copies only its first row, the
+zero-length launch moves no data,
 and `DONE_0` after the zero-length launch advanced by the drawn `NUM_REPETITIONS`. Enrolled in:
 `all`, `hosted`.
 
-*Scope limit*: `STATUS_0` after every launch, the place the no-data launches' error response is
+*Scope limit*: `STATUS_0` after every launch, the place the zero-length launch's error response is
 reported (<<smc-vplan-phase3-blocked-legs>>) are printed, not compared; the order in which the rows
 are issued is neither printed nor compared.
 Zero or overlapping strides, `DECOUPLE_RW` 1, addresses near 2^56 and the backpressure and abort
@@ -7690,9 +7720,9 @@ each chunk (8, 40, 96, 200, 512 or 1000 bytes), the length of the first hold win
 length (16 to 4096 rises), the queued chunk it coincides with and the rise at which it opens,
 counted from the first AR handshake or R beat of that chunk after the release of the first window
 (1 to 16 rises). The first window is pinned on every seed: it opens before the
-launch read of the first chunk is issued and holds until every launch read has returned (or one
-launch read has been pending 1024 rises, the frontend back-pressuring it), then for its drawn
-length, so every launched chunk is queued under one hold; each drawn window then holds the
+launch of the first chunk and holds until every launch has returned (or one launch has been
+pending 1024 rises, `STATUS_0[7:0]` withholding readiness), then for its drawn length, so every
+launched chunk is queued under one hold; each drawn window then holds the
 responder again while its own chunk's read is in flight, so every seed drives a release followed
 by a new hold over a drawn chunk. Overlapping drawn windows hold while any of them is open. Every
 drawn point has a stated outcome. Filters, asserted in the sequence: at least five descriptors are
@@ -7717,7 +7747,7 @@ retired.
   the frontend captures register state into a request FIFO of `F2M_FIFO_DEPTH` 4 entries, so a pass
   of at least five descriptors queued behind a held responder presents the frontend with more
   requests than its FIFO holds; the first window holds the R and B responses from before the first
-  launch read until every launch read has returned, and at its release at least `min(n, 4)`
+  launch until every launch has returned, and at its release at least `min(n, 4)`
   launched chunks (n the descriptors of the pass, 4 the request FIFO depth) are still undelivered,
   all of them accepted behind the held responder; each drawn window then holds the responses again
   while its own chunk is incomplete, with an AR of that chunk accepted or an R beat of it owed
@@ -7728,23 +7758,25 @@ retired.
   once every transfer ID is retired, the cell of `smc_dma_completion_status_test` (351), so the pass
   logs both reads beside the control word 0xFF as its precondition. The bits are not per-channel
   backend busy bits, so no per-channel reading is graded.
-* Back-pressured launch (`doc/programmer/src/smc-programming.adoc`, DMA Engine): the
-  `NEXT_ID_0` read that launches a descriptor can be back-pressured until the frontend accepts the
-  request, so each launch read completes within its bound (1024 + 2 x 4096 + 16 + 16 `clk_smc_i`
-  rises, at least the 50 us driver guard), at the latest once the drawn holds have released, and
-  returns the
-  transfer ID to record. Whether a given read was issued during a window and its latency in rises
-  are printed, not asserted.
+* Launch (`doc/programmer/src/smc-programming.adoc`, DMA Engine; `dma_ctrl.rdl`, `NEXT_ID`): a
+  `NEXT_ID_0` read completes at once, and a read made while the previous command still waits for
+  space in the request FIFO launches nothing and returns that command's ID, so each launch reads
+  `STATUS_0` until bits [7:0] report readiness and then reads `NEXT_ID_0` once. The readiness wait
+  and the read complete within their bound (1024 + 2 x 4096 + 16 + 16 `clk_smc_i` rises, at least
+  the 50 us driver guard), at the latest once the drawn holds have released, and the read returns
+  the transfer ID to record. Whether a given launch was issued during a window, its latency in
+  rises and its number of `STATUS_0` reads are printed, not asserted.
 * Completion under hold (`dma.adoc`, Linear and Two-Dimensional Copies): every chunk, whatever the
   drawn pattern, delivers exactly its source bytes at its destination with the guard word either
   side unchanged once the hold has released.
 * Retirement: `DONE_0` reaches the last returned transfer ID, so the cumulative count covers every
   launch, within its bound after the last hold has released, and consecutive launches return
   consecutive IDs (`smc-programming.adoc`, DMA Engine; `dma_ctrl.rdl`, `NEXT_ID` and `DONE`).
-* Measured and logged only: the number of launch reads accepted under the first window beyond the
+* Measured and logged only: the number of launches accepted under the first window beyond the
   four of the request FIFO and the number of descriptors the frontend accepts before
   `STATUS_0[7:0]` leaves 0xFF under the held responder (`STATUS_0` is printed after every launch),
-  whether a given launch read is held and the rise at which a held read is accepted, which no
+  whether a given launch waits for readiness and the rise at which a waiting launch is accepted,
+  which no
   section of `dma.adoc` or `smc-programming.adoc` states (the cell is in
   <<smc-vplan-phase3-unstated>>).
 
@@ -7758,23 +7790,23 @@ grading.
 . Fill each source span with a pattern and each destination span, plus a guard word either side,
 with poison.
 . Error injection. Point: the SYS_OUT R and B responses (`tb_output_axi_resp_hold`). Kind: the
-first window opens before the first launch read is issued, holds until every launch read has
-returned, then for its drawn length, and releases (`tb_output_axi_resp_hold` falls); each drawn
+first window opens before the first launch, holds until every launch has returned, then for its
+drawn length, and releases (`tb_output_axi_resp_hold` falls); each drawn
 window opens at its drawn rise (1 to 16) counted from the first AR handshake inside its chunk's
 source span or the first R beat of that chunk after that release, so the pin rises again while
 that chunk still owes read beats, is held for its drawn length and releases; drawn windows that
 overlap keep the pin high until the last of them releases. Expected response: after the last
 release every chunk is complete and byte-exact and its transfer ID is retired.
 . Program each drawn descriptor in turn (`CONFIG`, `SRC_ADDRESS`, `DST_ADDRESS`, `LENGTH`, strides,
-`NUM_REPETITIONS`) and launch it with its `NEXT_ID_0` read under the launch-read bound, the first
-window opened before the first launch; read `STATUS_0` after each launch and record the returned
-ID; wait for every window to release; require at least five launches, at least `min(n, 4)` launched
+`NUM_REPETITIONS`) and launch it under the launch bound, reading `STATUS_0` until bits [7:0]
+report readiness and then `NEXT_ID_0` once, the first window opened before the first launch; read
+`STATUS_0` after each launch and record the returned ID; wait for every window to release; require at least five launches, at least `min(n, 4)` launched
 chunks undelivered at the release of the first window, at least one drawn window that opened with
 the pin released on the rise before while a launched chunk was not yet equal to its source, and for
 every drawn window that its own chunk was not yet equal to its source at the opening and was
 stalled under the window (an AR inside its source span accepted, or an R beat of an accepted AR of
 that chunk owed, on a held rise) and still incomplete at its release; print `CHK-DBP-QUEUE` with the
-number of launch reads accepted under the first window and, per window, its chunk, the beat it
+number of launches accepted under the first window and, per window, its chunk, the beat it
 counted from, the read beats left at the opening and the stall observed.
 . Poll `DONE_0` to the last returned ID within its bound, require each returned ID to be the
 previous one plus one from the baseline, then compare every destination with its source, every
@@ -7791,15 +7823,15 @@ beside the control word 0xFF; print `CHK-DBP-BYTES`, `CHK-DBP-IDS` and the contr
 |Checker |Description
 |`CHK-DBP-BYTES` |Every chunk of the pass is byte-exact at its destination after the last hold
 released, every guard word still holds its poison and every source is unchanged.
-|`CHK-DBP-IDS` |Every `NEXT_ID_0` launch read returned, within its bound, the previous ID plus one
-counted from the `DONE_0` baseline, and `DONE_0` reached the last returned ID within its bound
-after the last release.
+|`CHK-DBP-IDS` |Every launch, a `STATUS_0` readiness wait and a `NEXT_ID_0` read, completed within
+its bound and the read returned the previous ID plus one counted from the `DONE_0` baseline, and
+`DONE_0` reached the last returned ID within its bound after the last release.
 |`CHK-DBP-READY` |Logged control, not graded: `STATUS_0[7:0]` read before the first launch and
 again after the last transfer ID was retired is printed beside the control word 0xFF, the cell
 `smc_dma_completion_status_test` (351) grades; the pass's precondition.
 |`CHK-DBP-QUEUE` |At least five descriptors were programmed and launched in the pass; at the release
 of the first window at least `min(n, 4)` launched chunks were undelivered (n the descriptors of the
-pass, 4 the `F2M_FIFO_DEPTH` request FIFO of `dma.adoc`), the number of launch reads accepted under
+pass, 4 the `F2M_FIFO_DEPTH` request FIFO of `dma.adoc`), the number of launches accepted under
 it printed; every drawn window opened its drawn 1 to 16 rises after the first AR handshake or R
 beat of its own chunk following the first window's release, that chunk was not yet equal to its
 source at the opening, it was stalled under the window (an AR inside its source span accepted, or
@@ -7814,19 +7846,21 @@ were printed in step order each after its own step, the responder saw at least o
 inside each descriptor's destination span, and every R beat the probes saw was owed by an accepted
 AR whose burst was not complete, so each beat counted for a window is a beat of its chunk.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
-`clk_smc_i` rises, the launch-read bound, the window opening, chunk-beat and release waits, the
+`clk_smc_i` rises, the launch readiness-wait and launch-read bounds, the window opening,
+chunk-beat and release waits, the
 `DONE_0` poll bound and the 50 us driver guard per access); it is a printed report with no compare,
 each wait raising its own failure when its bound expires.
 |===
 
 *Pass Criteria*: `CHK-DBP-BYTES`, `CHK-DBP-IDS`, `CHK-DBP-QUEUE`, `CHK-NONVAC` and
 `CHK-TIMEOUT-PATHS` are all printed and hold, and the control line `CHK-DBP-READY` is printed; every
-launch read completes within its bound, every transfer ID is retired, and every destination holds
+launch completes within its bound, every transfer ID is retired, and every destination holds
 exactly its source bytes with its guard words untouched. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The number of launch reads accepted under the first window beyond the four of the
+*Scope limit*: The number of launches accepted under the first window beyond the four of the
 request FIFO, the number of descriptors the frontend accepts before `STATUS_0[7:0]` leaves 0xFF,
-whether a launch read is held during a window, and the cycle at which a held read is accepted are
+whether a launch waits for readiness during a window, and the cycle at which a waiting launch is
+accepted are
 printed, not asserted (<<smc-vplan-phase3-unstated>>). The page-crossing and errored-beat cells of
 the firmware leaf `smc_dma_backpressure_test` (291) and the stall and delay cells of
 `smc_dma_backpressure_breadth_test` (349) are not repeated; this entry draws only the hold pattern
@@ -9016,7 +9050,7 @@ draws nothing from the seed.
 * Three addresses no generated-map block declares and no crossbar rule covers (past the watchdog cluster, past the PWM block's aperture, past the fabric-control block) are declared expected-error to the SEP_IN monitor and required to answer DECERR from the fabric error slave.
 * The first word past the straps block in the external window (`SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_BASE_ADDR` plus `SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_SIZE` from the generated `smc_addr.h`) is claimed by no target of the window's demux. It must reach the external port and be answered DECERR there, and `STRAPS_LO`/`STRAPS_HI` must read the same on both sides of it.
 * **Past a block's generated extent.** The crossbars decode each block to its generated `SIZE` or `TOTAL_SIZE` and send every other address to the error slave. A read and a write at the first word past `GPIO_INTF[66]` (`GPIO_INTF_TOTAL_SIZE`), and a write past misc_wrap (`SIZE`), must each be refused with an error response, and the last register before each must read the same afterwards.
-* **Data-accelerator range.** The crossbar decodes the DMA block to `SMC_TOP_DMA_CTRL_SIZE` and the zeroer block to `SMC_TOP_ZEROER_CTRL_SIZE`, both cross-checked against the decoded extent of the generated memory map (`regs/gen/py/smc_memory_map.py`), whose RDL past-extent response (`ocah_past_extent_resp`) is DECERR for a read and a write. The first word past the DMA block (the gap below the zeroer, `0xC0038138` in the current map) and the first word past the zeroer block (`0xC0038218`) each take a read and an all-ones write, and each access must answer DECERR. Every DMA descriptor register and the zeroer's `DEST_ADDR` read 0 before and after, so a write that reached either block at any offset fails the readback.
+* **Data-accelerator range.** The crossbar decodes the DMA block to `SMC_TOP_DMA_CTRL_SIZE` and the zeroer block to `SMC_TOP_ZEROER_CTRL_SIZE`, both cross-checked against the decoded extent of the generated memory map (`regs/gen/py/smc_memory_map.py`), whose RDL past-extent response (`ocah_past_extent_resp`) is DECERR for a read and a write. The first word past the DMA block (the gap below the zeroer, `0xC0038150` in the current map) and the first word past the zeroer block (`0xC0038218`) each take a read and an all-ones write, and each access must answer DECERR. Every DMA descriptor register and the zeroer's `DEST_ADDR` read 0 before and after, so a write that reached either block at any offset fails the readback.
 * The 32-bit peripheral CSR blocks behind the AXI-Lite peripheral crossbar are read at their generated-map addresses, and 32-bit reads are required to return values with bits above 16 set, so the 32-bit data path is exercised beyond a 16-bit window.
 * The regions SEP_IN cannot reach in this bench are named in the log and left open rather than claimed: the PLIC and CLINT/BEU windows lie outside the local and global apertures at the reset `REGION_SIZE` and answer DECERR (`smc_region_size_plic_clint_beu_decode_test` reaches them after widening it), the generated map declares no register in the debug-module region, and the M-mode/Xvisor remap regions are outbound apertures with no inbound decode pinned by the specification.
 
@@ -9064,7 +9098,7 @@ draws nothing from the seed.
 * Every window top is derived from the generated memory map as data (`regs/gen/py/smc_memory_map.py`, the component view the register generator writes from the RDL address map) and `LOCAL_BASE` from the generated `SMC_BASE_CONFIG.LOCAL_BASE` reset; no window extent is hand-copied, and the DECERR expected past each decoded extent is the map's RDL `past_response`.
 * Scratchpad memory: the first and the last 64-bit word of the 1 MiB `spm_memory` window hold distinct co-resident patterns and each reads back exactly, so the window reaches its last word without aliasing.
 * Boot ROM: the last word of the 128 KiB `spm_rom_memory` window (the extent `rom.adoc` states) answers OKAY, returns neither resident scratchpad pattern, refuses a write with an error response, and still holds the same word afterwards -- which is what read-only means at this boundary. No specification pins the word an unprogrammed ROM offset holds, so that value is reported, not compared.
-* DMA controller and memory zeroer: with distinct patterns resident in `DMA_CTRL.DST_ADDRESS_LO` and `ZEROER_CTRL.DEST_ADDR`, the last word of the 312 B `dma_ctrl` decoded extent and of the 24 B `zeroer_ctrl` decoded extent answers OKAY and returns neither pattern (an in-extent word without a register has no specified value, so it is reported, not compared), and the last word of the 512 B and 256 B apertures, past the decoded extent, is refused with DECERR. Both extents are cross-checked between the generated map and the generated `smc_addr.h` sizes.
+* DMA controller and memory zeroer: with distinct patterns resident in `DMA_CTRL.DST_ADDRESS_LO` and `ZEROER_CTRL.DEST_ADDR`, the last word of the 336 B `dma_ctrl` decoded extent and of the 24 B `zeroer_ctrl` decoded extent answers OKAY and returns neither pattern (an in-extent word without a register has no specified value, so it is reported, not compared), and the last word of the 512 B and 256 B apertures, past the decoded extent, is refused with DECERR. Both extents are cross-checked between the generated map and the generated `smc_addr.h` sizes.
 * DMA stream banks: `NEXT_ID_1` through `NEXT_ID_15` each answer OKAY with exactly 0 as `dma.adoc` states for a reserved bank, each checked to sit at the 8-byte stream-bank stride from `NEXT_ID_0`. `NEXT_ID_0` is read last and for an OKAY response only, because reading it is the one access that launches a transfer. The reserved banks hold no writable state (`STATUS` and `DONE` are tied to 0 too), so this leg proves that every reserved bank address answers as specified and does not claim to tell one reserved bank from another.
 * CLA: the trace-sink `TRDSTRAMIMPL` identification word, in the first 8 bytes of the 16 KiB `smc_cla` window, reads its generated reset, and the window's last 8-byte word -- the trace destination's `ScratchLo`/`ScratchHi` pair -- holds distinct co-resident patterns and reads them back.
 * The miscellaneous wrapper's 2 KiB aperture carries a 524 B decoded extent and is driven the same way: the extent's last word answers OKAY (value reported) and the aperture's last word is refused with DECERR.
@@ -11444,7 +11478,7 @@ traffic; SYS_OUT responder memory (`sys_out_mem`, backdoor seed and readback); t
 `tb_output_axi_write_count`
 through the output responder counters; `tb_fuse_sense_done`, `tb_fuse_reset_n` and
 `tb_rst_warm_smc_clk_n` for the bring-up wait; registers `REGION_START`, `REGION_END` and
-`REGION_ATTRS` of alias-remap regions 2, 4, 5 and 6, and `DMA_CTRL` `CONFIG` (`ENABLED_ND`, bit 10),
+`REGION_ATTRS` of alias-remap regions 2, 4, 5 and 6, and `DMA_CTRL` `CONFIG` (`ENABLED_ND`, bits [11:10]),
 `DONE_0`, `NEXT_ID_0`, `STATUS_0`, the destination, source, length, stride and repetition words
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
@@ -13306,7 +13340,7 @@ mixed run is printed.
 
 *BFM / Model*: SEP_IN `ocah_axi_vip` (AXI) master (`s_axi_*`, `sys_axi_agent`) for register
 programming; JTAG AXI master (`jtag_axi_agent`) for the traffic, including a two-write group and a
-write left in flight; the SMC DMA frontdoor (`DMA_CTRL` `CONFIG` `ENABLED_ND` bit 10, `DONE_0`,
+write left in flight; the SMC DMA frontdoor (`DMA_CTRL` `CONFIG` `ENABLED_ND` bits [11:10], `DONE_0`,
 `NEXT_ID_0`, `STATUS_0`, destination, source, length, stride and repetition words); the reset agent
 (`reset_agent` sequencer) driving the cold reset with its asserted and released states waited on
 `powergood`, `rst_cold_stable_ref_clk_n`, `rst_primary_ref_clk_n`, `rst_primary_smc_clk_n` and
@@ -14602,8 +14636,8 @@ SYS_OUT responder.
   the previous one and `DONE_0` advances by exactly one (`dma.adoc`, Linear and Two-Dimensional
   Copies; `dma_ctrl.rdl`, `CONFIG` reset 0, `NEXT_ID` read launches the transfer).
 * A linear copy (`NUM_REPETITIONS`=1) of 64 bytes from 0x0200_2000 to 0x0200_3000 lands all 64
-  bytes (`dma.adoc`, Linear and Two-Dimensional Copies: one repetition with `CONFIG.ENABLED_ND`
-  set).
+  bytes (`dma.adoc`, Linear and Two-Dimensional Copies: a linear copy is one row of `LENGTH`
+  bytes).
 * Four descriptors of one 8-byte row each (sources 0x0200_4000+0x100*i, destinations
   0x0200_5000+0x100*i) are programmed and launched back to back with no `DONE_0` poll between
   them; the request FIFO between the frontend and the 2D midend is four deep (`dma.adoc`,
@@ -14709,7 +14743,7 @@ answers DECERR with 0xBADCAB1E, and the unit's live registers are unchanged by t
 *Test Coverage*:
 
 * For the core 0 watchdog (aperture 0x400, extent 0x24), the mailbox (aperture 0x20000), the DMA
-  control (aperture 0x200, extent 0x138), the zeroer control (aperture 0x100, extent 0x18), the
+  control (aperture 0x200, extent 0x150), the zeroer control (aperture 0x100, extent 0x18), the
   DFX control (aperture 0x800) and the CPU control (aperture 0x1000), the address just past the
   unit's register extent and the last word of its aperture are each read: the response must be
   DECERR with read data 0xBADCAB1E (`smc.rdl`, `ocah_past_extent_resp` of each unit declares rresp
@@ -14874,7 +14908,7 @@ the component map documents for that window, and an OKAY access on the same path
 * CLA gaps at window offsets 0x800, 0x1800 and 0x3800 read OKAY with 0x0, take a write of
   0xA5A5_5A5A with OKAY and re-read 0x0; `Trdstramimpl` (offset 0x4) then reads 0x0100_3901
   (`memory_map.adoc` CLA row, hole OKAY 0x0 / OKAY; `smc_cla.adoc`).
-* BASE + 0x38180 (past the 312-byte iDMA extent) and BASE + 0x38280 (past the 24-byte zeroer
+* BASE + 0x38180 (past the 336-byte iDMA extent) and BASE + 0x38280 (past the 24-byte zeroer
   extent) read DECERR with 0xBADCAB1E and their writes answer DECERR; BASE + 0x38000 reads OKAY,
   zeroer `CTRL_STATUS.STATUS` reads 0 before and after the write and `DEST_ADDR` reads 0x0
   (`memory_map.adoc` iDMA and zeroer rows; `zeroer_ctrl.adoc`).
@@ -15428,7 +15462,7 @@ accessed: outbound mailbox 0 `WRITE_DATA`, eFuse map word 0, eFuse interface con
 `EFUSE_READ_REQ_TIMEOUT` and `EFUSE_READ_ADDR`, system timer (OCTS) `TIMER_START`,
 `CTRL` and `TIMER_GPIO_ENABLE`, CLA `TRDSTRAMIMPL`, the first and last 64-bit words of the ROM and
 SPM apertures, `SCRATCH_COLD(7)`, `SCRATCH_COLD_WARM(7)`, `LC_STATE`, `NDMRESET_CLUSTER_COUNT`,
-inbound mailbox 31 `CTRL`, DMA control `DST_ADDRESS_LO` and `NUM_REPETITIONS_HI`, zeroer control
+inbound mailbox 31 `CTRL`, DMA control `DST_ADDRESS_LO` and `SCALE_STRIDE_HI`, zeroer control
 `DEST_ADDR` and `CTRL_STATUS`; `tb_fuse_sense_done`, `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n`
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
@@ -15467,7 +15501,7 @@ bases, and the last register of five units answers over SEP_IN at `LOCAL_BASE`.
 * The last declared register of the eFuse interface control (`EFUSE_READ_ADDR`, reset 0) and
   of the system timer (`TIMER_GPIO_ENABLE`, reset 0) read their resets, and
   inbound mailbox 31 `CTRL` answers OKAY and is printed; the last register of the DMA control
-  (`NUM_REPETITIONS_HI`, reset 0) and of the zeroer control (`CTRL_STATUS`, reset 0) read their
+  (`SCALE_STRIDE_HI`, reset 0) and of the zeroer control (`CTRL_STATUS`, reset 0) read their
   resets while distinct patterns written to `DST_ADDRESS_LO` and `DEST_ADDR` stay in place, so a
   decode that collapsed onto the first register would show.
 
@@ -15495,7 +15529,7 @@ back 0x5AC3_A53C and restore 0; read `LC_STATE` and `NDMRESET_CLUSTER_COUNT`; pr
 . Over SEP_IN read inbound mailbox 31 `CTRL`, `EFUSE_READ_ADDR` (expecting 0) and OCTS
 `TIMER_GPIO_ENABLE` (expecting 0); print `CHK-LAST-REG-MAILBOX-EFUSE-TIMER`.
 . Over SEP_IN write and read back 0xDA7A_0001 at DMA `DST_ADDRESS_LO` and 0x2E20_0002 at zeroer
-`DEST_ADDR`; read DMA `NUM_REPETITIONS_HI` (expecting 0), `DST_ADDRESS_LO` (expecting its
+`DEST_ADDR`; read DMA `SCALE_STRIDE_HI` (expecting 0), `DST_ADDRESS_LO` (expecting its
 pattern), zeroer `CTRL_STATUS` (expecting 0) and `DEST_ADDR` (expecting its pattern); restore both
 patterns to 0 with readback; print `CHK-LAST-REG-DMA-ZEROER`.
 . Restore inbound filter entry 0 to its reset values and read `FILTER_CONFIG` back expecting
@@ -15529,7 +15563,7 @@ without comparing them.
 |`CHK-LAST-REG-MAILBOX-EFUSE-TIMER` |`EFUSE_READ_ADDR` reads 0 and OCTS
 `TIMER_GPIO_ENABLE` reads 0 with OKAY; inbound mailbox 31 `CTRL` answers OKAY and the leaf records
 its word without comparing it.
-|`CHK-LAST-REG-DMA-ZEROER` |DMA `NUM_REPETITIONS_HI` and zeroer `CTRL_STATUS` read 0 with OKAY
+|`CHK-LAST-REG-DMA-ZEROER` |DMA `SCALE_STRIDE_HI` and zeroer `CTRL_STATUS` read 0 with OKAY
 while `DST_ADDRESS_LO` still reads 0xDA7A_0001 and `DEST_ADDR` still reads 0x2E20_0002.
 |`CHK-NONVAC` |The step stamps S1 to S7 are in increasing time order, the nine checker lines above
 were printed in step order each after its own step, and at least 105 accesses were issued.
@@ -32775,6 +32809,100 @@ last handshake is printed and not compared, and the `ib_filter` register clock g
 
 '''''
 
+[[sec-578-smc_fabric_demux_bucket_limits_test]]
+===== 578 `smc_fabric_demux_bucket_limits_test`
+
+*Phase*: 3
+
+*Area*: FABRIC
+
+*Source Module*: `smc_fabric_demux_bucket_limits_test`
+
+*BFM / Model*: the bench of entry 576 (<<sec-576-smc_fabric_errslv_axil_limits_test>>): SEP_IN
+`ocah_axi_vip` (AXI) master with its R-channel sink paused; bench probes
+`tb_top.tb_sep_demux_arvalid` / `arready` / `arid` / `rvalid` / `rready` / `rlast` (the SEP region
+demux's slave port, which has no spill registers and is the point its ID counters push and pop
+at), `tb_top.tb_sep_errslv_*` with `tb_sep_errslv_rfifo_full`, `tb_top.tb_lxbar_sep_arvalid` /
+`arready` / `rvalid` / `rready` / `rlast` (the local crossbar's SEP_IN demux, probed inside its
+spill registers at the simple demux that owns the counters) and `tb_top.tb_lxbar_lreg_*` (the
+crossbar's internal CSR port, whose AXI to AXI-Lite converter admits 8 reads); registers inbound
+filter entry 0 and `REGION_SIZE` of `SMC_BASE_CONFIG`; the outside-window page at 0x8000_0000.
+
+*Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: The fabric demultiplexers admit the number of same-ID reads per ID bucket the
+chapter states and withhold the next AR until one retires.
+
+*Test Coverage*:
+
+* `smc_pkg::FabricMaxTrans` is 32, the maximum outstanding transactions per AXI ID bucket in
+  the fabric demultiplexers and traffic filters (`fabric.adoc`, SMC Fabric Transaction Limits):
+  40 DECERR reads on one AXI ID with RREADY held leave exactly 32 outstanding at the SEP region
+  demux's port and the next AR withheld, with the error subordinate behind it withholding nothing
+  and its read FIFO never full, so the demux's own bucket counter withheld it.
+* `smc_local_xbar_pkg::XbarCfg.MaxMstTrans` is 8, the maximum outstanding transactions each
+  manager of the local crossbar can have in flight (same table): 13 `REGION_SIZE` reads on one
+  AXI ID with RREADY held leave exactly 8 outstanding at the local crossbar's SEP_IN demux and
+  the next AR withheld, with the internal CSR port behind it withholding nothing. The cuts
+  between SEP_IN and the demux absorb 4 R beats while RREADY is held, so 13 is the limit, those
+  4, and one AR to withhold.
+* In both legs every AR carries the one ID, the port behind the demux withholds nothing (so the
+  demux's own counter is what withheld), the first AR accepted after the release follows the
+  first R-last handshake, every read is accepted, and the positive control with RREADY free
+  completes every read. These invariants fail at once; the two peak counts are graded last
+  against the chapter's numbers.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for the fuse sense; program inbound filter entry 0 to pass all; start the probes.
+. Issue 40 DECERR reads of the outside-window page on AXI ID 5 with RREADY free; require all 40
+  DECERR. Pause the R sink, issue the same 40, wait (bound 4000 rises) until the SEP region
+  demux's probe has withheld an AR for 64 consecutive cycles at its peak count, release the R
+  sink, await the group (bound 100000 ns), require all 40 DECERR.
+. Issue 13 8-byte `REGION_SIZE` reads on AXI ID 5 with RREADY free; require the reset word.
+  Pause the R sink, issue the same 13, wait until the local crossbar SEP_IN demux's probe has
+  withheld an AR for 64 consecutive cycles, release, await, require the reset word.
+. Restore inbound filter entry 0 and read it back; stop the probes; raise the collected
+  failures.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-FABRIC-33RD-WAITS-FOR-RETIRE` |Invariants, each failing at once: every AR carries the one
+  ID, the next AR was withheld on at least one cycle at the peak, the first AR accepted after
+  the release follows the first R-last handshake, all 40 reads are accepted, and the error
+  subordinate behind the demux withheld nothing with its read FIFO never full. Then, with RREADY
+  held, the SEP region demux's peak outstanding count on the one ID must be exactly 32; the line
+  carries the measured peak, the error subordinate's count and the positive control's count.
+|`CHK-LOCAL-XBAR-9TH-WAITS` |Invariants, each failing at once: the next AR was withheld at the
+  peak, the first AR accepted after the release follows the first R-last handshake, all 13 reads
+  are accepted, and the internal CSR port behind the demux withheld nothing. Then the local
+  crossbar SEP_IN demux's peak outstanding count must be exactly 8; the line carries that port's
+  count.
+|`CHK-TIMEOUT-PATHS` |Every wait is bounded and the line records each bound and its last
+  observed state, the access count, and the PASS or FAIL of each checker in order.
+|===
+
+*Pass Criteria*: Both limit checkers are emitted as PASS, every read of every group completes
+with its expected response, and the sequence raises nothing at its end. Both legs run to the end
+in one run, so a collected failure carries both peaks.
+
+*Scope limit*: One ID per leg; the same per-ID-bucket counter is in every `axi_demux` of the
+fabric (the traffic filters, the output fabric, the CPU front port) and is measured on these
+two. The bucket limit on the SYS_IN region demux is not measured: with one ID the inbound filter's
+own demux saturates with the same number. The local leg reads through the internal CSR port,
+whose AXI to AXI-Lite converter admits 8 reads (`smc_local_xbar.sv`, `AxiMaxReadTxns`), so the
+port behind the demux can hold more than the demux admits and its own stall is graded absent.
+
+'''''
+
 
 [[sec-594-smc_log_engine_port_limits_test]]
 ===== 594 `smc_log_engine_port_limits_test`
@@ -47986,7 +48114,6 @@ the register description.
 * `AVS_CFG_1` carries the AVS clock mux and divider, and `avsbus_controller.rdl` says to gate the clocks entering the mux before changing either and to turn them back on afterwards, which is the order this cycle takes. The gate is on the AVS protocol clock, not the register interface.
 * The OCTS system timer's `CTRL` does not take the all-ones and all-zeros patterns. `system_timer_octs.rdl` makes `CREDIT_VAL` "must be greater than PULSE_WIDTH" and `PULSE_WIDTH` "must be less than CREDIT_VAL" a software constraint, and `system_timer_octs_core.sv` holds a run-time assertion to it; all ones makes the two equal and all zeros makes `CREDIT_VAL` zero. The register takes two constrained cycles instead, whose four patterns between them drive every bit of all three fields both ways while every word written keeps `CREDIT_VAL` above the effective `PULSE_WIDTH` -- effective because the RDL rounds a `PULSE_WIDTH` of 0 up to 1. The sequence checks that relation host-side for every word, including the RDL reset it restores, before issuing any access, and both constrained fields sit in the same half of the word so the half-register writes never leave an illegal pair resident.
 * The telemetry `INTR_TEST` forces the two INTR_STATUS events, and the generic cycle leaves the level one released and never pulses the other, so each receiver takes an interrupt leg after its three cycles. `telemetry_receiver.rdl` makes `INTR_TEST.BUFFER_THRESHOLD` plain storage that forces the interrupt on 1 and releases it on 0 over a read-only `INTR_STATUS.BUFFER_THRESHOLD`; `INTR_TEST.MISSING_LAST` is a write-only `singlepulse` over a `oneToClear` `INTR_STATUS.MISSING_LAST`. With INTR_STATUS read clear, the level test field written to 1 has to set exactly its status bit and written back to 0 has to release it; a pulse of the write-only test field has to set exactly its status bit, which then holds until a write of its own mask clears it. Every INTR_STATUS read of the leg is predicted exactly from the INTR_TEST word driving it, and the field masks and access types come from the generated IP-XACT contract.
-* The DMA controller's block answers a sub-word write with an error response, so its configuration takes the same cycle at full width instead of in halves.
 * `log_engine/CTRL` is swept last, so the enable is only ever set while the region and write addresses are back at their reset and no LOG_CTRL element holds a length, and no transfer starts.
 * `AVS_CMD`, `AVS_INTERRUPT_CLEAR`, the telemetry counters, the DMA transfer descriptors and the eFuse read and program data registers are not driven: each is a command, an event clear or a hardware-owned value with a leaf of its own or no written-value expectation.
 
@@ -48169,14 +48296,14 @@ second, weaker observation that does not catch a pulse that began and ended betw
 
 '''''
 
-[[sec-210-smc_dma_reg_byte_enable_error_test]]
-===== 210 `smc_dma_reg_byte_enable_error_test`
+[[sec-210-smc_dma_reg_byte_lane_merge_test]]
+===== 210 `smc_dma_reg_byte_lane_merge_test`
 
 *Phase*: 3
 
 *Area*: FIRMWARE
 
-*Source Module*: `smc_dma_reg_byte_enable_error_test`
+*Source Module*: `smc_dma_reg_byte_lane_merge_test`
 
 *BFM / Model*: ocah_axi_vip (AXI)
 
@@ -48186,33 +48313,31 @@ second, weaker observation that does not catch a pulse that began and ended betw
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Refuse a sub-word write at every writable DMA register, and show the refusal takes no effect.
+*Objective*: Merge a sub-word write into every writable DMA register, and restore each register to the word it held.
 
 *Test Coverage*:
 
-* This block answers a sub-word write with an error, which is why `smc_periph_regblock_sweep_test` cycles its configuration at full width. The generated block says why: `reg_error = (devmode_i & addrmiss) | wr_err` and `wr_err = reg_we & (addr_hit[N] & |(PERMIT[N] & ~reg_be))`, so a write errors when it omits a byte lane that register's `PERMIT` mask requires -- not merely when it is narrow. Every register update is gated on `!reg_error`.
-* That distinction decides where the write lands. `PERMIT` covers the lanes a register's fields occupy and all thirteen writable registers have fields in their low half, so a two-byte write at the register's own address can leave `PERMIT` satisfied and be accepted. The write therefore goes to the upper half, which omits the low lanes of all thirteen.
-* Each of the thirteen -- the configuration word and the twelve transfer-descriptor registers -- takes four accesses: a full-width read that records what it holds; a full-width write of that same value, which has to be accepted and is the live control that the address is writable at all; the two-byte write over the upper half, which has to be refused; and a full-width read that has to return the recorded value.
-* The last step is also why the leaf is safe against the transfer descriptors: a refused write never reaches the register. The second writes back the value already there. No transfer is started -- in this frontend the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
-* The read-only registers are left alone. Their uncovered rows pair `addr_hit` with `reg_re` and a set `reg_error`, which no stimulus can produce: `reg_re` and `reg_we` are mutually exclusive, `wr_err` is gated on `reg_we`, and `addrmiss` needs no address to hit.
+* The DMA register block takes AXI4-Lite and turns each write strobe into a bit enable over its byte lane: a field bit changes only under an enabled lane, and no write is answered with an error.
+* Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes seven accesses: a full-width read that records what it holds; a two-byte write of 0xBEEF over the upper half and a read; a two-byte write of 0xC0DE over the lower half and a read; a full-width write of the recorded word and a read.
+* Each half-write readback must hold the pattern in the writable bits of the enabled lanes and the previous word everywhere else, so a lane that lands in the wrong half, an unenabled lane that changes, or a bit outside the writable fields that moves fails the compare. The leaf also requires at least one register to change under each half, so a pass cannot come from patterns that match what the registers already held.
+* The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
 
 *Test Procedure*:
 
-Drive `smc_dma_reg_byte_enable_error_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_dma_reg_byte_lane_merge_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-REG-BYTE-ENABLE-ERROR` |At each of the thirteen writable DMA registers a full-width write of the word it already held was accepted and a two-byte write over its upper half was refused with an error response, so the refusal is the missing byte lanes and not a dead window
-|`CHK-DMA-REG-REFUSED-WRITE-NO-EFFECT` |Every one of the thirteen read back the word it held before its refused write, so the byte-enable error gates the register update rather than being reported after it
+|`CHK-DMA-REG-BYTE-LANE-MERGE` |At each writable DMA register a two-byte write over the upper half and then the lower half was answered OKAY and read back with exactly the writable bits of its enabled lanes replaced and every other bit unchanged
+|`CHK-DMA-REG-BYTE-LANE-RESTORE` |Every one of those registers took a full-width write of the word it held before the leg and read that word back
 |===
 
-*Pass Criteria*: `CHK-DMA-REG-BYTE-ENABLE-ERROR`, `CHK-DMA-REG-REFUSED-WRITE-NO-EFFECT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The read-only registers are left alone; their uncovered error rows pair a read
-enable with a set error, which no stimulus can produce.
+*Scope limit*: The read-only registers are left alone.
 
 '''''
 
@@ -48522,9 +48647,9 @@ draws nothing from the seed.
 * Every other DMA leaf leaves `CONFIG.DECOUPLE_RW` at its reset and runs the backend legalizer's coupled arm, where the read and the write machine advance together. This leaf runs the decoupled arm, where either may advance alone, and is the only leaf that queues a second descriptor while the legalizer is busy.
 * The golden for the field is the generated header, not the RTL: `dma_ctrl.h` gives `DMA_CTRL__CONFIG__DECOUPLE_RW_bm` the value `0x2` and its reset `0x0`, and `dma_ctrl.rdl` makes it `sw = rw`. The leaf reads `CONFIG` first and fails if the field is already set, writes it, and requires it to read back before running anything through it.
 * **Two transfers whose channels have different work to do.** Decoupling only shows if the two sides are not in step, so each transfer is two-dimensional with a stride on one side only: a scatter, where the source rows are contiguous and the destination rows are a stride apart, so the read side issues one long run and the write side many short ones; and a gather, the other way round, so the fragmented side is the read. Both move the same four distinct rows and every row is compared against its source at the stride that should have placed it, so a transfer that dropped, duplicated or misplaced a row fails rather than passing quietly.
-* **Two descriptors back to back.** `dma_ctrl.rdl` says of `NEXT_ID` that "Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0", and of `DONE` that it is the "Retirement counter for the stream" which "adds 1 per retirement" and that "A command retires once" unless it has `CONFIG.ENABLED_ND` set with a `LENGTH` of 0, which neither descriptor here has. The second descriptor is therefore programmed and submitted without waiting for the first, and the leaf requires both ids to be non-zero and rising, `DONE` to have advanced by two, and each destination to hold its own payload rather than the other's or the sentinel.
+* **Two descriptors back to back.** `dma_ctrl.rdl` says of `NEXT_ID` that "Reading this register starts the DMA transfer and returns its transfer ID" and that "IDs start at 2, advance by one per command and never read 0", and of `DONE` that it is the "Retirement counter for the stream" which "adds 1 per retirement" and that "A command retires once" unless it has `CONFIG.ENABLED_ND` set with a `LENGTH` of 0, which neither descriptor here has. The second descriptor is therefore programmed and submitted without waiting for the first, and the leaf requires both ids to be non-zero and rising, `DONE` to have advanced by two, and each destination to hold its own payload rather than the other's or the sentinel.
 * Every destination is seeded with a sentinel that is none of the payload rows, so a transfer that never ran reads as the sentinel and fails.
-* **Transfers into a stalled SYS_OUT.** The legalizer issues a read or write request only while the backend's request ready for that side is high. Those readies come back from SYS_OUT through the AR register, the coupler's AW store, the write last-flag FIFO and the data FIFOs, and an always-ready responder never drops them. The leaf turns on the SYS_OUT responder's `enable_backpressure`, which holds READY low for 64 cycles out of every 65, and runs six 128-row 2D transfers of single-beat rows: the read side stalled (`ar`), the write side (`aw`, `w`), and both, first coupled and then decoupled. `CONFIG.ENABLE_ND` is set, so each row is a burst of its own; with it clear, the midend rejects every request as zero-length.
+* **Transfers into a stalled SYS_OUT.** The legalizer issues a read or write request only while the backend's request ready for that side is high. Those readies come back from SYS_OUT through the AR register, the coupler's AW store, the write last-flag FIFO and the data FIFOs, and an always-ready responder never drops them. The leaf turns on the SYS_OUT responder's `enable_backpressure`, which holds READY low for 64 cycles out of every 65, and runs six 128-row 2D transfers of single-beat rows: the read side stalled (`ar`), the write side (`aw`, `w`), and both, first coupled and then decoupled. `CONFIG.ENABLED_ND` is set, so each row is a burst of its own; with it clear, the repetition count is forced to one and only the first row is copied.
 * The bench counts cycles at the SYS_OUT boundary with VALID high and READY low, and requires a count on every stalled channel. The rows are seeded and compared in the responder's memory directly, each transfer with rows of its own, and every row must match its source.
 * A third mode sets `CONFIG.DECOUPLE_AW` (`dma_ctrl.h`: `DMA_CTRL__CONFIG__DECOUPLE_AW_bm`), so the channel coupler sends each AW without waiting for its write data. The same three stall cases run in it, which gives nine backpressured transfers in all.
 * **Rows split at a page on one side only.** AXI bursts may not cross a 4 KB page, so the legalizer splits a row that does. Two 256-byte rows cross a page on one side only, first the source and then the destination, so one machine has two bursts to issue against the other's one. Each must arrive intact in the responder's memory and put exactly two AWs on SYS_OUT, both inside its destination.
@@ -51612,7 +51737,7 @@ draws nothing from the seed.
 * Each probe is the word halfway between the end of the block's decoded extent (`SIZE` or `TOTAL_SIZE` from the generated `smc_addr.h`) and the end of its aperture (the generated memory map as data, `regs/gen/py/smc_memory_map.py`), and is checked to lie in no unit's decoded extent.
 * Misc: 0xC000_2D04, past `NDM_RESET` ending at 0xC000_2A0C, inside the aperture ending 0xC000_3000. The live register is `SCRATCH_COLD` 0.
 * GPIO: 0xC000_3A18, past the 67th GPIO interface ending at 0xC000_3430, inside the aperture ending 0xC000_4000. The live register is `DATA_CTRL` of GPIO 66.
-* DMA: 0xC003_819C, past the DMA's 312 B decoded extent ending at 0xC003_8138, inside the aperture ending 0xC003_8200. The live register is the DMA's `DST_ADDRESS_LO`.
+* DMA: 0xC003_819C, past the DMA's 336 B decoded extent ending at 0xC003_8150, inside the aperture ending 0xC003_8200. The live register is the DMA's `DST_ADDRESS_LO`.
 * For each, the live register is seeded and read back first, so a stray write can show. The unmapped read must answer DECERR and the unmapped write must be refused with an error response (the AXI-Lite peripheral and internal crossbars answer SLVERR to a write, the local crossbar DECERR); the write must leave the seed in place, and the read must not return it.
 
 *Test Procedure*:
@@ -51984,8 +52109,8 @@ draws nothing from the seed.
 
 * Every destination is in the output-fabric window, and the responder's R and B channels are held before the first launch, so the DMA's writes go unanswered, it runs out of write credit, and later descriptors wait in the frontend's queue.
 * The queue holds a 64-byte copy to a destination four bytes into a word (a multi-beat read and partial first and last write beats), a two-dimensional copy of forty eight-byte rows, a zero-length descriptor, a 64-byte copy whose source crosses a 4 KB boundary and whose destination does not, one whose destination crosses and whose source does not, and further 64-byte copies. The two page-crossing copies set `CONFIG.DECOUPLE_RW`, so each side is split at its own boundary rather than both at the nearer one.
-* `dma_ctrl.rdl` gives `STATUS.BUSY[7:0]` as readiness to accept another command. Descriptors are launched until it reads clear, which must happen only at one of the further 64-byte copies, after every named case has launched; `DONE_0` at that point is read and printed against its baseline, not compared. One more is launched, and the hold is released once that launch's read is accepted on SEP_IN.
-* `NEXT_ID` must hand out consecutive ids starting one past `DONE`, `DONE` must reach the last one, and every destination must hold exactly its source bytes, with the four bytes either side keeping their poison.
+* `dma_ctrl.rdl` gives `STATUS.BUSY[7:0]` as readiness to accept another command. Descriptors are launched until it reads clear, which must happen only at one of the further 64-byte copies, after every named case has launched; `DONE_0` at that point is read and printed against its baseline, not compared. One more is launched with the hold still applied: `dma_ctrl.rdl` says a `NEXT_ID` read completes without waiting for the command to be queued, so that read must complete under the hold with the next id, and readiness must then read 0. A fresh 64-byte descriptor is then programmed and launched, still under the hold: a read made while the previous command waits for space in the command queue starts no transfer and returns the ID of that waiting command, so it must return the waiting command's id, and its destination must keep its poison. The hold is then released.
+* `NEXT_ID` must hand out consecutive ids starting one past `DONE`, `DONE` must reach the last one and read exactly that on six further reads, and every destination must hold exactly its source bytes, with the four bytes either side keeping their poison.
 * A 64-byte read from the output-fabric window is answered SLVERR on its third beat. The DMA has no error handling configured, so the transfer must still complete, exactly one SLVERR beat must be seen on SYS_OUT, and the beats answered OKAY must arrive intact. The errored beat's destination bytes are recorded.
 * A command whose bursts receive an AXI error response still retires once (`dma.adoc`, Retirement Counting). A 64-byte write into the output-fabric window answered SLVERR on its third beat and a 64-byte read answered DECERR on its third beat must each return an id one above `DONE_0`, bring `DONE_0` to that id and hold it on six further reads, show exactly one errored beat on SYS_OUT, and land the beats answered OKAY intact; the errored beat's destination bytes are recorded.
 
@@ -51994,7 +52119,7 @@ draws nothing from the seed.
 [arabic]
 . Open the inbound and outbound filters. Fill every source span with a pattern and every destination span, plus a word either side, with poison.
 . Error injection. Point: the output-fabric responder's R and B channels (`tb_output_axi_resp_hold`). Kind: both channels held before the first launch; the DMA's writes go unanswered and it runs out of write credit. Expected response: later descriptors wait in the frontend's queue until `STATUS.BUSY` reports no readiness. Program and launch descriptors, reading `STATUS` after each program, until it reports no readiness.
-. Launch the refused descriptor, release the hold when its read is accepted on SEP_IN, wait for `DONE` to reach the last id, and compare every destination.
+. Launch one more descriptor with the hold applied, requiring its read to complete with the next id and `STATUS` readiness then to read 0. Program the dropped 64-byte descriptor and launch it under the hold, requiring the waiting command's id. Release the hold, wait for `DONE` to reach the last launched id, require it on six further reads, compare every destination, and require the dropped descriptor's destination to keep its poison.
 . Error injection. Point: the output-fabric responder's one-shot read-error injection, on the third beat of a 64-byte source read. Kind: SLVERR on that beat. Expected response: the transfer still completes with no error handling configured, exactly one SLVERR beat is seen on SYS_OUT, and the beats answered OKAY arrive intact. Copy the source to scratchpad memory, require `DONE_0` to reach the id and hold it on six further reads, and compare the other beats.
 . Error injection. Point: the responder's one-shot write-error injection on the third beat of a 64-byte destination write, then its read-error injection with DECERR on the third beat of a 64-byte source read. Kind: SLVERR on the write beat; DECERR on the read beat. Expected response: each command returns `DONE_0` + 1 as its id, `DONE_0` reaches that id and holds it on six further reads, exactly one errored beat is seen on SYS_OUT, and the beats answered OKAY arrive intact.
 
@@ -52003,7 +52128,7 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-BACKPRESSURE` |Descriptors queued behind held destination responses until `STATUS.BUSY` reported no readiness, which came only after every named case had launched, all completed with consecutive ids, and every destination held exactly its source bytes with its neighbours untouched
+|`CHK-DMA-BACKPRESSURE` |Descriptors queued behind held destination responses until `STATUS.BUSY` reported no readiness, which came only after every named case had launched; one more launch read completed under the hold with the next id and readiness then read 0; a further launch of a fresh descriptor under the hold returned the waiting command's id and its destination kept its poison; all launched descriptors completed with consecutive ids, `DONE` reached the last id and read exactly that on six further reads, and every destination held exactly its source bytes with its neighbours untouched
 |`CHK-DMA-READ-ERROR-BEAT` |A 64-byte read answered SLVERR on its third beat completed, one SLVERR beat was seen on SYS_OUT, and the other beats arrived intact
 |`CHK-DMA-WRITE-ERROR-RETIRES-ONCE` |A 64-byte write answered SLVERR on its third beat and a 64-byte read answered DECERR on its third beat each returned `DONE_0` + 1 as its id, brought `DONE_0` to that id and held it on six further reads, showed one errored beat on SYS_OUT, and landed the OKAY beats intact
 |===
@@ -52799,11 +52924,11 @@ entry's `*Randomization*` field.
 |`smc_dma_transfer_matrix_rand_test`
 |<<smc-vplan-area-power,POWER>>
 |RAND-REP
-|the seed draws, for 12 transfers, the row width (1 to 2048 bytes), the row count (1 to 16), the source and destination strides (the row width plus 0 to 256), the start offsets within a word, `DECOUPLE_AW` and the burst-shaping `CONFIG` bits with their maximum burst fields, and the transfer the two no-data launches reuse; every drawn point has a stated outcome
+|the seed draws, for 12 transfers, the row width (1 to 2048 bytes), the row count (1 to 16), the source and destination strides (the row width plus 0 to 256), the start offsets within a word, `DECOUPLE_AW` and the burst-shaping `CONFIG` bits with their maximum burst fields, and the transfer of two or more rows that the `ENABLED_ND`-clear launch and the zero-length launch each reuse; every drawn point has a stated outcome
 |`smc_dma_backpressure_rand_test`
 |<<smc-vplan-area-power,POWER>>
 |RAND-REP
-|the seed draws the number of queued descriptors (5 to 8), the length of each chunk (8, 40, 96, 200, 512 or 1000 bytes), the length of the pinned first hold window (16 to 4096 `clk_smc_i` rises), which opens before the first launch read and holds until every launch read has returned, then for that length, and the number of drawn hold windows after it (1 to 3), each with its length (16 to 4096 rises), its chunk and the rise at which it opens (1 to 16), counted from the first AR or R beat of that chunk after the first window's release, so every seed holds the responder again after a release while a drawn chunk's read is in flight; every drawn point has a stated outcome. Filters: at least five descriptors are queued, one more than the depth of the frontend request FIFO; every drawn window's chunk carries at least its opening rise count plus two 8-byte read beats (pass redrawn, at most 64 draws); a window whose chunk is complete at the first window's release takes a chunk redrawn among the incomplete ones.
+|the seed draws the number of queued descriptors (5 to 8), the length of each chunk (8, 40, 96, 200, 512 or 1000 bytes), the length of the pinned first hold window (16 to 4096 `clk_smc_i` rises), which opens before the first launch and holds until every launch has returned, then for that length, and the number of drawn hold windows after it (1 to 3), each with its length (16 to 4096 rises), its chunk and the rise at which it opens (1 to 16), counted from the first AR or R beat of that chunk after the first window's release, so every seed holds the responder again after a release while a drawn chunk's read is in flight; every drawn point has a stated outcome. Filters: at least five descriptors are queued, one more than the depth of the frontend request FIFO; every drawn window's chunk carries at least its opening rise count plus two 8-byte read beats (pass redrawn, at most 64 draws); a window whose chunk is complete at the first window's release takes a chunk redrawn among the incomplete ones.
 |`smc_wdt_warm_reset_rand_test`
 |<<smc-vplan-area-power,POWER>>
 |RANDCFG
@@ -53980,7 +54105,7 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-firmware,FIRMWARE>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
-|`smc_dma_reg_byte_enable_error_test`
+|`smc_dma_reg_byte_lane_merge_test`
 |<<smc-vplan-area-firmware,FIRMWARE>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
@@ -54301,7 +54426,7 @@ ordered by area.
 |<<smc-vplan-area-power,POWER>>
 |`DMA STATUS_0` bit 8 reports midend activity.
 |When bit 8 reads 1, and for how long: during the copy, until retirement, or never once the midend has handed the transfer to the backend. Source: `hw/sys/smc/doc/dma.adoc` (Submission and Completion; "bit 8 indicates midend activity").
-|`smc_dma_completion_status_test` grades `DONE_0` and `STATUS_0` at reset, idle, no-data and held, samples bit 8 on every poll and logs the samples without grading them; `smc_dma_backpressure_breadth_test` logs it under a held transfer.
+|`smc_dma_completion_status_test` grades `DONE_0` and `STATUS_0` at reset, idle, after the `ENABLED_ND` 0 and no-data commands and held, samples bit 8 on every poll and logs the samples without grading them; `smc_dma_backpressure_breadth_test` logs it under a held transfer.
 |<<smc-vplan-area-power,POWER>>
 |The `NEXT_ID` and `DONE` reset values.
 |The register description `integration/rdl/smc/dma_ctrl.rdl` gives `NEXT_ID` and `DONE` the reset value 0x0 where `hw/sys/smc/doc/dma.adoc` (Retirement Counting) and the RTL reset them to 2 and 1; which one is normative. Source: `hw/sys/smc/doc/dma.adoc` (Stream and Register Ownership); `integration/rdl/smc/dma_ctrl.rdl` (`NEXT_ID`, `DONE`); GitHub issue tenstorrent/tt-oca-harness#2455.
@@ -54566,13 +54691,14 @@ that records the value.
   and states no outcome for the data of an errored burst. `smc_sys_out_error_inject_rand_test`
   prints them and grades the recovery copy only.
 * The number of descriptors the DMA frontend accepts before `STATUS_0[7:0]` leaves 0xFF under a held
-  responder, and whether a given launch read is held: `hw/sys/smc/doc/dma.adoc` (Architecture and
-  Configuration; Submission and Completion) states the request FIFO depth of 4 and that 0xFF means
-  room to accept a command, and `doc/programmer/src/smc-programming.adoc` (DMA Engine) states that
-  the launch read can be back-pressured; neither states the count beyond the four requests of that
-  FIFO or the cycle. `smc_dma_backpressure_rand_test` requires the four and prints both (`STATUS_0`
-  after every launch, the number of launch reads accepted under its first hold, and the latency and
-  held state of every launch read).
+  responder, and whether a given launch waits for readiness: `hw/sys/smc/doc/dma.adoc`
+  (Architecture and Configuration; Submission and Completion) states the request FIFO depth of 4
+  and that 0xFF means room to accept a command, and `doc/programmer/src/smc-programming.adoc` (DMA
+  Engine) states that software launches only while `STATUS_0[7:0]` reports readiness; neither
+  states the count beyond the four requests of that FIFO or the cycle.
+  `smc_dma_backpressure_rand_test` requires the four and prints both (`STATUS_0` after every
+  launch, the number of launches accepted under its first hold, and the latency and readiness wait
+  of every launch).
 * The hold of `smc_wdt_second_timeout_o` between its rise and the warm reset it asserts: `hw/sys/smc/doc/clk_rst.adoc` (Primary and Warm Reset) states the reset equation the output enters, `doc/programmer/src/smc-programming.adoc` (Watchdog Timers) states that the first-stage request is latched until the cluster uncore is reset and that the countdown expiry asserts the warm reset, and `hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl` (`WDT_TIMEOUT`) states the countdown length; none states how long the expiry output holds. `smc_wdt_warm_reset_rand_test` prints the hold beside the graded hold of the first-stage request.
 
 <<smc-vplan-area-fabric,FABRIC>>:
@@ -55477,7 +55603,6 @@ Every leaf outside `all`, with the issue it reproduces or waits on:
 |#3390 |`smc_dfd_cla_clock_halt_release_test` |`rtl_issue` |`halt_clock_global_or_o` stays asserted after the clock-halt action drops and `DisableGlobalClockHalt` is set; the leaf asserts it deasserts
 |#3510 |`smc_spm_write_cut_by_warm_reset_test` |`rtl_issue` |An SPM write burst from SEP_IN cut by the watchdog warm reset after its AW handshake receives no B after the release, and later SPM and `CPU_CTRL` writes with its AXI ID bits [2:0] never complete; the leaf arms the path, cuts one burst, and asserts the cut write's B and the two later writes completing OKAY
 |#3601 |`smc_flr_hold_edge_requeue_test` |`rtl_issue` |An FLR edge met while the cool-reset hold counter runs restarts the pre-reset count, and when that count outlasts the hold `rst_cool_no` pulses a second time, where `clk_rst.adoc` states the sequencer is not a queue of overlapping requests; the leaf arms with one request and asserts one pulse of that width for edges inside the count and inside the hold
-|#3619 |`smc_fabric_demux_bucket_limits_test` |`rtl_issue` |The vendored `axi_demux` sizes its per-ID-bucket in-flight counter to `clog2(MaxTrans)` bits and reports the bucket full when it is all ones, so the fabric demultiplexers admit 31 same-ID reads per ID bucket and the local crossbar's demux 7 per manager, where the module's parameter contract and `fabric.adoc` give `FabricMaxTrans` 32 and `MaxMstTrans` 8; the leaf holds RREADY, probes at the counters' own handshake points, requires the port behind each demux to withhold nothing, and asserts the chapter's numbers
 |#3423 |`smc_flr_counter_timing_obs_test` |`held_out` |The FLR counters' clock and the N+1 pre-delay are not stated; the `OBS-FLR` lines record each (N, M) leg, the CHK line grades liveness only
 |===
 
@@ -55574,110 +55699,6 @@ first release. The row grades the FAIL line; an observed PASS is the signal to m
 
 *Scope limit*: One counter pair; the coincidence of the restarted pre-reset expiry with the hold
 expiry is not swept.
-
-'''''
-
-[[sec-578-smc_fabric_demux_bucket_limits_test]]
-===== 578 `smc_fabric_demux_bucket_limits_test`
-
-*Phase*: 3
-
-*Area*: FABRIC
-
-*Status*: held out (`rtl_issue`, expected to fail)
-
-*Source Module*: `smc_fabric_demux_bucket_limits_test`
-
-*BFM / Model*: the bench of entry 576 (<<sec-576-smc_fabric_errslv_axil_limits_test>>): SEP_IN
-`ocah_axi_vip` (AXI) master with its R-channel sink paused; bench probes
-`tb_top.tb_sep_demux_arvalid` / `arready` / `arid` / `rvalid` / `rready` / `rlast` (the SEP region
-demux's slave port, which has no spill registers and is the point its ID counters push and pop
-at), `tb_top.tb_sep_errslv_*` with `tb_sep_errslv_rfifo_full`, `tb_top.tb_lxbar_sep_arvalid` /
-`arready` / `rvalid` / `rready` / `rlast` (the local crossbar's SEP_IN demux, probed inside its
-spill registers at the simple demux that owns the counters) and `tb_top.tb_lxbar_lreg_*` (the
-crossbar's internal CSR port, whose AXI to AXI-Lite converter admits 8 reads); registers inbound
-filter entry 0 and `REGION_SIZE` of `SMC_BASE_CONFIG`; the outside-window page at 0x8000_0000.
-
-*Run mode*: one testlist entry in `testlists/holdout.toml`; group `rtl_issue` (the weekly tier's
-own `regress.yml` row), not in `all`, `hosted` or `smoke`; `run_modes` `smoke`; `timeout_sec`
-1800; tag `rtl_issue`, no `ci`; seed 1; `expect_fail` "the fabric demultiplexers admit one fewer
-same-ID read per bucket than the chapter states" and `expect_fail_match` `(?s)CHK-FABRIC-33RD-WAITS-FOR-RETIRE FAIL: .*admitted
-31 on that ID bucket.*CHK-LOCAL-XBAR-9TH-WAITS FAIL: .*admitted 7 on that ID bucket`, which pins
-both measured numbers; tool Verilator (cocotb).
-
-*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
-draws nothing from the seed.
-
-*Objective*: The fabric demultiplexers admit the number of same-ID reads per ID bucket the
-chapter states and withhold the next AR until one retires. The vendored `axi_demux` sizes its
-per-ID-bucket counter to `clog2(MaxTrans)` bits and reports the bucket full when it is all ones,
-so it admits `MaxTrans - 1`; this leaf is the reproducer.
-
-*Test Coverage*:
-
-* `smc_pkg::FabricMaxTrans` is 32, the maximum outstanding transactions per AXI ID bucket in
-  the fabric demultiplexers and traffic filters (`fabric.adoc`, SMC Fabric Transaction Limits):
-  40 DECERR reads on one AXI ID with RREADY held must leave 32 outstanding at the SEP region
-  demux's port, the next AR withheld; measured 31, with the error subordinate behind it holding
-  31 and its read FIFO not full, so the demux's own bucket counter withheld it.
-* `smc_local_xbar_pkg::XbarCfg.MaxMstTrans` is 8, the maximum outstanding transactions each
-  manager of the local crossbar can have in flight (same table): 12 `REGION_SIZE` reads on one
-  AXI ID with RREADY held must leave 8 outstanding at the local crossbar's SEP_IN demux, the
-  next AR withheld; measured 7, with the internal CSR port behind it withholding nothing.
-* In both legs every AR carries the one ID, the port behind the demux withholds nothing (so the
-  demux's own counter is what withheld), the first AR accepted after the release follows the
-  first R-last handshake, every read is accepted, and the positive control with RREADY free
-  completes every read. These invariants fail at once, with a message the expected-fail match
-  does not cover; only the two peak counts are graded against the chapter's numbers.
-
-*Test Procedure*:
-
-[arabic]
-. Wait for the fuse sense; program inbound filter entry 0 to pass all; start the probes.
-. Issue 40 DECERR reads of the outside-window page on AXI ID 5 with RREADY free; require all 40
-  DECERR. Pause the R sink, issue the same 40, wait (bound 4000 rises) until the SEP region
-  demux's probe has withheld an AR for 64 consecutive cycles at its peak count, release the R
-  sink, await the group (bound 100000 ns), require all 40 DECERR.
-. Issue 12 8-byte `REGION_SIZE` reads on AXI ID 5 with RREADY free; require the reset word.
-  Pause the R sink, issue the same 12, wait until the local crossbar SEP_IN demux's probe has
-  withheld an AR for 64 consecutive cycles, release, await, require the reset word.
-. Restore inbound filter entry 0 and read it back; stop the probes; raise the collected
-  failures.
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-FABRIC-33RD-WAITS-FOR-RETIRE` |Invariants, each failing at once: every AR carries the one
-  ID, the next AR was withheld on at least one cycle at the peak, the first AR accepted after
-  the release follows the first R-last handshake, all 40 reads are accepted, and the error
-  subordinate behind the demux withheld nothing with its read FIFO never full. Then, with RREADY
-  held, the SEP region demux's peak outstanding count on the one ID must be exactly 32; the line
-  carries the measured peak, the error subordinate's count and the positive control's count. It
-  fails today with the measured peak 31.
-|`CHK-LOCAL-XBAR-9TH-WAITS` |Invariants, each failing at once: the next AR was withheld at the
-  peak, the first AR accepted after the release follows the first R-last handshake, all 12 reads
-  are accepted, and the internal CSR port behind the demux withheld nothing. Then the local
-  crossbar SEP_IN demux's peak outstanding count must be exactly 8; the line carries that port's
-  count. It fails today with the measured peak 7.
-|`CHK-TIMEOUT-PATHS` |Every wait is bounded and the line records each bound and its last
-  observed state, the access count, and the PASS or FAIL of each checker in order.
-|===
-
-*Pass Criteria*: Expected to fail: the runner grades the recorded failure as PASS while it
-matches `expect_fail_match`, which names both measured peaks; a broken invariant, or either leg
-measuring another number, fails for another reason and grades FAIL; an observed PASS grades
-`expected_fail_passed`, the signal that the counter admits `MaxTrans` and the leaf moves to
-`fabric` without the `expect_fail` pair. Both legs run to the end in one run, so the collected
-failure carries both numbers.
-
-*Scope limit*: One ID per leg; the same counter sizing applies to every `axi_demux` of the
-fabric (the traffic filters, the output fabric, the CPU front port) and is measured on these
-two. The bucket limit on the SYS_IN region demux is not measured: with one ID the inbound filter's
-own demux saturates with the same number. The local leg reads through the internal CSR port,
-whose AXI to AXI-Lite converter admits 8 reads (`smc_local_xbar.sv`, `AxiMaxReadTxns`), so the
-port behind the demux can hold more than the demux admits and its own stall is graded absent.
 
 '''''
 
@@ -58372,7 +58393,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |The build has `NUM_CTRL_STREAMS = 1`; the other stream banks are reserved and launch nothing (`smc_dma_reserved_stream_banks_test`). Reintroduce when a second stream bank is built.
 |smc_dma_setup_reject_test
 |adopter-pending OUT
-|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_enable_error_test` covers sub-word register writes only.
+|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word register writes only.
 |===
 
 [[smc-bench-standins]]
@@ -58487,8 +58508,8 @@ its crossings are `prim_sync3`. Under `smc_wrapper` the stand-ins replace:
 |===
 
 No eFuse leaf crosses one: the eFuse reset synchroniser is the vendored
-`prim_rst_sync`, compiled from source on every tool. The pulp `sync` shim
-(`hw/common/sync.sv`, Bender `common_cell_sync_shim`) reaches `prim_flop_2sync` /
+`prim_rst_sync`, compiled from source on every tool. The `tc_sync` synchronizer
+(`hw/common/tc_sync.sv`, Bender `common_cell_sync_shim`) reaches `prim_flop_2sync` /
 `prim_sync3r` for every caller in this build, so the `axi_cdc` FIFOs in
 `smc_peripherals_cdc` are not behind a stand-in.
 
@@ -58652,7 +58673,6 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_cpu_mmio_read_wedge_test` |`cpu`, `all` |`firmware = "mmio_wedge"`: the wedge image is built with RISC-V GCC and picolibc, so no hosted-runner tier can run it. The two `smc_cpu_l2_*_wedge_test` leaves beside it in `cpu.toml` need no image and are enrolled in `hosted`; these two are not |Toolchain as above; the leaf then joins `hosted` alongside the L2 pair and this row closes
 |`smc_cpu_mmio_write_wedge_test` |`cpu`, `all` |`firmware = "mmio_wedge"`, the same image and the same build path |As above
 |`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It measures the FLR pre-delay and hold on `clk_ref_i` and grades nothing about them; #3423 asks `reset_unit.rdl` to name the clock and the offset |#3423 is ruled: the `OBS-FLR` lines become `CHK-FLR-PRE-DELAY-CYCLES` and `CHK-FLR-HOLD-CYCLES` grades and the leaf joins `reset`
-|`smc_fabric_demux_bucket_limits_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It grades `FabricMaxTrans` 32 per ID bucket at the SEP region demux and `MaxMstTrans` 8 at the local crossbar's SEP_IN demux with RREADY held and measures 31 and 7, the `axi_demux` counter sizing; `expect_fail` grades the recorded failure as PASS |The chapter or the parameters settle the number: the leaf grades it and joins `fabric`
 |===
 
 `smc_rom.toml` is in the toolchain bucket: every leaf in it declares
@@ -58668,9 +58688,8 @@ and the runner grades the recorded failure as PASS; an observed PASS grades
 `expected_fail_passed`, the signal to move the leaf into its feature testlist.
 Members: `smc_warm_domain_access_during_reset_test` (#3408),
 `smc_dfd_cla_clock_halt_release_test` (#3390),
-`smc_spm_write_cut_by_warm_reset_test` (#3510),
-`smc_flr_hold_edge_requeue_test` (#3601) and
-`smc_fabric_demux_bucket_limits_test` (#3619).
+`smc_spm_write_cut_by_warm_reset_test` (#3510) and
+`smc_flr_hold_edge_requeue_test` (#3601).
 `smc_efuse_read_timeout_status_test` is not a member: a read that hits
 `EFUSE_READ_REQ_TIMEOUT` completes with `EFUSE_READ_CTRL.READ_STATUS` set, so
 the leaf passes, proves `READ_STATUS` 0 -> 1 and runs from `efuse.toml` in

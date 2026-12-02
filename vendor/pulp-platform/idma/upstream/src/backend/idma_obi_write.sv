@@ -70,10 +70,18 @@ module idma_obi_write #(
     /// Valid from buffer
     input  strb_t buffer_out_valid_i,
     /// Ready to buffer
-    output strb_t buffer_out_ready_o
+    output strb_t buffer_out_ready_o,
+    /// Lanes the next write beat pops, from the request and the burst state only
+    output strb_t buffer_out_offer_o,
+    /// Logical byte positions consumed, before applying the external write-strobe mask
+    output strb_t buffer_out_consumed_o,
+    /// External write-strobe mask (ANDed into be); tie to '1 when unused
+    input  strb_t mask_ext_i
 );
     // corresponds to the strobe: the write aligned data that is currently valid in the buffer
     strb_t mask_out;
+    // write mask before the external mask is applied
+    strb_t logical_mask_out;
 
     // buffer is ready to write the requested data
     logic ready_to_write;
@@ -93,9 +101,12 @@ module idma_obi_write #(
     // only pop the data actually needed for write from the buffer,
     // determine valid data to pop by calculation the be
 
-    assign mask_out = ('1 << w_dp_req_i.offset) &
+    assign logical_mask_out = ('1 << w_dp_req_i.offset) &
         ((w_dp_req_i.tailer != '0) ? ('1 >> (StrbWidth - w_dp_req_i.tailer))
         : '1);
+
+    // external mask (OTF compute)
+    assign mask_out = logical_mask_out & mask_ext_i;
 
     //--------------------------------------
     // Write control
@@ -112,6 +123,9 @@ module idma_obi_write #(
 
     // the main buffer is conditionally to the write mask popped
     assign buffer_out_ready_o = write_happening ? mask_out : '0;
+    assign buffer_out_offer_o = (aw_valid_i & w_dp_valid_i) ? mask_out : '0;
+    // Compute beats track all logical positions, including those suppressed by their strobe.
+    assign buffer_out_consumed_o = write_happening ? logical_mask_out : '0;
 
     // signal the bus that we are ready
     assign write_req_o.req = ready_to_write;
@@ -168,7 +182,8 @@ module idma_obi_write #(
     // Write response
     //--------------------------------------
     // connect w_dp response payload
-    assign w_dp_rsp_o = '0;
+    assign w_dp_rsp_o.resp = '0;
+    assign w_dp_rsp_o.user = '0;
 
     // w_dp_valid_o is triggered once the write answer is here
     assign w_dp_valid_o = write_rsp_i.rvalid;

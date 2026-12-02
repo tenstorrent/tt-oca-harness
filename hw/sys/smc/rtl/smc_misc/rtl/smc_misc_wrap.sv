@@ -20,8 +20,6 @@ module smc_misc_wrap #(
                                         // chip_config, and the NDM reset registers.
   input  logic rst_warm_ni,             // Warm reset, active-low, synchronized to the SMC core
                                         // clock; resets the cold-and-warm scratch registers.
-  input  logic test_en_i,               // Scan test mode enable, forwarded to the test input of the
-                                        // AXI-Lite demux.
 
   input  smc_pkg::smc_axil_32_32_req_t  reg_axi_lite_req_i,  // Request from the peripheral
                                                              // crossbar for the misc map.
@@ -103,7 +101,6 @@ module smc_misc_wrap #(
   ) u_axi_lite_demux (
     .clk_i            (clk_i),
     .rst_ni           (rst_ni),
-    .test_i           (test_en_i),
 
     .slv_req_i        (reg_axi_lite_req_i),
     .slv_resp_o       (reg_axi_lite_resp_o),
@@ -277,7 +274,6 @@ module smc_misc_wrap #(
   ) u_prim_axi_lite_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_en_i  (test_en_i),
     .axil_req_i (from_demux_reg_axi_lite_req[smc_misc_pkg::ERR_SLV]),
     .axil_resp_o(from_demux_reg_axi_lite_resp[smc_misc_pkg::ERR_SLV])
   );

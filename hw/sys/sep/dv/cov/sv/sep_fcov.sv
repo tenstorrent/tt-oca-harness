@@ -17181,8 +17181,8 @@ module sep_fcov (
   endgroup
 
   typedef struct packed {
-    logic [1:0] tc;
-    logic tc_v;  // {test_en_i, class 0 clock gater 1 AXI cell}
+    logic tc;
+    logic tc_v;  // test_en_i after the edge whose clock-gater pins all passed
     logic [1:0] li;
     logic li_v;  // {lockstep_status_o not 0, lockstep_ctrl_i bit}: see cp_lockstep_inert
   } mr_tie_t;
@@ -17191,10 +17191,8 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_static_tieoff_cg";
     cp_test_en_consumer: coverpoint s.tc iff (s.tc_v) {
-      bins te0_clock_gater = {2'b00};
-      bins te0_axi_cell = {2'b01};
-      bins te1_clock_gater = {2'b10};
-      bins te1_axi_cell = {2'b11};
+      bins te0_clock_gater = {1'b0};
+      bins te1_clock_gater = {1'b1};
     }
     // lockstep_status_o reads 0 on every clock of the owner window while a
     // lockstep_ctrl_i bit is 1 during retired instructions
@@ -18845,16 +18843,16 @@ module sep_fcov (
   logic mr_ta_clean = 1'b0;
   logic mr_ta_arm = 1'b0;
   // cp_test_en_consumer samples from te_pin_pass, the pass label of
-  // sep_test_en_pin_reach_test. Bit {test_en_i, class} (class 0 clock gater,
-  // 1 AXI cell) set means that every graded pin of the class equaled test_en_i
-  // PIN_BOUND clk_i cycles after that edge. The leaf writes the label through
-  // the u_sep_fcov handle only after its pin check passes on both edges, and
-  // 0 when it opens and before it closes its window. A rise of a bit inside
+  // sep_test_en_pin_reach_test. Bit test_en_i set means that every graded
+  // clock-gater pin equaled test_en_i PIN_BOUND clk_i cycles after the edge to
+  // that value. The leaf writes the label through the u_sep_fcov handle only
+  // after its pin and core scan_mode checks pass on both edges, and 0 when it
+  // opens and before it closes its window. A rise of a bit inside
   // the window samples its cell: the bit that rises names the cell, the one
   // pass label that is also a bin value. It is never a DUT value and drives
   // nothing.
   int unsigned te_pin_pass = 0;
-  logic [3:0] mr_te_pass_q = '0;
+  logic [1:0] mr_te_pass_q = '0;
   always @(posedge clk_i) begin
     logic tv;
     tv = (cpu_trace_valid_i === 1'b1);
@@ -18941,13 +18939,13 @@ module sep_fcov (
       mr_dbg_s(2'd2, 5'd1);
     end
     // cp_test_en_consumer: one sample per rise of a te_pin_pass bit.
-    mr_te_pass_q <= 4'(te_pin_pass);
+    mr_te_pass_q <= 2'(te_pin_pass);
     if (mr_own_tepin) begin
-      for (int k = 0; k < 4; k++) begin
+      for (int k = 0; k < 2; k++) begin
         if (te_pin_pass[k] && !mr_te_pass_q[k]) begin
           mr_tie_t e;
           e      = '0;
-          e.tc   = 2'(k);
+          e.tc   = 1'(k);
           e.tc_v = 1'b1;
           u_sep_static_tieoff_cg.sample(e);
         end

@@ -12,10 +12,10 @@
 #     `jtag_ic_reset_smc_o`, `jtag_ic_reset_sep_o`, and `jtag_ic_reset_ext_o`
 #     (each with `.ovrd`/`.val` sub-structs); the constraints below cover all
 #     three.
-#   - `cla_clock_stop_en_o` and the DFT ports `test_en_i`/`scan_rst_ni` are
-#     real `dtp` top-level ports; constraints below are modeled on their
-#     nearest siblings (`stop_clks_o` and the SMC block's JTAG_TCK-domain DFT
-#     ports, respectively).
+#   - `cla_clock_stop_en_o` and the DFT port `scan_rst_ni` are real `dtp`
+#     top-level ports; constraints below are modeled on their nearest
+#     siblings (`stop_clks_o` and the SMC block's JTAG_TCK-domain DFT ports,
+#     respectively).
 #   - CDC crossings are bounded in two layers, both included from this file.
 #     `set_async_clock_groups` below declares the asynchronous groups with
 #     `-allow_paths` and applies a loose default max_delay per inter-group

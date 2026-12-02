@@ -125,7 +125,6 @@ common_bender_targets = [
   "apb_rtl",
   "common_cells_rtl",
   "common_cell_sync_shim",
-  "register_interface_l1",
 ]
 # `sep_wrapper` adds hw/top/sep_{wrapper,ip_integration}.sv plus the vendored
 # prim_ram_1p/prim_ram_1p_adv/prim_rom memory models the IP integration needs.

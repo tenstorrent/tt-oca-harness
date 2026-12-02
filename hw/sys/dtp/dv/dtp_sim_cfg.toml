@@ -32,7 +32,6 @@ common_bender_targets = [
   "apb_rtl",
   "common_cells_rtl",
   "common_cell_sync_shim",
-  "register_interface_l1",
 ]
 bender_targets = ["dtp", "simulation"]
 incdirs = ["hw/common/assert"]

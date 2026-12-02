@@ -187,10 +187,10 @@ proc set_cdc_max_delay_prim_sync4 { inst dst_clk { delay {} } } {
         [cdc_launch_clocks $dst_clk] [get_pins "$inst/d_i" -quiet]
 }
 
-# hw/common/sync.sv, the pulp shim used by the common_cells CDC library.
-proc set_cdc_max_delay_sync { inst dst_clk { delay {} } } {
+# hw/common/tc_sync.sv, the synchronizer the common_cells CDC cells instantiate.
+proc set_cdc_max_delay_tc_sync { inst dst_clk { delay {} } } {
     set inst [cdc_inst $inst]
-    cdc_emit "sync $inst" [cdc_sync_delay $dst_clk $delay] to \
+    cdc_emit "tc_sync $inst" [cdc_sync_delay $dst_clk $delay] to \
         [cdc_launch_clocks $dst_clk] [get_pins "$inst/serial_i" -quiet]
 }
 
@@ -261,8 +261,10 @@ proc set_cdc_max_delay_avsbus_async_fifo { inst wr_clk rd_clk { delay {} } } {
     }
 }
 
-# pulp cdc_fifo_gray / cdc_fifo_gray_clearable: self-contained, both clocks on
-# the wrapper. Pointer syncs are `sync` shims inside i_src / i_dst.
+# pulp cc_cdc_fifo_gray / cc_cdc_fifo_gray_clearable: self-contained, both clocks
+# on the wrapper. The pointer syncs are tc_sync cells in the i_*_ptr halves and
+# the storage is in i_src_data; the clearable variant nests both one level
+# deeper, under its own i_src / i_dst, so each pattern lists both depths.
 #
 # Generate scopes are separated by `.`, not `/` - the instance is
 # gen_sync[0].i_sync - so the glob must not put a slash before i_sync.
@@ -270,32 +272,39 @@ proc set_cdc_max_delay_cdc_fifo_gray { inst src_clk dst_clk { delay {} } } {
     set inst [cdc_inst $inst]
     set t "cdc_fifo_gray $inst"
     cdc_emit "$t wptr" [cdc_sync_delay $dst_clk $delay] to \
-        [cdc_launch_clocks $dst_clk] [get_pins "$inst/i_dst/gen_sync*i_sync/serial_i" -quiet]
+        [cdc_launch_clocks $dst_clk] [get_pins [list \
+            "$inst/i_dst/i_dst_ptr/gen_sync*i_sync/serial_i" \
+            "$inst/i_dst/i_dst/i_dst_ptr/gen_sync*i_sync/serial_i"] -quiet]
     cdc_emit "$t rptr" [cdc_sync_delay $src_clk $delay] to \
-        [cdc_launch_clocks $src_clk] [get_pins "$inst/i_src/gen_sync*i_sync/serial_i" -quiet]
+        [cdc_launch_clocks $src_clk] [get_pins [list \
+            "$inst/i_src/i_src_ptr/gen_sync*i_sync/serial_i" \
+            "$inst/i_src/i_src/i_src_ptr/gen_sync*i_sync/serial_i"] -quiet]
     cdc_emit "$t data" [cdc_data_delay $dst_clk $delay] from \
-        [get_pins "$inst/i_src/data_q_reg*/Q*" -quiet] [get_clocks [cdc_clk $dst_clk]]
+        [get_pins [list "$inst/i_src/i_src_data/data_q_reg*/Q*" \
+            "$inst/i_src/i_src/i_src_data/data_q_reg*/Q*"] -quiet] \
+        [get_clocks [cdc_clk $dst_clk]]
 }
 
 ################################################################################
 # BUS CDC
 ################################################################################
 # axi_cdc splits into i_axi_cdc_src / i_axi_cdc_dst, each holding
-# cdc_fifo_gray_src / _dst halves directly rather than the self-contained
-# wrapper. Only the _src half has a data_q register, so the i_cdc_fifo_gray_src_*
-# glob picks the sending side. aw/w/ar travel src->dst, b/r travel dst->src.
+# cc_cdc_fifo_gray_src / _dst halves directly rather than the self-contained
+# wrapper. Only the _src half has i_src_data, so the i_cdc_fifo_gray_src_* glob
+# picks the sending side. aw/w/ar travel src->dst, b/r travel dst->src.
 proc set_cdc_max_delay_axi_cdc { inst src_clk dst_clk { delay {} } } {
     set inst [cdc_inst $inst]
     set t "axi_cdc $inst"
     cdc_emit "$t data src2dst" [cdc_data_delay $dst_clk $delay] from \
-        [get_pins "$inst/i_axi_cdc_src/i_cdc_fifo_gray_src_*/data_q_reg*/Q*" -quiet] \
+        [get_pins "$inst/i_axi_cdc_src/i_cdc_fifo_gray_src_*/i_src_data/data_q_reg*/Q*" -quiet] \
         [get_clocks [cdc_clk $dst_clk]]
     cdc_emit "$t data dst2src" [cdc_data_delay $src_clk $delay] from \
-        [get_pins "$inst/i_axi_cdc_dst/i_cdc_fifo_gray_src_*/data_q_reg*/Q*" -quiet] \
+        [get_pins "$inst/i_axi_cdc_dst/i_cdc_fifo_gray_src_*/i_src_data/data_q_reg*/Q*" -quiet] \
         [get_clocks [cdc_clk $src_clk]]
     foreach {half dst} [list i_axi_cdc_src $dst_clk i_axi_cdc_dst $src_clk] {
         cdc_emit "$t $half ptr" [cdc_sync_delay $dst $delay] to \
-            [cdc_launch_clocks $dst] [get_pins "$inst/$half/*/gen_sync*i_sync/serial_i" -quiet]
+            [cdc_launch_clocks $dst] \
+            [get_pins "$inst/$half/*/i_*_ptr/gen_sync*i_sync/serial_i" -quiet]
     }
 }
 

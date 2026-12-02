@@ -66,7 +66,6 @@ common_bender_targets = [
   "common_cells_rtl",
   "common_cell_sync_shim",
   "idma_rtl",
-  "register_interface_l1",
 ]
 # smc_wrapper Bender target pulls hw/top/smc_wrapper.sv.
 bender_targets = ["smc", "smc_wrapper"]
@@ -132,10 +131,10 @@ sources = [
   # (gen_trace_mem_bank); VCS refuses a missing cell and Verilator -Wno-fatal
   # black-boxes it. Same hole class as prim_ram_1p above.
   "vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_ram_1p_adv.sv",
-  # prim_subreg/prim_subreg_ext back idma_reg64_2d_reg_top (the iDMA register
-  # file); prim_arbiter_tree backs log_engine. All three sit in Bender.yml under
-  # any(opentitan_smu, sep, smu) only, so without them the DMA CSR subregs and
-  # the log-engine arbiter elaborate as black boxes under smc/smc_wrapper.
+  # prim_subreg/prim_subreg_ext back pwm_reg_top; prim_arbiter_tree backs
+  # log_engine. All three sit in Bender.yml under any(opentitan_smu, sep, smu)
+  # only, so without them the PWM CSR subregs and the log-engine arbiter
+  # elaborate as black boxes under smc/smc_wrapper.
   "vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_subreg.sv",
   "vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_subreg_ext.sv",
   "vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_arbiter_tree.sv",

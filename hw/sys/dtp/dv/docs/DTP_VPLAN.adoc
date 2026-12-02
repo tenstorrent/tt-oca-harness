@@ -130,7 +130,7 @@ one; a green DTP regression says nothing about them.
 |Address decode on the three JTAG2AXI bridge paths |The bench responders map every address; the fabric's decoder and default subordinate are SMC-level, so the decode scenarios prove responder-injected error handling (section 4)
 |A bridge subordinate reset without `rst_n_i` while a bridge transaction is in flight |The bench resets the three bridge responders with `rst_n_i`, the bridges' AXI-side reset, so a reset drops a transaction on both sides of the port; how the subordinates reset relative to `rst_n_i` is set where DTP is integrated
 |iJTAG instruments behind the SIBs, real downstream TAPs behind every STAP, and the external STAP chain behind the extended STAP host scan interface |The bench places 4-, 5-, and 6-bit stubs behind the SIBs, attaches behavioural downstream TAPs only in the STAP-selection scenarios and the zero-length-bypass chain leg (0.11), and places a 7-bit host segment behind the extended STAP host scan interface only in the extended-STAP scenario, which every other scenario loops back (section 5)
-|The DFT ports `test_en_i` and `scan_rst_ni` |Driven inactive from `dtp_tb_if` (functional mode); DFT-mode behaviour is a scan-insertion level concern
+|The DFT port `scan_rst_ni` |Driven inactive from `dtp_tb_if` (functional mode); DFT-mode behaviour is a scan-insertion level concern
 |===
 
 [[dtp-scope-traceability]]
@@ -7350,8 +7350,7 @@ by those tasks only. Beyond that:
   the system reset is low. The `dbg_disable_i` synchronizers, which only the
   power-on reset clears, start from any value when TRST alone is low, as
   after a power-on reset long past. `asm_env_scan_reset_inactive` holds the
-  scan reset high, which the RTL leaves unused, and
-  `asm_env_test_mode_inactive` holds DFT test mode off.
+  scan reset high, which the RTL leaves unused.
   `dbg_disable_i`, `tms`, `tdi` and every host scan input are free, except
   that the return data of the external scan chains and of the downstream
   TAPs holds through the tck-high phase
@@ -7592,6 +7591,6 @@ Each row names the level that owns the behaviour the bench cannot reach
 |The downstream STAP TAPs are behavioral `ocah_jtag_vip` devices (5-bit IR, IDCODE, one writable TDR) attached only by the STAP-selection scenarios and the zero-length-bypass scenario |Other scan scenarios see the STAP host ports as wire loopbacks; the real SMC and SEP debug TAPs are integration level
 |The extended STAP host scan interface ends in the bench's 7-bit host segment in `tb_top`, placed only by the extended-STAP scenario |Other scenarios see the host scan as a wire loopback; the external STAP chain is integration level
 |The JTAG2AXI bridge ports end in bench responders that map every address |Fabric address decode and the default subordinate are SMC-level; the decode scenarios prove responder-injected DECERR handling on every bridge
-|The DUT is elaborated from the bench configuration table, or for 0.19 from that table with the boundary-scan enables clear, and the DFT ports are driven inactive |Entries are closed for the bench configuration, and 0.19 also for its boundary-scan-disabled variant; other DTP parameterizations are integration level, and DFT-mode behaviour is scan-insertion level
+|The DUT is elaborated from the bench configuration table, or for 0.19 from that table with the boundary-scan enables clear, and the DFT port is driven inactive |Entries are closed for the bench configuration, and 0.19 also for its boundary-scan-disabled variant; other DTP parameterizations are integration level, and DFT-mode behaviour is scan-insertion level
 |The bring-up startup vector clears all debug disables |Gating behavior is only observable under explicit disable stimulus; the `dbg_disable` group drives directed and seeded disable vectors and closes the 22-cell coverage contract
 |===

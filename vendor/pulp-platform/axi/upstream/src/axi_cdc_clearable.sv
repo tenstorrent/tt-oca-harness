@@ -76,17 +76,17 @@ module axi_cdc_clearable #(
   //   fifo.src_* = module.src_* ; fifo.dst_* = module.dst_*
   //////////////////////////////////////////////////////////////////////////////
 
-  cdc_fifo_gray_clearable #(
+  cc_cdc_fifo_gray_clearable #(
 `ifdef QUESTA
     // Workaround for a bug in Questa: pass a flat logic vector to the type
     // parameter rather than the struct typedef.
-    .T                    ( logic [$bits(aw_chan_t)-1:0] ),
+    .data_t               ( logic [$bits(aw_chan_t)-1:0] ),
 `else
-    .T                    ( aw_chan_t                    ),
+    .data_t               ( aw_chan_t                    ),
 `endif
-    .LOG_DEPTH            ( LogDepth                     ),
-    .SYNC_STAGES          ( SyncStages                   ),
-    .CLEAR_ON_ASYNC_RESET ( ClearOnAsyncReset            )
+    .LogDepth             ( LogDepth                     ),
+    .SyncStages           ( SyncStages                   ),
+    .ClearOnAsyncReset    ( ClearOnAsyncReset            )
   ) i_cdc_fifo_gray_clearable_aw (
     .src_clk_i           ( src_clk_i           ),
     .src_rst_ni          ( src_rst_ni          ),
@@ -104,15 +104,15 @@ module axi_cdc_clearable #(
     .dst_ready_i         ( dst_resp_i.aw_ready )
   );
 
-  cdc_fifo_gray_clearable #(
+  cc_cdc_fifo_gray_clearable #(
 `ifdef QUESTA
-    .T                    ( logic [$bits(w_chan_t)-1:0] ),
+    .data_t               ( logic [$bits(w_chan_t)-1:0] ),
 `else
-    .T                    ( w_chan_t                    ),
+    .data_t               ( w_chan_t                    ),
 `endif
-    .LOG_DEPTH            ( LogDepth                    ),
-    .SYNC_STAGES          ( SyncStages                  ),
-    .CLEAR_ON_ASYNC_RESET ( ClearOnAsyncReset           )
+    .LogDepth             ( LogDepth                    ),
+    .SyncStages           ( SyncStages                  ),
+    .ClearOnAsyncReset    ( ClearOnAsyncReset           )
   ) i_cdc_fifo_gray_clearable_w (
     .src_clk_i           ( src_clk_i          ),
     .src_rst_ni          ( src_rst_ni         ),
@@ -130,15 +130,15 @@ module axi_cdc_clearable #(
     .dst_ready_i         ( dst_resp_i.w_ready )
   );
 
-  cdc_fifo_gray_clearable #(
+  cc_cdc_fifo_gray_clearable #(
 `ifdef QUESTA
-    .T                    ( logic [$bits(ar_chan_t)-1:0] ),
+    .data_t               ( logic [$bits(ar_chan_t)-1:0] ),
 `else
-    .T                    ( ar_chan_t                    ),
+    .data_t               ( ar_chan_t                    ),
 `endif
-    .LOG_DEPTH            ( LogDepth                     ),
-    .SYNC_STAGES          ( SyncStages                   ),
-    .CLEAR_ON_ASYNC_RESET ( ClearOnAsyncReset            )
+    .LogDepth             ( LogDepth                     ),
+    .SyncStages           ( SyncStages                   ),
+    .ClearOnAsyncReset    ( ClearOnAsyncReset            )
   ) i_cdc_fifo_gray_clearable_ar (
     .src_clk_i           ( src_clk_i           ),
     .src_rst_ni          ( src_rst_ni          ),
@@ -162,15 +162,15 @@ module axi_cdc_clearable #(
   //   fifo.dst_* = module.src_*
   //////////////////////////////////////////////////////////////////////////////
 
-  cdc_fifo_gray_clearable #(
+  cc_cdc_fifo_gray_clearable #(
 `ifdef QUESTA
-    .T                    ( logic [$bits(b_chan_t)-1:0] ),
+    .data_t               ( logic [$bits(b_chan_t)-1:0] ),
 `else
-    .T                    ( b_chan_t                    ),
+    .data_t               ( b_chan_t                    ),
 `endif
-    .LOG_DEPTH            ( LogDepth                    ),
-    .SYNC_STAGES          ( SyncStages                  ),
-    .CLEAR_ON_ASYNC_RESET ( ClearOnAsyncReset           )
+    .LogDepth             ( LogDepth                    ),
+    .SyncStages           ( SyncStages                  ),
+    .ClearOnAsyncReset    ( ClearOnAsyncReset           )
   ) i_cdc_fifo_gray_clearable_b (
     .src_clk_i           ( dst_clk_i          ),
     .src_rst_ni          ( dst_rst_ni         ),
@@ -188,15 +188,15 @@ module axi_cdc_clearable #(
     .dst_ready_i         ( src_req_i.b_ready  )
   );
 
-  cdc_fifo_gray_clearable #(
+  cc_cdc_fifo_gray_clearable #(
 `ifdef QUESTA
-    .T                    ( logic [$bits(r_chan_t)-1:0] ),
+    .data_t               ( logic [$bits(r_chan_t)-1:0] ),
 `else
-    .T                    ( r_chan_t                    ),
+    .data_t               ( r_chan_t                    ),
 `endif
-    .LOG_DEPTH            ( LogDepth                    ),
-    .SYNC_STAGES          ( SyncStages                  ),
-    .CLEAR_ON_ASYNC_RESET ( ClearOnAsyncReset           )
+    .LogDepth             ( LogDepth                    ),
+    .SyncStages           ( SyncStages                  ),
+    .ClearOnAsyncReset    ( ClearOnAsyncReset           )
   ) i_cdc_fifo_gray_clearable_r (
     .src_clk_i           ( dst_clk_i          ),
     .src_rst_ni          ( dst_rst_ni         ),

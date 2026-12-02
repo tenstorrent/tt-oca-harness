@@ -1,32 +1,29 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""test_en_i reaches every SEP-owned clock-gater test port and AXI cell test input.
+"""test_en_i reaches every SEP-owned clock-gater test port and the VeeR core scan_mode.
 
 no_cpu with ``+skip_fuse_sense`` (no fuse content is used) and
 ``+sep_require_full_cpu``, VCS only (the walk reads the hierarchy). On VCS the
 ``lsu_stub_all_live`` target runs on the full-CPU default build. No draw: every
 run walks the same hierarchy and drives the same two edges. The test drives no AXI
 traffic, so it builds no AXI environment and no AXI scoreboard
-(``build_env = False``); its evidence is the CHK line on the DUT pins.
+(``build_env = False``); its evidence is the CHK lines on the DUT pins.
 
-Contract (``hw/sys/sep/doc/port_table.adoc``, ``test_en_i``: "Drives
-clock-gater test ports and AXI cell test inputs."; read as every such input;
-``hw/ip/key_manager/doc/architecture.adoc``, ``test_en_i`` drives the test
-inputs of ``u_xbar`` and ``u_mailbox``;
-``hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc``, ``test_en_i`` supplies
-the AXI demultiplexer test input):
+Contract (``hw/sys/sep/doc/port_table.adoc``, ``test_en_i``: "Drives the
+clock-gater test enables and the VeeR core ``scan_mode`` input"; the
+clock-gater clause read as every such input):
 
 * Every graded pin equals ``test_en_i`` within ``PIN_BOUND`` ``clk_i`` cycles
   after the 0 to 1 edge and after the 1 to 0 edge of ``test_en_i``.
+* The VeeR core ``scan_mode`` input
+  (``u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode``) equals ``test_en_i``
+  within ``PIN_BOUND`` ``clk_i`` cycles after each edge.
 
 Graded set: the committed inventory (``sep_test_en_pin_inventory.py``, path
-and class of each pin): ``GRADED_PINS`` on every build, plus
-``CPU_GRADED_PINS`` on the full-CPU build. Its selection rule is the SEP-owned
-boundary: the test inputs of the clock-gater and AXI cell instances that OCAH
-RTL instantiates. The SEP-owned AXI cells inside ``sep_cpu`` are graded on the
-full-CPU build; vendor IP inside ``sep_cpu`` stays out. The CPU stub is a
-different ``sep_cpu`` module, so a stub build grades ``GRADED_PINS`` only. The
-inventory changes only by a reviewed edit.
+and class of each pin), ``GRADED_PINS``, on every build. Its selection rule is
+the SEP-owned boundary: the test inputs of the clock-gater instances that OCAH
+RTL instantiates. Vendor IP, including the VeeR core inside ``sep_cpu``, stays
+out. The inventory changes only by a reviewed edit.
 It is bench configuration that sets the scope of the "every such input"
 reading, not a behaviour golden. ``env/sep_test_en_walk.py`` walks ``u_dut``
 and finds the handle of each inventory pin. Its source-tree ownership scan
@@ -36,7 +33,8 @@ latency.
 
 Checkers:
   CTRL-FULL-CPU      with +sep_require_full_cpu, the build has the full
-                    ``sep_cpu`` with the VeeR core; a CPU-stub build fails.
+                    ``sep_cpu`` with the VeeR core; a CPU-stub build fails, so
+                    CHK-TEST-EN-CORE-SCAN-MODE always runs.
   CTRL-PIN-WALK      every inventory pin is in the walk with its inventory
                     class: a FAIL names every inventory pin that is not walked
                     and every class mismatch. Walked pins that are not in the
@@ -49,19 +47,22 @@ Checkers:
                     that holds 0 on both edges equals test_en_i after the 1 to
                     0 edge, so it fails the 0 to 1 edge only; the FAIL line
                     counts it in fail_pins and in stuck_0.
-  OBS-TEST-EN-CORE-SCAN-MODE  logged, not graded: the VeeR core ``scan_mode``
-                    input (no specification names it) before the first edge,
-                    on the first clk_i edge after each drive, and PIN_BOUND
-                    cycles after it, as 0, 1 or X. A stub build logs that the
-                    pin is absent.
+  CHK-TEST-EN-CORE-SCAN-MODE  the VeeR core ``scan_mode`` input equals
+                    test_en_i PIN_BOUND clk_i cycles after each edge. The line
+                    also logs its value (0, 1 or X) before the first edge and
+                    on the first clk_i edge after each drive. Without
+                    +sep_require_full_cpu a stub build logs that the pin is
+                    absent (INFO-TEST-EN-CORE-SCAN-MODE) and the evidence gate
+                    fails the run.
 
 Coverage: the test owns ``sep_static_tieoff_cg.cp_test_en_consumer``. Its
 graded window opens after CTRL-PIN-WALK passes and the base read, right before
-the 0 to 1 edge, and closes after CHK-TEST-EN-PINS. The cells sample only from
-the pass label ``te_pin_pass`` (``env/sep_fcov_gate.py``), which the test
-writes only after CHK-TEST-EN-PINS passes: one bit per edge and class that has
-at least one graded pin and no failing pin at that edge. A FAIL closes the
-window first and writes no label, so no cell fills.
+the 0 to 1 edge, and closes after CHK-TEST-EN-CORE-SCAN-MODE. The cells sample
+only from the pass label ``te_pin_pass`` (``env/sep_fcov_gate.py``), which the
+test writes only after CHK-TEST-EN-PINS and CHK-TEST-EN-CORE-SCAN-MODE pass:
+bit ``test_en_i`` for each edge with at least one graded pin and no failing pin
+at that edge. A FAIL closes the window first and writes no label, so no cell
+fills.
 """
 
 from __future__ import annotations
@@ -83,7 +84,7 @@ from env.sep_test_en_walk import (
 )
 from sep_base_test import sep_base_test
 
-from tests.system.sep_test_en_pin_inventory import CPU_GRADED_PINS, GRADED_PINS
+from tests.system.sep_test_en_pin_inventory import GRADED_PINS
 
 TEST = "sep_test_en_pin_reach_test"
 
@@ -105,7 +106,7 @@ class sep_test_en_pin_reach_test(sep_base_test):
     """Every SEP-owned test pin follows test_en_i on both edges."""
 
     build_env = False
-    required_evidence = ("CHK-TEST-EN-PINS",)
+    required_evidence = ("CHK-TEST-EN-PINS", "CHK-TEST-EN-CORE-SCAN-MODE")
 
     async def _edge(
         self, pins: list[TestEnPin], value: int, scan_mode: Any | None
@@ -170,7 +171,7 @@ class sep_test_en_pin_reach_test(sep_base_test):
                 "CTRL-FULL-CPU FAIL: +sep_require_full_cpu and the build has the CPU stub"
             )
         self.logger.info("CTRL-FULL-CPU: required=%d full_cpu=%d", required, full_cpu)
-        inventory = GRADED_PINS + (CPU_GRADED_PINS if full_cpu else ())
+        inventory = GRADED_PINS
         scan_mode = dut.u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode if full_cpu else None
 
         walk = walk_test_en_pins(dut.u_dut, "u_dut")
@@ -233,21 +234,6 @@ class sep_test_en_pin_reach_test(sep_base_test):
         set_test_en_pin_pass(0, self.logger)
         rise_bad, rise_first, rise_val, rise_sm = await self._edge(graded, 1, scan_mode)
         fall_bad, fall_first, fall_val, fall_sm = await self._edge(graded, 0, scan_mode)
-        if scan_mode is None:
-            self.logger.info(
-                "OBS-TEST-EN-CORE-SCAN-MODE: absent (CPU-stub build, no VeeR core); not graded"
-            )
-        else:
-            self.logger.info(
-                "OBS-TEST-EN-CORE-SCAN-MODE: path=u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper."
-                "scan_mode not graded (no specification names it): test_en_i=0 base=%s "
-                "test_en_i=1 first_edge=%s at_bound=%s test_en_i=0 first_edge=%s at_bound=%s "
-                "pin_bound=%d",
-                sm_base,
-                *rise_sm,
-                *fall_sm,
-                PIN_BOUND,
-            )
 
         failing: list[tuple[TestEnPin, str]] = [(p, "0to1") for p in rise_bad]
         failing += [(p, "1to0") for p in fall_bad]
@@ -283,25 +269,35 @@ class sep_test_en_pin_reach_test(sep_base_test):
             )
         self.logger.info("CHK-TEST-EN-PINS PASS: %s", counts)
 
-        # Pass label: bit 2 * test_en_i + class index, for each class with at
-        # least one graded pin and no failing pin at that edge.
+        if scan_mode is None:
+            self.logger.info("INFO-TEST-EN-CORE-SCAN-MODE: absent (CPU-stub build, no VeeR core)")
+        else:
+            sm_line = (
+                "path=u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode "
+                f"test_en_i=0 base={sm_base} test_en_i=1 first_edge={rise_sm[0]} "
+                f"at_bound={rise_sm[1]} test_en_i=0 first_edge={fall_sm[0]} "
+                f"at_bound={fall_sm[1]} pin_bound={PIN_BOUND}"
+            )
+            if (rise_sm[1], fall_sm[1]) != ("1", "0"):
+                close_graded_window(self.logger)
+                raise AssertionError(f"CHK-TEST-EN-CORE-SCAN-MODE FAIL: {sm_line}")
+            self.logger.info("CHK-TEST-EN-CORE-SCAN-MODE PASS: %s", sm_line)
+
+        # Pass label: bit test_en_i, for each edge with at least one graded
+        # pin and no failing pin at that edge.
         cells = 0
         for te, bad in ((0, fall_bad), (1, rise_bad)):
-            for ci, c in enumerate(CLASS_NAMES):
-                if per_class[c] > 0 and not any(p.cls == c for p in bad):
-                    cells |= 1 << (2 * te + ci)
+            if graded and not bad:
+                cells |= 1 << te
         self.logger.info(
-            "INFO-TEST-EN-PIN-PASS LOG: cells=%#x %s",
+            "INFO-TEST-EN-PIN-PASS LOG: cells=%#x te0_clock_gater=%d te1_clock_gater=%d",
             cells,
-            " ".join(
-                f"te{te}_{c}={(cells >> (2 * te + ci)) & 1}"
-                for te in (0, 1)
-                for ci, c in enumerate(CLASS_NAMES)
-            ),
+            cells & 1,
+            (cells >> 1) & 1,
         )
         set_test_en_pin_pass(cells, self.logger)
         await ClockCycles(dut.clk_i, 2)
         set_test_en_pin_pass(0, self.logger)
         await RisingEdge(dut.clk_i)
         close_graded_window(self.logger)
-        self.result_pass(TEST, seed, 1)
+        self.result_pass(TEST, seed, 2)

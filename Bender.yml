@@ -148,12 +148,13 @@ vendor_package:
 
   - name: common_cells
     target_dir: "vendor/pulp-platform/common_cells/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-common_cells.git", rev: "c0961324117d186b1c4d87e2815dd31389ca7838" }
+    upstream: { git: "https://github.com/tenstorrent/tt-common_cells.git", rev: "749395d582e61dff4762f7503c2f5aebb46db74b" }
     include_from_upstream:
       - "src"
       - "include"
       - "test"
-    patch_dir: "vendor/pulp-platform/common_cells/patches"
+    exclude_from_upstream:
+      - "include/ocah_registers.svh"
 
   # apb: flattened per-file mapping of the sources tt-oca instantiates.
   - name: apb
@@ -170,16 +171,15 @@ vendor_package:
   # axi: pinned rev with in-place edits and extra modules applied via patch.
   - name: axi
     target_dir: "vendor/pulp-platform/axi/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "88272276295f3156eea26fa70b91894029151dd5" }
+    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "a53c7e30dd9f5d7ae8e7363ade81e25f0b95a3d2" }
     include_from_upstream:
       - "src"
       - "include"
-    patch_dir: "vendor/pulp-platform/axi/patches"
 
   # idma: vendored src with in-place edits; generated bundle lives in overlay/.
   - name: idma
     target_dir: "vendor/pulp-platform/idma/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "54b28d5e41fc3f01b45d1d9e0ea48d3ae99822c6" }
+    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "5b97eeaa1774f873a9f405f3e51a944a1f88446d" }
     include_from_upstream:
       - "src"
     patch_dir: "vendor/pulp-platform/idma/patches"
@@ -696,7 +696,7 @@ sources:
       - hw/common/ocah_prim/rtl/prim_sync_reset.sv
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
-      - hw/common/sync.sv
+      - hw/common/tc_sync.sv
   # Scrambled-RAM primitives: dtp has no scrambled memory, so excluded here.
   - target: any(sep, smc, key_manager)
     files:

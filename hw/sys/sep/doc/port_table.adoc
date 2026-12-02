@@ -41,7 +41,7 @@ endif::backend-html5[]
 |`cpu_halt_req_i` |`logic` |Input |1 |Async halt request to CPU. |Debug controller |Tie to '0 if unused
 |`cpu_run_req_i` |`logic` |Input |1 |Async restart request to CPU. |Debug controller |Tie to '0 if unused
 
-|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives clock-gater test ports and AXI cell test inputs. |Test controller |1'b0
+|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives the clock-gater test enables and the VeeR core `scan_mode` input, selects `scan_rst_ni` in the reset synchronizers and reset bypass muxes, holds the entropy-source ring oscillators off and freezes the retained eFuse token digests. |Test controller |1'b0
 |`scan_rst_ni` |`logic` |Input |1 |Scan reset (active-low). Bypasses reset synchronizers during DFT. |Test controller |1'b1
 |`ext_boot_seq_done_i` |`logic` |Input |1 |Boot sequence completion qualified to `clk_i` (memory repair and shadow register override done); gates reset release. In SMU, driven from SMC-qualified logic. In standalone SEP, synchronize and qualify before this port. |SMC-qualified boot done or external synchronizer |1'b1
 

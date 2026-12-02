@@ -573,7 +573,6 @@ module smc_peripherals #(
   ) u_smc_periph_axi_lite_xbar (
     .clk_i                            (clk_smc_i),
     .rst_ni                           (rst_primary_smc_clk_no),
-    .test_i                           (test_en_i),
 
     // Input from smc_local_xbar
     .periph_in_req_i                  (axil_peripherals_req_i),
@@ -642,7 +641,6 @@ module smc_peripherals #(
   ) u_avsbus_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (avs_cg_en_i),
     .axil_req_i  (axil_avsbus_controller_req_xbar),
     .axil_resp_o (axil_avsbus_controller_resp_xbar),
@@ -668,7 +666,6 @@ module smc_peripherals #(
   ) u_i2c_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (i2c_cg_en_i),
     .axil_req_i  (axil_i2c_req_xbar),
     .axil_resp_o (axil_i2c_resp_xbar),
@@ -694,7 +691,6 @@ module smc_peripherals #(
   ) u_uart_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (uart_cg_en_i),
     .axil_req_i  (axil_uart_req_xbar),
     .axil_resp_o (axil_uart_resp_xbar),
@@ -720,7 +716,6 @@ module smc_peripherals #(
   ) u_telemetry_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (tel_cg_en_i),
     .axil_req_i  (axil_telemetry_req_xbar),
     .axil_resp_o (axil_telemetry_resp_xbar),
@@ -746,7 +741,6 @@ module smc_peripherals #(
   ) u_i3c_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (i3c_cg_en_i),
     .axil_req_i  (axil_i3c_req_xbar),
     .axil_resp_o (axil_i3c_resp_xbar),
@@ -945,7 +939,6 @@ module smc_peripherals #(
     .rst_primary_ni             (rst_primary_smc_clk_no),
     .rst_cold_stable_smc_clk_ni (rst_cold_stable_smc_clk_n),
 
-    .test_en_i                  (test_en_i),
     .scan_rst_ni                (scan_rst_ni),
 
     // AXI-Lite Register Interface
@@ -1129,7 +1122,6 @@ module smc_peripherals #(
   ) u_i2c_wrap (
     .clk_i                    (gated_clk_periph_i2c),
     .rst_ni                   (rst_primary_periph_clk_n),
-    .test_en_i                (test_en_i),
 
     .axil_req_i               (axil_i2c_req_periph_clk),
     .axil_resp_o              (axil_i2c_resp_periph_clk),
@@ -1219,7 +1211,6 @@ module smc_peripherals #(
   ) u_uart_wrap (
     .clk_i                  (gated_clk_periph_uart),
     .rst_ni                 (rst_primary_periph_clk_n),
-    .test_en_i              (test_en_i),
     .csr_axil_req_i         (axil_uart_req_periph_clk),
     .csr_axil_resp_o        (axil_uart_resp_periph_clk),
     .log_fetch_axil_req_o   (axil_log_engine_req_periph_clk),
@@ -1279,7 +1270,6 @@ module smc_peripherals #(
     .rst_ni          (rst_primary_smc_clk_no),
     .clk_core_i      (clk_smc_i),
     .rst_core_ni     (rst_primary_smc_clk_no),
-    .test_en_i       (test_en_i),
     .csr_axil_req_i  (axil_pwm_req),
     .csr_axil_resp_o (axil_pwm_resp),
     .pad_en_o        (pwm_pad_en),
@@ -1542,7 +1532,6 @@ module smc_peripherals #(
   ) u_i3ccore_wrapper (
     .clk_i              (gated_clk_periph_i3c),
     .rst_ni             (rst_primary_periph_clk_n),
-    .test_en_i          (test_en_i),
 
     // AXI4-Lite Write Address Channel
     .awvalid_i          (axil_i3c_req_periph_clk.aw_valid),
@@ -1612,7 +1601,6 @@ module smc_peripherals #(
     .clk_i                      (clk_smc_i),
     .rst_ni                     (rst_primary_smc_clk_no),
     .rst_warm_ni                (rst_warm_smc_clk_no),
-    .test_en_i                  (test_en_i),
     .reg_axi_lite_req_i         (axil_misc_req),
     .reg_axi_lite_resp_o        (axil_misc_resp),
 

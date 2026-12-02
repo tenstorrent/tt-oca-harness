@@ -1050,7 +1050,7 @@ the Coverage Goals section.
 `cov/config/vcs/dtp_unreachable.el` is the URG exclusion list of the
 code-coverage points that a formal unreachability analysis proves no stimulus
 reaches in the bench's environment: the DTP at the bench configuration, the
-DFT ports at their functional values, the boundary-scan chain looped back,
+DFT scan reset at its functional value, the boundary-scan chain looped back,
 and every other input free, the extended STAP host scan-in and the resets
 included. The analysis starts from the merged database of the
 commercial-path `all` regression (<<dtp-fcov-evidence-paths>>), so it targets
@@ -1182,6 +1182,6 @@ access, and debug-disable configuration change.
 |Static parameter toggles |Compile-time constants; not meaningful runtime coverage
 |`prim_cdc_rand_delay` under every synchronizer primitive (`prim_flop_2sync`, `prim_sync3r` and their siblings) |Simulation-only CDC jitter model with no counterpart in a synthesized DTP; the VCS scope file removes the module from code coverage
 |`dtp_j2a_state_flags` bound into every JTAG2AXI bridge |Bench observation module with no counterpart in a synthesized DTP; the VCS scope file removes the module from code coverage, and the bridge's condition coverage keeps the expressions the bind connects to its ports
-|DFT inputs `test_en_i` and `scan_rst_ni` |The bench holds them at their functional values, the environment the unreachability exclusion list is proven in, so the list excludes their toggles
+|DFT input `scan_rst_ni` |The bench holds it at its functional value, the environment the unreachability exclusion list is proven in, so the list excludes its toggles
 |Protocol-specific behavior without shared VIP support |Covered by OCAH-local DTP BFMs
 |===
