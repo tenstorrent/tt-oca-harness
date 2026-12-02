@@ -58,10 +58,13 @@ the ROM's start-up code does not run. SMC BL1, in order:
   since hart 0 is no longer parked;
 . disables interrupts and sets its own trap vector;
 . parks any hart other than hart 0;
-. sets the global pointer and the stack pointer to the top of the writable window;
+. sets the global pointer, and the stack pointer to the top of the 8 KiB stack that the linker
+  script places directly after `.bss`;
 . copies `.data` from the image window into the writable window and clears `.bss`.
 
-A trap at any point writes `SMC_BL1_ERR_TRAP` to the POST word and parks.
+Once the trap vector is set, a trap writes `SMC_BL1_ERR_TRAP` to the POST word and parks. The
+scratch 9 access in the first step comes before the trap vector is set, so a fault there
+reaches no SMC BL1 handler and writes no POST word.
 
 SMC BL1 is built for `rv64imac` with the `lp64` ABI: `mstatus.FS` is off after the reset
 pulse, so it executes no floating-point instruction.
