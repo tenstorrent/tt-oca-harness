@@ -718,15 +718,9 @@ system components. Local resources can be addressed using either their
 global address or a local alias address.
 
 The `GLOBAL_BASE`, `LOCAL_BASE`, and `REGION_SIZE` CSRs describe the SMC
-aperture. `REGION_SIZE` is read-only and fixed at `0x0100_0000` (16 MiB), so
-the window ends where the M-mode and Xvisor remap windows begin and those
-windows always reach the output remaps. `GLOBAL_BASE` must be aligned to
-16 MiB.
-
-The SMC input fabric's local/global split is sized by the same
-`REGION_SIZE` CSR used by SMU-level routing and SEP-to-SMC decode, so
-the internal local-alias window and the chiplet-facing global aperture
-stay the same size by construction.
+aperture. SMU-level routing and SEP-to-SMC decode use the same `REGION_SIZE`
+as the input fabric, so the local window and the chiplet-facing aperture are
+the same size.
 
 After global-aperture reconfiguration, software may use global addresses
 for accesses that leave the local SMC view. Global address derivation

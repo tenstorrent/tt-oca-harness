@@ -139,8 +139,7 @@ rule. The apertures are driven as follows:
 * `smc_global_base_addr_i` / `smc_region_size_i` come from the `smc_base_config`
   CSRs `GLOBAL_BASE` / `REGION_SIZE`, exposed at both the `smc.sv` and `smu.sv`
   boundaries as `smc_global_base_o` (56-bit) / `smc_region_size_o` (32-bit).
-  `REGION_SIZE` is read-only and fixed at `0x0100_0000` (16 MiB), so
-  `smc_region_size_o` is constant.
+  `REGION_SIZE` is read-only, so `smc_region_size_o` is constant.
 
 A region size of 0 disables that aperture: no address hits it, so its requests
 route as if it had no rule (`ext_out` for `sep_out` and `smc_out`, `DECERR` for

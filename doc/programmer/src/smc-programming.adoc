@@ -18,14 +18,11 @@ and hookable functions.
 [[smc-address-map]]
 ==== Address Map
 
-The SMC accesses its resources and peripherals through its fixed local-alias
-aperture, at the RTL-fixed base address `LOCAL_BASE` (`0xC000_0000`), and with
-the read-only size `REGION_SIZE`, fixed at 16 MiB.
-
-External masters can access the SMC's resources through the SMC's global system
-address, which is assigned by the integrator. This must be matched by firmware
-in the `GLOBAL_BASE` register, aligned to 16 MiB. The global aperture is also
-of size `REGION_SIZE`.
+The SMC accesses its resources and peripherals through its local-alias
+aperture at `LOCAL_BASE` (`0xC000_0000`). External masters reach the same
+resources through the global aperture at the system address the integrator
+assigns, which firmware programs into `GLOBAL_BASE`. Both apertures are 16 MiB
+(`REGION_SIZE`, read-only), so `GLOBAL_BASE` must be 16 MiB aligned.
 
 Assigning global system addresses to SMCs is platform policy. A policy that
 keys on the chiplet can use the values the boot ROM forms for the I2C/I3C bus
@@ -38,7 +35,7 @@ aperture.
 
 Addresses throughout this chapter are expressed as `BASE + offset`, where
 `BASE` is either the local-alias base address `LOCAL_BASE`, or the global
-system base `GLOBAL_BASE`. `offset` is bounded by `REGION_SIZE`. The
+system base `GLOBAL_BASE`, and `offset` is below `REGION_SIZE`. The
 `GLOBAL_BASE`, `LOCAL_BASE` and `REGION_SIZE` registers are in the
 `smc_base_config` block at `0xC001_0000`.
 
@@ -56,17 +53,10 @@ endif::backend-pdf[]
 The `ext_out` port is a catch-all for outbound memory requests from the SEP and
 SMC that do not match any programmed aperture. Unmatched inbound memory requests
 from external masters on `ext_in` are not passed-through to `ext_out` -- only
-the SMC window exposed by `GLOBAL_BASE` and `REGION_SIZE` is accessible
-externally, otherwise a decode error is returned. Firmware *must* program
+the SMC aperture at `GLOBAL_BASE` is accessible externally, otherwise a decode error is returned. Firmware *must* program
 `GLOBAL_BASE` *before any cross-subsystem AXI traffic is issued*.
 
-`REGION_SIZE` is read-only and fixed at 16 MiB (`0x0100_0000`). It sizes the
-SMC input fabric's local/global split, SMU-level routing and the SEP-to-SMC
-decode. The fabric derives its local-alias address mask as `REGION_SIZE - 1`,
-so `GLOBAL_BASE` must be aligned to 16 MiB. The window ends where the M-mode and
-Xvisor remap windows begin, at `BASE + 0x100_0000`. After reconfiguring the
-global aperture, derive
-global addresses for accesses that leave the local SMC view from the
+After reconfiguring the global aperture, derive global addresses for accesses that leave the local SMC view from the
 `GLOBAL_BASE` value.
 
 [[smc-cpu]]
