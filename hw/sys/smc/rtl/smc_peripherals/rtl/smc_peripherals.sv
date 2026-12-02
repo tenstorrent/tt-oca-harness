@@ -1020,11 +1020,8 @@ module smc_peripherals #(
     .READBACK_FIFO_DEPTH        (smc_config_pkg::AvsReadbackFifoDepth)
   ) u_avsbus_controller (
     .clk_reg_i                  (gated_clk_periph_avs),
-    .clk_ref_i                  (gated_clk_ref_avs),
 
     .rst_reg_ni                 (rst_primary_periph_clk_n),
-    .rst_ref_ni                 (rst_primary_ref_clk_no),
-    .rst_clk_div_ni             (powergood_stable),
 
     .avs_sdata_i                (avs_sdata),
     .avs_mdata_o                (avs_mdata),
@@ -1038,7 +1035,6 @@ module smc_peripherals #(
 
     .test_en_i                  (test_en_i),
     .scan_rst_ni                (scan_rst_ni),
-    .clk_test_i                 (clk_periph_i),
 
     .cur_state_debug_o          (avsbus_cur_state_debug)
   );
