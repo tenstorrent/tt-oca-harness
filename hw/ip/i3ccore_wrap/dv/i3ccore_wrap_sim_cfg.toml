@@ -42,6 +42,10 @@ bender_targets = ["smc"]
 incdirs = ["hw/ip/i3ccore_wrap/dv/tb"]
 sources = [
   "hw/ip/i3ccore_wrap/dv/tb/i3c_coverage_if.sv",
+  # prim_flop_2sync instantiates prim_cdc_rand_delay when SIMULATION is defined.
+  # The vendored opentitan Bender.yml supplies the delay model to no `smc`
+  # target, so this file is listed here.
+  "vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv",
 ]
 # The `smc` target supplies prim_ram_1p_scr_ext.sv but not the prim_cipher_pkg /
 # prim_prince / prim_subst_perm it instantiates, which are gated on
@@ -75,9 +79,6 @@ build_dir = "hw/ip/i3ccore_wrap/dv/build/cocotb"
 [targets.default.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
-  # The shared profile defines SIMULATION, which arms prim_cdc_rand_delay's CDC
-  # instrumentation; Verilator rejects its mixed blocking/non-blocking select.
-  "-Wno-BLKANDNBLK",
   "+define+VERILATOR",
   "--timescale",
   "1ns/1ps",
