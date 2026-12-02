@@ -493,8 +493,13 @@ timeout_sec = 1800
 tags = ["cpu", "isolate_flush", "pyuvm"]
 run_modes = ["smoke"]
 # The force-mode reset withdraws the R beat the CPU is presenting without
-# `ready` (README_cpu_isolate_flush.md); this leaf alone asks tb_top to hold
-# the two CPU-port AXI protocol checkers off.
+# `ready` (README_cpu_isolate_flush.md); the front-port R arbiter's
+# request-stability assertions report that withdrawal, and this leaf alone asks
+# tb_top to hold off that one arbiter instance's checks.
+# The isolate flush then discards the CPU's stale read response above the
+# demux, and the SYS_IN path presents an R beat with no open AR; the bound AXI
+# checkers report it on every simulator and the leaf fails on that fire. On
+# Verilator the fire stops the simulation before the leaf's later checks run.
 args = ["+smc_front_port_r_arb_assertoff"]
 
 [[tests]]

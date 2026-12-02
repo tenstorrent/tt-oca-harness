@@ -392,8 +392,8 @@ async def check_cpu_firmware_boot_contract(
         CPU_FW_SUCCESS_MAGIC,
     )
 
-    # CPU_CTRL is a local-crossbar target apart from the cluster front port, so
-    # SEP_IN reaches it whatever the cluster is doing.
+    # CPU_CTRL is decoded off the front port ahead of the cluster, so SEP_IN
+    # reaches it whatever the cluster is doing.
     #
     # The verdict is read from CPU_CTRL SCRATCH_0 over SEP_IN, which is where
     # `test_pass()` / `test_fail()` in fw/include/smc_test.h put it:

@@ -65,16 +65,8 @@ as do the internal CSR and peripheral crossbars. Its targets, in port order, are
 the CPU cluster front port, the data accelerator control port, the internal CSR
 crossbar, the peripheral crossbar, the CLA register window of the DFD block,
 which is reached over APB, and the CPU control registers in `smc_cpu_wrapper`.
-The converters in front of the last four belong to `smc_local_xbar`. The CPU
-control registers are a target of their own so that a request held on the
-front port by the cluster's AXI isolation does not stall them; see
-ifdef::backend-html5[]
-xref:smc:cpu.adoc#smc-cpu-ctrl-reachability[CPU Control Access During Isolation].
-endif::backend-html5[]
-ifdef::backend-pdf[]
-<<smc-cpu-ctrl-reachability,CPU Control Access During Isolation>>.
-endif::backend-pdf[]
-In the peripheral island, the AVSBus, I2C, UART, I3C and PWM
+The converters in front of the last four belong to `smc_local_xbar`. In the
+peripheral island, the AVSBus, I2C, UART, I3C and PWM
 register ports cross to the peripheral clock, the DTP CSR window is rebased to
 zero, and the eFuse registers have a second AXI-Lite port for JTAG access. The
 PWM register window is the last peripheral crossbar target. The one before it

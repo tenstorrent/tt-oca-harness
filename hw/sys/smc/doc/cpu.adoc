@@ -120,9 +120,8 @@ places data in particular banks uses this map.
 The cluster uses TileLink internally for the scratchpad and boot ROM, for
 the PLIC, CLINT and BEUs on the control bus, and for watchdog timers on the
 peripheral bus. At its boundary, the MMIO manager bridge converts TileLink
-to AXI4; the L2 frontend bridge converts incoming AXI4 to TileLink. `cpu_ctrl`
-has an AXI4-Lite port of its own, separate from the L2 frontend. All three
-ports connect to the SMC
+to AXI4; the L2 frontend bridge converts incoming AXI4 to TileLink. The
+`cpu_ctrl` registers have an AXI4-Lite port. All three ports connect to the SMC
 ifdef::backend-html5[]
 xref:smc:fabric.adoc#fabric[Fabric].
 endif::backend-html5[]
@@ -363,35 +362,11 @@ boundary then reconnects.
 A core reset bit or a core reset pulse requests no drain: the control logic
 applies it without waiting and leaves the boundary connected.
 
-[[smc-cpu-ctrl-reachability]]
-=== CPU Control Access During Isolation
-
-`CPU_CTRL` is a target of the local crossbar in its own right and does not
-share the front port with the L2 frontend. A request that the isolated L2
-frontend blocks waits on the front-port path, and requests behind it wait at
-the crossbar port of the manager that sent them. The path to `CPU_CTRL` stays
-free, so a manager with no request of its own waiting at the boundary reads
-`RESET_TIMEOUT` and writes `RESET_CTRL` whatever the other managers have sent.
-
-The crossbar keeps each manager's requests in order, so a manager that has
-sent requests toward the isolated cluster can stall its own access to
-`CPU_CTRL`:
-
-* A read of `CPU_CTRL` waits while a read with the same AXI ID from that
-  manager is outstanding toward the cluster. Writes follow the same rule.
-* A write to `CPU_CTRL` waits while a write burst from that manager toward the
-  cluster has data beats that the front-port path has not accepted.
-* The front-port path holds at least two blocked addresses for each manager
-  on each of the read and write address channels. A further request toward
-  the cluster waits at that manager's crossbar port and holds every later
-  request on the same channel, whatever its target.
-
-Managers that enter the local crossbar on the same initiator port count as one
-manager here: the SEP's processor and DMA on `sep_in`; the SMC's cores,
-JTAG-to-AXI bridge, log engine, DMA and zeroer on `local_in`; and every manager
-behind the system AXI input on `system`. A manager stalled in this way resumes
-when the boundary reconnects, which takes another manager setting the uncore
-reset bit or a reset of the primary reset domain.
+A manager outside the cluster must not send requests to the L2 frontend
+between clearing the uncore reset bit and setting it again. The isolation holds
+such a request until the boundary reconnects, and the held request can block
+that manager's later accesses, including the `RESET_CTRL` write that releases
+the reset.
 
 === Timeout Recovery
 

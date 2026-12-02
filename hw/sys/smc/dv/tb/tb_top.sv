@@ -3189,9 +3189,10 @@ module smc_uvm_top
 `endif
 
     // The force-mode CPU reset of the read-wedge leaf withdraws the R beat the
-    // CPU presents without ready (cocotb/seq_lib/README_cpu_isolate_flush.md);
-    // that leaf's +smc_front_port_r_arb_assertoff holds the two CPU-port
-    // checkers off. The SYS_IN checker stays on.
+    // CPU presents without ready; that leaf's +smc_front_port_r_arb_assertoff
+    // holds the two CPU-port checkers off, as it holds the front-port R
+    // arbiter assertion off. The SYS_IN checker stays on: the stale R the
+    // isolate flush leaves on SYS_IN is graded there.
     bit cpu_reset_probe = $test$plusargs("smc_front_port_r_arb_assertoff");
 
 `define SMC_AXI_MASTER_KNOWN(REQ) \
