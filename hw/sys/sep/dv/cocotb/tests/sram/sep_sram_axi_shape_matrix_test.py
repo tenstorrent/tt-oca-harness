@@ -1146,9 +1146,9 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         while True:
             await RisingEdge(top.clk_i)
             await ReadOnly()
-            for ch, (v, r, i, bu, ln) in sig.items():
+            for ch, (v, r, i, burst, ln) in sig.items():
                 if int(v.value) and int(r.value) and int(i.value) == axi_id:
-                    out.append((ch, int(bu.value), int(ln.value)))
+                    out.append((ch, int(burst.value), int(ln.value)))
 
     async def _single_case(self, master: str, burst: int, addr: int, value: int, axi_id: int):
         mon = self._mon(master)
@@ -1165,7 +1165,7 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         rs = [x.resp for x in self._beats(mon, mark, "r", axi_id)]
         close_graded_window(self.logger)
         landed = int(rd == raw)
-        bus_ax = [(ch, BURST_NAME.get(bu, bu), ln) for ch, bu, ln in ax]
+        bus_ax = [(ch, BURST_NAME.get(ax_burst, ax_burst), ln) for ch, ax_burst, ln in ax]
         want_ax = [("aw", BURST_NAME[burst], 0), ("ar", BURST_NAME[burst], 0)]
         ok = (
             wcode == OKAY
