@@ -3,14 +3,18 @@
 //
 // SEP Secure DMA vs CPU LSU contention test, in two legs.
 //
-// SRAM leg: the CPU starts a long SRAM-to-SRAM DMA copy, then immediately runs
-// its own store loop into a disjoint SRAM region, so both masters arbitrate at
-// the SRAM target at once. The firmware alone produces the contention; the
-// testbench injects nothing.
+// SRAM leg: the CPU starts a long SRAM-to-SRAM DMA copy, then, pass after pass
+// until the DMA shows done or error, stores to a disjoint SRAM region and loads
+// the DMA source, so both masters arbitrate at the SRAM target at once. The
+// firmware alone produces the contention; the testbench injects nothing.
 //
-// The DMA copy is 8 times larger than the CPU loop, so the DMA is still busy
-// when the loop finishes; that mid-flight status sample proves the two streams
-// overlapped. The sizes stay small enough for the Verilator timeout.
+// Every CPU access is part of a burst of eight back-to-back loads or stores
+// (store8(), load8()), so a DMA request that arrives during a burst finds a CPU
+// request of the same kind waiting at the SRAM port. Which DMA request meets
+// which burst still depends on the timing, but the bursts cover the whole copy.
+// The DMA copy is 8 times larger than one CPU pass, so the DMA is still busy
+// after the first pass; that status sample proves the two streams overlapped.
+// The sizes stay small enough for the Verilator timeout.
 //
 // SRAM leg checks (main() returns the error count of both legs; startup/crt0.s
 // turns it into the PASS/FAIL magic on the mailbox):
@@ -26,7 +30,10 @@
 // DCCM leg: the DMA copies an SRAM block into one DCCM array through the core
 // DMA slave port while the CPU stores to a second DCCM array, pass after pass,
 // until the DMA status shows done or error (bounded). Each pass samples the DMA
-// status before its stores and reads its 64 words back after them. The
+// status before its stores, stores its 64 words in bursts of eight and reads
+// them back after them. A burst holds DMA writes off the DCCM port while the
+// store buffer fills, so the first DMA write after a burst meets a store that
+// is still waiting in the store buffer. The
 // firmware logs the DMA status, the error code, the readback mismatch total,
 // the number of passes that began with the DMA busy and the pass count, then
 // dumps both DCCM arrays; the host grades every word, the mismatch total and
@@ -48,7 +55,8 @@
 
 #define DMA_BYTES 0x800u // 2 KiB DMA copy (>> CPU loop)
 #define DMA_WORDS (DMA_BYTES / 4)
-#define CONT_WORDS 64u // 256 B CPU store loop (8:1 vs DMA)
+#define CONT_WORDS 64u        // 256 B CPU region per pass (8:1 vs DMA)
+#define SRAM_MAX_PASSES 4096u // bound on CPU passes while the DMA runs
 
 #define SRC_SEED 0xC0DE0000u
 #define CPU_SEED 0x5A5A0000u
@@ -65,6 +73,43 @@
 #define DCCM_CPU_SEED 0x3C000000u // pass p, word i: DCCM_CPU_SEED + (p << 16) + i
 
 #define DUMP_WORDS_PER_LINE 8u
+#define BURST_WORDS 8u
+
+// Eight word stores, base + 0 .. base + 7 to p[0] .. p[7], with no other
+// instruction between them.
+static inline void store8(volatile uint32_t *p, uint32_t base) {
+    __asm__ volatile("sw %1, 0(%0)\n\t"
+                     "sw %2, 4(%0)\n\t"
+                     "sw %3, 8(%0)\n\t"
+                     "sw %4, 12(%0)\n\t"
+                     "sw %5, 16(%0)\n\t"
+                     "sw %6, 20(%0)\n\t"
+                     "sw %7, 24(%0)\n\t"
+                     "sw %8, 28(%0)"
+                     :
+                     : "r"(p), "r"(base), "r"(base + 1u), "r"(base + 2u), "r"(base + 3u),
+                       "r"(base + 4u), "r"(base + 5u), "r"(base + 6u), "r"(base + 7u)
+                     : "memory");
+}
+
+// Eight word loads from p[0] .. p[7] with no other instruction between them;
+// the values are discarded.
+static inline void load8(const volatile uint32_t *p) {
+    uint32_t w0, w1, w2, w3, w4, w5, w6, w7;
+    __asm__ volatile("lw %0, 0(%8)\n\t"
+                     "lw %1, 4(%8)\n\t"
+                     "lw %2, 8(%8)\n\t"
+                     "lw %3, 12(%8)\n\t"
+                     "lw %4, 16(%8)\n\t"
+                     "lw %5, 20(%8)\n\t"
+                     "lw %6, 24(%8)\n\t"
+                     "lw %7, 28(%8)"
+                     : "=&r"(w0), "=&r"(w1), "=&r"(w2), "=&r"(w3), "=&r"(w4), "=&r"(w5), "=&r"(w6),
+                       "=&r"(w7)
+                     : "r"(p)
+                     : "memory");
+    (void)w0, (void)w1, (void)w2, (void)w3, (void)w4, (void)w5, (void)w6, (void)w7;
+}
 
 // Both arrays sit in .bss, which the tcm link mode places in DCCM below the stack.
 static volatile uint32_t dccm_dst[DCCM_DMA_WORDS];
@@ -111,8 +156,8 @@ static int dccm_leg(void) {
         if (sep_dma_rd(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR) & SECURE_DMA__STATUS__BUSY_bm) {
             busy_passes++;
         }
-        for (uint32_t i = 0; i < DCCM_CPU_WORDS; i++) {
-            dccm_cont[i] = DCCM_CPU_SEED + (passes << 16) + i;
+        for (uint32_t i = 0; i < DCCM_CPU_WORDS; i += BURST_WORDS) {
+            store8(&dccm_cont[i], DCCM_CPU_SEED + (passes << 16) + i);
         }
         __asm__ volatile("fence" ::: "memory");
         for (uint32_t i = 0; i < DCCM_CPU_WORDS; i++) {
@@ -182,30 +227,39 @@ int main(void) {
     __asm__ volatile("fence" ::: "memory");
     sep_mbx_puts("STEP source seeded; DMA destination and CPU region cleared\n");
 
-    // Kick off the long SRAM->SRAM copy (non-blocking), then immediately run the
-    // CPU store loop into the disjoint region -- both masters now hit the SRAM.
-    // Each iteration also loads the DMA source word, so the CPU presents SRAM
-    // reads while the DMA reads the source and SRAM writes while it writes.
+    // Start the long SRAM->SRAM copy (non-blocking). Each CPU pass then stores
+    // its region and loads the DMA source in bursts, so the CPU presents SRAM
+    // writes while the DMA writes and SRAM reads while it reads.
     sep_dma_copy_start(DMA_SRC_ADDR, DMA_DST_ADDR, DMA_BYTES);
     sep_mbx_puts("STEP DMA copy started (non-blocking)\n");
-    sep_mbx_puts("STEP CPU store loop entered\n");
-    for (uint32_t i = 0; i < CONT_WORDS; i++) {
-        (void)src[i];
-        cont[i] = CPU_SEED + i;
-    }
+    sep_mbx_puts("STEP CPU passes entered\n");
+    uint32_t st_mid = 0;
+    uint32_t st = 0;
+    uint32_t sram_passes = 0;
+    do {
+        for (uint32_t i = 0; i < CONT_WORDS; i += BURST_WORDS) {
+            store8(&cont[i], CPU_SEED + i);
+        }
+        for (uint32_t i = 0; i < CONT_WORDS; i += BURST_WORDS) {
+            load8(&src[i]);
+        }
+        st = sep_dma_rd(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
+        if (sram_passes++ == 0u) {
+            st_mid = st;
+        }
+    } while (!(st & (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ERROR_bm)) &&
+             sram_passes < SRAM_MAX_PASSES);
     __asm__ volatile("fence" ::: "memory");
 
-    // Non-vacuity: the DMA must still be in flight now (BUSY && !DONE).
-    uint32_t st_mid = sep_dma_rd(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
+    // Non-vacuity: the DMA was still in flight after the first pass (BUSY && !DONE).
     if (!((st_mid & SECURE_DMA__STATUS__BUSY_bm) && !(st_mid & SECURE_DMA__STATUS__DONE_bm))) {
-        sep_mbx_puts("FAIL: no overlap (DMA not busy mid-CPU-loop) STATUS=");
+        sep_mbx_puts("FAIL: no overlap (DMA not busy after the first CPU pass) STATUS=");
         sep_mbx_puthex(st_mid);
         sep_mbx_putc('\n');
         errors++;
     }
 
     // Wait for the DMA to finish; a wedged/starved DMA must FAIL, not hang silent.
-    uint32_t st = 0;
     int timeout = DMA_WAIT_ITERS;
     while (timeout-- > 0) {
         st = sep_dma_rd(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);

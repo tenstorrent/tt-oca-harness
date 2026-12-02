@@ -160,7 +160,7 @@ shared line is not independent evidence for those contracts.
 
 *BFM / Model*: ocah_axi_vip, CPU FW, `tb/sep_outbound_mbx.sv` (console + verdict mailbox; OKAY / zero read data for any address), observation taps `dma_cpu_sram_overlap_count_o` and `dma_cpu_dccm_overlap_count_o`
 
-*Objective*: Prove CPU and DMA SRAM traffic is correct under real local-crossbar contention. A TB monitor counts cycles where both masters present an SRAM request on the same AXI address channel; DMA BUSY is the independent proof that the job spans the CPU store loop. A second leg proves CPU and DMA writes to DCCM are correct while they meet at the core: the DMA copies an SRAM block into one DCCM array through the core DMA slave port (`hw/sys/sep/doc/fabric.adoc:44-47`, `hw/sys/sep/doc/dma.adoc:60-61`) while the CPU stores to a second DCCM array, and a TB monitor counts the clocks in which the VeeR LSU sees a DMA DCCM write request and a store-buffer DCCM write request together.
+*Objective*: Prove CPU and DMA SRAM traffic is correct under real local-crossbar contention. A TB monitor counts cycles where both masters present an SRAM request on the same AXI address channel; DMA BUSY is the independent proof that the job spans the first CPU pass. A second leg proves CPU and DMA writes to DCCM are correct while they meet at the core: the DMA copies an SRAM block into one DCCM array through the core DMA slave port (`hw/sys/sep/doc/fabric.adoc:44-47`, `hw/sys/sep/doc/dma.adoc:60-61`) while the CPU stores to a second DCCM array, and a TB monitor counts the clocks in which the VeeR LSU sees a DMA DCCM write request and a store-buffer DCCM write request together.
 
 *Test Coverage*: CPU and DMA as concurrent SRAM masters, and as concurrent DCCM writers.
 
@@ -170,11 +170,11 @@ shared line is not independent evidence for those contracts.
 . Inherit the global side-effect region marking from startup code; this test performs no per-test region write of its own.
 . Seed the source pattern; clear the destination and the CPU's own region.
 . Start the DMA copy and do not wait.
-. Immediately run the CPU store loop; each iteration also loads the matching DMA source word.
-. Sample DMA status at store-loop exit, then poll to completion. After firmware completion, require the TB's same-channel CPU/DMA SRAM-request overlap count to be nonzero.
+. Immediately run CPU passes until the DMA status shows done or error, or the pass bound is reached. Each pass stores the CPU pattern to the CPU region and then loads the DMA source, both in bursts of eight back-to-back word accesses, so a DMA request that arrives during a burst finds a CPU request on the same address channel.
+. Keep the DMA status read after the first pass, then poll to completion. After firmware completion, require the TB's same-channel CPU/DMA SRAM-request overlap count to be nonzero.
 . Check both regions; read the status again and require done still set, then clear the status bits.
 . DCCM leg: seed a second SRAM source; clear two DCCM arrays, the DMA destination and the CPU region.
-. Start an SRAM-to-DCCM DMA copy and do not wait. Pass after pass: sample the DMA status and count the pass as busy if STATUS.BUSY is set; store a pass-unique pattern to the CPU region; read the region back and count the words that differ from that pattern; read the DMA status. Stop when it shows done or error or the pass bound is reached; then poll to completion with the same bound as the SRAM leg.
+. Start an SRAM-to-DCCM DMA copy and do not wait. Pass after pass: sample the DMA status and count the pass as busy if STATUS.BUSY is set; store a pass-unique pattern to the CPU region in bursts of eight back-to-back stores; read the region back and count the words that differ from that pattern; read the DMA status. Stop when it shows done or error or the pass bound is reached; then poll to completion with the same bound as the SRAM leg.
 . Log the DMA status, the error code, the readback mismatch total, the busy-pass count and the pass count, and dump both DCCM arrays to the console. The host grades the status, the mismatch total and every dumped word, and requires at least one busy pass. After firmware completion, log the TB's DCCM write overlap count; it must be nonzero.
 
 *Checkers*:
@@ -183,7 +183,7 @@ shared line is not independent evidence for those contracts.
 |===
 |Checker |Contract
 |CHK-IN-FLIGHT
-|A status sample at store-loop exit shows the DMA busy and not done, proving the DMA job spans the CPU store loop.
+|The status read after the first CPU pass shows the DMA busy and not done, proving the DMA job spans that pass.
 |CHK-OVERLAP
 |The CPU-LSU and DMA masters simultaneously present SRAM requests on the same local-crossbar AW or AR channel for at least one cycle. The monitor filters both addresses to the generated SRAM aperture, so a concurrent DMA-CSR status read cannot satisfy this checker.
 |CHK-NOERR
