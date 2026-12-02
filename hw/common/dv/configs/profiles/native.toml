@@ -59,7 +59,9 @@ flags = [
   "-Wno-MULTIDRIVEN",
   "-Wno-UNSIGNED",
   "-Wno-REDEFMACRO",
-  "-Wno-MODDUP",
+  # A design unit declared twice is an error, as VCS reports it (Error-[MPD]). The runner
+  # waives it only for the Bender source each `[build].stubs` entry shadows.
+  "-Werror-MODDUP",
   # The inline assertion blocks of the vendored common_cells do not compile
   # under Verilator; VCS and Xcelium compile and run them.
   "+define+COMMON_CELLS_ASSERTS_OFF",
