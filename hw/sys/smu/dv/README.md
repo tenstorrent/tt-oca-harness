@@ -269,7 +269,7 @@ Every directory and top-level file under `dv/` is listed here.
 | `cov/` | coverage collateral: `config/verilator/smu_wrapper_cov_scope.vlt`, `smu_fcov.vlt` and `smu_wrapper_coverage_policy.toml`, `config/vcs/smu_wrapper_cov_scope.hier` (generated; its README states the rule and how it differs from the Verilator scope), and `sv/` with the ten functional-coverage modules, cover properties and covergroups; intent in `docs/SMU_FCOV.adoc` |
 | `docs/` | `index.adoc` and the three chapters: `SMU_TB_ARCH.adoc`, `SMU_VPLAN.adoc`, `SMU_FCOV.adoc` |
 | `fw/` | this root's own firmware: `build_firmware.py`, `common/` (SMC and SEP start-up and linker files), `tests/` (the SMC smoke, the SEP smoke and the two SEP arm images). The `sep_real_fw` images come from `hw/sys/sep/dv/fw/` instead |
-| `tb/` | `tb_wrapper_top.sv` (the HDL top, `smu_wrapper_uvm_top`, one module in two shapes: the cocotb port list and the SV-UVM harness), `smu_tb_signal_list.svh` (the single declaration of its TB signals, expanded as ports or as internal signals), `smu_tb_if.sv` (the SMU-local TB interface of the SV-UVM shape) and `smu_wrapper_public_scope.vlt` (the Verilator public-signal scope `smu_sim_cfg.toml` `[build.verilator].public_scope` names) |
+| `tb/` | `tb_wrapper_top.sv` (the HDL top, `smu_wrapper_uvm_top`, one module in two shapes: the cocotb port list and the SV-UVM harness), `smu_tb_signal_list.svh` (the single declaration of its TB signals, expanded as ports or as internal signals), `smu_tb_if.sv` (the SMU-local TB interface of the SV-UVM shape), `sep_boot_rom_zero.hex` (the SEP boot ROM init file of the SV-UVM shape) and `smu_wrapper_public_scope.vlt` (the Verilator public-signal scope `smu_sim_cfg.toml` `[build.verilator].public_scope` names) |
 | `uvm/{env,seq_lib,tests}/` | the SV-UVM realization (`--framework uvm`): `env/` holds the bench constants, the two cfg levels, the virtual sequencer, the SMU-level reference models, the reset-release monitor, `smu_scoreboard` and `smu_env`; `seq_lib/` the JTAG and JTAG2AXI operation sequences, `smu_base_test_seq` and one scenario sequence per bound test; `tests/` `smu_base_test`, one thin test class per scenario and the `smu_tests.sv` manifest the top includes |
 | `testlists/` | `all.toml`, the SMU regression and the one root `smu_sim_cfg.toml` selects |
 | `tools/` | `smu_wrapper_tb_readiness_test.py`, the static readiness gates below |
@@ -307,11 +307,20 @@ qualified bank writes at the `sep_tcm_wrapper` request port for the DCCM-store
 evidence. This mirrors the SEP DV TB backdoor (`hw/sys/sep/dv/tb/tb_top.sv`,
 `` `BD_ICCM `` / `` `BD_DCCM ``). A missing image is fatal at t=0 rather than
 a boot timeout. `smu_sep_rom_tcm_load_test` is the exception: it boots from
-`+sep_boot_rom_hex` with `+sep_no_tcm_preload` and loads its own TCM, covering
-the step the backdoor hides.
+the ROM image `+sep_boot_rom_image` selects with `+sep_no_tcm_preload` and
+loads its own TCM, covering the step the backdoor hides.
+
+The SEP boot ROM (`u_sep_boot_rom`) loads only its `prim_rom` init file,
+`sep_boot_rom_init.hex` in the sim directory. The pre-sim hook
+`cocotb_wrapper/dv_sim_prestage.py` writes it before each cocotb leaf from the
+image `+sep_boot_rom_image` selects in the testlist entry, or all zeros when the
+entry selects none, and `smu_base_test` logs the hook's record as
+`RUN-IDENTITY-SEP-BOOT-ROM`. The bench ends a run at time 0 when the init file
+is absent or the run names the retired `+sep_boot_rom_hex`. The SV-UVM shape
+runs no pre-sim hook; its init file is the all-zero `tb/sep_boot_rom_zero.hex`.
 
 The same holds for every file-path plusarg the bench consumes (`+rom_hex`,
-`+rom_bin64`, `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_hex`,
+`+rom_bin64`, `+smc_efuse_hex`, `+sep_efuse_hex`,
 `+smc_scratch_ram_hex`, `+*_shadow_reg_preload`, ...): `tb/tb_wrapper_top.sv`
 opens each one present through `ocah_require_file_plusargs`
 (`hw/common/dv/vip/ocah_lib/uvm/ocah_path_plusargs.svh`) and

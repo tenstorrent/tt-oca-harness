@@ -66,10 +66,38 @@ module smu_wrapper_uvm_top
   initial begin : path_plusarg_guard
     static string names[] = '{
       "rom_bin64", "rom_hex", "smc_scratch_ram_hex", "smc_efuse_hex", "sep_efuse_hex",
-      "sep_boot_rom_hex", "sep_itcm_hex", "sep_dtcm_hex", "smc_shadow_reg_preload",
-      "sep_shadow_reg_preload"
+      "sep_itcm_hex", "sep_dtcm_hex", "smc_shadow_reg_preload", "sep_shadow_reg_preload"
     };
     ocah_require_file_plusargs(names);
+  end
+
+`ifndef UVM
+  // The pre-sim hook (cocotb_wrapper/dv_sim_prestage.py) writes the image a test selects
+  // to this name in the sim directory; the SEP boot ROM loads it at time 0.
+  localparam string SepBootRomInitFile = "sep_boot_rom_init.hex";
+`else
+  function automatic string dir_of(string path);
+    for (int i = path.len() - 1; i >= 0; i--) begin
+      if (path[i] == "/") return path.substr(0, i);
+    end
+    return "";
+  endfunction
+
+  // The SV-UVM flow runs no pre-sim hook, and the SEP CPU fetches from its boot ROM after
+  // reset, so the ROM loads the all-zero image kept beside this file.
+  localparam string SepBootRomInitFile = {dir_of(`__FILE__), "sep_boot_rom_zero.hex"};
+`endif
+
+  // The SEP boot ROM takes its contents only from its init file, so a run that names the
+  // retired image plusarg, or whose init file is absent, ends at time 0.
+  initial begin : sep_boot_rom_init_guard
+    int fd;
+    if ($test$plusargs("sep_boot_rom_hex"))
+      $fatal(1, "[tb_wrapper_top] +sep_boot_rom_hex is retired: select the SEP boot ROM image with +sep_boot_rom_image in the testlist entry, which cocotb_wrapper/dv_sim_prestage.py stages");
+    fd = $fopen(SepBootRomInitFile, "r");
+    if (fd == 0)
+      $fatal(1, "[tb_wrapper_top] SEP boot ROM init file %0s is absent: a cocotb run stages it through the pre-sim hook of tools/dv/run_dv.py, and the SV-UVM shape reads hw/sys/smu/dv/tb/sep_boot_rom_zero.hex", SepBootRomInitFile);
+    $fclose(fd);
   end
 
   // Same override tb_top.sv applies: exercise the most-significant configured
@@ -1301,22 +1329,6 @@ module smu_wrapper_uvm_top
 
   `undef SEP_BD_DCCM
 
-  // The SEP boot ROM macro model (prim_rom) has no init-file hook in the
-  // OSS integration, so load its memory from the testbench at time zero.
-  string boot_rom_path;
-  int    boot_rom_fd;
-  initial begin
-    boot_rom_path = "smu_sep_boot_rom.hex";
-    void'($value$plusargs("sep_boot_rom_hex=%s", boot_rom_path));
-    boot_rom_fd = $fopen(boot_rom_path, "r");
-    if (boot_rom_fd == 0) begin
-      $fatal(1, "[smu_wrapper_uvm_top] missing SEP boot-ROM image %s", boot_rom_path);
-    end
-    $fclose(boot_rom_fd);
-    $readmemh(boot_rom_path, u_dut.u_sep_ip_integration.u_sep_boot_rom.mem);
-    $display("[smu_wrapper_uvm_top] loaded SEP boot ROM from %s", boot_rom_path);
-  end
-
   // The Key Manager ROM macro has no init-file hook. A leaf that releases
   // km_jtag_rst_n names an image: an empty ROM returns X, and the CPU's
   // look-ahead read takes u_km_rom.req_i to X once that reset is high.
@@ -1594,7 +1606,8 @@ module smu_wrapper_uvm_top
   sep_pkg::sep_lockstep_status_t sep_lockstep_status_o;
 
   smu_wrapper #(
-    .CFG (SmuCfg)
+    .CFG                    (SmuCfg),
+    .SEP_BOOT_ROM_INIT_FILE (SepBootRomInitFile)
   ) u_dut (
     .entropy_rosc_sample_clk_i,
     .rst_cold_ni,
