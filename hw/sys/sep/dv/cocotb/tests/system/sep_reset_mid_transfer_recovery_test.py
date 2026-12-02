@@ -19,6 +19,9 @@ each probe and each of read and write it first runs the probe access with no
 reset to measure the response window W: the cycles from the last request
 handshake to the response handshake on ``s_axi``. It then lands ``rst_ni`` at
 each offset ``reset_offsets(W)`` inside that window and grades the recovery.
+The CPU-LSU master is on the CPU reset, which the SRAM reset zeroing holds
+(``hw/sys/sep/doc/reset_controller.adoc``), so each landing waits for the
+zeroing before its first read.
 Offset 0 lands half a cycle after the clock edge that transfers the last
 request beat; the last offset lands half a cycle before the response handshake
 shows on the pins.
@@ -26,7 +29,9 @@ shows on the pins.
 Phase B lands ``rst_ni`` while fuse sensing runs, at every early cycle and at
 points across the measured sense time. It grades that each ``rst_ni`` returns
 the shadow registers to their reset value, and that the next sense completes
-and fills them with the staged image.
+and fills them with the staged image. Phase B grades only the shadow and
+sense-done, so it does not wait for the SRAM reset zeroing, and a later
+``rst_ni`` can land while the zeroing runs.
 
 Checks:
   CHK-PROBE-LIVE   with no reset, the probe access completes OKAY: a read
@@ -66,13 +71,25 @@ no_cpu, real fuse sense with the committed default preload
 (``+sep_efuse_preload``). Randomization: the armed, in-flight and post-reset
 data values come from the run seed (``SepSeededRng``); the probes, ops and
 offsets are walked on every seed.
+
+The regression runs the leaf as four shards (``+sep_shard``,
+``env/sep_shard.py``), each from its own bring-up: shards 1 to 3 run Phase A on
+three probes each, and shard 4 runs Phase A on the last two probes and then
+Phase B. Without the plusarg the leaf runs every probe and Phase B.
 """
 
 from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, SimTimeoutError, with_timeout
+from cocotb.triggers import (
+    ClockCycles,
+    FallingEdge,
+    ReadOnly,
+    RisingEdge,
+    SimTimeoutError,
+    with_timeout,
+)
 from env.sep_efuse_image import (
     LC_WORD_IDX,
     NUM_FUSE_WORDS,
@@ -80,6 +97,7 @@ from env.sep_efuse_image import (
     WORD_BITS,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_shard import sep_shard
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, word_reset
@@ -117,6 +135,31 @@ _PROBES: tuple[ResetProbe, ...] = PROBES + (
     ),
 )
 
+_PHASE_A_EVIDENCE = (
+    "CHK-PROBE-LIVE",
+    "CHK-ARM",
+    "CHK-MIDFLIGHT",
+    "CHK-RESET-VALUE",
+    "CHK-RECOVER",
+    "CHK-NO-STALE",
+)
+_PHASE_B_EVIDENCE = ("CHK-SHADOW-CLEAR", "CHK-SENSE-RESTART")
+# Shards (env/sep_shard.py): the Phase A probes of each shard; Phase B runs in
+# _PHASE_B_SHARD.
+_SHARD_PROBES = {
+    1: ("otbn", "aes", "hmac"),
+    2: ("kmac", "csrng", "edn"),
+    3: ("wdt", "spi", "dma"),
+    4: ("abr", "efuse_shim"),
+}
+_PHASE_B_SHARD = 4
+_SHARD_EVIDENCE = {
+    k: _PHASE_A_EVIDENCE + (_PHASE_B_EVIDENCE if k == _PHASE_B_SHARD else ()) for k in _SHARD_PROBES
+}
+assert sorted(n for names in _SHARD_PROBES.values() for n in names) == sorted(
+    p.name for p in _PROBES
+), "every probe must be in exactly one shard"
+
 
 def _shadow_reset_words() -> list[int]:
     """Reset value of each shadow word, from the RDL.
@@ -145,19 +188,14 @@ def _shadow_words() -> list[int | None]:
 class sep_reset_mid_transfer_recovery_test(sep_base_test):
     """A cold reset mid-access or mid-sense leaves every path usable."""
 
-    required_evidence = (
-        "CHK-PROBE-LIVE",
-        "CHK-ARM",
-        "CHK-MIDFLIGHT",
-        "CHK-RESET-VALUE",
-        "CHK-RECOVER",
-        "CHK-NO-STALE",
-        "CHK-SHADOW-CLEAR",
-        "CHK-SENSE-RESTART",
-    )
+    required_evidence = _PHASE_A_EVIDENCE + _PHASE_B_EVIDENCE
 
     async def run_scenario(self) -> None:
         self.rng = SepSeededRng(self.random_seed())
+        shard = sep_shard(self, _SHARD_EVIDENCE)
+        probes = (
+            _PROBES if shard is None else [p for p in _PROBES if p.name in _SHARD_PROBES[shard]]
+        )
         self.cfg.wdt_clk_period_ns = _WDT_CLK_RATIO * self.cfg.sys_clk_period_ns
         self.logger.info(
             "WDT sim-timing knob: clk_wdt=%s ns (%dx core)",
@@ -168,15 +206,17 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         await self.bring_up_no_cpu(max_cycles=_MAX_SENSE_CYCLES)
         self.drv = SepResetProbeDriver(self)
         total = 0
-        for probe in _PROBES:
+        for probe in probes:
             for op in ("read", "write"):
                 total += await self._walk(probe, op)
         self.logger.info(
-            "Phase A PASS: %d resets landed mid-access over %d probes x 2 ops",
+            "Phase A PASS: %d resets landed mid-access over %d probes (%s) x 2 ops",
             total,
-            len(_PROBES),
+            len(probes),
+            ", ".join(p.name for p in probes),
         )
-        await self._sense_restart()
+        if shard in (None, _PHASE_B_SHARD):
+            await self._sense_restart()
 
     async def _calibrate(self, probe, op: str) -> int:
         """Run the probe access with no reset; return its response window."""
@@ -401,9 +441,19 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         return sum(1 for i in range(NUM_FUSE_WORDS) if before[i] != got[i])
 
     async def _restarted_sense(self, tag: str) -> None:
-        """Release rst_ni (low on entry) and let the next sense complete and compare."""
+        """Release rst_ni (low on entry) and let the next sense complete and compare.
+
+        It does not wait for the SRAM reset zeroing: no Phase B check uses a path
+        on the CPU reset, so the next rst_ni can land while the zeroing runs.
+        """
+        top = cocotb.top
         try:
-            await self.resense(hold_cycles=1, max_cycles=_MAX_SENSE_CYCLES)
+            await ClockCycles(top.clk_i, 1)
+            await ReadOnly()
+            self._require_sense_restart()
+            await RisingEdge(top.clk_i)
+            top.rst_ni.value = 1
+            await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         except AssertionError as exc:
             raise AssertionError(f"CHK-SENSE-RESTART FAIL: {tag}: {exc}") from exc
 

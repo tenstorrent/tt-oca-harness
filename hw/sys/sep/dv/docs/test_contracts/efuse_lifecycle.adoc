@@ -1027,7 +1027,7 @@ runs one seed per regression.
 |CHK-TDR-REHOLD
 |Restoring `reset_enable` makes both probes read 0 while sensing is still open.
 |CHK-SENSE-RELEASE
-|After sense-done, with the TDR override off, the `sep_reset_n` probe reads 1 within the release bound. The CPU reset probe reads 0 on every clock where the SRAM init-done tap is 0, and reads 1 between 32768 and 32768 plus the release bound clocks after the `sep_reset_n` probe rose (`hw/sys/sep/doc/reset_controller.adoc`: the core is released 32768 clocks after `sep_reset_no`).
+|With the TDR override off, sampled on every clock from before sense-done, the `sep_reset_n` probe reads 0 until sense-done and 1 within the release bound after it. The CPU reset probe reads 0 on every clock where the SRAM init-done tap is 0, and reads 1 between 32768 and 32768 plus the release bound clocks after the `sep_reset_n` probe rose (`hw/sys/sep/doc/reset_controller.adoc`: the core is released 32768 clocks after `sep_reset_no`).
 |CHK-SENSE-REACH
 |After that release, a read of `SW_RESET_N` returns AXI OKAY and the register reset default, with both probes at 1.
 |CHK-FEAT-SENSED

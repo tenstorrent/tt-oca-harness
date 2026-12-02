@@ -558,7 +558,14 @@ checkers above are a reset-tree liveness guard, not a feature credit.
 *Area*: Memory, boot, reset, WDT, clock
 
 *Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense on the committed
-default preload (`+sep_efuse_preload`)
+default preload (`+sep_efuse_preload`). The regression runs four shard entries
+(`+sep_shard`, `env/sep_shard.py`), each from its own bring-up:
+`_shard1` the OTBN, AES and HMAC probes; `_shard2` the KMAC, CSRNG and EDN
+probes; `_shard3` the watchdog, SPI host and DMA probes; `_shard4` the Adams
+Bridge and eFuse shim probes and the fuse-sensing resets. Shards 1 to 3 grade
+CHK-PROBE-LIVE, CHK-ARM, CHK-MIDFLIGHT, CHK-RESET-VALUE, CHK-RECOVER and
+CHK-NO-STALE; shard 4 grades those and CHK-SHADOW-CLEAR and CHK-SENSE-RESTART.
+Without the plusarg the leaf runs every probe and the fuse-sensing resets.
 
 *Source Module*: `sep_reset_mid_transfer_recovery_test`
 
@@ -607,7 +614,8 @@ sensing is reset on every early cycle and at points across the sense time.
   the clock edge that transfers the last request beat. Offset 0 lands half a
   cycle after that edge; the last offset lands half a cycle before the
   response handshake shows on the pins. Hold it 20 cycles, release it and wait
-  for sense-done.
+  for sense-done and for the SRAM reset zeroing, which holds the CPU reset and
+  so the CPU-LSU path (`hw/sys/sep/doc/reset_controller.adoc`).
 . Read the probe, write a new value and read it back, through the SEP
   sequencer.
 . Measure the sense time. Then for every cycle 0 to 31 after the `rst_ni`
@@ -615,7 +623,9 @@ sensing is reset on every early cycle and at points across the sense time.
   end: assert `rst_ni` after a completed sense and read the shadow
   (`efuse_shadow_probe_o`) at the end of the hold, release it, assert `rst_ni`
   again at that offset with sense-done low and read the shadow again, then let
-  the next sense complete.
+  the next sense complete. These steps grade only the shadow and sense-done, so
+  they do not wait for the SRAM reset zeroing, and the next `rst_ni` can land
+  while it runs.
 
 *Checkers*:
 

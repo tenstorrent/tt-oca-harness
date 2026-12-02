@@ -1424,7 +1424,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |Both reset observables are released at rest, and the CPU observable drops and restores under a real reset source, so it is live rather than stuck at one. `dbg_rstb_i` isolation is not claimed: the pin has no netlist path to either observable in this build.
 |<<sep_reset_mid_transfer_recovery_test,`sep_reset_mid_transfer_recovery_test`>>
 |2
-|no_cpu, real fuse sense (`+sep_efuse_preload`)
+|no_cpu, real fuse sense (`+sep_efuse_preload`) (four shard entries)
 |ocah_axi_vip, eFuse image golden
 |A cold reset (`rst_ni`) lands inside the response window of a CPU-LSU read or write to a probe register on each converted register port (OTBN, AES, HMAC, KMAC, CSRNG, EDN, watchdog, SPI host, DMA, Adams Bridge) and to the eFuse shim register `EFUSE_BANK_INIT_TIME` in the SEP external window, and inside fuse sensing. The next access returns the RDL reset value, a write after it reads back, no response for the abandoned access appears, the reset returns the shadow to its reset value, and the next sense matches the staged image.
 |<<sep_wdt_aon_timer_internals_test,`sep_wdt_aon_timer_internals_test`>>

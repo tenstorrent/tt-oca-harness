@@ -157,17 +157,62 @@ args = ["+skip_fuse_sense", "+esrc_noise_force"]
 
 [[tests]]
 # Cold reset inside an access response window and inside fuse sensing: each path recovers
-# to its RDL reset value, and the next sense matches the committed default preload.
-name = "sep_reset_mid_transfer_recovery_test"
+# to its RDL reset value, and the next sense matches the committed default preload. Each
+# access landing waits for the SRAM reset zeroing (32768 words), about 42 us of sim time.
+# Shard 1 of 4 of sep_reset_mid_transfer_recovery_test: the OTBN, AES and HMAC probes. The regression runs
+# the shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard1"
 module = "system.sep_reset_mid_transfer_recovery_test"
 seed = 1
-# No reseed: every probe, operation and offset runs every seed; the seed selects only
-# data values.
-timeout_sec = 2100
+# No reseed: every probe, operation and offset of the shard runs every seed; the seed
+# selects only data values.
+timeout_sec = 9600
 tags = ["reset", "fabric", "efuse", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+sep_efuse_preload"]
+args = ["+sep_efuse_preload", "+sep_shard=1"]
+
+[[tests]]
+# Shard 2 of 4 of sep_reset_mid_transfer_recovery_test: the KMAC, CSRNG and EDN probes. The regression runs
+# the shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard2"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+# No reseed: every probe, operation and offset of the shard runs every seed; the seed
+# selects only data values.
+timeout_sec = 9300
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=2"]
+
+[[tests]]
+# Shard 3 of 4 of sep_reset_mid_transfer_recovery_test: the watchdog, SPI host and DMA probes. The regression runs
+# the shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard3"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+# No reseed: every probe, operation and offset of the shard runs every seed; the seed
+# selects only data values.
+timeout_sec = 9600
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=3"]
+
+[[tests]]
+# Shard 4 of 4 of sep_reset_mid_transfer_recovery_test: the Adams Bridge and eFuse shim probes, then the resets inside fuse sensing. The regression runs
+# the shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_reset_mid_transfer_recovery_test_shard4"
+module = "system.sep_reset_mid_transfer_recovery_test"
+seed = 1
+# No reseed: every probe, operation and offset of the shard runs every seed; the seed
+# selects only data values.
+timeout_sec = 7800
+tags = ["reset", "fabric", "efuse", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_efuse_preload", "+sep_shard=4"]
 
 [[tests]]
 # Inbound-filter per-entry rule matrix. Real PROD fuse sense keeps the filter active
