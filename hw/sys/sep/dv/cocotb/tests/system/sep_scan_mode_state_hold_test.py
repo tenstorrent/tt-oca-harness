@@ -40,7 +40,7 @@ Contract:
   ``hw/sys/sep/doc/otp_fuse_controller.adoc``: while ``SECURE_TM`` = 1 the
   secret shadow outputs ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID`` and
   ``CLASS_KEY`` read zero downstream.
-* ``hw/sys/sep/doc/otp_fuse_controller.adoc:176-178`` (Shadow Register Updates
+* ``hw/sys/sep/doc/otp_fuse_controller.adoc:182-184`` (Shadow Register Updates
   and Test-Mode Protection) and ``hw/sys/sep/doc/test_mode.adoc:54-55``
   (Protection While Active): while ``SECURE_TM`` = 1 the shadows of ``LOCKS``,
   ``LOCKS_SPARE``, ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` take no update from
@@ -112,7 +112,7 @@ specification does not state that every Class-1 word carries the name),
 OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
 shadow write with ``test_en_i`` = 1 at strap 0, after the control write), OBS-SCAN-SECRET0 (per strap-0
 session, the samples on which the secret shadow outputs equal the staged words),
-OBS-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
+INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
 and OBS-SCAN-SECDIS-GO (a mismatch SEC_DIS go with ``test_en_i`` = 1, after the
 last session). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
 0/0 and 1/1 (model values) for orientation. The
@@ -200,7 +200,7 @@ _SIP_DIS_ADDR = shadow_addr("SIP_DIS")
 # The shadows that SECURE_TM = 1 blocks from every update: LOCKS, LOCKS_SPARE,
 # LC_STATE, SIP_DIS and SYS_DIS. The leaf writes SIP_DIS word 0 only.
 _SHADOW_WR_CONTRACT = (
-    "set=otp_fuse_controller.adoc:176-178(Shadow_Register_Updates_and_Test-Mode_Protection),"
+    "set=otp_fuse_controller.adoc:182-184(Shadow_Register_Updates_and_Test-Mode_Protection),"
     "test_mode.adoc:54-55(Protection_While_Active) graded_member=SIP_DIS.word0"
 )
 
@@ -674,7 +674,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         )
         km = ("km_rlock", "km_rlock_cold", "km_chg")
         self.logger.info(
-            "OBS-SCAN-KM-COPY: leg=%s strap=%d before %s; samples=%d moved %s; during %s; last %s",
+            "INFO-SCAN-KM-COPY: leg=%s strap=%d before %s; samples=%d moved %s; during %s; last %s",
             leg,
             strap,
             " ".join(f"{k}={_hex(base[k], 3)}" for k in km),

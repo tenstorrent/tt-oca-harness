@@ -14,10 +14,10 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
     A write of one clears the sticky bits and does not resume the output.
   * The TRNG reset is a full-IP reset (``architecture.adoc:227``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
-  * ``MAIN_SM_STATUS.ERR`` (``entropy_source.adoc:410``, RW1C, reset 0x0)
+  * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
     block (``architecture.adoc:136``).
-    ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.adoc:140``, reset 0x0)
+    ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
@@ -36,7 +36,11 @@ the window of each threshold (256 or 512), the clean gap of the
 consecutive leg (2, 3 or 4 windows), the order of the two trips of each
 threshold, the masks and the permutation of ``balanced``, and the two counter
 bits of the ERR leg (two different bits of the 32-bit counter copy), and the
-illegal main-state encoding of the illegal-state leg.
+illegal main-state encoding of the illegal-state leg. A second stream
+(``SepSeededRng(seed ^ CC_TARGET_SALT)``, so the draws above keep their values)
+draws the order of the six target legs of CHK-SM-ERR, and for each target the
+lane (0 to 11, lane targets only), the counter within the target (``slot``)
+and the bit below that counter's width (CC_TARGETS).
 
 Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
@@ -70,6 +74,9 @@ Checkers:
                   ALERT = 1, and the word and window of that poll relative to
                   the end of window T. Logged, not graded: no text states the
                   trip latency.
+  INFO-PF-BOOT-DONE-TRIP  every trip, after the burst: MAIN_SM_STATUS
+                  BOOT_PHASE_DONE and ALERT. Logged, not graded: no text states
+                  whether BOOT_PHASE_DONE drops at the trip.
   CHK-PF-NOTRIP   an exact burst of T - 1 failing windows, then clean noise:
                   ALERT = PF = 0 at every poll up to LAT_WINDOWS windows of
                   words from the start of window T - 1 (the alert bound of the
@@ -90,9 +97,20 @@ Checkers:
   CHK-PF-DISABLE  T = 0, ten stuck windows: no alert at any poll up to
                   LAT_WINDOWS windows of words after the burst, ANY_FAIL_COUNT
                   peak > 8, and after the burst the count clears by the wrap 2W
-                  words after the break words (below).
-                  Control: every trip of the blocks that ran before it reaches
-                  the alert.
+                  words after the break words (below). Then INTR_ENABLE is
+                  set to PERSISTENT_FAILURE only and every INTR_STATUS bit is
+                  cleared (W1C): INTR_STATUS AND INTR_ENABLE reads 0
+                  (CTRL-PF-DISABLE-PIC16) and vector bit 15 of
+                  ``sep_internal_interrupts_probe_o`` (PIC source 16) reads 0,
+                  since no enabled source is set (entropy_source.rdl
+                  INTR_ENABLE). A set PERSISTENT_FAILURE bit fails the check;
+                  the CHK line carries ``pic16_graded``. Control: every trip of the blocks that ran
+                  before it reaches the alert, and CHK-PIC16 of the same leaf
+                  reads the source at 1.
+  CHK-PF-DISABLE-PIC16-SET  runs only when CHK-PF-DISABLE fails because an
+                  enabled INTR_STATUS bit is still set after the clear: PIC source
+                  16 reads 1 (entropy_source.rdl:141-145, :193). A correct DUT does
+                  not reach it, so it is not required evidence.
   CHK-PF-HALT     after a trip, BUSY = 0 and a drain: LEVEL stays 0 and
                   ``esrc_compress_vld_o`` is silent for H = t_ref. Control: the
                   clean run shows 24 stream strobes in t_ref (CTRL-PF-STREAM;
@@ -109,18 +127,52 @@ Checkers:
                   release), and ERR reads 0 and PERSISTENT_FAILURE reads 0.
                   Each line grades the whole ERR field (and the
                   PERSISTENT_FAILURE field where named); the read words are
-                  logged.
-  OBS-SM-ERR-W0   the inject is dropped (the copies stay apart), a write of 0
-                  to MAIN_SM_STATUS, then ERR at the next read. Logged, not
+                  logged. The ``leg=set`` line above carries ``target=repcnt``.
+  CHK-SM-ERR ``leg=set target=<t>``  after the sticky leg, one leg per target
+                  ``window``, ``lane_rep``, ``lane_apt``, ``lane_markov``,
+                  ``total`` (APT high/low, Markov high/low totals and the
+                  any-alert fails counter), ``alert`` (the five alert-fails
+                  counters), in the drawn order, each after its own TRNG reset:
+                  the ``leg=set`` grade above with one copy of the drawn counter
+                  of that target held apart from its partner. ERR 0 and
+                  PERSISTENT_FAILURE 0 before the inject, ERR 1 and
+                  PERSISTENT_FAILURE 1 one read after SM_ERR_WAIT_CLKS + 1
+                  clocks (``entropy_source.rdl`` ERR: "health-test counter
+                  integrity error"; ``architecture.adoc:125``: the window counter
+                  is a ``prim_count``). Every counter of the six targets runs on
+                  ``clk_i``, so the legs need no compressor setting. A TRNG reset
+                  after the last target leg clears ERR for the illegal-state leg.
+  CTRL-SM-ERR-TARGET  each target leg: the lane and slot variables read back
+                  the drawn values, ``esrc_cntr_copy_err_o``, the copy mismatch
+                  flag of the selected counter itself, reads 0 before the inject
+                  and 1 at a clock while the inject is held (``err_clk``); the
+                  two copies of that counter are logged (``pri``, ``sec``). It
+                  shows that the inject reached the counter, apart from the
+                  error path that the CHK grades.
+  INFO-SM-ERR-CAUSE-W0  the inject is dropped (the copies stay apart), a write
+                  of 0 to MAIN_SM_STATUS, then ERR at the next read. Logged, not
                   graded: the integrity error persists, so ERR latches again
-                  whatever the write did, and only a reset ends the error (which
-                  also clears ERR). No state with ERR 1 and the cause gone
-                  exists in which a write of 0 could fail.
-  OBS-SM-ERR-W1C  a write of 1 to ERR while the integrity error persists, then
-                  ERR at the next read. Logged, not graded: no text states
-                  whether a write of 1 clears ERR while its cause persists.
-                  Both OBS writes run with the coverage window closed.
-  OBS-SM-ILLEGAL  VCS only, after the ERR leg, when ERR reads 0 (logged in
+                  whatever the write did. CHK-SM-ERR-W0 grades the write of 0
+                  with no cause left.
+  INFO-SM-ERR-CAUSE-W1C  a write of 1 to ERR while the integrity error
+                  persists, then ERR at the next read. Logged, not graded: no
+                  text states whether a write of 1 clears ERR while its cause
+                  persists. Both INFO writes run with the coverage window closed.
+  CHK-SM-ERR ``leg=sticky``  after ``leg=reset_clears``, in its own window:
+                  ERR reads 0, then ``esrc_main_sm_err_inject_i`` forces the
+                  state machine error output to 1 for SM_ERR_WAIT_CLKS clocks
+                  and ERR reads 1; the input drops (the state machine is not
+                  forced, so no cause remains; ``docs/SEP_TB_ARCH.adoc``), and
+                  SM_ERR_WAIT_CLKS clocks later ERR still reads 1
+                  (``entropy_source.rdl`` ERR: woclr, stickybit).
+  CHK-SM-ERR-W0   then a write of 0 to MAIN_SM_STATUS, and ERR still reads 1
+                  (``entropy_source.rdl`` ERR: woclr, so only a 1 clears).
+                  Control: CTRL-SM-ERR-W0, ERR read 0 before the force and 1
+                  before the write.
+  CHK-SM-ERR-W1C  then a write of 1 to ERR, and ERR reads 0 (``entropy_source.rdl``
+                  ERR: "Write one or reset the block to clear"). The leaf then
+                  clears PERSISTENT_FAILURE, which the inject also set.
+  INFO-SM-ILLEGAL  VCS only, after the ERR leg, when ERR reads 0 (logged in
                   the OBS line): the leaf forces a drawn encoding
                   outside the state set of the main state machine design
                   package on its state flops for 2 clocks and releases it; after
@@ -130,7 +182,7 @@ Checkers:
                   The leg cannot fail the leaf: under Verilator (the state
                   flops are not public), with no handle, or with ERR not 0
                   before the force it logs ``INFO-SM-ILLEGAL-SKIP`` and ends.
-  OBS-SM-ILLEGAL-PF  INTR_STATUS.PERSISTENT_FAILURE after the illegal state.
+  INFO-SM-ILLEGAL-PF  INTR_STATUS.PERSISTENT_FAILURE after the illegal state.
                   Logged, not graded: the RDL names a health-test failure or a
                   counter error for it, not an illegal state.
   CHK-PIC16       every trip that ends by a MODULE_ENABLE cycle, once ALERT
@@ -205,7 +257,10 @@ CHK-PF-DISABLE are logged before those checks are graded. CHK-PF-TRIP-HOLD
 is graded at the end of its trip: its values are taken before the halt and exit
 legs, which it does not grade. The ``cp_sm_err`` cells set and reset_clears are
 held and released by ``ESRC_PA_SM_ERR`` after the CHK-SM-ERR line of that leg
-passes; the two OBS writes of the ERR leg run with the window closed.
+passes, and the w1c_clears cell after CHK-SM-ERR-W1C passes; the two INFO
+writes of the ERR leg run with the window closed. Each target leg releases its
+``cp_sm_err_target`` cell, and the ``cp_sm_err`` set cell, the same way; a
+CTRL-SM-ERR-TARGET logged absent releases nothing.
 """
 
 from __future__ import annotations
@@ -294,6 +349,7 @@ def _fm(reg: str, field: str) -> tuple[int, int]:
 M_ALERT, _ = _fm("MAIN_SM_STATUS", "ALERT")
 M_BOOT, _ = _fm("MAIN_SM_STATUS", "BOOT_PHASE_DONE")
 M_PF, _ = _fm("INTR_STATUS", "PERSISTENT_FAILURE")
+M_PF_EN, _ = _fm("INTR_ENABLE", "PERSISTENT_FAILURE")
 M_LEVEL, _ = _fm("FIFO_STATUS", "LEVEL")
 M_BUSY, _ = _fm("SHA256_STATUS", "BUSY")
 M_ANY, _ = _fm("ALERT_SUMMARY_FAIL_COUNTS", "ANY_FAIL_COUNT")
@@ -303,7 +359,7 @@ M_STATE, _ = _fm("MAIN_SM_STATUS", "STATE")
 STATE_BITS = M_STATE.bit_length()
 # Stimulus of an OBS leg only: the encodings of the main state machine, from
 # vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/rtl/entropy_src_main_sm_pkg.sv
-# (state_e). No .adoc or RDL lists them, so OBS-SM-ILLEGAL, which forces a value
+# (state_e). No .adoc or RDL lists them, so INFO-SM-ILLEGAL, which forces a value
 # outside this set, grades nothing.
 MAIN_SM_ENCODINGS = frozenset(
     (
@@ -325,6 +381,40 @@ ILLEGAL_HOLD_CLKS = 2
 # Bits of the counter copy that the inject can flip: REPCNT_TOTAL_FAILS.FAIL_COUNT
 # is 32 bits (entropy_source.adoc:682).
 CNTR_BITS = ENTROPY_SOURCE.mask("REPCNT_TOTAL_FAILS").bit_length()
+# Counter-copy inject targets after REPCNT_TOTAL_FAILS (code 0), selected by
+# esrc_cntr_inject_bit_i[7:5] with the bench variables esrc_cntr_inj_lane and
+# esrc_cntr_inj_slot (docs/SEP_TB_ARCH.adoc): name -> (code, lane target, the
+# counters that the slot selects as (label, width)). The widths are the prim_count
+# widths of the RTL instances, bench values that bound the drawn bit, not goldens:
+# u_window_cntr 16 (entropy_generator_complex.sv), the per-lane test counters 16
+# (entropy_health_test.sv RegWidth, one gen_cntrs entry per bit of the 8-bit lane
+# stream), and the u_entropy_src_cntr_reg_* RegWidth of entropy_source.sv: the
+# totals 32, the any-alert fails 16 and the alert counters 4.
+LANE_SLOTS = 8
+CC_CODE_SHIFT = 5
+CC_TARGET_SALT = 0x5E9C_C7A6
+CC_TARGETS: dict[str, tuple[int, bool, tuple[tuple[str, int], ...]]] = {
+    "window": (1, False, (("u_window_cntr", 16),)),
+    "lane_rep": (2, True, tuple((f"repcnt_cntr{s}", 16) for s in range(LANE_SLOTS))),
+    "lane_apt": (3, True, tuple((f"adaptp_cntr{s}", 16) for s in range(LANE_SLOTS))),
+    "lane_markov": (4, True, tuple((f"markov_cntr{s}", 16) for s in range(LANE_SLOTS))),
+    "total": (
+        5,
+        False,
+        (
+            ("apt_hi", 32),
+            ("apt_lo", 32),
+            ("markov_hi", 32),
+            ("markov_lo", 32),
+            ("any_alert_fails", 16),
+        ),
+    ),
+    "alert": (
+        6,
+        False,
+        tuple((f"{n}_alert", 4) for n in ("repcnt", "apt_hi", "apt_lo", "markov_hi", "markov_lo")),
+    ),
+}
 # A write with no bit set: a write of 0 to ERR (and to ALERT).
 SM_W0 = 0
 THR_FIELDS = ENTROPY_SOURCE.mask("ALERT_THRESHOLD")
@@ -370,7 +460,7 @@ SHARD_EVIDENCE = {
         "CHK-PF-RECOVER",
         "CHK-PIC16",
     ),
-    2: ("CHK-PF-RESET", "CHK-SM-ERR"),
+    2: ("CHK-PF-RESET", "CHK-SM-ERR", "CHK-SM-ERR-W0", "CHK-SM-ERR-W1C"),
     3: (
         "CHK-PF-RESET",
         "CHK-PF-TRIP-COUNT",
@@ -405,6 +495,25 @@ BREAK = [STUCK1] + [
 
 
 @dataclass(frozen=True)
+class CcLeg:
+    """One target leg of CHK-SM-ERR: the target, its lane and counter, and the flipped bit."""
+
+    target: str
+    lane: int
+    slot: int
+    bit: int
+
+    @property
+    def counter(self) -> str:
+        return CC_TARGETS[self.target][2][self.slot][0]
+
+    @property
+    def inject_bits(self) -> int:
+        """esrc_cntr_inject_bit_i: the bit index in [4:0] and the target code in [7:5]."""
+        return self.bit | (CC_TARGETS[self.target][0] << CC_CODE_SHIFT)
+
+
+@dataclass(frozen=True)
 class Plan:
     seed: int
     trip_thr: tuple[int, ...]
@@ -415,6 +524,7 @@ class Plan:
     balanced: tuple[Balanced, ...]
     inj_bits: tuple[int, int]
     illegal_state: int
+    cc_legs: tuple[CcLeg, ...]
 
     def describe(self) -> str:
         blocks = " ".join(
@@ -425,7 +535,8 @@ class Plan:
         return (
             f"trip_thr={','.join(str(t) for t in self.trip_thr)} order={','.join(str(t) for t in self.order)} {blocks} "
             f"{describe(self.balanced)} inj_bits={self.inj_bits[0]},{self.inj_bits[1]} "
-            f"illegal_state=0x{self.illegal_state:03x}"
+            f"illegal_state=0x{self.illegal_state:03x} cc_legs="
+            + ",".join(f"{c.target}:{c.lane}:{c.counter}:{c.bit}" for c in self.cc_legs)
         )
 
 
@@ -460,8 +571,36 @@ def draw_plan(seed: int, shard: int | None = None) -> Plan:
     bit_b = rng.choice([b for b in range(CNTR_BITS) if b != bit_a])
     illegal = rng.choice([v for v in range(1 << STATE_BITS) if v not in MAIN_SM_ENCODINGS])
     return Plan(
-        seed, tuple(trip_thr), tuple(order), window, gap, trips, balanced, (bit_a, bit_b), illegal
+        seed,
+        tuple(trip_thr),
+        tuple(order),
+        window,
+        gap,
+        trips,
+        balanced,
+        (bit_a, bit_b),
+        illegal,
+        draw_cc_legs(seed),
     )
+
+
+def draw_cc_legs(seed: int) -> tuple[CcLeg, ...]:
+    """The target legs of CHK-SM-ERR, from a stream of their own.
+
+    Every target runs once, in a drawn order; the lane (lane targets only), the
+    counter within the target and a bit below its width are drawn per target.
+    """
+    rng = SepSeededRng(seed ^ CC_TARGET_SALT)
+    names = list(CC_TARGETS)
+    rng.shuffle(names)
+    legs = []
+    for name in names:
+        _, per_lane, counters = CC_TARGETS[name]
+        lane = rng.randrange(NUM_LANES) if per_lane else 0
+        slot = rng.randrange(len(counters))
+        bit = rng.randrange(counters[slot][1])
+        legs.append(CcLeg(name, lane, slot, bit))
+    return tuple(legs)
 
 
 def _handle(path: str):
@@ -508,6 +647,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         "CHK-PF-RECOVER",
         "CHK-PIC16",
         "CHK-SM-ERR",
+        "CHK-SM-ERR-W0",
+        "CHK-SM-ERR-W1C",
     )
 
     async def run_scenario(self) -> None:
@@ -554,6 +695,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             close_graded_window(self.logger)
         if shard not in (1, 3):
             await self._sm_err_leg()
+            await self._sm_err_target_legs()
             await self._sm_illegal_leg()
         close_graded_window(self.logger)
 
@@ -634,8 +776,30 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         close_graded_window(self.logger)
 
     def _pic16(self) -> int:
-        v = self.rd(cocotb.top.sep_internal_interrupts_probe_o, allow_unknown=True)
+        """PIC source 16: vector bit 15 of the internal interrupt probe, X fails."""
+        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << 15)
         return (v >> 15) & 1
+
+    async def _disable_pic16(self) -> dict:
+        """The PIC16 part of CHK-PF-DISABLE: INTR_ENABLE = PERSISTENT_FAILURE only,
+        W1C every INTR_STATUS bit, then PIC16.
+
+        Graded only when INTR_STATUS AND INTR_ENABLE reads 0 after the clear
+        (CTRL-PF-DISABLE-PIC16). Otherwise CHK-PF-DISABLE fails, and
+        CHK-PF-DISABLE-PIC16-SET grades PIC16 = 1 for the enabled bit that is set.
+        The next clean start enables every source again.
+        """
+        await self._wr(ESRC_INTR_ENABLE, M_PF_EN)
+        await self._wr(ESRC_INTR_STATUS, INTR_STATUS_ALL)
+        st = (await self._rd(ESRC_INTR_STATUS)) & INTR_STATUS_ALL
+        en = (await self._rd(ESRC_INTR_ENABLE)) & INTR_ENABLE_ALL
+        pic = self._pic16()
+        fields = {"intr_status": f"0x{st:x}", "intr_enable": f"0x{en:x}"}
+        if st & en:
+            self.chk.ok("PF-DISABLE-PIC16-SET", pic == 1, **fields, pic16=pic, expect_pic16=1)
+            return {"pic16": None, "pic16_graded": 0}
+        self.chk.ctrl("PF-DISABLE-PIC16", en == M_PF_EN, **fields)
+        return {"pic16": pic, "pic16_graded": 1}
 
     async def _grade_pic16(self, thr: int, pf: int) -> None:
         """CHK-PIC16 after a trip: vector bit 15 (PIC source 16) reads 1.
@@ -1147,6 +1311,15 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             **lat,
             **reason,
         )
+        sm = await self._rd(ESRC_MAIN_SM_STATUS)
+        self.chk.info(
+            "PF-BOOT-DONE-TRIP",
+            thr=thr,
+            alert=int(bool(sm & M_ALERT)),
+            boot_phase_done=int(bool(sm & M_BOOT)),
+            word=f"0x{sm:08x}",
+            **reason,
+        )
         return {
             "alert": int(r["reason"] is None and bool(r["alert_any"])),
             "alert_after": r["alert_final"],
@@ -1467,7 +1640,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         r = await self._burst_and_settle(self._burst_segs(DISABLE_WINDOWS, win), win)
         close_graded_window(self.logger)
+        pic = await self._disable_pic16()
         self.disable_result = {
+            **pic,
             "alert": r["alert"],
             "pf": r["pf"],
             "peak": r["peak"],
@@ -1613,7 +1788,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             and d.get("alert") == 0
             and d.get("pf") == 0
             and d.get("peak", 0) > DISABLE_WINDOWS - 2
-            and d.get("zero") is True,
+            and d.get("zero") is True
+            and d.get("pic16") == 0
+            and d.get("pic16_graded") == 1,
             ESRC_PA_DISABLE,
             **extra,
             thr=0,
@@ -1628,6 +1805,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             expect_last_nonzero_word_max=d.get("expect_last_nonzero_word_max"),
             watch_words=d.get("watch_words"),
             expect_watch_words_min=LAT_WINDOWS * d["win"] if d.get("win") else None,
+            pic16=d.get("pic16"),
+            expect_pic16=0,
+            pic16_graded=d.get("pic16_graded", 0),
         )
 
     def _ctrl_disable(self) -> None:
@@ -1638,14 +1818,14 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
     # --- MAIN_SM_STATUS.ERR leg ------------------------------------------------------
     async def _sm_illegal_leg(self) -> None:
-        """OBS-SM-ILLEGAL and OBS-SM-ILLEGAL-PF, after the ERR leg (VCS only).
+        """INFO-SM-ILLEGAL and INFO-SM-ILLEGAL-PF, after the ERR leg (VCS only).
 
         Logged, not graded: no .adoc or RDL lists the legal encodings of
         MAIN_SM_STATUS.STATE (entropy_source.rdl: "sparse-encoded"), so no
         specification makes the forced value an illegal state. The leaf forces the
         drawn encoding on the state flops (MAIN_SM_FLOPS) for ILLEGAL_HOLD_CLKS
         clocks, releases it, waits SM_ERR_WAIT_CLKS clocks and reads ERR once.
-        ERR reads 0 before the force (the ERR leg ended with a TRNG reset). The
+        ERR reads 0 before the force (the target legs end with a TRNG reset). The
         main state machine stays in its error state until a reset, so this leg is
         the last. The leg only logs: under Verilator (the state flop is not public
         to cocotb), with no handle, or with ERR not 0 before the force it logs
@@ -1676,7 +1856,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         await self._clocks_wait(SM_ERR_WAIT_CLKS)
         err1, w1 = await self._err_read()
         pf1 = await self._pf_read()
-        self.chk.obs(
+        self.chk.info(
             "SM-ILLEGAL",
             state_forced=f"0x{illegal:03x}",
             flops_forced=len(flops),
@@ -1686,7 +1866,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err=err1,
             word=f"0x{w1:08x}",
         )
-        self.chk.obs("SM-ILLEGAL-PF", state_forced=f"0x{illegal:03x}", pf=pf1)
+        self.chk.info("SM-ILLEGAL-PF", state_forced=f"0x{illegal:03x}", pf=pf1)
 
     async def _err_read(self) -> tuple[int, int]:
         """One MAIN_SM_STATUS read: (the ERR field, the whole word)."""
@@ -1696,6 +1876,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
     async def _pf_read(self) -> int:
         """One INTR_STATUS read: the PERSISTENT_FAILURE field."""
         return int((await self._rd(ESRC_INTR_STATUS)) & M_PF != 0)
+
+    def _sm_err_force(self, on: bool) -> None:
+        cocotb.top.esrc_main_sm_err_inject_i.value = 1 if on else 0
 
     def _inject(self, on: bool, bit: int) -> None:
         dut = cocotb.top
@@ -1707,9 +1890,10 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             await RisingEdge(cocotb.top.clk_i)
 
     async def _sm_err_leg(self) -> None:
-        """CHK-SM-ERR (set, reset_clears), OBS-SM-ERR-W0 and OBS-SM-ERR-W1C, the last leg.
+        """CHK-SM-ERR (set, reset_clears, sticky), CHK-SM-ERR-W0, CHK-SM-ERR-W1C and the INFO
+        writes, the last leg.
 
-        Golden: entropy_source.adoc:410 (ERR, RW1C, reset 0x0: it latches a
+        Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
         architecture.adoc:136 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
@@ -1725,8 +1909,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             return
         # Leg set: ERR 0 and PERSISTENT_FAILURE 0 (the probes), the inject, a wait,
         # then one read of each. A poll would pair two reads after the inject and is
-        # not used. The interrupt enables are written before the window opens: no
-        # text states whether a status bit latches while its enable is clear.
+        # not used. The interrupt enables are written before the window opens, so
+        # PIC source 16 follows each status bit (common rule "ESRC interrupt status").
         await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
         open_graded_window(TEST, self.logger)
         err0, w0 = await self._err_read()
@@ -1740,6 +1924,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err0 == 0 and pf0 == 0 and err1 == 1 and pf1 == 1,
             ESRC_PA_SM_ERR,
             leg="set",
+            target="repcnt",
             inj_bit=bit_a,
             err_before=err0,
             expect_err_before=0,
@@ -1760,8 +1945,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         self._inject(False, bit_a)
         await self._wr(ESRC_MAIN_SM_STATUS, SM_W0)
         err2, w2 = await self._err_read()
-        self.chk.obs(
-            "SM-ERR-W0",
+        self.chk.info(
+            "SM-ERR-CAUSE-W0",
             err_before=err1,
             wr=f"0x{SM_W0:08x}",
             err=err2,
@@ -1770,8 +1955,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         await self._wr(ESRC_MAIN_SM_STATUS, M_ERR)
         err3, w3 = await self._err_read()
-        self.chk.obs(
-            "SM-ERR-W1C",
+        self.chk.info(
+            "SM-ERR-CAUSE-W1C",
             err_before=err2,
             wr=f"0x{M_ERR:08x}",
             err=err3,
@@ -1811,4 +1996,177 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             word_before_reset=f"0x{w4:08x}",
             word=f"0x{w5:08x}",
         )
+        await self._sm_err_sticky_leg()
+
+    def _inject_drop(self) -> None:
+        cocotb.top.esrc_cntr_inject_i.value = 0
+
+    async def _sm_err_target_legs(self) -> None:
+        """CHK-SM-ERR leg=set target=<t> and CTRL-SM-ERR-TARGET, one leg per target.
+
+        Golden: entropy_source.rdl MAIN_SM_STATUS.ERR ("Latches an illegal state or
+        health-test counter integrity error"), architecture.adoc:125 (the window
+        counter is a prim_count) and :137 (the full entropy-source reset clears
+        ERR). Each leg: a TRNG reset (the previous inject drops before the release,
+        so the copies start equal), INTR_ENABLE all ones, then the ``leg=set``
+        sequence of _sm_err_leg on one copy of the drawn counter. The control reads
+        the copy-mismatch flag of that counter: 0 with the selection written and the
+        inject off, then 1 at a clock of the wait. A TRNG reset after the last leg
+        leaves ERR 0 for the illegal-state leg.
+        """
+        dut = cocotb.top
+        legs = self.plan.cc_legs
+        for i, leg in enumerate(legs):
+            fields = {
+                "leg": "set",
+                "target": leg.target,
+                "lane": leg.lane,
+                "slot": leg.slot,
+                "counter": leg.counter,
+                "inj_bit": leg.bit,
+            }
+            close_graded_window(self.logger)
+            try:
+                await self.setup.trng_reset(before_release=self._inject_drop)
+            except TrialTimeout as exc:
+                self._inject_drop()
+                for rest in legs[i:]:
+                    self._fail(
+                        "SM-ERR",
+                        leg="set",
+                        target=rest.target,
+                        reason=f"timeout:{exc.what}",
+                        bound=exc.bound,
+                    )
+                return
+            await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+            open_graded_window(TEST, self.logger)
+            err0, w0 = await self._err_read()
+            pf0 = await self._pf_read()
+            dut.esrc_cntr_inj_lane.value = leg.lane
+            dut.esrc_cntr_inj_slot.value = leg.slot
+            self._inject(False, leg.inject_bits)
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            lane_rb = int(dut.esrc_cntr_inj_lane.value)
+            slot_rb = int(dut.esrc_cntr_inj_slot.value)
+            err_o_before = self.rd(dut.esrc_cntr_copy_err_o, mask=1)
+            await RisingEdge(dut.clk_i)
+            self._inject(True, leg.inject_bits)
+            err_clk = None
+            pri = sec = 0
+            for clk in range(1, SM_ERR_WAIT_CLKS + 1):
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                if err_clk is None and self.rd(dut.esrc_cntr_copy_err_o, mask=1):
+                    err_clk = clk
+                    pri = self.rd(dut.esrc_cntr_copy_pri_o)
+                    sec = self.rd(dut.esrc_cntr_copy_sec_o)
+            await RisingEdge(dut.clk_i)
+            err1, w1 = await self._err_read()
+            pf1 = await self._pf_read()
+            if err_clk is None:
+                pri = self.rd(dut.esrc_cntr_copy_pri_o)
+                sec = self.rd(dut.esrc_cntr_copy_sec_o)
+            self._ctrl(
+                "SM-ERR-TARGET",
+                lane_rb == leg.lane
+                and slot_rb == leg.slot
+                and err_o_before == 0
+                and err_clk is not None,
+                **fields,
+                inject_bits=f"0x{leg.inject_bits:02x}",
+                lane_rb=lane_rb,
+                slot_rb=slot_rb,
+                err_o_before=err_o_before,
+                expect_err_o_before=0,
+                err_o=int(err_clk is not None),
+                expect_err_o=1,
+                err_clk=err_clk,
+                pri=f"0x{pri:08x}",
+                sec=f"0x{sec:08x}",
+            )
+            await self._grade(
+                "SM-ERR",
+                err0 == 0 and pf0 == 0 and err1 == 1 and pf1 == 1,
+                ESRC_PA_SM_ERR,
+                **fields,
+                err_before=err0,
+                expect_err_before=0,
+                pf_before=pf0,
+                expect_pf_before=0,
+                err=err1,
+                expect_err=1,
+                pf=pf1,
+                expect_pf=1,
+                wait_clk=SM_ERR_WAIT_CLKS + 1,
+                word_before=f"0x{w0:08x}",
+                word=f"0x{w1:08x}",
+            )
         close_graded_window(self.logger)
+        await self.setup.trng_reset(before_release=self._inject_drop)
+        self._inject(False, 0)
+        dut.esrc_cntr_inj_lane.value = 0
+        dut.esrc_cntr_inj_slot.value = 0
+
+    async def _sm_err_sticky_leg(self) -> None:
+        """CHK-SM-ERR leg sticky, CHK-SM-ERR-W0 and CHK-SM-ERR-W1C, with the error-output inject.
+
+        Golden: entropy_source.rdl MAIN_SM_STATUS.ERR (woclr, stickybit; "Write one
+        or reset the block to clear"). The inject leaves no cause after its input
+        drops (docs/SEP_TB_ARCH.adoc), so ERR stays 1 only by the sticky latch: a
+        write of 0 leaves it 1, and a write of 1 then clears it.
+        """
+        close_graded_window(self.logger)
+        open_graded_window(TEST, self.logger)
+        err0, w0 = await self._err_read()
+        self._sm_err_force(True)
+        await self._clocks_wait(SM_ERR_WAIT_CLKS)
+        err1, w1 = await self._err_read()
+        self._sm_err_force(False)
+        await self._clocks_wait(SM_ERR_WAIT_CLKS)
+        err2, w2 = await self._err_read()
+        await self._grade(
+            "SM-ERR",
+            err0 == 0 and err1 == 1 and err2 == 1,
+            0,
+            leg="sticky",
+            err_before=err0,
+            expect_err_before=0,
+            err_forced=err1,
+            expect_err_forced=1,
+            err=err2,
+            expect_err=1,
+            wait_clk=SM_ERR_WAIT_CLKS,
+            word_forced=f"0x{w1:08x}",
+            word=f"0x{w2:08x}",
+        )
+        self._ctrl("SM-ERR-W0", err0 == 0 and err2 == 1, err_before_force=err0, err_before=err2)
+        await self._wr(ESRC_MAIN_SM_STATUS, SM_W0)
+        err_w0, w_w0 = await self._err_read()
+        await self._grade(
+            "SM-ERR-W0",
+            err2 == 1 and err_w0 == 1,
+            0,
+            err_before=err2,
+            expect_err_before=1,
+            wr=f"0x{SM_W0:08x}",
+            err=err_w0,
+            expect_err=1,
+            word=f"0x{w_w0:08x}",
+        )
+        await self._wr(ESRC_MAIN_SM_STATUS, M_ERR)
+        err3, w3 = await self._err_read()
+        await self._grade(
+            "SM-ERR-W1C",
+            err_w0 == 1 and err3 == 0,
+            ESRC_PA_SM_ERR,
+            err_before=err_w0,
+            expect_err_before=1,
+            wr=f"0x{M_ERR:08x}",
+            err=err3,
+            expect_err=0,
+            word=f"0x{w3:08x}",
+        )
+        close_graded_window(self.logger)
+        await self._wr(ESRC_INTR_STATUS, M_PF)

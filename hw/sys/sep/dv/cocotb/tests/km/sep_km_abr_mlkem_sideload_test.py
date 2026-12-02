@@ -71,7 +71,9 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_aes_golden import aes256_ecb_encrypt_words
+from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import diff_words, word_digest
+from env.sep_fabric_common import RESP_DECERR, RESP_NAME
 from env.sep_reg_meta import ip_c_header
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import kv_field_mask
@@ -107,6 +109,7 @@ from seq_lib.sep_abr_mlkem_seq import (
     SepAbrMlkem,
 )
 from seq_lib.sep_aes_seq import SepAes
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_km_mailbox_seq import (
     KM_CMD_HW_VER,
     KM_DEST_ABR_MLKEM_MSG,
@@ -345,7 +348,13 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         return ek
 
     async def _encaps(
-        self, kem, ek: list[int], msg: list[int] | None, *, what: str
+        self,
+        kem,
+        ek: list[int],
+        msg: list[int] | None,
+        *,
+        what: str,
+        read_sk: bool = True,
     ) -> tuple[list[int], list[int]]:
         """ENCAPS over ``ek``; returns (ciphertext, shared key as read).
 
@@ -355,10 +364,11 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         The CIPHERTEXT is what the value compares use: it is public, and a
         deterministic function of the encapsulation key and the message.
 
-        The shared key is returned too. The value read on a fully
-        register-driven ENCAPS is the reference for CHK-KEM-SK-VALUE. The value
-        read after a vault-sourced ENCAPS is logged as OBS-KEM-SK-CONFIDENTIAL:
-        no spec states it.
+        With ``read_sk`` set, the shared key is read with OKAY required and
+        returned too. The value read on a fully register-driven ENCAPS is the
+        reference for CHK-KEM-SK-VALUE. With ``read_sk`` clear, the shared key
+        is not read and an empty list is returned: the vault-sourced ENCAPS
+        reads it with ``_read_sk_logged`` instead.
         """
         await self._wait_status(kem, KEM_ST_READY, KEM_ST_READY, what=f"{what} pre-command READY")
         await kem.write_words(MLKEM_ENCAPS_KEY, list(ek))
@@ -369,8 +379,38 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         assert (st & KEM_ST_ERROR) == 0, f"{what}: VALID with ERROR (0x{st:08x})"
         ct = await kem.read_words(MLKEM_CIPHERTEXT, KEM_CT_WORDS)
         assert any(w != 0 for w in ct), f"{what} FAIL: the ciphertext is all zero"
-        k = await kem.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
+        k = await kem.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS) if read_sk else []
         return ct, k
+
+    async def _read_sk_logged(self, kem) -> tuple[list[int], list[str]]:
+        """Read the MLKEM_SHARED_KEY words; return (words, response names).
+
+        No specification states the read value or the read response of
+        MLKEM_SHARED_KEY after a vault-sourced ENCAPS
+        (hw/sys/sep/doc/adams_bridge.adoc:151-157 states the Key Manager path
+        only), so a non-OKAY response is logged, not failed. Each read holds one
+        DECERR credit on the base AXI monitor, released when the response is not
+        DECERR. A read that does not complete still fails the leaf.
+        """
+        mon = self.env.axi_monitor
+        words: list[int] = []
+        resp: list[str] = []
+        for i in range(KEM_K_WORDS):
+            seq = SepAxiAccessSeq(
+                "abr_sk_rd",
+                op=SepAxiOp.READ,
+                addr=MLKEM_SHARED_KEY + 4 * i,
+                length=4,
+                size=kem._AXI_SIZE,
+                allow_ungraded_read_resp=True,
+            )
+            mon.arm_expected_decerr(1)
+            await self.start_seq(seq)
+            if seq.resp_code != RESP_DECERR:
+                mon.release_expected_decerr(1)
+            words.append(seq.rdata & 0xFFFF_FFFF)
+            resp.append(RESP_NAME.get(seq.resp_code, str(seq.resp_code)))
+        return words, resp
 
     async def _sideload(self, words: list[int], dest: int, *, what: str) -> None:
         """Push ``words`` into one sideload block over the KM mailbox.
@@ -410,7 +450,7 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         )
         self.logger.info("CHK-KEM-KEY-OFFSETS PASS: %s", fields)
 
-    async def _kv_entry_obs(self, kem) -> None:
+    async def _kv_entry_info(self, kem) -> None:
         """One message-lane KV read that names the last vault entry instead of entry 0.
 
         The zeroize before it clears the message lane's data-present latch, which
@@ -429,7 +469,7 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
             ctrl = await kem.rd32(MLKEM_KV_MSG_RD_CTRL)
         await ClockCycles(cocotb.top.clk_i, _POLL_GAP)
         self.logger.info(
-            "OBS-ABR-KV-ENTRY LOG ctrl_wr=0x%08x ctrl=0x%08x mlkem_status=0x%08x kv_rd_status=0x%08x",
+            "INFO-ABR-KV-ENTRY LOG ctrl_wr=0x%08x ctrl=0x%08x mlkem_status=0x%08x kv_rd_status=0x%08x",
             KV_READ_EN | entry,
             ctrl,
             await kem.rd32(MLKEM_STATUS),
@@ -486,7 +526,7 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         name0 = await kem.rd32(MLKEM_NAME0)
         name1 = await kem.rd32(MLKEM_NAME1)
         self.logger.info(
-            "OBS-ABR-MLKEM-NAME LOG name0=0x%08x name1=0x%08x",
+            "INFO-ABR-MLKEM-NAME LOG name0=0x%08x name1=0x%08x",
             name0,
             name1,
         )
@@ -569,7 +609,8 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         # --- CHK-KEM-MSG-SIDELOAD + OBS-KEM-SK-CONFIDENTIAL ------------------
         # The compares run on the CIPHERTEXT, which is public and a
         # deterministic function of (ek, m). No spec states the shared-key
-        # read value after a vault-sourced ENCAPS, so the shared key cannot serve.
+        # read value or read response after a vault-sourced ENCAPS, so the
+        # shared key cannot serve.
         #
         # Reference first on the OTHER message, so the register holds _M_REF
         # when the sideload leg runs.
@@ -594,7 +635,8 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
 
         await self._sideload(_M_ALT, KM_DEST_ABR_MLKEM_MSG, what="CHK-KEM-MSG-SIDELOAD")
         await kem.wr32(MLKEM_KV_MSG_RD_CTRL, KV_READ_EN)
-        ct_km, sk_km = await self._encaps(kem, ek_alt, None, what="CHK-KEM-MSG-SIDELOAD")
+        ct_km, _ = await self._encaps(kem, ek_alt, None, what="CHK-KEM-MSG-SIDELOAD", read_sk=False)
+        sk_km, sk_km_resp = await self._read_sk_logged(kem)
         assert ct_km != ct_ref, (
             "CHK-KEM-MSG-SIDELOAD FAIL: the KV read produced the ciphertext of "
             "the previous message, so MLKEM_MSG still held the earlier value"
@@ -614,16 +656,18 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         )
 
         # The shared key of the vault-sourced ENCAPS is logged, not graded: no
-        # spec states the read value of MLKEM_SHARED_KEY after it.
+        # spec states the read value or the read response of MLKEM_SHARED_KEY
+        # after it (hw/sys/sep/doc/adams_bridge.adoc:151-157).
         nonzero_at = [i for i, w in enumerate(sk_km) if w]
         self.logger.info(
-            "OBS-KEM-SK-CONFIDENTIAL LOG words_zero=%d nonzero_at=%s words_sha=%s",
+            "OBS-KEM-SK-CONFIDENTIAL LOG words_zero=%d nonzero_at=%s words_sha=%s resp=[%s]",
             int(not nonzero_at),
             nonzero_at,
             word_digest(sk_km),
+            ",".join(sk_km_resp),
         )
 
-        await self._kv_entry_obs(kem)
+        await self._kv_entry_info(kem)
 
         # --- CHK-KEM-SK-WRITEBACK: kv_write, and its negative control ---------
         # Nothing has armed the write lane yet, so the sideload block's

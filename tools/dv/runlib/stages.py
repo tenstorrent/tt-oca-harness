@@ -1635,9 +1635,11 @@ def generate_filelist(
 
     # Stub selection/placement is tool-dependent, because "which duplicate module definition wins"
     # differs and because some stubs shadow real RTL that IS present in the bender graph:
-    #   * Verilator (-Wno-MODDUP, FIRST-wins): keep ALL stubs and emit them BEFORE the bender
-    #     filelist so they override the real RTL. The stubs exist to dodge Verilator RTL-codegen
-    #     defects, so they MUST win here.
+    #   * Verilator (FIRST-wins): keep ALL stubs and emit them BEFORE the bender filelist so they
+    #     override the real RTL. The stubs exist to dodge Verilator RTL-codegen defects, so they
+    #     MUST win here. The native profile makes a duplicate declaration an error
+    #     (-Werror-MODDUP), so a generated .vlt, listed first, waives MODDUP for exactly the
+    #     bender sources a stub shadows.
     #   * VCS (LAST-wins): a stub that also has real RTL in the bender graph would OVERRIDE it, and
     #     a checked-in stub whose port list lags the real RTL binds silently and elaboration fails
     #     with undefined-port errors. So for VCS keep ONLY stubs that have NO real counterpart in
@@ -1645,17 +1647,19 @@ def generate_filelist(
     #     reference are already declared. Everything with real RTL compiles from the bender graph.
     # A real counterpart is detected by matching the stub's file basename against the bender sources
     # (repo convention: one module per file, file named after the module).
-    stubs_after = False
-    if tool == "vcs" and stubs and bender_out and bender_out.exists():
-        bender_basenames = {
-            Path(line.strip()).name
-            for line in bender_out.read_text(encoding="utf-8").splitlines()
-            if line.strip().endswith(".sv")
-        }
-        stubs = [stub for stub in stubs if Path(stub).name not in bender_basenames]
-        stubs_after = True
+    stub_names = {stub.name for stub in stubs}
+    shadowed: list[str] = []
+    if stub_names and bender_out.is_file():
+        entries = (line.strip() for line in bender_out.read_text(encoding="utf-8").splitlines())
+        shadowed = [e for e in entries if e.endswith(".sv") and Path(e).name in stub_names]
+    stubs_after = tool == "vcs" and bool(stubs) and bender_out.is_file()
+    if stubs_after:
+        shadowed_names = {Path(entry).name for entry in shadowed}
+        stubs = [stub for stub in stubs if stub.name not in shadowed_names]
+    stub_waiver = combined_out.with_suffix(".vlt") if tool == "verilator" and shadowed else None
 
-    lines = [f"+incdir+{path}" for path in incdirs]
+    lines = [str(stub_waiver)] if stub_waiver else []
+    lines.extend(f"+incdir+{path}" for path in incdirs)
     if not stubs_after:
         lines.extend(str(path) for path in stubs)
     if bender_out:
@@ -1666,6 +1670,9 @@ def generate_filelist(
     if build.get("top_file"):
         lines.append(str(repo_path(root, str(build["top_file"]))))
     lines.append("")
+    if stub_waiver:
+        waivers = "".join(f'lint_off -rule MODDUP -file "{entry}"\n' for entry in shadowed)
+        write_text_file(stub_waiver, "`verilator_config\n" + waivers, dry_run)
     if dry_run:
         print(f"WRITE: {combined_out}", flush=True)
     if not dry_run:
@@ -4973,6 +4980,7 @@ def run_stage(
                     env_path,
                     args.quiet,
                     verbose=args.verbose,
+                    tool=tool,
                 )
                 if rc == 0:
                     rc = verilator_compile(

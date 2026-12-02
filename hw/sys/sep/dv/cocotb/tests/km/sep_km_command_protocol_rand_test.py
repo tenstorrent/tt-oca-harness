@@ -54,7 +54,7 @@ Checks:
                    response or the end of the warm reset to the next fault). The spans
                    from a cause to its fault frame plus _PIC_BOUND and the spans of each
                    CMD_RECOV_ACK command and warm reset are not compared;
-                   OBS-RAS-KM_CORRECTABLE-DELAY logs the rise and fall clocks there.
+                   INFO-RAS-KM_CORRECTABLE-DELAY logs the rise and fall clocks there.
 
 Controls (``control=1``): CHK-WRAP-CTRL (sequence 0 at e = 1 returns -3 arg 1),
 CHK-ALIVE (CMD_STAT reports recov_fault 0 after the pair leg and after the
@@ -129,7 +129,7 @@ TEST = "sep_km_command_protocol_rand_test"
 _KM_RECOV = agg_from_pic("KM recoverable error")
 
 # sep_ras_o.km_correctable is the level of the firmware-written KM RECOVERABLE_ERR
-# bit (hw/sys/sep/doc/port_table.adoc:130, sep_ras_o: a level field;
+# bit (hw/sys/sep/doc/port_table.adoc:131, sep_ras_o: a level field;
 # hw/ip/key_manager/regs/km_csr.rdl:660-666: firmware writes 1 to set and 0 to
 # clear, and the register drives the recoverable error event output). The handler
 # sets the bit before it writes the fault response and CMD_RECOV_ACK clears it
@@ -614,7 +614,7 @@ class sep_km_command_protocol_rand_test(sep_base_test):
 
             if pf.arg == pl.ARG_LOGGED:
                 arg_ok, golden = True, "logged"
-                self.chk.obs("PAIR-LEN-ARG", pair=idx, arg=_a(pr.arg))
+                self.chk.info("PAIR-LEN-ARG", pair=idx, arg=_a(pr.arg))
             elif pf.arg is None:
                 arg_ok, golden = pr.arg is None, "none"
             else:
@@ -1424,7 +1424,7 @@ class sep_km_command_protocol_rand_test(sep_base_test):
                 high=sum(h for _, _, h in clear),
                 bad=clear_bad[:4],
             )
-        self.chk.obs(
+        self.chk.info(
             "RAS-KM_CORRECTABLE-DELAY",
             rise_after_frame_clk=rise_delay,
             fall_after_clear_start_clk=fall_delay,

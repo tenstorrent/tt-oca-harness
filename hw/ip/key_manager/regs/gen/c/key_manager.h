@@ -811,20 +811,11 @@ typedef struct __attribute__ ((__packed__)) {
 #define SEP_EFUSE_MAP__STATUS_RPT__RESERVED_reset 0x0
 
 // reg - sep_efuse_map::ROM_CTL
-// controls the endianness of the rom data out. 0->little endian; 1->big endian
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_ENDIANNESS_CTRL_bm 0x1
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_ENDIANNESS_CTRL_bp 0
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_ENDIANNESS_CTRL_bw 1
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_ENDIANNESS_CTRL_reset 0x0
-// controls how the rom slices are swapped
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_SWAP_CTRL_bm 0x3e
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_SWAP_CTRL_bp 1
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_SWAP_CTRL_bw 5
-#define SEP_EFUSE_MAP__ROM_CTL__ROM_SWAP_CTRL_reset 0x0
+// Reserved.
 // reserved
-#define SEP_EFUSE_MAP__ROM_CTL__RESERVED_bm 0xffffffc0
-#define SEP_EFUSE_MAP__ROM_CTL__RESERVED_bp 6
-#define SEP_EFUSE_MAP__ROM_CTL__RESERVED_bw 26
+#define SEP_EFUSE_MAP__ROM_CTL__RESERVED_bm 0xffffffff
+#define SEP_EFUSE_MAP__ROM_CTL__RESERVED_bp 0
+#define SEP_EFUSE_MAP__ROM_CTL__RESERVED_bw 32
 #define SEP_EFUSE_MAP__ROM_CTL__RESERVED_reset 0x0
 
 // reg - sep_efuse_map::SYSCLK_FREQ_MHZ
@@ -1005,38 +996,28 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_INTERFACE_CTRL_STATUS__EFUSE_READ_ADDR_ERROR_CLEAR_reset 0x0
 
 // reg - efuse_interface_ctrl::EFUSE_PROGRAM_CTRL
-// eFuse program control and status. Configures the program address and data, triggers a program (optionally with read-back), and reports program progress and completion status.
-// Bit address to program
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_ADDR_bm 0xffff
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_ADDR_bp 0
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_ADDR_bw 16
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_ADDR_reset 0x0
-// Data to program to eFuse.  If this bit is 0, the program request will be ignored
+// eFuse program control and status. Configures the program data, triggers a program of the bit at EFUSE_PROGRAM_ADDR, and reports program progress and completion status.
+// Data to program to eFuse.  If this bit is 0, a program request is refused: it issues no command and completes at once with program_done 1 and program_status 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_DATA_bm 0x10000
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_DATA_bp 16
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_DATA_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_DATA_reset 0x0
-// When set, triggers a program to the eFuse.  This will be ignored if the lock bit is set
+// When set, triggers a program to the eFuse.  A request made while program_enable is clear, efuse_data is 0, the address is out of bounds, or the bit is locked or blocked is refused: it issues no command and completes at once with program_done 1 and program_status 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_GO_bm 0x20000
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_GO_bp 17
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_GO_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_GO_reset 0x0
-// When set, trigger a read back after a program
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_READ_BACK_bm 0x40000
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_READ_BACK_bp 18
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_READ_BACK_bw 1
-#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_READ_BACK_reset 0x0
 // When set, the program is in progress
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_BUSY_bm 0x1000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_BUSY_bp 24
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_BUSY_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_BUSY_reset 0x0
-// When set, the program has completed, the status of which is in program_status
+// When set, the program has completed, the status of which is in program_status.  Cleared when the next efuse_program_go is accepted; a refused request leaves it set and updates program_status
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_DONE_bm 0x2000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_DONE_bp 25
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_DONE_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_DONE_reset 0x0
-// 0: No Error.  1: Error
+// 0: No Error.  1: Error. Set when efuse_program_go is refused, or the program request fails or times out.
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_STATUS_bm 0x4000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_STATUS_bp 26
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_STATUS_bw 1
@@ -1048,13 +1029,8 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_ENABLE_reset 0x0
 
 // reg - efuse_interface_ctrl::EFUSE_READ_CTRL
-// eFuse read control and status. Configures the read address, triggers a read, and reports read progress and completion status.
-// Bit address to read
-#define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_ADDR_bm 0xffff
-#define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_ADDR_bp 0
-#define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_ADDR_bw 16
-#define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_ADDR_reset 0x0
-// When set, triggers a read to efuse.
+// eFuse read control and status. Triggers a read of the word at EFUSE_READ_ADDR and reports read progress and completion status.
+// When set, triggers a read to efuse.  A request made while read_enable is clear, the address is out of bounds, or the word is locked or blocked is refused: it issues no command and completes at once with read_done 1 and read_status 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_READ_GO_bm 0x10000
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_READ_GO_bp 16
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__EFUSE_READ_GO_bw 1
@@ -1064,7 +1040,7 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_BUSY_bp 24
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_BUSY_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_BUSY_reset 0x0
-// When set, the read has completed, the status of which is in read_status
+// When set, the read has completed, the status of which is in read_status.  Cleared when the next efuse_read_go is accepted; a refused request leaves it set and updates read_status
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_DONE_bm 0x2000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_DONE_bp 25
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_DONE_bw 1
@@ -1081,8 +1057,8 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_ENABLE_reset 0x0
 
 // reg - efuse_interface_ctrl::EFUSE_PROGRAM_INTERFACE_READ_DATA
-// Read data captured through the program interface. Hardware debug only; valid only while the program interface state machine is in its capture-data state.
-// Read Data from eFuse through program interface. This field is only valid when the efuse programming interface is utilized to burn the efuse IP and only when the state machine is during ST_CAPTUER_DATA state. Hardware debug only
+// Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.
+// Program response data from the adopter SHIM; its meaning is adopter-defined.
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_INTERFACE_READ_DATA__DOUT_bm 0xffffffff
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_INTERFACE_READ_DATA__DOUT_bp 0
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_INTERFACE_READ_DATA__DOUT_bw 32
@@ -1122,6 +1098,22 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_REQ_TIMEOUT__PROGRAM_REQ_TIMEOUT_ENABLE_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_REQ_TIMEOUT__PROGRAM_REQ_TIMEOUT_ENABLE_reset 0x0
 
+// reg - efuse_interface_ctrl::EFUSE_PROGRAM_ADDR
+// Bit address for the next program. Set it before EFUSE_PROGRAM_CTRL.efuse_program_go.
+// Bit address to program. Writing this register does not check the address; a program started with an address at or beyond the implemented eFuse size is not issued and sets efuse_program_addr_error.
+#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_ADDR__EFUSE_ADDR_bm 0xffffffff
+#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_ADDR__EFUSE_ADDR_bp 0
+#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_ADDR__EFUSE_ADDR_bw 32
+#define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_ADDR__EFUSE_ADDR_reset 0x0
+
+// reg - efuse_interface_ctrl::EFUSE_READ_ADDR
+// Bit address for the next read. Set it before EFUSE_READ_CTRL.efuse_read_go.
+// Bit address of the word to read. Writing this register does not check the address; a read started with an address at or beyond the implemented eFuse size is not issued and sets efuse_read_addr_error.
+#define EFUSE_INTERFACE_CTRL__EFUSE_READ_ADDR__EFUSE_ADDR_bm 0xffffffff
+#define EFUSE_INTERFACE_CTRL__EFUSE_READ_ADDR__EFUSE_ADDR_bp 0
+#define EFUSE_INTERFACE_CTRL__EFUSE_READ_ADDR__EFUSE_ADDR_bw 32
+#define EFUSE_INTERFACE_CTRL__EFUSE_READ_ADDR__EFUSE_ADDR_reset 0x0
+
 // addrmap - efuse_interface_ctrl
 // Program and read command, address, data, status, and timeout registers for the eFuse interface.
 typedef struct __attribute__ ((__packed__)) {
@@ -1132,6 +1124,8 @@ typedef struct __attribute__ ((__packed__)) {
     uint32_t EFUSE_READ_INTERFACE_READ_DATA;
     uint32_t EFUSE_READ_REQ_TIMEOUT;
     uint32_t EFUSE_PROGRAM_REQ_TIMEOUT;
+    uint32_t EFUSE_PROGRAM_ADDR;
+    uint32_t EFUSE_READ_ADDR;
 } efuse_interface_ctrl_t;
 
 // reg - efuse_mmr::RMA_TOKEN_I
@@ -2457,7 +2451,7 @@ typedef struct __attribute__ ((__packed__)) {
     uint8_t RESERVED_1001c_10fff[0xfe4];
     sep_efuse_map_t otp_efuse_map;
     efuse_interface_ctrl_t otp_efuse_ctrl;
-    uint8_t RESERVED_1141c_114ff[0xe4];
+    uint8_t RESERVED_11424_114ff[0xdc];
     efuse_mmr_t otp_efuse_mmr;
     uint8_t RESERVED_11574_11fff[0xa8c];
     km_kpv_t kpv;

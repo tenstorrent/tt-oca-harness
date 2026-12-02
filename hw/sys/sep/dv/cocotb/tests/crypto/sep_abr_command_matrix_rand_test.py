@@ -58,8 +58,30 @@ Checkers:
                     CHK-ABR-SINGLE-STATUS). Graded on every trial whose re-arm
                     is the reset; a seed that draws no reset re-arm does not
                     reach it and does not require it. Seed 1 draws the reset
-                    re-arm on its single-step cell. ``OBS-ABR-VALID`` logs VALID
+                    re-arm on its single-step cell. ``INFO-ABR-VALID`` logs VALID
                     at the READY read after a ZEROIZE re-arm.
+  CHK-ABR-RESET-SK  after an ABR reset of a combined cell and the window
+                    reads that follow it, an ML-KEM KEYGEN on the first
+                    single-step vector sets VALID, because the window reads 0
+                    while VALID is 0. FIPS 203 ML-KEM.KeyGen outputs only the
+                    two keys (``adams_bridge.adoc``:15), so at that VALID all
+                    8 words of ``MLKEM_SHARED_KEY`` equal their RDL reset value
+                    (``abr_reg.rdl``:392-393, ``default resetsignal = reset_b``,
+                    ``KEY[32] = 32'b0``; reset chain ``reset_controller.adoc``:102
+                    and ``abr_reg.rdl``:25), taken from the generated IP-XACT.
+                    ``CTRL-ABR-RESET-SK-PRE`` is its control: before the reset
+                    the window holds a non-zero word, so a key that the
+                    reset does not clear fails the check.
+                    ``CTRL-ABR-RESET-SK-OPEN`` shows the KEYGEN ends at VALID=1
+                    with ERROR=0. A ZEROIZE of the ML-KEM block follows. The ML-KEM
+                    KEYGEN+DECAPS cell must show the control, else
+                    ``CTRL-MISSING ABR-RESET-SK-PRE`` fails the leaf and the
+                    check is not graded; a seed that draws the
+                    reset re-arm on that cell requires the check. The ML-DSA
+                    KEYGEN+SIGN cell does not grade it: the window reads 0
+                    unless ML-KEM VALID is 1, and every cell ends in a re-arm
+                    that clears VALID. Seed 4 draws the reset re-arm on the
+                    KEYGEN+DECAPS cell.
   CHK-ABR-PARK      after the result reads and before the re-arm READY reads 0;
                     a combined cell also holds VALID=1.
   CHK-ABR-REARM     after a combined cell, ZEROIZE or an ABR reset gives
@@ -70,7 +92,9 @@ Checkers:
                     secret output window, so its ZEROIZE leg grades READY and logs
                     the wipe part as ``INFO-BLOCKED`` when every window is empty.
   CHK-ABR-ORDER     the single-step result equals its ACVP vector whatever ran
-                    before it.
+                    before it. A KEYGEN cell starts with the complement of the
+                    vector keys in its key windows (``MLDSA_PUBKEY``;
+                    ``MLKEM_ENCAPS_KEY`` and ``MLKEM_DECAPS_KEY``).
   CHK-ABR-TAMPER    for the drawn reject case ``MLDSA_VERIFY_RES`` differs from
                     c~ (the first 16 signature words as written).
   CHK-ABR-KEM-FLIP  each drawn modified-ciphertext case returns its ACVP key K.
@@ -99,7 +123,12 @@ CHK-ABR-PARK carry it in an ``obs_error`` field.
 
 Controls: ``CTRL-ABR-PARK`` (READY reads 1 after the re-arm of the
 single-step cell), ``CTRL-ABR-VALID-PRE`` (VALID reads 0 at the READY read
-before each command write, so the VALID wait sees the VALID of that command), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
+before each command write, so the VALID wait sees the VALID of that command),
+``CTRL-ABR-INPUTS-READY`` (READY reads 1 and VALID 0 after the input writes and
+before the command write, so the inputs were written while the block takes
+them), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
+``CTRL-ABR-TAMPER-INPUTS`` (at the reject VALID the public key and signature
+windows read back as the reject row written),
 ``CTRL-ABR-KEM-FLIP`` (the valid decapsulation case gives its K).
 Controls of CHK-ABR-PARKED-CMD: ``CTRL-ABR-PARKED-Y`` (Y alone from READY
 completes: ML-DSA ``MLDSA_VERIFY_RES`` equals c~ of the signature it verifies,
@@ -112,15 +141,20 @@ from Y's outputs G, so a run of Y changes a graded window) and
 write-only (``abr_reg.rdl``:190); the leaf writes the same mu both times.
 ``OBS-ABR-PARKED-MSG`` logs the ``MLKEM_MSG`` readback at the park and grades
 nothing.
-``OBS-ABR-START-PARKED`` logs the fields of the graded STATUS read after Y's
+``INFO-ABR-START-PARKED`` logs the fields of the graded STATUS read after Y's
 refused command (READY, VALID, ERROR and, on ML-DSA, MSG_STREAM_READY) and the
-write response of that CTRL write: ``abr_reg.rdl`` gives ERROR only for the end
-of a process and no text states ERROR, MSG_STREAM_READY or the bus response of a
-command written while parked.
+write response of that CTRL write. READY and VALID are graded by
+``CHK-ABR-PARKED-CMD``; no open specification question.
 ``INFO-ABR-SECRET-PRE`` logs which secret windows held a non-zero word before a
 ZEROIZE; a window that held none records ``INFO-ABR-SECRET-EMPTY`` and is not
 graded. A zero window proves that the window is not readable, not that the
 memory is wiped.
+``OBS-ABR-RESET-WINDOW`` logs whether ``MLDSA_PRIVKEY_OUT`` and
+``MLKEM_DECAPS_KEY`` hold a non-zero word after an ABR reset of a combined
+cell and grades nothing: both are memories with no RDL reset value
+(``abr_reg.rdl``:263-272, :407-415). Both read 0 while VALID is 0, and VALID
+is 0 after the reset, so the log reads ``nonzero=0`` whatever the memories
+hold.
 
 Waits are bounded. A wait that times out logs the owning check as FAIL with
 ``reason=timeout``, resets ABR and continues with the next step; the leaf fails
@@ -170,6 +204,7 @@ from env.sep_fcov_gate import (
     set_abr_cmd_pass,
     set_abr_reject_class,
 )
+from env.sep_reg_meta import word_reset
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import abr_ctrl_cmd, abr_field_mask, abr_off, abr_words
 from sep_base_test import sep_base_test
@@ -394,6 +429,10 @@ def _block(cell: str) -> _Block:
     return DSA if cell.startswith("dsa") else KEM
 
 
+def _complement(words) -> list[int]:
+    return [~w & 0xFFFF_FFFF for w in words]
+
+
 def _first_diff(got: list[int], exp: list[int]) -> int | None:
     if len(got) != len(exp):
         return min(len(got), len(exp))
@@ -523,6 +562,15 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         )
         for addr, words in inputs:
             await self.abr.write_words(addr, list(words))
+        if inputs:
+            st_in = await self._status(blk)
+            self._ctl(
+                "ABR-INPUTS-READY",
+                bool(st_in & blk.ready) and not st_in & blk.valid,
+                block=blk.name,
+                cmd=f"0x{cmd:x}",
+                **self._fields(blk, st_in),
+            )
         await self.abr.wr32(blk.ctrl, cmd)
         t_b = self._clk_now()
         st = await self._wait_valid(blk)
@@ -695,7 +743,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             first_diff="none",
             **f,
         )
-        self.chk.obs(
+        self.chk.info(
             "ABR-START-PARKED",
             **base,
             ready=f["ready"],
@@ -703,6 +751,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             error=f["obs_error"],
             msg_stream_ready=int(bool(raw & ST_MSG_STREAM_READY)) if blk is DSA else "na",
             status=f"0x{raw:x}",
+            chk="CHK-ABR-PARKED-CMD",
         )
 
     # --- cells --------------------------------------------------------------
@@ -732,8 +781,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                 KEM_CMD_KEYGEN_DECAPS,
             )
         r = SINGLE_ROWS[cell][row]
+        # A KEYGEN key window starts as the complement of the vector key, so a
+        # KEYGEN that leaves any part of it unwritten fails the compare.
         if cell == "dsa_keygen":
-            return DSA, [(ABR_SEED, r[0]), ent], CMD_KEYGEN
+            return DSA, [(ABR_PUBKEY, _complement(r[1])), (ABR_SEED, r[0]), ent], CMD_KEYGEN
         if cell == "dsa_sign":
             return (
                 DSA,
@@ -747,7 +798,16 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                 CMD_VERIFY | CTRL_EXTERNAL_MU,
             )
         if cell == "kem_keygen":
-            return KEM, [(MLKEM_SEED_D, r[0]), (MLKEM_SEED_Z, r[1])], KEM_CMD_KEYGEN
+            return (
+                KEM,
+                [
+                    (MLKEM_ENCAPS_KEY, _complement(r[2])),
+                    (MLKEM_DECAPS_KEY, _complement(r[3])),
+                    (MLKEM_SEED_D, r[0]),
+                    (MLKEM_SEED_Z, r[1]),
+                ],
+                KEM_CMD_KEYGEN,
+            )
         if cell == "kem_encaps":
             return KEM, [(MLKEM_ENCAPS_KEY, r[0]), (MLKEM_MSG, r[1])], KEM_CMD_ENCAPS
         if cell == "kem_decaps":
@@ -833,6 +893,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if combined:
             await self._parked_leg(cell, park_ok)
 
+        sk_pre: list[int] | None = None
+        if cell == "kem_keygen_decaps" and via == "reset":
+            sk_pre = await self._reset_sk_pre(cell)
+
         pre: dict[str, list[int]] = {}
         if combined and via == "zeroize":
             pre = await self._windows()
@@ -871,7 +935,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             # VALID returns to its reset value 0 (abr_reg.rdl:104, :351).
             self._ok("ABR-RESET-VALID", fr["valid"] == 0, cell=cell, via=via, **fr)
         else:
-            self.chk.obs("ABR-VALID", cell=cell, via=via, valid=fr["valid"])
+            self.chk.info("ABR-VALID", cell=cell, via=via, valid=fr["valid"])
         if not combined:
             self._ctl("ABR-PARK", fr["ready"] == 1, cell=cell, via=via, ready_after_rearm=1)
             return
@@ -879,9 +943,16 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         post = await self._windows()
         if via == "reset":
             for name, words in post.items():
-                self.chk.obs("ABR-RESET-WINDOW", cell=cell, window=name, nonzero=int(any(words)))
+                if name != "MLKEM_SHARED_KEY":
+                    self.chk.obs(
+                        "ABR-RESET-WINDOW", cell=cell, window=name, nonzero=int(any(words))
+                    )
+            # The pass label precedes the KEYGEN of CHK-ABR-RESET-SK: a CTRL write
+            # ends the re-arm outcome that the label samples.
             if self._ok("ABR-REARM", True, cell=cell, via=via, ready=1, secret_window="n/a"):
                 await self._pass_label(REARM_PASS, blk)
+            if sk_pre is not None:
+                await self._reset_sk(cell, via, sk_pre)
             return
         live = []
         states = []
@@ -914,6 +985,62 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if rearm_ok:
             await self._pass_label(REARM_PASS, blk)
 
+    async def _reset_sk_pre(self, cell: str) -> list[int] | None:
+        """CTRL-ABR-RESET-SK-PRE: ``MLKEM_SHARED_KEY`` before the ABR reset of ``cell``.
+
+        Returns the words when the control is seen, else None.
+        """
+        words = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
+        seen = self._ctl(
+            "ABR-RESET-SK-PRE",
+            any(words),
+            cell=cell,
+            words=len(words),
+            pre_nonzero=sum(1 for w in words if w),
+            pre_sha=word_digest(words),
+        )
+        return words if seen else None
+
+    async def _reset_sk(self, cell: str, via: str, pre: list[int]) -> None:
+        """CHK-ABR-RESET-SK: the shared key that the ABR reset left, read at VALID.
+
+        ``MLKEM_SHARED_KEY`` reads 0 while VALID is 0, so the window is read
+        after an ML-KEM KEYGEN on the first single-step vector sets VALID.
+        FIPS 203 ML-KEM.KeyGen outputs the encapsulation and decapsulation
+        keys only (``adams_bridge.adoc``:15), so the window then holds what the
+        reset left: every word equals its RDL reset value.
+        ``CTRL-ABR-RESET-SK-OPEN`` shows the read is taken at VALID=1 with
+        ERROR=0. A ZEROIZE of the ML-KEM block follows.
+        """
+        _, inputs, cmd = self._cell_inputs("kem_keygen", 0)
+        self.ops.append("kem_keygen(reset_sk)")
+        st, why = await self._command(KEM, inputs, cmd)
+        if st is None:
+            self._ctl("ABR-RESET-SK-OPEN", False, cell=cell, via=via, reason=why)
+            await self._recover(f"{cell}/reset_sk")
+            return
+        f = self._fields(KEM, st)
+        if not self._ctl(
+            "ABR-RESET-SK-OPEN", f["valid"] == 1 and f["obs_error"] == 0, cell=cell, via=via, **f
+        ):
+            await self._zeroize_or_recover(KEM, f"{cell}/reset_sk")
+            return
+        post = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
+        exp = [word_reset(MLKEM_SHARED_KEY + 4 * i) for i in range(KEM_K_WORDS)]
+        bad = _first_diff(post, exp)
+        self._ok(
+            "ABR-RESET-SK",
+            bad is None,
+            cell=cell,
+            via=via,
+            words=len(post),
+            exp=f"0x{exp[0]:08x}" if len(set(exp)) == 1 else word_digest(exp),
+            nonzero_at="none" if bad is None else bad,
+            post_sha=word_digest(post),
+            pre_sha=word_digest(pre),
+        )
+        await self._zeroize_or_recover(KEM, f"{cell}/reset_sk")
+
     def _ops(self) -> str:
         return ">".join(self.ops) or "none"
 
@@ -930,7 +1057,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         if self.pk_sig_pre is None:
             return
         blk, inputs, cmd = self._cell_inputs(cell, self.plan.row)
-        alt_mu = [~w & 0xFFFF_FFFF for w in NIST_SG_MU]
+        alt_mu = _complement(NIST_SG_MU)
         inputs = [(addr, alt_mu if addr == ABR_EXTERNAL_MU else words) for addr, words in inputs]
         was_open = self._win_open
         self._win(False)
@@ -995,30 +1122,30 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
 
     async def _zeroize_or_recover(self, blk: _Block, where: str) -> None:
         if await self._zeroize(blk) is None:
-            self.chk.obs("ABR-ZEROIZE-TIMEOUT", where=where, bound=f"{READY_POLLS}x{READY_GAP}")
+            self.chk.info("ABR-ZEROIZE-TIMEOUT", where=where, bound=f"{READY_POLLS}x{READY_GAP}")
             await self._recover(where)
 
     async def _combo_verify(self) -> None:
         """Steps 10-11: verify the combined signature; logged only."""
         if self.combo_sig is None:
-            self.chk.obs("ABR-COMBO-VERIFY", verify="n/a", reason="no_signature")
+            self.chk.info("ABR-COMBO-VERIFY", verify="n/a", reason="no_signature")
             return
         st, why = await self._command(
             DSA, [(ABR_SEED, NIST_KG_SEED), (ABR_ENTROPY, self.plan.entropy)], CMD_KEYGEN
         )
         if st is None:
-            self.chk.obs("ABR-COMBO-VERIFY", verify="n/a", reason=why)
+            self.chk.info("ABR-COMBO-VERIFY", verify="n/a", reason=why)
             await self._recover("combo-verify/keygen")
             return
         pk = await self.abr.read_words(ABR_PUBKEY, PK_WORDS)
         await self._zeroize_or_recover(DSA, "combo-verify/keygen")
         res, st, why = await self._verify(pk, NIST_SG_MU, self.combo_sig)
         if res is None:
-            self.chk.obs("ABR-COMBO-VERIFY", verify="n/a", reason=why)
+            self.chk.info("ABR-COMBO-VERIFY", verify="n/a", reason=why)
             await self._recover("combo-verify/verify")
             return
         accept = res == list(self.combo_sig[:VERIFY_RES_WORDS])
-        self.chk.obs("ABR-COMBO-VERIFY", verify="accept" if accept else "reject")
+        self.chk.info("ABR-COMBO-VERIFY", verify="accept" if accept else "reject")
         await self._zeroize_or_recover(DSA, "combo-verify/verify")
 
     async def _tamper(self) -> None:
@@ -1043,15 +1170,27 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         # class (the order of REASON_CLASSES is the sampler's class order). It stays
         # set until the reject verify has ended, and is 0 for every other verify.
         set_abr_reject_class(REASON_CLASSES.index(self.plan.reason) + 1, self.logger)
-        res, st, why = await self._verify(_row(rej, "pk"), _row(rej, "mu"), sig)
+        pk = list(_row(rej, "pk"))
+        res, st, why = await self._verify(pk, _row(rej, "mu"), sig)
         if res is None:
             self._ok("ABR-TAMPER", False, tcid=tcid, reason_class=self.plan.reason, reason=why)
             await self._recover("tamper/reject")
             set_abr_reject_class(0, self.logger)
             return
+        pk_rb = await self.abr.read_words(ABR_PUBKEY, len(pk))
+        sig_rb = await self.abr.read_words(ABR_SIGNATURE, len(sig))
+        pk_bad = _first_diff(pk_rb, pk)
+        sig_bad = _first_diff(sig_rb, sig)
+        self._ctl(
+            "ABR-TAMPER-INPUTS",
+            pk_bad is None and sig_bad is None,
+            tcid=tcid,
+            pk_first_diff="none" if pk_bad is None else pk_bad,
+            sig_first_diff="none" if sig_bad is None else sig_bad,
+        )
         c_tilde = sig[:VERIFY_RES_WORDS]
         bad = _first_diff(res, c_tilde)
-        self.chk.obs("ABR-TAMPER-ERROR", tcid=tcid, error=int(bool(st & ST_ERROR)))
+        self.chk.info("ABR-TAMPER-ERROR", tcid=tcid, error=int(bool(st & ST_ERROR)))
         self._ok(
             "ABR-TAMPER",
             bad is not None and len(res) == VERIFY_RES_WORDS,
@@ -1137,7 +1276,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         resets = sum(1 for via in self.plan.rearm.values() if via == "reset")
         self.chk.info("ABR-RESET-VALID-LEGS", drawn=resets)
         if resets:
-            self.required_evidence = (*type(self).required_evidence, "CHK-ABR-RESET-VALID")
+            extra = ["CHK-ABR-RESET-VALID"]
+            if self.plan.rearm["kem_keygen_decaps"] == "reset":
+                extra.append("CHK-ABR-RESET-SK")
+            self.required_evidence = (*type(self).required_evidence, *extra)
 
         try:
             await self._graded_steps()

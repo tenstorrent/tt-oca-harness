@@ -3793,6 +3793,63 @@ enforce nothing locally or in CI. The enforceable controls are the job
 tiers), the pinned cached Verilator build, and the `--sim-jobs`/`--build-jobs`
 fan-out.
 
+[[runner-ci-verilator-warnings]]
+=== Verilator warning classes
+
+Hosted CI compiles with Verilator alone, so a source error that VCS or
+Xcelium rejects fails a hosted job only when Verilator reports the same class
+as an error. The `native` profile, which every simulation view selects, passes
+`-Wno-fatal`: a Verilator warning prints and the build continues. The classes
+in the table are switched off outright, either in the profile for every view
+or in one bench's Verilator flags or `.vlt`.
+
+[cols="<2,<5",options="header"]
+|===
+|Class |Waived in
+
+|`UNOPTFLAT`, `WIDTHEXPAND`, `MULTIDRIVEN`, `UNSIGNED`, `REDEFMACRO`
+|`hw/common/dv/configs/profiles/native.toml`, for every view
+
+|`BLKLOOPINIT`
+|DTP, SEP, SMC and SMU, and the `cross_trigger`, `entropy_source`,
+`i3ccore_wrap`, `scrambler`, `system_timer_octs` and UART-family benches
+
+|`LATCH`
+|`entropy_source`
+
+|`TIMESCALEMOD`
+|`axi_lite_to_ahb` and `entropy_source`
+
+|`BLKANDNBLK`
+|`i3ccore_wrap`
+
+|`UNUSEDSIGNAL`, `UNUSEDPARAM`
+|SEP
+
+|`IMPLICIT`
+|SMC, for the `vendor/lowRISC/opentitan` sources only, in
+`hw/sys/smc/dv/tb/smc_public_scope.vlt`
+|===
+
+The profile makes `MODDUP` an error with `-Werror-MODDUP`, which holds under
+`-Wno-fatal`. A module, interface or package declared twice fails the Verilator
+build as VCS fails it (`Error-[MPD]`), whether the second declaration is a
+Bender source listed again in `[build].sources` or another file declaring the
+same unit. The exception is a `[build].stubs` entry that replaces a Bender
+source of the same basename. Verilator keeps the first declaration, so the
+runner lists the stub ahead of the Bender filelist. It also writes a `.vlt`
+beside the compile filelist, waiving `MODDUP` for exactly the Bender files a
+stub shadows, and lists it first in that filelist. On VCS the runner drops
+such a stub instead. The waiver names each file by its path and covers nothing
+else: the shadowed file listed a second time, or the unit declared in a third
+file, fails the build.
+
+When a licensed-simulator build fails on a source that hosted CI compiled,
+find the Verilator class that reports the same fault, make it an error in the
+profile, and add it here with a fixture under `tools/dv/tests/`.
+`tools/dv/tests/test_verilator_moddup.py` fails when a DV configuration or
+`.vlt` waives `MODDUP`, or waives a class this table does not name.
+
 == Troubleshooting
 
 === A different DUT's config blocks the run

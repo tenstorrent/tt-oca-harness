@@ -4,7 +4,7 @@
 
 ICCM (256 KiB at 0xC000_0000) and DCCM (128 KiB at 0xC004_0000) hold 32-bit
 words with 7 ECC bits and do not alias (``hw/sys/sep/doc/cpu.adoc``, Local
-Memory; ``hw/sys/sep/regs/gen/adoc/memory_map.adoc``, ICCM and DCCM rows). On an
+Memory; ``hw/sys/sep/regs/sep.rdl:177,180``, ICCM and DCCM bases). On an
 externally initiated (DMA-path) read, a single-bit error returns the corrected
 data and a two-bit error returns an error response; the error is not a CPU trap
 (``hw/sys/sep/doc/interrupts.adoc``, Memory ECC Errors). A non-OKAY response to a
@@ -49,7 +49,8 @@ Checkers:
                  the ID of that AR answers SLVERR or DECERR, the DMA transfer
                  ends with STATUS.error at 1, and ``host_path_err`` is set.
                  No text states STATUS.done on an error, so done is logged
-                 (OBS-TCM-DBE-DONE) and not graded. Control: the clean read of the same
+                 (INFO-TCM-DBE-DONE) and not graded; that line names CHK-TCM-DBE
+                 in ``chk=`` for its error field. Control: the clean read of the same
                  word is one AR on PR-XBAR-TCM answered OKAY, the flag reads 0
                  after the clear and after that clean read, and the stored word
                  differs from the written word in the two flipped bits.
@@ -58,39 +59,41 @@ Checkers:
                  the aperture reads) equals the lane of the error the read
                  meets: none 0b0000, ICCM single 0b1000, ICCM double 0b0100,
                  DCCM single 0b0010, DCCM double 0b0001
-                 (``hw/sys/sep/doc/interrupts.adoc:413-415``: the ICCM and DCCM
+                 (``hw/sys/sep/doc/interrupts.adoc:426-428``: the ICCM and DCCM
                  single- and double-bit error signals are mirrored there, most
-                 significant first; the DMA-path errors of ``:401-403`` are in
+                 significant first; the DMA-path errors of ``:414-416`` are in
                  the same section). An X or Z sample of the nibble fails. The
                  core is held off, so no CPU access drives the lanes. Control:
                  CHK-TCM-SBE and CHK-TCM-DBE show the stored bits flipped.
   CHK-TCM-SUBWORD-WR a 1- or 2-byte DMA copy into one drawn word of each
                  memory ends with STATUS.error at 1, the BUS_ERROR bit of
                  ERROR_CODE set and ``host_path_err`` set
-                 (``hw/sys/sep/doc/dma.adoc:118-121``: ICCM and DCCM take only
+                 (``hw/sys/sep/doc/dma.adoc:120-123``: ICCM and DCCM take only
                  whole 32-bit words from the DMA, any other write ends in
-                 BUS_ERROR and sets the host-path fault; ``:95-96``: error
+                 BUS_ERROR and sets the host-path fault; ``:97-98``: error
                  reporting is the same for a copy; VeeR EL2 PRM at
                  tt-Cores-VeeR-EL2@07a51d817, ``docs/source/memory-map.md``,
                  "Write Alignment Rules" ``:1203-1204`` and "Misaligned
                  Accesses" ``:422-427``). The spec states no other bit of
-                 ERROR_CODE, so the whole code is logged (OBS-TCM-SUBWORD-CODE)
-                 and not graded. Control: the ICCM and DCCM copies are both
+                 ERROR_CODE, so the whole code is logged (INFO-TCM-SUBWORD-CODE)
+                 and only its BUS_ERROR bit is graded; that line and the
+                 ``dir=write`` INFO-TCM-SUBWORD line name CHK-TCM-SUBWORD-WR in
+                 ``chk=``. Control: the ICCM and DCCM copies are both
                  graded (count 2), and before each GO, after the STATUS and
                  ``DMA_BUS_ERR_CLEAR`` clears, ERROR_CODE and
                  ``DMA_BUS_ERR_STATUS`` read 0 (CTRL-TCM-SUBWORD-PRE; ERROR_CODE
                  "is cleared by writing the RW1C STATUS.error register",
                  ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/
-                 dma.hjson:669-670``; the faults are "cleared through
-                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:66-68``), so
+                 dma.hjson:671-672``; the faults are "cleared through
+                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:69-71``), so
                  a stale code or flag cannot pass the check.
   CHK-TCM-DMA-T2T one multi-word DMA copy ICCM -> DCCM and one DCCM -> ICCM
                  (4 to 16 words, 4-byte width, one chunk, 8-byte aligned)
                  end with DONE at 1, ERROR at 0 and ``host_path_err`` at 0, and
                  each destination word, read back by a DMA copy to an SRAM
                  staging word that holds its complement, equals its source
-                 word (``hw/sys/sep/doc/dma.adoc:58-59``: the TCM backdoor
-                 range is available to the DMA; ``:118-121``: whole 32-bit
+                 word (``hw/sys/sep/doc/dma.adoc:60-61``: the TCM backdoor
+                 range is available to the DMA; ``:120-123``: whole 32-bit
                  words; ``hw/sys/sep/doc/cpu.adoc:46-47``). The source words
                  are written by single-word DMA copies from the SRAM. Controls
                  (else CTRL-MISSING): before each copy, every destination word
@@ -105,22 +108,24 @@ Checkers:
                  DONE at 1, ERROR at 0, ERROR_CODE at 0 and ``host_path_err``
                  at 0, and every DCCM word reads back its new source word
                  (``secure_dma.adoc``, CONTROL.ABORT and STATUS.ABORTED;
-                 ``doc/programmer/src/sep-programming.adoc:805-806``). Control:
+                 ``doc/programmer/src/sep-programming.adoc:814-815``). Control:
                  ABORTED reads 0 before the GO, and the PR-TCM tap shows at
                  least one DCCM write and fewer DCCM writes than the copy has
                  words when the ABORT write returns, so the copy runs at the
                  abort.
-Observations (not graded): OBS-DMA-TCM-SEAM (STATUS, ERROR_CODE,
+Logged values; on a line with ``chk=``, only the values that check compares
+are graded: INFO-DMA-TCM-SEAM (STATUS, ERROR_CODE,
 ``DMA_BUS_ERR_STATUS`` and the four words read back after a 16-byte copy from
 the SRAM to the two last ICCM words and the two first DCCM words; no text
 states a DMA transfer across the ICCM end; the four words hold known values
 before the copy; CTRL-TCM-SEAM-ADJ requires the ICCM end to equal the DCCM
-base), OBS-TCM-EXCL (whether the other memory's clock-enable
-tap rose), OBS-TCM-SBE-STATUS (``DMA_BUS_ERR_STATUS`` after a corrected read),
-OBS-TCM-SUBWORD-CODE (the whole ERROR_CODE after the sub-word copy into a word,
-and its bits other than BUS_ERROR), OBS-TCM-DBE-DONE (STATUS.done and
+base), INFO-TCM-EXCL (whether the other memory's clock-enable
+tap rose), INFO-TCM-SBE-STATUS (``DMA_BUS_ERR_STATUS`` after a corrected read;
+the corrected data is graded by CHK-TCM-SBE, and no text states the response),
+INFO-TCM-SUBWORD-CODE (the whole ERROR_CODE after the sub-word copy into a word,
+and its bits other than BUS_ERROR), INFO-TCM-DBE-DONE (STATUS.done and
 STATUS.error after each double-bit read),
-OBS-TCM-SUBWORD (done, staging word and the word read back after the 1- or
+INFO-TCM-SUBWORD (done, staging word and the word read back after the 1- or
 2-byte copy into one drawn word of each memory, and every field of the copy out
 of it; the word is not a flip target of the single- or double-bit legs, so it
 holds a clean code word; it runs after CHK-TCM-CLEAN).
@@ -691,7 +696,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 )
         close_graded_window(self.logger)
         for mem in MEMS:
-            self.logger.info("OBS-TCM-EXCL: mem=%s other_tap_rose=%d", mem, int(other[mem]))
+            self.logger.info("INFO-TCM-EXCL: mem=%s other_tap_rose=%d", mem, int(other[mem]))
         line = (
             f"iccm_words={per_mem['ICCM']} dccm_words={per_mem['DCCM']} aliases={len(aliases)} "
             f"control_each_tap_rose={int(not miss_tap)} copies={2 * len(rows)}"
@@ -724,7 +729,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         stored = self._stored_word(mem, addr, mark)
         berr = await self._bus_err()
         self._chk_dbg(mem, "single", nib)
-        self.logger.info("OBS-TCM-SBE-STATUS: mem=%s k=%d dma_bus_err_status=0x%x", mem, k, berr)
+        self.logger.info("INFO-TCM-SBE-STATUS: mem=%s k=%d dma_bus_err_status=0x%x", mem, k, berr)
         flipped = int(written is not None and stored is not None and (stored ^ written) == mask)
         line = (
             f"mem={mem} addr=0x{addr:08x} k={k} staging_before=0x{before:08x} data=0x{got:08x} "
@@ -786,7 +791,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         clean_okay = int(bool(clean_resp) and all(r == RESP_OKAY for r in clean_resp))
         dma_err = int(bool(st.error))
         self.logger.info(
-            "OBS-TCM-DBE-DONE: mem=%s addr=0x%08x k1=%d k2=%d done=%d error=%d",
+            "INFO-TCM-DBE-DONE: mem=%s addr=0x%08x k1=%d k2=%d done=%d error=%d chk=CHK-TCM-DBE",
             mem,
             addr,
             a,
@@ -816,7 +821,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         pre_berr = await self._clear_bus_err()
         pre_ecode = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
         pre = (
-            f"contract=dma.hjson:669-670,hw/sys/sep/doc/dma.adoc:66-68 src=0x{src:08x} "
+            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:69-71 src=0x{src:08x} "
             f"dst=0x{dst:08x} bytes={nbytes} error_code=0x{pre_ecode:x} "
             f"dma_bus_err_status=0x{pre_berr:x} expect=0x0/0x0"
         )
@@ -839,7 +844,8 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         code = ecode & EC_MASK
         bus_error = int(bool(code & EC_BUS_ERROR))
         self.logger.info(
-            "OBS-TCM-SUBWORD-CODE: mem=%s addr=0x%08x bytes=%d error_code=0x%x other_bits=0x%x",
+            "INFO-TCM-SUBWORD-CODE: mem=%s addr=0x%08x bytes=%d error_code=0x%x other_bits=0x%x"
+            " chk=CHK-TCM-SUBWORD-WR",
             mem,
             addr,
             nbytes,
@@ -847,7 +853,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             code & ~EC_BUS_ERROR & EC_MASK,
         )
         line = (
-            f"contract=hw/sys/sep/doc/dma.adoc:118-121 mem={mem} dir=write addr=0x{addr:08x} bytes={nbytes} "
+            f"contract=hw/sys/sep/doc/dma.adoc:120-123 mem={mem} dir=write addr=0x{addr:08x} bytes={nbytes} "
             f"error={st.error} bus_error={bus_error} bus_error_mask=0x{EC_BUS_ERROR:x} "
             f"host_path_err={hpe}"
         )
@@ -872,10 +878,10 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 wst, _, wberr = await self._sub_copy(addr, rb, WORD_BYTES, 2)
                 word = (await self.mem.read(rb, 1))[0]
                 self.logger.info(
-                    "OBS-TCM-SUBWORD: mem=%s dir=%s addr=0x%08x bytes=%d enc=%d done=%d "
+                    "INFO-TCM-SUBWORD: mem=%s dir=%s addr=0x%08x bytes=%d enc=%d done=%d "
                     "error=%d error_code=0x%x dma_bus_err_status=0x%x staging=0x%08x "
                     "word_read_done=%d word_read_error=%d word_read_bus_err=0x%x word=0x%08x "
-                    "src_word=0x%08x",
+                    "src_word=0x%08x%s",
                     mem,
                     direction,
                     addr + off,
@@ -891,6 +897,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                     wberr,
                     word,
                     data,
+                    " chk=CHK-TCM-SUBWORD-WR" if direction == "write" else "",
                 )
         if self.n_sub_wr != len(MEMS):
             msg = f"CTRL-MISSING CHK-TCM-SUBWORD-WR: graded={self.n_sub_wr} expect={len(MEMS)}"
@@ -971,7 +978,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             close_graded_window(self.logger)
             hpe = int(bool(berr & DMA_HOST_PATH_BIT))
             line = (
-                f"contract=hw/sys/sep/doc/dma.adoc:58-59,118-121 dir={smem}->{dmem} "
+                f"contract=hw/sys/sep/doc/dma.adoc:60-61,120-123 dir={smem}->{dmem} "
                 f"src=0x{src:08x} dst=0x{dst:08x} words={n} done={st.done} error={st.error} "
                 f"error_code=0x{ecode:x} host_path_err={hpe} iccm_rose={int(rose['ICCM'])} "
                 f"dccm_rose={int(rose['DCCM'])} mismatches={len(bad)} first={bad[:2]}"
@@ -986,7 +993,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             await self._clear_bus_err()
 
     async def _seam(self) -> None:
-        """OBS-DMA-TCM-SEAM: a 16-byte copy from the SRAM over the ICCM end."""
+        """INFO-DMA-TCM-SEAM: a 16-byte copy from the SRAM over the ICCM end."""
         c = self.plan
         iccm_base, iccm_sz = MEMS["ICCM"]
         seam = iccm_base + iccm_sz
@@ -1021,7 +1028,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             )
             await self._clear_bus_err()
         self.logger.info(
-            "OBS-DMA-TCM-SEAM LOG %s error_code=0x%x dma_bus_err_status=0x%x words=%s",
+            "INFO-DMA-TCM-SEAM LOG %s error_code=0x%x dma_bus_err_status=0x%x words=%s",
             st.fmt(),
             ecode,
             berr,
@@ -1091,7 +1098,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         bad = await self._read_words("DCCM", dst, c.recover_data, "recovery readback")
         hpe = int(bool(berr & DMA_HOST_PATH_BIT))
         line = (
-            f"contract=secure_dma.adoc CONTROL.ABORT,STATUS.ABORTED;sep-programming.adoc:805-806 "
+            f"contract=secure_dma.adoc CONTROL.ABORT,STATUS.ABORTED;sep-programming.adoc:814-815 "
             f"dst=0x{dst:08x} words={n} dccm_writes_first={first} dccm_writes_at_abort={at_abort} "
             f"dccm_writes_aborted_run={total} abort_{st.fmt()} recovery_done={rst.done} "
             f"recovery_error={rst.error} recovery_error_code=0x{ecode:x} host_path_err={hpe} "
