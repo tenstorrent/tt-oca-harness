@@ -158,7 +158,7 @@ static uint32_t status_read(void) {
     return 0u;
 }
 
-uint32_t fake_mmio_read32(uint32_t addr) {
+uint32_t fake_abr_read32(uint32_t addr) {
     if (addr < ABR_BASE || addr >= ABR_BASE + ABR_EXTENT || (addr & 3u) != 0u) {
         ++g_fake.out_of_window_accesses;
         return 0u;
@@ -213,7 +213,7 @@ static void zeroize(void) {
     s_strobe = 0u;
 }
 
-void fake_mmio_write32(uint32_t addr, uint32_t value) {
+void fake_abr_write32(uint32_t addr, uint32_t value) {
     if (addr < ABR_BASE || addr >= ABR_BASE + ABR_EXTENT || (addr & 3u) != 0u) {
         ++g_fake.out_of_window_accesses;
         return;

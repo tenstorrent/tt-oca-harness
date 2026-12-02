@@ -13,7 +13,8 @@ CFLAGS := -std=c99 -Wall -Wextra -Werror -pedantic -O1 -g -MMD -MP
 SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all
 CPPFLAGS := -DABR_DRV_EXPOSE_STEPS -I$(HOST_DIR)/mock -I$(HOST_DIR) -I$(PROD_DIR)/include -I$(SEP_REGS)
 
-ABR_SRCS := $(HOST_DIR)/test_abr_driver.c $(HOST_DIR)/fake_abr.c $(PROD_DIR)/src/abr_driver.c
+FAKE_SRCS := $(HOST_DIR)/fake_mmio.c $(HOST_DIR)/fake_abr.c $(HOST_DIR)/fake_fuses.c
+ABR_SRCS := $(HOST_DIR)/test_abr_driver.c $(FAKE_SRCS) $(PROD_DIR)/src/abr_driver.c
 ABR_TEST := $(BUILD)/test_abr_driver
 
 # Drivers that include sep.h need the ROM's full register include set, and C11 for
