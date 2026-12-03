@@ -215,7 +215,16 @@ class DtpXtrigBfm:
         self.tb_if = tb_if
         self.pins = tb_if.xtrig
         self.clk = tb_if.clk
-        self.int_lanes = DtpXtrigIntLanes.decode(tb_if.sample("cfg_int_ct_mode"))
+
+    @property
+    def int_lanes(self) -> DtpXtrigIntLanes:
+        """Mode and ``stretch_mult`` of every internal lane.
+
+        ``cfg_int_ct_mode`` takes its value from a static initializer, which
+        the simulator runs at its first evaluation, after the bench is built,
+        so it is read on each use.
+        """
+        return DtpXtrigIntLanes.decode(self.tb_if.sample("cfg_int_ct_mode"))
 
     def init_signals(self) -> None:
         """Quiesce every stimulus vector; the wire pulls and the group describe the board and stay.

@@ -168,6 +168,13 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
     CHK_AR_STALL = "CHK-XTRIG-AR-STALL"
     CHK_WIRE = "CHK-XTRIG-WIRE"
     CHK_RESET_COUNT = RESET_COUNT_CHECK_ID
+    CHK_TOGGLE_TX = "CHK-XTRIG-TOGGLE-TX"
+    CHK_TOGGLE_HOLD = "CHK-XTRIG-TOGGLE-HOLD"
+    CHK_TOGGLE_BURST = "CHK-XTRIG-TOGGLE-BURST"
+    CHK_TOGGLE_RX = "CHK-XTRIG-TOGGLE-RX"
+    CHK_TOGGLE_FIRST = "CHK-XTRIG-TOGGLE-FIRST"
+    CHK_TOGGLE_ACK = "CHK-XTRIG-TOGGLE-ACK"
+    CHK_TOGGLE_RESET = "CHK-XTRIG-TOGGLE-RESET"
 
     # DTP_XTRIG_NEGATIVE_CHECK=<n> is the per-check negative-validation hook:
     # every record of the evidence ID at index n is written with a corrupted
@@ -184,6 +191,13 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         CHK_AR_STALL: 9,
         CHK_WIRE: 10,
         CHK_RESET_COUNT: 11,
+        CHK_TOGGLE_TX: 12,
+        CHK_TOGGLE_HOLD: 13,
+        CHK_TOGGLE_BURST: 14,
+        CHK_TOGGLE_RX: 15,
+        CHK_TOGGLE_FIRST: 16,
+        CHK_TOGGLE_ACK: 17,
+        CHK_TOGGLE_RESET: 18,
     }
 
     _ROUTE_IDS = (CHK_CSR, CHK_SIGNAL, CHK_ROUTE_MODEL, CHK_ISOLATION)
@@ -219,6 +233,23 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         "ctm_rand_p2p_only": _ROUTE_IDS,
         "ctm_rand_cla_to_ctp": _ROUTE_IDS,
         "ctm_rand_ctp_to_cla": _ROUTE_IDS,
+        "toggle": (
+            CHK_CSR,
+            CHK_SIGNAL,
+            CHK_TOGGLE_TX,
+            CHK_TOGGLE_HOLD,
+            CHK_TOGGLE_BURST,
+            CHK_TOGGLE_RX,
+            CHK_TOGGLE_ACK,
+        ),
+        "toggle_reset": (
+            CHK_CSR,
+            CHK_SIGNAL,
+            CHK_TOGGLE_FIRST,
+            CHK_TOGGLE_RESET,
+            CHK_RESET_COUNT,
+        ),
+        "ctm_toggle_routes": _ROUTE_IDS + (CHK_WIRE, CHK_TOGGLE_RX),
     }
 
     def __init__(
@@ -752,7 +783,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         A CTP source's wire is pulled by its chiplet, an internal source's
         CLA request rises or, on a toggle lane, changes level; the port's
         ct_dst rises ``XTRIG_CT_DST_LATENCY`` cycles later and never again in
-        the window (CHK-XTRIG-WIRE).
+        the window (CHK-XTRIG-WIRE, and CHK-XTRIG-TOGGLE-RX on a toggle lane).
         """
         for ctp_idx in self.port_bits(ctp_sources):
             self._check_receive_edge(
@@ -762,6 +793,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
                 bit=ctp_idx,
                 label=f"{label}.ctp{ctp_idx}",
             )
+        toggle = self.xtrig.int_lanes.toggle_mask
         for int_idx in self.port_bits(int_sources):
             self._check_receive_edge(
                 window,
@@ -769,6 +801,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
                 receive_name="xtrig_int_ct_dst",
                 bit=int_idx,
                 label=f"{label}.int{int_idx}",
+                check_id=self.CHK_TOGGLE_RX if (toggle >> int_idx) & 1 else self.CHK_WIRE,
             )
 
     def _check_receive_edge(
@@ -780,20 +813,21 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         bit: int,
         label: str,
         asserted_at: int | None = None,
+        check_id: str = CHK_WIRE,
     ) -> None:
         if asserted_at is None:
             asserted_at = window.first_seen[assert_name].get(bit)
         received_at = window.first_seen[receive_name].get(bit)
         latency = -1 if asserted_at is None or received_at is None else received_at - asserted_at
         self.check_evidence(
-            self.CHK_WIRE,
+            check_id,
             f"{label}.ct_dst_latency",
             latency,
             XTRIG_CT_DST_LATENCY,
             context=f"asserted@{asserted_at} ct_dst@{received_at}",
         )
         self.check_evidence(
-            self.CHK_WIRE,
+            check_id,
             f"{label}.ct_dst_pulses",
             window.rises[receive_name].get(bit, 0),
             1,

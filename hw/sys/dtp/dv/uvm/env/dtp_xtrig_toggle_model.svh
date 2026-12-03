@@ -60,6 +60,12 @@ class dtp_xtrig_toggle_model;
     foreach (changed[i]) ct_dst.push_back(changed[i] + DtpCtDstLatency);
   endfunction
 
+  // Cycles at which a trace is high.
+  static function void high_cycles(input bit levels[$], output int unsigned cycles[$]);
+    cycles.delete();
+    foreach (levels[c]) if (levels[c]) cycles.push_back(c);
+  endfunction
+
   // Cycles at which a trace differs from the sample before.
   static function void level_changes(input bit levels[$], output int unsigned cycles[$]);
     cycles.delete();

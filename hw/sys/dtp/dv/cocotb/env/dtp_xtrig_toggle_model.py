@@ -18,6 +18,7 @@ __all__ = [
     "XTRIG_TOGGLE_TX_LATENCY",
     "DtpXtrigToggleModel",
     "DtpXtrigToggleTransmit",
+    "high_cycles",
     "level_changes",
     "rise_cycles",
 ]
@@ -82,6 +83,11 @@ class DtpXtrigToggleModel:
     def receive(levels: Sequence[int]) -> tuple[int, ...]:
         """``ct_dst`` cycles that the ``ctm_dst_req`` levels of a trace give."""
         return tuple(cycle + XTRIG_CT_DST_LATENCY for cycle in level_changes(levels))
+
+
+def high_cycles(levels: Sequence[int]) -> tuple[int, ...]:
+    """Cycles at which a trace is high."""
+    return tuple(cycle for cycle, level in enumerate(levels) if level)
 
 
 def level_changes(levels: Sequence[int]) -> tuple[int, ...]:

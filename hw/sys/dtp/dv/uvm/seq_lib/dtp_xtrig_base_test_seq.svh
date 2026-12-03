@@ -119,6 +119,13 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   localparam string ChkArStall = "CHK-XTRIG-AR-STALL";
   localparam string ChkWire = "CHK-XTRIG-WIRE";
   localparam string ChkResetCount = "CHK-RESET-COUNT";
+  localparam string ChkToggleTx = "CHK-XTRIG-TOGGLE-TX";
+  localparam string ChkToggleHold = "CHK-XTRIG-TOGGLE-HOLD";
+  localparam string ChkToggleBurst = "CHK-XTRIG-TOGGLE-BURST";
+  localparam string ChkToggleRx = "CHK-XTRIG-TOGGLE-RX";
+  localparam string ChkToggleFirst = "CHK-XTRIG-TOGGLE-FIRST";
+  localparam string ChkToggleAck = "CHK-XTRIG-TOGGLE-ACK";
+  localparam string ChkToggleReset = "CHK-XTRIG-TOGGLE-RESET";
 
   // One access of a pipelined CSR operation.
   typedef dtp_axi_csr_pipeline_seq::op_t pipeline_op_t;
@@ -158,6 +165,10 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   protected string demux_signals[$];
   protected string window_names[$];
   protected bit window_running;
+  // The sampling process of the running window. stop_activity_window() kills
+  // it, so a window started in the cycle another stops samples each cycle
+  // once.
+  protected process window_proc;
   // The window also tracks the derived per-port observables ctm_port_request
   // (level_vector) and ctm_port_input (input_vector).
   protected bit window_derive;
@@ -302,6 +313,16 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
             "ctm_rand_p2p_only",
             "ctm_rand_cla_to_ctp",
             "ctm_rand_ctp_to_cla": ids = route_ids;
+      "toggle":
+      ids = {
+        ChkCsr, ChkSignal, ChkToggleTx, ChkToggleHold, ChkToggleBurst, ChkToggleRx, ChkToggleAck
+      };
+      "toggle_reset": ids = {ChkCsr, ChkSignal, ChkToggleFirst, ChkToggleReset, ChkResetCount};
+      "ctm_toggle_routes": begin
+        ids = route_ids;
+        ids.push_back(ChkWire);
+        ids.push_back(ChkToggleRx);
+      end
       default:
       uvm_pkg::uvm_report_fatal("dtp_xtrig_base_test_seq", $sformatf(
                                 "scenario %s has no required-evidence set", scenario));
@@ -340,6 +361,13 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
       ChkArStall:    return 9;
       ChkWire:       return 10;
       ChkResetCount: return 11;
+      ChkToggleTx:   return 12;
+      ChkToggleHold: return 13;
+      ChkToggleBurst: return 14;
+      ChkToggleRx:   return 15;
+      ChkToggleFirst: return 16;
+      ChkToggleAck:  return 17;
+      ChkToggleReset: return 18;
       default:       return 0;
     endcase
   endfunction
@@ -1197,9 +1225,12 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     end
     window_running = 1'b1;
     fork
-      while (window_running) begin
-        record_window_sample();
-        wait_sys_cycles(1);
+      begin
+        window_proc = process::self();
+        while (window_running) begin
+          record_window_sample();
+          wait_sys_cycles(1);
+        end
       end
     join_none
   endtask
@@ -1228,6 +1259,8 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
 
   function void stop_activity_window();
     window_running = 1'b0;
+    if (window_proc != null) window_proc.kill();
+    window_proc = null;
     record_window_sample();
   endfunction
 
@@ -1258,19 +1291,19 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // pulled or its CLA request carried a trigger; -1 when it never was), and
   // never again in the window.
   function void check_receive_edge(string receive_name, int unsigned bit_idx, int asserted_at,
-                                   string label);
+                                   string label, string check_id = ChkWire);
     int received_at = window_first_rise(receive_name, bit_idx);
     int latency = (asserted_at < 0 || received_at < 0) ? -1 : received_at - asserted_at;
-    check_evidence(ChkWire, {label, ".ct_dst_latency"}, 64'(latency), 64'(DtpCtDstLatency),
+    check_evidence(check_id, {label, ".ct_dst_latency"}, 64'(latency), 64'(DtpCtDstLatency),
                    $sformatf("asserted@%0d ct_dst@%0d", asserted_at, received_at));
-    check_evidence(ChkWire, {label, ".ct_dst_pulses"}, 64'(window_rise_count(receive_name, bit_idx
+    check_evidence(check_id, {label, ".ct_dst_pulses"}, 64'(window_rise_count(receive_name, bit_idx
                    )), 64'd1, "one receive per wire assertion");
   endfunction
 
   // Every wire-OR or toggle source of the window received its own trigger:
   // the CTP sources of `ctp_sources` through the chiplet pull of their wire,
   // the internal sources of `int_sources` through their CLA request
-  // (CHK-XTRIG-WIRE).
+  // (CHK-XTRIG-WIRE, and CHK-XTRIG-TOGGLE-RX on a toggle lane).
   function void check_receive_edges(bit [31:0] ctp_sources, bit [31:0] int_sources, string label);
     int unsigned bits[$];
     port_bits(ctp_sources, bits);
@@ -1281,7 +1314,8 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     port_bits(int_sources, bits);
     foreach (bits[i])
     check_receive_edge("xtrig_int_ct_dst", bits[i], window_first_rise("xtrig_ctm_dst_trig", bits[i]),
-                       $sformatf("%s.int%0d", label, bits[i]));
+                       $sformatf("%s.int%0d", label, bits[i]),
+                       DtpXtrigIntToggleMask[bits[i]] ? ChkToggleRx : ChkWire);
   endfunction
 
   // Every member of a shared wire received the one assertion `pulled_by`

@@ -64,7 +64,7 @@ rules, signal binding, or testbench fixtures:
 |`DtpScanModel` |8-bit BSR identity-loopback stimulus and checking |Models the compact DTP TB fixture, not generic IEEE 1149.1 boundary cells |A parameterized boundary-cell model with an independent DUT consumer
 |`DtpIjtagSibModel` |Three DTP SIBs with stored-open retention under a gate, per-SIB debug-disable gates, the bench's instrument stubs (chain layout, composed scans, capture prediction, latched instrument values) |Hard-coded DTP scan topology, stub widths, and security policy |Topology/instrument-neutral IEEE 1687 transactions plus a second consumer
 |`DtpStap3dcrModel` |Composed TAP_3DCR chain state (PTAP 3DCR, per-STAP SIB and 3DCR), network-wide IR-scan composition, the chain of a DR scan under ZERO_LENGTH_BYPASS or BYPASS, capture prediction, chain updates only while the PTAP 3DCR select is set, per-STAP debug-disable update blocking, the downstream TAP segments (IR, IDCODE, BYPASS, or a latched register) of the `ocah_jtag_vip` devices attached behind the STAP host ports, and the host segment behind the extended STAP host scan interface |The chain hierarchy, the splice flops, and the downstream parking rules are DTP-specific |A parameterized IEEE 1838/STAP model with an independent DUT consumer
-|`DtpXtrigBfm` / `DtpXtrigCtmModel` |DTP CTP wire-OR/P2P pins, CTM masks, CSR layout from the generated cross-trigger register headers |Assumes DTP port counts, flattened signal names, and OCAH routing policy |Parameterized binding and port counts with an independent consumer
+|`DtpXtrigBfm` / `DtpXtrigCtmModel` / `DtpXtrigToggleModel` |DTP CTP wire-OR/P2P pins, internal toggle lanes, CTM masks, CSR layout from the generated cross-trigger register headers |Assumes DTP port counts, flattened signal names, and OCAH routing policy |Parameterized binding and port counts with an independent consumer
 |`DtpBypassSuiteCfg` / `DtpJtagBypassModel` |BYPASS opcode, pattern, capture, and one-bit-delay prediction |Encodes the DTP BYPASS scenario and evidence context |An independent JTAG consumer of the same model
 |DTP TDR maps/packers |DTP instruction/register semantics layered over `ocah_jtag_vip` |Register layout and polling policy are DUT semantics, not JTAG protocol |A domain consumer of the same DTP register contract
 |===
@@ -157,8 +157,9 @@ tb/tb_top.sv                  one framework-neutral core: interface instances, D
   dtp_scan_if                 scan domain: scan-chain controls, iJTAG and STAP host scan
                               outputs, forwarded STAP pins, downstream-TAP attach enables
   dtp_xtrig_if                cross-trigger domain: CTM req/ack pairs, CTP pad quartets,
-                              the CT_Req_out shared wires (pulls, chiplet drivers, group)
-                              and every port's receive pulse
+                              the CT_Req_out shared wires (pulls, chiplet drivers, group),
+                              every port's receive pulse, and each internal lane's
+                              ct_src, request level changes and triggers
   ocah_jtag_if x5             primary TAP and four downstream STAP TAPs
   ocah_axi_if x8              one active and one passive instance per DTP bus
 ----
@@ -205,7 +206,8 @@ internal lanes 0, 3, 6 and 9 in toggle mode, each with its own `stretch_mult`, a
 the other lanes wire-OR. The SV-UVM realization reads each lane's mode and `stretch_mult`
 from the configuration package through `dtp_types.svh`; the cocotb copy holds no lane
 table, and the cross-trigger BFM decodes the one `dtp_tb_if.cfg_int_ct_mode` publishes
-into a `DtpXtrigLaneMode` per lane.
+into a `DtpXtrigLaneMode` per lane. It decodes it on each use: a static initializer sets
+that member, and Verilator runs it at the first evaluation, after the bench is built.
 
 [cols=",",options="header",]
 |===
@@ -220,7 +222,7 @@ into a `DtpXtrigLaneMode` per lane.
 |Extended STAP host scan |Looped back (`scan_in <- scan_out`) by default; `dtp_scan_if.stap_host_seg_en` inserts a 7-bit `prim_jtag_scan_reg` host segment that captures its own update register, which the extended-STAP scenario attaches; the host scan controls mirrored onto `dtp_scan_if`
 |SMC/SEP OTP AXI-Lite |Flattened onto `u_smc_otp_slave_if` / `u_sep_otp_slave_if` (responders) and `u_smc_otp_axil_if` / `u_sep_otp_axil_if` (monitors); geometry from the bench configuration; an errored R beat carries the errored-beat word its injection armed, as on the SMC fabric port
 |DEBUG_CONTROL and IC_RESET |Boot-stall, clock-stop, and IC_RESET struct outputs flattened onto `dtp_tb_if`; `dtp_tb_if.xtrig_clk_stop_req` drives the CLA clock-stop requests, registered onto `xtrig_clk_stop_req_i` at `clk_i` falling edges; `tb_top` counts the `stop_clks_o` changes while `rst_n_i` is high, and those among them outside a `clk_i` rising edge, onto `dtp_tb_if`
-|XTRIG CSR/CTP/CTM |`u_xtrig_master_if` (initiator) and `u_xtrig_axil_if` (monitor) for the CSR port (the generated CSR blocks elaborate under Verilator); `tb_top` reads the handshakes and state of the AXI-Lite demux behind the port by hierarchical reference into the network's crossbar and drives onto `dtp_tb_if` the demux AW-lock and pending-W mirrors, the demux stall and open-request counters, and the spill-register counters, which it keeps from the beats each spill register (the crossbar's two-beat register on each CSR port channel) holds, counted from the port's and the demux's handshakes; CTM/CTP pins on `dtp_xtrig_if`. Every CT_Req_out pad sits on an open-drain wire (`ocah_open_drain_bus`, `hw/common/dv/shims/analog/`): a private wire with one bench-side chiplet driver, or the group wire the pads in `xtrig_ctp_wire_group` share; each wire rests at the pull of the board built for its port's INVERT sense, and the resolved wires and the ports' receive pulses are mirrored onto `dtp_xtrig_if`
+|XTRIG CSR/CTP/CTM |`u_xtrig_master_if` (initiator) and `u_xtrig_axil_if` (monitor) for the CSR port (the generated CSR blocks elaborate under Verilator); `tb_top` reads the handshakes and state of the AXI-Lite demux behind the port by hierarchical reference into the network's crossbar and drives onto `dtp_tb_if` the demux AW-lock and pending-W mirrors, the demux stall and open-request counters, and the spill-register counters, which it keeps from the beats each spill register (the crossbar's two-beat register on each CSR port channel) holds, counted from the port's and the demux's handshakes; CTM/CTP pins on `dtp_xtrig_if`. Every CT_Req_out pad sits on an open-drain wire (`ocah_open_drain_bus`, `hw/common/dv/shims/analog/`): a private wire with one bench-side chiplet driver, or the group wire the pads in `xtrig_ctp_wire_group` share; each wire rests at the pull of the board built for its port's INVERT sense, and the resolved wires and the ports' receive pulses are mirrored onto `dtp_xtrig_if`. For each internal lane `tb_top` also exports the `ct_src` pulse its port transmits, the level changes of `xtrig_ctm_src_req_o` and `xtrig_ctm_dst_req_i`, and the trigger each of them carries, `xtrig_ctm_src_trig` and `xtrig_ctm_dst_trig`: the request level on a wire-OR lane and its level change on a toggle lane
 |Clocks/resets |`dtp_tb_if.clk`, `sys_rst_n`, `por_rst_n`: cocotb deposits them, the UVM harness generates the clock and sequences drive the resets; `sys_rst_on_ar_arm` and `sys_rst_on_ar_cycles` arm `tb_top` to assert the system reset on the clock edge that completes a bridge's AR handshake, and `rst_n` is the system reset the DUT and the AXI responders see; the responders drive BVALID and RVALID low from its assertion. The JTAG master owns TCK/TRST sequencing
 |===
 
@@ -395,8 +397,13 @@ scenario), `dtp_xtrig_ctm_model`
 register map; held by the cross-trigger scenarios and compared against the DUT
 output vector on every route as a scenario-level check, with each predicted
 output asserting once and only after the window's first input, and the
-predicted outputs that select the same inputs starting in the same cycle). Each
-cocotb twin has the same basename under `cocotb/env/`.
+predicted outputs that select the same inputs starting in the same cycle),
+`dtp_xtrig_toggle_model` (one internal toggle lane at its `stretch_mult`: the
+`ct_src` pulses it accepts or discards in its hold, the cycles its output level
+changes, and the `ct_dst` pulses a sequence of received levels gives; held by
+the toggle-lane scenarios and judged against a per-cycle trace of the lane that
+the cross-trigger activity window records). Each cocotb twin has the same
+basename under `cocotb/env/`.
 
 ==== Sequence Library
 
