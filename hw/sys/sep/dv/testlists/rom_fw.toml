@@ -4771,3 +4771,19 @@ args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
 ]
+
+[[tests]]
+# A stalled HMAC FIFO while hashing the primary manifest must halt on the HMAC fault
+# rather than fail the slot and try the backup.
+name = "sep_rom_hmac_manifest_fault_test"
+module = "rom_fw.sep_rom_hmac_manifest_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "secure", "crypto", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+]
