@@ -30,8 +30,8 @@ if { [info procs cdc_conv_apply] eq "" } {
 # 1. AVS SDATA SERIAL SAMPLE CHAIN AS A USER-DEFINED SYNCHRONIZER
 ################################################################################
 # `avs_sdata_capture` (32-bit) and `avs_sdata_interrupt_detect` (2-bit) are
-# both shift registers clocked on `negedge avs_clk` that shift in the
-# asynchronous `avs_sdata_i` input (= `pad2core_i[51]`). The first stage of
+# both shift registers that shift in the asynchronous `avs_sdata_i` input
+# (= `pad2core_i[51]`) on the AVS falling-edge strobe. The first stage of
 # each chain IS the metastability-resolving flop, and downstream stages
 # provide additional settling time. Functionally these are user-defined
 # multi-flop synchronizers, but VC SpyGlass cannot infer this on its own
@@ -40,7 +40,7 @@ if { [info procs cdc_conv_apply] eq "" } {
 #
 # Declare both chains as data synchronizers so the tool stops reporting
 # `NO_SYNC_METHOD` on the input flop. The AVS protocol guarantees the slave
-# drives `sdata` synchronously to its received `avs_clk` edges, so the actual
+# drives `sdata` synchronously to its received AVS clock edges, so the actual
 # CDC risk is bounded to occasional metastability events that the multi-stage
 # shift register absorbs.
 
@@ -74,14 +74,14 @@ if { [info procs cdc_conv_apply] eq "" } {
 # NOTE on sync_check_type semantics:
 #   Both shift-register first stages are enabled flops — synthesis infers
 #   the enable from the `cur_state != ...` / `cur_state == ...` guard in
-#   the `always_ff` block. `cur_state` lives on `negedge avs_clk`, so the
-#   enable is a valid destination-domain qualifier. VC SpyGlass cannot
-#   prove this on its own because `cur_state` transitions depend on CSRs
-#   that cross from SMCCLK; it emits `NO_SYNC_METHOD: Enable Criteria not
-#   satisfied, no valid qualifier`. `-sync_check_type enable_with_des_domain`
-#   tells the tool "accept the native flop enable as the qualifier as long
-#   as it's in the destination domain", which is the correct semantic for
-#   this design.
+#   the `always_ff` block, qualified by the falling-edge strobe. Both are
+#   flops in the capturing domain, so the enable is a valid destination-domain
+#   qualifier. VC SpyGlass cannot prove this on its own because `cur_state`
+#   transitions depend on CSRs that cross from SMCCLK; it emits
+#   `NO_SYNC_METHOD: Enable Criteria not satisfied, no valid qualifier`.
+#   `-sync_check_type enable_with_des_domain` tells the tool "accept the
+#   native flop enable as the qualifier as long as it's in the destination
+#   domain", which is the correct semantic for this design.
 
 # avs_sdata_capture[31:0] - protocol frame shift register
 set avs_sdata_capture_q0_pin \
@@ -131,8 +131,6 @@ if { [sizeof_collection $avs_sdata_intdet_q0_pin] > 0 } {
 #   - tlDM AsyncQueue handshake syncs: independent req/ack channels of the
 #     generated debug module. Reconvergence with interrupt bits in TileLink
 #     read data with no coherency requirement.
-#   - avsbus controller status/gray syncs: independent event flags and FIFO
-#     gray pointers ORed into interrupt_o / interrupt CSR next-state logic.
 #   - i3c SCL/SDA pad syncs: the two wires of one open-drain bus, synchronized
 #     separately by the vendor xphy; the I3C protocol itself tolerates their
 #     relative skew (SDA transitions are qualified by SCL state by design).
@@ -163,14 +161,6 @@ _smc_conv_ignore ndmreset_req {u_smc_peripherals/u_smc_peripherals_cdc/u_ndmrese
 _smc_conv_ignore sep_wdt_irq {u_smc_peripherals/u_rst_ext_wdt_irq_sync/*/q_ddd/Q}
 _smc_conv_ignore gpio_pad2core {u_smc_peripherals/u_smc_padring/*/u_pad2core_sync/*/q_ddd/Q}
 _smc_conv_ignore dfd_refcnt_gray {u_smc_base/u_internal_regs/u_smc_dfd_wrap/u_ref_cnt_sync/*/q_ddd/Q}
-_smc_conv_ignore avs_unresponsive {u_smc_peripherals/u_avsbus_controller/u_slave_unresponsive_resync/*/q_ddd/Q}
-_smc_conv_ignore avs_slave_int {u_smc_peripherals/u_avsbus_controller/u_slave_interrupt_resync/*/q_ddd/Q}
-_smc_conv_ignore avs_max_retries {u_smc_peripherals/u_avsbus_controller/u_max_retries_attempted_resync/*/q_ddd/Q}
-_smc_conv_ignore avs_readback_en {u_smc_peripherals/u_avsbus_controller/u_avs_readback_en_resync/*/q_ddd/Q}
-_smc_conv_ignore avs_rb_fifo_full {u_smc_peripherals/u_avsbus_controller/u_readback_fifo_full_resync/*/q_ddd/Q}
-_smc_conv_ignore avs_cmd_gray {u_smc_peripherals/u_avsbus_controller/u_cmd_async_fifo_inst/*/*/q_ddd/Q}
-_smc_conv_ignore avs_rb_gray {u_smc_peripherals/u_avsbus_controller/u_readasync_back_fifo_inst/*/*/q_ddd/Q}
-_smc_conv_ignore avs_resync_pend {u_smc_peripherals/u_avsbus_controller/u_slave_resync_pending_resync/*/q_ddd/Q}
 _smc_conv_ignore i2c_debug {u_smc_peripherals/u_smc_peripherals_cdc/gen_sync3.u_i2c_debug_sync/*/q_ddd/Q}
 _smc_conv_ignore boot_stall {u_smc_peripherals/u_boot_stall_combined_sync/*/q_ddd/Q}
 _smc_conv_ignore reset_complete {u_smc_peripherals/u_smc_reset_unit/u_smc_subsystem_resets/u_reset_complete_sync/*/q_ddd/Q}

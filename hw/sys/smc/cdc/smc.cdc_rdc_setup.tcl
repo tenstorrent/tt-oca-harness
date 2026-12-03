@@ -38,8 +38,7 @@ puts "INFO: Loading SMC-specific CDC/RDC constraints"
 
 configure_glitch_free_cells -ignore_modules [cdc_mod {prim_ag_clk_mux}]
 
-# prim_ag_clk_mux (e.g. avsbus_controller u_refclk_apbclk_mux): inner flops can sit under
-# different clock roots until exclusive clock modeling is complete in hw/sys/smc/synth/smc_clocks.sdc.
+# prim_ag_clk_mux: inner flops can sit under different clock roots.
 # define_glitch_free_mux + configure_glitch_free_cells declare the mux glitch-safe per
 # methodology; treat residual inner-cell flop crossings as structural/library-contained
 # analysis, not pad-boundary CDC.
@@ -82,103 +81,13 @@ if { [sizeof_collection $cdc_fifo_rptr] > 0 } {
     puts "INFO: Annotated [sizeof_collection $cdc_fifo_rptr] cdc_fifo_gray async_rptr as gray"
 }
 
-### AVS gray signals (prim_sync3 output is q_o, not the input signal name)
-set gray_avs_signals [get_pins -hier *_ptr_gray_sync_to_*_clk*/q_o -quiet]
-if { [sizeof_collection $gray_avs_signals] > 0 } {
-    set_gray_signals -gray_signals $gray_avs_signals
-    cdc_conv_ignore_among $gray_avs_signals
-    puts "INFO: Configured [sizeof_collection $gray_avs_signals] AVS gray signals"
-}
-
-################################################################################
-# avsbus_async_fifo PER-INSTANCE CDC CONSTRAINTS
-################################################################################
-# avsbus_async_fifo is architecturally identical to tt_async_fifo:
-# dual-clock FIFO with gray-coded pointers synchronized via prim_sync3
-# (3-stage FF chain). NOT marked as IP block so SpyGlass can verify the
-# synchronizer chains. Storage array crossing and pointer convergence
-# need targeted constraints to suppress false violations.
-#
-# Architecture (from avsbus_async_fifo.sv):
-#   - fifo_array[DEPTH]: written by i_wr_clk, read combinatorially by i_rd_clk
-#   - wr_ptr_gray → wr_ptr_gray_sync_to_rd_clk (prim_sync3) → wr_ptr_gray_rd_clk
-#   - rd_ptr_gray → rd_ptr_gray_sync_to_wr_clk (prim_sync3) → rd_ptr_gray_wr_clk
-#   - Read pointer advances only after synced write pointer confirms data
-#     stability (>=3 sync stage latency).
-#
-# Instances in avsbus_controller:
-#   - cmd_async_fifo_inst    (clk_reg_i → avs_clk)
-#   - readasync_back_fifo_inst (avs_clk → clk_reg_i)
-
-set avs_fifo_cells [get_cells -hier -filter "ref_name =~ ${::MODPREFIX}avsbus_async_fifo*" -quiet]
-
-if { [sizeof_collection $avs_fifo_cells] > 0 } {
-    set avs_fifo_conv_signals [list]
-
-    foreach cell_hier [get_object_name $avs_fifo_cells] {
-        # Storage array: ignore cross-domain path from fifo_array Q pins.
-        #     Gray-coded pointer sync guarantees data is stable before the
-        #     read pointer reaches it.
-        set storage_pins [get_pins "$cell_hier/fifo_array*/Q" -quiet]
-        if { [sizeof_collection $storage_pins] > 0 } {
-            set_cdc_ignore_path -from $storage_pins
-        }
-
-        # Gray pointer registers: annotate source gray-coded pointer FFs.
-        set wr_gray_reg [get_pins "$cell_hier/wr_ptr_gray*/Q" -quiet]
-        set rd_gray_reg [get_pins "$cell_hier/rd_ptr_gray*/Q" -quiet]
-        if { [sizeof_collection $wr_gray_reg] > 0 } {
-            set_gray_signals -gray_signals $wr_gray_reg
-            cdc_conv_ignore_among $wr_gray_reg
-        }
-        if { [sizeof_collection $rd_gray_reg] > 0 } {
-            set_gray_signals -gray_signals $rd_gray_reg
-            cdc_conv_ignore_among $rd_gray_reg
-        }
-
-        # Synced gray pointers: annotate synchronized outputs as gray
-        #     to prevent false convergence at gray-to-binary decoder.
-        set wptr_sync_pins [get_pins "$cell_hier/u_wr_ptr_gray_sync_to_rd_clk*/q_o" -quiet]
-        set rptr_sync_pins [get_pins "$cell_hier/u_rd_ptr_gray_sync_to_wr_clk*/q_o" -quiet]
-        if { [sizeof_collection $wptr_sync_pins] > 0 } {
-            set_gray_signals -gray_signals $wptr_sync_pins
-            cdc_conv_ignore_among $wptr_sync_pins
-            foreach p [get_object_name $wptr_sync_pins] { lappend avs_fifo_conv_signals $p }
-        }
-        if { [sizeof_collection $rptr_sync_pins] > 0 } {
-            set_gray_signals -gray_signals $rptr_sync_pins
-            cdc_conv_ignore_among $rptr_sync_pins
-            foreach p [get_object_name $rptr_sync_pins] { lappend avs_fifo_conv_signals $p }
-        }
-
-        # Output data: rd_data_o bits share a single read pointer address.
-        #     Not independently asynchronous — no coherency concern.
-        set rd_data_pins [get_pins "$cell_hier/rd_data_o" -quiet]
-        if { [sizeof_collection $rd_data_pins] > 0 } {
-            cdc_conv_ignore_among $rd_data_pins
-        }
-    }
-
-    # Cross-instance convergence ignore for all synced gray pointers.
-    if { [llength $avs_fifo_conv_signals] > 0 } {
-        set_gray_signals -gray_signals $avs_fifo_conv_signals
-        cdc_conv_ignore_among $avs_fifo_conv_signals
-    }
-
-    puts "INFO: Configured [sizeof_collection $avs_fifo_cells] avsbus_async_fifo instances"
-} else {
-    puts "INFO: No avsbus_async_fifo instances found (skipping)"
-}
-
 ################################################################################
 # prim_fifo_async PER-INSTANCE CDC CONSTRAINTS
 ################################################################################
 # prim_fifo_async (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_async.sv, TT delta applied via
 # vendor/lowRISC/opentitan/patches/prim_fifo_async_ptrdiff.patch) is the OpenTitan-style
-# dual-clock FIFO with gray-coded pointer synchronization. Architecturally
-# equivalent to avsbus_async_fifo above, but uses prim_flop_2sync (already
-# UDS-listed in flows/cdc/cdc_rdc_setup.tcl) for pointer sync and exposes pointer/storage
-# nets with slightly different names.
+# dual-clock FIFO with gray-coded pointer synchronization. Its pointer syncs are
+# prim_flop_2sync, already UDS-listed in flows/cdc/cdc_rdc_setup.tcl.
 #
 # RTL signals (per instance) we constrain:
 #   - fifo_wptr_gray_q / fifo_rptr_gray_q : source-side gray pointer flops

@@ -142,7 +142,7 @@ configure_ip_block -names [cdc_mod {cdc_4phase}] -type {cdc}
 configure_ip_block -names [cdc_mod {cdc_4phase_src}] -type {cdc}
 configure_ip_block -names [cdc_mod {cdc_4phase_dst}] -type {cdc}
 
-# Handshake-based data synchronizer, used in AVS Bus
+# Handshake-based data synchronizer
 configure_ip_block -names [cdc_mod {prim_sync_data_autohs}] -type {cdc}
 
 ################################################################################
