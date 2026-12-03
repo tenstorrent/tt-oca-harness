@@ -843,7 +843,9 @@ module efuse_interface_controller #(
       .ISSUE_SENSE          (1'b0),
       .LOCK_VECTOR_BITS     (SupplementaryLockBits),
       .EXT_LOCKS            (1'b1),
+`ifdef SIMULATION
       .PRELOAD_PLUSARG      ("supplementary_shadow_reg_preload"),
+`endif
 
       .efuse_apb_resp_t     (efuse_apb_resp_t),
 
