@@ -2914,8 +2914,8 @@ class dtp_jtag2axi_robustness_test_seq extends dtp_jtag2axi_base_test_seq;
         return;
       end
     end
-    `uvm_fatal(get_type_name(), $sformatf("%s: no field leg write differs from the other bridges'",
-                                          t.name))
+    `uvm_fatal(get_type_name(), $sformatf(
+               "%s: no field leg write differs from the other bridges'", t.name))
   endfunction
 
   // Shift bridge `idx`'s field leg image into its SINGLE_OP as a NOP,
@@ -2936,8 +2936,10 @@ class dtp_jtag2axi_robustness_test_seq extends dtp_jtag2axi_base_test_seq;
     bit captured[];
     if (scan < 2 * NumTargets) begin
       dtp_j2a_target_t t = select_target(scan / 2);
-      `uvm_info(get_type_name(), $sformatf("single_fields: %s scan of %s", (scan % 2) ? string'(
-                "series_ctrl") : string'("single_op"), t.name), UVM_MEDIUM)
+      `uvm_info(get_type_name(), $sformatf(
+                                     "single_fields: %s scan of %s",
+                                     (scan % 2) ? string'("series_ctrl") : string'("single_op"),
+                                     t.name), UVM_MEDIUM)
       if (scan % 2) series_ctrl_op(t, DTP_J2A_OP_NOP, sweep_beat(t), t.default_size, 0, 1'b1);
       else single_fields_nop(scan / 2, captured);
       return;
@@ -3010,11 +3012,17 @@ class dtp_jtag2axi_robustness_test_seq extends dtp_jtag2axi_base_test_seq;
       foreach (names[n]) begin
         void'(axi_evidence.expect_equal(
             DtpJ2aSingleFieldsCheckId,
-            dtp_bits_field(cap_q, offsets[n], widths[n]),
+            dtp_bits_field(
+                cap_q, offsets[n], widths[n]
+            ),
             expected[n],
             $sformatf(
-                "series_corner.single_fields target=%s field=%s captured=0x%s", t.name, names[n],
-                dtp_bits_hex(captured))
+                "series_corner.single_fields target=%s field=%s captured=0x%s",
+                t.name,
+                names[n],
+                dtp_bits_hex(
+                    captured
+                ))
         ));
       end
     end

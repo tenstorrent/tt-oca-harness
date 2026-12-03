@@ -5,7 +5,7 @@
 // signals reach the property module through this port list only; the RTL carries no properties.
 
 bind jtag2axi dtp_jtag2axi_capture_props #(
-  .FIELDS_W (AxiSingleOpAddrBits + AxiSingleOpWstrbBits + AxiSingleOpSizeBits)
+  .FIELDS_W(AxiSingleOpAddrBits + AxiSingleOpWstrbBits + AxiSingleOpSizeBits)
 ) u_dtp_jtag2axi_capture_props (
   .tck_i              (tck_i),
   .trst_ni            (trst_ni),

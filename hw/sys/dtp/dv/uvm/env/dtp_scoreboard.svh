@@ -345,8 +345,8 @@ class dtp_scoreboard extends ocah_scoreboard;
       seen = {seen, $sformatf(" wdata=0x%0h", data_o)};
       if (data_o !== exp.wdata) diff = {diff, " wdata"};
     end
-    record_compare(DtpFeatureJtag2axiStatus, diff == "", exp.convert2string(), seen,
-                   {exp.context_s, (diff == "") ? "" : {" mismatch:", diff}});
+    record_compare(DtpFeatureJtag2axiStatus, diff == "", exp.convert2string(), seen, {
+                   exp.context_s, (diff == "") ? "" : {" mismatch:", diff}});
   endfunction
 
   // ------------------------------------------------------------------
