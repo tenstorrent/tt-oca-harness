@@ -3,9 +3,9 @@
 """SMC inbound responses for between-unit, past-extent and M-mode/Xvisor addresses. SEP=1, no Force.
 
 Spec: hw/sys/smc/regs/smc.rdl (ocah_gap_resp, ocah_past_extent_resp, ocah_aperture_size),
-hw/sys/smc/doc/memmap.adoc (Address Space Organization), doc/integrator/src/smu-smc.adoc.
-The BRESP at BASE+0x001_7000 and BASE+0x001_7FFC is logged as CHK-UNMAP-0X17000-WRITE only.
-Past-extent write BRESP of SLVERR-declared blocks is logged as CHK-UNMAP-PAST-EXTENT-WRITE only.
+hw/sys/smc/doc/memmap.adoc (Address Space Organization), doc/integrator/src/smu-smc.adoc and the
+generated component map (hw/sys/smc/regs/gen/py/smc_memory_map.py), whose rows give the read
+response, read data and write response of each past-extent cell.
 
 Before the drawn size is programmed, `ext_in` reads at the PLIC and CLINT bases run under the
 reset REGION_SIZE, which the integrator guide (doc/integrator/src/smu-smc.adoc, "Address Map and
@@ -23,7 +23,9 @@ read or written first.
 
 from __future__ import annotations
 
+import importlib.util
 import random
+from pathlib import Path
 
 import cocotb
 from cocotb.triggers import ClockCycles
@@ -35,7 +37,6 @@ from seq_lib.smu_addr_map import (
     INBOUND0_FILTER_CONFIG,
     INBOUND0_START,
     smc_addr,
-    smc_indexed_addr,
 )
 from seq_lib.smu_axi_helpers import (
     AXI_TIMEOUT_NS,
@@ -82,11 +83,33 @@ assert all(
     BASE + REGION_SIZE_RESET <= addr < BASE + COVERING_REGION_SIZE for _, addr in RESET_SIZE_UNITS
 ), "the PLIC and CLINT bases lie beyond the reset REGION_SIZE and inside the covering one"
 
-# ocah_aperture_size of smc_pwm (include/smc_memory_map.rdl) ends the last mapped aperture before the unmapped
-# range that runs up to smc_base_config.
-_GAP_START = smc_addr("SMC_TOP_SMC_PWM_BASE_ADDR") + 0x1000
+_SMC_MEMORY_MAP_PY = (
+    Path(__file__).resolve().parents[6] / "hw" / "sys" / "smc" / "regs" / "gen" / "py"
+) / "smc_memory_map.py"
+
+
+def _component_rows() -> dict[str, dict]:
+    """Rows of the generated SMC component map, keyed by `smc_top` instance name."""
+    spec = importlib.util.spec_from_file_location("smc_memory_map", _SMC_MEMORY_MAP_PY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rows = module.VIEWS["smc-components"]["rows"]
+    return {row["key"].rsplit(":", 1)[-1]: row for row in rows}
+
+
+_ROWS = _component_rows()
+_RESP_CODES = {"OKAY": RESP_OKAY, "SLVERR": RESP_SLVERR, "DECERR": RESP_DECERR}
+
+# The unmapped range between unit apertures that ends at smc_base_config: it starts past the
+# last aperture the generated component map places below that unit.
 _GAP_END = smc_addr("SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR")
-EXCEPTION_ADDRS = (BASE + 0x001_7000, BASE + 0x001_7FFC)
+_GAP_START = max(row["end"] for row in _ROWS.values() if row["end"] < _GAP_END) + 1
+assert _GAP_START % 4 == 0 and _GAP_END - _GAP_START >= 0x1000, (
+    f"no between-unit page below smc_base_config: 0x{_GAP_START:08x}..0x{_GAP_END:08x}"
+)
+assert not any(row["base"] < _GAP_END and row["end"] >= _GAP_START for row in _ROWS.values()), (
+    "a unit aperture overlaps the between-unit range"
+)
 # fabric.adoc "Fabric Topology": the 8 MiB M-mode window at 0x0100_0000 and the 8 MiB Xvisor
 # window at 0x0180_0000 of the aperture.
 MMODE_ADDR = BASE + 0x100_0000
@@ -95,71 +118,52 @@ REMAP_WINDOW_BYTES = 0x80_0000
 DIRECTIONS = ("read_first", "write_first")
 
 
-def _extent_end(base_sym: str, size_sym: str) -> int:
-    return smc_addr(base_sym) + smc_addr(size_sym)
+def _triple(resp: dict | None, what: str) -> tuple[int, int, int]:
+    if resp is None:
+        raise RuntimeError(f"{what}: the generated component map declares no response")
+    return _RESP_CODES[resp["rresp"]], resp["rdata"], _RESP_CODES[resp["bresp"]]
 
 
-# (cell, first word past the last register, bresp per ocah_past_extent_resp in smc.rdl)
+def _past_unit(unit: str) -> tuple[str, int, tuple[int, int, int]]:
+    """The first word past the decoded extent of a unit that is alone in its aperture."""
+    row = _ROWS[unit]
+    addr = row["base"] + row["occupied_size"]
+    if addr % 4 or addr > row["end"]:
+        raise RuntimeError(f"{unit}: no word past its decoded extent inside its aperture")
+    return unit, addr, _triple(row["past_response"], f"{unit} past extent")
+
+
+def _past_sub_block(
+    name: str, unit: str, base_sym: str, size_sym: str
+) -> tuple[str, int, tuple[int, int, int]]:
+    """The first word past the registers of one sub-block of the wrapper unit ``unit``."""
+    row = _ROWS[unit]
+    addr = smc_addr(base_sym) + smc_addr(size_sym)
+    if not row["base"] <= addr <= row["end"]:
+        raise RuntimeError(f"{name}: 0x{addr:08x} outside the {unit} aperture")
+    holes = dict(row["hole_responses"])
+    return name, addr, _triple(holes.get("past sub-block registers"), f"{unit} sub-block")
+
+
+# (cell, address, (rresp, rdata, bresp) the generated component map declares there)
 PAST_EXTENT_CELLS = (
-    (
-        "smc_reset_unit",
-        _extent_end("SMC_TOP_SMC_RESET_UNIT_BASE_ADDR", "SMC_TOP_SMC_RESET_UNIT_SIZE"),
-        RESP_SLVERR,
+    _past_unit("smc_reset_unit"),
+    _past_unit("smc_misc_wrap"),
+    _past_unit("gpio_intf_wrap"),
+    _past_unit("smc_base_config"),
+    _past_unit("smc_alias_remap_wrap"),
+    _past_unit("dfx_ctrl"),
+    _past_sub_block(
+        "smc_mailbox", "smc_mailbox", "SMC_TOP_SMC_MAILBOX_BASE_ADDR", "SMC_TOP_SMC_MAILBOX_SIZE"
     ),
-    (
-        "smc_misc_wrap",
-        _extent_end("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR", "SMC_TOP_SMC_MISC_WRAP_SIZE"),
-        RESP_SLVERR,
-    ),
-    (
-        "gpio_intf_wrap",
-        smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR", 0)
-        + smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_TOTAL_SIZE"),
-        RESP_SLVERR,
-    ),
-    (
-        "smc_base_config",
-        _extent_end("SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR", "SMC_TOP_SMC_BASE_CONFIG_SIZE"),
-        RESP_SLVERR,
-    ),
-    (
-        "smc_alias_remap_wrap",
-        smc_indexed_addr("SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_BASE_ADDR", 0)
-        + smc_addr("SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_TOTAL_SIZE"),
-        RESP_SLVERR,
-    ),
-    (
-        "dfx_ctrl",
-        _extent_end("SMC_TOP_DFX_CTRL_BASE_ADDR", "SMC_TOP_DFX_CTRL_SIZE"),
-        RESP_DECERR,
-    ),
-    (
-        "smc_mailbox",
-        _extent_end("SMC_TOP_SMC_MAILBOX_BASE_ADDR", "SMC_TOP_SMC_MAILBOX_SIZE"),
-        RESP_DECERR,
-    ),
-    (
-        "dma_ctrl",
-        _extent_end("SMC_TOP_DMA_CTRL_BASE_ADDR", "SMC_TOP_DMA_CTRL_SIZE"),
-        RESP_DECERR,
-    ),
-    (
-        "zeroer_ctrl",
-        _extent_end("SMC_TOP_ZEROER_CTRL_BASE_ADDR", "SMC_TOP_ZEROER_CTRL_SIZE"),
-        RESP_DECERR,
-    ),
-    (
-        "smc_cpu_ctrl",
-        _extent_end("SMC_TOP_SMC_CPU_CTRL_BASE_ADDR", "SMC_TOP_SMC_CPU_CTRL_SIZE"),
-        RESP_DECERR,
-    ),
-    (
+    _past_unit("dma_ctrl"),
+    _past_unit("zeroer_ctrl"),
+    _past_unit("smc_cpu_ctrl"),
+    _past_sub_block(
         "wdt",
-        _extent_end(
-            "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR",
-            "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE",
-        ),
-        RESP_DECERR,
+        "smc_cluster_wdt_wrap",
+        "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR",
+        "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE",
     ),
 )
 
@@ -200,7 +204,6 @@ class smu_smc_unmapped_response_test_seq:
         self.mmode_addr = self._word_in(MMODE_ADDR, MMODE_ADDR + REMAP_WINDOW_BYTES)
         self.xvisor_addr = self._word_in(XVISOR_ADDR, XVISOR_ADDR + REMAP_WINDOW_BYTES)
         names = ["gap0", "gap1", "gap2"]
-        names += [f"gap-0x{addr - BASE:x}" for addr in EXCEPTION_ADDRS]
         names += [name for name, _, _ in PAST_EXTENT_CELLS]
         names += ["mmode", "xvisor"]
         self.direction = {name: self.rng.choice(DIRECTIONS) for name in names}
@@ -462,13 +465,6 @@ class smu_smc_unmapped_response_test_seq:
             gap_exp[f"{name}.read"] = (RESP_DECERR, GAP_RDATA)
             gap_obs[f"{name}.write"] = bresp
             gap_exp[f"{name}.write"] = RESP_DECERR
-        for addr in EXCEPTION_ADDRS:
-            name = f"gap-0x{addr - BASE:x}"
-            gap_names.append(name)
-            resp, data, bresp = await self._probe_cell(name, addr)
-            gap_obs[f"{name}.read"] = (resp, data)
-            gap_exp[f"{name}.read"] = (RESP_DECERR, GAP_RDATA)
-            self._log(f"CHK-UNMAP-0X17000-WRITE: addr=0x{addr:08x} bresp={resp_name(bresp)}")
         sb.expect_eq(
             "CHK-UNMAP-BETWEEN gap reads DECERR/0xBADCAB1E, gap writes DECERR "
             f"pinned first word 0x{self.gap_addrs[0]:08x} "
@@ -482,20 +478,18 @@ class smu_smc_unmapped_response_test_seq:
         self._mark("S3", "past-extent reads and writes")
         past_obs = {}
         past_exp = {}
-        for name, addr, want_bresp in PAST_EXTENT_CELLS:
+        for name, addr, (want_rresp, want_rdata, want_bresp) in PAST_EXTENT_CELLS:
             resp, data, bresp = await self._probe_cell(name, addr)
             past_obs[f"{name}.read"] = (resp, data)
-            past_exp[f"{name}.read"] = (RESP_DECERR, GAP_RDATA)
-            if want_bresp == RESP_SLVERR:
-                self._log(
-                    f"CHK-UNMAP-PAST-EXTENT-WRITE: block={name} addr=0x{addr:08x} "
-                    f"bresp={resp_name(bresp)}"
-                )
-                continue
+            past_exp[f"{name}.read"] = (want_rresp, want_rdata)
             past_obs[f"{name}.write"] = bresp
             past_exp[f"{name}.write"] = want_bresp
+            self._log(
+                f"CELL past-extent {name} addr=0x{addr:08x} declared "
+                f"{resp_name(want_rresp)}/0x{want_rdata:08x}/{resp_name(want_bresp)}"
+            )
         sb.expect_eq(
-            "CHK-UNMAP-PAST-EXTENT reads DECERR/0xBADCAB1E, DECERR-declared writes DECERR "
+            "CHK-UNMAP-PAST-EXTENT reads and writes answer the generated map's response "
             f"{self._drawn(*(name for name, _, _ in PAST_EXTENT_CELLS))}",
             past_obs,
             past_exp,

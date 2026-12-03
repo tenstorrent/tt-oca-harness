@@ -102,13 +102,15 @@ module smc_map_fcov (
   localparam logic [31:0] RomHi = RomLo + 32'(SMC_TOP_SPM_ROM_MEMORY_SIZE) - 32'd1;
   localparam logic [31:0] SpmLo = 32'(SMC_TOP_SPM_MEMORY_BASE_ADDR - LocalBase);
   localparam logic [31:0] SpmHi = SpmLo + 32'(SMC_TOP_SPM_MEMORY_SIZE) - 32'd1;
+  // A register block's window is the 4 KiB page, or run of pages, it owns
+  // (memory_map.adoc, Decode Response Codes).
+  localparam logic [31:0] PageSize = 32'h1000;
   localparam logic [31:0] DmaLo = 32'(SMC_TOP_DMA_CTRL_BASE_ADDR - LocalBase);
-  localparam logic [31:0] DmaHi = DmaLo + 32'h200 - 32'd1;
+  localparam logic [31:0] DmaHi = DmaLo + PageSize - 32'd1;
   localparam logic [31:0] ZeroerLo = 32'(SMC_TOP_ZEROER_CTRL_BASE_ADDR - LocalBase);
-  localparam logic [31:0] ZeroerHi = ZeroerLo + 32'h100 - 32'd1;
-  // Last aligned 64-bit word of a unit's decoded extent: past it the fabric
-  // refuses the access even inside the unit's aperture (memmap.adoc, Address
-  // Space Organization).
+  localparam logic [31:0] ZeroerHi = ZeroerLo + PageSize - 32'd1;
+  // Last aligned 64-bit word of a unit's decoded extent: past it the block that
+  // owns the page refuses the access (memmap.adoc, Address Space Organization).
   localparam logic [31:0] DmaTop = ((DmaLo + 32'(SMC_TOP_DMA_CTRL_SIZE)) & ~32'd7) - 32'd8;
   localparam logic [31:0] ZeroerTop = ((ZeroerLo + 32'(SMC_TOP_ZEROER_CTRL_SIZE)) & ~32'd7) - 32'd8;
   localparam logic [31:0] PlicLo = 32'(SMC_TOP_SMC_CLUSTER_PLIC_BASE_ADDR - LocalBase);
@@ -272,7 +274,8 @@ module smc_map_fcov (
   `OCAH_FCOV_COVER(c_spm_write_then_read, spm_write_then_read_e, clk_smc_i, in_reset)
 
   // ------------------------------------------------------------------
-  // DMA (512 B) and zeroer (256 B) apertures, adjacent.
+  // DMA and zeroer apertures, one 4 KiB page each. The word above the DMA
+  // page is the first word of the CPU control page.
   // ------------------------------------------------------------------
   wire dma_win_ok = (rd_okay && in_win(rd_addr_q, DmaLo, DmaHi))
       || (wr_okay && in_win(wr_addr_q, DmaLo, DmaHi));
@@ -341,15 +344,15 @@ module smc_map_fcov (
   wire avsbus_e = `SMC_MAP_OK(AvsLo, AvsLo + 32'h0FFF);
   wire i2c_e = `SMC_MAP_OK(I2cLo, I2cLo + 32'h0FFF);
   wire uart_e = `SMC_MAP_OK(UartLo, UartLo + 32'h0FFF);
-  wire efuse_map_e = `SMC_MAP_OK(EfuseMapLo, EfuseMapLo + 32'h0FFF);
-  wire efuse_if_e = `SMC_MAP_OK(EfuseIfLo, EfuseIfLo + 32'h0FFF);
+  wire efuse_map_e = `SMC_MAP_OK(EfuseMapLo, EfuseMapLo + 32'h07FF);
+  wire efuse_if_e = `SMC_MAP_OK(EfuseIfLo, EfuseIfLo + 32'h07FF);
   wire telemetry_e = `SMC_MAP_OK(TelemetryLo, TelemetryLo + 32'h0FFF);
   wire octs_e = `SMC_MAP_OK(OctsLo, OctsLo + 32'h0FFF);
   wire dtp_ctrl_e = `SMC_MAP_OK(DtpCtrlLo, DtpCtrlLo + 32'h07FF);
   wire pwm_e = `SMC_MAP_OK(PwmLo, PwmLo + 32'h0FFF);
-  wire dfx_status_e = `SMC_MAP_OK(DfxLo, DfxLo + 32'h07FF);
-  wire reset_unit_e = `SMC_MAP_OK(ResetUnitLo, ResetUnitLo + 32'h07FF);
-  wire misc_wrap_e = `SMC_MAP_OK(MiscWrapLo, MiscWrapLo + 32'h07FF);
+  wire dfx_status_e = `SMC_MAP_OK(DfxLo, DfxLo + PageSize - 32'd1);
+  wire reset_unit_e = `SMC_MAP_OK(ResetUnitLo, ResetUnitLo + PageSize - 32'd1);
+  wire misc_wrap_e = `SMC_MAP_OK(MiscWrapLo, MiscWrapLo + PageSize - 32'd1);
   wire cla_e = `SMC_MAP_OK(ClaLo, ClaHi);
   `OCAH_FCOV_COVER(c_gpio_interface_decode, gpio_intf_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_i3c_decode, i3c_e, clk_smc_i, in_reset)
@@ -525,8 +528,8 @@ module smc_map_fcov (
   // Miscellaneous wrapper: scratch at +0x0, chip config at +0x100, NDM
   // reset at +0x200, LC_STATE at +0x10C.
   // ------------------------------------------------------------------
-  wire scratch_rd_ok = rd_okay && in_win(rd_addr_q, 32'h0000_2800, 32'h0000_281F);
-  wire scratch_wr_ok = wr_okay && in_win(wr_addr_q, 32'h0000_2800, 32'h0000_281F);
+  wire scratch_rd_ok = rd_okay && in_win(rd_addr_q, MiscWrapLo, MiscWrapLo + 32'h1F);
+  wire scratch_wr_ok = wr_okay && in_win(wr_addr_q, MiscWrapLo, MiscWrapLo + 32'h1F);
   logic scratch_written_seen_q;
   always_ff @(posedge clk_smc_i) begin
     if (in_reset) scratch_written_seen_q <= 1'b0;
@@ -539,17 +542,21 @@ module smc_map_fcov (
   `OCAH_FCOV_COVER(c_scratch_all_zeros, scratch_all_zeros_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_scratch_all_ones, scratch_all_ones_e, clk_smc_i, in_reset)
 
-  wire chip_config_read_e = rd_okay && in_win(rd_addr_q, 32'h0000_2900, 32'h0000_290F);
-  wire chip_config_write_e = wr_done && in_win(wr_addr_q, 32'h0000_2900, 32'h0000_290F);
-  wire misc_wrap_base_e = (rd_okay && in_win(rd_addr_q, 32'h0000_2800, 32'h0000_2807))
-      || (wr_okay && in_win(wr_addr_q, 32'h0000_2800, 32'h0000_2807));
+  wire chip_config_read_e = rd_okay
+      && in_win(rd_addr_q, MiscWrapLo + 32'h100, MiscWrapLo + 32'h10F);
+  wire chip_config_write_e = wr_done
+      && in_win(wr_addr_q, MiscWrapLo + 32'h100, MiscWrapLo + 32'h10F);
+  wire misc_wrap_base_e = (rd_okay && in_win(rd_addr_q, MiscWrapLo, MiscWrapLo + 32'h7))
+      || (wr_okay && in_win(wr_addr_q, MiscWrapLo, MiscWrapLo + 32'h7));
   // The top that decodes is the last register of the decoded extent; the rest
-  // of the 2 KiB aperture is refused by the fabric (memmap.adoc, Address Space
-  // Organization).
+  // of the 4 KiB page is refused by the wrapper's address demux (memmap.adoc,
+  // Address Space Organization).
   wire misc_wrap_top_e = `SMC_MAP_OK(MiscWrapLast, MiscWrapLast + 32'd3);
-  wire ndm_reset_block_e = (rd_okay && in_win(rd_addr_q, 32'h0000_2A00, 32'h0000_2A0B))
-      || (wr_okay && in_win(wr_addr_q, 32'h0000_2A00, 32'h0000_2A0B));
-  wire lc_state_readback_e = rd_okay && in_win(rd_addr_q, 32'h0000_290C, 32'h0000_290F)
+  wire ndm_reset_block_e =
+      (rd_okay && in_win(rd_addr_q, MiscWrapLo + 32'h200, MiscWrapLo + 32'h20B))
+      || (wr_okay && in_win(wr_addr_q, MiscWrapLo + 32'h200, MiscWrapLo + 32'h20B));
+  wire lc_state_readback_e = rd_okay
+      && in_win(rd_addr_q, MiscWrapLo + 32'h10C, MiscWrapLo + 32'h10F)
       && (rd_lane[7:0] === lc_state_i);
   `OCAH_FCOV_COVER(c_chip_config_read, chip_config_read_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_chip_config_write, chip_config_write_e, clk_smc_i, in_reset)
@@ -787,10 +794,13 @@ module smc_map_fcov (
   // Address-space layout regions inside the 16 MiB reset aperture, from the
   // functional-organization table of the generated memory map. Its "System
   // and Peripheral Control" row is split into the four component groups the
-  // component table lists under it: reset and misc control, the GPIO
-  // interfaces, the serial controllers, and the eFuse / telemetry / timer /
-  // DTP / DFT blocks. The PLIC and core-local rows lie above the reset
-  // aperture and have their own points below.
+  // component table lists under it in address order: the reset unit, the
+  // GPIO interfaces, the serial controllers, and the eFuse / telemetry /
+  // timer / DTP / PWM / misc blocks. Its "Base Configuration", "Memory
+  // Zeroer" and "Fabric Control" rows are one contiguous run of pages and
+  // form the fabric-control region; the data-processing region is the DMA
+  // page. The PLIC and core-local rows lie above the reset aperture and have
+  // their own points below.
   // ------------------------------------------------------------------
   localparam int unsigned NumRegions = 13;
   localparam logic [31:0] RegionLo[NumRegions] = '{
@@ -798,8 +808,8 @@ module smc_map_fcov (
       ResetUnitLo,
       GpioIntfLo,
       AvsLo,
-      EfuseMapLo,
-      32'h0001_0000,
+      32'(SMC_TOP_SMC_EFUSE_WRAP_BASE_ADDR - LocalBase),
+      32'(SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR - LocalBase),
       32'(SMC_TOP_SMC_MAILBOX_BASE_ADDR - LocalBase),
       DmaLo,
       32'(SMC_TOP_SMC_CPU_CTRL_BASE_ADDR - LocalBase),
@@ -810,13 +820,13 @@ module smc_map_fcov (
   };
   localparam logic [31:0] RegionHi[NumRegions] = '{
       32'h0000_0FFF,
-      MiscWrapLo + 32'h07FF,
-      GpioIntfLo + 32'h0FFF,
-      UartLo + 32'h0FFF,
-      DfxLo + 32'h07FF,
-      32'h0001_6FFF,
-      32'h0003_7FFF,
-      ZeroerHi,
+      ResetUnitLo + PageSize - 32'd1,
+      GpioIntfLo + PageSize - 32'd1,
+      UartLo + PageSize - 32'd1,
+      MiscWrapLo + PageSize - 32'd1,
+      DfxLo + PageSize - 32'd1,
+      DmaLo - 32'd1,
+      DmaHi,
       I3cHi,
       SpmHi,
       ClaHi,

@@ -44,7 +44,7 @@ scoreboard also checks the banner + ICCM execution. Every ERROR_CODE compare gra
 named fields. CHK-RESET grades the named fields of each register.
 
 CHK-RAS-DMA_HOST_INTG_ERR grades ``sep_ras_o.dma_host_intg_err`` on the bench tap
-``sep_ras_probe_o`` against ``hw/sys/sep/doc/dma.adoc:67-69`` ("The register and host bridges
+``sep_ras_probe_o`` against ``hw/sys/sep/doc/dma.adoc:71-73`` ("The register and host bridges
 latch faults on ``dma_reg_bus_err_o`` and ``dma_host_intg_err_o``, cleared through
 ``DMA_BUS_ERR_CLEAR``") as four checks, each on its own line:
 CHK-RAS-DMA_HOST_INTG_ERR-IDLE (0 on every clock from the CPU release to
@@ -105,7 +105,7 @@ from env.sep_fcov_gate import (
     open_graded_window,
     set_dma_basic_pass,
 )
-from env.sep_ras_map import PERIPH_BUS_ERR_BLOCKS, RasChkLines, check_tap_width, ras_bit
+from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
@@ -141,10 +141,12 @@ _CLASS_CHECKS = (
 _RAS = "RAS-DMA_HOST_INTG_ERR"
 _RAS_HALVES = ("IDLE", "RISE", "SHAPE", "CLEAR")
 # sep_cpu_ctrl_err_pulse_probe_o (tb/sep_tb_signal_list.svh): the low half holds the set
-# term of each bridge-fault latch in periph_bus_err_e order, then DMA reg_path_err and
-# host_path_err; the high half holds the clear pulse of the same latches.
-_PULSE_HOST_SET = len(PERIPH_BUS_ERR_BLOCKS) + 1
-_PULSE_HOST_CLR = _PULSE_HOST_SET + len(PERIPH_BUS_ERR_BLOCKS) + 2
+# term of each bridge-fault latch the probe taps, then DMA reg_path_err and host_path_err;
+# the high half holds the clear pulse of the same latches. The probe has its own latch
+# list, so host_path_err is the top bit of each half, not an offset from the block count.
+_PULSE_HALF = 9
+_PULSE_HOST_SET = _PULSE_HALF - 1
+_PULSE_HOST_CLR = 2 * _PULSE_HALF - 1
 
 
 @dataclass(frozen=True)
@@ -300,7 +302,7 @@ class sep_dma_basic_test(sep_base_test):
         drop_ps = get_sim_time("ps")
         self.logger.info("STEP host-intg: dma_host_intg_inject_i=0")
 
-        # The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:67-69):
+        # The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:71-73):
         # bit 41 holds 1 after the pin falls, through the firmware STATUS read that
         # precedes the CLEAR write (CHK-HOSTINTG-HELD).
         held_clocks = 0

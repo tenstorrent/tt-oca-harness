@@ -46,6 +46,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 # sep_reg_meta puts regs/gen/py on sys.path, so it comes before sep_reg.
@@ -55,6 +56,7 @@ from sep_reg_meta import (
     SEP_LIFECYCLE_CTRL,
     RegBlock,
     block_size,
+    register_fields,
     sym,
     word_reset,
 )
@@ -117,8 +119,8 @@ SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if n.startswith("SP
 DIGEST_FIELDS = ("RMA_SIP_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST")
 SECRET_FIELDS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
 VERSION_FIELDS = ("BL1_VERSION", "BL2_VERSION")
-# Shadow registers with writable bits (access RW in
-# hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc).
+# The six alias-target shadow registers: the alias targets of
+# plan_window_decode_reset and the shadow-write candidates of plan_jtag_access.
 SHADOW_RW_FIELDS = (
     "LOCKS",
     "LOCKS_SPARE",
@@ -127,6 +129,49 @@ SHADOW_RW_FIELDS = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
 )
+
+
+@lru_cache(maxsize=1)
+def _shadow_write_masks() -> dict[int, tuple[int, int]]:
+    """Byte offset of each shadow word -> (writable bits, write-1-to-set bits).
+
+    From the RDL (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``, through
+    the generated IP-XACT): a field with ``sw = rw`` takes software writes, and one
+    with ``onwrite = woset`` also ORs the written ones into the word. The masks hold
+    while the field's locks are clear and secure test mode is off.
+    """
+    out: dict[int, tuple[int, int]] = {}
+    for f in SepEfuseImage.fields:
+        _width, metas = register_fields(int(SHADOW_BASE) + f.offset)
+        for w in range(f.n_words):
+            wr = set_only = 0
+            for m in metas:
+                if "write" not in m.access:
+                    continue
+                if m.write_modifier not in (None, "oneToSet"):
+                    raise ValueError(f"{f.name}.{m.name}: write rule {m.write_modifier}")
+                bits = (m.mask >> (WORD_BITS * w)) & WORD_MASK
+                wr |= bits
+                if m.one_to_set:
+                    set_only |= bits
+            out[f.offset + 4 * w] = (wr, set_only)
+    return out
+
+
+def shadow_sw_writable_offsets() -> frozenset[int]:
+    """Byte offsets of the shadow words with an RDL software-writable bit."""
+    return frozenset(off for off, (wr, _s) in _shadow_write_masks().items() if wr)
+
+
+def shadow_sw_written(off: int, old: int, data: int) -> int:
+    """RDL value of the shadow word at ``off`` after a software write of ``data``.
+
+    Write-1-to-set bits take ``old | data``, the other writable bits take ``data``,
+    and bits outside every writable field keep ``old``.
+    """
+    wr, set_only = _shadow_write_masks()[off]
+    plain = wr & ~set_only
+    return (old & ~wr) | (data & plain) | ((old | data) & set_only)
 
 
 def field_word(name: str) -> int:
@@ -173,13 +218,16 @@ def _rdl_lsb(reg: str, fld: str) -> int:
 # Used bits of the narrow 32-bit fields. RDL field masks where the RDL field is the
 # used range; the contract range (hw/sys/sep/dv/docs/SEP_VPLAN.adoc entry of
 # sep_efuse_field_layout_rand_test, used masks) at the RDL position otherwise.
+# ROM_CTL has no used bit (otp_fuse_controller.adoc: "32 (0 used)"); its one reserved
+# rw field is the storage that the staging, program and lock draws use, and no test
+# grades a function of it.
 _ALGS_NIBBLES = ("chiplet_algs", "sip_algs", "sys_algs")
 NARROW_USED: dict[str, int] = {
     "SBOOT_DIS": _rdl_mask("SBOOT_DIS", "disable_secure_boot"),
     "TRANSIENT_RMA_EN": _rdl_mask("TRANSIENT_RMA_EN", "transient_rma_en"),
     "CHIPLET_PUBK_REVOKE": _rdl_mask("CHIPLET_PUBK_REVOKE", "select") & 0x03FF_FFFF,
     "STATUS_RPT": _rdl_mask("STATUS_RPT", "rpt"),
-    "ROM_CTL": _rdl_mask("ROM_CTL", "rom_endianness_ctrl", "rom_swap_ctrl"),
+    "ROM_CTL": _rdl_mask("ROM_CTL", "reserved"),
     "SYSCLK_FREQ_MHZ": _rdl_mask("SYSCLK_FREQ_MHZ", "sysclk_freq_mhz"),
     "REQUIRED_SIGNERS": _rdl_mask("REQUIRED_SIGNERS", "required_signers"),
     "REQUIRED_ALGS": sum(0x3 << _rdl_lsb("REQUIRED_ALGS", n) for n in _ALGS_NIBBLES),
@@ -819,7 +867,8 @@ def build_image(
     lock_bits: int = 0,
     pins: dict[str, int] | None = None,
 ) -> SepEfuseImage:
-    """A full 256-word image: every field set, reserved and unused bits 0.
+    """A full 256-word image: every field set, reserved and unused bits 0 (the reserved
+    field of ``ROM_CTL`` is its staged storage, see ``NARROW_USED``).
 
     ``lc_raw`` may be any 4-bit code: the word holds ``{~raw, raw}``. ``vectors``
     maps a 256-bit field to an index of ``FIELD_VECTORS`` (default: its own);
@@ -1110,8 +1159,9 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
     for ch in CHANNELS:
         d.word_order(ch)
     # Past the interface-control extent, after its pinned first word: word offsets
-    # up to 0xFC.
-    cands = list(range(IFCTL_EXTENT + 4, 0x100, 4))
+    # to the end of the interface-control window.
+    ifctl = sep_map_row(EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS"))
+    cands = list(range(IFCTL_EXTENT + 4, ifctl.end + 1 - ifctl.base, 4))
     offsets = d.sample("past_extent_offsets", cands, 7)
     rw_offs = {field_offset(n) + 4 * w for n in SHADOW_RW_FIELDS for w in range(field_n_words(n))}
     # Zone 1: the words of the eFuse wrapper page past each sub-block's register
@@ -1133,6 +1183,7 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
         ],
         "rsvd_pinned": list(pinned),
         "rsvd_addrs": rsvd,
+        "rsvd_alias_addrs": [a1, a2],
         "ctl_word_addr": shadow_addr("SYS_DIS", w),
         "rw_shadow_offsets": sorted(rw_offs),
     }
@@ -1147,7 +1198,6 @@ FIELD_LAYOUT_GRADED = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
     "SYSCLK_FREQ_MHZ",
-    "ROM_CTL",
     "CHIPLET_PUBK_REVOKE",
 )
 _FIELD_LAYOUT_N_CLASSES = {
@@ -1156,7 +1206,6 @@ _FIELD_LAYOUT_N_CLASSES = {
     "REQUIRED_SIGNERS": 4,
     "REQUIRED_ALGS": 64,
     "SYSCLK_FREQ_MHZ": 3,
-    "ROM_CTL": 16,
     "CHIPLET_PUBK_REVOKE": 4,
 }
 # A word of TRANSIENT_RMA_EN is redrawn through SBOOT_DIS, which sets it.
@@ -1178,10 +1227,10 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
 
     Order: narrow fields, each class then value (``SBOOT_DIS``, with
     ``TRANSIENT_RMA_EN`` = 1 - ``SBOOT_DIS``; ``STATUS_RPT``; ``REQUIRED_SIGNERS``;
-    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``ROM_CTL`` endianness
-    and swap; ``CHIPLET_PUBK_REVOKE``); the vector of each 256-bit field (no two
-    alike); the ``LOCKS`` set; the ``LOCKS_SPARE`` set; the pair; the adjacent-equal
-    redraws (procedure step 3); ``jtag_id_i[31:1]`` (procedure step 4).
+    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``CHIPLET_PUBK_REVOKE``);
+    the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
+    ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
+    ``jtag_id_i[31:1]`` (procedure step 4).
 
     Adjacent-equal redraw: while two adjacent staged words are equal, one word of the
     first equal pair is redrawn and every pair is checked again. A 256-bit field takes
@@ -1204,10 +1253,6 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
         return idx, int(v)
 
     four = ((0,), (1,), (2,), (3,))
-    named_swaps = (0b00000, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111)
-    swap_classes = tuple((v,) for v in named_swaps) + (
-        tuple(v for v in range(32) if v not in named_swaps),
-    )
     revoke_classes = (
         (0,),
         tuple(1 << i for i in range(26)),
@@ -1242,13 +1287,6 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             c, v = cls_value(f"{pfx}SYSCLK_FREQ_MHZ", ((1,), (2047,), tuple(range(2, 2047))))
             narrow[name] = v
             classes[name] = c
-        elif name == "ROM_CTL":
-            ce, e = cls_value(f"{pfx}ROM_CTL.endianness", ((0,), (1,)))
-            cs, sw = cls_value(f"{pfx}ROM_CTL.swap", swap_classes)
-            narrow[name] = e << _rdl_lsb("ROM_CTL", "rom_endianness_ctrl") | sw << _rdl_lsb(
-                "ROM_CTL", "rom_swap_ctrl"
-            )
-            classes[name] = (ce, cs)
         elif name == "CHIPLET_PUBK_REVOKE":
             c, v = cls_value(f"{pfx}CHIPLET_PUBK_REVOKE", revoke_classes)
             narrow[name] = v

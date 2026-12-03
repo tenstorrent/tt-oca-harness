@@ -8,11 +8,12 @@ inventory; the seed draws the offset inside each cell, the row order, the SI
 AxID (non-zero) and the burst start and AxLEN. The open-value legs draw from
 their own stream (the seed XOR a leg salt), so the cell walk keeps its draws.
 
-The expected cells come from ``hw/sys/sep/regs/gen/adoc/memory_map.adoc`` (Hole
-in Extent and Past Extent columns, through ``env.sep_decode_resp``), the
-``ocah_*`` annotations of ``hw/sys/sep/regs/include/sep_memory_map.rdl`` and the register
-allocation of the generated IP-XACT (``seq_lib.sep_row_response_seq``). The
-table states each cell for a 32-bit access at the inbound AXI port, so every
+The expected cells come from the ``ocah_*`` annotations of
+``hw/sys/sep/regs/include/sep_memory_map.rdl`` (hole and past-extent responses,
+through ``env.sep_decode_resp``) and the register allocation of the generated
+IP-XACT (``seq_lib.sep_row_response_seq``). The map states each cell for a
+32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:68-71``),
+so every
 graded single beat uses AxSIZE 2 in both halves of the 64-bit data bus; an
 AxSIZE 3 access is logged (``INFO-ROW-SIZE3``) and not graded, except the
 straddle cell below. The reset-control rows state what the
@@ -75,12 +76,13 @@ of an unmapped pool offset answers SLVERR with zero data on the addressed lane
 CHK-ROW-SPI-BURST: an SI INCR burst of 32-bit beats that starts one or two beats
 below the end of the 56-byte SPI host extent and crosses it in one 4 KB page.
 The in-extent beats answer OKAY with the register values (staged values, or the
-RDL reset of ``ERROR_STATUS``); every beat past the extent answers an error and
-carries none of the staged non-zero register values. A write burst lands its
-in-extent beats, answers a B response other than OKAY, and changes no other
-stable SPI host register (``hw/sys/sep/doc/peripheral_subsystem.adoc``: the
-error responder of ``sep_io`` answers only the beats past the extent). The
-exact past-beat code and data are logged as ``INFO-ROW-SPI-BURST-CODE``.
+RDL reset of ``ERROR_STATUS``); every beat past the extent answers the code and
+data of its generated memory-map cell (``rr.expected_cell``) and carries none of
+the staged non-zero register values. A write burst lands its in-extent beats,
+answers the B code of the map cell of the first past-extent word, and changes no
+other stable SPI host register (``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``:
+``sep_io`` answers the rest of the SPI host page with SLVERR). The
+past-beat codes and data are also logged as ``INFO-ROW-SPI-BURST-CODE``.
 CHK-ROW-SPI-BURST-CONTROL: the same burst shape wholly inside the extent answers
 OKAY on every beat and lands every beat.
 
@@ -115,8 +117,8 @@ at byte offset 2 of the watchdog ``WKUP_THOLD_LO`` word answer OKAY, and the
 writes of the same shapes answer SLVERR. "A narrow read inside a register
 returns OKAY"; a partial write, "a byte strobe that misses a byte the register
 owns", gets a TL-UL error and "the faulting access also received SLVERR
-synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:388-393``;
-the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:442``). The word after the
+synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-400``;
+the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:450``). The word after the
 write and the other sub-word targets are logged (``INFO-REG-SUBWORD``). Control
 CTRL-REG-SUBWORD-SHAPE: the LSU (``s_axi``) read address handshake of each shape
 carries the byte address and AxSIZE 0 or 1, since a 32-bit read also answers
@@ -173,9 +175,9 @@ drawn address.
 CHK-ROW-SIZE3: an SI AxSIZE 3 read and write at the last register of the
 entropy source block (its register extent is 4 mod 8, so the upper half of the
 beat lies past the extent) answer SLVERR on RRESP and on BRESP
-(``hw/sys/sep/doc/memory_map.adoc:78-80``: a generated register block answers
+(``hw/sys/sep/doc/memory_map.adoc:80-82``: a generated register block answers
 SLVERR past its last register, "a 64-bit access to the last register of a
-block with 32-bit registers" included; ``doc/trm/src/memory_map.adoc:93-96``).
+block with 32-bit registers" included; ``doc/trm/src/memory_map.adoc:139-146``).
 The leaf derives the cell from the generated register allocation and fails
 when that extent is not 4 mod 8. The 64-bit read data has no stated value and
 is logged on ``INFO-ROW-SIZE3 kind=straddle``, as is an AES straddle read at its
@@ -260,10 +262,11 @@ POOL_WRITE_RESP = RESP_SLVERR
 POOL_UNMAPPED_RESP = RESP_SLVERR
 POOL_UNMAPPED_RDATA = 0x0
 
-# SPI host (hw/sys/sep/doc/peripheral_subsystem.adoc:43-46): the local crossbar
-# sends only the SPI host register extent to sep_io, and the error responder of
-# sep_io answers only the beats of a burst that run past the extent. The extent
-# is the generated register map size (56 B, regs/gen/adoc/memory_map.adoc:75).
+# SPI host (hw/sys/sep/doc/peripheral_subsystem.adoc:43-45): the local crossbar
+# sends the 4 KiB page of the SPI host to sep_io, which passes the SPI host only
+# its register window and answers the rest of the page with SLVERR. The extent
+# is the SPI host register map size (56 B; hw/sys/sep/regs/sep.rdl:136,
+# vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl).
 SPI_BASE = sep_reg.SPI_CONTROLLER_REG_MAP_BASE_ADDR
 SPI_END = SPI_BASE + sep_reg.SPI_CONTROLLER_REG_MAP_SIZE
 SPI_CSID = sep_reg.SPI_CONTROLLER_CSID_REG_ADDR
@@ -302,7 +305,7 @@ _ATTR_SALT = 0x524F_5741
 _STRADDLE_SALT = 0x5354_5244
 # Straddle cells: an AxSIZE 3 access at the last 32-bit register of a block whose
 # register extent is 4 mod 8, so the upper half lies past that extent.
-# hw/sys/sep/doc/memory_map.adoc:78-80 states SLVERR for a block generated from
+# hw/sys/sep/doc/memory_map.adoc:80-82 states SLVERR for a block generated from
 # SystemRDL (entropy source); the AES block is bridged to TL-UL, so its read is
 # logged only and it takes no write (its last register is shadowed).
 STRADDLE_GRADED = ("esrc",)
@@ -334,8 +337,8 @@ SUBWORD_TARGETS = (
     ("sw_reset_n", rr.SW_RESET_N, False),
 )
 # A narrow read inside a peripheral register answers OKAY and a partial write
-# answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:388-393;
-# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :442).
+# answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-400;
+# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :450).
 SUBWORD_GRADED = "wdt_wkup_thold_lo"
 # Sub-word targets whose unstrobed lanes are not graded: the word holds fields
 # that hardware writes, or the RDL properties do not state the access.
@@ -1596,15 +1599,22 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             past_resp = beats[n_in:]
             past_data = got[n_in:]
             live_vals = set(live.values())
-            past_ok = (
-                len(past_resp) == nbeats - n_in
-                and all(r is not None and r != OKAY for r in past_resp)
-                and not (set(past_data) & live_vals)
-            )
+            past_cells = []
+            past_match = len(past_resp) == nbeats - n_in
+            for i, a in enumerate(addrs[n_in:]):
+                exp = rr.expected_cell(a, "r")
+                r = past_resp[i] if i < len(past_resp) else None
+                hit = r == exp.resp and (exp.rdata is None or past_data[i] == exp.rdata)
+                past_match = past_match and hit
+                past_cells.append(
+                    f"0x{a:08x}:{_RN.get(r, r)}/0x{past_data[i]:08x}/exp={_RN[exp.resp]}/"
+                    f"{'na' if exp.rdata is None else f'0x{exp.rdata:08x}'}"
+                )
+            past_ok = past_match and not (set(past_data) & live_vals)
             ok = shape and in_ok and past_ok
             line = (
                 f"init=SI dir=R start=0x{start:08x} size=2 len={nbeats - 1} beats={len(beats)} "
-                f"in={in_cells} past_not_okay={int(all(r is not None and r != OKAY for r in past_resp))} "
+                f"in={in_cells} past={past_cells} "
                 f"past_live_hit={sorted(hex(v) for v in set(past_data) & live_vals)} "
                 f"live_set={[hex(v) for v in live_words]} ax={ax}"
             )
@@ -1620,11 +1630,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 a = addrs[i]
                 self.regval[a] = rr.write_readback(a, self._expect_reg(a), words[i])[0]
             same, diff = await self._spi_after()
-            not_okay = s.resp_code in (SLVERR, DECERR)
-            ok = shape and not_okay and same
+            exp_b = rr.expected_cell(addrs[n_in], "w")
+            b_match = s.resp_code == exp_b.resp
+            ok = shape and b_match and same
             line = (
                 f"init=SI dir=W start=0x{start:08x} size=2 len={nbeats - 1} "
-                f"b_not_okay={int(not_okay)} in_wdata={[hex(w) for w in words[:n_in]]} "
+                f"bresp={_RN.get(s.resp_code, s.resp_code)} exp_b={_RN[exp_b.resp]} "
+                f"in_wdata={[hex(w) for w in words[:n_in]]} "
                 f"past_wdata={[hex(w) for w in words[n_in:]]} landed_and_unchanged={int(same)} "
                 f"diff={diff} ax={ax}"
             )

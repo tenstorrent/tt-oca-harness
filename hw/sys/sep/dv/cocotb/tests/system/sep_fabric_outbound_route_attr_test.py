@@ -87,7 +87,7 @@ Checkers:
                     moved-SMU legs take the same compare, logged under
                     CHK-OUT-SMU-MOVED and CHK-OUT-SMU-FIRST. The predicted
                     address of an AP or STEE capture replaces the address with
-                    the programmed region offset (``fabric.adoc:178-179``): the
+                    the programmed region offset (``fabric.adoc:184-185``): the
                     offset bits above the 512 KiB region granule and the
                     issued address below it
                     (``hw/ip/output_remap/regs/output_remap.rdl:22-25``). An AP
@@ -121,7 +121,7 @@ Checkers:
                     with no PR-OUT capture while an enabled pair covers them.
                     Each such address is at or above 0x4000_0000 and outside
                     every window, so it returns to the peripheral crossbar,
-                    which answers DECERR (fabric.adoc:145-146, :181-182).
+                    which answers DECERR (fabric.adoc:147-149, :187-188).
   CHK-OUT-SMU-FIRST with the SMU window over AP region 0 (valid, offset not
                     the identity), LSU reads and writes of an AP region 0 word
                     leave once on PR-OUT untranslated, with SEP's ID and NS 1.
@@ -294,9 +294,9 @@ LOWADDR_HI = 0x0FFF_FFFF
 SMU_BASE_FIELD = SEP_CPU_CTRL.field_mask("SMU_GLOBAL_BASE_ADDR", "addr")
 SMU_SIZE_FIELD = SEP_CPU_CTRL.field_mask("SMU_REGION_SIZE", "size")
 # The moved SMU pair: base and size are software fields (sw = rw,
-# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:202-218). The window
+# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:208-224). The window
 # sits above the SMC aperture of the SMC memory-model bench, 0x4000_0000 +
-# 16 MiB (hw/sys/sep/dv/tb/tb_top.sv:660-661), and below the reset SMU pair.
+# 16 MiB (hw/sys/sep/dv/tb/tb_top.sv:672-673), and below the reset SMU pair.
 SMU_MOVED_BASE = 0x4100_0000
 SMU_MOVED_SIZE = 0x0100_0000
 # A second moved pair, drawn on its own seeded stream so the other draws keep
@@ -1081,7 +1081,12 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         """Steps 20 to 24."""
         feat0 = await self._rd64(LCC_FEAT_CTRL)
         self.logger.info("INFO-FEAT-CTRL before DEMOTE_1 feat_ctrl=0x%016x", feat0)
-        await self._ext_read(LCC_FEAT_CTRL, "feat_ctrl_before_demote")
+        before = await self._ext_read(LCC_FEAT_CTRL, "feat_ctrl_before_demote")
+        if before == RESP_OKAY:
+            # The bypass below must come from the demote, or the outbound check runs
+            # with no debug bypass to leak.
+            self.logger.error("CHK-OUT-NOBYPASS FAIL: bypass_before_demote")
+            raise AssertionError("CHK-OUT-NOBYPASS FAIL: bypass_before_demote")
         demote = SepLccDemoteSeq(1)
         await self.start_seq(demote)
         self.logger.info("INFO-DEMOTE demote=%s lock=%s", demote.demote, demote.lock)

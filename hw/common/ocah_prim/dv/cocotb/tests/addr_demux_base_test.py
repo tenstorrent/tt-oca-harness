@@ -13,8 +13,6 @@ Every other address must reach the demux's own responder, which answers DECERR w
 
 from __future__ import annotations
 
-import os
-
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles
@@ -28,11 +26,6 @@ MISS_DATA = 0xBADC_AB1E
 # (offset from the page, size in bytes) per range, as tb/tb_top.sv places them.
 POW2_RANGES = ((0x000, 0x80), (0x080, 0x80), (0x100, 0x100), (0x200, 0x10), (0x800, 0x200))
 ANY_SIZE_RANGES = ((0x000, 0x8C), (0x08C, 0x74), (0x100, 0x104), (0x20C, 0xC), (0xC00, 0x418))
-
-
-def random_seed() -> int:
-    """Runner-provided seed (run_dv.py --seed -> RANDOM_SEED); default 1."""
-    return int(os.environ.get("RANDOM_SEED", "1"), 0)
 
 
 class AddrDemuxTb:

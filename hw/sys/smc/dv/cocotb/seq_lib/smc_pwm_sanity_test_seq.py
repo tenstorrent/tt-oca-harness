@@ -32,7 +32,6 @@ from .smc_addr_map import (
     _PWM_H,
     _REPO,
     _component_row,
-    generated_past_extent_resp,
     gpio_intf_u32,
     pwm_reset_word,
     reg_field_encode,
@@ -60,8 +59,14 @@ assert (
     == NUM_CH
 ), "PWM channel arrays differ in length"
 ALL_CH = (1 << NUM_CH) - 1
-PAST_END_RDATA = _component_row("smc_pwm")["past_response"]["rdata"]
-assert generated_past_extent_resp("smc_pwm")[0] == "DECERR"
+# The PWM wrapper row of the generated map: the word past the PWM block's registers lies in
+# the PWM block's own window and gets the row's "past pwm registers" response.
+_PAST_PWM = dict(_component_row("smc_pwm")["hole_responses"])["past pwm registers"]
+_RESP_CODES = {"OKAY": 0, "SLVERR": 2, "DECERR": 3}
+PAST_END_RESP = _RESP_CODES[_PAST_PWM["rresp"]]
+PAST_END_RDATA = _PAST_PWM["rdata"]
+PWM_WINDOW = 0x80
+assert PWM_SIZE < PWM_WINDOW, "the PWM registers fill the PWM block's window"
 
 PWM_PAD_BASE = 59
 PWM_PADS = tuple(PWM_PAD_BASE + i for i in range(NUM_CH))
@@ -440,17 +445,28 @@ class smc_pwm_sanity_test_seq(SmcCsrSeq):
         )
 
         past_end = PWM_BASE + PWM_SIZE
-        # The word lies inside the PWM wrapper's window, so the SEP_IN monitor
-        # does not treat its DECERR as dead space.
-        self.env.axi_monitor.expected_decerr_addrs.add(past_end)
-        rdata = await self.csr_read_expect_error("PAST_END", past_end) & 0xFFFF_FFFF
+        item = SmcSysAxiItem("rd_PAST_END")
+        item.op = SmcSysAxiOp.READ
+        item.addr = past_end
+        item.length = 4
+        item.allow_error = True
+        item.expect_error = True
+        item.expected_resp = PAST_END_RESP
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        assert item.resp_code == PAST_END_RESP, (
+            f"PAST_END @ 0x{past_end:08x}: resp={item.resp_code}, the generated map declares "
+            f"{_PAST_PWM['rresp']} past the PWM registers"
+        )
+        rdata = item.rdata & 0xFFFF_FFFF
         assert rdata == PAST_END_RDATA, (
             f"PAST_END @ 0x{past_end:08x}: rdata 0x{rdata:08x}, want 0x{PAST_END_RDATA:08x}"
         )
         self._chk(
             "CHK-PWM-PAST-END",
-            f"read at 0x{past_end:08x}, the first word past the decoded extent, answered an "
-            f"error with 0x{rdata:08x}",
+            f"read at 0x{past_end:08x}, the first word past the PWM registers, answered "
+            f"{_PAST_PWM['rresp']} with 0x{rdata:08x}",
         )
 
     async def _check_software_gpio(self) -> None:

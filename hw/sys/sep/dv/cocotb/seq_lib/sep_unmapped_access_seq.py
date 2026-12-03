@@ -210,7 +210,7 @@ GROUP_INEXTENT = "in_extent_hole"
 # and each system CSR page whole to the system CSR block, answers the rest of
 # 0x10A0_8000-0x10A4_FFFF itself with DECERR, and forwards other addresses below
 # 0x4000_0000 to the ext initiator (hw/sys/sep/doc/fabric.adoc:144-151,
-# hw/sys/sep/doc/memory_map.adoc:106-108).
+# hw/sys/sep/doc/memory_map.adoc:108-110).
 LITE_WATCHED = (GROUP_SYSCSR, GROUP_RESERVED)
 
 # The pages the peripheral crossbar sends whole to the system CSR block, as the
@@ -597,8 +597,9 @@ class SepUnmappedCfg:
             for op in ("r", "w"):
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
         # The token window past the efuse_mmr extent, 0x1093_0474 to 0x1093_07FF,
-        # answers SLVERR with read data 0x0: hw/sys/sep/regs/gen/adoc/memory_map.adoc:60
-        # (SEP eFuse Wrapper row, "past efuse_mmr registers").
+        # answers SLVERR with read data 0x0:
+        # hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:29 (efuse_mmr
+        # past-extent response).
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),
@@ -625,6 +626,7 @@ class SepUnmappedCfg:
                 LiveWord("spi_controller.CONFIGOPTS", spi.addr("CONFIGOPTS")),
             )
         )
+        self.spi_note_words = {end, end + 4}
         img = _pow2_ceil(block_size("SPI_CONTROLLER"))
         for addr, note in (
             (end, "first word past the spi_controller extent"),
@@ -638,11 +640,14 @@ class SepUnmappedCfg:
 
     # --- holes inside an extent ------------------------------------------
     def _build_inextent(self) -> None:
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc states the Hole in Extent
-        # cell of these two units: :66 SEP AXI-Lite Mailbox Wrapper (SLVERR,
-        # 0x0 / SLVERR) and :73 SEP CPU Control (OKAY, 0x0 / OKAY). Each word
-        # is read, written with PROBE_WDATA and read again; the second read
-        # shows the write was discarded. Each unit is probed on both 32-bit lanes of the bus.
+        # The mailbox word between two sub-blocks answers the mailbox wrapper
+        # gap response (ocah_gap_resp,
+        # hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
+        # SLVERR, 0x0 / SLVERR). The SEP CPU control word answers the SEP hole
+        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:13,
+        # OKAY, 0x0 / OKAY). Each word is read, written with PROBE_WDATA and
+        # read again; the second read shows the write was discarded. Each unit
+        # is probed on both 32-bit lanes of the bus.
         g = GROUP_INEXTENT
         out0 = "AXIL_MAILBOX_OUTBOUND_MAILBOX_0"
         out0_end = sym(f"{out0}_REG_MAP_BASE_ADDR") + block_size(out0)
@@ -672,7 +677,7 @@ class SepUnmappedCfg:
         }
         for p in self.probes:
             e = self.expect[(p.addr, p.op)] = expected_unbacked(p.addr, p.op)
-            if e.latch:
+            if e.latch and p.addr not in self.spi_note_words:
                 raise RuntimeError(f"{_probe_desc(p)}: the map states it also latches {e.latch}")
             if p.group == GROUP_INEXTENT:
                 if e.column != "Hole in Extent" or p.addr in backed:

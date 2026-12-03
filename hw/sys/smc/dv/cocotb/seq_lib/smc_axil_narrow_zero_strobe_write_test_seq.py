@@ -16,8 +16,8 @@ step names a strobe; a disabled lane carries its byte of the written data.
 * RESET_UNIT / BASE_CONFIG / ZERO_STROBE: the 32-bit reset-unit registers on the 64-bit
   link, GLOBAL_BASE and REGION_SIZE with their own value, and WSTRB 0x00 writes.
 * WATCHDOG: the byte-enable rule and the KEY protocol of the core 3 watchdog (`wdt.adoc`).
-* MUTEX, MAILBOX, ZEROER: acquire-on-read and release-on-write, the mailbox hole and
-  past-extent answers, and the zeroer start.
+* MUTEX, MAILBOX, ZEROER: acquire-on-read and release-on-write, the mailbox hole answer,
+  and the zeroer start.
 * SIDE_EFFECT, LOCKS: ISOLATE_REQ_SMC_REG, RESET_CTRL start bits, WDT_TIMEOUT_RESET, SEMA
   and the two lock registers.
 
@@ -35,6 +35,7 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 from .smc_addr_map import (
     _REPO,
     LOCAL_BASE_RESET,
+    _component_row,
     generated_decoded_extent,
     generated_unit_at,
     generated_window,
@@ -46,11 +47,9 @@ from .smc_rdl_regmap import RdlReg, rdl_register
 RESP_OKAY = 0
 RESP_EXOKAY = 1
 RESP_SLVERR = 2
-RESP_DECERR = 3
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 FUSE_BOUND = 200_000
 ALL64 = (1 << 64) - 1
-DEADSPACE_RDATA = 0xBADCAB1E
 
 PATTERN = 0xA1B2_C3D4_E5F6_0718
 PAT32 = 0xA1B2_C3D4
@@ -105,7 +104,7 @@ PLANNED_WRITES = {
     "ZERO_STROBE": 3 * 2,
     "WATCHDOG": 49,
     "MUTEX": 32,
-    "MAILBOX": 6,
+    "MAILBOX": 5,
     "ZEROER": 5 * 11 + 3,
     "SIDE_EFFECT": 8 + 4 + 4 + 6,
     "LOCKS": 12,
@@ -938,17 +937,25 @@ class smc_axil_narrow_zero_strobe_write_test_seq(output_fabric_pass_all_cfg_seq)
         base = LOCAL_BASE_RESET + generated_window("smc_mailbox")[0]
         past = base + generated_decoded_extent("smc_mailbox")
         assert base <= hole < past, f"hole 0x{hole:x} outside the mailbox window"
+        # The mailbox's decoded extent fills its aperture, so the generated row states no
+        # past-extent response; the word past a sub-block's registers is its one error cell.
+        row = _component_row("smc_mailbox")
+        assert row["past_response"] is None and past == LOCAL_BASE_RESET + (
+            generated_window("smc_mailbox")[1] + 1
+        ), "the mailbox row states a past-extent response this step does not probe"
+        ((hole_name, hole_row),) = row["hole_responses"]
+        assert (hole_name, hole_row["rresp"], hole_row["rdata"], hole_row["bresp"]) == (
+            "past sub-block registers",
+            "SLVERR",
+            0x0,
+            "SLVERR",
+        ), f"mailbox hole row {hole_name}: {hole_row}"
         hole_rd = await self._acc(SmcSysAxiOp.READ, "MBOX_HOLE_RD", hole, 4, resp=RESP_SLVERR)
         await self._acc(SmcSysAxiOp.WRITE, "MBOX_HOLE_WR", hole, 4, 0x1, resp=RESP_SLVERR)
-        past_rd = await self._acc(SmcSysAxiOp.READ, "MBOX_PAST_RD", past, 4, resp=RESP_DECERR)
-        await self._acc(SmcSysAxiOp.WRITE, "MBOX_PAST_WR", past, 4, 0x1, resp=RESP_DECERR)
         assert hole_rd.rdata == 0, f"mailbox hole read returns 0x{hole_rd.rdata:x}, expected 0x0"
-        assert past_rd.rdata == DEADSPACE_RDATA, (
-            f"past-extent read returns 0x{past_rd.rdata:x}, expected 0x{DEADSPACE_RDATA:x}"
-        )
         self._chk(
             "CHK-MAILBOX-HOLE-SLVERR",
-            "hole SLVERR 0x0 / SLVERR; past extent DECERR 0xBADCAB1E / DECERR",
+            "hole SLVERR 0x0 / SLVERR; the mailbox fills its aperture, no past-extent word",
         )
         self._chk_obs("CHK-OBS-MAILBOX-ACCESS", "OBS-MAILBOX-ACCESS")
         self._mark("MAILBOX")

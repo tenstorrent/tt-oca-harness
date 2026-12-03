@@ -50,7 +50,7 @@ rows DMA :42, watchdog :43, AES :49, EDN :52, CSRNG :53, SPI host :75; notes
 read data 0xFFFFFFFF and latches the flag the note names: PIC source 41
 (DMA_BUS_ERR_STATUS.reg_path_err, vector bit 40) for the DMA, the
 PERIPH_BUS_ERR_STATUS bit of the block (vector bit 42) for the watchdog, AES,
-EDN and CSRNG, no flag for the SPI host. Past that offset the row's Past Extent
+EDN, CSRNG and SPI host. Past that offset the row's Past Extent
 cell applies as stated, SLVERR 0xBADCAB1E, and no note latches anything. The
 spans, the codes and the flags come from the generated map
 (env/sep_decode_resp.expected_unbacked). Per row, the first and the last word
@@ -69,7 +69,7 @@ read and written once:
   CHK-BUSERR-PAST     an access past the note span answers the map's code and
                       read data, and both STATUS words, vector bits 40 to 42
                       and those tap bits stay 0
-A DUT that does not latch CSRNG or EDN, latches the wrong bit, latches past the
+A DUT that does not latch CSRNG, EDN or SPI, latches the wrong bit, latches past the
 note's offset, or answers the span with the wrong data fails here. The leg runs
 twice: with the graded FCOV window closed, then open, so a sep_ras_cg bin of
 this owner samples only an access that already passed once.
@@ -83,7 +83,7 @@ up is needed: +skip_fuse_sense, no_cpu.
 
 Crypto interrupt-line leg (RANDCFG, after the body above). Ten sources: HMAC done and
 error, KMAC done and error, the four CSRNG sources and the two EDN sources; vector bit
-N-1 carries PIC source N (hw/sys/sep/doc/interrupts.adoc:23, :117-161). Each line is
+N-1 carries PIC source N (hw/sys/sep/doc/interrupts.adoc:23, :125-169). Each line is
 INTR_STATE AND INTR_ENABLE, INTR_TEST sets a state bit, and the state bits clear on a
 write of one (the INTR_* rows of
 vendor/lowRISC/opentitan/overlay/regs/<ip>/regs/gen/adoc/<ip>.adoc). Every trial starts
@@ -183,7 +183,7 @@ def _baseline_x_field() -> str:
 
 # Note-span leg: the flags the generated map names, the bus-error bits of the
 # sep_ras_probe_o tap, and the data written to each probed word.
-NOTE_FLAGS = frozenset(("dma_reg", "aes", "csrng", "edn", "wdt"))
+NOTE_FLAGS = frozenset(("dma_reg", "aes", "csrng", "edn", "wdt", "spi"))
 RAS_FLAG_BIT = {
     "dma_reg": ras_bit("dma_reg_bus_err"),
     **{n: ras_bit("periph_bus_err", k) for k, n in enumerate(PERIPH_BUS_ERR_BLOCKS)},
@@ -200,7 +200,7 @@ _STICKY_HOLD = 32
 
 
 # Crypto interrupt-line leg. The ten driven sources of HMAC, KMAC, CSRNG and EDN; vector bit
-# = PIC source - 1 (hw/sys/sep/doc/interrupts.adoc:23, rows :117-161). The fifo_empty bits of
+# = PIC source - 1 (hw/sys/sep/doc/interrupts.adoc:23, rows :125-169). The fifo_empty bits of
 # HMAC and KMAC are not driven: every mask holds 0 there.
 _KMAC_ERR = IrqSrc(
     "kmac_err",
@@ -825,7 +825,7 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
     async def _crypto_line_leg(self) -> None:
         """INTR_STATE AND INTR_ENABLE drives each crypto line; INTR_TEST sets; W1C clears.
 
-        Spec: hw/sys/sep/doc/interrupts.adoc:23 (bit i is PIC source i+1) and :117-161;
+        Spec: hw/sys/sep/doc/interrupts.adoc:23 (bit i is PIC source i+1) and :125-169;
         the INTR_STATE, INTR_ENABLE and INTR_TEST rows of
         vendor/lowRISC/opentitan/overlay/regs/{hmac,kmac,csrng,edn}/regs/gen/adoc/*.adoc.
         Every trial starts from a block reset. The leg and the ESRC leg run twice with the
