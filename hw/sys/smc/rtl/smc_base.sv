@@ -472,13 +472,18 @@ module smc_base #(
                                           telemetry_debug_i};
   // [5] not one-hot  [4:0] index of the set bit of the one-hot AVS state
   logic [4:0] avsbus_state_idx;
+  logic [4:0] avsbus_state_ones;
   always_comb begin
-    avsbus_state_idx = '0;
+    avsbus_state_idx  = '0;
+    avsbus_state_ones = '0;
     for (int unsigned i = 0; i < $bits(avsbus_cur_state_debug_i); i++) begin
-      if (avsbus_cur_state_debug_i[i]) avsbus_state_idx = 5'(i);
+      if (avsbus_cur_state_debug_i[i]) begin
+        avsbus_state_idx  = 5'(i);
+        avsbus_state_ones = avsbus_state_ones + 5'd1;
+      end
     end
   end
-  assign debug_bus[16*27-1:16*26]     = {10'h0, ~$onehot(avsbus_cur_state_debug_i), avsbus_state_idx};
+  assign debug_bus[16*27-1:16*26]     = {10'h0, avsbus_state_ones != 5'd1, avsbus_state_idx};
   assign debug_bus[16*28-1:16*27]     = {6'h0, system_timer_octs_credits_left_debug_i, system_timer_octs_credits_debug_i};
   assign debug_bus[16*29-1:16*28]     = {zeroer_busy, dma_busy, cpu_cluster_ded_i, wdt_second_timeout_i,
                                           {{(4-NumCpuCores){1'b0}}, cpu_wdt_timeout_cluster_i},
