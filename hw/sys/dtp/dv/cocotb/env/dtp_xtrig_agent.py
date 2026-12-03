@@ -56,6 +56,11 @@ XTRIG_SAMPLE_NAMES: tuple[str, ...] = (
     "xtrig_ctp_wire_mismatch",
     "xtrig_ctp_ct_dst",
     "xtrig_int_ct_dst",
+    "xtrig_int_ct_src",
+    "xtrig_ctm_src_req_edge",
+    "xtrig_ctm_dst_req_edge",
+    "xtrig_ctm_src_trig",
+    "xtrig_ctm_dst_trig",
     "xtrig_ctp_req_in_dout",
     "xtrig_ctp_req_in_dout_en",
     "xtrig_ctp_req_in_din",
@@ -112,8 +117,9 @@ class DtpXtrigActivityWindow:
     cycle at which each bit first rose and ``rises`` how many times it rose.
     Each ``derived`` observable is a function of one sample of ``names``,
     evaluated every cycle and kept with the same records, a value of 0 before
-    the window starting it. ``stop`` cancels the sampler and returns activity,
-    hold, and the last sample.
+    the window starting it. With ``trace`` set, ``samples`` keeps every
+    sample of every tracked observable, one per window cycle. ``stop``
+    cancels the sampler and returns activity, hold, and the last sample.
     """
 
     ALL_ONES = (1 << 32) - 1
@@ -123,11 +129,16 @@ class DtpXtrigActivityWindow:
         bfm: DtpXtrigBfm,
         names: tuple[str, ...],
         derived: Mapping[str, Callable[[dict[str, int]], int]] | None = None,
+        *,
+        trace: bool = False,
     ) -> None:
         self._bfm = bfm
         self.names = names
         self._derived = dict(derived or {})
         tracked = (*names, *self._derived)
+        self.samples: dict[str, list[int]] | None = (
+            {name: [] for name in tracked} if trace else None
+        )
         self.activity = {name: 0 for name in tracked}
         self.hold = {name: self.ALL_ONES for name in tracked}
         self.last = {name: 0 for name in tracked}
@@ -167,9 +178,17 @@ class DtpXtrigActivityWindow:
             bit = (rose & -rose).bit_length() - 1
             self.rises[name][bit] = self.rises[name].get(bit, 0) + 1
             rose &= rose - 1
+        if self.samples is not None:
+            self.samples[name].append(value)
         self.activity[name] |= value
         self.hold[name] &= value
         self.last[name] = value
+
+    def bit_trace(self, name: str, bit: int) -> list[int]:
+        """Every sample of bit ``bit`` of ``name``, one per window cycle (``trace`` windows only)."""
+        if self.samples is None:
+            raise ValueError("bit_trace needs a window opened with trace=True")
+        return [(value >> bit) & 1 for value in self.samples[name]]
 
     def first_seen_text(self, names: tuple[str, ...] | None = None) -> str:
         """``signal:bit@cycle`` list of every bit that rose, for the log."""
@@ -199,16 +218,20 @@ class DtpXtrigBfm:
         self.int_lanes = DtpXtrigIntLanes.decode(tb_if.sample("cfg_int_ct_mode"))
 
     def init_signals(self) -> None:
-        """Quiesce every stimulus vector; the wire pulls and the group describe the board and stay."""
+        """Quiesce every stimulus vector; the wire pulls and the group describe the board and stay.
+
+        A toggle lane keeps its request level, since a level change is a trigger.
+        """
+        toggle_levels = self.tb_if.sample("xtrig_ctm_dst_req") & self.int_lanes.toggle_mask
         for name in (
             "xtrig_ctm_src_ack",
-            "xtrig_ctm_dst_req",
             "xtrig_ctp_wire_ext_assert",
             "xtrig_ctp_req_in_din",
             "xtrig_ctp_ack_in_din",
             "xtrig_ctp_ack_out_din",
         ):
             getattr(self.pins, name).value = 0
+        self.pins.xtrig_ctm_dst_req.value = toggle_levels
 
     async def sample(self) -> dict[str, int]:
         await ReadOnly()
@@ -220,20 +243,25 @@ class DtpXtrigBfm:
         """Pull the shared wires of ``ctp_mask`` and request the internal CTs of ``int_mask``.
 
         The chiplet on each selected wire pulls it to the asserted level of
-        its sense for ``cycles`` clocks; the internal requests rise for the
-        same cycles. Bits outside the masks keep their state.
+        its sense for ``cycles`` clocks; the wire-OR internal requests rise
+        for the same cycles, and each toggle lane changes its level once and
+        keeps it. Bits outside the masks keep their state.
         """
         ctp_mask &= (1 << XTRIG_NUM_CTP) - 1
         int_mask &= (1 << XTRIG_NUM_INT_CT) - 1
+        toggle = int_mask & self.int_lanes.toggle_mask
+        pulse = int_mask & ~toggle
         self.pins.xtrig_ctp_wire_ext_assert.value = (
             self.tb_if.sample("xtrig_ctp_wire_ext_assert") | ctp_mask
         )
-        self.pins.xtrig_ctm_dst_req.value = self.tb_if.sample("xtrig_ctm_dst_req") | int_mask
+        self.pins.xtrig_ctm_dst_req.value = (
+            self.tb_if.sample("xtrig_ctm_dst_req") | pulse
+        ) ^ toggle
         await ClockCycles(self.clk, cycles)
         self.pins.xtrig_ctp_wire_ext_assert.value = (
             self.tb_if.sample("xtrig_ctp_wire_ext_assert") & ~ctp_mask
         )
-        self.pins.xtrig_ctm_dst_req.value = self.tb_if.sample("xtrig_ctm_dst_req") & ~int_mask
+        self.pins.xtrig_ctm_dst_req.value = self.tb_if.sample("xtrig_ctm_dst_req") & ~pulse
 
     def set_ctp_wire_pull(self, mask: int) -> None:
         """Rest each CTP's private wire at the level of its bit in ``mask``."""
@@ -273,17 +301,31 @@ class DtpXtrigBfm:
         await ClockCycles(self.clk, 1)
 
     async def pulse_ctm_dst_req(self, mask: int, cycles: int = 1) -> None:
-        self.pins.xtrig_ctm_dst_req.value = mask & ((1 << XTRIG_NUM_INT_CT) - 1)
+        """Drive the wire-OR internal requests to ``mask`` for ``cycles`` clocks, then drop them.
+
+        A toggle lane of ``mask`` changes its level once and keeps it; the
+        other toggle lanes keep their levels.
+        """
+        mask &= (1 << XTRIG_NUM_INT_CT) - 1
+        toggle = self.int_lanes.toggle_mask
+        levels = self.tb_if.sample("xtrig_ctm_dst_req") & toggle
+        self.pins.xtrig_ctm_dst_req.value = (mask & ~toggle) | (levels ^ (mask & toggle))
         await ClockCycles(self.clk, cycles)
-        self.pins.xtrig_ctm_dst_req.value = 0
+        self.pins.xtrig_ctm_dst_req.value = self.tb_if.sample("xtrig_ctm_dst_req") & toggle
+
+    def set_ctm_dst_req(self, levels: int) -> None:
+        """Drive every internal CT request to its bit of ``levels``."""
+        self.pins.xtrig_ctm_dst_req.value = levels & ((1 << XTRIG_NUM_INT_CT) - 1)
 
     def activity_window(
         self,
         names: tuple[str, ...],
         derived: Mapping[str, Callable[[dict[str, int]], int]] | None = None,
+        *,
+        trace: bool = False,
     ) -> DtpXtrigActivityWindow:
         """Window sampler over ``names`` and the ``derived`` observables; the caller starts and stops it."""
-        return DtpXtrigActivityWindow(self, names, derived)
+        return DtpXtrigActivityWindow(self, names, derived, trace=trace)
 
     def sample_signal(self, name: str) -> int:
         """Integer value of one cross-trigger observable or counter by its flat name."""

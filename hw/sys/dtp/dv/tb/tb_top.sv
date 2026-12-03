@@ -2223,7 +2223,27 @@ module tb_top
   for (genvar ict = 0; ict < dtp_dv_cfg_pkg::NumIntCt; ict++) begin : gen_xtrig_int_ct_dst
     assign xtrig_int_ct_dst[ict] =
         u_dut.u_cross_trigger_network.gen_int_ctp[ict].u_int_ctp_core.ct_dst_o;
+    assign u_xtrig_if.xtrig_int_ct_src[ict] =
+        u_dut.u_cross_trigger_network.gen_int_ctp[ict].u_int_ctp_core.ct_src_i;
   end
+
+  // The internal-lane levels at the previous clk_i edge, as the peer of each
+  // lane sees them. The DUT reset does not reset them, so a lane level that
+  // reset drops is a level change at the peer.
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_ctm_src_req_q;
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_ctm_dst_req_q;
+  always_ff @(posedge clk_i) begin
+    xtrig_ctm_src_req_q <= xtrig_ctm_src_req;
+    xtrig_ctm_dst_req_q <= xtrig_ctm_dst_req;
+  end
+  assign u_xtrig_if.xtrig_ctm_src_req_edge = xtrig_ctm_src_req ^ xtrig_ctm_src_req_q;
+  assign u_xtrig_if.xtrig_ctm_dst_req_edge = xtrig_ctm_dst_req ^ xtrig_ctm_dst_req_q;
+  assign u_xtrig_if.xtrig_ctm_src_trig =
+      (xtrig_ctm_src_req & ~dtp_dv_cfg_pkg::IntCtToggleMask)
+      | (u_xtrig_if.xtrig_ctm_src_req_edge & dtp_dv_cfg_pkg::IntCtToggleMask);
+  assign u_xtrig_if.xtrig_ctm_dst_trig =
+      (xtrig_ctm_dst_req & ~dtp_dv_cfg_pkg::IntCtToggleMask)
+      | (u_xtrig_if.xtrig_ctm_dst_req_edge & dtp_dv_cfg_pkg::IntCtToggleMask);
 
   assign u_xtrig_if.xtrig_ctp_req_out_din     = xtrig_ctp_req_out_din;
   assign u_xtrig_if.xtrig_ctp_ct_dst          = xtrig_ctp_ct_dst;

@@ -138,7 +138,8 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // requests) and the receive pulses, which date each output against the
   // window's first input and each receive edge; the activity window ORs and
   // ANDs them per cycle from before the input pulse until the drain tail
-  // ends.
+  // ends. An internal lane carries a trigger as its request level when
+  // wire-OR and as its level change when toggle (xtrig_ctm_*_trig).
   protected string output_signals[$];
   // Observables that must show no activity from the first held cycle of a
   // system reset until after its release: every request and acknowledge
@@ -148,10 +149,10 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // the acknowledge pads are static.
   protected string wire_or_reset_signals[$];
   // Observables that must show no activity while a CSR access is in flight:
-  // the internal-lane requests, the CTP request and acknowledge enables, and
+  // the internal-lane triggers, the CTP request and acknowledge enables, and
   // the CTP busy flops. The pad levels are left out because they follow the
   // polarity CSR the accesses write, and the internal-lane acknowledge
-  // because the pulse-mode lanes leave it unused.
+  // because a wire-OR or toggle lane leaves it unused.
   protected string in_flight_signals[$];
   // Crossbar demux state watched across a two-outstanding write.
   protected string demux_signals[$];
@@ -168,6 +169,10 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // the number of times it rose.
   protected int window_first_seen[string][int unsigned];
   protected int unsigned window_rises[string][int unsigned];
+  // A window started with `trace` set keeps every sample of every tracked
+  // observable, one per window cycle.
+  protected bit window_trace;
+  protected bit [31:0] window_samples[string][$];
   // Live window: a second sampler, independent of the route window, that ORs
   // its observables from the traffic a reset lands on until the reset.
   protected string m_live_names[$];
@@ -179,16 +184,18 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     ctm_model = new();
     output_signals = '{
         "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_wire_ext_assert",
         "xtrig_ctp_req_in_din",
         "xtrig_ctm_dst_req",
+        "xtrig_ctm_dst_trig",
         "xtrig_ctp_ct_dst",
         "xtrig_int_ct_dst"
     };
     reset_signals = '{
-        "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_ack_out_dout_en",
         "xtrig_ctp_req_out_dout",
@@ -198,7 +205,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
         "xtrig_int_ct_dst"
     };
     wire_or_reset_signals = '{
-        "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_req_out_dout",
         "xtrig_ctp_busy",
@@ -206,7 +213,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
         "xtrig_int_ct_dst"
     };
     in_flight_signals = '{
-        "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_ack_out_dout_en",
         "xtrig_ctp_busy"
@@ -699,10 +706,11 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // Cross-trigger pin surface over dtp_xtrig_if.
   // ------------------------------------------------------------------
   // Quiesce every stimulus vector in the current time step; the wire pulls
-  // and the group describe the board and stay.
+  // and the group describe the board and stay. A toggle lane keeps its
+  // request level, since a level change is a trigger.
   function void quiesce_xtrig_inputs();
     xtrig_vif.xtrig_ctm_src_ack         <= '0;
-    xtrig_vif.xtrig_ctm_dst_req         <= '0;
+    xtrig_vif.xtrig_ctm_dst_req         <= xtrig_vif.xtrig_ctm_dst_req & DtpXtrigIntToggleMask;
     xtrig_vif.xtrig_ctp_wire_ext_assert <= '0;
     xtrig_vif.xtrig_ctp_req_in_din      <= '0;
     xtrig_vif.xtrig_ctp_ack_in_din      <= '0;
@@ -741,7 +749,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // point-to-point pad never passes through its asserted low level.
   task idle_inputs();
     xtrig_vif.xtrig_ctm_src_ack         <= '0;
-    xtrig_vif.xtrig_ctm_dst_req         <= '0;
+    xtrig_vif.xtrig_ctm_dst_req         <= xtrig_vif.xtrig_ctm_dst_req & DtpXtrigIntToggleMask;
     xtrig_vif.xtrig_ctp_wire_ext_assert <= '0;
     xtrig_vif.xtrig_ctp_ack_out_din     <= '0;
     apply_idle_levels();
@@ -768,6 +776,11 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
       "xtrig_ctp_wire_mismatch":   sampled = 32'(xtrig_vif.xtrig_ctp_wire_mismatch);
       "xtrig_ctp_ct_dst":          sampled = 32'(xtrig_vif.xtrig_ctp_ct_dst);
       "xtrig_int_ct_dst":          sampled = 32'(xtrig_vif.xtrig_int_ct_dst);
+      "xtrig_int_ct_src":          sampled = 32'(xtrig_vif.xtrig_int_ct_src);
+      "xtrig_ctm_src_req_edge":    sampled = 32'(xtrig_vif.xtrig_ctm_src_req_edge);
+      "xtrig_ctm_dst_req_edge":    sampled = 32'(xtrig_vif.xtrig_ctm_dst_req_edge);
+      "xtrig_ctm_src_trig":        sampled = 32'(xtrig_vif.xtrig_ctm_src_trig);
+      "xtrig_ctm_dst_trig":        sampled = 32'(xtrig_vif.xtrig_ctm_dst_trig);
       "xtrig_ctp_req_in_dout":     sampled = 32'(xtrig_vif.xtrig_ctp_req_in_dout);
       "xtrig_ctp_req_in_dout_en":  sampled = 32'(xtrig_vif.xtrig_ctp_req_in_dout_en);
       "xtrig_ctp_req_in_din":      sampled = 32'(xtrig_vif.xtrig_ctp_req_in_din);
@@ -834,23 +847,21 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
               ), UVM_MEDIUM)
   endfunction
 
-  task drive_internal_dst_pulse(int unsigned int_idx, int unsigned cycles = 1);
-    xtrig_vif.xtrig_ctm_dst_req <= xtrig_vif.xtrig_ctm_dst_req | (XtrigNumIntCt'(1) << int_idx);
-    wait_sys_cycles(cycles);
-    xtrig_vif.xtrig_ctm_dst_req <= xtrig_vif.xtrig_ctm_dst_req & ~(XtrigNumIntCt'(1) << int_idx);
-  endtask
-
   // Pull the shared wires of `ctp_mask` and request the internal CTs of
   // `int_mask` in the same cycles: the chiplet on each selected wire pulls it
-  // to the asserted level of its sense for `cycles` clocks.
+  // to the asserted level of its sense for `cycles` clocks, the wire-OR
+  // internal requests rise for the same cycles, and each toggle lane changes
+  // its level once and keeps it.
   task pulse_input_mask(bit [31:0] ctp_mask, bit [31:0] int_mask, int unsigned cycles = 2);
+    bit [XtrigNumIntCt-1:0] toggle = XtrigNumIntCt'(int_mask) & DtpXtrigIntToggleMask;
+    bit [XtrigNumIntCt-1:0] pulse = XtrigNumIntCt'(int_mask) & ~toggle;
     xtrig_vif.xtrig_ctp_wire_ext_assert <= xtrig_vif.xtrig_ctp_wire_ext_assert
         | XtrigNumCtp'(ctp_mask);
-    xtrig_vif.xtrig_ctm_dst_req         <= xtrig_vif.xtrig_ctm_dst_req | XtrigNumIntCt'(int_mask);
+    xtrig_vif.xtrig_ctm_dst_req         <= (xtrig_vif.xtrig_ctm_dst_req | pulse) ^ toggle;
     wait_sys_cycles(cycles);
     xtrig_vif.xtrig_ctp_wire_ext_assert <= xtrig_vif.xtrig_ctp_wire_ext_assert
         & ~XtrigNumCtp'(ctp_mask);
-    xtrig_vif.xtrig_ctm_dst_req         <= xtrig_vif.xtrig_ctm_dst_req & ~XtrigNumIntCt'(int_mask);
+    xtrig_vif.xtrig_ctm_dst_req         <= xtrig_vif.xtrig_ctm_dst_req & ~pulse;
   endtask
 
   // The chiplet on CTP `ctp_idx`'s wire pulls it for `cycles` clocks.
@@ -883,11 +894,22 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     drive_ctp_p2p_ack_in(ctp_idx, pad_level(32'd1 << ctp_idx, asserted) [ctp_idx]);
   endtask
 
+  // Drive the wire-OR internal requests to `mask` for `cycles` clocks, then
+  // drop them. A toggle lane of `mask` changes its level once and keeps it;
+  // the other toggle lanes keep their levels.
   task pulse_ctm_dst_req(bit [31:0] mask, int unsigned cycles = 1);
-    xtrig_vif.xtrig_ctm_dst_req <= XtrigNumIntCt'(mask);
+    bit [XtrigNumIntCt-1:0] toggle = DtpXtrigIntToggleMask;
+    bit [XtrigNumIntCt-1:0] levels = xtrig_vif.xtrig_ctm_dst_req & toggle;
+    xtrig_vif.xtrig_ctm_dst_req <= (XtrigNumIntCt'(mask) & ~toggle)
+        | (levels ^ (XtrigNumIntCt'(mask) & toggle));
     wait_sys_cycles(cycles);
-    xtrig_vif.xtrig_ctm_dst_req <= '0;
+    xtrig_vif.xtrig_ctm_dst_req <= xtrig_vif.xtrig_ctm_dst_req & toggle;
   endtask
+
+  // Drive every internal CT request to its bit of `levels`.
+  function void set_ctm_dst_req(bit [31:0] levels);
+    xtrig_vif.xtrig_ctm_dst_req <= XtrigNumIntCt'(levels);
+  endfunction
 
   task pulse_ctm_src_ack(bit [31:0] mask, int unsigned cycles = 1);
     xtrig_vif.xtrig_ctm_src_ack <= XtrigNumIntCt'(mask);
@@ -1035,12 +1057,12 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     check_evidence(ChkSignal, {name, ".mask"}, 64'(observed), 64'(mask), label);
   endtask
 
-  // Quiet window: the internal-lane requests and the CTP request and
+  // Quiet window: the internal-lane triggers and the CTP request and
   // acknowledge enables must show zero activity for the window
-  // (CHK-XTRIG-QUIET). The internal lanes run in pulse mode, where their
-  // acknowledge is unused.
+  // (CHK-XTRIG-QUIET). A wire-OR or toggle lane leaves its acknowledge
+  // unused.
   task check_quiet(string label, int unsigned cycles = 4);
-    string names[$] = {"xtrig_ctm_src_req", "xtrig_ctp_req_out_dout_en",
+    string names[$] = {"xtrig_ctm_src_trig", "xtrig_ctp_req_out_dout_en",
                            "xtrig_ctp_ack_out_dout_en"};
     bit [31:0] activity[string];
     foreach (names[i]) activity[names[i]] = '0;
@@ -1104,8 +1126,9 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   endtask
 
   // Pulse every input of `input_mask` in the same cycles; a P2P CTP source
-  // raises its request pad. Internal sources request through a pulse in
-  // every mode. The bench is the four-phase sender of a P2P CTP source:
+  // raises its request pad. A wire-OR internal source requests through a
+  // pulse and a toggle internal source through one level change, in every
+  // mode. The bench is the four-phase sender of a P2P CTP source:
   // CT_Ack_out is idle before the request and asserts within
   // P2pPhaseMaxCycles of it, the request stays up for `cycles` and for a
   // seeded P2pHoldMinCycles..P2pHoldMaxCycles after CT_Ack_out asserts, and
@@ -1153,18 +1176,20 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     start_window(output_signals, 1'b1);
   endtask
 
-  task start_activity_window_on(string names[$]);
-    start_window(names, 1'b0);
+  task start_activity_window_on(string names[$], bit trace = 1'b0);
+    start_window(names, 1'b0, trace);
   endtask
 
-  protected task start_window(string names[$], bit derive);
+  protected task start_window(string names[$], bit derive, bit trace = 1'b0);
     string tracked[$] = names;
     window_names = names;
     window_derive = derive;
+    window_trace = trace;
     if (derive) tracked = {tracked, "ctm_port_request", "ctm_port_input"};
     window_cycles = 0;
     window_first_seen.delete();
     window_rises.delete();
+    window_samples.delete();
     foreach (tracked[i]) begin
       window_activity[tracked[i]] = '0;
       window_hold[tracked[i]] = '1;
@@ -1195,6 +1220,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
       if (new_bits[b]) window_first_seen[name][b] = int'(window_cycles);
       if (rose[b]) window_rises[name][b]++;
     end
+    if (window_trace) window_samples[name].push_back(value);
     window_activity[name] |= value;
     window_hold[name] &= value;
     window_last[name] = value;
@@ -1203,6 +1229,14 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   function void stop_activity_window();
     window_running = 1'b0;
     record_window_sample();
+  endfunction
+
+  // Every sample of bit `bit_idx` of `name`, one per window cycle, from a
+  // window started with `trace` set.
+  function void window_bit_trace(string name, int unsigned bit_idx, output bit levels[$]);
+    levels.delete();
+    if (!window_trace) `uvm_fatal(get_type_name(), "window_bit_trace needs a traced window")
+    foreach (window_samples[name][i]) levels.push_back(window_samples[name][i][bit_idx]);
   endfunction
 
   // Window cycle at which bit `bit_idx` of `name` first rose, -1 when never.
@@ -1219,9 +1253,10 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     return 0;
   endfunction
 
-  // One wire-OR source received its own assertion once, DtpCtDstLatency
-  // cycles after `asserted_at` (the window cycle its wire was pulled or its
-  // CLA request rose; -1 when it never was), and never again in the window.
+  // One wire-OR or toggle source received its own trigger once,
+  // DtpCtDstLatency cycles after `asserted_at` (the window cycle its wire was
+  // pulled or its CLA request carried a trigger; -1 when it never was), and
+  // never again in the window.
   function void check_receive_edge(string receive_name, int unsigned bit_idx, int asserted_at,
                                    string label);
     int received_at = window_first_rise(receive_name, bit_idx);
@@ -1232,9 +1267,10 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
                    )), 64'd1, "one receive per wire assertion");
   endfunction
 
-  // Every wire-OR source of the window received its own assertion: the CTP
-  // sources of `ctp_sources` through the chiplet pull of their wire, the
-  // internal sources of `int_sources` through their CLA request (CHK-XTRIG-WIRE).
+  // Every wire-OR or toggle source of the window received its own trigger:
+  // the CTP sources of `ctp_sources` through the chiplet pull of their wire,
+  // the internal sources of `int_sources` through their CLA request
+  // (CHK-XTRIG-WIRE).
   function void check_receive_edges(bit [31:0] ctp_sources, bit [31:0] int_sources, string label);
     int unsigned bits[$];
     port_bits(ctp_sources, bits);
@@ -1244,7 +1280,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
                        ));
     port_bits(int_sources, bits);
     foreach (bits[i])
-    check_receive_edge("xtrig_int_ct_dst", bits[i], window_first_rise("xtrig_ctm_dst_req", bits[i]),
+    check_receive_edge("xtrig_int_ct_dst", bits[i], window_first_rise("xtrig_ctm_dst_trig", bits[i]),
                        $sformatf("%s.int%0d", label, bits[i]));
   endfunction
 
@@ -1261,7 +1297,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // CTM-port vector (CTP bits low, internal bits high) of every output that
   // requested at some cycle of the window. A wire-OR CTP requests through its
   // output enable; a P2P CTP through its request level, which idles low (or
-  // high when inverted). Internal ports request through xtrig_ctm_src_req.
+  // high when inverted). Internal ports request through xtrig_ctm_src_trig.
   function bit [31:0] fired_vector();
     bit [31:0] all_ctp = (32'd1 << XtrigNumCtp) - 1;
     bit [31:0] p2p = p_sequencer.m_xtrig_ctp_shadow.p2p_mask();
@@ -1270,7 +1306,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     bit [31:0] dout_all = window_hold["xtrig_ctp_req_out_dout"];
     bit [31:0] p2p_fired = ((dout_any & ~inverted) | (~dout_all & inverted)) & p2p;
     bit [31:0] wire_or_fired = window_activity["xtrig_ctp_req_out_dout_en"] & ~p2p;
-    bit [31:0] int_fired = window_activity["xtrig_ctm_src_req"] & ((32'd1 << XtrigNumIntCt) - 1);
+    bit [31:0] int_fired = window_activity["xtrig_ctm_src_trig"] & ((32'd1 << XtrigNumIntCt) - 1);
     return ((p2p_fired | wire_or_fired) & all_ctp) | (int_fired << XtrigNumCtp);
   endfunction
 
@@ -1281,21 +1317,21 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
     bit [31:0] inverted = p_sequencer.m_xtrig_ctp_shadow.invert_mask();
     bit [31:0] p2p_level = (window_last["xtrig_ctp_req_out_dout"] ^ inverted) & p2p;
     bit [31:0] wire_or_level = window_last["xtrig_ctp_req_out_dout_en"] & ~p2p;
-    bit [31:0] int_level = window_last["xtrig_ctm_src_req"] & ((32'd1 << XtrigNumIntCt) - 1);
+    bit [31:0] int_level = window_last["xtrig_ctm_src_trig"] & ((32'd1 << XtrigNumIntCt) - 1);
     return ((p2p_level | wire_or_level) & all_ctp) | (int_level << XtrigNumCtp);
   endfunction
 
   // CTM-port vector of every input the bench asserts in the last window
   // sample: a wire-OR CTP input is its chiplet's pull of the wire, a P2P CTP
-  // input its request pad at the port's polarity, and an internal input its
-  // CLA request.
+  // input its request pad at the port's polarity, and an internal input the
+  // trigger its CLA request carries.
   function bit [31:0] input_vector();
     bit [31:0] all_ctp = (32'd1 << XtrigNumCtp) - 1;
     bit [31:0] p2p = p_sequencer.m_xtrig_ctp_shadow.p2p_mask();
     bit [31:0] inverted = p_sequencer.m_xtrig_ctp_shadow.invert_mask();
     bit [31:0] wire_or_input = window_last["xtrig_ctp_wire_ext_assert"] & ~p2p;
     bit [31:0] p2p_input = (window_last["xtrig_ctp_req_in_din"] ^ inverted) & p2p;
-    bit [31:0] int_input = window_last["xtrig_ctm_dst_req"] & ((32'd1 << XtrigNumIntCt) - 1);
+    bit [31:0] int_input = window_last["xtrig_ctm_dst_trig"] & ((32'd1 << XtrigNumIntCt) - 1);
     return ((wire_or_input | p2p_input) & all_ctp) | (int_input << XtrigNumCtp);
   endfunction
 
@@ -1370,7 +1406,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
       wait_window_fired("xtrig_ctp_req_out_dout_en", ctp_outputs, 60, {label, ".ctp"});
     end
     if (int_outputs != 0)
-      wait_window_fired("xtrig_ctm_src_req", int_outputs, 60, {label, ".internal"});
+      wait_window_fired("xtrig_ctm_src_trig", int_outputs, 60, {label, ".internal"});
   endtask
 
   // Judge one route: selected outputs fire, the window matches the model,

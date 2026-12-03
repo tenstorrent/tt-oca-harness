@@ -94,10 +94,10 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
     whenever a CTP is programmed.
     """
 
-    # The internal-lane requests and the CTP request and acknowledge enables.
-    # The internal lanes run in pulse mode, where their acknowledge is unused.
+    # The internal-lane triggers and the CTP request and acknowledge enables.
+    # A wire-OR or toggle lane leaves its acknowledge unused.
     QUIET_GROUPS = (
-        "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_ack_out_dout_en",
     )
@@ -106,13 +106,17 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
     # requests) and the receive pulses, which date each output against the
     # window's first input and each receive edge; the activity window ORs
     # them per cycle from before the input pulse until the drain tail ends.
+    # An internal lane carries a trigger as its request level when wire-OR
+    # and as its level change when toggle (``xtrig_ctm_*_trig``).
     OUTPUT_SIGNALS = (
         "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_wire_ext_assert",
         "xtrig_ctp_req_in_din",
         "xtrig_ctm_dst_req",
+        "xtrig_ctm_dst_trig",
         "xtrig_ctp_ct_dst",
         "xtrig_int_ct_dst",
     )
@@ -120,7 +124,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
     # system reset until after its release: every request and acknowledge
     # output, the CTP busy flops, and every port's receive pulse.
     RESET_SIGNALS = (
-        "xtrig_ctm_src_req",
+        "xtrig_ctm_src_trig",
         "xtrig_ctp_req_out_dout_en",
         "xtrig_ctp_ack_out_dout_en",
         "xtrig_ctp_req_out_dout",
@@ -671,7 +675,8 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         """Pulse every input of ``input_mask`` in the same cycles; a P2P CTP source raises its request pad.
 
         A wire-OR CTP source has its shared wire pulled by the chiplet on it;
-        internal sources request through a pulse in every mode. The bench is
+        a wire-OR internal source requests through a pulse and a toggle
+        internal source through one level change, in every mode. The bench is
         the four-phase sender of a P2P CTP source: CT_Ack_out is idle before
         the request and asserts within ``P2P_PHASE_MAX_CYCLES`` of it, the
         request stays up for ``cycles`` and for a seeded
@@ -742,11 +747,12 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         int_sources: int,
         label: str,
     ) -> None:
-        """Every wire-OR source received its own assertion once, at the receive latency.
+        """Every wire-OR or toggle source received its own trigger once, at the receive latency.
 
         A CTP source's wire is pulled by its chiplet, an internal source's
-        CLA request rises; the port's ct_dst rises ``XTRIG_CT_DST_LATENCY``
-        cycles later and never again in the window (CHK-XTRIG-WIRE).
+        CLA request rises or, on a toggle lane, changes level; the port's
+        ct_dst rises ``XTRIG_CT_DST_LATENCY`` cycles later and never again in
+        the window (CHK-XTRIG-WIRE).
         """
         for ctp_idx in self.port_bits(ctp_sources):
             self._check_receive_edge(
@@ -759,7 +765,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         for int_idx in self.port_bits(int_sources):
             self._check_receive_edge(
                 window,
-                assert_name="xtrig_ctm_dst_req",
+                assert_name="xtrig_ctm_dst_trig",
                 receive_name="xtrig_int_ct_dst",
                 bit=int_idx,
                 label=f"{label}.int{int_idx}",
@@ -799,7 +805,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
 
         A wire-OR CTP requests through its output enable; a P2P CTP through its
         request level, which idles low (or high when inverted). Internal ports
-        request through ``xtrig_ctm_src_req``.
+        request through ``xtrig_ctm_src_trig``.
         """
         all_ctp = (1 << XTRIG_NUM_CTP) - 1
         p2p = self._ctp_p2p_mask()
@@ -808,7 +814,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         dout_all = hold["xtrig_ctp_req_out_dout"]
         p2p_fired = ((dout_any & ~inverted) | (~dout_all & inverted)) & p2p
         wire_or_fired = activity["xtrig_ctp_req_out_dout_en"] & ~p2p
-        int_fired = activity["xtrig_ctm_src_req"] & ((1 << XTRIG_NUM_INT_CT) - 1)
+        int_fired = activity["xtrig_ctm_src_trig"] & ((1 << XTRIG_NUM_INT_CT) - 1)
         return ((p2p_fired | wire_or_fired) & all_ctp) | (int_fired << XTRIG_NUM_CTP)
 
     def level_vector(self, sample: dict[str, int]) -> int:
@@ -818,22 +824,22 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         inverted = self._ctp_invert_mask()
         p2p_level = (sample["xtrig_ctp_req_out_dout"] ^ inverted) & p2p
         wire_or_level = sample["xtrig_ctp_req_out_dout_en"] & ~p2p
-        int_level = sample["xtrig_ctm_src_req"] & ((1 << XTRIG_NUM_INT_CT) - 1)
+        int_level = sample["xtrig_ctm_src_trig"] & ((1 << XTRIG_NUM_INT_CT) - 1)
         return ((p2p_level | wire_or_level) & all_ctp) | (int_level << XTRIG_NUM_CTP)
 
     def input_vector(self, sample: dict[str, int]) -> int:
         """CTM-port vector of every input the bench asserts in one sample.
 
         A wire-OR CTP input is its chiplet's pull of the wire, a P2P CTP input
-        its request pad at the port's polarity, and an internal input its CLA
-        request.
+        its request pad at the port's polarity, and an internal input the
+        trigger its CLA request carries.
         """
         all_ctp = (1 << XTRIG_NUM_CTP) - 1
         p2p = self._ctp_p2p_mask()
         inverted = self._ctp_invert_mask()
         wire_or_input = sample["xtrig_ctp_wire_ext_assert"] & ~p2p
         p2p_input = (sample["xtrig_ctp_req_in_din"] ^ inverted) & p2p
-        int_input = sample["xtrig_ctm_dst_req"] & ((1 << XTRIG_NUM_INT_CT) - 1)
+        int_input = sample["xtrig_ctm_dst_trig"] & ((1 << XTRIG_NUM_INT_CT) - 1)
         return ((wire_or_input | p2p_input) & all_ctp) | (int_input << XTRIG_NUM_CTP)
 
     async def wait_window_fired(
@@ -973,7 +979,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
             )
         if int_outputs:
             await self.wait_window_fired(
-                "xtrig_ctm_src_req", int_outputs, window, label=f"{label}.internal"
+                "xtrig_ctm_src_trig", int_outputs, window, label=f"{label}.internal"
             )
 
     async def check_output_mask(
@@ -991,10 +997,10 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         """Judge one route: selected outputs fire, the window matches the model, nothing else moves.
 
         Every predicted output starts requesting once, after the window's
-        first input, and no other output requests. The wire-OR sources of
-        ``input_mask`` (every internal source, and the CTP sources unless
-        ``mode`` is point-to-point) also receive their own assertion once, at
-        the receive latency. With ``await_outputs`` false the selected outputs
+        first input, and no other output requests. The wire-OR and toggle
+        sources of ``input_mask`` (every internal source, and the CTP sources
+        unless ``mode`` is point-to-point) also receive their own trigger
+        once, at the receive latency. With ``await_outputs`` false the selected outputs
         have already fired inside the window and only the drain tail is
         waited for.
         """
