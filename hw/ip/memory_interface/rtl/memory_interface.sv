@@ -4,9 +4,11 @@
 // Bridge an AXI memory port onto a memory macro and forward an AXI-Lite CSR port.
 //
 // The two ports are independent; there is no address decode between them.
-// The memory port subtracts MEM_BASE_ADDR from AW and AR addresses and feeds axi_to_mem
-// with a buffer depth of 1. Every request is accepted at once and the macro must return read
-// data on the clock after the request; mem_req_o carries the clock the macro runs on.
+// The memory port subtracts MEM_BASE_ADDR from AW and AR addresses and feeds axi_to_mem.
+// Every request is accepted at once and the macro must return read data on the clock after
+// the request; mem_req_o carries the clock the macro runs on. READ_FLOP_STAGES registers that
+// read data and its valid that many more times before axi_to_mem, whose response buffer is
+// sized to the total latency so the extra stages cost latency but not throughput.
 // With READ_ONLY set, writes are acknowledged but never reach the macro, and mem_req_t needs
 // only the clk, req and addr fields.
 // The CSR port subtracts CSR_BASE_ADDR from AW and AR addresses and forwards all traffic to
@@ -24,6 +26,8 @@ module memory_interface #(
                                                             // wmask unless READ_ONLY.
   parameter type mem_rsp_t                = logic,          // Macro response type: rdata.
   parameter bit  READ_ONLY                = 1'b0,           // Never forward writes to the macro.
+  parameter int unsigned READ_FLOP_STAGES = 0,              // Flop stages added on the macro
+                                                            // read data and its valid.
   parameter type mem_axi_req_t            = logic,          // AXI memory request type.
   parameter type mem_axi_resp_t           = logic,          // AXI memory response type.
 
@@ -59,7 +63,8 @@ module memory_interface #(
 
   output mem_req_t                        mem_req_o,        // Macro request.
   input  mem_rsp_t                        mem_rsp_i,        // Macro read data, returned on the
-                                                            // clock after mem_req_o.req.
+                                                            // clock after mem_req_o.req; the
+                                                            // read flop stages follow it.
   output                                  busy_o            // High while axi_to_mem has a
                                                             // memory-port transaction in progress.
 );
@@ -161,6 +166,8 @@ module memory_interface #(
   logic [MEM_DATA_WIDTH-1:0]   mem_wdata;
   logic [MEM_DATA_WIDTH/8-1:0] mem_strb;
   logic                        mem_rvalid_q;
+  logic [READ_FLOP_STAGES:0]                     read_flop_rvalid_q;
+  logic [READ_FLOP_STAGES:0][MEM_DATA_WIDTH-1:0] read_flop_rdata;
 
   axi_to_mem #(
     .axi_req_t      (mem_axi_req_t),
@@ -169,7 +176,7 @@ module memory_interface #(
     .DataWidth      (MEM_DATA_WIDTH),
     .IdWidth        (MEM_ID_WIDTH),
     .NumBanks       (1),
-    .BufDepth       (1)
+    .BufDepth       (1 + READ_FLOP_STAGES)
   ) u_axi_to_mem (
     .clk_i          (clk_i),
     .rst_ni         (rst_ni),
@@ -186,8 +193,8 @@ module memory_interface #(
     .mem_strb_o     (mem_strb),
     .mem_atop_o     (/* UNUSED */),
     .mem_we_o       (mem_we),
-    .mem_rvalid_i   (mem_rvalid_q),
-    .mem_rdata_i    (mem_rsp_i.rdata)
+    .mem_rvalid_i   (read_flop_rvalid_q[READ_FLOP_STAGES]),
+    .mem_rdata_i    (read_flop_rdata[READ_FLOP_STAGES])
   );
 
   // axi_to_mem expects a response for writes as well as reads.
@@ -196,6 +203,25 @@ module memory_interface #(
       mem_rvalid_q <= 1'b0;
     end else begin
       mem_rvalid_q <= mem_req;
+    end
+  end
+
+  assign read_flop_rvalid_q[0] = mem_rvalid_q;
+  assign read_flop_rdata[0]    = mem_rsp_i.rdata;
+
+  for (genvar stage = 1; stage <= READ_FLOP_STAGES; stage++) begin : gen_read_flop_stage
+    always_ff @(posedge clk_i or negedge rst_ni) begin
+      if (!rst_ni) begin
+        read_flop_rvalid_q[stage] <= 1'b0;
+      end else begin
+        read_flop_rvalid_q[stage] <= read_flop_rvalid_q[stage-1];
+      end
+    end
+
+    always_ff @(posedge clk_i) begin
+      if (read_flop_rvalid_q[stage-1]) begin
+        read_flop_rdata[stage] <= read_flop_rdata[stage-1];
+      end
     end
   end
 

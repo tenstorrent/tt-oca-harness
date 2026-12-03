@@ -74,8 +74,8 @@ Checkers:
                    completion samples the strap, no other event of these
                    windows does; ``:26`` the cold-reset clear). The strap is
                    ``secure_tm_req_i`` (``test_mode.adoc:16-17``,
-                   ``port_table.adoc:122``), driven by the bench pin
-                   ``test_en_strap_i`` (``tb_top.sv:686``). The text gives no
+                   ``port_table.adoc:123``), driven by the bench pin
+                   ``test_en_strap_i`` (``tb_top.sv:687``). The text gives no
                    capture edge, so the edge is not graded. The strap at the
                    rise must read 1, so the captured value differs from the
                    cleared value; the line prints the strap, the expected
@@ -104,11 +104,25 @@ Checkers:
                    profile word of the staged disable vectors, which is not all
                    ones.
 
-``OBS-STM-LATER-SENSE``: after the leg-D strap-0 hold, with the match present and
-the strap at 1, the leaf waits ``_LATER_SENSE_MULT`` x ``T_sense`` more clocks with
-no further stimulus and logs whether ``sep_fuse_sense_done_o`` rises, and
-``secure_tm_o`` there. ``test_mode.adoc`` names a later fuse-sense completion as a
-sampling event and states no such completion while the match holds sensing off.
+  CHK-STM-LATER-SENSE
+                   after the leg-D strap-0 hold, with the match present and the
+                   strap at 1, the leaf waits ``_LATER_SENSE_MULT`` x ``T_sense``
+                   more clocks with no further stimulus, and
+                   ``sep_fuse_sense_done_o`` reads 0 on every sample of the wait
+                   (``security_disable.adoc:50-54``: while a SEC_DIS match holds,
+                   fuse sensing does not complete).
+                   Control: ``lcc_security_disable_probe_o`` reads 1 on every
+                   sample of the whole wait, so the match holds sensing off
+                   (``CTRL-STM-LATER-SENSE``); a lost match fails the leaf.
+  CHK-STM-LATER-HOLD
+                   over the same wait, with the strap at 1 on every sample,
+                   ``secure_tm_o`` reads the strap value of the strap-0 boot's
+                   early capture (0) on every sample; X fails. The strap is
+                   sampled only at the early capture and at a fuse-sense
+                   completion rise, and otherwise the value is retained
+                   (``test_mode.adoc:27-30``); CHK-STM-LATER-SENSE shows no
+                   completion in the wait. A DUT that samples the strap in the
+                   wait reads 1 and fails.
 
 ``OBS-STM-CLEAR-NOCLK`` logs ``secure_tm_o`` after leg A when ``rst_ni`` falls with
 ``clk_i`` stopped (strap 1); a reset release and a sense with the strap at 1 follow
@@ -185,7 +199,7 @@ _FEAT_MASK = (1 << 64) - 1
 # Strap sampled at the fuse-sense completion rise and retained until the next sampling
 # event; the capture edge is not stated, so the capture is graded within _STM_BOUND.
 _SENSE_CAPTURE_CONTRACT = (
-    "test_mode.adoc:16-17,26,29-30(Entry_and_Exit) port_table.adoc:122(secure_tm_req_i)"
+    "test_mode.adoc:16-17,26,29-30(Entry_and_Exit) port_table.adoc:123(secure_tm_req_i)"
 )
 
 
@@ -214,6 +228,8 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         "CHK-STM-LATE",
         "CHK-STM-SECDIS-FEAT",
         "CHK-STM-SENSE-CAPTURE",
+        "CHK-STM-LATER-SENSE",
+        "CHK-STM-LATER-HOLD",
     )
 
     # -- sampler -------------------------------------------------------------
@@ -324,7 +340,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             f"bound={_STM_BOUND} "
             f"zero_before_rise={sum(1 for v in pre if v == 0)}/{len(pre)} "
             f"held={sum(1 for v in held if v == strap)}/{len(held)} next_rst_fall={nxt} "
-            f"strap_pin=secure_tm_req_i(tb_top.sv:686 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
+            f"strap_pin=secure_tm_req_i(tb_top.sv:687 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
         )
         assert (
             strap == 1
@@ -545,30 +561,60 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
                 return code
         raise AssertionError(f"SEC_DIS match status did not settle (last code={code})")
 
-    async def _later_sense(self, t_sense: int) -> None:
-        """OBS-STM-LATER-SENSE: a sense-done rise after the leg-D hold, or none."""
+    async def _later_sense(self, t_sense: int, held: int) -> None:
+        """CHK-STM-LATER-SENSE and CHK-STM-LATER-HOLD after the leg-D hold.
+
+        With the match present, ``sep_fuse_sense_done_o`` reads 0 on every sample of
+        ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:50-54``).
+        The control is that ``security_disable`` reads 1 on every sample of the
+        whole bound; otherwise no sense is held off and the check is vacuous.
+        With no sampling event in the wait, ``secure_tm_o`` reads ``held``, the
+        strap value at the early capture, on every sample while the strap reads 1
+        (``test_mode.adoc:27-30``).
+        """
         h0 = self._now()
         bound = _LATER_SENSE_MULT * t_sense
-        rise = None
-        while self._now() < h0 + bound:
-            await RisingEdge(cocotb.top.clk_i)
-            last = len(self.rec) - 1
-            if self.rec[last]["done"] == 1:
-                rise = last
-                break
+        await self._until(h0 + bound)
         end = len(self.rec) - 1
         secdis = self._window(h0, end, "secdis")
+        done = self._window(h0, end, "done")
+        ones = sum(1 for v in secdis if v == 1)
+        rise = next((h0 + i for i, v in enumerate(done) if v != 0), None)
+        line = (
+            f"leg=D strap={self.rec[end]['strap']} "
+            f"sense_rise={'none' if rise is None else f'start+{rise - h0}'} "
+            f"samples={len(done)} bound={bound} T_sense={t_sense} secdis_ones={ones}/{len(secdis)}"
+        )
+        assert len(secdis) >= bound and ones == len(secdis), (
+            f"CTRL-STM-LATER-SENSE FAIL: {line}: the match is not present on every sample "
+            "of the bound, so no fuse sense is held off"
+        )
+        self.logger.info("CTRL-STM-LATER-SENSE seen: match_present=1 %s", line)
+        assert rise is None, (
+            f"CHK-STM-LATER-SENSE FAIL: {line}: sep_fuse_sense_done_o read "
+            f"{self.rec[rise]['done']} with the SEC_DIS match present"
+        )
         self.logger.info(
-            "OBS-STM-LATER-SENSE: leg=D strap=%s sense_rise=%s waited=%d bound=%d T_sense=%d "
-            "secure_tm_o_at_end=%s secdis_ones=%d/%d",
-            self.rec[end]["strap"],
-            "none" if rise is None else f"start+{rise - h0}",
-            end - h0,
-            bound,
-            t_sense,
-            self.rec[end]["stm"],
-            sum(1 for v in secdis if v == 1),
-            len(secdis),
+            "CHK-STM-LATER-SENSE PASS: %s sense_done=0 on every sample "
+            "security_disable.adoc:50-54(Fuse_Sensing_and_the_Shadow_Map)",
+            line,
+        )
+        straps = self._window(h0, end, "strap")
+        stms = self._window(h0, end)
+        hold = f"leg=D strap=1 exp_secure_tm_o={held} samples={len(stms)} bound={bound}"
+        assert held in (0, 1) and all(v == 1 for v in straps), (
+            f"CHK-STM-LATER-HOLD FAIL: {hold}: test_en_strap_i did not read 1 at samples "
+            f"{[h0 + i for i, v in enumerate(straps) if v != 1][:8]}"
+        )
+        assert all(v == held for v in stms), (
+            f"CHK-STM-LATER-HOLD FAIL: {hold}: secure_tm_o left {held} at samples "
+            f"{[(h0 + i, 'X' if v is None else v) for i, v in enumerate(stms) if v != held][:8]}"
+        )
+        self.logger.info(
+            "CHK-STM-LATER-HOLD PASS: %s secure_tm_o=%s on every sample "
+            "test_mode.adoc:27-30(Entry_and_Exit) security_disable.adoc:50-54",
+            hold,
+            held,
         )
 
     # -- scenario --------------------------------------------------------------
@@ -972,7 +1018,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             f"pre_flip_samples={len(pre_flip)} strap_samples={n_strap}"
         )
         close_graded_window(self.logger)
-        await self._later_sense(t_sense)
+        await self._later_sense(t_sense, self.rec[rel + _CAPTURE_EDGE]["strap"])
 
         # Evaluate the controls read at the end of the leaf.
         captures = [

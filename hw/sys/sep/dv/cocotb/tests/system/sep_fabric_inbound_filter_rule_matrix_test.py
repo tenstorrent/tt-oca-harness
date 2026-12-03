@@ -105,8 +105,8 @@ lock is sticky until reset, so this cell runs last on entry 15.
 
 CHK-FILT-RSVD-READ: through an entry whose window runs from the last SRAM
 granule to the Reserved row base 0x10050000, an external read of that base
-answers DECERR with 0xBADCAB1E (``hw/sys/sep/regs/gen/adoc/memory_map.adoc:41``;
-the column is the inbound-port answer, ``hw/sys/sep/doc/memory_map.adoc:68-71``).
+answers DECERR with 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:10,14``;
+the response is the inbound-port answer, ``hw/sys/sep/doc/memory_map.adoc:68-71``).
 CTRL-FILT-RSVD-ALLOW reads a staged SRAM word through the same entry first and
 needs that word back, so the DECERR is not a filter denial.
 
@@ -163,7 +163,7 @@ _BURST_ID_SALT = 0x4255_5253
 _M_AXI_ID_MAX = 62
 # Separate stream for the CTRL-FILT-RSVD-ALLOW staged word.
 _RSVD_CTRL_SALT = 0x5253_5644
-# Read data of the Reserved row cell (hw/sys/sep/regs/gen/adoc/memory_map.adoc:41).
+# Read data of a Reserved row (hw/sys/sep/regs/include/sep_memory_map.rdl:10,14).
 RSVD_RDATA = 0xBADC_AB1E
 # ARID of the read sent before fuse sensing ends; no other read of this leaf uses it,
 # so an R beat that never comes leaves no later read of that ID to pair with.
@@ -951,8 +951,8 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
     async def _reserved_si_read(self, seed: int) -> None:
         """CHK-FILT-RSVD-READ: one SI read of a Reserved row through an allow entry over it.
 
-        The memory map gives the Reserved row 0x10050000-0x107FFFFF the cell
-        "DECERR, 0xBADCAB1E / DECERR" (``hw/sys/sep/regs/gen/adoc/memory_map.adoc:41``),
+        The memory map gives the Reserved row 0x10050000-0x107FFFFF DECERR with read
+        data 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:10,14``),
         the answer at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:68-71``).
         A filter denial gives the same code and data, so CTRL-FILT-RSVD-ALLOW
         first reads the last SRAM word through the same entry, whose window

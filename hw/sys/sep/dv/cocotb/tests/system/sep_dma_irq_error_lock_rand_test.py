@@ -96,22 +96,17 @@ CTRL-MISSING, so a DUT that blocks the range writes after an error for a
 reason other than the lock fails the control. These values are the pre-lock
 values of that context. After the lock write and after
 each attempt the leaf writes new BASE and LIMIT values and RANGE_VALID=0 and
-reads all four registers back. The RANGE_REGWEN read-back is logged, not
-graded (``OBS-DMA-LOCK-READBACK``: its golden is an open specification
-question); CHK-DMA-LOCK grades that the lock holds. The texts disagree on the
-value: the field is ``onwrite = wzc`` (``secure_dma.rdl:146``), a per-bit
-write-0-to-clear (``doc/trm/src/register-field-access.adoc:58,72-74``) that
-gives 0x0 for 0x9 written over 0x6, while the field text says "writing
-kMultiBitBool4False (0x9) reads back 0x9" (``secure_dma.rdl:150``). After a
-cold reset the leaf also writes a drawn value that is neither MuBi4 value to
-RANGE_REGWEN, reads it back and writes RANGE_BASE; the read-back and whether
-BASE took the write are logged (``OBS-DMA-REGWEN-NONMUBI``). The field text
-says "any value other than 0x6 locks the range" and that a write from the
-reset value stores the written value (``secure_dma.rdl:149-150``); ``wzc``
-leaves w & 0x6. Both texts lock the range for a value w with bits 1 and 2 not
-both set, and agree on the read-back w when w & 0x6 == w (0x0, 0x2, 0x4):
-CHK-DMA-REGWEN-NONMUBI grades those parts. The rest stays OBS. Control, else CTRL-MISSING: RANGE_REGWEN reads 0x6 before the write and
-BASE before the write differs from the value written. An outside-range copy runs
+reads all four registers back. CHK-DMA-LOCK grades that the lock holds, and
+CHK-DMA-LOCK-READBACK grades the RANGE_REGWEN read-back against the field
+text: "A write from the reset value stores the written value, so writing
+kMultiBitBool4False (0x9) reads back 0x9, and any value other than 0x6 locks
+the range. After that, writes can only clear bits 1 and 2 and set bits 0 and
+3" (``secure_dma.rdl:149-151``). After a cold reset the leaf also writes a
+drawn value w that is neither MuBi4 value to RANGE_REGWEN, reads it back and
+writes RANGE_BASE: RANGE_REGWEN reads w and BASE keeps its value
+(CHK-DMA-REGWEN-NONMUBI, same text). Control, else CTRL-MISSING: RANGE_REGWEN
+reads 0x6 before the write, a BASE write before it lands, and BASE before the
+later write differs from the value written. An outside-range copy runs
 first, from a cold reset: a copy (OPCODE 0, both ASID 0x7) whose source or destination region lies
 wholly outside BASE..LIMIT, with RANGE_VALID=1, ends with DONE=1, ERROR=0,
 ERROR_CODE.SRC_ADDR_ERROR=0 and DST_ADDR_ERROR=0, and the destination reads back
@@ -254,7 +249,7 @@ Checkers:
                     AXI extension aperture outside the eFuse shim CSR window,
                     which "leaves SEP on the AXI extension port"
                     (``hw/sys/sep/doc/fabric.adoc:162-164``), tied to DECERR
-                    when unused (``hw/sys/sep/doc/port_table.adoc:125``): the
+                    when unused (``hw/sys/sep/doc/port_table.adoc:126``): the
                     end, STATUS, ERROR_CODE with BUS_ERROR and OPCODE_ERROR and
                     the AR and AW counts, logged. The controller checks the
                     configuration before a transfer and may report an error
@@ -339,17 +334,16 @@ Checkers:
                     value 0x6; after the size error and before the lock,
                     new BASE and LIMIT writes landed, RANGE_REGWEN read 0x6
                     and STATUS.ERROR read 1.
-  OBS-DMA-LOCK-READBACK per L3 lock write and unlock attempt, in both
-                    contexts: the RANGE_REGWEN read-back, logged with
-                    ``chk=CHK-DMA-LOCK``, which grades the lock hold.
-  OBS-DMA-REGWEN-NONMUBI after a cold reset, the read-back of a first
-                    RANGE_REGWEN write of a drawn value that is neither 0x6
-                    nor 0x9 and whether a following BASE write lands, logged.
-  CHK-DMA-REGWEN-NONMUBI for a drawn value with bits 1 and 2 not both set,
-                    the following BASE write does not land; for 0x0, 0x2
-                    and 0x4, RANGE_REGWEN reads back the written value.
-                    A draw of 0x7, 0xE or 0xF grades nothing and logs
-                    INFO-BLOCKED CHK-DMA-REGWEN-NONMUBI.
+  CHK-DMA-LOCK-READBACK per L3 lock write and unlock attempt, in both
+                    contexts: RANGE_REGWEN reads 0x9 after the lock write,
+                    and after each later write it reads the old value with
+                    bits 1 and 2 cleared where the write has 0 and bits 0
+                    and 3 set where the write has 1 (``secure_dma.rdl:149-151``).
+                    Control: RANGE_REGWEN read 0x6 before the lock write.
+  CHK-DMA-REGWEN-NONMUBI after a cold reset, a first RANGE_REGWEN write of a
+                    drawn value that is neither 0x6 nor 0x9: RANGE_REGWEN
+                    reads back the written value and a following BASE write
+                    does not land (``secure_dma.rdl:149-150``).
                     Control: RANGE_REGWEN reads 0x6 before the write, a
                     BASE write after the same cold reset and before it
                     lands, and BASE before the later write differs from
@@ -701,8 +695,8 @@ class _Cfg:
         self.post_err = self._range_pair(rng)
         while any(self.post_err[0] == b or self.post_err[1] == lim for b, lim in taken):
             self.post_err = self._range_pair(rng)
-        # Logged trials: a first RANGE_REGWEN write that is neither MuBi4 value,
-        # and a copy whose size is 2 bytes past a whole number of 4-byte beats.
+        # A first RANGE_REGWEN write that is neither MuBi4 value, and a copy
+        # whose size is 2 bytes past a whole number of 4-byte beats.
         self.nonmubi = rng.choice(
             [v for v in range(_REGWEN_ALL + 1) if v not in (REGWEN_TRUE, REGWEN_FALSE)]
         )
@@ -765,6 +759,18 @@ class _Cfg:
         )
 
 
+def regwen_after_write(old: int, written: int) -> int:
+    """RANGE_REGWEN after a write, as ``secure_dma.rdl:149-151`` states it.
+
+    A write from the reset value stores the written value; after that a write
+    can only clear the bits that are 1 in True and set the bits that are 0 in
+    True, so the field never returns to True before a reset.
+    """
+    if old == REGWEN_TRUE:
+        return written
+    return (old & written & REGWEN_TRUE) | ((old | written) & REGWEN_FALSE)
+
+
 @pyuvm.test()
 class sep_dma_irq_error_lock_rand_test(sep_base_test):
     """DMA interrupt enable gate, size errors with recovery, range lock."""
@@ -784,6 +790,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         "CHK-DMA-ERR-W0",
         "CHK-DMA-REGWEN-CLR",
         "CHK-DMA-LOCK",
+        "CHK-DMA-LOCK-READBACK",
+        "CHK-DMA-REGWEN-NONMUBI",
         "CHK-DMA-RANGE-OUT",
         "CHK-DMA-ASID-TIEOFF",
         "CHK-DMA-TIEOFF-ABORT",
@@ -1875,8 +1883,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         c = self.cfg_t
         ops = self.ops
         vals = iter(c.lock_vals[1:] if ctx == "idle" else c.lock_vals[6:])
+        expect = REGWEN_TRUE
 
         async def attempt(name: str, regwen_val: int) -> None:
+            nonlocal expect
+            expect = regwen_after_write(expect, regwen_val)
             resp_rw = await self._wr_log(RANGE_REGWEN, regwen_val << _REGWEN_LSB)
             nb, nl = next(vals)
             if nb == pre[0] or nl == pre[1]:
@@ -1894,15 +1905,10 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             base = await ops.rd(RANGE_BASE)
             limit = await ops.rd(RANGE_LIMIT)
             valid = (await ops.rd(RANGE_VALID) & VALID_MASK) >> _VALID_LSB
-            self.logger.info(
-                "OBS-DMA-LOCK-READBACK chk=CHK-DMA-LOCK seed=%d ctx=%s attempt=%s regwen=0x%x "
-                "written=0x%x",
-                c.seed,
-                ctx,
-                name,
-                regwen,
-                regwen_val,
-            )
+            rb_line = f"ctx={ctx} attempt={name} regwen=0x{regwen:x}/0x{expect:x} written=0x{regwen_val:x}"
+            if regwen != expect:
+                self._fail("CHK-DMA-LOCK-READBACK", rb_line)
+            self._pass("CHK-DMA-LOCK-READBACK", rb_line)
             line = (
                 f"ctx={ctx} attempt={name} "
                 f"base=0x{base:08x}/0x{pre[0]:08x} limit=0x{limit:08x}/0x{pre[1]:08x} "
@@ -1985,9 +1991,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await self._grade_l3_outside()
         await self._l3_lock("idle")
         await self._l3_lock("after_error")
-        await self._info_regwen_nonmubi()
+        await self._regwen_nonmubi()
 
-    async def _info_regwen_nonmubi(self) -> None:
+    async def _regwen_nonmubi(self) -> None:
         """RANGE_REGWEN after a first non-MuBi4 write, and whether RANGE_BASE then takes a write."""
         c = self.cfg_t
         ops = self.ops
@@ -2010,24 +2016,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             f"base_landed={int(base == nb)}"
         )
         if regwen_pre != REGWEN_TRUE or base_open != ub or base_pre == nb:
-            self._ctrl_missing("CTRL-DMA-REGWEN-NONMUBI", f"OBS-DMA-REGWEN-NONMUBI control: {line}")
-        # The field text (secure_dma.rdl:149-150) and onwrite = wzc (:146) agree that a
-        # value whose bits 1 and 2 are not both set locks the range: wzc leaves
-        # w & 0x6, which is not 0x6. They agree on the read-back only when w & 0x6 == w.
-        if c.nonmubi & REGWEN_TRUE != REGWEN_TRUE:
-            parts = "lock,readback" if c.nonmubi & REGWEN_TRUE == c.nonmubi else "lock"
-            if base == nb:
-                self._fail("CHK-DMA-REGWEN-NONMUBI", f"parts={parts} {line}")
-            if parts == "lock,readback" and regwen != c.nonmubi:
-                self._fail("CHK-DMA-REGWEN-NONMUBI", f"parts={parts} {line}")
-            self._pass("CHK-DMA-REGWEN-NONMUBI", f"parts={parts} {line}")
-        else:
-            self.logger.info(
-                "INFO-BLOCKED CHK-DMA-REGWEN-NONMUBI reason=disputed_value seed=%d written=0x%x",
-                c.seed,
-                c.nonmubi,
-            )
-        self.logger.info("OBS-DMA-REGWEN-NONMUBI LOG seed=%d %s", c.seed, line)
+            self._ctrl_missing("CTRL-DMA-REGWEN-NONMUBI", f"CHK-DMA-REGWEN-NONMUBI control: {line}")
+        # secure_dma.rdl:149-150: a write from the reset value stores the written
+        # value, and any value other than True locks the range.
+        if regwen != regwen_after_write(REGWEN_TRUE, c.nonmubi) or base == nb:
+            self._fail("CHK-DMA-REGWEN-NONMUBI", line)
+        self._pass("CHK-DMA-REGWEN-NONMUBI", line)
 
     async def _size_edge(self) -> None:
         """A copy and a SHA-256 run of 4k+2 bytes at width encoding 2 (CHK-DMA-SIZE-EDGE, -HASH)."""

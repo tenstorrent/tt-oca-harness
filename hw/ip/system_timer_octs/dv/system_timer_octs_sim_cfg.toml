@@ -34,6 +34,7 @@ work_dir = "hw/ip/system_timer_octs/dv/build"
 common_bender_targets = [
   "axi_rtl",
   "common_cells_rtl",
+  "common_cell_sync_shim",
 ]
 # The system_timer_octs target (Bender.yml): the timer's packages and RTL
 # plus the vendored OpenTitan prim closure.

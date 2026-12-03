@@ -4492,7 +4492,7 @@ module sep_fcov (
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
   // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:127-128: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:139-141: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -4523,7 +4523,7 @@ module sep_fcov (
   // (sep_reset_n high, Key Manager override off) while an engine domain is out
   // of reset. It may fall only when the five Key Manager key paths and the
   // eFuse path (stages 8 to 13) report isolated
-  // (hw/sys/sep/doc/reset_controller.adoc:131, :142).
+  // (hw/sys/sep/doc/reset_controller.adoc:143, :154).
   logic kiso_km_rst_q;
   always_ff @(posedge clk_i) kiso_km_rst_q <= (ip_rst_n_i[0] !== 1'b0);
   wire kiso_km_fall = !in_reset && kiso_km_rst_q && (ip_rst_n_i[0] === 1'b0) &&
@@ -5214,8 +5214,8 @@ module sep_fcov (
   localparam logic [2:0] SelStee = 3'(sep_pkg::SEP_EXT_STEE_REMAP);
   localparam logic [2:0] SelLocal = 3'(sep_pkg::SEP_LOCAL);
 
-  // Address classes (hw/sys/sep/regs/gen/adoc/memory_map.adoc;
-  // hw/sys/sep/doc/memory_map.adoc).
+  // Address classes (hw/sys/sep/regs/sep.rdl:57-183;
+  // hw/sys/sep/regs/include/sep_cpu_logical.rdl:22-35; hw/sys/sep/doc/memory_map.adoc).
   localparam logic [31:0] FSramBase = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR);
   localparam logic [31:0] FSramEnd = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR + SEP_TOP_SEP_SRAM_SIZE - 1);
   localparam logic [31:0] FRomBase = 32'(SEP_TOP_SEP_BOOT_ROM_BASE_ADDR);
@@ -6888,12 +6888,13 @@ module sep_fcov (
   // sep_aperture_reserved_access_cg: the address-map row cells. The memory
   // coverage area extends this group with its own coverpoints.
   //
-  // Rows and cells are the generated table
-  // (hw/sys/sep/regs/gen/adoc/memory_map.adoc): {base, end, decoded extent}.
+  // Rows and cells are the SEP memory map (hw/sys/sep/regs/sep.rdl:57-183 and the
+  // aperture sizes of hw/sys/sep/regs/include/sep_memory_map.rdl):
+  // {base, end, decoded extent}.
   // The base and the decoded extent of a unit row come from
   // sep_top_addrmap_pkg, sep_reg.svh or sep_fcov_crypto_reg_addrs.svh; the aperture end of each row and the
   // Reserved rows (13..20, 21..27) have no generated symbol and are copied
-  // from that table. Row 36 is a placeholder that matches no address.
+  // from those RDL lines. Row 36 is a placeholder that matches no address.
   // ---------------------------------------------------------------------
   localparam int unsigned NRows = 38;
   localparam logic [31:0] RowBase[NRows] = '{
@@ -14157,7 +14158,7 @@ module sep_fcov (
       bins kmac = {3'd2};
       bins otbn = {3'd3};
       bins wdt = {3'd6};
-      ignore_bins no_access_reaches_bridge = {3'd4, 3'd5};
+      ignore_bins no_stated_bridge_error = {3'd4, 3'd5};
     }
     cp_set_size: coverpoint s.ss iff (s.ss_v) {
       bins one = {3'd1}; bins two = {3'd2}; bins three = {3'd3};
@@ -17781,7 +17782,7 @@ module sep_fcov (
       wildcard illegal_bins held_word_acked_to_other = {3'b1_??};
     }
     // After a TRNG reset the chain produces fresh data only after
-    // reinitialization (hw/sys/sep/doc/trng.adoc:200-202).
+    // reinitialization (hw/sys/sep/doc/trng.adoc:200-203).
     cp_trng_reinit: coverpoint s.tr iff (s.tr_v) {
       bins fresh_seed = {2'd0}; bins fips_lock_restored = {2'd1}; bins pool_pop_okay = {2'd2};
     }
@@ -21432,12 +21433,13 @@ module sep_fcov (
     option.name = "sep_cpu_ecc_irq_cg";
     cp_ce_counter: coverpoint s.cc iff (s.cc_v) {
       bins iccm_below_mie0 = {4'b0_0_0_0};
+      bins iccm_below_mie1 = {4'b0_0_0_1};
       bins iccm_above_mie0 = {4'b0_0_1_0};
+      bins iccm_above_mie1 = {4'b0_0_1_1};
       bins dccm_below_mie0 = {4'b0_1_0_0};
       bins dccm_below_mie1 = {4'b0_1_0_1};
       bins dccm_above_mie0 = {4'b0_1_1_0};
       bins dccm_above_mie1 = {4'b0_1_1_1};
-      ignore_bins iccm_mie1 = {4'b0_0_0_1, 4'b0_0_1_1};
       illegal_bins request_mismatch = {[4'b1_000 : 4'b1_111]};
     }
     cp_ce_clamp: coverpoint s.cl iff (s.cl_v) {
@@ -28917,7 +28919,7 @@ module sep_fcov (
       cxt_gen   <= 1'b0;
     end else if (cxt_arm && mr_ip[5]) begin
       // fresh_seed: a seed after the generators are enabled again; a seed
-      // before that write is not reinitialized data (hw/sys/sep/doc/trng.adoc:201-202).
+      // before that write is not reinitialized data (hw/sys/sep/doc/trng.adoc:201-203).
       if (wr_ev && (aw_addr_q == ENTROPY_SOURCE_RING_OSC_ENABLE_REG_ADDR) &&
           ((wr_data & ENTROPY_SOURCE_RING_OSC_ENABLE_ENABLE_MASK) != 32'h0)) begin
         cxt_gen <= 1'b1;
@@ -30312,9 +30314,9 @@ module sep_fcov (
   always @(posedge clk_i) cz_pa_q <= 9'(esrc_pa_pass);
   // Pass label of the checks of sep_esrc_conditioning_matrix_rand_test (bits
   // CzCnt*). cp_sample_clk_div, cp_first_strobe, cp_ds_first_push,
-  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop and cp_ds_interval
-  // sample the stored value only when the bit of the check that grades it
-  // rises. The leaf writes the bit through the u_sep_fcov handle after that
+  // x_path_fifo_off, x_decor_mask_class, the no_lane bin of cp_lane_pop and
+  // cp_ds_interval sample the stored value only when the bit of the check that
+  // grades it rises. The leaf writes the bit through the u_sep_fcov handle after that
   // check passes, while the graded value is still stored, holds it two clocks
   // and writes 0. It gates a sample; it is never a DUT value and drives nothing.
   int unsigned esrc_cnt_pass = 0;
@@ -30327,7 +30329,6 @@ module sep_fcov (
   localparam int unsigned CzCntCtrlCell = 3;
   localparam int unsigned CzCntDecorMask = 7;  // CHK-COND-DECOR-MASK
   localparam int unsigned CzCntLanesOff = 8;  // CHK-COND-LANES-OFF
-  localparam int unsigned CzCntOneLane = 9;  // CHK-COND-ONE-LANE
   localparam int unsigned CzCntDsInterval = 10;  // CHK-COND-DS-INTERVAL
   logic [10:0] cz_cnt_q = '0;
   wire  [10:0] cz_cnt_rel = 11'(esrc_cnt_pass) & ~cz_cnt_q;
@@ -32062,12 +32063,15 @@ module sep_fcov (
     end
   end
 
-  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop, cp_ds_interval (1.45):
-  // the stored value at the rise of the esrc_cnt_pass bit of the check that
-  // grades it. A stored value other than the graded one samples nothing.
+  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop no_lane, cp_ds_interval
+  // (1.45): the stored value at the rise of the esrc_cnt_pass bit of the check
+  // that grades it. A stored value other than the graded one samples nothing.
   // x_decor_mask_class needs the feedback on for every lane
   // (DECORRELATOR_CTRL.BYPASS 0); its class is few (1 to 3 mask bits set),
-  // half (4) or all (0xFF).
+  // half (4) or all (0xFF). cp_lane_pop no_lane is RING_OSC_ENABLE.ENABLE 0 at
+  // the rise of the CHK-COND-LANES-OFF bit. cp_lane_pop one_lane (logged only
+  // by the owner) is a change of the stored RING_OSC_ENABLE.ENABLE to one bit
+  // with the feedback bypassed on every lane; no pass label.
   localparam logic [1:0] CzCtrlCells[4] = '{2'b11, 2'b10, 2'b01, 2'b00};
   wire [11:0] cz_dbyp = esrc_reg_out_i.DECORRELATOR_CTRL.BYPASS.value;
   wire [1:0] cz_path = {
@@ -32076,8 +32080,10 @@ module sep_fcov (
   };
   wire cz_path_known = !$isunknown(cz_path);
   wire cz_fen0 = (esrc_reg_out_i.FIFO_CTRL.ENABLE.value === 1'b0);
+  logic [11:0] cz_roen_q = '0;
 
   always @(posedge clk_i) begin
+    cz_roen_q <= cz_roen;
     if (cy_own_escond && cz_es_on) begin
       for (int c = 0; c < 4; c++) begin
         if (cz_cnt_rel[CzCntCtrlCell+c] && cz_fen0 && cz_path_known && (cz_path == CzCtrlCells[c]))
@@ -32092,8 +32098,10 @@ module sep_fcov (
         end
       end
       if (cz_cnt_rel[CzCntLanesOff] && (cz_roen === 12'h000)) cz_cond(25, 4'd0);
-      if (cz_cnt_rel[CzCntOneLane] && !$isunknown(cz_roen) && ($countones(cz_roen) == 1)) begin
-        cz_cond(25, 4'd1);
+      if ((cz_dbyp === 12'hFFF) && !$isunknown(
+              {cz_roen, cz_roen_q}
+          ) && (cz_roen != cz_roen_q)) begin
+        if ($countones(cz_roen) == 1) cz_cond(25, 4'd1);
       end
       if (cz_cnt_rel[CzCntDsInterval] && cz_bypass && !$isunknown(cz_drate)) begin
         if (cz_drate == 10'd1) cz_cond(26, 4'd0);
@@ -40053,7 +40061,7 @@ module sep_fcov (
   localparam logic [1:0] KmSlverr = 2'b10;
   localparam logic [1:0] KmDecerr = 2'b11;
 
-  // --- KM memory map (hw/ip/key_manager/regs/gen/adoc/memory_map.adoc) ---
+  // --- KM memory map (hw/ip/key_manager/regs/key_manager.rdl:57-203) ---
   localparam logic [31:0] KmRomBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_BASE_ADDR);
   localparam logic [31:0] KmRomEnd = KmRomBase + 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_SIZE);
   localparam logic [31:0] KmSramBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_SRAM_BASE_ADDR);

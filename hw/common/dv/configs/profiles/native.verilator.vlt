@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+// The native profile makes MULTIDRIVEN an error. Each exception names one file and one
+// variable whose second writer VCS and Xcelium accept.
+
+`verilator_config
+
+// A testbench forces these variables to inject faults. Verilator counts the force as a second
+// process writing the variable.
+lint_off -rule MULTIDRIVEN -file "*/hw/common/axi/tlul_to_axi_lite.sv" -match "Variable written to in always_ff also written by other process*'resp_error_q'*"
+lint_off -rule MULTIDRIVEN -file "*/hw/ip/efuse/rtl/efuse_program_interface.sv" -match "Variable written to in always_ff also written by other process*'program_state_q'*"
+lint_off -rule MULTIDRIVEN -file "*/hw/ip/efuse/rtl/efuse_read_interface.sv" -match "Variable written to in always_ff also written by other process*'read_state_q'*"
+lint_off -rule MULTIDRIVEN -file "*/vendor/lowRISC/opentitan/upstream/hw/ip/edn/rtl/edn_ack_sm.sv" -match "Variable written to in always_ff also written by other process*'state_q'*"
+lint_off -rule MULTIDRIVEN -file "*/vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv" -match "Variable written to in always_ff also written by other process*'q_o'*"
+lint_off -rule MULTIDRIVEN -file "*/vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_ctrl.sv" -match "Variable written to in always_comb also written by other process*'mldsa_cmd_reg'*"
+
+// These modules drive different fields of one register-block input struct from separate
+// processes. Verilator treats the struct as one variable.
+lint_off -rule MULTIDRIVEN -file "*/hw/ip/key_manager/rtl/km_kpv.sv" -match "Variable written to in always_comb also written by other process*'kpv_hwif_in'*"
+lint_off -rule MULTIDRIVEN -file "*/hw/ip/uart/log_engine/rtl/log_engine.sv" -match "Variable written to in always_comb also written by other process*'reg_in'*"
+lint_off -rule MULTIDRIVEN -file "*/hw/ip/telemetry_receiver/rtl/telemetry_receiver.sv" -match "Variable written to in always_comb also written by other process*'reg_in'*"
+
+// The SMC memory model flips codeword bits of a scratch RAM through a hierarchical write.
+lint_off -rule MULTIDRIVEN -file "*/vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_ram_1p.sv" -match "Signal has multiple driving blocks with different clocking: '*u_smc_ip_integration.u_mems.gen_scratch_rams*.mem'*"
+
+// The dual-port RAM writes its array from one plain always block per port, each on its own clock.
+lint_off -rule MULTIDRIVEN -file "*/vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_ram_2p.sv" -match "Signal has multiple driving blocks with different clocking: '*.mem'*"
