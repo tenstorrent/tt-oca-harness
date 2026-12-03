@@ -1280,6 +1280,7 @@ of 1 to bit 0 and sets with a zero hold count.
 |`smc_jtag_boot_stall_sanity_test` |1 |JTAG boot-stall override clears sticky while pad 57 is held.
 |`smc_jtag_reset_ctrl_test` |2 |Struct pin mux; not boot-stall JTAG, FLR, or rst_cool_ni proxy.
 |`smc_jtag_reset_ovrd_walk_test` |3 |Every override mux smc_jtag_reset_ctrl_test leaves idle, through its reset pin.
+|`smc_sec_dis_fuse_reset_ovrd_test` |3 |With fuse sensing skipped by the security-disable input, the fuse override releases the warm reset, the delayed fuse reset and the scratch RAM zero-fill, and its drop holds them again.
 |`smc_jtag_reset_proxy_test` |1 |Run JTAG-adjacent CSR health checks across an observed cool reset, plus CPU JTAG pin checks.
 |`smc_mixed_boot_stall_test` |3 |GPIO gates fuse_reset; JTAG ovrd releases; val=1 cannot re-stall.
 |`smc_multi_reset_csr_persistence_test` |2 |Run CSR access/persistence checks around a public cool reset pulse.
@@ -18262,7 +18263,7 @@ draws nothing from the seed.
 * All stamps come from one `clk_smc_i` timeline taken by a single monitor, and the ordering claims are strict inequalities between those stamps; each observable is required resolvable at every sample.
 * The first retired PC is compared against the vector `rom.adoc` pins, not against the `CPU_CTRL` reset value the DUT reads back.
 * The two bounded reset legs are scoreboard `WAIT_STATE` handshakes carrying exact expected levels, and the leaf requires the scoreboard to have booked at least two of them, so an expired bound raises there with the last observed state.
-* What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` rises as soon as the cluster reset releases), the repair and MBIST done inputs are tied high so there is no engine to observe, and the uncore reset has no separate probe.
+* What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` rises two `clk_smc_i` edges after the fuse reset releases), the repair and MBIST done inputs are tied high so there is no engine to observe, and the uncore reset has no separate probe.
 
 *Test Procedure*:
 
@@ -18672,8 +18673,9 @@ Verilator (cocotb).
 
 * `smc_jtag_reset_ctrl_test` drives the cool override, the warm override released and the subsystem-0 warm override of `jtag_reset_ctrl_i`. The other 65 override muxes of the reset unit -- `ss_warm_reset_n[1..31]`, `ss_cold_reset_n[0..31]`, `fuse_reset_n` and `cold_reset_n` -- never see their select active there, and the warm mux never sees val=0. This leaf takes each one through ovrd=1/val=0, ovrd=1/val=1, ovrd=0/val=1 and idle with the overridden reset released by its source, and through ovrd=1/val=1 with the source asserting it where the bench can arrange that, so each mux input and the select exercise the mux in every combination the override can reach.
 * Per-subsystem legs are observed on `ss_reset_ctrl_o[i]` after the mux. The walked pin must move while the other 31 pins of the same vector hold their level, which fails on a wrong bit position in the DV-owned slice table, a swapped ovrd/val half or an override that reaches a neighbour. `SS_WARM_RESET_N` resets released, so the warm walk runs first against the reset value and then with the register asserting one subsystem at a time; `SS_COLD_RESET_N` resets asserted, so the cold walk runs first against the reset value and then with the register written all ones. Both registers are read unchanged across each walk, so the overrides do not write them, and both are restored.
-* The warm and fuse legs assert the warm reset alone: `tb_rst_warm_smc_clk_n` drops while `rst_primary_smc_clk_no`, `rst_cool_no` and the delayed `fuse_reset_n` from the eFuse controller stay released, so the override acts downstream of fuse sensing. `SCRATCH_COLD_WARM_0` clears and `SCRATCH_COLD_0` keeps its pattern after each.
-* The cold leg comes last because it resets the whole SMC: `rst_cold_stable_ref_clk_no`, the primary and the warm reset assert with `powergood_stable_o` held and every reset source idle (`rst_cold_ni`, `rst_cool_ni`, `powergood_i`, `isolate_sequence_trigger_i`, `sep_wdt_reset_n_i`). After the override releases, the eFuse controller re-senses and holds the warm reset; the fuse override at val=1 releases the warm reset while `tb_fuse_sense_done` and the delayed `fuse_reset_n` are still 0, and is dropped once the sense completes. `SS_COLD_RESET_N` returns to its reset value on the pins, and `SCRATCH_COLD_0` reads 0 and takes a pattern again.
+* The warm leg asserts the warm reset alone: `tb_rst_warm_smc_clk_n` drops while `rst_primary_smc_clk_no`, `rst_cool_no` and the delayed `fuse_reset_n` (`tb_fuse_reset_n`, the `smc_fuse_reset_n_delayed_o` port) stay released on each of 32 edges, twice the 16 stages of the delayed output, so the warm override acts downstream of the fuse reset.
+* The fuse leg moves every consumer of the fuse reset, because `smc_reset_unit` applies the fuse override once (`clk_rst.adoc`, Primary and Warm Reset): `tb_rst_warm_smc_clk_n` and the delayed `fuse_reset_n` both drop with ovrd=1/val=0 and both return with val=1, the delayed output at least 16 `clk_smc_i` edges after the assertion (its 16 stages) and at least 18 after the release (the deassertion is synchronised to `clk_smc_i` ahead of the 16 stages, and a synchroniser has at least two), while `rst_primary_smc_clk_no` and `rst_cool_no` stay released. `SCRATCH_COLD_WARM_0` clears and `SCRATCH_COLD_0` keeps its pattern after each of the two legs.
+* The cold leg comes last because it resets the whole SMC: `rst_cold_stable_ref_clk_no`, the primary and the warm reset assert with `powergood_stable_o` held and every reset source idle (`rst_cold_ni`, `rst_cool_ni`, `powergood_i`, `isolate_sequence_trigger_i`, `sep_wdt_reset_n_i`). After the override releases, the eFuse controller re-senses and holds the warm reset; the fuse override at val=1 releases the warm reset and then, at least 18 edges after the override, the delayed `fuse_reset_n`, with `tb_fuse_sense_done` still 0 when the delayed output rises, and is dropped once the sense completes. `SS_COLD_RESET_N` returns to its reset value on the pins, and `SCRATCH_COLD_0` reads 0 and takes a pattern again.
 * The cold mux is not asked to release a cold reset the pin asserts: the bench models clocked from `rst_cold_ni` would reset while the SMC kept running. Not DTP `IC_RESET`, the boot-stall JTAG override or any reset the pins drive.
 
 *Test Procedure*:
@@ -18682,8 +18684,8 @@ Verilator (cocotb).
 . Wait for fuse sense, drive the packed override to 0 and require both subsystem vectors at their register reset values, the top-level resets released and every reset source idle.
 . For `ss_warm_reset_n[1..31]`: ovrd=1/val=0 drops that pin with the other 31 held 1; ovrd=1/val=1 returns it; ovrd=0/val=1 and then 0 hold the vector released. Then for `ss_warm_reset_n[0..31]`: write `SS_WARM_RESET_N` with that bit clear, require the pin low, ovrd=1/val=1 must raise it, ovrd=0 must drop it again; restore the register.
 . For `ss_cold_reset_n[0..31]` at the register reset: ovrd=1/val=1 raises only that pin and ovrd=0 drops it. Write `SS_COLD_RESET_N` all ones and repeat the released walk of step 2 over `ss_cold_reset_n[0..31]`; read the register unchanged and restore it, requiring the pins to follow.
-. Write patterns to `SCRATCH_COLD_0` and `SCRATCH_COLD_WARM_0`. Warm ovrd=1/val=0 must drop the SMC-clock warm reset with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` held 1; val=1 and the release must return it. Read the warm scratch cleared and the cold scratch kept. Rewrite the warm scratch and repeat with the fuse override.
-. Cold ovrd=1/val=0 must take `rst_cold_stable_ref_clk_no`, the primary and the warm reset low with `powergood_stable_o` held 1; val=1 must release the chain and the override is then dropped. Once the primary reset returns, fuse ovrd=1/val=1 must release the warm reset before the sense completes; wait for the sense, drop the override, then read both scratch registers cleared and write the cold scratch again.
+. Write patterns to `SCRATCH_COLD_0` and `SCRATCH_COLD_WARM_0`. Warm ovrd=1/val=0 must drop the SMC-clock warm reset with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` held 1; val=1 and the release must return it. Read the warm scratch cleared and the cold scratch kept. Rewrite the warm scratch; fuse ovrd=1/val=0 must drop the warm reset and, at least 16 edges after the write, the delayed `fuse_reset_n`, with the primary reset and `rst_cool_no` held 1; val=1 must return both, the delayed output at least 18 edges later; the release must hold both at 1. Read the warm scratch cleared and the cold scratch kept.
+. Cold ovrd=1/val=0 must take `rst_cold_stable_ref_clk_no`, the primary and the warm reset low with `powergood_stable_o` held 1; val=1 must release the chain and the override is then dropped. Once the primary reset returns, `tb_fuse_sense_done`, the warm reset and the delayed `fuse_reset_n` must read 0; fuse ovrd=1/val=1 must raise the delayed `fuse_reset_n` at least 18 edges later with the warm reset already 1 and `tb_fuse_sense_done` still 0; wait for the sense, hold both at 1 for 64 further edges (a bench bound by which the fuse-control path has released its own reset, which no probe shows under the override; no document gives the count), drop the override, then read both scratch registers cleared and write the cold scratch again.
 
 *Checkers*:
 
@@ -18693,9 +18695,9 @@ Verilator (cocotb).
 |`CHK-JTAG-OVRD-WALK-IDLE` |Packed override 0: both subsystem vectors read their register resets, the primary, warm and cool resets are released and every reset source is idle
 |`CHK-JTAG-OVRD-WALK-SS-WARM` |Each `ss_warm_reset_n[1..31]` went 1→0→1 through its own override with the other 31 pins held 1 and `SS_WARM_RESET_N` unchanged; with the register asserting one subsystem at a time, each `ss_warm_reset_n[0..31]` went 0→1→0 through ovrd=1/val=1; the register was restored and the pins followed
 |`CHK-JTAG-OVRD-WALK-SS-COLD` |At the register reset each `ss_cold_reset_n[0..31]` went 0→1→0 through ovrd=1/val=1 alone; with `SS_COLD_RESET_N` written all ones each went 1→0→1 through its own override with the other 31 pins held 1; the register read unchanged and the pins followed its restore
-|`CHK-JTAG-OVRD-WALK-WARM` |The warm override asserted and released only the warm reset; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
-|`CHK-JTAG-OVRD-WALK-FUSE` |The fuse override asserted and released only the warm reset; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
-|`CHK-JTAG-OVRD-WALK-COLD` |The cold override took the cold chain, primary and warm resets low with `powergood_stable_o` and every source idle; after release the fuse override released the warm reset before the fuse sense finished, the chain, sense and subsystem cold pins recovered, `SCRATCH_COLD_0` read 0 and accepted a pattern again
+|`CHK-JTAG-OVRD-WALK-WARM` |The warm override asserted and released only the warm reset, with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` at 1 on each of 32 edges; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
+|`CHK-JTAG-OVRD-WALK-FUSE` |The fuse override asserted and released the warm reset and the delayed `fuse_reset_n`, the delayed output at least 16 edges after the assertion and at least 18 after the release, with the primary reset and `rst_cool_no` at 1; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
+|`CHK-JTAG-OVRD-WALK-COLD` |The cold override took the cold chain, primary and warm resets low with `powergood_stable_o` and every source idle; after release the fuse override released the warm reset and the delayed `fuse_reset_n` before the fuse sense finished, the chain, sense and subsystem cold pins recovered, `SCRATCH_COLD_0` read 0 and accepted a pattern again
 |`CHK-JTAG-OVRD-WALK-BASIC` |Ledger line: all five legs completed
 |===
 
@@ -18704,6 +18706,58 @@ Verilator (cocotb).
 *Scope limit*: The cold mux is not asked to release a cold reset the pin asserts, because the bench
 models clocked from `rst_cold_ni` would reset while the SMC kept running. DTP `IC_RESET`, the
 boot-stall JTAG override and any reset the pins drive are not claimed.
+
+'''''
+
+[[sec-613-smc_sec_dis_fuse_reset_ovrd_test]]
+===== 613 `smc_sec_dis_fuse_reset_ovrd_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_sec_dis_fuse_reset_ovrd_test`
+
+*BFM / Model*: no bus traffic; the reset agent's bounded wait on the cold chain, primary and watchdog resets; `tb_sep_security_disable` holds `sep_security_disable_i` at 1 from time 0 (`+smc_sep_security_disable`); `tb_jtag_reset_ctrl` drives the packed `jtag_reset_ctrl_i`; probes `tb_rst_warm_smc_clk_n`, `tb_fuse_reset_n` (the `smc_fuse_reset_n_delayed_o` port), `smc_init_mem_done_o`, `tb_fuse_sense_done`, `tb_cpu_cluster_isolate`, `tb_cpu_trace_valid` and `tb_cpu_trace_pc`, sampled on `clk_smc_i`
+
+*Run mode*: one testlist entry in `testlists/reset.toml` with `+smc_sep_security_disable`; groups `all`, `hosted`, `reset`;
+`run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `jtag_reset_ctrl`; seed 1; tool
+Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, one override value over one held input.
+
+*Objective*: With fuse sensing skipped by the security-disable input, the fuse override releases the warm reset, the delayed fuse reset and the scratch RAM zero-fill, and its drop holds them again.
+
+*Test Coverage*:
+
+* With `sep_security_disable_i` at 1 before sensing, the eFuse controller never completes the sense, so `fuse_reset_n` is never released by the fuse-control path and holds the warm reset, the scratch RAM zero-fill and `smc_fuse_reset_n_delayed_o` (`clk_rst.adoc`, Primary and Warm Reset). The leaf first requires that held state on 256 `clk_smc_i` edges with the cold chain, the primary and the watchdog resets released (the reset agent) and `jtag_reset_ctrl_i` at 0: the warm reset, the delayed `fuse_reset_n` and `smc_init_mem_done_o` read 0 and the cluster is isolated.
+* `smc_reset_unit` applies the JTAG fuse-reset override once, and the overridden reset releases the warm domain and the zero-fill together (`clk_rst.adoc`). With the fuse override at ovrd=1/val=1 the warm reset, `smc_init_mem_done_o` and the delayed `fuse_reset_n` must rise within 64 edges: `smc_init_mem_done_o` not before the warm reset and at most 4 edges after it (the two the bypassed sequencer takes plus a margin of two) and before the delayed output, the delayed output at least 18 edges after the override (its 16 stages behind a deassertion synchronised to `clk_smc_i`, at least two stages). A zero-fill left on the fuse reset from before the override keeps `smc_init_mem_done_o` and the delayed output at 0 and fails here.
+* The released domain must run: the cluster isolate falls within the same 64 edges and after `smc_init_mem_done_o` rose (`cpu.adoc`, CPU AXI Isolation), and the first instruction hart 0 retires is at the cold-reset ROM vector 0xC004_0000 (`rom.adoc`), with the warm reset, the delayed `fuse_reset_n` and `smc_init_mem_done_o` still 1 and the cold chain, primary and watchdog resets still released.
+* Dropping the override returns control to the unreleased fuse reset: the warm reset, `smc_init_mem_done_o` and, at least 16 edges after the drop, the delayed `fuse_reset_n` must fall and stay 0 on 256 edges, with the cluster isolated again.
+* `tb_sep_security_disable` reads 1 and `tb_fuse_sense_done` reads 0 on every edge the leaf samples, so no release in the run comes from fuse sensing.
+
+*Test Procedure*:
+
+[arabic]
+. After the cold reset release require `jtag_reset_ctrl_i` at 0, the cold chain, primary and watchdog resets released through the reset agent, and the cluster isolated; sample 256 edges with the warm reset, the delayed `fuse_reset_n` and `smc_init_mem_done_o` at 0, then require the cold chain, primary and watchdog resets still released.
+. Drive the fuse override ovrd=1/val=1. Record the edge at which the warm reset, `smc_init_mem_done_o` and the delayed `fuse_reset_n` each first read 1 and the cluster isolate first reads 0 (bound 64); require `smc_init_mem_done_o` not before the warm reset, at most 4 edges after it and before the delayed output, the delayed output at 18 edges or later, and the isolate fall after the `smc_init_mem_done_o` rise.
+. Wait for the first edge on which hart 0 retires an instruction, sampled on every edge the leaf samples (bound 60000 after the release wait); require it after the isolate fall, its PC to be 0xC004_0000 and the three released levels still 1, the cluster not isolated and the cold chain, primary and watchdog resets released.
+. Drive `jtag_reset_ctrl_i` to 0. Record the edge at which the warm reset, `smc_init_mem_done_o` and the delayed `fuse_reset_n` each first read 0 (bound 64); require the delayed output at 16 edges or later and `smc_init_mem_done_o` before it. Sample 256 edges with all three at 0 and require the cluster isolated and the cold chain, primary and watchdog resets released.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SEC-DIS-OVRD-HELD` |With the security-disable input at 1, `fuse_sense_done` 0, the cold chain, primary and watchdog resets released and no override, the warm reset, the delayed `fuse_reset_n` and `smc_init_mem_done_o` read 0 on 256 edges and the cluster is isolated
+|`CHK-SEC-DIS-OVRD-REASSERT` |After the override drops, the warm reset, `smc_init_mem_done_o` and the delayed `fuse_reset_n` fall within 64 edges, the delayed output at least 16 edges after the drop and after `smc_init_mem_done_o`, stay 0 on 256 edges, the cluster is isolated and the cold chain, primary and watchdog resets stay released
+|`CHK-SEC-DIS-OVRD-RELEASE` |The fuse override ovrd=1/val=1 raises the warm reset, `smc_init_mem_done_o` and the delayed `fuse_reset_n` within 64 edges, `smc_init_mem_done_o` at most 4 edges after the warm reset and before the delayed output, the delayed output at least 18 edges after the override, and the cluster isolate falls after `smc_init_mem_done_o` rose
+|`CHK-SEC-DIS-OVRD-RUN` |The first instruction hart 0 retires comes after the cluster isolate fall and is at the ROM vector 0xC004_0000, with the warm reset, the delayed `fuse_reset_n` and `smc_init_mem_done_o` still 1, the cluster not isolated and the cold chain, primary and watchdog resets released
+|===
+
+*Pass Criteria*: `CHK-SEC-DIS-OVRD-HELD`, `CHK-SEC-DIS-OVRD-REASSERT`, `CHK-SEC-DIS-OVRD-RELEASE`, `CHK-SEC-DIS-OVRD-RUN` hold after their compares; `tb_sep_security_disable` reads 1 and `tb_fuse_sense_done` reads 0 on every sampled edge; every bounded wait expires into a failure naming the probes still at the old level. Enrolled in: `all`, `hosted`, `reset`.
+
+*Scope limit*: The automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`), so `smc_init_mem_done_o` shows the zero-fill sequencer leaving reset, not a completed fill. The 4-edge bound on `smc_init_mem_done_o` after the warm reset is a bench bound over the two edges the bypassed sequencer takes; no document gives a count. Hart 0 retire is not sampled while the fuse reset holds the warm reset, because the bench probe is masked by the core reset there. The fuse override at val=0, the override with fuse sensing running, the shadow-register contents under the bypass, the SEP token match that drives the pin on the product and harts 1 to 3 are not claimed.
 
 '''''
 
@@ -25662,7 +25716,8 @@ time 0 and the sequence driving it to 0 and back to 1; a passive sampler of thes
 `clk_smc_i` rising edge: `rst_primary_smc_clk_no`, `tb_fuse_sense_done`, `tb_fuse_reset_n`,
 `tb_rst_warm_smc_clk_n`, `tb_hold_ext_boot` and `ext_boot_seq_done` (`ext_boot_seq_done` is the bench assign
 `~tb_hold_ext_boot`: stimulus, not a DUT probe; the sequence samples `1 - tb_hold_ext_boot`), `tb_cpu_core_resets_n` (all core
-bits), `tb_cpu_uncore_reset_n`, `smc_init_mem_done_o`, `tb_cpu_cluster_isolate` and
+bits), `tb_cpu_tile_resets_n` (the per-core resets inside `u_smc_cpu`, after the AND with zero-fill
+completion), `tb_cpu_uncore_reset_n`, `smc_init_mem_done_o`, `tb_cpu_cluster_isolate` and
 `tb_cpu_isolate_req`; `smc_disable_sram_auto_init_i` is held 1 by the bench. No AXI VIP and no
 firmware image.
 
@@ -25681,9 +25736,14 @@ draws nothing from the seed.
   (`cpu.adoc` "Memory Repair": the qualified `ext_boot_seq_done_i` gates fuse-reset release
   together with fuse sensing; `clk_rst.adoc`).
 * The CPU resets release only after both sense done and external boot done have risen.
-* `smc_init_mem_done_o` reports completion or bypass and is 1 whenever a CPU reset output is 1
+* `smc_init_mem_done_o` reports completion or bypass and is 1 whenever a tile reset is 1
   (`cpu.adoc` "Reset and Boot": the scratchpad zero-fill holds the cores in reset until
-  initialization completes or is bypassed).
+  initialization completes or is bypassed; `clk_rst.adoc`: `u_smc_cpu` ANDs each bit of
+  `core_reset_n[3:0]` with zero-fill completion). The hold is graded on `tb_cpu_tile_resets_n`,
+  after that AND. The wrapper outputs `tb_cpu_core_resets_n` and `tb_cpu_uncore_reset_n` sit ahead
+  of it, and the edges on which one of them reads 1 with init-done still 0 are counted and printed.
+  With a count of 0 the tile resets and init-done rise from the same AND term and the compare holds
+  by structure; with a non-zero count it fails if the AND is missing.
 * The cluster boundary self-isolates after a cold reset: `tb_cpu_cluster_isolate` stays 1 from the
   release of the primary reset and falls only after init-done and both CPU resets have released
   (`cpu.adoc` "CPU AXI Isolation").
@@ -25709,7 +25769,8 @@ draws nothing from the seed.
   the sense-done and the external boot edges; require no earlier edge from the sense-done edge to
   read fully released.
 . Wait for `smc_init_mem_done_o` to read 1 (bound 20000 cycles from the first cold reset assert);
-  require it to read 1 on every recorded edge on which a CPU reset output reads 1.
+  require it to read 1 on every recorded edge on which a bit of `tb_cpu_tile_resets_n` reads 1, and
+  require at least one such edge.
 . Require `tb_cpu_cluster_isolate` 1 at the first edge after `rst_primary_smc_clk_no` released and
   on every edge until it falls (bound 2000 cycles); require the fall after the latest of init-done,
   core release and uncore release.
@@ -25737,8 +25798,9 @@ draws nothing from the seed.
 |`CHK-FUSE-EXT-BOOT-MID-SENSE` |With external boot done raised while `tb_fuse_sense_done` is still 0
   after the second cold reset, no CPU reset output may read 1 before sense done and the full
   release must follow sense done; the latency is measured and printed without comparing it.
-|`CHK-INIT-MEM-DONE-BYPASS` |`smc_init_mem_done_o` must read 1 on every recorded edge on which a CPU
-  reset output reads 1, with initialization bypassed; the first edge it reads 1 is printed.
+|`CHK-INIT-MEM-DONE-BYPASS` |`smc_init_mem_done_o` must read 1 on every recorded edge on which a tile
+  reset (`tb_cpu_tile_resets_n`) reads 1, with initialization bypassed; the first edge it reads 1 and
+  the number of edges a wrapper CPU reset output led it are printed.
 |`CHK-COLD-SELF-ISOLATE-HELD` |`tb_cpu_cluster_isolate` must read 1 from the first edge after the
   primary reset releases until it falls; the `tb_cpu_isolate_req` values around the fall are
   printed.
@@ -25748,12 +25810,13 @@ draws nothing from the seed.
   Isolation": "releasing four cycles after SRAM initialization completes and the uncore is out of
   reset"); the terms and the isolate are sampled on the same rise.
 |`CHK-NONVAC` |The seven steps must stamp in order with strictly increasing time, the eight checker
-  lines must print in step order and the fence edges must increase, so a truncated run fails.
+  lines must print in step order and the fence edges must increase, with the init-done edge after
+  the cold reset assert and not after the first tile reset release, so a truncated run fails.
 |===
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold: CPU resets held
-until both fuse sense and external boot are done, `smc_init_mem_done_o` 1 whenever a CPU reset
-output is 1, isolate held then released after the latest of init-done and the CPU releases, and the
+until both fuse sense and external boot are done, `smc_init_mem_done_o` 1 whenever a tile reset
+is 1, isolate held then released after the latest of init-done and the CPU releases, and the
 same hold in the second cold reset with external boot raised mid-sense, and the isolate release
 delay of four rises. The release latencies are recorded without comparison. The run requires
 `+smc_hold_ext_boot`.
@@ -33352,7 +33415,8 @@ sense completion.
   Bypass Mechanism, the APB Access row);
   `clk_rst.adoc`, Primary and Warm Reset, states that the primary reset covers the main SMC
   functional fabric, peripheral control and configuration paths, and its equation has no
-  `fuse_reset_ni` term (that term enters the warm reset only), so the SEP_IN path to the eFuse map
+  `fuse_reset_ni` term (that term enters the warm reset, the scratch RAM zero-fill and the delayed
+  fuse reset, not the primary reset), so the SEP_IN path to the eFuse map
   registers is out of reset once the primary reset releases, and the completion of the first read
   under the bypass is bounded by the guard only.
 * Drive: for SMC the internal security disable is driven directly by the input port, which the added
@@ -33434,8 +33498,9 @@ loaded. The completion of a shadow read under the bypass is the first thing the 
 `clk_rst.adoc` (Primary and Warm Reset) states that the primary reset covers the main SMC
 functional fabric, peripheral control and configuration paths, which the SEP_IN path to the eFuse
 map registers answers once the primary reset releases (the primary reset equation has no
-`fuse_reset_ni` term; that term enters the warm reset only), and the tie-off row of
-<<smc-bench-tie-offs>> states that the warm domain never leaves reset with the pin at 1, so
+`fuse_reset_ni` term; that term enters the warm reset, the scratch RAM zero-fill and the delayed
+fuse reset), and the tie-off row of <<smc-bench-tie-offs>> states that, without the JTAG fuse-reset
+override, the warm domain never leaves reset with the pin at 1, so
 `CHK-SDB-ACCESS-NO-WAIT` is bounded by the driver guard only and a read that does not complete
 fails at the guard. The OTP JTAG AXI-Lite port and the lifecycle-gated branch (`HAS_LC_STATE` is 0
 for SMC) are not driven.
@@ -53076,6 +53141,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
 |none; directed, the leaf walks the whole cell set in one run.
+|`smc_sec_dis_fuse_reset_ovrd_test`
+|<<smc-vplan-area-reset,RESET>>
+|RAND-NONE
+|none; directed, one override value over one held input, nothing is drawn from the seed.
 |`smc_ndm_process_extra_bits_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
@@ -54638,7 +54707,7 @@ net or the register that the observation would need.
 |`smc_reset_sync_edge_test` grades the other sequenced resets and does not claim this one.
 |<<smc-vplan-area-reset,RESET>>
 |The automatic SRAM zeroing on cold boot.
-|`smc_disable_sram_auto_init_i` is tied to 1 at both DUT instances in `hw/sys/smc/dv/tb/tb_top.sv`, so `smc_init_mem_done_o` rises as soon as the cluster reset releases.
+|`smc_disable_sram_auto_init_i` is tied to 1 at both DUT instances in `hw/sys/smc/dv/tb/tb_top.sv`, so `smc_init_mem_done_o` rises two `clk_smc_i` edges after the fuse reset releases.
 |`ADD-PORT`
 |`smc_cold_boot_chain_order_test` records the SRAM-init step as not closed (`CHK-COLD-BOOT-NOT-CLOSED`); the zeroer leaves prove the software-triggered sweep.
 |<<smc-vplan-area-clock,CLOCK>>
@@ -54943,7 +55012,7 @@ top-port drive and the point of an error inject.
 |Holds the security-disable input of the eFuse sense path at 1 from time 0 for the whole run when the run carries `+smc_sep_security_disable`, and at 0 otherwise, so the sense bypass is reachable and every other leaf sees the input at 0 as before (`tb_sep_security_disable` is a `tb_top.sv` output of the signal list the leaf samples).
 |`sep_security_disable_i` of the primary `smc_wrapper` instance (the second SMC_DUAL instance
 stays tied 0)
-|`smc_efuse_security_disable_bypass_test`
+|`smc_efuse_security_disable_bypass_test`, `smc_sec_dis_fuse_reset_ovrd_test`
 |<<smc-vplan-area-efuse,EFUSE>>
 |`tb_efuse_bank_stall_en`, `tb_efuse_bank_stall_rd`, `tb_efuse_bank_stall_wr`
 |Added hook
@@ -57730,9 +57799,9 @@ the row.
 |`sep_security_disable_i` (`tb_top.sv`; the primary `smc_wrapper` instance through the added
 hook `tb_sep_security_disable`, the second SMC_DUAL instance tied)
 |`1'b0` (the primary instance unless the run carries `+smc_sep_security_disable`)
-|The eFuse sense bypass (`hw/ip/efuse/doc/architecture.adoc`, "Security Disable Bypass Mechanism"). On the product the pin is the SEP `security_disable_o` token-match result (`sep.sv`, wired through `smu.sv`); inside SMC it reaches only `smc_efuse_wrapper` -> `efuse_interface_controller.security_disable_i`. SMC builds the controller with `HAS_LC_STATE=0` (`smc_efuse_wrapper.sv`), so the bypass takes the non-LC branch: the controller drives `shadow_regs_o` from the shadow registers whenever fuse sensing has finished or the pin is high, and drives all zeros otherwise (`efuse_interface_controller.sv`); its command mux routes the shadow-register sense FSM to the bank only while sensing is not done and the pin is low (`efuse_interface_controller.sv`). With the pin at 1 the FSM's reads are never routed, so `fuse_sense_done` never rises, the shadow registers keep their all-zero reset value and are exposed unsensed, and `fuse_reset_n` -- and with it `rst_warm` (`smc_reset_ctrl.sv`) -- never release: the warm domain never leaves reset. With the pin at 0 every run senses the bank, which is what the product does on a chip whose SEC_DIS token did not match.
-|None of the other enrolled claims: `smc_efuse_security_disable_bypass_test` is the only leaf that drives the pin to 1, and every other eFuse leaf proves the sensed path, which is the path a 0 selects. Were the pin driven to 1 for another run, every sequence that calls `wait_fuse_sense_done` (40 sequence files under `cocotb/seq_lib/`; `smc_base_test_seq.py` defines the method and each leaf that needs the warm domain calls it itself) would time out on `tb_fuse_sense_done`, and every warm-domain CSR access would hang with no ready.
-|Positive control: `smc_efuse_security_disable_bypass_test` drives the pin to 1 through the added hook `tb_sep_security_disable` (a `tb_top.sv` output of `smc_tb_signal_list.svh`, 0 unless `+smc_sep_security_disable`), requires no read command at the bank while the shadow-register window still answers, requires `fuse_sense_done` 0 at each shadow read as the precondition of its no-wait cell and prints its level over the window without a compare, because no document states it (the Unstated cells list of Phase 3 holds the level). It stays in the cold domain: the eFuse controller sits under `rst_primary`, ahead of `rst_warm`, so its shadow reads through the eFuse CSR window -- over the fabric path -- are the only thing that answers under bypass; nothing in the warm domain does. The row stays for the second SMC_DUAL instance and for the default 0 of every other leaf.
+|The eFuse sense bypass (`hw/ip/efuse/doc/architecture.adoc`, "Security Disable Bypass Mechanism"). On the product the pin is the SEP `security_disable_o` token-match result (`sep.sv`, wired through `smu.sv`); inside SMC it reaches only `smc_efuse_wrapper` -> `efuse_interface_controller.security_disable_i`. SMC builds the controller with `HAS_LC_STATE=0` (`smc_efuse_wrapper.sv`), so the bypass takes the non-LC branch: the controller drives `shadow_regs_o` from the shadow registers whenever fuse sensing has finished or the pin is high, and drives all zeros otherwise (`efuse_interface_controller.sv`); its command mux routes the shadow-register sense FSM to the bank only while sensing is not done and the pin is low (`efuse_interface_controller.sv`). With the pin at 1 the FSM's reads are never routed, so `fuse_sense_done` never rises, the shadow registers keep their all-zero reset value and are exposed unsensed, and `fuse_reset_n` -- and with it `rst_warm` (`smc_reset_ctrl.sv`), the scratch RAM zero-fill and `smc_fuse_reset_n_delayed_o` -- is released only by the JTAG fuse-reset override (`clk_rst.adoc`, Primary and Warm Reset): without it the warm domain never leaves reset. With the pin at 0 every run senses the bank, which is what the product does on a chip whose SEC_DIS token did not match.
+|None of the other enrolled claims: `smc_efuse_security_disable_bypass_test` and `smc_sec_dis_fuse_reset_ovrd_test` are the only leaves that drive the pin to 1, and every other eFuse leaf proves the sensed path, which is the path a 0 selects. Were the pin driven to 1 for another run, every sequence that calls `wait_fuse_sense_done` (318 sequence files under `cocotb/seq_lib/`; `smc_base_test_seq.py` defines the method and each leaf that needs the warm domain calls it itself) would time out on `tb_fuse_sense_done`, and every warm-domain CSR access would hang with no ready.
+|Positive control: `smc_efuse_security_disable_bypass_test` drives the pin to 1 through the added hook `tb_sep_security_disable` (a `tb_top.sv` output of `smc_tb_signal_list.svh`, 0 unless `+smc_sep_security_disable`), requires no read command at the bank while the shadow-register window still answers, requires `fuse_sense_done` 0 at each shadow read as the precondition of its no-wait cell and prints its level over the window without a compare, because no document states it (the Unstated cells list of Phase 3 holds the level). It stays in the cold domain: the eFuse controller sits under `rst_primary`, ahead of `rst_warm`, so its shadow reads through the eFuse CSR window -- over the fabric path -- are the only thing that answers under bypass; nothing in the warm domain does. `smc_sec_dis_fuse_reset_ovrd_test` drives the pin to 1 through the same hook and takes the warm domain out of reset with the JTAG fuse-reset override alone, requiring `fuse_sense_done` 0 on every sampled edge. The row stays for the second SMC_DUAL instance and for the default 0 of every other leaf.
 |===
 
 ===== Retired test modules
