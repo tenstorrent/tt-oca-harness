@@ -106,12 +106,13 @@ event while enabled. START has priority.
 `CTRL.PULSE_WIDTH` sets the high duration in primary clock cycles; zero
 is treated as one. `CREDIT_VAL` must exceed this effective width. The FSM
 accepts triggers only while idle. A START that arrives during a pulse is held
-until the pulse ends, and further STARTs meanwhile merge into it. The cycle
-that accepts a START reloads the primary count, clears the credit interval
-counter and enters `PULSE_SYNC_LOAD`, so each accepted START sends a load
-pulse and a repeated START reloads the secondaries from their own presets. A
-START held behind a load pulse leaves the load output low for one primary
-cycle between the two pulses.
+until the pulse ends and the load output has been low for the effective
+`PULSE_WIDTH`, and further STARTs meanwhile merge into it; credit pulses keep
+their timing while it waits. The cycle that accepts a START reloads the
+primary count, clears the credit interval counter and enters
+`PULSE_SYNC_LOAD`, so each accepted START sends a load pulse and a repeated
+START reloads the secondaries from their own presets. The low interval lets a
+receiver that samples a load pulse also see it end before the next one.
 
 Each synchronization input passes through an input flop, a two-flop
 synchronizer and an edge detector in the receiving clock domain. Pulses

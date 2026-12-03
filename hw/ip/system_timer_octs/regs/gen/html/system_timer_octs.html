@@ -26,7 +26,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>0</td><td>START</td><td>RW 1P</td><td>0x0</td><td>Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.<br>In SECONDARY mode, the write has no effect; a secondary starts on the primary&#x27;s sync-load pulse, which is what loads its preset.<br>Ensure both primary and secondary are out of reset.<br>A write of 1 while a sync-load or credit pulse is in flight waits for that pulse to end, then loads the preset and sends the sync-load pulse; further writes while it waits merge into it.<br>A repeated START therefore resyncs the secondaries, which reload their own presets on that pulse.</td></tr>
+<tr><td>0</td><td>START</td><td>RW 1P</td><td>0x0</td><td>Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.<br>In SECONDARY mode, the write has no effect; a secondary starts on the primary&#x27;s sync-load pulse, which is what loads its preset.<br>Ensure both primary and secondary are out of reset.<br>A write of 1 while a sync-load or credit pulse is in flight waits until that pulse has ended and the sync-load output has been low for PULSE_WIDTH cycles, then loads the preset and sends the sync-load pulse; further writes while it waits merge into it.<br>A repeated START therefore resyncs the secondaries, which reload their own presets on that pulse.</td></tr>
 </table>
 <h3 id="CTRL">CTRL</h3>
 <table>

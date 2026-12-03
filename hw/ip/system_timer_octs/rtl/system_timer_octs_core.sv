@@ -86,6 +86,8 @@ module system_timer_octs_core
     logic                      start_req;
     logic                      start_pending_q;
     logic                      primary_start;
+    logic [7:0]                sync_load_low_q, sync_load_low_d;
+    logic                      sync_load_low_enough;
 
     // Timer preset signals
     logic [63:0]               timer_preset;
@@ -137,9 +139,11 @@ module system_timer_octs_core
     // other way leaves it counting from zero.
     assign start_req = is_primary_i & (reg_start_i | start_pending_q);
 
-    // A START waits for the pulse FSM to go idle, so every accepted START reloads the count and
-    // emits a sync-load pulse in the same cycle. Further STARTs while one waits merge into it.
-    assign primary_start = start_req & (pulse_active == PULSE_IDLE);
+    // A START waits for the pulse FSM to go idle and for the sync-load output to have been low
+    // for a pulse width, so every accepted START reloads the count and emits a sync-load pulse in
+    // the same cycle, and a receiver sees each sync-load pulse as a separate edge. Further STARTs
+    // while one waits merge into it.
+    assign primary_start = start_req & (pulse_active == PULSE_IDLE) & sync_load_low_enough;
 
     `OCAH_FF(start_pending_q, start_req & ~primary_start, 1'b0, clk_i, rst_ni)
 
@@ -320,6 +324,15 @@ module system_timer_octs_core
 
     // Set pulse width to 1 if pulse width is 0
     wire [7:0] pulse_width = (reg_pulse_width_i == 8'h0) ? 8'b1 : reg_pulse_width_i;
+
+    // Cycles the sync-load output has been low before this one, saturating. It starts saturated,
+    // so the first START after reset is taken at once.
+    assign sync_load_low_d = (pulse_active == PULSE_SYNC_LOAD) ? 8'h0                :
+                             (&sync_load_low_q)                ? sync_load_low_q     :
+                                                                 sync_load_low_q + 8'h1;
+    `OCAH_FF(sync_load_low_q, sync_load_low_d, 8'hFF, clk_i, rst_ni)
+
+    assign sync_load_low_enough = sync_load_low_q >= pulse_width - 8'h1;
 
     // Logic to control the pulse counter
     always_ff @(posedge clk_i or negedge rst_ni) begin
