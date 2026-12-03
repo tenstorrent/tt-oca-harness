@@ -24,12 +24,19 @@
 # explicit clocks, since an induction window may hold a single tck edge. The cover depth must
 # exceed the step at which the deepest cov_ label is reached; the bmc depth matches it. The bmc and
 # prove engines keep going past a failed assertion, and the prove engine solves each assertion on
-# its own, so a failure leaves every other assertion its own verdict.
+# its own, so a failure leaves every other assertion its own verdict. The j2a_capture tasks check
+# dtp_jtag2axi_capture_props.sv, the fields of a SINGLE_OP capture, on the same top with the CDC in
+# the loop and its responder free; no formal app runs them, so run them by hand from this
+# directory once the filelist stage has written ../../build/dtp.f, for example
+# `sby -f dtp_jtag2axi.sby j2a_capture_bmc`.
 
 [tasks]
 j2a_ctrl_bmc    j2a_ctrl bmc free_resp
 j2a_ctrl_cover  j2a_ctrl cover free_resp
 j2a_ctrl_prove  j2a_ctrl prove
+j2a_capture_bmc    j2a_capture bmc
+j2a_capture_cover  j2a_capture cover
+j2a_capture_prove  j2a_capture prove
 
 [options]
 multiclock on
@@ -39,6 +46,9 @@ prove: mode prove
 j2a_ctrl_bmc:   depth 40
 j2a_ctrl_cover: depth 40
 j2a_ctrl_prove: timeout 2400
+j2a_capture_bmc:   depth 16
+j2a_capture_cover: depth 16
+j2a_capture_prove: timeout 2400
 
 [engines]
 bmc:   smtbmc --keep-going yices
@@ -48,7 +58,8 @@ prove: abc --keep-going pdr
 [script]
 plugin -i slang
 free_resp: read_slang -D FORMAL --top jtag2axi -G ADDR_WIDTH=32 -G DATA_WIDTH=32 -G ID_WIDTH=1 -G USER_WIDTH=1 -G FIFO_DEPTH=3 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_jtag2axi_ctrl_props.sv dtp_jtag2axi_ctrl_bind.sv dtp_jtag2axi_axi_fv_bind.sv dtp_jtag2axi_sby_env.sv dtp_jtag2axi_free_resp_sby_env.sv
-prove:     read_slang -D FORMAL --top jtag2axi -G ADDR_WIDTH=32 -G DATA_WIDTH=32 -G ID_WIDTH=1 -G USER_WIDTH=1 -G FIFO_DEPTH=3 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_jtag2axi_ctrl_props.sv dtp_jtag2axi_ctrl_bind.sv dtp_jtag2axi_axi_fv_bind.sv dtp_jtag2axi_sby_env.sv
+j2a_ctrl_prove: read_slang -D FORMAL --top jtag2axi -G ADDR_WIDTH=32 -G DATA_WIDTH=32 -G ID_WIDTH=1 -G USER_WIDTH=1 -G FIFO_DEPTH=3 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_jtag2axi_ctrl_props.sv dtp_jtag2axi_ctrl_bind.sv dtp_jtag2axi_axi_fv_bind.sv dtp_jtag2axi_sby_env.sv
+j2a_capture: read_slang -D FORMAL --top jtag2axi -G ADDR_WIDTH=32 -G DATA_WIDTH=32 -G ID_WIDTH=1 -G USER_WIDTH=1 -G FIFO_DEPTH=3 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_jtag2axi_capture_props.sv dtp_jtag2axi_capture_bind.sv dtp_jtag2axi_sby_env.sv
 cutpoint jtag2axi/w:shift_register_q_tclk
 free_resp: cutpoint jtag2axi/w:src_resp
 free_resp: cutpoint jtag2axi/w:src_clear_pending_tclk
@@ -60,4 +71,6 @@ dtp_jtag2axi_sby_env.sv
 j2a_ctrl: ../../props/dtp_jtag2axi_ctrl_props.sv
 j2a_ctrl: ../../props/dtp_jtag2axi_ctrl_bind.sv
 j2a_ctrl: ../../props/dtp_jtag2axi_axi_fv_bind.sv
+j2a_capture: ../../props/dtp_jtag2axi_capture_props.sv
+j2a_capture: ../../props/dtp_jtag2axi_capture_bind.sv
 free_resp: dtp_jtag2axi_free_resp_sby_env.sv

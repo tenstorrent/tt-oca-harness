@@ -11,7 +11,13 @@ observed, after the jtag2axi update, capture, and completion rules:
                to one full beat, unless an operation is pending (then
                it is rejected: status BUSY_OR_FULL, sticky full). Capture-DR
                presents BUSY_OR_FULL while pending, else the last completion
-               status, and the last read data after a read.
+               status, and the last read data after a read. Its size, wstrb
+               and address fields hold those of the bridge's last SINGLE_OP
+               Update-DR, a NOP or refused one included, whatever other DR
+               scans followed; its data field after a write holds the write
+               data. After a NOP or refused operation that shifted other data,
+               the PTAP document does not say which of the two the data field
+               holds, so it is not predicted.
   SERIES_CTRL  Update-DR with op != NOP latches op, size (limited to one full
                beat), pipeline depth and address and restarts the read
                budget; the reset bit clears the sticky status. Capture-DR
@@ -210,6 +216,10 @@ class _Bridge:
     last_single_status: DtpJtag2AxiStatus = DtpJtag2AxiStatus.SUCCESS
     last_single_was_read: bool = False
     last_read_data: int = 0
+    # The SINGLE_OP size, wstrb and address fields and the write data a capture
+    # presents; None while a scan the model cannot decode may have changed them.
+    single_fields: tuple[int, int, int] | None = (0, 0, 0)
+    single_wdata: int | None = 0
     series_op: int = int(DtpJtag2AxiOp.NOP)
     series_size: int = 0
     series_pipeline_depth: int = 0
@@ -242,9 +252,13 @@ class _Bridge:
 class DtpJtag2AxiModel:
     """JTAG-visible state of the three bridges, from decoded scans and observed completions."""
 
-    def __init__(self, settle_window_ns: float = 0.0) -> None:
+    def __init__(
+        self, settle_window_ns: float = 0.0, *, predict_single_fields: bool = False
+    ) -> None:
         # CDC window after a completion during which a capture carries no contract.
         self.settle_window_ns = settle_window_ns
+        # A SINGLE_OP prediction carries the size, wstrb, address and write-data fields.
+        self.predict_single_fields = predict_single_fields
         self._bridges: dict[str, _Bridge] = {}
         self._abort_in = 0
         self.tck = 0
@@ -327,6 +341,23 @@ class DtpJtag2AxiModel:
     def gated(self, target: str) -> None:
         """A gated update changes nothing; the idle, disabled bridge clears its read budget."""
         self._bridges[target].series_reads_pushed = 0
+
+    @staticmethod
+    def single_op_reach(ir: int | None) -> tuple[str, ...]:
+        """The bridges whose SINGLE_OP register a DR scan under ``ir`` may have shifted:
+        the bridge whose SINGLE_OP instruction ``ir`` is, or every bridge while the
+        instruction is unknown (``None``)."""
+        if ir is None:
+            return tuple(JTAG2AXI_TARGETS)
+        kind, target = classify_instr(ir)
+        return (target.name,) if kind is DtpJ2aScanKind.SINGLE_OP and target else ()
+
+    def single_fields_unknown(self, target: str) -> None:
+        """An Update-DR of a SINGLE_OP scan the model could not decode: the fields and
+        the write data a capture presents are unknown until the next decoded one."""
+        bridge = self._bridges[target]
+        bridge.single_fields = None
+        bridge.single_wdata = None
 
     def decode(
         self, ir: int, scan: OcahJtagScanItem
@@ -450,6 +481,13 @@ class DtpJtag2AxiModel:
                 and bridge.last_single_status is DtpJtag2AxiStatus.SUCCESS
             )
             mask = _mask(target.data_width)
+            fields = bridge.single_fields if self.predict_single_fields else None
+            wdata = (
+                bridge.single_wdata
+                if self.predict_single_fields and not bridge.last_single_was_read
+                else None
+            )
+            size, wstrb, addr = fields or (0, 0, 0)
             return DtpJtag2AxiStatusItem(
                 compare=compare,
                 target=name,
@@ -458,6 +496,12 @@ class DtpJtag2AxiModel:
                 compare_rdata=compare_rdata,
                 rdata=bridge.last_read_data & mask,
                 rdata_mask=mask,
+                compare_fields=fields is not None,
+                size=size,
+                wstrb=wstrb,
+                addr=addr,
+                compare_wdata=wdata is not None,
+                wdata=wdata or 0,
                 context=context,
                 time_ns=capture_time_ns,
             )
@@ -482,6 +526,16 @@ class DtpJtag2AxiModel:
         self, target: DtpJtag2AxiTargetCfg, request: DtpJ2aRequest
     ) -> OcahAxiItem | None:
         bridge = self._bridges[target.name]
+        bridge.single_fields = (
+            request.size & _mask(target.size_bits),
+            request.wstrb & _mask(target.wstrb_bits),
+            request.addr & _mask(target.addr_width),
+        )
+        data = request.data & _mask(target.data_width)
+        if request.op == int(DtpJtag2AxiOp.WRITE) and not bridge.single_pending:
+            bridge.single_wdata = data
+        elif bridge.single_wdata != data:
+            bridge.single_wdata = None
         if request.op not in (int(DtpJtag2AxiOp.READ), int(DtpJtag2AxiOp.WRITE)):
             return None
         if bridge.single_pending:
