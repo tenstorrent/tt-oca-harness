@@ -13,7 +13,6 @@ overrides:
   apb: { path: "vendor/pulp-platform/apb" }
   axi: { path: "vendor/pulp-platform/axi" }
   axi_stream: { path: "vendor/pulp-platform/axi_stream" }
-  register_interface: { path: "vendor/pulp-platform/register_interface" }
   obi: { path: "vendor/pulp-platform/obi" }
   idma: { path: "vendor/pulp-platform/idma" }
   opentitan: { path: "vendor/lowRISC/opentitan" }

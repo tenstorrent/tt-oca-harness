@@ -32,7 +32,7 @@ This project incorporates code from the following third-party sources:
    v0.51 or v2.1. The Solderpad Hardware License permits use under the Apache License,
    Version 2.0, and Tenstorrent distributes this material under Apache-2.0.
    Packages: axi, apb, axi_stream, common_cells, common_verification, idma, obi,
-   register_interface, unbent
+   unbent
    Vendored under vendor/pulp-platform/
    Individual files outside vendor/:
    hw/common/tc_sync.sv (Copyright 2018 ETH Zurich and University of Bologna;
