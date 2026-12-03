@@ -1481,9 +1481,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             assert sig.value.is_resolvable, f"{name} is X/Z after the wait"
             states.append(f"{name}={int(sig.value)}")
         self.fuse_state = ",".join(states)
-        self.env.axi_monitor.expected_decerr_addrs.update(
-            {FC(L_IDX), SA(L_IDX), EA(L_IDX), LOCAL_BASE_REG}
-        )
+        self.env.axi_monitor.expected_decerr_addrs.update({FC(L_IDX), SA(L_IDX), EA(L_IDX)})
         self.sampler = SmcPortHandshakeSampler(dut)
         cocotb.start_soon(self.sampler.run())
         try:
