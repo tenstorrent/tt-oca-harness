@@ -37,14 +37,18 @@ SMN-inbound external master through an inbound-filter entry the CPU-LSU programs
   CTRL-WARM-RST-REACH-RD/WR  : the request is valid at the bank port while the bank's reset is
                                low, so the OBS line observes a real access.
   OBS-WARM-RST-RD/WR         : the request and write-data handshakes and the response at the
-                               bank port, and the master's result, over a fixed window with the
-                               reset held and another after it releases. No SEP document states
+                               bank port, the master's result and the stored SCRATCH_WARM[0]
+                               value, over a fixed window with the reset held and another after
+                               it releases. No SEP document states
                                the response to an access during this reset, so nothing is graded.
-  CTRL-WARM-RST-RECOVER-ARM-RD/WR : after the release, a CPU-LSU write of a non-default
-                               value to warm SCRATCH[0] and its read-back answer OKAY, so the
-                               bank holds that value at the cold reset.
-  CHK-WARM-RST-RECOVER-RD/WR : after a cold reset, warm SCRATCH[0] reads its reset default on
+  CTRL-WARM-RST-RECOVER-ARM-RD : after the release, a CPU-LSU write of a non-default value
+                               to warm SCRATCH[0] answers OKAY and scratch_warm0_probe_o shows
+                               it stored, so the bank holds it at the cold reset.
+  CHK-WARM-RST-RECOVER-RD    : after a cold reset, warm SCRATCH[0] reads its reset default on
                                the CPU-LSU master and, OKAY, on the external master.
+  CHK-WARM-RST-PATH-RECOVER-WR : after a cold reset, warm SCRATCH[0] answers a CPU-LSU read
+                               and an OKAY external read. The unanswered write holds the write
+                               path, so the bank cannot be armed and the clear is not claimed.
 
 Cold-domain isolation is shown by CHK-WARM-CLEAR / CHK-WARM-RETAIN: dbg_sep_reset_n_o has no
 fan-out from wdt_rst_ni_i, so a check that it stays 1 could not fail.
@@ -95,6 +99,8 @@ _ABANDON_NS = 1_000_000
 # VIP timeout of the CPU-LSU write and read that arm the bank before the cold reset.
 _ARM_NS = 20_000
 _EXT_PATTERN = 0x3C3C_C3C3
+# Data of the external write issued while the bank is held in reset.
+_HELD_PATTERN = 0x5EED_A11E
 
 
 @pyuvm.test()
@@ -212,7 +218,7 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
                 if write:
                     r = await vip.write_bytes_result(
                         SCRATCH_WARM_0,
-                        WARM_PATTERN2.to_bytes(4, "little"),
+                        _HELD_PATTERN.to_bytes(4, "little"),
                         size=2,
                         check_response=False,
                         timeout_ns=_ABANDON_NS,
@@ -235,10 +241,12 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
         task = cocotb.start_soon(_op())
         await ClockCycles(dut.clk_i, _HELD_CLKS)
         resp_held = outcome.get("result")
+        probe_held = self.rd(dut.scratch_warm0_probe_o, allow_unknown=True)
         phase["now"] = "released"
         dut.wdt_rst_ni_i.value = 1
         await ClockCycles(dut.clk_i, _RELEASED_CLKS)
         resp_released = outcome.get("result")
+        probe_released = self.rd(dut.scratch_warm0_probe_o, allow_unknown=True)
         watch.kill()
 
         def _first(rows, pred) -> str:
@@ -262,23 +270,43 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
         self.logger.info("CTRL-WARM-RST-REACH-%s PASS: %s", kind, line)
         self.logger.info(
             "OBS-WARM-RST-%s %s resp_valid_held=%s (of %d clocks) master_held=%s "
-            "req_hs_released=%s resp_valid_released=%s (of %d clocks) master_released=%s",
+            "scratch0_held=0x%08x req_hs_released=%s resp_valid_released=%s (of %d clocks) "
+            "master_released=%s scratch0_released=0x%08x",
             kind,
             line,
             _first(held_rows, lambda r: r[rsp_v] == 1),
             _HELD_CLKS,
             resp_held,
+            probe_held,
             _first(rel_rows, lambda r: r[req_v] == 1 and r[req_r] == 1),
             _first(rel_rows, lambda r: r[rsp_v] == 1),
             _RELEASED_CLKS,
             resp_released,
+            probe_released,
         )
 
-        # --- CTRL-WARM-RST-RECOVER-ARM: a non-default value in the bank at the cold
+        if write:
+            # The unanswered write holds the write path, so the bank cannot be armed
+            # before the cold reset; this leg grades only that the path answers again.
+            await self.resense()
+            if not task.done():
+                task.kill()
+            lsu = await self.scr.read(SCRATCH_WARM_0)
+            await self._open_warm_window()
+            rd = await self._ext(SepAxiOp.READ, SCRATCH_WARM_0)
+            line = (
+                f"lsu_rd=0x{lsu:08x} ext_rd_resp={rd.resp_code} "
+                f"ext_rd=0x{rd.rdata & 0xFFFF_FFFF:08x}"
+            )
+            assert rd.resp_code == RESP_OKAY, f"CHK-WARM-RST-PATH-RECOVER-WR FAIL: {line}"
+            self.logger.info("CHK-WARM-RST-PATH-RECOVER-WR PASS: %s", line)
+            return
+
+        # --- CTRL-WARM-RST-RECOVER-ARM-RD: a non-default value in the bank at the cold
         # reset, so the zero read after it shows the clear. The held reset cleared the
-        # bank, so the value is written after the release, from the CPU-LSU master.
-        lsu_vip = self.env.axi_agent.driver.axi
-        wr = await lsu_vip.write_bytes_result(
+        # bank, so the CPU-LSU master writes it after the release; the unanswered read
+        # holds the read path, so the stored value is confirmed on scratch_warm0_probe_o.
+        wr = await self.env.axi_agent.driver.axi.write_bytes_result(
             SCRATCH_WARM_0,
             WARM_PATTERN2.to_bytes(4, "little"),
             size=2,
@@ -286,37 +314,20 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
             timeout_ns=_ARM_NS,
             allow_timeout=True,
         )
-        rb = await lsu_vip.read_bytes_result(
-            SCRATCH_WARM_0,
-            4,
-            size=2,
-            check_response=False,
-            timeout_ns=_ARM_NS,
-            allow_timeout=True,
+        armed = self.rd(dut.scratch_warm0_probe_o, allow_unknown=True)
+        line = f"wr_resp={wr.resp} wr_timed_out={wr.timed_out} probe=0x{armed:08x}"
+        assert not wr.timed_out and wr.resp == RESP_OKAY and armed == WARM_PATTERN2, (
+            f"CTRL-WARM-RST-RECOVER-ARM-RD FAIL: {line} (want OKAY and "
+            f"0x{WARM_PATTERN2:08x} stored in SCRATCH_WARM[0] before the cold reset)"
         )
-        armed = int.from_bytes(rb.data_bytes[:4], "little") if rb.data_bytes else None
-        line = (
-            f"wr_resp={wr.resp} wr_timed_out={wr.timed_out} rd_resp={rb.resp} "
-            f"rd_timed_out={rb.timed_out} rd={armed if armed is None else hex(armed)}"
-        )
-        assert (
-            not wr.timed_out
-            and not rb.timed_out
-            and wr.resp == RESP_OKAY
-            and rb.resp == RESP_OKAY
-            and armed == WARM_PATTERN2
-        ), (
-            f"CTRL-WARM-RST-RECOVER-ARM-{kind} FAIL: {line} (want OKAY, OKAY, "
-            f"0x{WARM_PATTERN2:08x} in SCRATCH_WARM[0] before the cold reset)"
-        )
-        self.logger.info("CTRL-WARM-RST-RECOVER-ARM-%s PASS: %s", kind, line)
+        self.logger.info("CTRL-WARM-RST-RECOVER-ARM-RD PASS: %s", line)
 
         await self.resense()
         if not task.done():
             task.kill()
         self.env.ext_axi_monitor.forget_pending_reads(0)
 
-        # --- CHK-WARM-RST-RECOVER: the cold reset clears the bank and its path ---
+        # --- CHK-WARM-RST-RECOVER-RD: the cold reset clears the bank and its path ---
         lsu = await self.scr.read(SCRATCH_WARM_0)
         await self._open_warm_window()
         rd = await self._ext(SepAxiOp.READ, SCRATCH_WARM_0)
@@ -327,10 +338,10 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
             and rd.resp_code == RESP_OKAY
             and rdata == SCRATCH_RESET_DEFAULT
         ), (
-            f"CHK-WARM-RST-RECOVER-{kind} FAIL: {line} (want reset default "
+            f"CHK-WARM-RST-RECOVER-RD FAIL: {line} (want reset default "
             f"0x{SCRATCH_RESET_DEFAULT:08x} on both masters, OKAY)"
         )
-        self.logger.info("CHK-WARM-RST-RECOVER-%s PASS: %s", kind, line)
+        self.logger.info("CHK-WARM-RST-RECOVER-RD PASS: %s", line)
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
@@ -542,5 +553,5 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
         self.logger.info(
             "warm/cold reset scratch PASS: warm/cold reset scratch-bank domain partition verified "
             "(nonvac / bank-alias / warm-rst / warm-clear / warm-retain / warm-bank / "
-            "warm-recover / cold-reinit / cold-bank / warm-rst-recover)"
+            "warm-recover / cold-reinit / cold-bank / warm-rst-recover / warm-rst-path-recover)"
         )

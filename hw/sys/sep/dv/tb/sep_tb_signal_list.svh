@@ -1305,6 +1305,8 @@
 `SEP_TB_OUT(logic, scratch_warm_axil_wvalid_o)
 `SEP_TB_OUT(logic, scratch_warm_axil_wready_o)
 `SEP_TB_OUT(logic, scratch_warm_axil_bvalid_o)
+// SCRATCH_WARM[0] storage of the warm scratch bank. Observation-only.
+`SEP_TB_OUT(logic [31:0], scratch_warm0_probe_o)
 // AR/AW handshakes at the local crossbar's `ext` initiator: the requests
 // sep_system_peripherals forwards into the local crossbar (SMN inbound traffic,
 // and local-master traffic that the peripheral crossbar does not decode).

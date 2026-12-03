@@ -1912,6 +1912,8 @@ module sep_uvm_top
     assign scratch_warm_axil_wvalid_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_wvalid;
     assign scratch_warm_axil_wready_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_wready;
     assign scratch_warm_axil_bvalid_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_bvalid;
+    assign scratch_warm0_probe_o        =
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.field_storage.SCRATCH[0].data.value;
 
     // Local crossbar `ext` initiator (sep.sv smn_inbound_to_sep_axi_*). See port comment.
     assign xbar_ext_in_arvalid_o = `SEP_CORE.smn_inbound_to_sep_axi_req.ar_valid;
