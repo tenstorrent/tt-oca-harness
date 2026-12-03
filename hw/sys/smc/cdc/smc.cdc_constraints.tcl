@@ -49,9 +49,10 @@ if { [info procs cdc_conv_apply] eq "" } {
 #     read data with no coherency requirement.
 #   - avsbus controller status/gray syncs: independent event flags and FIFO
 #     gray pointers ORed into interrupt_o / interrupt CSR next-state logic.
-#   - i3c SCL/SDA pad syncs: the two wires of one open-drain bus, synchronized
-#     separately by the vendor xphy; the I3C protocol itself tolerates their
-#     relative skew (SDA transitions are qualified by SCL state by design).
+#   - i3c SCL/SDA pad syncs: the two wires of one bus, synchronized as the two
+#     bits of the core's controller-side and target-side pad synchronizers; the
+#     I3C protocol itself tolerates their relative skew (SDA transitions are
+#     qualified by SCL state by design).
 #   - DBM observation-only syncs (i2c debug, reset-complete, cool-reset-wrap
 #     handshake, boot-stall): independent single-bit status lanes read through the
 #     debug bus mux and PeakRDL readback OR-trees, one lane selected at a time.
@@ -98,8 +99,8 @@ _smc_conv_ignore cool_isolate_req {u_smc_peripherals/u_smc_reset_unit/u_smc_cool
 _smc_conv_ignore cool_flr_smc {u_smc_peripherals/u_smc_reset_unit/u_smc_cool_reset_wrap/u_isolate_sequence_trigger_sync_smc/*/q_ddd/Q}
 _smc_conv_ignore cool_flr_ref {u_smc_peripherals/u_smc_reset_unit/u_smc_cool_reset_wrap/u_isolate_sequence_trigger_sync_ref/*/q_ddd/Q}
 _smc_conv_ignore cool_isolate_ack {u_smc_peripherals/u_smc_reset_unit/u_smc_cool_reset_wrap/u_isolate_req_ack_sync_ref/*/q_ddd/Q}
-_smc_conv_ignore i3c_scl_pad {u_smc_peripherals/u_i3ccore_wrapper/*/u_i3c/xphy/scl_synchronizer/u_sync_2/q_o/Q*}
-_smc_conv_ignore i3c_sda_pad {u_smc_peripherals/u_i3ccore_wrapper/*/u_i3c/xphy/sda_synchronizer/u_sync_2/q_o/Q*}
+_smc_conv_ignore i3c_ctrl_pad {u_smc_peripherals/u_ot_i3c_wrapper/*/u_core/u_sync_ctrl/u_sync_2/q_o/Q*}
+_smc_conv_ignore i3c_targ_pad {u_smc_peripherals/u_ot_i3c_wrapper/*/u_core/u_sync_targ/u_sync_2/q_o/Q*}
 
 rename _smc_conv_ignore {}
 
