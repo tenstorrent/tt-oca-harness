@@ -680,8 +680,6 @@
 -module prim_pulse_signal
 -module prim_ram_1p
 -module prim_ram_1p_adv
--module prim_ram_1p_adv_ext
--module prim_ram_1p_scr_ext
 -module prim_ram_2p
 -module prim_refclk_count_w_cdc
 -module prim_rev_cell

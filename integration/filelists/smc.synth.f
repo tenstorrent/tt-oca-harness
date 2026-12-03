@@ -320,6 +320,8 @@ vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_count.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_edge_detector.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv
+// Package(opentitan) Target(any(cross_trigger, drbg, dtp, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
+vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv
 // Package(opentitan) Target(any(drbg, key_manager, opentitan_smu, sep, smc, smu, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_sec_anchor_buf.sv
@@ -581,9 +583,6 @@ hw/common/ocah_prim/rtl/prim_sync_reset.sv
 hw/common/ocah_prim/rtl/prim_updown_counter.sv
 hw/common/ocah_prim/rtl/prim_zero_counter.sv
 hw/common/tc_sync.sv
-// Package(tt-oca-harness) Target(any(key_manager, sep, smc))
-hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv
-hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv
 // Package(tt-oca-harness) Target(all(synth, not(emulation)))
 hw/common/defs/ocah_vendor_defines.svh
 // Package(tt-oca-harness) Target(any(drbg, sep, smc))

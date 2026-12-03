@@ -24,7 +24,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from .buildcache import (
     apply_option_env,
@@ -94,6 +94,7 @@ from .coverage_policy import (
     native_policy_args,
     native_policy_manifest,
 )
+from .filelist_units import slang_argv, unresolved_units
 from .formal import grade_formal_stage
 from .junit import (
     discard_generated_junit,
@@ -1635,9 +1636,11 @@ def generate_filelist(
 
     # Stub selection/placement is tool-dependent, because "which duplicate module definition wins"
     # differs and because some stubs shadow real RTL that IS present in the bender graph:
-    #   * Verilator (-Wno-MODDUP, FIRST-wins): keep ALL stubs and emit them BEFORE the bender
-    #     filelist so they override the real RTL. The stubs exist to dodge Verilator RTL-codegen
-    #     defects, so they MUST win here.
+    #   * Verilator (FIRST-wins): keep ALL stubs and emit them BEFORE the bender filelist so they
+    #     override the real RTL. The stubs exist to dodge Verilator RTL-codegen defects, so they
+    #     MUST win here. The native profile makes a duplicate declaration an error
+    #     (-Werror-MODDUP), so a generated .vlt, listed first, waives MODDUP for exactly the
+    #     bender sources a stub shadows.
     #   * VCS (LAST-wins): a stub that also has real RTL in the bender graph would OVERRIDE it, and
     #     a checked-in stub whose port list lags the real RTL binds silently and elaboration fails
     #     with undefined-port errors. So for VCS keep ONLY stubs that have NO real counterpart in
@@ -1645,17 +1648,19 @@ def generate_filelist(
     #     reference are already declared. Everything with real RTL compiles from the bender graph.
     # A real counterpart is detected by matching the stub's file basename against the bender sources
     # (repo convention: one module per file, file named after the module).
-    stubs_after = False
-    if tool == "vcs" and stubs and bender_out and bender_out.exists():
-        bender_basenames = {
-            Path(line.strip()).name
-            for line in bender_out.read_text(encoding="utf-8").splitlines()
-            if line.strip().endswith(".sv")
-        }
-        stubs = [stub for stub in stubs if Path(stub).name not in bender_basenames]
-        stubs_after = True
+    stub_names = {stub.name for stub in stubs}
+    shadowed: list[str] = []
+    if stub_names and bender_out.is_file():
+        entries = (line.strip() for line in bender_out.read_text(encoding="utf-8").splitlines())
+        shadowed = [e for e in entries if e.endswith(".sv") and Path(e).name in stub_names]
+    stubs_after = tool == "vcs" and bool(stubs) and bender_out.is_file()
+    if stubs_after:
+        shadowed_names = {Path(entry).name for entry in shadowed}
+        stubs = [stub for stub in stubs if stub.name not in shadowed_names]
+    stub_waiver = combined_out.with_suffix(".vlt") if tool == "verilator" and shadowed else None
 
-    lines = [f"+incdir+{path}" for path in incdirs]
+    lines = [str(stub_waiver)] if stub_waiver else []
+    lines.extend(f"+incdir+{path}" for path in incdirs)
     if not stubs_after:
         lines.extend(str(path) for path in stubs)
     if bender_out:
@@ -1666,6 +1671,9 @@ def generate_filelist(
     if build.get("top_file"):
         lines.append(str(repo_path(root, str(build["top_file"]))))
     lines.append("")
+    if stub_waiver:
+        waivers = "".join(f'lint_off -rule MODDUP -file "{entry}"\n' for entry in shadowed)
+        write_text_file(stub_waiver, "`verilator_config\n" + waivers, dry_run)
     if dry_run:
         print(f"WRITE: {combined_out}", flush=True)
     if not dry_run:
@@ -1677,6 +1685,56 @@ def generate_filelist(
 def _verilator_compile_args(verilator_cfg: dict[str, Any]) -> list[str]:
     configured = as_str_list(verilator_cfg.get("compile_args"), "build.verilator.compile_args")
     return configured or ["--timing", "-sv", "--language", "1800-2023"]
+
+
+def _verilator_target_flags(root: Path, target: dict[str, Any]) -> list[str]:
+    """The target's Verilator flags, with `{repo_root}` naming the repository root.
+
+    A Verilator build runs in its build directory, so a flag naming a repository file, such as
+    a `.vlt` configuration file, spells the root out.
+    """
+    return render_tokens(
+        expand_ocah_vendor_define_aliases(target_flags(target, "verilator")),
+        {"repo_root": str(root)},
+    )
+
+
+def _check_filelist_units(
+    args: argparse.Namespace,
+    root: Path,
+    build_args: list[str],
+    filelist: Path,
+    top: str,
+    log: TextIO,
+    leading: list[str] | None = None,
+) -> int:
+    """Fail a Verilator build whose top reaches a design unit that no listed file declares.
+
+    Verilator finds such a unit through its `+incdir` search, which VCS and Xcelium do not
+    do. The check needs slang on PATH and is skipped without it.
+    """
+    console = console_from_args(args)
+    slang = shutil.which("slang")
+    if slang is None:
+        console.event("note", "filelist unit check skipped: slang is not on PATH")
+        return 0
+    argv = slang_argv(slang, build_args, filelist, top, leading or [])
+    log.write("# cmd: " + shlex.join(argv) + "\n")
+    try:
+        unresolved = unresolved_units(argv, root)
+    except RuntimeError as exc:
+        log.write(f"{exc}\n")
+        console.event("error", f"filelist unit check: {exc}")
+        return 1
+    if not unresolved:
+        return 0
+    log.write("".join(f"{line}\n" for line in unresolved))
+    console.event(
+        "error",
+        f"{repo_rel(root, filelist)} names no file declaring a design unit the top reaches; "
+        "Verilator finds it through +incdir, VCS and Xcelium do not: " + "; ".join(unresolved),
+    )
+    return 1
 
 
 def verilator_compile(
@@ -1701,7 +1759,7 @@ def verilator_compile(
     argv = [launch.binary, "--cc", *_verilator_compile_args(verilator_cfg)]
     if build.get("top_module"):
         argv.extend(["--top-module", str(build["top_module"])])
-    argv.extend(expand_ocah_vendor_define_aliases(target_flags(compile_target, "verilator")))
+    argv.extend(_verilator_target_flags(root, compile_target))
     argv.extend(args.comp_arg or [])
     argv.extend(
         expand_ocah_vendor_define_aliases(
@@ -1760,7 +1818,7 @@ def _cocotb_build_args(
         verilator_cfg = build_verilator_cfg(build)
         return [
             *_verilator_compile_args(verilator_cfg),
-            *expand_ocah_vendor_define_aliases(target_flags(run_target, "verilator")),
+            *_verilator_target_flags(root, run_target),
             *(args.comp_arg or []),
             *defines,
             *option_build_args(options, verilator_cfg, _build_jobs_arg(args)),
@@ -2257,6 +2315,12 @@ def cocotb_build(
 
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("w", encoding="utf-8") as log:
+        if tool == "verilator":
+            rc = _check_filelist_units(
+                args, root, info["build_args"], info["filelist"], info["top_module"], log
+            )
+            if rc:
+                return rc
         log.write(f"# cocotb {tool} pre-build\n")
         with backend_output(log, quiet=args.quiet, verbose=args.verbose):
             with progress_step(console, f"cocotb {tool} load runner", args.quiet):
@@ -3328,7 +3392,7 @@ def _verilator_uvm_resolve_build(
     build_args = [
         *_verilator_compile_args(verilator_cfg),
         *(["--timescale", timescale] if timescale else []),
-        *expand_ocah_vendor_define_aliases(target_flags(compile_target, "verilator")),
+        *_verilator_target_flags(root, compile_target),
         *(args.comp_arg or []),
         *expand_ocah_vendor_define_aliases(
             [f"+define+{define}" for define in config_list(compile_target, "defines")]
@@ -3418,6 +3482,7 @@ def verilator_uvm_build(
         write_text_file(scope, _verilator_uvm_coverage_scope(uvm_src), args.dry_run)
         coverage_scope = [str(scope)]
     launch = stage_tool_launch(args, "verilator")
+    uvm_sources = [f"+incdir+{uvm_src}", str(uvm_src / "uvm_pkg.sv")]
     argv = [
         launch.binary,
         "--binary",
@@ -3430,12 +3495,19 @@ def verilator_uvm_build(
         str(build_dir),
         "-o",
         info["model"].name,
-        f"+incdir+{uvm_src}",
-        str(uvm_src / "uvm_pkg.sv"),
+        *uvm_sources,
         "-f",
         str(info["filelist"]),
         *_verilator_uvm_dpi_args(uvm_src),
     ]
+    if not args.dry_run:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("w", encoding="utf-8") as log:
+            rc = _check_filelist_units(
+                args, root, info["build_args"], info["filelist"], info["top"], log, uvm_sources
+            )
+        if rc:
+            return rc
     env = apply_option_env(info["options"], dict(os.environ), info["verilator_cfg"])
     console = console_from_args(args)
     console.artifact("build", build_dir)
@@ -4973,6 +5045,7 @@ def run_stage(
                     env_path,
                     args.quiet,
                     verbose=args.verbose,
+                    tool=tool,
                 )
                 if rc == 0:
                     rc = verilator_compile(

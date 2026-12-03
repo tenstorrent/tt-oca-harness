@@ -152,6 +152,18 @@ package smu_pkg;
                                         // and equal to the macro read latency, 1 for the open
                                         // prim_ram_1r1w. Forwarded to the SEP ABR_SRAM_LATENCY
                                         // and unused when SEP is 0.
+
+    // SEP scratch SRAM and boot ROM
+    int unsigned SEP_SRAM_READ_FLOP_STAGES;      // Flop stages, any count, added on the SEP
+                                                 // scratch SRAM read data and its valid for
+                                                 // physical design to place on a long read
+                                                 // path; each adds one clock of read latency.
+                                                 // Forwarded to the SEP SRAM_READ_FLOP_STAGES
+                                                 // and unused when SEP is 0.
+    int unsigned SEP_BOOT_ROM_READ_FLOP_STAGES;  // As SEP_SRAM_READ_FLOP_STAGES, for the SEP
+                                                 // boot ROM. Forwarded to the SEP
+                                                 // BOOT_ROM_READ_FLOP_STAGES and unused when
+                                                 // SEP is 0.
   } smu_cfg_t;
 
   localparam smu_cfg_t DefaultCfg = '{
@@ -190,7 +202,9 @@ package smu_pkg;
       EXT_TRNG_NUM_AXIS: 32'd3,
       SEP_KM_LATCHED_MEM_RDATA: 1'b1,
       SEP_ABR_MASKING_EN: 1'b1,
-      SEP_ABR_SRAM_LATENCY: 32'd1
+      SEP_ABR_SRAM_LATENCY: 32'd1,
+      SEP_SRAM_READ_FLOP_STAGES: 32'd0,
+      SEP_BOOT_ROM_READ_FLOP_STAGES: 32'd0
   };
 
   localparam smu_cfg_t NoSepCfg = '{
@@ -229,7 +243,9 @@ package smu_pkg;
       EXT_TRNG_NUM_AXIS: 32'd3,
       SEP_KM_LATCHED_MEM_RDATA: 1'b1,
       SEP_ABR_MASKING_EN: 1'b1,
-      SEP_ABR_SRAM_LATENCY: 32'd1
+      SEP_ABR_SRAM_LATENCY: 32'd1,
+      SEP_SRAM_READ_FLOP_STAGES: 32'd0,
+      SEP_BOOT_ROM_READ_FLOP_STAGES: 32'd0
   };
 
   localparam int unsigned NumSmuConfigs = 2;
