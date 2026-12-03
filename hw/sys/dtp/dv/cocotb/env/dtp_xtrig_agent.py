@@ -29,6 +29,7 @@ from .dtp_xtrig_types import (
     XTRIG_CTP_STATUS_REQ_OUT,
     XTRIG_NUM_CTP,
     XTRIG_NUM_INT_CT,
+    DtpXtrigIntLanes,
 )
 
 __all__ = [
@@ -195,6 +196,7 @@ class DtpXtrigBfm:
         self.tb_if = tb_if
         self.pins = tb_if.xtrig
         self.clk = tb_if.clk
+        self.int_lanes = DtpXtrigIntLanes.decode(tb_if.sample("cfg_int_ct_mode"))
 
     def init_signals(self) -> None:
         """Quiesce every stimulus vector; the wire pulls and the group describe the board and stay."""

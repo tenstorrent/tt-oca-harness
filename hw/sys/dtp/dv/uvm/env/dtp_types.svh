@@ -909,9 +909,23 @@ localparam int unsigned DtpXtrigNumCtp = dtp_dv_cfg_pkg::NumCtp;
 localparam int unsigned DtpXtrigNumIntCt = dtp_dv_cfg_pkg::NumIntCt;
 localparam int unsigned DtpXtrigNumCtmPorts = DtpXtrigNumCtp + DtpXtrigNumIntCt;
 localparam int unsigned DtpNumClkStopReq = dtp_dv_cfg_pkg::NumClkStopReq;
-// Bit per internal cross-trigger lane, set on a point-to-point lane; a
-// wire-OR or toggle lane leaves its acknowledge unused.
-localparam logic [DtpXtrigNumIntCt-1:0] DtpXtrigIntCtMode = dtp_dv_cfg_pkg::IntCtP2pMask;
+// Mode and stretch_mult of every internal cross-trigger lane of the build,
+// and one bit per lane in each mode. A wire-OR or toggle lane leaves its
+// acknowledge unused.
+typedef cross_trigger_port_pkg::ctp_mode_e dtp_xtrig_lane_mode_e;
+localparam dtp_dv_cfg_pkg::int_ct_cfg_t DtpXtrigIntCtCfg = dtp_dv_cfg_pkg::IntCtMode;
+localparam logic [DtpXtrigNumIntCt-1:0] DtpXtrigIntWireOrMask = dtp_dv_cfg_pkg::IntCtWireOrMask;
+localparam logic [DtpXtrigNumIntCt-1:0] DtpXtrigIntP2pMask = dtp_dv_cfg_pkg::IntCtP2pMask;
+localparam logic [DtpXtrigNumIntCt-1:0] DtpXtrigIntToggleMask = dtp_dv_cfg_pkg::IntCtToggleMask;
+
+function automatic dtp_xtrig_lane_mode_e dtp_xtrig_int_lane_mode(int unsigned lane);
+  return DtpXtrigIntCtCfg[lane].mode;
+endfunction
+
+function automatic int unsigned dtp_xtrig_int_lane_stretch(int unsigned lane);
+  return int'(DtpXtrigIntCtCfg[lane].stretch_mult);
+endfunction
+
 // Shared-wire polarity per CONFIG.INVERT (bit index = INVERT) and the receive
 // latency of a port, from the bench configuration.
 localparam logic [1:0] DtpWireOrPull = dtp_dv_cfg_pkg::WireOrPull;

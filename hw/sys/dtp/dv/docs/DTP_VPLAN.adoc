@@ -110,21 +110,24 @@ from its cross-trigger sequences through `dtp_xtrig_if`.
 
 This plan claims DTP behaviour at the DTP boundary, with the DUT elaborated from the
 bench configuration table, `tb/dtp_dv_cfg_pkg.sv` mirrored by
-`cocotb/env/dtp_dv_cfg.py`: sixteen CTPs, ten internal cross triggers in pulse mode
+`cocotb/env/dtp_dv_cfg.py`: sixteen CTPs, ten internal cross triggers in wire-OR mode
 with their acknowledge unused, nine clock-stop requests, one extra STAP, one IC_RESET
 slice per port, every instruction enabled. The JTAG_CAPS and IDCODE scenarios compare
 what the DUT publishes with that table. The `bsr_disabled` build target compiles the
 same table with `DTP_BSR_DISABLED`, which clears the boundary-scan enable and the
 three optional enables that require it. `dtp_jtag_bsr_disabled_test` (0.19) runs only
 on it; the JTAG and debug-TDR scenarios whose checks do not depend on the boundary-scan
-chain run on both builds, and their testlist entries name both targets. The behaviours
+chain run on both builds, and their testlist entries name both targets. The
+`toggle_lanes` build target compiles the table with `DTP_TOGGLE_LANES`, which puts
+internal lanes 0, 3, 6 and 9 in toggle mode with `stretch_mult` 5, 0, 12 and 1 and
+leaves the others wire-OR; the toggle-lane scenarios run only on it. The behaviours
 below exist only where DTP is integrated and are the integration level's plan, not this
 one; a green DTP regression says nothing about them.
 
 [cols="1,2",options="header",]
 |===
 |Behaviour |Why it is out of scope here
-|DTP parameterizations other than the bench configuration and its `bsr_disabled` variant (`XTRIG_INT_CT_MODE` lanes in handshake mode, the other `JTAG_*_ENABLE` flags, the bridge types and pipeline depths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`) and, for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; every other entry here is closed for the bench configuration only
+|DTP parameterizations other than the bench configuration and its `bsr_disabled` and `toggle_lanes` variants (`XTRIG_INT_CT_MODE` lanes in point-to-point mode, toggle lanes at other positions or `stretch_mult` values, the other `JTAG_*_ENABLE` flags, the bridge types and pipeline depths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`); for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; and for the toggle-lane scenarios, that configuration with four internal lanes in toggle mode. Every other entry here is closed for the bench configuration only
 |The `dbg_disable_i` producer (deriving the eleven disables from lifecycle policy) |SEP-level verification; the bench drives the pre-resolved vector directly
 |The CLA clock-stop loop, the acknowledge handshake of a handshake-mode internal lane, and the CTM lane partition of an integration |Tie-offs and wiring outside DTP
 |Address decode on the three JTAG2AXI bridge paths |The bench responders map every address; the fabric's decoder and default subordinate are SMC-level, so the decode scenarios prove responder-injected error handling (section 4)
@@ -6185,7 +6188,7 @@ d. Pulse the internal CT acknowledge for that destination; every route of the sw
 
 * With one access in flight the XTRIG regblock presents the crossbar a ready interface, so its local stall (back-pressure) paths stay idle: the crossbar demux's AW and AR READY-low stall counters (`dtp_tb_if`), which count the cycles a request waits at the demux behind the CSR port's spill registers (<<sec-68-dtp_xtrig_axi_channel_skew_test>>), do not advance across the accesses. The regblock stalls only with a read and a write to it in flight together (<<sec-630-dtp_xtrig_axi_outstanding_test>>)
 * Confirms XTRIG CSR writes and reads complete without corruption when the register interface is exercised
-* No trigger state changes occur while an access is in flight: an activity window over the internal-lane requests, every CTP request and acknowledge enable, and every CTP busy flop spans the accesses (the pad levels follow the polarity CSR the accesses write, so they stay out of it, and the internal lanes run in pulse mode, where their acknowledge is unused)
+* No trigger state changes occur while an access is in flight: an activity window over the internal-lane requests, every CTP request and acknowledge enable, and every CTP busy flop spans the accesses (the pad levels follow the polarity CSR the accesses write, so they stay out of it, and the internal lanes run in wire-OR mode, where their acknowledge is unused)
 * Two routes after the accesses are the positive control: a wire-OR route from an internal CT to a CTP and a second internal CT, and a point-to-point route from an internal CT to another CTP, move every observable the quiet records judge
 
 *Test Procedure*:
@@ -6610,7 +6613,7 @@ b. Verify no other destination observes the request.
 * `+CT_SRC[cla_dst]_CONFIG_0.CT_DST_SELECT+` programmed with exactly one source-input bit set
 * Request appears only at the selected destination CLA; no spurious triggers elsewhere
 * No feedback loop where the source CLA re-triggers itself
-* The bench configuration runs every internal lane in pulse mode, so the route carries one pulse and involves no handshake
+* The bench configuration runs every internal lane in wire-OR mode, so the route carries one pulse and involves no handshake
 
 *Test Procedure*:
 

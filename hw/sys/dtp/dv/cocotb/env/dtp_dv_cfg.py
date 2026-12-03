@@ -7,8 +7,10 @@ come from the generated network address map (``cross_trigger_network_reg``:
 one CTP window per external port, one CTM source register per port), which
 the cross-trigger network document's parameter table states as ``NUM_CTP`` 16
 and ``NUM_INT_CT`` 10; the clock-stop request count is that table's
-``NUM_CLK_STOP_REQ``. The STAP count, the IC_RESET slice widths, the
-instruction enables, the IDCODE fields, and the version are the bench's
+``NUM_CLK_STOP_REQ``. The internal-lane modes and stretches follow the build
+target, so ``DV_CFG_PARITY`` leaves them out and the cross-trigger agent reads
+the build's own from ``dtp_tb_if``. The STAP count, the IC_RESET slice widths,
+the instruction enables, the IDCODE fields, and the version are the bench's
 choice, published by the DUT through JTAG_CAPS ("JTAG Capabilities" table,
 PTAP document) and IDCODE; the IDCODE fields and the version differ from the
 ``dtp`` parameter defaults. The JTAG2AXI bridge geometry is ``dtp_types``'s
@@ -50,7 +52,6 @@ __all__ = [
     "DTP_IDCODE_PART_NUM",
     "DTP_IDCODE_SI_REV",
     "DTP_INTEST_ENABLE",
-    "DTP_INT_CT_MODE",
     "DTP_NUM_CLK_STOP_REQ",
     "DTP_NUM_CTM_PORTS",
     "DTP_NUM_EXTRA_STAPS",
@@ -97,8 +98,6 @@ DTP_NUM_XTRIG_CTP = _count_indexed(_CTP_WINDOW_RE)
 DTP_NUM_CTM_PORTS = _count_indexed(_CTM_SOURCE_RE)
 DTP_NUM_XTRIG_INT_CT = DTP_NUM_CTM_PORTS - DTP_NUM_XTRIG_CTP
 DTP_NUM_CLK_STOP_REQ = 9
-# Bit per internal port: 0 = pulse mode, where the acknowledge is unused.
-DTP_INT_CT_MODE = 0
 
 # Wire-OR shared-wire polarity per CONFIG.INVERT (cross_trigger_port.rdl):
 # INVERT=0 is an active-low wire with a pull-up, INVERT=1 an active-high wire
@@ -151,7 +150,6 @@ DV_CFG_PARITY: dict[str, int] = {
     "cfg_num_ctp": DTP_NUM_XTRIG_CTP,
     "cfg_num_int_ct": DTP_NUM_XTRIG_INT_CT,
     "cfg_num_clk_stop_req": DTP_NUM_CLK_STOP_REQ,
-    "cfg_int_ct_mode": DTP_INT_CT_MODE,
     "cfg_num_extra_staps": DTP_NUM_EXTRA_STAPS,
     "cfg_num_smc_ic_reset": DTP_NUM_SMC_IC_RESET,
     "cfg_num_sep_ic_reset": DTP_NUM_SEP_IC_RESET,

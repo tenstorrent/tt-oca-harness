@@ -896,14 +896,12 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   endtask
 
   // The quiet and reset observable lists leave out the internal-lane
-  // acknowledge, which only a pulse-mode lane leaves unused.
-  function void require_pulse_mode_lanes(string where);
-    if (DtpXtrigIntCtMode != '0)
+  // acknowledge, which a wire-OR or toggle lane leaves unused.
+  function void require_unacknowledged_lanes(string where);
+    if (DtpXtrigIntP2pMask != '0)
       `uvm_fatal(get_type_name(), $sformatf(
-                 "%s: handshake-mode internal lanes (INT_CT_MODE=0x%0h) need their acknowledge watched",
-                 where,
-                 DtpXtrigIntCtMode
-                 ))
+                 "%s: point-to-point internal lanes (0x%0h) need their acknowledge watched", where,
+                 DtpXtrigIntP2pMask))
   endfunction
 
   // Start the live window over `names`: one sample per system clock period
@@ -947,7 +945,7 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   // shadows reset with the DUT.
   task reset_window(string label, string watched[$], int unsigned cycles = 3);
     logic [31:0] before_count;
-    require_pulse_mode_lanes("reset_window");
+    require_unacknowledged_lanes("reset_window");
     stop_live_window();
     foreach (watched[i]) begin
       if (!m_live_activity.exists(watched[i]))

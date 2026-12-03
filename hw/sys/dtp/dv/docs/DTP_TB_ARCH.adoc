@@ -200,6 +200,12 @@ target compiles the bench with `DTP_BSR_DISABLED`, which clears the four boundar
 enables in the configuration package; only the tests that name that target run on it.
 The cocotb copy holds the default build's enables, and the bring-up check leaves them
 out; `dtp_tb_if` publishes the build's own, which the bypass reference models read.
+The `toggle_lanes` build target compiles the bench with `DTP_TOGGLE_LANES`, which puts
+internal lanes 0, 3, 6 and 9 in toggle mode, each with its own `stretch_mult`, and leaves
+the other lanes wire-OR. The SV-UVM realization reads each lane's mode and `stretch_mult`
+from the configuration package through `dtp_types.svh`; the cocotb copy holds no lane
+table, and the cross-trigger BFM decodes the one `dtp_tb_if.cfg_int_ct_mode` publishes
+into a `DtpXtrigLaneMode` per lane.
 
 [cols=",",options="header",]
 |===

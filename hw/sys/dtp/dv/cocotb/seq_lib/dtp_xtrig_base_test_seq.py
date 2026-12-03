@@ -15,7 +15,6 @@ from random import Random
 
 import cocotb
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly
-from env.dtp_dv_cfg import DTP_INT_CT_MODE
 from env.dtp_types import RESET_COUNT_CHECK_ID
 from env.dtp_xtrig_agent import DtpXtrigActivityWindow, DtpXtrigBfm
 from env.dtp_xtrig_ctm_model import DtpXtrigCtmModel
@@ -289,13 +288,12 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
             context=f"before={before} after={after} {context}",
         )
 
-    @staticmethod
-    def require_pulse_mode_lanes(where: str) -> None:
-        """The quiet and reset observable lists leave out the internal-lane acknowledge, which only a pulse-mode lane leaves unused."""
-        if DTP_INT_CT_MODE != 0:
+    def require_unacknowledged_lanes(self, where: str) -> None:
+        """The quiet and reset observable lists leave out the internal-lane acknowledge, which a wire-OR or toggle lane leaves unused."""
+        p2p = self.xtrig.int_lanes.p2p_mask
+        if p2p:
             raise ValueError(
-                f"{where}: handshake-mode internal lanes (INT_CT_MODE=0x{DTP_INT_CT_MODE:x}) "
-                "need their acknowledge watched"
+                f"{where}: point-to-point internal lanes (0x{p2p:x}) need their acknowledge watched"
             )
 
     # ------------------------------------------------------------------
@@ -471,7 +469,7 @@ class dtp_xtrig_base_test_seq(dtp_base_test_seq):
         for ``cycles + 2`` cycles after release (CHK-XTRIG-QUIET). The reset
         is counted (CHK-RESET-COUNT) and the CSR shadows reset with the DUT.
         """
-        self.require_pulse_mode_lanes("reset_window")
+        self.require_unacknowledged_lanes("reset_window")
         missing = set(watched) - set(live.names)
         if missing:
             raise ValueError(f"reset_window {label}: the live window does not sample {missing}")
