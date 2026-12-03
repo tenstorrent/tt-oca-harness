@@ -141,7 +141,7 @@ module idma_obi_write #(
             write_req_o.a.we         = 1'b1;
             write_req_o.a.wdata      = '0;
             write_req_o.a.be         = '0;
-	    write_req_o.a.a_optional = '0;
+            write_req_o.a.a_optional = '0;
             buffer_data_masked       = '0;
             // control the write to the bus apply data to the bus only if data should be written
             if (ready_to_write == 1'b1 & !dp_poison_i) begin
@@ -166,7 +166,7 @@ module idma_obi_write #(
         // simpler: direct connection
         assign write_req_o.a.wdata      = buffer_out_i;
         assign write_req_o.a.be         = dp_poison_i ? '0 : mask_out;
-	assign write_req_o.a.a_optional = '0;
+        assign write_req_o.a.a_optional = '0;
     end
 
     // we are ready for the next transfer internally, once the w last signal is applied
