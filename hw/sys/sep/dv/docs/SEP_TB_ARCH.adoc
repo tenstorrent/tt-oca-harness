@@ -194,6 +194,9 @@ Observation probe groups:
 * AXI-Lite split handshakes.
 * Local-crossbar `ext`-initiator handshakes (`xbar_ext_in_*`). Owner:
   `sep_unmapped_access_policy_test`.
+* Warm scratch bank port (`scratch_warm_axil_*`): the valids and readies of the
+  AXI-Lite port of the warm scratch bank, and `scratch_warm_arst_n_o`, the
+  bank's reset. Owner: `sep_warm_cold_reset_scratch_test`.
 * DRBG lane-adapter channel packs (`drbg_csrng_axil_chan_o` /
   `drbg_edn_axil_chan_o`).
 * The KM internal AXI-Lite SVA bind.

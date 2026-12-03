@@ -28,6 +28,21 @@ Checks (exact values, so a stuck or X register fails):
   CHK-COLD-REINIT : after a cold reset (rst_ni resense), both banks == reset default (probe too).
   CHK-COLD-BANK   : the cold reset clears every register of both banks.
 
+Access during the warm reset, once as a read and once as a write of SCRATCH_WARM[0] from the
+SMN-inbound external master through an inbound-filter entry the CPU-LSU programs:
+  CTRL-WARM-RST-PATH-RD/WR   : with the bank out of reset, the external write and read answer
+                               OKAY and both masters see the written values.
+  CTRL-WARM-RST-HELD-RD/WR   : with wdt_rst_ni_i low, the bank's reset reads 0 and the SEP
+                               reset reads 1.
+  CTRL-WARM-RST-REACH-RD/WR  : the request is valid at the bank port while the bank's reset is
+                               low, so the OBS line observes a real access.
+  OBS-WARM-RST-RD/WR         : the request and write-data handshakes and the response at the
+                               bank port, and the master's result, over a fixed window with the
+                               reset held and another after it releases. No SEP document states
+                               the response to an access during this reset, so nothing is graded.
+  CHK-WARM-RST-RECOVER-RD/WR : after a cold reset, warm SCRATCH[0] reads its reset default on
+                               the CPU-LSU master and, OKAY, on the external master.
+
 Cold-domain isolation is shown by CHK-WARM-CLEAR / CHK-WARM-RETAIN: dbg_sep_reset_n_o has no
 fan-out from wdt_rst_ni_i, so a check that it stays 1 could not fail.
 
@@ -39,8 +54,15 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from sep_base_test import sep_base_test
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_inbound_filter_rule_seq import (
+    RESP_OKAY,
+    SepInboundFilter,
+    SepInboundFilterCfg,
+)
 from seq_lib.sep_scratch_reset_seq import (
     COLD_PATTERN,
     COLD_PATTERN2,
@@ -49,6 +71,7 @@ from seq_lib.sep_scratch_reset_seq import (
     SCRATCH_COLD_ADDRS,
     SCRATCH_N,
     SCRATCH_RESET_DEFAULT,
+    SCRATCH_STRIDE,
     SCRATCH_WARM_0,
     SCRATCH_WARM_ADDRS,
     WARM_PATTERN,
@@ -59,6 +82,14 @@ from seq_lib.sep_scratch_reset_seq import (
 
 # Cycles to let the async reset settle after a wdt_rst_ni / rst_ni edge.
 _SETTLE = 20
+# Clocks the reset-window leg watches the bank port with the warm reset held,
+# and again after it releases.
+_HELD_CLKS = 2_000
+_RELEASED_CLKS = 2_000
+# VIP timeout of the reset-window access; longer than both watch windows, so the
+# cold reset that ends the leg abandons the access before the VIP gives up.
+_ABANDON_NS = 1_000_000
+_EXT_PATTERN = 0x3C3C_C3C3
 
 
 @pyuvm.test()
@@ -86,6 +117,178 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
         if val != expected:
             raise AssertionError(f"{name}: expected {expected}, got {val}")
         self.logger.info("PASS: %s == %d", name, expected)
+
+    async def _open_warm_window(self) -> None:
+        """Program inbound filter entry 0 to admit reads and writes of the warm bank."""
+        end = SCRATCH_WARM_ADDRS[-1] + SCRATCH_STRIDE - 1
+        await SepInboundFilter(self).program_rule(
+            SepInboundFilterCfg(entry=0, allow_addr=SCRATCH_WARM_0),
+            read_allowed=True,
+            write_allowed=True,
+            end_addr=end,
+        )
+
+    async def _ext(self, op: SepAxiOp, addr: int, wdata: int = 0) -> SepAxiAccessSeq:
+        """One 32-bit access on the SMN-inbound external master."""
+        seq = SepAxiAccessSeq(
+            f"warm_rst_ext_{op.name.lower()}",
+            op=op,
+            addr=addr,
+            wdata=wdata,
+            length=4,
+            size=2,
+            allow_unverified_write_resp=op is SepAxiOp.WRITE,
+        )
+        await self.start_ext_seq(seq)
+        return seq
+
+    async def _ext_path_check(self, tag: str) -> None:
+        """The external master reaches the warm bank: a write and a read answer OKAY
+        and the CPU-LSU read and the external read return the written values."""
+        wr = await self._ext(SepAxiOp.WRITE, SCRATCH_WARM_0, _EXT_PATTERN)
+        lsu = await self.scr.read(SCRATCH_WARM_0)
+        await self.scr.write(SCRATCH_WARM_0, WARM_PATTERN)
+        rd = await self._ext(SepAxiOp.READ, SCRATCH_WARM_0)
+        rdata = rd.rdata & 0xFFFF_FFFF
+        line = (
+            f"ext_wr_resp={wr.resp_code} lsu_rd=0x{lsu:08x} ext_rd_resp={rd.resp_code} "
+            f"ext_rd=0x{rdata:08x}"
+        )
+        assert (
+            wr.resp_code == RESP_OKAY
+            and lsu == _EXT_PATTERN
+            and rd.resp_code == RESP_OKAY
+            and rdata == WARM_PATTERN
+        ), f"{tag} FAIL: {line} (want OKAY, 0x{_EXT_PATTERN:08x}, OKAY, 0x{WARM_PATTERN:08x})"
+        self.logger.info("%s PASS: %s", tag, line)
+
+    async def _reset_window_leg(self, *, write: bool) -> None:
+        """One external access to warm SCRATCH[0] while wdt_rst_ni_i holds the bank
+        in reset. The response is logged, not graded: no SEP document states it."""
+        dut = cocotb.top
+        kind = "WR" if write else "RD"
+        req_v, req_r, rsp_v = (
+            ("awvalid", "awready", "bvalid") if write else ("arvalid", "arready", "rvalid")
+        )
+        port = {n: getattr(dut, f"scratch_warm_axil_{n}_o") for n in (req_v, req_r, rsp_v)}
+        if write:
+            port["wvalid"] = dut.scratch_warm_axil_wvalid_o
+            port["wready"] = dut.scratch_warm_axil_wready_o
+        await self._open_warm_window()
+        await self._ext_path_check(f"CTRL-WARM-RST-PATH-{kind}")
+
+        dut.wdt_rst_ni_i.value = 0
+        await ClockCycles(dut.clk_i, _SETTLE)
+        held = (self.rd(dut.scratch_warm_arst_n_o), self.rd(dut.dbg_sep_reset_n_o))
+        assert held == (0, 1), (
+            f"CTRL-WARM-RST-HELD-{kind} FAIL: scratch_warm_arst_n={held[0]} "
+            f"sep_reset_n={held[1]} (want the bank in reset and the fabric out of it)"
+        )
+        self.logger.info("CTRL-WARM-RST-HELD-%s PASS: warm bank reset low, SEP reset high", kind)
+
+        log = {"held": [], "released": []}
+        phase = {"now": "held", "clk": 0}
+
+        async def _watch() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                phase["clk"] += 1
+                v = {n: self.rd(sig, allow_unknown=True) for n, sig in port.items()}
+                v["arst_n"] = self.rd(dut.scratch_warm_arst_n_o, allow_unknown=True)
+                v["clk"] = phase["clk"]
+                log[phase["now"]].append(v)
+
+        outcome: dict = {}
+        vip = self.env.ext_axi_agent.driver.axi
+
+        async def _op() -> None:
+            try:
+                if write:
+                    r = await vip.write_bytes_result(
+                        SCRATCH_WARM_0,
+                        WARM_PATTERN2.to_bytes(4, "little"),
+                        size=2,
+                        check_response=False,
+                        timeout_ns=_ABANDON_NS,
+                        allow_timeout=True,
+                    )
+                else:
+                    r = await vip.read_bytes_result(
+                        SCRATCH_WARM_0,
+                        4,
+                        size=2,
+                        check_response=False,
+                        timeout_ns=_ABANDON_NS,
+                        allow_timeout=True,
+                    )
+                outcome["result"] = (getattr(r, "resp", None), getattr(r, "timed_out", None))
+            except Exception as exc:  # the cold reset flushes the access
+                outcome["result"] = ("abandoned", type(exc).__name__)
+
+        watch = cocotb.start_soon(_watch())
+        task = cocotb.start_soon(_op())
+        await ClockCycles(dut.clk_i, _HELD_CLKS)
+        resp_held = outcome.get("result")
+        phase["now"] = "released"
+        dut.wdt_rst_ni_i.value = 1
+        await ClockCycles(dut.clk_i, _RELEASED_CLKS)
+        resp_released = outcome.get("result")
+        watch.kill()
+
+        def _first(rows, pred) -> str:
+            hit = next((r["clk"] for r in rows if pred(r)), None)
+            return "none" if hit is None else f"clk{hit}"
+
+        held_rows, rel_rows = log["held"], log["released"]
+        reach = _first(held_rows, lambda r: r[req_v] == 1 and r["arst_n"] == 0)
+        line = (
+            f"req_valid_in_reset={reach} "
+            f"req_hs_held={_first(held_rows, lambda r: r[req_v] == 1 and r[req_r] == 1)}"
+        )
+        if write:
+            line += (
+                f" w_hs_held={_first(held_rows, lambda r: r['wvalid'] == 1 and r['wready'] == 1)}"
+            )
+        assert reach != "none", (
+            f"CTRL-WARM-RST-REACH-{kind} FAIL: {line}; the request never reached the bank "
+            "port while its reset was low, so the OBS line below observes nothing"
+        )
+        self.logger.info("CTRL-WARM-RST-REACH-%s PASS: %s", kind, line)
+        self.logger.info(
+            "OBS-WARM-RST-%s %s resp_valid_held=%s (of %d clocks) master_held=%s "
+            "req_hs_released=%s resp_valid_released=%s (of %d clocks) master_released=%s",
+            kind,
+            line,
+            _first(held_rows, lambda r: r[rsp_v] == 1),
+            _HELD_CLKS,
+            resp_held,
+            _first(rel_rows, lambda r: r[req_v] == 1 and r[req_r] == 1),
+            _first(rel_rows, lambda r: r[rsp_v] == 1),
+            _RELEASED_CLKS,
+            resp_released,
+        )
+
+        await self.resense()
+        if not task.done():
+            task.kill()
+        self.env.ext_axi_monitor.forget_pending_reads(0)
+
+        # --- CHK-WARM-RST-RECOVER: the cold reset clears the bank and its path ---
+        lsu = await self.scr.read(SCRATCH_WARM_0)
+        await self._open_warm_window()
+        rd = await self._ext(SepAxiOp.READ, SCRATCH_WARM_0)
+        rdata = rd.rdata & 0xFFFF_FFFF
+        line = f"lsu_rd=0x{lsu:08x} ext_rd_resp={rd.resp_code} ext_rd=0x{rdata:08x}"
+        assert (
+            lsu == SCRATCH_RESET_DEFAULT
+            and rd.resp_code == RESP_OKAY
+            and rdata == SCRATCH_RESET_DEFAULT
+        ), (
+            f"CHK-WARM-RST-RECOVER-{kind} FAIL: {line} (want reset default "
+            f"0x{SCRATCH_RESET_DEFAULT:08x} on both masters, OKAY)"
+        )
+        self.logger.info("CHK-WARM-RST-RECOVER-%s PASS: %s", kind, line)
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
@@ -290,8 +493,12 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
             2 * SCRATCH_N,
         )
 
+        # --- Access during the warm reset: logged, then cleared by a cold reset ---
+        await self._reset_window_leg(write=False)
+        await self._reset_window_leg(write=True)
+
         self.logger.info(
             "warm/cold reset scratch PASS: warm/cold reset scratch-bank domain partition verified "
             "(nonvac / bank-alias / warm-rst / warm-clear / warm-retain / warm-bank / "
-            "warm-recover / cold-reinit / cold-bank)"
+            "warm-recover / cold-reinit / cold-bank / warm-rst-recover)"
         )

@@ -449,9 +449,9 @@ and a 64-bit write value. The concurrent leg also draws on a stream of its own: 
 
 *BFM / Model*: ocah_axi_vip
 
-*Objective*: Warm vs cold scratch: warm bank clears, cold bank retains, both writable after release.
+*Objective*: Warm vs cold scratch: warm bank clears, cold bank retains, both writable after release. An external access during the warm reset is logged.
 
-*Test Coverage*: Warm bank clears, cold bank retains, both writable after release.
+*Test Coverage*: Warm bank clears, cold bank retains, both writable after release. The bank-port handshakes and response of an external read and write issued while the warm bank is held in reset are logged, and a cold reset afterwards restores the bank and its path.
 
 *Test Procedure*:
 
@@ -465,6 +465,10 @@ and a 64-bit write value. The concurrent leg also draws on a stream of its own: 
 . Write all eight registers of each bank with their patterns again and read them back (CHK-COLD-ARM).
 . Pulse `rst_ni` and wait for fuse sense. Require `SCRATCH_WARM[0]`, `SCRATCH_COLD[0]` and the probe to read zero (CHK-COLD-REINIT).
 . Read both banks and the probe. Require every register to read zero (CHK-COLD-BANK).
+. Program inbound-filter entry 0 to admit reads and writes of the warm bank. Write `SCRATCH_WARM[0]` from the SMN-inbound external master and read it on the CPU-LSU master, then write it on the CPU-LSU master and read it on the external master. Require OKAY and the written value each time (CTRL-WARM-RST-PATH-RD).
+. Drive `wdt_rst_ni_i` low. Require `scratch_warm_arst_n_o` 0 and `dbg_sep_reset_n_o` 1 (CTRL-WARM-RST-HELD-RD). Read `SCRATCH_WARM[0]` on the external master. Require the read valid at the bank port while its reset is low (CTRL-WARM-RST-REACH-RD). Watch the bank port for 2000 clocks, release `wdt_rst_ni_i`, and watch 2000 more. Log the request handshake, the response valid and the master's result in each window (OBS-WARM-RST-RD).
+. Pulse `rst_ni` and wait for fuse sense. Require `SCRATCH_WARM[0]` to read zero on the CPU-LSU master and, after entry 0 is programmed again, zero with OKAY on the external master (CHK-WARM-RST-RECOVER-RD).
+. Repeat the last three steps with a write of `SCRATCH_WARM[0]` on the external master in the held window. The write-data handshake is logged too (CTRL-WARM-RST-PATH-WR, CTRL-WARM-RST-HELD-WR, CTRL-WARM-RST-REACH-WR, OBS-WARM-RST-WR, CHK-WARM-RST-RECOVER-WR).
 
 *Checkers*:
 
@@ -491,6 +495,16 @@ and a 64-bit write value. The concurrent leg also draws on a stream of its own: 
 |Immediately before the cold reset, all eight registers of each bank are written with their non-reset patterns and read back, so no CHK-COLD-REINIT or CHK-COLD-BANK compare can pass on a register the earlier warm reset had already cleared.
 |CHK-COLD-BANK
 |A cold reset clears every register of both banks, each armed by CHK-COLD-ARM.
+|CTRL-WARM-RST-PATH-RD, CTRL-WARM-RST-PATH-WR
+|With the bank out of reset, the external master reaches `SCRATCH_WARM[0]` through the programmed filter entry: its write and read answer OKAY and carry the written values.
+|CTRL-WARM-RST-HELD-RD, CTRL-WARM-RST-HELD-WR
+|While `wdt_rst_ni_i` is low the warm bank is in reset and the SEP reset is released, so the fabric carries the access to a bank held in reset.
+|CTRL-WARM-RST-REACH-RD, CTRL-WARM-RST-REACH-WR
+|The request is valid at the warm bank port on a clock where the bank's reset is low. Without it the OBS line observes no access.
+|OBS-WARM-RST-RD, OBS-WARM-RST-WR
+|Logged, not graded: the request and write-data handshakes and the response valid at the bank port, and the master's result, while the reset is held and after it releases. No SEP document states the response to an access that reaches the bank during its reset.
+|CHK-WARM-RST-RECOVER-RD, CHK-WARM-RST-RECOVER-WR
+|A cold reset after the access clears the bank and the path to it: `SCRATCH_WARM[0]` reads its reset default on the CPU-LSU master and with OKAY on the external master.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
