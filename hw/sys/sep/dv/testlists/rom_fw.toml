@@ -2277,6 +2277,57 @@ args = [
 ]
 
 [[tests]]
+# PROD: inbound SMN writes to SEP SRAM during manifest verification answer DECERR and the boot is unchanged.
+name = "sep_inbound_sram_write_blocked_test"
+module = "rom_fw.sep_inbound_sram_write_blocked_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "lifecycle", "fabric", "negative", "crypto", "otbn", "rsa", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# PROD, no demotion: feat_ctrl.sep_debug stays 0 from reset to the end of the boot.
+name = "sep_prod_lc_sep_debug_unset_test"
+module = "rom_fw.sep_prod_lc_sep_debug_unset_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "lifecycle", "demotion", "crypto", "otbn", "rsa", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# PROD, signed BL1 demotion: sep_debug stays 0 through verification and rises once at the [S25] DEMOTE_1 write.
+name = "sep_prod_lc_sep_debug_demoted_test"
+module = "rom_fw.sep_prod_lc_sep_debug_demoted_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "lifecycle", "demotion", "crypto", "otbn", "rsa", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
 # BL1's reported boot measurement digest matches an independent Python model.
 name = "sep_boot_measurement_golden_test"
 module = "rom_fw.sep_boot_measurement_golden_test"
