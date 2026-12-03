@@ -40,6 +40,9 @@ SMN-inbound external master through an inbound-filter entry the CPU-LSU programs
                                bank port, and the master's result, over a fixed window with the
                                reset held and another after it releases. No SEP document states
                                the response to an access during this reset, so nothing is graded.
+  CTRL-WARM-RST-RECOVER-ARM-RD/WR : after the release, a CPU-LSU write of a non-default
+                               value to warm SCRATCH[0] and its read-back answer OKAY, so the
+                               bank holds that value at the cold reset.
   CHK-WARM-RST-RECOVER-RD/WR : after a cold reset, warm SCRATCH[0] reads its reset default on
                                the CPU-LSU master and, OKAY, on the external master.
 
@@ -89,6 +92,8 @@ _RELEASED_CLKS = 2_000
 # VIP timeout of the reset-window access; longer than both watch windows, so the
 # cold reset that ends the leg abandons the access before the VIP gives up.
 _ABANDON_NS = 1_000_000
+# VIP timeout of the CPU-LSU write and read that arm the bank before the cold reset.
+_ARM_NS = 20_000
 _EXT_PATTERN = 0x3C3C_C3C3
 
 
@@ -268,6 +273,43 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
             _RELEASED_CLKS,
             resp_released,
         )
+
+        # --- CTRL-WARM-RST-RECOVER-ARM: a non-default value in the bank at the cold
+        # reset, so the zero read after it shows the clear. The held reset cleared the
+        # bank, so the value is written after the release, from the CPU-LSU master.
+        lsu_vip = self.env.axi_agent.driver.axi
+        wr = await lsu_vip.write_bytes_result(
+            SCRATCH_WARM_0,
+            WARM_PATTERN2.to_bytes(4, "little"),
+            size=2,
+            check_response=False,
+            timeout_ns=_ARM_NS,
+            allow_timeout=True,
+        )
+        rb = await lsu_vip.read_bytes_result(
+            SCRATCH_WARM_0,
+            4,
+            size=2,
+            check_response=False,
+            timeout_ns=_ARM_NS,
+            allow_timeout=True,
+        )
+        armed = int.from_bytes(rb.data_bytes[:4], "little") if rb.data_bytes else None
+        line = (
+            f"wr_resp={wr.resp} wr_timed_out={wr.timed_out} rd_resp={rb.resp} "
+            f"rd_timed_out={rb.timed_out} rd={armed if armed is None else hex(armed)}"
+        )
+        assert (
+            not wr.timed_out
+            and not rb.timed_out
+            and wr.resp == RESP_OKAY
+            and rb.resp == RESP_OKAY
+            and armed == WARM_PATTERN2
+        ), (
+            f"CTRL-WARM-RST-RECOVER-ARM-{kind} FAIL: {line} (want OKAY, OKAY, "
+            f"0x{WARM_PATTERN2:08x} in SCRATCH_WARM[0] before the cold reset)"
+        )
+        self.logger.info("CTRL-WARM-RST-RECOVER-ARM-%s PASS: %s", kind, line)
 
         await self.resense()
         if not task.done():
