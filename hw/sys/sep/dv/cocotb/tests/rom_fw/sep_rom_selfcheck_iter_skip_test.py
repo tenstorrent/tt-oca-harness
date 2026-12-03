@@ -29,7 +29,7 @@ class sep_rom_selfcheck_iter_skip_test(sep_rom_selfcheck_patch_base):
             and not self.check_hits(obs)
             and not obs.at(m.eval_call)
             and not obs.at(m.seen_store)
-            and not any(obs.at(p) for p in m.tally_branches),
+            and not any(obs.at(p) for p in (*m.tally_branches, m.token_branch) if p),
             next_after_jump=[f"0x{p:08x}" for p in after],
             checks_run=self.check_hits(obs),
             eval_calls=len(obs.at(m.eval_call)),

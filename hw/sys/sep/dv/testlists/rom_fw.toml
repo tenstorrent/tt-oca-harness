@@ -4628,8 +4628,8 @@ args = [
 ]
 
 [[tests]]
-# HOFF-050: with the locks unset, the first lock evaluation is forced to pass; the second lock
-# evaluation halts with 0xF004.
+# HOFF-050: with the locks unset, the first lock evaluation is forced to its pass constant; the
+# second lock evaluation halts with 0xF004.
 name = "sep_rom_selfcheck_first_eval_test"
 module = "rom_fw.sep_rom_selfcheck_first_eval_test"
 target = "rom_boot"
@@ -4645,7 +4645,7 @@ args = [
 
 [[tests]]
 # HOFF-050: with the recorded manifest address off the SRAM base, the first locus evaluation is
-# forced to pass; the second locus evaluation halts with 0xF004.
+# forced to its pass constant; the second locus evaluation halts with 0xF004.
 name = "sep_rom_selfcheck_locus_first_eval_test"
 module = "rom_fw.sep_rom_selfcheck_locus_first_eval_test"
 target = "rom_boot"
@@ -4669,6 +4669,103 @@ firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 5400
 tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "hash", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: with the MANIFEST gate withheld, the self-check call is skipped; the caller's
+# token compare halts with 0xF004.
+name = "sep_rom_selfcheck_call_skip_test"
+module = "rom_fw.sep_rom_selfcheck_call_skip_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: with the MANIFEST gate withheld, the failure call after the failed per-check
+# compare is skipped; the illegal instruction after it traps (cause 2) to the FAIL verdict.
+name = "sep_rom_selfcheck_fail_call_skip_test"
+module = "rom_fw.sep_rom_selfcheck_fail_call_skip_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: with the MANIFEST gate withheld, the first ledger evaluation is forced to its pass
+# constant; the per-check compare of the second ledger evaluation halts with 0xF004.
+name = "sep_rom_selfcheck_ledger_forced_test"
+module = "rom_fw.sep_rom_selfcheck_ledger_forced_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050/-070: with the MANIFEST gate withheld, the self-check call is skipped and the
+# caller's token compare forced; the jump with the token folded in takes an
+# instruction-access fault (cause 1) to the FAIL verdict.
+name = "sep_rom_selfcheck_token_jump_test"
+module = "rom_fw.sep_rom_selfcheck_token_jump_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: with the MANIFEST gate withheld, the first ledger evaluation's ret is skipped; the
+# check after it returns its own pass constant and the per-check compare halts with 0xF004.
+name = "sep_rom_selfcheck_ret_skip_test"
+module = "rom_fw.sep_rom_selfcheck_ret_skip_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: with the MANIFEST gate withheld, every per-check compare is forced; the
+# accumulator arm of the tally halts with 0xF004.
+name = "sep_rom_selfcheck_compare_forced_test"
+module = "rom_fw.sep_rom_selfcheck_compare_forced_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_hex={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",

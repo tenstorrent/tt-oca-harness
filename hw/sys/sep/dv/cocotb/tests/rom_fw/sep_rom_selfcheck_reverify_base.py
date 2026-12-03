@@ -4,16 +4,17 @@
 
 rom.adoc, Pre-Hand-off Self-Check (Gate Ledger):
 
-* SEP-ROM-HOFF-050: "The self-check shall additionally re-verify, twice each over
-  independently evaluated (optimizer-opaque) operands: the manifest locus (the validated
-  manifest sits at the SEP SRAM base, within range) and the fuse-secret lock state. ... Any
+* SEP-ROM-HOFF-050: "The self-check shall evaluate the ledger compare of SEP-ROM-HOFF-040
+  twice and shall additionally re-verify, twice each, the manifest locus (the validated
+  manifest sits at the SEP SRAM base, within range) and the fuse-secret lock state; every
+  second evaluation runs over independently evaluated (optimizer-opaque) operands." "Any
   shortfall or disagreement is fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
 * "The manifest locus holds when `bl0_state.sep_sram_manifest_addr` equals the SEP SRAM base
   and that base plus the validated manifest length does not pass the end of SEP SRAM."
 * "The fuse-secret lock state holds when a fresh read of `SEP_EFUSE_MAP_LOCKS` has all six
   read-lock bits of SEP-ROM-HOFF-030 set."
 
-Every gate stamp still retires in these leaves, so the ledger compare passes and only the
+Every gate stamp still retires in these leaves, so both ledger evaluations pass and only the
 re-verification can halt the boot.
 
 * Address: once MEAS_BOOT_STATE_OK ([S27], after [S23] recorded the manifest) is on the
@@ -24,15 +25,15 @@ re-verification can halt the boot.
 * Locks: after DMA_INIT_OK the [S25] lock write is replaced by a nop and the [S26] branch on
   check_fuse_secrets_locked() by an unconditional jump to its pass path; the [S26] re-read
   still runs and prints FUSE_SECRETS_NOT_LOCKED, and the FUSELOCK stamp retires.
-* Locus first evaluation: the address flip, then check_locus_first returns true at once, so
-  only the second locus evaluation can halt.
+* Locus first evaluation: the address flip, then check_locus_first returns its own pass
+  constant at once, so only the second locus evaluation can halt.
 
 Checks: CHK-FAULT-TOOK-EFFECT (the locus held before the flip, the DCCM read-back is the
 recorded value with the flipped bits, and only the faulted leg of the locus rule now fails; or
 the replaced instructions retired and [S26] printed
 FUSE_SECRETS_NOT_LOCKED), CHK-ALL-STAMPS (all four gates' stores retired after the reset), and
-the halt contract with the halt at the first evaluation of the faulted check (the second, when
-the first is forced true).
+the halt contract with the halt at the per-check compare of the first evaluation of the faulted
+check (the second, when the first is forced to its pass constant).
 """
 
 from __future__ import annotations
@@ -43,9 +44,11 @@ from rom_fw.sep_rom_gate_ledger_base import (
     AFTER_S23_LINE,
     GATES,
     INSN_NOP,
+    INSN_RET,
     OP_BRANCH,
     dccm_word,
     jump,
+    selfcheck_table,
     sep_rom_gate_ledger_base,
 )
 from sep_reg_meta import sym
@@ -55,7 +58,6 @@ SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 # STATUS_ENCODE(ERROR, BL0 1, FUSE_SECRETS_NOT_LOCKED): the [S26] failure report.
 STATUS_FUSE_NOT_LOCKED = 0x0F01_021D
 INSN_LI_A0_1 = asm.addi(asm.A0, asm.ZERO, 1)
-INSN_RET = asm.jalr(asm.ZERO, asm.RA, 0)
 
 
 def manifest_addr_field(rom) -> int:
@@ -123,9 +125,15 @@ class sep_rom_locus_flip_base(sep_rom_gate_ledger_base):
 
 
 def force_true(rom, check: str) -> dict[int, int]:
-    """Make one self-check evaluation return true without evaluating anything."""
+    """Make one self-check evaluation return its own pass value without evaluating anything.
+
+    The pass value is the check's pass constant from the check table, or true where the
+    checks return a boolean.
+    """
+    value = dict(selfcheck_table(rom))[check]
+    words = [INSN_LI_A0_1] if value is None else asm.li(asm.A0, value)
     entry = rom.syms[check]
-    return {entry: INSN_LI_A0_1, entry + 4: INSN_RET}
+    return {entry + 4 * i: w for i, w in enumerate([*words, INSN_RET])}
 
 
 def lock_fault_edits(rom) -> dict[int, int]:

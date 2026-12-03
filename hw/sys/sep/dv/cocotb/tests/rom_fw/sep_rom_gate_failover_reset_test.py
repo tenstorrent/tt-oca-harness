@@ -21,7 +21,7 @@ the backup attempt stamps CRYPTO and HASH but not MANIFEST.
 Checks: CHK-PRIMARY-STAMPED (the primary's MANIFEST stores retired between the first and the
 second ledger reset), CHK-BACKUP-UNSTAMPED (the nop retired after the second reset and the
 DCCM read-back shows CRYPTO, HASH and FUSELOCK only), and the halt contract with the halt at
-the ledger evaluation.
+the first ledger evaluation.
 """
 
 from __future__ import annotations
@@ -102,4 +102,4 @@ class sep_rom_gate_failover_reset_test(sep_rom_gate_ledger_base):
             gate_ok=f"0x{gate_ok:08x}",
             gate_inv=f"0x{gate_inv:08x}",
         )
-        self.grade_halt(obs, chk, kind="eval", check="check_ledger")
+        self.grade_halt(obs, chk, kind="eval", check=self.first_ledger)

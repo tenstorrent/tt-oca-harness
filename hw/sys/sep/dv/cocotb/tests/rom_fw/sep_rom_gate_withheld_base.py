@@ -21,7 +21,7 @@ is verified (RSA_VERIFY_OK), and once on the SMC-SRAM image that does not enforc
 Checks: CHK-STAMP-WITHHELD (the replaced instruction retired as the replacement, and the DCCM
 read-back of gate_ok/gate_inv shows exactly the withheld half or both halves of that gate
 missing), CHK-OTHER-STAMPS (every other gate's two stores retired), and the halt contract of
-sep_rom_gate_ledger_base.grade_halt with the halt at the ledger evaluation.
+sep_rom_gate_ledger_base.grade_halt with the halt at the first ledger evaluation.
 """
 
 from __future__ import annotations
@@ -64,6 +64,10 @@ class sep_rom_gate_withheld_base(sep_rom_gate_ledger_base):
         await self.patch({self.site(): INSN_NOP})
 
     def grade(self, obs, chk) -> None:
+        self.grade_withheld(obs, chk)
+        self.grade_halt(obs, chk, kind="eval", check=self.first_ledger)
+
+    def grade_withheld(self, obs, chk) -> None:
         if self.premise_line is not None:
             t = obs.line_t(self.premise_line)
             chk.ctrl("BOOT-MODE", t is not None, line=self.premise_line, line_ps=t if t else -1)
@@ -92,4 +96,3 @@ class sep_rom_gate_withheld_base(sep_rom_gate_ledger_base):
         reset_t = self.last_reset_t(obs)
         others = {g: self.stamps_retired(obs, g, reset_t) for g in GATES if g != self.gate}
         chk.ok("OTHER-STAMPS", all(others.values()), **others)
-        self.grade_halt(obs, chk, kind="eval", check="check_ledger")

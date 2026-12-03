@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The first locus evaluation is forced true; the second halts with 0xF004.
+"""The first locus evaluation is forced to its pass constant; the second halts with 0xF004.
 
 The contract, stimulus and checks are in sep_rom_selfcheck_reverify_base.
 """
@@ -8,7 +8,6 @@ The contract, stimulus and checks are in sep_rom_selfcheck_reverify_base.
 from __future__ import annotations
 
 import pyuvm
-from rom_fw.sep_rom_gate_ledger_base import CHECKS
 from rom_fw.sep_rom_selfcheck_reverify_base import (
     force_true,
     manifest_addr_field,
@@ -38,7 +37,7 @@ class sep_rom_selfcheck_locus_first_eval_test(sep_rom_locus_flip_base):
     def grade(self, obs, chk) -> None:
         took = {f"0x{pc:08x}": len(self.retired_as(obs, pc, w)) for pc, w in self.edits().items()}
         chk.ok("FORCED-RETIRED", all(took.values()), replaced_retired=took)
-        entries = {self.img.syms[n]: n for n in CHECKS}
-        hits = [entries[r.pc] for r in obs.hits if r.pc in entries]
-        chk.ok("FIRST-EVAL-FORCED", hits == list(CHECKS[:3]), checks_run=hits)
+        hits = self.check_hits(obs)
+        want = list(self.checks[: self.checks.index(self.halt_check) + 1])
+        chk.ok("FIRST-EVAL-FORCED", hits == want, checks_run=hits)
         super().grade(obs, chk)

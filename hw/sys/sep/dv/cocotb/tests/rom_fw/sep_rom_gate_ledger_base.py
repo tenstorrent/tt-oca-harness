@@ -12,17 +12,28 @@ rom.adoc, Pre-Hand-off Self-Check (Gate Ledger):
 * SEP-ROM-HOFF-040: "At [S29], after the BL1 copy and before the `EXEC_IMAGE` and
   `STARTING_BL1` reports and the PMP release, the ROM shall require
   `gate_ok == BOOT_GATE_EXPECT` *and* `gate_inv == ~BOOT_GATE_EXPECT` (`0xFFFF_FFF0`)."
-* SEP-ROM-HOFF-050: "Any shortfall or disagreement is fatal
-  (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
+* SEP-ROM-HOFF-050: "Each evaluation returns its own build-time pass constant when its
+  invariant holds, never a boolean, and the six constants are distinct. The checks are
+  evaluated fail-fast: each return is compared with that check's pass constant as soon as it
+  returns, the first mismatch halts, and each return is added to an accumulator." "A final
+  tally re-confirms that the loop index and the counter both equal the number of checks and
+  that the accumulator equals the sum, modulo 2^32^, of the six pass constants. Any shortfall
+  or disagreement is fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
+* "The self-check returns the accumulator as a token ... The caller compares the token with
+  that value; any other value halts with `0xF004` before the `EXEC_IMAGE` and `STARTING_BL1`
+  reports, the PMP release and any BL1 fetch."
+* "Both backstops halt through the trap handler under SEP-ROM-CPU-070, not with `0xF004`."
 
 A leaf injects one fault at run time through the boot ROM bit-flip hook (an instruction
 replaced after the [S17] self-hash, which covers the whole image) or the TCM bit-flip hook
 (a DCCM word changed with an ECC-consistent mask), shows the fault took effect, and grades
 the halt: the 0xF004 ERROR status, no STARTING_BL1, no PMP write after the cold rule set, no
-retirement outside the Boot ROM, and the self-check branch that raised it.
+retirement outside the Boot ROM, and the compare that raised it; or, for a trap backstop, the
+trap, the trap handler's report and its FAIL verdict.
 
-Flip targets come from the image the run loads (+sep_boot_rom_hex) and the symbol list the
-ROM build writes beside it, decoded here; nothing is a hand-typed address.
+Flip targets, the check table and its pass constants come from the image the run loads
+(+sep_boot_rom_hex) and the symbol list the ROM build writes beside it, decoded here; nothing
+is a hand-typed address or constant.
 """
 
 from __future__ import annotations
@@ -63,6 +74,11 @@ ROM_HI = ROM_BASE + ROM_BYTES
 PMP_CSR_LAST = CSR_PMPCFG0 + 0x4F
 OP_BRANCH = 0x63
 INSN_NOP = asm.addi(asm.ZERO, asm.ZERO, 0)
+INSN_RET = asm.jalr(asm.ZERO, asm.RA, 0)
+# unimp (csrrw zero, cycle, zero): the illegal instruction the build places after a halt call.
+INSN_UNIMP = 0xC000_1073
+CAUSE_INSN_ACCESS = 1
+CAUSE_ILLEGAL = 2
 _WORD = 0xFFFF_FFFF
 
 # STATUS_ENCODE(type, BL0 1, code) from errors.h; codes from status_values.h.
@@ -76,17 +92,14 @@ SCRATCH_STATUS = sym("SEP_SCRATCH_COLD_SCRATCH_1__REG_ADDR")
 BOOT_GATE_EXPECT = 0xF
 GATES = ("manifest", "crypto", "hash", "fuselock")
 GATE_BIT = {g: 1 << i for i, g in enumerate(GATES)}
-CHECKS = (
-    "check_ledger",
-    "check_locus_first",
-    "check_locus_second",
-    "check_locks_first",
-    "check_locks_second",
-)
+# The failure routine of the self-check, by the name each ROM build gives it.
+SELFCHECK_FAIL_FNS = ("rom_handoff_selfcheck_fail", "selfcheck_fail")
 # Console line of [S20], which runs after the [S17] self-hash and before [S23].
 AFTER_S17_LINE = "DMA_INIT_OK"
 # Console line of [S27], after [S23] recorded the manifest and before [S29].
 AFTER_S23_LINE = "MEAS_BOOT_STATE_OK"
+# Post-mret retirements outside the Boot ROM kept for grading.
+AFTER_MRET_CAP = 32
 
 
 def _sext(v: int, bits: int) -> int:
@@ -113,9 +126,18 @@ def imm_j(insn: int) -> int:
     return _sext(v, 21)
 
 
+def rs2_of(insn: int) -> int:
+    return (insn >> 20) & 0x1F
+
+
 def jump(src: int, dst: int) -> int:
     """jal x0 from src to dst."""
     return asm.jal(asm.ZERO, dst - src)
+
+
+def force_branch(pc: int, pass_pc: int) -> int:
+    """The instruction that sends the branch at pc to pass_pc whatever its operands."""
+    return INSN_NOP if pass_pc == pc + 4 else jump(pc, pass_pc)
 
 
 def rvecc(data: int) -> int:
@@ -159,6 +181,17 @@ def dccm_word(addr: int) -> int:
     return dccm_stored(addr) & _WORD
 
 
+def gpr(reg: int) -> int | None:
+    """x<reg> as the VeeR register file holds it; None when the build does not expose the file."""
+    if reg == 0:
+        return 0
+    try:
+        arf = cocotb.top.u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.dec.arf
+        return (int(arf.gpr_out.value) >> (32 * (reg - 1))) & _WORD
+    except (AttributeError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class Insn:
     pc: int
@@ -167,6 +200,7 @@ class Insn:
     target: int | None  # direct or auipc+jalr call/jump target
     value: int | None  # stored value when its register is a known constant
     arg0: int | None = None  # a0 at a jalr, when a known constant
+    ops: tuple[int | None, int | None] = (None, None)  # rs1 and rs2 at a branch, when known
 
 
 class RomImage:
@@ -212,6 +246,10 @@ class RomImage:
         hi = next((a for a in self._text if a > lo), ROM_HI)
         return lo, hi
 
+    def next_func(self, name: str) -> str:
+        """The symbol that starts where name ends."""
+        return self.owner(self.func(name)[1])
+
     def scan(self, name: str) -> list[Insn]:
         """Instructions of a function with constant-tracked addresses and call targets."""
         lo, hi = self.func(name)
@@ -224,6 +262,7 @@ class RomImage:
             w = self.insn(pc)
             op = opcode(w)
             mem = target = value = None
+            ops: tuple[int | None, int | None] = (None, None)
             if op == OP_STORE:
                 value = regs.get((w >> 20) & 0x1F)
             if op in (OP_LOAD, OP_STORE) and rs1_of(w) in regs:
@@ -235,8 +274,9 @@ class RomImage:
                 target = (pc + imm_j(w)) & _WORD
             elif op == OP_BRANCH:
                 target = (pc + imm_b(w)) & _WORD
+                ops = (regs.get(rs1_of(w)), regs.get(rs2_of(w)))
             arg0 = regs.get(asm.A0) if op == OP_JALR else None
-            out.append(Insn(pc, w, mem, target, value, arg0))
+            out.append(Insn(pc, w, mem, target, value, arg0, ops))
             dest = writes_rd(w)
             if op == OP_LUI:
                 regs[rd_of(w)] = w & 0xFFFF_F000
@@ -280,6 +320,41 @@ class RomImage:
         return next((n for n, addrs in self.all.items() if best in addrs), "?")
 
 
+def selfcheck_table(img: RomImage) -> tuple[tuple[str, int | None], ...]:
+    """(check, pass constant) of each k_selfchecks entry, in loop order.
+
+    A table of bare function pointers, whose checks return a boolean, gives None as the pass
+    constant.
+    """
+    names = {
+        a: n
+        for n, addrs in img.all.items()
+        if n.startswith("check_")
+        for a in addrs
+        if ROM_BASE <= a < ROM_HI
+    }
+    base = img.syms["k_selfchecks"]
+    paired = img.insn(base + 4) not in names
+    stride = 8 if paired else 4
+    out = []
+    addr = base
+    while img.insn(addr) in names:
+        out.append((names[img.insn(addr)], img.insn(addr + 4) if paired else None))
+        addr += stride
+    assert out, f"k_selfchecks at 0x{base:08x} names no check function"
+    return tuple(out)
+
+
+def token_expect(img: RomImage) -> int | None:
+    """The token a completed self-check returns, or None when the checks return booleans."""
+    passes = [p for _, p in selfcheck_table(img)]
+    return None if None in passes else sum(passes) & _WORD
+
+
+def fail_fn(img: RomImage) -> str:
+    return next(n for n in SELFCHECK_FAIL_FNS if img.has(n))
+
+
 def hash_bypass(img: RomImage) -> tuple[int, int]:
     """(source, target) of the jump that skips the whole HASH acceptance block.
 
@@ -307,26 +382,35 @@ def hash_bypass(img: RomImage) -> tuple[int, int]:
     return src[0], dst[0]
 
 
+def _halt_call(img: RomImage, body: list[Insn], after: int) -> tuple[int, int | None]:
+    """(auipc, illegal instruction or None) of the first failure call after a pc."""
+    dst = img.syms[fail_fn(img)]
+    call = next(i for i in body if i.pc > after and opcode(i.word) == OP_JALR and i.target == dst)
+    trap = call.pc + 4
+    return call.pc - 4, trap if img.insn(trap) == INSN_UNIMP else None
+
+
 @dataclass(frozen=True)
 class SelfcheckMap:
     """Branches of rom_handoff_selfcheck, found from its structure."""
 
-    fail_block: int  # auipc of the call to selfcheck_fail
+    fail_block: int  # auipc of the call to the failure routine
+    fail_trap: int | None  # illegal instruction directly after that call
     loop_top: int
     eval_call: int  # jalr through the check table
-    eval_branch: int
+    eval_branch: int  # per-check compare
+    pass_start: int  # first instruction of the per-check compare's pass path
     seen_store: int
     compare_start: int
     counter_branch: int | None
     back_edge: int
-    tally_branches: tuple[int, ...]
+    tally_branches: tuple[int, ...]  # loop-index and counter arms of the tally
+    token_branch: int | None  # accumulator arm of the tally
 
 
 def selfcheck_map(img: RomImage) -> SelfcheckMap:
     body = img.scan("rom_handoff_selfcheck")
-    fail_dst = img.syms["selfcheck_fail"]
-    fail_jalr = next(i for i in body if opcode(i.word) == OP_JALR and i.target == fail_dst)
-    fail_block = fail_jalr.pc - 4
+    fail_block, fail_trap = _halt_call(img, body, body[0].pc - 4)
     seen = img.syms["g_selfcheck_seen"]
 
     def after(pc: int) -> list[Insn]:
@@ -341,6 +425,7 @@ def selfcheck_map(img: RomImage) -> SelfcheckMap:
         and i.target is None
     )
     eval_branch = next(i for i in after(eval_call.pc) if opcode(i.word) == OP_BRANCH)
+    pass_start = eval_branch.target if eval_branch.pc + 4 == fail_block else eval_branch.pc + 4
     seen_store = next(
         i for i in after(eval_branch.pc) if opcode(i.word) == OP_STORE and i.mem == seen
     )
@@ -356,37 +441,90 @@ def selfcheck_map(img: RomImage) -> SelfcheckMap:
         and i.target < i.pc
         and i.target != fail_block
     )
-    tally = tuple(
-        i.pc for i in after(back.pc) if opcode(i.word) == OP_BRANCH and i.target == fail_block
-    )
+    arms = [i for i in after(back.pc) if opcode(i.word) == OP_BRANCH and i.target == fail_block]
+    expect = token_expect(img)
+    token = next((i for i in arms if expect is not None and expect in i.ops), None)
     return SelfcheckMap(
         fail_block=fail_block,
+        fail_trap=fail_trap,
         loop_top=back.target,
         eval_call=eval_call.pc,
         eval_branch=eval_branch.pc,
+        pass_start=pass_start,
         seen_store=seen_store.pc,
         compare_start=seen_store.pc + 4,
         counter_branch=counter.pc if counter is not None and counter.pc < back.pc else None,
         back_edge=back.pc,
-        tally_branches=tally,
+        tally_branches=tuple(i.pc for i in arms if i is not token),
+        token_branch=token.pc if token is not None else None,
     )
 
 
-class LedgerObserver(SepRomObserver):
-    """SepRomObserver that also keeps every retirement at a watched PC, with its word."""
+@dataclass(frozen=True)
+class HandoffMap:
+    """The self-check call in the hand-off and the caller's token compare after it."""
 
-    def __init__(self, test, watch: set[int], **kwargs) -> None:
+    call: int  # jalr that calls rom_handoff_selfcheck
+    compare: int | None  # branch on the returned token
+    pass_pc: int | None  # first instruction of the compare's pass path
+    fail_block: int | None  # auipc of the compare's failure call
+    fail_trap: int | None  # illegal instruction directly after that call
+
+
+def handoff_map(img: RomImage) -> HandoffMap:
+    calls = img.calls("rom_handoff_selfcheck")
+    assert len(calls) == 1, f"rom_handoff_selfcheck is called from {calls}"
+    call = calls[0]
+    lo, hi = img.func(img.owner(call))
+    body = [i for i in img.scan_range(lo, hi) if i.pc > call]
+    expect = token_expect(img)
+    compare = next(
+        (i for i in body if opcode(i.word) == OP_BRANCH and expect is not None and expect in i.ops),
+        None,
+    )
+    if compare is None:
+        return HandoffMap(call, None, None, None, None)
+    fail_block, fail_trap = _halt_call(img, body, compare.pc)
+    pass_pc = compare.target if compare.pc + 4 == fail_block else compare.pc + 4
+    return HandoffMap(call, compare.pc, pass_pc, fail_block, fail_trap)
+
+
+class LedgerObserver(SepRomObserver):
+    """SepRomObserver that also keeps every retirement at a watched PC, with its word.
+
+    ``sample`` maps a PC to registers read from the register file at the next retirement, so
+    every older write has landed; ``after_mret`` keeps the post-mret retirements outside the
+    Boot ROM.
+    """
+
+    def __init__(self, test, watch: set[int], sample=None, **kwargs) -> None:
         super().__init__(test, pc_watch=frozenset(watch), **kwargs)
         self.hits: list[Retire] = []
+        self.sample: dict[int, tuple[int, ...]] = dict(sample or {})
+        self.samples: list[tuple[Retire, dict[int, int | None]]] = []
+        self._pending: tuple[Retire, tuple[int, ...]] | None = None
+        self.after_mret: list[Retire] = []
 
     def record(self, t, pc, insn, exc, ecause, interrupt) -> Retire:
+        after_mret = bool(self.pre_mret)
         r = super().record(t, pc, insn, exc, ecause, interrupt)
+        if self._pending is not None:
+            at, regs = self._pending
+            self.samples.append((at, {g: gpr(g) for g in regs}))
+            self._pending = None
+        if pc in self.sample and not (exc or interrupt):
+            self._pending = (r, self.sample[pc])
         if pc in self._pc_watch:
             self.hits.append(r)
+        if after_mret and not ROM_BASE <= pc < ROM_HI and len(self.after_mret) < AFTER_MRET_CAP:
+            self.after_mret.append(r)
         return r
 
     def at(self, pc: int) -> list[Retire]:
         return [r for r in self.hits if r.pc == pc]
+
+    def sampled(self, pc: int) -> list[dict[int, int | None]]:
+        return [regs for r, regs in self.samples if r.pc == pc]
 
 
 class sep_rom_gate_ledger_base(sep_rom_observe_base):
@@ -415,16 +553,37 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
     def extra_watch(self) -> set[int]:
         return set()
 
+    def sample_regs(self) -> dict[int, tuple[int, ...]]:
+        """Registers read after a watched PC retires; a0 after each per-check compare."""
+        if not self.img.has("rom_handoff_selfcheck"):
+            return {}
+        return {selfcheck_map(self.img).eval_branch: (asm.A0,)}
+
     async def inject(self, obs: LedgerObserver) -> None:
         """The leaf's fault; runs from bring-up and waits on the record before it acts."""
 
+    @property
+    def checks(self) -> tuple[str, ...]:
+        """The self-check's checks in loop order, from the loaded image."""
+        if not self.img.has("k_selfchecks"):
+            return ()
+        return tuple(name for name, _ in selfcheck_table(self.img))
+
+    @property
+    def first_ledger(self) -> str:
+        """The first ledger evaluation, where a withheld gate halts."""
+        return next((n for n in self.checks if n.startswith("check_ledger")), "")
+
     def watch_set(self) -> set[int]:
         img = self.img
-        names = [f"gate_stamp_{g}" for g in GATES] + list(CHECKS)
-        names += ["gate_ledger_reset", "rom_handoff_selfcheck", "selfcheck_fail"]
+        names = [f"gate_stamp_{g}" for g in GATES] + list(self.checks)
+        names += ["gate_ledger_reset", "rom_handoff_selfcheck", *SELFCHECK_FAIL_FNS]
         pcs = img.func_pcs(*names)
         if img.has("rom_err_fail_ext"):
             pcs.add(img.syms["rom_err_fail_ext"])
+        if img.has("rom_handoff_selfcheck"):
+            h = handoff_map(img)
+            pcs |= {p for p in (h.call, h.compare, h.pass_pc, h.fail_block, h.fail_trap) if p}
         return pcs | self.extra_watch()
 
     async def run_scenario(self) -> None:
@@ -452,7 +611,9 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             image = bytearray(Path(self.flash_image).read_bytes())
             flash.preload(bytes(self.mutate_flash_image(image)))
             await flash.start()
-        self.obs = LedgerObserver(self, self.watch_set(), **self.observer_kwargs).start()
+        self.obs = LedgerObserver(
+            self, self.watch_set(), sample=self.sample_regs(), **self.observer_kwargs
+        ).start()
         stim = cocotb.start_soon(self.inject(self.obs))
         await self.bring_up_cpu_boot(ROM_BASE >> 1, run_pulse_cycles=40)
         reached = await self.obs.run_until(self.done, self.max_run_cycles)
@@ -534,47 +695,66 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
     def ledger_readback(self) -> tuple[int, int]:
         return dccm_word(self.img.syms["g_gate_ok"]), dccm_word(self.img.syms["g_gate_inv"])
 
-    def halt_site(self, obs: LedgerObserver) -> tuple[str, int | None, str]:
-        """(kind, branch pc, last check) of the self-check branch that called selfcheck_fail.
+    def check_hits(self, obs: LedgerObserver) -> list[str]:
+        """Check entries retired, in order."""
+        entries = {self.img.syms[n]: n for n in self.checks}
+        return [entries[r.pc] for r in obs.hits if r.pc in entries]
 
-        kind is eval, counter, tally or none.
+    def halt_site(self, obs: LedgerObserver) -> tuple[str, int | None, str, str]:
+        """(kind, branch pc, iteration, last check run) of the compare whose failure call retired.
+
+        kind is eval, counter, tally, token, caller or none; iteration names the check of the
+        last table call before the halt.
         """
-        if not self.img.has("rom_handoff_selfcheck"):
-            return "none", None, ""
-        m = selfcheck_map(self.img)
-        fail_lo, _ = self.img.func("selfcheck_fail")
+        img = self.img
+        if not img.has("rom_handoff_selfcheck"):
+            return "none", None, "", ""
+        m = selfcheck_map(img)
+        h = handoff_map(img)
+        fail_lo, _ = img.func(fail_fn(img))
         entry = next((r for r in obs.hits if r.pc == fail_lo), None)
         if entry is None:
-            return "none", None, ""
-        sc_lo, sc_hi = self.img.func("rom_handoff_selfcheck")
+            return "none", None, "", ""
+        sc_lo, sc_hi = img.func("rom_handoff_selfcheck")
+        halt_calls = {m.fail_block, m.fail_block + 4}
+        if h.fail_block is not None:
+            halt_calls |= {h.fail_block, h.fail_block + 4}
         before = [r for r in obs.hits if r.t_ps < entry.t_ps]
         branch = next(
             (
                 r
                 for r in reversed(before)
-                if sc_lo <= r.pc < sc_hi and r.pc != m.fail_block and r.pc != m.fail_block + 4
+                if r.pc not in halt_calls and (sc_lo <= r.pc < sc_hi or r.pc == h.compare)
             ),
             None,
         )
-        check_pcs = {n: self.img.func_pcs(n) for n in CHECKS}
+        start = max((r.t_ps for r in before if r.pc == sc_lo), default=-1)
+        evals = [r for r in before if r.pc == m.eval_call and r.t_ps > start]
+        iteration = self.checks[len(evals) - 1] if 0 < len(evals) <= len(self.checks) else ""
+        check_pcs = {n: img.func_pcs(n) for n in self.checks}
         last_check = next(
             (n for r in reversed(before) for n, pcs in check_pcs.items() if r.pc in pcs), ""
         )
         if branch is None:
-            return "none", None, last_check
-        kind = (
-            "eval"
-            if branch.pc == m.eval_branch
-            else "counter"
-            if branch.pc == m.counter_branch
-            else "tally"
-            if branch.pc in m.tally_branches
-            else f"other:{self.img.owner(branch.pc)}"
-        )
-        return kind, branch.pc, last_check
+            return "none", None, iteration, last_check
+        kinds = {
+            m.eval_branch: "eval",
+            m.counter_branch: "counter",
+            m.token_branch: "token",
+            h.compare: "caller",
+            **{p: "tally" for p in m.tally_branches},
+        }
+        kind = kinds.get(branch.pc, f"other:{img.owner(branch.pc)}")
+        return kind, branch.pc, iteration, last_check
 
-    def grade_halt(self, obs: LedgerObserver, chk, *, kind: str, check: str = "") -> None:
-        """The halt contract shared by every negative leaf."""
+    def grade_halt(
+        self, obs: LedgerObserver, chk, *, kind: str, check: str = "", last: str | None = None
+    ) -> None:
+        """The halt contract shared by every 0xF004 leaf.
+
+        check names the iteration the halt falls in; last names the check that ran last, the
+        same check unless the leaf moved execution into another one.
+        """
         halt_t = obs.status_t(STATUS_HALT_F004)
         chk.ok(
             "HALT-F004",
@@ -591,6 +771,34 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             and STATUS_EXEC_IMAGE not in words,
             status_records=len(words),
         )
+        self.grade_no_release(obs, chk)
+        fail_entry = self.img.syms.get("rom_err_fail_ext")
+        halted = [r for r in obs.hits if r.pc == fail_entry]
+        chk.ctrl("HALT-PATH-RETIRED", bool(halted), rom_err_fail_ext_hits=len(halted))
+        chk.ok(
+            "NO-BL1-FETCH",
+            bool(halted) and not obs.outside_window and obs.post_mret is None and not obs.pre_mret,
+            outside_rom=[f"0x{r.pc:08x}" for r in obs.outside_window[:4]],
+            mret_retired=bool(obs.pre_mret),
+        )
+        got_kind, branch, iteration, last_check = self.halt_site(obs)
+        want_last = check if last is None else last
+        chk.ok(
+            "HALT-SITE",
+            got_kind == kind
+            and (not check or iteration == check)
+            and (not want_last or last_check == want_last),
+            kind=got_kind,
+            want_kind=kind,
+            branch=f"0x{branch:08x}" if branch is not None else "none",
+            iteration=iteration or "none",
+            want_iteration=check or "any",
+            last_check=last_check or "none",
+            want_last=want_last or "any",
+        )
+
+    def grade_no_release(self, obs: LedgerObserver, chk) -> None:
+        """No PMP write after the cold rule set, so BL1's region never became executable."""
         prestart = obs.status_t(STATUS_PRESTART_DONE)
         pmp = obs.csr_writes(CSR_PMPCFG0, PMP_CSR_LAST)
         cold = [r for r in pmp if prestart is not None and r.t_ps < prestart]
@@ -601,22 +809,40 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             prestart is not None and not late,
             late=[f"0x{r.pc:08x}:0x{decode_csr(r.insn).csr:03x}" for r in late],
         )
-        fail_entry = self.img.syms.get("rom_err_fail_ext")
-        halted = [r for r in obs.hits if r.pc == fail_entry]
-        chk.ctrl("HALT-PATH-RETIRED", bool(halted), rom_err_fail_ext_hits=len(halted))
+
+    def grade_trap(self, obs: LedgerObserver, chk, *, cause: int, pc: int | None) -> Retire | None:
+        """A trap backstop: one trap with this cause at pc, the handler's report and FAIL.
+
+        rom.adoc: "Both backstops halt through the trap handler under SEP-ROM-CPU-070, not with
+        `0xF004`." The handler prints TRAP H0, MC= (mcause) and PC= (mepc), then writes FAIL.
+        """
+        trap = obs.traps[0] if obs.traps else None
         chk.ok(
-            "NO-BL1-FETCH",
-            bool(halted) and not obs.outside_window and obs.post_mret is None and not obs.pre_mret,
-            outside_rom=[f"0x{r.pc:08x}" for r in obs.outside_window[:4]],
-            mret_retired=bool(obs.pre_mret),
+            "TRAP",
+            trap is not None
+            and len(obs.traps) == 1
+            and trap.exc
+            and not trap.interrupt
+            and trap.ecause == cause
+            and trap.pc == pc,
+            traps=[f"0x{r.pc:08x}:cause={r.ecause}:exc={int(r.exc)}" for r in obs.traps[:4]],
+            want_pc=f"0x{pc:08x}" if pc is not None else "none",
+            want_cause=cause,
         )
-        got_kind, branch, last_check = self.halt_site(obs)
+        lines = [line.strip().lower() for t, line in obs.console if trap and t >= trap.t_ps]
+        want = (
+            ["trap h0", f"mc=0x{cause:08x}", f"pc=0x{trap.pc:08x}"] if trap is not None else ["?"]
+        )
         chk.ok(
-            "HALT-SITE",
-            got_kind == kind and (not check or last_check == check),
-            kind=got_kind,
-            want_kind=kind,
-            branch=f"0x{branch:08x}" if branch is not None else "none",
-            last_check=last_check or "none",
-            want_check=check or "any",
+            "TRAP-HANDLER-REPORT",
+            all(w in lines for w in want),
+            want=want,
+            handler_lines=lines[:6],
         )
+        chk.ok(
+            "TRAP-FAIL-VERDICT",
+            obs.verdict_pass() is False and STATUS_HALT_F004 not in obs.statuses(),
+            verdict_pass=obs.verdict_pass(),
+            status_f004=STATUS_HALT_F004 in obs.statuses(),
+        )
+        return trap

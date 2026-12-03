@@ -1005,6 +1005,12 @@ tests = [
     "sep_rom_selfcheck_first_eval_test",
     "sep_rom_selfcheck_locus_first_eval_test",
     "sep_rom_gate_hash_bypass_test",
+    "sep_rom_selfcheck_call_skip_test",
+    "sep_rom_selfcheck_fail_call_skip_test",
+    "sep_rom_selfcheck_ledger_forced_test",
+    "sep_rom_selfcheck_token_jump_test",
+    "sep_rom_selfcheck_ret_skip_test",
+    "sep_rom_selfcheck_compare_forced_test",
 ]
 
 [[groups]]

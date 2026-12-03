@@ -4,32 +4,37 @@
 
 rom.adoc, Pre-Hand-off Self-Check (Gate Ledger), SEP-ROM-HOFF-050:
 
-* "twice each over independently evaluated (optimizer-opaque) operands"
-* "The checks are evaluated fail-fast (halt on the first false entry), an independent
-  iteration counter is confirmed to equal `i+1` on every iteration, and a final tally
-  re-confirms both counters equal the number of checks. Any shortfall or disagreement is
-  fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
+* "every second evaluation runs over independently evaluated (optimizer-opaque) operands"
+* "The checks are evaluated fail-fast: each return is compared with that check's pass constant
+  as soon as it returns, the first mismatch halts, and each return is added to an accumulator.
+  An iteration counter is confirmed to equal `i+1` on every iteration; it counts loop
+  iterations and does not witness which check ran. A final tally re-confirms that the loop
+  index and the counter both equal the number of checks and that the accumulator equals the
+  sum, modulo 2^32^, of the six pass constants. Any shortfall or disagreement is fatal
+  (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
 
 Each leaf replaces self-check instructions once DMA_INIT_OK ([S20], after the [S17]
 self-hash) is on the console. The branches come from the structure of
-rom_handoff_selfcheck: the indirect call through the check table and the branch on its
-result, the store of the independent counter, the branch on the counter compare, the loop
-back-edge and the tally compares after it.
+rom_handoff_selfcheck: the indirect call through the check table and the per-check compare on
+its result, the store of the iteration counter, the branch on the counter compare, the loop
+back-edge and the loop-index and counter arms of the tally after it.
 
 * Iteration skip: the first instruction of the loop body jumps to the counter compare, so
   one iteration's evaluation and its counter increment are skipped while its compare runs.
 * Early exit: the back-edge becomes a nop, so the loop ends after its first iteration.
 * First evaluation: the [S25] lock write and the [S26] branch are replaced as in
-  sep_rom_selfcheck_locks_unset_test, and check_locks_first returns true at once.
+  sep_rom_selfcheck_locks_unset_test, and check_locks_first returns its own pass constant at
+  once.
 
 Checks: CHK-FAULT-TOOK-EFFECT, a leaf-specific trace check (CHK-SKIPPED-EVAL,
 CHK-COMPLETED-ITERATIONS-PASSED or CHK-FIRST-EVAL-FORCED), and the halt contract with the halt
-at the counter compare, at a tally compare, or at the second lock evaluation.
+at the counter compare, at a loop-index or counter arm of the tally, or at the per-check compare
+of the second lock evaluation.
 """
 
 from __future__ import annotations
 
-from rom_fw.sep_rom_gate_ledger_base import AFTER_S17_LINE, CHECKS, sep_rom_gate_ledger_base
+from rom_fw.sep_rom_gate_ledger_base import AFTER_S17_LINE, sep_rom_gate_ledger_base
 
 
 class sep_rom_selfcheck_patch_base(sep_rom_gate_ledger_base):
@@ -46,7 +51,3 @@ class sep_rom_selfcheck_patch_base(sep_rom_gate_ledger_base):
     def grade_patched(self, obs, chk) -> None:
         took = {f"0x{pc:08x}": len(self.retired_as(obs, pc, w)) for pc, w in self.edits().items()}
         chk.ok("FAULT-TOOK-EFFECT", all(took.values()), replaced_retired=took)
-
-    def check_hits(self, obs) -> list[str]:
-        entries = {self.img.syms[n]: n for n in CHECKS}
-        return [entries[r.pc] for r in obs.hits if r.pc in entries]

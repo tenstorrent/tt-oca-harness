@@ -10,24 +10,29 @@ rom.adoc, Pre-Hand-off Self-Check (Gate Ledger) and Release and Jump ([S29]):
 * SEP-ROM-HOFF-040: "At [S29], after the BL1 copy and before the `EXEC_IMAGE` and
   `STARTING_BL1` reports and the PMP release, the ROM shall require
   `gate_ok == BOOT_GATE_EXPECT` *and* `gate_inv == ~BOOT_GATE_EXPECT` (`0xFFFF_FFF0`)."
-* SEP-ROM-HOFF-050: "The checks run in this order: the ledger pair of SEP-ROM-HOFF-040, the
-  manifest locus twice, the lock state twice — five checks."
-* Item 2 of Release and Jump: "Only when it passes does the ROM report `EXEC_IMAGE` and then
-  `STARTING_BL1` with the entry address".
+* SEP-ROM-HOFF-050: "The checks run in this order: the ledger pair of SEP-ROM-HOFF-040 twice,
+  the manifest locus twice, the lock state twice — six checks." "A final tally re-confirms
+  that the loop index and the counter both equal the number of checks and that the
+  accumulator equals the sum, modulo 2^32^, of the six pass constants."
+* "The self-check returns the accumulator as a token, and only from its completed pass exit
+  after the tally." "The caller compares the token with that value".
+* Item 2 of Release and Jump: "Only when the self-check and the token compare pass does the
+  ROM report `EXEC_IMAGE` and then `STARTING_BL1` with the entry address".
 * SEP-ROM-HOFF-060: "Only after the self-check passes shall the ROM release the PMP execution
   fence for the region BL1 was loaded into".
 
 The boot takes the SMC-SRAM manifest path with no fault injected. Times are retirement times
 from the trace: the return from the BL1 DMA copy, the first and last self-check retirement,
-the EXEC_IMAGE and STARTING_BL1 status stores (located in rom_handoff_bl1 of the loaded image)
-and the first PMP CSR write after the cold rule set.
+the caller's token compare, the EXEC_IMAGE and STARTING_BL1 status stores (located in
+rom_handoff_bl1 of the loaded image) and the first PMP CSR write after the cold rule set.
 
 Checks: CHK-STAMP-<GATE> (both stores of each gate retired after the attempt's reset),
 CHK-LEDGER-READBACK (gate_ok and gate_inv hold 0xF and 0xFFFF_FFF0 in DCCM when the
 self-check starts; BL1 reuses that memory later),
-CHK-SELFCHECK-RAN (each of the five checks, both tally compares and the return retired, in
-table order), CHK-SELFCHECK-ORDER (copy return < self-check < EXEC_IMAGE < STARTING_BL1 <
-release), CHK-REACHED-BL1 (PASS verdict and the first post-mret retirement outside the ROM).
+CHK-SELFCHECK-RAN (each of the six checks in table order, the loop-index and counter arms and
+the accumulator arm of the tally, and the return retired), CHK-SELFCHECK-ORDER (copy return <
+self-check < its return < caller's token compare < EXEC_IMAGE < STARTING_BL1 < release),
+CHK-REACHED-BL1 (PASS verdict and the first post-mret retirement outside the ROM).
 """
 
 from __future__ import annotations
@@ -36,7 +41,6 @@ import pyuvm
 from env.sep_rv32_trace_decode import CSR_PMPCFG0, OP_JALR, OP_STORE, opcode
 from rom_fw.sep_rom_gate_ledger_base import (
     BOOT_GATE_EXPECT,
-    CHECKS,
     GATES,
     PMP_CSR_LAST,
     ROM_HI,
@@ -44,6 +48,7 @@ from rom_fw.sep_rom_gate_ledger_base import (
     STATUS_EXEC_IMAGE,
     STATUS_PRESTART_DONE,
     STATUS_STARTING_BL1,
+    handoff_map,
     selfcheck_map,
     sep_rom_gate_ledger_base,
 )
@@ -100,16 +105,19 @@ class sep_rom_gate_ledger_pass_test(sep_rom_gate_ledger_base):
         m = selfcheck_map(img)
         sc_lo, sc_hi = img.func("rom_handoff_selfcheck")
         sc = [r for r in obs.hits if sc_lo <= r.pc < sc_hi]
-        entries = [img.syms[n] for n in CHECKS]
+        entries = [img.syms[n] for n in self.checks]
         order = [r.pc for r in obs.hits if r.pc in entries]
         ret = [r for r in sc if opcode(r.insn) == OP_JALR and r.insn == 0x0000_8067]
-        # The final tally compares both the loop index and the counter with the check count.
-        tally = len(m.tally_branches) == 2 and all(obs.at(p) for p in m.tally_branches)
+        # The final tally compares the loop index and the counter with the check count, then
+        # the accumulator with the expected token.
+        arms = (*m.tally_branches, m.token_branch)
+        tally = len(m.tally_branches) == 2 and None not in arms and all(obs.at(p) for p in arms)
         chk.ok(
             "SELFCHECK-RAN",
-            order == entries and tally and bool(ret),
+            order == entries and len(entries) == 6 and tally and bool(ret),
             checks=[img.owner(p) for p in order],
             tally_branches=len(m.tally_branches),
+            accumulator_arm=f"0x{m.token_branch:08x}" if m.token_branch else "none",
             tally_retired=tally,
             returned=bool(ret),
         )
@@ -117,6 +125,9 @@ class sep_rom_gate_ledger_pass_test(sep_rom_gate_ledger_base):
         copy_t = next((r.t_ps for r in obs.at(self.copy_return())), None)
         first = sc[0].t_ps if sc else None
         last = ret[-1].t_ps if ret else None
+        h = handoff_map(img)
+        compares = obs.at(h.compare) if h.compare is not None else []
+        token_t = compares[0].t_ps if len(compares) == 1 else None
 
         def status_store(word: int) -> int | None:
             hits = [r.t_ps for pc in self.status_stores(word) for r in obs.at(pc)]
@@ -131,13 +142,14 @@ class sep_rom_gate_ledger_pass_test(sep_rom_gate_ledger_base):
             if prestart is not None and r.t_ps > prestart
         ]
         rel_t = rel[0].t_ps if rel else None
-        seq = [copy_t, first, last, exec_t, start_t, rel_t]
+        seq = [copy_t, first, last, token_t, exec_t, start_t, rel_t]
         chk.ok(
             "SELFCHECK-ORDER",
             None not in seq and seq == sorted(seq) and len(set(seq)) == len(seq),
             copy_return_ps=copy_t,
             selfcheck_first_ps=first,
             selfcheck_return_ps=last,
+            token_compare_ps=token_t,
             exec_image_store_ps=exec_t,
             starting_bl1_store_ps=start_t,
             release_ps=rel_t,

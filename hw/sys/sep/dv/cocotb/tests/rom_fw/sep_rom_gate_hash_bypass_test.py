@@ -22,7 +22,8 @@ reaches BL1 and this leaf fails; INFO-BOOT-OUTCOME records where the boot went.
 Checks: CHK-HASH-BLOCK-SKIPPED (the jump retired after the START_PAYLOAD_VALIDATION status and
 the next watched retirement is its target; neither PAYLOAD_VALIDATED nor PAYLOAD_OK appears,
 while later console lines and status words do), CHK-HASH-UNSTAMPED (DCCM read-back: HASH
-missing from both ledger words), and the halt contract with the halt at the ledger evaluation.
+missing from both ledger words), and the halt contract with the halt at the first ledger
+evaluation.
 """
 
 from __future__ import annotations
@@ -88,4 +89,4 @@ class sep_rom_gate_hash_bypass_test(sep_rom_gate_ledger_base):
             )
         else:
             chk.ok("HASH-UNSTAMPED", False, reason="this ROM has no gate ledger")
-        self.grade_halt(obs, chk, kind="eval", check="check_ledger")
+        self.grade_halt(obs, chk, kind="eval", check=self.first_ledger)
