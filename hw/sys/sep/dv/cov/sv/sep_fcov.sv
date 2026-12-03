@@ -17191,8 +17191,7 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_static_tieoff_cg";
     cp_test_en_consumer: coverpoint s.tc iff (s.tc_v) {
-      bins te0_clock_gater = {1'b0};
-      bins te1_clock_gater = {1'b1};
+      bins te0_clock_gater = {1'b0}; bins te1_clock_gater = {1'b1};
     }
     // lockstep_status_o reads 0 on every clock of the owner window while a
     // lockstep_ctrl_i bit is 1 during retired instructions
