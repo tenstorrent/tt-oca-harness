@@ -93,10 +93,6 @@ APT_WINDOW = 1024
 RCT_ENTROPY_BITS = 20
 # entropy_source.rdl MIN_ENTROPY_H: H is unsigned Q4.4, four fraction bits.
 MIN_ENTROPY_H_FRAC_BITS = 4
-# The advisory-threshold sweep holds one H in [1.0, 8.0) bits/sample (Q4.4
-# 0x10..0x7F) on every seed, between the reset value below 1.0 and the 0xFF top.
-H_MID_LO = 1 << MIN_ENTROPY_H_FRAC_BITS
-H_MID_HI = 8 << MIN_ENTROPY_H_FRAC_BITS
 # entropy_source.rdl marks both HEALTH_TEST_CTRL fields swwel, so the compare
 # window is both field bitmasks, taken from the generated export rather than a
 # hand-typed width.
@@ -435,22 +431,14 @@ class SepEsrcFipsLockCfg:
         lane_reset = NOISE_LANE_SEL.get("reset", 0)
         self.lane_pre = rng.choice(tuple(v for v in range(NOISE_LANES) if v != lane_reset))
         self.lane_post = rng.choice(tuple(v for v in range(NOISE_LANES) if v != self.lane_pre))
-        # Ascending MIN_ENTROPY_H points for the advisory-threshold sweep. The
-        # anchors are H = 0 (no stated cutoff, logged only), the register reset
-        # (below 1.0 bit/sample) and the Q4.4 maximum; the rest come from the
-        # seed so the sweep is not pinned to one corner of the table.
-        h_anchors = {0x00, ENTROPY_SOURCE.reset("MIN_ENTROPY_H"), MIN_ENTROPY_H_MASK}
-        while len(h_anchors) < 8:
-            h_anchors.add(rng.randrange(1, MIN_ENTROPY_H_MASK))
-        self.rec_thresh_h = tuple(sorted(h_anchors))
+        # The advisory-threshold sweep walks every MIN_ENTROPY_H code in
+        # ascending order: H = 0 (no stated cutoff, logged only) and each of the
+        # non-zero codes the H field holds. It draws nothing from the seed.
+        self.rec_thresh_h = tuple(range(MIN_ENTROPY_H_MASK + 1))
         # CHK-POST-UNLOCK must land on a target whose poke differs from the
         # register reset. On a target where they agree, the reset value alone
         # satisfies the readback and a dropped post-unlock write still passes.
         self.release = next(t for t in self.targets if (t.poke & t.mask) != (t.reset & t.mask))
-        # One sweep point in [1.0, 8.0) bits/sample on every seed. Drawn last so
-        # every earlier draw keeps its seed-to-value mapping.
-        self.h_mid = rng.randrange(H_MID_LO, H_MID_HI)
-        self.rec_thresh_h = tuple(sorted(set(self.rec_thresh_h) | {self.h_mid}))
 
     def n_cells(self) -> int:
         return len(self.targets)
@@ -459,8 +447,8 @@ class SepEsrcFipsLockCfg:
         cells = " ".join(t.summary() for t in self.targets)
         return (
             f"seed={self.seed} cells={self.n_cells()} obs_held={self.obs_held} "
-            f"lane_pre={self.lane_pre} lane_post={self.lane_post} h_mid=0x{self.h_mid:02x} "
-            f"rec_thresh_h={[f'0x{h:02x}' for h in self.rec_thresh_h]} {cells}"
+            f"lane_pre={self.lane_pre} lane_post={self.lane_post} "
+            f"rec_thresh_h=0x{self.rec_thresh_h[0]:02x}..0x{self.rec_thresh_h[-1]:02x} {cells}"
         )
 
 
@@ -475,11 +463,14 @@ class SepEsrcFipsLock(SepAxiRegDriver):
     async def read(self, addr: int) -> int:
         return await self._rd(addr)
 
-    async def write_resp(self, addr: int, data: int) -> int:
-        """Write one word and return the B response code the DUT sent.
+    async def write_resp(self, addr: int, data: int, *, locked: bool = False) -> int:
+        """Write one word and return the B response code the DUT sent, -1 if none came.
 
         The caller grades the code, so a write that never reached the DUT, or
-        came back non-OKAY, fails the check that relies on it.
+        came back non-OKAY, fails the check that relies on it. ``locked`` marks
+        a write that FIPS_LOCK refuses: no text states its B code, so the
+        scoreboard does not grade it and the caller only requires that a B
+        response arrived.
         """
         seq = SepAxiAccessSeq(
             f"{self._DRIVER_TAG.lower()}_wr",
@@ -488,9 +479,10 @@ class SepEsrcFipsLock(SepAxiRegDriver):
             wdata=data,
             length=4,
             size=self._AXI_SIZE,
+            allow_unverified_write_resp=locked,
         )
         await self.test.start_seq(seq)
-        return seq.resp_code
+        return -1 if seq.timed_out else seq.resp_code
 
     async def read_lock_word(self) -> int:
         """The whole FIPS_LOCK word; LOCK is ``LOCK_BIT``, the rest is reserved."""
@@ -502,18 +494,23 @@ class SepEsrcFipsLock(SepAxiRegDriver):
     async def try_unlock(self) -> int:
         return await self.write_resp(ESRC_FIPS_LOCK, 0)
 
-    async def poke_reserved_ctrl_bit(self) -> tuple[int, int, int]:
+    async def poke_reserved_ctrl_bit(self, *, locked: bool = False) -> tuple[int, int, int]:
         """CTRL before, B response of the RSVD0 write, CTRL after."""
         cur = await self._rd(ESRC_CTRL)
-        resp = await self.write_resp(ESRC_CTRL, cur | CTRL_RSVD0_BIT)
+        resp = await self.write_resp(ESRC_CTRL, cur | CTRL_RSVD0_BIT, locked=locked)
         return cur, resp, await self._rd(ESRC_CTRL)
 
-    async def write_obs(self, reg: str, enable: int, lane: int = 0) -> None:
-        """Write RAW_ENABLE of one observe-tap register; LANE_SEL for NOISE_OBS_CTRL."""
+    async def write_obs(self, reg: str, enable: int, lane: int = 0, *, locked: bool = False) -> int:
+        """Write RAW_ENABLE of one observe-tap register; LANE_SEL for NOISE_OBS_CTRL.
+
+        Returns the B response code; the caller grades it.
+        """
         fields = {"RAW_ENABLE": enable}
         if reg == "NOISE_OBS_CTRL":
             fields["LANE_SEL"] = lane
-        await self._wr(OBS_CTRL_ADDR[reg], ENTROPY_SOURCE.value(reg, **fields))
+        return await self.write_resp(
+            OBS_CTRL_ADDR[reg], ENTROPY_SOURCE.value(reg, **fields), locked=locked
+        )
 
     async def read_obs(self, reg: str) -> tuple[int, int]:
         """RAW_ENABLE and (NOISE_OBS_CTRL only, else 0) LANE_SEL, read from the DUT."""
@@ -579,8 +576,10 @@ def apt_limit_golden(h: int) -> int | None:
     entropy_source.rdl derives RECOMMENDED_THRESHOLDS per SP 800-90B, and
     APT_LIMIT is the cutoff "derived for a 1024-sample window". 4.4.2 defines C
     as the smallest integer with Pr[X >= C] <= alpha, X ~ Binomial(W, 2^-H).
-    alpha = 2^-20 is the false-positive rate of the RCT_LIMIT field formula
-    C = 1 + ceil(20 / H) (4.4.1). H = h / 16 exactly (Q4.4), so no rounding
+    alpha = 2^-20: SP 800-90B (January 2018) 4.4 sets "alpha = 2^-20; this value
+    will be used in all the calculations in the rest of this section", which
+    covers 4.4.1 and 4.4.2, and the RCT_LIMIT field formula C = 1 + ceil(20 / H)
+    uses the same alpha. H = h / 16 exactly (Q4.4), so no rounding
     enters. The tail is summed from the top in log space. H = 0 gives p = 1 and
     no stated cutoff, so this returns None; the caller logs that read as OBS.
     """

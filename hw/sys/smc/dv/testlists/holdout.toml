@@ -24,37 +24,24 @@ schema_version = 1
 #   * `occp_boot` -- held out on runtime. The production ROM's whole
 #     reset-to-OCCP path (`run_modes = ["prod_rom"]`, 3600 s) runs on
 #     demand. The hours-long dual-SMC boot case belongs to `occp_rom`.
-#   * `held_out` -- leaves whose comparison the RTL and the specification
-#     disagree on, and leaves blocked by a filed RTL defect; each entry's
-#     comment states the disagreement or the defect in words. An observation
-#     leaf waiting on a specification ruling belongs here too: it passes, logs
-#     `OBS-*` lines for the disputed value and grades nothing about it; its
-#     comment states the open question in words and the VPLAN held-out table
-#     names the issue that holds the ruling.
-#     smc_ref_clock_timer_rate_test compares the OCTS system timer rate against
-#     clk_rst.adoc, which places the timer in the reference clock domain, while
-#     the RTL clocks it from clk_smc_i.
+#   * `held_out` -- leaves whose comparison the specification does not support,
+#     and leaves blocked by a filed RTL defect; each entry's comment states the
+#     disagreement or the defect in words. An observation leaf waiting on a
+#     specification ruling belongs here too: it passes, logs `OBS-*` lines for
+#     the disputed value and grades nothing about it; its comment states the
+#     open question in words and the VPLAN held-out table names the issue that
+#     holds the ruling.
 #   * scope-named UVM groups -- UVM-only leaves excluded from `all` and
 #     `hosted` because those groups do not run the UVM framework. Each group is
 #     named for the verification scope it exercises (`csr_uvm_extended`,
-#     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`) and runs on demand.
+#     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`,
+#     `reset_uvm_extended`) and runs on demand.
+#     `uvm_extended` (not scope-named) collects the UVM leaves that run on Verilator or VCS;
+#     the two left out of it are kept on VCS, a four-state simulator, because each samples
+#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own.
 #
 # `ci` marks the leaves a hosted runner can run to PASS; no entry here carries
 # it.
-
-[[tests]]
-# CPU_CTRL.WDT_TIMEOUT written to 0 with no first-stage timeout raises
-# smc_ras_o.wdt_second_timeout on the next clock and holds the warm domain in
-# reset (smc_cpu_ctrl_wrap.sv flags the second timeout whenever the reloaded
-# counter reads 0); cpu_ctrl.rdl gives the field no range and defines no 0.
-name = "smc_wdt_timeout_zero_idle_test"
-module = "smc_wdt_timeout_zero_idle_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "WDT_TIMEOUT=0 raises the second-stage timeout with no first-stage timeout"
-expect_fail_match = "CHK-WDT-TIMEOUT-ZERO-IDLE FAIL"
 
 [[tests]]
 # A SCRATCH_COLD_WARM read while the warm reset is asserted is accepted by the
@@ -70,20 +57,12 @@ tags = ["rtl_issue"]
 run_modes = ["smoke"]
 expect_fail = "a SCRATCH_COLD_WARM read during the warm reset hangs the peripheral crossbar after the release"
 expect_fail_match = "CHK-WARM-DOMAIN-ACCESS-IN-RESET FAIL"
-
-[[tests]]
-# The CLA debug interrupt stays asserted after the CDbgEapStatus W2C write
-# (cla_node_eap.sv feeds the interrupt flop back without consulting the
-# status; core_logic_analyzer.sv gives the set priority over the clear);
-# dfd_cla.rdl names the W2C as the ISR's acknowledge.
-name = "smc_dfd_cla_irq_w2c_release_test"
-module = "smc_dfd_cla_irq_w2c_release_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "the CLA debug interrupt is not released by the EapStatus W2C write"
-expect_fail_match = "CHK-CLA-IRQ-W2C-RELEASE FAIL"
+# The in-reset read is the point of the leaf, and the primary-reset demux
+# presents its AR on the SCRATCH_COLD_WARM leg while that leg's warm reset is
+# low; this leaf alone asks tb_top to hold the leg's own-domain AXI-Lite
+# checker off on the warm-reset cycles where that AR is presented, so its
+# VALID-low-in-reset rule does not report the read the leaf makes on purpose.
+args = ["+smc_misc_warm_in_reset_assertoff"]
 
 [[tests]]
 # The CLA global clock-halt request is a set-only flop (cla_action_gen.sv)
@@ -116,25 +95,23 @@ args = [
 ]
 
 [[tests]]
-name = "smc_ref_clock_timer_rate_test"
-module = "smc_ref_clock_timer_rate_test"
+# An FLR edge that lands while the cool-reset hold counter is running restarts
+# the pre-reset counter (smc_cool_reset_wrap.sv: flr_counter_state is IDLE
+# during the hold), and when that count outlasts the hold rst_cool_no pulses a
+# second time; clk_rst.adoc states the sequencer is not a queue of overlapping
+# FLR requests. The arm leg measures the single-request pulse first.
+name = "smc_flr_hold_edge_requeue_test"
+module = "smc_flr_hold_edge_requeue_test"
 seed = 1
 timeout_sec = 1800
-tags = ["clock"]
+tags = ["rtl_issue"]
 run_modes = ["smoke"]
-
-[[tests]]
-# Observation leaf: a CTRL_STATUS trigger while the zeroer is busy
-# is dropped during issue and accepted while responses drain, with one
-# completion interrupt for two jobs; zeroer.adoc and zeroer_ctrl.rdl state
-# no rule for it. The OBS-ZEROER-BUSY lines record both windows; the CHK line
-# grades liveness only.
-name = "smc_zeroer_busy_trigger_obs_test"
-module = "smc_zeroer_busy_trigger_obs_test"
-seed = 1
-timeout_sec = 1800
-tags = ["zeroer"]
-run_modes = ["smoke"]
+expect_fail = "an FLR edge inside the cool-reset hold starts a second cool pulse after the first"
+expect_fail_match = "CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after the third edge"
+# The second cool pulse also fires the bench's one-pulse-per-FLR-edge
+# assertion, which on Verilator would stop the run before this leaf's own
+# check line; the plusarg holds that one assertion off here.
+args = ["+smc_flr_requeue_assertoff"]
 
 [[tests]]
 # Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
@@ -149,61 +126,59 @@ tags = ["reset", "flr"]
 run_modes = ["smoke"]
 
 [[tests]]
-# Observation leaf: the merged BRESP of a split two-beat write
-# whose beats answer differently has no stated rule. The OBS-BRESP lines
-# record every declared past-extent and gap write beside its DECERR
-# declaration and the OBS-BURST lines the merged response; the CHK lines
-# grade the table counts and that live words are unchanged.
-name = "smc_bresp_evidence_obs_test"
-module = "smc_bresp_evidence_obs_test"
-seed = 1
-timeout_sec = 1800
-tags = ["fabric", "decode"]
-run_modes = ["smoke"]
-
-[[tests]]
 # Checks sparse byte strobes on side-effect-free wide register-block words.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_regblock_sparse_strobe_test"
 module = { uvm = "smc_regblock_sparse_strobe_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "csr"]
 run_modes = ["smoke"]
 
 [[tests]]
 # Checks watchdog feed, sampled compare rollover, scaled count and interrupt clearing.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_wdt_feed_zerocmp_test"
 module = { uvm = "smc_wdt_feed_zerocmp_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "wdt"]
 run_modes = ["smoke"]
 
 [[tests]]
 # Checks watchdog count gating across software core reset and always-count priority.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_wdt_core_awake_gate_test"
 module = { uvm = "smc_wdt_core_awake_gate_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "wdt"]
 run_modes = ["smoke"]
 
 [[tests]]
 # Checks keyed and bitwise lock ordering with overlapping SEP_IN writes.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_lock_pipelined_write_test"
 module = { uvm = "smc_lock_pipelined_write_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "csr", "wdt"]
 run_modes = ["smoke"]
 
 [[tests]]
 # Checks second-stage service, wrong-core service, warm-reset recovery,
-# watchdog reset values and WDT_TIMEOUT retention.
+# watchdog reset values and WDT_TIMEOUT retention. SV-UVM only; kept on a
+# four-state simulator (VCS): a per-cycle `$isunknown` watch of the timeout and reset
+# taps is a term of its own in `CHK-WDT-STAGE2-SCOPE`, `-FIRST` and `-HELD`, not a
+# guard on a compared value, and cannot fail on a two-state simulator. The other
+# legs of those checks and the leaf's other checks would also grade on a two-state
+# simulator, where they lose only their X/Z parts: the X/Z part of their tap and response
+# compares, the read helpers' X/Z-mask term, the `*_KNOWN` AXI rules and
+# `SMC_AXI_R_DATA_KNOWN`.
 name = "smc_wdt_second_stage_reset_test"
 module = { uvm = "smc_wdt_second_stage_reset_test" }
 seed = 1
@@ -214,6 +189,12 @@ run_modes = ["smoke"]
 
 [[tests]]
 # Checks cold CSR wake and retirement through filter/remapper register gates.
+# SV-UVM only; kept on a four-state simulator (VCS): a per-cycle `$isunknown` watch of the
+# `cg_clk_active` and `cg_bus_active` taps is a term of its own in `CHK-REG-CG-SCOPE`, not a
+# guard on a compared value, and cannot fail on a two-state simulator. The bounded-idle leg of
+# `CHK-REG-CG-SCOPE` and the leaf's other checks would also grade on a two-state simulator,
+# where they lose only their X/Z parts: the X/Z part of their tap and response compares, the
+# read helpers' X/Z-mask term, the `*_KNOWN` AXI rules and `SMC_AXI_R_DATA_KNOWN`.
 name = "smc_fabric_reg_clock_gate_test"
 module = { uvm = "smc_fabric_reg_clock_gate_test" }
 seed = 1
@@ -221,6 +202,42 @@ timeout_sec = 1800
 tools = ["vcs"]
 tags = ["uvm", "clock"]
 run_modes = ["smoke"]
+
+[[tests]]
+# A watchdog warm reset asserted while an SPM write burst from SEP_IN is inside
+# the CPU cluster boundary (AW handshake done, B not returned, the L2-frontend
+# isolate's pending write count above 0) leaves the boundary unanswering until
+# a primary reset: the cut write gets no B, and later SPM and CPU_CTRL writes
+# with the same AXI ID bits [2:0] never complete. cpu.adoc (CPU AXI Isolation)
+# says each cluster port is drained before the reset takes effect.
+name = "smc_spm_write_cut_by_warm_reset_test"
+module = "smc_spm_write_cut_by_warm_reset_test"
+seed = 1
+timeout_sec = 1800
+tags = ["rtl_issue"]
+run_modes = ["smoke"]
+expect_fail = "an SPM write cut by a watchdog warm reset receives no B after the release and later writes with its AXI ID bits [2:0] never complete"
+expect_fail_match = "CHK-SPM-WRITE-CUT-BY-WARM-RESET FAIL"
+
+[[tests]]
+# The vendored axi_demux sizes its per-ID-bucket in-flight counter to
+# clog2(MaxTrans) bits and reports the bucket full when the counter is all
+# ones (axi_demux_simple.sv, axi_demux_id_counters.sv), so a power-of-two
+# MaxTrans admits MaxTrans - 1 where the module's parameter contract and
+# fabric.adoc give MaxTrans: the SEP region demux admits 31 on one ID bucket
+# where FabricMaxTrans is 32 and the local crossbar's SEP_IN demux 7 where
+# MaxMstTrans is 8. Each leg's invariants (one ID, an AR withheld, retire
+# before the next accept, every AR accepted, the port behind the demux not
+# withholding) fail at once with a message the match does not cover; the two
+# peaks are graded last and the match pins both measured numbers.
+name = "smc_fabric_demux_bucket_limits_test"
+module = "smc_fabric_demux_bucket_limits_test"
+seed = 1
+timeout_sec = 1800
+tags = ["rtl_issue"]
+run_modes = ["smoke"]
+expect_fail = "the fabric demultiplexers admit one fewer same-ID read per bucket than the chapter states"
+expect_fail_match = "(?s)CHK-FABRIC-33RD-WAITS-FOR-RETIRE FAIL: .*admitted 31 on that ID bucket.*CHK-LOCAL-XBAR-9TH-WAITS FAIL: .*admitted 7 on that ID bucket"
 
 [[groups]]
 # Register-clock gate mapping, traffic-bearing wakes and closure.
@@ -232,11 +249,12 @@ tests = [
 
 [[tests]]
 # Checks occupied mailbox state clearing and fresh traffic across cool reset.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_mailbox_cool_reset_recovery_test"
 module = { uvm = "smc_mailbox_cool_reset_recovery_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "mailbox", "reset"]
 run_modes = ["smoke"]
 
@@ -247,23 +265,53 @@ expected_count = 1
 tests = ["smc_mailbox_cool_reset_recovery_test"]
 
 [[tests]]
-# External reset-unit byte lanes, neighbors and isolation effects; run on demand.
+# External reset-unit byte lanes, neighbors and isolation effects.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_external_reg_lane_test"
 module = { uvm = "smc_external_reg_lane_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "csr", "reset"]
 run_modes = ["smoke"]
 
+[[tests]]
+# Narrow FIFO/acquire reads and null-write side effects.
+# SV-UVM only; runs on Verilator or VCS.
+name = "smc_narrow_access_side_effect_test"
+module = { uvm = "smc_narrow_access_side_effect_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs", "verilator"]
+tags = ["uvm", "csr", "mailbox"]
+run_modes = ["smoke"]
+
+[[tests]]
+# Checks cool reset with held SEP_IN responses and same-ID SPM recovery.
+# SV-UVM only; runs on Verilator or VCS.
+name = "smc_ingress_reset_inflight_test"
+module = { uvm = "smc_ingress_reset_inflight_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs", "verilator"]
+tags = ["uvm", "reset"]
+run_modes = ["smoke"]
+
 [[groups]]
-# Register-block CSR, pipelined lock and external-register lane scenarios.
+# SEP_IN held-response reset and fresh-traffic recovery; run on demand.
+name = "reset_uvm_extended"
+expected_count = 1
+tests = ["smc_ingress_reset_inflight_test"]
+
+[[groups]]
+# Register-block CSR, lock ordering, lanes and narrow-access side effects.
 name = "csr_uvm_extended"
-expected_count = 3
+expected_count = 4
 tests = [
     "smc_regblock_sparse_strobe_test",
     "smc_lock_pipelined_write_test",
     "smc_external_reg_lane_test",
+    "smc_narrow_access_side_effect_test",
 ]
 
 [[groups]]
@@ -277,14 +325,30 @@ tests = [
 ]
 
 [[groups]]
+# Every SV-UVM-only leaf that also runs on a two-state simulator; run on demand.
+name = "uvm_extended"
+expected_count = 8
+tests = [
+    "smc_regblock_sparse_strobe_test",
+    "smc_lock_pipelined_write_test",
+    "smc_external_reg_lane_test",
+    "smc_narrow_access_side_effect_test",
+    "smc_wdt_feed_zerocmp_test",
+    "smc_wdt_core_awake_gate_test",
+    "smc_mailbox_cool_reset_recovery_test",
+    "smc_ingress_reset_inflight_test",
+]
+
+[[groups]]
 # Filed-defect reproducers; the weekly tier's own row.
 name = "rtl_issue"
-expected_count = 4
+expected_count = 5
 tests = [
-    "smc_wdt_timeout_zero_idle_test",
     "smc_warm_domain_access_during_reset_test",
-    "smc_dfd_cla_irq_w2c_release_test",
     "smc_dfd_cla_clock_halt_release_test",
+    "smc_spm_write_cut_by_warm_reset_test",
+    "smc_flr_hold_edge_requeue_test",
+    "smc_fabric_demux_bucket_limits_test",
 ]
 
 [[groups]]
@@ -295,13 +359,10 @@ tests = [
 ]
 
 [[groups]]
-# Leaves whose comparison the RTL and the specification disagree on, and the
-# observation leaves waiting on a specification ruling; run on demand.
+# Leaves whose comparison the specification does not support, and the
+# observation leaf waiting on a specification ruling; run on demand.
 name = "held_out"
-expected_count = 4
+expected_count = 1
 tests = [
-    "smc_ref_clock_timer_rate_test",
-    "smc_zeroer_busy_trigger_obs_test",
     "smc_flr_counter_timing_obs_test",
-    "smc_bresp_evidence_obs_test",
 ]

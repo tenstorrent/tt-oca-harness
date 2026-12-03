@@ -32,16 +32,26 @@ Both classes: a cold reset under the match leaves every shadow field at its rese
 value with an OKAY response: 0x0, and 0x0F for ``LC_STATE``, the INVALID hold that
 ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (Fuse Sensing and Boot Sequencing)
 gives before sensing completes
-(``hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc``, reset values). The compare
+(``hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc``, reset values). At the
+same read the port ``lc_state_o`` (``{~raw, raw}``,
+``doc/integrator/src/smu-sep.adoc``) equals that ``LC_STATE`` reset value
+(CHK-LC-STATE-PORT). The compare
 takes each word's field bits and reset value from the generated IP-XACT, so the
-``rsvd`` and ``reserved`` fields (access R, reset 0x0) are compared too; only a bit
-with no field or no declared reset is masked and logged as ``rsvd=0x<v>``. A mismatch,
+``rsvd`` and ``reserved`` fields (``sw = rw``, reset 0x0 in ``sep_efuse_map.rdl``) are
+compared too; only a bit with no field or no declared reset is masked and logged as
+``rsvd=0x<v>``. A mismatch,
 a cold reset and a full sense recover the staged image; that recovery, the sense
 stop, the OKAY map read and the feature override are logged controls here.
 ``secure_tm_req_i`` stays 0 for the whole leaf.
 
-Checkers: CHK-BIND, CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES. A failing hook control
-logs ``CHK-HOOK FAIL`` and ends the leaf.
+Class C also logs ``OBS-SDIS-FIRST-CYCLE``: on the first ``clk_i`` edge after the
+release of the cold reset under the match, and on the first edge with
+``security_disable_o`` = 1, the feature-control probe ``lcc_feat_ctrl_probe_o``,
+``security_disable_o``, sense done and ``lc_state_o``. No text states the
+feature-control value on those first cycles.
+
+Checkers: CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES, CHK-LC-STATE-PORT. Control:
+CTRL-BIND. A failing hook control logs ``CHK-HOOK FAIL`` and ends the leaf.
 The VPLAN evidence line of CHK-SDIS-HOLD names ``ctl_map_resp`` twice; the leaf
 logs the control-sense map read as ``ctl_map_resp`` and the read in the hold window
 as ``hold_map_resp``.
@@ -53,13 +63,16 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
-from env.sep_chk_log import SepChkLog
+from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_bank_watch import SepShimCmdMonitor
+from env.sep_efuse_image import LC_FIELD_MASK, lc_encode
 from env.sep_efuse_plan import (
     CH_SEC_DIS,
     CODE_MATCH,
     CODE_MISMATCH,
+    DIGEST_FIELDS,
     FIELD_NAMES,
+    SECRET_FIELDS,
     T_SEC_DIS_TIMING,
     TOKEN_ARRAY_ADDR,
     TOKEN_OTHER,
@@ -75,8 +88,8 @@ from env.sep_efuse_plan import (
 )
 from env.sep_efuse_test_lib import (
     SepEfuseFd,
-    chk_bind,
     clocks_to_sense,
+    ctrl_bind,
     hook_fail,
     log_line,
     rst_pulse,
@@ -114,6 +127,13 @@ def _probe(sig) -> tuple[int, int]:
     return int(s, 2), 0
 
 
+def _hex(bits: str) -> str:
+    """A packed value as hex, or its bit string when a bit is X or Z."""
+    if set(bits) <= {"0", "1"}:
+        return f"0x{int(bits, 2):0{(len(bits) + 3) // 4}x}"
+    return bits
+
+
 def _word(value: int, w: int) -> int:
     return (value >> (32 * w)) & 0xFFFF_FFFF
 
@@ -123,7 +143,7 @@ def _reset_compare(name: str, k: int) -> tuple[int, int]:
     IP-XACT of ``sep_efuse_map``.
 
     The compared bits are every bit of a field that declares a reset, ``rsvd`` and
-    ``reserved`` fields included (access R, reset 0x0 in the map). Only a bit outside
+    ``reserved`` fields included (``sw = rw``, reset 0x0 in the map). Only a bit outside
     every field, or of a field with no declared reset, is left out.
     """
     addr = shadow_addr(name, 0)
@@ -226,12 +246,16 @@ class _HoldMonitor:
 class sep_sec_dis_timing_rand_test(sep_base_test):
     """SEC_DIS match before and during sense; shadow hold and reset values."""
 
-    required_evidence = ("CHK-BIND", "CHK-SDIS-HOLD", "CHK-SDIS-RESET-VALUES")
+    required_evidence = (
+        "CHK-SDIS-HOLD",
+        "CHK-SDIS-RESET-VALUES",
+        "CHK-LC-STATE-PORT",
+    )
 
     # ------------------------------------------------------------------ bus
 
     def _sense_done(self) -> int:
-        return self.rd(cocotb.top.sep_fuse_sense_done_o, allow_unknown=True) & 1
+        return self.rd_known(cocotb.top.sep_fuse_sense_done_o) & 1
 
     def _sdis(self) -> int:
         return self.rd(cocotb.top.lcc_security_disable_probe_o, allow_unknown=True) & 1
@@ -262,6 +286,37 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             out.append((sd, val, xm))
             if sd or len(out) > _SENSE_BOUND:
                 return
+
+    async def _first_cycle(self, bound: int) -> dict:
+        """Samples on the first clk_i edge with rst_ni high after a low, and on the first
+        edge with security_disable_o = 1 within ``bound`` edges of it (-1: none)."""
+        dut = cocotb.top
+        seen_low = False
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            rst = sig_bits(dut.rst_ni)
+            if rst == "0":
+                seen_low = True
+            elif seen_low and rst == "1":
+                break
+        out = {
+            "rel_sdis": sig_bits(dut.lcc_security_disable_probe_o),
+            "rel_feat": _hex(sig_bits(dut.lcc_feat_ctrl_probe_o)),
+            "rel_sense_done": sig_bits(dut.sep_fuse_sense_done_o),
+            "rel_lc_port": _hex(sig_bits(dut.lc_state_probe_o)),
+            "sdis_at": -1,
+            "sdis_feat": "na",
+        }
+        for n in range(bound):
+            if sig_bits(dut.lcc_security_disable_probe_o) == "1":
+                out["sdis_at"] = n
+                out["sdis_feat"] = _hex(sig_bits(dut.lcc_feat_ctrl_probe_o))
+                break
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+        await NextTimeStep()
+        return out
 
     async def _sdis_rise(self, bound: int) -> int | None:
         """Clock count (of self.clk) at the first clock with security_disable_o = 1."""
@@ -317,6 +372,17 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             self.chk.finish()
         await RisingEdge(dut.clk_i)
 
+    async def _staged_readback(self, staged_val: dict[int, int]) -> bool:
+        """Every shadow register; each staged non-zero word reads its non-zero staged value."""
+        ok = True
+        for name in FIELD_NAMES:
+            for k in range(field_n_words(name)):
+                widx = field_word(name) + k
+                got = await self.fd.rd(shadow_addr(name, k))
+                if widx in staged_val:
+                    ok &= got == staged_val[widx] and got != 0
+        return ok
+
     async def _read_shadow_map(self) -> list[tuple[str, int, int, int, int]]:
         """Every shadow word: (field, word, data, response code, sense done at response)."""
         out = []
@@ -346,7 +412,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         staged = [w for w in range(256) if w != _LC_WORD and p.image.words[w] != 0]
         staged_val = {w: p.image.words[w] & 0xFFFF_FFFF for w in staged}
 
-        await chk_bind(self.chk)
+        await ctrl_bind(self.chk)
 
         # ---------------------------------------------------------- control sense
         self.write_efuse_image(p.image)
@@ -379,14 +445,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         t_first, tl = changes[0], changes[-1]
         await self.wait_fuse_sense()
         ctl_sense_cmds = len(self.shim.reads_since(ctl_mark))
-        # Every shadow register; each staged non-zero word reads its non-zero staged value.
-        ctl_fields_ok = True
-        for name in FIELD_NAMES:
-            for k in range(field_n_words(name)):
-                widx = field_word(name) + k
-                got = await self.fd.rd(shadow_addr(name, k))
-                if widx in staged_val:
-                    ctl_fields_ok &= got == staged_val[widx] and got != 0
+        ctl_fields_ok = await self._staged_readback(staged_val)
         self.chk.ctrl(
             "SDIS-STAGED-NONZERO",
             ctl_fields_ok,
@@ -419,6 +478,13 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         lat = rise_n - c0
         await self._mismatch_drop("latency")
         await self.pulse_rst_ni(max_sense_cycles=_SENSE_BOUND)
+        if cls == "C":
+            # The class C cold reset must start from a full sense of the staged words.
+            self.chk.ctrl(
+                "SDIS-PRE-COLD-STAGED",
+                await self._staged_readback(staged_val),
+                fields=len(p.leg["staged_fields"]),
+            )
 
         if cls == "B":
             hold = await self._class_b(seed, trace, t_first, tl, lat, w, staged, staged_val)
@@ -440,6 +506,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             hold["bad_probe"] == 0
             and hold.get("reads_in_window", 0) == 0
             and hold.get("rst_released", 1) == 1
+            and (cls != "B" or (hold["n_loaded"] >= 1 and hold["n_reset"] >= 1))
             and controls_ok,
             **{
                 "class": cls,
@@ -455,6 +522,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 "match_lat": lat,
                 "k": hold.get("k", "na"),
                 "n_loaded": hold.get("n_loaded", "na"),
+                "n_reset": hold.get("n_reset", "na"),
                 "ctl_sense_done": int(hold["bad_sd"] == 0) ^ 1,
                 "ctl_sdis_o": int(hold["bad_sdis"] == 0),
                 "hold_map_resp": RESP_NAME.get(hold["map_resp"], str(hold["map_resp"])),
@@ -480,13 +548,37 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             mask, exp = _reset_compare(name, k)
             rsvd |= data & ~mask & 0xFFFF_FFFF
             if resp != RESP_OKAY or data & mask != exp or sd:
+                hidden = name in SECRET_FIELDS or name in DIGEST_FIELDS
+                got = f"sha:{word_digest([data])}" if hidden else f"0x{data:08x}"
                 bad.append(
-                    f"{name}[{k}]=0x{data:08x}/exp0x{exp:08x}/m0x{mask:08x}"
+                    f"{name}[{k}]={got}/exp0x{exp:08x}/m0x{mask:08x}"
                     f"/{RESP_NAME.get(resp, resp)}/sd{sd}"
                 )
             if name in staged_fields and data & mask != exp:
                 staged_zero = False
+        lc_port = sig_bits(dut.lc_state_probe_o)
+        port_sd = self._sense_done()
+        port_sdis = self._sdis()
+        lc_reset = word_reset(shadow_addr("LC_STATE", 0)) & LC_FIELD_MASK
+        if lc_reset != lc_encode(0xF):
+            raise AssertionError(
+                f"test bug: LC_STATE RDL reset 0x{lc_reset:02x} is not INVALID "
+                f"0x{lc_encode(0xF):02x}"
+            )
+        port_val = int(lc_port, 2) if set(lc_port) <= {"0", "1"} else None
         close_graded_window(self.logger)
+        self.chk.ok(
+            "LC-STATE-PORT",
+            port_val == lc_reset and port_sd == 0 and port_sdis == 1,
+            **{
+                "class": cls,
+                "got_port": _hex(lc_port),
+                "exp": f"0x{lc_reset:02x}",
+                "shadow": lc_word,
+                "sense_done": port_sd,
+                "secdis": port_sdis,
+            },
+        )
         self.chk.ok(
             "SDIS-RESET-VALUES",
             not bad and staged_zero and ctl_fields_ok,
@@ -529,7 +621,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         probe_feat = sig_bits(dut.lcc_feat_ctrl_probe_o)
         log_line(
             self.logger,
-            "OBS-SDIS-RECOVER",
+            "INFO-SDIS-RECOVER",
             seed,
             feat=f"0x{feat:016x}",
             ctl_mismatch=f"0x{rec_code if rec_code is not None else 0:02x}",
@@ -582,7 +674,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             n_loaded = sum(1 for x in staged if _word(mon.s_val, x) == staged_val[x])
             n_reset = sum(1 for x in staged if _word(mon.s_val, x) == 0)
             accepted = mon.rise_sd == 0 and n_loaded >= 1 and n_reset >= 1
-            self.chk.obs(
+            self.chk.info(
                 "SDIS-TRY",
                 attempt=attempt,
                 k=k,
@@ -645,6 +737,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             "k": k,
             "k_ctl": k,
             "n_loaded": n_loaded,
+            "n_reset": n_reset,
             "bad_sd": mon.bad_sd,
             "bad_sdis": mon.bad_sdis,
             "bad_probe": mon.bad_probe,
@@ -667,6 +760,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         if code != CODE_MATCH or rise_n is None:
             hook_fail(self.chk, reason="class_c_match", code=code, rise=rise_n)
         set_efuse_sdis_hold_bound(w, self.logger)
+        first = cocotb.start_soon(self._first_cycle(_RST_RELEASE_BOUND))
         await rst_pulse(self)
         mon = _HoldMonitor("zero")
         mark = self.shim.mark()
@@ -678,6 +772,16 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         mon.stop = True
         set_efuse_sdis_hold_bound(0, self.logger)
         await RisingEdge(dut.clk_i)
+        fc = await first
+        self.chk.obs(
+            "SDIS-FIRST-CYCLE",
+            rel_secdis=fc["rel_sdis"],
+            rel_feat=fc["rel_feat"],
+            rel_sense_done=fc["rel_sense_done"],
+            rel_lc_port=fc["rel_lc_port"],
+            secdis_first_at=fc["sdis_at"],
+            secdis_first_feat=fc["sdis_feat"],
+        )
         self.chk.obs(
             "SDIS-CLASS-C",
             window=w,

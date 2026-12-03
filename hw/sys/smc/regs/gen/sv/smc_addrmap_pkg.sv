@@ -24,7 +24,7 @@ localparam longint unsigned SMC_TOP_DEBUG_MODULE_BASE_ADDR = 64'hC0001000;
 localparam longint unsigned SMC_TOP_DEBUG_MODULE_SIZE = 64'h868;
 
 localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_BASE_ADDR = 64'hC0002000;
-localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_SIZE = 64'hCC;
+localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_SIZE = 64'hD0;
 
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_BASE_ADDR = 64'hC0002800;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_SIZE = 64'h20C;
@@ -41,13 +41,16 @@ localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_SIZE = 64'h10;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_NDM_RESET_BASE_ADDR = 64'hC0002A00;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_NDM_RESET_SIZE = 64'hC;
 
-function automatic longint unsigned SMC_TOP_GPIO_INTF_BASE_ADDR(input int unsigned gpio_intf_idx);
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR = 64'hC0003000;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_SIZE = 64'h430;
+
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR(input int unsigned gpio_intf_idx);
     return 64'hC0003000 + (gpio_intf_idx * 64'h10);
 endfunction
-localparam longint unsigned SMC_TOP_GPIO_INTF_NUM = 64'h41;
-localparam longint unsigned SMC_TOP_GPIO_INTF_SIZE = 64'hC;
-localparam longint unsigned SMC_TOP_GPIO_INTF_STRIDE = 64'h10;
-localparam longint unsigned SMC_TOP_GPIO_INTF_TOTAL_SIZE = 64'h410;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_NUM = 64'h43;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_SIZE = 64'hC;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_STRIDE = 64'h10;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_TOTAL_SIZE = 64'h430;
 
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_BASE_ADDR = 64'hC0004000;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_SIZE = 64'h5C;
@@ -96,10 +99,10 @@ localparam longint unsigned SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGIN
 localparam longint unsigned SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_SIZE = 64'h80;
 
 localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR = 64'hC0007000;
-localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SIZE = 64'h400;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SIZE = 64'h100;
 
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_BASE_ADDR = 64'hC0008000;
-localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_SIZE = 64'h1C;
+localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_SIZE = 64'h24;
 
 localparam longint unsigned SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR = 64'hC0009000;
 localparam longint unsigned SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_SIZE = 64'h300;
@@ -121,66 +124,90 @@ localparam longint unsigned SMC_TOP_DTP_CTRL_REG_SIZE = 64'h800;
 localparam longint unsigned SMC_TOP_DFX_CTRL_BASE_ADDR = 64'hC000B800;
 localparam longint unsigned SMC_TOP_DFX_CTRL_SIZE = 64'h18;
 
+localparam longint unsigned SMC_TOP_SMC_PWM_BASE_ADDR = 64'hC000C000;
+localparam longint unsigned SMC_TOP_SMC_PWM_SIZE = 64'h804;
+
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_BASE_ADDR = 64'hC000C000;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_SIZE = 64'h44;
+
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_CTRL_BASE_ADDR = 64'hC000C800;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_CTRL_SIZE = 64'h4;
+
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR = 64'hC0010000;
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_SIZE = 64'h4C;
 
-function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_BASE_ADDR(input int unsigned smc_alias_remap_idx);
-    return 64'hC0012000 + (smc_alias_remap_idx * 64'h20);
-endfunction
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_NUM = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_SIZE = 64'h18;
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_STRIDE = 64'h20;
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_TOTAL_SIZE = 64'h100;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_BASE_ADDR = 64'hC0012000;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_SIZE = 64'h100;
 
-function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_BASE_ADDR(input int unsigned smc_alias_remap_idx);
-    return 64'hC0012000 + (smc_alias_remap_idx * 64'h20);
+function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_BASE_ADDR(input int unsigned alias_remap_idx);
+    return 64'hC0012000 + (alias_remap_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_NUM = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_SIZE = 64'h18;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_NUM = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_SIZE = 64'h18;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_STRIDE = 64'h20;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_TOTAL_SIZE = 64'h100;
 
-function automatic longint unsigned SMC_TOP_SMC_MMODE_REMAP_BASE_ADDR(input int unsigned smc_mmode_remap_idx);
-    return 64'hC0013000 + (smc_mmode_remap_idx * 64'h8);
+function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_BASE_ADDR(input int unsigned alias_remap_idx);
+    return 64'hC0012000 + (alias_remap_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_NUM = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_SIZE = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_STRIDE = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_TOTAL_SIZE = 64'h40;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_NUM = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_SIZE = 64'h18;
 
-function automatic longint unsigned SMC_TOP_SMC_MMODE_REMAP_REGION_BASE_ADDR(input int unsigned smc_mmode_remap_idx);
-    return 64'hC0013000 + (smc_mmode_remap_idx * 64'h8);
-endfunction
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_REGION_NUM = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_REGION_SIZE = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_BASE_ADDR = 64'hC0013000;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_SIZE = 64'h40;
 
-function automatic longint unsigned SMC_TOP_SMC_XVISOR_REMAP_BASE_ADDR(input int unsigned smc_xvisor_remap_idx);
-    return 64'hC0014000 + (smc_xvisor_remap_idx * 64'h8);
+function automatic longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_BASE_ADDR(input int unsigned output_remap_idx);
+    return 64'hC0013000 + (output_remap_idx * 64'h8);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_NUM = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_SIZE = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_STRIDE = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_TOTAL_SIZE = 64'h40;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_NUM = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_SIZE = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_STRIDE = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_TOTAL_SIZE = 64'h40;
 
-function automatic longint unsigned SMC_TOP_SMC_XVISOR_REMAP_REGION_BASE_ADDR(input int unsigned smc_xvisor_remap_idx);
-    return 64'hC0014000 + (smc_xvisor_remap_idx * 64'h8);
+function automatic longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_REGION_BASE_ADDR(input int unsigned output_remap_idx);
+    return 64'hC0013000 + (output_remap_idx * 64'h8);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_REGION_NUM = 64'h8;
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_REGION_SIZE = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_REGION_NUM = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_REGION_SIZE = 64'h8;
 
-function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_BASE_ADDR(input int unsigned smc_inbound_filter_ctrl_idx);
-    return 64'hC0015000 + (smc_inbound_filter_ctrl_idx * 64'h20);
-endfunction
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_NUM = 64'h10;
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_SIZE = 64'h18;
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_STRIDE = 64'h20;
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_TOTAL_SIZE = 64'h200;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_BASE_ADDR = 64'hC0014000;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_SIZE = 64'h40;
 
-function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_BASE_ADDR(input int unsigned smc_outbound_filter_ctrl_idx);
-    return 64'hC0016000 + (smc_outbound_filter_ctrl_idx * 64'h20);
+function automatic longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_BASE_ADDR(input int unsigned output_remap_idx);
+    return 64'hC0014000 + (output_remap_idx * 64'h8);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_NUM = 64'h10;
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_SIZE = 64'h18;
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_STRIDE = 64'h20;
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_TOTAL_SIZE = 64'h200;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_NUM = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_SIZE = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_STRIDE = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_TOTAL_SIZE = 64'h40;
+
+function automatic longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_REGION_BASE_ADDR(input int unsigned output_remap_idx);
+    return 64'hC0014000 + (output_remap_idx * 64'h8);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_REGION_NUM = 64'h8;
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_REGION_SIZE = 64'h8;
+
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_BASE_ADDR = 64'hC0015000;
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_SIZE = 64'h200;
+
+function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0015000 + (filter_ctrl_idx * 64'h20);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM = 64'h10;
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_SIZE = 64'h18;
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE = 64'h20;
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_TOTAL_SIZE = 64'h200;
+
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_BASE_ADDR = 64'hC0016000;
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_SIZE = 64'h200;
+
+function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0016000 + (filter_ctrl_idx * 64'h20);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM = 64'h10;
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_SIZE = 64'h18;
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE = 64'h20;
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_TOTAL_SIZE = 64'h200;
 
 localparam longint unsigned SMC_TOP_SMC_MAILBOX_BASE_ADDR = 64'hC0018000;
 localparam longint unsigned SMC_TOP_SMC_MAILBOX_SIZE = 64'h1F850;
@@ -453,7 +480,7 @@ localparam longint unsigned SMC_TOP_SMC_CLA_DST_STRIDE = 64'h1000;
 localparam longint unsigned SMC_TOP_SMC_CLA_DST_TOTAL_SIZE = 64'h1000;
 
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_BASE_ADDR = 64'hC0400000;
-localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SIZE = 64'h6548;
+localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SIZE = 64'hB000;
 
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_BASE_ADDR = 64'hC0400000;
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_SIZE = 64'h3008;
@@ -464,10 +491,10 @@ localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_EFUSE_SHIM_CTRL_SIZE 
 function automatic longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_BASE_ADDR(input int unsigned gpio_ctrl_idx);
     return 64'hC0401000 + (gpio_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_NUM = 64'h41;
+localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_NUM = 64'h43;
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_SIZE = 64'h4;
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_STRIDE = 64'h20;
-localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_TOTAL_SIZE = 64'h820;
+localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_TOTAL_SIZE = 64'h860;
 
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_SMC_PLL_WRAP_BASE_ADDR = 64'hC0402000;
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_SMC_PLL_WRAP_SIZE = 64'hEE8;
@@ -476,7 +503,7 @@ localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_BASE_ADDR = 64
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_SIZE = 64'h8;
 
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_BASE_ADDR = 64'hC0404000;
-localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_SIZE = 64'h2548;
+localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_SIZE = 64'h7000;
 
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_CONTROLLER_WRAP_BASE_ADDR = 64'hC0404000;
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_CONTROLLER_WRAP_SIZE = 64'h390;
@@ -489,6 +516,9 @@ localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_GPIO_EXTRA_CTRL_S
 
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_SMC_PVT_WRAP_BASE_ADDR = 64'hC0405C00;
 localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_SMC_PVT_WRAP_SIZE = 64'h948;
+
+localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_BASE_ADDR = 64'hC0407000;
+localparam longint unsigned SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_SIZE = 64'h4000;
 
 localparam longint unsigned SMC_TOP_MMODE_REGION_BASE_ADDR = 64'hC1000000;
 localparam longint unsigned SMC_TOP_MMODE_REGION_SIZE = 64'h800000;
@@ -587,6 +617,7 @@ localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_SMCEN_REG_BASE_AD
 localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_VIS_BASE_ADDR = 64'hC00020C0;
 localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_BASE_ADDR = 64'hC00020C4;
 localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR = 64'hC00020C8;
+localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_BASE_ADDR = 64'hC00020CC;
 function automatic longint unsigned SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(input int unsigned SCRATCH_idx);
     return 64'hC0002800 + (SCRATCH_idx * 64'h4);
 endfunction
@@ -597,23 +628,23 @@ endfunction
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_SCRATCH_NUM = 64'h8;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_BASE_ADDR = 64'hC0002900;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_BASE_ADDR = 64'hC0002904;
-localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_BASE_ADDR = 64'hC0002908;
+localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_BASE_ADDR = 64'hC0002908;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_BASE_ADDR = 64'hC000290C;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_REQUEST_BASE_ADDR = 64'hC0002A00;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_PROCESS_BASE_ADDR = 64'hC0002A04;
 localparam longint unsigned SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_CLUSTER_COUNT_BASE_ADDR = 64'hC0002A08;
-function automatic longint unsigned SMC_TOP_GPIO_INTF_DATA_CTRL_BASE_ADDR(input int unsigned gpio_intf_idx);
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_BASE_ADDR(input int unsigned gpio_intf_idx);
     return 64'hC0003000 + (gpio_intf_idx * 64'h10);
 endfunction
-localparam longint unsigned SMC_TOP_GPIO_INTF_DATA_CTRL_NUM = 64'h41;
-function automatic longint unsigned SMC_TOP_GPIO_INTF_DATA_CTRL_ENABLE_BASE_ADDR(input int unsigned gpio_intf_idx);
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM = 64'h43;
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_ENABLE_BASE_ADDR(input int unsigned gpio_intf_idx);
     return 64'hC0003004 + (gpio_intf_idx * 64'h10);
 endfunction
-localparam longint unsigned SMC_TOP_GPIO_INTF_DATA_CTRL_ENABLE_NUM = 64'h41;
-function automatic longint unsigned SMC_TOP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR(input int unsigned gpio_intf_idx);
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_ENABLE_NUM = 64'h43;
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR(input int unsigned gpio_intf_idx);
     return 64'hC0003008 + (gpio_intf_idx * 64'h10);
 endfunction
-localparam longint unsigned SMC_TOP_GPIO_INTF_ACCESS_FILTER_NUM = 64'h41;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_NUM = 64'h43;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CMD_BASE_ADDR = 64'hC0004000;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_READBACK_BASE_ADDR = 64'hC0004004;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_DEBUG_READBACK_BASE_ADDR = 64'hC0004008;
@@ -839,18 +870,23 @@ function automatic longint unsigned SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_L
     return 64'hC0006240 + (uart_log_engine_wrap_idx * 64'h400) + (LOG_CTRL_idx * 64'h4);
 endfunction
 localparam longint unsigned SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_LOG_CTRL_NUM = 64'h10;
-localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_LOCKS_BASE_ADDR = 64'hC0007000;
-localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR = 64'hC0007008;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR = 64'hC0007000;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_BASE_ADDR = 64'hC0007008;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR = 64'hC0007010;
 function automatic longint unsigned SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR(input int unsigned I2C_I3C_ID_idx);
-    return 64'hC0007028 + (I2C_I3C_ID_idx * 64'h8);
+    return 64'hC0007030 + (I2C_I3C_ID_idx * 64'h8);
 endfunction
 localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_NUM = 64'h9;
-localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR = 64'hC0007070;
-localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR = 64'hC0007078;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR = 64'hC0007078;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR = 64'hC0007080;
 function automatic longint unsigned SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(input int unsigned SPARE_idx);
-    return 64'hC0007080 + (SPARE_idx * 64'h20);
+    return 64'hC0007088 + (SPARE_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SPARE_NUM = 64'h1C;
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SPARE_NUM = 64'h3;
+function automatic longint unsigned SMC_TOP_SMC_EFUSE_MAP_SPARE_TAIL_BASE_ADDR(input int unsigned SPARE_TAIL_idx);
+    return 64'hC00070E8 + (SPARE_TAIL_idx * 64'h8);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_EFUSE_MAP_SPARE_TAIL_NUM = 64'h3;
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_BASE_ADDR = 64'hC0008000;
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_BASE_ADDR = 64'hC0008004;
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_BASE_ADDR = 64'hC0008008;
@@ -858,6 +894,8 @@ localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_BASE_ADDR = 64'hC0008010;
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR = 64'hC0008014;
 localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_BASE_ADDR = 64'hC0008018;
+localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_BASE_ADDR = 64'hC000801C;
+localparam longint unsigned SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_BASE_ADDR = 64'hC0008020;
 function automatic longint unsigned SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_TELEMETRY_RECEIVER_CTRL_BASE_ADDR(input int unsigned telemetry_receiver_idx);
     return 64'hC0009000 + (telemetry_receiver_idx * 64'h100);
 endfunction
@@ -902,6 +940,24 @@ localparam longint unsigned SMC_TOP_SMC_SYSTEM_TIMER_OCTS_TIMER_GPIO_ENABLE_BASE
 localparam longint unsigned SMC_TOP_DFX_CTRL_STATUS_SMU_BASE_ADDR = 64'hC000B800;
 localparam longint unsigned SMC_TOP_DFX_CTRL_DEBUG_CTRL_BASE_ADDR = 64'hC000B808;
 localparam longint unsigned SMC_TOP_DFX_CTRL_DEBUG_BUS_MUX_BASE_ADDR = 64'hC000B810;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_ALERT_TEST_BASE_ADDR = 64'hC000C000;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_REGWEN_BASE_ADDR = 64'hC000C004;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_CFG_BASE_ADDR = 64'hC000C008;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_PWM_EN_BASE_ADDR = 64'hC000C00C;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_INVERT_BASE_ADDR = 64'hC000C010;
+function automatic longint unsigned SMC_TOP_SMC_PWM_PWM_PWM_PARAM_BASE_ADDR(input int unsigned PWM_PARAM_idx);
+    return 64'hC000C014 + (PWM_PARAM_idx * 64'h4);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_PWM_PARAM_NUM = 64'h4;
+function automatic longint unsigned SMC_TOP_SMC_PWM_PWM_DUTY_CYCLE_BASE_ADDR(input int unsigned DUTY_CYCLE_idx);
+    return 64'hC000C024 + (DUTY_CYCLE_idx * 64'h4);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_DUTY_CYCLE_NUM = 64'h4;
+function automatic longint unsigned SMC_TOP_SMC_PWM_PWM_BLINK_PARAM_BASE_ADDR(input int unsigned BLINK_PARAM_idx);
+    return 64'hC000C034 + (BLINK_PARAM_idx * 64'h4);
+endfunction
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_BLINK_PARAM_NUM = 64'h4;
+localparam longint unsigned SMC_TOP_SMC_PWM_PWM_CTRL_CTRL_BASE_ADDR = 64'hC000C800;
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR = 64'hC0010000;
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_LOCAL_BASE_BASE_ADDR = 64'hC0010008;
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR = 64'hC0010010;
@@ -912,50 +968,50 @@ localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_HANG_DET_SEP_AXI_CTRL_BASE_A
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_HANG_DET_SEP_AXI_TIMEOUT_THRESHOLD_BASE_ADDR = 64'hC0010038;
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_HANG_DET_DATA_ACCEL_CTRL_BASE_ADDR = 64'hC0010040;
 localparam longint unsigned SMC_TOP_SMC_BASE_CONFIG_HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD_BASE_ADDR = 64'hC0010048;
-function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_REGION_START_BASE_ADDR(input int unsigned smc_alias_remap_idx);
-    return 64'hC0012000 + (smc_alias_remap_idx * 64'h20);
+function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_REGION_START_BASE_ADDR(input int unsigned alias_remap_idx);
+    return 64'hC0012000 + (alias_remap_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_REGION_START_NUM = 64'h8;
-function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_REGION_END_BASE_ADDR(input int unsigned smc_alias_remap_idx);
-    return 64'hC0012008 + (smc_alias_remap_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_REGION_START_NUM = 64'h8;
+function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_REGION_END_BASE_ADDR(input int unsigned alias_remap_idx);
+    return 64'hC0012008 + (alias_remap_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_REGION_END_NUM = 64'h8;
-function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_REGION_ATTRS_BASE_ADDR(input int unsigned smc_alias_remap_idx);
-    return 64'hC0012010 + (smc_alias_remap_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_REGION_END_NUM = 64'h8;
+function automatic longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_REGION_ATTRS_BASE_ADDR(input int unsigned alias_remap_idx);
+    return 64'hC0012010 + (alias_remap_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_REGION_REGION_ATTRS_NUM = 64'h8;
-function automatic longint unsigned SMC_TOP_SMC_MMODE_REMAP_REGION_REGION_ATTRS_BASE_ADDR(input int unsigned smc_mmode_remap_idx);
-    return 64'hC0013000 + (smc_mmode_remap_idx * 64'h8);
+localparam longint unsigned SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_REGION_REGION_ATTRS_NUM = 64'h8;
+function automatic longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(input int unsigned output_remap_idx);
+    return 64'hC0013000 + (output_remap_idx * 64'h8);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_REGION_REGION_ATTRS_NUM = 64'h8;
-function automatic longint unsigned SMC_TOP_SMC_XVISOR_REMAP_REGION_REGION_ATTRS_BASE_ADDR(input int unsigned smc_xvisor_remap_idx);
-    return 64'hC0014000 + (smc_xvisor_remap_idx * 64'h8);
+localparam longint unsigned SMC_TOP_SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_NUM = 64'h8;
+function automatic longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_BASE_ADDR(input int unsigned output_remap_idx);
+    return 64'hC0014000 + (output_remap_idx * 64'h8);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_REGION_REGION_ATTRS_NUM = 64'h8;
-function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR(input int unsigned smc_inbound_filter_ctrl_idx);
-    return 64'hC0015000 + (smc_inbound_filter_ctrl_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_REGION_REGION_ATTRS_NUM = 64'h8;
+function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0015000 + (filter_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_FILTER_CONFIG_NUM = 64'h10;
-function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_START_ADDR_BASE_ADDR(input int unsigned smc_inbound_filter_ctrl_idx);
-    return 64'hC0015008 + (smc_inbound_filter_ctrl_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_NUM = 64'h10;
+function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_START_ADDR_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0015008 + (filter_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_START_ADDR_NUM = 64'h10;
-function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_END_ADDR_BASE_ADDR(input int unsigned smc_inbound_filter_ctrl_idx);
-    return 64'hC0015010 + (smc_inbound_filter_ctrl_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_START_ADDR_NUM = 64'h10;
+function automatic longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0015010 + (filter_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_END_ADDR_NUM = 64'h10;
-function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR(input int unsigned smc_outbound_filter_ctrl_idx);
-    return 64'hC0016000 + (smc_outbound_filter_ctrl_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_NUM = 64'h10;
+function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0016000 + (filter_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_FILTER_CONFIG_NUM = 64'h10;
-function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_START_ADDR_BASE_ADDR(input int unsigned smc_outbound_filter_ctrl_idx);
-    return 64'hC0016008 + (smc_outbound_filter_ctrl_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_NUM = 64'h10;
+function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_START_ADDR_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0016008 + (filter_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_START_ADDR_NUM = 64'h10;
-function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_END_ADDR_BASE_ADDR(input int unsigned smc_outbound_filter_ctrl_idx);
-    return 64'hC0016010 + (smc_outbound_filter_ctrl_idx * 64'h20);
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_START_ADDR_NUM = 64'h10;
+function automatic longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_BASE_ADDR(input int unsigned filter_ctrl_idx);
+    return 64'hC0016010 + (filter_ctrl_idx * 64'h20);
 endfunction
-localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_END_ADDR_NUM = 64'h10;
+localparam longint unsigned SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_NUM = 64'h10;
 localparam longint unsigned SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_WRITE_DATA_BASE_ADDR = 64'hC0018000;
 localparam longint unsigned SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_READ_DATA_BASE_ADDR = 64'hC0018008;
 localparam longint unsigned SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_STATUS_BASE_ADDR = 64'hC0018010;
@@ -2851,6 +2907,20 @@ localparam longint unsigned SMC_TOP_SMC_CLUSTER_CORE3_BEU_PLIC_ENABLE_BASE_ADDR 
 localparam longint unsigned SMC_TOP_SMC_CLUSTER_CORE3_BEU_ACCRUED_ENABLE_BASE_ADDR = 64'hC8013020;
 localparam longint unsigned SMC_TOP_SMC_CLUSTER_CORE3_BEU_LOCAL_ENABLE_BASE_ADDR = 64'hC8013028;
 
+
+typedef enum logic [1:0] {
+    NONE = 2'd0,
+    PIN = 2'd1,
+    SEQ_ACK = 2'd2,
+    SEQ_TIMEOUT = 2'd3
+} cool_reset_cause_enum_e;
+
+typedef enum logic [31:0] {
+    MEMORY = 32'd0,
+    CPU = 32'd1,
+    AI_COMPUTE = 32'd2,
+    ETHERNET = 32'd3
+} chiplet_type_e_e;
 
 typedef enum logic [2:0] {
     NO_ERROR = 3'd0,

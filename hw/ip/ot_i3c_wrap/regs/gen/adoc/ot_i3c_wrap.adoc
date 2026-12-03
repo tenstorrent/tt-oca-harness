@@ -1,0 +1,2411 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+:regmap-instance: {counter:regmap-number}
+
+[#regmap-{regmap-instance}-ot_i3c_wrap]
+== OpenTitan I3C Controller Wrapper Address Map
+
+Wrapper address map instantiating the per-controller OpenTitan I3C register blocks.
+
+[NOTE]
+======
+*Register Arrays:*
+
+* *i3c_csr[6].INTR_STATE*: 6 registers, base 0x0, stride 0x1000
+* *i3c_csr[6].INTR_ENABLE*: 6 registers, base 0x4, stride 0x1000
+* *i3c_csr[6].INTR_TEST*: 6 registers, base 0x8, stride 0x1000
+* *i3c_csr[6].ALERT_TEST*: 6 registers, base 0xC, stride 0x1000
+* *i3c_csr[6].INFO*: 6 registers, base 0x10, stride 0x1000
+* *i3c_csr[6].CTRL_STATUS*: 6 registers, base 0x14, stride 0x1000
+* *i3c_csr[6].CTRL_ERROR*: 6 registers, base 0x18, stride 0x1000
+* *i3c_csr[6].TARG_CONTROL*: 6 registers, base 0x1C, stride 0x1000
+* *i3c_csr[6].TARG_STATUS*: 6 registers, base 0x20, stride 0x1000
+* *i3c_csr[6].TARG_SINK_CONTROL*: 6 registers, base 0x24, stride 0x1000
+* *i3c_csr[6].TARG_SINK_STATUS*: 6 registers, base 0x28, stride 0x1000
+* *i3c_csr[6].RESET_DET_CTRL*: 6 registers, base 0x2C, stride 0x1000
+* *i3c_csr[6].RESET_DET_STATUS*: 6 registers, base 0x30, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_SP*: 6 registers, base 0x34, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_OD*: 6 registers, base 0x38, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_PP*: 6 registers, base 0x3C, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_SDR0*: 6 registers, base 0x40, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_SDR1*: 6 registers, base 0x44, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_SDR2*: 6 registers, base 0x48, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_SDR3*: 6 registers, base 0x4C, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_SDR4*: 6 registers, base 0x50, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_FMP*: 6 registers, base 0x54, stride 0x1000
+* *i3c_csr[6].CTRL_TIME_FM*: 6 registers, base 0x58, stride 0x1000
+* *i3c_csr[6].INTERVAL_TIME0*: 6 registers, base 0x5C, stride 0x1000
+* *i3c_csr[6].INTERVAL_TIME1*: 6 registers, base 0x60, stride 0x1000
+* *i3c_csr[6].PHY_CONFIG*: 6 registers, base 0x64, stride 0x1000
+* *i3c_csr[6].BLOCKED_ADDR*: 6 registers, base 0x68, stride 0x1000
+* *i3c_csr[6].BUFFER_CTRL*: 6 registers, base 0x6C, stride 0x1000
+* *i3c_csr[6].BUFFER_STATUS*: 6 registers, base 0x70, stride 0x1000
+* *i3c_csr[6].CTRL_TXBUF_CONFIG*: 6 registers, base 0x74, stride 0x1000
+* *i3c_csr[6].CTRL_TXBUF_STATE*: 6 registers, base 0x78, stride 0x1000
+* *i3c_csr[6].CTRL_RXBUF_CONFIG*: 6 registers, base 0x7C, stride 0x1000
+* *i3c_csr[6].CTRL_RXBUF_STATE*: 6 registers, base 0x80, stride 0x1000
+* *i3c_csr[6].COMMAND_QUEUE_CONFIG*: 6 registers, base 0x84, stride 0x1000
+* *i3c_csr[6].COMMAND_QUEUE_STATE*: 6 registers, base 0x88, stride 0x1000
+* *i3c_csr[6].RESPONSE_QUEUE_CONFIG*: 6 registers, base 0x8C, stride 0x1000
+* *i3c_csr[6].RESPONSE_QUEUE_STATE*: 6 registers, base 0x90, stride 0x1000
+* *i3c_csr[6].IBI_CONFIG*: 6 registers, base 0x94, stride 0x1000
+* *i3c_csr[6].IBI_STATE*: 6 registers, base 0x98, stride 0x1000
+* *i3c_csr[6].IBI_STAT_CONFIG*: 6 registers, base 0x9C, stride 0x1000
+* *i3c_csr[6].IBI_STAT_STATE*: 6 registers, base 0xA0, stride 0x1000
+* *i3c_csr[6].TARG_TXBUF_CONFIG[4]*: 24 registers, base 0xA4 (i3c_csr x6 stride 0x1000, TARG_TXBUF_CONFIG x4 stride 0x4)
+* *i3c_csr[6].TARG_TXBUF_STATE[4]*: 24 registers, base 0xB4 (i3c_csr x6 stride 0x1000, TARG_TXBUF_STATE x4 stride 0x4)
+* *i3c_csr[6].TARG_RXBUF_CONFIG*: 6 registers, base 0xC4, stride 0x1000
+* *i3c_csr[6].TARG_RXBUF_STATE*: 6 registers, base 0xC8, stride 0x1000
+* *i3c_csr[6].TARG_IBI_CONFIG*: 6 registers, base 0xCC, stride 0x1000
+* *i3c_csr[6].TARG_IBI_STATE*: 6 registers, base 0xD0, stride 0x1000
+* *i3c_csr[6].TARG_TXDESC_CONFIG[4]*: 24 registers, base 0xD4 (i3c_csr x6 stride 0x1000, TARG_TXDESC_CONFIG x4 stride 0x4)
+* *i3c_csr[6].TARG_TXDESC_STATE[4]*: 24 registers, base 0xE4 (i3c_csr x6 stride 0x1000, TARG_TXDESC_STATE x4 stride 0x4)
+* *i3c_csr[6].TARG_RXDESC_CONFIG*: 6 registers, base 0xF4, stride 0x1000
+* *i3c_csr[6].TARG_RXDESC_STATE*: 6 registers, base 0xF8, stride 0x1000
+* *i3c_csr[6].TARG_IBIDESC_CONFIG*: 6 registers, base 0xFC, stride 0x1000
+* *i3c_csr[6].TARG_IBIDESC_STATE*: 6 registers, base 0x100, stride 0x1000
+* *i3c_csr[6].TARG_ASYNC_CONFIG*: 6 registers, base 0x104, stride 0x1000
+* *i3c_csr[6].TARG_ASYNC_STATE*: 6 registers, base 0x108, stride 0x1000
+* *i3c_csr[6].HCI_VERSION*: 6 registers, base 0x180, stride 0x1000
+* *i3c_csr[6].HC_CONTROL*: 6 registers, base 0x184, stride 0x1000
+* *i3c_csr[6].CONTROLLER_DEVICE_ADDR*: 6 registers, base 0x188, stride 0x1000
+* *i3c_csr[6].HC_CAPABILITIES*: 6 registers, base 0x18C, stride 0x1000
+* *i3c_csr[6].RESET_CONTROL*: 6 registers, base 0x190, stride 0x1000
+* *i3c_csr[6].PRESENT_STATE*: 6 registers, base 0x194, stride 0x1000
+* *i3c_csr[6].INTR_STATUS*: 6 registers, base 0x1A0, stride 0x1000
+* *i3c_csr[6].INTR_STATUS_ENABLE*: 6 registers, base 0x1A4, stride 0x1000
+* *i3c_csr[6].INTR_SIGNAL_ENABLE*: 6 registers, base 0x1A8, stride 0x1000
+* *i3c_csr[6].INTR_FORCE*: 6 registers, base 0x1AC, stride 0x1000
+* *i3c_csr[6].DAT_SECTION_OFFSET*: 6 registers, base 0x1B0, stride 0x1000
+* *i3c_csr[6].DCT_SECTION_OFFSET*: 6 registers, base 0x1B4, stride 0x1000
+* *i3c_csr[6].RING_HEADERS_SECTION_OFFSET*: 6 registers, base 0x1B8, stride 0x1000
+* *i3c_csr[6].PIO_SECTION_OFFSET*: 6 registers, base 0x1BC, stride 0x1000
+* *i3c_csr[6].EXT_CAPS_SECTION_OFFSET*: 6 registers, base 0x1C0, stride 0x1000
+* *i3c_csr[6].INT_CTRL_CMDS_EN*: 6 registers, base 0x1CC, stride 0x1000
+* *i3c_csr[6].IBI_NOTIFY_CTRL*: 6 registers, base 0x1D8, stride 0x1000
+* *i3c_csr[6].IBI_DATA_ABORT_CTRL*: 6 registers, base 0x1DC, stride 0x1000
+* *i3c_csr[6].DEV_CTX_BASE_LO*: 6 registers, base 0x1E0, stride 0x1000
+* *i3c_csr[6].DEV_CTX_BASE_HI*: 6 registers, base 0x1E4, stride 0x1000
+* *i3c_csr[6].DEV_CTX_SG*: 6 registers, base 0x1E8, stride 0x1000
+* *i3c_csr[6].QUEUE_THLD_CTRL*: 6 registers, base 0x210, stride 0x1000
+* *i3c_csr[6].DATA_BUFFER_THLD_CTRL*: 6 registers, base 0x214, stride 0x1000
+* *i3c_csr[6].QUEUE_SIZE*: 6 registers, base 0x218, stride 0x1000
+* *i3c_csr[6].ALT_QUEUE_SIZE*: 6 registers, base 0x21C, stride 0x1000
+* *i3c_csr[6].PIO_INTR_STATUS*: 6 registers, base 0x220, stride 0x1000
+* *i3c_csr[6].PIO_INTR_STATUS_ENABLE*: 6 registers, base 0x224, stride 0x1000
+* *i3c_csr[6].PIO_INTR_SIGNAL_ENABLE*: 6 registers, base 0x228, stride 0x1000
+* *i3c_csr[6].PIO_INTR_FORCE*: 6 registers, base 0x22C, stride 0x1000
+* *i3c_csr[6].PIO_CONTROL*: 6 registers, base 0x230, stride 0x1000
+* *i3c_csr[6].ID_EXTCAP_HEADER*: 6 registers, base 0x2A0, stride 0x1000
+* *i3c_csr[6].COMP_MANUFACTURER*: 6 registers, base 0x2A4, stride 0x1000
+* *i3c_csr[6].COMP_VERSION*: 6 registers, base 0x2A8, stride 0x1000
+* *i3c_csr[6].COMP_TYPE*: 6 registers, base 0x2AC, stride 0x1000
+* *i3c_csr[6].CTRL_CFG_EXTCAP_HEADER*: 6 registers, base 0x2B0, stride 0x1000
+* *i3c_csr[6].CONTROLLER_CONFIG*: 6 registers, base 0x2B4, stride 0x1000
+* *i3c_csr[6].DBR_EXTCAP_HEADER*: 6 registers, base 0x2B8, stride 0x1000
+* *i3c_csr[6].DBR_ENGAGE*: 6 registers, base 0x2BC, stride 0x1000
+* *i3c_csr[6].DEBUG_EXTCAP_HEADER*: 6 registers, base 0x2C0, stride 0x1000
+* *i3c_csr[6].QUEUE_STATUS_LEVEL*: 6 registers, base 0x2C4, stride 0x1000
+* *i3c_csr[6].DATA_BUFFER_STATUS_LEVEL*: 6 registers, base 0x2C8, stride 0x1000
+* *i3c_csr[6].PRESENT_STATE_DEBUG*: 6 registers, base 0x2CC, stride 0x1000
+* *i3c_csr[6].MX_ERROR_COUNTERS*: 6 registers, base 0x2D0, stride 0x1000
+* *i3c_csr[6].SCHED_CMDS_DEBUG*: 6 registers, base 0x2D4, stride 0x1000
+* *i3c_csr[6].STBY_CR_EXTCAP_HEADER*: 6 registers, base 0x2D8, stride 0x1000
+* *i3c_csr[6].STBY_CR_CONTROL*: 6 registers, base 0x2DC, stride 0x1000
+* *i3c_csr[6].STBY_CR_DEVICE_ADDR*: 6 registers, base 0x2E0, stride 0x1000
+* *i3c_csr[6].STBY_CR_CAPABILITIES*: 6 registers, base 0x2E4, stride 0x1000
+* *i3c_csr[6].STBY_CR_STATUS*: 6 registers, base 0x2EC, stride 0x1000
+* *i3c_csr[6].STBY_CR_DEVICE_CHAR*: 6 registers, base 0x2F0, stride 0x1000
+* *i3c_csr[6].STBY_CR_DEVICE_PID_LO*: 6 registers, base 0x2F4, stride 0x1000
+* *i3c_csr[6].STBY_CR_INTR_STATUS*: 6 registers, base 0x2F8, stride 0x1000
+* *i3c_csr[6].STBY_CR_INTR_SIGNAL_ENABLE*: 6 registers, base 0x300, stride 0x1000
+* *i3c_csr[6].STBY_CR_INTR_FORCE*: 6 registers, base 0x304, stride 0x1000
+* *i3c_csr[6].STBY_CR_CCC_CONFIG_GETCAPS*: 6 registers, base 0x308, stride 0x1000
+* *i3c_csr[6].STBY_CR_CCC_CONFIG_RSTACT_PARAMS*: 6 registers, base 0x30C, stride 0x1000
+* *i3c_csr[6].TTI_EXTCAP_HEADER*: 6 registers, base 0x310, stride 0x1000
+* *i3c_csr[6].TARG_INTR_STATUS*: 6 registers, base 0x314, stride 0x1000
+* *i3c_csr[6].TARG_INTR_STATUS_ENABLE*: 6 registers, base 0x318, stride 0x1000
+* *i3c_csr[6].TARG_INTR_SIGNAL_ENABLE*: 6 registers, base 0x31C, stride 0x1000
+* *i3c_csr[6].TARG_INTR_FORCE*: 6 registers, base 0x320, stride 0x1000
+* *i3c_csr[6].TARG_PIO_CONTROL*: 6 registers, base 0x324, stride 0x1000
+* *i3c_csr[6].TARG_ASYNC_EVT_CONTROL*: 6 registers, base 0x328, stride 0x1000
+* *i3c_csr[6].TARG_ERROR*: 6 registers, base 0x32C, stride 0x1000
+* *i3c_csr[6].TARG_QUEUE_THLD_CTRL*: 6 registers, base 0x330, stride 0x1000
+* *i3c_csr[6].TARG_QUEUE_STATUS_LEVEL*: 6 registers, base 0x334, stride 0x1000
+* *i3c_csr[6].TARG_BUF_THLD_CTRL*: 6 registers, base 0x338, stride 0x1000
+* *i3c_csr[6].TARG_BUF_STATUS_LEVEL*: 6 registers, base 0x33C, stride 0x1000
+* *i3c_csr[6].TARG_RW_LEN[4]*: 24 registers, base 0x340 (i3c_csr x6 stride 0x1000, TARG_RW_LEN x4 stride 0x4)
+* *i3c_csr[6].TARG_IBI_LEN*: 6 registers, base 0x350, stride 0x1000
+* *i3c_csr[6].TARG_EVENT_ENABLE[4]*: 24 registers, base 0x354 (i3c_csr x6 stride 0x1000, TARG_EVENT_ENABLE x4 stride 0x4)
+* *i3c_csr[6].TARG_STATE_DEBUG*: 6 registers, base 0x364, stride 0x1000
+* *i3c_csr[6].TARG_ENABLE*: 6 registers, base 0x368, stride 0x1000
+* *i3c_csr[6].TARG_GROUP[8]*: 48 registers, base 0x36C (i3c_csr x6 stride 0x1000, TARG_GROUP x8 stride 0x4)
+* *i3c_csr[6].TARG_TX_THLD_CTRL[4]*: 24 registers, base 0x38C (i3c_csr x6 stride 0x1000, TARG_TX_THLD_CTRL x4 stride 0x4)
+* *i3c_csr[6].TARG_TX_QUEUE_STATUS_LEVEL[4]*: 24 registers, base 0x39C (i3c_csr x6 stride 0x1000, TARG_TX_QUEUE_STATUS_LEVEL x4 stride 0x4)
+* *i3c_csr[6].TARG_ADDR[4]*: 24 registers, base 0x3AC (i3c_csr x6 stride 0x1000, TARG_ADDR x4 stride 0x4)
+* *i3c_csr[6].TARG_CHAR[4]*: 24 registers, base 0x3BC (i3c_csr x6 stride 0x1000, TARG_CHAR x4 stride 0x4)
+* *i3c_csr[6].TARG_PID_LO[4]*: 24 registers, base 0x3CC (i3c_csr x6 stride 0x1000, TARG_PID_LO x4 stride 0x4)
+* *i3c_csr[6].TARG_CAPS[4]*: 24 registers, base 0x3DC (i3c_csr x6 stride 0x1000, TARG_CAPS x4 stride 0x4)
+* *i3c_csr[6].TARG_INFO[4]*: 24 registers, base 0x3EC (i3c_csr x6 stride 0x1000, TARG_INFO x4 stride 0x4)
+* *i3c_csr[6].TARG_MAX_RDWR[4]*: 24 registers, base 0x3FC (i3c_csr x6 stride 0x1000, TARG_MAX_RDWR x4 stride 0x4)
+* *i3c_csr[6].TARGEXT_EXTCAP_HEADER*: 6 registers, base 0x474, stride 0x1000
+* *i3c_csr[6].TERM_EXTCAP_HEADER*: 6 registers, base 0x478, stride 0x1000
+======
+
+[cols="1,4,1,6", options="header"]
+|===
+| Address | Name | Access | Description
+| 0x0 - 0x5000 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_STATE,i3c_csr[6].INTR_STATE>> | R a| -
+| 0x4 - 0x5004 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_ENABLE,i3c_csr[6].INTR_ENABLE>> | RW a| -
+| 0x8 - 0x5008 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_TEST,i3c_csr[6].INTR_TEST>> | W a| -
+| 0xC - 0x500C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-ALERT_TEST,i3c_csr[6].ALERT_TEST>> | RW a| -
+| 0x10 - 0x5010 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INFO,i3c_csr[6].INFO>> | R a| -
+| 0x14 - 0x5014 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_STATUS,i3c_csr[6].CTRL_STATUS>> | R a| -
+| 0x18 - 0x5018 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_ERROR,i3c_csr[6].CTRL_ERROR>> | RW a| -
+| 0x1C - 0x501C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_CONTROL,i3c_csr[6].TARG_CONTROL>> | RW a| -
+| 0x20 - 0x5020 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_STATUS,i3c_csr[6].TARG_STATUS>> | RW a| -
+| 0x24 - 0x5024 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_SINK_CONTROL,i3c_csr[6].TARG_SINK_CONTROL>> | RW a| -
+| 0x28 - 0x5028 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_SINK_STATUS,i3c_csr[6].TARG_SINK_STATUS>> | R a| -
+| 0x2C - 0x502C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESET_DET_CTRL,i3c_csr[6].RESET_DET_CTRL>> | W a| -
+| 0x30 - 0x5030 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESET_DET_STATUS,i3c_csr[6].RESET_DET_STATUS>> | R a| -
+| 0x34 - 0x5034 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SP,i3c_csr[6].CTRL_TIME_SP>> | RW a| -
+| 0x38 - 0x5038 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_OD,i3c_csr[6].CTRL_TIME_OD>> | RW a| -
+| 0x3C - 0x503C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_PP,i3c_csr[6].CTRL_TIME_PP>> | RW a| -
+| 0x40 - 0x5040 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR0,i3c_csr[6].CTRL_TIME_SDR0>> | RW a| -
+| 0x44 - 0x5044 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR1,i3c_csr[6].CTRL_TIME_SDR1>> | RW a| -
+| 0x48 - 0x5048 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR2,i3c_csr[6].CTRL_TIME_SDR2>> | RW a| -
+| 0x4C - 0x504C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR3,i3c_csr[6].CTRL_TIME_SDR3>> | RW a| -
+| 0x50 - 0x5050 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR4,i3c_csr[6].CTRL_TIME_SDR4>> | RW a| -
+| 0x54 - 0x5054 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_FMP,i3c_csr[6].CTRL_TIME_FMP>> | RW a| -
+| 0x58 - 0x5058 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_FM,i3c_csr[6].CTRL_TIME_FM>> | RW a| -
+| 0x5C - 0x505C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTERVAL_TIME0,i3c_csr[6].INTERVAL_TIME0>> | RW a| -
+| 0x60 - 0x5060 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTERVAL_TIME1,i3c_csr[6].INTERVAL_TIME1>> | RW a| -
+| 0x64 - 0x5064 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PHY_CONFIG,i3c_csr[6].PHY_CONFIG>> | RW a| -
+| 0x68 - 0x5068 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-BLOCKED_ADDR,i3c_csr[6].BLOCKED_ADDR>> | RW a| -
+| 0x6C - 0x506C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-BUFFER_CTRL,i3c_csr[6].BUFFER_CTRL>> | RW a| -
+| 0x70 - 0x5070 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-BUFFER_STATUS,i3c_csr[6].BUFFER_STATUS>> | RW a| -
+| 0x74 - 0x5074 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TXBUF_CONFIG,i3c_csr[6].CTRL_TXBUF_CONFIG>> | RW a| -
+| 0x78 - 0x5078 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TXBUF_STATE,i3c_csr[6].CTRL_TXBUF_STATE>> | R a| -
+| 0x7C - 0x507C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_RXBUF_CONFIG,i3c_csr[6].CTRL_RXBUF_CONFIG>> | RW a| -
+| 0x80 - 0x5080 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_RXBUF_STATE,i3c_csr[6].CTRL_RXBUF_STATE>> | R a| -
+| 0x84 - 0x5084 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMMAND_QUEUE_CONFIG,i3c_csr[6].COMMAND_QUEUE_CONFIG>> | RW a| -
+| 0x88 - 0x5088 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMMAND_QUEUE_STATE,i3c_csr[6].COMMAND_QUEUE_STATE>> | R a| -
+| 0x8C - 0x508C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESPONSE_QUEUE_CONFIG,i3c_csr[6].RESPONSE_QUEUE_CONFIG>> | RW a| -
+| 0x90 - 0x5090 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESPONSE_QUEUE_STATE,i3c_csr[6].RESPONSE_QUEUE_STATE>> | R a| -
+| 0x94 - 0x5094 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_CONFIG,i3c_csr[6].IBI_CONFIG>> | RW a| -
+| 0x98 - 0x5098 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_STATE,i3c_csr[6].IBI_STATE>> | R a| -
+| 0x9C - 0x509C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_STAT_CONFIG,i3c_csr[6].IBI_STAT_CONFIG>> | RW a| -
+| 0xA0 - 0x50A0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_STAT_STATE,i3c_csr[6].IBI_STAT_STATE>> | R a| -
+| 0xA4 - 0x50B0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXBUF_CONFIG-,i3c_csr[6].TARG_TXBUF_CONFIG[4]>> | RW a| -
+| 0xB4 - 0x50C0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXBUF_STATE-,i3c_csr[6].TARG_TXBUF_STATE[4]>> | R a| -
+| 0xC4 - 0x50C4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXBUF_CONFIG,i3c_csr[6].TARG_RXBUF_CONFIG>> | RW a| -
+| 0xC8 - 0x50C8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXBUF_STATE,i3c_csr[6].TARG_RXBUF_STATE>> | R a| -
+| 0xCC - 0x50CC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBI_CONFIG,i3c_csr[6].TARG_IBI_CONFIG>> | RW a| -
+| 0xD0 - 0x50D0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBI_STATE,i3c_csr[6].TARG_IBI_STATE>> | R a| -
+| 0xD4 - 0x50E0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXDESC_CONFIG-,i3c_csr[6].TARG_TXDESC_CONFIG[4]>> | RW a| -
+| 0xE4 - 0x50F0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXDESC_STATE-,i3c_csr[6].TARG_TXDESC_STATE[4]>> | R a| -
+| 0xF4 - 0x50F4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXDESC_CONFIG,i3c_csr[6].TARG_RXDESC_CONFIG>> | RW a| -
+| 0xF8 - 0x50F8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXDESC_STATE,i3c_csr[6].TARG_RXDESC_STATE>> | R a| -
+| 0xFC - 0x50FC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBIDESC_CONFIG,i3c_csr[6].TARG_IBIDESC_CONFIG>> | RW a| -
+| 0x100 - 0x5100 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBIDESC_STATE,i3c_csr[6].TARG_IBIDESC_STATE>> | R a| -
+| 0x104 - 0x5104 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ASYNC_CONFIG,i3c_csr[6].TARG_ASYNC_CONFIG>> | RW a| -
+| 0x108 - 0x5108 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ASYNC_STATE,i3c_csr[6].TARG_ASYNC_STATE>> | R a| -
+| 0x180 - 0x5180 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-HCI_VERSION,i3c_csr[6].HCI_VERSION>> | R a| -
+| 0x184 - 0x5184 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-HC_CONTROL,i3c_csr[6].HC_CONTROL>> | RW a| -
+| 0x188 - 0x5188 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CONTROLLER_DEVICE_ADDR,i3c_csr[6].CONTROLLER_DEVICE_ADDR>> | RW a| -
+| 0x18C - 0x518C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-HC_CAPABILITIES,i3c_csr[6].HC_CAPABILITIES>> | R a| -
+| 0x190 - 0x5190 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESET_CONTROL,i3c_csr[6].RESET_CONTROL>> | W a| -
+| 0x194 - 0x5194 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PRESENT_STATE,i3c_csr[6].PRESENT_STATE>> | R a| -
+| 0x1A0 - 0x51A0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_STATUS,i3c_csr[6].INTR_STATUS>> | RW a| -
+| 0x1A4 - 0x51A4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_STATUS_ENABLE,i3c_csr[6].INTR_STATUS_ENABLE>> | RW a| -
+| 0x1A8 - 0x51A8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_SIGNAL_ENABLE,i3c_csr[6].INTR_SIGNAL_ENABLE>> | RW a| -
+| 0x1AC - 0x51AC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_FORCE,i3c_csr[6].INTR_FORCE>> | W a| -
+| 0x1B0 - 0x51B0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DAT_SECTION_OFFSET,i3c_csr[6].DAT_SECTION_OFFSET>> | R a| -
+| 0x1B4 - 0x51B4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DCT_SECTION_OFFSET,i3c_csr[6].DCT_SECTION_OFFSET>> | RW a| -
+| 0x1B8 - 0x51B8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RING_HEADERS_SECTION_OFFSET,i3c_csr[6].RING_HEADERS_SECTION_OFFSET>> | R a| -
+| 0x1BC - 0x51BC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_SECTION_OFFSET,i3c_csr[6].PIO_SECTION_OFFSET>> | R a| -
+| 0x1C0 - 0x51C0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-EXT_CAPS_SECTION_OFFSET,i3c_csr[6].EXT_CAPS_SECTION_OFFSET>> | R a| -
+| 0x1CC - 0x51CC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INT_CTRL_CMDS_EN,i3c_csr[6].INT_CTRL_CMDS_EN>> | R a| -
+| 0x1D8 - 0x51D8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_NOTIFY_CTRL,i3c_csr[6].IBI_NOTIFY_CTRL>> | RW a| -
+| 0x1DC - 0x51DC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_DATA_ABORT_CTRL,i3c_csr[6].IBI_DATA_ABORT_CTRL>> | RW a| -
+| 0x1E0 - 0x51E0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEV_CTX_BASE_LO,i3c_csr[6].DEV_CTX_BASE_LO>> | R a| -
+| 0x1E4 - 0x51E4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEV_CTX_BASE_HI,i3c_csr[6].DEV_CTX_BASE_HI>> | R a| -
+| 0x1E8 - 0x51E8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEV_CTX_SG,i3c_csr[6].DEV_CTX_SG>> | R a| -
+| 0x210 - 0x5210 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-QUEUE_THLD_CTRL,i3c_csr[6].QUEUE_THLD_CTRL>> | RW a| -
+| 0x214 - 0x5214 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DATA_BUFFER_THLD_CTRL,i3c_csr[6].DATA_BUFFER_THLD_CTRL>> | RW a| -
+| 0x218 - 0x5218 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-QUEUE_SIZE,i3c_csr[6].QUEUE_SIZE>> | R a| -
+| 0x21C - 0x521C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-ALT_QUEUE_SIZE,i3c_csr[6].ALT_QUEUE_SIZE>> | R a| -
+| 0x220 - 0x5220 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_STATUS,i3c_csr[6].PIO_INTR_STATUS>> | RW a| -
+| 0x224 - 0x5224 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_STATUS_ENABLE,i3c_csr[6].PIO_INTR_STATUS_ENABLE>> | RW a| -
+| 0x228 - 0x5228 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_SIGNAL_ENABLE,i3c_csr[6].PIO_INTR_SIGNAL_ENABLE>> | RW a| -
+| 0x22C - 0x522C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_FORCE,i3c_csr[6].PIO_INTR_FORCE>> | W a| -
+| 0x230 - 0x5230 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_CONTROL,i3c_csr[6].PIO_CONTROL>> | RW a| -
+| 0x2A0 - 0x52A0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-ID_EXTCAP_HEADER,i3c_csr[6].ID_EXTCAP_HEADER>> | R a| -
+| 0x2A4 - 0x52A4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMP_MANUFACTURER,i3c_csr[6].COMP_MANUFACTURER>> | R a| -
+| 0x2A8 - 0x52A8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMP_VERSION,i3c_csr[6].COMP_VERSION>> | R a| -
+| 0x2AC - 0x52AC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMP_TYPE,i3c_csr[6].COMP_TYPE>> | R a| -
+| 0x2B0 - 0x52B0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_CFG_EXTCAP_HEADER,i3c_csr[6].CTRL_CFG_EXTCAP_HEADER>> | R a| -
+| 0x2B4 - 0x52B4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CONTROLLER_CONFIG,i3c_csr[6].CONTROLLER_CONFIG>> | R a| -
+| 0x2B8 - 0x52B8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DBR_EXTCAP_HEADER,i3c_csr[6].DBR_EXTCAP_HEADER>> | R a| -
+| 0x2BC - 0x52BC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DBR_ENGAGE,i3c_csr[6].DBR_ENGAGE>> | W a| -
+| 0x2C0 - 0x52C0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEBUG_EXTCAP_HEADER,i3c_csr[6].DEBUG_EXTCAP_HEADER>> | R a| -
+| 0x2C4 - 0x52C4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-QUEUE_STATUS_LEVEL,i3c_csr[6].QUEUE_STATUS_LEVEL>> | R a| -
+| 0x2C8 - 0x52C8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DATA_BUFFER_STATUS_LEVEL,i3c_csr[6].DATA_BUFFER_STATUS_LEVEL>> | R a| -
+| 0x2CC - 0x52CC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PRESENT_STATE_DEBUG,i3c_csr[6].PRESENT_STATE_DEBUG>> | R a| -
+| 0x2D0 - 0x52D0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-MX_ERROR_COUNTERS,i3c_csr[6].MX_ERROR_COUNTERS>> | R a| -
+| 0x2D4 - 0x52D4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-SCHED_CMDS_DEBUG,i3c_csr[6].SCHED_CMDS_DEBUG>> | R a| -
+| 0x2D8 - 0x52D8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_EXTCAP_HEADER,i3c_csr[6].STBY_CR_EXTCAP_HEADER>> | R a| -
+| 0x2DC - 0x52DC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CONTROL,i3c_csr[6].STBY_CR_CONTROL>> | RW a| -
+| 0x2E0 - 0x52E0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_DEVICE_ADDR,i3c_csr[6].STBY_CR_DEVICE_ADDR>> | RW a| -
+| 0x2E4 - 0x52E4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CAPABILITIES,i3c_csr[6].STBY_CR_CAPABILITIES>> | R a| -
+| 0x2EC - 0x52EC | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_STATUS,i3c_csr[6].STBY_CR_STATUS>> | R a| -
+| 0x2F0 - 0x52F0 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_DEVICE_CHAR,i3c_csr[6].STBY_CR_DEVICE_CHAR>> | RW a| -
+| 0x2F4 - 0x52F4 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_DEVICE_PID_LO,i3c_csr[6].STBY_CR_DEVICE_PID_LO>> | RW a| -
+| 0x2F8 - 0x52F8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_INTR_STATUS,i3c_csr[6].STBY_CR_INTR_STATUS>> | RW a| -
+| 0x300 - 0x5300 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_INTR_SIGNAL_ENABLE,i3c_csr[6].STBY_CR_INTR_SIGNAL_ENABLE>> | RW a| -
+| 0x304 - 0x5304 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_INTR_FORCE,i3c_csr[6].STBY_CR_INTR_FORCE>> | W a| -
+| 0x308 - 0x5308 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CCC_CONFIG_GETCAPS,i3c_csr[6].STBY_CR_CCC_CONFIG_GETCAPS>> | RW a| -
+| 0x30C - 0x530C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CCC_CONFIG_RSTACT_PARAMS,i3c_csr[6].STBY_CR_CCC_CONFIG_RSTACT_PARAMS>> | RW a| -
+| 0x310 - 0x5310 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TTI_EXTCAP_HEADER,i3c_csr[6].TTI_EXTCAP_HEADER>> | R a| -
+| 0x314 - 0x5314 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_STATUS,i3c_csr[6].TARG_INTR_STATUS>> | R a| -
+| 0x318 - 0x5318 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_STATUS_ENABLE,i3c_csr[6].TARG_INTR_STATUS_ENABLE>> | RW a| -
+| 0x31C - 0x531C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_SIGNAL_ENABLE,i3c_csr[6].TARG_INTR_SIGNAL_ENABLE>> | RW a| -
+| 0x320 - 0x5320 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_FORCE,i3c_csr[6].TARG_INTR_FORCE>> | W a| -
+| 0x324 - 0x5324 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_PIO_CONTROL,i3c_csr[6].TARG_PIO_CONTROL>> | RW a| -
+| 0x328 - 0x5328 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ASYNC_EVT_CONTROL,i3c_csr[6].TARG_ASYNC_EVT_CONTROL>> | RW a| -
+| 0x32C - 0x532C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ERROR,i3c_csr[6].TARG_ERROR>> | RW a| -
+| 0x330 - 0x5330 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_QUEUE_THLD_CTRL,i3c_csr[6].TARG_QUEUE_THLD_CTRL>> | RW a| -
+| 0x334 - 0x5334 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_QUEUE_STATUS_LEVEL,i3c_csr[6].TARG_QUEUE_STATUS_LEVEL>> | R a| -
+| 0x338 - 0x5338 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_BUF_THLD_CTRL,i3c_csr[6].TARG_BUF_THLD_CTRL>> | RW a| -
+| 0x33C - 0x533C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_BUF_STATUS_LEVEL,i3c_csr[6].TARG_BUF_STATUS_LEVEL>> | R a| -
+| 0x340 - 0x534C | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RW_LEN-,i3c_csr[6].TARG_RW_LEN[4]>> | RW a| -
+| 0x350 - 0x5350 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBI_LEN-,i3c_csr[6].TARG_IBI_LEN>> | RW a| -
+| 0x354 - 0x5360 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_EVENT_ENABLE-,i3c_csr[6].TARG_EVENT_ENABLE[4]>> | R a| -
+| 0x364 - 0x5364 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_STATE_DEBUG,i3c_csr[6].TARG_STATE_DEBUG>> | R a| -
+| 0x368 - 0x5368 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ENABLE-,i3c_csr[6].TARG_ENABLE>> | RW a| -
+| 0x36C - 0x5388 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_GROUP-,i3c_csr[6].TARG_GROUP[8]>> | RW a| -
+| 0x38C - 0x5398 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TX_THLD_CTRL-,i3c_csr[6].TARG_TX_THLD_CTRL[4]>> | RW a| -
+| 0x39C - 0x53A8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TX_QUEUE_STATUS_LEVEL-,i3c_csr[6].TARG_TX_QUEUE_STATUS_LEVEL[4]>> | R a| -
+| 0x3AC - 0x53B8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ADDR-,i3c_csr[6].TARG_ADDR[4]>> | RW a| -
+| 0x3BC - 0x53C8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_CHAR-,i3c_csr[6].TARG_CHAR[4]>> | RW a| -
+| 0x3CC - 0x53D8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_PID_LO-,i3c_csr[6].TARG_PID_LO[4]>> | RW a| -
+| 0x3DC - 0x53E8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_CAPS-,i3c_csr[6].TARG_CAPS[4]>> | RW a| -
+| 0x3EC - 0x53F8 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INFO-,i3c_csr[6].TARG_INFO[4]>> | R a| -
+| 0x3FC - 0x5408 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_MAX_RDWR-,i3c_csr[6].TARG_MAX_RDWR[4]>> | RW a| -
+| 0x474 - 0x5474 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARGEXT_EXTCAP_HEADER,i3c_csr[6].TARGEXT_EXTCAP_HEADER>> | R a| -
+| 0x478 - 0x5478 | <<reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TERM_EXTCAP_HEADER,i3c_csr[6].TERM_EXTCAP_HEADER>> | R a| -
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_STATE]
+=== i3c_csr[6].INTR_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:2 | `Reserved` | - | - a| Reserved
+| 1 | `targ` | R | 0x0 a| Target interrupt.
+| 0 | `hci` | R | 0x0 a| HCI interrupt.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_ENABLE]
+=== i3c_csr[6].INTR_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:2 | `Reserved` | - | - a| Reserved
+| 1 | `targ` | RW | 0x0 a| Enable interrupt when !!INTR_STATE.targ is set.
+| 0 | `hci` | RW | 0x0 a| Enable interrupt when !!INTR_STATE.hci is set.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_TEST]
+=== i3c_csr[6].INTR_TEST
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:2 | `Reserved` | - | - a| Reserved
+| 1 | `targ` | W | 0x0 a| Write 1 to force !!INTR_STATE.targ to 1.
+| 0 | `hci` | W | 0x0 a| Write 1 to force !!INTR_STATE.hci to 1.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-ALERT_TEST]
+=== i3c_csr[6].ALERT_TEST
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `regwen` | RW0C | 0x1 a| Write 0 to disable alert testing until the next reset.
+| 30:1 | `Reserved` | - | - a| Reserved
+| 0 | `fatal_fault` | W | 0x0 a| Write 1 to trigger one alert event of this kind.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INFO]
+=== i3c_csr[6].INFO
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:29 | `Reserved` | - | - a| Reserved
+| 28:18 | `BUF_DWORD_MAX` | R | 0x3FF a| Index of the final DWORD of the shared Message Buffer.
+i.e. one less than its size in DWORDs.
+| 17:13 | `DCT_ENTRY_MAX` | R | 0x1F a| Index of the final entry of the HCI Device Characteristics Table.
+i.e. one less than the number of entries.
+| 12:8 | `DAT_ENTRY_MAX` | R | 0x1F a| Index of the final entry of the HCI Device Address Table.
+i.e. one less than the number of entries.
+| 7:4 | `VERSION` | R | 0x1 a| Version number of the IP block.
+| 3:0 | `REVISION` | R | 0x0 a| Revision number of the IP block.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_STATUS]
+=== i3c_csr[6].CTRL_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `PRESENT` | R | 0x1 a| Indicates the presence of Controller functionality.
+| 30:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_ERROR]
+=== i3c_csr[6].CTRL_ERROR
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15:12 | `CE3` | RW1C | 0x0 a| Count of type 3 Controller Errors.
+| 11:8 | `CE2` | RW1C | 0x0 a| Count of type 2 Controller Errors.
+| 7:4 | `CE1` | RW1C | 0x0 a| Count of type 1 Controller Errors.
+| 3:0 | `CE0` | RW1C | 0x0 a| Count of type 0 Controller Errors.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_CONTROL]
+=== i3c_csr[6].TARG_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `SW_RESET` | W | 0x0 a| Software reset of Target logic.
+
+Writing '1' to this field will reset all of the Target-side logic and registers.
+When the Standby Controller is enabled, this will also reset the registers of the Standby Controller, disabling it.
+To reset only the Standby Controller whilst it is enabled, software should use the `SOFT_RST` field of the HCI-specified `RESET_CONTROL` register instead, to avoid impacting other Virtual Targets.
+| 30 | `HJ_REQUEST` | RW | 0x0 a| Issue Hot-Join request.
+
+This applies to all Virtual Targets since they share a single physical Target.
+Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.
+| 29:9 | `Reserved` | - | - a| Reserved
+| 8 | `EN_HDR_DDR` | RW | 0x1 a| Declare support for HDR-DDR mode in the GETCAPS response of the Target.
+
+HDR-DDR mode should normally be enabled, and the ability for software to deactivate HDR-DDR mode is included only as a contingency.
+This configuration bit shall be modified only before the Target is enabled.
+For the Controller, the issuing of HDR-DDR communications may be avoided in software by the construction of appropriate Command Descriptors.
+| 7:5 | `Reserved` | - | - a| Reserved
+| 4 | `CRHDLY1_SET_AS` | RW | 0x0 a| Set Bus Activity State.
+This information is returned in response to the CRHDLY form of the GETMXDS CCC.
+| 3:2 | `CRHDLY1_AS` | RW | 0x0 a| Controller Handoff Activity State.
+This information is returned in response to the CRHDLY form of the GETMXDS CCC.
+| 1 | `STBY_CR_SUPPORT` | RW | 0x1 a| Standby Controller role supported.
+
+When set the Controller shall have the option of performing Controller Role Handoff and switching into Standby Controller mode.
+If this field is clear the Controller will refuse to hand off the bus when requested and will instead remain the Active Controller,
+thus freeing up the first Virtual Target to operate independently as a dedicated Target device.
+This version of the IP block does not support Controller Role Handoff.
+| 0 | `EN` | RW | 0x0 a| Target enable.
+
+Enable the Target-side logic as a separate I3C device, instead of supporting Standby Controller mode.
+In this configuration the Controller-side logic must remain the Active Controller and cannot perform Controller Role Handoff.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_STATUS]
+=== i3c_csr[6].TARG_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `PRESENT` | R | 0x1 a| Indicates the presence of Target functionality.
+| 30 | `ACTIVE` | R | 0x0 a| Indicates whether the Target logic is presently active, as opposed to under reset.
+| 29 | `CONNECTED` | R | 0x0 a| Indicates whether the Target logic is connected to the bus and monitoring traffic.
+| 28 | `PROTOCOL_ERROR` | R | 0x0 a| Protocol error detected since the last GETSTATUS CCC to read this indicator.
+| 27 | `VTM` | R | 0x0 a| Vendor Test Mode active, in response to ENTTM.
+| 26:24 | `NUM_TARGETS` | R | 0x2 a| The number of Targets in this implementation.
+| 23:16 | `RSTACT` | R | 0x0 a| Configured Target Reset action.
+| 15 | `EXT_PRESENT` | R | 0x0 a| Indicates whether one or more additional protocols is implemented in the Target hardware.
+
+Some protocols require a sufficiently fast response that software involvement is not possible.
+These may be implemented as an extension within the Target core.
+| 14:0 | `EXT_INFO` | RW | 0x0 a| Extension-specific information.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_SINK_CONTROL]
+=== i3c_csr[6].TARG_SINK_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `START` | W | 0x0 a| Initiate removal of DWORDs from a transmission buffer.
+
+The 'data sink' logic is a mechanism for recovering from aborting or failed transmissions without impacting subsequent, already-queued transfers.
+Software shall write '1' to this field to start the 'data sink' logic.
+The ACTIVE field in the corresponding `TARG_SINK_STATUS` register shows whether the logic is still active.
+| 30:27 | `Reserved` | - | - a| Reserved
+| 26:16 | `LENGTH` | RW | 0x0 a| Specifies the number of DWORDs to be removed, minus 1.
+
+This field instructs the 'data sink' logic to remove a specified number of DWORDs of data from the specified source.
+Software shall program 'n-1' into this field to remove 'n' DWORDs.
+| 15 | `Reserved` | - | - a| Reserved
+| 14:12 | `BUFFER` | RW | 0x0 a| Specifies the transmission buffer from which DWORDs are to be removed.
+
+0 - IBI Data buffer.
+1 - Virtual Target 0 Tx buffer
+2 - Virtual Target 1 Tx buffer...
+| 11:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_SINK_STATUS]
+=== i3c_csr[6].TARG_SINK_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:27 | `Reserved` | - | - a| Reserved
+| 26:16 | `LENGTH` | R | 0x0 a| Reports the numbers of DWORDs still to be removed when `ERROR` is asserted.
+
+In the event of an error, this value may be used to ascertain how much of the operation was performed.
+When this field reports 'm', there are still 'm+1' DWORDs to be removed.
+In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this field is not meaningful and the DWORDs were removed as expected.
+| 15:2 | `Reserved` | - | - a| Reserved
+| 1 | `ERROR` | R | 0x0 a| Indicates whether the data sink mechanism stopped prematurely.
+If the specified buffer did not contain sufficient data for the logic to remove the specified number of DWORDs it will set this bit when becoming inactive.
+| 0 | `ACTIVE` | R | 0x0 a| Indicates whether the data sink logic is active.
+This bit becomes set when the operation is started and will be cleared at most a few tens of microseconds later when the operation is complete.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESET_DET_CTRL]
+=== i3c_csr[6].RESET_DET_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:22 | `Reserved` | - | - a| Reserved
+| 21 | `RST_TARGET_EN` | W | 0x0 a| Enable response to a Whole Target reset request.
+| 20 | `RST_PERIPH_EN` | W | 0x0 a| Enable response to a Peripheral reset request.
+| 19:17 | `Reserved` | - | - a| Reserved
+| 16 | `WAKE_ACK` | W | 0x0 a| Wake acknowledgement.
+| 15:2 | `Reserved` | - | - a| Reserved
+| 1 | `SLEEP_REQ` | W | 0x0 a| Activate the reset detector prior to entry into 'Deepest Sleep' state.
+| 0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESET_DET_STATUS]
+=== i3c_csr[6].RESET_DET_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:4 | `Reserved` | - | - a| Reserved
+| 3 | `RST_TARGET` | R | 0x0 a| Indicates that a Whole Target reset request was received.
+| 2 | `RST_PERIPH` | R | 0x0 a| Indicates that a Peripheral reset request was received.
+| 1 | `WAKE_UP` | R | 0x0 a| Indicates that a Wake Up request was received.
+| 0 | `ACTIVE` | R | 0x0 a| Indicates whether the reset detector is active.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SP]
+=== i3c_csr[6].CTRL_TIME_SP
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCAS_DIV2` | RW | 0x3FF a| Half of the delay between SDA falling and SCL falling in START timing, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCBP_DIV2` | RW | 0x3FF a| Half of the delay between SCL rising and SDA rising in STOP timing, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_OD]
+=== i3c_csr[6].CTRL_TIME_OD
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `SCLHI_DIV2` | RW | 0x3FF a| Half of the SCL high interval during Open Drain signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `SCLLO_DIV2` | RW | 0x3FF a| Half of the SCL low interval during Open Drain signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_PP]
+=== i3c_csr[6].CTRL_TIME_PP
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCHS` | RW | 0x3FF a| Duration of setup phase before falling SCL during Push-Pull signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15 | `HCEXT` | RW | 0x1 a| Enable half-cycle SCL extension.
+If the field `TCHS` has been set to something other than 0x3ff, this bit controls whether the half-cycle SCL extension is enabled.
+If `TCHS` has all bits set then the hardware will determine this setting automatically.
+Extending SCL high by half a cycle of the IP clock enables support for other clock frequencies such as 96 MHz.
+| 14:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCHH` | RW | 0x3FF a| Duration of hold phase after rising SCL during Push-Pull signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR0]
+=== i3c_csr[6].CTRL_TIME_SDR0
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCLS` | RW | 0x3FF a| Duration of setup phase before rising SCL when using Push-Pull signaling at SDR0 rate/HDR-DDR, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCLH` | RW | 0x3FF a| Duration of hold phase after falling SCL when using Push-Pull signaling at SDR0 rate/HDR-DDR, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR1]
+=== i3c_csr[6].CTRL_TIME_SDR1
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCLS` | RW | 0x3FF a| Duration of setup phase before rising SCL when using Push-Pull signaling at SDR1 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCLH` | RW | 0x3FF a| Duration of hold phase after falling SCL when using Push-Pull signaling at SDR1 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR2]
+=== i3c_csr[6].CTRL_TIME_SDR2
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCLS` | RW | 0x3FF a| Duration of setup phase before rising SCL when using Push-Pull signaling at SDR2, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCLH` | RW | 0x3FF a| Duration of hold phase after falling SCL when using Push-Pull signaling at SDR2 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR3]
+=== i3c_csr[6].CTRL_TIME_SDR3
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCLS` | RW | 0x3FF a| Duration of setup phase before rising SCL when using Push-Pull signaling at SDR3 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCLH` | RW | 0x3FF a| Duration of hold phase after falling SCL when using Push-Pull signaling at SDR3 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_SDR4]
+=== i3c_csr[6].CTRL_TIME_SDR4
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `TCLS` | RW | 0x3FF a| Duration of setup phase before rising SCL when using Push-Pull signaling at SDR4 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `TCLH` | RW | 0x3FF a| Duration of hold phase after falling SCL when using Push-Pull signaling at SDR4 rate, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_FMP]
+=== i3c_csr[6].CTRL_TIME_FMP
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `SCLHI_DIV2` | RW | 0x3FF a| Half of the SCL high interval during I2C Fast Mode Plus signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `SCLLO_DIV2` | RW | 0x3FF a| Half of the SCL low interval during I2C Fast Mode Plus signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TIME_FM]
+=== i3c_csr[6].CTRL_TIME_FM
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `SCLHI_DIV2` | RW | 0x3FF a| Half of the SCL high interval during I2C Fast Mode signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `SCLLO_DIV2` | RW | 0x3FF a| Half of the SCL low interval during I2C Fast Mode signaling, minus 1.
+This interval is in terms of the IP clock period.
+If this field has all bits set then the hardware will calculate a suitable value.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTERVAL_TIME0]
+=== i3c_csr[6].INTERVAL_TIME0
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `DEAD_BUS` | RW | 0x0 a| Adjustment to the interval of the Dead Bus timer.
+
+Default interval: 50 milliseconds.
+Base weighting: 0x4000 IP clock cycles.
+| 23:16 | `CTRL_BUS_AVAIL` | RW | 0x0 a| Adjustment to the interval of the Controller Bus Available timer.
+
+Default interval: 1 microsecond.
+Base weighting: 1 IP clock cycle.
+| 15:8 | `READ_STALLED` | RW | 0x0 a| Adjustment to the interval of the SDA read stall (no Controller SCL activity during Read Transfer) timer.
+
+Default interval: 150 microseconds.
+Base weighting: 0x40 IP clock cycles.
+| 7:0 | `TARG_BUS_AVAIL` | RW | 0x0 a| Adjustment to the interval of the Target Bus Available timer.
+
+Default interval: 1 microsecond.
+Base weighting: 1 IP clock cycle.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTERVAL_TIME1]
+=== i3c_csr[6].INTERVAL_TIME1
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `TARG_TRX_RST` | RW | 0x0 a| Adjustment to the Target Reset timer.
+
+Default interval: 5 microseconds.
+Base weighting: 1 IP clock cycle.
+| 23:16 | `TE0_RECOV` | RW | 0x0 a| Adjustment to the interval after which the Target shall attempt recovery from a Target Error 0 (TE0) condition.
+
+Default interval: 60 microseconds.
+Base weighting: 0x10 IP clock cycles.
+| 15:8 | `TARG_BUS_IDLE` | RW | 0x0 a| Adjustment to the interval of the Target Bus Idle timer.
+
+Default interval: 200 microseconds.
+Base weighting: 0x40 IP clock cycles.
+| 7:0 | `COMMAND_RETRY` | RW | 0x0 a| Adjustment to the interval after which NACKed commands are retried.
+
+Default interval: 800 microseconds.
+Base weighting: 0x100 IP clock cycles.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PHY_CONFIG]
+=== i3c_csr[6].PHY_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `CTRL_DIRECT_DRIVE_EN` | RW | 0x0 a| Enable direct driving of the Serial Clock (SCL) and Serial Data (SDA) lines by software.
+| 30:28 | `Reserved` | - | - a| Reserved
+| 27 | `CTRL_SCL_PP_EN` | RW | 0x0 a| Enable push-pull driving of SCL in direct-driving mode.
+| 26 | `Reserved` | - | - a| Reserved
+| 25 | `CTRL_SCL_PU_EN` | RW | 0x0 a| Enable pull-up on SCL in direct-driving mode.
+| 24 | `CTRL_SCL` | RW | 0x1 a| State of the SCL line when direct-driving is enabled.
+| 23 | `CTRL_SDA_PP_EN` | RW | 0x0 a| Enable push-pull driving of SDA in direct-driving mode, when open drain driving is not also enabled.
+| 22 | `CTRL_SDA_OD_EN` | RW | 0x0 a| Enable open drain driving of SDA in direct-driving mode.
+| 21 | `CTRL_SDA_PU_EN` | RW | 0x0 a| Enable pull-up on SDA in direct-driving mode.
+| 20 | `CTRL_SDA` | RW | 0x1 a| State of the SDA line when direct-driving is enabled.
+| 19:2 | `Reserved` | - | - a| Reserved
+| 1 | `SDA_HK_EN` | RW | 0x1 a| High-keeper enable for the SDA lane.
+| 0 | `SCL_HK_EN` | RW | 0x1 a| High-keeper enable for the SCL line.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-BLOCKED_ADDR]
+=== i3c_csr[6].BLOCKED_ADDR
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `Reserved` | - | - a| Reserved
+| 30:24 | `MASK1` | RW | 0x0 a| Address mask for the second set of blocked addresses.
+
+This mask determines which bits of the device address will be tested and matched against the address in 'ADDR1'.
+I2C devices are commonly configured with one of a small set of static addresses, differing in only one or two address bits.
+| 23 | `Reserved` | - | - a| Reserved
+| 22:16 | `ADDR1` | RW | 0x7F a| Second blocked address.
+
+Accesses to the target address (`TARG_ADDR`) will be blocked if the following expression matches:
+`(TARG_ADDR & MASK1) == ADDR1`
+The reset values of `MASK1` and `ADDR1` cannot yield a match, deactivating this check.
+| 15 | `Reserved` | - | - a| Reserved
+| 14:8 | `MASK0` | RW | 0x0 a| Address mask for the first set of blocked addresses.
+
+This mask determines which bits of the device address will be tested and matched against the address in 'ADDR0'.
+I2C devices are commonly configured with one of a small set of static addresses, differing in only one or two address bits.
+| 7 | `Reserved` | - | - a| Reserved
+| 6:0 | `ADDR0` | RW | 0x7F a| First blocked address.
+
+Accesses to the target address (`TARG_ADDR`) will be blocked if the following expression matches:
+`(TARG_ADDR & MASK0) == ADDR0`
+The reset values of `MASK0` and `ADDR0` cannot yield a match, deactivating this check.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-BUFFER_CTRL]
+=== i3c_csr[6].BUFFER_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `CLEAR` | W | 0x0 a| Software clear of buffer state including the following:
+All `WPTR` and `RPTR` values are set to the corresponding `MIN` values, emptying all circular buffers.
+This shall only be used when both the Controller- and the Target-side functionality are disabled.
+| 30 | `Reserved` | - | - a| Reserved
+| 29:28 | `SW_ADDR_HI` | RW | 0x0 a| Supplies the high address bits when software performs direct accesses to the internal message buffer.
+The IP may be configured to map part of its internal message buffer into the upper half of the IP address space.
+This provides more RAM to a memory-limited system when the I3C is not being used, and may be diagnostically useful when it is used.
+Since half of the IP address space is typically 2 KiB but the message buffer is larger, this field allows software-controlled paging.
+| 27:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-BUFFER_STATUS]
+=== i3c_csr[6].BUFFER_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `HCIQ_ERR` | RW1C | 0x0 a| Diagnostic error indicator for the Host Controller Interface (HCI) queues.
+The hardware sets this bit in the event of a write to a full or read-only queue, or a read from an empty or write-only queue.
+Software shall clear this bit by writing '1'.
+| 30 | `TTIQ_ERR` | RW1C | 0x0 a| Diagnostic error indicator for the Target Transaction Interface (TTI) queues.
+The hardware sets this bit in the event of a write to a full or read-only queue, or a read from an empty or write-only queue.
+Software shall clear this bit by writing '1'.
+| 29:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TXBUF_CONFIG]
+=== i3c_csr[6].CTRL_TXBUF_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `Reserved` | - | - a| Reserved
+| 30:28 | `SIZE_VAL` | RW | 0x6 a| Size value presented as `QUEUE_SIZE.TX_DATA_BUFFER_SIZE`.
+This value is log2(size in DWORDs) - 1.
+| 27:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0x7F a| Maximum address for Controller TX use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x0 a| Minimum address for Controller TX use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_TXBUF_STATE]
+=== i3c_csr[6].CTRL_TXBUF_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the buffer is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_RXBUF_CONFIG]
+=== i3c_csr[6].CTRL_RXBUF_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `Reserved` | - | - a| Reserved
+| 30:28 | `SIZE_VAL` | RW | 0x6 a| Size value presented as `QUEUE_SIZE.RX_DATA_BUFFER_SIZE`.
+This value is log2(size in DWORDs) - 1.
+| 27:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0xFF a| Maximum address for Controller RX use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x80 a| Minimum address for Controller RX use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_RXBUF_STATE]
+=== i3c_csr[6].CTRL_RXBUF_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the buffer is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x80 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x80 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMMAND_QUEUE_CONFIG]
+=== i3c_csr[6].COMMAND_QUEUE_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `SIZE_VAL` | RW | 0x10 a| Size value presented as `QUEUE_SIZE.CR_QUEUE_SIZE`.
+| 23:22 | `Reserved` | - | - a| Reserved
+| 21:12 | `MAX_ADDR` | RW | 0x11F a| Maximum address for Command Queue use (inclusive).
+| 11:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x100 a| Minimum address for Command Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMMAND_QUEUE_STATE]
+=== i3c_csr[6].COMMAND_QUEUE_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x100 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x100 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESPONSE_QUEUE_CONFIG]
+=== i3c_csr[6].RESPONSE_QUEUE_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `SIZE_VAL` | RW | 0x10 a| Size value presented as `ALT_QUEUE_SIZE.ALT_RSP_QUEUE_SIZE`.
+| 23:22 | `Reserved` | - | - a| Reserved
+| 21:12 | `MAX_ADDR` | RW | 0x12F a| Maximum address for Response Queue use (inclusive).
+| 11:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x120 a| Minimum address for Response Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESPONSE_QUEUE_STATE]
+=== i3c_csr[6].RESPONSE_QUEUE_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x120 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x120 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_CONFIG]
+=== i3c_csr[6].IBI_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `SIZE_VAL` | RW | 0x14 a| Size value presented as `QUEUE_SIZE.IBI_STATUS_SIZE`.
+
+This value represents the sum of the IBI Queue and the IBI Status Descriptor FIFO.
+Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value.
+| 23:22 | `Reserved` | - | - a| Reserved
+| 21:12 | `MAX_ADDR` | RW | 0x1AF a| Maximum address for IBI Queue use (inclusive).
+| 11:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x130 a| Minimum address for IBI Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_STATE]
+=== i3c_csr[6].IBI_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x130 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x130 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_STAT_CONFIG]
+=== i3c_csr[6].IBI_STAT_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:22 | `Reserved` | - | - a| Reserved
+| 21:12 | `MAX_ADDR` | RW | 0x1CF a| Maximum address for IBI Status Descriptor FIFO use (inclusive).
+| 11:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x1B0 a| Minimum address for IBI Status Descriptor FIFO use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_STAT_STATE]
+=== i3c_csr[6].IBI_STAT_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the FIFO is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x1B0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x1B0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXBUF_CONFIG-]
+=== i3c_csr[6].TARG_TXBUF_CONFIG[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR_0` | RW | 0x20F a| Maximum address for Target TX use (inclusive).
+The default addressing apportions the available storage space among the maximum number of Virtual Targets.
+For configurations employing fewer Virtual Targets, software should modify the configuration.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR_0` | RW | 0x1D0 a| Minimum address for Target TX use.
+The default addressing apportions the available storage space among the maximum number of Virtual Targets.
+For configurations employing fewer Virtual Targets, software should modify the configuration.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXBUF_STATE-]
+=== i3c_csr[6].TARG_TXBUF_STATE[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL_0` | R | 0x0 a| Indicates if the buffer is full.
+| 30 | `PRE_0` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR_0` | R | 0x1D0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR_0` | R | 0x1D0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXBUF_CONFIG]
+=== i3c_csr[6].TARG_RXBUF_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0x36F a| Maximum address for Target RX use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x2D0 a| Minimum address for Target RX use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXBUF_STATE]
+=== i3c_csr[6].TARG_RXBUF_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the buffer is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x2D0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x2D0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBI_CONFIG]
+=== i3c_csr[6].TARG_IBI_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0x3AF a| Maximum address for Target RX data use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x370 a| Minimum address for Target IBI data use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBI_STATE]
+=== i3c_csr[6].TARG_IBI_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the buffer is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x370 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x370 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXDESC_CONFIG-]
+=== i3c_csr[6].TARG_TXDESC_CONFIG[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR_0` | RW | 0x3B7 a| Maximum address for Target 0 Tx Descriptor Queue use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR_0` | RW | 0x3B0 a| Minimum address for Target 0 Tx Descriptor Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TXDESC_STATE-]
+=== i3c_csr[6].TARG_TXDESC_STATE[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL_0` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE_0` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR_0` | R | 0x3B0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR_0` | R | 0x3B0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXDESC_CONFIG]
+=== i3c_csr[6].TARG_RXDESC_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0x3DF a| Maximum address for Target Rx Descriptor Queue use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x3D0 a| Minimum address for Target Rx Descriptor Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RXDESC_STATE]
+=== i3c_csr[6].TARG_RXDESC_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x3D0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x3D0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBIDESC_CONFIG]
+=== i3c_csr[6].TARG_IBIDESC_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0x3EF a| Maximum address for Target IBI Descriptor Queue use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x3E0 a| Minimum address for Target IBI Descriptor Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBIDESC_STATE]
+=== i3c_csr[6].TARG_IBIDESC_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x3E0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x3E0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ASYNC_CONFIG]
+=== i3c_csr[6].TARG_ASYNC_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `MAX_ADDR` | RW | 0x3FF a| Maximum address for Target Asynchronous Event Queue use (inclusive).
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `MIN_ADDR` | RW | 0x3F0 a| Minimum address for Target Asynchronous Event Queue use.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ASYNC_STATE]
+=== i3c_csr[6].TARG_ASYNC_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `FULL` | R | 0x0 a| Indicates if the queue is full.
+| 30 | `PRE` | R | 0x0 a| Indicates if prefetched data is available.
+| 29:26 | `Reserved` | - | - a| Reserved
+| 25:16 | `RPTR` | R | 0x3F0 a| Current read pointer.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:0 | `WPTR` | R | 0x3F0 a| Current write pointer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-HCI_VERSION]
+=== i3c_csr[6].HCI_VERSION
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `VERSION` | R | 0x120 a| HCI Version.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-HC_CONTROL]
+=== i3c_csr[6].HC_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `BUS_ENABLE` | RW | 0x0 a| Host Controller Bus Enable.
+| 30 | `RESUME` | RW | 0x0 a| Host Controller Resume.
+| 29 | `ABORT` | RW | 0x0 a| Host Controller Abort.
+| 28:13 | `Reserved` | - | - a| Reserved
+| 12 | `HALT_ON_CMD_SEQ_TIMEOUT` | RW | 0x0 a| Halt on Command Sequence Timeout.
+| 11:9 | `Reserved` | - | - a| Reserved
+| 8 | `HOT_JOIN_CTRL` | RW | 0x0 a| Hot-Join ACK/NACK Control.
+| 7 | `I2C_DEV_PRESENT` | RW | 0x0 a| I2C Device Present on Bus.
+| 6 | `MODE_SELECTOR` | R | 0x1 a| DMA/PIO Mode Selector.
+| 5 | `Reserved` | - | - a| Reserved
+| 4 | `DATA_BYTE_ORDER_MODE` | R | 0x0 a| Data Byte Ordering Mode.
+| 3 | `AUTOCMD_DATA_RPT` | RW | 0x1 a| Auto-Command Data Report.
+| 2:1 | `Reserved` | - | - a| Reserved
+| 0 | `IBA_INCLUDE` | RW | 0x0 a| Include I3C Broadcast Address.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CONTROLLER_DEVICE_ADDR]
+=== i3c_csr[6].CONTROLLER_DEVICE_ADDR
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `DYNAMIC_ADDR_VALID` | RW | 0x0 a| Dynamic Address is Valid.
+| 30:23 | `Reserved` | - | - a| Reserved
+| 22:16 | `DYNAMIC_ADDR` | RW | 0x0 a| Device Dynamic Address.
+| 15:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-HC_CAPABILITIES]
+=== i3c_csr[6].HC_CAPABILITIES
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `Reserved` | - | - a| Reserved
+| 30 | `SG_CAPABILITY_DC_EN` | R | 0x0 a| Defines whether the Host Controller supports Scatter-Gather for Device Context memory.
+| 29 | `SG_CAPABILITY_IBI_EN` | R | 0x0 a| Defines whether the Host Controller supports Scatter-Gather for IBI Status and IBI Data Rings.
+| 28 | `SG_CAPABILITY_CR_EN` | R | 0x0 a| Defines whether the Host Controller supports Scatter-Gather for Command and Response Rings.
+| 27:22 | `Reserved` | - | - a| Reserved
+| 21:20 | `CMD_SIZE` | R | 0x0 a| Defines the size and structure of the Command Descriptor supported by the Host Controller.
+| 19:14 | `Reserved` | - | - a| Reserved
+| 13 | `SCHEDULED_COMMANDS_EN` | R | 0x0 a| Defines whether the Host Controller supports Scheduled Commands capabilities.
+| 12 | `IBI_CREDIT_COUNT_EN` | R | 0x0 a| Defines whether the Host Controller supports Target IBI Credit Counting.
+| 11 | `IBI_DATA_ABORT_EN` | R | 0x0 a| Defines whether the Host Controller supports the IBI Data Abort operation.
+| 10 | `CMD_CCC_DEFBYTE` | R | 0x1 a| Defines whether the Host Controller supports Transfer Commands that indicate CCCs with Defining Bytes.
+| 9:8 | `Reserved` | - | - a| Reserved
+| 7 | `HDR_TS_EN` | R | 0x0 a| Defines whether the Host Controller supports HDR-Ternary transfers.
+| 6 | `HDR_DDR_EN` | R | 0x1 a| Defines whether the Host Controller supports HDR-DDR transfers.
+| 5 | `STANDBY_CR_CAP` | R | 0x0 a| Defines whether the Host Controller supports handoff of the Active Controller role.
+| 4 | `Reserved` | - | - a| Reserved
+| 3 | `AUTO_COMMAND` | R | 0x1 a| Defines whether the Host Controller supports Auto-Command functionality.
+| 2 | `COMBO_COMMAND` | R | 0x0 a| Defines whether the Host Controller supports Combo Transfer Command transfers.
+| 1:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RESET_CONTROL]
+=== i3c_csr[6].RESET_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:6 | `Reserved` | - | - a| Reserved
+| 5 | `IBI_QUEUE_RST` | W | 0x0 a| IBI Queue Buffer Software Reset.
+| 4 | `RX_FIFO_RST` | W | 0x0 a| Receive Queue Buffer Software Reset.
+| 3 | `TX_FIFO_RST` | W | 0x0 a| Transmit Queue Buffer Software Reset.
+| 2 | `RESP_QUEUE_RST` | W | 0x0 a| Response Queue Software Reset.
+| 1 | `CMD_QUEUE_RST` | W | 0x0 a| Command Queue Software Reset.
+| 0 | `SOFT_RST` | W | 0x0 a| Core Software Reset.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PRESENT_STATE]
+=== i3c_csr[6].PRESENT_STATE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:3 | `Reserved` | - | - a| Reserved
+| 2 | `AC_CURRENT_OWN` | R | 0x0 a| Active Controller.
+| 1:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_STATUS]
+=== i3c_csr[6].INTR_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:15 | `Reserved` | - | - a| Reserved
+| 14 | `SCHED_CMD_MISSED_TICK_STAT` | RW1C | 0x0 a| Scheduled Command Missed Tick.
+| 13 | `HC_ERR_CMD_SEQ_TIMEOUT_STAT` | RW1C | 0x0 a| Host Controller Command Sequence Timeout.
+| 12 | `HC_WARN_CMD_SEQ_STALL_STAT` | RW1C | 0x0 a| Host Controller Command Sequence Stall.
+| 11 | `HC_SEQ_CANCEL_STAT` | RW1C | 0x0 a| Host Controller Cancelled Transaction Sequence.
+| 10 | `HC_INTERNAL_ERR_STAT` | RW1C | 0x0 a| Host Controller Internal Error.
+| 9:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_STATUS_ENABLE]
+=== i3c_csr[6].INTR_STATUS_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:15 | `Reserved` | - | - a| Reserved
+| 14 | `SCHED_CMD_MISSED_TICK_STAT_EN` | RW | 0x0 a| Scheduled Command Missed Tick Status Enable.
+| 13 | `HC_ERR_CMD_SEQ_TIMEOUT_STAT_EN` | RW | 0x0 a| Host Controller Command Sequence Timeout Status Enable.
+| 12 | `HC_WARN_CMD_SEQ_STALL_STAT_EN` | RW | 0x0 a| Host Controller Command Sequence Stall Status Enable.
+| 11 | `HC_SEQ_CANCEL_STAT_EN` | RW | 0x0 a| Host Controller Cancelled Transaction Sequence Status Enable.
+| 10 | `HC_INTERNAL_ERR_STAT_EN` | RW | 0x0 a| Host Controller Internal Error Status Enable.
+| 9:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_SIGNAL_ENABLE]
+=== i3c_csr[6].INTR_SIGNAL_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:15 | `Reserved` | - | - a| Reserved
+| 14 | `SCHED_CMD_MISSED_TICK_SIGNAL_EN` | RW | 0x0 a| Scheduled Command Missed Tick Signal Enable.
+| 13 | `HC_ERR_CMD_SEQ_TIMEOUT_SIGNAL_EN` | RW | 0x0 a| Host Controller Command Sequence Timeout Signal Enable.
+| 12 | `HC_WARN_CMD_SEQ_STALL_SIGNAL_EN` | RW | 0x0 a| Host Controller Command Sequence Stall Signal Enable.
+| 11 | `HC_SEQ_CANCEL_SIGNAL_EN` | RW | 0x0 a| Host Controller Cancelled Transaction Sequence Signal Enable.
+| 10 | `HC_INTERNAL_ERR_SIGNAL_EN` | RW | 0x0 a| Host Controller Internal Error Signal Enable.
+| 9:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INTR_FORCE]
+=== i3c_csr[6].INTR_FORCE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:15 | `Reserved` | - | - a| Reserved
+| 14 | `SCHED_CMD_MISSED_TICK_FORCE` | W | 0x0 a| Force Scheduled Command Missed Tick.
+| 13 | `HC_ERR_CMD_SEQ_TIMEOUT_FORCE` | W | 0x0 a| Force Host Controller Command Sequence Timeout.
+| 12 | `HC_WARN_CMD_SEQ_STALL_FORCE` | W | 0x0 a| Force Host Controller Command Sequence Stall.
+| 11 | `HC_SEQ_CANCEL_FORCE` | W | 0x0 a| Force Host Controller Cancelled Transaction Sequence.
+| 10 | `HC_INTERNAL_ERR_FORCE` | W | 0x0 a| Force Host Controller Internal Error.
+| 9:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DAT_SECTION_OFFSET]
+=== i3c_csr[6].DAT_SECTION_OFFSET
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `ENTRY_SIZE` | R | 0x0 a| DAT Entry size.
+| 27:19 | `Reserved` | - | - a| Reserved
+| 18:12 | `TABLE_SIZE` | R | 0x20 a| DAT Table Size.
+| 11:0 | `TABLE_OFFSET` | R | 0x880 a| DAT Table Offset.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DCT_SECTION_OFFSET]
+=== i3c_csr[6].DCT_SECTION_OFFSET
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `ENTRY_SIZE` | R | 0x0 a| DCT Entry size.
+| 27:24 | `Reserved` | - | - a| Reserved
+| 23:19 | `TABLE_INDEX` | RW | 0x0 a| DCT Table Index.
+| 18:12 | `TABLE_SIZE` | R | 0x20 a| DCT Table Size.
+| 11:0 | `TABLE_OFFSET` | R | 0xA80 a| DCT Table Offset.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-RING_HEADERS_SECTION_OFFSET]
+=== i3c_csr[6].RING_HEADERS_SECTION_OFFSET
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15:0 | `SECTION_OFFSET` | R | 0x0 a| Ring Headers Section Offset.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_SECTION_OFFSET]
+=== i3c_csr[6].PIO_SECTION_OFFSET
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15:0 | `SECTION_OFFSET` | R | 0x80 a| PIO Section Offset.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-EXT_CAPS_SECTION_OFFSET]
+=== i3c_csr[6].EXT_CAPS_SECTION_OFFSET
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15:0 | `SECTION_OFFSET` | R | 0x120 a| Extended Capabilities Section Offset.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-INT_CTRL_CMDS_EN]
+=== i3c_csr[6].INT_CTRL_CMDS_EN
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15:1 | `MIPI_CMDS_SUPPORTED` | R | 0x107A a| MIPI Alliance Commands Supported.
+| 0 | `ICC_SUPPORT` | R | 0x1 a| Internal Control Commands Supported.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_NOTIFY_CTRL]
+=== i3c_csr[6].IBI_NOTIFY_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:4 | `Reserved` | - | - a| Reserved
+| 3 | `NOTIFY_IBI_REJECTED` | RW | 0x0 a| Notify Rejected In-Band Interrupt Request Control.
+| 2 | `Reserved` | - | - a| Reserved
+| 1 | `NOTIFY_CRR_REJECTED` | RW | 0x0 a| Notify Rejected Controller Role Request Control.
+| 0 | `NOTIFY_HJ_REJECTED` | RW | 0x0 a| Notify Rejected Hot-Join Control.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-IBI_DATA_ABORT_CTRL]
+=== i3c_csr[6].IBI_DATA_ABORT_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `IBI_DATA_ABORT_MON` | RW | 0x0 a| IBI Data Abort Monitor.
+| 30:21 | `Reserved` | - | - a| Reserved
+| 20:18 | `MATCH_STATUS_TYPE` | W | 0x0 a| Match IBI Status Type.
+| 17:16 | `AFTER_N_CHUNKS` | W | 0x0 a| Abort After N Chunks.
+| 15:8 | `MATCH_IBI_ID` | W | 0x0 a| Match IBI Target Address.
+| 7:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEV_CTX_BASE_LO]
+=== i3c_csr[6].DEV_CTX_BASE_LO
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `BASE_LO` | R | 0x0 a| Device Context Base Low.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEV_CTX_BASE_HI]
+=== i3c_csr[6].DEV_CTX_BASE_HI
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `BASE_HI` | R | 0x0 a| Device Context Base High.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEV_CTX_SG]
+=== i3c_csr[6].DEV_CTX_SG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `BLP` | R | 0x0 a| Buffer Vs. List Pointer.
+| 30:16 | `Reserved` | - | - a| Reserved
+| 15:0 | `LIST_SIZE` | R | 0x0 a| List Size.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-QUEUE_THLD_CTRL]
+=== i3c_csr[6].QUEUE_THLD_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `IBI_STATUS_THLD` | RW | 0x1 a| IBI Status Threshold.
+| 23:16 | `IBI_DATA_SEGMENT_SIZE` | RW | 0x1 a| IBI Data Segment Size.
+| 15:8 | `RESP_BUF_THLD` | RW | 0x1 a| Response Ready Buffer Threshold.
+| 7:0 | `CMD_EMPTY_BUF_THLD` | RW | 0x1 a| Command Ready Buffer Threshold.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DATA_BUFFER_THLD_CTRL]
+=== i3c_csr[6].DATA_BUFFER_THLD_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:27 | `Reserved` | - | - a| Reserved
+| 26:24 | `RX_START_THLD` | RW | 0x1 a| Receive Start Threshold in DWORDs.
+Wait until there are at least 2^(N+1) DWORD entries available before starting a Read Transfer.
+| 23:19 | `Reserved` | - | - a| Reserved
+| 18:16 | `TX_START_THLD` | RW | 0x1 a| Transmit (Transfer) Start Threshold in DWORDs.
+Wait until there are at least 2^(N+1) DWORDs of data available before starting a Write Transfer.
+| 15:11 | `Reserved` | - | - a| Reserved
+| 10:8 | `RX_BUF_THLD` | RW | 0x1 a| Receive Buffer Threshold.
+Interrupt triggers when there are at least 2^(N+1) Rx Buffer DWORDs of data available.
+| 7:3 | `Reserved` | - | - a| Reserved
+| 2:0 | `TX_BUF_THLD` | RW | 0x1 a| Transmit Buffer Threshold.
+Interrupt triggers when there are at least 2^(N+1) Tx Buffer DWORD entries available.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-QUEUE_SIZE]
+=== i3c_csr[6].QUEUE_SIZE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `TX_DATA_BUFFER_SIZE` | R | 0x6 a| Transmit Data Buffer Size.
+| 23:16 | `RX_DATA_BUFFER_SIZE` | R | 0x6 a| Receive Data Buffer Size.
+| 15:8 | `IBI_STATUS_SIZE` | R | 0x14 a| IBI Queue Size.
+| 7:0 | `CR_QUEUE_SIZE` | R | 0x10 a| Command/Response Queue Size.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-ALT_QUEUE_SIZE]
+=== i3c_csr[6].ALT_QUEUE_SIZE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:29 | `Reserved` | - | - a| Reserved
+| 28 | `EXT_IBI_QUEUE_EN` | R | 0x1 a| Extended IBI Queue Size.
+| 27:25 | `Reserved` | - | - a| Reserved
+| 24 | `ALT_RESP_QUEUE_EN` | R | 0x1 a| Alternate Response Queue.
+| 23:8 | `Reserved` | - | - a| Reserved
+| 7:0 | `ALT_RESP_QUEUE_SIZE` | R | 0x10 a| Alternate Response Queue Size.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_STATUS]
+=== i3c_csr[6].PIO_INTR_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:10 | `Reserved` | - | - a| Reserved
+| 9 | `TRANSFER_ERR_STAT` | RW1C | 0x0 a| Transfer Error Status.
+| 8:6 | `Reserved` | - | - a| Reserved
+| 5 | `TRANSFER_ABORT_STAT` | RW1C | 0x0 a| Transfer Abort Status.
+| 4 | `RESP_READY_STAT` | R | 0x0 a| Response Ready Status.
+| 3 | `CMD_QUEUE_READY_STAT` | R | 0x0 a| Command Queue Ready Status.
+| 2 | `IBI_STATUS_THLD_STAT` | R | 0x0 a| IBI Status Threshold Status.
+| 1 | `RX_THLD_STAT` | R | 0x0 a| Rx Data Buffer Threshold Status.
+| 0 | `TX_THLD_STAT` | R | 0x0 a| Tx Data Buffer Threshold Status.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_STATUS_ENABLE]
+=== i3c_csr[6].PIO_INTR_STATUS_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:10 | `Reserved` | - | - a| Reserved
+| 9 | `TRANSFER_ERR_STAT_EN` | RW | 0x0 a| Transfer Error Status Enable.
+| 8:6 | `Reserved` | - | - a| Reserved
+| 5 | `TRANSFER_ABORT_STAT_EN` | RW | 0x0 a| Transfer Abort Status Enable.
+| 4 | `RESP_READY_STAT_EN` | RW | 0x0 a| Response Ready Status Enable.
+| 3 | `CMD_QUEUE_READY_STAT_EN` | RW | 0x0 a| Command Queue Ready Status Enable.
+| 2 | `IBI_STATUS_THLD_STAT_EN` | RW | 0x0 a| IBI Status Threshold Status Enable.
+| 1 | `RX_THLD_STAT_EN` | RW | 0x0 a| Rx Data Buffer Threshold Status Enable.
+| 0 | `TX_THLD_STAT_EN` | RW | 0x0 a| Tx Data Buffer Threshold Status Enable.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_SIGNAL_ENABLE]
+=== i3c_csr[6].PIO_INTR_SIGNAL_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:10 | `Reserved` | - | - a| Reserved
+| 9 | `TRANSFER_ERR_SIGNAL_EN` | RW | 0x0 a| Transfer Error Signal Enable.
+| 8:6 | `Reserved` | - | - a| Reserved
+| 5 | `TRANSFER_ABORT_SIGNAL_EN` | RW | 0x0 a| Transfer Abort Signal Enable.
+| 4 | `RESP_READY_SIGNAL_EN` | RW | 0x0 a| Response Ready Signal Enable.
+| 3 | `CMD_QUEUE_READY_SIGNAL_EN` | RW | 0x0 a| Command Queue Ready Signal Enable.
+| 2 | `IBI_STATUS_THLD_SIGNAL_EN` | RW | 0x0 a| IBI Status Threshold Signal Enable.
+| 1 | `RX_THLD_SIGNAL_EN` | RW | 0x0 a| Rx Data Buffer Threshold Signal Enable.
+| 0 | `TX_THLD_SIGNAL_EN` | RW | 0x0 a| Tx Data Buffer Threshold Signal Enable.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_INTR_FORCE]
+=== i3c_csr[6].PIO_INTR_FORCE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:10 | `Reserved` | - | - a| Reserved
+| 9 | `TRANSFER_ERR_FORCE` | W | 0x0 a| Force Transfer Error.
+| 8:6 | `Reserved` | - | - a| Reserved
+| 5 | `TRANSFER_ABORT_FORCE` | W | 0x0 a| Force Transfer Abort.
+| 4 | `RESP_READY_FORCE` | W | 0x0 a| Force Response Ready.
+| 3 | `CMD_QUEUE_READY_FORCE` | W | 0x0 a| Force Command Queue Ready.
+| 2 | `IBI_THLD_FORCE` | W | 0x0 a| Force IBI Status Threshold.
+| 1 | `RX_THLD_FORCE` | W | 0x0 a| Force Rx Data Buffer Threshold.
+| 0 | `TX_THLD_FORCE` | W | 0x0 a| Force Tx Data Buffer Threshold.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PIO_CONTROL]
+=== i3c_csr[6].PIO_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:3 | `Reserved` | - | - a| Reserved
+| 2 | `ABORT` | RW | 0x0 a| PIO Abort Request.
+| 1 | `RS` | RW | 0x0 a| PIO Run/Stop Request.
+| 0 | `ENABLE` | RW | 0x1 a| PIO Queues Enable Request.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-ID_EXTCAP_HEADER]
+=== i3c_csr[6].ID_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x4 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0x1 a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMP_MANUFACTURER]
+=== i3c_csr[6].COMP_MANUFACTURER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `MIPI_VENDOR_ID` | R | 0x0 a| MIPI-assigned Manufacturer ID for the Host Controller.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMP_VERSION]
+=== i3c_csr[6].COMP_VERSION
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `I3C_VER_ID` | R | 0x0 a| Vendor-assigned component version for the Host Controller.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-COMP_TYPE]
+=== i3c_csr[6].COMP_TYPE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `I3C_PRODUCT_ID` | R | 0x0 a| Vendor-assigned component type for the Host Controller.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CTRL_CFG_EXTCAP_HEADER]
+=== i3c_csr[6].CTRL_CFG_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x2 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0x2 a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-CONTROLLER_CONFIG]
+=== i3c_csr[6].CONTROLLER_CONFIG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:6 | `Reserved` | - | - a| Reserved
+| 5:4 | `OPERATION_MODE` | R | 0x1 a| Controller Operation Mode.
+0x1 : Controller Role functionality only.
+0x2 : Target Role functionality only.
+0x3 : Both Controller Role and Target Role functionality.
+| 3:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DBR_EXTCAP_HEADER]
+=== i3c_csr[6].DBR_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x2 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0xB a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DBR_ENGAGE]
+=== i3c_csr[6].DBR_ENGAGE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:23 | `Reserved` | - | - a| Reserved
+| 22:16 | `DBR_IBI_ADDRESS` | W | 0x0 a| IBI Address.
+| 15:10 | `Reserved` | - | - a| Reserved
+| 9:8 | `DBR_ASX_TIMING` | W | 0x0 a| Activity State Timing.
+| 7 | `Reserved` | - | - a| Reserved
+| 6:4 | `DBR_MODE` | W | 0x0 a| Engagement Mode.
+| 3:0 | `DBR_VERIF_KEY` | W | 0x0 a| Verification Key.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DEBUG_EXTCAP_HEADER]
+=== i3c_csr[6].DEBUG_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x6 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0xC a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-QUEUE_STATUS_LEVEL]
+=== i3c_csr[6].QUEUE_STATUS_LEVEL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:29 | `Reserved` | - | - a| Reserved
+| 28:24 | `IBI_STATUS_CNT` | R | 0x0 a| IBI Buffer Status Count.
+| 23:16 | `IBI_BUFFER_LVL` | R | 0x0 a| IBI Buffer Level.
+| 15:8 | `RESPONSE_BUFFER_LVL` | R | 0x0 a| Response Buffer Level.
+| 7:0 | `CMD_QUEUE_FREE_LVL` | R | 0x10 a| Command Queue Free Buffer Level.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-DATA_BUFFER_STATUS_LEVEL]
+=== i3c_csr[6].DATA_BUFFER_STATUS_LEVEL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15:8 | `RX_BUF_LVL` | R | 0x0 a| Rx Data Buffer Status Count.
+| 7:0 | `TX_BUF_FREE_LVL` | R | 0x80 a| Tx Data Buffer Status Count.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-PRESENT_STATE_DEBUG]
+=== i3c_csr[6].PRESENT_STATE_DEBUG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `Reserved` | - | - a| Reserved
+| 27:24 | `CMD_TID` | R | 0x0 a| Command Transaction ID.
+| 23:22 | `Reserved` | - | - a| Reserved
+| 21:16 | `BCL_TFR_ST_STATUS` | R | 0x0 a| Bus Controller Logic State.
+| 15:14 | `Reserved` | - | - a| Reserved
+| 13:8 | `BCL_TFR_STATUS` | R | 0x0 a| Bus Controller Logic Transfer Type Status.
+| 7:2 | `Reserved` | - | - a| Reserved
+| 1 | `SDA_LINE_SIGNAL_LEVEL` | R | 0x1 a| SDA Line Signal Level.
+| 0 | `SCL_LINE_SIGNAL_LEVEL` | R | 0x1 a| SCL Line Signal Level.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-MX_ERROR_COUNTERS]
+=== i3c_csr[6].MX_ERROR_COUNTERS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:8 | `Reserved` | - | - a| Reserved
+| 7:0 | `CE2_ERROR_COUNT` | R | 0x0 a| CE2 Error Counter; resets to zero when read.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-SCHED_CMDS_DEBUG]
+=== i3c_csr[6].SCHED_CMDS_DEBUG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:22 | `Reserved` | - | - a| Reserved
+| 21 | `ERR_OCCURRED` | R | 0x0 a| Error Occurred.
+| 20:16 | `TICK_INTERVAL` | R | 0x0 a| Tick Interval Number.
+| 15:8 | `ENTITY_ID` | R | 0x0 a| Entity ID.
+| 7 | `ERR_TYPE` | R | 0x0 a| Error Type.
+| 6:4 | `INST_ID` | R | 0x0 a| Instance ID.
+| 3:0 | `SCHED_HANDLER` | R | 0x0 a| Scheduled Command Handler Type.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_EXTCAP_HEADER]
+=== i3c_csr[6].STBY_CR_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0xE a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0x12 a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CONTROL]
+=== i3c_csr[6].STBY_CR_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:30 | `STBY_CR_ENABLE_INIT` | RW | 0x0 a| Host Controller Secondary Controller Enable.
+0 - DISABLED: Secondary Controller operation is disabled.
+1 - ACM_INIT: Enabled, but Host Controller initializes in Active Controller mode.
+2 - SCM_RUNNING: Enabled, initializes in Standby Controller mode.
+3 - SCM_HOT_JOIN: Enabled, Host Controller conditionally becomes a Hot-Joining Device before operating in Standby Controller mode.
+| 29:21 | `Reserved` | - | - a| Reserved
+| 20 | `RSTACT_DEFBYTE_02` | RW | 0x0 a| RSTACT Support DefByte 0x02
+| 19:16 | `Reserved` | - | - a| Reserved
+| 15 | `DAA_ENTDAA_ENABLE` | RW | 0x0 a| Dynamic Address Method Enable.
+| 14 | `DAA_SETDASA_ENABLE` | RW | 0x0 a| Dynamic Address Method Enable.
+| 13 | `DAA_SETAASA_ENABLE` | RW | 0x0 a| Dynamic Address Method Enable.
+| 12 | `TARGET_XACT_ENABLE` | RW | 0x1 a| Target Transaction Interface Servicing Enable.
+| 11 | `Reserved` | - | - a| Reserved
+| 10:8 | `BCAST_CCC_IBI_RING` | RW | 0x0 a| Ring Bundle IBI Selector for Broadcast CCC Capture.
+| 7:6 | `Reserved` | - | - a| Reserved
+| 5 | `CR_REQUEST_SEND` | W | 0x0 a| Send Controller Role Request.
+| 4 | `HANDOFF_DEEP_SLEEP` | RW | 0x0 a| Handoff Deep Sleep.
+| 3 | `PRIME_ACCEPT_GETACCCR` | RW | 0x1 a| Prime to Accept Controller Role.
+| 2 | `ACR_FSM_OP_SELECT` | RW | 0x1 a| Active Controller Select.
+| 1 | `HANDOFF_DELAY_NACK` | RW1C | 0x0 a| Handoff Delay NACK.
+| 0 | `PENDING_RX_NACK` | RW1C | 0x0 a| Pending RX NACK.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_DEVICE_ADDR]
+=== i3c_csr[6].STBY_CR_DEVICE_ADDR
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `DYNAMIC_ADDR_VALID` | R | 0x0 a| Dynamic Address is Valid.
+| 30:23 | `Reserved` | - | - a| Reserved
+| 22:16 | `DYNAMIC_ADDR` | R | 0x0 a| Device Dynamic Address.
+| 15 | `STATIC_ADDR_VALID` | RW | 0x0 a| Static Address is Valid.
+| 14:7 | `Reserved` | - | - a| Reserved
+| 6:0 | `STATIC_ADDR` | RW | 0x0 a| Device Static Address.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CAPABILITIES]
+=== i3c_csr[6].STBY_CR_CAPABILITIES
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `Reserved` | - | - a| Reserved
+| 15 | `DAA_ENTDAA_SUPPORT` | R | 0x1 a| Dynamic Address Assignment with ENTDAA is supported.
+| 14 | `DAA_SETDASA_SUPPORT` | R | 0x1 a| Dynamic Address Assignment with SETDASA is supported.
+| 13 | `DAA_SETAASA_SUPPORT` | R | 0x1 a| Dynamic Address Assignment with SETAASA is supported.
+| 12 | `TARGET_XACT_SUPPORT` | R | 0x1 a| I3C Target Transaction Interface is supported.
+| 11:6 | `Reserved` | - | - a| Reserved
+| 5 | `SIMPLE_CRR_SUPPORT` | R | 0x1 a| Simple Controller Role Request is supported.
+| 4:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_STATUS]
+=== i3c_csr[6].STBY_CR_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:9 | `Reserved` | - | - a| Reserved
+| 8 | `HJ_REQ_STATUS` | R | 0x0 a| Hot-Join Request Status.
+| 7:5 | `SIMPLE_CRR_STATUS` | R | 0x0 a| Simple Controller Role Request Status.
+| 4:3 | `Reserved` | - | - a| Reserved
+| 2 | `AC_CURRENT_OWN` | R | 0x0 a| Active Controller.
+| 1:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_DEVICE_CHAR]
+=== i3c_csr[6].STBY_CR_DEVICE_CHAR
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:29 | `BCR_FIXED` | R | 0x3 a| Bus Characteristics Register Fixed.
+| 28:24 | `BCR_VAR` | RW | 0x0 a| Bus Characteristics Register Variable.
+| 23:16 | `DCR` | RW | 0x0 a| Device Characteristics Register.
+| 15:1 | `PID_HI` | RW | 0x0 a| Device Provisioned ID High.
+| 0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_DEVICE_PID_LO]
+=== i3c_csr[6].STBY_CR_DEVICE_PID_LO
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `PID_LO` | RW | 0x0 a| Device Provisioned ID Low.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_INTR_STATUS]
+=== i3c_csr[6].STBY_CR_INTR_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:20 | `Reserved` | - | - a| Reserved
+| 19 | `CCC_FATAL_RSTDAA_ERR_STAT` | RW1C | 0x0 a| CCC Fatal RSTDAA Error Status.
+| 18 | `CCC_UNHANDLED_NACK_STAT` | RW1C | 0x0 a| CCC Unhandled NACK Status.
+| 17 | `CCC_PARAM_MODIFIED_STAT` | RW1C | 0x0 a| CCC Parameter Modified Status.
+| 16 | `STBY_CR_OP_RSTACT_STAT` | RW1C | 0x0 a| Secondary Controller Operation Reset Action.
+| 15 | `Reserved` | - | - a| Reserved
+| 14 | `STBY_CR_ACCEPT_ERR_STAT` | RW1C | 0x0 a| Secondary Controller Transition Error Status.
+| 13 | `STBY_CR_ACCEPT_OK_STAT` | RW1C | 0x0 a| Secondary Controller Transition OK Status.
+| 12 | `STBY_CR_ACCEPT_NACKED_STAT` | RW1C | 0x0 a| Secondary Controller Transition NACKed.
+| 11 | `STBY_CR_DYN_ADDR_STAT` | RW1C | 0x0 a| Secondary Controller Dynamic Address Status.
+| 10 | `CRR_RESPONSE_STAT` | RW1C | 0x0 a| Controller Role Request Response Status.
+| 9:4 | `Reserved` | - | - a| Reserved
+| 3 | `ACR_HANDOFF_ERR_M3_STAT` | RW1C | 0x0 a| Controller Role Handoff Error Type CE3 Recovery.
+| 2 | `ACR_HANDOFF_ERR_FAIL_STAT` | RW1C | 0x0 a| Controller Role Handoff Error Due To Failure.
+| 1 | `ACR_HANDOFF_OK_PRIMED_STAT` | RW1C | 0x0 a| Controller Role Handoff OK and Primed to Accept.
+| 0 | `ACR_HANDOFF_OK_REMAIN_STAT` | RW1C | 0x0 a| Controller Role Handoff OK and Will Remain Secondary Controller.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_INTR_SIGNAL_ENABLE]
+=== i3c_csr[6].STBY_CR_INTR_SIGNAL_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:20 | `Reserved` | - | - a| Reserved
+| 19 | `CCC_FATAL_RSTDAA_ERR_SIGNAL_EN` | RW | 0x1 a| CCC Fatal RSTDAA Error Signal Enable.
+| 18 | `CCC_UNHANDLED_NACK_SIGNAL_EN` | RW | 0x1 a| CCC Unhandled NACK Signal Enable.
+| 17 | `CCC_PARAM_MODIFIED_SIGNAL_EN` | RW | 0x0 a| CCC Parameter Modified Signal Enable.
+| 16 | `STBY_CR_OP_RSTACT_SIGNAL_EN` | RW | 0x0 a| Secondary Controller Operation Reset Action Signal Enable.
+| 15 | `Reserved` | - | - a| Reserved
+| 14 | `STBY_CR_ACCEPT_ERR_SIGNAL_EN` | RW | 0x0 a| Secondary Controller Transition Error Signal Enable.
+| 13 | `STBY_CR_ACCEPT_OK_SIGNAL_EN` | RW | 0x0 a| Secondary Controller Transition OK Signal Enable.
+| 12 | `STBY_CR_ACCEPT_NACKED_SIGNAL_EN` | RW | 0x0 a| Secondary Controller Transition NACKed Signal Enable.
+| 11 | `STBY_CR_DYN_ADDR_SIGNAL_EN` | RW | 0x0 a| Secondary Controller Dynamic Address Signal Enable.
+| 10 | `CRR_RESPONSE_SIGNAL_EN` | RW | 0x0 a| Controller Role Request Response Signal Enable.
+| 9:4 | `Reserved` | - | - a| Reserved
+| 3 | `ACR_HANDOFF_ERR_M3_SIGNAL_EN` | RW | 0x0 a| Controller Role Handoff Error Type CE3 Recovery Signal Enable.
+| 2 | `ACR_HANDOFF_ERR_FAIL_SIGNAL_EN` | RW | 0x0 a| Controller Role Handoff Error Due To Failure Signal Enable.
+| 1 | `ACR_HANDOFF_OK_PRIMED_SIGNAL_EN` | RW | 0x0 a| Controller Role Handoff OK and Primed to Accept Signal Enable.
+| 0 | `ACR_HANDOFF_OK_REMAIN_SIGNAL_EN` | RW | 0x0 a| Controller Role Handoff OK and Will Remain Secondary Signal Enable.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_INTR_FORCE]
+=== i3c_csr[6].STBY_CR_INTR_FORCE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:20 | `Reserved` | - | - a| Reserved
+| 19 | `CCC_FATAL_RSTDAA_ERR_FORCE` | W | 0x0 a| Force CCC Fatal RSTDAA Error.
+| 18 | `CCC_UNHANDLED_NACK_FORCE` | W | 0x0 a| Force CCC Unhandled NACK.
+| 17 | `CCC_PARAM_MODIFIED_FORCE` | W | 0x0 a| Force CCC Parameter Modified.
+| 16 | `STBY_CR_OP_RSTACT_FORCE` | W | 0x0 a| Force Secondary Controller Operation Reset Action.
+| 15 | `Reserved` | - | - a| Reserved
+| 14 | `STBY_CR_ACCEPT_ERR_FORCE` | W | 0x0 a| Force Secondary Controller Transition Error.
+| 13 | `STBY_CR_ACCEPT_OK_FORCE` | W | 0x0 a| Force Secondary Controller Transition OK.
+| 12 | `STBY_CR_ACCEPT_NACKED_FORCE` | W | 0x0 a| Force Secondary Controller Transition NACKed.
+| 11 | `STBY_CR_DYN_ADDR_FORCE` | W | 0x0 a| Force Secondary Controller Dynamic Address Status.
+| 10 | `CRR_RESPONSE_FORCE` | W | 0x0 a| Force Controller Role Request Response.
+| 9:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CCC_CONFIG_GETCAPS]
+=== i3c_csr[6].STBY_CR_CCC_CONFIG_GETCAPS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:12 | `Reserved` | - | - a| Reserved
+| 11:8 | `F2_CRCAP2_DEV_INTERACT` | RW | 0x0 a| GETCAPS CCC CRCAPS Byte 2.
+| 7:3 | `Reserved` | - | - a| Reserved
+| 2:0 | `F2_CRCAP1_BUS_CONFIG` | RW | 0x0 a| GETCAPS CCC CRCAPS Byte 1.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-STBY_CR_CCC_CONFIG_RSTACT_PARAMS]
+=== i3c_csr[6].STBY_CR_CCC_CONFIG_RSTACT_PARAMS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `RESET_DYNAMIC_ADDR` | RW | 0x1 a| Reset Dynamic Address After Target Reset.
+| 30:24 | `Reserved` | - | - a| Reserved
+| 23:16 | `RESET_TIME_TARGET` | RW | 0x0 a| Time to Reset Target.
+| 15:8 | `RESET_TIME_PERIPHERAL` | RW | 0x0 a| Time to Reset Peripheral.
+| 7:0 | `RST_ACTION` | R | 0x0 a| Defining Byte of the RSTACT CCC.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TTI_EXTCAP_HEADER]
+=== i3c_csr[6].TTI_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x59 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0xC8 a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_STATUS]
+=== i3c_csr[6].TARG_INTR_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `TE_STAT` | R | 0x0 a| Target Error Status.
+| 30:20 | `Reserved` | - | - a| Reserved
+| 19 | `TX3_DESC_READY_STAT` | R | 0x0 a| Target 3 Tx Descriptor Queue Ready Status.
+Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.
+| 18 | `TX2_DESC_READY_STAT` | R | 0x0 a| Target 2 Tx Descriptor Queue Ready Status.
+Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.
+| 17 | `TX1_DESC_READY_STAT` | R | 0x0 a| Target 1 Tx Descriptor Queue Ready Status.
+Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.
+| 16 | `TX0_DESC_READY_STAT` | R | 0x0 a| Target 0 Tx Descriptor Queue Ready Status.
+Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11 | `TX3_THLD_STAT` | R | 0x0 a| Target 3 Tx Data Buffer Threshold Status.
+Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
+| 10 | `TX2_THLD_STAT` | R | 0x0 a| Target 2 Tx Data Buffer Threshold Status.
+Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
+| 9 | `TX1_THLD_STAT` | R | 0x0 a| Target 1 Tx Data Buffer Threshold Status.
+Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
+| 8 | `TX0_THLD_STAT` | R | 0x0 a| Target 0 Tx Data Buffer Threshold Status.
+Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
+| 7 | `Reserved` | - | - a| Reserved
+| 6 | `ASYNC_EVT_OVF_STAT` | R | 0x0 a| Asynchronous Event Queue Overflow Status.
+| 5 | `RX_BUFFER_OVF_STAT` | R | 0x0 a| Rx Data Buffer Overflow Status.
+| 4 | `TRANSFER_ERR_STAT` | R | 0x0 a| Transfer Error Status.
+| 3 | `TRANSFER_ABORT_STAT` | R | 0x0 a| Transfer Abort Status.
+| 2 | `ASYNC_EVT_READY_STAT` | R | 0x0 a| Asynchronous Event Queue Ready Status.
+| 1 | `IBI_STATUS_THLD_STAT` | R | 0x0 a| IBI Status Threshold Status.
+| 0 | `RX_DESC_READY_STAT` | R | 0x0 a| Rx Descriptor Queue Ready Status.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_STATUS_ENABLE]
+=== i3c_csr[6].TARG_INTR_STATUS_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `TE_STAT_EN` | RW | 0x0 a| Target Error Status Enable.
+| 30:20 | `Reserved` | - | - a| Reserved
+| 19 | `TX3_DESC_READY_STAT_EN` | RW | 0x0 a| Target 3 Tx Descriptor Queue Ready Status Enable.
+| 18 | `TX2_DESC_READY_STAT_EN` | RW | 0x0 a| Target 2 Tx Descriptor Queue Ready Status Enable.
+| 17 | `TX1_DESC_READY_STAT_EN` | RW | 0x0 a| Target 1 Tx Descriptor Queue Ready Status Enable.
+| 16 | `TX0_DESC_READY_STAT_EN` | RW | 0x0 a| Target 0 Tx Descriptor Queue Ready Status Enable.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11 | `TX3_THLD_STAT_EN` | RW | 0x0 a| Target 3 Tx Data Buffer Threshold Status Enable.
+| 10 | `TX2_THLD_STAT_EN` | RW | 0x0 a| Target 2 Tx Data Buffer Threshold Status Enable.
+| 9 | `TX1_THLD_STAT_EN` | RW | 0x0 a| Target 1 Tx Data Buffer Threshold Status Enable.
+| 8 | `TX0_THLD_STAT_EN` | RW | 0x0 a| Target 0 Tx Data Buffer Threshold Status Enable.
+| 7 | `Reserved` | - | - a| Reserved
+| 6 | `ASYNC_EVT_OVF_STAT_EN` | RW | 0x0 a| Asynchronous Event Queue Overflow Status Enable.
+| 5 | `RX_BUFFER_OVF_STAT_EN` | RW | 0x0 a| Rx Data Buffer Overflow Status Enable.
+| 4 | `TRANSFER_ERR_STAT_EN` | RW | 0x0 a| Transfer Error Status Enable.
+| 3 | `TRANSFER_ABORT_STAT_EN` | RW | 0x0 a| Transfer Abort Status Enable.
+| 2 | `ASYNC_EVT_READY_STAT_EN` | RW | 0x0 a| Asynchronous Event Queue Ready Status Enable.
+| 1 | `IBI_STATUS_THLD_STAT_EN` | RW | 0x0 a| IBI Status Threshold Status Enable.
+| 0 | `RX_DESC_READY_STAT_EN` | RW | 0x0 a| Rx Descriptor Queue Ready Status Enable.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_SIGNAL_ENABLE]
+=== i3c_csr[6].TARG_INTR_SIGNAL_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `TE_SIGNAL_EN` | RW | 0x0 a| Target Error Signal Enable.
+| 30:20 | `Reserved` | - | - a| Reserved
+| 19 | `TX3_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 3 Tx Descriptor Queue Ready Signal Enable.
+| 18 | `TX2_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 2 Tx Descriptor Queue Ready Signal Enable.
+| 17 | `TX1_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 1 Tx Descriptor Queue Ready Signal Enable.
+| 16 | `TX0_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 0 Tx Descriptor Queue Ready Signal Enable.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11 | `TX3_THLD_SIGNAL_EN` | RW | 0x0 a| Target 3 Tx Data Buffer Threshold Signal Enable.
+| 10 | `TX2_THLD_SIGNAL_EN` | RW | 0x0 a| Target 2 Tx Data Buffer Threshold Signal Enable.
+| 9 | `TX1_THLD_SIGNAL_EN` | RW | 0x0 a| Target 1 Tx Data Buffer Threshold Signal Enable.
+| 8 | `TX0_THLD_SIGNAL_EN` | RW | 0x0 a| Target 0 Tx Data Buffer Threshold Signal Enable.
+| 7 | `Reserved` | - | - a| Reserved
+| 6 | `ASYNC_EVT_OVF_SIGNAL_EN` | RW | 0x0 a| Asynchronous Event Queue Overflow Signal Enable.
+| 5 | `RX_BUFFER_OVF_SIGNAL_EN` | RW | 0x0 a| Rx Data Buffer Overflow Signal Enable.
+| 4 | `TRANSFER_ERR_SIGNAL_EN` | RW | 0x0 a| Transfer Error Signal Enable.
+| 3 | `TRANSFER_ABORT_SIGNAL_EN` | RW | 0x0 a| Transfer Abort Signal Enable.
+| 2 | `ASYNC_EVT_READY_SIGNAL_EN` | RW | 0x0 a| Asynchronous Event Queue Ready Signal Enable.
+| 1 | `IBI_STATUS_THLD_SIGNAL_EN` | RW | 0x0 a| IBI Status Threshold Signal Enable.
+| 0 | `RX_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Rx Descriptor Queue Ready Signal Enable.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INTR_FORCE]
+=== i3c_csr[6].TARG_INTR_FORCE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `TE_FORCE` | W | 0x0 a| Force Target Error.
+| 30:20 | `Reserved` | - | - a| Reserved
+| 19 | `TX3_DESC_READY_FORCE` | W | 0x0 a| Force Target 3 Tx Descriptor Queue Ready.
+| 18 | `TX2_DESC_READY_FORCE` | W | 0x0 a| Force Target 2 Tx Descriptor Queue Ready.
+| 17 | `TX1_DESC_READY_FORCE` | W | 0x0 a| Force Target 1 Tx Descriptor Queue Ready.
+| 16 | `TX0_DESC_READY_FORCE` | W | 0x0 a| Force Target 0 Tx Descriptor Queue Ready.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11 | `TX3_THLD_FORCE` | W | 0x0 a| Force Target 3 Tx Data Buffer Threshold.
+| 10 | `TX2_THLD_FORCE` | W | 0x0 a| Force Target 2 Tx Data Buffer Threshold.
+| 9 | `TX1_THLD_FORCE` | W | 0x0 a| Force Target 1 Tx Data Buffer Threshold.
+| 8 | `TX0_THLD_FORCE` | W | 0x0 a| Force Target 0 Tx Data Buffer Threshold.
+| 7 | `Reserved` | - | - a| Reserved
+| 6 | `ASYNC_EVT_OVF_FORCE` | W | 0x0 a| Force Asynchronous Event Queue Overflow.
+| 5 | `RX_BUFFER_OVF_FORCE` | W | 0x0 a| Force Rx Data Buffer Overflow.
+| 4 | `TRANSFER_ERR_FORCE` | W | 0x0 a| Force Transfer Error.
+| 3 | `TRANSFER_ABORT_FORCE` | W | 0x0 a| Force Transfer Abort.
+| 2 | `ASYNC_EVT_READY_FORCE` | W | 0x0 a| Force Asynchronous Event Queue Ready.
+| 1 | `IBI_THLD_FORCE` | W | 0x0 a| Force IBI Status Threshold.
+| 0 | `RX_DESC_READY_FORCE` | W | 0x0 a| Force Rx Descriptor Queue Ready.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_PIO_CONTROL]
+=== i3c_csr[6].TARG_PIO_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `Reserved` | - | - a| Reserved
+| 27:24 | `ABORT` | RW | 0x0 a| Allows software to abort transmission for each Virtual Target in turn.
+Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
+Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.
+| 23:20 | `Reserved` | - | - a| Reserved
+| 19:16 | `SUSPENDED` | RW1C | 0x0 a| Indicates, for each Virtual Target in turn, whether transmission has been suspended.
+If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
+Software use of the Abort mechanism described above also causes this bit to become set.
+It remains asserted until the software writes a 1 to clear this bit.
+| 15:2 | `Reserved` | - | - a| Reserved
+| 1 | `IBI_ABORT` | RW | 0x0 a| Allows software to abort transmission of In-Band Interrupts.
+Writing 1 to this bit will abort any in-progress IBI transmission.
+IBI transmission will enter the Suspended stateand will not resume until the Suspended state is cleared.
+| 0 | `IBI_SUSPENDED` | RW1C | 0x0 a| Indicates whether transmission of In-Band Interrupts has been suspended.
+If an error occurs during transmission, this bit will be set automatically by hardware.
+Software use of the IBI Abort mechanism described above also causes this bit to become set.
+It remains asserted until the software writes a 1 to clear this bit.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ASYNC_EVT_CONTROL]
+=== i3c_csr[6].TARG_ASYNC_EVT_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `QUEUE_RESET` | RW1C | 0x0 a| Write 1 to reset the Asynchronous Event Queue.
+| 30:8 | `Reserved` | - | - a| Reserved
+| 7 | `BUS_EVENTS` | RW | 0x0 a| Report I3C Bus Events.
+| 6 | `IBI_SUSPEND` | RW | 0x0 a| Report Suspension of In-Band Interrupt transmission.
+| 5 | `TX_SUSPEND` | RW | 0x0 a| Report Suspension of Target transmissions.
+| 4 | `IBI_NOTIFY` | RW | 0x0 a| Notify results of In-Band Interrupt transmissions.
+| 3 | `TX_NOTIFY` | RW | 0x0 a| Notify results of Target transmissions.
+| 2 | `DIR_GET_CCC` | RW | 0x0 a| Capture `Direct GET` CCC traffic.
+| 1 | `DIR_SET_CCC` | RW | 0x0 a| Capture `Direct SET` CCC traffic.
+| 0 | `BCST_CCC` | RW | 0x0 a| Capture `Broadcast CCC` traffic.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ERROR]
+=== i3c_csr[6].TARG_ERROR
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `DBR` | RW1C | 0x0 a| Count of Dead Bus Recovery attempts.
+Write 4'hf to clear the error count.
+| 27:24 | `TE6` | RW1C | 0x0 a| Count of type 6 Target Errors.
+Write 4'hf to clear the error count.
+| 23:20 | `TE5` | RW1C | 0x0 a| Count of type 5 Target Errors.
+Write 4'hf to clear the error count.
+| 19:16 | `TE4` | RW1C | 0x0 a| Count of type 4 Target Errors.
+Write 4'hf to clear the error count.
+| 15:12 | `TE3` | RW1C | 0x0 a| Count of type 3 Target Errors.
+Write 4'hf to clear the error count.
+| 11:8 | `TE2` | RW1C | 0x0 a| Count of type 2 Target Errors.
+Write 4'hf to clear the error count.
+| 7:4 | `TE1` | RW1C | 0x0 a| Count of type 1 Target Errors.
+Write 4'hf to clear the error count.
+| 3:0 | `TE0` | RW1C | 0x0 a| Count of type 0 Target Errors.
+Write 4'hf to clear the error count.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_QUEUE_THLD_CTRL]
+=== i3c_csr[6].TARG_QUEUE_THLD_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `IBI_STATUS_THLD` | RW | 0x1 a| IBI Status Threshold.
+Interrupt is issued when the IBI Status Descriptor Queue has space available for at least N entries.
+0: Do not raise any interrupts.
+| 23:16 | `Reserved` | - | - a| Reserved
+| 15:8 | `RX_DESC_THLD` | RW | 0x1 a| Rx Descriptor Queue Threshold.
+Interrupt is issued when the Rx Descriptor Queue contains at least N descriptors.
+0: Do not raise any interrupts.
+| 7:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_QUEUE_STATUS_LEVEL]
+=== i3c_csr[6].TARG_QUEUE_STATUS_LEVEL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `Reserved` | - | - a| Reserved
+| 27:16 | `ASYNC_EVT_LVL` | R | 0x0 a| The number of Asynchronous Event descriptors in the queue.
+| 15:8 | `Reserved` | - | - a| Reserved
+| 7:0 | `RX_DESC_LVL` | R | 0x0 a| The number of descriptors present in the Rx Descriptor queue.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_BUF_THLD_CTRL]
+=== i3c_csr[6].TARG_BUF_THLD_CTRL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `Reserved` | - | - a| Reserved
+| 30:28 | `RX_START_THLD` | RW | 0x1 a| Receive Start Threshold in DWORDs.
+Wait until there are at least 2^(N+1) DWORD available before accepting a Private Write transfer.
+If the Active Controller attempts to perform a write transfer when this condition is not met, it will be NACKed.
+| 27:12 | `Reserved` | - | - a| Reserved
+| 11:0 | `RX_SEGMENT_SIZE` | RW | 0x1 a| Maximum length of received data segment, minus 1.
+Received data is divided into DWORDs of no more than this length.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_BUF_STATUS_LEVEL]
+=== i3c_csr[6].TARG_BUF_STATUS_LEVEL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `Reserved` | - | - a| Reserved
+| 27:16 | `IBI_FREE_LVL` | R | 0x40 a| The available space (in DWORDs) in the Target IBI queue.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11:0 | `RX_BUF_LVL` | R | - a| The number of DWORDs of data present in the Rx Buffer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_RW_LEN-]
+=== i3c_csr[6].TARG_RW_LEN[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:16 | `MWL_0` | RW | 0xFFFF a| Maximum Write transfer Length, in bytes.
+| 15:0 | `MRL_0` | RW | 0xFFFF a| Maximum Read transfer Length, in bytes.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_IBI_LEN-]
+=== i3c_csr[6].TARG_IBI_LEN
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `IBI_LEN_3` | RW | 0xFF a| Maximum length of IBI data payload, in bytes.
+| 23:16 | `IBI_LEN_2` | RW | 0xFF a| Maximum length of IBI data payload, in bytes.
+| 15:8 | `IBI_LEN_1` | RW | 0xFF a| Maximum length of IBI data payload, in bytes.
+| 7:0 | `IBI_LEN_0` | RW | 0xFF a| Maximum length of IBI data payload, in bytes.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_EVENT_ENABLE-]
+=== i3c_csr[6].TARG_EVENT_ENABLE[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:3 | `Reserved` | - | - a| Reserved
+| 2 | `ENHJ_0` | R | 0x1 a| If 1 then Hot-Join requests are enabled for this Target.
+| 1 | `ENCR_0` | R | 0x1 a| If 1 then Controller Role Requests are enabled for this Target.
+| 0 | `ENINT_0` | R | 0x1 a| If 1 then In-Band Interrupts are enabled for this Target.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_STATE_DEBUG]
+=== i3c_csr[6].TARG_STATE_DEBUG
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `TRX_STATE` | R | 0x0 a| Transceiver state.
+| 23:16 | `FSM_STATE` | R | 0x0 a| Core FSM state.
+| 15:12 | `BUS_MODE` | R | 0x0 a| Current bus mode.
+| 11:10 | `Reserved` | - | - a| Reserved
+| 9 | `BUS_IDLE` | R | 0x0 a| Reports whether the Bus Idle condition is met at this instant.
+| 8 | `BUS_AVAIL` | R | 0x0 a| Reports whether the Bus Available condition is met at this instant.
+| 7:2 | `Reserved` | - | - a| Reserved
+| 1 | `SDA_LINE_SIGNAL_LEVEL` | R | 0x1 a| SDA Line Signal Level.
+| 0 | `SCL_LINE_SIGNAL_LEVEL` | R | 0x1 a| SCL Line Signal Level.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ENABLE-]
+=== i3c_csr[6].TARG_ENABLE
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:4 | `Reserved` | - | - a| Reserved
+| 3 | `ENABLE_3` | RW | 0x0 a| Enable virtual target.
+A disabled target will not participate in address assignment or respond to bus traffic.
+| 2 | `ENABLE_2` | RW | 0x0 a| Enable virtual target.
+A disabled target will not participate in address assignment or respond to bus traffic.
+| 1 | `ENABLE_1` | RW | 0x0 a| Enable virtual target.
+A disabled target will not participate in address assignment or respond to bus traffic.
+| 0 | `ENABLE_0` | RW | 0x0 a| Enable virtual target.
+A disabled target will not participate in address assignment or respond to bus traffic.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_GROUP-]
+=== i3c_csr[6].TARG_GROUP[8]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:12 | `Reserved` | - | - a| Reserved
+| 11:8 | `TARGETS_0` | RW | 0x0 a| The set of virtual targets subscribed to this group address.
+If zero, this entry in the list of group addresses is unused.
+| 7 | `Reserved` | - | - a| Reserved
+| 6:0 | `GROUP_ADDR_0` | RW | 0x0 a| Group address, iff the entry is used.
+If software sets this address to zero and TARGETS to non-zero, all I3C traffic will be captured as if addressed to the selected Target(s).
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TX_THLD_CTRL-]
+=== i3c_csr[6].TARG_TX_THLD_CTRL[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `TX_START_THLD_0` | RW | 0x1 a| Transmit (Transfer) Start Threshold in DWORDs.
+Wait until there are at least 2^(N+1) DWORDs of data available before responding to a Read Transfer request.
+| 27:24 | `Reserved` | - | - a| Reserved
+| 23:16 | `TX_DESC_EMPTY_THLD_0` | RW | 0x1 a| Tx Descriptor Queue Threshold.
+Interrupt is issued when the Tx Descriptor Queue contains at least N empty entries.
+0: Do not raise an interrupt.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11:0 | `TX_BUF_FREE_THLD_0` | RW | 0x1 a| Transmit Buffer Threshold.
+Interrupt triggers when there are at least N DWORDs of free space in the Tx Data Buffer.
+0: Do not raise an interrupt.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_TX_QUEUE_STATUS_LEVEL-]
+=== i3c_csr[6].TARG_TX_QUEUE_STATUS_LEVEL[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:16 | `TX_DESC_FREE_LVL_0` | R | 0x8 a| The number of free Tx Descriptor Queue entries.
+| 15:12 | `Reserved` | - | - a| Reserved
+| 11:0 | `TX_BUF_FREE_LVL_0` | R | 0x40 a| The number of free DWORDs in the Tx Buffer.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_ADDR-]
+=== i3c_csr[6].TARG_ADDR[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `DYNAMIC_ADDR_VALID_0` | RW | 0x0 a| Dynamic Address is Valid.
+| 30:23 | `Reserved` | - | - a| Reserved
+| 22:16 | `DYNAMIC_ADDR_0` | RW | 0x0 a| Device Dynamic Address.
+| 15 | `STATIC_ADDR_VALID_0` | RW | 0x0 a| Static Address is Valid.
+| 14:7 | `Reserved` | - | - a| Reserved
+| 6:0 | `STATIC_ADDR_0` | RW | 0x0 a| Device Static Address.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_CHAR-]
+=== i3c_csr[6].TARG_CHAR[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `BCR_0` | RW | 0x3E a| Bus Characteristics Register.
+| 23:16 | `DCR_0` | RW | 0x0 a| Device Characteristics Register.
+| 15:0 | `PID_HI_0` | RW | 0x0 a| High part of Provisioned ID.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_PID_LO-]
+=== i3c_csr[6].TARG_PID_LO[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:0 | `PID_LO_0` | RW | 0x0 a| Low part of Provisioned ID.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_CAPS-]
+=== i3c_csr[6].TARG_CAPS[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:13 | `Reserved` | - | - a| Reserved
+| 12:11 | `VTCAP2_BUS_CTX_0` | RW | 0x0 a| Bus Context and Conditions.
+| 10 | `VTCAP2_ADDR_REMAP_0` | RW | 0x0 a| Address Remapping.
+| 9:8 | `VTCAP2_IRQ_0` | RW | 0x0 a| Interrupt Requests.
+| 7:6 | `Reserved` | - | - a| Reserved
+| 5 | `VTCAP1_SHARED_DET_0` | RW | 0x0 a| Shared Peripheral Detect.
+| 4 | `VTCAP1_SIDE_FX_0` | RW | 0x0 a| Side Effects.
+| 3 | `Reserved` | - | - a| Reserved
+| 2:0 | `VTCAP1_TYPE_0` | RW | 0x0 a| Virtual Target Type.
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_INFO-]
+=== i3c_csr[6].TARG_INFO[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:14 | `Reserved` | - | - a| Reserved
+| 13 | `ENDXFER_CAND_CRC_EARLY_0` | R | 0x1 a| Candidate setting for 'CRC Word Indicator.'
+| 12 | `ENDXFER_CAND_WR_EARLY_TERM_0` | R | 0x0 a| Candidate setting for 'Enable WRITE Early Termination Request.'
+| 11 | `ENDXFER_CAND_WR_NACK_0` | R | 0x0 a| Candidate setting for 'Enable ACK/NACK Capability for WRITE Command.'
+| 10:6 | `Reserved` | - | - a| Reserved
+| 5 | `ENDXFER_CRC_EARLY_0` | R | 0x1 a| CRC Word Indicator.
+| 4 | `ENDXFER_WR_EARLY_TERM_0` | R | 0x0 a| Enable WRITE Early Termination Request.
+| 3 | `ENDXFER_WR_NACK_0` | R | 0x0 a| Enable ACK/NACK Capability for WRITE Command.
+| 2 | `Reserved` | - | - a| Reserved
+| 1:0 | `AS_0` | R | 0x0 a| Activity State (ENTASn).
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARG_MAX_RDWR-]
+=== i3c_csr[6].TARG_MAX_RDWR[4]
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:28 | `RDTURN_SCALE_0` | RW | 0x0 a| Maximum Read Turnaround Time Scale.
+
+This value scales the Turnaround Time Value, giving the Maximum Read Turnaround Time in microseconds.
+max time = RDTURN_VAL << (RDTURN_SCALE + 1)
+| 27:16 | `RDTURN_VAL_0` | RW | 0x1 a| Maximum Read Turnaround Time Value.
+| 15:8 | `MAXWR_0` | RW | 0x0 a| Maximum Write Settings.
+| 7 | `Reserved` | - | - a| Reserved
+| 6:0 | `MAXRD_0` | RW | 0x0 a| Maximum Read Settings
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TARGEXT_EXTCAP_HEADER]
+=== i3c_csr[6].TARGEXT_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x1 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0xC0 a| Extended Capability ID
+|===
+
+[#reg-{regmap-instance}-ot_i3c_wrap-i3c_csr-TERM_EXTCAP_HEADER]
+=== i3c_csr[6].TERM_EXTCAP_HEADER
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `Reserved` | - | - a| Reserved
+| 23:8 | `CAP_LENGTH` | R | 0x1 a| Capability Structure Length in DWORDs.
+| 7:0 | `CAP_ID` | R | 0x0 a| Extended Capability ID
+|===

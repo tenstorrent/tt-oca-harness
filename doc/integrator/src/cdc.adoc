@@ -245,7 +245,8 @@ reviewed constraints and waivers rather than reconstructing them.
   pins for DFT and strap ports), `<block>.static_signals.tcl` (quasi-static
   signals, CDC only), the shared type-level setup in
   `flows/cdc/cdc_rdc_setup.tcl` (synchronizer and verified-IP modules, gray
-  annotations) and the block's instance-level `<block>.cdc_rdc_setup.tcl`.
+  annotations), the block's instance-level `<block>.cdc_rdc_setup.tcl` and, for
+  SMC and SMU, `<block>.pad_boundary.tcl` (the pad boundary, block top only).
 * `hw/sys/<block>/cdc/<block>.vccdc*.waiver.tcl` and
   `hw/sys/<block>/rdc/<block>.vcrdc*.waiver.tcl` hold the reviewed waivers, one
   file for Tenstorrent-owned RTL and, where needed, an `.opensource_ip` file
@@ -258,13 +259,19 @@ stages, `u_sync_1`/`u_sync_2` two-stage synchronisers, `q_o` flops, `en_latch`
 clock gates); `flows/cdc/README.md` lists them. Run the sign-off against the
 generic primitive set or re-anchor the collateral to the swapped names.
 
-Two variables select how the files are read:
+Three variables select how the files are read:
 
 * `::cdc_app` is `cdc` (default) or `rdc`; the entry skips CDC-only files for
   `rdc`.
 * `::cdc_scenario` is `synth` (default) or `functional`. The functional scenario
   is the sign-off run: the case-analysis files pin the DFT and strap ports, so
   `cdc_pinned_port_delay` skips the I/O delays on those ports.
+* `::MODPREFIX` is `""` (default) or the module-name prefix of RTL whose modules
+  are all renamed `<prefix>_<name>`. Set it to `<prefix>_` before sourcing the
+  CDC/RDC entries, the waiver files or the synthesis `constraints.sdc`; every
+  module name they give the tool, from synchronizer and verified-IP declarations
+  to waiver `Module` filters, then carries the prefix. Instance paths are not
+  renamed and need no change.
 
 `hw/sys/smu/cdc/smu.cdc_rdc.tcl` shows how a parent replays a child:
 `cdc_begin_block <prefix> {clock aliases} {reset aliases}`, source the child's
@@ -274,6 +281,24 @@ constraints re-anchor through `cdc_inst`, and generated clocks registered with
 `cdc_group_extra` land in the parent's single `cdc_apply_async_groups`. Waiver
 filter fields carry a `${PREFIX}` token for the same reason. `flows/cdc/README.md`
 summarises the layout.
+
+The pad boundary is also block-top only, because it models the SMC and SEP pad
+ports as the edge of the chip. Under your top these are skipped:
+
+* the `core2pad_o` output ignore paths and the AVS sdata synchroniser on
+  `pad2core_i[51]`, in `hw/sys/smc/cdc/smc.pad_boundary.tcl`;
+* the AVS and SPI GPIO clocks on `core2pad_o[49]`, `core2pad_o[9]` and
+  `pad2core_i[9]`, in `smc_clocks.sdc`;
+* `ENTROPY_ROSC_CLK` on `entropy_rosc_sample_clk_i`, in `sep_clocks.sdc`.
+
+Constrain the equivalent at your own pads: ignore the GPIO register to pad
+output crossings on your pad-side outputs, qualify the AVS serial data where it
+enters your design, stamp the exported clocks on your pads, and define whatever
+clock you drive onto the SEP entropy sample input.
+`hw/sys/smu/cdc/smu.pad_boundary.tcl` shows the complete set for a top whose
+ports are those pads. Do not apply these to the SMC or SEP instance pins: with a
+bidirectional pad, `core2pad_o` returns to `pad2core_i`, and an ignore ending at
+the SMC pin would also hide the crossings into the SMC receive synchronisers.
 
 == What is covered
 

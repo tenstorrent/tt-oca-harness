@@ -5,9 +5,9 @@
 Sources: hw/ip/telemetry_receiver/doc/architecture.adoc (Reset and Flush, Interrupts),
 hw/ip/telemetry_receiver/regs/telemetry_receiver.rdl, doc/programmer/src/smc-programming.adoc.
 
-ATB framing from telemetry_receiver/doc/architecture.adoc (Assembly and Decode): eight beats
-LSB first, bit 63 last packet, probe ID [60:56]; the 9-bit block layout from bit 0 is a bench
-choice.
+ATB framing from telemetry_receiver/doc/index.adoc (Telemetry packet fields) and
+architecture.adoc (Assembly and Decode): eight beats LSB first, bit 63 last packet, probe ID
+[60:56] of the first packet, block i at bits [9i+8:9i] with its valid bit at 9i+8.
 """
 
 from __future__ import annotations
@@ -81,8 +81,8 @@ CTRL_THRESHOLD = THRESHOLD << THRESHOLD_BP
 CTRL_FLUSH = CTRL_THRESHOLD | RX_FLUSH_BM
 CTRL_POP = CTRL_THRESHOLD | BUFFER_POP_BM
 
-# ATB framing: beats, last-packet bit and probe ID from architecture.adoc; block layout is a
-# bench choice.
+# ATB framing: beats, last-packet bit and probe ID from architecture.adoc; block i at bits
+# [9i+8:9i] and the probe ID inside block 6's data byte from index.adoc "Telemetry packet fields".
 _ATB_BEAT_BITS = 8
 _ATB_PACKET_BITS = 64
 _BEATS_PER_PACKET = _ATB_PACKET_BITS // _ATB_BEAT_BITS

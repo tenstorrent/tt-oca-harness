@@ -18,7 +18,7 @@
 # source by 2^(n+1). The flop Q is not a clock cell, so each tap is declared
 # here. Both sampler sources are stamped: the lane mux selects one of them.
 set entropy_shared_ro_pins [get_pins -quiet \
-    "u_sep_crypto/u_sep_trng/u_entropy_source_s3c_scan/u_generator_complex/u_sampler_clocks/u_shared_ro/u_fbf/y_o"]
+    "u_sep_crypto/u_sep_trng/u_entropy_rosc_array/shared_clk_o"]
 
 if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     puts "INFO: entropy_source is absent; ripple-divider generated clocks skipped"
@@ -27,7 +27,9 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     create_clock -add -name ENTROPY_SHARED_RO \
         -period $clock_periods(ENTROPY_SHARED_RO_PERIOD) $entropy_shared_ro_pin
 
-    set entropy_ref_cells [get_cells -hierarchical -quiet -filter "ref_name =~ prim_flop*"]
+    if {![info exists ::MODPREFIX]} {set ::MODPREFIX ""}
+    set entropy_ref_cells [get_cells -hierarchical -quiet \
+        -filter "ref_name =~ ${::MODPREFIX}prim_flop*"]
     set entropy_div_flops {}
     if {[sizeof_collection $entropy_ref_cells] > 0} {
         set entropy_div_flops [get_object_name $entropy_ref_cells]

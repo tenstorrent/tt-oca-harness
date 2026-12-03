@@ -32,11 +32,13 @@ driven lane never changing on a sample edge or between a sample edge and the
 next shift edge, the data lane output enables, and no X/Z (``CHK-SPI-WIRE``,
 both cells' modes with graded frames).
 
-Data (OpenTitan SPI_HOST "Input and Output Byte Ordering", ``ByteOrder = 1``):
-the first byte on the wire is TXDATA[7:0] and the first byte received lands in
-RXDATA[7:0]; most significant bits first; in x2 and x4 the least significant
-bit of each pair or nibble is on ``sd[0]``; in x1 the host sends on ``sd[0]``
-and receives on ``sd[1]``. Tx data is seeded; the first two bytes of each Tx
+Data (OpenTitan SPI_HOST "Input and Output Byte Ordering"): SEP sets
+ByteOrder = 1 (``spi_controller.rdl:124-127``), so the first wire byte of each
+TXDATA and RXDATA word is bits 7:0. Every data word is graded in that order
+(``SepSpiByteOrder`` of ``env/sep_spi_lane_responder.py``), and one
+CHK-SPI-BYTEORDER line per leaf grades the word counts and STATUS.BYTEORDER = 1. Most significant
+bits first; in x2 and x4 the least significant bit of each pair or nibble is
+on ``sd[0]``; in x1 the host sends on ``sd[0]`` and receives on ``sd[1]``. Tx data is seeded; the first two bytes of each Tx
 segment hold lane 0 at 1, 0, 1, 0 on successive clocks, so the data-edge check
 has its changes by construction.
 
@@ -52,7 +54,7 @@ Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
   ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:222-224``
   (CONTROL.OUTPUT_EN): "Enable the SPI host output buffers for the sck, csb,
   and sd lines." Control: before the bring-up CONTROL write sets OUTPUT_EN,
-  both enables read 0 (``doc/integrator/src/smu-sep.adoc:291-292``: the host
+  both enables read 0 (``doc/integrator/src/smu-sep.adoc:358-359``: the host
   "drives no pad until software sets its ``CONTROL.OUTPUT_EN``"), else
   CTRL-MISSING.
 * CHK-SPI-PERIOD: every sck period of the graded pair is 2*(CLKDIV+1) clocks.
@@ -65,20 +67,21 @@ Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
   "Indicates the number of half sck cycles, CSNTRAIL+1, to leave between last
   edge of sck and the rising edge of cs_n", CSNIDLE "the minimum number of sck
   half-cycles to hold cs_n high between commands"
-  (``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/gen/adoc/spi_controller.adoc:165-175``,
+  (``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/gen/adoc/spi_controller.adoc:167-177``,
   CONFIGOPTS). The OpenTitan theory of operation states the three as minimum
   bounds: "These settings are all minimum bounds, and delays in the FSM
   implementation may create more margin in each of these timing constraints."
   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/theory_of_operation.md:287``). So the minimum is
-  graded, and ``OBS-SPI-CSN-EXACT`` logs the lead and trail excess over each
+  graded, and ``INFO-SPI-CSN-EXACT`` logs the lead and trail excess over each
   minimum. The chip-select and clock output enables in the frames and the gap
   are CHK-SPI-CTRL-OE. Control: the idle minimum is above g0 of the control
   pair.
 * CHK-SPI-FULLCYC: at x1, x2 and x4 (drawn order, drawn CPOL and CLKDIV 1 to
   15), first at CPHA 0 and then at CPHA 1, an Rx segment from a late responder
   (each beat one core clock after its sample edge) reads the seeded bytes with
-  FULLCYC = 1: the host samples a full cycle after its shift edge. Source
-  ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:373-380``
+  FULLCYC = 1: the host samples a full cycle after its shift edge (RXDATA
+  words read in the ByteOrder = 1 order). Source
+  ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:375-382``
   (CONFIGOPTS.FULLCYC): "Rather than sampling the SD bus a half cycle after
   shifting out data, the data is sampled a full cycle after shifting data out.
   ... If CPHA = 1, data is shifted and sampled with the trailing edge, also
@@ -93,7 +96,7 @@ Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
   host uses. Control: the same frame with FULLCYC = 0 reads every beat one
   beat late (``late_sample_edge_bytes``: beat k reads beat k-1, beat 0 reads
   the lane level 0 before the first late change), else CTRL-MISSING; the
-  FULLCYC = 0 sample point is the sample edge (``spi_host.hjson:374-375``,
+  FULLCYC = 0 sample point is the sample edge (``spi_host.hjson:376-377``,
   "sampling the SD bus a half cycle after shifting out data"). The wire
   monitor is stopped for this leg (it samples at the sample edge); RXDATA is
   the graded side.
@@ -145,11 +148,11 @@ from env.sep_fcov_gate import close_graded_window, fcov_present, open_graded_win
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spi_lane_responder import (
+    SepSpiByteOrder,
     SepSpiLaneResponder,
     late_sample_edge_bytes,
     pack_tx_words,
     spi_lane_fcov,
-    unpack_rx_words,
 )
 from env.sep_spi_pad_sampler import CsWindow, SepSpiPadSampler
 from env.sep_spi_scoreboard import SepSpiScoreboard
@@ -286,6 +289,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         "CHK-SPI-RX-WORDS",
         "CHK-SPI-FULLCYC",
         "CHK-SPI-CTRL-OE",
+        "CHK-SPI-BYTEORDER",
     )
 
     def _plan(self, seed: int) -> list[Cell]:
@@ -399,6 +403,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
                     command_word(len(rx) - 1 + RX_EXTRA_BYTES, speed=speed, direction=DIR_RX),
                 )
                 queued = st
+                self.status_byteorder = st.byteorder
                 break
             if st.ready and not st.active:
                 break
@@ -426,7 +431,9 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
                 f"{tag}: the Rx layout was not armed before the Rx window"
             )
         self._rx_words(words, len(rx), tag=tag)
-        delivered = unpack_rx_words(words, len(rx))
+        delivered = self.order.bytes_of(
+            words, len(rx), expect=rx, where=f"mode={self.cell.mode} width=x{width} {tag}_rx"
+        )
         self._expect(fmark, (width, "tx", tx), leg=f"{tag}_tx")
         self._expect(fmark + 1, (width, "rx", rx), delivered=delivered, leg=f"{tag}_rx")
         return mark, wins
@@ -476,7 +483,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         half = c.a + 1
         w = c.width
         self.cell = c
-        self.sb = SepSpiScoreboard(self.wire, None, self.logger, seed=seed)
+        self.sb = SepSpiScoreboard(self.wire, None, self.logger, seed=seed, order=self.order)
         self.tally = {"tx": [0, 0], "rx": [0, 0]}
         self.marks: set[int] = set()
         first = self.sb.frame_mark()
@@ -491,7 +498,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         ctrl = None
         for _ in range(MAX_DOUBLINGS + 1):
             ctrl = await self._pair(
-                c.cfg(clkdiv=c.a, csnidle=0), c.cpol, tx_bytes, w, tag="CTL-SPI-QUEUE"
+                c.cfg(clkdiv=c.a, csnidle=0), c.cpol, tx_bytes, w, tag="INFO-SPI-QUEUE"
             )
             if ctrl is not None:
                 break
@@ -505,7 +512,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         cmark, cwins = ctrl
         g0 = cwins[1].start - cwins[0].end
         self.logger.info(
-            "CTL-SPI-CSN LOG seed=%d mode=%s width=x%d clkdiv=%d tx_bytes=%d control_gap=%d "
+            "CTRL-SPI-CSN LOG seed=%d mode=%s width=x%d clkdiv=%d tx_bytes=%d control_gap=%d "
             "windows=%s",
             seed,
             c.mode,
@@ -646,7 +653,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
             # CSNLEAD, CSNTRAIL and CSNIDLE are minimum bounds that FSM delays
             # may exceed (spi_host theory_of_operation.md:287); the excess is logged.
             self.logger.info(
-                "OBS-SPI-CSN-EXACT seed=%d mode=%s clkdiv=%d half=%d lead_excess=%d,%d "
+                "INFO-SPI-CSN-EXACT seed=%d mode=%s clkdiv=%d half=%d lead_excess=%d,%d "
                 "trail_excess=%d,%d idle_gap=%d csnidle_plus_one=%d width=x%d",
                 seed,
                 c.mode,
@@ -757,9 +764,13 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
 
     # ---- FULLCYC sampling point -------------------------------------------
     async def _fullcyc_rx(
-        self, cpol: int, cpha: int, clkdiv: int, fullcyc: int, data: bytes, w: int
+        self, cpol: int, cpha: int, clkdiv: int, fullcyc: int, data: bytes, w: int, expect: bytes
     ):
-        """One Rx segment of ``data`` from the late responder; return the RXDATA bytes."""
+        """One Rx segment of ``data`` from the late responder; return the RXDATA bytes.
+
+        The RXDATA words are read in the ByteOrder = 1 order against
+        ``expect``, the bytes the host should sample at this FULLCYC.
+        """
         ops, pads = self.ops, self.pads
         cfg = configopts_word(clkdiv=clkdiv, fullcyc=fullcyc, cpha=cpha, cpol=cpol)
         await ops.write_configopts(cfg)
@@ -774,7 +785,12 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
                 f"CHK-SPI-FULLCYC FAIL seed={self.seed} width=x{w} cpha={cpha} fullcyc={fullcyc} "
                 f"rx_bytes={len(data)} words={len(words)}"
             )
-        return unpack_rx_words(words, len(data))
+        return self.order.bytes_of(
+            words,
+            len(data),
+            expect=expect,
+            where=f"fullcyc width=x{w} cpha={cpha} fullcyc={fullcyc}",
+        )
 
     async def _fullcyc_cell(self, w: int, cpha: int) -> None:
         """One CHK-SPI-FULLCYC frame pair at width ``w`` and ``cpha``, late responder."""
@@ -795,7 +811,8 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         for fullcyc in (1, 0) if graded_first else (0, 1):
             if fullcyc:
                 open_graded_window(TEST, self.logger)
-            got[fullcyc] = await self._fullcyc_rx(cpol, cpha, clkdiv, fullcyc, data, w)
+            want = data if fullcyc else late
+            got[fullcyc] = await self._fullcyc_rx(cpol, cpha, clkdiv, fullcyc, data, w, want)
             close_graded_window(self.logger)
         self.rsp.set_late(False)
         line = (
@@ -846,6 +863,8 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         self.seed = self.random_seed()
         cells = self._plan(self.seed)
         self.ran: set[str] = set()
+        self.order = SepSpiByteOrder()
+        self.status_byteorder: int | None = None
         close_graded_window()
 
         try:
@@ -879,10 +898,10 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
             err0 = field_compare(await self._err_status(), 0, ERR_STATUS_MASK)
             if not err0.ok:
                 raise AssertionError(
-                    f"CTL-SPI-BRINGUP FAIL seed={self.seed} error_status {err0.fields()}"
+                    f"CTRL-SPI-BRINGUP FAIL seed={self.seed} error_status {err0.fields()}"
                 )
             self.logger.info(
-                "CTL-SPI-BRINGUP LOG seed=%d control=0x%08x error_status=0x%02x fcov=%d",
+                "CTRL-SPI-BRINGUP LOG seed=%d control=0x%08x error_status=0x%02x fcov=%d",
                 self.seed,
                 ctrl,
                 err0.got & err0.mask,
@@ -895,6 +914,8 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
             await self.wire.finish(
                 self.logger, seed=self.seed, modes=[(c.cpol, c.cpha) for c in cells]
             )
+            self.order.log_info(self.logger, self.seed, status_byteorder=self.status_byteorder)
+            self.ran.add("CHK-SPI-BYTEORDER")
         finally:
             close_graded_window()
             if getattr(self, "rsp", None) is not None:

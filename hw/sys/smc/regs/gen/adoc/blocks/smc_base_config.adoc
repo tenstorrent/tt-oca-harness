@@ -16,11 +16,11 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 | 0x10 | <<reg-{regmap-instance}-smc_base_config-REGION_SIZE,REGION_SIZE>> | RW a| -
 | 0x18 | <<reg-{regmap-instance}-smc_base_config-CLOCK_GATE_CONTROL,CLOCK_GATE_CONTROL>> | RW a| -
 | 0x20 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_SYS_AXI_CTRL,HANG_DET_SYS_AXI_CTRL>> | RW a| AXI hang detector control and interrupt status.
-| 0x28 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD,HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD>> | RW a| Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires.
+| 0x28 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD,HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD>> | RW a| Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires. The timeout rises on the next cycle and holds until the stall ends.
 | 0x30 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_SEP_AXI_CTRL,HANG_DET_SEP_AXI_CTRL>> | RW a| AXI hang detector control and interrupt status.
-| 0x38 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_SEP_AXI_TIMEOUT_THRESHOLD,HANG_DET_SEP_AXI_TIMEOUT_THRESHOLD>> | RW a| Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires.
+| 0x38 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_SEP_AXI_TIMEOUT_THRESHOLD,HANG_DET_SEP_AXI_TIMEOUT_THRESHOLD>> | RW a| Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires. The timeout rises on the next cycle and holds until the stall ends.
 | 0x40 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_DATA_ACCEL_CTRL,HANG_DET_DATA_ACCEL_CTRL>> | RW a| AXI hang detector control and interrupt status.
-| 0x48 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD,HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD>> | RW a| Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires.
+| 0x48 | <<reg-{regmap-instance}-smc_base_config-HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD,HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD>> | RW a| Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires. The timeout rises on the next cycle and holds until the stall ends.
 |===
 
 [#reg-{regmap-instance}-smc_base_config-GLOBAL_BASE]
@@ -50,7 +50,7 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 |===
 | Bits | Field | Access | Reset | Description
 | 63:32 | `Reserved` | - | - a| Reserved
-| 31:0 | `size` | RW | 0x1000000 a| Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. Inbound accesses to a unit whose window extends past this size answer DECERR. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.
+| 31:0 | `size` | RW | 0x1000000 a| Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.
 |===
 
 [#reg-{regmap-instance}-smc_base_config-CLOCK_GATE_CONTROL]
@@ -62,11 +62,11 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 | 63:30 | `Reserved` | - | - a| Reserved
 | 29:24 | `cg_hysteresis` | RW | 0x1F a| Clockgate cg_hysteresis
 | 23:14 | `Reserved` | - | - a| Reserved
-| 13 | `telemetry_cg_en` | RW | 0x0 a| Clock gate enable for telemetry. While set, the telemetry receiver clocks are stopped and every access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E.
-| 12 | `uart_cg_en` | RW | 0x0 a| Clock gate enable for UART. While set, the UART peripheral clock is stopped and every access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E.
-| 11 | `i2c_cg_en` | RW | 0x0 a| Clock gate enable for I2C. While set, the I2C peripheral clock is stopped and every access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E.
-| 10 | `avs_cg_en` | RW | 0x0 a| Clock gate enable for AVSBus. While set, the AVSBus controller clocks are stopped and every access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E.
-| 9 | `i3c_cg_en` | RW | 0x0 a| Clock gate enable for I3C. While set, the I3C peripheral clock is stopped and every access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E.
+| 13 | `telemetry_cg_en` | RW | 0x0 a| Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.
+| 12 | `uart_cg_en` | RW | 0x0 a| Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.
+| 11 | `i2c_cg_en` | RW | 0x0 a| Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.
+| 10 | `avs_cg_en` | RW | 0x0 a| Clock gate enable for AVSBus. While set, every new access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E, and the AVSBus controller clocks stop once every access already handed to the peripheral has completed.
+| 9 | `i3c_cg_en` | RW | 0x0 a| Clock gate enable for I3C. While set, every new access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I3C peripheral clock stops once every access already handed to the peripheral has completed.
 | 8 | `zeroer_cg_en` | RW | 0x0 a| Clock gate enable for axi zeroer
 | 7 | `output_fabric_cg_en` | RW | 0x0 a| Clock gate enable for the output fabric remap demux and mux
 | 6 | `addr_remap_cg_en` | RW | 0x0 a| Clock gate enable for address remapper register logic
@@ -101,7 +101,7 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 |===
 | Bits | Field | Access | Reset | Description
 | 31:20 | `Reserved` | - | - a| Reserved
-| 19:0 | `value` | RW | 0x1000 a| Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). 0 disables timeout detection: a stalled bus never asserts irq_o, though irq_test still asserts it. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.
+| 19:0 | `value` | RW | 0x1000 a| Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). A timeout fires only if the threshold loaded when the stall count last restarted is non-zero, so 0 disables timeout detection: a stalled bus never times out, though irq_test still asserts irq_o. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.
 |===
 
 [#reg-{regmap-instance}-smc_base_config-HANG_DET_SEP_AXI_CTRL]
@@ -127,7 +127,7 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 |===
 | Bits | Field | Access | Reset | Description
 | 31:20 | `Reserved` | - | - a| Reserved
-| 19:0 | `value` | RW | 0x1000 a| Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). 0 disables timeout detection: a stalled bus never asserts irq_o, though irq_test still asserts it. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.
+| 19:0 | `value` | RW | 0x1000 a| Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). A timeout fires only if the threshold loaded when the stall count last restarted is non-zero, so 0 disables timeout detection: a stalled bus never times out, though irq_test still asserts irq_o. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.
 |===
 
 [#reg-{regmap-instance}-smc_base_config-HANG_DET_DATA_ACCEL_CTRL]
@@ -153,5 +153,5 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 |===
 | Bits | Field | Access | Reset | Description
 | 31:20 | `Reserved` | - | - a| Reserved
-| 19:0 | `value` | RW | 0x1000 a| Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). 0 disables timeout detection: a stalled bus never asserts irq_o, though irq_test still asserts it. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.
+| 19:0 | `value` | RW | 0x1000 a| Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). A timeout fires only if the threshold loaded when the stall count last restarted is non-zero, so 0 disables timeout detection: a stalled bus never times out, though irq_test still asserts irq_o. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.
 |===

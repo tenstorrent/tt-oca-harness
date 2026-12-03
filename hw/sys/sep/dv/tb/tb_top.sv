@@ -57,6 +57,10 @@
 
 `timescale 1ps/1fs
 
+// KMCSR field positions: the KM tap and inject port widths of
+// sep_tb_signal_list.svh read them, so the header precedes the module.
+`include "km_csr_reg.svh"
+
 // Shape selection for sep_tb_signal_list.svh: the same list expands as the
 // ANSI port list (cocotb) or as internal TB signals (`UVM`). The macros live
 // only from here to the `undef block after the module header.
@@ -162,6 +166,8 @@ module sep_uvm_top
             bh_smc_size = '0;
         end
     end
+    assign smc_base_probe_o = u_dut.smc_global_base_addr_i;
+    assign smc_size_probe_o = u_dut.smc_region_size_i;
     // SEP-OTP JTAG AXI-Lite: assembled from the flat j_axi_* master inputs (below).
     sep_efuse_pkg::efuse_axil_req_t   j_axil_req_drive;
     sep_efuse_pkg::efuse_axil_resp_t  j_axil_resp_w;
@@ -518,7 +524,7 @@ module sep_uvm_top
     localparam bit [255:0] SecDisTbDigest =
         256'h66687aad_f862bd77_6c8fc18b_8e9f8e20_08971485_6ee233b3_902a591d_0d5f2925;
     // Read-only copy of the bound digest: a localparam has no simulator handle on
-    // every tool, a net does. CHK-BIND reads it.
+    // every tool, a net does. CTRL-BIND reads it.
     wire [255:0] sec_dis_digest_probe_o;
     assign sec_dis_digest_probe_o = SecDisTbDigest;
     // SMC fuse-sense completion. No SMC RTL is instantiated in this top, so the TB
@@ -568,6 +574,7 @@ module sep_uvm_top
     assign lcc_sigint_err_probe_o = sep_ras_w.lc_sigint_err;
     assign km_unrecoverable_err_o = sep_ras_w.km_uncorrectable;
     assign km_recoverable_err_o   = sep_ras_w.km_correctable;
+    assign sep_ras_probe_o        = sep_ras_w;
 
     sep_wrapper #(
         .EXT_TRNG_NUM_AXIS     (3),
@@ -590,7 +597,7 @@ module sep_uvm_top
         .jtag_tdi_i                   (jtag_core_tdi),
         .jtag_trst_ni                 (jtag_core_trst_n),
         .jtag_tdo_o                   (jtag_tdo_o),
-        .jtag_tdoEn_o                 (),
+        .jtag_tdoEn_o                 (jtag_tdoEn_o),
         .jtag_sep_reset_ctrl_i        (jtag_sep_reset_ctrl_drive),
 
 `ifdef SEP_JTAG_AXIL_LIVE
@@ -620,18 +627,18 @@ module sep_uvm_top
         .dmi_uncore_addr              (),
         .dmi_uncore_wdata             (),
         .dmi_uncore_rdata             ('0),
-        .dmi_active                   (),
+        .dmi_active                   (dmi_active_probe_o),
 
         .sep_cpu_trace                (cpu_trace_w),
         // Direct reset-vector input.
         .rst_vec                      (rst_vec_i),
         .jtag_id                      (jtag_id_drive),
 
-        // Interrupts. timer_int and soft_int are tied to 0. The boundary PIC
-        // input is the top-port drive sep_ext_interrupts_i (0 unless a leaf
-        // drives it).
-        .timer_int                    (1'b0),
-        .soft_int                     (1'b0),
+        // Interrupts. timer_int and soft_int are the top-port drives
+        // timer_int_i and soft_int_i, and the boundary PIC input is the
+        // top-port drive sep_ext_interrupts_i (0 unless a leaf drives them).
+        .timer_int                    (timer_int_i === 1'b1),
+        .soft_int                     (soft_int_i === 1'b1),
         .sep_ext_interrupts_i         (sep_ext_interrupts_i),
 
         // SMN external AXI (outbound captured by the mailbox responder; inbound
@@ -660,7 +667,8 @@ module sep_uvm_top
 
         // Wrapper status/debug outputs. Unconnected ports have no consumer
         // in this TB; the rest are real DUT outputs brought to tb ports.
-        .lc_state_o                   (),
+        .lc_state_o                   (lc_state_probe_o),
+        .feat_ctrl_o                  (),
         .dbg_disable_o                (dbg_disable_w),
         .sep_fuse_dft_disable_o       (sep_fuse_dft_disable_o),
         .smc_fuse_dft_disable_o       (smc_fuse_dft_disable_o),
@@ -690,8 +698,8 @@ module sep_uvm_top
         .smc_global_base_addr_i       (bh_smc_base),
         .smc_region_size_i            (bh_smc_size),
 `endif
-        .sep_global_base_addr_o       (),
-        .sep_region_size_o            (),
+        .sep_global_base_addr_o       (sep_global_base_addr_probe_o),
+        .sep_region_size_o            (sep_region_size_probe_o),
 
         // External debug bus
         .ext_debug_bus_o              (ext_debug_bus_o),
@@ -765,7 +773,7 @@ module sep_uvm_top
     // {base, size} pairs, SEP-side addresses.
     localparam logic [55:0] SmcWinBase [SmcNumWindows] = '{
         56'(smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_BASE_ADDR - SmcLocalBase + SmcSepViewBase),
-        // SMC_MISC_WRAP_CHIP_CONFIG: CHIP_ID, LC_STATE
+        // SMC_MISC_WRAP_CHIP_CONFIG: CHIPLET_TYPE, LC_STATE
         56'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_BASE_ADDR - SmcLocalBase +
             SmcSepViewBase),
         // SMC_EFUSE_MAP: chiplet/package ID
@@ -1346,12 +1354,37 @@ module sep_uvm_top
         end
     end
 
+    // CPU/DMA DCCM write contention: count clocks where the LSU sees a DMA DCCM
+    // write request and a store-buffer DCCM write request together. Observes
+    // requests only and drives no DUT signal.
+`ifndef SEP_CPU_STUB
+    logic dma_cpu_dccm_overlap;
+    assign dma_cpu_dccm_overlap =
+        `SEP_CORE.u_sep_cpu.u_el2_veer_wrapper.veer.lsu.dma_dccm_wen &&
+        `SEP_CORE.u_sep_cpu.u_el2_veer_wrapper.veer.lsu.stbuf_reqvld_any;
+    always_ff @(posedge clk_i or negedge rst_n_int) begin
+        if (!rst_n_int) begin
+            dma_cpu_dccm_overlap_count_o <= '0;
+        end else if (dma_cpu_dccm_overlap && !(&dma_cpu_dccm_overlap_count_o)) begin
+            dma_cpu_dccm_overlap_count_o <= dma_cpu_dccm_overlap_count_o + 1'b1;
+        end
+    end
+`else
+    assign dma_cpu_dccm_overlap_count_o = '0;
+`endif
+
     // SPI-to-DMA transmit pacing probes (read-only XMR, no force).
     assign spi_tx_qd_probe_o =
         `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.tx_qd;
     assign spi_lsio_trigger_probe_o = `SEP_CORE.lsio_trigger[0];
     assign dma_busy_probe_o =
         `SEP_CORE.u_sep_dma_wrap.u_secure_dma.reg2hw.status.busy.q;
+    // SPI host fatal_fault alert sender output (read-only XMR, no force).
+    assign spi_alert_tx_probe_o =
+        `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.alert_tx_o[0];
+    // SEP_TEST_CTRL read strobe (read-only XMR, no force).
+    assign sep_test_ctrl_rd_probe_o =
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL;
 
     // Secure DMA master taps (read-only XMR, no force). dma_axi_req is the
     // request after u_dma_local_alias_remap; the layout is in the signal list.
@@ -1374,6 +1407,14 @@ module sep_uvm_top
         `SEP_CORE.dma_axi_resp.ar_ready,
         `SEP_CORE.dma_axi_req.ar_valid
     };
+    assign dma_axi_wdata_probe_o = `SEP_CORE.dma_axi_req.w.data;
+    assign dma_resp_buser_o = `SEP_CORE.dma_axi_resp.b.user;
+    assign dma_resp_ruser_o = `SEP_CORE.dma_axi_resp.r.user;
+    assign dma_resp_r_hs_o  = {
+        `SEP_CORE.dma_axi_resp.r.last,
+        `SEP_CORE.dma_axi_req.r_ready,
+        `SEP_CORE.dma_axi_resp.r_valid
+    };
     assign dma_status_probe_o = {
         `SEP_CORE.u_sep_dma_wrap.u_secure_dma.u_secure_dma_reg.status_chunk_done_qs,
         `SEP_CORE.u_sep_dma_wrap.u_secure_dma.u_secure_dma_reg.status_sha2_digest_valid_qs,
@@ -1382,6 +1423,44 @@ module sep_uvm_top
         `SEP_CORE.u_sep_dma_wrap.u_secure_dma.u_secure_dma_reg.status_done_qs,
         `SEP_CORE.u_sep_dma_wrap.u_secure_dma.u_secure_dma_reg.status_busy_qs
     };
+
+    // Zero-fill fault inject (dma_fill_fault_sel_i). The DMA host path's
+    // TL-UL-to-AXI-Lite adapter holds each response's error in resp_error_q; it
+    // is forced on only while the selected fill is busy, so the fill's write
+    // responses carry d_error and every other transfer of the run is untouched.
+    // A zero fill issues no reads. The condition is sampled on each falling
+    // edge, and the flop is released only after a force.
+    logic        dma_fill_fault_hit;
+    logic        dma_fill_fault_forced;
+    logic [31:0] dma_fill_dst;
+    assign dma_fill_dst = `SEP_CORE.u_sep_dma_wrap.u_secure_dma.reg2hw.dst_addr_lo.q;
+    assign dma_fill_fault_hit =
+        `SEP_CORE.u_sep_dma_wrap.u_secure_dma.reg2hw.status.busy.q &&
+        (`SEP_CORE.u_sep_dma_wrap.u_secure_dma.reg2hw.control.opcode.q == 4'h4) &&
+        (((dma_fill_fault_sel_i == 2'd1) &&
+          (dma_fill_dst >= 32'(sep_top_addrmap_pkg::SEP_TOP_SEP_ICCM_BASE_ADDR)) &&
+          (dma_fill_dst < 32'(sep_top_addrmap_pkg::SEP_TOP_SEP_ICCM_BASE_ADDR +
+                              sep_top_addrmap_pkg::SEP_TOP_SEP_ICCM_SIZE))) ||
+         ((dma_fill_fault_sel_i == 2'd2) &&
+          (dma_fill_dst == 32'(sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_BASE_ADDR))));
+
+    always @(negedge clk_i) begin
+        if (dma_fill_fault_hit === 1'b1) begin
+            force `SEP_CORE.u_sep_dma_wrap.u_tlul_to_axi_lite_dma.resp_error_q = 1'b1;
+            dma_fill_fault_forced = 1'b1;
+        end else if (dma_fill_fault_forced === 1'b1) begin
+            release `SEP_CORE.u_sep_dma_wrap.u_tlul_to_axi_lite_dma.resp_error_q;
+            dma_fill_fault_forced = 1'b0;
+        end
+    end
+
+    always_ff @(posedge clk_i or negedge rst_n_int) begin
+        if (!rst_n_int) begin
+            dma_fill_fault_count_o <= '0;
+        end else if (dma_fill_fault_hit === 1'b1 && !(&dma_fill_fault_count_o)) begin
+            dma_fill_fault_count_o <= dma_fill_fault_count_o + 1'b1;
+        end
+    end
 
     // Mailbox, IRQ and PIC observation taps (docs/SEP_TB_ARCH.adoc). Read-only
     // copies of DUT nets; no force.
@@ -1572,6 +1651,18 @@ module sep_uvm_top
     end
 
     assign entropy_pool_packer_depth_o = `SEP_CORE.u_entropy_fifo.packer_depth;
+    assign entropy_pool_axi_hs_o = {
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_req_i.r_ready,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_resp_o.r_valid,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_resp_o.ar_ready,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_req_i.ar_valid,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_req_i.b_ready,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_resp_o.b_valid,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_resp_o.w_ready,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_req_i.w_valid,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_resp_o.aw_ready,
+        `SEP_CORE.u_entropy_fifo.entropy_fifo_axi_req_i.aw_valid
+    };
     assign trng_gated_rst_n_probe_o =
         `SEP_CORE.u_sep_reset_ctrl.sep_crypto_gated_rst_no.trng;
     assign trng_reset_active_probe_o =
@@ -1662,6 +1753,8 @@ module sep_uvm_top
                                       `SEP_ISO_IC.inst.slv_resp_o.aw_ready; \
     assign iso_slv_ar_hs_probe_o[i] = `SEP_ISO_IC.inst.slv_req_i.ar_valid & \
                                       `SEP_ISO_IC.inst.slv_resp_o.ar_ready; \
+    assign iso_slv_ar_valid_probe_o[i] = `SEP_ISO_IC.inst.slv_req_i.ar_valid; \
+    assign iso_slv_aw_valid_probe_o[i] = `SEP_ISO_IC.inst.slv_req_i.aw_valid; \
     assign iso_slv_b_hs_probe_o[i]  = `SEP_ISO_IC.inst.slv_resp_o.b_valid & \
                                       `SEP_ISO_IC.inst.slv_req_i.b_ready; \
     assign iso_slv_r_hs_probe_o[i]  = `SEP_ISO_IC.inst.slv_resp_o.r_valid & \
@@ -1698,6 +1791,12 @@ module sep_uvm_top
     // Read-only XMR.
     assign wdt_wdog_count_o =
         `SEP_CORE.u_sep_wdt_wrap.u_wdt_aon_timer.u_reg.u_wdog_count.q;
+    // Wakeup interrupt request of the AON timer core and the low word of the
+    // wakeup count it compares (clk_wdt_i domain). Read-only XMR.
+    assign aon_wkup_probe_o = {
+        `SEP_CORE.u_sep_wdt_wrap.u_wdt_aon_timer.u_core.wkup_intr_o,
+        `SEP_CORE.u_sep_wdt_wrap.u_wdt_aon_timer.u_core.wkup_count[31:0]
+    };
     // sep_reset_n override select on the SEP input port. Read-only XMR.
     assign jtag_sep_reset_n_ovrd_probe_o =
         `SEP_CORE.jtag_sep_reset_ctrl_i.ovrd.sep_reset_n_ovrd;
@@ -1705,12 +1804,20 @@ module sep_uvm_top
         `SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.rst_cold_aasd_n,
         `SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.rst_warm_sync_n
     };
+    // ML-KEM shared-key interrupt input of the Key Manager, in every build.
+    // Read-only XMR.
+    assign km_abr_sk_irq_in_probe_o =
+        `SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.abr_mlkem_sharedkey_irq_i;
     // The two synchronized resets of the reference counter: bit 1 the clk_ref_i
     // side, bit 0 the clk_i side. Read-only XMRs.
     assign refcnt_rst_n_probe_o = {
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd,
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.prstb_synced_write
     };
+    // Output of the eFuse interface reset synchronizer, the source of
+    // sep_intermediate_reset_n. Read-only XMR.
+    assign efuse_rst_sync_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_reset_n_sync.q_o;
     // Output of the CPU run-request synchronizer; the CPU stub has none.
 `ifndef SEP_CPU_STUB
     assign mpc_run_sync_probe_o = `SEP_CORE.u_sep_cpu.mpc_reset_run_req_sync;
@@ -2170,10 +2277,14 @@ module sep_uvm_top
     assign pr_inflt_awvalid_o = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_req.aw_valid;
     assign pr_inflt_awready_o = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_resp.aw_ready;
     assign pr_inflt_awaddr_o  = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_req.aw.addr[55:0];
+    assign pr_inflt_awuser_o  = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_req.aw.user;
     assign pr_inflt_arvalid_o = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_req.ar_valid;
     assign pr_inflt_arready_o = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_resp.ar_ready;
     assign pr_inflt_araddr_o  = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_req.ar.addr[55:0];
+    assign pr_inflt_aruser_o  = `SEP_CORE.u_sep_system_peripherals.smn_inbound_filtered_axi_req.ar.user;
     // PR-CPU: AxPROT of the raw CPU LSU and IFU requests, before any remap.
+    // PR-CPU-LSU-ATTR: address and side-band fields of the same raw LSU AW and AR,
+    // and the raw LSU AR ID, AxLEN and AxSIZE.
 `ifndef SEP_CPU_STUB
     assign pr_cpu_lsu_awvalid_o = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw_valid;
     assign pr_cpu_lsu_awready_o = `SEP_CORE.u_sep_cpu.lsu_axi_resp_raw.aw_ready;
@@ -2184,6 +2295,21 @@ module sep_uvm_top
     assign pr_cpu_ifu_arvalid_o = `SEP_CORE.u_sep_cpu.ifu_axi_req_raw.ar_valid;
     assign pr_cpu_ifu_arready_o = `SEP_CORE.u_sep_cpu.ifu_axi_resp_raw.ar_ready;
     assign pr_cpu_ifu_arprot_o  = `SEP_CORE.u_sep_cpu.ifu_axi_req_raw.ar.prot;
+    assign pr_cpu_lsu_awaddr_o   = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw.addr;
+    assign pr_cpu_lsu_awburst_o  = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw.burst;
+    assign pr_cpu_lsu_awlock_o   = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw.lock;
+    assign pr_cpu_lsu_awcache_o  = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw.cache;
+    assign pr_cpu_lsu_awqos_o    = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw.qos;
+    assign pr_cpu_lsu_awregion_o = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.aw.region;
+    assign pr_cpu_lsu_araddr_o   = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.addr;
+    assign pr_cpu_lsu_arburst_o  = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.burst;
+    assign pr_cpu_lsu_arlock_o   = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.lock;
+    assign pr_cpu_lsu_arcache_o  = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.cache;
+    assign pr_cpu_lsu_arqos_o    = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.qos;
+    assign pr_cpu_lsu_arregion_o = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.region;
+    assign pr_cpu_lsu_arid_o     = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.id;
+    assign pr_cpu_lsu_arlen_o    = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.len;
+    assign pr_cpu_lsu_arsize_o   = `SEP_CORE.u_sep_cpu.lsu_axi_req_raw.ar.size;
 `else
     assign pr_cpu_lsu_awvalid_o = 1'b0;
     assign pr_cpu_lsu_awready_o = 1'b0;
@@ -2194,6 +2320,21 @@ module sep_uvm_top
     assign pr_cpu_ifu_arvalid_o = 1'b0;
     assign pr_cpu_ifu_arready_o = 1'b0;
     assign pr_cpu_ifu_arprot_o  = '0;
+    assign pr_cpu_lsu_awaddr_o   = '0;
+    assign pr_cpu_lsu_awburst_o  = '0;
+    assign pr_cpu_lsu_awlock_o   = 1'b0;
+    assign pr_cpu_lsu_awcache_o  = '0;
+    assign pr_cpu_lsu_awqos_o    = '0;
+    assign pr_cpu_lsu_awregion_o = '0;
+    assign pr_cpu_lsu_araddr_o   = '0;
+    assign pr_cpu_lsu_arburst_o  = '0;
+    assign pr_cpu_lsu_arlock_o   = 1'b0;
+    assign pr_cpu_lsu_arcache_o  = '0;
+    assign pr_cpu_lsu_arqos_o    = '0;
+    assign pr_cpu_lsu_arregion_o = '0;
+    assign pr_cpu_lsu_arid_o     = '0;
+    assign pr_cpu_lsu_arlen_o    = '0;
+    assign pr_cpu_lsu_arsize_o   = '0;
 `endif
     // PR-DMA-RAW: AxPROT of the raw secure DMA master request.
     assign pr_dma_raw_awvalid_o = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.aw_valid;
@@ -2277,6 +2418,11 @@ module sep_uvm_top
     assign pr_ifu_arid_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.id;
     assign pr_ifu_arlen_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.len;
     assign pr_ifu_arsize_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.size;
+    assign pr_ifu_arburst_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.burst;
+    assign pr_ifu_arlock_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.lock;
+    assign pr_ifu_arcache_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.cache;
+    assign pr_ifu_arqos_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.qos;
+    assign pr_ifu_arregion_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.ar.region;
     assign pr_ifu_rvalid_o = `SEP_CORE.u_sep_cpu.ifu_axi_resp.r_valid;
     assign pr_ifu_rready_o = `SEP_CORE.u_sep_cpu.ifu_axi_req.r_ready;
     assign pr_ifu_rresp_o = `SEP_CORE.u_sep_cpu.ifu_axi_resp.r.resp;
@@ -2289,6 +2435,11 @@ module sep_uvm_top
     assign pr_ifu_arid_o = '0;
     assign pr_ifu_arlen_o = '0;
     assign pr_ifu_arsize_o = '0;
+    assign pr_ifu_arburst_o = '0;
+    assign pr_ifu_arlock_o = 1'b0;
+    assign pr_ifu_arcache_o = '0;
+    assign pr_ifu_arqos_o = '0;
+    assign pr_ifu_arregion_o = '0;
     assign pr_ifu_rvalid_o = 1'b0;
     assign pr_ifu_rready_o = 1'b0;
     assign pr_ifu_rresp_o = '0;
@@ -2432,6 +2583,7 @@ module sep_uvm_top
     assign pr_dbg_sb_rlast_o = `SEP_CORE.dbg_axi_resp.r.last;
     // PR-DBG-IN / PR-DBG-OUT: the debug-module system-bus request at the input
     // and output of u_dbg_local_alias_remap. The CPU stub has no debug module.
+    // PR-DBG-IN-ATTR: AxBURST, AxLOCK, AxCACHE and AxQOS of the same input request.
 `ifndef SEP_CPU_STUB
     assign pr_dbg_in_awvalid_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.aw_valid;
     assign pr_dbg_in_awready_o = `SEP_CORE.u_sep_cpu.dbg_axi_resp_raw.aw_ready;
@@ -2445,6 +2597,14 @@ module sep_uvm_top
     assign pr_dbg_out_arvalid_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_o.ar_valid;
     assign pr_dbg_out_arready_o = `SEP_CORE.u_sep_cpu.dbg_axi_resp_i.ar_ready;
     assign pr_dbg_out_araddr_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_o.ar.addr;
+    assign pr_dbg_in_awburst_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.aw.burst;
+    assign pr_dbg_in_awlock_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.aw.lock;
+    assign pr_dbg_in_awcache_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.aw.cache;
+    assign pr_dbg_in_awqos_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.aw.qos;
+    assign pr_dbg_in_arburst_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.ar.burst;
+    assign pr_dbg_in_arlock_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.ar.lock;
+    assign pr_dbg_in_arcache_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.ar.cache;
+    assign pr_dbg_in_arqos_o = `SEP_CORE.u_sep_cpu.dbg_axi_req_raw.ar.qos;
 `else
     assign pr_dbg_in_awvalid_o = 1'b0;
     assign pr_dbg_in_awready_o = 1'b0;
@@ -2458,6 +2618,14 @@ module sep_uvm_top
     assign pr_dbg_out_arvalid_o = 1'b0;
     assign pr_dbg_out_arready_o = 1'b0;
     assign pr_dbg_out_araddr_o = '0;
+    assign pr_dbg_in_awburst_o = '0;
+    assign pr_dbg_in_awlock_o = 1'b0;
+    assign pr_dbg_in_awcache_o = '0;
+    assign pr_dbg_in_awqos_o = '0;
+    assign pr_dbg_in_arburst_o = '0;
+    assign pr_dbg_in_arlock_o = 1'b0;
+    assign pr_dbg_in_arcache_o = '0;
+    assign pr_dbg_in_arqos_o = '0;
 `endif
 
     // Read-only XMRs observe the manifest at SRAM word 0 and the decrypted
@@ -2471,8 +2639,8 @@ module sep_uvm_top
     `SRAM_PL(3); `SRAM_PL(4); `SRAM_PL(5);
 `undef SRAM_PL
 
-    // Read-only XMR of the ML-KEM seed Z the Adams Bridge engine holds. See the
-    // port comment in sep_tb_signal_list.svh.
+    // Read-only XMRs of Adams Bridge engine state. See the port comments in
+    // sep_tb_signal_list.svh.
 `ifdef SEP_ABR_EN
     assign abr_mlkem_seed_z_probe_o =
         `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.abr_scratch_reg.mlkem_enc.seed_z;
@@ -2480,10 +2648,71 @@ module sep_uvm_top
         `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.abr_ready,
         `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.zeroize
     };
+    assign abr_mldsa_mu_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.external_mu_reg;
+    assign abr_mldsa_ctx_size_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.ctx_size;
+    assign abr_mldsa_ctx_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.ctx_reg;
 `else
     assign abr_mlkem_seed_z_probe_o = '0;
     assign abr_zeroize_ready_probe_o = '0;
+    assign abr_mldsa_mu_probe_o = '0;
+    assign abr_mldsa_ctx_size_probe_o = '0;
+    assign abr_mldsa_ctx_probe_o = '0;
 `endif
+
+    // Adams Bridge AHB-lite counters on the wrapper bus into abr_top
+    // (sep_crypto_abr_wrapper.sv, single slave: hready is hreadyout).
+    // abr_ahb_xfer_cnt_q counts the accepted address phases (HTRANS NONSEQ or
+    // SEQ with HREADYOUT high), abr_ahb_wait_cnt_q the clocks with HREADYOUT
+    // low, abr_ahb_err_cnt_q the clocks with HRESP high. Monitor-only; 0 in a
+    // build without Adams Bridge.
+`ifdef SEP_ABR_EN
+`define ABR_AHB `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
+    logic [31:0] abr_ahb_xfer_cnt_q, abr_ahb_wait_cnt_q, abr_ahb_err_cnt_q;
+    always_ff @(posedge clk_i or negedge rst_n_int) begin
+        if (!rst_n_int) begin
+            abr_ahb_xfer_cnt_q <= '0;
+            abr_ahb_wait_cnt_q <= '0;
+            abr_ahb_err_cnt_q  <= '0;
+        end else begin
+            if (`ABR_AHB.ab_htrans[1] && `ABR_AHB.ab_hreadyout)
+                abr_ahb_xfer_cnt_q <= abr_ahb_xfer_cnt_q + 32'd1;
+            if (!`ABR_AHB.ab_hreadyout) abr_ahb_wait_cnt_q <= abr_ahb_wait_cnt_q + 32'd1;
+            if (`ABR_AHB.ab_hresp) abr_ahb_err_cnt_q <= abr_ahb_err_cnt_q + 32'd1;
+        end
+    end
+`undef ABR_AHB
+    assign abr_ahb_xfer_count_o = abr_ahb_xfer_cnt_q;
+    assign abr_ahb_wait_count_o = abr_ahb_wait_cnt_q;
+    assign abr_ahb_err_count_o  = abr_ahb_err_cnt_q;
+`else
+    assign abr_ahb_xfer_count_o = '0;
+    assign abr_ahb_wait_count_o = '0;
+    assign abr_ahb_err_count_o  = '0;
+`endif
+
+    // AES masking parameters of the OpenTitan AES core in aes_wrapper.sv:
+    // {SecAllowForcingMasks, SecMasking}, read as hierarchical parameters. The
+    // VCS build drives the port; the Verilator build ties it to 0, so a reader
+    // runs on VCS.
+`ifndef VERILATOR
+    assign aes_sec_params_o = {
+        1'(`SEP_CORE.u_sep_crypto.u_aes_wrapper_s3c_scan.u_tt_aes.SecAllowForcingMasks),
+        1'(`SEP_CORE.u_sep_crypto.u_aes_wrapper_s3c_scan.u_tt_aes.SecMasking)
+    };
+`else
+    assign aes_sec_params_o = '0;
+`endif
+
+    // CSRNG gate inputs at the DRBG instance in sep_trng.sv: the OTP enable of
+    // the software application read (MuBi8) and the lifecycle hardware-debug
+    // enable (lc_tx_t). Monitor-only.
+    assign csrng_sw_app_read_en_o =
+        8'(`SEP_CORE.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.otp_en_csrng_sw_app_read_i);
+    assign csrng_lc_hw_debug_en_o =
+        4'(`SEP_CORE.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.lc_hw_debug_en_i);
 
     // ------------------------------------------------------------------
     // Warm-reset handler seed: +sep_cold_scratch7=<hex32>
@@ -2528,28 +2757,123 @@ module sep_uvm_top
         end
     end
 
+    // Runtime warm-handler deposit: the same leaf and per-tool mechanics as
+    // cold_scratch7_seed_deposit, so a leaf can arm the slot after the ROM has
+    // started and then raise a second CPU reset. Handshake order:
+    //   1. cocotb drives runtime_cold_scratch7_wdata_i, then raises _we_i.
+    //   2. tb writes the value into COLD Scratch 7.
+    //   3. tb raises _ack_o; the slot already holds the value.
+    //   4. cocotb drops _we_i; tb drops _ack_o.
+    logic [31:0] runtime_cold_scratch7_q;
+    initial begin : runtime_cold_scratch7_deposit
+        runtime_cold_scratch7_ack_o = 1'b0;
+        forever begin
+            @(posedge runtime_cold_scratch7_we_i);
+            if (runtime_cold_scratch7_we_i === 1'b1) begin
+                runtime_cold_scratch7_q = runtime_cold_scratch7_wdata_i;
+`ifdef VERILATOR
+                `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
+                    .u_sep_scratch_reg_cold.field_storage.SCRATCH[7].data.value =
+                    runtime_cold_scratch7_q;
+`else
+                force `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
+                    .u_sep_scratch_reg_cold.field_storage.SCRATCH[7].data.value =
+                    runtime_cold_scratch7_q;
+                @(posedge clk_i);
+                release `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
+                    .u_sep_scratch_reg_cold.field_storage.SCRATCH[7].data.value;
+`endif
+                $display("%0t: [tb] cold_scratch[7] = 0x%08x (runtime_cold_scratch7_we_i)",
+                         $time, runtime_cold_scratch7_q);
+                runtime_cold_scratch7_ack_o = 1'b1;
+                wait (runtime_cold_scratch7_we_i !== 1'b1);
+                runtime_cold_scratch7_ack_o = 1'b0;
+            end
+        end
+    end
+
+    // ------------------------------------------------------------------
+    // KM VUART_STATUS.PRINT_ENABLE drive.
+    // ------------------------------------------------------------------
+    // km_csr.rdl gives PRINT_ENABLE as "Set by testbench" (sw = r, hw = w, no
+    // storage), and km_csr.sv leaves its hwif_in input without an RTL driver.
+    // The bench drives it for the whole run: 1 with +VUART_PRINT, else 0.
+`define KM_PRINT_ENABLE \
+    `SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.hwif_in.VUART_STATUS.print_enable.next
+    logic vuart_print_q;
+    initial begin : vuart_print_enable_drive
+        vuart_print_q = $test$plusargs("VUART_PRINT") != 0;
+`ifdef VERILATOR
+        `KM_PRINT_ENABLE = vuart_print_q;
+`else
+        force `KM_PRINT_ENABLE = vuart_print_q;
+`endif
+    end
+`undef KM_PRINT_ENABLE
+
     // ------------------------------------------------------------------
     // LC differential-integrity error inject.
     // ------------------------------------------------------------------
     // No legal OTP image can present a broken {~raw, raw} LC_STATE pair: the
     // sense FSM regenerates the pair from the raw nibble. The specification's
     // fail-closed feat_ctrl=0 path therefore has no frontdoor stimulus.
-    // When lc_sigint_inject_i=1, force both rails of the LCC decoder input to 0
-    // so prim_diff_decode_multi asserts sigint (XNOR of equal rails). The
-    // software-visible LC_STATE shadow is not touched -- only the decoder
-    // input -- so the stitch test can still value-check the legal pair.
-    // Re-issue every clock (Verilator snapshots a force RHS). Release when the
-    // port drops so the legal pair returns. Default 0; outside AXI cones.
-`define LCC_DEC_DATA \
-    `SEP_CORE.u_sep_crypto.u_sep_lifecycle_ctrl.u_lc_state_dec.data_i
+    // While lc_sigint_inject_i=1, force the LCC decoder input to its source
+    // value with each pair that lc_sigint_pair_mask_i selects broken: both
+    // rails at lc_sigint_bad_value_i, so prim_diff_decode_multi asserts sigint
+    // (XNOR of equal rails). Pair i is {data_i[LcStateBitWidth+i], data_i[i]}.
+    // A mask of 0, or one with an X or Z bit, selects every pair, and a bad
+    // value other than 1 is 0, so with both inputs at 0 or undriven every rail
+    // is 0. The software-visible LC_STATE shadow is not touched -- only the
+    // decoder input -- so the stitch test can still value-check the legal
+    // pair. Re-issue every clock (Verilator snapshots a force RHS). Release
+    // when the port drops so the legal pair returns. Default 0; outside AXI
+    // cones.
+`define LCC_INST `SEP_CORE.u_sep_crypto.u_sep_lifecycle_ctrl
+    localparam int unsigned LcPairs = sep_pkg::LcStateBitWidth;
+    wire [LcPairs-1:0] lc_sigint_pairs =
+        ($isunknown(lc_sigint_pair_mask_i) || (lc_sigint_pair_mask_i == '0)) ?
+        '1 : lc_sigint_pair_mask_i;
+    wire [2*LcPairs-1:0] lc_sigint_rails = {2{lc_sigint_pairs}};
+    wire [2*LcPairs-1:0] lc_sigint_bad = {(2*LcPairs){lc_sigint_bad_value_i === 1'b1}};
+    wire [2*LcPairs-1:0] lc_sigint_src =
+        `LCC_INST.shadow_regs_i.fields.lc_state.lc_state[2*LcPairs-1:0];
     always @(posedge clk_i) begin
         if (lc_sigint_inject_i === 1'b1) begin
-            force `LCC_DEC_DATA = '0;
+            force `LCC_INST.u_lc_state_dec.data_i =
+                (lc_sigint_src & ~lc_sigint_rails) | (lc_sigint_bad & lc_sigint_rails);
         end else begin
-            release `LCC_DEC_DATA;
+            release `LCC_INST.u_lc_state_dec.data_i;
         end
     end
-`undef LCC_DEC_DATA
+    assign lc_dec_data_probe_o = `LCC_INST.u_lc_state_dec.data_i;
+
+    // ------------------------------------------------------------------
+    // Lifecycle controller register write tap.
+    // ------------------------------------------------------------------
+    // FEAT_CTRL is read-only (sep_lifecycle_ctrl.rdl, sw = r), so no readback
+    // shows that a write to it reached the register block. These taps count
+    // the write-address handshakes at the AXI-Lite port of the register block
+    // and keep the register offset of the last one and the data of the last
+    // write-data handshake. They read the request and ready nets and drive
+    // nothing.
+    logic [15:0] lcc_wr_count_q = '0;
+    logic [4:0]  lcc_wr_addr_q = '0;
+    logic [63:0] lcc_wr_data_q = '0;
+    always @(posedge `LCC_INST.clk_i) begin
+        if ((`LCC_INST.lifecycle_axil_req.aw_valid === 1'b1) &&
+            (`LCC_INST.lifecycle_axil_resp.aw_ready === 1'b1)) begin
+            lcc_wr_count_q <= lcc_wr_count_q + 16'd1;
+            lcc_wr_addr_q  <= `LCC_INST.lifecycle_axil_req.aw.addr[4:0];
+        end
+        if ((`LCC_INST.lifecycle_axil_req.w_valid === 1'b1) &&
+            (`LCC_INST.lifecycle_axil_resp.w_ready === 1'b1)) begin
+            lcc_wr_data_q <= `LCC_INST.lifecycle_axil_req.w.data;
+        end
+    end
+    assign lcc_wr_count_probe_o = lcc_wr_count_q;
+    assign lcc_wr_addr_probe_o  = lcc_wr_addr_q;
+    assign lcc_wr_data_probe_o  = lcc_wr_data_q;
+`undef LCC_INST
 
     // ------------------------------------------------------------------
     // Token-comparator redundancy fault inject.
@@ -2756,13 +3080,12 @@ module sep_uvm_top
     // recovery the RTL specifies for 2'b00 and 2'b11 has no frontdoor
     // stimulus. Scope: the two state registers named below, for one cycle at
     // a time. Seeing the injected encoding on *_state_o confirms the force
-    // landed; it is not fail-closed evidence. After release the recovered
-    // encoding must be a legal idle/wait value (DUT-driven). Command
-    // withdraw and the error/done/busy/data terms are claimed only on the
-    // in-flight leg. The legal encodings 2'b01 idle and 2'b10 wait are the
-    // design's state encoding in efuse_read_interface.sv and
-    // efuse_program_interface.sv; this leaf grades recovery against that set
-    // and injects its complement. Owner:
+    // landed; it is not fail-closed evidence. The owner grades the error
+    // output and status field after each release; the recovered encoding,
+    // the in-flight command withdraw and the done/busy/data values are
+    // logged, not graded. The legal encodings 2'b01 idle and 2'b10 wait are
+    // the design's state encoding in efuse_read_interface.sv and
+    // efuse_program_interface.sv; the inject uses their complement. Owner:
     // sep_efuse_illegal_state_fail_closed_test.
     //
     // The registers are enum-typed and the injected encodings are not members
@@ -2792,8 +3115,7 @@ module sep_uvm_top
     assign efuse_shim_cmd_valid_o = `SEP_CORE.efuse_shim_command_req_o.valid;
     assign efuse_shim_cmd_command_o = `SEP_CORE.efuse_shim_command_req_o.command;
     assign efuse_shim_cmd_address_o = `SEP_CORE.efuse_shim_command_req_o.address;
-    assign efuse_shim_cmd_program_data_o = `SEP_CORE.efuse_shim_command_req_o.program_data;
-    assign efuse_shim_cmd_len_o = `SEP_CORE.efuse_shim_command_req_o.access_length_words;
+    assign efuse_shim_cmd_len_o = `SEP_CORE.efuse_shim_command_req_o.read_word_count;
     // The shim response at the sep input efuse_shim_command_resp_i: valid, status
     // and data, after the sense-status inject.
     assign efuse_shim_resp_valid_o = `SEP_CORE.efuse_shim_command_resp_i.valid;
@@ -2804,6 +3126,16 @@ module sep_uvm_top
     // doc/otp_fuse_controller.adoc names.
     assign efuse_shadow_resp_valid_o = `EFUSE_CTRL.u_efuse_shadow_regs.fuse_command_resp_i.valid;
     assign efuse_shadow_sense_done_o = `EFUSE_CTRL.u_efuse_shadow_regs.fuse_sense_done_o;
+    // The registered APB response of the shadow map (efuse_shadow_regs apb_resp_q):
+    // pready and pslverr. rst_ni clears the register asynchronously.
+    assign efuse_shadow_apb_pready_o = `EFUSE_CTRL.u_efuse_shadow_regs.apb_resp_q.pready;
+    assign efuse_shadow_apb_pslverr_o = `EFUSE_CTRL.u_efuse_shadow_regs.apb_resp_q.pslverr;
+    // The program-fail drop of the bank model: prog_fail_act is high for the
+    // one APB setup clock of a bank write whose data the model zeroes, with
+    // the paddr of that write. prog_fail_act has no reset of its own; the
+    // drop count re-arms on every rst_ni.
+    assign efuse_bank_prog_drop_o = `SEP_IPI.u_efuse_bank_model.prog_fail_act;
+    assign efuse_bank_prog_drop_paddr_o = `SEP_IPI.u_efuse_bank_model.apb_req_i.paddr;
     // The APB select of the shim request to the bank model (efuse_model_otp_req in
     // sep_ip_integration): a request that the guard blocks starts no bank access.
     assign efuse_bank_psel_o = `SEP_IPI.efuse_model_otp_req.psel;
@@ -2819,6 +3151,8 @@ module sep_uvm_top
     assign jtag_filter_lc_sigint_err_probe_o = `JTAG_LC_DEC.sigint_o;
     // The sep input jtag_id_i as the DUT receives it.
     assign jtag_id_probe_o = `SEP_CORE.jtag_id_i;
+    // The sep input jtag_trst_ni as the DUT receives it.
+    assign jtag_trst_probe_o = `SEP_CORE.jtag_trst_ni;
 
     // ------------------------------------------------------------------
     // JTAG lifecycle filter integrity inject.
@@ -2853,7 +3187,8 @@ module sep_uvm_top
     // input routed by the READ command). It is a variable of an always_comb
     // block that also drives the APB request, so the block runs again on the
     // next request change and the released pslverr takes the bank value again
-    // within one clock. The bank pslverr itself has a constant driver, so a
+    // at that change; the shim reads that copy only in ST_READ_WAIT, after a new
+    // request. The bank pslverr itself has a constant driver, so a
     // released force there would keep the value 1 (Verilator release of a
     // variable) and fail every later sense word, also after rst_ni.
     // The sense streams words 0..255 from bit address 0 and the shim reads
@@ -2863,32 +3198,81 @@ module sep_uvm_top
     // evaluated at the clock edge that starts the APB access phase (psel high,
     // penable not yet high), so the force covers the whole access phase.
     // Re-issued every clock and released when the gate drops. Default 0.
+    //
+    // Three post-sense modes use the same word select and the same gate
+    // timing, each only after sense done (fuse_sense_done high):
+    // - efuse_status_inject_read_i=1: a frontdoor READ of the word; force
+    //   target apb_fuse_bank_resp_r.pslverr, as above.
+    // - efuse_status_inject_write_i=1: the bank write (pwrite=1) of a PROGRAM
+    //   command to the word; force target apb_fuse_bank_resp_w.pslverr, the
+    //   write-phase copy that the shim keeps for the program response.
+    // - efuse_status_inject_readback_i=1: the bank read-back (pwrite=0) of a
+    //   PROGRAM command to the word; force target
+    //   apb_fuse_bank_resp_w_readback.pslverr.
+    // apb_fuse_bank_resp_w and apb_fuse_bank_resp_w_readback are variables of
+    // the same always_comb block as apb_fuse_bank_resp_r, so the release
+    // argument above holds for them. The sense-time term is independent of
+    // these inputs. Each mode input defaults to 0.
 `define EFUSE_OTP_REQ  `SEP_IPI.efuse_model_otp_req
-`define EFUSE_SHIM_RESP_R `SEP_IPI.u_efuse_interface_shim.apb_fuse_bank_resp_r
+`define EFUSE_SHIM     `SEP_IPI.u_efuse_interface_shim
+`define EFUSE_SHIM_CMD `SEP_CORE.efuse_shim_command_req_o
+    wire efuse_status_word_sel =
+        (`EFUSE_SHIM_CMD.valid === 1'b1) &&
+        (`EFUSE_OTP_REQ.psel === 1'b1) &&
+        (`EFUSE_OTP_REQ.paddr[9:2] === efuse_sense_status_word_i);
     wire efuse_sense_status_hit =
         (efuse_sense_status_inject_i === 1'b1) &&
         (`EFUSE_CTRL.fuse_sense_done === 1'b0) &&
-        (`SEP_CORE.efuse_shim_command_req_o.valid === 1'b1) &&
-        (`SEP_CORE.efuse_shim_command_req_o.command === efuse_pkg::FUSE_COMMAND_READ) &&
-        (`EFUSE_OTP_REQ.psel === 1'b1) &&
-        (`EFUSE_OTP_REQ.paddr[9:2] === efuse_sense_status_word_i);
+        (`EFUSE_SHIM_CMD.command === efuse_pkg::FUSE_COMMAND_READ) &&
+        efuse_status_word_sel;
+    wire efuse_status_read_hit =
+        (efuse_status_inject_read_i === 1'b1) &&
+        (`EFUSE_CTRL.fuse_sense_done === 1'b1) &&
+        (`EFUSE_SHIM_CMD.command === efuse_pkg::FUSE_COMMAND_READ) &&
+        efuse_status_word_sel;
+    wire efuse_status_write_hit =
+        (efuse_status_inject_write_i === 1'b1) &&
+        (`EFUSE_CTRL.fuse_sense_done === 1'b1) &&
+        (`EFUSE_SHIM_CMD.command === efuse_pkg::FUSE_COMMAND_PROGRAM) &&
+        (`EFUSE_OTP_REQ.pwrite === 1'b1) &&
+        efuse_status_word_sel;
+    wire efuse_status_readback_hit =
+        (efuse_status_inject_readback_i === 1'b1) &&
+        (`EFUSE_CTRL.fuse_sense_done === 1'b1) &&
+        (`EFUSE_SHIM_CMD.command === efuse_pkg::FUSE_COMMAND_PROGRAM) &&
+        (`EFUSE_OTP_REQ.pwrite === 1'b0) &&
+        efuse_status_word_sel;
     always @(posedge clk_i) begin
-        if (efuse_sense_status_hit) begin
-            force `EFUSE_SHIM_RESP_R.pslverr = 1'b1;
+        if (efuse_sense_status_hit || efuse_status_read_hit) begin
+            force `EFUSE_SHIM.apb_fuse_bank_resp_r.pslverr = 1'b1;
         end else begin
-            release `EFUSE_SHIM_RESP_R.pslverr;
+            release `EFUSE_SHIM.apb_fuse_bank_resp_r.pslverr;
+        end
+    end
+    always @(posedge clk_i) begin
+        if (efuse_status_write_hit) begin
+            force `EFUSE_SHIM.apb_fuse_bank_resp_w.pslverr = 1'b1;
+        end else begin
+            release `EFUSE_SHIM.apb_fuse_bank_resp_w.pslverr;
+        end
+    end
+    always @(posedge clk_i) begin
+        if (efuse_status_readback_hit) begin
+            force `EFUSE_SHIM.apb_fuse_bank_resp_w_readback.pslverr = 1'b1;
+        end else begin
+            release `EFUSE_SHIM.apb_fuse_bank_resp_w_readback.pslverr;
         end
     end
 `undef EFUSE_OTP_REQ
-`undef EFUSE_SHIM_RESP_R
+`undef EFUSE_SHIM
+`undef EFUSE_SHIM_CMD
 
     // ------------------------------------------------------------------
     // eFuse shim response hold.
     // ------------------------------------------------------------------
     // A healthy shim always answers, so a late program response has no
-    // frontdoor. While efuse_shim_resp_hold_i=1 and a PROGRAM or
-    // PROGRAM_READ_BACK command is at the post-guard port, the valid of the
-    // shim response at the sep input efuse_shim_command_resp_i (the
+    // frontdoor. While efuse_shim_resp_hold_i=1 and a PROGRAM command is at
+    // the post-guard port, the valid of the shim response at the sep input efuse_shim_command_resp_i (the
     // sep_wrapper net efuse_shim_command_resp) is forced to 0. A READ command
     // never matches, so sense and read responses are not held. The program
     // interface keeps its request valid until a response arrives, so while
@@ -2941,6 +3325,96 @@ module sep_uvm_top
         end
     end
 `undef DMA_HOST_CMD_INTG_DI
+
+    // ------------------------------------------------------------------
+    // SPI host register-bus command-integrity inject.
+    // ------------------------------------------------------------------
+    // The AXI4-Lite to TL-UL bridge of sep_ot_spi_wrap always emits a matching
+    // command user code, so no access raises the TL-UL integrity error of the
+    // SPI host register block. When spi_host_intg_inject_i=1, force the checker
+    // input (u_reg.u_chk.u_chk.data_i) to 0 so the real decoder raises the
+    // error on the next register access. The core latches it and repeats its
+    // fatal_fault alert until reset. PERIPH_BUS_ERR_STATUS, sep_ras_o and the
+    // interrupt aggregate stay frontdoor or probes. Re-issue every clock
+    // (Verilator snapshots a force RHS). Release when the port drops.
+    // Default 0; outside the AXI ready/valid cones.
+`define SPI_HOST_CMD_INTG_DI \
+    `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.u_reg.u_chk.u_chk.data_i
+    always @(posedge clk_i) begin
+        if (spi_host_intg_inject_i === 1'b1) begin
+            force `SPI_HOST_CMD_INTG_DI = '0;
+        end else begin
+            release `SPI_HOST_CMD_INTG_DI;
+        end
+    end
+`undef SPI_HOST_CMD_INTG_DI
+
+    // While the input is high, every secure-DMA host response after the first pass_beats of a
+    // transfer returns SLVERR, except during a zero fill, so a ROM memory clear still completes.
+`define DMA_HOST_AXIL_RSP `SEP_CORE.u_sep_dma_wrap.axi_lite_mst_resp
+`define DMA_HOST_AXIL_REQ `SEP_CORE.u_sep_dma_wrap.axi_lite_mst_req
+    logic dma_host_rsp_err_forced;
+    logic [$bits(dma_host_rsp_err_pass_beats_i)-1:0] dma_host_rsp_beats_q, dma_host_rsp_beats_d;
+    // Saturating count of host response beats since the engine left idle for a new transfer.
+    always_comb begin
+        dma_host_rsp_beats_d = `SEP_CORE.u_sep_dma_wrap.u_secure_dma.clear_status ?
+                               '0 : dma_host_rsp_beats_q;
+        if (`DMA_HOST_AXIL_RSP.r_valid && `DMA_HOST_AXIL_REQ.r_ready &&
+            (dma_host_rsp_beats_d != '1)) begin
+            dma_host_rsp_beats_d = dma_host_rsp_beats_d + 1'b1;
+        end
+        if (`DMA_HOST_AXIL_RSP.b_valid && `DMA_HOST_AXIL_REQ.b_ready &&
+            (dma_host_rsp_beats_d != '1)) begin
+            dma_host_rsp_beats_d = dma_host_rsp_beats_d + 1'b1;
+        end
+    end
+    always @(posedge clk_i) begin
+        dma_host_rsp_beats_q <= dma_host_rsp_beats_d;
+        if ((dma_host_rsp_err_inject_i === 1'b1) &&
+            (`SEP_CORE.u_sep_dma_wrap.u_secure_dma.reg2hw.control.opcode.q != 4'h4) &&
+            (dma_host_rsp_beats_d >= dma_host_rsp_err_pass_beats_i)) begin
+            force `DMA_HOST_AXIL_RSP.r.resp = axi_pkg::RESP_SLVERR;
+            force `DMA_HOST_AXIL_RSP.b.resp = axi_pkg::RESP_SLVERR;
+            dma_host_rsp_err_forced <= 1'b1;
+        end else if (dma_host_rsp_err_forced === 1'b1) begin
+            release `DMA_HOST_AXIL_RSP.r.resp;
+            release `DMA_HOST_AXIL_RSP.b.resp;
+            dma_host_rsp_err_forced <= 1'b0;
+        end
+    end
+`undef DMA_HOST_AXIL_REQ
+`undef DMA_HOST_AXIL_RSP
+
+    // While the input is high, SW_RESET_N reads back its AES bit as 0; the AES stays out of reset.
+`define RST_CTRL_REG `SEP_CORE.u_sep_reset_ctrl.u_reg
+    logic aes_sw_rst_readback_forced;
+    always @(posedge clk_i) begin
+        if (aes_sw_rst_readback_inject_i === 1'b1) begin
+            force `RST_CTRL_REG.cpuif_rd_data = (`RST_CTRL_REG.rd_mux_addr == 4'h0) ?
+                                                (`RST_CTRL_REG.readback_data & ~64'h4) :
+                                                `RST_CTRL_REG.readback_data;
+            aes_sw_rst_readback_forced <= 1'b1;
+        end else if (aes_sw_rst_readback_forced === 1'b1) begin
+            release `RST_CTRL_REG.cpuif_rd_data;
+            aes_sw_rst_readback_forced <= 1'b0;
+        end
+    end
+`undef RST_CTRL_REG
+
+    // While the input is high, the AES core flags a CTRL update error as a recoverable alert.
+`define AES_SHADOWED_UPD_ERR \
+    `SEP_CORE.u_sep_crypto.u_aes_wrapper_s3c_scan.u_tt_aes.u_aes_core.shadowed_update_err_i
+    logic aes_ctrl_update_err_forced;
+    always @(posedge clk_i) begin
+        if (aes_ctrl_update_err_inject_i === 1'b1) begin
+            force `AES_SHADOWED_UPD_ERR = 1'b1;
+            aes_ctrl_update_err_forced <= 1'b1;
+        end else if (aes_ctrl_update_err_forced === 1'b1) begin
+            release `AES_SHADOWED_UPD_ERR;
+            aes_ctrl_update_err_forced <= 1'b0;
+        end
+    end
+`undef AES_SHADOWED_UPD_ERR
 
     // ------------------------------------------------------------------
     // Mailbox WRITE_DATA unstrobed-lane inject.
@@ -3194,8 +3668,8 @@ module sep_uvm_top
     // ESRC noise-source stuck-at inject.
     // ------------------------------------------------------------------
     // While bit i of esrc_noise_stuck_en_i is 1, the output of the noise ring
-    // oscillator of lane i (u_noise_source.noise_async, the net between the
-    // ring oscillator and the sampling flop u_smpl) is forced to bit i of
+    // oscillator of lane i (u_noise_sampler.noise_async_i, the input of the
+    // sampling flop u_smpl) is forced to bit i of
     // esrc_noise_stuck_val_i: a stuck noise source. The value passes the
     // sampling flop and the two-flop synchronizer like a real ring output, so it
     // reaches noise_bit, the noise observe FIFO samples and the decorrelator of
@@ -3205,10 +3679,10 @@ module sep_uvm_top
     // clock and released when the bit drops. Default 0: no force.
 `define ESRC_NOISE_STUCK(i) \
     if (esrc_noise_stuck_en_i[i] === 1'b1) \
-        force `SEP_ESRC.u_generator_complex.gen_ecmplx[i].u_generator.u_noise_source.noise_async = \
+        force `SEP_ESRC.u_generator_complex.gen_ecmplx[i].u_generator.u_noise_sampler.noise_async_i = \
             esrc_noise_stuck_val_i[i]; \
     else \
-        release `SEP_ESRC.u_generator_complex.gen_ecmplx[i].u_generator.u_noise_source.noise_async
+        release `SEP_ESRC.u_generator_complex.gen_ecmplx[i].u_generator.u_noise_sampler.noise_async_i
     always @(negedge clk_i) begin
         `ESRC_NOISE_STUCK(0);  `ESRC_NOISE_STUCK(1);  `ESRC_NOISE_STUCK(2);
         `ESRC_NOISE_STUCK(3);  `ESRC_NOISE_STUCK(4);  `ESRC_NOISE_STUCK(5);
@@ -3306,39 +3780,155 @@ module sep_uvm_top
     // ------------------------------------------------------------------
     // ESRC health-test counter-copy inject.
     // ------------------------------------------------------------------
-    // At the rise of esrc_cntr_inject_i the bench captures the secondary copy of
-    // the REPCNT_TOTAL_FAILS counter (u_entropy_src_cntr_reg_repcnt, a prim_count
-    // with a primary and a secondary copy) with bit esrc_cntr_inject_bit_i
-    // inverted, and holds that copy at that value while the input stays 1. The
-    // two copies then disagree, which is the counter integrity error that sets
+    // Each health-test counter is a prim_count with a primary and a secondary
+    // copy whose sum is the counter maximum. At the rise of esrc_cntr_inject_i
+    // the bench captures the secondary copy of the selected counter with bit
+    // esrc_cntr_inject_bit_i[4:0] inverted, and holds that copy at that value
+    // while the input stays 1 and the selection does not change. The two
+    // copies then disagree, which is the counter integrity error that sets
     // MAIN_SM_STATUS.ERR. Software cannot move one copy of a counter, so this
     // error has no frontdoor. The counter flop reloads from its own next-state
     // logic after the release, so the copies stay apart until the next ESRC
     // reset. Re-issued on every falling edge for Verilator, released when the
     // input drops. Default 0: no force.
-`define ESRC_CNTR_COPY \
-    `SEP_ESRC.u_entropy_src_cntr_reg_repcnt.u_prim_count_cntr_reg.gen_cnts[1].cnt_unforced_q
-    logic        esrc_cntr_inj_on;
-    logic [31:0] esrc_cntr_inj_val;
+    //
+    // esrc_cntr_inject_bit_i[7:5] selects the target (EsrcCc* below). For the
+    // lane targets esrc_cntr_inj_lane is the lane (0 to 11) and
+    // esrc_cntr_inj_slot the counter of that lane's test (gen_cntrs, 0 to 7,
+    // one per bit of the 8-bit lane stream). For the total target
+    // esrc_cntr_inj_slot selects 0 APT high, 1 APT low, 2 Markov high,
+    // 3 Markov low, 4 any-alert fails; for the alert target 0 repetition count,
+    // 1 APT high, 2 APT low, 3 Markov high, 4 Markov low. The other targets
+    // ignore both variables. cocotb writes them before the rise of
+    // esrc_cntr_inject_i. A selection that names no counter forces nothing,
+    // and a bit index at or above the counter width flips no bit.
+    localparam logic [2:0] EsrcCcRepcnt     = 3'd0;  // REPCNT_TOTAL_FAILS
+    localparam logic [2:0] EsrcCcWindow     = 3'd1;  // u_generator_complex.u_window_cntr
+    localparam logic [2:0] EsrcCcLaneRep    = 3'd2;  // lane repetition-count test
+    localparam logic [2:0] EsrcCcLaneApt    = 3'd3;  // lane adaptive-proportion test
+    localparam logic [2:0] EsrcCcLaneMarkov = 3'd4;  // lane Markov test
+    localparam logic [2:0] EsrcCcTotal      = 3'd5;  // total-fails counters
+    localparam logic [2:0] EsrcCcAlert      = 3'd6;  // alert-fails counters
+    int unsigned esrc_cntr_inj_lane = 0;
+    int unsigned esrc_cntr_inj_slot = 0;
+    wire [2:0] esrc_cc_tgt = esrc_cntr_inject_bit_i[7:5];
+    wire esrc_cc_lane_tgt = esrc_cc_tgt inside {EsrcCcLaneRep, EsrcCcLaneApt, EsrcCcLaneMarkov};
+    wire esrc_cc_slot_tgt = esrc_cc_lane_tgt || (esrc_cc_tgt inside {EsrcCcTotal, EsrcCcAlert});
+    wire [31:0] esrc_cc_lane = esrc_cc_lane_tgt ? esrc_cntr_inj_lane : 32'd0;
+    wire [31:0] esrc_cc_slot = esrc_cc_slot_tgt ? esrc_cntr_inj_slot : 32'd0;
+    wire esrc_cc_named =
+        (esrc_cc_tgt inside {EsrcCcRepcnt, EsrcCcWindow}) ||
+        (esrc_cc_lane_tgt && (esrc_cc_lane < 32'(entropy_source_pkg::NRings)) && (esrc_cc_slot < 32'd8)) ||
+        ((esrc_cc_tgt inside {EsrcCcTotal, EsrcCcAlert}) && (esrc_cc_slot < 32'd5));
+    wire [31:0] esrc_cc_pri [8][entropy_source_pkg::NRings][8];
+    wire [31:0] esrc_cc_sec [8][entropy_source_pkg::NRings][8];
+    wire        esrc_cc_err [8][entropy_source_pkg::NRings][8];
+`define ESRC_CC_HOOK(KIND, TGT, L, S, W, NODE) \
+    if (1) begin : g_esrc_cc_``KIND``_``L``_``S \
+        logic         on  = 1'b0; \
+        logic [W-1:0] val = '0; \
+        wire sel = (esrc_cntr_inject_i === 1'b1) && (esrc_cc_tgt == TGT) && \
+                   (esrc_cc_lane == L) && (esrc_cc_slot == S); \
+        always @(negedge clk_i) begin \
+            if (sel) begin \
+                if (!on) begin \
+                    on  = 1'b1; \
+                    val = NODE.gen_cnts[1].cnt_unforced_q ^ W'(64'h1 << esrc_cntr_inject_bit_i[4:0]); \
+                    $display("[tb] ESRC counter-copy inject: target=%0d lane=%0d slot=%0d bit=%0d value=0x%08x", \
+                             TGT, L, S, esrc_cntr_inject_bit_i[4:0], 32'(val)); \
+                end \
+                force NODE.gen_cnts[1].cnt_unforced_q = val; \
+            end else if (on) begin \
+                on = 1'b0; \
+                release NODE.gen_cnts[1].cnt_unforced_q; \
+            end \
+        end \
+        assign esrc_cc_pri[TGT][L][S] = 32'(NODE.gen_cnts[0].cnt_unforced_q); \
+        assign esrc_cc_sec[TGT][L][S] = 32'(NODE.gen_cnts[1].cnt_unforced_q); \
+        assign esrc_cc_err[TGT][L][S] = NODE.err_o; \
+    end
+`define ESRC_CC_LANE_SLOT(L, S) \
+    `ESRC_CC_HOOK(rep, EsrcCcLaneRep, L, S, 16, \
+        `SEP_ESRC.u_generator_complex.gen_ecmplx[L].u_generator.u_health_test.u_repcnt_ht.gen_cntrs[S].u_prim_count_rep_cntr) \
+    `ESRC_CC_HOOK(apt, EsrcCcLaneApt, L, S, 16, \
+        `SEP_ESRC.u_generator_complex.gen_ecmplx[L].u_generator.u_health_test.u_adaptp_ht.gen_cntrs[S].u_prim_count_test_cnt) \
+    `ESRC_CC_HOOK(markov, EsrcCcLaneMarkov, L, S, 16, \
+        `SEP_ESRC.u_generator_complex.gen_ecmplx[L].u_generator.u_health_test.u_markov_ht.gen_cntrs[S].u_prim_count_pair_cntr)
+`define ESRC_CC_LANE(L) \
+    `ESRC_CC_LANE_SLOT(L, 0) `ESRC_CC_LANE_SLOT(L, 1) `ESRC_CC_LANE_SLOT(L, 2) `ESRC_CC_LANE_SLOT(L, 3) \
+    `ESRC_CC_LANE_SLOT(L, 4) `ESRC_CC_LANE_SLOT(L, 5) `ESRC_CC_LANE_SLOT(L, 6) `ESRC_CC_LANE_SLOT(L, 7)
+`define ESRC_CC_REG(KIND, TGT, S, W, REG) \
+    `ESRC_CC_HOOK(KIND, TGT, 0, S, W, `SEP_ESRC.u_entropy_src_cntr_reg_``REG.u_prim_count_cntr_reg)
+    `ESRC_CC_REG(repcnt, EsrcCcRepcnt, 0, 32, repcnt)
+    `ESRC_CC_HOOK(window, EsrcCcWindow, 0, 0, 16, `SEP_ESRC.u_generator_complex.u_window_cntr)
+    `ESRC_CC_LANE(0)
+    `ESRC_CC_LANE(1)
+    `ESRC_CC_LANE(2)
+    `ESRC_CC_LANE(3)
+    `ESRC_CC_LANE(4)
+    `ESRC_CC_LANE(5)
+    `ESRC_CC_LANE(6)
+    `ESRC_CC_LANE(7)
+    `ESRC_CC_LANE(8)
+    `ESRC_CC_LANE(9)
+    `ESRC_CC_LANE(10)
+    `ESRC_CC_LANE(11)
+    `ESRC_CC_REG(total, EsrcCcTotal, 0, 32, apt_hi)
+    `ESRC_CC_REG(total, EsrcCcTotal, 1, 32, apt_lo)
+    `ESRC_CC_REG(total, EsrcCcTotal, 2, 32, markov_hi)
+    `ESRC_CC_REG(total, EsrcCcTotal, 3, 32, markov_lo)
+    `ESRC_CC_REG(total, EsrcCcTotal, 4, 16, any_alert_fails)
+    `ESRC_CC_REG(alert, EsrcCcAlert, 0, 4, repcnt_alert)
+    `ESRC_CC_REG(alert, EsrcCcAlert, 1, 4, apt_hi_alert)
+    `ESRC_CC_REG(alert, EsrcCcAlert, 2, 4, apt_lo_alert)
+    `ESRC_CC_REG(alert, EsrcCcAlert, 3, 4, markov_hi_alert)
+    `ESRC_CC_REG(alert, EsrcCcAlert, 4, 4, markov_lo_alert)
+`undef ESRC_CC_REG
+`undef ESRC_CC_LANE
+`undef ESRC_CC_LANE_SLOT
+`undef ESRC_CC_HOOK
+    assign esrc_cntr_copy_pri_o = esrc_cc_named ? esrc_cc_pri[esrc_cc_tgt][esrc_cc_lane][esrc_cc_slot] : 32'd0;
+    assign esrc_cntr_copy_sec_o = esrc_cc_named ? esrc_cc_sec[esrc_cc_tgt][esrc_cc_lane][esrc_cc_slot] : 32'd0;
+    assign esrc_cntr_copy_err_o = esrc_cc_named ? esrc_cc_err[esrc_cc_tgt][esrc_cc_lane][esrc_cc_slot] : 1'b0;
+
+    // ESRC main state machine error-output inject. While
+    // esrc_main_sm_err_inject_i is 1 the bench forces main_sm_err (the
+    // state machine error output as entropy_source reads it) to 1. The state
+    // machine is not forced, so no cause remains after the input drops.
+    // After the drop the bench forces the live value (computed from the
+    // unforced state) until it equals the value forced last, then releases;
+    // one falling edge later the net must equal the live value. Default 0.
+    function automatic logic esrc_sm_err_live_f(
+        logic [entropy_src_main_sm_pkg::StateWidth-1:0] st);
+        entropy_src_main_sm_pkg::state_e e;
+        return ($cast(e, st) == 0) || (st == entropy_src_main_sm_pkg::Error);
+    endfunction
+    logic esrc_sm_err_held, esrc_sm_err_fv, esrc_sm_err_chk;
     initial begin
-        esrc_cntr_inj_on  = 1'b0;
-        esrc_cntr_inj_val = '0;
+        esrc_sm_err_held = 1'b0;
+        esrc_sm_err_fv   = 1'b0;
+        esrc_sm_err_chk  = 1'b0;
     end
     always @(negedge clk_i) begin
-        if (esrc_cntr_inject_i === 1'b1) begin
-            if (!esrc_cntr_inj_on) begin
-                esrc_cntr_inj_on  = 1'b1;
-                esrc_cntr_inj_val = `ESRC_CNTR_COPY ^ (32'h1 << esrc_cntr_inject_bit_i);
-                $display("[tb] ESRC counter-copy inject: bit=%0d value=0x%08x",
-                         esrc_cntr_inject_bit_i, esrc_cntr_inj_val);
+        if (esrc_sm_err_chk &&
+            (`SEP_ESRC.main_sm_err !== esrc_sm_err_live_f(`SEP_ESRC.main_sm_state)))
+            $error("[tb] ESRC main_sm_err inject: net differs from the live value after the release");
+        esrc_sm_err_chk = 1'b0;
+        if (esrc_main_sm_err_inject_i === 1'b1) begin
+            esrc_sm_err_held = 1'b1;
+            esrc_sm_err_fv   = 1'b1;
+            force `SEP_ESRC.main_sm_err = 1'b1;
+        end else if (esrc_sm_err_held) begin
+            if (esrc_sm_err_live_f(`SEP_ESRC.main_sm_state) === esrc_sm_err_fv) begin
+                release `SEP_ESRC.main_sm_err;
+                esrc_sm_err_held = 1'b0;
+                esrc_sm_err_chk  = 1'b1;
+            end else begin
+                esrc_sm_err_fv = esrc_sm_err_live_f(`SEP_ESRC.main_sm_state);
+                force `SEP_ESRC.main_sm_err = esrc_sm_err_fv;
             end
-            force `ESRC_CNTR_COPY = esrc_cntr_inj_val;
-        end else begin
-            esrc_cntr_inj_on = 1'b0;
-            release `ESRC_CNTR_COPY;
         end
     end
-`undef ESRC_CNTR_COPY
 
     // ------------------------------------------------------------------
     // Crypto alert sender inject.
@@ -3366,6 +3956,27 @@ module sep_uvm_top
     end
 `undef CRYPTO_ALERT_INJ
 `undef CRYPTO_ALERT_RX
+
+    // ------------------------------------------------------------------
+    // DMA alert sender inject.
+    // ------------------------------------------------------------------
+    // While dma_alert_inject_i is 1, the alert pair (alert_p, alert_n) at the
+    // input of the one secure DMA alert receiver
+    // (u_sep_dma_wrap.gen_alert_receivers[0].u_alert_receiver.alert_tx_i) is
+    // forced to {v, v}, v = dma_alert_inject_val_i. Both wires at one value is
+    // not a differential code, so the receiver signals an integrity fail into
+    // dma_alert. The DMA cannot send a malformed pair, so this has no
+    // frontdoor. Re-issued every clock for Verilator, released when the input
+    // drops. Default 0: no force.
+`define DMA_ALERT_RX `SEP_CORE.u_sep_dma_wrap.gen_alert_receivers[0].u_alert_receiver.alert_tx_i
+    always @(negedge clk_i) begin
+        if (dma_alert_inject_i === 1'b1)
+            force `DMA_ALERT_RX = {dma_alert_inject_val_i, dma_alert_inject_val_i};
+        else
+            release `DMA_ALERT_RX;
+    end
+    assign dma_alert_rx_probe_o = `DMA_ALERT_RX;
+`undef DMA_ALERT_RX
 
     // +sep_otbn_cmd_drop -- fault injection, off by default. Makes OTBN ignore
     // every command write, leaving the block powered, idle and error-free while
@@ -3566,6 +4177,7 @@ module sep_uvm_top
     assign esrc_compress_vld_o  = `SEP_ESRC.entropy_stream_vld_o;
     assign esrc_compress_data_o = `SEP_ESRC.entropy_stream_data_o;
     assign drbg_seed_valid_o    = `SEP_DRBG.u_csrng_seed_adapter.seed_queue_valid_o;
+    assign drbg_seed_word_ready_o = `SEP_DRBG.u_csrng_seed_adapter.csrng_word_ready_o;
     assign drbg_es_ack_o        = `SEP_DRBG.u_csrng.entropy_src_hw_if_i.es_ack;
     assign drbg_es_bits_o       = `SEP_DRBG.u_csrng.entropy_src_hw_if_i.es_bits;
     assign drbg_genbits_vld_o   = `SEP_DRBG.u_csrng.u_csrng_core.u_csrng_ctr_drbg.bits_vld_o;
@@ -3573,14 +4185,16 @@ module sep_uvm_top
     assign drbg_genbits_fips_o  = `SEP_DRBG.u_csrng.u_csrng_core.u_csrng_ctr_drbg.bits_fips_o;
     assign drbg_gen_last_o      = `SEP_DRBG.u_csrng.u_csrng_core.gen_last_q;
     // EDN hardware command port into CSRNG, the EDN endpoint acknowledges that
-    // push into the DRBG stream-adapter FIFOs, and the divided sample clock of
-    // ESRC lane 0. Read-only XMR taps.
+    // push into the DRBG stream-adapter FIFOs, the levels of the EDN command
+    // FIFOs, and the divided sample clock of ESRC lane 0. Read-only XMR taps.
     assign edn_csrng_cmd_valid_o = `SEP_DRBG.edn_csrng_req.csrng_req_valid;
     assign edn_csrng_cmd_ready_o = `SEP_DRBG.edn_csrng_rsp.csrng_req_ready;
     assign edn_csrng_cmd_bus_o   = `SEP_DRBG.edn_csrng_req.csrng_req_bus;
     assign drbg_adapter_push_o   = {`SEP_DRBG.edn_axis_endpoint_rsp[2].edn_ack,
                                     `SEP_DRBG.edn_axis_endpoint_rsp[1].edn_ack,
                                     `SEP_DRBG.edn_axis_endpoint_rsp[0].edn_ack};
+    assign edn_cmd_fifo_depth_o  = {`SEP_DRBG.u_edn.u_edn_core.sfifo_gencmd_depth,
+                                    `SEP_DRBG.u_edn.u_edn_core.sfifo_rescmd_depth};
     assign esrc_sample_clk_lane0_o = `SEP_ESRC.u_generator_complex.u_sampler_clocks.sample_clk_o[0];
     // ESRC FIFO downsample count, the decorrelator stream strobe after the boot
     // gate, and the divider count of lane 0. Read-only XMR taps.
@@ -3741,6 +4355,7 @@ module sep_uvm_top
     assign axis1_tready_o       = `SEP_CORE.u_sep_crypto.entropy_muxed_rsp[1].tready;
     assign axis1_tdata_o        = `SEP_CORE.u_sep_crypto.entropy_muxed_req[1].tdata;
     assign km_entropy_tready_o  = `SEP_CORE.u_sep_crypto.entropy_muxed_rsp[0].tready;
+    assign km_entropy_tuser_o   = `SEP_CORE.u_sep_crypto.entropy_muxed_req[0].tuser;
     // CHK5 pool (mux endpoint [2]): pre-adapter AXIS2 + post-adapter native EDN.
     assign axis2_tvalid_o       = `SEP_CORE.u_sep_crypto.entropy_muxed_req[2].tvalid;
     assign axis2_tready_o       = `SEP_CORE.u_sep_crypto.entropy_muxed_rsp[2].tready;
@@ -3761,6 +4376,111 @@ module sep_uvm_top
     assign crypto_edn_fips_o[i]             = `SEP_CORE.u_sep_crypto.crypto_edn_rsp[i].edn_fips
     `CRYPTO_EDN_TAP(0); `CRYPTO_EDN_TAP(1); `CRYPTO_EDN_TAP(2); `CRYPTO_EDN_TAP(3);
 `undef CRYPTO_EDN_TAP
+    assign edn_crypto_arb_req_o = `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan.arb_req;
+    assign edn_crypto_arb_gnt_o = `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan.arb_gnt;
+
+    // ------------------------------------------------------------------
+    // EDN adapter ack state machine inject (+sep_edn_ack_sm_inject).
+    // ------------------------------------------------------------------
+    // While the plusarg is present and edn_ack_sm_inj_sel is non-zero, the
+    // bench forces the state register of one edn_ack_sm to edn_ack_sm_inj_val,
+    // which is not an encoding of edn_ack_sm state_e: sel 1 to 4 endpoint 0 to
+    // 3 of the crypto adapter (u_axis_edn_crypto_s3c_scan), sel 5 endpoint 0 of
+    // the pool adapter (u_axis_edn_pool_s3c_scan). Under SIMULATION the state
+    // machine reads the behavioral state_q flop and prim_sparse_fsm_flop keeps
+    // its own copy (u_state_regs.u_state_flop.q_o); both take the one value so
+    // that their equivalence assertion holds. The state machine then reports
+    // the illegal state on ack_sm_err_o and moves to Error, which only rst_ni
+    // leaves. Software cannot place an illegal encoding in that register, so
+    // the fault has no frontdoor. cocotb writes edn_ack_sm_inj_sel to start the
+    // force and writes 0 to release it; the force is re-issued on every falling
+    // edge for Verilator. Without the plusarg the variable has no effect.
+    // Readback: edn_ack_sm_state_o and edn_adapter_err_o.
+    logic        edn_ack_sm_inj_armed;
+    int unsigned edn_ack_sm_inj_sel = 0;
+    logic [8:0]  edn_ack_sm_inj_val = 9'h000;
+    initial edn_ack_sm_inj_armed = $test$plusargs("sep_edn_ack_sm_inject");
+    // The illegal state moves the state machine to Error, which
+    // AxisEdnAllAckSmHealthy_A and FpvSecCmErrorStEscalate_A forbid. With
+    // +sep_edn_ack_sm_assert_waive they are off for the injected adapter only,
+    // from the time edn_ack_sm_inj_sel selects one of its endpoints to the next
+    // rise of rst_ni: Error holds until rst_ni. The force starts on the next
+    // falling edge of clk_i, after they are off. The other adapter keeps them,
+    // and AckSmErrTriggersErr_A, which checks that the fault reaches err_o,
+    // stays on. Verilator compiles these assertions out.
+`ifndef VERILATOR
+    bit edn_ack_sm_waive_plusarg;
+    initial edn_ack_sm_waive_plusarg = $test$plusargs("sep_edn_ack_sm_assert_waive");
+    always @(edn_ack_sm_inj_sel) begin
+        if (edn_ack_sm_waive_plusarg && edn_ack_sm_inj_sel inside {[1:4]}) begin
+            $display("%0t: [tb] EDN crypto adapter health checks off to rst_ni %s", $time,
+                     "(+sep_edn_ack_sm_assert_waive)");
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .AxisEdnAllAckSmHealthy_A);
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[0].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[1].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[2].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[3].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+        end
+        if (edn_ack_sm_waive_plusarg && edn_ack_sm_inj_sel == 5) begin
+            $display("%0t: [tb] EDN pool adapter health checks off to rst_ni %s", $time,
+                     "(+sep_edn_ack_sm_assert_waive)");
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_pool_s3c_scan
+                .AxisEdnAllAckSmHealthy_A);
+            $assertoff(0, `SEP_CORE.u_sep_crypto.u_axis_edn_pool_s3c_scan
+                .gen_ep[0].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+        end
+    end
+    always @(posedge rst_ni) begin
+        if (edn_ack_sm_waive_plusarg) begin
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .AxisEdnAllAckSmHealthy_A);
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_pool_s3c_scan
+                .AxisEdnAllAckSmHealthy_A);
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[0].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[1].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[2].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+                .gen_ep[3].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+            $asserton(0, `SEP_CORE.u_sep_crypto.u_axis_edn_pool_s3c_scan
+                .gen_ep[0].u_edn_ack_sm.FpvSecCmErrorStEscalate_A);
+        end
+    end
+`endif
+`define EDN_ACK_SM_INJ(SEL, ADAPTER, EP) \
+    always @(negedge clk_i) begin \
+        if (edn_ack_sm_inj_armed && (edn_ack_sm_inj_sel == SEL)) begin \
+            force `SEP_CORE.u_sep_crypto.ADAPTER.gen_ep[EP].u_edn_ack_sm.u_state_regs.u_state_flop.q_o = \
+                edn_ack_sm_inj_val; \
+            force `SEP_CORE.u_sep_crypto.ADAPTER.gen_ep[EP].u_edn_ack_sm.state_q = edn_ack_sm_inj_val; \
+        end else if (edn_ack_sm_inj_armed) begin \
+            release `SEP_CORE.u_sep_crypto.ADAPTER.gen_ep[EP].u_edn_ack_sm.u_state_regs.u_state_flop.q_o; \
+            release `SEP_CORE.u_sep_crypto.ADAPTER.gen_ep[EP].u_edn_ack_sm.state_q; \
+        end \
+    end \
+    assign edn_ack_sm_state_o[9*((SEL)-1) +: 9] = \
+        `SEP_CORE.u_sep_crypto.ADAPTER.gen_ep[EP].u_edn_ack_sm.state_q
+    // The injected encoding is not a member of state_e, which is the property
+    // under test; ENUMVALUE is waived for these forces only.
+    /* verilator lint_off ENUMVALUE */
+    `EDN_ACK_SM_INJ(1, u_axis_edn_crypto_s3c_scan, 0);
+    `EDN_ACK_SM_INJ(2, u_axis_edn_crypto_s3c_scan, 1);
+    `EDN_ACK_SM_INJ(3, u_axis_edn_crypto_s3c_scan, 2);
+    `EDN_ACK_SM_INJ(4, u_axis_edn_crypto_s3c_scan, 3);
+    `EDN_ACK_SM_INJ(5, u_axis_edn_pool_s3c_scan, 0);
+    /* verilator lint_on ENUMVALUE */
+`undef EDN_ACK_SM_INJ
+    assign edn_adapter_err_o = {
+        `SEP_CORE.u_sep_crypto.u_axis_edn_pool_s3c_scan.err_o,
+        `SEP_CORE.u_sep_crypto.u_axis_edn_crypto_s3c_scan.err_o
+    };
 
     // Client-side EDN synchronizer taps: the prim_sync_reqack_data instance of
     // each native client (AES, KMAC, OTBN RND inside prim_edn_req, OTBN URND).
@@ -3873,6 +4593,9 @@ module sep_uvm_top
     `ESRC_DECOR_NOISE_TAP(6);  `ESRC_DECOR_NOISE_TAP(7);  `ESRC_DECOR_NOISE_TAP(8);
     `ESRC_DECOR_NOISE_TAP(9);  `ESRC_DECOR_NOISE_TAP(10); `ESRC_DECOR_NOISE_TAP(11);
 `undef ESRC_DECOR_NOISE_TAP
+    //   * esrc_window_wrap_o: the entropy_source health-test window-wrap strobe
+    //     (window_wrap_pulse), 1 for the clk_i cycle that ends a window.
+    assign esrc_window_wrap_o = `SEP_ESRC.window_wrap_pulse;
     assign esrc_sha256_status_o = {`SEP_ESRC.reg_in.SHA256_STATUS.OUTPUT_COUNT.next,
                                    `SEP_ESRC.reg_in.SHA256_STATUS.INPUT_COUNT.next,
                                    `SEP_ESRC.reg_in.SHA256_STATUS.BUSY.next};
@@ -3939,6 +4662,78 @@ module sep_uvm_top
     assign otbn_imem_write_count_o = otbn_imem_wr_cnt_q;
     assign otbn_dmem_req_count_o   = otbn_dmem_req_cnt_q;
     assign otbn_dmem_write_count_o = otbn_dmem_wr_cnt_q;
+
+    // OTBN TL-UL port (sep_crypto_otbn_wrapper.sv, tl_i of u_otbn): the count of
+    // accepted A-channel writes into the IMEM window whose byte mask is not
+    // 4'hf. Monitor-only.
+`define OTBN_TL `SEP_CORE.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
+    logic [31:0] otbn_imem_tl_partial_wr_cnt_q;
+    always_ff @(posedge clk_i or negedge rst_n_int) begin
+        if (!rst_n_int) begin
+            otbn_imem_tl_partial_wr_cnt_q <= '0;
+        end else if (`OTBN_TL.tl_req.a_valid && `OTBN_TL.tl_resp.a_ready &&
+                     `OTBN_TL.tl_req.a_opcode != tlul_pkg::GET &&
+                     `OTBN_TL.tl_req.a_mask != 4'hf &&
+                     `OTBN_TL.tl_req.a_address[otbn_reg_pkg::BlockAw-1:0] >=
+                         otbn_reg_pkg::OTBN_IMEM_OFFSET &&
+                     `OTBN_TL.tl_req.a_address[otbn_reg_pkg::BlockAw-1:0] <
+                         otbn_reg_pkg::OTBN_IMEM_OFFSET + otbn_reg_pkg::OTBN_IMEM_SIZE) begin
+            otbn_imem_tl_partial_wr_cnt_q <= otbn_imem_tl_partial_wr_cnt_q + 32'd1;
+        end
+    end
+`undef OTBN_TL
+    assign otbn_imem_tl_partial_wr_count_o = otbn_imem_tl_partial_wr_cnt_q;
+
+    // KM CPU ready-mux taps (picorv32_wrapper.sv). Per source (0 ROM, 1 SRAM,
+    // 2 AXI adapter): km_ready_on_q counts the clocks with the source ready
+    // high while the CPU request is valid for that source, km_ready_off_q the
+    // clocks with the source ready high while it is not. The AXI-adapter write
+    // capture holds the address and strobes of the last write handshake of the
+    // adapter; km_axi_subword_wr_cnt_q counts the handshakes whose strobes are
+    // not 4'hf. Monitor-only.
+`define KM_RDY_CPU `SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
+    logic [2:0]       km_src_sel, km_src_rdy;
+    logic [2:0][31:0] km_ready_on_q, km_ready_off_q;
+    logic [31:0]      km_axi_wr_addr_q, km_axi_subword_wr_cnt_q;
+    logic [3:0]       km_axi_wr_strb_q;
+    assign km_src_sel = {`KM_RDY_CPU.is_periph_addr, `KM_RDY_CPU.is_sram_addr,
+                         `KM_RDY_CPU.is_rom_addr} & {3{`KM_RDY_CPU.mem_valid}};
+    assign km_src_rdy = {`KM_RDY_CPU.axi_adapter_mem_ready, `KM_RDY_CPU.sram_mem_ready,
+                         `KM_RDY_CPU.rom_mem_ready};
+    always_ff @(posedge clk_i or negedge rst_n_int) begin
+        if (!rst_n_int) begin
+            km_ready_on_q           <= '0;
+            km_ready_off_q          <= '0;
+            km_axi_wr_addr_q        <= '0;
+            km_axi_wr_strb_q        <= '0;
+            km_axi_subword_wr_cnt_q <= '0;
+        end else begin
+            for (int s = 0; s < 3; s++) begin
+                if (km_src_rdy[s] && km_src_sel[s])
+                    km_ready_on_q[s] <= km_ready_on_q[s] + 32'd1;
+                if (km_src_rdy[s] && !km_src_sel[s])
+                    km_ready_off_q[s] <= km_ready_off_q[s] + 32'd1;
+            end
+            if (`KM_RDY_CPU.axi_adapter_mem_valid && `KM_RDY_CPU.axi_adapter_mem_ready &&
+                (|`KM_RDY_CPU.axi_adapter_mem_wstrb)) begin
+                km_axi_wr_addr_q <= `KM_RDY_CPU.axi_adapter_mem_addr;
+                km_axi_wr_strb_q <= `KM_RDY_CPU.axi_adapter_mem_wstrb;
+                if (`KM_RDY_CPU.axi_adapter_mem_wstrb != 4'hf)
+                    km_axi_subword_wr_cnt_q <= km_axi_subword_wr_cnt_q + 32'd1;
+            end
+        end
+    end
+`undef KM_RDY_CPU
+    assign km_rom_ready_on_target_count_o   = km_ready_on_q[0];
+    assign km_sram_ready_on_target_count_o  = km_ready_on_q[1];
+    assign km_axi_ready_on_target_count_o   = km_ready_on_q[2];
+    assign km_rom_ready_off_target_count_o  = km_ready_off_q[0];
+    assign km_sram_ready_off_target_count_o = km_ready_off_q[1];
+    assign km_axi_ready_off_target_count_o  = km_ready_off_q[2];
+    assign km_axi_wr_addr_o                 = km_axi_wr_addr_q;
+    assign km_axi_wr_strb_o                 = km_axi_wr_strb_q;
+    assign km_axi_subword_wr_count_o        = km_axi_subword_wr_cnt_q;
+
     // KM SRAM word 0: peek the real macro array. The KM SRAM is one unscrambled
     // prim_ram_1p_adv (sep_ip_integration.u_km_sram) addressed by word index
     // within the 32 KB SRAM window the Key Manager specification places at
@@ -4097,7 +4892,10 @@ module sep_uvm_top
 `endif
     // KM-KPV: CTRL[s] {seal, erase, lock_use, lock_write} and the stored
     // KPV words.
-    for (genvar s = 0; s < 64; s++) begin : g_km_kpv_ctrl
+    localparam int unsigned KmKpvSlots = int'(key_manager_addrmap_pkg::KEY_MANAGER_KPV_CTRL_NUM);
+    localparam int unsigned KmKpvWords =
+        KmKpvSlots * int'(key_manager_addrmap_pkg::KEY_MANAGER_KPV_KEY_ENTRY_WORD_NUM);
+    for (genvar s = 0; s < KmKpvSlots; s++) begin : g_km_kpv_ctrl
         assign km_kpv_ctrl_o[4*s +: 4] = {
             `KM_TAP.u_kpv.kpv_hwif_out.CTRL[s].seal.value,
             `KM_TAP.u_kpv.kpv_hwif_out.CTRL[s].erase.value,
@@ -4105,7 +4903,7 @@ module sep_uvm_top
             `KM_TAP.u_kpv.kpv_hwif_out.CTRL[s].lock_write.value
         };
     end
-    for (genvar i = 0; i < 1024; i++) begin : g_km_kpv_words
+    for (genvar i = 0; i < KmKpvWords; i++) begin : g_km_kpv_words
         assign km_kpv_words_o[32*i +: 32] = `KM_TAP.u_kpv.u_key_regfile.mem[i];
     end
     // KM-CSR.
@@ -4160,8 +4958,8 @@ module sep_uvm_top
     assign km_efuse_aw_addr_o = `KM_TAP.efuse_req_o.aw.addr;
     // KM-BUS (key-path part): the requests on the five Key Manager key-path
     // ports of the crypto interconnect, ahead of the isolation stages: AR and
-    // AW valid, ready and address. Index i is bench isolate stage 8 + i: 0
-    // OTBN, 1 AES, 2 HMAC, 3 KMAC, 4 ABR.
+    // AW valid, ready and address, and W valid, ready, data and strobe. Index
+    // i is bench isolate stage 8 + i: 0 OTBN, 1 AES, 2 HMAC, 3 KMAC, 4 ABR.
 `define KM_IC `KM_CRY.u_sep_crypto_axi_interconnect
 `define KM_KEY_BUS(i, req_, rsp_) \
     assign km_key_ar_valid_o[i] = `KM_IC.req_.ar_valid; \
@@ -4169,7 +4967,11 @@ module sep_uvm_top
     assign km_key_ar_addr_o[32*i +: 32] = 32'(`KM_IC.req_.ar.addr); \
     assign km_key_aw_valid_o[i] = `KM_IC.req_.aw_valid; \
     assign km_key_aw_ready_o[i] = `KM_IC.rsp_.aw_ready; \
-    assign km_key_aw_addr_o[32*i +: 32] = 32'(`KM_IC.req_.aw.addr);
+    assign km_key_aw_addr_o[32*i +: 32] = 32'(`KM_IC.req_.aw.addr); \
+    assign km_key_w_valid_o[i] = `KM_IC.req_.w_valid; \
+    assign km_key_w_ready_o[i] = `KM_IC.rsp_.w_ready; \
+    assign km_key_w_data_o[32*i +: 32] = 32'(`KM_IC.req_.w.data); \
+    assign km_key_w_strb_o[4*i +: 4] = 4'(`KM_IC.req_.w.strb);
     `KM_KEY_BUS(0, otbn_key_axil_req_i, otbn_key_axil_resp_o)
     `KM_KEY_BUS(1, aes_key_axil_req_i, aes_key_axil_resp_o)
     `KM_KEY_BUS(2, hmac_key_axil_req_i, hmac_key_axil_resp_o)
@@ -4183,22 +4985,34 @@ module sep_uvm_top
     // KM-INFIFO: the head word of the inbound FIFO of the KM mailbox
     // ({separator, data}; 0 while the FIFO is empty), every clock.
     assign km_infifo_head_o = 33'(`KM_TAP.u_mailbox.inbound_rdata);
-    // KM-WMAP: per SRAM write-lock region (256 words each, region r holds
-    // the logical word addresses 256*r to 256*r+255), the count of distinct
-    // words written since the bench reset or the last clock with
-    // km_sram_wmap_clr_i at 1. A write counts when it leaves the sep output
-    // km_sram_mem_req_o with we at 1, so a write to a locked region (dropped,
-    // we at 0) does not count. The word is the logical address of the KM CPU
-    // store (u_sram_if.word_addr), before the scrambler. km_sram_wmap_clr_i
-    // clears bench state only. Region r is at [9*r +: 9].
-    logic [8191:0]     km_wmap_q;
-    logic [31:0][8:0]  km_wmap_cnt_q;
-    logic              km_wmap_wr;
-    logic [12:0]       km_wmap_addr;
+    // KM-FETCH: the native memory request of the KM CPU wrapper, every clock.
+    assign km_mem_valid_o = `KM_TAP.u_cpu.mem_valid;
+    assign km_mem_ready_o = `KM_TAP.u_cpu.mem_ready;
+    assign km_mem_instr_o = `KM_TAP.u_cpu.mem_instr;
+    assign km_mem_addr_o  = `KM_TAP.u_cpu.mem_addr;
+    assign km_mem_wstrb_o = `KM_TAP.u_cpu.mem_wstrb;
+    // KM-WMAP: per SRAM write-lock region (KmSramRegionWords words each,
+    // region r holding the logical word addresses from KmSramRegionWords*r),
+    // the count of distinct words written since the bench reset or the last
+    // clock with km_sram_wmap_clr_i at 1. A write counts when it leaves the
+    // sep output km_sram_mem_req_o with we at 1, so a write to a locked region
+    // (dropped, we at 0) does not count. The word is the logical address of
+    // the KM CPU store (u_sram_if.word_addr), before the scrambler.
+    // km_sram_wmap_clr_i clears bench state only. Region r is at [9*r +: 9].
+    localparam int unsigned KmSramRegions = $countones(KM_CSR_SRAM_LOCK_REG_LOCK_BITS_MASK);
+    localparam int unsigned KmSramRegionBits = $clog2(KmSramRegions);
+    localparam int unsigned KmSramRegionWords =
+        int'(key_manager_addrmap_pkg::KEY_MANAGER_SRAM_SIZE) / 4 / KmSramRegions;
+    logic [8191:0]                  km_wmap_q;
+    logic [KmSramRegions-1:0][8:0]  km_wmap_cnt_q;
+    logic                           km_wmap_wr;
+    logic [12:0]                    km_wmap_addr;
+    logic [KmSramRegionBits-1:0]    km_wmap_region;
     assign km_wmap_wr   = (u_dut.km_sram_mem_req.req === 1'b1) &&
                           (u_dut.km_sram_mem_req.we === 1'b1) &&
                           !$isunknown(`KM_TAP.u_cpu.u_sram_if.word_addr);
     assign km_wmap_addr = 13'(`KM_TAP.u_cpu.u_sram_if.word_addr);
+    assign km_wmap_region = KmSramRegionBits'(km_wmap_addr / KmSramRegionWords);
     always_ff @(posedge clk_i or negedge rst_n_int) begin
         if (!rst_n_int) begin
             km_wmap_q     <= '0;
@@ -4208,7 +5022,7 @@ module sep_uvm_top
             km_wmap_cnt_q <= '0;
         end else if (km_wmap_wr && !km_wmap_q[km_wmap_addr]) begin
             km_wmap_q[km_wmap_addr]           <= 1'b1;
-            km_wmap_cnt_q[km_wmap_addr[12:8]] <= km_wmap_cnt_q[km_wmap_addr[12:8]] + 9'd1;
+            km_wmap_cnt_q[km_wmap_region] <= km_wmap_cnt_q[km_wmap_region] + 9'd1;
         end
     end
     assign km_sram_wmap_region_o = km_wmap_cnt_q;
@@ -4218,7 +5032,7 @@ module sep_uvm_top
     // reset or the last clock with km_sram_wmap_clr_i at 1, the KM-SRAMWR count
     // in the same clock, and a flag set by that capture. Stores of the image
     // after the jump are not in the capture.
-    logic [31:0][8:0]  km_wmap_jump_q;
+    logic [KmSramRegions-1:0][8:0]  km_wmap_jump_q;
     logic [31:0]       km_wmap_jump_wr_q;
     logic              km_wmap_jump_seen_q;
     logic              km_wmap_jump_fetch;
@@ -4256,6 +5070,30 @@ module sep_uvm_top
                                  `KM_TAP.cpu_axil_resp.aw_ready,
                                  `KM_TAP.cpu_axil_resp.w_ready};
     assign km_cpu_rst_n_o     = `KM_TAP.rst_warm_sync_n;
+
+    // KM-AXIV, slave side: bit i of each port output is master port i of the
+    // KM crossbar u_xbar, the AddrMap index of km_axi_lite_xbar (0 KPV, 1 KMCSR,
+    // 2 DRBG sampler, 3 mailbox, 4 OTBN, 5 AES, 6 KMAC, 7 HMAC, 8 OTP,
+    // 9 Adams Bridge): the AR, AW and W handshakes (valid and ready both 1),
+    // the R and B valids and the R and B handshakes, on every clock. Explicit
+    // per-index assigns avoid a genvar-indexed XMR.
+`define KM_AXI_PORT_TAP(i) \
+    assign km_cpu_axi_port_ar_hs_o[i]  = `KM_TAP.u_xbar.xbar_mst_req[i].ar_valid & \
+                                         `KM_TAP.u_xbar.xbar_mst_resp[i].ar_ready; \
+    assign km_cpu_axi_port_aw_hs_o[i]  = `KM_TAP.u_xbar.xbar_mst_req[i].aw_valid & \
+                                         `KM_TAP.u_xbar.xbar_mst_resp[i].aw_ready; \
+    assign km_cpu_axi_port_w_hs_o[i]   = `KM_TAP.u_xbar.xbar_mst_req[i].w_valid & \
+                                         `KM_TAP.u_xbar.xbar_mst_resp[i].w_ready; \
+    assign km_cpu_axi_port_r_valid_o[i] = `KM_TAP.u_xbar.xbar_mst_resp[i].r_valid; \
+    assign km_cpu_axi_port_b_valid_o[i] = `KM_TAP.u_xbar.xbar_mst_resp[i].b_valid; \
+    assign km_cpu_axi_port_r_hs_o[i]   = `KM_TAP.u_xbar.xbar_mst_resp[i].r_valid & \
+                                         `KM_TAP.u_xbar.xbar_mst_req[i].r_ready; \
+    assign km_cpu_axi_port_b_hs_o[i]   = `KM_TAP.u_xbar.xbar_mst_resp[i].b_valid & \
+                                         `KM_TAP.u_xbar.xbar_mst_req[i].b_ready
+    `KM_AXI_PORT_TAP(0); `KM_AXI_PORT_TAP(1); `KM_AXI_PORT_TAP(2); `KM_AXI_PORT_TAP(3);
+    `KM_AXI_PORT_TAP(4); `KM_AXI_PORT_TAP(5); `KM_AXI_PORT_TAP(6); `KM_AXI_PORT_TAP(7);
+    `KM_AXI_PORT_TAP(8); `KM_AXI_PORT_TAP(9);
+`undef KM_AXI_PORT_TAP
 
     // ------------------------------------------------------------------
     // HK-OTP: KM OTP input rail flip (docs/SEP_TB_ARCH.adoc, inject
@@ -4547,7 +5385,8 @@ module sep_uvm_top
     // one falling edge after the release the output must equal the live
     // value, else the bench reports an error. Default 0: no force.
     // ------------------------------------------------------------------
-    logic [11:0] km_irqset_drv, km_irqset_live, km_irqset_fv, km_irqset_forced, km_irqset_chk;
+    logic [KM_CSR_IRQ_SET_REG_RSVD_SHIFT-1:0] km_irqset_drv, km_irqset_fv, km_irqset_forced,
+                                              km_irqset_chk;
     logic km_irqset_fired_q;
     initial begin
         km_irqset_drv     = '0;
@@ -4557,31 +5396,18 @@ module sep_uvm_top
         km_irqset_fired_q = 1'b0;
     end
 `define KM_IRQSET_FS `KM_TAP.u_kmcsr.u_km_csr_reg.field_storage.IRQ_SET
-    assign km_irqset_live = {`KM_IRQSET_FS.rom_access_violation_set.value,
-                             `KM_IRQSET_FS.exec_violation_set.value,
-                             `KM_IRQSET_FS.otp_sigint_set.value,
-                             `KM_IRQSET_FS.otp_change_set.value,
-                             `KM_IRQSET_FS.wipe_state_set.value,
-                             `KM_IRQSET_FS.drbg_err_set.value,
-                             `KM_IRQSET_FS.axi_decerr_set.value,
-                             `KM_IRQSET_FS.axi_slverr_set.value,
-                             `KM_IRQSET_FS.sram_write_lock_err_set.value,
-                             `KM_IRQSET_FS.rom_write_err_set.value,
-                             `KM_IRQSET_FS.sram_parity_err_set.value,
-                             `KM_IRQSET_FS.rom_parity_err_set.value};
-`undef KM_IRQSET_FS
 `define KM_IRQSET(b, f) \
     if (km_irqset_chk[b] && \
-        (`KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value !== km_irqset_live[b])) \
+        (`KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value !== `KM_IRQSET_FS.f.value)) \
         $error("[tb] HK-IRQSET: IRQ_SET bit %0d differs from the live value after the release", b); \
     km_irqset_chk[b] = 1'b0; \
     if (km_irqset_drv[b]) begin \
         km_irqset_fv[b] = 1'b1; \
         km_irqset_forced[b] = 1'b1; \
         force `KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value = 1'b1; \
-    end else if (km_irqset_forced[b] && (km_irqset_fv[b] !== km_irqset_live[b])) begin \
-        km_irqset_fv[b] = km_irqset_live[b]; \
-        if (km_irqset_live[b] === 1'b1) force `KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value = 1'b1; \
+    end else if (km_irqset_forced[b] && (km_irqset_fv[b] !== `KM_IRQSET_FS.f.value)) begin \
+        km_irqset_fv[b] = `KM_IRQSET_FS.f.value; \
+        if (`KM_IRQSET_FS.f.value === 1'b1) force `KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value = 1'b1; \
         else force `KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value = 1'b0; \
     end else if (km_irqset_forced[b]) begin \
         release `KM_TAP.u_kmcsr.hwif_out.IRQ_SET.f.value; \
@@ -4598,21 +5424,60 @@ module sep_uvm_top
             km_irqset_fired_q = 1'b1;
             $display("[tb] KM IRQ_SET pulse: mask 0x%03h", km_irqset_mask_i);
         end
-        `KM_IRQSET(0, rom_parity_err_set)
-        `KM_IRQSET(1, sram_parity_err_set)
-        `KM_IRQSET(2, rom_write_err_set)
-        `KM_IRQSET(3, sram_write_lock_err_set)
-        `KM_IRQSET(4, axi_slverr_set)
-        `KM_IRQSET(5, axi_decerr_set)
-        `KM_IRQSET(6, drbg_err_set)
-        `KM_IRQSET(7, wipe_state_set)
-        `KM_IRQSET(8, otp_change_set)
-        `KM_IRQSET(9, otp_sigint_set)
-        `KM_IRQSET(10, exec_violation_set)
-        `KM_IRQSET(11, rom_access_violation_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_ROM_PARITY_ERR_SET_SHIFT, rom_parity_err_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_SRAM_PARITY_ERR_SET_SHIFT, sram_parity_err_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_ROM_WRITE_ERR_SET_SHIFT, rom_write_err_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_SRAM_WRITE_LOCK_ERR_SET_SHIFT, sram_write_lock_err_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_AXI_SLVERR_SET_SHIFT, axi_slverr_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_AXI_DECERR_SET_SHIFT, axi_decerr_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_DRBG_ERR_SET_SHIFT, drbg_err_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_WIPE_STATE_SET_SHIFT, wipe_state_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_OTP_CHANGE_SET_SHIFT, otp_change_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_OTP_SIGINT_SET_SHIFT, otp_sigint_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_EXEC_VIOLATION_SET_SHIFT, exec_violation_set)
+        `KM_IRQSET(KM_CSR_IRQ_SET_REG_ROM_ACCESS_VIOLATION_SET_SHIFT, rom_access_violation_set)
     end
 `undef KM_IRQSET
+`undef KM_IRQSET_FS
     assign km_irqset_fired_o = km_irqset_fired_q;
+
+    // KM mailbox flow-error inject. At the first falling edge with an input at
+    // 1 the bench forces its detect net to 1 for one clock (bit 0
+    // km_outbound_overflow_detected, bit 1 km_inbound_underflow_detected).
+    // The nets drive only the hwset of the sticky STATUS and IRQ_STATUS
+    // fields; the FIFOs are not forced. After the pulse the bench forces the
+    // live value until it equals the value forced last, then releases; one
+    // falling edge later the net must equal the live value. One pulse per
+    // rise; a drop re-arms. Default 0.
+`define KM_MBOX `KM_TAP.u_mailbox
+    logic [1:0] km_mbox_in, km_mbox_live, km_mbox_seen, km_mbox_held, km_mbox_fv, km_mbox_chk;
+    assign km_mbox_in   = {km_mbox_udf_inject_i === 1'b1, km_mbox_ovf_inject_i === 1'b1};
+    assign km_mbox_live = {`KM_MBOX.km_fifo_ar_handshake && `KM_MBOX.inbound_empty,
+                           `KM_MBOX.km_fifo_w_handshake && `KM_MBOX.outbound_full};
+    initial begin
+        km_mbox_seen = '0; km_mbox_held = '0; km_mbox_fv = '0; km_mbox_chk = '0;
+    end
+`define KM_MBOX_FLOW(b, net_) \
+    if (km_mbox_chk[b] && (`KM_MBOX.net_ !== km_mbox_live[b])) \
+        $error("[tb] KM mailbox flow inject: bit %0d differs from the live value after the release", b); \
+    km_mbox_chk[b] = 1'b0; \
+    if (!km_mbox_in[b]) km_mbox_seen[b] = 1'b0; \
+    if (km_mbox_in[b] && !km_mbox_seen[b]) begin \
+        km_mbox_seen[b] = 1'b1; km_mbox_held[b] = 1'b1; km_mbox_fv[b] = 1'b1; \
+        force `KM_MBOX.net_ = 1'b1; \
+    end else if (km_mbox_held[b]) begin \
+        if (km_mbox_live[b] === km_mbox_fv[b]) begin \
+            release `KM_MBOX.net_; km_mbox_held[b] = 1'b0; km_mbox_chk[b] = 1'b1; \
+        end else begin \
+            km_mbox_fv[b] = km_mbox_live[b]; force `KM_MBOX.net_ = km_mbox_fv[b]; \
+        end \
+    end
+    always @(negedge clk_i) begin
+        `KM_MBOX_FLOW(0, km_outbound_overflow_detected)
+        `KM_MBOX_FLOW(1, km_inbound_underflow_detected)
+    end
+`undef KM_MBOX_FLOW
+`undef KM_MBOX
 
     // ------------------------------------------------------------------
     // HK-CPUIRQ: KM CPU internal IRQ lines (docs/SEP_TB_ARCH.adoc, inject
@@ -4905,10 +5770,12 @@ module sep_uvm_top
     // Both buses carry TB-sourced stimulus, so a failure here is a stimulus
     // bug in the VIP or a sequence rather than a DUT bug.
     //
-    // The Verilator targets pass no --assert, so Verilator drops the
-    // two-state rules; the X-hygiene rules are gated by OCAH_INC_ASSERT
-    // (hw/common/assert), which Verilator does not define. The rules are
-    // live under VCS.
+    // The two-state rules use `OCAH_SVA_RULE (ocah_sva_macros.svh), which is
+    // live on every SIMULATION compile, so they run on both simulators; a
+    // build under Verilator evaluates assertions unless it passes
+    // --no-assert, and the SEP targets pass none. The X-hygiene rules are
+    // gated by OCAH_INC_ASSERT (hw/common/assert), which Verilator does not
+    // define, so they run under VCS only.
     //
     // m_axi ties en_i high: it is TB-driven in both run modes. s_axi is gated
     // by the run mode, for the reason stated at its instance. A test that needs
@@ -5054,8 +5921,7 @@ module sep_uvm_top
     // the valids may be high on the first edge that samples the KM CPU reset
     // low and must be low from the next edge on. The cold reset asserts
     // asynchronously and the warm reset on a clock edge
-    // (hw/ip/key_manager/doc/architecture.adoc, Reset Conditioning).
-    // Issue: #3170
+    // (hw/ip/key_manager/doc/architecture.adoc:185-191, Reset Conditioning).
     bind key_manager ocah_axi_sva #(
         .MASTER_SYNC_RESET (1'b1),
         .IS_LITE    (1'b1),
@@ -5242,9 +6108,10 @@ module sep_uvm_top
 
     // AW and AR handshakes each checker graded. A test that names a port with
     // +axi_sva_need_<lsu|ifu|sb|tcm> fails when that count is zero. With
-    // +cpu_boot, a run that never arms the system-bus checker fails. Both run
-    // on VCS only, as the checkers do (the SEP Verilator targets pass no
-    // --assert).
+    // +cpu_boot, a run that never arms the system-bus checker fails. Both
+    // checks are in the final block below, which Verilator does not compile.
+    // The checkers' two-state rules run on both simulators; their X-hygiene
+    // rules need a four-state simulator (ocah_axi_sva.sv header).
     int unsigned cpu_axi_hs_lsu, cpu_axi_hs_ifu, cpu_axi_hs_sb, cpu_axi_hs_tcm;
     always_ff @(posedge clk_i) begin
         if (`SEP_CPU_AXI_SVA_EN && `SEP_AXI_HS(`SEP_CORE.u_sep_cpu.lsu_axi_req_raw,
@@ -5344,8 +6211,8 @@ module sep_uvm_top
     );
 
     // AW and AR handshakes each checker graded. A test that names a port with
-    // +axi_sva_need_<dma|smn|smc|ext> fails when that count is zero (VCS only,
-    // as the checkers).
+    // +axi_sva_need_<dma|smn|smc|ext> fails when that count is zero (VCS only:
+    // the final block below is not compiled on Verilator).
     int unsigned axi_hs_dma, axi_hs_smn, axi_hs_smc, axi_hs_ext;
     always_ff @(posedge clk_i) begin
         if (`SEP_AXI_SVA_ON && `SEP_AXI_HS(`SEP_CORE.dma_axi_req, `SEP_CORE.dma_axi_resp))
@@ -5623,8 +6490,11 @@ module sep_uvm_top
     assign jtag_ic_reset_trst_n_i   = 1'b1;
     assign jtag_ic_reset_tdi_i      = 1'b0;
     assign lc_sigint_inject_i       = 1'b0;
+    assign lc_sigint_pair_mask_i    = '0;
+    assign lc_sigint_bad_value_i    = 1'b0;
     assign token_cmp_fault_inject_i = '0;
     assign token_cmp_fault_sel_i    = '0;
+    assign dma_fill_fault_sel_i     = '0;
     assign token_cmp_fault_copy_i   = '0;
     assign token_digest_test_en_inject_i = 1'b0;
     assign token_digest_chiplet_test_en_inject_i = 1'b0;
@@ -5632,16 +6502,26 @@ module sep_uvm_top
     assign jtag_filter_lc_sigint_inject_i = 1'b0;
     assign efuse_sense_status_inject_i = 1'b0;
     assign efuse_sense_status_word_i = '0;
+    assign efuse_status_inject_read_i = 1'b0;
+    assign efuse_status_inject_write_i = 1'b0;
+    assign efuse_status_inject_readback_i = 1'b0;
     assign efuse_shim_resp_hold_i   = 1'b0;
     assign dma_host_intg_inject_i   = 1'b0;
+    assign spi_host_intg_inject_i   = 1'b0;
     assign mbox_lane_inject_arm_i   = 1'b0;
     assign mbox_lane_inject_mbx_i   = '0;
     assign mbox_lane_inject_data_i  = '0;
+    assign dma_host_rsp_err_inject_i = 1'b0;
+    assign dma_host_rsp_err_pass_beats_i = '0;
+    assign aes_sw_rst_readback_inject_i = 1'b0;
+    assign aes_ctrl_update_err_inject_i = 1'b0;
     assign hmac_fifo_drain_stall_i  = 1'b0;
     assign kmac_fifo_drain_stall_i  = 1'b0;
     assign crypto_alert_inject_i    = 1'b0;
     assign crypto_alert_inject_idx_i = '0;
     assign crypto_alert_inject_val_i = 1'b0;
+    assign dma_alert_inject_i       = 1'b0;
+    assign dma_alert_inject_val_i   = 1'b0;
     assign esrc_fifo_parity_inject_i = 1'b0;
     assign esrc_fifo_parity_bit_i   = '0;
     assign esrc_fifo_ptr_inject_i   = 1'b0;
@@ -5651,6 +6531,7 @@ module sep_uvm_top
     assign esrc_cntr_inject_bit_i   = '0;
     assign esrc_noise_stuck_en_i    = '0;
     assign esrc_noise_stuck_val_i   = '0;
+    assign esrc_main_sm_err_inject_i = 1'b0;
     assign km_otp_flip_en_i         = 1'b0;
     assign km_otp_flip_mask_i       = '0;
     assign km_strm_wd_arm_i         = 1'b0;
@@ -5660,6 +6541,8 @@ module sep_uvm_top
     assign km_sram_peek_addr_i      = '0;
     assign km_irqset_arm_i          = 1'b0;
     assign km_irqset_mask_i         = '0;
+    assign km_mbox_ovf_inject_i     = 1'b0;
+    assign km_mbox_udf_inject_i     = 1'b0;
     assign km_cpuirq_arm_i          = 1'b0;
     assign km_cpuirq_lines_i        = '0;
     assign km_kpv_flip_en_i         = 1'b0;
@@ -5686,6 +6569,8 @@ module sep_uvm_top
     assign otbn_intg_flip_mem_i      = 1'b0;
     assign otbn_intg_flip_bit_i      = '0;
     assign sep_ext_interrupts_i     = '0;
+    assign timer_int_i              = 1'b0;
+    assign soft_int_i               = 1'b0;
     assign smn_outbound_resp_hold_i = 1'b0;
     assign smn_outbound_rd_slverr_i = 1'b0;
     assign smn_outbound_ready_stall_i = '0;
@@ -5712,6 +6597,8 @@ module sep_uvm_top
     assign rom_flip_i               = 1'b0;
     assign rom_flip_index_i         = '0;
     assign rom_flip_mask_i          = '0;
+    assign runtime_cold_scratch7_we_i    = 1'b0;
+    assign runtime_cold_scratch7_wdata_i = '0;
 
     // Test classes compile as part of this top (module scope).
     `include "sep_tests.sv"
@@ -6304,6 +7191,7 @@ module sep_uvm_top
     wire              fcov_tlu_take_nmi = `SEP_FCOV_TLU.take_nmi;
     wire              fcov_tlu_take_tmr = `SEP_FCOV_TLU.take_timer_int;
     wire              fcov_tlu_take_sw  = `SEP_FCOV_TLU.take_soft_int;
+    wire              fcov_tlu_soft_int = `SEP_FCOV_TLU.soft_int;
     wire [3:0]        fcov_pic_meipt    = `SEP_FCOV_TLU.meipt;
     wire [3:0]        fcov_pic_meicurpl = `SEP_FCOV_TLU.meicurpl;
     wire [1:0]        fcov_tlu_take_itmr = {`SEP_FCOV_TLU.take_int_timer1_int,
@@ -6331,6 +7219,7 @@ module sep_uvm_top
     wire              fcov_tlu_take_nmi = 1'b0;
     wire              fcov_tlu_take_tmr = 1'b0;
     wire              fcov_tlu_take_sw  = 1'b0;
+    wire              fcov_tlu_soft_int = 1'b0;
     wire [3:0]        fcov_pic_meipt    = '0;
     wire [3:0]        fcov_pic_meicurpl = '0;
     wire [1:0]        fcov_tlu_take_itmr = '0;
@@ -6749,6 +7638,7 @@ module sep_uvm_top
         .tlu_take_nmi_i    (fcov_tlu_take_nmi),
         .tlu_take_timer_i  (fcov_tlu_take_tmr),
         .tlu_take_soft_i   (fcov_tlu_take_sw),
+        .tlu_soft_int_i    (fcov_tlu_soft_int),
         .mb_status_i       (fcov_mb_status),
         .mb_irqs_i         (fcov_mb_irqs),
         .mb_irqen_i        (fcov_mb_irqen),
@@ -6802,6 +7692,7 @@ module sep_uvm_top
         .sep_wdt_reset_n_i (sep_wdt_reset_n_probe_o),
         .km_cond_rst_n_i   (km_cond_rst_probe_o),
         .refcnt_rst_n_i    (refcnt_rst_n_probe_o),
+        .efuse_rst_n_i     (efuse_rst_sync_probe_o),
         .jtag_rst_ctrl_i   (jtag_sep_reset_ctrl_drive),
         .dmi_rst_vec_i     (fcov_dmi_rst_vec),
         .wdt_axi_req_i     (`SEP_CORE.u_sep_wdt_wrap.sep_wdt_tlul_axi_req),
@@ -6996,8 +7887,8 @@ module sep_uvm_top
         .jtag_req_i            (j_axil_req_drive),
         .jtag_resp_i           (j_axil_resp_w),
         .irq_token_fault_i     (sep_internal_interrupts_probe_o[39]),
-        .tok_sip_i             (ext_debug_bus_o[229:224]),
-        .tok_chp_i             (ext_debug_bus_o[213:208]),
+        .tok_sip_i             (`FC_TOKEN.rma_sip_token_match_q_n0_scan),
+        .tok_chp_i             (`FC_TOKEN.rma_chiplet_token_match_q_n0_scan),
         .tok_sdis_i            (`FC_TOKEN.sec_disable_token_match_q),
         .tok_fault_i           (`FC_TOKEN.token_match_fault_sticky_q),
         .token_go_i            ({`FC_TOKEN.secure_disable_token_go,
@@ -7016,6 +7907,8 @@ module sep_uvm_top
         .latch_test_en_i       ({token_digest_sdis_test_en_o, token_digest_chiplet_test_en_o,
                                  token_digest_test_en_o}),
         .jtag_filt_sigint_i    (jtag_filter_lc_sigint_err_probe_o),
+        .lc_state_i            (lc_state_probe_o),
+        .lc_dec_data_i         (lc_dec_data_probe_o),
         .jtag_id_i             (jtag_id_probe_o),
         .efuse_read_error_i    (efuse_read_error_o),
         .efuse_read_done_i     (efuse_read_done_o),
@@ -7175,6 +8068,7 @@ module sep_uvm_top
         .esrc_stream_gated_i   (esrc_stream_valid_gated_o),
         .esrc_div0_i           (esrc_decor_div_lane0_o),
         .esrc_cntr_inj_i       (esrc_cntr_inject_i === 1'b1),
+        .esrc_cntr_tgt_i       (esrc_cntr_inject_bit_i[7:5]),
         .esrc_compress_data_i  (esrc_compress_data_o),
         .seed_word_ready_i     (`SEP_DRBG.u_csrng_seed_adapter.csrng_word_ready_o),
         .drbg_es_ack_i         (drbg_es_ack_o),
@@ -7207,6 +8101,7 @@ module sep_uvm_top
         .lockstep_ctrl_i       (lockstep_ctrl_i),
         .lockstep_status_i     (lockstep_status_o.corruption_detected),
         .dbg_in_araddr_i       (pr_dbg_in_araddr_o),
+        .sep_ras_i             (sep_ras_probe_o),
         // Key Manager taps of the feature points (docs/SEP_FCOV.adoc, Key
         // Manager groups, Sampled signals): read-only, no force.
         .km_unrec_port_i       (km_unrecoverable_err_o),

@@ -15,8 +15,8 @@ mailbox at 0x80000000 is in the external SMU aperture, and a halt path must not 
 so the test ends on the terminal word in cold_scratch[1], not on ``fw_done``;
 ``SepBootScoreboard`` is not used.
 
-The escape from a check that ran and failed is eFuse ``STATUS_RPT`` bit 2, unblown here; it is
-inside ``reserved[31:2]`` in ``sep_efuse_map.rdl``. Two straps skip their arm outright,
+No eFuse lets a check that ran and failed continue; ``sep_mbist_fail_skip_fuse_ignored_test``
+blows reserved ``STATUS_RPT`` bit 2 and expects the same halt. Two straps skip their arm outright,
 ``BYPASS_SRAM_REPAIR`` (``STRAPS_LO[13]``, pin 13) and ``MBIST_BYPASS`` (``STRAPS_HI[22]``, pin
 54), which is their documented purpose.
 """
@@ -32,7 +32,7 @@ import pyuvm
 from cocotb.triggers import RisingEdge
 from env.sep_efuse_image import LC_TEST_DEV, SepEfuseImage
 from env.sep_rom_console import log_scratch_cold, rom_console_task
-from env.sep_smc_mem import SMC_SCRATCH10_ADDR
+from env.sep_smc_mem import SMC_DFT_STATUS_ADDR, SMC_SCRATCH10_ADDR
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 
@@ -55,8 +55,6 @@ _ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 #     dft_gate_failed:
 #       sw   t1, (SMC_SCRATCH_MBIST_FAIL)     # publish raw value, scratch 10
 #       sw   0x08010219, (SEP_COLD_SCRATCH_1) # WARN + SEP_MSG_MBIST_FAIL
-#       lw   t3, (SEP_EFUSE_STATUS_RPT)       # bypass fuse
-#       andi t4, t3, STATUS_RPT_SKIP_MEM_CHECK # (1 << 2) blown -> continue
 #     mem_repair_fail_hang:
 #       sw   0x0f01d001, (SEP_COLD_SCRATCH_1) # ERROR + ROM_ERR_DFT_GATE_BLOCKED
 #       wfi, then spin
@@ -110,6 +108,10 @@ class sep_firmware_mbist_fail_test(sep_base_test):
     # A class attribute lets a subclass target another arm of the gate without
     # duplicating the halt checks.
     dft_status_injected = _DFT_STATUS_FAIL
+    # Cycle budget to the terminal status; a member that reaches the handler later raises it.
+    max_run_cycles = _MAX_RUN_CYCLES
+    # DFX_CTRL_STATUS_SMU reads the SMC port must see before the halt; None leaves it ungraded.
+    expected_dft_reads: int | None = None
 
     def check_stimulus_shape(self) -> None:
         """Prove the injection really exercises the arm this test claims.
@@ -129,6 +131,17 @@ class sep_firmware_mbist_fail_test(sep_base_test):
             "injected DFT status must have every bit except mem_repair_success set, "
             "otherwise it cannot distinguish a bit-1 check from a zero-word check"
         )
+
+    async def _count_dft_reads(self) -> None:
+        bus = cocotb.top.u_smc_axi_if
+        self._dft_reads = 0
+        while True:
+            await RisingEdge(cocotb.top.clk_i)
+            if self.rd(bus.arvalid, allow_unknown=True) & self.rd(bus.arready, allow_unknown=True):
+                addr = self.rd(bus.araddr)
+                nbytes = (self.rd(bus.arlen) + 1) << self.rd(bus.arsize)
+                if addr <= SMC_DFT_STATUS_ADDR < addr + nbytes:
+                    self._dft_reads += 1
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
@@ -154,7 +167,8 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         self.write_efuse_image(efuse_img)
 
         console: list[str] = []
-        cocotb.start_soon(rom_console_task(self.logger, sink=console))
+        console_task = cocotb.start_soon(rom_console_task(self.logger, sink=console))
+        dft_reads = cocotb.start_soon(self._count_dft_reads())
 
         for src, dst in (
             (os.path.join(self.rom_build_dir, "boot_rom.itcm.hex"), "sep_itcm.hex"),
@@ -162,6 +176,7 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         ):
             if not os.path.isfile(src):
                 raise FileNotFoundError(f"ROM image not found: {src}")
+            self.log_image_identity(dst, src)
             shutil.copyfile(src, os.path.join(os.getcwd(), dst))
 
         async def _load_tcm() -> None:
@@ -185,7 +200,7 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         halted = False
         retired = 0
         last_log = 0
-        for cycle in range(_MAX_RUN_CYCLES):
+        for cycle in range(self.max_run_cycles):
             await RisingEdge(dut.clk_i)
             status = (self.rd(dut.scratch_cold_probe_o) >> 32) & 0xFFFF_FFFF
             if status != last_status:
@@ -248,6 +263,10 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         # -- on this path it is legitimately empty -- so instruction retirement is
         # the only liveness evidence available.
         assert retired, "core retired no instructions; the ROM never ran"
+        assert halted, (
+            f"cold_scratch[1] never reached ROM_ERR_DFT_GATE_BLOCKED within "
+            f"{self.max_run_cycles} cycles; observed {status_hex}"
+        )
 
         # CHK-DFT-READ: the ROM read the injected word. scratch[10] carries it, so
         # this ties the rest of the run to our stimulus rather than to the tb's
@@ -260,10 +279,25 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         )
         self.logger.info("CHK-DFT-READ PASS: ROM read DFT_STATUS=0x%08x", self.dft_status_injected)
 
+        # CHK-DFT-ARM: the number of status reads locates the arm that failed, because the
+        # repair arm, the abort exit and the exhausted wait each read DFX_CTRL_STATUS_SMU a
+        # different number of times before the shared handler.
+        assert not dft_reads.done(), "the DFX read counter stopped before the check"
+        reads = self._dft_reads
+        if self.expected_dft_reads is not None:
+            assert reads == self.expected_dft_reads, (
+                f"the SMC port saw {reads} DFX_CTRL_STATUS_SMU read(s) before the halt, "
+                f"expected {self.expected_dft_reads}: the ROM left the gate through a "
+                f"different arm than this test claims"
+            )
+            self.logger.info(
+                "CHK-DFT-ARM PASS: %d DFX_CTRL_STATUS_SMU read(s) before the halt", reads
+            )
+
         # CHK-DFT-DETECT: the gate classified it as a failure and said so before
-        # consulting the bypass fuse. Without this, a ROM that skipped straight to
-        # the terminal status would be indistinguishable from one that evaluated
-        # the failure arm properly.
+        # the terminal status. Without this, a ROM that skipped straight to the
+        # terminal status would be indistinguishable from one that evaluated the
+        # failure arm properly.
         assert _STATUS_MBIST_WARN in status_seq, (
             f"cold_scratch[1] never held the WARN word 0x{_STATUS_MBIST_WARN:08x} "
             f"(SEP_MSG_MBIST_FAIL): the gate did not take the failure arm. "
@@ -275,6 +309,9 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         # the whole point of it living in vector.S. A silent console proves it: the
         # virtual console is simputs(), and simputs() needs C. If any of these
         # appear, the gate ran too late even if it eventually blocked the boot.
+        assert not console_task.done(), (
+            "the console decoder stopped before the check, so an empty console proves nothing"
+        )
         for marker in _PRE_C_MARKERS:
             assert not any(marker in line for line in console), (
                 f"ROM printed {marker}, which only the C runtime emits: the gate "
@@ -294,16 +331,13 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         )
         self.logger.info("CHK-DFT-PUBLISH: SMC scratch[10] = 0x%08x", self.dft_status_injected)
 
-        # CHK-DFT-NO-BYPASS: the bypass fuse (STATUS_RPT bit 2) is unblown in this
-        # eFuse image, so the ROM must not have taken the bypass path. Evidence is
-        # the terminal status below plus the quiescence check; the bypass arm would
-        # instead have continued into C and produced console output, which
-        # CHK-DFT-PRE-C already established did not happen.
+        # CHK-DFT-NO-BYPASS: reserved STATUS_RPT bit 2 stays unblown here, so this
+        # run covers a part with no reserved fuse blown;
+        # sep_mbist_fail_skip_fuse_ignored_test covers the blown case.
         bypass_bit = (efuse_img.field_int("STATUS_RPT") >> 2) & 1
         assert bypass_bit == 0, (
-            "STATUS_RPT bit 2 (mem_repair bypass) is set in the eFuse image, so "
-            "the ROM was entitled to continue and this test proves nothing about "
-            "the enforced arm"
+            "STATUS_RPT bit 2 is set in the eFuse image; this test needs a clean image, "
+            "and sep_mbist_fail_skip_fuse_ignored_test covers the blown bit"
         )
         self.logger.info("CHK-DFT-NO-BYPASS: STATUS_RPT bit 2 unblown in the OTP")
 
@@ -313,10 +347,6 @@ class sep_firmware_mbist_fail_test(sep_base_test):
         assert _STATUS_DFT_GATE_BLOCKED in status_seq, (
             f"cold_scratch[1] never held ROM_ERR_DFT_GATE_BLOCKED "
             f"(0x{_STATUS_DFT_GATE_BLOCKED:08x}); observed {status_hex}"
-        )
-        assert halted, (
-            f"cold_scratch[1] never reached ROM_ERR_DFT_GATE_BLOCKED within "
-            f"{_MAX_RUN_CYCLES} cycles; observed {status_hex}"
         )
         assert not post_status_moved, (
             "cold_scratch[1] moved on after ROM_ERR_DFT_GATE_BLOCKED, so the gate "

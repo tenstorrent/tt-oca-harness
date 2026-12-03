@@ -15,8 +15,8 @@ time 0; the test's own `select_efuse_image()` builds the identical image in
 memory as the golden its post-sense check compares against. Both go through
 `SepEfuseImage.load()`, so the two cannot drift.
 
-That is why these configs have no committed `.hex` beside them: the image is a
-build product, and a checked-in copy would be a second thing to keep in step.
+These configs have no committed `.hex` beside them: the image is a build
+product.
 
 The translation lives in `cocotb/env/sep_generate_efuse_preload.py`, which is
 also runnable for two jobs neither needed by a normal test run:
@@ -64,7 +64,7 @@ image: every field including the reserved bits carries random data (its
 `SBOOT_DIS.disable_secure_boot` is 1). It is a committed image, and every test
 loading the bare `+sep_efuse_preload` depends on its exact contents.
 
-## Why placement is derived, not declared
+## Placement comes from the register map
 
 Register offsets, field bit ranges and lock bit positions are all read from the
 generated register header (itself generated from `sep_efuse_map.rdl`), and a name

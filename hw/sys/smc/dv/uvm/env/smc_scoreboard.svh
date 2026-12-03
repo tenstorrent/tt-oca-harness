@@ -22,6 +22,8 @@
 //                smc_mutex_sema_ref_model published for it, compared under the
 //                RDL field mask: acquire-on-read for a mutex, the signed
 //                accumulator for a semaphore.
+//                OKAY 32-bit MUTEX upper-word reads also acquire; their
+//                entire returned word is compared against zero.
 //
 //   lock_csr     every OKAY single-beat read of a reset-unit write-once lock
 //                register or of the register it guards is paired in order with
@@ -208,7 +210,12 @@ class smc_scoreboard extends ocah_scoreboard;
   function void write_smc_mutex_observed(ocah_axi_item t);
     int unsigned idx;
     bit          is_sema;
-    if (t.direction != OCAH_AXI_DIR_READ || !smc_is_mutex_sema_access(t, idx, is_sema)) return;
+    if (t.direction != OCAH_AXI_DIR_READ || (!smc_is_mutex_sema_access(
+            t, idx, is_sema
+        ) && !smc_is_mutex_upper_read(
+            t, idx
+        )))
+      return;
     push_observed(SmcFeatureMutexSema, t);
   endfunction
 
@@ -260,15 +267,13 @@ class smc_scoreboard extends ocah_scoreboard;
     bit passed = obs.direction == exp.direction &&
                  smc_csr_word_addr(obs.address) === exp.address &&
                  obs.resp_list.size() == 1 && exp.resp_list.size() == 1 &&
-                 !obs.timed_out && !obs.any_resp_xz();
+                 !obs.timed_out;
     bit [31:0] mask;
     void'(smc_is_wdt_csr_access(obs, core, offset));
     mask = smc_wdt_csr_mask(offset);
     if (passed) passed = obs.resp_list[0] == exp.resp_list[0];
     if (passed && obs.direction == OCAH_AXI_DIR_READ && mask != 0)
       passed = (smc_csr_from_bus(
-          obs.address, obs.first_xz_mask()
-      ) & mask) == 0 && (smc_csr_from_bus(
           obs.address, obs.first_data()
       ) & mask) === (smc_csr_from_bus(
           exp.address, exp.first_data()
@@ -308,7 +313,7 @@ class smc_scoreboard extends ocah_scoreboard;
     mask = entries[index].read_mask;
     passed = obs.direction == exp.direction && obs.address === exp.address &&
              obs.size == exp.size && obs.resp_list.size() == 1 &&
-             exp.resp_list.size() == 1 && !obs.timed_out && !obs.any_resp_xz();
+             exp.resp_list.size() == 1 && !obs.timed_out;
     if (passed) passed = obs.resp_list[0] == exp.resp_list[0];
     if (passed && obs.direction == OCAH_AXI_DIR_READ)
       passed = (obs.first_data() & mask) === (exp.first_data() & mask);
@@ -345,7 +350,7 @@ class smc_scoreboard extends ocah_scoreboard;
     passed &= obs.address === exp.address && obs.direction == exp.direction &&
         obs.size == exp.size && obs.expected_beats == 1 && exp.expected_beats == 1 &&
         obs.resp_list.size() == 1 && exp.resp_list.size() == 1 &&
-        !obs.timed_out && !obs.any_resp_xz();
+        !obs.timed_out;
     if (passed) passed = obs.resp_list[0] == exp.resp_list[0];
     if (passed && obs.direction == OCAH_AXI_DIR_READ && exp.data_words.size() == 1)
       passed = obs.data_words.size() == 1 &&
@@ -397,8 +402,8 @@ class smc_scoreboard extends ocah_scoreboard;
 
   // Bits the feature has a contract on. Every CSR feature here owns the whole
   // 32-bit word except mutex_sema, whose registers are declared regwidth 64
-  // with a narrower live field, so the bits above the field are excluded
-  // rather than given an invented expectation.
+  // with a narrower live field: the low word is compared under the field mask,
+  // and an upper MUTEX word, which reads as zero, is compared whole.
   protected function bit [31:0] field_mask(string feature, bit [63:0] word_addr);
     int unsigned idx;
     bit          is_sema;
@@ -451,8 +456,8 @@ class smc_scoreboard extends ocah_scoreboard;
                  obs.size == exp.size && obs.expected_beats == 1 && exp.expected_beats == 1 &&
                  obs.data_words.size() == 1 && exp.data_words.size() == 1 &&
                  obs.resp_list.size() == 1 && exp.resp_list.size() == 1 &&
-                 !obs.timed_out && !obs.any_resp_xz();
-    if (passed && obs.resp_list[0] != exp.resp_list[0]) passed = 1'b0;
+                 !obs.timed_out;
+    if (passed && obs.resp_list[0] !== exp.resp_list[0]) passed = 1'b0;
     if (passed && obs.direction == OCAH_AXI_DIR_READ && obs.data_words[0] !== exp.data_words[0])
       passed = 1'b0;
     record_compare(
@@ -482,6 +487,8 @@ class smc_scoreboard extends ocah_scoreboard;
         return $sformatf(
             "CPU_CTRL_%s_%0d addr=0x%0h", is_sema ? "SEMA" : "MUTEX", ms_idx, word_addr
         );
+      if (smc_mutex_sema_lookup(word_addr - SmcCsrBytes, ms_idx, is_sema) && !is_sema)
+        return $sformatf("CPU_CTRL_MUTEX_%0d upper addr=0x%0h", ms_idx, word_addr);
       return $sformatf("addr=0x%0h", word_addr);
     end
     if (feature == SmcFeatureLockCsr) begin

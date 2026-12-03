@@ -22,12 +22,12 @@
 //   [S04]  main() entry + runtime init check
 //   [S05]  ROM version + hash print (hash filled at build time)
 //   [S06]  init_straps() → structured boot config
-//   [S07]  status reporting init (strap-controlled)
-//   [S08]  fuse-sense readiness (gates every fuse read)
+//   [S07]  fuse-sense readiness (gates every fuse read)
+//   [S08]  status reporting init (eFuse/strap policy)
 //   [S09]  PLL/clock init (strap-controlled)
 //   [S10]  init_bl0_state()   (must precede every bl0_state writer)
 //   [S11]  lifecycle policy
-//   [S12]  chip ID identification (reads SMC CHIP_CONFIG_CHIP_ID)
+//   [S12]  chip ID identification (reads SMC CHIP_CONFIG_CHIPLET_TYPE)
 //   [S13]  peripheral/bus reset
 //   [S14]  crypto/security init
 //   [S15]  EXT SRAM clear
@@ -55,6 +55,7 @@
 #include "oca_boot.h"
 #include "pll_init.h"
 #include "errors.h"
+#include "harden.h"
 #include "rom_smc.h"
 #include "fuse_lock.h"
 #include "hmac_sha256.h"
@@ -236,7 +237,7 @@ static void rom_smc_coordination_probe(void) {
         return;
     }
 
-    if (manifest_off == 0xFFFFFFFFu) {
+    if (manifest_off == SMC_MANIFEST_OFFSET_INVALID) {
         simputs("SMC_MANIFEST_OFF_INVALID\n");
         return;
     }
@@ -257,11 +258,10 @@ static void rom_iccm_clear(void) {
     //
     // The fill goes through the DMA because the CPU cannot store to ICCM: ICCM
     // shares VeeR region 0xC with DCCM, so every ICCM address faults as
-    // unmapped. sep_dma_zero() also handles the address remap ICCM needs.
+    // unmapped.
 #if ROM_ICCM_CLEAR_ENABLE && ROM_ICCM_CLEAR_FULL
-    sep_dma_init();
-    uint32_t err = sep_dma_zero(ROM_ICCM_BASE, ROM_ICCM_SIZE_BYTES);
-    if (err) {
+    const uint32_t err = sep_dma_zero(ROM_ICCM_BASE, ROM_ICCM_SIZE_BYTES);
+    if (err != 0u || harden_u32(err) != 0u) {
         simputs("ICCM_CLR_FAIL\n");
         rom_err_fail(err);
     }
@@ -310,7 +310,10 @@ static void rom_crypto_init(void) {
 
 static void rom_mem_clear(void) {
     // Status reports are inside rom_clear_ext_sram() itself.
-    rom_clear_ext_sram();
+    const uint32_t err = rom_clear_ext_sram();
+    if (err != 0u || harden_u32(err) != 0u) {
+        rom_err_fail(err);
+    }
 }
 
 static void rom_dma_init(void) {
@@ -353,7 +356,6 @@ __attribute__((noreturn)) static void
 rom_manifest_validate_handoff(const struct boot_straps *straps, uint32_t spi_status,
                               uint32_t lc_state) {
     // ── [S23] manifest load ──
-    report_status(STATUS_TYPE_INFO, SEP_MSG_MANIFEST_LOAD_START);
     uint32_t mfst_err = rom_manifest_boot(straps, spi_status);
     if (mfst_err != 0u) {
         simputshex32("MANIFEST_BOOT_FAIL=", mfst_err);
@@ -545,10 +547,19 @@ static void report_rom_hash(void) {
     }
 }
 
-// Status reporting init (strap-controlled).
-// If the disable strap is set, skip reporting; otherwise initialize the ring buffer.
+static bool rom_status_reporting_enabled(const struct boot_straps *straps) {
+    const uint32_t status_rpt = (mmio_read32(SEP_TOP_SEP_EFUSE_MAP_STATUS_RPT_BASE_ADDR) &
+                                 SEP_EFUSE_MAP__STATUS_RPT__RPT_bm) >>
+                                SEP_EFUSE_MAP__STATUS_RPT__RPT_bp;
+
+    if (status_rpt == 0u) {
+        return !straps->status_report_disable;
+    }
+    return status_rpt == 1u;
+}
+
 static void rom_status_reporting_init(const struct boot_straps *straps) {
-    if (straps->status_report_disable) {
+    if (!rom_status_reporting_enabled(straps)) {
         STATUS_OUT(STATUS_ENCODE(STATUS_TYPE_DEBUG, SEP_MSG_STATUS_REPORTING_DISABLED));
         simputs("STATUS_RPT_DISABLED\n");
         return;
@@ -597,15 +608,16 @@ void rom_main(void) {
     struct boot_straps straps;
     init_straps(&straps);
 
-    // ── [S07] Status reporting init (strap-controlled) ──
-    rom_status_reporting_init(&straps);
-
-    // ── [S08] Fuse-sense readiness ──
-    // Gates every later fuse read, [S09]'s SYSCLK_FREQ_MHZ included.
+    // ── [S07] Fuse-sense readiness ──
+    // Gates every later fuse read, including [S08]'s STATUS_RPT and
+    // [S09]'s SYSCLK_FREQ_MHZ.
     report_status(STATUS_TYPE_DEBUG, SEP_MSG_FUSE_SENSE_WAIT);
     simputs("FUSE_SENSE_WAIT\n");
     smc_wait_fuse_sense();
     simputs("FUSE_SENSE_DONE\n");
+
+    // ── [S08] Status reporting init (eFuse/strap policy) ──
+    rom_status_reporting_init(&straps);
 
     // ── [S09] PLL/Clock init (strap-controlled) ──
     report_status(STATUS_TYPE_INFO, SEP_MSG_PLL_CLK_INIT);
@@ -642,13 +654,13 @@ void rom_main(void) {
     uint32_t lc_state = rom_lifecycle_policy();
 
     // ── [S12] Chip ID identification ──
-    // Read CHIP_CONFIG_CHIP_ID from the SMC chip_config
+    // Read CHIP_CONFIG_CHIPLET_TYPE from the SMC chip_config
     // block and report for DV/debugger visibility.
     {
         report_status(STATUS_TYPE_DEBUG, SEP_MSG_CHIP_ID_CHECK);
-        const uint32_t chip_id = smc_read_chip_id();
-        report_status(STATUS_TYPE_INFO_EXT, (uint16_t)(chip_id & 0xFFFFu));
-        simputshex32("CHIP_ID=", chip_id);
+        const uint32_t chiplet_type = smc_read_chiplet_type();
+        report_status(STATUS_TYPE_INFO_EXT, (uint16_t)(chiplet_type & 0xFFFFu));
+        simputshex32("CHIP_ID=", chiplet_type);
     }
 
     // [S03] DFT / MBIST / MEM_REPAIR boot-gating now runs in vector.S, before the

@@ -23,19 +23,52 @@ continuous knobs come from the run seed (patched into the firmware param block).
 Firmware-self-checking: the firmware returns its error count and fw/startup/crt0.s emits
 the PASS (0xCAFEBABE) / FAIL (0xDEADBEEF) magic on the 0x8000_0000 mailbox, which
 the boot scoreboard gates on. The firmware self-checks (each with a positive PASS
-line in the console log): CHK-RESET (reset values), CHK-CFG-REGWEN (HW busy-lock),
-CHK-RANGE-REGWEN (an unconfigured range raises range_valid_error alone, an
-inverted range base_limit_error alone, then the rw0c lock), CHK-COPY-MODE (FIXED/INCR/WRAP
-expected images + neighbor), CHK-WIDTH (1B/2B/4B), CHK-DONE-RW1C, CHK-ERR-OPCODE
+line in the console log): CHK-RESET (reset values), CHK-CFG-REGWEN (HW busy-lock:
+while BUSY, SRC_ADDR_LO reads outside 0xDEADBEEF to 0xDEADBEEF plus the transfer
+length, the written value and its hardware advance, and the PASS line prints the
+readback, since hardware also writes SRC_ADDR_LO), CHK-RANGE-REGWEN
+(an unconfigured range raises range_valid_error alone, an inverted range
+base_limit_error alone, then the rw0c lock), CHK-COPY-MODE (FIXED/INCR/WRAP
+expected images + neighbor), CHK-CHUNK-DONE (the two-chunk WRAP copy raises
+STATUS.chunk_done after its non-final chunk, and its write-one-to-clear reads back 0
+before the next GO; INFO-CHUNK-DONE-FINAL logs the bit after the final chunk),
+CHK-WIDTH (1B/2B/4B), CHK-DONE-RW1C, CHK-ERR-OPCODE
 (opcode_error + recovery), CHK-ERR-ADDR (four misaligned descriptors, each
-raising its ERROR_CODE bit exclusively, then a recovery copy), CHK-HOSTINTG
+raising the ERROR_CODE bit of its misaligned side and no non-address bit, then a
+recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), CHK-HOSTINTG
 (DMA-issued command under dma_host_intg_inject_i -> exclusive host_path_err
 + aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (fabric DECERR dest
 -> exclusive host_path_err with the pin low, CLEAR, recovery), CHK-ERR-ASID (unencoded
 ASID), CHK-ERR-SIZE (unencoded width), CHK-ICCM (SRAM->ICCM->SRAM round trip). The
 scoreboard also checks the banner + ICCM execution. Every ERROR_CODE compare grades the
-named fields; bits 31:8 have no stated reset and the firmware prints them on OBS-ERR-RSVD.
-CHK-RESET grades the named fields of each register; its reserved bits print on OBS-RESET-RSVD.
+named fields. CHK-RESET grades the named fields of each register.
+
+CHK-RAS-DMA_HOST_INTG_ERR grades ``sep_ras_o.dma_host_intg_err`` on the bench tap
+``sep_ras_probe_o`` against ``hw/sys/sep/doc/dma.adoc:69-71`` ("The register and host bridges
+latch faults on ``dma_reg_bus_err_o`` and ``dma_host_intg_err_o``, cleared through
+``DMA_BUS_ERR_CLEAR``") as four checks, each on its own line:
+CHK-RAS-DMA_HOST_INTG_ERR-IDLE (0 on every clock from the CPU release to
+``dma_host_intg_inject_i`` = 1), -RISE (a rise before the firmware prints
+CHK-HOSTINTG-RELEASE), -SHAPE (no fall from the rise through the first DMA_BUS_ERR_CLEAR
+clear pulse of the host-path latch, across the pin release) and -CLEAR (a fall within
+``_PIC_POLL`` clocks of that pulse). Each logs PASS or FAIL; the leaf raises once after
+all four are logged. INFO-RAS-DMA_HOST_INTG_ERR-DELAY logs the rise delay: not graded; no open
+specification question. INFO-RAS-DMA_HOST_INTG_ERR-FALL logs the fall delay: graded by
+CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the fabric-DECERR
+leg is logged only (INFO-RAS-DMA_HOST_INTG_ERR-FABRIC): no document states it.
+
+CTRL-HOSTINTG-ARM-PIN requires ``dma_host_intg_inject_i`` = 1 on the clock of the
+firmware control read of DMA_BUS_ERR_STATUS before GO and of the read after the
+injected command, from the CPU reads of that register on the PR-LSU-XBAR tap
+(``env/sep_fabric_tap.py``). CHK-HOSTINTG-STICKY requires sep_internal_interrupts[41]
+to stay 1 from the pin release to the firmware CHK-HOSTINTG-HELD marker, which the
+firmware prints after it reads DMA_BUS_ERR_STATUS = host_path_err and before it
+writes DMA_BUS_ERR_CLEAR. CTRL-HOSTINTG-HELD-PIN requires that firmware held read,
+the last CPU read of DMA_BUS_ERR_STATUS on the tap before CHK-HOSTINTG-HELD, to come
+on a clock after the pin release with ``dma_host_intg_inject_i`` = 0, and at least
+one graded clock of CHK-HOSTINTG-STICKY; otherwise it logs ``CTRL-MISSING
+HOSTINTG-HELD-PIN`` and the leaf raises, because a held read before the pin release
+does not show that the latch holds after the pin falls.
 
 FCOV: the graded window of this leaf opens when the CPU is released and closes after
 the host has parsed the console. ``cp_error_class_exclusive`` holds each cell at the
@@ -55,9 +88,12 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.utils import get_sim_time
+from env.sep_bit_watch import BitMark, BitWatchTimeout, SepBitWatch
 from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_dtcm_param_patch import patch_param_block
+from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     DMA_BASIC_PASS_ASID,
     DMA_BASIC_PASS_BASE_LIMIT,
@@ -69,6 +105,7 @@ from env.sep_fcov_gate import (
     open_graded_window,
     set_dma_basic_pass,
 )
+from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
@@ -90,6 +127,8 @@ _PARAM_MAGIC = 0xDA0A11C0
 _BUSY_LEN = 0x100
 _PIC_POLL = 200_000
 _DMA_PATH_BITS = (1 << IRQ_DMA_HOST_PATH) | (1 << IRQ_DMA_REG_PATH)
+# DMA_BUS_ERR_STATUS is alone in its 8-byte word of the 64-bit LSU port.
+_STATUS_WORD = sym("SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_REG_ADDR") // 8
 
 # The firmware check that grades each error leg, and the cp_error_class_exclusive
 # cells those legs hold. A cell is released only after that PASS line is found.
@@ -99,15 +138,22 @@ _CLASS_CHECKS = (
     ("CHK-ERR-ASID PASS:", (DMA_BASIC_PASS_ASID,)),
     ("CHK-ERR-SIZE PASS:", (DMA_BASIC_PASS_SIZE,)),
 )
-# Firmware OBS lines: reserved register bits that no document states.
-_OBS_LINES = ("OBS-RESET-RSVD:", "OBS-ERR-RSVD:")
+_RAS = "RAS-DMA_HOST_INTG_ERR"
+_RAS_HALVES = ("IDLE", "RISE", "SHAPE", "CLEAR")
+# sep_cpu_ctrl_err_pulse_probe_o (tb/sep_tb_signal_list.svh): the low half holds the set
+# term of each bridge-fault latch the probe taps, then DMA reg_path_err and host_path_err;
+# the high half holds the clear pulse of the same latches. The probe has its own latch
+# list, so host_path_err is the top bit of each half, not an offset from the block count.
+_PULSE_HALF = 9
+_PULSE_HOST_SET = _PULSE_HALF - 1
+_PULSE_HOST_CLR = 2 * _PULSE_HALF - 1
 
 
 @dataclass(frozen=True)
 class SepDmaBasicCfg:
     """Single source of truth for DMA basic-breadth continuous knobs.
 
-    Discrete cells (INCR/FIXED/WRAP x 1B/2B/4B) are walked every invocation.
+    Discrete cells are walked every invocation: INCR/FIXED/WRAP at 4B, widths 1B/2B/4B at INCR.
     src/dst offsets, copy length and fill seed come from the run seed.
     """
 
@@ -138,11 +184,22 @@ class sep_dma_basic_test(sep_base_test):
 
     build_env = False
     # The leaf's own graded records; the base-class records do not count.
-    required_evidence = ("CHK-HOSTINTG-PIC", "CHK-HOSTINTG-CLR", "CHK-ERR-CLASS", "CHK-RAND-REP")
+    required_evidence = (
+        "CHK-HOSTINTG-PIC",
+        "CHK-HOSTINTG-STICKY",
+        "CHK-HOSTINTG-CLR",
+        "CHK-ERR-CLASS",
+        "CHK-RAND-REP",
+        *(f"CHK-{_RAS}-{half}" for half in _RAS_HALVES),
+    )
 
     def build_phase(self) -> None:
         super().build_phase()
         self.sb = SepBootScoreboard("sb", self)
+        self._ras_task = None
+        self._ras_logged: set[str] = set()
+        self._ras_chk = RasChkLines(self.logger, self.random_seed())
+        self._status_reads: list[tuple[int, int | None]] = []
 
     def _stage_dtcm(self) -> str:
         cfg = SepDmaBasicCfg.from_seed(self.random_seed())
@@ -223,8 +280,78 @@ class sep_dma_basic_test(sep_base_test):
         else:
             raise AssertionError("firmware never printed CHK-HOSTINTG-RELEASE")
 
+        # The last two DMA_BUS_ERR_STATUS reads before CHK-HOSTINTG-RELEASE are the
+        # control read before GO and the read after the injected command. The
+        # control read proves the pin alone does not set the latch only if the pin
+        # is high at that read.
+        release_ps = get_sim_time("ps")
+        reads = [r for r in self._status_reads if r[0] <= release_ps]
+        ctrl, after = ([(None, None)] * 2 + reads)[-2:]
+        arm_ok = ctrl[1] == 1 and after[1] == 1
+        arm_line = (
+            f"CTRL-HOSTINTG-ARM-PIN {'PASS' if arm_ok else 'FAIL'}: "
+            f"seed={self.random_seed()} status_reads={len(reads)} "
+            f"control_read_ps={ctrl[0]} pin_at_control_read={ctrl[1]} "
+            f"after_cmd_read_ps={after[0]} pin_at_after_cmd_read={after[1]}"
+        )
+        if not arm_ok:
+            self.logger.error(arm_line)
+            raise AssertionError(arm_line)
+        self.logger.info(arm_line)
         dut.dma_host_intg_inject_i.value = 0
+        drop_ps = get_sim_time("ps")
         self.logger.info("STEP host-intg: dma_host_intg_inject_i=0")
+
+        # The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:69-71):
+        # bit 41 holds 1 after the pin falls, through the firmware STATUS read that
+        # precedes the CLEAR write (CHK-HOSTINTG-HELD).
+        held_clocks = 0
+        for _ in range(_MAX_RUN_CYCLES):
+            await RisingEdge(dut.clk_i)
+            if "CHK-HOSTINTG-HELD" in self.sb.console_text():
+                break
+            bit = (
+                self.rd(dut.sep_internal_interrupts_probe_o, mask=1 << IRQ_DMA_HOST_PATH)
+                >> IRQ_DMA_HOST_PATH
+            )
+            if bit != 1:
+                raise AssertionError(
+                    f"CHK-HOSTINTG-STICKY FAIL: sep_internal_interrupts[41]={bit} "
+                    f"{held_clocks} clocks after the pin release, before CHK-HOSTINTG-HELD"
+                )
+            held_clocks += 1
+            if self.sb.fw_done:
+                raise AssertionError("firmware finished without printing CHK-HOSTINTG-HELD")
+        else:
+            raise AssertionError("firmware never printed CHK-HOSTINTG-HELD")
+        # The last DMA_BUS_ERR_STATUS read before CHK-HOSTINTG-HELD is the firmware
+        # held read. It shows the latch holds after the pin falls only if it comes
+        # on a later clock than the pin release, with the pin low.
+        held_ps = get_sim_time("ps")
+        to_held = [r for r in self._status_reads if r[0] <= held_ps]
+        held_read = to_held[-1] if to_held else (None, None)
+        after_drop = sum(1 for r in to_held if r[0] > drop_ps)
+        held_ok = (
+            held_read[0] is not None
+            and held_read[0] > drop_ps
+            and held_read[1] == 0
+            and held_clocks > 0
+        )
+        held_fields = (
+            f"seed={self.random_seed()} pin_release_ps={drop_ps} held_read_ps={held_read[0]} "
+            f"pin_at_held_read={held_read[1]} reads_after_release={after_drop} "
+            f"held_clocks={held_clocks}"
+        )
+        if not held_ok:
+            held_line = f"CTRL-MISSING HOSTINTG-HELD-PIN: {held_fields}"
+            self.logger.error(held_line)
+            raise AssertionError(held_line)
+        self.logger.info("CTRL-HOSTINTG-HELD-PIN PASS: %s", held_fields)
+        self.logger.info(
+            "CHK-HOSTINTG-STICKY PASS: sep_internal_interrupts[41]=1 on %d clocks from the "
+            "pin release to CHK-HOSTINTG-HELD",
+            held_clocks,
+        )
 
         # rd() raises on X/Z, so only a known 0 counts as a cleared bit.
         bit = None
@@ -253,13 +380,146 @@ class sep_dma_basic_test(sep_base_test):
                 pin = self.rd_known(dut.dma_host_intg_inject_i)
                 assert pin == 0, f"CHK-HOSTFABRIC-ARM: dma_host_intg_inject_i={pin}, expected 0"
                 self.logger.info(
-                    "STEP host-intg: dma_host_intg_inject_i=0 at firmware CHK-HOSTFABRIC-ARM"
+                    "CTRL-HOSTFABRIC-ARM-PIN PASS: dma_host_intg_inject_i=0 at firmware "
+                    "CHK-HOSTFABRIC-ARM"
                 )
                 return
             if self.sb.fw_done:
                 raise AssertionError("firmware finished without printing CHK-HOSTFABRIC-ARM")
             await RisingEdge(dut.clk_i)
         raise AssertionError("firmware never printed CHK-HOSTFABRIC-ARM")
+
+    async def _sample_status_reads(self, tap: SepFabricTap) -> None:
+        """Record the inject pin level on the edge of each CPU read of DMA_BUS_ERR_STATUS."""
+        dut = cocotb.top
+        pin_at: dict[int, int] = {}
+        seen = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            pin_at[get_sim_time("ps")] = self.rd_known(dut.dma_host_intg_inject_i)
+            for beat in tap.beats[seen:]:
+                addr = beat.fields.get("addr")
+                if beat.ch == "ar" and addr is not None and addr // 8 == _STATUS_WORD:
+                    self._status_reads.append((beat.t_ps, pin_at.get(beat.t_ps)))
+            seen = len(tap.beats)
+            if len(pin_at) > 4:
+                del pin_at[next(iter(pin_at))]
+
+    def _ras_start(self) -> None:
+        """Start the CHK-RAS-DMA_HOST_INTG_ERR watchers and grader at the CPU release."""
+        dut = cocotb.top
+        check_tap_width(dut.sep_ras_probe_o)
+        # Both watchers start on the same clock, so their clock counts name the same edges.
+        self._ras = SepBitWatch(
+            dut.sep_ras_probe_o, {"host_intg": ras_bit("dma_host_intg_err")}, name="sep_ras_o"
+        ).start()
+        self._pulse = SepBitWatch(
+            dut.sep_cpu_ctrl_err_pulse_probe_o, {"set": _PULSE_HOST_SET, "clr": _PULSE_HOST_CLR}
+        ).start()
+        self._ras_task = cocotb.start_soon(self._check_ras_host_intg(self._ras.mark()))
+        self._lsu_tap = SepFabricTap("PR-LSU-XBAR").start()
+        self._status_task = cocotb.start_soon(self._sample_status_reads(self._lsu_tap))
+
+    def _ras_verdict(self, half: str, ok: bool, **fields) -> None:
+        self._ras_logged.add(half)
+        self._ras_chk.ok(f"{_RAS}-{half}", ok, **fields)
+
+    async def _wait_console(self, needle: str) -> None:
+        dut = cocotb.top
+        for _ in range(_MAX_RUN_CYCLES):
+            if needle in self.sb.console_text():
+                return
+            if self.sb.fw_done:
+                raise AssertionError(f"firmware finished without printing {needle}")
+            await RisingEdge(dut.clk_i)
+        raise AssertionError(f"firmware never printed {needle}")
+
+    async def _grade_ras_host_intg(self, m0: BitMark) -> None:
+        dut = cocotb.top
+        ras, pulse = self._ras, self._pulse
+        for _ in range(_MAX_RUN_CYCLES):
+            await RisingEdge(dut.clk_i)
+            if self.rd_known(dut.dma_host_intg_inject_i):
+                break
+            if self.sb.fw_done:
+                raise AssertionError("firmware finished before dma_host_intg_inject_i rose")
+        else:
+            raise AssertionError("dma_host_intg_inject_i never rose")
+        m1, mp = ras.mark(), pulse.mark()
+        high = ras.high_clocks_since(m0)
+        self._ras_verdict("IDLE", high == 0, high_clocks=high, inject_clk=m1.clk, exp=0)
+
+        await self._wait_console("CHK-HOSTINTG-RELEASE")
+        rises = ras.rise_clks_since(m1)
+        self._ras_verdict(
+            "RISE", bool(rises), rises=len(rises), inject_clk=m1.clk, release_clk=ras.clk, exp=">=1"
+        )
+        if rises:
+            sets = pulse.rise_clks_since(mp, "set")
+            self._ras_chk.info(
+                f"{_RAS}-DELAY",
+                rise_clk=rises[0],
+                after_inject=rises[0] - m1.clk,
+                after_set_term=rises[0] - sets[0] if sets else "n/a",
+            )
+
+        clr = await pulse.wait_rise(mp, _PIC_POLL, "clr")
+        rise = rises[0] if rises else None
+        held_falls = [f for f in ras.fall_clks_since(m1) if f <= clr]
+        self._ras_verdict(
+            "SHAPE",
+            rise is not None and rise <= clr and not held_falls,
+            rise_clk=rise,
+            clear_pulse_clk=clr,
+            falls_to_pulse=held_falls,
+            exp="rise_before_pulse_no_fall",
+        )
+
+        try:
+            await ras.wait_level(0, _PIC_POLL, "host_intg")
+        except BitWatchTimeout:
+            pass
+        after = [f for f in ras.fall_clks_since(m1) if f > clr]
+        self._ras_verdict(
+            "CLEAR",
+            bool(after) and after[0] - clr <= _PIC_POLL,
+            clear_pulse_clk=clr,
+            fall_clk=after[0] if after else None,
+            bound=_PIC_POLL,
+        )
+        if after:
+            self._ras_chk.info(
+                f"{_RAS}-FALL", after_clear_pulse=after[0] - clr, chk=f"CHK-{_RAS}-CLEAR"
+            )
+
+    async def _check_ras_host_intg(self, m0: BitMark) -> None:
+        """Grade the four CHK-RAS-DMA_HOST_INTG_ERR halves, then log the fabric-leg field."""
+        try:
+            await self._grade_ras_host_intg(m0)
+        except AssertionError as exc:
+            for half in _RAS_HALVES:
+                if half not in self._ras_logged:
+                    self._ras_verdict(half, False, not_reached=str(exc))
+            return
+        # The host-path latch also sets on a non-OKAY fabric response; the cited spec text
+        # names only the integrity fault, so this leg is logged and not graded.
+        await self._wait_console("CHK-HOSTFABRIC-ARM")
+        mf = self._ras.mark()
+        dut = cocotb.top
+        for _ in range(_MAX_RUN_CYCLES):
+            if self.sb.fw_done:
+                break
+            await RisingEdge(dut.clk_i)
+        self._ras_chk.info(
+            f"{_RAS}-FABRIC",
+            span="CHK-HOSTFABRIC-ARM_to_fw_end",
+            rises=self._ras.rises_since(mf),
+            falls=len(self._ras.fall_clks_since(mf)),
+            level=self._ras.level(),
+        )
+        await self._ras.stop()
+        await self._pulse.stop()
 
     def _class_release_mask(self, console: str) -> int:
         """CHK-ERR-CLASS: every firmware check that grades an error leg printed its PASS line."""
@@ -312,6 +572,7 @@ class sep_dma_basic_test(sep_base_test):
         # FAIL, and the scoreboard verdict lands later.
         for needle, what in (
             ("CHK-COPY-MODE PASS:", "the INCR/FIXED/WRAP walk"),
+            ("CHK-CHUNK-DONE PASS:", "the STATUS.chunk_done grade of the two-chunk copy"),
             ("CHK-WIDTH PASS:", "the 1B/2B/4B width walk"),
             ("CHK-ERR-ASID PASS:", "the unencoded-ASID error legs"),
             ("CHK-ERR-SIZE PASS:", "the unencoded-width error leg"),
@@ -322,12 +583,6 @@ class sep_dma_basic_test(sep_base_test):
                     f"firmware console missing {needle} ({what} did not pass), so "
                     "CHK-RAND-REP has nothing to report"
                 )
-        # Logged only: no document states the reserved register bits, so no check grades them.
-        for tag in _OBS_LINES:
-            obs = [ln for ln in console.splitlines() if ln.startswith(tag)]
-            if not obs:
-                raise AssertionError(f"firmware console has no {tag!r} line (stale image)")
-            self.logger.info("%s firmware: %s", tag[:-1], obs[-1][len(tag) :].strip())
         return mask
 
     async def _release_cells(self, mask: int) -> None:
@@ -350,6 +605,7 @@ class sep_dma_basic_test(sep_base_test):
             # is graded stimulus of this leaf.
             set_dma_basic_pass(0, self.logger)
             open_graded_window("sep_dma_basic_test", self.logger)
+            self._ras_start()
 
         try:
             inj = cocotb.start_soon(self._drive_host_intg_inject())
@@ -364,9 +620,22 @@ class sep_dma_basic_test(sep_base_test):
                 progress_every=_PROGRESS_EVERY,
                 after_bring_up_hook=_open_window,
             )
+            if self._ras_task is None:
+                for half in _RAS_HALVES:
+                    self._ras_verdict(half, False, not_reached="the CPU was not released")
+            else:
+                await self._ras_task
             await inj
             await fabric
+            if self._ras_task is not None:
+                self._status_task.cancel()
+                await self._lsu_tap.stop()
             mask = self._parse_console()
+            if self._ras_chk.fails:
+                raise AssertionError(
+                    f"{len(self._ras_chk.fails)} RAS check(s) failed: "
+                    + "; ".join(self._ras_chk.fails)
+                )
         except BaseException:
             close_graded_window(self.logger)
             raise
@@ -374,7 +643,8 @@ class sep_dma_basic_test(sep_base_test):
         close_graded_window(self.logger)
         cfg = self._dma_cfg
         self.logger.info(
-            "CHK-RAND-REP PASS: walked INCR/FIXED/WRAP x 1B/2B/4B; seed=%d nbytes=%d",
+            "CHK-RAND-REP PASS: walked INCR/FIXED/WRAP at 4B, widths 1B/2B/4B at INCR; "
+            "seed=%d nbytes=%d",
             cfg.seed,
             cfg.nbytes,
         )

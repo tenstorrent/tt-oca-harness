@@ -46,10 +46,20 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 # sep_reg_meta puts regs/gen/py on sys.path, so it comes before sep_reg.
-from sep_reg_meta import EFUSE_INTERFACE_CTRL, EFUSE_MMR, RegBlock, sym
+from sep_reg_meta import (
+    EFUSE_INTERFACE_CTRL,
+    EFUSE_MMR,
+    SEP_LIFECYCLE_CTRL,
+    RegBlock,
+    block_size,
+    register_fields,
+    sym,
+    word_reset,
+)
 
 # isort: split
 import sep_reg  # noqa: E402
@@ -108,8 +118,8 @@ SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if n.startswith("SP
 DIGEST_FIELDS = ("RMA_SIP_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST")
 SECRET_FIELDS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
 VERSION_FIELDS = ("BL1_VERSION", "BL2_VERSION")
-# Shadow registers with writable bits (access RW in
-# hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc).
+# The six alias-target shadow registers: the alias targets of
+# plan_window_decode_reset and the shadow-write candidates of plan_jtag_access.
 SHADOW_RW_FIELDS = (
     "LOCKS",
     "LOCKS_SPARE",
@@ -118,6 +128,49 @@ SHADOW_RW_FIELDS = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
 )
+
+
+@lru_cache(maxsize=1)
+def _shadow_write_masks() -> dict[int, tuple[int, int]]:
+    """Byte offset of each shadow word -> (writable bits, write-1-to-set bits).
+
+    From the RDL (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``, through
+    the generated IP-XACT): a field with ``sw = rw`` takes software writes, and one
+    with ``onwrite = woset`` also ORs the written ones into the word. The masks hold
+    while the field's locks are clear and secure test mode is off.
+    """
+    out: dict[int, tuple[int, int]] = {}
+    for f in SepEfuseImage.fields:
+        _width, metas = register_fields(int(SHADOW_BASE) + f.offset)
+        for w in range(f.n_words):
+            wr = set_only = 0
+            for m in metas:
+                if "write" not in m.access:
+                    continue
+                if m.write_modifier not in (None, "oneToSet"):
+                    raise ValueError(f"{f.name}.{m.name}: write rule {m.write_modifier}")
+                bits = (m.mask >> (WORD_BITS * w)) & WORD_MASK
+                wr |= bits
+                if m.one_to_set:
+                    set_only |= bits
+            out[f.offset + 4 * w] = (wr, set_only)
+    return out
+
+
+def shadow_sw_writable_offsets() -> frozenset[int]:
+    """Byte offsets of the shadow words with an RDL software-writable bit."""
+    return frozenset(off for off, (wr, _s) in _shadow_write_masks().items() if wr)
+
+
+def shadow_sw_written(off: int, old: int, data: int) -> int:
+    """RDL value of the shadow word at ``off`` after a software write of ``data``.
+
+    Write-1-to-set bits take ``old | data``, the other writable bits take ``data``,
+    and bits outside every writable field keep ``old``.
+    """
+    wr, set_only = _shadow_write_masks()[off]
+    plain = wr & ~set_only
+    return (old & ~wr) | (data & plain) | ((old | data) & set_only)
 
 
 def field_word(name: str) -> int:
@@ -164,13 +217,16 @@ def _rdl_lsb(reg: str, fld: str) -> int:
 # Used bits of the narrow 32-bit fields. RDL field masks where the RDL field is the
 # used range; the contract range (hw/sys/sep/dv/docs/SEP_VPLAN.adoc entry of
 # sep_efuse_field_layout_rand_test, used masks) at the RDL position otherwise.
+# ROM_CTL has no used bit (otp_fuse_controller.adoc: "32 (0 used)"); its one reserved
+# rw field is the storage that the staging, program and lock draws use, and no test
+# grades a function of it.
 _ALGS_NIBBLES = ("chiplet_algs", "sip_algs", "sys_algs")
 NARROW_USED: dict[str, int] = {
     "SBOOT_DIS": _rdl_mask("SBOOT_DIS", "disable_secure_boot"),
     "TRANSIENT_RMA_EN": _rdl_mask("TRANSIENT_RMA_EN", "transient_rma_en"),
     "CHIPLET_PUBK_REVOKE": _rdl_mask("CHIPLET_PUBK_REVOKE", "select") & 0x03FF_FFFF,
     "STATUS_RPT": _rdl_mask("STATUS_RPT", "rpt"),
-    "ROM_CTL": _rdl_mask("ROM_CTL", "rom_endianness_ctrl", "rom_swap_ctrl"),
+    "ROM_CTL": _rdl_mask("ROM_CTL", "reserved"),
     "SYSCLK_FREQ_MHZ": _rdl_mask("SYSCLK_FREQ_MHZ", "sysclk_freq_mhz"),
     "REQUIRED_SIGNERS": _rdl_mask("REQUIRED_SIGNERS", "required_signers"),
     "REQUIRED_ALGS": sum(0x3 << _rdl_lsb("REQUIRED_ALGS", n) for n in _ALGS_NIBBLES),
@@ -259,10 +315,14 @@ if (DBG1_MASK, DBG2_MASK, FUNC_MASK) != (0xFF_FFFF, 0xFF_FFFF << 24, 0xFFFF << 4
         f"LC_DISABLE groups {DBG1_MASK:#x}/{DBG2_MASK:#x}/{FUNC_MASK:#x} differ from the "
         "specification layout DBG_1 [23:0], DBG_2 [47:24], Function [63:48]"
     )
-# The five named disable bits of the DFT fuse gate ports: SEP_DBG 0, CHIPLET_DBG 1,
-# SEP_FUSE_DBG 2, SMC_FUSE_DBG 3 and SIP_DBG 24 (lifecycle_controller.adoc, SEP
-# feature-disable vector table and Debug and Test Port Path Gating).
-DFT_GATE_BITS = (0, 1, 2, 3, 24)
+# The five named disable bits of the DFT fuse gate ports, in the order SEP_DBG,
+# CHIPLET_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG, SIP_DBG, at the positions of their RDL
+# LC_DISABLE fields (lifecycle_controller.adoc, SEP feature-disable vector table and
+# Debug and Test Port Path Gating).
+DFT_GATE_BITS = tuple(
+    _lc_disable_mask(f).bit_length() - 1
+    for f in ("sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "sip_debug")
+)
 # Bits that the walk of sep_lcc_feat_ctrl_state_matrix_rand_test weights double and
 # pins to the owner SIP_DIS in TEST_DEV and SYS_DIS in PROD (VPLAN entry).
 WALK_PINNED_BITS = (0, 1, 2, 3, 4, 23, 24, 25, 47, 48, 63)
@@ -311,6 +371,8 @@ def _lock_slots() -> tuple[tuple[str, int, int], ...]:
 LOCK_SLOTS = _lock_slots()
 LOCK_SLOT_FIELD: tuple[str, ...] = tuple(s[0] for s in LOCK_SLOTS)
 SLOT_OF_FIELD: dict[str, int] = {n: i for i, n in enumerate(LOCK_SLOT_FIELD)}
+_UID_LOCK_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID"))
+_ORDER_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS", "REQUIRED_ALGS"))
 # otp_fuse_controller.adoc LOCK field: 41 slots, write lock at bit 2s, read lock at 2s+1.
 for _s, (_n, _wb, _rb) in enumerate(LOCK_SLOTS):
     if (_wb, _rb) != (2 * _s, 2 * _s + 1) or _n not in FIELD_NAMES:
@@ -709,8 +771,13 @@ def palindromic_word(word: int) -> bool:
 STATUS_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS")
 PROGRAM_CTRL_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
 READ_CTRL_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_CTRL")
+PROGRAM_ADDR_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_ADDR")
+IFCTL_EXTENT = block_size("EFUSE_INTERFACE_CTRL")
+READ_ADDR_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_ADDR")
 _PG = "EFUSE_PROGRAM_CTRL"
 _RD = "EFUSE_READ_CTRL"
+_PA = "EFUSE_PROGRAM_ADDR"
+_RA = "EFUSE_READ_ADDR"
 
 
 def _fld(reg: str, name: str, value: int) -> int:
@@ -721,37 +788,65 @@ def _fld(reg: str, name: str, value: int) -> int:
     return int(value << lsb)
 
 
-def program_ctrl_word(
-    bit_addr: int, *, data: int = 1, enable: int = 1, go: int = 1, read_back: int = 0
-) -> int:
-    """``EFUSE_PROGRAM_CTRL`` value with the named fields; every other bit 0."""
+def program_addr_word(bit_addr: int) -> int:
+    """``EFUSE_PROGRAM_ADDR`` value for a fuse bit address."""
+    return _fld(_PA, "efuse_addr", bit_addr)
+
+
+def read_addr_word(bit_addr: int) -> int:
+    """``EFUSE_READ_ADDR`` value for a fuse bit address."""
+    return _fld(_RA, "efuse_addr", bit_addr)
+
+
+def program_ctrl_word(*, data: int = 1, enable: int = 1, go: int = 1) -> int:
+    """``EFUSE_PROGRAM_CTRL`` value with the named fields; every other bit 0.
+
+    The go programs the bit at ``EFUSE_PROGRAM_ADDR``; write it first.
+    """
     return (
-        _fld(_PG, "efuse_addr", bit_addr)
-        | _fld(_PG, "efuse_data", data)
+        _fld(_PG, "efuse_data", data)
         | _fld(_PG, "efuse_program_go", go)
-        | _fld(_PG, "efuse_program_read_back", read_back)
         | _fld(_PG, "program_enable", enable)
     )
 
 
-def read_ctrl_word(bit_addr: int, *, enable: int = 1, go: int = 1) -> int:
-    """``EFUSE_READ_CTRL`` value with the named fields; every other bit 0."""
-    return (
-        _fld(_RD, "efuse_addr", bit_addr)
-        | _fld(_RD, "efuse_read_go", go)
-        | _fld(_RD, "read_enable", enable)
-    )
+def read_ctrl_word(*, enable: int = 1, go: int = 1) -> int:
+    """``EFUSE_READ_CTRL`` value with the named fields; every other bit 0.
+
+    The go reads the word at ``EFUSE_READ_ADDR``; write it first.
+    """
+    return _fld(_RD, "efuse_read_go", go) | _fld(_RD, "read_enable", enable)
 
 
-async def program_go_no_wait(
-    wr: WriteFn, bit_addr: int, *, data: int = 1, read_back: int = 0
-) -> int:
-    """Write one ``EFUSE_PROGRAM_CTRL`` with enable, data, address and go; no poll.
+_ADDR_REG_NAME = {PROGRAM_ADDR_ADDR: _PA, READ_ADDR_ADDR: _RA}
 
-    Returns the written value. The caller places every later step by a probe or a
+
+async def require_addr_readback(rd: ReadFn, reg_addr: int, want: int) -> int:
+    """Read ``EFUSE_PROGRAM_ADDR`` or ``EFUSE_READ_ADDR`` back; fail unless it holds ``want``.
+
+    A refused or blocked command is graded only at the address the test set. Returns
+    the value read.
+    """
+    got = await rd(reg_addr)
+    if got != want:
+        raise AssertionError(
+            f"CHK-EFUSE-ADDR-RB FAIL: {_ADDR_REG_NAME[reg_addr]} read 0x{got:08x} after "
+            f"write 0x{want:08x}"
+        )
+    return got
+
+
+async def program_go_no_wait(wr: WriteFn, rd: ReadFn, bit_addr: int, *, data: int = 1) -> int:
+    """Write ``EFUSE_PROGRAM_ADDR``, read it back, then write ``EFUSE_PROGRAM_CTRL`` with
+    enable, data and go; no poll.
+
+    Returns the written control value. The caller places every later step by a probe or a
     bounded window (VPLAN eFuse rules, Time).
     """
-    value = program_ctrl_word(bit_addr, data=data, read_back=read_back)
+    addr = program_addr_word(bit_addr)
+    await wr(PROGRAM_ADDR_ADDR, addr)
+    await require_addr_readback(rd, PROGRAM_ADDR_ADDR, addr)
+    value = program_ctrl_word(data=data)
     await wr(PROGRAM_CTRL_ADDR, value)
     return value
 
@@ -771,7 +866,8 @@ def build_image(
     lock_bits: int = 0,
     pins: dict[str, int] | None = None,
 ) -> SepEfuseImage:
-    """A full 256-word image: every field set, reserved and unused bits 0.
+    """A full 256-word image: every field set, reserved and unused bits 0 (the reserved
+    field of ``ROM_CTL`` is its staged storage, see ``NARROW_USED``).
 
     ``lc_raw`` may be any 4-bit code: the word holds ``{~raw, raw}``. ``vectors``
     maps a 256-bit field to an index of ``FIELD_VECTORS`` (default: its own);
@@ -896,9 +992,9 @@ class SepEfusePlan:
         return list(self.image.words)
 
     def log_lines(self, **seed_fields: Any) -> list[str]:
-        """One ``SEED`` line and one ``DRAW`` line per drawn value, in draw order.
+        """One ``INFO-SEED`` line and one ``INFO-DRAW`` line per drawn value, in draw order.
 
-        ``seed_fields`` are the keys of the entry's ``SEED`` form (VPLAN entry,
+        ``seed_fields`` are the keys of the entry's ``INFO-SEED`` form (VPLAN entry,
         procedure step 1), printed right after ``seed=<n>`` in the given order; the
         plan keys follow, and a plan key that the entry form also names is not
         printed twice.
@@ -913,9 +1009,11 @@ class SepEfusePlan:
         }
         fields = {k: _fmt(v) for k, v in seed_fields.items()}
         fields.update({k: str(v) for k, v in plan_fields.items() if k not in fields})
-        head = " ".join([f"SEED seed={self.seed}", *(f"{k}={v}" for k, v in fields.items())])
+        head = " ".join([f"INFO-SEED seed={self.seed}", *(f"{k}={v}" for k, v in fields.items())])
         lines = [head]
-        lines += [f"DRAW seed={self.seed} name={k} value={_fmt(v)}" for k, v in self.draws.items()]
+        lines += [
+            f"INFO-DRAW seed={self.seed} name={k} value={_fmt(v)}" for k, v in self.draws.items()
+        ]
         if self.setup_fail:
             lines.append(f"SETUP FAIL seed={self.seed} reason={self.setup_fail}")
         return lines
@@ -968,10 +1066,21 @@ def draw_dis_pair(
 
 
 def _pick_bit(
-    d: SepEfuseDraws, name: str, image: SepEfuseImage, field_name: str, *, zero: bool = True
+    d: SepEfuseDraws,
+    name: str,
+    image: SepEfuseImage,
+    field_name: str,
+    *,
+    zero: bool = True,
+    keep: Callable[[tuple[int, int]], bool] | None = None,
 ) -> dict[str, Any]:
-    """Draw a (word, bit) of ``field_name``: a used bit at 0 in ``image`` (or any used bit)."""
+    """Draw a (word, bit) of ``field_name``: a used bit at 0 in ``image`` (or any used bit).
+
+    ``keep``, when given, drops the (word, bit) candidates it rejects.
+    """
     cands = zero_bits(image, field_name) if zero else used_bits(field_name)
+    if keep is not None:
+        cands = [c for c in cands if keep(c)]
     if not cands:
         raise RuntimeError(f"{name}: {field_name} has no candidate bit")
     w, b = d.rng.choice(cands)
@@ -1012,7 +1121,9 @@ PRESTAGED_TESTS: tuple[str, ...] = (
     T_SEC_DIS_TIMING,
 )
 
-_TIMEOUT_CYCLES_RESET = 0x80_0000
+_TIMEOUT_CYCLES_RESET = EFUSE_INTERFACE_CTRL.field_reset(
+    "EFUSE_READ_REQ_TIMEOUT", "read_req_timeout_cycles"
+) << EFUSE_INTERFACE_CTRL.field_lsb("EFUSE_READ_REQ_TIMEOUT", "read_req_timeout_cycles")
 
 
 def _timeout_count(d: SepEfuseDraws, name: str) -> int:
@@ -1029,30 +1140,27 @@ def _timeout_count(d: SepEfuseDraws, name: str) -> int:
 def plan_window_decode_reset(seed: int) -> SepEfusePlan:
     """Fixed TEST_DEV image; runtime draws in the Randomization order.
 
-    Order: two timeout counts; ``EFUSE_PROGRAM_CTRL`` pattern (bits 18, 16, 15:0);
-    ``EFUSE_READ_CTRL`` pattern (15:0); word order of the SIP, CHIPLET and SEC_DIS
-    arrays; seven past-extent offsets (one in {0x20, 0x24}); six reserved-span
-    addresses (one alias target per zone); control-write word index w.
+    Order: two timeout counts; ``EFUSE_PROGRAM_CTRL`` pattern (bit 16);
+    ``EFUSE_PROGRAM_ADDR`` pattern (31:0); ``EFUSE_READ_ADDR`` pattern (31:0); word
+    order of the SIP, CHIPLET and SEC_DIS arrays; seven past-extent offsets; six
+    reserved-span addresses (one alias target per zone); control-write word index w.
     """
     d = SepEfuseDraws(seed)
     img = build_image(lc_raw=LC_TEST_DEV, sip_dis=FIXED_SIP_DIS, sys_dis=FIXED_SYS_DIS)
     _timeout_count(d, "read_req_timeout_cycles")
     _timeout_count(d, "program_req_timeout_cycles")
-    pg_mask = (
-        EFUSE_INTERFACE_CTRL.field_mask(_PG, "efuse_addr")
-        | EFUSE_INTERFACE_CTRL.field_mask(_PG, "efuse_data")
-        | EFUSE_INTERFACE_CTRL.field_mask(_PG, "efuse_program_read_back")
-    )
-    rd_mask = EFUSE_INTERFACE_CTRL.field_mask(_RD, "efuse_addr")
+    pg_mask = EFUSE_INTERFACE_CTRL.field_mask(_PG, "efuse_data")
+    pa_mask = EFUSE_INTERFACE_CTRL.field_mask(_PA, "efuse_addr")
+    ra_mask = EFUSE_INTERFACE_CTRL.field_mask(_RA, "efuse_addr")
     d.until("program_ctrl_pattern", lambda: d.rng.getrandbits(32) & pg_mask, lambda v: v != 0)
-    d.until("read_ctrl_pattern", lambda: d.rng.getrandbits(32) & rd_mask, lambda v: v != 0)
+    d.until("program_addr_pattern", lambda: d.rng.getrandbits(32) & pa_mask, lambda v: v != 0)
+    d.until("read_addr_pattern", lambda: d.rng.getrandbits(32) & ra_mask, lambda v: v != 0)
     for ch in CHANNELS:
         d.word_order(ch)
-    # Past the 28-byte interface-control extent: word offsets 0x20..0xFC.
-    cands = list(range(0x20, 0x100, 4))
-    alias = d.choice("past_extent_alias", (0x20, 0x24))
-    rest = d.sample("past_extent_rest", [c for c in cands if c != alias], 6)
-    offsets = d.shuffled("past_extent_offsets", [alias, *rest])
+    # Past the interface-control extent, after its pinned first word: word offsets
+    # up to 0xFC.
+    cands = list(range(IFCTL_EXTENT + 4, 0x100, 4))
+    offsets = d.sample("past_extent_offsets", cands, 7)
     rw_offs = {field_offset(n) + 4 * w for n in SHADOW_RW_FIELDS for w in range(field_n_words(n))}
     pinned = {0x600, 0xC1C, 0xFFFC}
     zone1 = [a for a in range(0x604, 0x1000, 4) if a not in pinned]
@@ -1067,6 +1175,7 @@ def plan_window_decode_reset(seed: int) -> SepEfusePlan:
             EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS") + o for o in offsets
         ],
         "rsvd_addrs": [SHADOW_BASE + a for a in rsvd],
+        "rsvd_alias_addrs": [SHADOW_BASE + a1, SHADOW_BASE + a2],
         "ctl_word_addr": shadow_addr("SYS_DIS", w),
         "rw_shadow_offsets": sorted(rw_offs),
     }
@@ -1081,7 +1190,6 @@ FIELD_LAYOUT_GRADED = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
     "SYSCLK_FREQ_MHZ",
-    "ROM_CTL",
     "CHIPLET_PUBK_REVOKE",
 )
 _FIELD_LAYOUT_N_CLASSES = {
@@ -1090,7 +1198,6 @@ _FIELD_LAYOUT_N_CLASSES = {
     "REQUIRED_SIGNERS": 4,
     "REQUIRED_ALGS": 64,
     "SYSCLK_FREQ_MHZ": 3,
-    "ROM_CTL": 16,
     "CHIPLET_PUBK_REVOKE": 4,
 }
 # A word of TRANSIENT_RMA_EN is redrawn through SBOOT_DIS, which sets it.
@@ -1112,16 +1219,16 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
 
     Order: narrow fields, each class then value (``SBOOT_DIS``, with
     ``TRANSIENT_RMA_EN`` = 1 - ``SBOOT_DIS``; ``STATUS_RPT``; ``REQUIRED_SIGNERS``;
-    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``ROM_CTL`` endianness
-    and swap; ``CHIPLET_PUBK_REVOKE``); the vector of each 256-bit field (no two
-    alike); the ``LOCKS`` set; the ``LOCKS_SPARE`` set; the pair; the adjacent-equal
-    redraws (procedure step 3); ``jtag_id_i[31:1]`` (procedure step 4).
+    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``CHIPLET_PUBK_REVOKE``);
+    the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
+    ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
+    ``jtag_id_i[31:1]`` (procedure step 4).
 
     Adjacent-equal redraw: while two adjacent staged words are equal, one word of the
     first equal pair is redrawn and every pair is checked again. A 256-bit field takes
     an unused vector. Otherwise the graded narrow field with the most classes draws a
     fresh class and a fresh value (equal weight, same legal ranges, recorded as
-    ``redraw.<field>.class`` / ``.value`` DRAW lines); after half of the
+    ``redraw.<field>.class`` / ``.value`` INFO-DRAW lines); after half of the
     ``FIELD_LAYOUT_PAIR_TRIES`` tries of the pair, the other word's field is redrawn.
     When a pair reaches the bound, the plan sets ``setup_fail = "adjacent_equal"``.
     """
@@ -1138,10 +1245,6 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
         return idx, int(v)
 
     four = ((0,), (1,), (2,), (3,))
-    named_swaps = (0b00000, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111)
-    swap_classes = tuple((v,) for v in named_swaps) + (
-        tuple(v for v in range(32) if v not in named_swaps),
-    )
     revoke_classes = (
         (0,),
         tuple(1 << i for i in range(26)),
@@ -1176,13 +1279,6 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             c, v = cls_value(f"{pfx}SYSCLK_FREQ_MHZ", ((1,), (2047,), tuple(range(2, 2047))))
             narrow[name] = v
             classes[name] = c
-        elif name == "ROM_CTL":
-            ce, e = cls_value(f"{pfx}ROM_CTL.endianness", ((0,), (1,)))
-            cs, sw = cls_value(f"{pfx}ROM_CTL.swap", swap_classes)
-            narrow[name] = e << _rdl_lsb("ROM_CTL", "rom_endianness_ctrl") | sw << _rdl_lsb(
-                "ROM_CTL", "rom_swap_ctrl"
-            )
-            classes[name] = (ce, cs)
         elif name == "CHIPLET_PUBK_REVOKE":
             c, v = cls_value(f"{pfx}CHIPLET_PUBK_REVOKE", revoke_classes)
             narrow[name] = v
@@ -1333,8 +1429,19 @@ _FEAT_LEGS = (
     (LEG_D_WALK, 2),
     (LEG_E, 2),
 )
-_DEMOTE_OPS = ("demote", "lock", "zero")
-DEMOTE_OP_VALUE = {"demote": 0x1, "lock": 0x2, "zero": 0x0}
+_FEAT_LC_STATE_WEIGHTS = {
+    ST_TEST_DEV: 5,
+    ST_PROD: 5,
+    ST_PROD_END: 5,
+    ST_RMA_SIP: 3,
+    ST_RMA_CHIPLET: 3,
+    ST_INVALID: 2,
+}
+_FEAT_LC_RAWS = tuple((r, _FEAT_LC_STATE_WEIGHTS[lc_state_class(r)]) for r in range(16))
+_DEMOTE_OPS = ("demote", "lock", "zero", "both", "rsvd")
+# DEMOTE_1/DEMOTE_2 rsvd field (sep_lifecycle_ctrl.rdl): the bit range of the "rsvd.<k>" op.
+_DEMOTE_RSVD_LSB = SEP_LIFECYCLE_CTRL.field_lsb("DEMOTE_1", "rsvd")
+_DEMOTE_RSVD_END = _DEMOTE_RSVD_LSB + SEP_LIFECYCLE_CTRL.field_width("DEMOTE_1", "rsvd")
 
 
 def _feat_extra_filter(sip: int, sys_: int) -> bool:
@@ -1350,15 +1457,16 @@ def plan_feat_ctrl_matrix(seed: int) -> SepEfusePlan:
     """Leaf plan of the feature-control matrix (order stated by the contract).
 
     Order: follow-on leg (B 3, C 2, RMA bypass 1, earlier owner 1, walk 2, E 2); raw
-    code r of the leg; strap s; the pair (legs B, C and RMA bypass); then per leg:
-    B reset vector v, register A, count L and the L operations, control bit b; the
-    earlier-owner vector S; the walk positions, owners and widths; the leg E order
-    and widths.
+    code r of the leg (legs B and C: 5 per TEST_DEV, PROD and PROD_END code, 3 per
+    RMA code, 2 per INVALID code); strap s; the pair (legs B, C and RMA bypass); then
+    per leg: B reset vector v, register A, count L and the L operations, control bit
+    b; the earlier-owner vector S; the walk positions, owners and widths; the leg E
+    order and widths.
     """
     d = SepEfuseDraws(seed)
     leg_name = d.weighted("leg", _FEAT_LEGS)
     if leg_name in (LEG_B, LEG_C):
-        r = d.randrange("lc_raw", 0, 16)
+        r = d.weighted("lc_raw", _FEAT_LC_RAWS)
     elif leg_name == LEG_D_RMA:
         base = d.choice("rma_state", (LC_RMA_SIP_0, LC_RMA_CHIP_0))
         r = base | d.choice("x_bit", (0, 1))
@@ -1387,9 +1495,18 @@ def plan_feat_ctrl_matrix(seed: int) -> SepEfusePlan:
         count = d.randrange("op_count", 6, 13)
 
         def _ops() -> list[tuple[str, int]]:
-            return [(d.rng.choice(_DEMOTE_OPS), d.rng.choice((1, 2))) for _ in range(count)]
+            ops = []
+            for _ in range(count):
+                op = d.rng.choice(_DEMOTE_OPS)
+                if op == "rsvd":
+                    op = f"rsvd.{d.rng.randrange(_DEMOTE_RSVD_LSB, _DEMOTE_RSVD_END)}"
+                ops.append((op, d.rng.choice((1, 2))))
+            return ops
 
-        leg["ops"] = d.until("ops", _ops, lambda ops: any(o != "zero" for o, _r in ops))
+        # The reset check after the sequence needs a demote or lock bit set.
+        leg["ops"] = d.until(
+            "ops", _ops, lambda ops: any(o in ("demote", "lock", "both") for o, _r in ops)
+        )
         # The control bit is a 0 bit of the first SPARE8 word.
         b0 = d.choice("ctl_bit", [b for (w, b) in zero_bits(img, "SPARE8") if w == 0])
         leg["ctl_bit"] = {
@@ -1568,6 +1685,19 @@ def plan_token_fault(seed: int) -> SepEfusePlan:
     return _make_plan(T_TOKEN_FAULT, seed, d, LC_TEST_DEV, sip, sys_, img, leg)
 
 
+# Width of the efuse_addr field of both address registers.
+EFUSE_ADDR_BITS = EFUSE_INTERFACE_CTRL.field_width(_PA, "efuse_addr")
+FUSE_BITS = NUM_FUSE_WORDS * WORD_BITS
+
+
+def _draw_wide_oor_address(d: SepEfuseDraws) -> int:
+    """Out-of-range address: a non-zero upper half of ``efuse_addr`` over an in-range bit."""
+    half = EFUSE_ADDR_BITS // 2
+    low = d.randrange("oor_wide_low", 0, FUSE_BITS)
+    high = d.randrange("oor_wide_high", 1, 1 << (EFUSE_ADDR_BITS - half))
+    return high << half | low
+
+
 IF_CASES = (
     "pre_sense",
     "read_go_no_enable",
@@ -1577,6 +1707,7 @@ IF_CASES = (
     "lock_read",
     "both_enables",
     "data0",
+    "prog_go_no_enable",
 )
 
 
@@ -1585,11 +1716,14 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
 
     Order: case order; out-of-range address in 8193..65534; write-lock slot
     (1..39); read-lock slot (1..39, not 11, 13, 15, not the write-lock slot); the
-    four spare fields of the pre-sense program, its twin, the lock twin and the data-0
-    program (pairwise different, none a lock-slot field), each with a zero bit; the
+    six spare fields of the pre-sense program, its twin, the lock twin, the data-0
+    program, the program go with ``program_enable`` 0 and the program after the
+    flag reset (pairwise different, none a lock-slot field), each with a zero bit; the
     zero bit of the lock-blocked program; the bit of the lock-blocked read; the
     unlocked read bits of the case frame, the read-go case, the lock-read twin and
-    the both-enables case.
+    the both-enables case; last, the wide out-of-range address: an in-range bit
+    address in the lower half of the ``efuse_addr`` field and a non-zero upper
+    half, so a compare of the lower half alone takes it as in range.
     """
     d = SepEfuseDraws(seed)
     order = d.shuffled("case_order", IF_CASES)
@@ -1600,9 +1734,19 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
     locks = (1 << write_lock_bit(wl)) | (1 << read_lock_bit(rl))
     img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_, lock_bits=locks)
     locked = {LOCK_SLOT_FIELD[wl], LOCK_SLOT_FIELD[rl]}
-    spares = d.sample("program_spare_fields", [f for f in SPARE_FIELDS if f not in locked], 4)
+    roles = (
+        "pre_sense",
+        "pre_sense_twin",
+        "lock_twin",
+        "data0",
+        "prog_go_no_enable",
+        "reset_flags",
+    )
+    spares = d.sample(
+        "program_spare_fields", [f for f in SPARE_FIELDS if f not in locked], len(roles)
+    )
     progs = {}
-    for role, f in zip(("pre_sense", "pre_sense_twin", "lock_twin", "data0"), spares):
+    for role, f in zip(roles, spares):
         progs[role] = _pick_bit(d, f"program.{role}", img, f)
     lock_prog = _pick_bit(d, "program.lock_blocked", img, LOCK_SLOT_FIELD[wl])
     lock_read = _pick_bit(d, "read.lock_blocked", img, LOCK_SLOT_FIELD[rl], zero=False)
@@ -1613,7 +1757,7 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
         reads[role] = _pick_bit(d, f"read.{role}", img, f, zero=False)
     leg = {
         "case_order": order,
-        "oor_addresses": [8192, 65535, oor],
+        "oor_addresses": [8192, 65535, oor, _draw_wide_oor_address(d)],
         "write_lock_slot": wl,
         "read_lock_slot": rl,
         "programs": progs,
@@ -1624,7 +1768,7 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
     return _make_plan(T_IF_STATUS, seed, d, LC_TEST_DEV, sip, sys_, img, leg)
 
 
-LOCK_KINDS = (("lock_leg", 4), ("single_bit", 1), ("exempt", 1), ("order", 2), ("chain", 2))
+LOCK_KINDS = (("lock_leg", 6), ("single_bit", 1), ("exempt", 1), ("order", 2), ("chain", 2))
 _LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR = "none", "write", "read", "write_read"
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
 
@@ -1643,7 +1787,7 @@ def _all_words_nonzero(sip: int, sys_: int) -> bool:
 
 
 def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
-    """Leaf kind (lock leg 4, single bit 1, exempt 1, order 2, chain 2), pair, then per kind.
+    """Leaf kind (lock leg 6, single bit 1, exempt 1, order 2, chain 2), pair, then per kind.
 
     Lock leg: target slot (3..40); lock kind per other data slot of 3..40 (the
     target's neighbours unlocked; read alone never on 11, 13, 15); three program
@@ -1671,7 +1815,7 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
                 continue
             kinds = (
                 (_LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_WR)
-                if s in (11, 13, 15)
+                if s in _UID_LOCK_SLOTS
                 else (_LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
             )
             layout[s] = d.choice(f"lock_kind.{s}", kinds)
@@ -1733,12 +1877,12 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
         leg["class_key_bit"] = _pick_bit(d, "class_key_bit", img, "CLASS_KEY", zero=False)
         leg["locks_bit"] = _pick_bit(d, "locks_bit", img, "LOCKS", zero=False)
     elif kind == "order":
-        slot = d.choice("order_slot", (3, 4, 22))
+        slot = d.choice("order_slot", _ORDER_SLOTS)
         perm = d.shuffled("order_permutation", ("write_a", "lock", "write_b"))
         img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_)
         fname = LOCK_SLOT_FIELD[slot]
         abc = d.sample("order_bits_abc", zero_bits(img, fname), 3)
-        ctl_slot = d.choice("control_slot", [s for s in (3, 4, 22) if s != slot])
+        ctl_slot = d.choice("control_slot", [s for s in _ORDER_SLOTS if s != slot])
         leg.update(slot=slot, permutation=perm, bits_abc=abc, control_slot=ctl_slot)
         leg["control_bit"] = _pick_bit(d, "control_bit", img, LOCK_SLOT_FIELD[ctl_slot])
     else:
@@ -1761,9 +1905,8 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             ]
             fname = d.choice(f"round.{rnd}.field", [f for f in fields if zero_bits(ref, f)])
             bit = _pick_bit(d, f"round.{rnd}.bit", ref, fname)
-            rb = d.choice(f"round.{rnd}.read_back", (0, 1))
             ref.words[field_word(fname) + bit["word"]] |= 1 << bit["bit"]
-            chain.append({**bit, "read_back": rb})
+            chain.append(bit)
         leg.update(rounds=chain, version_field=version, index_class=idx_class, version_index=index)
         leg["version_bit"] = {
             "field": version,
@@ -1809,6 +1952,30 @@ def _twin_word_bits(
     return [fd1, j1, fd0, j0]
 
 
+def _stm_dis_keeps_demotions(
+    raw: int, sip: int, sys_: int, field_name: str
+) -> Callable[[tuple[int, int]], bool]:
+    """Accept a disable bit whose program leaves every demoted profile row different from
+    the undemoted row.
+
+    The strap-0 disable program is part of the golden of the closing demotion leg. A bit
+    that closes the last open bit of a demotion group would make that demotion change
+    nothing, so CHK-STM-FEAT-DEMOTED could not fail for it.
+    """
+
+    def keep(c: tuple[int, int]) -> bool:
+        bit = 1 << (32 * c[0] + c[1])
+        s = sip | bit if field_name == "SIP_DIS" else sip
+        y = sys_ | bit if field_name == "SYS_DIS" else sys_
+        base = feat_ctrl_profile(raw, s, y).value
+        return all(
+            feat_ctrl_profile(raw, s, y, demote_1=d1, demote_2=d2).value != base
+            for d1, d2 in ((1, 0), (0, 1), (1, 1))
+        )
+
+    return keep
+
+
 def plan_secure_tm_matrix(seed: int) -> SepEfusePlan:
     """State, pair, target order, five program classes, written bits of both sources.
 
@@ -1832,8 +1999,13 @@ def plan_secure_tm_matrix(seed: int) -> SepEfusePlan:
     progs["narrow32"] = _pick_bit(
         d, "program.narrow32", img, d.choice("program.narrow32.field", NARROW_FIELDS)
     )
+    dis_field = d.choice("program.dis.field", ("SIP_DIS", "SYS_DIS"))
     progs["dis"] = _pick_bit(
-        d, "program.dis", img, d.choice("program.dis.field", ("SIP_DIS", "SYS_DIS"))
+        d,
+        "program.dis",
+        img,
+        dis_field,
+        keep=_stm_dis_keeps_demotions(raw, sip, sys_, dis_field) if raw == LC_PROD else None,
     )
     spare_field = d.choice("program.spare.field", SPARE_FIELDS)
     used_slots = {SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS", *SECRET_FIELDS)}
@@ -1893,8 +2065,16 @@ _IFCTL_REGS = (
     "EFUSE_READ_INTERFACE_READ_DATA",
     "EFUSE_READ_REQ_TIMEOUT",
     "EFUSE_PROGRAM_REQ_TIMEOUT",
+    "EFUSE_PROGRAM_ADDR",
+    "EFUSE_READ_ADDR",
 )
-_IFCTL_WR_REGS = ("EFUSE_INTERFACE_CTRL_STATUS", "EFUSE_PROGRAM_CTRL", "EFUSE_READ_CTRL")
+_IFCTL_WR_REGS = (
+    "EFUSE_INTERFACE_CTRL_STATUS",
+    "EFUSE_PROGRAM_CTRL",
+    "EFUSE_READ_CTRL",
+    "EFUSE_PROGRAM_ADDR",
+    "EFUSE_READ_ADDR",
+)
 _REQUIRED_CELLS = (
     ("shadow", "rd"),
     ("shadow", "wr"),
@@ -1927,8 +2107,9 @@ def plan_jtag_access(seed: int) -> SepEfusePlan:
     bit); c and p; N (15..20); the go channel; the word order and the vector of each
     word write of its array; insert positions of the other token-block accesses and
     the extras; the class and operation of each extra; per access its address and
-    pattern. The required interface-control write is always ``EFUSE_PROGRAM_CTRL``
-    with the address of p; an extra interface-control write draws its register.
+    pattern. The required interface-control write is always an ``EFUSE_PROGRAM_CTRL``
+    go, made while ``EFUSE_PROGRAM_ADDR`` holds p; an extra interface-control write
+    draws its register.
     """
     d = SepEfuseDraws(seed)
     raw = d.choice("state", (LC_PROD, LC_RMA_SIP_0))
@@ -2039,6 +2220,8 @@ def plan_jtag_access(seed: int) -> SepEfusePlan:
             written.append((acc["channel"], acc["index"]))
     denied = d.shuffled("denied_order", denied)
     rw_cands = [f for f in SHADOW_RW_FIELDS if zero_bits(img, f)]
+    # The direct read of p leaves the bit address of its word in EFUSE_READ_ADDR.
+    p_read = (field_word(p_bit["field"]) + p_bit["word"]) * 32
     for i, acc in enumerate(denied):
         if acc["cls"] == "shadow" and acc["op"] == "rd":
             w = d.randrange(f"shadow_read_word.{i}", 0, NUM_FUSE_WORDS)
@@ -2059,9 +2242,29 @@ def plan_jtag_access(seed: int) -> SepEfusePlan:
             if reg == "EFUSE_INTERFACE_CTRL_STATUS":
                 data = EFUSE_INTERFACE_CTRL.field_mask(reg, "efuse_read_addr_error_clear")
             elif reg == "EFUSE_PROGRAM_CTRL":
-                data = program_ctrl_word(p_bit["addr"])
+                data = program_ctrl_word()
+            elif reg == "EFUSE_READ_CTRL":
+                data = read_ctrl_word()
+            elif reg == "EFUSE_PROGRAM_ADDR":
+                # Neither 0 (the control writes 0 first) nor p (the value the
+                # frontdoor holds there during the denied block).
+                data = program_addr_word(
+                    d.until(
+                        f"ifctl_program_addr.{i}",
+                        lambda: d.rng.randrange(1, NUM_FUSE_WORDS * 32),
+                        lambda v: v != p_bit["addr"],
+                    )
+                )
             else:
-                data = read_ctrl_word(d.randrange(f"ifctl_read_addr.{i}", 0, 8192))
+                # Neither 0 nor p_read (the value the frontdoor holds there during
+                # the denied block).
+                data = read_addr_word(
+                    d.until(
+                        f"ifctl_read_addr.{i}",
+                        lambda: d.rng.randrange(1, NUM_FUSE_WORDS * 32),
+                        lambda v: v != p_read,
+                    )
+                )
             acc.update(reg=reg, addr=EFUSE_INTERFACE_CTRL.addr(reg), data=data)
     leg = {
         "access_count": n,
@@ -2139,15 +2342,19 @@ _SHIM_CLASSES = (("edge_10", 2), ("edge_254", 2), ("revoke", 1), ("inner", 1))
 SHIM_HOLD_BUDGET = 120_000
 SHIM_T_MIN = 2_000
 SHIM_M_MAX = 4
+# Shadow words outside the graded word range 10..254 (control and lock words). The plan
+# draws only those whose staged value differs from the RDL reset value.
+SHIM_CTRL_WORDS = (*range(10), 255)
 
 
 def plan_shim_response_fault(seed: int) -> SepEfusePlan:
-    """Fixed image; runtime draws: word class, inner word, spare bits a, b, c, T, m.
+    """Fixed image; runtime draws: word class, inner word, spare bits a, b, c, T, m, control word.
 
     Order: word class (10 and 254 weight 2, the ``CHIPLET_PUBK_REVOKE`` word and an
     inner 256-bit word weight 1); the inner word (11..253, in a 256-bit field); the
     three spare bits; T in [SHIM_T_MIN, SHIM_HOLD_BUDGET // SHIM_M_MAX]; m in
-    [2, SHIM_M_MAX].
+    [2, SHIM_M_MAX]; the control word (one of ``SHIM_CTRL_WORDS`` whose staged value
+    differs from its RDL reset value).
     """
     d = SepEfuseDraws(seed)
     img = build_image(lc_raw=LC_TEST_DEV, sip_dis=FIXED_SIP_DIS, sys_dis=FIXED_SYS_DIS)
@@ -2173,6 +2380,10 @@ def plan_shim_response_fault(seed: int) -> SepEfusePlan:
     ]
     t = d.randrange("timeout_cycles_T", SHIM_T_MIN, SHIM_HOLD_BUDGET // SHIM_M_MAX + 1)
     m = d.randrange("hold_multiple_m", 2, SHIM_M_MAX + 1)
+    ctrl_word = d.choice(
+        "ctrl_word",
+        [k for k in SHIM_CTRL_WORDS if img.words[k] != word_reset(SHADOW_BASE + 4 * k)],
+    )
     leg = {
         "word_class": cls,
         "word": w,
@@ -2181,6 +2392,7 @@ def plan_shim_response_fault(seed: int) -> SepEfusePlan:
         "spare_c": spares[2],
         "timeout_T": t,
         "hold_m": m,
+        "ctrl_word": ctrl_word,
     }
     return _make_plan(T_SHIM_FAULT, seed, d, LC_TEST_DEV, FIXED_SIP_DIS, FIXED_SYS_DIS, img, leg)
 

@@ -20,6 +20,16 @@ if {[info procs cdc_is_block_top] eq ""} {
     source [file normalize [file join [file dirname [info script]] \
         ../../../../flows/synth/constraints/hier_reuse_procs.tcl]]
 }
+
+if {[info procs packed_clk_ports] eq ""} {
+    source [file normalize [file join [file dirname [info script]] \
+        ../../../../flows/synth/constraints/packed_port_procs.tcl]]
+}
+
+# tn_pkg::TRC_RAM_INSTANCES and smc_config_pkg::NumI3c
+set smc_num_trace_mem 8
+set smc_num_i3c 6
+
 # Boundary clocks: block-top only. At the parent these nets carry the parent's clocks.
 if {[cdc_is_block_top]} {
 create_clock -add -name REFCLK                  -period $clock_periods(REFCLK_PERIOD)                [get_ports "clk_ref_i"]
@@ -68,7 +78,7 @@ create_generated_clock [get_ports smc_l1_dcache_data_intf_req_o*2*clk]  -name SM
 create_generated_clock [get_ports smc_l1_dcache_data_intf_req_o*3*clk]  -name SMCCLK_DCACHE_DATA3  -master_clock SMCCLK -divide_by 1 -source [get_ports "clk_smc_i"] -combinational
 
 # Trace sink RAM clocks (the gated DFD funnel clock)
-set trace_mem_clk_ports [lsort -dictionary [get_object_name [get_ports {trace_mem_req_o*mem_clk}]]]
+set trace_mem_clk_ports [packed_clk_ports trace_mem_req_o $smc_num_trace_mem mem_clk]
 set trace_mem_clk_idx 0
 foreach trace_mem_clk_port $trace_mem_clk_ports {
     create_generated_clock [get_ports $trace_mem_clk_port] -name SMCCLK_TRACE_MEM${trace_mem_clk_idx} -master_clock SMCCLK -divide_by 1 -source [get_ports "clk_smc_i"] -combinational
@@ -77,7 +87,7 @@ foreach trace_mem_clk_port $trace_mem_clk_ports {
 
 # I3C message buffer, DAT and DCT memory clocks (the gated I3C peripheral clock)
 foreach mem {buf dat dct} {
-    set i3c_mem_clk_ports [lsort -dictionary [get_object_name [get_ports -quiet "i3c_${mem}_mem_sink_o*clk"]]]
+    set i3c_mem_clk_ports [packed_clk_ports i3c_${mem}_mem_sink_o $smc_num_i3c]
     set i3c_mem_clk_idx 0
     foreach i3c_mem_clk_port $i3c_mem_clk_ports {
         create_generated_clock [get_ports $i3c_mem_clk_port] -name PERIPHERALCLK_I3C_[string toupper $mem]${i3c_mem_clk_idx} -master_clock PERIPHERALCLK -divide_by 1 -source [get_ports "clk_periph_i"] -combinational
@@ -200,30 +210,33 @@ if { [sizeof_collection [get_pins -quiet "${avs_hier}/u_clk_div/div_clk/Q"]] } {
           and AVS_DIV_CLK_Q_FROM_PERIPHERALCLK are not stamped"
 }
 
-# apply generated clock to the final gpio output pin as well
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO \
-    -master_clock AVS_CLKMUX_OUTPUT_FROM_REFCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-    [get_ports {core2pad_o[49]}]
+# The AVS clock leaves the chip on core2pad_o[49]. Block-top only: a parent stamps
+# the exported clock on its own pad.
+if {[cdc_is_block_top]} {
+    create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO \
+        -master_clock AVS_CLKMUX_OUTPUT_FROM_REFCLK \
+        -divide_by 1 \
+        -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
+        [get_ports {core2pad_o[49]}]
 
-create_generated_clock -add -name AVS_CLK_FROM_REFCLK_GPIO \
-    -master_clock AVS_CLK_FROM_REFCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
-    [get_ports {core2pad_o[49]}]
+    create_generated_clock -add -name AVS_CLK_FROM_REFCLK_GPIO \
+        -master_clock AVS_CLK_FROM_REFCLK \
+        -divide_by 1 \
+        -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
+        [get_ports {core2pad_o[49]}]
 
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO \
-    -master_clock AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-    [get_ports {core2pad_o[49]}]
+    create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO \
+        -master_clock AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK \
+        -divide_by 1 \
+        -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
+        [get_ports {core2pad_o[49]}]
 
-create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
-    -master_clock AVS_CLK_FROM_PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
-    [get_ports {core2pad_o[49]}]
+    create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
+        -master_clock AVS_CLK_FROM_PERIPHERALCLK \
+        -divide_by 1 \
+        -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
+        [get_ports {core2pad_o[49]}]
+}
 
 # CDC-only modeling: collapse the AVS-clock domain attribution downstream of
 # the programmable divider. Inside `prim_prog_clk_div_posedge`, the bypass
@@ -250,18 +263,25 @@ if { $avs_mapped } {
           clock-sense stop is not applied, so those clocks propagate downstream"
 }
 
-# These two can never be active simultaneously (muxed sources)
-set_clock_groups -logically_exclusive \
-    -group {AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLK_FROM_REFCLK AVS_CLK_DIV_CLK_O_FROM_REFCLK AVS_DIV_TOGGLE_FROM_REFCLK AVS_DIV_CLK_Q_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO AVS_CLK_FROM_REFCLK_GPIO} \
-    -group {AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK AVS_CLK_FROM_PERIPHERALCLK AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK AVS_DIV_TOGGLE_FROM_PERIPHERALCLK AVS_DIV_CLK_Q_FROM_PERIPHERALCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO AVS_CLK_FROM_PERIPHERALCLK_GPIO}
+# These two can never be active simultaneously (muxed sources). Each group keeps only the
+# clocks this run created: the div_clk/Q stamps exist only after mapping, the GPIO stamps
+# only at block top.
+set avs_refclk_family [get_clocks -quiet {AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLK_FROM_REFCLK AVS_CLK_DIV_CLK_O_FROM_REFCLK AVS_DIV_TOGGLE_FROM_REFCLK AVS_DIV_CLK_Q_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO AVS_CLK_FROM_REFCLK_GPIO}]
+set avs_periph_family [get_clocks -quiet {AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK AVS_CLK_FROM_PERIPHERALCLK AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK AVS_DIV_TOGGLE_FROM_PERIPHERALCLK AVS_DIV_CLK_Q_FROM_PERIPHERALCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO AVS_CLK_FROM_PERIPHERALCLK_GPIO}]
+if {[sizeof_collection $avs_refclk_family] && [sizeof_collection $avs_periph_family]} {
+    set_clock_groups -logically_exclusive -group $avs_refclk_family -group $avs_periph_family
+}
 
 # SPI
 # SPICLK has no parent-level equivalent (at SMU, spi_clk_i is driven internally by SEP),
 # so it is created at both levels: on the port at block top, on the instance pin above.
 create_clock -add -name SPICLK            -period $clock_periods(SPICLK_PERIOD)                [cdc_port_or_pin "spi_clk_i"]
 
-create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO  -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
-create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+# SPI.CLK on the GPIO pads. Block-top only: a parent stamps these on its own pads.
+if {[cdc_is_block_top]} {
+    create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO  -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+    create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+}
 
 # I2C
 # controller uses PERIPHCLK + a counter to create output SCL, there is no logic based on SCL output
@@ -278,7 +298,7 @@ create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master
 # The target and the bus-reset detector clock flops on SCL and SDA from the pad, so each
 # instance's SCL and SDA pads carry a clock. Pad pairs are in instance order (smc_padring.sv).
 set i3c_idx 0
-foreach {scl_pad sda_pad} {27 28 63 64 29 30 31 32 33 34 35 36} {
+foreach {scl_pad sda_pad} {27 28 65 66 29 30 31 32 33 34 35 36} {
     create_clock -add -name I3C_SCL${i3c_idx} -period $clock_periods(I3C_SCL_PERIOD) [cdc_port_or_pin "pad2core_i\[$scl_pad\]"]
     create_clock -add -name I3C_SDA${i3c_idx} -period $clock_periods(I3C_SCL_PERIOD) [cdc_port_or_pin "pad2core_i\[$sda_pad\]"]
     incr i3c_idx

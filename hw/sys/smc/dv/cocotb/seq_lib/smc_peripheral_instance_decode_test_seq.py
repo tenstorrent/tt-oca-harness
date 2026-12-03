@@ -89,9 +89,9 @@ def _i3c_dynamic_addr_pattern(idx: int) -> int:
     return (_I3C_DEV_ADDR_RESET & ~_I3C_DYNAMIC_ADDR_MASK) | value
 
 
-# --- GPIO: instances 0 and 64 ------------------------------------------------------------------
-GPIO_NUM = smc_addr("SMC_TOP_GPIO_INTF_NUM")
-GPIO_STRIDE = smc_addr("SMC_TOP_GPIO_INTF_STRIDE")
+# --- GPIO: instances 0 and 66 ------------------------------------------------------------------
+GPIO_NUM = smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_NUM")
+GPIO_STRIDE = smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_STRIDE")
 # ACCESS_FILTER's two *PROT_REQUIREMENT fields are plain storage and take
 # effect only while the matching filter-enable bit is set, which stays 0 here.
 # DATA_CTRL is not used: its lsio_enable/pad2core bits are hardware-driven and
@@ -137,7 +137,7 @@ _TELEMETRY_INTR_ENABLE_RESET = TELEMETRY_RECEIVER_INTR_ENABLE_REG_DEFAULT
 AVS_CFG_0 = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CFG_0_BASE_ADDR")
 I2C_NUM = smc_addr("SMC_TOP_SMC_I2C_WRAP_I2C_NUM")
 UART_NUM = smc_addr("SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_NUM")
-EFUSE_MAP_LOCKS = smc_addr("SMC_TOP_SMC_EFUSE_MAP_LOCKS_BASE_ADDR")
+EFUSE_MAP_LOCKS = smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
 EFUSE_READ_REQ_TIMEOUT = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
 TELEMETRY_NUM = smc_addr("SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_TELEMETRY_RECEIVER_NUM")
 OCTS_CTRL = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_CTRL_BASE_ADDR")
@@ -214,8 +214,10 @@ class smc_peripheral_instance_decode_test_seq(SmcDecodeProbeSeq):
         )
 
     async def _gpio_instances(self) -> None:
-        first = smc_indexed_addr("SMC_TOP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR", 0)
-        last = smc_indexed_addr("SMC_TOP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR", GPIO_NUM - 1)
+        first = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR", 0)
+        last = smc_indexed_addr(
+            "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR", GPIO_NUM - 1
+        )
         assert last - first == (GPIO_NUM - 1) * GPIO_STRIDE
         await self.rw_coresident(
             [

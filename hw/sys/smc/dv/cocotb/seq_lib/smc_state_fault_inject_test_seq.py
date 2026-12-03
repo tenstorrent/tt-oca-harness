@@ -32,6 +32,7 @@ import random
 
 import cocotb
 from cocotb.triggers import FallingEdge, NextTimeStep, ReadOnly, RisingEdge
+from cocotb.utils import get_sim_time
 
 from .smc_addr_map import (
     _REPO,
@@ -62,7 +63,6 @@ READ_CTRL = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_BASE_ADDR")
 STATUS = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_BASE_ADDR")
 PROG_DATA = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_DATA_bm")
 PROG_GO = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_GO_bm")
-PROG_RB = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__EFUSE_PROGRAM_READ_BACK_bm")
 PROG_EN = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_ENABLE_bm")
 PROG_BUSY = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_BUSY_bm")
 PROG_DONE = efuse_ifc_u32("EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_DONE_bm")
@@ -271,7 +271,7 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
 
     async def _program_legal(self, label: str) -> int:
         """Run a legal program command and return its completed CSR word."""
-        await self.csr_write(f"{label}_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_RB | PROG_EN)
+        await self.csr_write(f"{label}_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_EN)
         value = await self._wait_done(PROGRAM_CTRL, PROG_DONE, f"{label}_DONE")
         await self.csr_write(f"{label}_IDLE", PROGRAM_CTRL, 0)
         return value
@@ -292,9 +292,7 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
                 offset=self._live_offset("program"),
             )
         )
-        await self.csr_write(
-            "PROGRAM_CORRUPT_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_RB | PROG_EN
-        )
+        await self.csr_write("PROGRAM_CORRUPT_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_EN)
         await monitor
         await self._check_efuse_fault_csr("program", f"PROGRAM_ILLEGAL_{encoding:02b}_CSR")
         await self.csr_write("PROGRAM_CORRUPT_IDLE", PROGRAM_CTRL, 0)
@@ -434,8 +432,20 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             await RisingEdge(dut.clk_smc_i)
             await self._read_recovery(name, name)
 
+    @staticmethod
+    def _gate(up: bool) -> None:
+        """Drive tb_fcov_gate, the graded window of smc_state_inject_cg."""
+        cocotb.top.tb_fcov_gate.value = int(up)
+        cocotb.log.info("CTRL-FCOV-GATE: %s %d ps", "rise" if up else "fall", get_sim_time("ps"))
+
     async def _zeroer_cold_reset(self, label: str) -> None:
         dut = cocotb.top
+        # The gate is low over the cold reset: its fall, with the Zeroer held in
+        # ERROR, is where the sampler reads the stays-busy-until-reset cell, and
+        # the reset assertion itself is the sample event of the reset covergroup.
+        await RisingEdge(dut.clk_smc_i)
+        self._gate(False)
+        await RisingEdge(dut.clk_smc_i)
         await NextTimeStep()
         dut.rst_cold_ni.value = 0
         await FallingEdge(dut.rst_primary_smc_clk_no)
@@ -443,6 +453,7 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         await NextTimeStep()
         dut.rst_cold_ni.value = 1
         await self.wait_fuse_sense_done()
+        self._gate(True)
 
     async def _program_output_fabric_pass_all(self, label: str) -> None:
         """Program filter entry 0 in both directions to pass all traffic.
@@ -640,8 +651,15 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             "read": self._read_faults,
             "zeroer": self._zeroer_faults,
         }
-        for block in self.block_order:
-            await blocks[block]()
+        self._gate(True)
+        try:
+            for block in self.block_order:
+                await blocks[block]()
+        finally:
+            # A compare that fails inside a block leaves it with the exception;
+            # the gate is written after the next clock edge.
+            await RisingEdge(cocotb.top.clk_smc_i)
+            self._gate(False)
         cells = "; ".join(
             f"{kind}: {idle:02b} idle, {live:02b} live at offset {self.offsets[kind]} of "
             f"{self.valid_cycles[kind]} request cycles, {'idle' if first else 'live'} first"

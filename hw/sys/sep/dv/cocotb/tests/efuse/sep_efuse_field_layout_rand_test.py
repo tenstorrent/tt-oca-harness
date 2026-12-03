@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Used bits of nine narrow fuse registers at drawn edge values; no shadow word holds the JTAG ID.
+"""Used bits of eight narrow fuse registers at drawn edge values; no shadow word holds the JTAG ID.
 
 The used-bit ranges of ``LC_STATE``, ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``,
-``CHIPLET_PUBK_REVOKE``, ``STATUS_RPT``, ``ROM_CTL``, ``SYSCLK_FREQ_MHZ``,
-``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` read back as staged, at edge values that the
-seed draws. A drawn non-zero ``jtag_id_i[31:1]`` enters no shadow word: the JTAG ID is
+``CHIPLET_PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
+``REQUIRED_ALGS`` read back as staged, at edge values that the seed draws. ``ROM_CTL``
+has no used bit and is not graded here. A drawn non-zero ``jtag_id_i[31:1]`` enters no shadow word: the JTAG ID is
 not in the fuse map and is a top-level port.
 
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse Fields, field table
@@ -21,8 +21,9 @@ makes no program, no shadow write and no lock write.
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
 of ``regs/gen/py/sep_reg.py``, through ``SepEfuseImage``) and the widths from the
 register sizes of the RDL-generated IP-XACT (``regs/gen/ipxact/sep.xml``); a table that
-does not tile words 0 to 255 with 43 registers fails the leaf before any DUT access
-(``SETUP FAIL reason=table_tile``). The used-bit masks come from the RDL field masks
+does not tile words 0 to 255 with 43 registers logs ``CTRL-MISSING TABLE-TILE`` and
+fails the leaf before any DUT access (``SETUP FAIL reason=table_tile``); a table that
+tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit masks come from the RDL field masks
 (``field_used_masks`` of ``env/sep_efuse_plan.py``).
 
 Checkers:
@@ -33,7 +34,7 @@ Checkers:
                   the staged words. Hook control: the DUT port ``jtag_id_i`` equals the
                   drawn ID (``CHK-HOOK FAIL`` otherwise).
 
-Log-only: the word-by-word compare of the 43 registers (``OBS-FIELD LOG``).
+Log-only: the word-by-word compare of the 43 registers (``INFO-FIELD LOG``).
 """
 
 from __future__ import annotations
@@ -41,9 +42,15 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from env.sep_axi_agent import SepAxiOp
-from env.sep_chk_log import SepChkLog
+from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_image import SHADOW_BASE, SepEfuseImage
-from env.sep_efuse_plan import T_FIELD_LAYOUT, field_used_masks, plan
+from env.sep_efuse_plan import (
+    DIGEST_FIELDS,
+    SECRET_FIELDS,
+    T_FIELD_LAYOUT,
+    field_used_masks,
+    plan,
+)
 from env.sep_efuse_test_lib import SepEfuseFd, hook_fail, log_line, probe_words
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from sep_base_test import sep_base_test
@@ -61,7 +68,6 @@ _GRADED = (
     "TRANSIENT_RMA_EN",
     "CHIPLET_PUBK_REVOKE",
     "STATUS_RPT",
-    "ROM_CTL",
     "SYSCLK_FREQ_MHZ",
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
@@ -126,17 +132,18 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
 
         # Step 1: offset table from the generated map; fails before any DUT access.
         table = offset_table()
-        if not table_tiles(table):
-            self.logger.error(
-                "SETUP FAIL seed=%d reason=table_tile rows=%d table=%s", seed, len(table), table
-            )
-            raise AssertionError(f"SETUP FAIL seed={seed} reason=table_tile")
+        tiles = table_tiles(table)
 
         # Steps 2-4: the plan (prestaged image, drawn classes, jtag_id_i).
         p = plan(TEST, seed)
         for line in p.log_lines():
             self.logger.info("%s", line)
         self.chk = SepChkLog(self, TEST, seed)
+        if not self.chk.ctrl("TABLE-TILE", tiles, rows=len(table)):
+            self.logger.error(
+                "SETUP FAIL seed=%d reason=table_tile rows=%d table=%s", seed, len(table), table
+            )
+            raise AssertionError(f"SETUP FAIL seed={seed} reason=table_tile")
         self.fd = SepEfuseFd(self)
         if p.setup_fail:
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
@@ -165,19 +172,19 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
                 fd_words[off // 4 + k] = v
             exp = staged[off // 4 : off // 4 + nw]
             mask = _USED_MASK.get(name, _WORD) if nw == 1 else (1 << (32 * nw)) - 1
+            if name in SECRET_FIELDS or name in DIGEST_FIELDS:
+                vals = {"exp_sha": word_digest(exp), "got_sha": word_digest(got)}
+            else:
+                vals = {
+                    "exp": f"0x{_words_int(exp) & mask:x}",
+                    "got": f"0x{_words_int(got) & mask:x}",
+                }
             log_line(
-                self.logger,
-                "OBS-FIELD",
-                seed,
-                field=name,
-                off=f"0x{off:x}",
-                words=nw,
-                exp=f"0x{_words_int(exp) & mask:x}",
-                got=f"0x{_words_int(got) & mask:x}",
+                self.logger, "INFO-FIELD", seed, field=name, off=f"0x{off:x}", words=nw, **vals
             )
         hook = self._hook_ok(self._port(), "field_reads") and hook
 
-        # Step 7: the nine graded narrow registers, one 32-bit read each.
+        # Step 7: the eight graded narrow registers, one 32-bit read each.
         offs = {n: off for n, off, _nw in table}
         open_graded_window(TEST, self.logger)
         n_lines = 0

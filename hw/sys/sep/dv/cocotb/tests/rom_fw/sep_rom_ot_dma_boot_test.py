@@ -79,6 +79,8 @@ class sep_rom_ot_dma_boot_test(sep_base_test):
     # Overridden by the signed sibling (sep_rom_ot_secure_boot_test), which reuses
     # this whole flow and only swaps the image and tightens the assertions.
     flash_image = _FLASH_IMAGE
+    # False holds the forced ESRC noise input at 0 so the entropy health test fails.
+    drive_esrc_noise = True
     # Cycle budget for poll_boot. Class data so a test whose boot ends earlier --
     # a negative test that is refused before the payload is ever fetched -- can
     # trim it. poll_boot breaks out on fw_done, so this is normally a backstop;
@@ -138,6 +140,18 @@ class sep_rom_ot_dma_boot_test(sep_base_test):
         only, never asserting: a raise here would mask the real exception.
         """
 
+    def start_watchers(self, console: list[str]) -> None:
+        """Hook to start coroutines that follow the ROM console as it fills. Default: none."""
+
+    async def run_boot(self) -> None:
+        """Run the CPU from reset to the end of the boot. Default: until BL1 reports PASS."""
+        await self.poll_boot(
+            self.sb,
+            max_run_cycles=self.max_run_cycles,
+            no_boot_cycles=_NO_BOOT_CYCLES,
+            progress_every=_PROGRESS_EVERY,
+        )
+
     def check_transport(self, console: list[str], flash) -> None:
         """Hook for the SPI address-detect testcases.
 
@@ -163,13 +177,15 @@ class sep_rom_ot_dma_boot_test(sep_base_test):
         # only FORCES the decorrelator inputs from this port -- it generates
         # nothing. Without a driver the port sits at 0, the repetition health test
         # trips, and the ROM correctly refuses to boot on a dead entropy source.
-        cocotb.start_soon(esrc_noise_task(dut, logger=self.logger))
+        if self.drive_esrc_noise:
+            cocotb.start_soon(esrc_noise_task(dut, logger=self.logger))
 
         efuse_img = self.build_efuse_image()
         self.write_efuse_image(efuse_img)
 
         console: list[str] = []
         cocotb.start_soon(rom_console_task(self.logger, sink=console))
+        self.start_watchers(console)
 
         flash = OcahSpiFlash(
             dut.spi_cs_n_o,
@@ -182,6 +198,7 @@ class sep_rom_ot_dma_boot_test(sep_base_test):
         # and the payload at 0x2000, matching the ROM's compiled-in offsets.
         # Loaded as bytes so mutate_flash_image() can inject a defect before
         # preload() receives the buffer.
+        self.log_image_identity("flash", self.flash_image)
         with open(self.flash_image, "rb") as fh:
             image = bytearray(fh.read())
         loaded = bytes(self.mutate_flash_image(image))
@@ -198,12 +215,7 @@ class sep_rom_ot_dma_boot_test(sep_base_test):
             # scrub for DCCM and from the DMA that loads BL1 for ICCM, within the
             # loaded image only.
             await self.bring_up_cpu_boot(_ROM_BASE >> 1, run_pulse_cycles=40)
-            await self.poll_boot(
-                self.sb,
-                max_run_cycles=self.max_run_cycles,
-                no_boot_cycles=_NO_BOOT_CYCLES,
-                progress_every=_PROGRESS_EVERY,
-            )
+            await self.run_boot()
         finally:
             await flash.stop()
             self.log_transport(flash)

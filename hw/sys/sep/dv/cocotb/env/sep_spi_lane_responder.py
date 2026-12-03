@@ -61,9 +61,58 @@ of a frame is the DUT side (``SepSpiScoreboard.expect_frame``).
 
 ``run_lane_frame`` issues one raw frame through ``SepSpiHostOps``. Each TX
 segment gets its own TXDATA words and each RX segment starts word-aligned in
-RXDATA (OpenTitan "Command Length and Alignment in DATA"); the byte order is
-``ByteOrder = 1`` (first byte on the wire is TXDATA[7:0], first byte received
-lands in RXDATA[7:0]).
+RXDATA (OpenTitan "Command Length and Alignment in DATA"). The TXDATA words
+are ``pack_tx_words`` (``ByteOrder = 1`` packing). Without ``order`` the RX
+bytes are ``unpack_rx_words`` (``ByteOrder = 1``: the first byte received is
+RXDATA[7:0]); with ``order`` they come from ``order.bytes_of``.
+
+In-word byte order: SEP sets the SPI_HOST parameter ``ByteOrder = 1``
+(STATUS.BYTEORDER "Reads 1 in SEP (ByteOrder = 1)",
+``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl:124-127``),
+so the LSB of TXDATA (bits 7:0) goes on the wire first and the first byte
+received lands in RXDATA bits 7:0
+(``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/theory_of_operation.md:415-419``).
+That order is ``lsb_first``; ``msb_first`` is the ``ByteOrder = 0`` order
+(first wire byte in bits 31:24). ``word_image(words, order)`` is the
+wire-order bytes of whole words. In both orders the data of a partial last RX
+word comes first in its image and the zero pad last, so one ``[:n]`` cut
+serves both. A TX image is built from ``pack_tx_words``, so the ``msb_first``
+image of a 1- or 2-byte last TX word holds only zero pad.
+
+``SepSpiByteOrder`` grades every data word of a leaf against ``lsb_first``.
+Build one per leaf and pass it to every compare, to ``run_lane_frame`` and to
+each ``SepSpiScoreboard``. Each word is counted on its own:
+
+* a word that only ``lsb_first`` matches is decisive;
+* a word that both orders match (a byte palindrome, e.g. all zero) passes on
+  its bytes and is ambiguous;
+* a word that only ``msb_first`` matches (and is not only zero pad there)
+  counts as other-order and fails;
+* any other word is unmatched and fails.
+
+The ``where`` of the first word that fails is kept as ``first_bad``.
+
+``bytes_of(words, n, expect=..., where=...)`` (RX, and any word image a
+leaf reads from memory) and ``tx_bytes(data, wire, where=...)`` (TX, used by
+the scoreboard) return the ``lsb_first`` image, which equals the caller's own
+golden (``expect`` or the wire) exactly when every word passes, so the
+caller's check keeps its name and fails on its own compare. The golden is
+always the expected byte stream (flash-model, queued or seeded bytes), never
+DUT data. ``adopt(order, where=...)`` takes an order another grader reports
+(e.g. a firmware console line): ``lsb_first`` counts as one decisive word and
+returns True, the other order counts as other-order and returns False.
+``log_info`` prints the one ``CHK-SPI-BYTEORDER`` line of the leaf after its
+last compare::
+
+    CHK-SPI-BYTEORDER PASS seed=<n> order=lsb_first fixed_at=ByteOrder=1
+        decisive_words=<d> ambiguous_words=<a> other_order_words=<o>
+        unmatched_words=<u> first_bad=<where@pos|-> compares=<c>
+        status_byteorder=<0|1|->
+        expect_status_byteorder=1
+
+It fails when any word matched only ``msb_first`` or when a STATUS.BYTEORDER
+value the leaf passes is not 1. It fails as ``CTRL-MISSING
+CHK-SPI-BYTEORDER`` when no word was decisive and no STATUS value was passed.
 
 ``spi_lane_fcov`` writes one graded record into the ``spi_ln_*`` variables of
 the FCOV sampler (``cov/sv/sep_fcov.sv``, docs/SEP_FCOV.adoc). Call it only
@@ -84,12 +133,16 @@ from seq_lib.sep_spi_host_ops import DIR_BIDIR, DIR_DUMMY, DIR_RX, DIR_TX, comma
 from env.sep_fcov_gate import fcov_present, owner_code
 
 __all__ = [
+    "SEP_WORD_ORDER",
+    "SPI_WORD_ORDERS",
+    "SepSpiByteOrder",
     "SepSpiLaneResponder",
     "late_sample_edge_bytes",
     "pack_tx_words",
     "run_lane_frame",
     "spi_lane_fcov",
     "unpack_rx_words",
+    "word_image",
 ]
 
 SPEED = {1: 0, 2: 1, 4: 2}
@@ -340,7 +393,151 @@ def late_sample_edge_bytes(data: bytes, lanes: int) -> bytes:
 
 def unpack_rx_words(words: Sequence[int], n: int) -> bytes:
     """The ``n`` bytes of one RX segment from its RXDATA words (ByteOrder 1)."""
-    return b"".join((int(w) & 0xFFFF_FFFF).to_bytes(4, "little") for w in words)[:n]
+    return word_image(words, "lsb_first")[:n]
+
+
+SPI_WORD_ORDERS = ("lsb_first", "msb_first")
+_ENDIAN = {"lsb_first": "little", "msb_first": "big"}
+
+
+def word_image(words: Sequence[int], order: str) -> bytes:
+    """Wire-order bytes of whole TXDATA/RXDATA words, each word read in ``order``."""
+    if order not in _ENDIAN:
+        raise ValueError(f"order={order!r}: one of {SPI_WORD_ORDERS}")
+    return b"".join((int(w) & 0xFFFF_FFFF).to_bytes(4, _ENDIAN[order]) for w in words)
+
+
+SEP_WORD_ORDER = "lsb_first"
+
+
+class SepSpiByteOrder:
+    """The SEP in-word byte order (``lsb_first``) graded on every SPI data word of a leaf."""
+
+    def __init__(self) -> None:
+        self.order = SEP_WORD_ORDER
+        self.fixed_at = "ByteOrder=1"
+        self.compares = 0
+        self.decisive = 0
+        self.ambiguous = 0
+        self.other_order = 0
+        self.unmatched = 0
+        self.first_bad = "-"
+        self._logged = False
+
+    def _grade(
+        self,
+        images: dict[str, bytes],
+        target: bytes,
+        where: str,
+        pad_only: dict[str, int] | None = None,
+    ) -> bytes:
+        """Count ``target`` word by word against the image of each order; return the SEP image.
+
+        ``pad_only`` maps an order to the position of the one word whose image
+        in that order is only zero pad; a word that only that image matches is
+        unmatched. ``where`` names the compare of the first failing word.
+        """
+        self.compares += 1
+        pad_only = pad_only or {}
+        size = max(len(target), *(len(img) for img in images.values()))
+        for pos in range(0, size, 4):
+            want = target[pos : pos + 4]
+            hits = [o for o in SPI_WORD_ORDERS if images[o][pos : pos + 4] == want]
+            if len(hits) == 2:
+                self.ambiguous += 1
+                continue
+            if self.order in hits:
+                self.decisive += 1
+                continue
+            if hits and pad_only.get(hits[0]) != pos:
+                self.other_order += 1
+            else:
+                self.unmatched += 1
+            if self.first_bad == "-":
+                self.first_bad = f"{where}@{pos}"
+        return images[self.order]
+
+    def bytes_of(
+        self, words: Sequence[int], n: int, *, expect: bytes, where: str, pad: bool = False
+    ) -> bytes:
+        """The ``n`` bytes that ``words`` carry, read in the SEP order.
+
+        ``expect`` is the ``n``-byte golden. The result equals ``expect``
+        exactly when every word carries it in the SEP order. With ``pad`` the
+        bytes after ``n`` in the last word must be 0 too; when they are not,
+        the result is the whole-word image, so it differs from ``expect``.
+        """
+        expect = bytes(expect)
+        if len(expect) != n:
+            raise ValueError(f"{where}: expect has {len(expect)} bytes, n={n}")
+        images = {o: word_image(words, o) for o in SPI_WORD_ORDERS}
+        if pad:
+            target = expect + b"\0" * max(0, 4 * len(words) - n)
+        else:
+            images = {o: img[:n] for o, img in images.items()}
+            target = expect
+        image = self._grade(images, target, where)
+        return image[:n] if image == target else image
+
+    def tx_bytes(self, data: bytes, wire: bytes, *, where: str) -> bytes:
+        """Expected wire bytes of a TX segment whose TXDATA words were ``pack_tx_words(data)``.
+
+        The result is built from ``data`` in the SEP order and equals ``wire``
+        (the monitor decode) exactly when every word was sent in that order.
+        """
+        data = bytes(data)
+        words = pack_tx_words(data)
+        images = {o: word_image(words, o)[: len(data)] for o in SPI_WORD_ORDERS}
+        tail = len(data) % 4
+        pad_only = {"msb_first": len(data) - tail} if tail in (1, 2) else None
+        return self._grade(images, bytes(wire), where, pad_only)
+
+    def adopt(self, order: str, *, where: str) -> bool:
+        """Take an order that another grader reports; False when it is not the SEP order."""
+        if order not in SPI_WORD_ORDERS:
+            raise ValueError(f"order={order!r}: one of {SPI_WORD_ORDERS}")
+        self.compares += 1
+        if order == self.order:
+            self.decisive += 1
+            return True
+        self.other_order += 1
+        if self.first_bad == "-":
+            self.first_bad = where
+        return False
+
+    def fields(self) -> dict[str, object]:
+        return {
+            "order": self.order,
+            "fixed_at": self.fixed_at,
+            "decisive_words": self.decisive,
+            "ambiguous_words": self.ambiguous,
+            "other_order_words": self.other_order,
+            "unmatched_words": self.unmatched,
+            "first_bad": self.first_bad,
+            "compares": self.compares,
+        }
+
+    def log_info(self, logger: Any, seed: int, *, status_byteorder: int | None = None) -> None:
+        """Grade and print the leaf's one ``CHK-SPI-BYTEORDER`` line, after its last compare.
+
+        STATUS.BYTEORDER reads 1 in SEP (``spi_controller.rdl:124-127``).
+        """
+        if self._logged:
+            raise RuntimeError("CHK-SPI-BYTEORDER is logged once per leaf")
+        self._logged = True
+        sbo = None if status_byteorder is None else status_byteorder & 1
+        text = " ".join(f"{k}={v}" for k, v in self.fields().items())
+        line = (
+            f"seed={seed} {text} status_byteorder={'-' if sbo is None else sbo} "
+            "expect_status_byteorder=1"
+        )
+        if not self.decisive and sbo is None:
+            logger.error("CTRL-MISSING CHK-SPI-BYTEORDER %s", line)
+            raise AssertionError(f"CTRL-MISSING CHK-SPI-BYTEORDER {line}")
+        if self.other_order or sbo not in (None, 1):
+            logger.error("CHK-SPI-BYTEORDER FAIL %s", line)
+            raise AssertionError(f"CHK-SPI-BYTEORDER FAIL {line}")
+        logger.info("CHK-SPI-BYTEORDER PASS %s", line)
 
 
 async def run_lane_frame(
@@ -349,6 +546,7 @@ async def run_lane_frame(
     *,
     responder: SepSpiLaneResponder | None = None,
     bound: int = 20_000,
+    order: SepSpiByteOrder | None = None,
 ) -> bytes:
     """Issue one raw frame and return the RX bytes the DUT delivered.
 
@@ -358,12 +556,14 @@ async def run_lane_frame(
     before the call and grades the frame with ``expect_frame`` after it.
     The RX bytes of the segments before the last must fit the RX FIFO.
     The return value is the RX bytes of every RX segment in order, each
-    segment cut from its own word-aligned RXDATA words. A frame that leaves
-    an RXDATA word after the last expected one raises ``AssertionError``.
+    segment cut from its own word-aligned RXDATA words. With ``order`` each
+    RX segment is ``order.bytes_of`` of its words against the segment's bytes
+    in ``segments``. A frame that leaves an RXDATA word after the last
+    expected one raises ``AssertionError``.
     """
     if responder is not None:
         responder.load(segments)
-    rx_lens: list[int] = []
+    rx_segs: list[tuple[int, bytes]] = []
     for i, (lanes, kind, value) in enumerate(segments):
         n = _seg_len(kind, value)
         if n < 1:
@@ -376,7 +576,8 @@ async def run_lane_frame(
             for word in pack_tx_words(value):
                 await ops.push_tx(word)
         if kind == "rx":
-            rx_lens.append(n)
+            rx_segs.append((i, bytes(value)))
+    rx_lens = [len(value) for _, value in rx_segs]
     need = sum((n + 3) // 4 for n in rx_lens)
     words: list[int] = []
     for _ in range(bound):
@@ -397,9 +598,14 @@ async def run_lane_frame(
         )
     delivered = bytearray()
     pos = 0
-    for n in rx_lens:
+    for i, value in rx_segs:
+        n = len(value)
         count = (n + 3) // 4
-        delivered += unpack_rx_words(words[pos : pos + count], n)
+        seg = words[pos : pos + count]
+        if order is None:
+            delivered += unpack_rx_words(seg, n)
+        else:
+            delivered += order.bytes_of(seg, n, expect=value, where=f"lane-frame seg{i}")
         pos += count
     return bytes(delivered)
 

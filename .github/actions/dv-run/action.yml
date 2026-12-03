@@ -163,6 +163,12 @@ runs:
         timeout 10m sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 \
           install -y --no-install-recommends libfl2 ccache z3
 
+    # The Verilator builds run slang over each compile filelist first, so a
+    # module reached only through an include directory fails here as it does
+    # on VCS and Xcelium.
+    - name: Install slang
+      uses: ./.github/actions/install-slang
+
     - name: Check environment
       shell: bash
       env:

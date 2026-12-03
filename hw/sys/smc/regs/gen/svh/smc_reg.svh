@@ -264,7 +264,7 @@ localparam int unsigned DEBUG_MODULE_ROM_25__REG_ADDR                           
 
 
 localparam int unsigned SMC_RESET_UNIT_REG_MAP_BASE_ADDR                                                          = 32'hC0002000;
-localparam int unsigned SMC_RESET_UNIT_REG_MAP_SIZE                                                               = 32'h000000CC;
+localparam int unsigned SMC_RESET_UNIT_REG_MAP_SIZE                                                               = 32'h000000D0;
 
 
 localparam int unsigned SMC_RESET_UNIT_SS_CONFIG_REG_OFFSET                                                       = 32'h00000020;
@@ -305,6 +305,8 @@ localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_OFFSET 
 localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_ADDR                                     = 32'hC00020C4;
 localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_OFFSET                             = 32'h000000C8;
 localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_ADDR                               = 32'hC00020C8;
+localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_OFFSET                                         = 32'h000000CC;
+localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_ADDR                                           = 32'hC00020CC;
 
 
 //==============================================================================
@@ -385,8 +387,8 @@ localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_REG_OFFSET         
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_REG_ADDR                                             = 32'hC0002900;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_OFFSET                                           = 32'h00000004;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_ADDR                                             = 32'hC0002904;
-localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_OFFSET                                              = 32'h00000008;
-localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_ADDR                                                = 32'hC0002908;
+localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_OFFSET                                         = 32'h00000008;
+localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_ADDR                                           = 32'hC0002908;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_OFFSET                                             = 32'h0000000C;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_ADDR                                               = 32'hC000290C;
 
@@ -409,20 +411,31 @@ localparam int unsigned SMC_MISC_WRAP_NDM_RESET_NDMRESET_CLUSTER_COUNT_REG_ADDR 
 
 
 //==============================================================================
+// Addresses for Address Map: gpio_intf_wrap
+//==============================================================================
+
+
+localparam int unsigned GPIO_INTF_WRAP_REG_MAP_BASE_ADDR                                                          = 32'hC0003000;
+localparam int unsigned GPIO_INTF_WRAP_REG_MAP_SIZE                                                               = 32'h00000430;
+
+
+
+
+//==============================================================================
 // Addresses for Address Map: gpio_intf[0]
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_0__REG_MAP_BASE_ADDR                                                            = 32'hC0003000;
-localparam int unsigned GPIO_INTF_0__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__REG_MAP_BASE_ADDR                                             = 32'hC0003000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_0__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_0__DATA_CTRL_REG_ADDR                                                           = 32'hC0003000;
-localparam int unsigned GPIO_INTF_0__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_0__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003004;
-localparam int unsigned GPIO_INTF_0__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_0__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__DATA_CTRL_REG_ADDR                                            = 32'hC0003000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_0__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003008;
 
 
 //==============================================================================
@@ -430,16 +443,16 @@ localparam int unsigned GPIO_INTF_0__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_1__REG_MAP_BASE_ADDR                                                            = 32'hC0003010;
-localparam int unsigned GPIO_INTF_1__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__REG_MAP_BASE_ADDR                                             = 32'hC0003010;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_1__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_1__DATA_CTRL_REG_ADDR                                                           = 32'hC0003010;
-localparam int unsigned GPIO_INTF_1__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_1__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003014;
-localparam int unsigned GPIO_INTF_1__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_1__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003018;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__DATA_CTRL_REG_ADDR                                            = 32'hC0003010;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003014;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_1__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003018;
 
 
 //==============================================================================
@@ -447,16 +460,16 @@ localparam int unsigned GPIO_INTF_1__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_2__REG_MAP_BASE_ADDR                                                            = 32'hC0003020;
-localparam int unsigned GPIO_INTF_2__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__REG_MAP_BASE_ADDR                                             = 32'hC0003020;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_2__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_2__DATA_CTRL_REG_ADDR                                                           = 32'hC0003020;
-localparam int unsigned GPIO_INTF_2__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_2__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003024;
-localparam int unsigned GPIO_INTF_2__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_2__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003028;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__DATA_CTRL_REG_ADDR                                            = 32'hC0003020;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003024;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_2__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003028;
 
 
 //==============================================================================
@@ -464,16 +477,16 @@ localparam int unsigned GPIO_INTF_2__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_3__REG_MAP_BASE_ADDR                                                            = 32'hC0003030;
-localparam int unsigned GPIO_INTF_3__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__REG_MAP_BASE_ADDR                                             = 32'hC0003030;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_3__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_3__DATA_CTRL_REG_ADDR                                                           = 32'hC0003030;
-localparam int unsigned GPIO_INTF_3__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_3__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003034;
-localparam int unsigned GPIO_INTF_3__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_3__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003038;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__DATA_CTRL_REG_ADDR                                            = 32'hC0003030;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003034;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_3__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003038;
 
 
 //==============================================================================
@@ -481,16 +494,16 @@ localparam int unsigned GPIO_INTF_3__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_4__REG_MAP_BASE_ADDR                                                            = 32'hC0003040;
-localparam int unsigned GPIO_INTF_4__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__REG_MAP_BASE_ADDR                                             = 32'hC0003040;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_4__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_4__DATA_CTRL_REG_ADDR                                                           = 32'hC0003040;
-localparam int unsigned GPIO_INTF_4__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_4__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003044;
-localparam int unsigned GPIO_INTF_4__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_4__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003048;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__DATA_CTRL_REG_ADDR                                            = 32'hC0003040;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003044;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_4__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003048;
 
 
 //==============================================================================
@@ -498,16 +511,16 @@ localparam int unsigned GPIO_INTF_4__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_5__REG_MAP_BASE_ADDR                                                            = 32'hC0003050;
-localparam int unsigned GPIO_INTF_5__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__REG_MAP_BASE_ADDR                                             = 32'hC0003050;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_5__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_5__DATA_CTRL_REG_ADDR                                                           = 32'hC0003050;
-localparam int unsigned GPIO_INTF_5__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_5__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003054;
-localparam int unsigned GPIO_INTF_5__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_5__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003058;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__DATA_CTRL_REG_ADDR                                            = 32'hC0003050;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003054;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_5__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003058;
 
 
 //==============================================================================
@@ -515,16 +528,16 @@ localparam int unsigned GPIO_INTF_5__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_6__REG_MAP_BASE_ADDR                                                            = 32'hC0003060;
-localparam int unsigned GPIO_INTF_6__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__REG_MAP_BASE_ADDR                                             = 32'hC0003060;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_6__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_6__DATA_CTRL_REG_ADDR                                                           = 32'hC0003060;
-localparam int unsigned GPIO_INTF_6__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_6__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003064;
-localparam int unsigned GPIO_INTF_6__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_6__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003068;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__DATA_CTRL_REG_ADDR                                            = 32'hC0003060;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003064;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_6__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003068;
 
 
 //==============================================================================
@@ -532,16 +545,16 @@ localparam int unsigned GPIO_INTF_6__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_7__REG_MAP_BASE_ADDR                                                            = 32'hC0003070;
-localparam int unsigned GPIO_INTF_7__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__REG_MAP_BASE_ADDR                                             = 32'hC0003070;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_7__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_7__DATA_CTRL_REG_ADDR                                                           = 32'hC0003070;
-localparam int unsigned GPIO_INTF_7__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_7__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003074;
-localparam int unsigned GPIO_INTF_7__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_7__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003078;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__DATA_CTRL_REG_ADDR                                            = 32'hC0003070;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003074;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_7__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003078;
 
 
 //==============================================================================
@@ -549,16 +562,16 @@ localparam int unsigned GPIO_INTF_7__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_8__REG_MAP_BASE_ADDR                                                            = 32'hC0003080;
-localparam int unsigned GPIO_INTF_8__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__REG_MAP_BASE_ADDR                                             = 32'hC0003080;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_8__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_8__DATA_CTRL_REG_ADDR                                                           = 32'hC0003080;
-localparam int unsigned GPIO_INTF_8__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_8__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003084;
-localparam int unsigned GPIO_INTF_8__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_8__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003088;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__DATA_CTRL_REG_ADDR                                            = 32'hC0003080;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003084;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_8__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003088;
 
 
 //==============================================================================
@@ -566,16 +579,16 @@ localparam int unsigned GPIO_INTF_8__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_9__REG_MAP_BASE_ADDR                                                            = 32'hC0003090;
-localparam int unsigned GPIO_INTF_9__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__REG_MAP_BASE_ADDR                                             = 32'hC0003090;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__REG_MAP_SIZE                                                  = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_9__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
-localparam int unsigned GPIO_INTF_9__DATA_CTRL_REG_ADDR                                                           = 32'hC0003090;
-localparam int unsigned GPIO_INTF_9__DATA_CTRL_ENABLE_REG_OFFSET                                                  = 32'h00000004;
-localparam int unsigned GPIO_INTF_9__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'hC0003094;
-localparam int unsigned GPIO_INTF_9__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
-localparam int unsigned GPIO_INTF_9__ACCESS_FILTER_REG_ADDR                                                       = 32'hC0003098;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__DATA_CTRL_REG_OFFSET                                          = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__DATA_CTRL_REG_ADDR                                            = 32'hC0003090;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__DATA_CTRL_ENABLE_REG_OFFSET                                   = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__DATA_CTRL_ENABLE_REG_ADDR                                     = 32'hC0003094;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__ACCESS_FILTER_REG_OFFSET                                      = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_9__ACCESS_FILTER_REG_ADDR                                        = 32'hC0003098;
 
 
 //==============================================================================
@@ -583,16 +596,16 @@ localparam int unsigned GPIO_INTF_9__ACCESS_FILTER_REG_ADDR                     
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_10__REG_MAP_BASE_ADDR                                                           = 32'hC00030A0;
-localparam int unsigned GPIO_INTF_10__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__REG_MAP_BASE_ADDR                                            = 32'hC00030A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_10__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_10__DATA_CTRL_REG_ADDR                                                          = 32'hC00030A0;
-localparam int unsigned GPIO_INTF_10__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_10__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00030A4;
-localparam int unsigned GPIO_INTF_10__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_10__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00030A8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__DATA_CTRL_REG_ADDR                                           = 32'hC00030A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00030A4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_10__ACCESS_FILTER_REG_ADDR                                       = 32'hC00030A8;
 
 
 //==============================================================================
@@ -600,16 +613,16 @@ localparam int unsigned GPIO_INTF_10__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_11__REG_MAP_BASE_ADDR                                                           = 32'hC00030B0;
-localparam int unsigned GPIO_INTF_11__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__REG_MAP_BASE_ADDR                                            = 32'hC00030B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_11__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_11__DATA_CTRL_REG_ADDR                                                          = 32'hC00030B0;
-localparam int unsigned GPIO_INTF_11__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_11__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00030B4;
-localparam int unsigned GPIO_INTF_11__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_11__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00030B8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__DATA_CTRL_REG_ADDR                                           = 32'hC00030B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00030B4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_11__ACCESS_FILTER_REG_ADDR                                       = 32'hC00030B8;
 
 
 //==============================================================================
@@ -617,16 +630,16 @@ localparam int unsigned GPIO_INTF_11__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_12__REG_MAP_BASE_ADDR                                                           = 32'hC00030C0;
-localparam int unsigned GPIO_INTF_12__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__REG_MAP_BASE_ADDR                                            = 32'hC00030C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_12__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_12__DATA_CTRL_REG_ADDR                                                          = 32'hC00030C0;
-localparam int unsigned GPIO_INTF_12__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_12__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00030C4;
-localparam int unsigned GPIO_INTF_12__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_12__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00030C8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__DATA_CTRL_REG_ADDR                                           = 32'hC00030C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00030C4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_12__ACCESS_FILTER_REG_ADDR                                       = 32'hC00030C8;
 
 
 //==============================================================================
@@ -634,16 +647,16 @@ localparam int unsigned GPIO_INTF_12__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_13__REG_MAP_BASE_ADDR                                                           = 32'hC00030D0;
-localparam int unsigned GPIO_INTF_13__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__REG_MAP_BASE_ADDR                                            = 32'hC00030D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_13__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_13__DATA_CTRL_REG_ADDR                                                          = 32'hC00030D0;
-localparam int unsigned GPIO_INTF_13__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_13__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00030D4;
-localparam int unsigned GPIO_INTF_13__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_13__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00030D8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__DATA_CTRL_REG_ADDR                                           = 32'hC00030D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00030D4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_13__ACCESS_FILTER_REG_ADDR                                       = 32'hC00030D8;
 
 
 //==============================================================================
@@ -651,16 +664,16 @@ localparam int unsigned GPIO_INTF_13__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_14__REG_MAP_BASE_ADDR                                                           = 32'hC00030E0;
-localparam int unsigned GPIO_INTF_14__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__REG_MAP_BASE_ADDR                                            = 32'hC00030E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_14__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_14__DATA_CTRL_REG_ADDR                                                          = 32'hC00030E0;
-localparam int unsigned GPIO_INTF_14__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_14__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00030E4;
-localparam int unsigned GPIO_INTF_14__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_14__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00030E8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__DATA_CTRL_REG_ADDR                                           = 32'hC00030E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00030E4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_14__ACCESS_FILTER_REG_ADDR                                       = 32'hC00030E8;
 
 
 //==============================================================================
@@ -668,16 +681,16 @@ localparam int unsigned GPIO_INTF_14__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_15__REG_MAP_BASE_ADDR                                                           = 32'hC00030F0;
-localparam int unsigned GPIO_INTF_15__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__REG_MAP_BASE_ADDR                                            = 32'hC00030F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_15__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_15__DATA_CTRL_REG_ADDR                                                          = 32'hC00030F0;
-localparam int unsigned GPIO_INTF_15__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_15__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00030F4;
-localparam int unsigned GPIO_INTF_15__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_15__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00030F8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__DATA_CTRL_REG_ADDR                                           = 32'hC00030F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00030F4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_15__ACCESS_FILTER_REG_ADDR                                       = 32'hC00030F8;
 
 
 //==============================================================================
@@ -685,16 +698,16 @@ localparam int unsigned GPIO_INTF_15__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_16__REG_MAP_BASE_ADDR                                                           = 32'hC0003100;
-localparam int unsigned GPIO_INTF_16__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__REG_MAP_BASE_ADDR                                            = 32'hC0003100;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_16__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_16__DATA_CTRL_REG_ADDR                                                          = 32'hC0003100;
-localparam int unsigned GPIO_INTF_16__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_16__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003104;
-localparam int unsigned GPIO_INTF_16__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_16__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003108;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__DATA_CTRL_REG_ADDR                                           = 32'hC0003100;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003104;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_16__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003108;
 
 
 //==============================================================================
@@ -702,16 +715,16 @@ localparam int unsigned GPIO_INTF_16__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_17__REG_MAP_BASE_ADDR                                                           = 32'hC0003110;
-localparam int unsigned GPIO_INTF_17__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__REG_MAP_BASE_ADDR                                            = 32'hC0003110;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_17__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_17__DATA_CTRL_REG_ADDR                                                          = 32'hC0003110;
-localparam int unsigned GPIO_INTF_17__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_17__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003114;
-localparam int unsigned GPIO_INTF_17__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_17__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003118;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__DATA_CTRL_REG_ADDR                                           = 32'hC0003110;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003114;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_17__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003118;
 
 
 //==============================================================================
@@ -719,16 +732,16 @@ localparam int unsigned GPIO_INTF_17__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_18__REG_MAP_BASE_ADDR                                                           = 32'hC0003120;
-localparam int unsigned GPIO_INTF_18__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__REG_MAP_BASE_ADDR                                            = 32'hC0003120;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_18__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_18__DATA_CTRL_REG_ADDR                                                          = 32'hC0003120;
-localparam int unsigned GPIO_INTF_18__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_18__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003124;
-localparam int unsigned GPIO_INTF_18__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_18__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003128;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__DATA_CTRL_REG_ADDR                                           = 32'hC0003120;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003124;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_18__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003128;
 
 
 //==============================================================================
@@ -736,16 +749,16 @@ localparam int unsigned GPIO_INTF_18__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_19__REG_MAP_BASE_ADDR                                                           = 32'hC0003130;
-localparam int unsigned GPIO_INTF_19__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__REG_MAP_BASE_ADDR                                            = 32'hC0003130;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_19__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_19__DATA_CTRL_REG_ADDR                                                          = 32'hC0003130;
-localparam int unsigned GPIO_INTF_19__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_19__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003134;
-localparam int unsigned GPIO_INTF_19__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_19__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003138;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__DATA_CTRL_REG_ADDR                                           = 32'hC0003130;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003134;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_19__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003138;
 
 
 //==============================================================================
@@ -753,16 +766,16 @@ localparam int unsigned GPIO_INTF_19__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_20__REG_MAP_BASE_ADDR                                                           = 32'hC0003140;
-localparam int unsigned GPIO_INTF_20__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__REG_MAP_BASE_ADDR                                            = 32'hC0003140;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_20__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_20__DATA_CTRL_REG_ADDR                                                          = 32'hC0003140;
-localparam int unsigned GPIO_INTF_20__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_20__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003144;
-localparam int unsigned GPIO_INTF_20__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_20__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003148;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__DATA_CTRL_REG_ADDR                                           = 32'hC0003140;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003144;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_20__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003148;
 
 
 //==============================================================================
@@ -770,16 +783,16 @@ localparam int unsigned GPIO_INTF_20__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_21__REG_MAP_BASE_ADDR                                                           = 32'hC0003150;
-localparam int unsigned GPIO_INTF_21__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__REG_MAP_BASE_ADDR                                            = 32'hC0003150;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_21__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_21__DATA_CTRL_REG_ADDR                                                          = 32'hC0003150;
-localparam int unsigned GPIO_INTF_21__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_21__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003154;
-localparam int unsigned GPIO_INTF_21__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_21__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003158;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__DATA_CTRL_REG_ADDR                                           = 32'hC0003150;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003154;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_21__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003158;
 
 
 //==============================================================================
@@ -787,16 +800,16 @@ localparam int unsigned GPIO_INTF_21__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_22__REG_MAP_BASE_ADDR                                                           = 32'hC0003160;
-localparam int unsigned GPIO_INTF_22__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__REG_MAP_BASE_ADDR                                            = 32'hC0003160;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_22__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_22__DATA_CTRL_REG_ADDR                                                          = 32'hC0003160;
-localparam int unsigned GPIO_INTF_22__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_22__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003164;
-localparam int unsigned GPIO_INTF_22__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_22__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003168;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__DATA_CTRL_REG_ADDR                                           = 32'hC0003160;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003164;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_22__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003168;
 
 
 //==============================================================================
@@ -804,16 +817,16 @@ localparam int unsigned GPIO_INTF_22__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_23__REG_MAP_BASE_ADDR                                                           = 32'hC0003170;
-localparam int unsigned GPIO_INTF_23__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__REG_MAP_BASE_ADDR                                            = 32'hC0003170;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_23__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_23__DATA_CTRL_REG_ADDR                                                          = 32'hC0003170;
-localparam int unsigned GPIO_INTF_23__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_23__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003174;
-localparam int unsigned GPIO_INTF_23__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_23__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003178;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__DATA_CTRL_REG_ADDR                                           = 32'hC0003170;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003174;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_23__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003178;
 
 
 //==============================================================================
@@ -821,16 +834,16 @@ localparam int unsigned GPIO_INTF_23__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_24__REG_MAP_BASE_ADDR                                                           = 32'hC0003180;
-localparam int unsigned GPIO_INTF_24__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__REG_MAP_BASE_ADDR                                            = 32'hC0003180;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_24__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_24__DATA_CTRL_REG_ADDR                                                          = 32'hC0003180;
-localparam int unsigned GPIO_INTF_24__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_24__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003184;
-localparam int unsigned GPIO_INTF_24__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_24__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003188;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__DATA_CTRL_REG_ADDR                                           = 32'hC0003180;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003184;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_24__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003188;
 
 
 //==============================================================================
@@ -838,16 +851,16 @@ localparam int unsigned GPIO_INTF_24__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_25__REG_MAP_BASE_ADDR                                                           = 32'hC0003190;
-localparam int unsigned GPIO_INTF_25__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__REG_MAP_BASE_ADDR                                            = 32'hC0003190;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_25__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_25__DATA_CTRL_REG_ADDR                                                          = 32'hC0003190;
-localparam int unsigned GPIO_INTF_25__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_25__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003194;
-localparam int unsigned GPIO_INTF_25__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_25__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003198;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__DATA_CTRL_REG_ADDR                                           = 32'hC0003190;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003194;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_25__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003198;
 
 
 //==============================================================================
@@ -855,16 +868,16 @@ localparam int unsigned GPIO_INTF_25__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_26__REG_MAP_BASE_ADDR                                                           = 32'hC00031A0;
-localparam int unsigned GPIO_INTF_26__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__REG_MAP_BASE_ADDR                                            = 32'hC00031A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_26__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_26__DATA_CTRL_REG_ADDR                                                          = 32'hC00031A0;
-localparam int unsigned GPIO_INTF_26__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_26__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00031A4;
-localparam int unsigned GPIO_INTF_26__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_26__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00031A8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__DATA_CTRL_REG_ADDR                                           = 32'hC00031A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00031A4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_26__ACCESS_FILTER_REG_ADDR                                       = 32'hC00031A8;
 
 
 //==============================================================================
@@ -872,16 +885,16 @@ localparam int unsigned GPIO_INTF_26__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_27__REG_MAP_BASE_ADDR                                                           = 32'hC00031B0;
-localparam int unsigned GPIO_INTF_27__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__REG_MAP_BASE_ADDR                                            = 32'hC00031B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_27__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_27__DATA_CTRL_REG_ADDR                                                          = 32'hC00031B0;
-localparam int unsigned GPIO_INTF_27__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_27__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00031B4;
-localparam int unsigned GPIO_INTF_27__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_27__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00031B8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__DATA_CTRL_REG_ADDR                                           = 32'hC00031B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00031B4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_27__ACCESS_FILTER_REG_ADDR                                       = 32'hC00031B8;
 
 
 //==============================================================================
@@ -889,16 +902,16 @@ localparam int unsigned GPIO_INTF_27__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_28__REG_MAP_BASE_ADDR                                                           = 32'hC00031C0;
-localparam int unsigned GPIO_INTF_28__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__REG_MAP_BASE_ADDR                                            = 32'hC00031C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_28__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_28__DATA_CTRL_REG_ADDR                                                          = 32'hC00031C0;
-localparam int unsigned GPIO_INTF_28__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_28__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00031C4;
-localparam int unsigned GPIO_INTF_28__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_28__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00031C8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__DATA_CTRL_REG_ADDR                                           = 32'hC00031C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00031C4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_28__ACCESS_FILTER_REG_ADDR                                       = 32'hC00031C8;
 
 
 //==============================================================================
@@ -906,16 +919,16 @@ localparam int unsigned GPIO_INTF_28__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_29__REG_MAP_BASE_ADDR                                                           = 32'hC00031D0;
-localparam int unsigned GPIO_INTF_29__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__REG_MAP_BASE_ADDR                                            = 32'hC00031D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_29__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_29__DATA_CTRL_REG_ADDR                                                          = 32'hC00031D0;
-localparam int unsigned GPIO_INTF_29__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_29__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00031D4;
-localparam int unsigned GPIO_INTF_29__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_29__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00031D8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__DATA_CTRL_REG_ADDR                                           = 32'hC00031D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00031D4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_29__ACCESS_FILTER_REG_ADDR                                       = 32'hC00031D8;
 
 
 //==============================================================================
@@ -923,16 +936,16 @@ localparam int unsigned GPIO_INTF_29__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_30__REG_MAP_BASE_ADDR                                                           = 32'hC00031E0;
-localparam int unsigned GPIO_INTF_30__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__REG_MAP_BASE_ADDR                                            = 32'hC00031E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_30__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_30__DATA_CTRL_REG_ADDR                                                          = 32'hC00031E0;
-localparam int unsigned GPIO_INTF_30__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_30__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00031E4;
-localparam int unsigned GPIO_INTF_30__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_30__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00031E8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__DATA_CTRL_REG_ADDR                                           = 32'hC00031E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00031E4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_30__ACCESS_FILTER_REG_ADDR                                       = 32'hC00031E8;
 
 
 //==============================================================================
@@ -940,16 +953,16 @@ localparam int unsigned GPIO_INTF_30__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_31__REG_MAP_BASE_ADDR                                                           = 32'hC00031F0;
-localparam int unsigned GPIO_INTF_31__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__REG_MAP_BASE_ADDR                                            = 32'hC00031F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_31__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_31__DATA_CTRL_REG_ADDR                                                          = 32'hC00031F0;
-localparam int unsigned GPIO_INTF_31__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_31__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00031F4;
-localparam int unsigned GPIO_INTF_31__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_31__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00031F8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__DATA_CTRL_REG_ADDR                                           = 32'hC00031F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00031F4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_31__ACCESS_FILTER_REG_ADDR                                       = 32'hC00031F8;
 
 
 //==============================================================================
@@ -957,16 +970,16 @@ localparam int unsigned GPIO_INTF_31__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_32__REG_MAP_BASE_ADDR                                                           = 32'hC0003200;
-localparam int unsigned GPIO_INTF_32__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__REG_MAP_BASE_ADDR                                            = 32'hC0003200;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_32__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_32__DATA_CTRL_REG_ADDR                                                          = 32'hC0003200;
-localparam int unsigned GPIO_INTF_32__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_32__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003204;
-localparam int unsigned GPIO_INTF_32__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_32__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003208;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__DATA_CTRL_REG_ADDR                                           = 32'hC0003200;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003204;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_32__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003208;
 
 
 //==============================================================================
@@ -974,16 +987,16 @@ localparam int unsigned GPIO_INTF_32__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_33__REG_MAP_BASE_ADDR                                                           = 32'hC0003210;
-localparam int unsigned GPIO_INTF_33__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__REG_MAP_BASE_ADDR                                            = 32'hC0003210;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_33__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_33__DATA_CTRL_REG_ADDR                                                          = 32'hC0003210;
-localparam int unsigned GPIO_INTF_33__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_33__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003214;
-localparam int unsigned GPIO_INTF_33__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_33__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003218;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__DATA_CTRL_REG_ADDR                                           = 32'hC0003210;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003214;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_33__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003218;
 
 
 //==============================================================================
@@ -991,16 +1004,16 @@ localparam int unsigned GPIO_INTF_33__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_34__REG_MAP_BASE_ADDR                                                           = 32'hC0003220;
-localparam int unsigned GPIO_INTF_34__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__REG_MAP_BASE_ADDR                                            = 32'hC0003220;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_34__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_34__DATA_CTRL_REG_ADDR                                                          = 32'hC0003220;
-localparam int unsigned GPIO_INTF_34__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_34__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003224;
-localparam int unsigned GPIO_INTF_34__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_34__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003228;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__DATA_CTRL_REG_ADDR                                           = 32'hC0003220;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003224;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_34__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003228;
 
 
 //==============================================================================
@@ -1008,16 +1021,16 @@ localparam int unsigned GPIO_INTF_34__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_35__REG_MAP_BASE_ADDR                                                           = 32'hC0003230;
-localparam int unsigned GPIO_INTF_35__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__REG_MAP_BASE_ADDR                                            = 32'hC0003230;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_35__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_35__DATA_CTRL_REG_ADDR                                                          = 32'hC0003230;
-localparam int unsigned GPIO_INTF_35__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_35__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003234;
-localparam int unsigned GPIO_INTF_35__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_35__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003238;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__DATA_CTRL_REG_ADDR                                           = 32'hC0003230;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003234;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_35__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003238;
 
 
 //==============================================================================
@@ -1025,16 +1038,16 @@ localparam int unsigned GPIO_INTF_35__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_36__REG_MAP_BASE_ADDR                                                           = 32'hC0003240;
-localparam int unsigned GPIO_INTF_36__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__REG_MAP_BASE_ADDR                                            = 32'hC0003240;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_36__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_36__DATA_CTRL_REG_ADDR                                                          = 32'hC0003240;
-localparam int unsigned GPIO_INTF_36__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_36__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003244;
-localparam int unsigned GPIO_INTF_36__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_36__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003248;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__DATA_CTRL_REG_ADDR                                           = 32'hC0003240;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003244;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_36__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003248;
 
 
 //==============================================================================
@@ -1042,16 +1055,16 @@ localparam int unsigned GPIO_INTF_36__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_37__REG_MAP_BASE_ADDR                                                           = 32'hC0003250;
-localparam int unsigned GPIO_INTF_37__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__REG_MAP_BASE_ADDR                                            = 32'hC0003250;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_37__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_37__DATA_CTRL_REG_ADDR                                                          = 32'hC0003250;
-localparam int unsigned GPIO_INTF_37__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_37__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003254;
-localparam int unsigned GPIO_INTF_37__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_37__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003258;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__DATA_CTRL_REG_ADDR                                           = 32'hC0003250;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003254;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_37__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003258;
 
 
 //==============================================================================
@@ -1059,16 +1072,16 @@ localparam int unsigned GPIO_INTF_37__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_38__REG_MAP_BASE_ADDR                                                           = 32'hC0003260;
-localparam int unsigned GPIO_INTF_38__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__REG_MAP_BASE_ADDR                                            = 32'hC0003260;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_38__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_38__DATA_CTRL_REG_ADDR                                                          = 32'hC0003260;
-localparam int unsigned GPIO_INTF_38__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_38__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003264;
-localparam int unsigned GPIO_INTF_38__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_38__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003268;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__DATA_CTRL_REG_ADDR                                           = 32'hC0003260;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003264;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_38__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003268;
 
 
 //==============================================================================
@@ -1076,16 +1089,16 @@ localparam int unsigned GPIO_INTF_38__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_39__REG_MAP_BASE_ADDR                                                           = 32'hC0003270;
-localparam int unsigned GPIO_INTF_39__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__REG_MAP_BASE_ADDR                                            = 32'hC0003270;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_39__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_39__DATA_CTRL_REG_ADDR                                                          = 32'hC0003270;
-localparam int unsigned GPIO_INTF_39__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_39__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003274;
-localparam int unsigned GPIO_INTF_39__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_39__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003278;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__DATA_CTRL_REG_ADDR                                           = 32'hC0003270;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003274;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_39__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003278;
 
 
 //==============================================================================
@@ -1093,16 +1106,16 @@ localparam int unsigned GPIO_INTF_39__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_40__REG_MAP_BASE_ADDR                                                           = 32'hC0003280;
-localparam int unsigned GPIO_INTF_40__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__REG_MAP_BASE_ADDR                                            = 32'hC0003280;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_40__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_40__DATA_CTRL_REG_ADDR                                                          = 32'hC0003280;
-localparam int unsigned GPIO_INTF_40__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_40__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003284;
-localparam int unsigned GPIO_INTF_40__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_40__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003288;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__DATA_CTRL_REG_ADDR                                           = 32'hC0003280;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003284;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_40__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003288;
 
 
 //==============================================================================
@@ -1110,16 +1123,16 @@ localparam int unsigned GPIO_INTF_40__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_41__REG_MAP_BASE_ADDR                                                           = 32'hC0003290;
-localparam int unsigned GPIO_INTF_41__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__REG_MAP_BASE_ADDR                                            = 32'hC0003290;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_41__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_41__DATA_CTRL_REG_ADDR                                                          = 32'hC0003290;
-localparam int unsigned GPIO_INTF_41__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_41__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003294;
-localparam int unsigned GPIO_INTF_41__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_41__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003298;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__DATA_CTRL_REG_ADDR                                           = 32'hC0003290;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003294;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_41__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003298;
 
 
 //==============================================================================
@@ -1127,16 +1140,16 @@ localparam int unsigned GPIO_INTF_41__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_42__REG_MAP_BASE_ADDR                                                           = 32'hC00032A0;
-localparam int unsigned GPIO_INTF_42__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__REG_MAP_BASE_ADDR                                            = 32'hC00032A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_42__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_42__DATA_CTRL_REG_ADDR                                                          = 32'hC00032A0;
-localparam int unsigned GPIO_INTF_42__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_42__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00032A4;
-localparam int unsigned GPIO_INTF_42__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_42__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00032A8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__DATA_CTRL_REG_ADDR                                           = 32'hC00032A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00032A4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_42__ACCESS_FILTER_REG_ADDR                                       = 32'hC00032A8;
 
 
 //==============================================================================
@@ -1144,16 +1157,16 @@ localparam int unsigned GPIO_INTF_42__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_43__REG_MAP_BASE_ADDR                                                           = 32'hC00032B0;
-localparam int unsigned GPIO_INTF_43__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__REG_MAP_BASE_ADDR                                            = 32'hC00032B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_43__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_43__DATA_CTRL_REG_ADDR                                                          = 32'hC00032B0;
-localparam int unsigned GPIO_INTF_43__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_43__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00032B4;
-localparam int unsigned GPIO_INTF_43__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_43__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00032B8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__DATA_CTRL_REG_ADDR                                           = 32'hC00032B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00032B4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_43__ACCESS_FILTER_REG_ADDR                                       = 32'hC00032B8;
 
 
 //==============================================================================
@@ -1161,16 +1174,16 @@ localparam int unsigned GPIO_INTF_43__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_44__REG_MAP_BASE_ADDR                                                           = 32'hC00032C0;
-localparam int unsigned GPIO_INTF_44__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__REG_MAP_BASE_ADDR                                            = 32'hC00032C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_44__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_44__DATA_CTRL_REG_ADDR                                                          = 32'hC00032C0;
-localparam int unsigned GPIO_INTF_44__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_44__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00032C4;
-localparam int unsigned GPIO_INTF_44__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_44__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00032C8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__DATA_CTRL_REG_ADDR                                           = 32'hC00032C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00032C4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_44__ACCESS_FILTER_REG_ADDR                                       = 32'hC00032C8;
 
 
 //==============================================================================
@@ -1178,16 +1191,16 @@ localparam int unsigned GPIO_INTF_44__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_45__REG_MAP_BASE_ADDR                                                           = 32'hC00032D0;
-localparam int unsigned GPIO_INTF_45__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__REG_MAP_BASE_ADDR                                            = 32'hC00032D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_45__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_45__DATA_CTRL_REG_ADDR                                                          = 32'hC00032D0;
-localparam int unsigned GPIO_INTF_45__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_45__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00032D4;
-localparam int unsigned GPIO_INTF_45__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_45__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00032D8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__DATA_CTRL_REG_ADDR                                           = 32'hC00032D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00032D4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_45__ACCESS_FILTER_REG_ADDR                                       = 32'hC00032D8;
 
 
 //==============================================================================
@@ -1195,16 +1208,16 @@ localparam int unsigned GPIO_INTF_45__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_46__REG_MAP_BASE_ADDR                                                           = 32'hC00032E0;
-localparam int unsigned GPIO_INTF_46__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__REG_MAP_BASE_ADDR                                            = 32'hC00032E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_46__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_46__DATA_CTRL_REG_ADDR                                                          = 32'hC00032E0;
-localparam int unsigned GPIO_INTF_46__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_46__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00032E4;
-localparam int unsigned GPIO_INTF_46__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_46__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00032E8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__DATA_CTRL_REG_ADDR                                           = 32'hC00032E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00032E4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_46__ACCESS_FILTER_REG_ADDR                                       = 32'hC00032E8;
 
 
 //==============================================================================
@@ -1212,16 +1225,16 @@ localparam int unsigned GPIO_INTF_46__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_47__REG_MAP_BASE_ADDR                                                           = 32'hC00032F0;
-localparam int unsigned GPIO_INTF_47__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__REG_MAP_BASE_ADDR                                            = 32'hC00032F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_47__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_47__DATA_CTRL_REG_ADDR                                                          = 32'hC00032F0;
-localparam int unsigned GPIO_INTF_47__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_47__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00032F4;
-localparam int unsigned GPIO_INTF_47__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_47__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00032F8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__DATA_CTRL_REG_ADDR                                           = 32'hC00032F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00032F4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_47__ACCESS_FILTER_REG_ADDR                                       = 32'hC00032F8;
 
 
 //==============================================================================
@@ -1229,16 +1242,16 @@ localparam int unsigned GPIO_INTF_47__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_48__REG_MAP_BASE_ADDR                                                           = 32'hC0003300;
-localparam int unsigned GPIO_INTF_48__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__REG_MAP_BASE_ADDR                                            = 32'hC0003300;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_48__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_48__DATA_CTRL_REG_ADDR                                                          = 32'hC0003300;
-localparam int unsigned GPIO_INTF_48__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_48__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003304;
-localparam int unsigned GPIO_INTF_48__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_48__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003308;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__DATA_CTRL_REG_ADDR                                           = 32'hC0003300;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003304;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_48__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003308;
 
 
 //==============================================================================
@@ -1246,16 +1259,16 @@ localparam int unsigned GPIO_INTF_48__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_49__REG_MAP_BASE_ADDR                                                           = 32'hC0003310;
-localparam int unsigned GPIO_INTF_49__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__REG_MAP_BASE_ADDR                                            = 32'hC0003310;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_49__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_49__DATA_CTRL_REG_ADDR                                                          = 32'hC0003310;
-localparam int unsigned GPIO_INTF_49__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_49__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003314;
-localparam int unsigned GPIO_INTF_49__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_49__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003318;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__DATA_CTRL_REG_ADDR                                           = 32'hC0003310;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003314;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_49__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003318;
 
 
 //==============================================================================
@@ -1263,16 +1276,16 @@ localparam int unsigned GPIO_INTF_49__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_50__REG_MAP_BASE_ADDR                                                           = 32'hC0003320;
-localparam int unsigned GPIO_INTF_50__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__REG_MAP_BASE_ADDR                                            = 32'hC0003320;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_50__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_50__DATA_CTRL_REG_ADDR                                                          = 32'hC0003320;
-localparam int unsigned GPIO_INTF_50__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_50__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003324;
-localparam int unsigned GPIO_INTF_50__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_50__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003328;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__DATA_CTRL_REG_ADDR                                           = 32'hC0003320;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003324;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_50__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003328;
 
 
 //==============================================================================
@@ -1280,16 +1293,16 @@ localparam int unsigned GPIO_INTF_50__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_51__REG_MAP_BASE_ADDR                                                           = 32'hC0003330;
-localparam int unsigned GPIO_INTF_51__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__REG_MAP_BASE_ADDR                                            = 32'hC0003330;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_51__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_51__DATA_CTRL_REG_ADDR                                                          = 32'hC0003330;
-localparam int unsigned GPIO_INTF_51__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_51__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003334;
-localparam int unsigned GPIO_INTF_51__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_51__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003338;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__DATA_CTRL_REG_ADDR                                           = 32'hC0003330;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003334;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_51__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003338;
 
 
 //==============================================================================
@@ -1297,16 +1310,16 @@ localparam int unsigned GPIO_INTF_51__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_52__REG_MAP_BASE_ADDR                                                           = 32'hC0003340;
-localparam int unsigned GPIO_INTF_52__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__REG_MAP_BASE_ADDR                                            = 32'hC0003340;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_52__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_52__DATA_CTRL_REG_ADDR                                                          = 32'hC0003340;
-localparam int unsigned GPIO_INTF_52__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_52__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003344;
-localparam int unsigned GPIO_INTF_52__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_52__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003348;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__DATA_CTRL_REG_ADDR                                           = 32'hC0003340;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003344;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_52__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003348;
 
 
 //==============================================================================
@@ -1314,16 +1327,16 @@ localparam int unsigned GPIO_INTF_52__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_53__REG_MAP_BASE_ADDR                                                           = 32'hC0003350;
-localparam int unsigned GPIO_INTF_53__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__REG_MAP_BASE_ADDR                                            = 32'hC0003350;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_53__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_53__DATA_CTRL_REG_ADDR                                                          = 32'hC0003350;
-localparam int unsigned GPIO_INTF_53__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_53__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003354;
-localparam int unsigned GPIO_INTF_53__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_53__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003358;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__DATA_CTRL_REG_ADDR                                           = 32'hC0003350;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003354;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_53__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003358;
 
 
 //==============================================================================
@@ -1331,16 +1344,16 @@ localparam int unsigned GPIO_INTF_53__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_54__REG_MAP_BASE_ADDR                                                           = 32'hC0003360;
-localparam int unsigned GPIO_INTF_54__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__REG_MAP_BASE_ADDR                                            = 32'hC0003360;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_54__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_54__DATA_CTRL_REG_ADDR                                                          = 32'hC0003360;
-localparam int unsigned GPIO_INTF_54__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_54__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003364;
-localparam int unsigned GPIO_INTF_54__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_54__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003368;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__DATA_CTRL_REG_ADDR                                           = 32'hC0003360;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003364;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_54__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003368;
 
 
 //==============================================================================
@@ -1348,16 +1361,16 @@ localparam int unsigned GPIO_INTF_54__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_55__REG_MAP_BASE_ADDR                                                           = 32'hC0003370;
-localparam int unsigned GPIO_INTF_55__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__REG_MAP_BASE_ADDR                                            = 32'hC0003370;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_55__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_55__DATA_CTRL_REG_ADDR                                                          = 32'hC0003370;
-localparam int unsigned GPIO_INTF_55__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_55__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003374;
-localparam int unsigned GPIO_INTF_55__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_55__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003378;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__DATA_CTRL_REG_ADDR                                           = 32'hC0003370;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003374;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_55__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003378;
 
 
 //==============================================================================
@@ -1365,16 +1378,16 @@ localparam int unsigned GPIO_INTF_55__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_56__REG_MAP_BASE_ADDR                                                           = 32'hC0003380;
-localparam int unsigned GPIO_INTF_56__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__REG_MAP_BASE_ADDR                                            = 32'hC0003380;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_56__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_56__DATA_CTRL_REG_ADDR                                                          = 32'hC0003380;
-localparam int unsigned GPIO_INTF_56__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_56__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003384;
-localparam int unsigned GPIO_INTF_56__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_56__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003388;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__DATA_CTRL_REG_ADDR                                           = 32'hC0003380;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003384;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_56__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003388;
 
 
 //==============================================================================
@@ -1382,16 +1395,16 @@ localparam int unsigned GPIO_INTF_56__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_57__REG_MAP_BASE_ADDR                                                           = 32'hC0003390;
-localparam int unsigned GPIO_INTF_57__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__REG_MAP_BASE_ADDR                                            = 32'hC0003390;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_57__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_57__DATA_CTRL_REG_ADDR                                                          = 32'hC0003390;
-localparam int unsigned GPIO_INTF_57__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_57__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003394;
-localparam int unsigned GPIO_INTF_57__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_57__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003398;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__DATA_CTRL_REG_ADDR                                           = 32'hC0003390;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003394;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_57__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003398;
 
 
 //==============================================================================
@@ -1399,16 +1412,16 @@ localparam int unsigned GPIO_INTF_57__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_58__REG_MAP_BASE_ADDR                                                           = 32'hC00033A0;
-localparam int unsigned GPIO_INTF_58__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__REG_MAP_BASE_ADDR                                            = 32'hC00033A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_58__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_58__DATA_CTRL_REG_ADDR                                                          = 32'hC00033A0;
-localparam int unsigned GPIO_INTF_58__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_58__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00033A4;
-localparam int unsigned GPIO_INTF_58__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_58__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00033A8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__DATA_CTRL_REG_ADDR                                           = 32'hC00033A0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00033A4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_58__ACCESS_FILTER_REG_ADDR                                       = 32'hC00033A8;
 
 
 //==============================================================================
@@ -1416,16 +1429,16 @@ localparam int unsigned GPIO_INTF_58__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_59__REG_MAP_BASE_ADDR                                                           = 32'hC00033B0;
-localparam int unsigned GPIO_INTF_59__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__REG_MAP_BASE_ADDR                                            = 32'hC00033B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_59__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_59__DATA_CTRL_REG_ADDR                                                          = 32'hC00033B0;
-localparam int unsigned GPIO_INTF_59__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_59__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00033B4;
-localparam int unsigned GPIO_INTF_59__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_59__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00033B8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__DATA_CTRL_REG_ADDR                                           = 32'hC00033B0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00033B4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_59__ACCESS_FILTER_REG_ADDR                                       = 32'hC00033B8;
 
 
 //==============================================================================
@@ -1433,16 +1446,16 @@ localparam int unsigned GPIO_INTF_59__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_60__REG_MAP_BASE_ADDR                                                           = 32'hC00033C0;
-localparam int unsigned GPIO_INTF_60__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__REG_MAP_BASE_ADDR                                            = 32'hC00033C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_60__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_60__DATA_CTRL_REG_ADDR                                                          = 32'hC00033C0;
-localparam int unsigned GPIO_INTF_60__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_60__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00033C4;
-localparam int unsigned GPIO_INTF_60__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_60__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00033C8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__DATA_CTRL_REG_ADDR                                           = 32'hC00033C0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00033C4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_60__ACCESS_FILTER_REG_ADDR                                       = 32'hC00033C8;
 
 
 //==============================================================================
@@ -1450,16 +1463,16 @@ localparam int unsigned GPIO_INTF_60__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_61__REG_MAP_BASE_ADDR                                                           = 32'hC00033D0;
-localparam int unsigned GPIO_INTF_61__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__REG_MAP_BASE_ADDR                                            = 32'hC00033D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_61__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_61__DATA_CTRL_REG_ADDR                                                          = 32'hC00033D0;
-localparam int unsigned GPIO_INTF_61__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_61__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00033D4;
-localparam int unsigned GPIO_INTF_61__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_61__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00033D8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__DATA_CTRL_REG_ADDR                                           = 32'hC00033D0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00033D4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_61__ACCESS_FILTER_REG_ADDR                                       = 32'hC00033D8;
 
 
 //==============================================================================
@@ -1467,16 +1480,16 @@ localparam int unsigned GPIO_INTF_61__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_62__REG_MAP_BASE_ADDR                                                           = 32'hC00033E0;
-localparam int unsigned GPIO_INTF_62__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__REG_MAP_BASE_ADDR                                            = 32'hC00033E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_62__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_62__DATA_CTRL_REG_ADDR                                                          = 32'hC00033E0;
-localparam int unsigned GPIO_INTF_62__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_62__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00033E4;
-localparam int unsigned GPIO_INTF_62__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_62__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00033E8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__DATA_CTRL_REG_ADDR                                           = 32'hC00033E0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00033E4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_62__ACCESS_FILTER_REG_ADDR                                       = 32'hC00033E8;
 
 
 //==============================================================================
@@ -1484,16 +1497,16 @@ localparam int unsigned GPIO_INTF_62__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_63__REG_MAP_BASE_ADDR                                                           = 32'hC00033F0;
-localparam int unsigned GPIO_INTF_63__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__REG_MAP_BASE_ADDR                                            = 32'hC00033F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_63__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_63__DATA_CTRL_REG_ADDR                                                          = 32'hC00033F0;
-localparam int unsigned GPIO_INTF_63__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_63__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC00033F4;
-localparam int unsigned GPIO_INTF_63__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_63__ACCESS_FILTER_REG_ADDR                                                      = 32'hC00033F8;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__DATA_CTRL_REG_ADDR                                           = 32'hC00033F0;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC00033F4;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_63__ACCESS_FILTER_REG_ADDR                                       = 32'hC00033F8;
 
 
 //==============================================================================
@@ -1501,16 +1514,50 @@ localparam int unsigned GPIO_INTF_63__ACCESS_FILTER_REG_ADDR                    
 //==============================================================================
 
 
-localparam int unsigned GPIO_INTF_64__REG_MAP_BASE_ADDR                                                           = 32'hC0003400;
-localparam int unsigned GPIO_INTF_64__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__REG_MAP_BASE_ADDR                                            = 32'hC0003400;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__REG_MAP_SIZE                                                 = 32'h0000000C;
 
 
-localparam int unsigned GPIO_INTF_64__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
-localparam int unsigned GPIO_INTF_64__DATA_CTRL_REG_ADDR                                                          = 32'hC0003400;
-localparam int unsigned GPIO_INTF_64__DATA_CTRL_ENABLE_REG_OFFSET                                                 = 32'h00000004;
-localparam int unsigned GPIO_INTF_64__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'hC0003404;
-localparam int unsigned GPIO_INTF_64__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned GPIO_INTF_64__ACCESS_FILTER_REG_ADDR                                                      = 32'hC0003408;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__DATA_CTRL_REG_ADDR                                           = 32'hC0003400;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003404;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_64__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003408;
+
+
+//==============================================================================
+// Addresses for Address Map: gpio_intf[65]
+//==============================================================================
+
+
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__REG_MAP_BASE_ADDR                                            = 32'hC0003410;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__REG_MAP_SIZE                                                 = 32'h0000000C;
+
+
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__DATA_CTRL_REG_ADDR                                           = 32'hC0003410;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003414;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_65__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003418;
+
+
+//==============================================================================
+// Addresses for Address Map: gpio_intf[66]
+//==============================================================================
+
+
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__REG_MAP_BASE_ADDR                                            = 32'hC0003420;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__REG_MAP_SIZE                                                 = 32'h0000000C;
+
+
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__DATA_CTRL_REG_OFFSET                                         = 32'h00000000;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__DATA_CTRL_REG_ADDR                                           = 32'hC0003420;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__DATA_CTRL_ENABLE_REG_OFFSET                                  = 32'h00000004;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__DATA_CTRL_ENABLE_REG_ADDR                                    = 32'hC0003424;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__ACCESS_FILTER_REG_OFFSET                                     = 32'h00000008;
+localparam int unsigned GPIO_INTF_WRAP_GPIO_INTF_66__ACCESS_FILTER_REG_ADDR                                       = 32'hC0003428;
 
 
 //==============================================================================
@@ -2274,91 +2321,49 @@ localparam int unsigned SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_3__LOG_ENGINE_LOG_CTR
 
 
 localparam int unsigned SMC_EFUSE_MAP_REG_MAP_BASE_ADDR                                                           = 32'hC0007000;
-localparam int unsigned SMC_EFUSE_MAP_REG_MAP_SIZE                                                                = 32'h00000400;
+localparam int unsigned SMC_EFUSE_MAP_REG_MAP_SIZE                                                                = 32'h00000100;
 
 
-localparam int unsigned SMC_EFUSE_MAP_LOCKS_REG_OFFSET                                                            = 32'h00000000;
-localparam int unsigned SMC_EFUSE_MAP_LOCKS_REG_ADDR                                                              = 32'hC0007000;
-localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_OFFSET                                             = 32'h00000008;
-localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_ADDR                                               = 32'hC0007008;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_OFFSET                                                    = 32'h00000028;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_ADDR                                                      = 32'hC0007028;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_OFFSET                                                    = 32'h00000030;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_ADDR                                                      = 32'hC0007030;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_OFFSET                                                    = 32'h00000038;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_ADDR                                                      = 32'hC0007038;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_OFFSET                                                    = 32'h00000040;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_ADDR                                                      = 32'hC0007040;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_OFFSET                                                    = 32'h00000048;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_ADDR                                                      = 32'hC0007048;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_OFFSET                                                    = 32'h00000050;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_ADDR                                                      = 32'hC0007050;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_OFFSET                                                    = 32'h00000058;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_ADDR                                                      = 32'hC0007058;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_OFFSET                                                    = 32'h00000060;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_ADDR                                                      = 32'hC0007060;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_OFFSET                                                    = 32'h00000068;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_ADDR                                                      = 32'hC0007068;
-localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_OFFSET                                                       = 32'h00000070;
-localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_ADDR                                                         = 32'hC0007070;
-localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_OFFSET                                           = 32'h00000078;
-localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_ADDR                                             = 32'hC0007078;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_OFFSET                                                         = 32'h00000080;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_ADDR                                                           = 32'hC0007080;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_OFFSET                                                         = 32'h000000A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_ADDR                                                           = 32'hC00070A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_OFFSET                                                         = 32'h000000C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_ADDR                                                           = 32'hC00070C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_3__REG_OFFSET                                                         = 32'h000000E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_3__REG_ADDR                                                           = 32'hC00070E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_4__REG_OFFSET                                                         = 32'h00000100;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_4__REG_ADDR                                                           = 32'hC0007100;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_5__REG_OFFSET                                                         = 32'h00000120;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_5__REG_ADDR                                                           = 32'hC0007120;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_6__REG_OFFSET                                                         = 32'h00000140;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_6__REG_ADDR                                                           = 32'hC0007140;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_7__REG_OFFSET                                                         = 32'h00000160;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_7__REG_ADDR                                                           = 32'hC0007160;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_8__REG_OFFSET                                                         = 32'h00000180;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_8__REG_ADDR                                                           = 32'hC0007180;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_9__REG_OFFSET                                                         = 32'h000001A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_9__REG_ADDR                                                           = 32'hC00071A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_10__REG_OFFSET                                                        = 32'h000001C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_10__REG_ADDR                                                          = 32'hC00071C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_11__REG_OFFSET                                                        = 32'h000001E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_11__REG_ADDR                                                          = 32'hC00071E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_12__REG_OFFSET                                                        = 32'h00000200;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_12__REG_ADDR                                                          = 32'hC0007200;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_13__REG_OFFSET                                                        = 32'h00000220;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_13__REG_ADDR                                                          = 32'hC0007220;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_14__REG_OFFSET                                                        = 32'h00000240;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_14__REG_ADDR                                                          = 32'hC0007240;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_15__REG_OFFSET                                                        = 32'h00000260;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_15__REG_ADDR                                                          = 32'hC0007260;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_16__REG_OFFSET                                                        = 32'h00000280;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_16__REG_ADDR                                                          = 32'hC0007280;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_17__REG_OFFSET                                                        = 32'h000002A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_17__REG_ADDR                                                          = 32'hC00072A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_18__REG_OFFSET                                                        = 32'h000002C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_18__REG_ADDR                                                          = 32'hC00072C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_19__REG_OFFSET                                                        = 32'h000002E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_19__REG_ADDR                                                          = 32'hC00072E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_20__REG_OFFSET                                                        = 32'h00000300;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_20__REG_ADDR                                                          = 32'hC0007300;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_21__REG_OFFSET                                                        = 32'h00000320;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_21__REG_ADDR                                                          = 32'hC0007320;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_22__REG_OFFSET                                                        = 32'h00000340;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_22__REG_ADDR                                                          = 32'hC0007340;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_23__REG_OFFSET                                                        = 32'h00000360;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_23__REG_ADDR                                                          = 32'hC0007360;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_24__REG_OFFSET                                                        = 32'h00000380;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_24__REG_ADDR                                                          = 32'hC0007380;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_25__REG_OFFSET                                                        = 32'h000003A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_25__REG_ADDR                                                          = 32'hC00073A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_26__REG_OFFSET                                                        = 32'h000003C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_26__REG_ADDR                                                          = 32'hC00073C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_27__REG_OFFSET                                                        = 32'h000003E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_27__REG_ADDR                                                          = 32'hC00073E0;
+localparam int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_REG_OFFSET                                                    = 32'h00000000;
+localparam int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_REG_ADDR                                                      = 32'hC0007000;
+localparam int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REG_OFFSET                                              = 32'h00000008;
+localparam int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REG_ADDR                                                = 32'hC0007008;
+localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_OFFSET                                             = 32'h00000010;
+localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_ADDR                                               = 32'hC0007010;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_OFFSET                                                    = 32'h00000030;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_ADDR                                                      = 32'hC0007030;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_OFFSET                                                    = 32'h00000038;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_ADDR                                                      = 32'hC0007038;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_OFFSET                                                    = 32'h00000040;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_ADDR                                                      = 32'hC0007040;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_OFFSET                                                    = 32'h00000048;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_ADDR                                                      = 32'hC0007048;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_OFFSET                                                    = 32'h00000050;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_ADDR                                                      = 32'hC0007050;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_OFFSET                                                    = 32'h00000058;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_ADDR                                                      = 32'hC0007058;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_OFFSET                                                    = 32'h00000060;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_ADDR                                                      = 32'hC0007060;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_OFFSET                                                    = 32'h00000068;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_ADDR                                                      = 32'hC0007068;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_OFFSET                                                    = 32'h00000070;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_ADDR                                                      = 32'hC0007070;
+localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_OFFSET                                                       = 32'h00000078;
+localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_ADDR                                                         = 32'hC0007078;
+localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_OFFSET                                           = 32'h00000080;
+localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_ADDR                                             = 32'hC0007080;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_OFFSET                                                         = 32'h00000088;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_ADDR                                                           = 32'hC0007088;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_OFFSET                                                         = 32'h000000A8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_ADDR                                                           = 32'hC00070A8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_OFFSET                                                         = 32'h000000C8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_ADDR                                                           = 32'hC00070C8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_0__REG_OFFSET                                                    = 32'h000000E8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_0__REG_ADDR                                                      = 32'hC00070E8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_1__REG_OFFSET                                                    = 32'h000000F0;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_1__REG_ADDR                                                      = 32'hC00070F0;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_2__REG_OFFSET                                                    = 32'h000000F8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_2__REG_ADDR                                                      = 32'hC00070F8;
 
 
 //==============================================================================
@@ -2367,7 +2372,7 @@ localparam int unsigned SMC_EFUSE_MAP_SPARE_27__REG_ADDR                        
 
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR                                                    = 32'hC0008000;
-localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_SIZE                                                         = 32'h0000001C;
+localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_SIZE                                                         = 32'h00000024;
 
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_OFFSET                               = 32'h00000000;
@@ -2384,6 +2389,10 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_OFFSET  
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR                                      = 32'hC0008014;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_OFFSET                                 = 32'h00000018;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR                                   = 32'hC0008018;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_OFFSET                                        = 32'h0000001C;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR                                          = 32'hC000801C;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_OFFSET                                           = 32'h00000020;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR                                             = 32'hC0008020;
 
 
 //==============================================================================
@@ -2720,6 +2729,75 @@ localparam int unsigned DFX_CTRL_DEBUG_BUS_MUX_REG_ADDR                         
 
 
 //==============================================================================
+// Addresses for Address Map: smc_pwm
+//==============================================================================
+
+
+localparam int unsigned SMC_PWM_REG_MAP_BASE_ADDR                                                                 = 32'hC000C000;
+localparam int unsigned SMC_PWM_REG_MAP_SIZE                                                                      = 32'h00000804;
+
+
+
+
+//==============================================================================
+// Addresses for Address Map: pwm
+//==============================================================================
+
+
+localparam int unsigned SMC_PWM_PWM_REG_MAP_BASE_ADDR                                                             = 32'hC000C000;
+localparam int unsigned SMC_PWM_PWM_REG_MAP_SIZE                                                                  = 32'h00000044;
+
+
+localparam int unsigned SMC_PWM_PWM_ALERT_TEST_REG_OFFSET                                                         = 32'h00000000;
+localparam int unsigned SMC_PWM_PWM_ALERT_TEST_REG_ADDR                                                           = 32'hC000C000;
+localparam int unsigned SMC_PWM_PWM_REGWEN_REG_OFFSET                                                             = 32'h00000004;
+localparam int unsigned SMC_PWM_PWM_REGWEN_REG_ADDR                                                               = 32'hC000C004;
+localparam int unsigned SMC_PWM_PWM_CFG_REG_OFFSET                                                                = 32'h00000008;
+localparam int unsigned SMC_PWM_PWM_CFG_REG_ADDR                                                                  = 32'hC000C008;
+localparam int unsigned SMC_PWM_PWM_PWM_EN_REG_OFFSET                                                             = 32'h0000000C;
+localparam int unsigned SMC_PWM_PWM_PWM_EN_REG_ADDR                                                               = 32'hC000C00C;
+localparam int unsigned SMC_PWM_PWM_INVERT_REG_OFFSET                                                             = 32'h00000010;
+localparam int unsigned SMC_PWM_PWM_INVERT_REG_ADDR                                                               = 32'hC000C010;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_0__REG_OFFSET                                                       = 32'h00000014;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_0__REG_ADDR                                                         = 32'hC000C014;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_1__REG_OFFSET                                                       = 32'h00000018;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_1__REG_ADDR                                                         = 32'hC000C018;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_2__REG_OFFSET                                                       = 32'h0000001C;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_2__REG_ADDR                                                         = 32'hC000C01C;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_3__REG_OFFSET                                                       = 32'h00000020;
+localparam int unsigned SMC_PWM_PWM_PWM_PARAM_3__REG_ADDR                                                         = 32'hC000C020;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_0__REG_OFFSET                                                      = 32'h00000024;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_0__REG_ADDR                                                        = 32'hC000C024;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_1__REG_OFFSET                                                      = 32'h00000028;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_1__REG_ADDR                                                        = 32'hC000C028;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_2__REG_OFFSET                                                      = 32'h0000002C;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_2__REG_ADDR                                                        = 32'hC000C02C;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_3__REG_OFFSET                                                      = 32'h00000030;
+localparam int unsigned SMC_PWM_PWM_DUTY_CYCLE_3__REG_ADDR                                                        = 32'hC000C030;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_0__REG_OFFSET                                                     = 32'h00000034;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_0__REG_ADDR                                                       = 32'hC000C034;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_1__REG_OFFSET                                                     = 32'h00000038;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_1__REG_ADDR                                                       = 32'hC000C038;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_2__REG_OFFSET                                                     = 32'h0000003C;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_2__REG_ADDR                                                       = 32'hC000C03C;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_3__REG_OFFSET                                                     = 32'h00000040;
+localparam int unsigned SMC_PWM_PWM_BLINK_PARAM_3__REG_ADDR                                                       = 32'hC000C040;
+
+
+//==============================================================================
+// Addresses for Address Map: pwm_ctrl
+//==============================================================================
+
+
+localparam int unsigned SMC_PWM_PWM_CTRL_REG_MAP_BASE_ADDR                                                        = 32'hC000C800;
+localparam int unsigned SMC_PWM_PWM_CTRL_REG_MAP_SIZE                                                             = 32'h00000004;
+
+
+localparam int unsigned SMC_PWM_PWM_CTRL_CTRL_REG_OFFSET                                                          = 32'h00000000;
+localparam int unsigned SMC_PWM_PWM_CTRL_CTRL_REG_ADDR                                                            = 32'hC000C800;
+
+
+//==============================================================================
 // Addresses for Address Map: smc_base_config
 //==============================================================================
 
@@ -2751,38 +2829,23 @@ localparam int unsigned SMC_BASE_CONFIG_HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD_RE
 
 
 //==============================================================================
-// Addresses for Address Map: smc_alias_remap[0]
+// Addresses for Address Map: smc_alias_remap_wrap
 //==============================================================================
 
 
-localparam int unsigned SMC_ALIAS_REMAP_0__REG_MAP_BASE_ADDR                                                      = 32'hC0012000;
-localparam int unsigned SMC_ALIAS_REMAP_0__REG_MAP_SIZE                                                           = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_REG_MAP_BASE_ADDR                                                    = 32'hC0012000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_REG_MAP_SIZE                                                         = 32'h00000100;
 
 
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0012000;
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
-
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REGION_START_REG_ADDR                                           = 32'hC0012000;
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REGION_END_REG_ADDR                                             = 32'hC0012008;
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0012010;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[1]
+// Addresses for Address Map: alias_remap[0]
 //==============================================================================
 
 
-localparam int unsigned SMC_ALIAS_REMAP_1__REG_MAP_BASE_ADDR                                                      = 32'hC0012020;
-localparam int unsigned SMC_ALIAS_REMAP_1__REG_MAP_SIZE                                                           = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR                                     = 32'hC0012000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -2791,50 +2854,24 @@ localparam int unsigned SMC_ALIAS_REMAP_1__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0012020;
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REG_FILE_BASE_ADDR                             = 32'hC0012000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REGION_START_REG_ADDR                                           = 32'hC0012020;
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REGION_END_REG_ADDR                                             = 32'hC0012028;
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0012030;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[2]
-//==============================================================================
-
-
-localparam int unsigned SMC_ALIAS_REMAP_2__REG_MAP_BASE_ADDR                                                      = 32'hC0012040;
-localparam int unsigned SMC_ALIAS_REMAP_2__REG_MAP_SIZE                                                           = 32'h00000018;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REGION_START_REG_ADDR                          = 32'hC0012000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REGION_END_REG_ADDR                            = 32'hC0012008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC0012010;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0012040;
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
-
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REGION_START_REG_ADDR                                           = 32'hC0012040;
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REGION_END_REG_ADDR                                             = 32'hC0012048;
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0012050;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[3]
+// Addresses for Address Map: alias_remap[1]
 //==============================================================================
 
 
-localparam int unsigned SMC_ALIAS_REMAP_3__REG_MAP_BASE_ADDR                                                      = 32'hC0012060;
-localparam int unsigned SMC_ALIAS_REMAP_3__REG_MAP_SIZE                                                           = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REG_MAP_BASE_ADDR                                     = 32'hC0012020;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -2843,50 +2880,24 @@ localparam int unsigned SMC_ALIAS_REMAP_3__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0012060;
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REG_FILE_BASE_ADDR                             = 32'hC0012020;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REGION_START_REG_ADDR                                           = 32'hC0012060;
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REGION_END_REG_ADDR                                             = 32'hC0012068;
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0012070;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[4]
-//==============================================================================
-
-
-localparam int unsigned SMC_ALIAS_REMAP_4__REG_MAP_BASE_ADDR                                                      = 32'hC0012080;
-localparam int unsigned SMC_ALIAS_REMAP_4__REG_MAP_SIZE                                                           = 32'h00000018;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REGION_START_REG_ADDR                          = 32'hC0012020;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REGION_END_REG_ADDR                            = 32'hC0012028;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC0012030;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0012080;
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
-
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REGION_START_REG_ADDR                                           = 32'hC0012080;
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REGION_END_REG_ADDR                                             = 32'hC0012088;
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0012090;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[5]
+// Addresses for Address Map: alias_remap[2]
 //==============================================================================
 
 
-localparam int unsigned SMC_ALIAS_REMAP_5__REG_MAP_BASE_ADDR                                                      = 32'hC00120A0;
-localparam int unsigned SMC_ALIAS_REMAP_5__REG_MAP_SIZE                                                           = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REG_MAP_BASE_ADDR                                     = 32'hC0012040;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -2895,50 +2906,24 @@ localparam int unsigned SMC_ALIAS_REMAP_5__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REG_FILE_BASE_ADDR                                              = 32'hC00120A0;
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REG_FILE_BASE_ADDR                             = 32'hC0012040;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REGION_START_REG_ADDR                                           = 32'hC00120A0;
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REGION_END_REG_ADDR                                             = 32'hC00120A8;
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC00120B0;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[6]
-//==============================================================================
-
-
-localparam int unsigned SMC_ALIAS_REMAP_6__REG_MAP_BASE_ADDR                                                      = 32'hC00120C0;
-localparam int unsigned SMC_ALIAS_REMAP_6__REG_MAP_SIZE                                                           = 32'h00000018;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REGION_START_REG_ADDR                          = 32'hC0012040;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REGION_END_REG_ADDR                            = 32'hC0012048;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC0012050;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REG_FILE_BASE_ADDR                                              = 32'hC00120C0;
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
-
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REGION_START_REG_ADDR                                           = 32'hC00120C0;
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REGION_END_REG_ADDR                                             = 32'hC00120C8;
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC00120D0;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_alias_remap[7]
+// Addresses for Address Map: alias_remap[3]
 //==============================================================================
 
 
-localparam int unsigned SMC_ALIAS_REMAP_7__REG_MAP_BASE_ADDR                                                      = 32'hC00120E0;
-localparam int unsigned SMC_ALIAS_REMAP_7__REG_MAP_SIZE                                                           = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REG_MAP_BASE_ADDR                                     = 32'hC0012060;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -2947,46 +2932,24 @@ localparam int unsigned SMC_ALIAS_REMAP_7__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REG_FILE_BASE_ADDR                                              = 32'hC00120E0;
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REG_FILE_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REG_FILE_BASE_ADDR                             = 32'hC0012060;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REGION_START_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REGION_START_REG_ADDR                                           = 32'hC00120E0;
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REGION_END_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REGION_END_REG_ADDR                                             = 32'hC00120E8;
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000010;
-localparam int unsigned SMC_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC00120F0;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[0]
-//==============================================================================
-
-
-localparam int unsigned SMC_MMODE_REMAP_0__REG_MAP_BASE_ADDR                                                      = 32'hC0013000;
-localparam int unsigned SMC_MMODE_REMAP_0__REG_MAP_SIZE                                                           = 32'h00000008;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REGION_START_REG_ADDR                          = 32'hC0012060;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REGION_END_REG_ADDR                            = 32'hC0012068;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC0012070;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_MMODE_REMAP_0__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013000;
-localparam int unsigned SMC_MMODE_REMAP_0__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
-
-localparam int unsigned SMC_MMODE_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013000;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[1]
+// Addresses for Address Map: alias_remap[4]
 //==============================================================================
 
 
-localparam int unsigned SMC_MMODE_REMAP_1__REG_MAP_BASE_ADDR                                                      = 32'hC0013008;
-localparam int unsigned SMC_MMODE_REMAP_1__REG_MAP_SIZE                                                           = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REG_MAP_BASE_ADDR                                     = 32'hC0012080;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -2995,42 +2958,24 @@ localparam int unsigned SMC_MMODE_REMAP_1__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_MMODE_REMAP_1__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013008;
-localparam int unsigned SMC_MMODE_REMAP_1__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REG_FILE_BASE_ADDR                             = 32'hC0012080;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_MMODE_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013008;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[2]
-//==============================================================================
-
-
-localparam int unsigned SMC_MMODE_REMAP_2__REG_MAP_BASE_ADDR                                                      = 32'hC0013010;
-localparam int unsigned SMC_MMODE_REMAP_2__REG_MAP_SIZE                                                           = 32'h00000008;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REGION_START_REG_ADDR                          = 32'hC0012080;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REGION_END_REG_ADDR                            = 32'hC0012088;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC0012090;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_MMODE_REMAP_2__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013010;
-localparam int unsigned SMC_MMODE_REMAP_2__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
-
-localparam int unsigned SMC_MMODE_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013010;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[3]
+// Addresses for Address Map: alias_remap[5]
 //==============================================================================
 
 
-localparam int unsigned SMC_MMODE_REMAP_3__REG_MAP_BASE_ADDR                                                      = 32'hC0013018;
-localparam int unsigned SMC_MMODE_REMAP_3__REG_MAP_SIZE                                                           = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REG_MAP_BASE_ADDR                                     = 32'hC00120A0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -3039,42 +2984,24 @@ localparam int unsigned SMC_MMODE_REMAP_3__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_MMODE_REMAP_3__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013018;
-localparam int unsigned SMC_MMODE_REMAP_3__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REG_FILE_BASE_ADDR                             = 32'hC00120A0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_MMODE_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013018;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[4]
-//==============================================================================
-
-
-localparam int unsigned SMC_MMODE_REMAP_4__REG_MAP_BASE_ADDR                                                      = 32'hC0013020;
-localparam int unsigned SMC_MMODE_REMAP_4__REG_MAP_SIZE                                                           = 32'h00000008;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REGION_START_REG_ADDR                          = 32'hC00120A0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REGION_END_REG_ADDR                            = 32'hC00120A8;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC00120B0;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_MMODE_REMAP_4__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013020;
-localparam int unsigned SMC_MMODE_REMAP_4__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
-
-localparam int unsigned SMC_MMODE_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013020;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[5]
+// Addresses for Address Map: alias_remap[6]
 //==============================================================================
 
 
-localparam int unsigned SMC_MMODE_REMAP_5__REG_MAP_BASE_ADDR                                                      = 32'hC0013028;
-localparam int unsigned SMC_MMODE_REMAP_5__REG_MAP_SIZE                                                           = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REG_MAP_BASE_ADDR                                     = 32'hC00120C0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -3083,42 +3010,24 @@ localparam int unsigned SMC_MMODE_REMAP_5__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_MMODE_REMAP_5__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013028;
-localparam int unsigned SMC_MMODE_REMAP_5__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REG_FILE_BASE_ADDR                             = 32'hC00120C0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_MMODE_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013028;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[6]
-//==============================================================================
-
-
-localparam int unsigned SMC_MMODE_REMAP_6__REG_MAP_BASE_ADDR                                                      = 32'hC0013030;
-localparam int unsigned SMC_MMODE_REMAP_6__REG_MAP_SIZE                                                           = 32'h00000008;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REGION_START_REG_ADDR                          = 32'hC00120C0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REGION_END_REG_ADDR                            = 32'hC00120C8;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC00120D0;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_MMODE_REMAP_6__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013030;
-localparam int unsigned SMC_MMODE_REMAP_6__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
-
-localparam int unsigned SMC_MMODE_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013030;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_mmode_remap[7]
+// Addresses for Address Map: alias_remap[7]
 //==============================================================================
 
 
-localparam int unsigned SMC_MMODE_REMAP_7__REG_MAP_BASE_ADDR                                                      = 32'hC0013038;
-localparam int unsigned SMC_MMODE_REMAP_7__REG_MAP_SIZE                                                           = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REG_MAP_BASE_ADDR                                     = 32'hC00120E0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REG_MAP_SIZE                                          = 32'h00000018;
 
 
 
@@ -3127,42 +3036,35 @@ localparam int unsigned SMC_MMODE_REMAP_7__REG_MAP_SIZE                         
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_MMODE_REMAP_7__REGION_REG_FILE_BASE_ADDR                                              = 32'hC0013038;
-localparam int unsigned SMC_MMODE_REMAP_7__REGION_REG_FILE_SIZE                                                   = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REG_FILE_BASE_ADDR                             = 32'hC00120E0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REG_FILE_SIZE                                  = 32'h00000018;
 
-localparam int unsigned SMC_MMODE_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                                         = 32'h00000000;
-localparam int unsigned SMC_MMODE_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                                           = 32'hC0013038;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[0]
-//==============================================================================
-
-
-localparam int unsigned SMC_XVISOR_REMAP_0__REG_MAP_BASE_ADDR                                                     = 32'hC0014000;
-localparam int unsigned SMC_XVISOR_REMAP_0__REG_MAP_SIZE                                                          = 32'h00000008;
-
-
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REGION_START_REG_OFFSET                        = 32'h00000000;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REGION_START_REG_ADDR                          = 32'hC00120E0;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REGION_END_REG_OFFSET                          = 32'h00000008;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REGION_END_REG_ADDR                            = 32'hC00120E8;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                        = 32'h00000010;
+localparam int unsigned SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                          = 32'hC00120F0;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_XVISOR_REMAP_0__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014000;
-localparam int unsigned SMC_XVISOR_REMAP_0__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
-
-localparam int unsigned SMC_XVISOR_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014000;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[1]
+// Addresses for Address Map: smc_mmode_remap_wrap
 //==============================================================================
 
 
-localparam int unsigned SMC_XVISOR_REMAP_1__REG_MAP_BASE_ADDR                                                     = 32'hC0014008;
-localparam int unsigned SMC_XVISOR_REMAP_1__REG_MAP_SIZE                                                          = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_REG_MAP_BASE_ADDR                                                    = 32'hC0013000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_REG_MAP_SIZE                                                         = 32'h00000040;
+
+
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[0]
+//==============================================================================
+
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR                                    = 32'hC0013000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE                                         = 32'h00000008;
 
 
 
@@ -3171,42 +3073,20 @@ localparam int unsigned SMC_XVISOR_REMAP_1__REG_MAP_SIZE                        
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_XVISOR_REMAP_1__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014008;
-localparam int unsigned SMC_XVISOR_REMAP_1__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_SIZE                                 = 32'h00000008;
 
-localparam int unsigned SMC_XVISOR_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014008;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[2]
-//==============================================================================
-
-
-localparam int unsigned SMC_XVISOR_REMAP_2__REG_MAP_BASE_ADDR                                                     = 32'hC0014010;
-localparam int unsigned SMC_XVISOR_REMAP_2__REG_MAP_SIZE                                                          = 32'h00000008;
-
-
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013000;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_XVISOR_REMAP_2__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014010;
-localparam int unsigned SMC_XVISOR_REMAP_2__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
-
-localparam int unsigned SMC_XVISOR_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014010;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[3]
+// Addresses for Address Map: output_remap[1]
 //==============================================================================
 
 
-localparam int unsigned SMC_XVISOR_REMAP_3__REG_MAP_BASE_ADDR                                                     = 32'hC0014018;
-localparam int unsigned SMC_XVISOR_REMAP_3__REG_MAP_SIZE                                                          = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_1__REG_MAP_BASE_ADDR                                    = 32'hC0013008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_1__REG_MAP_SIZE                                         = 32'h00000008;
 
 
 
@@ -3215,42 +3095,20 @@ localparam int unsigned SMC_XVISOR_REMAP_3__REG_MAP_SIZE                        
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_XVISOR_REMAP_3__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014018;
-localparam int unsigned SMC_XVISOR_REMAP_3__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_SIZE                                 = 32'h00000008;
 
-localparam int unsigned SMC_XVISOR_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014018;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[4]
-//==============================================================================
-
-
-localparam int unsigned SMC_XVISOR_REMAP_4__REG_MAP_BASE_ADDR                                                     = 32'hC0014020;
-localparam int unsigned SMC_XVISOR_REMAP_4__REG_MAP_SIZE                                                          = 32'h00000008;
-
-
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013008;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_XVISOR_REMAP_4__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014020;
-localparam int unsigned SMC_XVISOR_REMAP_4__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
-
-localparam int unsigned SMC_XVISOR_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014020;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[5]
+// Addresses for Address Map: output_remap[2]
 //==============================================================================
 
 
-localparam int unsigned SMC_XVISOR_REMAP_5__REG_MAP_BASE_ADDR                                                     = 32'hC0014028;
-localparam int unsigned SMC_XVISOR_REMAP_5__REG_MAP_SIZE                                                          = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_2__REG_MAP_BASE_ADDR                                    = 32'hC0013010;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_2__REG_MAP_SIZE                                         = 32'h00000008;
 
 
 
@@ -3259,42 +3117,20 @@ localparam int unsigned SMC_XVISOR_REMAP_5__REG_MAP_SIZE                        
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_XVISOR_REMAP_5__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014028;
-localparam int unsigned SMC_XVISOR_REMAP_5__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013010;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_SIZE                                 = 32'h00000008;
 
-localparam int unsigned SMC_XVISOR_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014028;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[6]
-//==============================================================================
-
-
-localparam int unsigned SMC_XVISOR_REMAP_6__REG_MAP_BASE_ADDR                                                     = 32'hC0014030;
-localparam int unsigned SMC_XVISOR_REMAP_6__REG_MAP_SIZE                                                          = 32'h00000008;
-
-
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013010;
 
 
 //==============================================================================
-// Register File: REGION
-//==============================================================================
-
-localparam int unsigned SMC_XVISOR_REMAP_6__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014030;
-localparam int unsigned SMC_XVISOR_REMAP_6__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
-
-localparam int unsigned SMC_XVISOR_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014030;
-
-
-//==============================================================================
-// Addresses for Address Map: smc_xvisor_remap[7]
+// Addresses for Address Map: output_remap[3]
 //==============================================================================
 
 
-localparam int unsigned SMC_XVISOR_REMAP_7__REG_MAP_BASE_ADDR                                                     = 32'hC0014038;
-localparam int unsigned SMC_XVISOR_REMAP_7__REG_MAP_SIZE                                                          = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_3__REG_MAP_BASE_ADDR                                    = 32'hC0013018;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_3__REG_MAP_SIZE                                         = 32'h00000008;
 
 
 
@@ -3303,555 +3139,852 @@ localparam int unsigned SMC_XVISOR_REMAP_7__REG_MAP_SIZE                        
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned SMC_XVISOR_REMAP_7__REGION_REG_FILE_BASE_ADDR                                             = 32'hC0014038;
-localparam int unsigned SMC_XVISOR_REMAP_7__REGION_REG_FILE_SIZE                                                  = 32'h00000008;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013018;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_SIZE                                 = 32'h00000008;
 
-localparam int unsigned SMC_XVISOR_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                                        = 32'h00000000;
-localparam int unsigned SMC_XVISOR_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                                          = 32'hC0014038;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013018;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[0]
+// Addresses for Address Map: output_remap[4]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__REG_MAP_BASE_ADDR                                              = 32'hC0015000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_4__REG_MAP_BASE_ADDR                                    = 32'hC0013020;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_4__REG_MAP_SIZE                                         = 32'h00000008;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__START_ADDR_REG_ADDR                                            = 32'hC0015008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_0__END_ADDR_REG_ADDR                                              = 32'hC0015010;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[1]
+// Register File: REGION
 //==============================================================================
 
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013020;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_SIZE                                 = 32'h00000008;
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__REG_MAP_BASE_ADDR                                              = 32'hC0015020;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013020;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015020;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__START_ADDR_REG_ADDR                                            = 32'hC0015028;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_1__END_ADDR_REG_ADDR                                              = 32'hC0015030;
+//==============================================================================
+// Addresses for Address Map: output_remap[5]
+//==============================================================================
+
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_5__REG_MAP_BASE_ADDR                                    = 32'hC0013028;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_5__REG_MAP_SIZE                                         = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013028;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_SIZE                                 = 32'h00000008;
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013028;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[6]
+//==============================================================================
+
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_6__REG_MAP_BASE_ADDR                                    = 32'hC0013030;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_6__REG_MAP_SIZE                                         = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013030;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_SIZE                                 = 32'h00000008;
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013030;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[7]
+//==============================================================================
+
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_7__REG_MAP_BASE_ADDR                                    = 32'hC0013038;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_7__REG_MAP_SIZE                                         = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_BASE_ADDR                            = 32'hC0013038;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_SIZE                                 = 32'h00000008;
+
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                       = 32'h00000000;
+localparam int unsigned SMC_MMODE_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                         = 32'hC0013038;
+
+
+//==============================================================================
+// Addresses for Address Map: smc_xvisor_remap_wrap
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_REG_MAP_BASE_ADDR                                                   = 32'hC0014000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_REG_MAP_SIZE                                                        = 32'h00000040;
+
+
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[0]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR                                   = 32'hC0014000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014000;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[1]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_1__REG_MAP_BASE_ADDR                                   = 32'hC0014008;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_1__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014008;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014008;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[2]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_2__REG_MAP_BASE_ADDR                                   = 32'hC0014010;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_2__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014010;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014010;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[3]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_3__REG_MAP_BASE_ADDR                                   = 32'hC0014018;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_3__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014018;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014018;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[4]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_4__REG_MAP_BASE_ADDR                                   = 32'hC0014020;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_4__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014020;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014020;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[5]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_5__REG_MAP_BASE_ADDR                                   = 32'hC0014028;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_5__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014028;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014028;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[6]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_6__REG_MAP_BASE_ADDR                                   = 32'hC0014030;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_6__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014030;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014030;
+
+
+//==============================================================================
+// Addresses for Address Map: output_remap[7]
+//==============================================================================
+
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_7__REG_MAP_BASE_ADDR                                   = 32'hC0014038;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_7__REG_MAP_SIZE                                        = 32'h00000008;
+
+
+
+
+//==============================================================================
+// Register File: REGION
+//==============================================================================
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_BASE_ADDR                           = 32'hC0014038;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_SIZE                                = 32'h00000008;
+
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                        = 32'hC0014038;
+
+
+//==============================================================================
+// Addresses for Address Map: smc_inbound_filter_ctrl_wrap
+//==============================================================================
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_REG_MAP_BASE_ADDR                                            = 32'hC0015000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_REG_MAP_SIZE                                                 = 32'h00000200;
+
+
+
+
+//==============================================================================
+// Addresses for Address Map: filter_ctrl[0]
+//==============================================================================
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR                             = 32'hC0015000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_SIZE                                  = 32'h00000018;
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__FILTER_CONFIG_REG_ADDR                        = 32'hC0015000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__START_ADDR_REG_ADDR                           = 32'hC0015008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__END_ADDR_REG_ADDR                             = 32'hC0015010;
+
+
+//==============================================================================
+// Addresses for Address Map: filter_ctrl[1]
+//==============================================================================
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__REG_MAP_BASE_ADDR                             = 32'hC0015020;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__REG_MAP_SIZE                                  = 32'h00000018;
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__FILTER_CONFIG_REG_ADDR                        = 32'hC0015020;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__START_ADDR_REG_ADDR                           = 32'hC0015028;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__END_ADDR_REG_ADDR                             = 32'hC0015030;
+
+
+//==============================================================================
+// Addresses for Address Map: filter_ctrl[2]
+//==============================================================================
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__REG_MAP_BASE_ADDR                             = 32'hC0015040;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__REG_MAP_SIZE                                  = 32'h00000018;
+
+
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__FILTER_CONFIG_REG_ADDR                        = 32'hC0015040;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__START_ADDR_REG_ADDR                           = 32'hC0015048;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__END_ADDR_REG_ADDR                             = 32'hC0015050;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[2]
+// Addresses for Address Map: filter_ctrl[3]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__REG_MAP_BASE_ADDR                                              = 32'hC0015040;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__REG_MAP_BASE_ADDR                             = 32'hC0015060;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015040;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__START_ADDR_REG_ADDR                                            = 32'hC0015048;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_2__END_ADDR_REG_ADDR                                              = 32'hC0015050;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__FILTER_CONFIG_REG_ADDR                        = 32'hC0015060;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__START_ADDR_REG_ADDR                           = 32'hC0015068;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__END_ADDR_REG_ADDR                             = 32'hC0015070;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[3]
+// Addresses for Address Map: filter_ctrl[4]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__REG_MAP_BASE_ADDR                                              = 32'hC0015060;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__REG_MAP_BASE_ADDR                             = 32'hC0015080;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015060;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__START_ADDR_REG_ADDR                                            = 32'hC0015068;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_3__END_ADDR_REG_ADDR                                              = 32'hC0015070;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__FILTER_CONFIG_REG_ADDR                        = 32'hC0015080;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__START_ADDR_REG_ADDR                           = 32'hC0015088;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__END_ADDR_REG_ADDR                             = 32'hC0015090;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[4]
+// Addresses for Address Map: filter_ctrl[5]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__REG_MAP_BASE_ADDR                                              = 32'hC0015080;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__REG_MAP_BASE_ADDR                             = 32'hC00150A0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015080;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__START_ADDR_REG_ADDR                                            = 32'hC0015088;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_4__END_ADDR_REG_ADDR                                              = 32'hC0015090;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__FILTER_CONFIG_REG_ADDR                        = 32'hC00150A0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__START_ADDR_REG_ADDR                           = 32'hC00150A8;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__END_ADDR_REG_ADDR                             = 32'hC00150B0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[5]
+// Addresses for Address Map: filter_ctrl[6]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__REG_MAP_BASE_ADDR                                              = 32'hC00150A0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__REG_MAP_BASE_ADDR                             = 32'hC00150C0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__FILTER_CONFIG_REG_ADDR                                         = 32'hC00150A0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__START_ADDR_REG_ADDR                                            = 32'hC00150A8;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_5__END_ADDR_REG_ADDR                                              = 32'hC00150B0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__FILTER_CONFIG_REG_ADDR                        = 32'hC00150C0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__START_ADDR_REG_ADDR                           = 32'hC00150C8;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__END_ADDR_REG_ADDR                             = 32'hC00150D0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[6]
+// Addresses for Address Map: filter_ctrl[7]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__REG_MAP_BASE_ADDR                                              = 32'hC00150C0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__REG_MAP_BASE_ADDR                             = 32'hC00150E0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__FILTER_CONFIG_REG_ADDR                                         = 32'hC00150C0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__START_ADDR_REG_ADDR                                            = 32'hC00150C8;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_6__END_ADDR_REG_ADDR                                              = 32'hC00150D0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__FILTER_CONFIG_REG_ADDR                        = 32'hC00150E0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__START_ADDR_REG_ADDR                           = 32'hC00150E8;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__END_ADDR_REG_ADDR                             = 32'hC00150F0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[7]
+// Addresses for Address Map: filter_ctrl[8]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__REG_MAP_BASE_ADDR                                              = 32'hC00150E0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__REG_MAP_BASE_ADDR                             = 32'hC0015100;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__FILTER_CONFIG_REG_ADDR                                         = 32'hC00150E0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__START_ADDR_REG_ADDR                                            = 32'hC00150E8;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_7__END_ADDR_REG_ADDR                                              = 32'hC00150F0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__FILTER_CONFIG_REG_ADDR                        = 32'hC0015100;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__START_ADDR_REG_ADDR                           = 32'hC0015108;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__END_ADDR_REG_ADDR                             = 32'hC0015110;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[8]
+// Addresses for Address Map: filter_ctrl[9]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__REG_MAP_BASE_ADDR                                              = 32'hC0015100;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__REG_MAP_BASE_ADDR                             = 32'hC0015120;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__REG_MAP_SIZE                                  = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015100;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__START_ADDR_REG_ADDR                                            = 32'hC0015108;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_8__END_ADDR_REG_ADDR                                              = 32'hC0015110;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__FILTER_CONFIG_REG_OFFSET                      = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__FILTER_CONFIG_REG_ADDR                        = 32'hC0015120;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__START_ADDR_REG_OFFSET                         = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__START_ADDR_REG_ADDR                           = 32'hC0015128;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__END_ADDR_REG_OFFSET                           = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__END_ADDR_REG_ADDR                             = 32'hC0015130;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[9]
+// Addresses for Address Map: filter_ctrl[10]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__REG_MAP_BASE_ADDR                                              = 32'hC0015120;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__REG_MAP_SIZE                                                   = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__REG_MAP_BASE_ADDR                            = 32'hC0015140;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__FILTER_CONFIG_REG_OFFSET                                       = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__FILTER_CONFIG_REG_ADDR                                         = 32'hC0015120;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__START_ADDR_REG_OFFSET                                          = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__START_ADDR_REG_ADDR                                            = 32'hC0015128;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__END_ADDR_REG_OFFSET                                            = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_9__END_ADDR_REG_ADDR                                              = 32'hC0015130;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__FILTER_CONFIG_REG_ADDR                       = 32'hC0015140;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__START_ADDR_REG_ADDR                          = 32'hC0015148;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__END_ADDR_REG_ADDR                            = 32'hC0015150;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[10]
+// Addresses for Address Map: filter_ctrl[11]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__REG_MAP_BASE_ADDR                                             = 32'hC0015140;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__REG_MAP_BASE_ADDR                            = 32'hC0015160;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__FILTER_CONFIG_REG_ADDR                                        = 32'hC0015140;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__START_ADDR_REG_ADDR                                           = 32'hC0015148;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_10__END_ADDR_REG_ADDR                                             = 32'hC0015150;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__FILTER_CONFIG_REG_ADDR                       = 32'hC0015160;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__START_ADDR_REG_ADDR                          = 32'hC0015168;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__END_ADDR_REG_ADDR                            = 32'hC0015170;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[11]
+// Addresses for Address Map: filter_ctrl[12]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__REG_MAP_BASE_ADDR                                             = 32'hC0015160;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__REG_MAP_BASE_ADDR                            = 32'hC0015180;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__FILTER_CONFIG_REG_ADDR                                        = 32'hC0015160;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__START_ADDR_REG_ADDR                                           = 32'hC0015168;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_11__END_ADDR_REG_ADDR                                             = 32'hC0015170;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__FILTER_CONFIG_REG_ADDR                       = 32'hC0015180;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__START_ADDR_REG_ADDR                          = 32'hC0015188;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__END_ADDR_REG_ADDR                            = 32'hC0015190;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[12]
+// Addresses for Address Map: filter_ctrl[13]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__REG_MAP_BASE_ADDR                                             = 32'hC0015180;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__REG_MAP_BASE_ADDR                            = 32'hC00151A0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__FILTER_CONFIG_REG_ADDR                                        = 32'hC0015180;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__START_ADDR_REG_ADDR                                           = 32'hC0015188;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_12__END_ADDR_REG_ADDR                                             = 32'hC0015190;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__FILTER_CONFIG_REG_ADDR                       = 32'hC00151A0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__START_ADDR_REG_ADDR                          = 32'hC00151A8;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__END_ADDR_REG_ADDR                            = 32'hC00151B0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[13]
+// Addresses for Address Map: filter_ctrl[14]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__REG_MAP_BASE_ADDR                                             = 32'hC00151A0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__REG_MAP_BASE_ADDR                            = 32'hC00151C0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__FILTER_CONFIG_REG_ADDR                                        = 32'hC00151A0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__START_ADDR_REG_ADDR                                           = 32'hC00151A8;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_13__END_ADDR_REG_ADDR                                             = 32'hC00151B0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__FILTER_CONFIG_REG_ADDR                       = 32'hC00151C0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__START_ADDR_REG_ADDR                          = 32'hC00151C8;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__END_ADDR_REG_ADDR                            = 32'hC00151D0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[14]
+// Addresses for Address Map: filter_ctrl[15]
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__REG_MAP_BASE_ADDR                                             = 32'hC00151C0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__REG_MAP_BASE_ADDR                            = 32'hC00151E0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__FILTER_CONFIG_REG_ADDR                                        = 32'hC00151C0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__START_ADDR_REG_ADDR                                           = 32'hC00151C8;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_14__END_ADDR_REG_ADDR                                             = 32'hC00151D0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__FILTER_CONFIG_REG_ADDR                       = 32'hC00151E0;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__START_ADDR_REG_ADDR                          = 32'hC00151E8;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__END_ADDR_REG_ADDR                            = 32'hC00151F0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_inbound_filter_ctrl[15]
+// Addresses for Address Map: smc_outbound_filter_ctrl_wrap
 //==============================================================================
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__REG_MAP_BASE_ADDR                                             = 32'hC00151E0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_REG_MAP_BASE_ADDR                                           = 32'hC0016000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_REG_MAP_SIZE                                                = 32'h00000200;
 
 
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__FILTER_CONFIG_REG_ADDR                                        = 32'hC00151E0;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__START_ADDR_REG_ADDR                                           = 32'hC00151E8;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_INBOUND_FILTER_CTRL_15__END_ADDR_REG_ADDR                                             = 32'hC00151F0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[0]
+// Addresses for Address Map: filter_ctrl[0]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__REG_MAP_BASE_ADDR                                             = 32'hC0016000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR                            = 32'hC0016000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__START_ADDR_REG_ADDR                                           = 32'hC0016008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_0__END_ADDR_REG_ADDR                                             = 32'hC0016010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__FILTER_CONFIG_REG_ADDR                       = 32'hC0016000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__START_ADDR_REG_ADDR                          = 32'hC0016008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__END_ADDR_REG_ADDR                            = 32'hC0016010;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[1]
+// Addresses for Address Map: filter_ctrl[1]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__REG_MAP_BASE_ADDR                                             = 32'hC0016020;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__REG_MAP_BASE_ADDR                            = 32'hC0016020;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016020;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__START_ADDR_REG_ADDR                                           = 32'hC0016028;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_1__END_ADDR_REG_ADDR                                             = 32'hC0016030;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__FILTER_CONFIG_REG_ADDR                       = 32'hC0016020;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__START_ADDR_REG_ADDR                          = 32'hC0016028;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__END_ADDR_REG_ADDR                            = 32'hC0016030;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[2]
+// Addresses for Address Map: filter_ctrl[2]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__REG_MAP_BASE_ADDR                                             = 32'hC0016040;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__REG_MAP_BASE_ADDR                            = 32'hC0016040;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016040;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__START_ADDR_REG_ADDR                                           = 32'hC0016048;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_2__END_ADDR_REG_ADDR                                             = 32'hC0016050;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__FILTER_CONFIG_REG_ADDR                       = 32'hC0016040;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__START_ADDR_REG_ADDR                          = 32'hC0016048;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_2__END_ADDR_REG_ADDR                            = 32'hC0016050;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[3]
+// Addresses for Address Map: filter_ctrl[3]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__REG_MAP_BASE_ADDR                                             = 32'hC0016060;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__REG_MAP_BASE_ADDR                            = 32'hC0016060;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016060;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__START_ADDR_REG_ADDR                                           = 32'hC0016068;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_3__END_ADDR_REG_ADDR                                             = 32'hC0016070;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__FILTER_CONFIG_REG_ADDR                       = 32'hC0016060;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__START_ADDR_REG_ADDR                          = 32'hC0016068;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_3__END_ADDR_REG_ADDR                            = 32'hC0016070;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[4]
+// Addresses for Address Map: filter_ctrl[4]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__REG_MAP_BASE_ADDR                                             = 32'hC0016080;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__REG_MAP_BASE_ADDR                            = 32'hC0016080;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016080;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__START_ADDR_REG_ADDR                                           = 32'hC0016088;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_4__END_ADDR_REG_ADDR                                             = 32'hC0016090;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__FILTER_CONFIG_REG_ADDR                       = 32'hC0016080;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__START_ADDR_REG_ADDR                          = 32'hC0016088;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_4__END_ADDR_REG_ADDR                            = 32'hC0016090;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[5]
+// Addresses for Address Map: filter_ctrl[5]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__REG_MAP_BASE_ADDR                                             = 32'hC00160A0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__REG_MAP_BASE_ADDR                            = 32'hC00160A0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__FILTER_CONFIG_REG_ADDR                                        = 32'hC00160A0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__START_ADDR_REG_ADDR                                           = 32'hC00160A8;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_5__END_ADDR_REG_ADDR                                             = 32'hC00160B0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__FILTER_CONFIG_REG_ADDR                       = 32'hC00160A0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__START_ADDR_REG_ADDR                          = 32'hC00160A8;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_5__END_ADDR_REG_ADDR                            = 32'hC00160B0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[6]
+// Addresses for Address Map: filter_ctrl[6]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__REG_MAP_BASE_ADDR                                             = 32'hC00160C0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__REG_MAP_BASE_ADDR                            = 32'hC00160C0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__FILTER_CONFIG_REG_ADDR                                        = 32'hC00160C0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__START_ADDR_REG_ADDR                                           = 32'hC00160C8;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_6__END_ADDR_REG_ADDR                                             = 32'hC00160D0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__FILTER_CONFIG_REG_ADDR                       = 32'hC00160C0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__START_ADDR_REG_ADDR                          = 32'hC00160C8;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_6__END_ADDR_REG_ADDR                            = 32'hC00160D0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[7]
+// Addresses for Address Map: filter_ctrl[7]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__REG_MAP_BASE_ADDR                                             = 32'hC00160E0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__REG_MAP_BASE_ADDR                            = 32'hC00160E0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__FILTER_CONFIG_REG_ADDR                                        = 32'hC00160E0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__START_ADDR_REG_ADDR                                           = 32'hC00160E8;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_7__END_ADDR_REG_ADDR                                             = 32'hC00160F0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__FILTER_CONFIG_REG_ADDR                       = 32'hC00160E0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__START_ADDR_REG_ADDR                          = 32'hC00160E8;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_7__END_ADDR_REG_ADDR                            = 32'hC00160F0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[8]
+// Addresses for Address Map: filter_ctrl[8]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__REG_MAP_BASE_ADDR                                             = 32'hC0016100;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__REG_MAP_BASE_ADDR                            = 32'hC0016100;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016100;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__START_ADDR_REG_ADDR                                           = 32'hC0016108;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_8__END_ADDR_REG_ADDR                                             = 32'hC0016110;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__FILTER_CONFIG_REG_ADDR                       = 32'hC0016100;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__START_ADDR_REG_ADDR                          = 32'hC0016108;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_8__END_ADDR_REG_ADDR                            = 32'hC0016110;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[9]
+// Addresses for Address Map: filter_ctrl[9]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__REG_MAP_BASE_ADDR                                             = 32'hC0016120;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__REG_MAP_SIZE                                                  = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__REG_MAP_BASE_ADDR                            = 32'hC0016120;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__REG_MAP_SIZE                                 = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__FILTER_CONFIG_REG_OFFSET                                      = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__FILTER_CONFIG_REG_ADDR                                        = 32'hC0016120;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__START_ADDR_REG_OFFSET                                         = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__START_ADDR_REG_ADDR                                           = 32'hC0016128;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__END_ADDR_REG_OFFSET                                           = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_9__END_ADDR_REG_ADDR                                             = 32'hC0016130;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__FILTER_CONFIG_REG_OFFSET                     = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__FILTER_CONFIG_REG_ADDR                       = 32'hC0016120;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__START_ADDR_REG_OFFSET                        = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__START_ADDR_REG_ADDR                          = 32'hC0016128;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__END_ADDR_REG_OFFSET                          = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_9__END_ADDR_REG_ADDR                            = 32'hC0016130;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[10]
+// Addresses for Address Map: filter_ctrl[10]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__REG_MAP_BASE_ADDR                                            = 32'hC0016140;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__REG_MAP_SIZE                                                 = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__REG_MAP_BASE_ADDR                           = 32'hC0016140;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__REG_MAP_SIZE                                = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__FILTER_CONFIG_REG_OFFSET                                     = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__FILTER_CONFIG_REG_ADDR                                       = 32'hC0016140;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__START_ADDR_REG_OFFSET                                        = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__START_ADDR_REG_ADDR                                          = 32'hC0016148;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__END_ADDR_REG_OFFSET                                          = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_10__END_ADDR_REG_ADDR                                            = 32'hC0016150;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__FILTER_CONFIG_REG_OFFSET                    = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__FILTER_CONFIG_REG_ADDR                      = 32'hC0016140;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__START_ADDR_REG_OFFSET                       = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__START_ADDR_REG_ADDR                         = 32'hC0016148;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__END_ADDR_REG_OFFSET                         = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_10__END_ADDR_REG_ADDR                           = 32'hC0016150;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[11]
+// Addresses for Address Map: filter_ctrl[11]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__REG_MAP_BASE_ADDR                                            = 32'hC0016160;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__REG_MAP_SIZE                                                 = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__REG_MAP_BASE_ADDR                           = 32'hC0016160;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__REG_MAP_SIZE                                = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__FILTER_CONFIG_REG_OFFSET                                     = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__FILTER_CONFIG_REG_ADDR                                       = 32'hC0016160;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__START_ADDR_REG_OFFSET                                        = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__START_ADDR_REG_ADDR                                          = 32'hC0016168;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__END_ADDR_REG_OFFSET                                          = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_11__END_ADDR_REG_ADDR                                            = 32'hC0016170;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__FILTER_CONFIG_REG_OFFSET                    = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__FILTER_CONFIG_REG_ADDR                      = 32'hC0016160;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__START_ADDR_REG_OFFSET                       = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__START_ADDR_REG_ADDR                         = 32'hC0016168;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__END_ADDR_REG_OFFSET                         = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_11__END_ADDR_REG_ADDR                           = 32'hC0016170;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[12]
+// Addresses for Address Map: filter_ctrl[12]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__REG_MAP_BASE_ADDR                                            = 32'hC0016180;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__REG_MAP_SIZE                                                 = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__REG_MAP_BASE_ADDR                           = 32'hC0016180;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__REG_MAP_SIZE                                = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__FILTER_CONFIG_REG_OFFSET                                     = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__FILTER_CONFIG_REG_ADDR                                       = 32'hC0016180;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__START_ADDR_REG_OFFSET                                        = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__START_ADDR_REG_ADDR                                          = 32'hC0016188;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__END_ADDR_REG_OFFSET                                          = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_12__END_ADDR_REG_ADDR                                            = 32'hC0016190;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__FILTER_CONFIG_REG_OFFSET                    = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__FILTER_CONFIG_REG_ADDR                      = 32'hC0016180;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__START_ADDR_REG_OFFSET                       = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__START_ADDR_REG_ADDR                         = 32'hC0016188;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__END_ADDR_REG_OFFSET                         = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_12__END_ADDR_REG_ADDR                           = 32'hC0016190;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[13]
+// Addresses for Address Map: filter_ctrl[13]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__REG_MAP_BASE_ADDR                                            = 32'hC00161A0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__REG_MAP_SIZE                                                 = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__REG_MAP_BASE_ADDR                           = 32'hC00161A0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__REG_MAP_SIZE                                = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__FILTER_CONFIG_REG_OFFSET                                     = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__FILTER_CONFIG_REG_ADDR                                       = 32'hC00161A0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__START_ADDR_REG_OFFSET                                        = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__START_ADDR_REG_ADDR                                          = 32'hC00161A8;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__END_ADDR_REG_OFFSET                                          = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_13__END_ADDR_REG_ADDR                                            = 32'hC00161B0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__FILTER_CONFIG_REG_OFFSET                    = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__FILTER_CONFIG_REG_ADDR                      = 32'hC00161A0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__START_ADDR_REG_OFFSET                       = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__START_ADDR_REG_ADDR                         = 32'hC00161A8;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__END_ADDR_REG_OFFSET                         = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_13__END_ADDR_REG_ADDR                           = 32'hC00161B0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[14]
+// Addresses for Address Map: filter_ctrl[14]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__REG_MAP_BASE_ADDR                                            = 32'hC00161C0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__REG_MAP_SIZE                                                 = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__REG_MAP_BASE_ADDR                           = 32'hC00161C0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__REG_MAP_SIZE                                = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__FILTER_CONFIG_REG_OFFSET                                     = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__FILTER_CONFIG_REG_ADDR                                       = 32'hC00161C0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__START_ADDR_REG_OFFSET                                        = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__START_ADDR_REG_ADDR                                          = 32'hC00161C8;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__END_ADDR_REG_OFFSET                                          = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_14__END_ADDR_REG_ADDR                                            = 32'hC00161D0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__FILTER_CONFIG_REG_OFFSET                    = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__FILTER_CONFIG_REG_ADDR                      = 32'hC00161C0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__START_ADDR_REG_OFFSET                       = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__START_ADDR_REG_ADDR                         = 32'hC00161C8;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__END_ADDR_REG_OFFSET                         = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_14__END_ADDR_REG_ADDR                           = 32'hC00161D0;
 
 
 //==============================================================================
-// Addresses for Address Map: smc_outbound_filter_ctrl[15]
+// Addresses for Address Map: filter_ctrl[15]
 //==============================================================================
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__REG_MAP_BASE_ADDR                                            = 32'hC00161E0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__REG_MAP_SIZE                                                 = 32'h00000018;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__REG_MAP_BASE_ADDR                           = 32'hC00161E0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__REG_MAP_SIZE                                = 32'h00000018;
 
 
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__FILTER_CONFIG_REG_OFFSET                                     = 32'h00000000;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__FILTER_CONFIG_REG_ADDR                                       = 32'hC00161E0;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__START_ADDR_REG_OFFSET                                        = 32'h00000008;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__START_ADDR_REG_ADDR                                          = 32'hC00161E8;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__END_ADDR_REG_OFFSET                                          = 32'h00000010;
-localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_15__END_ADDR_REG_ADDR                                            = 32'hC00161F0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__FILTER_CONFIG_REG_OFFSET                    = 32'h00000000;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__FILTER_CONFIG_REG_ADDR                      = 32'hC00161E0;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__START_ADDR_REG_OFFSET                       = 32'h00000008;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__START_ADDR_REG_ADDR                         = 32'hC00161E8;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__END_ADDR_REG_OFFSET                         = 32'h00000010;
+localparam int unsigned SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_15__END_ADDR_REG_ADDR                           = 32'hC00161F0;
 
 
 //==============================================================================
@@ -9064,7 +9197,7 @@ localparam int unsigned SMC_CLA_DST_0__SCRATCHHI_REG_ADDR                       
 
 
 localparam int unsigned SMC_EXTERNAL_REG_MAP_BASE_ADDR                                                            = 32'hC0400000;
-localparam int unsigned SMC_EXTERNAL_REG_MAP_SIZE                                                                 = 32'h00006548;
+localparam int unsigned SMC_EXTERNAL_REG_MAP_SIZE                                                                 = 32'h0000B000;
 
 
 
@@ -9679,6 +9812,24 @@ localparam int unsigned SMC_EXTERNAL_MANDATORY_GPIO_CTRL_64__MEM_SIZE           
 
 
 //==============================================================================
+// Memory: gpio_ctrl[65]
+//==============================================================================
+
+localparam int unsigned SMC_EXTERNAL_MANDATORY_GPIO_CTRL_65__MEM_BASE_ADDR                                        = 32'hC0401820;
+localparam int unsigned SMC_EXTERNAL_MANDATORY_GPIO_CTRL_65__MEM_SIZE                                             = 32'h00000004;
+
+
+
+//==============================================================================
+// Memory: gpio_ctrl[66]
+//==============================================================================
+
+localparam int unsigned SMC_EXTERNAL_MANDATORY_GPIO_CTRL_66__MEM_BASE_ADDR                                        = 32'hC0401840;
+localparam int unsigned SMC_EXTERNAL_MANDATORY_GPIO_CTRL_66__MEM_SIZE                                             = 32'h00000004;
+
+
+
+//==============================================================================
 // Memory: smc_pll_wrap
 //==============================================================================
 
@@ -9708,7 +9859,7 @@ localparam int unsigned SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_HI_REG_ADDR        
 
 
 localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_REG_MAP_BASE_ADDR                                              = 32'hC0404000;
-localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_REG_MAP_SIZE                                                   = 32'h00002548;
+localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_REG_MAP_SIZE                                                   = 32'h00007000;
 
 
 
@@ -9746,6 +9897,15 @@ localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_GPIO_EXTRA_CTRL_MEM_SIZE     
 
 localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_SMC_PVT_WRAP_MEM_BASE_ADDR                                     = 32'hC0405C00;
 localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_SMC_PVT_WRAP_MEM_SIZE                                          = 32'h00000948;
+
+
+
+//==============================================================================
+// Memory: fuse
+//==============================================================================
+
+localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_FUSE_MEM_BASE_ADDR                                             = 32'hC0407000;
+localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_FUSE_MEM_SIZE                                                  = 32'h00004000;
 
 
 
@@ -10850,13 +11010,14 @@ localparam longint unsigned RESET_UNIT_ISOLATE_REQ_REG_REG_DEFAULT              
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_PINEN_REG_REG_DEFAULT                                          = 32'h00000000;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_SMC_REG_REG_DEFAULT                                            = 32'h00000000;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_SMCEN_REG_REG_DEFAULT                                          = 32'h00000000;
-localparam longint unsigned RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT                                                = 32'h00000111;
+localparam longint unsigned RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT                                                = 32'h00000001;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_DEFAULT                                  = 32'h00000000;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_DEFAULT                            = 32'h00000000;
+localparam longint unsigned RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_DEFAULT                                        = 32'h00000000;
 localparam longint unsigned SCRATCH_SCRATCH_REG_DEFAULT                                                           = 32'h00000000;
 localparam longint unsigned CHIP_CONFIG_VERSION_LO_REG_DEFAULT                                                    = 32'h000100A0;
 localparam longint unsigned CHIP_CONFIG_VERSION_HI_REG_DEFAULT                                                    = 32'h00000000;
-localparam longint unsigned CHIP_CONFIG_CHIP_ID_REG_DEFAULT                                                       = 32'h00000000;
+localparam longint unsigned CHIP_CONFIG_CHIPLET_TYPE_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned CHIP_CONFIG_LC_STATE_REG_DEFAULT                                                      = 32'h0000000F;
 localparam longint unsigned NDM_RESET_NDMRESET_REQUEST_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned NDM_RESET_NDMRESET_PROCESS_REG_DEFAULT                                                = 32'h00000000;
@@ -10867,7 +11028,7 @@ localparam longint unsigned GPIO_INTF_ACCESS_FILTER_REG_DEFAULT                 
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_CMD_REG_DEFAULT                                                 = 32'h00000000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_READBACK_REG_DEFAULT                                            = 32'h00000000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_DEBUG_READBACK_REG_DEFAULT                                      = 32'hFFFFFFFF;
-localparam longint unsigned AVSBUS_CONTROLLER_AVS_LATEST_SLAVE_SUBFRAME_REG_DEFAULT                               = 32'h0000FFFF;
+localparam longint unsigned AVSBUS_CONTROLLER_AVS_LATEST_SLAVE_SUBFRAME_REG_DEFAULT                               = 32'h00000000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_NORMAL_STATUS_REG_DEFAULT                                       = 32'h00000000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_SLAVE_STATUS_REG_DEFAULT                                        = 32'h00000000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_FIFOS_STATUS_REG_DEFAULT                                        = 32'h08000800;
@@ -10930,10 +11091,12 @@ localparam longint unsigned LOG_ENGINE_INTR_STATUS_REG_DEFAULT                  
 localparam longint unsigned LOG_ENGINE_INTR_ENABLE_REG_DEFAULT                                                    = 32'h00000000;
 localparam longint unsigned LOG_ENGINE_INTR_TEST_REG_DEFAULT                                                      = 32'h00000000;
 localparam longint unsigned LOG_ENGINE_LOG_CTRL_REG_DEFAULT                                                       = 32'h00000000;
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_REG_DEFAULT                                                       = 64'h0000000000000000;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_REG_DEFAULT                                               = 64'h0000000000000000;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REG_DEFAULT                                         = 64'h0000000000000000;
 localparam longint unsigned SMC_EFUSE_MAP_I2C_I3C_ID_REG_DEFAULT                                                  = 64'h0000000000000000;
 localparam longint unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_DEFAULT                                                  = 64'h0000000000000000;
 localparam longint unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_DEFAULT                                      = 64'h0000000000000000;
+localparam longint unsigned SMC_EFUSE_MAP_SPARE_64_BITS_REG_DEFAULT                                               = 64'h0000000000000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_DEFAULT                          = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_DEFAULT                                   = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_DEFAULT                                      = 32'h00000000;
@@ -10941,6 +11104,8 @@ localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DA
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_DEFAULT                       = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_DEFAULT                               = 32'h00800000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_DEFAULT                            = 32'h00800000;
+localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_DEFAULT                                   = 32'h00000000;
+localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_DEFAULT                                      = 32'h00000000;
 localparam longint unsigned TELEMETRY_RECEIVER_CTRL_REG_DEFAULT                                                   = 32'h00000000;
 localparam longint unsigned TELEMETRY_RECEIVER_STATUS_REG_DEFAULT                                                 = 32'h00000001;
 localparam longint unsigned TELEMETRY_RECEIVER_INTR_STATUS_REG_DEFAULT                                            = 32'h00000000;
@@ -10962,6 +11127,15 @@ localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_200_MEM_WORD_REG_DEFAULT     
 localparam longint unsigned DFX_CTRL_STATUS_STATUS_REG_DEFAULT                                                    = 64'h0000000000000000;
 localparam longint unsigned DFX_CTRL_STATUS_DEBUG_CTRL_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned DFX_CTRL_STATUS_DEBUG_BUS_MUX_REG_DEFAULT                                             = 64'h0000000000000000;
+localparam longint unsigned PWM_ALERT_TEST_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned PWM_REGWEN_REG_DEFAULT                                                                = 32'h00000001;
+localparam longint unsigned PWM_CFG_REG_DEFAULT                                                                   = 32'h38008000;
+localparam longint unsigned PWM_PWM_EN_REG_DEFAULT                                                                = 32'h00000000;
+localparam longint unsigned PWM_INVERT_REG_DEFAULT                                                                = 32'h00000000;
+localparam longint unsigned PWM_PWM_PARAM_REG_DEFAULT                                                             = 32'h00000000;
+localparam longint unsigned PWM_DUTY_CYCLE_REG_DEFAULT                                                            = 32'h7FFF7FFF;
+localparam longint unsigned PWM_BLINK_PARAM_REG_DEFAULT                                                           = 32'h00000000;
+localparam longint unsigned PWM_CTRL_CTRL_REG_DEFAULT                                                             = 32'h00000000;
 localparam longint unsigned SMC_BASE_CONFIG_GLOBAL_BASE_REG_DEFAULT                                               = 64'h0000000040000000;
 localparam longint unsigned SMC_BASE_CONFIG_LOCAL_BASE_REG_DEFAULT                                                = 64'h00000000C0000000;
 localparam longint unsigned SMC_BASE_CONFIG_REGION_SIZE_REG_DEFAULT                                               = 64'h0000000001000000;
@@ -11308,6 +11482,7 @@ localparam longint unsigned STRAPS_STRAPS_HI_REG_DEFAULT                        
 localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_E4_MEM_WORD_REG_DEFAULT                                        = 32'h00000000;
 localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_3_MEM_WORD_REG_DEFAULT                                         = 32'h00000000;
 localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_252_MEM_WORD_REG_DEFAULT                                       = 32'h00000000;
+localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_1000_MEM_WORD_REG_DEFAULT                                      = 32'h00000000;
 localparam longint unsigned REMAPPED_REGION_MEM_WORD_REG_DEFAULT                                                  = 64'h0000000000000000;
 localparam longint unsigned PLIC_PRIORITY_REG_DEFAULT                                                             = 32'h00000000;
 localparam longint unsigned PLIC_PENDING_REG_DEFAULT                                                              = 32'h00000000;
@@ -11472,17 +11647,17 @@ localparam int unsigned RESET_UNIT_ISOLATE_REQ_SMCEN_REG_ISOLATE_REQ_SMCEN_REG_S
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_ISOLATE_REQ_PIN_MASK                                           = 32'h1;
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_ISOLATE_REQ_PIN_SHIFT                                          = 0;
 
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_I_MASK                                            = 32'h10;
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_I_SHIFT                                           = 4;
-
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_O_MASK                                            = 32'h100;
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_O_SHIFT                                           = 8;
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_CAUSE_MASK                                          = 32'h30;
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_CAUSE_SHIFT                                         = 4;
 
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_ISOLATE_REQ_FLR_COUNTER_VALUE_MASK               = 32'hFFFFFFFF;
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_ISOLATE_REQ_FLR_COUNTER_VALUE_SHIFT              = 0;
 
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_MASK    = 32'hFFFFFFFF;
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_SHIFT    = 0;
+
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_ISOLATE_REQ_ACK_CAPTURE_MASK                           = 32'hFFFFFFFF;
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_ISOLATE_REQ_ACK_CAPTURE_SHIFT                          = 0;
 
 localparam int unsigned SCRATCH_SCRATCH_DATA_MASK                                                                 = 32'hFFFFFFFF;
 localparam int unsigned SCRATCH_SCRATCH_DATA_SHIFT                                                                = 0;
@@ -11493,8 +11668,8 @@ localparam int unsigned CHIP_CONFIG_VERSION_LO_VERSION_LO_SHIFT                 
 localparam int unsigned CHIP_CONFIG_VERSION_HI_VERSION_HI_MASK                                                    = 32'hFFFFFFFF;
 localparam int unsigned CHIP_CONFIG_VERSION_HI_VERSION_HI_SHIFT                                                   = 0;
 
-localparam int unsigned CHIP_CONFIG_CHIP_ID_CHIP_ID_MASK                                                          = 32'hFFFFFFFF;
-localparam int unsigned CHIP_CONFIG_CHIP_ID_CHIP_ID_SHIFT                                                         = 0;
+localparam int unsigned CHIP_CONFIG_CHIPLET_TYPE_CHIPLET_TYPE_MASK                                                = 32'hFFFFFFFF;
+localparam int unsigned CHIP_CONFIG_CHIPLET_TYPE_CHIPLET_TYPE_SHIFT                                               = 0;
 
 localparam int unsigned CHIP_CONFIG_LC_STATE_LC_STATE_MASK                                                        = 32'hFF;
 localparam int unsigned CHIP_CONFIG_LC_STATE_LC_STATE_SHIFT                                                       = 0;
@@ -12366,197 +12541,245 @@ localparam int unsigned LOG_ENGINE_INTR_TEST_LOG_WRITE_ERR_SHIFT                
 localparam int unsigned LOG_ENGINE_LOG_CTRL_LOG_LEN_MASK                                                          = 32'hFFFF;
 localparam int unsigned LOG_ENGINE_LOG_CTRL_LOG_LEN_SHIFT                                                         = 0;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_MASK                              = 64'h1;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_SHIFT                             = 0;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_MASK                      = 64'h1;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_SHIFT                     = 0;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_MASK                               = 64'h2;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_SHIFT                              = 1;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_MASK                       = 64'h2;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_SHIFT                      = 1;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_WRITE_LOCK_MASK                                        = 64'h4;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_WRITE_LOCK_SHIFT                                       = 2;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_WRITE_LOCK_MASK                                = 64'h4;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_WRITE_LOCK_SHIFT                               = 2;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_READ_LOCK_MASK                                         = 64'h8;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_READ_LOCK_SHIFT                                        = 3;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_READ_LOCK_MASK                                 = 64'h8;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_READ_LOCK_SHIFT                                = 3;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_WRITE_LOCK_MASK                                        = 64'h10;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_WRITE_LOCK_SHIFT                                       = 4;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_WRITE_LOCK_MASK                                = 64'h10;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_WRITE_LOCK_SHIFT                               = 4;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_READ_LOCK_MASK                                         = 64'h20;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_READ_LOCK_SHIFT                                        = 5;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_READ_LOCK_MASK                                 = 64'h20;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_READ_LOCK_SHIFT                                = 5;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_MASK                            = 64'h40;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_SHIFT                           = 6;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_MASK                    = 64'h40;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_SHIFT                   = 6;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_MASK                             = 64'h80;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_SHIFT                            = 7;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_MASK                     = 64'h80;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_SHIFT                    = 7;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_WRITE_LOCK_MASK                                            = 64'h100;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_WRITE_LOCK_SHIFT                                           = 8;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_WRITE_LOCK_MASK                                    = 64'h100;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_WRITE_LOCK_SHIFT                                   = 8;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_READ_LOCK_MASK                                             = 64'h200;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_READ_LOCK_SHIFT                                            = 9;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_READ_LOCK_MASK                                     = 64'h200;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_READ_LOCK_SHIFT                                    = 9;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_WRITE_LOCK_MASK                                            = 64'h400;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_WRITE_LOCK_SHIFT                                           = 10;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_WRITE_LOCK_MASK                                    = 64'h400;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_WRITE_LOCK_SHIFT                                   = 10;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_READ_LOCK_MASK                                             = 64'h800;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_READ_LOCK_SHIFT                                            = 11;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_READ_LOCK_MASK                                     = 64'h800;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_READ_LOCK_SHIFT                                    = 11;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_WRITE_LOCK_MASK                                            = 64'h1000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_WRITE_LOCK_SHIFT                                           = 12;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_WRITE_LOCK_MASK                                    = 64'h1000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_WRITE_LOCK_SHIFT                                   = 12;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_READ_LOCK_MASK                                             = 64'h2000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_READ_LOCK_SHIFT                                            = 13;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_READ_LOCK_MASK                                     = 64'h2000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_READ_LOCK_SHIFT                                    = 13;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_WRITE_LOCK_MASK                                            = 64'h4000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_WRITE_LOCK_SHIFT                                           = 14;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_WRITE_LOCK_MASK                                = 64'h4000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_WRITE_LOCK_SHIFT                               = 14;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_READ_LOCK_MASK                                             = 64'h8000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_READ_LOCK_SHIFT                                            = 15;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_READ_LOCK_MASK                                 = 64'h8000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_READ_LOCK_SHIFT                                = 15;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_WRITE_LOCK_MASK                                            = 64'h10000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_WRITE_LOCK_SHIFT                                           = 16;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_WRITE_LOCK_MASK                             = 64'h1;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_WRITE_LOCK_SHIFT                            = 0;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_READ_LOCK_MASK                                             = 64'h20000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_READ_LOCK_SHIFT                                            = 17;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_READ_LOCK_MASK                              = 64'h2;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_READ_LOCK_SHIFT                             = 1;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_WRITE_LOCK_MASK                                            = 64'h40000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_WRITE_LOCK_SHIFT                                           = 18;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_WRITE_LOCK_MASK                             = 64'h4;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_WRITE_LOCK_SHIFT                            = 2;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_READ_LOCK_MASK                                             = 64'h80000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_READ_LOCK_SHIFT                                            = 19;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_READ_LOCK_MASK                              = 64'h8;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_READ_LOCK_SHIFT                             = 3;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_WRITE_LOCK_MASK                                            = 64'h100000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_WRITE_LOCK_SHIFT                                           = 20;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_WRITE_LOCK_MASK                             = 64'h10;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_WRITE_LOCK_SHIFT                            = 4;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_READ_LOCK_MASK                                             = 64'h200000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_READ_LOCK_SHIFT                                            = 21;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_READ_LOCK_MASK                              = 64'h20;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_READ_LOCK_SHIFT                             = 5;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_WRITE_LOCK_MASK                                            = 64'h400000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_WRITE_LOCK_SHIFT                                           = 22;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_WRITE_LOCK_MASK                             = 64'h40;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_WRITE_LOCK_SHIFT                            = 6;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_READ_LOCK_MASK                                             = 64'h800000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_READ_LOCK_SHIFT                                            = 23;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_READ_LOCK_MASK                              = 64'h80;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_READ_LOCK_SHIFT                             = 7;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_WRITE_LOCK_MASK                                            = 64'h1000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_WRITE_LOCK_SHIFT                                           = 24;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_WRITE_LOCK_MASK                             = 64'h100;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_WRITE_LOCK_SHIFT                            = 8;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_READ_LOCK_MASK                                             = 64'h2000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_READ_LOCK_SHIFT                                            = 25;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_READ_LOCK_MASK                              = 64'h200;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_READ_LOCK_SHIFT                             = 9;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_WRITE_LOCK_MASK                                            = 64'h4000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_WRITE_LOCK_SHIFT                                           = 26;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_WRITE_LOCK_MASK                             = 64'h400;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_WRITE_LOCK_SHIFT                            = 10;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_READ_LOCK_MASK                                             = 64'h8000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_READ_LOCK_SHIFT                                            = 27;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_READ_LOCK_MASK                              = 64'h800;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_READ_LOCK_SHIFT                             = 11;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_WRITE_LOCK_MASK                                           = 64'h10000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_WRITE_LOCK_SHIFT                                          = 28;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_WRITE_LOCK_MASK                             = 64'h1000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_WRITE_LOCK_SHIFT                            = 12;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_READ_LOCK_MASK                                            = 64'h20000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_READ_LOCK_SHIFT                                           = 29;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_READ_LOCK_MASK                              = 64'h2000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_READ_LOCK_SHIFT                             = 13;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_WRITE_LOCK_MASK                                           = 64'h40000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_WRITE_LOCK_SHIFT                                          = 30;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_WRITE_LOCK_MASK                             = 64'h4000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_WRITE_LOCK_SHIFT                            = 14;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_READ_LOCK_MASK                                            = 64'h80000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_READ_LOCK_SHIFT                                           = 31;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_READ_LOCK_MASK                              = 64'h8000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_READ_LOCK_SHIFT                             = 15;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_WRITE_LOCK_MASK                                           = 64'h100000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_WRITE_LOCK_SHIFT                                          = 32;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_WRITE_LOCK_MASK                             = 64'h10000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_WRITE_LOCK_SHIFT                            = 16;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_READ_LOCK_MASK                                            = 64'h200000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_READ_LOCK_SHIFT                                           = 33;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_READ_LOCK_MASK                              = 64'h20000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_READ_LOCK_SHIFT                             = 17;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_WRITE_LOCK_MASK                                           = 64'h400000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_WRITE_LOCK_SHIFT                                          = 34;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_WRITE_LOCK_MASK                             = 64'h40000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_WRITE_LOCK_SHIFT                            = 18;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_READ_LOCK_MASK                                            = 64'h800000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_READ_LOCK_SHIFT                                           = 35;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_READ_LOCK_MASK                              = 64'h80000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_READ_LOCK_SHIFT                             = 19;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_WRITE_LOCK_MASK                                           = 64'h1000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_WRITE_LOCK_SHIFT                                          = 36;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_WRITE_LOCK_MASK                            = 64'h100000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_WRITE_LOCK_SHIFT                           = 20;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_READ_LOCK_MASK                                            = 64'h2000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_READ_LOCK_SHIFT                                           = 37;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_READ_LOCK_MASK                             = 64'h200000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_READ_LOCK_SHIFT                            = 21;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_WRITE_LOCK_MASK                                           = 64'h4000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_WRITE_LOCK_SHIFT                                          = 38;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_WRITE_LOCK_MASK                            = 64'h400000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_WRITE_LOCK_SHIFT                           = 22;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_READ_LOCK_MASK                                            = 64'h8000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_READ_LOCK_SHIFT                                           = 39;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_READ_LOCK_MASK                             = 64'h800000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_READ_LOCK_SHIFT                            = 23;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_WRITE_LOCK_MASK                                           = 64'h10000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_WRITE_LOCK_SHIFT                                          = 40;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_WRITE_LOCK_MASK                            = 64'h1000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_WRITE_LOCK_SHIFT                           = 24;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_READ_LOCK_MASK                                            = 64'h20000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_READ_LOCK_SHIFT                                           = 41;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_READ_LOCK_MASK                             = 64'h2000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_READ_LOCK_SHIFT                            = 25;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_WRITE_LOCK_MASK                                           = 64'h40000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_WRITE_LOCK_SHIFT                                          = 42;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_WRITE_LOCK_MASK                            = 64'h4000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_WRITE_LOCK_SHIFT                           = 26;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_READ_LOCK_MASK                                            = 64'h80000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_READ_LOCK_SHIFT                                           = 43;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_READ_LOCK_MASK                             = 64'h8000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_READ_LOCK_SHIFT                            = 27;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_WRITE_LOCK_MASK                                           = 64'h100000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_WRITE_LOCK_SHIFT                                          = 44;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_WRITE_LOCK_MASK                            = 64'h10000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_WRITE_LOCK_SHIFT                           = 28;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_READ_LOCK_MASK                                            = 64'h200000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_READ_LOCK_SHIFT                                           = 45;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_READ_LOCK_MASK                             = 64'h20000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_READ_LOCK_SHIFT                            = 29;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_WRITE_LOCK_MASK                                           = 64'h400000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_WRITE_LOCK_SHIFT                                          = 46;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_WRITE_LOCK_MASK                            = 64'h40000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_WRITE_LOCK_SHIFT                           = 30;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_READ_LOCK_MASK                                            = 64'h800000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_READ_LOCK_SHIFT                                           = 47;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_READ_LOCK_MASK                             = 64'h80000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_READ_LOCK_SHIFT                            = 31;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_WRITE_LOCK_MASK                                           = 64'h1000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_WRITE_LOCK_SHIFT                                          = 48;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_WRITE_LOCK_MASK                            = 64'h100000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_WRITE_LOCK_SHIFT                           = 32;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_READ_LOCK_MASK                                            = 64'h2000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_READ_LOCK_SHIFT                                           = 49;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_READ_LOCK_MASK                             = 64'h200000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_READ_LOCK_SHIFT                            = 33;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_WRITE_LOCK_MASK                                           = 64'h4000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_WRITE_LOCK_SHIFT                                          = 50;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_WRITE_LOCK_MASK                            = 64'h400000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_WRITE_LOCK_SHIFT                           = 34;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_READ_LOCK_MASK                                            = 64'h8000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_READ_LOCK_SHIFT                                           = 51;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_READ_LOCK_MASK                             = 64'h800000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_READ_LOCK_SHIFT                            = 35;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_WRITE_LOCK_MASK                                           = 64'h10000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_WRITE_LOCK_SHIFT                                          = 52;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_WRITE_LOCK_MASK                            = 64'h1000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_WRITE_LOCK_SHIFT                           = 36;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_READ_LOCK_MASK                                            = 64'h20000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_READ_LOCK_SHIFT                                           = 53;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_READ_LOCK_MASK                             = 64'h2000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_READ_LOCK_SHIFT                            = 37;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_WRITE_LOCK_MASK                                           = 64'h40000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_WRITE_LOCK_SHIFT                                          = 54;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_WRITE_LOCK_MASK                            = 64'h4000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_WRITE_LOCK_SHIFT                           = 38;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_READ_LOCK_MASK                                            = 64'h80000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_READ_LOCK_SHIFT                                           = 55;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_READ_LOCK_MASK                             = 64'h8000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_READ_LOCK_SHIFT                            = 39;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_WRITE_LOCK_MASK                                           = 64'h100000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_WRITE_LOCK_SHIFT                                          = 56;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_WRITE_LOCK_MASK                            = 64'h10000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_WRITE_LOCK_SHIFT                           = 40;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_READ_LOCK_MASK                                            = 64'h200000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_READ_LOCK_SHIFT                                           = 57;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_READ_LOCK_MASK                             = 64'h20000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_READ_LOCK_SHIFT                            = 41;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_WRITE_LOCK_MASK                                           = 64'h400000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_WRITE_LOCK_SHIFT                                          = 58;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_WRITE_LOCK_MASK                            = 64'h40000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_WRITE_LOCK_SHIFT                           = 42;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_READ_LOCK_MASK                                            = 64'h800000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_READ_LOCK_SHIFT                                           = 59;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_READ_LOCK_MASK                             = 64'h80000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_READ_LOCK_SHIFT                            = 43;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_WRITE_LOCK_MASK                                           = 64'h1000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_WRITE_LOCK_SHIFT                                          = 60;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_WRITE_LOCK_MASK                            = 64'h100000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_WRITE_LOCK_SHIFT                           = 44;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_READ_LOCK_MASK                                            = 64'h2000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_READ_LOCK_SHIFT                                           = 61;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_READ_LOCK_MASK                             = 64'h200000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_READ_LOCK_SHIFT                            = 45;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_WRITE_LOCK_MASK                                           = 64'h4000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_WRITE_LOCK_SHIFT                                          = 62;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_WRITE_LOCK_MASK                            = 64'h400000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_WRITE_LOCK_SHIFT                           = 46;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_READ_LOCK_MASK                                            = 64'h8000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_READ_LOCK_SHIFT                                           = 63;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_READ_LOCK_MASK                             = 64'h800000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_READ_LOCK_SHIFT                            = 47;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_WRITE_LOCK_MASK                            = 64'h1000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_WRITE_LOCK_SHIFT                           = 48;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_READ_LOCK_MASK                             = 64'h2000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_READ_LOCK_SHIFT                            = 49;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_WRITE_LOCK_MASK                            = 64'h4000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_WRITE_LOCK_SHIFT                           = 50;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_READ_LOCK_MASK                             = 64'h8000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_READ_LOCK_SHIFT                            = 51;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_WRITE_LOCK_MASK                            = 64'h10000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_WRITE_LOCK_SHIFT                           = 52;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_READ_LOCK_MASK                             = 64'h20000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_READ_LOCK_SHIFT                            = 53;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_WRITE_LOCK_MASK                            = 64'h40000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_WRITE_LOCK_SHIFT                           = 54;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_READ_LOCK_MASK                             = 64'h80000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_READ_LOCK_SHIFT                            = 55;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_WRITE_LOCK_MASK                            = 64'h100000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_WRITE_LOCK_SHIFT                           = 56;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_READ_LOCK_MASK                             = 64'h200000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_READ_LOCK_SHIFT                            = 57;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_WRITE_LOCK_MASK                            = 64'h400000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_WRITE_LOCK_SHIFT                           = 58;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_READ_LOCK_MASK                             = 64'h800000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_READ_LOCK_SHIFT                            = 59;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_WRITE_LOCK_MASK                            = 64'h1000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_WRITE_LOCK_SHIFT                           = 60;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_READ_LOCK_MASK                             = 64'h2000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_READ_LOCK_SHIFT                            = 61;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_WRITE_LOCK_MASK                            = 64'h4000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_WRITE_LOCK_SHIFT                           = 62;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_READ_LOCK_MASK                             = 64'h8000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_READ_LOCK_SHIFT                            = 63;
 
 localparam  bit [255:0] SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_VALUE_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
 localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_VALUE_SHIFT                                            = 0;
@@ -12591,6 +12814,9 @@ localparam     int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_TIMEOUT_RSVD_SH
 localparam  bit [255:0] SMC_EFUSE_MAP_SPARE_256_BITS_RSVD_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
 localparam int unsigned SMC_EFUSE_MAP_SPARE_256_BITS_RSVD_SHIFT                                                   = 0;
 
+localparam longint unsigned SMC_EFUSE_MAP_SPARE_64_BITS_RSVD_MASK                                                 = 64'hFFFFFFFFFFFFFFFF;
+localparam     int unsigned SMC_EFUSE_MAP_SPARE_64_BITS_RSVD_SHIFT                                                = 0;
+
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_SENSE_DONE_MASK                    = 32'h1;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_SENSE_DONE_SHIFT                   = 0;
 
@@ -12612,17 +12838,11 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_P
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_READ_ADDR_ERROR_CLEAR_MASK         = 32'h400;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_READ_ADDR_ERROR_CLEAR_SHIFT        = 10;
 
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_MASK                                   = 32'hFFFF;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_SHIFT                                  = 0;
-
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_DATA_MASK                                   = 32'h10000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_DATA_SHIFT                                  = 16;
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK                             = 32'h20000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_SHIFT                            = 17;
-
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_READ_BACK_MASK                      = 32'h40000;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_READ_BACK_SHIFT                     = 18;
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_BUSY_MASK                                 = 32'h1000000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_BUSY_SHIFT                                = 24;
@@ -12635,9 +12855,6 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_STATUS_S
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_ENABLE_MASK                               = 32'h8000000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_ENABLE_SHIFT                              = 27;
-
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_ADDR_MASK                                      = 32'hFFFF;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_ADDR_SHIFT                                     = 0;
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_READ_GO_MASK                                   = 32'h10000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_READ_GO_SHIFT                                  = 16;
@@ -12671,6 +12888,12 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_PROGRAM_R
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_PROGRAM_REQ_TIMEOUT_ENABLE_MASK            = 32'h10000000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_PROGRAM_REQ_TIMEOUT_ENABLE_SHIFT           = 28;
+
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK                                   = 32'hFFFFFFFF;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT                                  = 0;
+
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_EFUSE_ADDR_MASK                                      = 32'hFFFFFFFF;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_EFUSE_ADDR_SHIFT                                     = 0;
 
 localparam int unsigned TELEMETRY_RECEIVER_CTRL_BUFFER_POP_MASK                                                   = 32'h1;
 localparam int unsigned TELEMETRY_RECEIVER_CTRL_BUFFER_POP_SHIFT                                                  = 0;
@@ -12830,6 +13053,51 @@ localparam     int unsigned DFX_CTRL_STATUS_DEBUG_BUS_MUX_MUXSELSEG6_SHIFT      
 
 localparam longint unsigned DFX_CTRL_STATUS_DEBUG_BUS_MUX_MUXSELSEG7_MASK                                         = 64'hFC00000000000000;
 localparam     int unsigned DFX_CTRL_STATUS_DEBUG_BUS_MUX_MUXSELSEG7_SHIFT                                        = 58;
+
+localparam int unsigned PWM_ALERT_TEST_FATAL_FAULT_MASK                                                           = 32'h1;
+localparam int unsigned PWM_ALERT_TEST_FATAL_FAULT_SHIFT                                                          = 0;
+
+localparam int unsigned PWM_REGWEN_REGWEN_MASK                                                                    = 32'h1;
+localparam int unsigned PWM_REGWEN_REGWEN_SHIFT                                                                   = 0;
+
+localparam int unsigned PWM_CFG_CLK_DIV_MASK                                                                      = 32'h7FFFFFF;
+localparam int unsigned PWM_CFG_CLK_DIV_SHIFT                                                                     = 0;
+
+localparam int unsigned PWM_CFG_DC_RESN_MASK                                                                      = 32'h78000000;
+localparam int unsigned PWM_CFG_DC_RESN_SHIFT                                                                     = 27;
+
+localparam int unsigned PWM_CFG_CNTR_EN_MASK                                                                      = 32'h80000000;
+localparam int unsigned PWM_CFG_CNTR_EN_SHIFT                                                                     = 31;
+
+localparam int unsigned PWM_PWM_EN_EN_MASK                                                                        = 32'hF;
+localparam int unsigned PWM_PWM_EN_EN_SHIFT                                                                       = 0;
+
+localparam int unsigned PWM_INVERT_INVERT_MASK                                                                    = 32'hF;
+localparam int unsigned PWM_INVERT_INVERT_SHIFT                                                                   = 0;
+
+localparam int unsigned PWM_PWM_PARAM_PHASE_DELAY_MASK                                                            = 32'hFFFF;
+localparam int unsigned PWM_PWM_PARAM_PHASE_DELAY_SHIFT                                                           = 0;
+
+localparam int unsigned PWM_PWM_PARAM_HTBT_EN_MASK                                                                = 32'h40000000;
+localparam int unsigned PWM_PWM_PARAM_HTBT_EN_SHIFT                                                               = 30;
+
+localparam int unsigned PWM_PWM_PARAM_BLINK_EN_MASK                                                               = 32'h80000000;
+localparam int unsigned PWM_PWM_PARAM_BLINK_EN_SHIFT                                                              = 31;
+
+localparam int unsigned PWM_DUTY_CYCLE_A_MASK                                                                     = 32'hFFFF;
+localparam int unsigned PWM_DUTY_CYCLE_A_SHIFT                                                                    = 0;
+
+localparam int unsigned PWM_DUTY_CYCLE_B_MASK                                                                     = 32'hFFFF0000;
+localparam int unsigned PWM_DUTY_CYCLE_B_SHIFT                                                                    = 16;
+
+localparam int unsigned PWM_BLINK_PARAM_X_MASK                                                                    = 32'hFFFF;
+localparam int unsigned PWM_BLINK_PARAM_X_SHIFT                                                                   = 0;
+
+localparam int unsigned PWM_BLINK_PARAM_Y_MASK                                                                    = 32'hFFFF0000;
+localparam int unsigned PWM_BLINK_PARAM_Y_SHIFT                                                                   = 16;
+
+localparam int unsigned PWM_CTRL_CTRL_PAD_EN_MASK                                                                 = 32'hF;
+localparam int unsigned PWM_CTRL_CTRL_PAD_EN_SHIFT                                                                = 0;
 
 localparam longint unsigned SMC_BASE_CONFIG_GLOBAL_BASE_BASE_MASK                                                 = 64'hFFFFFFFFFFFFFF;
 localparam     int unsigned SMC_BASE_CONFIG_GLOBAL_BASE_BASE_SHIFT                                                = 0;
@@ -16404,7 +16672,7 @@ localparam int unsigned EXT_MEMORY_NUM_ENTRIES_3BA_MEM_WORD_DATA_SHIFT          
 localparam int unsigned STRAPS_STRAPS_LO_STRAPS_MASK                                                              = 32'hFFFFFFFF;
 localparam int unsigned STRAPS_STRAPS_LO_STRAPS_SHIFT                                                             = 0;
 
-localparam int unsigned STRAPS_STRAPS_HI_STRAPS_MASK                                                              = 32'h1FFFFFFF;
+localparam int unsigned STRAPS_STRAPS_HI_STRAPS_MASK                                                              = 32'h7FFFFFFF;
 localparam int unsigned STRAPS_STRAPS_HI_STRAPS_SHIFT                                                             = 0;
 
 localparam int unsigned EXT_MEMORY_NUM_ENTRIES_E4_MEM_WORD_DATA_MASK                                              = 32'hFFFFFFFF;
@@ -16415,6 +16683,9 @@ localparam int unsigned EXT_MEMORY_NUM_ENTRIES_3_MEM_WORD_DATA_SHIFT            
 
 localparam int unsigned EXT_MEMORY_NUM_ENTRIES_252_MEM_WORD_DATA_MASK                                             = 32'hFFFFFFFF;
 localparam int unsigned EXT_MEMORY_NUM_ENTRIES_252_MEM_WORD_DATA_SHIFT                                            = 0;
+
+localparam int unsigned EXT_MEMORY_NUM_ENTRIES_1000_MEM_WORD_DATA_MASK                                            = 32'hFFFFFFFF;
+localparam int unsigned EXT_MEMORY_NUM_ENTRIES_1000_MEM_WORD_DATA_SHIFT                                           = 0;
 
 localparam longint unsigned REMAPPED_REGION_MEM_WORD_DATA_MASK                                                    = 64'hFFFFFFFFFFFFFFFF;
 localparam     int unsigned REMAPPED_REGION_MEM_WORD_DATA_SHIFT                                                   = 0;
@@ -16550,6 +16821,39 @@ localparam     int unsigned BUS_ERROR_UNIT_LOCAL_ENABLE_DCACHE_UNCORRECTABLE_SHI
 
 localparam int unsigned ERROR_DEVICE_MEM_WORD_DATA_MASK                                                           = 32'hFFFFFFFF;
 localparam int unsigned ERROR_DEVICE_MEM_WORD_DATA_SHIFT                                                          = 0;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -17537,9 +17841,7 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   cool_reset_n_o ;
-    logic [2:0]   rsvd_1 ;
-    logic [0:0]   cool_reset_n_i ;
+    logic [1:0]   cool_reset_cause ;
     logic [2:0]   rsvd_0 ;
     logic [0:0]   isolate_req_pin ;
 } reset_unit_isolate_req_vis_reg_t;
@@ -17555,6 +17857,12 @@ typedef struct packed {
 typedef struct packed {
     logic [31:0]   isolate_req_flr_reset_counter_value ;
 } reset_unit_isolate_req_flr_reset_counter_value_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   isolate_req_ack_capture ;
+} reset_unit_isolate_req_ack_capture_reg_t;
 
 
 
@@ -17577,8 +17885,8 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [31:0]   chip_id ;
-} chip_config_chip_id_reg_t;
+    logic [31:0]   chiplet_type ;
+} chip_config_chiplet_type_reg_t;
 
 
 
@@ -18272,56 +18580,8 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   spare27_read_lock ;
-    logic [0:0]   spare27_write_lock ;
-    logic [0:0]   spare26_read_lock ;
-    logic [0:0]   spare26_write_lock ;
-    logic [0:0]   spare25_read_lock ;
-    logic [0:0]   spare25_write_lock ;
-    logic [0:0]   spare24_read_lock ;
-    logic [0:0]   spare24_write_lock ;
-    logic [0:0]   spare23_read_lock ;
-    logic [0:0]   spare23_write_lock ;
-    logic [0:0]   spare22_read_lock ;
-    logic [0:0]   spare22_write_lock ;
-    logic [0:0]   spare21_read_lock ;
-    logic [0:0]   spare21_write_lock ;
-    logic [0:0]   spare20_read_lock ;
-    logic [0:0]   spare20_write_lock ;
-    logic [0:0]   spare19_read_lock ;
-    logic [0:0]   spare19_write_lock ;
-    logic [0:0]   spare18_read_lock ;
-    logic [0:0]   spare18_write_lock ;
-    logic [0:0]   spare17_read_lock ;
-    logic [0:0]   spare17_write_lock ;
-    logic [0:0]   spare16_read_lock ;
-    logic [0:0]   spare16_write_lock ;
-    logic [0:0]   spare15_read_lock ;
-    logic [0:0]   spare15_write_lock ;
-    logic [0:0]   spare14_read_lock ;
-    logic [0:0]   spare14_write_lock ;
-    logic [0:0]   spare13_read_lock ;
-    logic [0:0]   spare13_write_lock ;
-    logic [0:0]   spare12_read_lock ;
-    logic [0:0]   spare12_write_lock ;
-    logic [0:0]   spare11_read_lock ;
-    logic [0:0]   spare11_write_lock ;
-    logic [0:0]   spare10_read_lock ;
-    logic [0:0]   spare10_write_lock ;
-    logic [0:0]   spare9_read_lock ;
-    logic [0:0]   spare9_write_lock ;
-    logic [0:0]   spare8_read_lock ;
-    logic [0:0]   spare8_write_lock ;
-    logic [0:0]   spare7_read_lock ;
-    logic [0:0]   spare7_write_lock ;
-    logic [0:0]   spare6_read_lock ;
-    logic [0:0]   spare6_write_lock ;
-    logic [0:0]   spare5_read_lock ;
-    logic [0:0]   spare5_write_lock ;
-    logic [0:0]   spare4_read_lock ;
-    logic [0:0]   spare4_write_lock ;
-    logic [0:0]   spare3_read_lock ;
-    logic [0:0]   spare3_write_lock ;
+    logic [0:0]   spare_tail_read_lock ;
+    logic [0:0]   spare_tail_write_lock ;
     logic [0:0]   spare2_read_lock ;
     logic [0:0]   spare2_write_lock ;
     logic [0:0]   spare1_read_lock ;
@@ -18336,7 +18596,76 @@ typedef struct packed {
     logic [0:0]   i2c_i3c_id_write_lock ;
     logic [0:0]   jtag_public_identity_read_lock ;
     logic [0:0]   jtag_public_identity_write_lock ;
-} smc_efuse_map_locks_reg_t;
+} smc_efuse_map_harness_locks_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   region31_read_lock ;
+    logic [0:0]   region31_write_lock ;
+    logic [0:0]   region30_read_lock ;
+    logic [0:0]   region30_write_lock ;
+    logic [0:0]   region29_read_lock ;
+    logic [0:0]   region29_write_lock ;
+    logic [0:0]   region28_read_lock ;
+    logic [0:0]   region28_write_lock ;
+    logic [0:0]   region27_read_lock ;
+    logic [0:0]   region27_write_lock ;
+    logic [0:0]   region26_read_lock ;
+    logic [0:0]   region26_write_lock ;
+    logic [0:0]   region25_read_lock ;
+    logic [0:0]   region25_write_lock ;
+    logic [0:0]   region24_read_lock ;
+    logic [0:0]   region24_write_lock ;
+    logic [0:0]   region23_read_lock ;
+    logic [0:0]   region23_write_lock ;
+    logic [0:0]   region22_read_lock ;
+    logic [0:0]   region22_write_lock ;
+    logic [0:0]   region21_read_lock ;
+    logic [0:0]   region21_write_lock ;
+    logic [0:0]   region20_read_lock ;
+    logic [0:0]   region20_write_lock ;
+    logic [0:0]   region19_read_lock ;
+    logic [0:0]   region19_write_lock ;
+    logic [0:0]   region18_read_lock ;
+    logic [0:0]   region18_write_lock ;
+    logic [0:0]   region17_read_lock ;
+    logic [0:0]   region17_write_lock ;
+    logic [0:0]   region16_read_lock ;
+    logic [0:0]   region16_write_lock ;
+    logic [0:0]   region15_read_lock ;
+    logic [0:0]   region15_write_lock ;
+    logic [0:0]   region14_read_lock ;
+    logic [0:0]   region14_write_lock ;
+    logic [0:0]   region13_read_lock ;
+    logic [0:0]   region13_write_lock ;
+    logic [0:0]   region12_read_lock ;
+    logic [0:0]   region12_write_lock ;
+    logic [0:0]   region11_read_lock ;
+    logic [0:0]   region11_write_lock ;
+    logic [0:0]   region10_read_lock ;
+    logic [0:0]   region10_write_lock ;
+    logic [0:0]   region9_read_lock ;
+    logic [0:0]   region9_write_lock ;
+    logic [0:0]   region8_read_lock ;
+    logic [0:0]   region8_write_lock ;
+    logic [0:0]   region7_read_lock ;
+    logic [0:0]   region7_write_lock ;
+    logic [0:0]   region6_read_lock ;
+    logic [0:0]   region6_write_lock ;
+    logic [0:0]   region5_read_lock ;
+    logic [0:0]   region5_write_lock ;
+    logic [0:0]   region4_read_lock ;
+    logic [0:0]   region4_write_lock ;
+    logic [0:0]   region3_read_lock ;
+    logic [0:0]   region3_write_lock ;
+    logic [0:0]   region2_read_lock ;
+    logic [0:0]   region2_write_lock ;
+    logic [0:0]   region1_read_lock ;
+    logic [0:0]   region1_write_lock ;
+    logic [0:0]   region0_read_lock ;
+    logic [0:0]   region0_write_lock ;
+} smc_efuse_map_supplementary_locks_reg_t;
 
 
 
@@ -18377,6 +18706,12 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [63:0]   rsvd ;
+} smc_efuse_map_spare_64_bits_reg_t;
+
+
+
+typedef struct packed {
     logic [0:0]   efuse_read_addr_error_clear ;
     logic [0:0]   efuse_program_addr_error_clear ;
     logic [0:0]   efuse_req_error_clear ;
@@ -18395,24 +18730,23 @@ typedef struct packed {
     logic [0:0]   program_status ;
     logic [0:0]   program_done ;
     logic [0:0]   program_busy ;
-    logic [4:0]   rsvd_0 ;
-    logic [0:0]   efuse_program_read_back ;
+    logic [5:0]   rsvd_1 ;
     logic [0:0]   efuse_program_go ;
     logic [0:0]   efuse_data ;
-    logic [15:0]   efuse_addr ;
+    logic [15:0]   rsvd_0 ;
 } efuse_interface_ctrl_efuse_program_ctrl_reg_t;
 
 
 
 typedef struct packed {
     logic [0:0]   read_enable ;
-    logic [0:0]   rsvd_1 ;
+    logic [0:0]   rsvd_2 ;
     logic [0:0]   read_status ;
     logic [0:0]   read_done ;
     logic [0:0]   read_busy ;
-    logic [6:0]   rsvd_0 ;
+    logic [6:0]   rsvd_1 ;
     logic [0:0]   efuse_read_go ;
-    logic [15:0]   efuse_addr ;
+    logic [15:0]   rsvd_0 ;
 } efuse_interface_ctrl_efuse_read_ctrl_reg_t;
 
 
@@ -18440,6 +18774,18 @@ typedef struct packed {
     logic [0:0]   program_req_timeout_enable ;
     logic [27:0]   program_req_timeout_cycles ;
 } efuse_interface_ctrl_efuse_program_req_timeout_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   efuse_addr ;
+} efuse_interface_ctrl_efuse_program_addr_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   efuse_addr ;
+} efuse_interface_ctrl_efuse_read_addr_reg_t;
 
 
 
@@ -18609,6 +18955,67 @@ typedef struct packed {
     logic [5:0]   dbmid ;
     logic [1:0]   dbmmode ;
 } dfx_ctrl_status_debug_bus_mux_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   fatal_fault ;
+} pwm_alert_test_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   regwen ;
+} pwm_regwen_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   cntr_en ;
+    logic [3:0]   dc_resn ;
+    logic [26:0]   clk_div ;
+} pwm_cfg_reg_t;
+
+
+
+typedef struct packed {
+    logic [3:0]   en ;
+} pwm_pwm_en_reg_t;
+
+
+
+typedef struct packed {
+    logic [3:0]   invert ;
+} pwm_invert_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   blink_en ;
+    logic [0:0]   htbt_en ;
+    logic [13:0]   rsvd_0 ;
+    logic [15:0]   phase_delay ;
+} pwm_pwm_param_reg_t;
+
+
+
+typedef struct packed {
+    logic [15:0]   b ;
+    logic [15:0]   a ;
+} pwm_duty_cycle_reg_t;
+
+
+
+typedef struct packed {
+    logic [15:0]   y ;
+    logic [15:0]   x ;
+} pwm_blink_param_reg_t;
+
+
+
+typedef struct packed {
+    logic [3:0]   pad_en ;
+} pwm_ctrl_ctrl_reg_t;
 
 
 
@@ -21710,7 +22117,7 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [28:0]   straps ;
+    logic [30:0]   straps ;
 } straps_straps_hi_reg_t;
 
 
@@ -21730,6 +22137,12 @@ typedef struct packed {
 typedef struct packed {
     logic [31:0]   data ;
 } ext_memory_num_entries_252_mem_word_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} ext_memory_num_entries_1000_mem_word_reg_t;
 
 
 

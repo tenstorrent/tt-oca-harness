@@ -65,10 +65,11 @@ as do the internal CSR and peripheral crossbars. Its targets, in port order, are
 the CPU cluster front port, the data accelerator control port, the internal CSR
 crossbar, the peripheral crossbar and the CLA register window of the DFD block,
 which is reached over APB. The converters in front of the last three belong to
-`smc_local_xbar`. In the peripheral island, the AVSBus, I2C, UART and I3C
+`smc_local_xbar`. In the peripheral island, the AVSBus, I2C, UART, I3C and PWM
 register ports cross to the peripheral clock, the DTP CSR window is rebased to
 zero, and the eFuse registers have a second AXI-Lite port for JTAG access. The
-last peripheral crossbar target leaves the SMC as the AXI-Lite extension port.
+PWM register window is the last peripheral crossbar target. The one before it
+leaves the SMC as the AXI-Lite extension port.
 
 [[smc-output-fabric-diagram]]
 .SMC output fabric and remapping paths
@@ -364,6 +365,12 @@ AxCACHE value that replaces the transaction's own on a hit. This enables:
 - Setting cacheable attributes on locally initiated transactions for optimal
   performance
 
+A region contains the addresses from `REGION_START` up to, but not including,
+`REGION_END`, so a region whose `REGION_END` is at or below its `REGION_START`
+contains no address and never remaps. When more than one valid region contains
+an address, the lowest-numbered region applies. The offset is added to address
+bits [55:12] modulo 2^44: a carry out of bit 55 is discarded.
+
 At reset, remap logic defaults to transparent mapping (no remap), using the
 local alias base address (0xC000_0000) for local resources until programmed.
 The Programmer's Guide gives the
@@ -385,7 +392,8 @@ endif::backend-html5[]
 Every outbound SMC request carries a source ID in AxUSER. The SMC outbound
 filter (<<smc-fabric-outbound-filtering>>) and the filters in front of other
 targets in the system match on it, together with address and NS, to decide
-what the request may reach.
+what the request may reach. The source ID occupies AxUSER[3:0], and the SMC
+inbound and outbound filters compare those four bits.
 
 The output remaps change that source ID. A request to a remap window is
 translated through the window's programmed regions and leaves with the
@@ -397,6 +405,10 @@ Xvisor remap:: `OTHER_ID`, the source ID of that processor's hypervisor and
 its guests.
 Direct path:: Any other address goes out untranslated, with `SMC_ID`.
 
+Each path replaces the whole AWUSER, ARUSER and WUSER with its source ID, so
+bits [11:4] leave as zero. BUSER and RUSER pass back through the replacement
+unchanged.
+
 The remaps are useful when the system integrates such a processor, for example
 an application processor (AP) running machine-mode firmware and the Xvisor
 hypervisor. SMC firmware can then reach memory the AP firmware owns through
@@ -407,7 +419,18 @@ without such a processor has no use for them.
 M-mode and Xvisor name the other processor's software, not SMC privilege
 modes: SMC firmware runs in machine mode whichever window it uses. The address
 window alone selects the remap and the source ID; the privilege mode of the
-issuing SMC hart does not, and AxPROT, including NS, passes unchanged.
+issuing SMC hart does not.
+
+Each path also sets the NS bit, AxPROT[1], of the request it carries; the
+other AxPROT bits pass unchanged, and no path changes address bit 55:
+
+* Xvisor remap: NS is 1.
+* M-mode remap: NS is the inverse of bit 55 of the remapped address, so a
+  region whose offset sets bit 55 issues secure requests.
+* Direct path: NS is the inverse of address bit 55, so only an address with
+  bit 55 set leaves secure.
+
+With `NO_ADDR_REMAP` set, the direct path's NS rule applies to every request.
 
 == Filtering and Protection
 
@@ -623,17 +646,38 @@ identity, so this check alone does not restrict a block to one initiator.
 
 ifdef::backend-html5[]
 ++++
-<span id="protection-bit-pass-through"></span>
+<span id="initiator-protection-bits"></span>
 ++++
 endif::backend-html5[]
-[[smc-fabric-protection-bit-pass-through]]
-==== Protection Bit Pass-Through
+[[smc-fabric-initiator-protection-bits]]
+==== Initiator Protection Bits
 
-All protection bits are passed through the fabric without modification.
-The filters only block or allow transactions based on their protection
-attributes; they do not alter the protection bits themselves. This ensures
-that downstream slaves receive the original protection attributes from
-the originating master.
+Every SMC initiator issues AxPROT `0x1`: data, secure, privileged
+(<<smc-initiator-axprot-table>>). The value does not depend on the privilege
+mode of the issuing SMC hart. The SEP and system inputs pass the AxPROT of
+their initiators unchanged.
+
+[[smc-initiator-axprot-table]]
+.AxPROT of the SMC initiators
+[width="100%",cols="35%,15%,50%",options="header",]
+|=======================================================================
+|Initiator |AxPROT |Where it is set
+|CPU cores, every core and privilege mode |`0x1` |Input fabric, MMIO port
+|Debug module system bus access |`0x1` |Input fabric, MMIO port
+|JTAG-to-AXI bridge |`0x1` |Input fabric, JTAG port
+|DMA and zeroer |`0x1` |Input fabric, data accelerator port
+|UART log engine |`0x1` |Input fabric, log port
+|=======================================================================
+
+The cluster's MMIO port carries only these two initiators: no window the
+local fabric routes to the cluster front port lies in the cluster's MMIO
+address range, so a request entering the front port never leaves on the MMIO
+port.
+
+On the way to the SMC's outbound port, the output paths set the NS bit of
+AxPROT and leave its other bits unchanged
+(<<smc-fabric-privilege-controlled-remapping>>). The filters
+block or allow transactions on their protection bits without altering them.
 
 ifdef::backend-html5[]
 ++++
@@ -714,12 +758,12 @@ value; any other keeps the AxCACHE its initiator issued.
 
 [[smc-source-id-by-traffic-path-table]]
 .SMC Source ID by Traffic Path
-[width="100%",cols="30%,25%,45%",options="header",]
+[width="100%",cols="30%,15%,10%,45%",options="header",]
 |==============================
-|Traffic Path |Source ID |Acts For
-|Direct to NoC |SMC_ID |The SMC
-|Through Xvisor remap |OTHER_ID |Another processor's hypervisor and guests
-|Through M-mode remap |MMODE_ID |Another processor's machine-mode firmware
+|Traffic Path |Source ID |Value |Acts For
+|Direct to NoC |SMC_ID |0x3 |The SMC
+|Through Xvisor remap |OTHER_ID |0x0 |Another processor's hypervisor and guests
+|Through M-mode remap |MMODE_ID |0xC |Another processor's machine-mode firmware
 |==============================
 
 ifdef::backend-html5[]

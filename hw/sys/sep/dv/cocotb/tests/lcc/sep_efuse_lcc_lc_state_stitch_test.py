@@ -27,15 +27,20 @@ frontdoor ``test_en_strap_i``, re-senses, and proves the latched
 golden (SECURE_TM does not qualify feature control). The same legs also
 score ``dbg_disable.dft_secure`` against Case 3 of the DTP gating ladder
 (hw/sys/sep/dv/docs/SEP_VPLAN.adoc, "Debug-disable gating ladder"): the strap
-is not a term, so the bit must not follow ``secure_tm``. The strap is then
+is not a term, so the bit must not follow ``secure_tm``. With the strap high,
+two program attempts of the next LC_STATE bit are refused
+(CHK-SECURE-TM-PROG-BLOCK), and each completes with ``program_done`` = 1 and
+``program_status`` = 1 (CHK-STM-PROG-BLOCK-STATUS). The strap is then
 lowered; the rest of the walk runs at ``secure_tm=0`` so LC_STATE programming
 is not blocked by ``efuse_guard``.
 
 ``lc_sigint_err`` has no legal OTP stimulus -- sense regenerates ``{~raw, raw}``.
 The test injects a broken pair at the LCC decoder input through the tb_top
 ``lc_sigint_inject_i`` port after the walk. Observation is the DUT
-``sep_ras_o.lc_sigint_err`` probe plus an AXI ``FEAT_CTRL`` readback of 0 (fail-closed),
-then release and both restore.
+``sep_ras_o.lc_sigint_err`` probe plus an AXI ``FEAT_CTRL`` readback of 0 (fail-closed).
+No document states what follows the release of the inject, so after the inject
+falls the leaf logs ``sep_ras_o.lc_sigint_err``, ``FEAT_CTRL`` and
+``lcc_feat_ctrl_probe_o`` (``OBS-LC-SIGINT-RELEASE``) and grades nothing.
 
 FCOV owner window (``env/sep_fcov_gate.py``): it opens after the eFuse image is
 staged and before the first sense, and closes after the last state check of the
@@ -57,6 +62,7 @@ from cocotb.triggers import ClockCycles
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
 from env.sep_efuse_field_map import spec_secret_regs
 from env.sep_efuse_image import LC_WORD_IDX, SepEfuseImage
+from env.sep_efuse_test_lib import SepEfuseFd
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
@@ -102,10 +108,10 @@ _SYS_DIS = 0x00FF_00FF_00FF_00FF
 
 # Block bases from the generated map.
 _EFUSE_PROGRAM_CTRL = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
-_PG_ADDR = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_addr")
+_EFUSE_PROGRAM_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_ADDR")
+_PG_ADDR = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_ADDR", "efuse_addr")
 _PG_DATA = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_data")
 _PG_GO = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_program_go")
-_PG_READ_BACK = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_program_read_back")
 _PG_ENABLE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_enable")
 _PG_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
 _PG_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
@@ -149,14 +155,14 @@ class _lcc_otp_program_seq(pyuvm.uvm_sequence):
         self.bit_addr = bit_addr
         self.token_kind = token_kind
         self.max_attempts = max_attempts
-        # Number of injected program failures observed for this bit (each forces
-        # one retry). Read back by the test to prove the retry path was actually
-        # exercised rather than passing vacuously.
+        # Number of attempts that completed with an error (each forces one retry).
         self.retry_count = 0
-        # Last PROGRAM_CTRL status word. The blocked-strap path inspects
-        # PROGRAM_DONE+PROGRAM_ERR here instead of inferring a bank write
-        # from fail-injection credit (that credit re-arms on every rst_ni).
-        self.last_status = 0
+        # PROGRAM_CTRL word at the completion of each attempt, in attempt order.
+        # An attempt that does not complete adds no entry.
+        self.attempt_status: list[int] = []
+        # EFUSE_PROGRAM_ADDR read back after the last address write.
+        self.addr_readback: int | None = None
+        self.addr_written: int | None = None
 
     async def _access(
         self,
@@ -226,17 +232,27 @@ class _lcc_otp_program_seq(pyuvm.uvm_sequence):
 
         # Field masks from the generated export, like the register address above,
         # so a field move in the RDL moves the programming word with it.
-        wdata = (self.bit_addr & _PG_ADDR) | _PG_DATA | _PG_GO | _PG_READ_BACK | _PG_ENABLE
+        addr = self.bit_addr & _PG_ADDR
+        wdata = _PG_DATA | _PG_GO | _PG_ENABLE
         saw_retry = False
         for attempt in range(1, self.max_attempts + 1):
+            await self._write(_EFUSE_PROGRAM_ADDR, addr, "program_addr")
+            self.addr_written = addr
+            self.addr_readback = await self._read(_EFUSE_PROGRAM_ADDR, "program_addr_rb")
+            if self.addr_readback != addr:
+                raise AssertionError(
+                    f"CHK-EFUSE-ADDR-RB FAIL: EFUSE_PROGRAM_ADDR read "
+                    f"0x{self.addr_readback:08x} after write 0x{addr:08x} "
+                    f"(OTP bit {self.bit_addr})"
+                )
             await self._write(_EFUSE_PROGRAM_CTRL, wdata, "program_ctrl")
 
             for _ in range(200):
                 await ClockCycles(cocotb.top.clk_i, 1)
                 status = await self._read(_EFUSE_PROGRAM_CTRL, "program_status")
-                self.last_status = status
                 if not (status & _PG_DONE):
                     continue
+                self.attempt_status.append(status)
 
                 await self._write(_EFUSE_PROGRAM_CTRL, 0, "program_ctrl_clear")
                 if (status & _PG_STATUS) == 0:
@@ -350,7 +366,6 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
         *,
         secure_tm: int,
         sigint_err: int = 0,
-        sigint_chk: str = "CHK-LC-INPUT",
         prev_raw: int | None,
     ) -> int:
         """Value-check LC shadow + FEAT_CTRL; return the DUT-observed LC code.
@@ -377,7 +392,7 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             f"(test_en_strap_i={strap}, LC=0x{raw:x})"
         )
         assert observed_sigint == sigint_err, (
-            f"{'CHK-SIGINT' if sigint_err else sigint_chk} FAIL: "
+            f"{'CHK-SIGINT' if sigint_err else 'CHK-LC-INPUT'} FAIL: "
             f"lc_sigint_err={observed_sigint} expected {sigint_err} at LC=0x{raw:x}"
         )
         seq = sep_lcc_stitch_check_seq(
@@ -392,7 +407,6 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
         self.assert_sb_judged(mark, f"CHK-GOLDEN {tag}")
         assert seq.observed_feat is not None, "sequence did not publish AXI FEAT_CTRL"
         feat = seq.observed_feat
-        self._last_observed_feat = feat
         if not sigint_err:
             self._feat_by_state[raw] = feat
 
@@ -523,30 +537,38 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # from SEP are blocked (hw/sys/sep/doc/lifecycle_controller.adoc,
                 # "secure_tm and the Secure Scan Chain"). Two program attempts must
                 # not succeed, and after the strap drops and the bank is sensed again
-                # the LC_STATE shadow still equals the image without the bit. No spec
-                # sentence states the PROGRAM_CTRL status of a blocked program, so it
-                # is logged. The one-shot injection (percent 0) can fail only the
-                # first bank write after the resense, so it cannot fail both attempts.
+                # the LC_STATE shadow still equals the image without the bit.
+                # CHK-STM-PROG-BLOCK-STATUS: a blocked program start completes with
+                # an error without issuing a command (hw/ip/efuse/doc/architecture.adoc,
+                # Fuse Command Blocking), so each attempt ends with program_done = 1
+                # and program_status = 1 (efuse_interface_ctrl.rdl, EFUSE_PROGRAM_CTRL).
+                # Both errors come from the block: the one-shot injection fails a bank
+                # write, and a blocked start writes nothing to the bank, so the
+                # injection fails the first real program after the strap drops.
                 blocked = _lcc_otp_program_seq(_LC_STATE_BIT_BASE + 0, max_attempts=2)
                 try:
                     await self.start_seq(blocked)
                 except AssertionError as exc:
-                    status = blocked.last_status
-                    self.logger.info(
-                        "OBS-STM-PROG-BLOCK-STATUS: PROGRAM_DONE=%d PROGRAM_ERR=%d "
-                        "status=0x%08x (%s)",
-                        int(bool(status & _PG_DONE)),
-                        int(bool(status & _PG_STATUS)),
-                        status,
-                        exc,
-                    )
-                    if blocked.retry_count < 1:
+                    # A refusal counts only at the address this leg set.
+                    if blocked.addr_readback != blocked.addr_written:
+                        raise
+                    done_err = _PG_DONE | _PG_STATUS
+                    ends = [st & done_err for st in blocked.attempt_status]
+                    statuses = ",".join(f"0x{st:08x}" for st in blocked.attempt_status)
+                    self.logger.info("OBS-STM-PROG-BLOCK-STATUS: attempts=[%s] (%s)", statuses, exc)
+                    if ends != [done_err] * blocked.max_attempts:
                         raise AssertionError(
-                            "CHK-SECURE-TM-PROG-BLOCK FAIL: one PROGRAM_DONE+ERR is "
-                            "the one-shot program-fail injection; the guard "
-                            f"must fail a second attempt (retry_count="
-                            f"{blocked.retry_count})"
+                            "CHK-STM-PROG-BLOCK-STATUS FAIL: each of the "
+                            f"{blocked.max_attempts} blocked attempts must complete with "
+                            f"program_done=1 program_status=1; completed attempts "
+                            f"status=[{statuses}] ({exc})"
                         )
+                    self.logger.info(
+                        "CHK-STM-PROG-BLOCK-STATUS PASS: %d blocked attempts completed "
+                        "with program_done=1 program_status=1 status=[%s]",
+                        blocked.max_attempts,
+                        statuses,
+                    )
                     self._secure_tm_prog_blocked = True
                     blocked_attempts = blocked.retry_count + 1
                 else:
@@ -573,10 +595,11 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # resense compared the whole sensed shadow with the image, which does
                 # not hold the blocked bit, so a written bit fails there.
                 self.logger.info(
-                    "CHK-SECURE-TM-PROG-BLOCK PASS: OTP bit[%d] not programmed after %d "
-                    "refused attempt(s) under secure_tm=1; the post-sense shadow equals "
-                    "the image without it (expected LC=0x%x)",
-                    _LC_STATE_BIT_BASE,
+                    "CHK-SECURE-TM-PROG-BLOCK PASS: OTP bit[%d] (EFUSE_PROGRAM_ADDR read "
+                    "back before the go) not programmed after %d refused attempt(s) under "
+                    "secure_tm=1; the post-sense shadow equals the image without it "
+                    "(expected LC=0x%x)",
+                    blocked.addr_readback,
                     blocked_attempts,
                     raw,
                 )
@@ -631,17 +654,17 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
         )
         cocotb.top.lc_sigint_inject_i.value = 0
         await ClockCycles(cocotb.top.clk_i, 2)
-        await self._check_state(
-            image,
-            last_raw,
-            secure_tm=0,
-            sigint_err=0,
-            sigint_chk="CHK-SIGINT-RELEASE",
-            prev_raw=prev_raw,
-        )
+        sigint = str(cocotb.top.lcc_sigint_err_probe_o.value)
+        probe_v = cocotb.top.lcc_feat_ctrl_probe_o.value
+        probe = f"0x{int(probe_v):016x}" if probe_v.is_resolvable else str(probe_v)
+        feat = await SepEfuseFd(self).feat_ctrl()
         self.logger.info(
-            "CHK-SIGINT-RELEASE PASS: lcc_sigint_err_probe_o=0, AXI FEAT_CTRL=0x%016x restored",
-            self._last_observed_feat,
+            "OBS-LC-SIGINT-RELEASE lc_state=%s clocks_after_release=2 "
+            "lcc_sigint_err_probe_o=%s feat_ctrl=0x%016x lcc_feat_ctrl_probe_o=%s",
+            lc_state_name(last_raw),
+            sigint,
+            feat,
+            probe,
         )
 
         assert self._total_program_retries >= 1, (

@@ -20,7 +20,7 @@ vendor_package:
   # OpenTitan: prim, per-IP rtl/hjson, reference figures, and reggen/mubi.
   - name: opentitan
     target_dir: vendor/lowRISC/opentitan/upstream
-    upstream: { git: "https://github.com/tenstorrent/tt-opentitan.git", rev: "d1ce369cb357a7a4718c75f11567742a78a7ed07" }
+    upstream: { git: "https://github.com/tenstorrent/tt-opentitan.git", rev: "11c270dc66a34763f634f83ff65d5e4fa68f3af9" }
     include_from_upstream:
       # Core reference figures used by the TRM.
       - "hw/ip/aes/doc/aes_block_diagram.svg"
@@ -81,6 +81,8 @@ vendor_package:
       - "hw/ip/dma/data/dma.hjson"
       - "hw/ip/spi_host/rtl"
       - "hw/ip/spi_host/data/spi_host.hjson"
+      - "hw/top_earlgrey/ip_autogen/pwm/rtl"
+      - "hw/top_earlgrey/ip_autogen/pwm/data/pwm.hjson"
       - "hw/ip/aes/rtl"
       - "hw/ip/aes/data/aes.hjson"
       - "hw/ip/hmac/rtl"
@@ -333,7 +335,7 @@ vendor_package:
   # AXI-over-UCIe (AoU) bridge IP: RTL, CSR SystemRDL, and the MAS.
   - name: aou
     target_dir: "vendor/tenstorrent/aou/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "d8515cc9da2be57e881959483ab140095b3dcfc6" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "080724cadbed25fccf24a61ed893d40d7d6ab97c" }
     include_from_upstream:
       - "RTL"
       - "csr"
@@ -345,7 +347,7 @@ vendor_package:
   # the patches move from upstream's hw/ip/aou/dv to this tree.
   - name: aou-dv
     target_dir: "vendor/tenstorrent/aou/dv/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "d8515cc9da2be57e881959483ab140095b3dcfc6" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "080724cadbed25fccf24a61ed893d40d7d6ab97c" }
     include_from_upstream:
       - "hw/ip/aou/dv"
     patch_dir: "vendor/tenstorrent/aou/dv/patches"
@@ -550,6 +552,9 @@ sources:
   - target: any(sep, smc)
     files:
       - hw/ip/output_remap/regs/gen/sv/output_remap_reg_pkg.sv
+  - target: smc
+    files:
+      - hw/ip/pwm/regs/gen/sv/pwm_ctrl_reg_pkg.sv
   - target: any(sep, key_manager, scrambler)
     files:
       - hw/ip/scrambler/rtl/scrambler_pkg.sv
@@ -684,8 +689,10 @@ sources:
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
       - hw/common/sync.sv
-  # Scrambled-RAM primitives: dtp has no scrambled memory, so excluded here.
-  - target: any(sep, smc, key_manager)
+  # The scrambled RAM and its ECC tiles. Only OTBN instantiates them, and the
+  # scrambler needs the PRINCE and substitution-permutation cells the sep graph
+  # carries.
+  - target: any(sep, key_manager)
     files:
       - hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv
       - hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv
@@ -806,9 +813,7 @@ sources:
       - hw/ip/entropy_source/rtl/entropy_generator.sv
       - hw/ip/entropy_source/rtl/entropy_generator_complex.sv
       - hw/ip/entropy_source/rtl/entropy_health_test.sv
-      - hw/ip/entropy_source/rtl/entropy_noise_source.sv
-      - hw/ip/entropy_source/rtl/entropy_ring_stage_wrappers.sv
-      - hw/ip/entropy_source/rtl/entropy_ring_oscillator.sv
+      - hw/ip/entropy_source/rtl/entropy_noise_sampler.sv
       - hw/ip/entropy_source/rtl/entropy_ripple_divider.sv
       - hw/ip/entropy_source/rtl/entropy_rosc_tune_fsm.sv
       - hw/ip/entropy_source/rtl/entropy_sampler_clocks.sv
@@ -816,6 +821,15 @@ sources:
       - hw/ip/entropy_source/rtl/entropy_source.sv
       - hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv
       - hw/ip/entropy_source/rtl/gf_muladd.sv
+  # The ring oscillators, or with -t entropy_rosc_stub a loop-free stand-in of the same module
+  - target: all(any(sep, entropy_source), not(entropy_rosc_stub))
+    files:
+      - hw/ip/entropy_source/rtl/entropy_ring_stage_wrappers.sv
+      - hw/ip/entropy_source/rtl/entropy_ring_oscillator.sv
+      - hw/ip/entropy_source/rtl/entropy_rosc_array.sv
+  - target: all(any(sep, entropy_source), entropy_rosc_stub)
+    files:
+      - hw/ip/entropy_source/rtl/stub/entropy_rosc_array.sv
   - target: smc
     files:
       - hw/ip/gpio/regs/gen/sv/gpio_intf_reg.sv
@@ -891,6 +905,10 @@ sources:
     files:
       - hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv
       - hw/ip/output_remap/rtl/output_remap.sv
+  - target: smc
+    files:
+      - hw/ip/pwm/regs/gen/sv/pwm_ctrl_reg.sv
+      - hw/ip/pwm/rtl/pwm_wrap.sv
   - target: any(sep, key_manager, scrambler)
     files:
       - hw/ip/scrambler/rtl/scrambler.sv
@@ -1687,6 +1705,7 @@ sources:
       - hw/top/sep_wrapper.sv
   - target: any(smc_wrapper, smu_wrapper)
     files:
+      - hw/top/smc_supplementary_fuse_example_pkg.sv
       - hw/top/smc_ip_integration.sv
   - target: smc_wrapper
     files:

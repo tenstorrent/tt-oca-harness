@@ -146,6 +146,12 @@ goes, as <<smu-axi-crossbar-routing-table>> shows.
 The crossbar generates each `DECERR` response itself; the request reaches no
 subordinate.
 
+The crossbar routes a burst by its start address and does not check its
+encoding. An illegal AXI4 burst on `ext_in` -- a WRAP burst with `AxLEN` 0, the
+reserved `AxBURST` encoding, or an INCR burst that crosses a 4 KiB boundary --
+is forwarded unchanged, and its effect is set by the target. The driver of
+`smu_axi_in` must issue only legal bursts.
+
 [[smu-clocks-and-resets]]
 == Clocks and Resets
 
@@ -163,6 +169,15 @@ Active-low resets use the `_ni`, `_no` or `trst_n` suffixes; the SMC CPU JTAG
 reset is active-high, so `dtp_smc_stap_tap_ctrl.trst_n` passes through an
 inverter. <<smu-reset-distribution>> shows reset distribution within the SMU,
 not the reset logic inside each subsystem.
+
+The order in which these resets release the SEP and the SMC cores, and the boot that
+follows from power-on until SMC BL1 runs, is specified in the Programmer's Guide's
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#smu-boot-spec[SMU Boot Specification].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#smu-boot-spec[SMU Boot Specification].
+endif::backend-pdf[]
 
 [[smu-clock-distribution]]
 .SMU clock distribution

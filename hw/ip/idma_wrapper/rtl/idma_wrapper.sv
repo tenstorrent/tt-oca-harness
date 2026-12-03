@@ -120,6 +120,11 @@ module idma_wrapper #(
                                                             // a 2D midend, or a backend has a
                                                             // request pending, a transfer active or
                                                             // an AXI response outstanding.
+  output logic dma_frontend_busy_o,                         // Frontend half of dma_busy_o: a command
+                                                            // is queued or in a 2D midend.
+  output logic dma_backend_busy_o,                          // Backend half of dma_busy_o: a backend
+                                                            // has a request pending, a transfer
+                                                            // active or an AXI response outstanding.
   output logic dma_intp_o,                                  // Completion interrupt: a registered
                                                             // one-cycle pulse in the cycle after
                                                             // dma_busy_o falls, with no enable or
@@ -234,14 +239,16 @@ module idma_wrapper #(
     .rst_ni(rst_ni),
     .busy_i(dma_busy),      // when dma busy, enable the clock
     .enable_i(1'b1),
-    .kick_i(~cg_enable_i),  // when cg is not enable, always kick to always keep the clock on
+    .kick_i(~cg_enable_i | dma_busy),  // ungate at once on work; always on when cg is not enabled
     .test_clk_en_i(test_en_i),
     .hysteresis_i(cg_hysteresis_i),
     .clk_active_o(clk_active),
     .gated_clk_o(local_clock)
   );
 
-  assign dma_busy_o = dma_frontend_busy | dma_backend_busy;
+  assign dma_busy_o          = dma_frontend_busy | dma_backend_busy;
+  assign dma_frontend_busy_o = dma_frontend_busy;
+  assign dma_backend_busy_o  = dma_backend_busy;
 
   // Falling-edge pulse of dma_busy_o (transfer-complete interrupt)
   logic dma_prev_busy;

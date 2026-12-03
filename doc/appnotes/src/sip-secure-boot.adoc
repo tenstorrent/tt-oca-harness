@@ -95,7 +95,15 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.h
 endif::backend-pdf[]
 appendices of the Programmer's Guide cover the details this note summarizes. The SEP BL1 and SMC BL1 steps in this note are an
 example integration, built on the interfaces the ROMs and the hardware provide;
-a BL1 implementation can divide the work differently.
+a BL1 implementation can divide the work differently. The boot of one chiplet's
+SMU, with and without secure boot enforced, is specified in the Programmer's
+Guide's
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#smu-boot-spec[SMU Boot Specification].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#smu-boot-spec[SMU Boot Specification].
+endif::backend-pdf[]
 
 [[sip-secure-boot-bundle]]
 === Bundles and signatures
@@ -456,11 +464,19 @@ and Aperture_ section (part of the _SMC Integration_ chapter).
 
 The SEP-SMC interface assigns each scratch register a fixed role and a single
 writer; both ROMs are built against the same assignment. The SMC ROM clears
-indices 8, 9, 11, 13 and 14 on reset, before it publishes anything:
+indices 3, 8, 9, 11, 13 and 14 on reset, before it publishes anything:
 
 [cols="1,2,1,4",options="header"]
 |===
 |Index |Name |Writer |Meaning
+
+|3
+|Park request
+|SEP
+|`0x5052_4B31` asks the SMC ROM to park hart 0: between OCCP commands it writes
+back its data cache, sets `HART0_PARKED` and stops. A SEP boot stage writes it
+before resetting hart 0, since a core reset does not drain the hart. The SEP ROM
+does not use it.
 
 |7
 |Probe
@@ -484,7 +500,10 @@ bit 0 `SRAM_INIT`: the status rings and the SEP-safe range in scratch 13 and 14
 are initialized; +
 bit 1 `MANIFEST_READY`: scratch 8 holds a staged manifest's offset; +
 bit 2 `BUFFER_READY`: scratch 11 holds the SEP ring's offset; +
-bit 3 `SRAM_PROTECTED`: SMC SRAM is protected.
+bit 3 `SRAM_PROTECTED`: SMC SRAM is protected; +
+bit 4 `HART0_PARKED`: hart 0 has written back its data cache and stopped in the
+ROM, after `AuthenticateImage`, a boot halt, a trap or a park request. It is not a
+success indication, and the image hart 0 runs next clears it.
 
 |10
 |Memory-health failure
@@ -522,7 +541,7 @@ slots for warnings and errors. Each entry records a severity, the emitting stage
 next unread entry of either ring with `GetStatus` (<<sip-secure-boot-smc-smc>>).
 
 The SEP also reads the latched boot straps and the memory-health status from SMC
-registers, and the SMC chip ID for reporting only; the identity a manifest is
+registers, and the SMC chiplet type for reporting only; the identity a manifest is
 checked against comes from the SEP's own eFuses. The `primary_chiplet` and
 `boot_recovery` straps select the SPI flash or the SMC SRAM as the SEP's boot
 source.
@@ -555,7 +574,7 @@ box "SMC" #FBE6CC
 end box
 
 note over SEP0, SMC1 : SEP and SMC ROMs start together and run concurrently
-SMC0 -> SCR : clear scratch 8, 9, 11, 13, 14
+SMC0 -> SCR : clear scratch 3, 8, 9, 11, 13, 14
 SMC0 -> SCR : scratch 11 = ring offset,\nset BUFFER_READY
 SMC0 -> SCR : scratch 13, 14 = SEP-safe range,\nset SRAM_INIT
 activate SMC0
@@ -761,8 +780,8 @@ this example that agent is SMC BL1 on chiplet 0, which can run only once chiplet
 management controller.
 
 Each target's bus address comes from its own eFuse identifier slots. When a slot
-is unprogrammed, the address falls back to a value formed from the strap chip
-ID and the `CHIP_CONFIG.CHIP_ID` register. An I2C address outside `0x08`-`0x77`
+is unprogrammed, the address falls back to a value formed from the `ADDR_SEL`
+straps and the `CHIP_CONFIG.CHIPLET_TYPE` register. An I2C address outside `0x08`-`0x77`
 is replaced with `0x55`. On I3C the value is the static address, and the
 controller can assign a dynamic address instead. Chiplets on one bus are
 separately addressable only when their fuses or straps give them distinct

@@ -52,6 +52,7 @@ seed = 1
 timeout_sec = 1800
 tags = ["ci"]
 run_modes = ["smoke"]
+args = ["+smc_efuse_hex=smc_efuse_jtag_lc_negative_test.hex"]
 
 [[tests]]
 name = "smc_efuse_jtag_lc_access_matrix_test"
@@ -61,6 +62,7 @@ reseed = 3
 timeout_sec = 1800
 tags = ["ci"]
 run_modes = ["smoke"]
+args = ["+smc_efuse_hex=smc_efuse_jtag_lc_access_matrix_test.hex"]
 
 [[tests]]
 name = "smc_efuse_jtag_otp_data_walk_test"
@@ -106,7 +108,7 @@ run_modes = ["smoke"]
 # through tb_ext_interrupts_hi_i.
 
 [[tests]]
-# The default asset programs only LOCKS word 0, so every other content row of
+# The default asset programs only HARNESS_LOCKS word 0, so every other content row of
 # this sweep compares zeros; the smc_efuse_image_*_test leaves below sense images
 # that fill every word.
 name = "smc_efuse_map_read_test"
@@ -212,6 +214,17 @@ run_modes = ["smoke"]
 args = ["+smc_efuse_hex=smc_efuse_map_lock_field_enforce_test.hex"]
 
 [[tests]]
+# The supplementary fuse region of the reference wrapper: 128 words sensed after the harness map,
+# served through the window in the supplementary fuse slot and locked per SUPPLEMENTARY_LOCKS pair.
+name = "smc_efuse_supplementary_region_test"
+module = "smc_efuse_supplementary_region_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "efuse"]
+run_modes = ["smoke"]
+args = ["+smc_efuse_hex=smc_efuse_supplementary_region_test.hex"]
+
+[[tests]]
 name = "smc_efuse_map_sep_write_test"
 module = "smc_efuse_map_sep_write_test"
 seed = 1
@@ -267,9 +280,20 @@ args = ["+smc_hold_ext_boot"]
 name = "smc_efuse_map_sense_image_test"
 module = "smc_efuse_map_sense_image_test"
 seed = 1
+reseed = 3
 timeout_sec = 1800
 tags = ["ci", "efuse"]
 run_modes = ["smoke"]
+args = ["+smc_efuse_hex=smc_efuse_map_sense_image_test.hex"]
+
+[[tests]]
+name = "smc_efuse_map_sense_image_default_test"
+module = "smc_efuse_map_sense_image_default_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "efuse"]
+run_modes = ["smoke"]
+args = ["+smc_efuse_image=default", "+smc_efuse_hex=smc_efuse_map_sense_image_default_test.hex"]
 
 [[tests]]
 name = "smc_efuse_map_sense_image_zero_test"
@@ -324,3 +348,26 @@ timeout_sec = 1800
 tags = ["ci", "efuse"]
 run_modes = ["smoke"]
 args = ["+smc_efuse_hex=smc_efuse_map_reset_persistence_test.hex"]
+
+[[tests]]
+name = "smc_efuse_security_disable_bypass_test"
+module = "smc_efuse_security_disable_bypass_test"
+seed = 1
+reseed = 3
+timeout_sec = 1800
+tags = ["ci", "efuse"]
+run_modes = ["smoke"]
+args = [
+    "+smc_sep_security_disable",
+    "+smc_efuse_hex=smc_efuse_security_disable_bypass.hex",
+]
+
+# Command-path ownership: a read under program_enable reaches no bank command;
+# a write lock set while a program is in flight leaves that program alone.
+[[tests]]
+name = "smc_efuse_command_path_test"
+module = "smc_efuse_command_path_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "efuse"]
+run_modes = ["smoke"]

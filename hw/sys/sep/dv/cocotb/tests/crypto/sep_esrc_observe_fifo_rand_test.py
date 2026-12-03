@@ -14,8 +14,11 @@ Entropy Source):
   * A ``FLUSH`` write discards the buffered words (entropy_source.adoc:827).
   * A word offered while full is discarded and sets ``NOISE_OBS_OVERFLOW`` or
     ``BIW_OBS_OVERFLOW``, which clear by write-one (entropy_source.adoc:134, :136).
+    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:189),
+    whose overflow is a write discarded while full (entropy_source.rdl:129): a full
+    observe FIFO keeps its words and discards the incoming word.
   * ``FIPS_LOCK.LOCK`` prevents changes of both ``RAW_ENABLE`` fields
-    (entropy_source.adoc:752, :792, :828; architecture.adoc:239-241).
+    (entropy_source.rdl:926, :987, :1034; architecture.adoc:243-245).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. Every set-up selects the
@@ -27,9 +30,14 @@ inject is released at each set-up and at the end of the leaf.
 
 Randomization (``SepSeededRng`` from the run seed, drawn before the first
 stimulus): the order of the 16 ``LANE_SEL`` values (every write changes the
-effective lane), z per lane change (both values, z = 1 at least once), the flush
+effective lane), z per lane change (both values; drawn for every change and set
+to 1 at the changes to 12 to 15), the flush
 lane, its z and the words f before the flush, the words k at the lock moment,
-z of each lock pass, and the lane and bits of the sample-clock sequence leg.
+z of each lock pass, the lane and bits of the sample-clock sequence leg, the
+lane-0 ``LANE_SEL`` value 12 to 15 of the same-lane write, and the bits of the
+overflow sequence. In the overflow sequence bit k is the complement of bit k - 1 at
+each sample edge k that lands on a ``clk_i`` rising edge; the set of these edges
+comes from the window timing and the ``clk_i`` period, not from the seed.
 
 Sample-clock sequence leg (``hw/ip/entropy_source/doc/architecture.adoc:75``: a
 flop on the sampling clock, then a two-stage synchronizer into ``clk_i``). The
@@ -57,14 +65,18 @@ Checkers:
                     with the sample clock stopped across a FLUSH, LEVEL reads 0 right
                     after the FLUSH (entropy_source.adoc:827: it discards the buffered
                     words). A lane change lowers LEVEL.
-  CHK-OBS-OVERFLOW  plateau D, overflow bit 1, LEVEL D after two fill times, W1C clears.
+  CHK-OBS-OVERFLOW  plateau D = 64, overflow bit 1, LEVEL D after two fill times, W1C
+                    clears. D: the observe FIFOs use the same FIFO as the 64-entry
+                    output FIFO (architecture.adoc:189, :146).
                     Control: the overflow bit reads 0 before the leg and 1 after
                     the drain, before the write-one.
   CHK-OBS-LOCK      locked at 1: L + 2 words delivered, last two noise words equal the
                     lane value; a FLUSH with old words of z and words of 1 - z buffered
                     and the sample clock stopped gives LEVEL 0, and every word popped
                     after it equals the word of 1 - z (no kept word); locked at 0:
-                    LEVEL stays 0.
+                    after a write of RAW_ENABLE 1 that the lock refuses, LEVEL
+                    stays 0. That write must get a B response of any code; the
+                    code is logged as ``INFO-LOCK0-RESP`` and is not graded.
   CHK-OBS-OFF       both RAW_ENABLE fields 0, the module running after the boot phase:
                     both LEVELs read 0 after a hold of 256 strobes and at least 4 x
                     the measured first-word time of each FIFO (entropy_source.adoc:792,
@@ -83,10 +95,63 @@ Checkers:
                     (architecture.adoc:75).
                     Control: every sample edge lies at least 150 ps from each ``clk_i``
                     rising and falling edge, measured.
-Logged only: ``OBS-BLOCKED CHK-OBS-MAIN`` (no stated rule that observe capture leaves
-the main chain rate unchanged); the main-chain leg logs its counts. ``OBS-OBS-FAST``
+  CHK-OBS-NOISE-TO-DECOR same leg, with the noise force released on the lane: on
+                    every ``clk_i`` rising edge the leg watches, the decorrelator input
+                    ``esrc_decor_noise_o[lane]`` (``u_decorrelator.noise_i``) equals
+                    the synchronized bit ``esrc_noise_bit_o[lane]``
+                    (``u_generator.noise_bit``): the synchronized sample enters the
+                    decorrelator (architecture.adoc:75, :108, :110-112). The two taps
+                    are the two ends of one connection, so the check fails only on a
+                    connectivity fault or a force that does not release. The count
+                    of compared clocks must be above 0.
+  CHK-OBS-MAIN      with ``SHA256_WHITENING_ENABLE`` = 0, the ``esrc_compress_vld_o``
+                    word count over 256 decorrelator strobes with both observe paths
+                    on equals the count over 256 strobes with both off
+                    (entropy_source.rdl ``NOISE_OBS_CTRL``: "Copy-only: the main
+                    datapath is unaffected"; ``BIW_OBS_CTRL``: "without disturbing
+                    the main datapath").
+                    Controls: two windows with capture off give the same non-zero
+                    count, and both observe LEVELs are above 0 after the on window.
+  CHK-OBS-OVF-KEEP  after the sample-clock sequence leg, the same lane takes
+                    FIFO_DEPTH_MAX + 2 words of a seeded sequence with the noise
+                    observe FIFO empty and nothing popped: the edges driven equal the
+                    sequence length, LEVEL is 64, NOISE_OBS_OVERFLOW is 1, 64 words
+                    pop, and popped words 1 to 63 equal written words 1 to 63 (the
+                    two last words are the discarded ones). Words are compared at
+                    sample offset 0 (32 LSB-first samples per word,
+                    entropy_source.rdl:1076), so a sample lost or repeated before or
+                    inside the kept words fails the compare. The sample period
+                    walks the sample edges across the clk_i period, and at each edge
+                    k that lands on a clk_i rising edge in the same time step, bit k
+                    is the complement of bit k - 1: a lost or repeated sample at that
+                    edge changes a compared bit on every seed. Controls: for this
+                    sequence the kept words differ from popped words 1 to 63 of a
+                    FIFO that discards its two oldest words; CTRL-OBS-OVF-CLK-EDGE:
+                    the measured sample edges at 0 ps from a clk_i rising edge are
+                    the predicted set, at least one, each inside kept words 1 to 63
+                    and with bit k unequal to bit k - 1.
+  CHK-OBS-POP-LEVEL with RAW_ENABLE read back 0 on both observe FIFOs after the overflow
+                    leg (capture stops, architecture.adoc:182, :186): each
+                    NOISE_OBS_RDATA / BIW_OBS_RDATA pop lowers that FIFO's LEVEL by
+                    exactly 1 (entropy_source.rdl NOISE_OBS_RDATA, BIW_OBS_RDATA:
+                    "Returns and removes"), for every pop of the drain. In the same
+                    drain each pop moves RPTR to RPTR + 1 mod 64, WPTR keeps its
+                    value, and (WPTR - RPTR) mod 64 equals LEVEL mod 64 at every
+                    status read (NOISE_OBS_STATUS, BIW_OBS_STATUS WPTR and RPTR; the
+                    observe FIFOs use the same 64-entry FIFO as the output FIFO,
+                    architecture.adoc:189, :146).
+  CHK-OBS-BIW-DRAIN same drain: the BIW observe FIFO reads LEVEL 64 before the first
+                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:189,
+                    :146: the same 64-entry FIFO as the output FIFO).
+Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
+observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
+after one RDATA read (no text states the result of a read of an empty observe FIFO).
+``INFO-FAST``
 logs the lost and repeated samples of a 64-bit sequence at a sample period of
-``2 x clk_i + 2 ps`` (no stated maximum sample rate).
+``2 x clk_i + 2 ps`` (no stated maximum sample rate). ``OBS-LANESEL-SAME`` logs
+LEVEL before and after a ``LANE_SEL`` write that keeps lane 0 (the ``LANE_SEL`` text
+flushes on a lane change, the ``FLUSH`` text on a ``LANE_SEL`` change; they disagree
+here).
 """
 
 from __future__ import annotations
@@ -98,6 +163,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, Event, First, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
+from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
     NUM_LANES,
@@ -108,10 +174,12 @@ from env.sep_esrc_pattern_noise import (
     balanced_lanes,
     describe,
 )
+from env.sep_fabric_common import resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_bringup_seq import (
     ESRC_ALERT_THRESHOLD,
@@ -153,7 +221,8 @@ LOCK_EXTRA_POPS = 2
 LOCK_FLUSH_WORDS = 4
 LOCK0_WAIT_FACTOR = 4
 UNGATED_WAIT_FACTOR = 4
-MAIN_WORDS = 256
+# Decorrelator strobes per main-chain window.
+MAIN_STROBES = 256
 # Strobes of the capture-off leg: eight observe words of 32 samples.
 OFF_STROBES = 8 * 32
 # The capture-off hold also spans this many first-word times of each FIFO, measured
@@ -164,6 +233,14 @@ DRAW_TRIES = 16
 # leaf. The RDL LEVEL field is 7 bits (6:0).
 FIFO_DEPTH_MAX = 64
 ALL_ONES = 0xFFFF_FFFF
+# Observe FIFO depth: the observe FIFOs use the same FIFO as the output FIFO
+# (hw/ip/entropy_source/doc/architecture.adoc:189), which holds 64 entries (:146).
+OBS_FIFO_DEPTH = 64
+# Words of the overflow sequence: two more than the drain bound.
+OVF_SEQ_WORDS = FIFO_DEPTH_MAX + 2
+# Sample offset of a packed observe word against its 32-sample boundary: a word holds
+# 32 LSB-first samples (hw/ip/entropy_source/regs/entropy_source.rdl:1076).
+PACK_OFFSETS = (0,)
 
 # Sample-clock sequence leg (test parameters).
 SCLK = "entropy_rosc_sample_clk_i"
@@ -242,6 +319,9 @@ class Plan:
     seq_lane: int
     seq: tuple[int, ...]
     fast: tuple[int, ...]
+    same_sel: int
+    ovf_seq: tuple[int, ...]
+    ovf_clk_edges: tuple[int, ...]
 
     def describe(self) -> str:
         return (
@@ -249,7 +329,8 @@ class Plan:
             f"flush_z={self.flush_z} f={self.f} k={self.k} z_lock={list(self.z_lock)} "
             f"{describe(self.balanced)} seq_lane={self.seq_lane} "
             f"seq={[f'0x{w:08x}' for w in _words(self.seq)]} "
-            f"fast={[f'0x{w:08x}' for w in _words(self.fast)]}"
+            f"fast={[f'0x{w:08x}' for w in _words(self.fast)]} same_sel={self.same_sel} "
+            f"ovf_clk_edges={list(self.ovf_clk_edges)}"
         )
 
 
@@ -261,16 +342,38 @@ def _words(bits) -> list[int]:
     ]
 
 
-def _draw_seq(rng: SepSeededRng, words: int) -> tuple[int, ...]:
+def _draw_seq(rng: SepSeededRng, words: int, flip: tuple[int, ...] = ()) -> tuple[int, ...]:
     """Seeded bits; bit SEQ_PAIR[1] of each word is the complement of bit SEQ_PAIR[0],
-    and the last bit is the complement of the bit before it."""
+    each bit k in ``flip`` (k >= 1) is the complement of bit k - 1, and the last bit is
+    the complement of the bit before it. Every bit takes one draw."""
     bits: list[int] = []
-    for _ in range(words):
-        word = [rng.getrandbits(1) for _ in range(32)]
-        word[SEQ_PAIR[1]] = 1 - word[SEQ_PAIR[0]]
-        bits += word
+    for w in range(words):
+        for j in range(32):
+            b = rng.getrandbits(1)
+            if j == SEQ_PAIR[1]:
+                b = 1 - bits[32 * w + SEQ_PAIR[0]]
+            elif 32 * w + j in flip:
+                b = 1 - bits[-1]
+            bits.append(b)
     bits[-1] = 1 - bits[-2]
     return tuple(bits)
+
+
+def _clk_edge_samples(n: int, clk_ps: int) -> tuple[int, ...]:
+    """Sample edges k >= 1 of an ``n``-edge sequence window at the period
+    ``SEQ_PERIOD_CLK`` x clk_i + ``SAMPLE_DRIFT_PS`` that land on a clk_i rising edge:
+    edge k lies ``SAMPLE_GUARD_PS`` + k x ``SAMPLE_DRIFT_PS`` after one, mod the
+    clk_i period."""
+    return tuple(k for k in range(1, n) if (SAMPLE_GUARD_PS + SAMPLE_DRIFT_PS * k) % clk_ps == 0)
+
+
+def _offset_words(bits, first: int, count: int, offset: int) -> list[int]:
+    """Words ``first`` to ``first + count - 1`` of ``bits``, 32 samples LSB first, each
+    starting ``offset`` samples before its word boundary (``first`` >= ``offset``)."""
+    return [
+        sum(b << j for j, b in enumerate(bits[32 * w - offset : 32 * w - offset + 32]))
+        for w in range(first, first + count)
+    ]
 
 
 def _indel_align(got: list[int], want: tuple[int, ...]) -> tuple[int, int]:
@@ -313,13 +416,15 @@ def _lane_order(rng: SepSeededRng) -> list[int]:
     return order
 
 
-def draw_plan(seed: int) -> Plan:
+def draw_plan(seed: int, clk_ps: int) -> Plan:
     """Every draw of the leaf, in a fixed order, with no simulator access."""
     rng = SepSeededRng(seed)
     order = _lane_order(rng)
     z_lane: list[int] = []
     for _ in range(DRAW_TRIES):
         z_lane = [rng.getrandbits(1) for _ in range(LANE_SEL_VALUES)]
+        # At 12 to 15 lane 0 carries 1, so a select that reads 0 there fails.
+        z_lane = [1 if v >= NUM_LANES else z for v, z in zip(order, z_lane)]
         if 0 in z_lane and 1 in z_lane:
             break
     else:
@@ -333,6 +438,9 @@ def draw_plan(seed: int) -> Plan:
     seq_lane = rng.randrange(NUM_LANES)
     seq = _draw_seq(rng, SEQ_WORDS)
     fast = tuple(rng.getrandbits(1) for _ in range(FAST_BITS))
+    same_sel = rng.choice(LANE_SEL_SAME_AS_0[1:])
+    ovf_clk_edges = _clk_edge_samples(32 * OVF_SEQ_WORDS, clk_ps)
+    ovf_seq = _draw_seq(rng, OVF_SEQ_WORDS, ovf_clk_edges)
     return Plan(
         seed,
         tuple(order),
@@ -346,11 +454,31 @@ def draw_plan(seed: int) -> Plan:
         seq_lane,
         seq,
         fast,
+        same_sel,
+        ovf_seq,
+        ovf_clk_edges,
     )
 
 
 class _EsrcRegs(SepAxiRegDriver):
     _DRIVER_TAG = "ESRC"
+
+    async def wr_locked(self, addr: int, data: int) -> int:
+        """A write that FIPS_LOCK refuses; returns its B code, -1 if none came.
+
+        No text states that code, so the scoreboard does not grade it.
+        """
+        seq = SepAxiAccessSeq(
+            "esrc_wr_locked",
+            op=SepAxiOp.WRITE,
+            addr=addr,
+            wdata=data,
+            length=4,
+            size=self._AXI_SIZE,
+            allow_unverified_write_resp=True,
+        )
+        await self.test.start_seq(seq)
+        return -1 if seq.timed_out else seq.resp_code
 
 
 @pyuvm.test()
@@ -369,13 +497,18 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         "CHK-OBS-OFF",
         "CHK-OBS-SEQ",
         "CHK-SYNC-DEPTH",
+        "CHK-OBS-NOISE-TO-DECOR",
+        "CHK-OBS-MAIN",
+        "CHK-OBS-OVF-KEEP",
+        "CHK-OBS-POP-LEVEL",
+        "CHK-OBS-BIW-DRAIN",
     )
 
     async def run_scenario(self) -> None:
         await self.bring_up_no_cpu(park=PARK)
         seed = self.random_seed()
-        plan = draw_plan(seed)
-        self.logger.info("PLAN seed=%d %s", seed, plan.describe())
+        plan = draw_plan(seed, self._clk_ps())
+        self.logger.info("INFO-PLAN seed=%d %s", seed, plan.describe())
         self.plan = plan
         self.chk = SepChkLog(self, TEST, seed)
         self.esrc = _EsrcRegs(self)
@@ -384,7 +517,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         # clean ungated trial, noise from the failing ungated trial.
         self.t_biw_word: int | None = None
         self.t_noise_word: int | None = None
-        self.logger.info("BASELINE sw_reset_n=0x%02x", self.swrst.value)
+        self.logger.info("INFO-BASELINE sw_reset_n=0x%02x", self.swrst.value)
         self._release_stuck()
         self.noise = SepEsrcPatternNoise(logger=self.logger)
         self.noise.start(plan.balanced)
@@ -402,6 +535,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             await self._lock0(fifo, plan.z_lock[2 * i + 1], t_cap)
         await self._seq_leg()
         close_graded_window(self.logger)
+        await self._empty_read_info()
         self._release_stuck()
         await self.noise.stop()
         self.chk.finish()
@@ -461,6 +595,77 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             if pops > FIFO_DEPTH_MAX:
                 raise AssertionError(f"{fifo} observe FIFO not empty after {pops} pops")
 
+    async def _graded_drain(self, fifo: str) -> dict:
+        """Pop until LEVEL reads 0, reading STATUS after every pop (at most FIFO_DEPTH_MAX + 1).
+
+        Grades per pop LEVEL - 1, RPTR + 1 mod depth and WPTR kept, and at every
+        STATUS read (WPTR - RPTR) mod depth == LEVEL mod depth.
+        """
+        start, wptr0, rptr0 = await self._status_fields(fifo)
+        level, wptr, rptr = start, wptr0, rptr0
+        pops = bad = 0
+        rptr_bad = wptr_bad = 0
+        ptr_level_bad = int((wptr0 - rptr0) % OBS_FIFO_DEPTH != start % OBS_FIFO_DEPTH)
+        steps: list[str] = []
+        ptr_steps: list[str] = []
+        while level and pops <= FIFO_DEPTH_MAX:
+            await self._pop(fifo)
+            pops += 1
+            after, w_after, r_after = await self._status_fields(fifo)
+            if after != level - 1:
+                bad += 1
+                steps.append(f"{level}->{after}")
+            r_bad = r_after != (rptr + 1) % OBS_FIFO_DEPTH
+            w_bad = w_after != wptr0
+            pl_bad = (w_after - r_after) % OBS_FIFO_DEPTH != after % OBS_FIFO_DEPTH
+            rptr_bad += r_bad
+            wptr_bad += w_bad
+            ptr_level_bad += pl_bad
+            if r_bad or w_bad or pl_bad:
+                ptr_steps.append(f"{pops}:l{after}/w{w_after}/r{rptr}->{r_after}")
+            level, wptr, rptr = after, w_after, r_after
+        return {
+            "level_start": start,
+            "pops": pops,
+            "level_end": level,
+            "bad": bad,
+            "steps": steps,
+            "wptr_start": wptr0,
+            "rptr_start": rptr0,
+            "wptr_end": wptr,
+            "rptr_end": rptr,
+            "rptr_bad": rptr_bad,
+            "wptr_bad": wptr_bad,
+            "ptr_level_bad": ptr_level_bad,
+            "ptr_steps": ptr_steps,
+        }
+
+    async def _status_fields(self, fifo: str) -> tuple[int, int, int]:
+        addr, reg, _, _ = FIFOS[fifo]
+        v = await self._rd(addr)
+        return _get(v, reg, "LEVEL"), _get(v, reg, "WPTR"), _get(v, reg, "RPTR")
+
+    async def _empty_read_info(self) -> None:
+        """INFO-OBS-EMPTY-READ: one RDATA read of each observe FIFO at LEVEL 0, capture off."""
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, 0))
+        await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
+        for fifo in ("noise", "biw"):
+            await self._pop_to_empty(fifo)
+            l0, w0, r0 = await self._status_fields(fifo)
+            data = await self._pop(fifo)
+            l1, w1, r1 = await self._status_fields(fifo)
+            self.chk.info(
+                "OBS-EMPTY-READ",
+                fifo=fifo,
+                rdata=f"0x{data:08x}",
+                level_before=l0,
+                wptr_before=w0,
+                rptr_before=r0,
+                level_after=l1,
+                wptr_after=w1,
+                rptr_after=r1,
+            )
+
     async def _stop_samples(self) -> None:
         """Stop the sample clock and let the last sample reach the observe FIFO."""
         self.restart_clock(SCLK, self.cfg.entropy_clk_period_ns, SCLK_STOP_PS)
@@ -481,7 +686,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         dut.esrc_noise_stuck_val_i.value = sum(b << j for j, b in enumerate(bits))
         dut.esrc_noise_stuck_en_i.value = ALL_LANES
         self.noise.set_lanes([Stuck(b) for b in bits])
-        self.logger.info("LANE-DRIVE lane=%d z=%d others=%d", lane, z, 1 - z)
+        self.logger.info("INFO-LANE-DRIVE lane=%d z=%d others=%d", lane, z, 1 - z)
 
     # --- set-up -----------------------------------------------------------------
     async def _trng_reset(self) -> int:
@@ -489,7 +694,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             balanced=self.plan.balanced, before_release=self._release_stuck
         )
 
-    async def _setup(self, *, clean: bool = True, extra_writes=()) -> None:
+    async def _setup(self, *, clean: bool = True, extra_writes=(), ctrl_fields=None) -> None:
         close_graded_window(self.logger)
         mark = await self._trng_reset()
         # entropy_source.adoc RING_OSC_CTRL: a clear bit selects the external sample
@@ -502,7 +707,12 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         if not clean:
             return
         await SepEsrcCleanStart(
-            self, self.noise, self.plan.balanced, window=WINDOW, extra_writes=extra_writes
+            self,
+            self.noise,
+            self.plan.balanced,
+            window=WINDOW,
+            ctrl_fields=ctrl_fields,
+            extra_writes=extra_writes,
         ).run(release_mark=mark)
         self.p = await self.setup.measure_period(self.chk)
         await self.setup.wait_boot_done(self.esrc, WINDOW)
@@ -591,6 +801,25 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             cur = v
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, cur))
         close_graded_window(self.logger)
+        await self._lane_same_info()
+
+    async def _lane_same_info(self) -> None:
+        """LEVEL around a LANE_SEL write that keeps lane 0 selected."""
+        sel = self.plan.same_sel
+        await self._pop_to_empty("noise")
+        self._drive(0, 0)
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
+        b4 = self._bound("obs_4", WORDS_BEFORE_CHANGE * OBS_WORD_CAP * 20)
+        ok4, _, _ = await self._poll_level("noise", lambda x: x >= WORDS_BEFORE_CHANGE, b4)
+        before = await self._level("noise")
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, sel))
+        after = await self._level("noise")
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, sel))
+        await self._pop_to_empty("noise")
+        fields = {"sel": sel, "level_before": before, "level_after": after}
+        if not ok4:
+            fields["reason"] = f"timeout:level_before bound={b4}"
+        self.chk.obs("LANESEL-SAME", **fields)
 
     def _grade_lane(self, v, cur, z, ok4, ok8, before, after, words, b4, b8) -> None:
         expect = _word(z)
@@ -717,11 +946,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         later = {fifo: await self._level(fifo) for fifo in FIFOS}
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
+        raw = {
+            "noise": _get(await self._rd(ESRC_NOISE_OBS_CTRL), "NOISE_OBS_CTRL", "RAW_ENABLE"),
+            "biw": _get(await self._rd(ESRC_BIW_OBS_CTRL), "BIW_OBS_CTRL", "RAW_ENABLE"),
+        }
         w1c: dict[str, int] = {}
         held: dict[str, int] = {}
+        drain: dict[str, dict] = {}
         for fifo in ("noise", "biw"):
             bit = FIFOS[fifo][3]
-            await self._pop_to_empty(fifo)
+            drain[fifo] = await self._graded_drain(fifo)
             # The overflow bit is RW1C (entropy_source.adoc:134, :136): it still reads 1
             # after the drain, so the clear below is caused by the write-one.
             held[fifo] = int(bool(await self._rd(ESRC_INTR_STATUS) & bit))
@@ -736,6 +970,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             fields = {
                 "fifo": fifo,
                 "depth": depth[fifo],
+                "expect_depth": OBS_FIFO_DEPTH,
                 "overflow": int(seen[fifo]),
                 "level_after_two_fills": later[fifo],
                 "w1c": w1c[fifo],
@@ -746,24 +981,97 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
                 fields["reason"] = "timeout:overflow"
             self.chk.ok(
                 "OBS-OVERFLOW",
-                seen[fifo] and depth[fifo] > 0 and later[fifo] == depth[fifo] and w1c[fifo] == 0,
+                seen[fifo]
+                and depth[fifo] == OBS_FIFO_DEPTH
+                and later[fifo] == depth[fifo]
+                and w1c[fifo] == 0,
                 **fields,
             )
+        for fifo in ("noise", "biw"):
+            d = drain[fifo]
+            self.chk.ok(
+                "OBS-POP-LEVEL",
+                raw[fifo] == 0
+                and d["pops"] > 0
+                and d["bad"] == 0
+                and d["level_end"] == 0
+                and d["rptr_bad"] == 0
+                and d["wptr_bad"] == 0
+                and d["ptr_level_bad"] == 0,
+                fifo=fifo,
+                raw_enable=raw[fifo],
+                level_start=d["level_start"],
+                pops=d["pops"],
+                level_end=d["level_end"],
+                not_minus_one=d["bad"],
+                steps=",".join(d["steps"][:8]) or "none",
+                rptr_step=int(d["rptr_bad"] == 0),
+                wptr_kept=int(d["wptr_bad"] == 0),
+                ptr_level_ok=int(d["ptr_level_bad"] == 0),
+                rptr_not_plus_one=d["rptr_bad"],
+                wptr_moved=d["wptr_bad"],
+                ptr_level_mismatch=d["ptr_level_bad"],
+                wptr_start=d["wptr_start"],
+                wptr_end=d["wptr_end"],
+                rptr_start=d["rptr_start"],
+                rptr_end=d["rptr_end"],
+                ptr_steps=",".join(d["ptr_steps"][:8]) or "none",
+            )
+        d = drain["biw"]
+        self.chk.ok(
+            "OBS-BIW-DRAIN",
+            d["level_start"] == OBS_FIFO_DEPTH
+            and d["pops"] == OBS_FIFO_DEPTH
+            and d["level_end"] == 0,
+            level_start=d["level_start"],
+            pops=d["pops"],
+            level_end=d["level_end"],
+            expect=OBS_FIFO_DEPTH,
+        )
 
-    # --- main-chain leg (logged only) ----------------------------------------------------
+    # --- main-chain leg ------------------------------------------------------------
     async def _main_chain_leg(self) -> None:
-        await self._setup()
+        """CHK-OBS-MAIN: observe capture leaves the main-chain word count unchanged.
+
+        ``SHA256_WHITENING_ENABLE`` = 0 passes each BIW word straight to the FIFO
+        stream (entropy_source.rdl ``CTRL``). Each window starts after a strobe and
+        ends on the MAIN_STROBES-th strobe after it, so every window spans the same
+        number of whole strobe periods; two windows with capture off give the same
+        count (the control) before the window with capture on is graded.
+        """
+        await self._setup(ctrl_fields={"SHA256_WHITENING_ENABLE": 0})
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
-        cap = MAIN_WORDS * 64 * self._period()
-        w_clk = await self._clocks_for_words(MAIN_WORDS, cap)
-        off = await self._words_in(w_clk) if w_clk else 0
+        bound = 2 * (MAIN_STROBES + 1) * self._period()
+        off_a = await self._words_over_strobes(MAIN_STROBES, bound)
+        off_b = await self._words_over_strobes(MAIN_STROBES, bound)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
-        on = await self._words_in(w_clk) if w_clk else 0
+        on = await self._words_over_strobes(MAIN_STROBES, bound)
+        levels = {fifo: await self._level(fifo) for fifo in FIFOS}
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
-        self.chk.blocked("OBS-MAIN", "observe_capture_vs_main_chain_unstated")
-        self.chk.obs("OBS-MAIN", words_obs_on=on, words_obs_off=off, window_clk=w_clk or "none")
+        self.chk.ctrl(
+            "OBS-MAIN",
+            off_a is not None and off_a == off_b and off_a > 0,
+            words_off_a=off_a,
+            words_off_b=off_b,
+            strobes=MAIN_STROBES,
+            bound=bound,
+        )
+        self.chk.ctrl(
+            "OBS-MAIN",
+            levels["noise"] > 0 and levels["biw"] > 0,
+            noise_obs_level=levels["noise"],
+            biw_obs_level=levels["biw"],
+        )
+        fields = {
+            "strobes": MAIN_STROBES,
+            "words_obs_on": on,
+            "words_obs_off": off_b,
+        }
+        if on is None or off_b is None:
+            fields["reason"] = f"timeout:strobes bound={bound}"
+        self.chk.ok("OBS-MAIN", on is not None and on == off_b, **fields)
 
     # --- capture-off leg ---------------------------------------------------------------
     async def _off_leg(self) -> None:
@@ -817,28 +1125,28 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             **fields,
         )
 
-    async def _clocks_for_words(self, words: int, cap: int) -> int | None:
+    async def _words_over_strobes(self, strobes: int, bound: int) -> int | None:
+        """``esrc_compress_vld_o`` words from the clock after a strobe of
+        ``esrc_decor_valid_o`` to the ``strobes``-th strobe after it, inclusive;
+        None when a strobe is missing after ``bound`` clocks."""
         dut = cocotb.top
-        seen = 0
-        for clk in range(1, cap + 1):
+        seen = None
+        words = 0
+        for _ in range(bound):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            seen += self.rd(dut.esrc_compress_vld_o)
-            if seen >= words:
+            strobe = self.rd(dut.esrc_decor_valid_o)
+            if seen is None:
+                if strobe:
+                    seen = 0
+                continue
+            words += self.rd(dut.esrc_compress_vld_o)
+            seen += strobe
+            if seen == strobes:
                 await NextTimeStep()
-                return clk
+                return words
         await NextTimeStep()
         return None
-
-    async def _words_in(self, clocks: int) -> int:
-        dut = cocotb.top
-        seen = 0
-        for _ in range(clocks):
-            await RisingEdge(dut.clk_i)
-            await ReadOnly()
-            seen += self.rd(dut.esrc_compress_vld_o)
-        await NextTimeStep()
-        return seen
 
     # --- lock leg (steps 19-23) ------------------------------------------------------------
     async def _write_raw(self, fifo: str, raw: int) -> None:
@@ -963,7 +1271,11 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         raw0 = await self._read_raw(fifo)
         open_graded_window(TEST, self.logger)
         lock = await self._lock()
-        await self._write_raw(fifo, 1)
+        if fifo == "noise":
+            resp = await self.esrc.wr_locked(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
+        else:
+            resp = await self.esrc.wr_locked(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
+        self.chk.info("LOCK0-RESP", fifo=fifo, b=resp_name(resp))
         raw_rb = await self._read_raw(fifo)
         wait = LOCK0_WAIT_FACTOR * t_cap if t_cap else 0
         if wait:
@@ -974,12 +1286,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         close_graded_window(self.logger)
         self.chk.ctrl(
             "OBS-LOCK",
-            t_cap is not None and raw0 == 0 and lock == 1 and raw_rb == 0,
+            t_cap is not None and raw0 == 0 and lock == 1 and resp >= 0 and raw_rb == 0,
             fifo=fifo,
             locked_at=0,
             ctrl_locked1_capture_clk=t_cap if t_cap is not None else "none",
             raw_before=raw0,
             lock=lock,
+            b_seen=int(resp >= 0),
             post_lock_write_readback=raw_rb,
         )
         self.chk.ok(
@@ -1001,7 +1314,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
 
     async def _seq_leg(self) -> None:
         """CHK-OBS-SEQ and CHK-SYNC-DEPTH at a sample period of 8 x clk_i + 2 ps, then
-        OBS-OBS-FAST at 2 x clk_i + 2 ps."""
+        INFO-FAST at 2 x clk_i + 2 ps, then CHK-OBS-OVF-KEEP at 8 x clk_i + 2 ps."""
         plan = self.plan
         lane = plan.seq_lane
         t = self._clk_ps()
@@ -1030,12 +1343,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         self._grade_seq(lane, plan.seq, slow)
         fast = await self._seq_window(lane, plan.fast, FAST_PERIOD_CLK, depth=False)
         close_graded_window(self.logger)
+        await self._ovf_keep_leg(lane)
         self.restart_clock(SCLK, self.cfg.entropy_clk_period_ns)
         self._release_stuck()
         got = [(w >> j) & 1 for w in fast["words"] for j in range(32)]
         lost, rep = _indel_align(got, plan.fast)
-        self.chk.obs(
-            "OBS-FAST",
+        self.chk.info(
+            "FAST",
             lane=lane,
             period_ps=fast["period_ps"],
             edges=fast["edges"],
@@ -1049,9 +1363,75 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             **fast["pre"],
         )
 
-    async def _seq_window(self, lane: int, bits, period_clk: int, *, depth: bool) -> dict:
+    async def _ovf_keep_leg(self, lane: int) -> None:
+        """CHK-OBS-OVF-KEEP: a full noise observe FIFO keeps its oldest words."""
+        bits = self.plan.ovf_seq
+        await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
+        res = await self._seq_window(lane, bits, SEQ_PERIOD_CLK, depth=False, clk_log=True)
+        ovf = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
+        await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
+        n = OBS_FIFO_DEPTH - 1
+        dropped = OVF_SEQ_WORDS - OBS_FIFO_DEPTH
+        keep = {o: _offset_words(bits, 1, n, o) for o in PACK_OFFSETS}
+        drop = {o: _offset_words(bits, 1 + dropped, n, o) for o in PACK_OFFSETS}
+        self.chk.ctrl(
+            "OBS-OVF-KEEP",
+            all(keep[a] != drop[b] for a in PACK_OFFSETS for b in PACK_OFFSETS),
+            lane=lane,
+            seq_words=OVF_SEQ_WORDS,
+        )
+        clk = set(res["clk_times"])
+        hit = tuple(k for k, ts in enumerate(res["times"]) if ts in clk)
+        kept = range(32, 32 * OBS_FIFO_DEPTH)
+        self.chk.ctrl(
+            "OBS-OVF-CLK-EDGE",
+            len(hit) > 0
+            and hit == self.plan.ovf_clk_edges
+            and all(k in kept and bits[k] != bits[k - 1] for k in hit),
+            lane=lane,
+            clk_edge_samples=list(hit),
+            expect_clk_edge_samples=list(self.plan.ovf_clk_edges),
+            bits_at=[f"{bits[k - 1]}{bits[k]}" for k in hit],
+            clk_edges=len(res["clk_times"]),
+        )
+        words = res["words"]
+        offset = next((o for o in PACK_OFFSETS if words[1:] == keep[o]), None)
+        ref = keep[0 if offset is None else offset]
+        oldest_dropped = next((o for o in PACK_OFFSETS if words[1:] == drop[o]), None)
+        timeout = res["edges"] != len(bits)
+        bad = [w for w in range(1, min(OBS_FIFO_DEPTH, len(words))) if words[w] != ref[w - 1]]
+        fields = {
+            "lane": lane,
+            "seq_words": OVF_SEQ_WORDS,
+            "edges": res["edges"],
+            "expect_edges": len(bits),
+            "overflow": ovf,
+            "level": res["level"],
+            "expect_level": OBS_FIFO_DEPTH,
+            "popped": len(words),
+            "pack_offset": "none" if offset is None else offset,
+            "matches_oldest_dropped": int(oldest_dropped is not None),
+            "bad_words": bad[:8],
+        }
+        if timeout:
+            fields["reason"] = f"timeout:sample_edges driven={res['edges']}"
+        self.chk.ok(
+            "OBS-OVF-KEEP",
+            not timeout
+            and ovf == 1
+            and res["level"] == OBS_FIFO_DEPTH
+            and len(words) == OBS_FIFO_DEPTH
+            and offset is not None,
+            **fields,
+        )
+
+    async def _seq_window(
+        self, lane: int, bits, period_clk: int, *, depth: bool, clk_log: bool = False
+    ) -> dict:
         """Drive ``bits`` on ``lane``, one bit per sample edge, from a stopped sample clock;
-        returns the edges driven, the edge times, the depth samples and the popped words."""
+        returns the edges driven, the edge times, the depth samples and the popped words.
+        ``clk_log`` (with ``depth`` False) records the clk_i rising edge times of the
+        window."""
         dut = cocotb.top
         t = self._clk_ps()
         period = period_clk * t + SAMPLE_DRIFT_PS
@@ -1091,6 +1471,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         times: list[int] = []
         clk_times: list[int] = []
         samples: list[tuple[int, int, int]] = []
+        decor: dict = {"clocks": 0, "first": None}
         done = Event()
         watched = Event()
 
@@ -1110,12 +1491,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             open_k: int | None = None
             first = 0
             k = 0
-            for _ in range(bound):
+            for cycle in range(bound):
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
                 clk_times.append(get_sim_time("ps"))
                 lvl = self.rd(dut.entropy_rosc_sample_clk_i)
                 bit = (self.rd(dut.esrc_noise_bit_o, mask=1 << lane) >> lane) & 1
+                dec = (self.rd(dut.esrc_decor_noise_o, mask=1 << lane) >> lane) & 1
+                decor["clocks"] += 1
+                if dec != bit and decor["first"] is None:
+                    decor["first"] = (cycle, clk_times[-1], bit, dec)
                 if open_k is not None:
                     samples.append((open_k, first, bit))
                     open_k = None
@@ -1128,6 +1513,11 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             await NextTimeStep()
             watched.set()
 
+        async def clocks() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                clk_times.append(get_sim_time("ps"))
+
         await RisingEdge(dut.clk_i)
         t_ref = get_sim_time("ps")
         high = self.rd(dut.entropy_rosc_sample_clk_i)
@@ -1136,12 +1526,15 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         phase = lead - period if high else lead
         bound = (n + 2) * (period_clk + 1) + period_clk + 2 * SAMPLE_LEAD_CLK
         watcher = cocotb.start_soon(watch(bound)) if depth else None
+        clocker = cocotb.start_soon(clocks()) if clk_log and not depth else None
         self.restart_clock(SCLK, period_ns, phase)
         driver = cocotb.start_soon(drive())
         await First(done.wait(), ClockCycles(dut.clk_i, bound))
         if not done.is_set():
             driver.cancel()
             self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+        if clocker is not None:
+            clocker.cancel()
         if watcher is not None:
             await First(watched.wait(), ClockCycles(dut.clk_i, bound))
         await ClockCycles(dut.clk_i, DRAIN_CLK)
@@ -1149,7 +1542,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         level = await self._level("noise")
         words = [await self._pop("noise") for _ in range(min(level, FIFO_DEPTH_MAX))]
         self.logger.info(
-            "SEQ-WINDOW window=%s lane=%d period_ps=%d t_ref=%d phase_ps=%d edges=%d level=%d",
+            "INFO-SEQ-WINDOW window=%s lane=%d period_ps=%d t_ref=%d phase_ps=%d edges=%d level=%d",
             window,
             lane,
             period,
@@ -1164,6 +1557,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "times": times,
             "clk_times": clk_times,
             "samples": samples,
+            "decor": decor,
             "level": level,
             "words": words,
             "pre": pre,
@@ -1253,5 +1647,15 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             and transitions > 0
             and not early
             and not late,
+            **fields,
+        )
+        decor = res["decor"]
+        fields = {"lane": lane, "graded_clocks": decor["clocks"]}
+        if decor["first"] is not None:
+            cycle, ts, bit, dec = decor["first"]
+            fields.update(cycle=cycle, time_ps=ts, noise_bit=bit, decor_noise=dec)
+        self.chk.ok(
+            "OBS-NOISE-TO-DECOR",
+            decor["clocks"] > 0 and decor["first"] is None,
             **fields,
         )

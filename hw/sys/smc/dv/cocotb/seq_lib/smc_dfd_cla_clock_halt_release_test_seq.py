@@ -15,6 +15,10 @@ enable gates the set alone, reset only by the CLA gated reset, which is the
 SMC primary reset. The W2C, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt`
 do not reach it, so the request stays asserted until the primary reset.
 
+The action that raises the request is found by walking `Action0` upward from
+0, and the first code that raises it has to be 1, the clock-halt code of
+`dfd.adoc` Action Codes (`CHK-CLA-ACTION-CODE`).
+
 The bench ties `tdr_dbg_ctrl_clock_stop_en_i` low, so the request is observed
 on the wrapper's `halt_clock_global_or_o` with `DEBUG_CTRL.xtrig_clk_halt_mask`
 bit 0 set; the mask is cleared again at the end, so no later leaf on the same
@@ -66,13 +70,15 @@ class smc_dfd_cla_clock_halt_release_test_seq(SmcDfdClaActionSeq):
         await self._write_ctrl(1, 1, 0, "arm")
         armed = await self._sample("armed")
         assert armed == (0, 0), f"status={armed[0]} stopped={armed[1]} before the fire, want 0 0"
-        activating, quiet = await self._fire(ACTION_CLOCK_HALT, "stop")
+        action, activating, quiet = await self._discover(
+            "tb_cla_halt_clock_global", "stop", ACTION_CLOCK_HALT
+        )
         fired = await self._sample("fired")
         assert fired == (1, 1), (
-            f"clock-halt action with LogicalOp {activating}: status={fired[0]} "
+            f"clock-halt action {action} with LogicalOp {activating}: status={fired[0]} "
             f"stopped={fired[1]} after the fire, want both 1"
         )
-        await self._quiet(ACTION_CLOCK_HALT, quiet, "quiet")
+        await self._quiet(action, quiet, "quiet")
         await self._sample("action_dropped")
         await self._w2c("once")
         status, _ = await self._sample("after_w2c")

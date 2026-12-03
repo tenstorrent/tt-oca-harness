@@ -104,6 +104,20 @@ memory macros; they are passed unchanged to each macro and do not resize
 caches or the scratchpad. Macro-specific repair and power controls depend on
 the selected memory implementation.
 
+The scratchpad occupies `0xC006_0000` to `0xC015_FFFF` as eight contiguous
+128 KiB groups of four banks. Within a group, consecutive 64-byte stripes
+rotate across the group's four banks. For a byte offset from the scratchpad
+base, the bank and the 64-bit entry within that bank are:
+
+----
+bank  = 4 * offset[19:17] + offset[7:6]
+entry = {offset[16:8], offset[5:3]}
+----
+
+Each bank holds 4096 entries (32 KiB), and the bank number is the index of the
+bank's memory interface port at the SMC boundary. Software or a loader that
+places data in particular banks uses this map.
+
 The cluster uses TileLink internally for the scratchpad and boot ROM, for
 the PLIC, CLINT and BEUs on the control bus, and for watchdog timers on the
 peripheral bus. At its boundary, the MMIO manager bridge converts TileLink
@@ -116,6 +130,80 @@ endif::backend-html5[]
 ifdef::backend-pdf[]
 <<fabric,Fabric>>.
 endif::backend-pdf[]
+
+[[smc-physical-memory-attributes]]
+=== Physical Memory Attributes
+
+The cores apply the physical memory attributes (PMA) in
+<<smc-physical-memory-attributes-table>> to every physical address. Chipyard
+generates them from the cluster's memory map, and they are fixed in hardware:
+no CSR, strap or fuse changes them. Rocket has no page-based memory types, and
+PMP only restricts the permissions the PMA grants.
+
+[[smc-physical-memory-attributes-table]]
+[cols="27%,33%,10%,10%,10%,10%",options="header"]
+.SMC core physical memory attributes
+|=======================================================================
+|Address range |Region |Access |Cacheable |Side effects |AMOs
+|`0x0000_0000` – `0xBFFF_FFFF` |System address space |RWX |No |Yes |No
+|`0xC000_0000` – `0xC000_0FFF` |Watchdog timers |RW |No |Yes |Yes
+|`0xC000_1000` – `0xC000_1FFF` |Debug Module hart interface |RWX |No |Yes |Yes
+|`0xC000_2000` – `0xC003_FFFF` |System and peripheral control, fabric control,
+mailbox, data processing, CPU and I/O control |RWX |No |Yes |No
+|`0xC004_0000` – `0xC005_FFFF` |Boot ROM |RX |Yes |No |No
+|`0xC006_0000` – `0xC015_FFFF` |Scratchpad |RWX |Yes |No |Yes
+|`0xC016_0000` – `0xC3FF_FFFF` |CLA, adopter external window, M-mode and
+Xvisor remap regions, and the rest of the local alias |RWX |No |Yes |No
+|`0xC400_0000` – `0xC801_3FFF` |PLIC, CLINT and bus error units |RW |No |Yes
+|Yes
+|`0xC801_4000` – `0xC801_4FFF` |Cluster error device |RWX |No |No |Yes
+|`0xC801_5000` – `0xFF_FFFF_FFFF_FFFF` |System address space |RWX |No |Yes
+|No
+|=======================================================================
+
+Addresses at or above 2^56^ are outside the physical address space, and every
+access to them faults. An AMO outside the ranges that permit AMOs, or an LR or
+SC outside a cacheable range, takes an access fault.
+
+Only the boot ROM and the scratchpad, reached through the local alias, are
+cacheable. The same memories reached through `GLOBAL_BASE` are uncached, as is
+every other window, including adopter targets behind the SMC output fabric.
+Loads and stores to an uncached range bypass the L1 D-cache.
+
+The L1 I-cache has no uncached fetch path. A fetch from any executable range
+that misses refills a 64-byte line into the I-cache tag and data arrays, and
+later fetches from that line hit in the I-cache until the line is replaced or
+invalidated. Cacheability governs only speculative refills: a speculative
+fetch that misses in an uncached range issues no refill and is fetched again
+once it is no longer speculative. Bit 3 of the machine-mode custom CSR `0x7C1`
+also suppresses speculative refills from cacheable ranges. It resets to 1, and
+M-mode software can clear it.
+
+A refill that returns an error response is reported to the core's bus error
+unit as an instruction-cache bus error, whether or not the core goes on to
+execute the fetched instructions. The line is installed marked as erroneous.
+An instruction fetched from it raises an instruction access fault only when it
+executes, and every later fetch that hits the line does the same until the
+line is replaced or invalidated.
+
+The I-cache takes no coherence probes, so it does not observe stores from any
+hart or writes by other initiators. After code in any executable range
+changes, each hart that executes it runs `fence.i` first. `fence.i`
+invalidates only the I-cache of the hart that executes it.
+
+No software or integration setting extends the cacheable set. An adopter that needs another range
+cached by the cores, such as an external memory or an executable window behind
+the SMC output fabric, needs an RTL change: the cluster regenerated from
+`OCAH4COREClusterConfig.scala` with that range marked cacheable. The AxCACHE
+that an
+ifdef::backend-html5[]
+xref:smc:fabric.adoc#smc-fabric-alias-remapping[alias remap region]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<smc-fabric-alias-remapping,alias remap region>>
+endif::backend-pdf[]
+applies affects only the fabric and the system beyond it; it does not make a
+range cacheable in the cores' L1 caches.
 
 [[smc-per-core-reset]]
 == Reset and Boot
@@ -171,8 +259,8 @@ Reports completion of the external boot sequence. Its qualified value gates
 fuse-reset release together with fuse sensing; the repair and MBIST status
 bits themselves are not this handshake.
 `skip_mem_repair_o`::
-Asserted by the synchronized isolation pin or the FLR-set
-`ISOLATE_REQ_SMC_REG` latch. Software writes can clear this latch but cannot
+Asserted by the synchronized isolation pin or the
+`ISOLATE_REQ_SMC_REG` latch that the isolation sequence trigger sets. Software writes can clear this latch but cannot
 set it. A request through the separate `ISOLATE_REQ_REG` register does not
 assert this output. External logic determines how it bypasses repair/MBIST.
 `BYPASS_SRAM_REPAIR` (`STRAPS_LO[13]`)::
@@ -189,6 +277,14 @@ for completion. When repair reports done, the ROM checks success; the
 reported failure. These firmware checks do not establish that repair has
 completed successfully. The external sequencer must enforce the platform's
 repair and MBIST requirements before reporting boot-sequence completion.
+
+`ext_boot_seq_done_i` releases the cores from reset, so it is asserted only
+once every SMC memory macro, the L1 cache macros as well as the scratchpad, is
+safe to use; any task that prepares them, such as memory repair or MBIST,
+finishes first. The boot ROM at `0xC004_0000` is cacheable and
+Rocket has no instruction-cache enable or bypass, so the first instruction
+fetch after `int_rst_core_n` releases already goes through the L1
+instruction-cache arrays, before any firmware can check them.
 
 == System Interfaces
 
@@ -407,6 +503,70 @@ reset value holds the debug module in reset. Separate control does not make
 debug memory accesses independent of cluster reset or boundary isolation.
 Per-core boot addresses are controlled by the `RESET_VECTOR` registers
 described above.
+
+The system bus access engine of the Debug Module is reset with the uncore,
+while its DMI registers are not. A system bus access requested while the
+uncore reset is applied is not started and is not replayed after the release.
+No DMI register reports it: `sbcs` reads `sbbusy` 0 and `sberror` 0, as after a
+completed access, `sbaddress0` does not advance under `sbautoincrement`, and a
+write leaves its target unchanged. Before relying on a system bus access, a
+debugger checks that `RESET_CTRL.uncore_reset_n_n0_scan` reads 1 and
+`RESET_TIMEOUT.reset_applied` reads 0.
+
+[[smc-debug-transport-module]]
+=== Debug Transport Module
+
+The cluster's JTAG debug transport module follows the instruction assignments
+of version 0.13 of the RISC-V External Debug Support specification.
+<<smc-debug-transport-module-table>> lists its instruction register and the
+fixed `dtmcs` fields. An instruction not listed selects the 1-bit bypass
+register.
+
+[[smc-debug-transport-module-table]]
+[cols="30%,15%,55%",options="header"]
+.SMC debug transport module
+|===
+|Item |Value |Meaning
+|Instruction register length |5 bits |Resets to `IDCODE`
+|`IDCODE` instruction |0x01 |Selects the 32-bit identification register
+|`dtmcs` instruction |0x10 |Selects the 32-bit DTM control and status register
+|`dmi` instruction |0x11 |Selects the DMI access register, `abits` + 34 bits long
+|`dtmcs.version` |1 |Debug Specification 0.13
+|`dtmcs.abits` |7 |DMI address width in bits
+|`dtmcs.idle` |5 |Run-Test/Idle cycles to spend between DMI accesses
+|===
+
+A `dmi` scan captures an `op` of 0 when the previous access succeeded, 1 when
+it failed, and 3 when it is still in progress. The failure code is 1, not the
+2 of the specification. A failed or in-progress access makes the next `dmi`
+updates no-ops until `dtmcs.dmireset` is written or the TAP passes through
+Test-Logic-Reset; `dtmcs.dmistat` reports the sticky condition as 3 after a
+failure and 1 after a scan that found an access in progress. The DMI access
+captured after a failure reports `op` 0, so read `dmistat` to detect a dropped
+access.
+
+The DMI is split across two reset domains. `dmcontrol`, `hartinfo`,
+`hawindowsel` and `hawindow` live on TCK and are reset only by the JTAG reset.
+Every other DMI register is in the part of the Debug Module that
+`CPU_CTRL.RESET_CTRL` resets, and is reached only while `dmcontrol.dmactive` is
+1 and that part has acknowledged it out of reset. The `dmactive` that
+`dmcontrol` reads back is the written bit qualified by the same
+acknowledgement. While `RESET_CTRL` holds the Debug Module in reset, therefore:
+
+* `dmcontrol` and `hawindow` read and write with `op` 0. A write of `dmactive`
+  1 is kept, but `dmactive` reads 0 until the acknowledgement arrives.
+* `hartinfo` and `hawindowsel` read 0 with `op` 0.
+* An access to any other DMI register, `dmstatus` included, is refused: the
+  `dmi` scan that follows captures `op` 1 with data 0, `dtmcs.dmistat` reads
+  3, and later accesses are dropped until `dtmcs.dmireset` is written or the
+  TAP passes through Test-Logic-Reset.
+
+After `RESET_CTRL` releases the Debug Module with `dmactive` at 1, the
+acknowledgement passes a three-stage synchronizer on the SMC clock and another
+on TCK. Until it arrives the DMI answers as it does while the Debug Module is
+held: `dmcontrol` returns `op` 0 with `dmactive` 0, `hartinfo`, `hawindowsel`
+and `hawindow` answer with `op` 0, and only the other DMI registers are
+refused.
 
 [[smc-debug-module-configuration]]
 === Debug Module Configuration

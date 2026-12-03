@@ -37,7 +37,7 @@ addrmap smc_base_config {
         field {
             sw = rw;
             hw = r;
-            desc = "Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. Inbound accesses to a unit whose window extends past this size answer DECERR. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.";
+            desc = "Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.";
         } size [31:0] = 0x100_0000;
     };
 
@@ -102,31 +102,31 @@ addrmap smc_base_config {
         field {
             sw=rw;
             hw=r;
-            desc="Clock gate enable for I3C. While set, the I3C peripheral clock is stopped and every access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E.";
+            desc="Clock gate enable for I3C. While set, every new access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I3C peripheral clock stops once every access already handed to the peripheral has completed.";
         } i3c_cg_en [9:9] = 0x0;
 
         field {
             sw=rw;
             hw=r;
-            desc="Clock gate enable for AVSBus. While set, the AVSBus controller clocks are stopped and every access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E.";
+            desc="Clock gate enable for AVSBus. While set, every new access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E, and the AVSBus controller clocks stop once every access already handed to the peripheral has completed.";
         } avs_cg_en [10:10] = 0x0;
 
         field {
             sw=rw;
             hw=r;
-            desc="Clock gate enable for I2C. While set, the I2C peripheral clock is stopped and every access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E.";
+            desc="Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.";
         } i2c_cg_en [11:11] = 0x0;
 
         field {
             sw=rw;
             hw=r;
-            desc="Clock gate enable for UART. While set, the UART peripheral clock is stopped and every access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E.";
+            desc="Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.";
         } uart_cg_en [12:12] = 0x0;
 
         field {
             sw=rw;
             hw=r;
-            desc="Clock gate enable for telemetry. While set, the telemetry receiver clocks are stopped and every access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E.";
+            desc="Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.";
         } telemetry_cg_en [13:13] = 0x0;
 
         field {
@@ -157,10 +157,10 @@ addrmap smc_base_config {
     };
 
     reg HANG_DET_TIMEOUT_THRESHOLD {
-        desc = "Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires.";
+        desc = "Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires. The timeout rises on the next cycle and holds until the stall ends.";
         field {
             sw = rw; hw = r;
-            desc = "Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). 0 disables timeout detection: a stalled bus never asserts irq_o, though irq_test still asserts it. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.";
+            desc = "Threshold in clock cycles. Default 0x1000. 20 bits => up to ~1M cycles (~1ms at 1GHz). A timeout fires only if the threshold loaded when the stall count last restarted is non-zero, so 0 disables timeout detection: a stalled bus never times out, though irq_test still asserts irq_o. A threshold write takes effect when the stall count next restarts (on a completion, an idle bus, or enable cleared). So it does not change a stall already being timed.";
         } value[19:0] = 0x1000;
     };
 

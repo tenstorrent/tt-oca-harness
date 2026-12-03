@@ -84,13 +84,18 @@ extra_ignore_patterns = [
 # The wrapper bench's crypto EDN request-hold window (tb_wrapper_top.sv)
 # prints `crypto EDN request-hold window still open at end` from a `final`
 # block when the run ends inside the window, so a window that never closes
-# fails the run.
+# fails the run. Its sep_in override expectation window prints
+# `sep_in override expectation window still open at end` the same way, and
+# `sep_in override expectation window: primary reset fell` when the SMC
+# primary reset falls while the window is open.
 extra_hard_fail_patterns = [
   'assert_bad_ext_(wr|rd)_ack: started at .* failed at [1-9]',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.u_spi_host\..*: at time \d{10,}',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*(: at time|failed at) \d{10,}',
   'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*(: at time|failed at) \d{10,}',
   'crypto EDN request-hold window still open at end',
+  'sep_in override expectation window still open at end',
+  'sep_in override expectation window: primary reset fell',
 ]
 
 [native.stages.clean]
@@ -132,41 +137,41 @@ incdirs = [
   "hw/sys/smu/dv/tb",
   # ocah_fcov_macros.svh, included by the cov/sv functional-coverage modules.
   "hw/common/assert",
+  # The generated register headers smc_reg.svh and sep_reg.svh, which the
+  # cov/sv packages smu_fcov_smc_csr_pkg and smu_fcov_sep_csr_pkg include for
+  # the reset values and field positions the collectors read; addresses keep
+  # coming from the generated address-map packages through the Bender filelist.
+  "hw/sys/smc/regs/gen/svh",
+  "hw/sys/sep/regs/gen/svh",
   # ocah_path_plusargs.svh, the file-path plusarg guard tb_wrapper_top runs at time 0.
   "hw/common/dv/vip/ocah_lib/uvm",
 ]
 stubs = [
   # Stand-in for the ocah_prim prim_sync3 cell, emitted ahead of the Bender
-  # filelist so -Wno-MODDUP first-definition-wins picks it on Verilator. On
-  # VCS only, the runner drops any stub whose basename the Bender graph
-  # supplies, so the product prim_sync3 elaborates there; Xcelium
-  # receives both files like Verilator does. The leaves that read a
-  # signal behind one, and the record that keeps those claims honest, are
-  # in docs/SMU_VPLAN.adoc, Known Limitations (Bench stand-ins).
+  # filelist so Verilator, which keeps the first declaration, picks it; the
+  # runner waives MODDUP for the product prim_sync3 file alone. On VCS only,
+  # the runner drops any stub whose basename the Bender graph supplies, so
+  # the product prim_sync3 elaborates there; Xcelium receives both files like
+  # Verilator does. The leaves that read a signal behind one, and the record
+  # that keeps those claims honest, are in docs/SMU_VPLAN.adoc, Known
+  # Limitations (Bench stand-ins).
   "hw/sys/smc/dv/tb/verilator_stubs/prim_sync3.sv",
 ]
 sources = [
   # ocah_open_drain_bus.sv must precede tb/tb_wrapper_top.sv, which
   # instantiates it.
   "hw/common/dv/shims/analog/ocah_open_drain_bus.sv",
-  # axi_cut (+ its spill_register deps) registers the ext_out channels at the
-  # boundary, ahead of the responder in tb_wrapper_top.sv. Two things it
-  # buys: the crossbar's ext_out aw_valid does not settle until late in the
-  # cycle, and the cut makes every request channel edge-aligned and stable for
-  # a whole cycle; and it breaks the combinational path across the boundary so
-  # the responder's ready is not in the crossbar's timing cone.
-  #
   # Outbound (ext_out) boundary: the shared AXI VIP interface the slave agent
   # binds and the bridge that places the cut's struct port on it.
   "hw/common/dv/vip/ocah_axi_vip/interface/ocah_axi_if.sv",
   "hw/common/dv/vip/ocah_axi_vip/interface/ocah_axi_struct_bridge.sv",
   # Clean-room AXI4 protocol checker, instantiated on the SMU crossbar and
-  # boundary links in tb_wrapper_top.sv. Both Verilator targets define
-  # ASSERTS_OFF and pass no --assert, so the rules grade on VCS.
+  # boundary links in tb_wrapper_top.sv. Both Verilator targets turn the
+  # Verilator assertion switch on, so its two-state rules grade on Verilator
+  # and VCS; its four-state X rules grade on VCS.
   "hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_sva.sv",
-  "vendor/pulp-platform/common_cells/upstream/src/spill_register_flushable.sv",
-  "vendor/pulp-platform/common_cells/upstream/src/spill_register.sv",
-  "vendor/pulp-platform/axi/upstream/src/axi_cut.sv",
+  # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
+  "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
   # SMC CPU-memory DV hooks: the ROM and scratch image backdoors, the access
   # counters and the firmware mailbox. Binds into smc_ip_integration, which
   # holds the memory macros. hw/sys/smc/dv carries the same entry; without it
@@ -175,16 +180,6 @@ sources = [
   # hw/sys/smc/dv/smc_sim_cfg.toml lists the pair in the same order.
   "hw/sys/smc/dv/models/smc_scratch_map_pkg.sv",
   "hw/sys/smc/dv/models/smc_cpu_mem_dv.sv",
-  # SEP=1 key_manager pulls picorv32; Bender package files are not always
-  # on the smu_wrapper closure — mirror sep_sim_cfg.toml.
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_regs.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_pcpi_mul.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_pcpi_fast_mul.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_pcpi_div.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi.sv",
-  "vendor/tenstorrent/tt-picorv32/upstream/picorv32_wb.sv",
   # Functional-coverage modules (cov/sv/), instantiated in tb/tb_wrapper_top.sv
   # on this bench's signal names. Their cover properties are the `user`
   # points --coverage-user records, and their covergroups the `functional`
@@ -199,6 +194,13 @@ sources = [
   "hw/sys/smu/dv/cov/sv/smu_clkstop_fcov.sv",
   "hw/sys/smu/dv/cov/sv/smu_dbg_fcov.sv",
   "hw/sys/smu/dv/cov/sv/smu_alias_fcov.sv",
+  # The generated register headers as packages, ahead of the two collectors
+  # that import them.
+  "hw/sys/smu/dv/cov/sv/smu_fcov_smc_csr_pkg.sv",
+  "hw/sys/smu/dv/cov/sv/smu_fcov_sep_csr_pkg.sv",
+  "hw/sys/smu/dv/cov/sv/smu_remap_fcov.sv",
+  "hw/sys/smu/dv/cov/sv/smu_filter_fcov.sv",
+  "hw/sys/smu/dv/cov/sv/smu_lifecycle_fcov.sv",
 ]
 
 [build.verilator]
@@ -650,13 +652,16 @@ defines = [
 
 # COVERIGN is an error: Verilator drops a covergroup construct it does not
 # support with only that warning, and then builds other bins than the
-# commercial simulators.
+# commercial simulators. The Verilator assertion switch makes the two-state
+# OCAH checker rules of tb_wrapper_top.sv grade on Verilator; ASSERTS_OFF keeps
+# the vendor and DUT assertions off.
 [targets.default.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
   "-Werror-COVERIGN",
   "+define+VERILATOR",
   "+define+ASSERTS_OFF",
+  "--assert",
 ]
 
 [targets.compile_smu_chiplet]
@@ -665,12 +670,14 @@ build_dir = "hw/sys/smu/dv/build/cocotb_wrapper"
 defines = [
 ]
 
+# Same flags as the default target, for the same reasons.
 [targets.compile_smu_chiplet.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
   "-Werror-COVERIGN",
   "+define+VERILATOR",
   "+define+ASSERTS_OFF",
+  "--assert",
 ]
 
 # --- SV-UVM framework overlay (selected by `--framework uvm`; VCS via the shared native
@@ -716,7 +723,12 @@ incdirs = [
   # XTRIG CSR field masks of dtp_types.
   "hw/ip/cross_trigger/cross_trigger_port/regs/gen/svh",
   "hw/ip/cross_trigger/cross_trigger_matrix/regs/gen/svh",
+  # The generated SMC and SEP register headers the cov/sv packages include, as the
+  # cocotb [build].incdirs list carries them.
+  "hw/sys/smc/regs/gen/svh",
+  "hw/sys/sep/regs/gen/svh",
   "hw/sys/dtp/dv/uvm/env",
+  "hw/sys/dtp/dv/uvm/seq_lib",
   "hw/sys/smu/dv/uvm/env",
   "hw/sys/smu/dv/uvm/seq_lib",
   "hw/sys/smu/dv/uvm/tests",
@@ -726,14 +738,8 @@ incdirs = [
 sources = [
   # ocah_open_drain_bus.sv must precede tb/tb_wrapper_top.sv, which instantiates it.
   "hw/common/dv/shims/analog/ocah_open_drain_bus.sv",
-  # The cocotb [build].sources list also carries axi_cut with its spill registers and
-  # the picorv32 files: the Bender `smu_wrapper` layer already names each of them
-  # (smu_uvm_bender.f), and VCS rejects a module declared by two files it is handed
-  # (Error-[MPD]) where Verilator tolerates the repeat. Anything added here has to be
-  # checked against the bender filelist first:
-  #   comm -12 <(grep '\.sv$' smu_uvm_compile.f | sort -u) \
-  #            <(grep '\.sv$' smu_uvm_bender.f  | sort -u)
-  # must stay empty.
+  # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
+  "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
   # SMC CPU-memory DV hooks (the ROM and scratch image backdoors, the access counters and
   # the firmware mailbox), bound into smc_ip_integration.
   "hw/sys/smc/dv/models/smc_scratch_map_pkg.sv",
@@ -749,6 +755,13 @@ sources = [
   "hw/sys/smu/dv/cov/sv/smu_clkstop_fcov.sv",
   "hw/sys/smu/dv/cov/sv/smu_dbg_fcov.sv",
   "hw/sys/smu/dv/cov/sv/smu_alias_fcov.sv",
+  # The generated register headers as packages, ahead of the two collectors
+  # that import them.
+  "hw/sys/smu/dv/cov/sv/smu_fcov_smc_csr_pkg.sv",
+  "hw/sys/smu/dv/cov/sv/smu_fcov_sep_csr_pkg.sv",
+  "hw/sys/smu/dv/cov/sv/smu_remap_fcov.sv",
+  "hw/sys/smu/dv/cov/sv/smu_filter_fcov.sv",
+  "hw/sys/smu/dv/cov/sv/smu_lifecycle_fcov.sv",
   # The embedded DTP's bench layer: its bench configuration package (dtp_types reads the
   # bridge geometries and the IDCODE it publishes), its three TB interface partitions (the
   # reference models and the TAP checker read the DTP observables through them; dtp_env
@@ -760,6 +773,7 @@ sources = [
   "hw/sys/dtp/dv/tb/dtp_xtrig_if.sv",
   "hw/ip/cross_trigger/cross_trigger_port/regs/gen/sv/cross_trigger_port_addrmap_pkg.sv",
   "hw/sys/dtp/dv/uvm/env/dtp_env_pkg.sv",
+  "hw/sys/dtp/dv/uvm/seq_lib/dtp_seq_lib_pkg.sv",
   # The SMU bench.
   "hw/sys/smu/dv/tb/smu_tb_if.sv",
   "hw/sys/smu/dv/uvm/env/smu_env_pkg.sv",
@@ -786,6 +800,6 @@ build_dir = "hw/sys/smu/dv/build/uvm"
 # The SV-UVM view reports its coverage figures against a policy with the same
 # scope and exclusion files as the cocotb view's and no `[[thresholds]]` row:
 # a threshold rule scopes to a tool and a target, both views compile
-# compile_smu_chiplet, and the five SV-UVM leaves are not the set the cocotb
+# compile_smu_chiplet, and the eight SV-UVM leaves are not the set the cocotb
 # policy's `user` floor is written for.
 policy_file = "hw/sys/smu/dv/cov/config/vcs/smu_wrapper_uvm_coverage_policy.toml"

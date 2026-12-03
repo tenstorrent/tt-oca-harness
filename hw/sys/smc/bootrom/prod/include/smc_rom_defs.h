@@ -35,17 +35,17 @@
 #define SMC_STRAP_BOOT_I2C_BIT 18
 #define SMC_STRAP_PRIMARY_CHIPLET_BIT 25
 #define SMC_STRAP_SRAM_AUTO_ZERO_DISABLE_BIT 26
-#define SMC_STRAP_CHIP_ID_3 11
-#define SMC_STRAP_CHIP_ID_2 12
+#define SMC_STRAP_ADDR_SEL_3 11
+#define SMC_STRAP_ADDR_SEL_2 12
 #define SMC_STRAP_SPI_USE_FUSED_CONFIG_BIT 22
 
 /* Chiplet ID constants for clock configuration */
 #define SMC_AUX_CHIPLET_ID 3
 
-// CHIP_ID_1/0 relocated off pads 55/57 to Harness input pads 15 (UART1 rx) and 23 (UART3 rx), which
-// live in STRAPS_LO.
-#define SMC_STRAP_CHIP_ID_1 15
-#define SMC_STRAP_CHIP_ID_0 23
+// ADDR_SEL_1/0 relocated off pads 55/57 to Harness input pads 15 (UART1 rx) and 23 (UART3 rx),
+// which live in STRAPS_LO.
+#define SMC_STRAP_ADDR_SEL_1 15
+#define SMC_STRAP_ADDR_SEL_0 23
 
 #define SMC_STRAP_MEM_BIST_BYPASS_BIT 54    /* In HI register */
 #define SMC_STRAP_BOOT_RECOVERY_BIT 19      /* In LO register */
@@ -59,10 +59,10 @@
 #define SMC_STRAP_TEST_EN_MASK (1U << SMC_STRAP_TEST_EN_BIT)
 #define SMC_STRAP_SRAM_AUTO_ZERO_DISABLE_MASK (1U << SMC_STRAP_SRAM_AUTO_ZERO_DISABLE_BIT)
 #define SMC_STRAP_PRIMARY_CHIPLET_MASK (1U << SMC_STRAP_PRIMARY_CHIPLET_BIT)
-#define SMC_STRAP_CHIP_ID_3_MASK (1U << SMC_STRAP_CHIP_ID_3)
-#define SMC_STRAP_CHIP_ID_2_MASK (1U << SMC_STRAP_CHIP_ID_2)
-#define SMC_STRAP_CHIP_ID_1_MASK (1U << SMC_STRAP_CHIP_ID_1) /* STRAPS_LO bit 15 */
-#define SMC_STRAP_CHIP_ID_0_MASK (1U << SMC_STRAP_CHIP_ID_0) /* STRAPS_LO bit 23 */
+#define SMC_STRAP_ADDR_SEL_3_MASK (1U << SMC_STRAP_ADDR_SEL_3)
+#define SMC_STRAP_ADDR_SEL_2_MASK (1U << SMC_STRAP_ADDR_SEL_2)
+#define SMC_STRAP_ADDR_SEL_1_MASK (1U << SMC_STRAP_ADDR_SEL_1) /* STRAPS_LO bit 15 */
+#define SMC_STRAP_ADDR_SEL_0_MASK (1U << SMC_STRAP_ADDR_SEL_0) /* STRAPS_LO bit 23 */
 #define SMC_STRAP_BOOT_I2C_MASK (1U << SMC_STRAP_BOOT_I2C_BIT)
 #define SMC_STRAP_MEM_BIST_BYPASS_MASK (1U << (SMC_STRAP_MEM_BIST_BYPASS_BIT - 32))
 #define SMC_STRAP_BL0_PLLCLK_MASK (1U << SMC_STRAP_BL0_PLLCLK_BIT)
@@ -71,32 +71,10 @@
 #define SMC_STRAP_SPI_USE_FUSED_CONFIG_MASK (1U << SMC_STRAP_SPI_USE_FUSED_CONFIG_BIT)
 #define SMC_STRAP_ROTATE_UPDATE_MASK (1U << (SMC_STRAP_ROTATE_UPDATE_BIT - 32))
 
-/*
- * I3C/I2C Peripheral Controller to GPIO Assignments
- * These define which GPIOs are used for each I3C/I2C controller's SCL and SDA lines.
- * Updated to match contiguous GPIO layout reorganization.
- */
-#define SMC_I3C_0_SCL_GPIO 27
-#define SMC_I3C_0_SDA_GPIO 28
-#define SMC_I3C_1_SCL_GPIO 63 /* unbonded */
-#define SMC_I3C_1_SDA_GPIO 64 /* unbonded */
-#define SMC_I3C_2_SCL_GPIO 29
-#define SMC_I3C_2_SDA_GPIO 30
-#define SMC_I3C_3_SCL_GPIO 31
-#define SMC_I3C_3_SDA_GPIO 32
-#define SMC_I3C_4_SCL_GPIO 33
-#define SMC_I3C_4_SDA_GPIO 34
-#define SMC_I3C_5_SCL_GPIO 35
-#define SMC_I3C_5_SDA_GPIO 36
-
 #define SMC_I2C_0_SCL_GPIO 37
 #define SMC_I2C_0_SDA_GPIO 38
 #define SMC_I2C_1_SCL_GPIO 41
 #define SMC_I2C_1_SDA_GPIO 42
-
-/* Observation GPIOs routed via the GPIO 2nd HW function override in
- * smc_ip_integration (hw2_ovrd must be set for the function to reach the pad). */
-#define SMC_CAT_THERM_GPIO 52 /* thermal trip output (active low) */
 
 #define SMC_STATUS_GPIO \
     58 /* GPIO used for reset status reporting (pad 61 -> 58 after 68->65 shrink) */
@@ -129,6 +107,7 @@
  * Scratchpad Register Definitions. Moved here since they are used in both C and assembly.
  * For SMC/SEP coordination per SMC ROM Boot Architecture Specification
  */
+#define SMC_SCRATCH_PARK_REQ 3 /* SEP request to park hart 0; written only by the SEP */
 #define SMC_SCRATCH_MANIFEST_ADDR \
     8 /* Manifest address handoff to SEP (stored as offset from SMC_SRAM_BASE) */
 #define SMC_SCRATCH_SMC_STATUS_TO_SEP 9 /* SMC Status to SEP coordination */
@@ -156,11 +135,16 @@
 #define SMC_SEP_STATUS_MANIFEST_READY_BIT 1 /* Manifest ready */
 #define SMC_SEP_STATUS_BUFFER_READY_BIT 2   /* Status buffer ready */
 #define SMC_SEP_STATUS_SRAM_PROTECTED_BIT 3 /* SRAM protected */
+#define SMC_SEP_STATUS_HART0_PARKED_BIT 4   /* Hart 0 parked with its D-cache written back */
 
 #define SMC_SEP_STATUS_SRAM_INIT (1U << SMC_SEP_STATUS_SRAM_INIT_BIT)
 #define SMC_SEP_STATUS_MANIFEST_READY (1U << SMC_SEP_STATUS_MANIFEST_READY_BIT)
 #define SMC_SEP_STATUS_BUFFER_READY (1U << SMC_SEP_STATUS_BUFFER_READY_BIT)
 #define SMC_SEP_STATUS_SRAM_PROTECTED (1U << SMC_SEP_STATUS_SRAM_PROTECTED_BIT)
+#define SMC_SEP_STATUS_HART0_PARKED (1U << SMC_SEP_STATUS_HART0_PARKED_BIT)
+
+/* Scratch 3 value that requests a park; any other value is no request. */
+#define SMC_PARK_REQ_VALUE 0x50524B31 /* "PRK1" */
 
 /*
  * AXI Zeroer Control FSM Register Definitions

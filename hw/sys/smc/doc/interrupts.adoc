@@ -94,8 +94,11 @@ endif::backend-html5[]
 
 CLINT provides a shared 64-bit timer, per-core compare registers and per-core
 software-interrupt state. Timer and software interrupts go directly to the cores
-rather than through PLIC claim/complete. The timer advances on the cluster's
-periodic tick; see the Clocks and Resets chapter for its clock relationship.
+rather than through PLIC claim/complete. The timer resets to 0 and advances on
+the cluster's periodic tick, once per 1000 CPU-cluster `cbus` cycles; see the
+Clocks and Resets chapter for its clock relationship. The compare registers have
+no reset, so the machine timer interrupt level is undefined until software
+writes the core's compare register; write it before enabling that interrupt.
 
 [[smc-interrupts-bus-error-unit-interrupts]]
 === Bus Error Units
@@ -164,7 +167,7 @@ The vector layout is:
 cpu_interrupts_o[NumExtInterrupts-1:0]        = ext_interrupts_smc_clk; // smc_ext_interrupts_i after 3-stage sync to clk_smc
 cpu_interrupts_o[NumExtInterrupts+:32]        = peripheral_interrupts_i;
 cpu_interrupts_o[(NumExtInterrupts+32)+:32]   = mailbox_interrupts;
-cpu_interrupts_o[(NumExtInterrupts+64)]       = tdr_dbg_ctrl_clocks_stopped_by_cla_o;
+cpu_interrupts_o[(NumExtInterrupts+64)]       = cla_clocks_stopped_rise; // rising edge of tdr_dbg_ctrl_clocks_stopped_by_cla_o
 cpu_interrupts_o[(NumExtInterrupts+64)+1]     = cla_interrupt;
 cpu_interrupts_o[(NumExtInterrupts+64)+2]     = dma_intp;
 cpu_interrupts_o[(NumExtInterrupts+64)+3]     = zeroer_intp;
@@ -381,13 +384,13 @@ locked_field_access_interrupt`, sourced from the eFuse controller path.
 |GPIO interrupt OR, lower half
 |OR-reduction across GPIO interrupt sources 0-31
 |`smc_peripherals.sv` drives `peripheral_interrupts_o[28] =
-\|gpio_interrupt[smc_pkg::NumGpioWraps/2-1:0]`.
+\|gpio_interrupt[GpioIrqSplit-1:0]`.
 
 |`285`
 |GPIO interrupt OR, upper half
-|OR-reduction across GPIO interrupt sources 32-64
+|OR-reduction across GPIO interrupt sources 32-66
 |`smc_peripherals.sv` drives `peripheral_interrupts_o[29] =
-\|gpio_interrupt[smc_pkg::NumGpioWraps-1:smc_pkg::NumGpioWraps/2]`.
+\|gpio_interrupt[smc_pkg::NumGpioWraps-1:GpioIrqSplit]`.
 
 |`286`
 |AXI hang detector OR
@@ -419,17 +422,20 @@ overwritten in `smc_peripherals.sv`.
 
 |`320`
 |CLA Clock Stop
-|DFD CLA clock-stop status interrupt
-|`smc_base.sv` drives this bit from
+|One-cycle pulse when the CLA clock-stop output rises
+|`smc_base.sv` drives this bit with a rising-edge pulse of
 `tdr_dbg_ctrl_clocks_stopped_by_cla_o`, sourced through
-`u_smc_dfd_wrap` in `smc_internal_regs.sv`.
+`u_smc_dfd_wrap` in `smc_internal_regs.sv`. The output is held until
+the SMC primary reset, so the source fires once per rise and needs no
+acknowledge at the CLA.
 
 |`321`
 |CLA Interrupt
 |DFD CLA interrupt
 |`smc_base.sv` drives this bit from `cla_interrupt`, sourced from
 `external_action_debug_interrupt_o` on `u_smc_dfd_wrap` in
-`smc_internal_regs.sv`.
+`smc_internal_regs.sv`. Level, held until `EnableEap` is cleared and the
+EAP's `CDbgEapStatus` W2C bit is then written.
 
 |`322`
 |DMA transfer complete

@@ -21,9 +21,10 @@ Results", "Sending and Receiving";
   ``IRQEN``; the line of a port is the OR of ``IRQP``;
 * a flush bit discards the selected FIFO and ``CTRL`` reads 0;
 * the inbound line of mailbox ``m`` is bit ``m`` of
-  ``sep_internal_interrupts_probe_o``; the eight outbound lines are the eight
-  bits of ``smc_mailbox_interrupt_o``, graded as a set (count, 0x00, 0xFF,
-  Hamming distance), because no text states the port-bit map.
+  ``sep_internal_interrupts_probe_o``; the outbound line of mailbox ``m`` is
+  bit ``m`` of ``smc_mailbox_interrupt_o`` (``hw/sys/sep/doc/mailbox.adoc``:32-35),
+  so CHK-LINE-OUT compares the port with the model mask, and CHK-SMC-MAP
+  grades that the one port bit that rises with one outbound line is bit ``m``.
 
 Expected values come from ``env/sep_mbox_pair_model.MboxSystem``, which holds
 the stimulus only. The CPU-LSU master drives the outbound apertures; the
@@ -55,15 +56,14 @@ that does not grade all of these cells on both FIFOs fails with
 of unstrobed lanes that carry non-zero data is not claimed.
 
 Checks: CHK-ENTRY, CHK-STATUS, CHK-CLAMP, CHK-FLUSH, CHK-CTRL0, CHK-ALIAS,
-CHK-LINE-IN, CHK-LINE-OUT, CHK-LINE-ISO, CHK-GATE, CHK-W1C, CHK-WIDTH,
-CHK-GLITCH, CHK-NONVAC. The outbound mailbox 0 cells that open tests grade
+CHK-LINE-IN, CHK-LINE-OUT, CHK-SMC-MAP, CHK-LINE-ISO, CHK-GATE, CHK-W1C,
+CHK-WIDTH, CHK-GLITCH, CHK-NONVAC. The outbound mailbox 0 cells that open tests grade
 (the outbound write threshold and ``wtirq`` gate of FIFO A, the acknowledge
 of ``wtirq`` above the threshold, the outbound ``wflush`` and the outbound
-read threshold of FIFO B) run as controls and print ``CTL-<NAME> LOG``;
-``STATUS`` bits [1:0] print ``CTL-STATUS LOG`` outside the flush check; the
-alias-leg pops print ``CTL-ENTRY LOG``.
-Log only: ``OBS-KM-LINE`` (probe bit 14), ``OBS-SMC-MAP`` (the port bit that
-rose when one outbound line rose).
+read threshold of FIFO B) run as controls and print ``CTRL-<NAME> LOG``;
+``STATUS`` bits [1:0] print ``CTRL-STATUS LOG`` outside the flush check; the
+alias-leg pops print ``CTRL-ENTRY LOG``.
+Log only: ``OBS-KM-LINE`` (probe bit 14).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, RAND-REP.
 Every draw comes from ``SepSeededRng`` and the run seed: mailbox order,
@@ -213,6 +213,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         "CHK-ALIAS",
         "CHK-LINE-IN",
         "CHK-LINE-OUT",
+        "CHK-SMC-MAP",
         "CHK-LINE-ISO",
         "CHK-GATE",
         "CHK-W1C",
@@ -231,10 +232,10 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         self.logger.error(msg)
         raise AssertionError(msg)
 
-    def _grade(self, chk: str, ok: bool, line: str, *, ctl: bool = False) -> None:
-        """A CHK line, or a CTL line for an open-test cell (a CTL mismatch still fails)."""
-        if ctl:
-            name = "CTL-" + chk[4:]
+    def _grade(self, chk: str, ok: bool, line: str, *, ctrl: bool = False) -> None:
+        """A CHK- line, or a CTRL- line for an open-test cell (a CTRL- mismatch still fails)."""
+        if ctrl:
+            name = "CTRL-" + chk[4:]
             if not ok:
                 self._fail(name, line)
             self.logger.info("%s LOG seed=%d %s", name, self.seed, line)
@@ -296,6 +297,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         exp_in = self.mbx.in_lines()
         exp_cnt = self.mbx.out_count()
         out_now = self.mbx.out_lines()
+        exp_out = self.mbx.out_mask()
         probe = smc = -1
         for _ in range(SETTLE_BOUND):
             await RisingEdge(clk)
@@ -352,15 +354,21 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         cc = CC(probe_end, smc_end, km)
 
         # ---- the 16 lines --------------------------------------------------
-        all_zero_ok = "na" if exp_cnt else int(smc_end == 0)
-        all_one_ok = "na" if exp_cnt != 8 else int(smc_end == 0xFF)
+        # The settle wait counts high bits only, so a port-bit map defect reaches
+        # CHK-SMC-MAP at the first single rise before the mask compare below.
+        rose = [m for m in range(8) if out_now[m] and not self.prev_out[m]]
+        if len(rose) == 1:
+            new = smc_end & ~self.prev_smc & 0xFF
+            self._grade(
+                "CHK-SMC-MAP",
+                new == 1 << rose[0],
+                f"mbox={rose[0]} rose=0x{new:02x} exp=0x{1 << rose[0]:02x} {note}",
+            )
         self.max_high = max(self.max_high, exp_cnt)
-        out_ok = popcount(smc_end) == exp_cnt and all_zero_ok != 0 and all_one_ok != 0
         self._grade(
             "CHK-LINE-OUT",
-            out_ok,
-            f"high_model={exp_cnt} smc=0x{smc_end:02x} popcount={popcount(smc_end)} "
-            f"all_zero_ok={all_zero_ok} all_one_ok={all_one_ok} {note}",
+            smc_end == exp_out,
+            f"smc=0x{smc_end:02x} model=0x{exp_out:02x} high_model={exp_cnt} {note}",
         )
         if exp_cnt == 8 and smc_end == 0xFF:
             self.seen_all_one = True
@@ -378,10 +386,6 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
             f"driven={driven} others=0x{others:02x} model=0x{others_model:02x} smc_hamming={ham} "
             f"model_changed={changed} driven_moved={int(bool(moved))} {note}",
         )
-        rose = [m for m in range(8) if out_now[m] and not self.prev_out[m]]
-        if len(rose) == 1 and popcount(smc_end & ~self.prev_smc) == 1:
-            bit = (smc_end & ~self.prev_smc).bit_length() - 1
-            self.logger.info("OBS-SMC-MAP LOG seed=%d mbox=%d bit=%d", self.seed, rose[0], bit)
         self.prev_out = out_now
         self.prev_smc = smc_end
         self.prev_probe = probe_end
@@ -405,7 +409,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                     f"rirqt={r.rirqt} wabove={_wab(st)} rabove={_rab(st)} "
                     f"exp_wabove={_wab(exp_st)} exp_rabove={_rab(exp_st)} "
                     f"rsvd=0x{st & ~FIELD['STATUS'] & M32:x} {self.ctx.tag()}",
-                    ctl=ctl_out,
+                    ctrl=ctl_out,
                 )
                 if self.ctx.leg != "flush_post":
                     ok = (st & EMPTY_FULL) == (exp_st & EMPTY_FULL)
@@ -415,8 +419,8 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                         f"exp_full={int(bool(exp_st & ST_FULL))}"
                     )
                     if not ok:
-                        self._fail("CTL-STATUS", line)
-                    self.logger.info("CTL-STATUS LOG seed=%d %s", self.seed, line)
+                        self._fail("CTRL-STATUS", line)
+                    self.logger.info("CTRL-STATUS LOG seed=%d %s", self.seed, line)
                 irqs = vals["IRQS"] & FIELD["IRQS"]
                 irqen = vals["IRQEN"] & FIELD["IRQEN"]
                 irqp = vals["IRQP"] & FIELD["IRQP"]
@@ -438,15 +442,12 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                         f"exp_irqs=0x{ex['IRQS']:x} irqp=0x{irqp:x} exp_irqp=0x{ex['IRQP']:x} "
                         f"model_line={mb.line('out')} rsvd=0x{rsvd:x} {note}"
                     )
-                    self._grade("CHK-LINE-OUT", ok, line, ctl=ctl_out)
+                    self._grade("CHK-LINE-OUT", ok, line, ctrl=ctl_out)
         return cc
 
     def _line(self, cc: CC, m: int, port: str) -> int:
-        """The observed line of one port: probe bit m, or the port count less the other outbound lines."""
-        if port == "in":
-            return (cc.probe >> m) & 1
-        others = sum(self.mbx[k].line("out") for k in range(8) if k != m)
-        return popcount(cc.smc) - others
+        """The observed line of one port: bit m of the probe or of the SMC-facing port."""
+        return ((cc.probe if port == "in" else cc.smc) >> m) & 1
 
     # ------------------------------------------------------------------ draws
     def _payload(self, used: set, bits: int = 64, both_halves: bool = False) -> int:
@@ -602,6 +603,10 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
             self.ctx = Ctx("thresh", m, value=v, fifo=f)
             await self._wr(m, "out", "IRQEN", run["irqen"][0])
             await self._wr(m, "in", "IRQEN", run["irqen"][1])
+            # Threshold 0 first: a value write that does not land leaves 0, so
+            # the above bit at occupancy 1 differs from the model.
+            await self._wr(m, wp, "WIRQT", 0)
+            await self._wr(m, rp, "RIRQT", 0)
             await self._wr(m, wp, "WIRQT", v)
             await self._wr(m, rp, "RIRQT", v)
             seen: dict[int, tuple[int, int]] = {}
@@ -625,7 +630,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                     f"mbox={m} fifo={f} leg=thresh value={v} push={'64' if ph is None else f'32h{ph}'} "
                     f"read={'64' if half is None else f'32h{half}'} got=0x{got:x} "
                     f"exp=0x{exp if exp is not None else 0:x} occ_before={occ}",
-                    ctl=ctl,
+                    ctrl=ctl,
                 )
                 if not ctl:
                     self.half_cells.add((f, ph, half))
@@ -678,8 +683,8 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 f"mbox={m} fifo=A half=- got=0x{got & M64:016x} exp=0x{exp:016x} occ_before={occ}"
             )
             if not ok:
-                self._fail("CTL-ENTRY", line)
-            self.logger.info("CTL-ENTRY LOG seed=%d %s", self.seed, line)
+                self._fail("CTRL-ENTRY", line)
+            self.logger.info("CTRL-ENTRY LOG seed=%d %s", self.seed, line)
             alias_line(await self._check([m], f"alias_pop occ={mb.occ('A')}"), "pop")
         await self._wr(m, "out", "IRQS", IRQ_ALL)
         await self._wr(m, "in", "IRQS", IRQ_ALL)
@@ -709,7 +714,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
             cresp == RESP_OKAY and (ctrl & FIELD["CTRL"]) == 0,
             f"mbox={m} kind={kind} ctrl_read=0x{ctrl & FIELD['CTRL']:x} resp={resp_name(cresp)} "
             f"rsvd=0x{ctrl & ~FIELD['CTRL'] & M32:x}",
-            ctl=ctl,
+            ctrl=ctl,
         )
         self.ctx = Ctx("flush_post", m, kind=kind)
         cc = await self._check([m], "flush_post")
@@ -730,7 +735,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 ok,
                 f"mbox={m} fifo={other} half={'-' if half is None else half} got=0x{got:x} "
                 f"exp=0x{exp if exp is not None else 0:x} occ_before={occ} kind={kind}",
-                ctl=ctl,
+                ctrl=ctl,
             )
             cc = await self._check([m], f"flush_pop occ={mb.occ(other)}")
         end_empty = cc.r[(m, FIFO_READER[other])]["STATUS"] & ST_EMPTY
@@ -741,7 +746,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
             f"mbox={m} kind={kind.split('_')[0]} port={port} flushed={flushed} reader_status_empty={reader_empty} "
             f"pre_flush_reader_empty={int(bool(pre_empty))} other_occ={popped} exp_other_occ={n_other} "
             f"other_reader_empty_after_flush={other_empty} other_empty_after_pops={int(bool(end_empty))}",
-            ctl=ctl,
+            ctrl=ctl,
         )
         await self._wr(m, "out", "IRQS", IRQ_ALL)
         await self._wr(m, "in", "IRQS", IRQ_ALL)
@@ -779,7 +784,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 ok,
                 f"mbox={m} port={port} cause={cause} irqs=0x{irqs1:x} irqen=0x{r1['IRQEN'] & IRQ_ALL:x} "
                 f"irqp=0x{irqp1:x} line={l1} then irqen=0x{r2['IRQEN'] & IRQ_ALL:x} irqp=0x{irqp2:x} line={l2}",
-                ctl=ctl,
+                ctrl=ctl,
             )
             await self._pop(m, po)
             await self._wr(m, port, "IRQS", IRQ_ALL)
@@ -810,7 +815,12 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 await self._push(m, pu, d)
             occ_above = mb.occ(f)
             c4 = await self._check([m], f"ack_reabove cause={cause} port={port}")
-            await self._wr(m, port, "IRQS", bit)
+            resp = await self.ops[m].wr(port, "IRQS", bit)
+            self.mbx[m].write_reg(port, "IRQS", bit)
+            line = f"mbox={m} port={port} cause={cause} irqs_wr=0x{bit:x} resp={resp_name(resp)}"
+            if resp != RESP_OKAY:
+                self._fail("CTRL-W1C-ABOVE", line)
+            self.logger.info("CTRL-W1C-ABOVE LOG seed=%d %s", self.seed, line)
             c5 = await self._check([m], f"ack_w1c_above cause={cause} port={port}")
 
             def s(cc: CC) -> tuple[int, int]:
@@ -826,7 +836,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 f"below_before_ack=line{got[1][0]}_irqs0x{got[1][1]:x} "
                 f"w1c_below=line{got[2][0]}_irqs0x{got[2][1]:x} reabove=line{got[3][0]}_irqs0x{got[3][1]:x} "
                 f"w1c_above=line{got[4][0]}_irqs0x{got[4][1]:x}",
-                ctl=ctl,
+                ctrl=ctl,
             )
             while mb.occ(f):
                 await self._pop(m, po)
@@ -896,8 +906,8 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 exp = self.mbx[m].status(p)
                 line = f"mbox={m} port={p} end_state empty={st & 1} exp_empty={exp & 1}"
                 if (st & ST_EMPTY) != (exp & ST_EMPTY) or not exp & ST_EMPTY:
-                    self._fail("CTL-STATUS", line)
-                self.logger.info("CTL-STATUS LOG seed=%d %s", self.seed, line)
+                    self._fail("CTRL-STATUS", line)
+                self.logger.info("CTRL-STATUS LOG seed=%d %s", self.seed, line)
         for m in range(8):
             for p in ("out", "in"):
                 await self._wr(m, p, "IRQS", IRQ_ALL)

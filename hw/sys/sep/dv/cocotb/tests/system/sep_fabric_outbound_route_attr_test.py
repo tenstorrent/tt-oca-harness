@@ -33,7 +33,7 @@ Routing" and its ``sep-outbound-attributes-table``, "Filtering and Protection";
   the source ID to OTHERS (AxUSER zero, every bit); a STEE region with its valid
   bit clear passes the address unchanged (``output_remap.adoc``, ``valid``) and
   still leaves through the STEE remapper with OTHERS; the SMU path sets SEP's
-  ID, which no specification gives as a number;
+  ID, 0xF (``doc/integrator/src/smu-composition.adoc``, SEP row), in AxUSER[3:0];
 * AxPROT[1] (NS) leaves as 1 on the AP path and as the inverse of bit 55 of the
   outgoing address on the SMU and STEE paths; AxPROT bits 0 and 2 and address
   bit 55 pass unchanged;
@@ -43,7 +43,14 @@ Routing" and its ``sep-outbound-attributes-table``, "Filtering and Protection";
   and the route demux takes the first match in the order SMC, SMU, AP and
   STEE, so an SMU window over an AP region sends the AP word out untranslated
   with SEP's ID; an address that no path matches at or above ``0x4000_0000``
-  answers DECERR.
+  answers DECERR;
+* the AP and STEE windows start at their base words, ``0x1100_0000`` and
+  ``0x1180_0000`` (``hw/sys/sep/regs/sep.rdl``, ``ap_region`` and
+  ``stee_region``); the word ``0x1200_0000`` past the STEE window is in the
+  Reserved range, which no unit claims, so it answers DECERR with read data
+  ``0xBADCAB1E`` (``hw/sys/sep/regs/include/sep_memory_map.rdl``,
+  ``ocah_gap_resp``; ``doc/trm/src/memory_map.adoc``, Decode Response Codes)
+  and never leaves on the outbound port.
 
 Verdict anchor: the LSU response. An admitted request reaches the always-ready
 outbound responder (``tb/sep_outbound_mbx.sv``), which answers OKAY; the
@@ -78,11 +85,26 @@ Checkers:
                     ID replaces the initiator's. X or Z on any captured field,
                     W user included, fails (VCS). The captures of the two
                     moved-SMU legs take the same compare, logged under
-                    CHK-OUT-SMU-MOVED and CHK-OUT-SMU-FIRST.
-                    Logged, not graded (no stated value): the SMU-path number
-                    (OBS-OUT-SRC-ID), AxUSER[11:4] of every capture (graded
-                    as zero on the AP and STEE paths) and the W user of
-                    SMU-path writes (OBS-OUT-WUSER).
+                    CHK-OUT-SMU-MOVED and CHK-OUT-SMU-FIRST. The predicted
+                    address of an AP or STEE capture replaces the address with
+                    the programmed region offset (``fabric.adoc:178-179``): the
+                    offset bits above the 512 KiB region granule and the
+                    issued address below it
+                    (``hw/ip/output_remap/regs/output_remap.rdl:22-25``). An AP
+                    pass with offset 0 predicts ``{0, a[18:0]}``. At the end of
+                    the run the AW and AR beats that PR-OUT recorded from its
+                    start, less those of the two logged legs (INFO-OUT-LOWADDR,
+                    INFO-SMU-MOVED), equal the admitted requests, so a PR-OUT
+                    beat outside every graded access fails.
+  CHK-OUT-SRC-ID    AxUSER[3:0] of every SMU-path capture equals SEP's ID,
+                    0xF, and AxUSER[11:4] is 0 (reserved, "the harness drives
+                    them as 0", ``smu-composition.adoc:205-206``, under the
+                    table that gives 0xF), while the LSU issues non-zero
+                    AxUSER[11:4]; the line gives the values seen and the beat
+                    count. The W user
+                    of SMU-path writes is logged as INFO-OUT-WUSER: no contract
+                    gives WUSER a meaning (``smu-composition.adoc``, USER
+                    signals).
   CHK-OUT-HIBIT     each path has passing captures in both directions at
                     issued AxPROT[1] 0 and 1 for each address bit 55 value:
                     AP with bit 55 set and clear (NS 1 for both), the SMU
@@ -97,11 +119,42 @@ Checkers:
                     enabled outbound pair covers it. With the reset pair
                     restored, the moved first and last words answer DECERR
                     with no PR-OUT capture while an enabled pair covers them.
+                    Each such address is at or above 0x4000_0000 and outside
+                    every window, so it returns to the peripheral crossbar,
+                    which answers DECERR (fabric.adoc:145-146, :181-182).
   CHK-OUT-SMU-FIRST with the SMU window over AP region 0 (valid, offset not
                     the identity), LSU reads and writes of an AP region 0 word
                     leave once on PR-OUT untranslated, with SEP's ID and NS 1.
                     Positive control: with the reset SMU pair restored, the
                     same accesses leave translated with AxUSER 0 (OTHERS).
+  CHK-OUT-EDGE-BASE with AP region 0 and STEE region 0 valid at the drawn AP
+                    and STEE offsets ``O``, LSU reads and
+                    writes of the base words ``0x1100_0000`` and
+                    ``0x1180_0000`` (word offset 0) answer OKAY and each
+                    leaves once on PR-OUT at ``{O[55:19], 0}`` with the
+                    CHK-OUT-CAPTURE attribute compare (OTHERS, the path NS).
+  CHK-OUT-GAP-DECERR an LSU read and write of ``0x1200_0000`` answer DECERR,
+                    the read returns ``0xBADCAB1E`` on both words (the
+                    memory-map response from ``env/sep_decode_resp.py``), and PR-OUT
+                    takes no beat, while enabled pairs cover the AP and STEE
+                    region 0 base translations and the untranslated word.
+  CHK-OUT-GAP-ALIAS with alias region 0 over the page ``0x11FF_F000`` and
+                    offset ``0x1000``, an LSU read and write of
+                    ``0x11FF_F000`` each leave the alias remap once at
+                    ``0x1200_0000`` (PR-ALIAS output,
+                    ``alias_remap.rdl`` REGION_ATTRS.offset), answer the DECERR of its Reserved memory-map row, the
+                    read returns ``0xBADCAB1E`` on both words, and PR-OUT
+                    takes no beat. Live control in the same leg:
+                    with the offset that remaps the page onto ``0x1180_0000``,
+                    the same accesses answer OKAY and leave once on PR-OUT at
+                    the STEE region 0 translation.
+
+Logged, not graded: after CHK-OUT-SMU-MOVED a second moved pair, drawn on its
+own seeded stream, has a size that is not a power of two or a power-of-two size
+with a base that is not size-aligned. The RDL gives the two registers no
+description and no legal-value rule. CTRL-SMU-MOVED: both registers read back
+the drawn pair (RDL field compare). INFO-SMU-MOVED: the response and the PR-OUT
+captures of an LSU read of the first and the last word of that window.
 
 Every access that a graded window covers is first issued and graded with the
 window closed; the window then covers one more identical access, graded again.
@@ -111,7 +164,9 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
+from cocotb.triggers import ClockCycles
 from env.sep_axi_agent import SepAxiOp
+from env.sep_decode_resp import expected_unbacked
 from env.sep_fabric_common import (
     FILTER_ADDR_MASK,
     OUTBOUND_MBX_MAGIC,
@@ -126,15 +181,19 @@ from env.sep_fabric_common import (
 )
 from env.sep_fabric_common import resp_name as _rname
 from env.sep_fabric_tap import SepFabricTap
-from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_fcov_gate import (
+    close_graded_window,
+    open_graded_window,
+    set_open_value_leg_pass,
+)
 from env.sep_field_compare import field_compare
 from env.sep_filter_model import FilterEntry
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, lc_state_name
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
-    AP_OUTPUT_REMAP_CTRL_0,
-    LOCAL_MASTER_ALIAS_REMAP_CTRL_0,
+    AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0,
+    LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0,
     SEP_CPU_CTRL,
     RegBlock,
     sym,
@@ -186,17 +245,23 @@ SW_DEBUG_FIELD = SEP_CPU_CTRL.field_mask("SEP_SW_DEBUG", "sep_sw_debug")
 SCRATCH_FIELD = RegBlock("SEP_SCRATCH_COLD").field_mask("SCRATCH_0_", "data") & 0xFFFF_FFFF
 SMU_BASE_REG = SEP_CPU_CTRL.addr("SMU_GLOBAL_BASE_ADDR")
 SMU_SIZE_REG = SEP_CPU_CTRL.addr("SMU_REGION_SIZE")
-REMAP_OFFSET_FIELD = AP_OUTPUT_REMAP_CTRL_0.field_mask("REGION_REGION_ATTRS", "offset")
-REMAP_VALID_FIELD = AP_OUTPUT_REMAP_CTRL_0.field_mask("REGION_REGION_ATTRS", "valid")
+REMAP_OFFSET_FIELD = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+    "REGION_REGION_ATTRS", "offset"
+)
+REMAP_VALID_FIELD = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0.field_mask(
+    "REGION_REGION_ATTRS", "valid"
+)
 REGION_MASK = (1 << IDX_START) - 1
 # sep_outbound_mbx latches its completion state on these 32-bit write words.
 _MBX_MAGIC = OUTBOUND_MBX_MAGIC
 BIT55 = 1 << 55
 # Alias region 0 maps this SMU page, clear of the three SMU_WORDS, onto the
 # same page with address bit 55 set.
-_ALIAS = LOCAL_MASTER_ALIAS_REMAP_CTRL_0
+_ALIAS = LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0
 ALIAS_PAGE = SMU_MID + 0x1000
 ALIAS_VALID_FIELD = _ALIAS.field_mask("REGION_REGION_ATTRS", "valid")
+ALIAS_OFFSET_FIELD = _ALIAS.field_mask("REGION_REGION_ATTRS", "offset")
+ALIAS_GRANULE = 1 << _ALIAS.field_lsb("REGION_REGION_START", "start_addr")
 ALIAS_FIELDS = {
     ALIAS_START: _ALIAS.field_mask("REGION_REGION_START", "start_addr"),
     ALIAS_END: _ALIAS.field_mask("REGION_REGION_END", "end_addr"),
@@ -218,14 +283,27 @@ PAIR_STEE_INV = (20, 21)
 PAIR_SMU_MOVED = (22, 23)
 PAIR_OVL_LOCAL = (24, 25)
 PAIR_OVL_TRANSLATED = (26, 27)
+PAIR_LOWADDR = (28, 29)
+PAIR_AP_ZERO = (30, 31)
+# The first word of the Reserved range past the STEE window, claimed by no unit.
+GAP_WORD = 0x1200_0000
+# The external row below the local units (memory_map.adoc, "SEP External").
+LOWADDR_HI = 0x0FFF_FFFF
 SMU_BASE_FIELD = SEP_CPU_CTRL.field_mask("SMU_GLOBAL_BASE_ADDR", "addr")
 SMU_SIZE_FIELD = SEP_CPU_CTRL.field_mask("SMU_REGION_SIZE", "size")
 # The moved SMU pair: base and size are software fields (sw = rw,
-# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:202-218). The window
+# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:208-224). The window
 # sits above the SMC aperture of the SMC memory-model bench, 0x4000_0000 +
-# 16 MiB (hw/sys/sep/dv/tb/tb_top.sv:660-661), and below the reset SMU pair.
+# 16 MiB (hw/sys/sep/dv/tb/tb_top.sv:673-674), and below the reset SMU pair.
 SMU_MOVED_BASE = 0x4100_0000
 SMU_MOVED_SIZE = 0x0100_0000
+# A second moved pair, drawn on its own seeded stream so the other draws keep
+# their values: a size that is not a power of two, or a power-of-two size with
+# a base that is not size-aligned. Both sit in 4 KiB pages above the moved
+# window of CHK-OUT-SMU-MOVED and far below the reset SMU pair.
+_IRREGULAR_SALT = 0x534D_5549
+IRREGULAR_LO = SMU_MOVED_BASE + SMU_MOVED_SIZE
+IRREGULAR_PAGES = 0x1000
 BENCH_SMC_BASE = 0x4000_0000
 BENCH_SMC_SIZE = 0x0100_0000
 # The SMU window over AP region 0: exactly that region.
@@ -257,12 +335,20 @@ HIBIT_CELLS = (
 class _Cls:
     """One remapped class (AP or STEE)."""
 
-    def __init__(self, name: str, region_base: int, csr_base: int, region: int, offset: int):
+    def __init__(
+        self,
+        name: str,
+        region_base: int,
+        csr_base: int,
+        region: int,
+        offset: int,
+        word: int = IN_REGION,
+    ):
         self.name = name
         self.csr_base = csr_base
         self.region = region
         self.offset = offset
-        self.local = region_base + (region << IDX_START) + IN_REGION
+        self.local = region_base + (region << IDX_START) + word
         self.translated = ((offset >> IDX_START) << IDX_START) | (self.local & REGION_MASK)
 
 
@@ -272,7 +358,7 @@ class _Cfg:
         self.seed = seed
         # The LSU alternates two AxUSER values: with two distinct issued
         # AxUSER[3:0], a constant SMU-path output is a visible replacement
-        # whatever SEP's ID is (SepSrcIdGrade).
+        # (SepSrcIdGrade).
         self.users = draw_src_users(rng)
         self.ap = self._draw_class(rng, "ap", AP_REGION_BASE, AP_BASE, bit55=1)
         self.stee = self._draw_class(rng, "stee", STEE_REGION_BASE, STEE_BASE, bit55=0)
@@ -349,19 +435,19 @@ class _Remap(SepAxiRegDriver):
         got = await self._rd(attrs) | (await self._rd(attrs + 4) << 32)
         fc = field_compare(got, word, REMAP_OFFSET_FIELD | REMAP_VALID_FIELD)
         line = f"{c.name} region={c.region} region_attrs {fc.fields()}"
-        assert fc.ok, f"REMAP-READBACK FAIL: {line}"
-        self.log.info("REMAP-READBACK LOG: %s", line)
+        assert fc.ok, f"CTRL-REMAP-READBACK FAIL: {line}"
+        self.log.info("CTRL-REMAP-READBACK LOG: %s", line)
 
 
 class _Alias(SepAxiRegDriver):
-    """Program alias region 0 over ALIAS_PAGE (``offset`` added); RDL-field read-back."""
+    """Program alias region 0 over ``page`` (``offset`` added); RDL-field read-back."""
 
     _DRIVER_TAG = "ALIASREG"
 
-    async def program(self, valid: bool, offset: int = BIT55) -> None:
+    async def program(self, valid: bool, offset: int = BIT55, page: int = ALIAS_PAGE) -> None:
         words = {
-            ALIAS_START: ALIAS_PAGE,
-            ALIAS_END: ALIAS_PAGE + 0x1000,
+            ALIAS_START: page,
+            ALIAS_END: page + ALIAS_GRANULE,
             ALIAS_ATTRS: (offset | ALIAS_VALID_FIELD) if valid else 0,
         }
         for off, word in words.items():
@@ -371,8 +457,8 @@ class _Alias(SepAxiRegDriver):
             got = await self._rd(ALIAS_BASE + off) | (await self._rd(ALIAS_BASE + off + 4) << 32)
             fc = field_compare(got, word, ALIAS_FIELDS[off])
             line = f"region=0 valid={int(valid)} off=0x{off:x} {fc.fields()}"
-            assert fc.ok, f"ALIAS-READBACK FAIL: {line}"
-            self.log.info("ALIAS-READBACK LOG: %s", line)
+            assert fc.ok, f"CTRL-ALIAS-READBACK FAIL: {line}"
+            self.log.info("CTRL-ALIAS-READBACK LOG: %s", line)
 
 
 class _SmuAperture(SepAxiRegDriver):
@@ -391,8 +477,8 @@ class _SmuAperture(SepAxiRegDriver):
             got = await self._rd(addr) | (await self._rd(addr + 4) << 32)
             fc = field_compare(got, word, mask)
             line = f"reg=0x{addr:x} {fc.fields()}"
-            assert fc.ok, f"SMU-READBACK FAIL: {line}"
-            self.log.info("SMU-READBACK LOG: %s", line)
+            assert fc.ok, f"CTRL-SMU-READBACK FAIL: {line}"
+            self.log.info("CTRL-SMU-READBACK LOG: %s", line)
 
 
 def _smc_apertures() -> list[tuple[int, int]]:
@@ -419,6 +505,10 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         "CHK-OUT-HIBIT",
         "CHK-OUT-SMU-MOVED",
         "CHK-OUT-SMU-FIRST",
+        "CHK-OUT-SRC-ID",
+        "CHK-OUT-EDGE-BASE",
+        "CHK-OUT-GAP-DECERR",
+        "CHK-OUT-GAP-ALIAS",
     )
 
     # ------------------------------------------------------------------ access
@@ -538,6 +628,10 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             )
         return seq.resp_code, beats
 
+    def _addr_beats(self, mark) -> int:
+        """PR-OUT AW and AR beats since ``mark``."""
+        return sum(1 for b in self.out.since(mark) if b.ch in ("aw", "ar"))
+
     def _capture(
         self, cls, addr, pred, *, write, prot, user, wdata, beats, tag="CHK-OUT-CAPTURE"
     ) -> None:
@@ -563,8 +657,8 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             f"wdata={_hx(seen_w.data) if write else 'na'} wstrb={_hx(seen_w.strb) if write else 'na'}"
         )
         if path == "smu":
-            # SEP's ID has no stated number: per capture it is known and not
-            # OTHERS; constancy and the replacement are graded over the leaf.
+            # Per capture AxUSER[3:0] is SEP's ID and AxUSER[11:4] is 0;
+            # constancy and the replacement are graded over the leaf.
             why = self.src_grade.note(b.user, user)
             user_ok = why is None
             user_expect = f"SEP's ID ({why})" if why else "SEP's ID"
@@ -585,21 +679,10 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             + (" X/Z" if unknown else "")
         )
         self.logger.info("%s PASS: %s prot_issued=0x%x", tag, line, prot)
-        # AxUSER[11:4] has a stated value only on the AP and STEE paths (OTHERS,
-        # graded above); the upper bits of every capture and the W user are
-        # logged.
-        self.logger.info(
-            "OBS-OUT-USER-HI: class=%s dir=%s user_issued_11_4=0x%02x user_seen_11_4=0x%02x "
-            "(value logged)",
-            cls,
-            d,
-            user >> 4,
-            b.user >> 4,
-        )
         if write and path == "smu":
             self.logger.info(
-                "OBS-OUT-WUSER: class=%s dir=W wuser_issued=0x%03x wuser_seen=0x%03x "
-                "awuser_seen=0x%03x (value logged)",
+                "INFO-OUT-WUSER: class=%s dir=W wuser_issued=0x%03x wuser_seen=0x%03x "
+                "awuser_seen=0x%03x (no contract)",
                 cls,
                 user,
                 seen_w.user,
@@ -642,7 +725,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         assert sec_dis == 0, f"bring-up: SEC_DIS={sec_dis}; the pinned image needs SEC_DIS 0"
         feat = await self._rd64(LCC_FEAT_CTRL)
         self.logger.info(
-            "FEAT_CTRL LOG: lc=%s sec_dis=%d feat_ctrl=0x%016x sep_debug=%d",
+            "INFO-FEAT-CTRL lc=%s sec_dis=%d feat_ctrl=0x%016x sep_debug=%d",
             lc_state_name(image.lc_raw()),
             sec_dis,
             feat,
@@ -651,7 +734,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         base = await self._rd64(SMU_BASE_REG)
         size = await self._rd64(SMU_SIZE_REG)
         self.logger.info(
-            "SMU aperture LOG: SMU_GLOBAL_BASE_ADDR=0x%x SMU_REGION_SIZE=0x%x", base, size
+            "INFO-SMU-APERTURE SMU_GLOBAL_BASE_ADDR=0x%x SMU_REGION_SIZE=0x%x", base, size
         )
 
     async def _rd64(self, addr: int) -> int:
@@ -700,6 +783,48 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             )
             self.logger.info("CHK-OUT-ROUTE PASS: %s", line)
         await self._pair_enable(PAIR_SMU, True)
+
+    async def _lowaddr_leg(self) -> None:
+        """One LSU read and write of a drawn word below 0x1000_0000 behind an enabled pair."""
+        cfg = self.tcfg
+        while True:
+            word = 8 * cfg.rng.randrange(0, (LOWADDR_HI + 1) // 8)
+            if not any(b <= word < b + sz for b, sz in _smc_apertures()):
+                break
+        lo, hi = granule8(word)
+        await self._program_pair(PAIR_LOWADDR, lo, hi)
+        smc = SepFabricTap("PR-SMC").start()
+        mon = self.env.axi_monitor
+        for write in cfg.dirs():
+            mo, ms = self.out.mark(), smc.mark()
+            mon.arm_expected_decerr(1)
+            seq = SepAxiAccessSeq(
+                "out_lowaddr",
+                op=SepAxiOp.WRITE if write else SepAxiOp.READ,
+                addr=word,
+                wdata=cfg.wdata() if write else 0,
+                length=8,
+                size=3,
+                prot=cfg.prot(1),
+                allow_ungraded_read_resp=not write,
+                allow_unverified_write_resp=write,
+            )
+            await self.start_seq(seq)
+            if seq.resp_code != RESP_DECERR:
+                mon.release_expected_decerr(1)
+            ch = "aw" if write else "ar"
+            self.n_logged += self._addr_beats(mo)
+            self.logger.info(
+                "INFO-OUT-LOWADDR dir=%s addr=0x%08x resp=%s pr_out=%s pr_smc=%s",
+                "W" if write else "R",
+                word,
+                _rname(seq.resp_code),
+                _join_addrs(self.out.since(mo, ch)),
+                _join_addrs(smc.since(ms, ch)),
+            )
+        await smc.stop()
+        for idx in PAIR_LOWADDR:
+            await self.filt.restore_reset(idx)
 
     async def _remap_leg(self, c: _Cls, pair: tuple[int, int]) -> None:
         """Steps 9 to 11 for one remapped class (13 for STEE)."""
@@ -898,7 +1023,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 local_seen += seen
                 n_local += 1
                 self.logger.info(
-                    "local read LOG: %s addr=0x%x resp=%s data[31:0]=0x%08x data[63:32]=0x%08x "
+                    "INFO-LOCAL-READ %s addr=0x%x resp=%s data[31:0]=0x%08x data[63:32]=0x%08x "
                     "out_seen=%d",
                     name,
                     addr,
@@ -942,7 +1067,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         seq = SepAxiAccessSeq(f"si_{tag}", op=SepAxiOp.READ, addr=addr, length=4, size=2)
         await self.start_ext_seq(seq)
         self.logger.info(
-            "SI read LOG: %s addr=0x%x resp=%s data=0x%08x",
+            "INFO-SI-READ %s addr=0x%x resp=%s data=0x%08x",
             tag,
             addr,
             _rname(seq.resp_code),
@@ -953,13 +1078,13 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
     async def _nobypass_leg(self) -> None:
         """Steps 20 to 24."""
         feat0 = await self._rd64(LCC_FEAT_CTRL)
-        self.logger.info("FEAT_CTRL LOG: before DEMOTE_1 feat_ctrl=0x%016x", feat0)
+        self.logger.info("INFO-FEAT-CTRL before DEMOTE_1 feat_ctrl=0x%016x", feat0)
         await self._ext_read(LCC_FEAT_CTRL, "feat_ctrl_before_demote")
         demote = SepLccDemoteSeq(1)
         await self.start_seq(demote)
-        self.logger.info("DEMOTE_1 LOG: demote=%s lock=%s", demote.demote, demote.lock)
+        self.logger.info("INFO-DEMOTE demote=%s lock=%s", demote.demote, demote.lock)
         feat1 = await self._rd64(LCC_FEAT_CTRL)
-        self.logger.info("FEAT_CTRL LOG: after DEMOTE_1 feat_ctrl=0x%016x", feat1)
+        self.logger.info("INFO-FEAT-CTRL after DEMOTE_1 feat_ctrl=0x%016x", feat1)
         pre = await self._ext_read(LCC_FEAT_CTRL, "feat_ctrl_after_demote")
         if pre != RESP_OKAY:
             self.logger.error("CHK-OUT-NOBYPASS FAIL: bypass_not_established")
@@ -1011,7 +1136,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             ("drawn", base + 8 * rng.randrange(1, size // 8 - 1)),
         )
         self.logger.info(
-            "SMU moved LOG: base=0x%x size=0x%x words=%s",
+            "INFO-DRAW SMU moved base=0x%x size=0x%x words=%s",
             base,
             size,
             ",".join(f"{n}:0x{a:x}" for n, a in words),
@@ -1088,11 +1213,83 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         assert ok, f"CHK-OUT-SMU-MOVED FAIL: {line}"
         self.logger.info("CHK-OUT-SMU-MOVED PASS: %s", line)
 
+    def _draw_irregular(self) -> tuple[str, int, int]:
+        """(kind, base, size) of the second moved SMU pair."""
+        rng = SepSeededRng(self.tcfg.seed ^ _IRREGULAR_SALT)
+        if rng.getrandbits(1):
+            while True:
+                pages = rng.randrange(3, IRREGULAR_PAGES)
+                if pages & (pages - 1):
+                    break
+            base = IRREGULAR_LO + 0x1000 * rng.randrange(0, IRREGULAR_PAGES)
+            return "size_not_pow2", base, 0x1000 * pages
+        size = 1 << rng.randrange(13, 25)
+        base = IRREGULAR_LO + 0x1000 * (2 * rng.randrange(0, IRREGULAR_PAGES // 2) + 1)
+        return "base_unaligned", base, size
+
+    async def _smu_irregular_leg(self) -> None:
+        """A moved SMU pair the RDL gives no rule for; the route of its words is logged."""
+        kind, base, size = self._draw_irregular()
+        last = base + size - 8
+        for sb, ss in _smc_apertures():
+            assert base + size <= sb or sb + ss <= base, (
+                f"stimulus: irregular SMU window 0x{base:x}+0x{size:x} overlaps the SMC "
+                f"aperture 0x{sb:x}+0x{ss:x}"
+            )
+        assert base + size <= SMU_BASE, f"stimulus: 0x{base:x}+0x{size:x} reaches the reset pair"
+        self.logger.info(
+            "INFO-DRAW SMU irregular kind=%s base=0x%x size=0x%x last=0x%x", kind, base, size, last
+        )
+        await self._program_pair(PAIR_SMU_MOVED, base, base + size - 1)
+        await self.smu_ap.program(base, size, size_first=False)
+        got_base = await self._rd64(SMU_BASE_REG)
+        got_size = await self._rd64(SMU_SIZE_REG)
+        fb = field_compare(got_base, base, SMU_BASE_FIELD)
+        fs = field_compare(got_size, size, SMU_SIZE_FIELD)
+        line = f"kind={kind} base: {fb.fields()} size: {fs.fields()}"
+        assert fb.ok and fs.ok, f"CTRL-SMU-MOVED FAIL: {line}"
+        self.logger.info("CTRL-SMU-MOVED LOG: %s", line)
+        set_open_value_leg_pass("smu_moved_irregular", self.logger)
+        await ClockCycles(cocotb.top.clk_i, 2)
+        set_open_value_leg_pass(None, self.logger)
+        for word, addr in (("first", base), ("last", last)):
+            mark = self.out.mark()
+            self.env.axi_monitor.arm_expected_decerr(1)
+            seq = SepAxiAccessSeq(
+                "out_irregular",
+                op=SepAxiOp.READ,
+                addr=addr,
+                length=8,
+                size=3,
+                prot=self.tcfg.prot(1),
+                user=self.tcfg.users[0],
+                allow_ungraded_read_resp=True,
+            )
+            await self.start_seq(seq)
+            if seq.resp_code != RESP_DECERR:
+                self.env.axi_monitor.release_expected_decerr(1)
+            caps = [b for b in self.out.since(mark) if b.ch == "ar"]
+            self.n_logged += self._addr_beats(mark)
+            self.logger.info(
+                "INFO-SMU-MOVED kind=%s base=0x%x size=0x%x word=%s addr=0x%x resp=%s "
+                "out_ar=%d out_addrs=%s",
+                kind,
+                base,
+                size,
+                word,
+                addr,
+                _rname(seq.resp_code),
+                len(caps),
+                _join_addrs(caps),
+            )
+        await self.smu_ap.program(SMU_BASE, SMU_SIZE, size_first=True)
+        await self._pair_enable(PAIR_SMU_MOVED, False)
+
     async def _smu_over_ap_leg(self) -> None:
         """The SMU window over AP region 0, then the reset pair restored."""
         c = self._draw_region0()
         self.logger.info(
-            "SMU over AP LOG: smu_base=0x%x smu_size=0x%x ap_region=0 O_ap=0x%014x "
+            "INFO-DRAW SMU over AP smu_base=0x%x smu_size=0x%x ap_region=0 O_ap=0x%014x "
             "ap_local=0x%x ap_pred=0x%014x",
             SMU_OVL_BASE,
             SMU_OVL_SIZE,
@@ -1147,6 +1344,161 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         assert n_smu == 4 and n_ap == 4, f"CHK-OUT-SMU-FIRST FAIL: {line}"
         self.logger.info("CHK-OUT-SMU-FIRST PASS: %s", line)
 
+    async def _ap_zero_leg(self) -> None:
+        """CHK-OUT-CAPTURE of the AP region of the leaf programmed with offset 0."""
+        c = _Cls("ap", AP_REGION_BASE, AP_BASE, self.tcfg.ap.region, 0)
+        await self.remap.program(c, True)
+        lo, hi = granule8(c.translated)
+        await self._program_pair(PAIR_AP_ZERO, lo, hi)
+        for write in self.tcfg.dirs():
+            for p1 in (0, 1):
+                await self._cell(
+                    "ap",
+                    c.local,
+                    c.translated,
+                    write=write,
+                    prot=self.tcfg.prot(p1),
+                    expect_okay=True,
+                    graded=True,
+                )
+        await self._pair_enable(PAIR_AP_ZERO, False)
+        await self.remap.program(self.tcfg.ap, True)
+
+    async def _edge_leg(self) -> None:
+        """CHK-OUT-EDGE-BASE and CHK-OUT-GAP-DECERR: the window base words and the word past them."""
+        cfg = self.tcfg
+        stee_end = STEE_REGION_BASE + (N_REGIONS << IDX_START)
+        assert GAP_WORD == stee_end, f"stimulus: STEE window ends at 0x{stee_end:x}"
+        edges = (
+            (_Cls("ap", AP_REGION_BASE, AP_BASE, 0, cfg.ap.offset, word=0), PAIR_AP),
+            (_Cls("stee", STEE_REGION_BASE, STEE_BASE, 0, cfg.stee.offset, word=0), PAIR_STEE),
+        )
+        for c, pair in edges:
+            await self.remap.program(c, True)
+            lo, hi = granule8(c.translated)
+            await self._program_pair(pair, lo, hi)
+        n_base = self.n_capture
+        for c, _ in edges:
+            for write in cfg.dirs():
+                await self._cell(
+                    c.name,
+                    c.local,
+                    c.translated,
+                    write=write,
+                    prot=cfg.prot(1),
+                    expect_okay=True,
+                    graded=False,
+                    chk="CHK-OUT-EDGE-BASE",
+                    cap_chk="CHK-OUT-EDGE-BASE",
+                )
+        n_base = self.n_capture - n_base
+        line = (
+            f"ap_base=0x{edges[0][0].local:x}->0x{edges[0][0].translated:x} "
+            f"stee_base=0x{edges[1][0].local:x}->0x{edges[1][0].translated:x} captures={n_base}"
+        )
+        assert n_base == 4, f"CHK-OUT-EDGE-BASE FAIL: {line}"
+        self.logger.info("CHK-OUT-EDGE-BASE PASS: %s", line)
+        lo, hi = granule8(GAP_WORD)
+        await self._program_pair(PAIR_UNTRANSLATED, lo, hi)
+        for write in cfg.dirs():
+            d = "W" if write else "R"
+            user = cfg.users[0]
+            prot = cfg.prot(1)
+            mark = self.out.mark()
+            seq = await self._lsu(
+                GAP_WORD,
+                write=write,
+                expect_okay=False,
+                prot=prot,
+                user=user,
+                wdata=cfg.wdata() if write else 0,
+            )
+            beats = self.out.since(mark)
+            exp = expected_unbacked(GAP_WORD, "w" if write else "r")
+            words = [(seq.rdata >> (32 * i)) & 0xFFFF_FFFF for i in (0, 1)]
+            data_ok = write or words == [exp.rdata, exp.rdata]
+            rdata = "na" if write else ",".join(f"0x{w:08x}" for w in words)
+            line = (
+                f"dir={d} addr=0x{GAP_WORD:x} prot=0x{prot:x} resp={_rname(seq.resp_code)} "
+                f"expect={_rname(exp.resp)} rdata={rdata} expect_rdata="
+                f"{'na' if write else f'0x{exp.rdata:08x}'} out_seen={len(beats)}"
+            )
+            assert seq.resp_code == exp.resp and data_ok and not beats, (
+                f"CHK-OUT-GAP-DECERR FAIL: {line} beats=" + " ".join(b.fmt() for b in beats)
+            )
+            self.logger.info("CHK-OUT-GAP-DECERR PASS: %s", line)
+        await self._gap_alias(edges[1][0])
+        for pair in (PAIR_AP, PAIR_STEE, PAIR_UNTRANSLATED):
+            await self._pair_enable(pair, False)
+
+    async def _gap_alias(self, stee0: _Cls) -> None:
+        """CHK-OUT-GAP-ALIAS: a STEE word that alias region 0 remaps onto GAP_WORD.
+
+        The alias remap runs before the route demux, and the demux returns an
+        address outside the SMU, AP and STEE regions to the peripheral crossbar
+        (``hw/sys/sep/doc/fabric.adoc``, SEP output fabric), so the remapped
+        access leaves the alias remap once at GAP_WORD (PR-ALIAS output) and
+        answers the Reserved-row DECERR and read data of GAP_WORD with no
+        PR-OUT beat.
+        Live control: the same alias page remapped onto the STEE region 0 base
+        word leaves on PR-OUT at its translation. The AP and STEE region 0 pairs
+        stay open over their translations.
+        """
+        cfg = self.tcfg
+        page = GAP_WORD - ALIAS_GRANULE
+        alias = _Alias(self)
+        # The offset is added modulo 2^44 to address bits [55:12] (alias_remap.rdl,
+        # REGION_ATTRS.offset), so a lower target takes the two's complement.
+        await alias.program(True, (stee0.local - page) & ALIAS_OFFSET_FIELD, page=page)
+        for write in cfg.dirs():
+            await self._cell(
+                "stee",
+                page,
+                stee0.translated,
+                write=write,
+                prot=cfg.prot(1),
+                expect_okay=True,
+                graded=False,
+                chk="CHK-OUT-GAP-ALIAS",
+                cap_chk="CHK-OUT-GAP-ALIAS",
+            )
+        await alias.program(True, GAP_WORD - page, page=page)
+        alias_tap = SepFabricTap("PR-ALIAS-OUT").start()
+        for write in cfg.dirs():
+            d = "W" if write else "R"
+            prot = cfg.prot(1)
+            mark = self.out.mark()
+            amark = alias_tap.mark()
+            seq = await self._lsu(
+                page,
+                write=write,
+                expect_okay=False,
+                prot=prot,
+                user=cfg.users[0],
+                wdata=cfg.wdata() if write else 0,
+            )
+            beats = self.out.since(mark)
+            alias_out = alias_tap.since(amark, "aw" if write else "ar")
+            exp = expected_unbacked(GAP_WORD, "w" if write else "r")
+            words = [(seq.rdata >> (32 * i)) & 0xFFFF_FFFF for i in (0, 1)]
+            data_ok = write or words == [exp.rdata, exp.rdata]
+            rdata = "na" if write else ",".join(f"0x{w:08x}" for w in words)
+            line = (
+                f"dir={d} addr=0x{page:x} alias=0x{page:x}->0x{GAP_WORD:x} prot=0x{prot:x} "
+                f"alias_out={_join_addrs(alias_out)} "
+                f"resp={_rname(seq.resp_code)} expect={_rname(exp.resp)} rdata={rdata} "
+                f"expect_rdata={'na' if write else f'0x{exp.rdata:08x}'} out_seen={len(beats)}"
+            )
+            assert (
+                [b.addr for b in alias_out] == [GAP_WORD]
+                and seq.resp_code == exp.resp
+                and data_ok
+                and not beats
+            ), f"CHK-OUT-GAP-ALIAS FAIL: {line} beats=" + " ".join(b.fmt() for b in beats)
+            self.logger.info("CHK-OUT-GAP-ALIAS PASS: %s", line)
+        await alias_tap.stop()
+        await alias.program(False)
+
     def _draw_region0(self) -> _Cls:
         """AP region 0 with a drawn offset: bit 55 set, bits 54:19 drawn."""
         rng = self.tcfg.rng
@@ -1164,9 +1516,10 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         self.tcfg = cfg = _Cfg(self.random_seed())
-        self.logger.info("outbound route attr: %s", cfg.summary())
+        self.logger.info("INFO-CFG outbound route attr: %s", cfg.summary())
         self.n_capture = 0
         self.n_expect = 0
+        self.n_logged = 0
         self.n_cell = 0
         self.hibit: dict[str, set] = {}
         self.src_grade = SepSrcIdGrade("OUT")
@@ -1203,16 +1556,25 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         await self._local_leg()
         await self._nobypass_leg()
         await self._smu_moved_leg()
+        await self._smu_irregular_leg()
         await self._smu_over_ap_leg()
+        await self._ap_zero_leg()
         close_graded_window(self.logger)
+        await self._lowaddr_leg()
+        await self._edge_leg()
         await self.out.stop()
-        line = f"captures={self.n_capture} admitted={self.n_expect}"
-        assert self.n_expect > 0 and self.n_capture == self.n_expect, (
-            f"CHK-OUT-CAPTURE FAIL: {line}"
+        out_aw, out_ar = self.out.count(0, "aw"), self.out.count(0, "ar")
+        graded_beats = out_aw + out_ar - self.n_logged
+        line = (
+            f"pr_out_aw={out_aw} pr_out_ar={out_ar} logged_leg_beats={self.n_logged} "
+            f"graded_beats={graded_beats} admitted={self.n_expect} captures={self.n_capture}"
         )
-        self.logger.info("OUT-CAPTURE-SUMMARY LOG: %s", line)
+        assert (
+            self.n_expect > 0 and self.n_capture == self.n_expect and graded_beats == self.n_expect
+        ), f"CHK-OUT-CAPTURE FAIL: {line}"
+        self.logger.info("CHK-OUT-CAPTURE PASS: %s", line)
         why = self.src_grade.finish(min_nonzero_issued=2)
-        self.logger.info("%s", self.src_grade.obs_line())
+        self.logger.info("%s", self.src_grade.chk_line())
         assert why is None, f"CHK-OUT-CAPTURE FAIL: path=smu src_id {why}"
         self.logger.info("CHK-OUT-CAPTURE PASS: path=smu src_id %s", self.src_grade.summary())
         self._chk_hibit()
@@ -1235,6 +1597,10 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             "0 and 1 for each bit-55 value"
         )
         self.logger.info("CHK-OUT-HIBIT PASS: %s", line)
+
+
+def _join_addrs(beats: list) -> str:
+    return ",".join(_hx(b.addr) for b in beats) or "none"
 
 
 def _hx(v) -> str:

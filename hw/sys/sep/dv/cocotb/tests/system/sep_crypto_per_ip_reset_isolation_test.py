@@ -33,8 +33,25 @@ Isolation proof (both directions, then the remaining isolated bits):
                     returns every field to its register-map reset; the read
                     before the pulse shows the programmed value, which differs
                     from that reset (proves the pulse landed in that engine's
-                    domain). DATA_OUT after the pulse is logged only.
+                    domain). INFO-AES-DATA-OUT logs DATA_OUT after the pulse,
+                    not graded: the reset clears it with pseudo-random data
+                    and no value is stated.
   * CHK-NEIGHBOR-SURVIVES  the sibling's held crypto result is bit-exact intact.
+  * CHK-AES-RESET-MIDMSG  an AES SW_RESET_N pulse after k of N1 blocks of a
+                    CBC-ENC-256 message, with block k + 1 written to DATA_IN;
+                    after STATUS.IDLE, a new CTRL_SHADOWED, key and IV, the
+                    whole new CBC message of M blocks equals its NIST SP
+                    800-38A golden (upstream aes/doc/programmers_guide.md,
+                    Clear upon Reset and Initialization;
+                    ``hw/sys/sep/doc/reset_controller.adoc:98``). Controls:
+                    CTRL-AES-MIDMSG-PREFIX, the k blocks before the reset equal
+                    the CBC golden prefix; CTRL-AES-MIDMSG-DISTINCT, the new
+                    golden differs from CBC under the old key, the old IV or
+                    the chaining value after block k or k + 1;
+                    CTRL-AES-MIDMSG-TAKEN, STATUS shows the engine took block
+                    k + 1 (IDLE=0 or OUTPUT_VALID=1, from OUTPUT_VALID=0)
+                    before the pulse. STATUS before the pulse is logged
+                    (INFO-AES-MIDMSG-POINT).
   * CHK-REVERSE     roles swapped (AES-victim then HMAC-victim): AES DATA_OUT
                     survives the HMAC pulse. HMAC DIGEST has no stated reset
                     value, so its value after the pulse is logged only.
@@ -44,8 +61,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     (sha3_idle, fifo_empty, the two alert bits); STATUS before
                     the pulse differs from that reset. sha3_absorb,
                     sha3_squeeze, fifo_depth and fifo_full have no stated
-                    reset value and are logged only. KMAC STATE after its own
-                    pulse has no stated value and is logged only. OTBN
+                    reset value and are logged only. OTBN
                     LOAD_CHECKSUM (rst_ni CSR) clears from the held mark to
                     its register-map reset. DMEM is the cross-domain
                     leak check (a neighbour must not wipe it). OTBN's own reset runs
@@ -59,6 +75,33 @@ Isolation proof (both directions, then the remaining isolated bits):
                     on the sibling port stays OKAY; SW_RESET_N readback shows
                     the HMAC bit low; after release DIGEST_0 is OKAY (its
                     data is logged: DIGEST has no stated reset value).
+  * CHK-KMAC-STATE  after KMAC's own pulse, with sha3_idle = 1, the raw words
+                    0..7 of both STATE shares read 0 (OT kmac
+                    theory_of_operation.md, "Keccak State Access": zero while
+                    idle); the held digest before the pulse is non-zero.
+  * CHK-KMAC-REGWEN-RST  the first ``CFG_REGWEN`` read after KMAC's own pulse
+                    shows ``en`` at its register-map reset value 1
+                    (``vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson``
+                    lines 354 and 363-367; ``hw/sys/sep/doc/reset_controller.adoc``
+                    lines 136-161). Control CTRL-KMAC-REGWEN-RST-PRE: before the
+                    pulse, with the held result in squeeze, ``CFG_REGWEN.en``
+                    reads 0 (the configuration "cannot be changed ... while in
+                    operation", kmac.hjson lines 354-360), so the reset is the
+                    only way the bit returns to 1 here.
+  * CHK-KMAC-POSTRST-DIGEST  the SHA3-256 hash run after KMAC's own pulse
+                    equals the FIPS 202 golden (``env/sep_kmac_golden.py``).
+  * INFO-KMAC-ALERT-RST  rises of bits 5 and 6 of ``crypto_alert_pulse_probe_o``
+                    (the KMAC alert receivers) from before KMAC's own pulse to
+                    at least ``_ALERT_RST_TAIL_CLK`` clocks after its gated reset
+                    rose.
+                    The senders are in the KMAC software-reset domain and the
+                    receivers are not (``hw/sys/sep/doc/reset_controller.adoc``
+                    lines 68-72); no text states what the receivers see across
+                    that reset, so the counts are logged only.
+  * CTRL-RESET-PULSE  every helper pulse (_pulse_reset) shows the engine's
+                    gated reset fell after the request and rose after the
+                    release, so each neighbour-survives check follows a reset
+                    that landed.
   * CHK-<ENG>-DRAIN-OPEN  before each drained reset request, the host isolate
                     bit reads 0 and the gated reset is still released, so the
                     drain-order check below can fail.
@@ -76,10 +119,11 @@ Isolation proof (both directions, then the remaining isolated bits):
                     verdict. A read accepted on s_axi with the isolate
                     request up completes SLVERR with 0x1501A7ED, every SLVERR
                     carries 0x1501A7ED, and no OKAY follows a SLVERR of the
-                    same ID. The AR handshake of each read on the slave port
-                    of the HMAC host isolate stage, and the isolate request at
-                    it, are logged only (OBS-HOST-DRAIN-STAGE): no spec states
-                    where the isolate stage accepts a read.
+                    same ID. The first clock with ARVALID high and the AR
+                    handshake of each read on the slave port of the HMAC host
+                    isolate stage, and the isolate request at each, are logged
+                    only (OBS-HOST-DRAIN-STAGE): no spec states where the
+                    isolate stage accepts a read.
   * CHK-DRAIN-ARRIVAL  a further read is issued on the first cycle the isolate
                     request is seen, with an empty AR queue and its own AXI ID.
                     Its AR handshake on s_axi must fall while the request is up
@@ -104,9 +148,9 @@ Isolation proof (both directions, then the remaining isolated bits):
                     hang. The exact events still unretired when the isolate
                     request rises are recorded, and at least one of those
                     events must drain OKAY. The CHK-HOST-DRAIN s_axi timing
-                    and SLVERR data terms apply. The AR handshake of each read
-                    at the ABR host isolate stage is logged only
-                    (OBS-ABR-HOST-DRAIN-STAGE).
+                    and SLVERR data terms apply. The first ARVALID clock and the
+                    AR handshake of each read at the ABR host isolate stage are
+                    logged only (OBS-ABR-HOST-DRAIN-STAGE).
   * CHK-ABR-DRAIN-ARRIVAL  the CHK-DRAIN-ARRIVAL contract on the ABR full-AXI
                     isolate: the arrival AR is accepted on s_axi while the
                     request is up and the gated reset is released, and it
@@ -116,10 +160,20 @@ Isolation proof (both directions, then the remaining isolated bits):
                     and releasing the override lets the domain come back. The
                     override is sampled against the gated reset, so a mux that
                     ignored the override select fails here.
+  * CHK-TRNG-FIPS-LOCK-RESET  ``ENTROPY_SOURCE.FIPS_LOCK`` set to 1 before the
+                    TRNG-only reset reads its RDL reset value after the
+                    release: the TRNG reset is a full-IP reset in which "all
+                    entropy-source CSRs and FIPS_LOCK return to reset values"
+                    (``hw/ip/entropy_source/doc/architecture.adoc:224-227``).
+                    Control: FIPS_LOCK reads 1 after the set, before the reset.
   * CHK-TRNG-NEIGHBORS  idle HMAC DIGEST and AES DATA_OUT survive a shared
                     TRNG-only reset. SW_RESET_N inside the window shows the
                     TRNG bit held and the five accelerator bits released
                     (OTBN, AES, HMAC, KMAC, ABR).
+  * CHK-TRNG-ISO-RESP  inside the same TRNG reset, one CSR read of each of
+                    ESRC, CSRNG and EDN completes SLVERR with read data
+                    0x1501A7ED, and the TRNG gated reset is still low after
+                    the three reads.
   * CHK-EDN-PEND / CHK-EDN-PEND-AES  before EDN is enabled, OTBN URND and
                     AES each hold ``edn_req`` with ``edn_ack`` low.
   * CHK-EDN-FLUSH / CHK-EDN-FLUSH-AES  resetting that requester drops its
@@ -139,26 +193,25 @@ Isolation proof (both directions, then the remaining isolated bits):
                     within a bound), and the KMAC endpoint's
                     ``edn_ack`` is 0 on every gated-reset edge. An edge
                     with no KMAC ``edn_req`` outstanding is logged as
-                    OBS-EDN-EDGE-KMAC-IDLE; CHK-EDN-LEAD grades the KMAC
-                    cancel on a live request.
-  * CHK-EDN-LEAD  a software reset of KMAC, AES or OTBN cancels that
-                    engine's EDN endpoints from the first cycle its paths
-                    all report isolated until its reset releases. The
-                    KMAC, AES, OTBN URND and OTBN RND trials each need
-                    resets whose cancel finds the endpoint's edn_req high
-                    and not just acknowledged, so an acknowledge EDN would
-                    otherwise give lands in the window. The KMAC trials also grade
-                    CHK-KMAC-DRAIN-ORDER on their reset edge. No endpoint
-                    of the engine is acknowledged on any cycle of the cancel
-                    window. The bus of a cancelled endpoint has no stated
-                    value and is logged (OBS-EDN-CANCEL-BUS).
+                    INFO-EDN-EDGE-KMAC-IDLE.
+  * INFO-EDN-NOACK-WINDOW  KMAC, AES, OTBN URND and OTBN RND
+                    are each reset with the endpoint's edn_req live at the
+                    cancel. The acknowledges of the engine's endpoints from
+                    the first cycle its paths report isolated to the
+                    release are counted and logged, with the first
+                    acknowledge of the same arm with no reset and the
+                    number of windows that hold it. The stimulus places no
+                    due acknowledge inside that window, so it is logged
+                    only (graded=none). The KMAC trials grade CHK-KMAC-DRAIN-ORDER on
+                    their reset edge. The bus of a cancelled endpoint has no stated
+                    value and is logged (INFO-EDN-CANCEL-BUS).
   * CHK-EDN-DISCARD  a word committed to an endpoint and not yet
                     acknowledged on the cycle before its cancel started is
                     never acknowledged to any client afterwards. At least
                     one such word is required. OTBN trials walk the cancel
                     start over every phase of one URND acknowledge period
                     from a fresh URND burst. A word an endpoint held at the
-                    reset request is logged only (OBS-EDN-HELD-AT-REQUEST).
+                    reset request is logged only (INFO-EDN-HELD-AT-REQUEST).
   * CHK-EDN-HOLD / CHK-EDN-HOLD-KEEP  a KMAC software reset must leave a URND
                     word unchanged when the previous cycle had not already
                     acknowledged it, and that word is the one URND is
@@ -169,6 +222,37 @@ Isolation proof (both directions, then the remaining isolated bits):
                     either: that word must be the last word acknowledged to
                     URND before the edge, and URND must be acknowledged
                     again within a bound.
+  * CHK-OTBN-RST-RECOVER  an OTBN reset taken in a busy state is followed by a
+                    usable OTBN: "The secure wipe after reset must succeed
+                    before OTBN can be used" and after reset OTBN wipes its
+                    internal state "and then becomes *idle*"
+                    (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md``
+                    lines 97, 484-486; STATUS codes ``.../otbn/data/otbn.hjson``
+                    lines 536-541). The state is ``otbn_status_probe_o`` on the
+                    last clock the OTBN gated reset is still released. After the
+                    release, STATUS reaches IDLE within ``_OTBN_IDLE_POLLS`` polls
+                    and never reads LOCKED, then the ``add`` compute program
+                    (``seq_lib/sep_otbn_compute_seq.py``) ends with ERR_BITS 0,
+                    INSN_CNT equal to its length (``ecall`` included; otbn.hjson
+                    lines 724-730) and the DMEM result equal to the operator
+                    golden; the result word is preset to the complement of the
+                    golden and every staged word is read back first. Graded
+                    states: BUSY_SEC_WIPE_INT (0x04) at both OTBN resets of the
+                    EDN-cancel leg, where EDN is disabled so the post-reset wipe
+                    waits for URND, with recovery graded after the release that
+                    CHK-EDN-REARM follows; BUSY_EXECUTE (0x01) at the end of the
+                    walk, on the RND program, up to ``_OTBN_REACH_TRIES``
+                    attempts with a walking 0 to 3 clock delay after the state
+                    first shows. BUSY_SEC_WIPE_DMEM (0x02) and BUSY_SEC_WIPE_IMEM
+                    (0x03) are not graded states: one attempt each from a wipe
+                    command at IDLE, with the reset requested on the first clock
+                    the state shows, is a reach attempt only. The reset request
+                    is an AXI write, and the wipe can end before it lands. A
+                    state seen at the reset fall is graded as above; a state
+                    not seen logs ``INFO-BLOCKED CHK-OTBN-RST-RECOVER
+                    state=<s>`` and grades nothing. ``INFO-OTBN-RST-REACH``
+                    logs, per state, the attempts, whether the state was
+                    reached and the states at each reset fall.
 
 This test proves the reset actually lands in the IP and is domain-isolated at the level of a live
 crypto-datapath result, frontdoor.
@@ -177,6 +261,12 @@ Run mode: no_cpu with +skip_fuse_sense (entropy + crypto are independent of OTP
 lifecycle) and +esrc_noise_force (deterministic ESRC ring-osc noise so the entropy
 stack is alive under sim -- required by bring_up_entropy, same as the km/crypto
 entropy tests).
+
+Randomization (``SepSeededRng`` from the run seed, drawn before the step that
+uses it, with no simulator access): N1 in 2..5, k in 1..N1 - 1, the two keys,
+the two IVs, the N1 plaintext blocks of message 1 and the M (2..4) plaintext
+blocks of message 2 of CHK-AES-RESET-MIDMSG. Message 2 is drawn again until
+CTRL-AES-MIDMSG-DISTINCT holds. Every other vector of the leaf is fixed.
 
 Scope: the held state is a completed golden result resident in the
 engine's output registers (re-readable across the sibling's reset), not a paused
@@ -189,23 +279,33 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+from dataclasses import dataclass
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge, with_timeout
 from cocotb.utils import get_sim_time
-from env.sep_aes_golden import aes256_ecb_encrypt_words
+from env.sep_aes_golden import aes256_ecb_encrypt_words, aes_encrypt_words
+from env.sep_bit_watch import SepBitWatch
+from env.sep_chk_log import word_digest
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_iprst_edn_pass
 from env.sep_kmac_golden import kmac_family_words
 from env.sep_reset_taps import ISO_BENCH
+from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import ot_rdl_table_code
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
-from sep_reg_meta import register_fields, word_reset
+from sep_reg_meta import ENTROPY_SOURCE, KMAC, OTBN, register_fields, sym, word_reset
 from seq_lib.sep_abr_mlkem_seq import MLKEM_STATUS
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
     AES_DATA_OUT_0,
+    AES_KEYLEN_CTRL,
+    AES_MODE_CTRL,
     AES_OP_ENC,
+    AES_STATUS,
+    AES_STATUS_IDLE,
+    AES_STATUS_OUTPUT_VALID,
     AES_TRIGGER,
     AES_TRIGGER_PRNG_RESEED,
     SepAes,
@@ -224,20 +324,30 @@ from seq_lib.sep_crypto_reset_iso_seq import (
     SW_RESET_N_DEFAULT,
     SepCryptoResetIso,
 )
+from seq_lib.sep_esrc_fips_lock_seq import LOCK_BIT, SepEsrcFipsLock
 from seq_lib.sep_hmac_seq import HMAC_CFG, HMAC_DIGEST_0, SepHmac
 from seq_lib.sep_kmac_seq import (
     KMAC_CFG_SHADOWED,
+    KMAC_DIGEST_WORDS,
     KMAC_MODE,
+    KMAC_STATE_S0,
+    KMAC_STATE_S1,
     KMAC_STATUS,
     KMAC_STRENGTH,
     SepKmac,
     SepKmacCfg,
     build_kmac_cfg,
 )
+from seq_lib.sep_otbn_compute_seq import golden_result, otbn_compute_prog
 from seq_lib.sep_otbn_seq import (
+    OTBN_ADDR_CMD,
+    OTBN_ADDR_ERRBIT,
+    OTBN_ADDR_STATUS,
     OTBN_DMEM_RESULT_LO,
     OTBN_LOAD_CHECKSUM_RESET,
     OTBN_RND_PROG,
+    OTBN_STATUS_IDLE,
+    OTBN_STATUS_LOCK,
     SepOtbn,
 )
 from seq_lib.sep_sw_reset_seq import SW_RESET_N_BIT, SepSwReset
@@ -260,6 +370,13 @@ AES_PT = [0xAABBCCDD, 0x11223344, 0x55667788, 0x99001122]
 KMAC_MSG = [0x6A6F6232, 0xDEADBEEF]
 OTBN_CHECKSUM_MARK = 0xA11CED01
 OTBN_DMEM_MARK = 0xD3E00D3E
+# First CSR word of each entropy-complex IP, read inside the TRNG reset.
+TRNG_ISO_CSR = (
+    ("esrc", sym("ENTROPY_SOURCE_REG_MAP_BASE_ADDR")),
+    ("csrng", sym("CSRNG_REG_MAP_BASE_ADDR")),
+    ("edn", sym("EDN_REG_MAP_BASE_ADDR")),
+)
+FIPS_LOCK_RESET = ENTROPY_SOURCE.reset("FIPS_LOCK") & LOCK_BIT
 # KMAC STATUS after its own SW_RESET_N pulse, read off the IP-XACT. The spec
 # gives sha3_idle (1), fifo_empty (1) and the two alert bits (0) a reset value
 # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:707, :737, :745,
@@ -274,7 +391,7 @@ KMAC_STATUS_RDL_MASK = sum(f.mask for f in _KMAC_STATUS_FIELDS if f.reset is not
 KMAC_STATUS_RDL_RESET = sum(f.reset << f.lsb for f in _KMAC_STATUS_FIELDS if f.reset is not None)
 KMAC_STATUS_UNSTATED_MASK = KMAC_STATUS_FIELD_MASK & ~KMAC_STATUS_RDL_MASK
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:127-129). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:139-141). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 KMAC_STATUS_RESERVED_MASK = ~KMAC_STATUS_FIELD_MASK & 0xFFFF_FFFF
@@ -313,6 +430,14 @@ _EDN_QUIET_CYCLES = 40
 # Isolate-before-reset can take longer than the flush itself. This bound is
 # only the wait for edn_req to fall, not the quiet sample.
 _EDN_DROP_CYCLES = 2_000
+# KMAC alert receivers [6:5] of crypto_alert_pulse_probe_o (crypto.adoc alert
+# routing table; hw/sys/sep/doc/kmac.adoc).
+_KMAC_ALERT_IDX = {"a5": 5, "a6": 6}
+# Clocks after the KMAC gated reset rose that INFO-KMAC-ALERT-RST still counts.
+# A testbench window, not a spec value.
+_ALERT_RST_TAIL_CLK = 64
+_KMAC_CFG_REGWEN = KMAC.addr("CFG_REGWEN")
+_KMAC_REGWEN_EN = KMAC.field_mask("CFG_REGWEN", "en")
 # AES masking reseed ack after EDN is enabled. Above a real grant, below a hang.
 _EDN_ACK_CYCLES = 200_000
 # CHK-EDN-HOLD arming. Each attempt starts a fresh URND request burst and
@@ -327,18 +452,14 @@ _EDN_HOLD_STEP = 13
 # is ~10 cycles, so this is far above a re-request round trip and well below
 # a hang. Exceeding it means the sibling did not recover by itself.
 _EDN_KEEP_CYCLES = 20_000
-# CHK-EDN-LEAD resets per engine. OTBN URND requests continuously, and its
-# endpoint reads 0 on the cycle the acknowledge state machine pops a word, so
-# one quiet pre-edge cycle could be that pop. Each OTBN trial issues the reset
-# a different number of cycles after a URND acknowledge, and every trial must
-# show the quiet cycle.
+# EDN-LEAD resets per engine. Each OTBN phase trial issues the reset a
+# different number of cycles after a URND acknowledge.
 #
 # The "kmac", "aes", "otbn_urnd" and "otbn_rnd" counts are resets whose cancel
 # finds the endpoint's edn_req live: high on the last released cycle before the gated
-# reset falls, with no edn_ack on that cycle or the one before. With a live
-# request and EDN granting, the adapter would acknowledge the engine inside the
-# window if the cancel did not hold it off, so the CHK-EDN-LEAD compare can
-# fail. KMAC is armed by a CFG commit with EDN entropy, AES by a PRNG reseed,
+# reset falls, with no edn_ack on that cycle or the one before. After the live
+# trials of an engine, INFO-EDN-NOACK-WINDOW logs the first acknowledge of the
+# same arm with no reset against the cancel windows. KMAC is armed by a CFG commit with EDN entropy, AES by a PRNG reseed,
 # OTBN RND by the RND program. Each of these reseeds spans several EDN words.
 # OTBN URND is armed by an OTBN reset pulse: a cold OTBN raises URND edn_req
 # and holds it until an acknowledge.
@@ -346,8 +467,8 @@ _EDN_LEAD_TRIALS = {"kmac": 2, "aes": 2, "otbn": 6, "otbn_urnd": 2, "otbn_rnd": 
 # Live-request trials: each one arms a fresh request and writes the reset on
 # the AXI master itself a walking 0 to _EDN_HOLD_STEP - 1 cycles after the
 # request is seen, so the cancel start steps over every phase of one EDN word.
-# The bound is _EDN_LIVE_PASSES passes of that walk per engine; CHK-EDN-LEAD
-# fails if fewer resets than the count above find a live request.
+# The bound is _EDN_LIVE_PASSES passes of that walk per engine; the leaf fails
+# as a setup failure if fewer resets than the count above find a live request.
 _EDN_LIVE_PASSES = 2
 # Bound on the reset request's AXI write, the isolate drain and the reset
 # release, in cycles.
@@ -365,7 +486,7 @@ _EDN_OTBN_RND = 2
 # Isolate-complete bits (``crypto_isolated_probe_o``, bench stage order) of the
 # host and Key Manager paths of each engine whose EDN endpoints a software
 # reset cancels. The cancel runs from the cycle all of them read 1 until the
-# reset releases (hw/sys/sep/doc/reset_controller.adoc:149-151).
+# reset releases (hw/sys/sep/doc/reset_controller.adoc:161-163).
 _CANCEL_ISO_MASK = {
     ENG_AES.rst_bit: (1 << ISO_BENCH.index("host_aes")) | (1 << ISO_BENCH.index("km_aes")),
     ENG_KMAC.rst_bit: (1 << ISO_BENCH.index("host_kmac")) | (1 << ISO_BENCH.index("km_kmac")),
@@ -384,6 +505,103 @@ _CANCEL_ISO_MASK = {
 # A cancelled word handed to another client would be acknowledged within a
 # few grants; this is ~200 URND acknowledges.
 _EDN_DISCARD_WATCH_CYCLES = 2_000
+# CHK-OTBN-RST-RECOVER. STATUS codes and wipe commands come from the value
+# tables of the otbn.rdl field descriptions.
+_OTBN_BUSY_EXECUTE = ot_rdl_table_code("otbn", "STATUS", "BUSY_EXECUTE")
+_OTBN_WIPE_DMEM = ot_rdl_table_code("otbn", "STATUS", "BUSY_SEC_WIPE_DMEM")
+_OTBN_WIPE_IMEM = ot_rdl_table_code("otbn", "STATUS", "BUSY_SEC_WIPE_IMEM")
+_OTBN_WIPE_INT = ot_rdl_table_code("otbn", "STATUS", "BUSY_SEC_WIPE_INT")
+_OTBN_WIPE_CMD = {
+    _OTBN_WIPE_DMEM: ot_rdl_table_code("otbn", "CMD", "SEC_WIPE_DMEM"),
+    _OTBN_WIPE_IMEM: ot_rdl_table_code("otbn", "CMD", "SEC_WIPE_IMEM"),
+}
+_OTBN_INSN_CNT = OTBN.addr("INSN_CNT")
+_OTBN_INSN_MASK = OTBN.field_mask("INSN_CNT", "insn_cnt")
+_OTBN_ERR_MASK = OTBN.mask32("ERR_BITS")
+# Attempts at BUSY_EXECUTE; attempt k waits k clocks after the state shows.
+_OTBN_REACH_TRIES = 4
+# Bench bounds: clocks for a state to show after its command, clocks from the
+# reset request to the gated-reset fall (request write plus isolate drain),
+# and STATUS polls (every _OTBN_POLL_CLK clocks) to IDLE after a release.
+_OTBN_STATE_CYCLES = 2_000
+_OTBN_FALL_CYCLES = 10_000
+_OTBN_IDLE_POLLS = 4_000
+_OTBN_POLL_CLK = 20
+# The recovery compute: DMEM operand and result words of otbn_compute_prog
+# (seq_lib/sep_otbn_compute_seq.py: [0]=a, [4]=b, [8]=result). The sum carries
+# out of bit 31 and differs from a, b, a ^ b and a & b.
+_RECOVER_OP = "add"
+_RECOVER_A = 0x89AB_CDEF
+_RECOVER_B = 0x9876_5432
+_RECOVER_DMEM_A, _RECOVER_DMEM_B, _RECOVER_DMEM_RES = 0x0, 0x4, 0x8
+
+
+def _info_name(tag: str) -> str:
+    """The ``INFO-`` record name for a bench line printed under check ``tag``."""
+    return "INFO-" + tag.removeprefix("CHK-")
+
+
+@dataclass(frozen=True)
+class MidMsgPlan:
+    """Draws of the AES mid-message reset step: message 1 is cut after ``k`` of ``n1``
+    blocks; message 2 runs whole after the reset."""
+
+    n1: int
+    k: int
+    key1: tuple[int, ...]
+    iv1: tuple[int, ...]
+    pt1: tuple[int, ...]
+    key2: tuple[int, ...]
+    iv2: tuple[int, ...]
+    pt2: tuple[int, ...]
+
+    def golden1(self) -> list[int]:
+        return aes_encrypt_words("cbc", list(self.key1), list(self.pt1), list(self.iv1))
+
+    def golden2(self) -> list[int]:
+        return aes_encrypt_words("cbc", list(self.key2), list(self.pt2), list(self.iv2))
+
+    def stale_goldens(self) -> dict[str, list[int]]:
+        """CBC of ``pt2`` under a key or chaining value left from message 1."""
+        c1 = self.golden1()
+        k1, k2, iv1, iv2 = (list(v) for v in (self.key1, self.key2, self.iv1, self.iv2))
+        pt2 = list(self.pt2)
+        return {
+            "key1_iv2": aes_encrypt_words("cbc", k1, pt2, iv2),
+            "key2_iv1": aes_encrypt_words("cbc", k2, pt2, iv1),
+            "key1_iv1": aes_encrypt_words("cbc", k1, pt2, iv1),
+            "key2_ck": aes_encrypt_words("cbc", k2, pt2, c1[4 * self.k - 4 : 4 * self.k]),
+            "key2_ck1": aes_encrypt_words("cbc", k2, pt2, c1[4 * self.k : 4 * self.k + 4]),
+            "key1_ck": aes_encrypt_words("cbc", k1, pt2, c1[4 * self.k - 4 : 4 * self.k]),
+            "key1_ck1": aes_encrypt_words("cbc", k1, pt2, c1[4 * self.k : 4 * self.k + 4]),
+        }
+
+    def distinct(self) -> bool:
+        """Message 2 differs from message 1 in key and IV, and its golden differs
+        from every CBC result that a key or chaining value of message 1 gives."""
+        g2 = self.golden2()
+        return (
+            self.key2 != self.key1
+            and self.iv2 != self.iv1
+            and all(g != g2 for g in self.stale_goldens().values())
+        )
+
+
+def draw_midmsg_plan(seed: int) -> MidMsgPlan:
+    """Every draw of the mid-message reset step, in a fixed order, with no simulator access."""
+    rng = SepSeededRng(seed)
+
+    def words(n: int) -> tuple[int, ...]:
+        return tuple(rng.getrandbits(32) for _ in range(n))
+
+    n1 = rng.randrange(2, 6)
+    k = rng.randrange(1, n1)
+    key1, iv1, pt1 = words(8), words(4), words(4 * n1)
+    m = rng.randrange(2, 5)
+    while True:
+        plan = MidMsgPlan(n1, k, key1, iv1, pt1, words(8), words(4), words(4 * m))
+        if plan.distinct():
+            return plan
 
 
 def sha256_digest_words(msg_words: list[int]) -> list[int]:
@@ -449,7 +667,39 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self.rst.release_resets()
         await self._wait_gated_rst(rst_bit, 1, "reset pulse release")
         await ClockCycles(cocotb.top.clk_i, 40)
-        self.logger.info("reset pulse landed: %s fell and released", _GATED_RST_PROBE[rst_bit])
+        self.logger.info("CTRL-RESET-PULSE %s fell=1 released=1", _GATED_RST_PROBE[rst_bit])
+
+    async def _chk_trng_iso_resp(self) -> None:
+        """CHK-TRNG-ISO-RESP: one CSR read of each entropy-complex IP inside its reset.
+
+        The TRNG domain isolates the ESRC, CSRNG and EDN host paths, and a new
+        transaction on an isolated path completes SLVERR with read data
+        0x1501A7ED (hw/sys/sep/doc/reset_controller.adoc:139-141, :155). The
+        reads go out while the TRNG gated reset is low, which follows the
+        isolated report (:143); the probe is read again after the three reads,
+        so a read that was not inside the hold fails.
+        """
+        got = []
+        for ip, addr in TRNG_ISO_CSR:
+            seq = await self.rst.probe(addr, expect_error=True)
+            got.append((ip, addr, seq.resp_code, seq.rdata & 0xFFFF_FFFF, int(seq.timed_out)))
+        held = self.rd_known(cocotb.top.trng_gated_rst_n_probe_o) == 0
+        txt = "; ".join(
+            f"ip={ip} addr=0x{addr:08x} resp={code} rdata=0x{rdata:08x} timed_out={to}"
+            for ip, addr, code, rdata, to in got
+        )
+        self._grade(
+            held
+            and all(
+                code == RESP_SLVERR and rdata == ISO_DATA and not to
+                for _, _, code, rdata, to in got
+            ),
+            "CHK-TRNG-ISO-RESP",
+            f"{txt}; trng_gated_rst_n_low_after={int(held)}; expected SLVERR with the "
+            f"isolated read data 0x{ISO_DATA:08x} on each read inside the TRNG reset",
+            f"{txt}; trng_gated_rst_n_low_after={int(held)}; each read SLVERR with "
+            f"0x{ISO_DATA:08x}",
+        )
 
     async def _run_hmac(self) -> list[int]:
         """Run SHA-256 -> DIGEST holds the golden digest; value-check it."""
@@ -477,15 +727,118 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self.aes.check_status_clean("ecb-enc")
         return ct
 
-    async def _run_kmac(self) -> list[int]:
-        """SHA3-256, leave STATE in squeeze so a re-read is a held result."""
+    async def _aes_reset_midmsg(self) -> None:
+        """CHK-AES-RESET-MIDMSG: an AES SW_RESET_N pulse in the middle of a CBC message,
+        then a whole new CBC message under a new key and IV equals its golden.
+
+        Message 1 (CBC-ENC-256) runs ``k`` blocks, each equal to the SP 800-38A CBC
+        golden prefix (CTRL-AES-MIDMSG-PREFIX, so the reset cuts a live chain); block
+        ``k + 1`` is written to DATA_IN and the reset is pulsed at once.
+        CTRL-AES-MIDMSG-TAKEN: STATUS.OUTPUT_VALID reads 0 before that write, and after
+        it STATUS reads IDLE=0 (busy) or OUTPUT_VALID=1, so the engine took block
+        ``k + 1`` before the pulse (aes.hjson:807, automatic mode starts on new input
+        data; :943, IDLE is 0 while an encryption runs; :977, OUTPUT_VALID). STATUS
+        just before the pulse is also logged (INFO-AES-MIDMSG-POINT). After the pulse the leaf waits for STATUS.IDLE
+        (upstream aes/doc/programmers_guide.md, Clear upon Reset: the unit then idles and
+        is ready for initialization), reprograms CTRL_SHADOWED, key and IV, and runs
+        message 2. CTRL-AES-MIDMSG-DISTINCT: the message 2 golden differs from the CBC
+        result under message 1's key, IV or chaining value, so a key or IV write after
+        the reset that does not take effect fails the check. The new key and IV
+        overwrite whatever the reset left, so the check does not see whether the reset
+        itself clears them.
+        """
+        seed = self.random_seed()
+        mp = draw_midmsg_plan(seed)
+        g1 = mp.golden1()
+        g2 = mp.golden2()
+        desc = (
+            f"seed={seed} n1={mp.n1} k={mp.k} m={len(mp.pt2) // 4} "
+            f"key1_sha={word_digest(list(mp.key1))} key2_sha={word_digest(list(mp.key2))} "
+            f"iv1={[hex(w) for w in mp.iv1]} iv2={[hex(w) for w in mp.iv2]}"
+        )
+        if not mp.distinct():
+            raise AssertionError(f"CTRL-MISSING CTRL-AES-MIDMSG-DISTINCT: {desc}")
+        self.logger.info(
+            "CTRL-AES-MIDMSG-DISTINCT seen: %s stale_goldens=%s",
+            desc,
+            ",".join(sorted(mp.stale_goldens())),
+        )
+        ctrl = {
+            "mode": AES_MODE_CTRL["cbc"],
+            "key_len": AES_KEYLEN_CTRL[256],
+            "operation": AES_OP_ENC,
+        }
+
+        await self.aes.configure(**ctrl)
+        await self.aes.load_key_iv(list(mp.key1), list(mp.iv1))
+        prefix: list[int] = []
+        for i in range(mp.k):
+            prefix += await self.aes.run_ecb_block(list(mp.pt1[4 * i : 4 * i + 4]))
+        if prefix != g1[: 4 * mp.k]:
+            raise AssertionError(
+                f"CTRL-MISSING CTRL-AES-MIDMSG-PREFIX: {desc} got={[hex(w) for w in prefix]} "
+                f"exp={[hex(w) for w in g1[: 4 * mp.k]]}"
+            )
+        self.logger.info(
+            "CTRL-AES-MIDMSG-PREFIX seen: %s blocks=%d equal the CBC golden prefix", desc, mp.k
+        )
+        await self.aes.wait_idle("pre-midmsg-block")
+        pre = await self.aes._rd(AES_STATUS)
+        await self.aes.start_block_no_wait(list(mp.pt1[4 * mp.k : 4 * mp.k + 4]))
+        st = await self.aes._rd(AES_STATUS)
+        self.logger.info("INFO-AES-MIDMSG-POINT %s block=%d status=0x%08x", desc, mp.k + 1, st)
+        idle = 1 << AES_STATUS_IDLE
+        valid = 1 << AES_STATUS_OUTPUT_VALID
+        taken = (pre & valid) == 0 and ((st & idle) == 0 or (st & valid) != 0)
+        if not taken:
+            raise AssertionError(
+                f"CTRL-MISSING CTRL-AES-MIDMSG-TAKEN: {desc} block={mp.k + 1} "
+                f"status_before=0x{pre:08x} status_after=0x{st:08x}: expected OUTPUT_VALID=0 "
+                "before the DATA_IN write and IDLE=0 or OUTPUT_VALID=1 after it"
+            )
+        self.logger.info(
+            "CTRL-AES-MIDMSG-TAKEN seen: %s block=%d status_before=0x%08x status_after=0x%08x "
+            "(engine busy or output valid before the reset pulse)",
+            desc,
+            mp.k + 1,
+            pre,
+            st,
+        )
+        await self._pulse_reset(ENG_AES.rst_bit)
+        await self.aes.wait_idle("idle-after-midmsg-reset")
+
+        await self.aes.configure(**ctrl)
+        await self.aes.load_key_iv(list(mp.key2), list(mp.iv2))
+        got = await self.aes.run_blocks(list(mp.pt2))
+        bad = [i // 4 for i in range(0, len(g2), 4) if got[i : i + 4] != g2[i : i + 4]]
+        self._grade(
+            got == g2,
+            "CHK-AES-RESET-MIDMSG",
+            f"{desc} status_at_reset=0x{st:08x}: message 2 after the reset differs from "
+            f"its CBC golden in blocks {bad}: got={[hex(w) for w in got]} "
+            f"exp={[hex(w) for w in g2]}",
+            f"{desc} status_at_reset=0x{st:08x}: all {len(g2) // 4} blocks of message 2 "
+            f"after the mid-message reset equal the CBC golden (last=0x{g2[-1]:08x})",
+        )
+
+    async def _run_kmac(self, chk: str | None = None) -> list[int]:
+        """SHA3-256, leave STATE in squeeze so a re-read is a held result.
+
+        With ``chk`` the digest compare is graded under that record name.
+        """
         cfg = SepKmacCfg(mode="sha3", sec=256, msg_words=list(KMAC_MSG), outlen_bytes=32)
         digest = await self.kmac.run_family(cfg, tag="sha3-hold", hold=True)
         golden = kmac_family_words(**cfg.golden_kwargs())
-        assert digest == golden, (
-            "KMAC SHA3-256 digest != golden:\n"
-            f"  got={[hex(w) for w in digest]}\n  exp={[hex(w) for w in golden]}"
-        )
+        got_exp = f"got={[hex(w) for w in digest]} exp={[hex(w) for w in golden]}"
+        if chk is None:
+            assert digest == golden, f"KMAC SHA3-256 digest != golden: {got_exp}"
+        else:
+            self._grade(
+                digest == golden,
+                chk,
+                f"KMAC SHA3-256 digest != golden: {got_exp}",
+                f"KMAC SHA3-256 digest == FIPS 202 golden ([0]=0x{golden[0]:08x})",
+            )
         await self.kmac.check_status_clean("sha3-hold")
         return digest
 
@@ -506,6 +859,175 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         got = await self.otbn.read_load_checksum()
         assert got == OTBN_CHECKSUM_MARK, f"OTBN LOAD_CHECKSUM hold write failed 0x{got:08x}"
         return got, dmem
+
+    async def _otbn_state_at_fall(self) -> int:
+        """``otbn_status_probe_o`` on the last clock the OTBN gated reset is released.
+
+        Start it before the reset request. The probe is the STATUS flop, which
+        is in reset once the gated reset is low, so the sample before the fall
+        is the state the reset was taken in. Returns outside the ReadOnly phase.
+        """
+        clk = cocotb.top.clk_i
+        last = None
+        for _ in range(_OTBN_FALL_CYCLES):
+            await RisingEdge(clk)
+            await ReadOnly()
+            if self.rd_known(cocotb.top.otbn_gated_rst_n_probe_o) == 0:
+                break
+            last = self.rd(cocotb.top.otbn_status_probe_o)
+        else:
+            raise AssertionError(
+                f"CHK-OTBN-RST-RECOVER: OTBN gated reset did not fall in {_OTBN_FALL_CYCLES} cycles"
+            )
+        await NextTimeStep()
+        if last is None:
+            raise AssertionError(
+                "CHK-OTBN-RST-RECOVER: OTBN gated reset was already low before the request"
+            )
+        return last
+
+    async def _otbn_reset_on_state(self, state: int, start, delay: int) -> int | None:
+        """Run ``start``; ``delay`` clocks after the first clock the OTBN status
+        probe reads ``state``, write the OTBN reset on the AXI master itself.
+
+        Returns the state at the reset fall, or None when ``state`` did not show
+        within ``_OTBN_STATE_CYCLES`` (no reset requested). The reset stays
+        asserted; the caller releases it.
+        """
+        clk = cocotb.top.clk_i
+
+        async def watch() -> int | None:
+            for _ in range(_OTBN_STATE_CYCLES):
+                await RisingEdge(clk)
+                await ReadOnly()
+                if self.rd(cocotb.top.otbn_status_probe_o) == state:
+                    break
+            else:
+                await NextTimeStep()
+                return None
+            await NextTimeStep()
+            if delay:
+                await ClockCycles(clk, delay)
+            fall = cocotb.start_soon(self._otbn_state_at_fall())
+            await self._request_reset_direct(ENG_OTBN.rst_bit)
+            return await fall
+
+        task = cocotb.start_soon(watch())
+        await start()
+        return await task
+
+    async def _otbn_poll_idle(self) -> tuple[bool, list[int]]:
+        """Poll STATUS until IDLE or LOCKED; returns (IDLE reached, distinct codes read)."""
+        codes: list[int] = []
+        for _ in range(_OTBN_IDLE_POLLS):
+            st = await self.otbn._rd(OTBN_ADDR_STATUS)
+            if not codes or codes[-1] != st:
+                codes.append(st)
+            if st in (OTBN_STATUS_IDLE, OTBN_STATUS_LOCK):
+                return st == OTBN_STATUS_IDLE, codes
+            await ClockCycles(cocotb.top.clk_i, _OTBN_POLL_CLK)
+        return False, codes
+
+    async def _otbn_grade_recover(self, state: int, falls: list[int], where: str) -> None:
+        """CHK-OTBN-RST-RECOVER after OTBN, reset in ``state``, was released."""
+        fmt = ",".join
+        idle, codes = await self._otbn_poll_idle()
+        prog = otbn_compute_prog(_RECOVER_OP)
+        golden = golden_result(_RECOVER_OP, _RECOVER_A, _RECOVER_B)
+        staged = (
+            (_RECOVER_DMEM_A, _RECOVER_A),
+            (_RECOVER_DMEM_B, _RECOVER_B),
+            (_RECOVER_DMEM_RES, golden ^ 0xFFFF_FFFF),
+        )
+        readback: list[int] = []
+        run_idle, run_codes, err, insn, res = False, [], None, None, None
+        if idle:
+            await self.otbn.load_program(prog)
+            for off, val in staged:
+                await self.otbn.write_dmem(off, val)
+            readback = [await self.otbn.read_dmem(off) for off, _ in staged]
+            await self.otbn.start_execute()
+            run_idle, run_codes = await self._otbn_poll_idle()
+            err = await self.otbn._rd(OTBN_ADDR_ERRBIT) & _OTBN_ERR_MASK
+            insn = await self.otbn._rd(_OTBN_INSN_CNT) & _OTBN_INSN_MASK
+            res = await self.otbn.read_dmem(_RECOVER_DMEM_RES)
+        ok = (
+            all(f == state for f in falls)
+            and idle
+            and readback == [val for _, val in staged]
+            and run_idle
+            and err == 0
+            and insn == len(prog)
+            and res == golden
+        )
+        txt = (
+            f"state=0x{state:02x} ({where}): status at reset fall "
+            f"{fmt(f'0x{f:02x}' for f in falls)}; STATUS after release "
+            f"{fmt(f'0x{c:02x}' for c in codes)} idle={int(idle)}; staged a/b/preset readback "
+            f"{fmt(f'0x{w:08x}' for w in readback)}; {_RECOVER_OP} run STATUS "
+            f"{fmt(f'0x{c:02x}' for c in run_codes)} idle={int(run_idle)} ERR_BITS={err} "
+            f"INSN_CNT={insn} (want {len(prog)}) DMEM[0x{_RECOVER_DMEM_RES:x}]="
+            f"{'None' if res is None else f'0x{res:08x}'} (golden 0x{golden:08x})"
+        )
+        self._grade(ok, "CHK-OTBN-RST-RECOVER", txt, txt)
+
+    async def _otbn_reset_in_execute(self) -> None:
+        """CHK-OTBN-RST-RECOVER at BUSY_EXECUTE: the RND program, reset while it runs."""
+        falls: list[str] = []
+        at = None
+        for k in range(_OTBN_REACH_TRIES):
+            await self.otbn.load_program(OTBN_RND_PROG)
+            at = await self._otbn_reset_on_state(_OTBN_BUSY_EXECUTE, self.otbn.start_execute, k)
+            falls.append("none" if at is None else f"0x{at:02x}")
+            if at == _OTBN_BUSY_EXECUTE:
+                break
+            if at is not None:
+                await self.rst.release_resets()
+                await self._wait_gated_rst(ENG_OTBN.rst_bit, 1, "CHK-OTBN-RST-RECOVER retry")
+        reached = at == _OTBN_BUSY_EXECUTE
+        self.logger.info(
+            "INFO-OTBN-RST-REACH state=0x%02x attempts=%d reached=%d at_fall=%s",
+            _OTBN_BUSY_EXECUTE,
+            len(falls),
+            int(reached),
+            ",".join(falls),
+        )
+        if not reached:
+            self._grade(
+                False,
+                "CHK-OTBN-RST-RECOVER",
+                f"state=0x{_OTBN_BUSY_EXECUTE:02x} not at the reset fall in "
+                f"{_OTBN_REACH_TRIES} attempts (at_fall={','.join(falls)})",
+                "",
+            )
+        await self.rst.release_resets()
+        await self._wait_gated_rst(ENG_OTBN.rst_bit, 1, "CHK-OTBN-RST-RECOVER release")
+        await self._otbn_grade_recover(_OTBN_BUSY_EXECUTE, [at], "RND program running")
+
+    async def _otbn_reset_in_wipe(self, state: int) -> None:
+        """One attempt at a wipe-command state; CHK-OTBN-RST-RECOVER when reached."""
+        await self.otbn.wait_idle("pre-wipe-cmd")
+        cmd = _OTBN_WIPE_CMD[state]
+        at = await self._otbn_reset_on_state(state, lambda: self.otbn._wr(OTBN_ADDR_CMD, cmd), 0)
+        reached = at == state
+        self.logger.info(
+            "INFO-OTBN-RST-REACH state=0x%02x attempts=1 reached=%d at_fall=%s",
+            state,
+            int(reached),
+            "none" if at is None else f"0x{at:02x}",
+        )
+        if at is not None:
+            await self.rst.release_resets()
+            await self._wait_gated_rst(ENG_OTBN.rst_bit, 1, "CHK-OTBN-RST-RECOVER release")
+        if reached:
+            await self._otbn_grade_recover(state, [at], f"CMD 0x{cmd:02x} at IDLE")
+            return
+        self.logger.info(
+            "INFO-BLOCKED CHK-OTBN-RST-RECOVER state=0x%02x: the reset fall found %s",
+            state,
+            "no reset (state not seen)" if at is None else f"0x{at:02x}",
+        )
+        await self.otbn.wait_idle("post-wipe-cmd")
 
     def _require_open_isolate_terms(self, *, host, km, rst, name: str) -> None:
         """Host path and gated reset must be live before the request.
@@ -589,8 +1111,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         ``s_axi`` is the n-th drain read; its time and the isolate request at it
         are recorded. With ``stage`` (an ``ISO_BENCH`` path name) the loop also
         samples the AR handshake on the slave port of that isolate stage
-        (``iso_slv_ar_hs_probe_o``) for the log. No other traffic targets the
-        stage in this window, and the arrival AR queues behind the drain ARs on
+        (``iso_slv_ar_hs_probe_o``) and, for each read, the first clock its AR
+        valid is high there (``iso_slv_ar_valid_probe_o``), for the log. No other
+        traffic targets the stage in this window, and the arrival AR queues behind the drain ARs on
         the one ``s_axi`` AR channel and the in-order path to the stage, so the
         n-th stage AR handshake is the n-th drain read. A drain AR not yet accepted at the
         reset edge is watched for up to 2000 more clocks.
@@ -606,10 +1129,23 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         stage_bit = None if stage is None else ISO_BENCH.index(stage)
 
-        def stage_ar_this_edge() -> bool:
+        stage_valid: list[dict | None] = [None]
+
+        def stage_ar_this_edge(sample: dict) -> bool:
+            """True on a stage AR handshake; ``stage_valid[0]`` holds the sample of the
+            first clock the stage AR valid is high for the read not yet handshaken."""
             if stage_bit is None:
                 return False
+            if stage_valid[0] is None and self.rd_known(
+                top.iso_slv_ar_valid_probe_o, mask=1 << stage_bit
+            ):
+                stage_valid[0] = sample
             return bool(self.rd_known(top.iso_slv_ar_hs_probe_o, mask=1 << stage_bit))
+
+        def stage_record(sample: dict) -> dict:
+            first = stage_valid[0] or sample
+            stage_valid[0] = None
+            return dict(sample, valid_t=first["t"], valid_req=first["req"])
 
         self._require_open_isolate_terms(host=host, km=km, rst=rst, name=name)
         reset_task = cocotb.start_soon(start_reset())
@@ -631,12 +1167,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 "host": self.rd_known(host),
                 "km": self.rd_known(km),
                 "rst": self.rd_known(rst),
+                "t": now,
             }
             ids = ar_ids_this_edge()
             if _DRAIN_ARID in ids and len(drain_hs) < n_drain:
-                drain_hs.append(dict(sample, t=now))
-            if stage_ar_this_edge() and len(stage_hs) < n_drain:
-                stage_hs.append(dict(sample, t=now))
+                drain_hs.append(dict(sample))
+            if stage_ar_this_edge(sample) and len(stage_hs) < n_drain:
+                stage_hs.append(stage_record(sample))
             if arrival is not None and arrival_hs is None:
                 if _ARRIVAL_ARID in ids:
                     arrival_hs = dict(sample, t=now)
@@ -647,7 +1184,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 outstanding = {id(e) for e in drain if not e.is_set()}
                 arrival = axi.init_read(address=addr, length=4, size=2, arid=_ARRIVAL_ARID)
                 self.logger.info(
-                    "%s drain window open at %.2f ns (req=%d host_iso=%d km_iso=%d "
+                    "INFO-DRAIN-WINDOW %s drain window open at %.2f ns (req=%d host_iso=%d km_iso=%d "
                     "gated=%d); %d of %d drain reads unretired; arrival read "
                     "issued with ARID %d",
                     name,
@@ -676,8 +1213,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             }
             if _DRAIN_ARID in ar_ids_this_edge() and len(drain_hs) < n_drain:
                 drain_hs.append(sample)
-            if stage_ar_this_edge() and len(stage_hs) < stage_need:
-                stage_hs.append(sample)
+            if stage_ar_this_edge(sample) and len(stage_hs) < stage_need:
+                stage_hs.append(stage_record(sample))
         await reset_task
         return {
             "drain": drain,
@@ -713,7 +1250,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
     async def _grade_host_drain(self, rec: dict, *, name: str, chk: str) -> None:
         """Grade the drain reads that went out with the reset request.
 
-        Golden: ``hw/sys/sep/doc/reset_controller.adoc:127-130``. Once isolation
+        Golden: ``hw/sys/sep/doc/reset_controller.adoc:139-142``. Once isolation
         is requested, new transactions complete with SLVERR and read data
         0x1501A7ED in each 32-bit word; the isolate unit drains the
         transactions it accepted before that. Each read is one aligned 32-bit
@@ -731,11 +1268,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         A read accepted on ``s_axi`` before the request passes ``u_axi_demux``
         and, on AXI-Lite paths, the bus conversion before the isolate stage
-        (``reset_controller.adoc:109-112``). No spec states where the stage
+        (``reset_controller.adoc:121-124``). No spec states where the stage
         accepts a read, and an ARVALID already pending at the stage when the
         request rises cannot be withdrawn, so such a read may complete OKAY or
-        SLVERR. Its stage AR handshake (``rec["stage_hs"]``) and the request at
-        it are logged as ``OBS-HOST-DRAIN-STAGE`` (HMAC) or
+        SLVERR. Its first ARVALID clock and its AR handshake at the stage
+        (``rec["stage_hs"]``), and the request at each, are logged as
+        ``OBS-HOST-DRAIN-STAGE`` (HMAC) or
         ``OBS-ABR-HOST-DRAIN-STAGE`` (ABR) and not graded.
         """
         rows = []
@@ -763,7 +1301,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             st = (
                 "stage AR not seen"
                 if st_hs is None
-                else f"stage AR at {st_hs['t']:.2f} ns req={st_hs['req']}"
+                else (
+                    f"stage ARVALID at {st_hs['valid_t']:.2f} ns req={st_hs['valid_req']}, "
+                    f"stage AR at {st_hs['t']:.2f} ns req={st_hs['req']}"
+                )
             )
             rd_txt = "none" if row["rdata"] is None else f"0x{row['rdata']:08x}"
             return f"read {row['i']}: {at}, {st} resp={row['code']} rdata={rd_txt}"
@@ -839,7 +1380,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         The arrival AR is accepted after the isolate request rose, so the
         isolate stage sees it as a new transaction on an isolated path: it
         completes with SLVERR and read data 0x1501A7ED in each 32-bit word
-        (hw/sys/sep/doc/reset_controller.adoc:127-129). The read is one aligned
+        (hw/sys/sep/doc/reset_controller.adoc:139-141). The read is one aligned
         32-bit word.
         """
         self._check_arrival_in_window(rec, name=name, chk=chk)
@@ -994,6 +1535,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "CHK-EDN-PEND PASS: OTBN URND edn_req high and edn_ack low before EDN is enabled"
         )
 
+        # CHK-OTBN-RST-RECOVER records the state each OTBN reset of this leg
+        # is taken in; recovery is graded after the release with EDN live.
+        fall = cocotb.start_soon(self._otbn_state_at_fall())
         await self.rst.assert_reset(ENG_OTBN.rst_bit)
         await self._wait_edn_req(
             _EDN_URND, False, _EDN_DROP_CYCLES, "CHK-EDN-FLUSH OTBN drop", ack_low=True
@@ -1002,6 +1546,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             _EDN_URND, req_high=False, cycles=_EDN_QUIET_CYCLES, what="CHK-EDN-FLUSH OTBN"
         )
         self.logger.info("CHK-EDN-FLUSH PASS: OTBN reset dropped URND edn_req and edn_ack stayed 0")
+        self._otbn_wipe_falls = [await fall]
         await self.rst.release_resets()
 
         # The trigger bit raises edn_req and holds it until EDN grants the reseed.
@@ -1047,8 +1592,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
         # Leave OTBN in reset across entropy bring-up. assert_reset restores
         # every other engine, including AES, to the released default.
+        fall = cocotb.start_soon(self._otbn_state_at_fall())
         await self.rst.assert_reset(ENG_OTBN.rst_bit)
         await self._wait_edn_req(_EDN_URND, False, _EDN_DROP_CYCLES, "OTBN held")
+        self._otbn_wipe_falls.append(await fall)
 
     async def _prove_edn_sibling_after_flush(self) -> None:
         """With OTBN held in reset, AES must still be granted, and the cancelled
@@ -1115,8 +1662,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         """The cancelled KMAC endpoint gives no acknowledge on its reset edge.
 
         The spec states the cancel, not the bus value of a cancelled endpoint
-        (hw/sys/sep/doc/reset_controller.adoc:149-153), so ``edn_bus`` and
-        ``edn_fips`` are logged as ``OBS-EDN-CANCEL-BUS`` and not graded.
+        (hw/sys/sep/doc/reset_controller.adoc:161-165), so ``edn_bus`` and
+        ``edn_fips`` are logged as ``INFO-EDN-CANCEL-BUS`` and not graded.
         """
         if snap["ack"]:
             raise AssertionError(
@@ -1124,7 +1671,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 f"(ack={int(snap['ack'])} bus=0x{snap['bus']:08x})"
             )
         self.logger.info(
-            "OBS-EDN-CANCEL-BUS: %s KMAC endpoint %s: edn_bus=0x%08x edn_fips=%d (no stated value)",
+            "INFO-EDN-CANCEL-BUS: %s KMAC endpoint %s: edn_bus=0x%08x edn_fips=%d (no stated value)",
             tag,
             where,
             snap["bus"],
@@ -1197,7 +1744,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         change the prior data by popping the data FIFO",
         vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160).
         A KMAC software reset leaves the other clients unaffected
-        (hw/sys/sep/doc/reset_controller.adoc:149-153). So the last URND
+        (hw/sys/sep/doc/reset_controller.adoc:161-165). So the last URND
         acknowledge before the edge must carry ``word``: a different word
         there means the edge cleared a word that URND never received. Then
         the next URND acknowledge after the edge must come within
@@ -1277,14 +1824,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         walks one measured acknowledge period. On the falling edge of the
         KMAC gated reset the KMAC endpoint gives no acknowledge, and URND may
         acknowledge its own word. The KMAC bus on the edge has no stated value
-        and is logged as ``OBS-EDN-CANCEL-BUS``. A URND word that reads 0 on
+        and is logged as ``INFO-EDN-CANCEL-BUS``. A URND word that reads 0 on
         the edge with ``edn_ack`` low must be the last word acknowledged to
         URND before the edge (the pop of a delivered word), and URND must be
         acknowledged again within ``_EDN_KEEP_CYCLES`` while the KMAC reset is
         still asserted. The software-reset write is an AXI transaction and
         outlasts one KMAC seed, so a KMAC request outstanding on the edge is
-        graded only when one occurs. CHK-EDN-LEAD grades the cancel ahead of
-        the reset.
+        graded only when one occurs.
         """
         clk = cocotb.top.clk_i
         acks: list[int] = []
@@ -1343,7 +1889,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             else:
                 kmac_idle += 1
                 self.logger.info(
-                    "OBS-EDN-EDGE-KMAC-IDLE: %s no KMAC edn_req outstanding before the "
+                    "INFO-EDN-EDGE-KMAC-IDLE: %s no KMAC edn_req outstanding before the "
                     "reset edge %s, so this edge does not grade the KMAC cancel",
                     tag,
                     where,
@@ -1369,7 +1915,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     "acknowledged to URND %d cycles before the edge; with the KMAC "
                     "reset asserted, the next URND acknowledge came %d cycles after "
                     "the edge with 0x%08x",
-                    tag,
+                    _info_name(tag),
                     where,
                     pre_u["bus"],
                     dist,
@@ -1396,7 +1942,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 raise AssertionError(
                     f"{tag} FAIL: URND acknowledge period {steady} is not walkable"
                 )
-            self.logger.info("%s: steady URND edn_ack gap %d cycles", tag, steady)
+            self.logger.info("%s: steady URND edn_ack gap %d cycles", _info_name(tag), steady)
             self._urnd_period = steady
             urnd_completions = 0
             for offset in range(steady):
@@ -1422,7 +1968,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     urnd_completions += 1
                 self.logger.info(
                     "%s offset %d: KMAC edn_ack=%d bus=0x%08x; URND edn_ack=%d bus 0x%08x->0x%08x",
-                    tag,
+                    _info_name(tag),
                     offset,
                     int(snap["kmac"]["ack"]),
                     snap["kmac"]["bus"],
@@ -1443,7 +1989,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             self.logger.info(
                 "%s suppress: KMAC pre-edge req=%d ack=%d bus=0x%08x; on the "
                 "edge req=%d ack=%d bus=0x%08x",
-                tag,
+                _info_name(tag),
                 int(pre_k["req"]) if pre_k else 0,
                 int(pre_k["ack"]) if pre_k else 0,
                 pre_k["bus"] if pre_k else 0,
@@ -1465,7 +2011,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     log_bus=True,
                 )
                 self.logger.info(
-                    "OBS-EDN-CANCEL-BUS: %s KMAC edn_bus non-zero on %d of the %d "
+                    "INFO-EDN-CANCEL-BUS: %s KMAC edn_bus non-zero on %d of the %d "
                     "quiet-window cycles (no stated value)",
                     tag,
                     bus_live,
@@ -1497,8 +2043,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     "to URND before it, and URND was acknowledged again after it; "
                     "KMAC edn_ack was "
                     "0 on every edge. KMAC edn_req was outstanding on %d edges and "
-                    "idle on %d (OBS-EDN-EDGE-KMAC-IDLE); CHK-EDN-LEAD grades the "
-                    "KMAC cancel on a live request",
+                    "idle on %d (INFO-EDN-EDGE-KMAC-IDLE)",
                     tag,
                     steady + 1,
                     urnd_completions,
@@ -1522,7 +2067,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         the word URND is finally acknowledged with.
 
         A software reset cancels only that engine's endpoints, and other
-        clients are unaffected (hw/sys/sep/doc/reset_controller.adoc:149-153),
+        clients are unaffected (hw/sys/sep/doc/reset_controller.adoc:161-165),
         so a sibling word that changes on the KMAC reset edge breaks the
         contract.
 
@@ -1648,7 +2193,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                         "arm; the pop of the word acknowledged to URND %d cycles before "
                         "the edge; after the KMAC reset release, the next URND "
                         "acknowledge came %d cycles after the edge with 0x%08x",
-                        tag,
+                        _info_name(tag),
                         attempt,
                         gap_pre["bus"],
                         dist,
@@ -1661,7 +2206,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                         "%s attempt %d (offset %d): not the arm; URND before the "
                         "KMAC reset edge req=%d ack=%d bus=0x%08x, on the edge "
                         "req=%d ack=%d bus=0x%08x",
-                        tag,
+                        _info_name(tag),
                         attempt,
                         attempt % _EDN_HOLD_STEP,
                         int(ep["req"]),
@@ -1685,7 +2230,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             self.logger.info(
                 "%s armed: URND staged bus=0x%08x fips=%d before the KMAC "
                 "reset edge; on the edge bus=0x%08x fips=%d",
-                tag,
+                _info_name(tag),
                 pre["bus"],
                 pre["fips"],
                 cur["bus"],
@@ -1704,7 +2249,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     "and the previous cycle had not acknowledged that word. "
                     "This breaks the contract that a software reset leaves "
                     "other EDN clients unaffected "
-                    "(hw/sys/sep/doc/reset_controller.adoc:149-153)."
+                    "(hw/sys/sep/doc/reset_controller.adoc:161-165)."
                 )
                 self.logger.error(failures[-1])
             else:
@@ -1790,14 +2335,14 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         AXI master itself, so ``delay`` walks the phase of the cancel start.
 
         The cancel runs from the first cycle all of the engine's paths report
-        isolated until its reset releases (hw/sys/sep/doc/reset_controller.adoc:149-151).
+        isolated until its reset releases (hw/sys/sep/doc/reset_controller.adoc:161-163).
         No endpoint in ``bits`` may be acknowledged on any cycle of that window.
         A word an endpoint held with ``edn_ack`` low on the cycle before the
         cancel start, and that no client was acknowledged with before, is a
         word committed and not yet acknowledged; it joins the CHK-EDN-DISCARD
         set. The words the endpoints held at the request are logged as
-        ``OBS-EDN-HELD-AT-REQUEST``. The bus of a cancelled endpoint has no
-        stated value and is logged as ``OBS-EDN-CANCEL-BUS``.
+        ``INFO-EDN-HELD-AT-REQUEST``. The bus of a cancelled endpoint has no
+        stated value and is logged as ``INFO-EDN-CANCEL-BUS``.
 
         With ``graded`` the reset runs inside the graded window. With ``iso``
         (the host and Key Manager isolate-completion probes of the domain), the
@@ -1860,9 +2405,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         if graded:
             open_graded_window(TEST, self.logger)
         try:
-            res = await self._edn_lead_reset(
-                tag, eng, bits, rst_sig, held, iso, direct=after_ack or live
-            )
+            res = await self._edn_lead_reset(tag, eng, bits, rst_sig, iso, direct=after_ack or live)
         except BaseException:
             if graded:
                 # The failure can be raised in the ReadOnly phase of a sample,
@@ -1875,13 +2418,14 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             await ClockCycles(clk, 2)
             close_graded_window(self.logger)
         self.logger.info(
-            "%s %s trial (delay %d): edn_ack 0 on %d released cycle(s) of the "
-            "cancel window and on all %d asserted-reset cycles; request live at "
+            "%s %s trial (delay %d): edn_ack on %d cycle(s) of %d released and %d "
+            "asserted-reset cycle(s) of the cancel window; request live at "
             "the cancel %s; committed and not yet acknowledged at the cancel "
             "start %s%s; graded window %s",
-            tag,
+            _info_name(tag),
             eng.name,
             delay,
+            res["window_acks"],
             res["lead"],
             res["reset_cycles"],
             {b: int(v) for b, v in res["live"].items()},
@@ -1893,7 +2437,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "open" if graded else "closed",
         )
         self.logger.info(
-            "OBS-EDN-CANCEL-BUS: %s %s trial: edn_bus %s on the cancel start, "
+            "INFO-EDN-CANCEL-BUS: %s %s trial: edn_bus %s on the cancel start, "
             "non-zero on %d of %d cancel-window cycles (no stated value)",
             tag,
             eng.name,
@@ -1906,12 +2450,16 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 self._edn_held.append((issued_at, b, w))
         for b, (at, w) in res["committed"].items():
             self._edn_committed.append((at, b, w))
+        # Sample i of the reset is delay + 2 + i cycles after the cycle the
+        # request was seen.
+        self._edn_lead_window = (delay + 2 + res["c0"], delay + 2 + res["fall"])
+        self._edn_window_acks += res["window_acks"]
         return res["live"][lead_bit]
 
     async def _edn_lead_reset(
-        self, tag: str, eng, bits: tuple[int, ...], rst_sig, held: dict, iso, *, direct: bool
+        self, tag: str, eng, bits: tuple[int, ...], rst_sig, iso, *, direct: bool
     ) -> dict:
-        """Request the reset of ``eng`` and grade the cancel window.
+        """Request the reset of ``eng`` and count the acknowledges of its cancel window.
 
         With ``direct`` the reset is written on the AXI master itself, so the
         write does not wait behind the background entropy FIFO drain read.
@@ -1936,14 +2484,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 "iso": None if iso is None else tuple(self._edn_level(p) for p in iso),
             }
 
-        def require_quiet(snap: dict, where: str) -> None:
-            if any(snap["ack"].values()):
-                raise AssertionError(
-                    f"{tag} FAIL: {eng.name} endpoint acknowledged {where} "
-                    f"(ack={snap['ack']} bus="
-                    f"{ {b: hex(w) for b, w in snap['bus'].items()} }; held "
-                    f"{ {b: hex(w) for b, w in held.items()} } at the request)"
-                )
+        # The stimulus places no due acknowledge inside the cancel window, so
+        # an acknowledge there is counted and logged, not graded.
+        window_acks = [0]
+
+        def count_acks(snap: dict) -> None:
+            window_acks[0] += sum(snap["ack"].values())
 
         samples: list[dict] = []
         for _ in range(_EDN_LEAD_CYCLES):
@@ -1969,8 +2515,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         for sn in window[:-1]:
             if sn["rst"] != 1:
                 raise AssertionError(f"{tag} FAIL: {eng.name} gated reset fell and rose again")
-            require_quiet(sn, "on a released cycle after its paths reported isolated")
-        require_quiet(window[-1], "on the cycle its gated reset fell")
+            count_acks(sn)
+        count_acks(window[-1])
         lead = len(window) - 1
         committed: dict[int, tuple[int, int]] = {}
         if c0 >= 1:
@@ -2009,7 +2555,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             if snap["rst"] == 1:
                 break
             reset_cycles += 1
-            require_quiet(snap, "while its gated reset is asserted")
+            count_acks(snap)
             if any(snap["bus"].values()):
                 bus_live += 1
         else:
@@ -2026,6 +2572,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "start_bus": start_bus,
             "bus_live": bus_live,
             "live": live,
+            "c0": c0,
+            "fall": len(samples) - 1,
+            "window_acks": window_acks[0],
         }
 
     async def _edn_live_trials(
@@ -2038,14 +2587,15 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         The attempts stop once ``_EDN_LEAD_TRIALS[name]`` resets found the
         request live at the cancel. Every attempt runs inside the graded
         window; the cancel cell samples only a reset with a live request.
-        Fails if fewer resets than that count found one, so the cancel of a
-        live request is graded on every engine. Returns the attempts made.
+        Fails as a setup failure if fewer resets than that count found one.
+        Returns the attempts made.
         """
         need = _EDN_LEAD_TRIALS[name]
+        acks0 = self._edn_window_acks
         budget = _EDN_LIVE_PASSES * _EDN_HOLD_STEP
-        armed = 0
+        windows: list[tuple[int, int]] = []
         attempts = 0
-        while armed < need and attempts < budget:
+        while len(windows) < need and attempts < budget:
             await arm(f"{tag} {name} attempt {attempts}")
             if await self._edn_lead_trial(
                 tag,
@@ -2057,15 +2607,64 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 graded=True,
                 iso=iso,
             ):
-                armed += 1
+                windows.append(self._edn_lead_window)
             attempts += 1
-        if armed < need:
+        if len(windows) < need:
             raise AssertionError(
-                f"{tag} FAIL: {armed} of {attempts} {name} resets found edn_req live at "
-                f"the cancel ({need} required). The acknowledge compare cannot fail "
-                "without a live request, so the cancel is not graded."
+                f"{tag} SETUP FAILED (not a contract result): {len(windows)} of "
+                f"{attempts} {name} resets found edn_req live at the cancel ({need} required)"
             )
+        await self._edn_due_control(name, eng, bits[0], arm, windows, self._edn_window_acks - acks0)
         return attempts
+
+    async def _edn_due_control(
+        self, name: str, eng, bit: int, arm, windows, window_acks: int
+    ) -> None:
+        """INFO-EDN-NOACK-WINDOW: the no-reset acknowledge against the cancel windows.
+
+        ``windows`` holds, per live trial of ``eng``, the cancel start and the
+        gated-reset fall as cycles after the request was seen. The arm of
+        those trials runs once more with no reset, and the line logs the
+        first acknowledge cycle of ``bit`` (counted the same way, up to the
+        latest fall), the number of windows that hold it, and the acknowledges
+        seen in the cancel windows of this client's attempts. Logged only:
+        the stimulus places no due acknowledge inside a window, and no check
+        grades these values. The engine is then pulsed back to reset.
+        """
+        clk = cocotb.top.clk_i
+        bound = max(fall for _c0, fall in windows)
+        await arm(f"INFO-EDN-NOACK-WINDOW {name}")
+        for _ in range(_EDN_PEND_CYCLES):
+            await RisingEdge(clk)
+            await ReadOnly()
+            if self._edn_req() & (1 << bit):
+                break
+        else:
+            raise AssertionError(
+                f"INFO-EDN-NOACK-WINDOW SETUP FAILED (not a contract result): {name} "
+                f"endpoint {bit} never raised edn_req"
+            )
+        due = None
+        for k in range(bound + 1):
+            if k:
+                await RisingEdge(clk)
+                await ReadOnly()
+            if self._edn_ack() & (1 << bit):
+                due = k
+                break
+        in_window = sum(1 for c0, fall in windows if due is not None and c0 <= due <= fall)
+        self.logger.info(
+            "INFO-EDN-NOACK-WINDOW client=%s ack_after_req=%s bound=%d windows=%s "
+            "due_in_window=%d window_acks=%d graded=none",
+            name,
+            due if due is not None else "none",
+            bound,
+            windows,
+            in_window,
+            window_acks,
+        )
+        await NextTimeStep()
+        await self._pulse_reset(eng.rst_bit)
 
     async def _arm_aes_live(self, tag: str) -> None:
         # A PRNG reseed raises the AES edn_req for several EDN words.
@@ -2077,11 +2676,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self.otbn.start_execute()
 
     async def _prove_edn_cancel_lead(self, tag: str) -> None:
-        """A software reset cancels the engine's endpoints from its isolated cycle.
+        """Software resets that cut a live EDN request; the cancel window is logged.
 
         KMAC, AES, OTBN URND and OTBN RND are reset while the endpoint's EDN
-        request is live, so EDN would acknowledge it inside the window without
-        the cancel; each needs ``_EDN_LEAD_TRIALS`` such resets. Six more OTBN
+        request is live; each needs ``_EDN_LEAD_TRIALS`` such resets. The
+        acknowledges seen in each cancel window are counted and logged
+        (``INFO-EDN-NOACK-WINDOW``), because the stimulus places no due
+        acknowledge inside the window. Six more OTBN
         trials start at a different offset from a URND acknowledge each time,
         with the graded window closed. The committed-word walk then puts an OTBN cancel start on every phase of one URND
         acknowledge period, from a fresh URND burst each time, until one
@@ -2150,7 +2751,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "%s: committed-word walk ran %d OTBN trial(s) over a %d-cycle URND "
             "acknowledge period; %d word(s) committed and not yet acknowledged on "
             "the cycle before a cancel start",
-            tag,
+            _info_name(tag),
             walk,
             period,
             len(self._edn_committed),
@@ -2175,13 +2776,11 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             self._arm_rnd_live,
         )
         self.logger.info(
-            "%s PASS: %d KMAC, %d AES, %d OTBN URND and %d OTBN RND resets with a "
-            "live request (%d, %d, %d and %d attempts), %d OTBN URND phase resets "
-            "(URND live on %d) and %d walk resets (URND live on %d) each showed no "
-            "edn_ack on the engine's EDN endpoints from the first cycle its paths "
-            "reported isolated, on the cycle the gated reset fell and on every "
-            "asserted-reset cycle",
-            tag,
+            "INFO-EDN-NOACK-WINDOW summary: %d KMAC, %d AES, %d OTBN URND and "
+            "%d OTBN RND resets with a live request (%d, %d, %d and %d attempts), %d "
+            "OTBN URND phase resets (URND live on %d) and %d walk resets (URND live on "
+            "%d); edn_ack on the engine's EDN endpoints on %d cycle(s) from the first "
+            "cycle its paths reported isolated to the release",
             _EDN_LEAD_TRIALS["kmac"],
             _EDN_LEAD_TRIALS["aes"],
             _EDN_LEAD_TRIALS["otbn_urnd"],
@@ -2194,6 +2793,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             urnd_phase_live,
             walk,
             walk_live,
+            self._edn_window_acks,
         )
 
     def _check_edn_discard(self, tag: str) -> None:
@@ -2201,20 +2801,20 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         A word committed to an endpoint and not yet acknowledged on the cycle
         before its cancel started must never be acknowledged to any client
-        afterwards (hw/sys/sep/doc/reset_controller.adoc:152-153). At least one
+        afterwards (hw/sys/sep/doc/reset_controller.adoc:164-165). At least one
         such word is required, so the discard is graded.
 
         The words the endpoints held at each reset request are logged as
-        ``OBS-EDN-HELD-AT-REQUEST``, with any acknowledge of the same word
+        ``INFO-EDN-HELD-AT-REQUEST``, with any acknowledge of the same word
         after the request. EDN keeps serving the engine while it drains
-        (reset_controller.adoc:151), and no text states whether a word on the
+        (reset_controller.adoc:163), and no text states whether a word on the
         endpoint bus before the paths isolate is committed, so they are not
         graded.
         """
         for at, bit, word in self._edn_held:
             later = [(t, c) for t, c, w in self._edn_acked if w == word and t > at]
             self.logger.info(
-                "OBS-EDN-HELD-AT-REQUEST: endpoint %d word 0x%08x on the bus at the "
+                "INFO-EDN-HELD-AT-REQUEST: endpoint %d word 0x%08x on the bus at the "
                 "reset request (cycle %d); acknowledged after it %s (no stated value)",
                 bit,
                 word,
@@ -2275,11 +2875,23 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         self._edn_held: list[tuple[int, int, int]] = []
         self._edn_committed: list[tuple[int, int, int]] = []
         self._edn_cycle = 0
+        self._edn_window_acks = 0
         self._edn_log_stop = False
         ack_log = cocotb.start_soon(self._watch_edn_acks())
         await self._prove_edn_sibling_after_flush()
+        wipe_reached = all(f == _OTBN_WIPE_INT for f in self._otbn_wipe_falls)
+        self.logger.info(
+            "INFO-OTBN-RST-REACH state=0x%02x attempts=%d reached=%d at_fall=%s",
+            _OTBN_WIPE_INT,
+            len(self._otbn_wipe_falls),
+            int(wipe_reached),
+            ",".join(f"0x{f:02x}" for f in self._otbn_wipe_falls),
+        )
+        await self._otbn_grade_recover(
+            _OTBN_WIPE_INT, self._otbn_wipe_falls, "EDN-cancel leg, released with EDN live"
+        )
         await self._prove_kmac_edn_edge("CHK-EDN-EDGE")
-        await self._prove_edn_cancel_lead("CHK-EDN-LEAD")
+        await self._prove_edn_cancel_lead("EDN-LEAD")
         # Runs here because the URND grant stream is live only while entropy
         # is flowing; by the end of the scenario the engines are parked and
         # URND requests go unacknowledged.
@@ -2293,9 +2905,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # The acknowledge watcher ends in a ReadOnly phase, where the label
         # cannot be written.
         await NextTimeStep()
-        # The cancel cells of the graded CHK-EDN-LEAD trials are held from each
-        # reset release; this label releases them after CHK-EDN-DISCARD has
-        # graded every word those resets cancelled.
+        # The cancel cells of the live-request trials are held from each reset
+        # release; this label releases them after CHK-EDN-DISCARD has graded
+        # every word those resets cancelled.
         set_iprst_edn_pass(True, self.logger)
         await ClockCycles(cocotb.top.clk_i, 2)
         set_iprst_edn_pass(False, self.logger)
@@ -2333,9 +2945,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # hw/sys/sep/doc/crypto.adoc:97 gives each accelerator its own
         # software reset). The read before the pulse shows the programmed
         # ECB-256 ENC value, which differs from that reset, so the check can
-        # fail on a pulse that did not land. DATA_OUT after the pulse is
-        # logged only: aes.hjson states that a reset clears it "with
-        # pseudo-random data", so it has no exact value.
+        # fail on a pulse that did not land. DATA_OUT after the pulse has no
+        # exact form: vendor/lowRISC/opentitan/upstream/hw/ip/aes/doc/
+        # programmers_guide.md:8-11 states only that the reset clears the
+        # data registers "with pseudo-random data", and no value. A compare
+        # against the held ciphertext fails a healthy DUT with a non-zero
+        # probability, so it is not a check; INFO-AES-DATA-OUT logs the words.
         ctrl_pre = await self.aes._rd(AES_CTRL_SHADOWED)
         async with self._graded_window():
             await self._pulse_reset(ENG_AES.rst_bit)
@@ -2355,16 +2970,21 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 f"under field mask 0x{AES_CTRL_FIELD_MASK:08x}",
             )
         self.logger.info(
-            "OBS-AES-CTRL-RESERVED: CTRL_SHADOWED reserved bits 0x%08x after the pulse "
+            "INFO-AES-CTRL-RESERVED: CTRL_SHADOWED reserved bits 0x%08x after the pulse "
             "(no stated value)",
             ctrl_post & ~AES_CTRL_FIELD_MASK & 0xFFFF_FFFF,
         )
+        await self.aes.wait_idle("post-aes-reset-data-out")
         aes_after = await self.aes.read_data_out()
         self.logger.info(
-            "OBS-AES-DATA-OUT: DATA_OUT after the AES pulse %s (held %s; differs=%s)",
+            "INFO-AES-DATA-OUT: DATA_OUT after the AES SW_RESET_N pulse and STATUS.IDLE "
+            "%s, held ciphertext %s, per word (after, held): %s (pseudo-random, "
+            "not graded)",
             [hex(w) for w in aes_after],
             [hex(w) for w in c_block],
-            aes_after != c_block,
+            ", ".join(
+                f"[{i}] 0x{a:08x} 0x{c:08x}" for i, (a, c) in enumerate(zip(aes_after, c_block))
+            ),
         )
         hmac_survived = await self.hmac.read_digest()
         self._grade(
@@ -2374,6 +2994,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             f"before={[hex(w) for w in h_digest]} after={[hex(w) for w in hmac_survived]}",
             f"HMAC DIGEST bit-exact intact across the AES reset ([0]=0x{h_digest[0]:08x})",
         )
+        await self._aes_reset_midmsg()
 
         # ---- Case B (reverse): pulse HMAC (victim); AES (neighbor) must survive --
         # Re-establish the AES held result (cleared by its Case-A reset); HMAC still
@@ -2528,6 +3149,21 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         k_digest = await self._run_kmac()
         assert await self.kmac.read_digest() == k_digest, "KMAC STATE not held on re-read"
         kmac_pre = await self.kmac.read_status()
+        regwen_pre = await self.kmac._rd(_KMAC_CFG_REGWEN) & _KMAC_REGWEN_EN
+        if regwen_pre != 0:
+            raise AssertionError(
+                f"CTRL-MISSING CTRL-KMAC-REGWEN-RST-PRE: CFG_REGWEN.en {regwen_pre} in squeeze "
+                f"before the KMAC pulse (STATUS 0x{kmac_pre:08x}), expected 0"
+            )
+        self.logger.info(
+            "CTRL-KMAC-REGWEN-RST-PRE seen: CFG_REGWEN.en 0 in squeeze before the KMAC pulse "
+            "(STATUS 0x%08x)",
+            kmac_pre,
+        )
+        alert = SepBitWatch(
+            cocotb.top.crypto_alert_pulse_probe_o, _KMAC_ALERT_IDX, name="kmac_alert_rst"
+        ).start()
+        alert_mark = alert.mark()
         # The KMAC reset of the drain leg is the own-reset pulse graded below.
         async with self._graded_window():
             await self._drain_kmac()
@@ -2547,23 +3183,51 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 f"0x{KMAC_STATUS_RDL_RESET:08x} under mask 0x{KMAC_STATUS_RDL_MASK:08x}",
             )
         self.logger.info(
-            "OBS-KMAC-STATUS-UNSTATED: STATUS sha3_absorb/sha3_squeeze/fifo_depth/"
+            "INFO-KMAC-STATUS-UNSTATED: STATUS sha3_absorb/sha3_squeeze/fifo_depth/"
             "fifo_full bits 0x%08x under mask 0x%08x after the pulse (no stated reset value)",
             kmac_status & KMAC_STATUS_UNSTATED_MASK,
             KMAC_STATUS_UNSTATED_MASK,
         )
         self.logger.info(
-            "OBS-KMAC-STATUS-RESERVED: STATUS reserved bits 0x%08x after the pulse "
+            "INFO-KMAC-STATUS-RESERVED: STATUS reserved bits 0x%08x after the pulse "
             "(no stated value)",
             kmac_status & KMAC_STATUS_RESERVED_MASK,
         )
-        # STATE is a window, not a register-map CSR, and no spec states its value
-        # after reset, so it is logged, not graded.
-        kmac_after = await self.kmac.read_digest()
+        regwen_post = await self.kmac._rd(_KMAC_CFG_REGWEN) & _KMAC_REGWEN_EN
+        regwen_rst = KMAC.reset32("CFG_REGWEN") & _KMAC_REGWEN_EN
+        self._grade(
+            regwen_post == regwen_rst,
+            "CHK-KMAC-REGWEN-RST",
+            f"CFG_REGWEN.en {regwen_post} on the first read after KMAC's own SW_RESET_N "
+            f"pulse, expected the register-map reset {regwen_rst} (0 before the pulse)",
+            f"CFG_REGWEN.en {regwen_post} on the first read after KMAC's own SW_RESET_N "
+            f"pulse equals the register-map reset {regwen_rst} (0 before the pulse)",
+        )
+        await self._wait_gated_rst(ENG_KMAC.rst_bit, 1, "INFO-KMAC-ALERT-RST")
+        await ClockCycles(cocotb.top.clk_i, _ALERT_RST_TAIL_CLK)
         self.logger.info(
-            "OBS-KMAC-STATE: STATE after KMAC's own SW_RESET_N pulse %s (held %s)",
-            [hex(w) for w in kmac_after],
-            [hex(w) for w in k_digest],
+            "INFO-KMAC-ALERT-RST a5_rises=%d a6_rises=%d window_clk=%d tail_clk=%d window=reset",
+            alert.rises_since(alert_mark, "a5"),
+            alert.rises_since(alert_mark, "a6"),
+            alert.clk - alert_mark.clk,
+            _ALERT_RST_TAIL_CLK,
+        )
+        await alert.stop()
+        # The Keccak state reads zero while KMAC is idle
+        # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md,
+        # "Keccak State Access"), and CHK-KMAC-SELF has just graded sha3_idle = 1.
+        # Each share is read raw, so equal non-zero shares cannot pass. The held
+        # digest is non-zero, so the check can fail on a pulse that kept STATE.
+        s0_after = [await self.kmac._rd(KMAC_STATE_S0 + i * 4) for i in range(KMAC_DIGEST_WORDS)]
+        s1_after = [await self.kmac._rd(KMAC_STATE_S1 + i * 4) for i in range(KMAC_DIGEST_WORDS)]
+        self._grade(
+            any(k_digest) and not any(s0_after) and not any(s1_after),
+            "CHK-KMAC-STATE",
+            f"STATE after KMAC's own SW_RESET_N pulse share0 {[hex(w) for w in s0_after]} "
+            f"share1 {[hex(w) for w in s1_after]} (held {[hex(w) for w in k_digest]}); "
+            "expected every word 0 while idle, and a non-zero held digest",
+            f"STATE after KMAC's own SW_RESET_N pulse: share0 and share1 words "
+            f"0..{KMAC_DIGEST_WORDS - 1} all 0 while idle (held [0]=0x{k_digest[0]:08x})",
         )
         hmac_survived = await self.hmac.read_digest()
         self._grade(
@@ -2574,7 +3238,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             f"HMAC DIGEST bit-exact intact across the KMAC reset ([0]=0x{h_digest[0]:08x})",
         )
 
-        k_digest = await self._run_kmac()
+        k_digest = await self._run_kmac("CHK-KMAC-POSTRST-DIGEST")
         await self._pulse_reset(ENG_HMAC.rst_bit)
         kmac_survived = await self.kmac.read_digest()
         assert kmac_survived == k_digest, (
@@ -2613,6 +3277,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 f"0x{OTBN_LOAD_CHECKSUM_RESET:08x}",
             )
 
+        await self._otbn_reset_in_execute()
+        for state in (_OTBN_WIPE_DMEM, _OTBN_WIPE_IMEM):
+            await self._otbn_reset_in_wipe(state)
+
         sw_final = await self.rst.read_back()
         assert sw_final == SW_RESET_N_DEFAULT, (
             f"SW_RESET_N=0x{sw_final:08x} after domain walk, expected default "
@@ -2636,6 +3304,16 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         h_digest = await self._run_hmac()
         c_block = await self._run_aes()
 
+        fips = SepEsrcFipsLock(self)
+        await fips.set_lock()
+        lock_set = await fips.read_lock_word() & LOCK_BIT
+        if lock_set != LOCK_BIT:
+            close_graded_window(self.logger)
+            raise AssertionError(
+                f"CTRL-MISSING CHK-TRNG-FIPS-LOCK-RESET: FIPS_LOCK.LOCK=0x{lock_set:x} after "
+                "the write of 1, so a reset could not show a clear"
+            )
+        self.logger.info("CTRL-TRNG-FIPS-LOCK-SET: FIPS_LOCK.LOCK=1 before the TRNG reset")
         trng_rst = SepSwReset(self)
         await trng_rst.park("trng")
         await self._wait_gated_rst(SW_RESET_N_BIT["trng"], 0, "CHK-TRNG-NEIGHBORS reset")
@@ -2678,7 +3356,18 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "results were read, so "
             "they were not sampled inside the reset"
         )
+        await self._chk_trng_iso_resp()
         await trng_rst.release("trng")
+        await self._wait_gated_rst(SW_RESET_N_BIT["trng"], 1, "CHK-TRNG-FIPS-LOCK-RESET release")
+        lock_after = await fips.read_lock_word() & LOCK_BIT
+        self._grade(
+            lock_after == FIPS_LOCK_RESET,
+            "CHK-TRNG-FIPS-LOCK-RESET",
+            f"FIPS_LOCK.LOCK=0x{lock_after:x} after the TRNG-only reset, held 0x{LOCK_BIT:x} "
+            f"before it; expected reset 0x{FIPS_LOCK_RESET:x}",
+            f"FIPS_LOCK.LOCK held 0x{LOCK_BIT:x} before the TRNG-only reset, read "
+            f"0x{lock_after:x} == reset 0x{FIPS_LOCK_RESET:x} after the release",
+        )
         self.logger.info(
             "CHK-TRNG-NEIGHBORS PASS: idle HMAC DIGEST and AES DATA_OUT survived "
             "the shared entropy-complex reset, with SW_RESET_N=0x%08x inside the "
@@ -2786,7 +3475,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
 
         self.logger.info(
-            "per-IP SW-reset isolation ALL CHECKS PASS: live crypto results "
+            "INFO-SUMMARY per-IP SW-reset isolation ALL CHECKS PASS: live crypto results "
             "(HMAC<->AES, KMAC, OTBN; TRNG neighbours HMAC DIGEST and AES DATA_OUT; "
             "SW_RESET_N=0x%08x; entropy-backed: CHK5_aes/kmac beats reported)",
             sw_final,

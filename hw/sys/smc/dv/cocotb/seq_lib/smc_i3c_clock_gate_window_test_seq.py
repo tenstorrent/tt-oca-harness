@@ -8,7 +8,8 @@ While CLOCK_GATE_CONTROL.i3c_cg_en is set every access to an I3C window answers 
 read data 0xBADCAB1E; the GPIO interface and UART windows keep answering OKAY, and each I3C
 window answers OKAY with its HCI_VERSION reset again after the enable is cleared. The
 retention of a DAT word written while gated and the response of accesses queued around the
-gate write are measured and printed, not asserted; the specification does not state the values.
+gate write are measured and printed, not asserted: the specification does not state the DAT
+word, and this sequence does not observe which of those accesses the peripheral took.
 """
 
 from __future__ import annotations
@@ -62,7 +63,7 @@ def _dat_structure() -> tuple[int, int]:
 DAT_MASK, DAT_BITS = _dat_structure()
 DAT_WORD0_MASK = DAT_MASK & ALL_ONES
 NUM_I3C = smc_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_DAT_NUM")
-GPIO_PROBE = smc_indexed_addr("SMC_TOP_GPIO_INTF_DATA_CTRL_BASE_ADDR", 0)
+GPIO_PROBE = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_BASE_ADDR", 0)
 UART_PROBE = smc_indexed_addr(
     "SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_CTRL_BASE_ADDR", 0
 )

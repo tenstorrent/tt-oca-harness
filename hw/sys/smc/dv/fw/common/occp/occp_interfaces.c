@@ -38,16 +38,15 @@ static bool enable_i3c_gpio_overrides(uint32_t controller_id) {
 
 #ifdef I3C_USE_HCI_CORE
     /* The HCI core reaches the I3C pads through the LSIO interface select, and the hw2_ovrd
-     * path is gated off for it, so hw2_ovrd must stay 0, its reset value. The target ROM
-     * applies the same rule in hw/sys/smc/bootrom/prod/lib/src/occp.c. */
+     * path is gated off for it, so hw2_ovrd must stay 0, its reset value. */
     return true;
 #else
     /* Enable hw2_ovrd on every I3C-related GPIO so the I3C HW function reaches the pads. */
     bool ok = true;
     enable_gpio_hw_override(27); /* I3C0 SCL */
     enable_gpio_hw_override(28); /* I3C0 SDA */
-    enable_gpio_hw_override(63); /* I3C1 SCL (unbonded) */
-    enable_gpio_hw_override(64); /* I3C1 SDA (unbonded) */
+    enable_gpio_hw_override(65); /* I3C1 SCL (unbonded) */
+    enable_gpio_hw_override(66); /* I3C1 SDA (unbonded) */
     enable_gpio_hw_override(29); /* I3C2 SCL */
     enable_gpio_hw_override(30); /* I3C2 SDA */
     enable_gpio_hw_override(31); /* I3C3 SCL */

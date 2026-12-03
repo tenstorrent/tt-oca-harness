@@ -31,7 +31,7 @@ An array's extent is ``SEP_TOP_<ARRAY>_TOTAL_SIZE`` from the generated
 every slot, the last one included, so every slot tail is inside the extent and
 reads zero with OKAY. The array's aperture in the map must equal that size.
 
-``sep.rdl`` sets ``ocah_full_stride_extent`` on these arrays, so the map's
+``sep_memory_map.rdl`` sets ``ocah_full_stride_extent`` on these arrays, so the map's
 Decoded Extent is the full allocation and the map states OKAY with zero for
 every tail. Where the map and the RDL allocation disagree on a tail word, the
 word is graded by the extent rule only and is listed in
@@ -72,7 +72,7 @@ from env.sep_spec_tables import mailbox_depth
 from sep_reg_meta import (
     EFUSE_INTERFACE_CTRL,
     EFUSE_MMR,
-    INBOUND_FILTER_CTRL_0,
+    INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
     SEP_CPU_CTRL,
     RegBlock,
     block_names,
@@ -215,9 +215,13 @@ TOKEN_MATCH_FAULT_MASK = EFUSE_MMR.mask32("TOKEN_MATCH_FAULT")
 TOKEN_MATCH_FAULT_RESET = EFUSE_MMR.reset32("TOKEN_MATCH_FAULT")
 
 _ARRAYS = (
-    ("local_master_alias_remap_ctrl", "LOCAL_MASTER_ALIAS_REMAP_CTRL", ALIAS_REGIONS),
-    ("outbound_filter_ctrl", "OUTBOUND_FILTER_CTRL", OUTFILT_ENTRIES),
-    ("inbound_filter_ctrl", "INBOUND_FILTER_CTRL", INFILT_ENTRIES),
+    (
+        "local_master_alias_remap_ctrl",
+        "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP",
+        ALIAS_REGIONS,
+    ),
+    ("outbound_filter_ctrl", "OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", OUTFILT_ENTRIES),
+    ("inbound_filter_ctrl", "INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", INFILT_ENTRIES),
 )
 
 
@@ -259,7 +263,7 @@ class SepUnmappedCfg:
 
     # --- remap / filter arrays --------------------------------------------
     def _build_arrays(self) -> None:
-        start_mask = INBOUND_FILTER_CTRL_0.mask32("START_ADDR")
+        start_mask = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.mask32("START_ADDR")
         for name, prefix, count in _ARRAYS:
             bases = [_slot_base(prefix, i) for i in range(count)]
             sizes = [_slot_size(prefix, i) for i in range(count)]
@@ -289,12 +293,16 @@ class SepUnmappedCfg:
                 # One distinct, non-zero programmed word per slot. The alias
                 # remap uses REGION_END (4 KB-aligned, valid stays clear); the
                 # filters use START_ADDR (entry_enabled stays clear).
-                if prefix == "LOCAL_MASTER_ALIAS_REMAP_CTRL":
+                if prefix == "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP":
                     addr = base + ALIAS_END
                     value = ((0x40 + i) << 12) & ALIAS_END_MASK
                 else:
                     addr = base + FILTER_START_ADDR
-                    tag = 0x0080_0000 if prefix == "OUTBOUND_FILTER_CTRL" else 0x0090_0000
+                    tag = (
+                        0x0080_0000
+                        if prefix == "OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL"
+                        else 0x0090_0000
+                    )
                     value = (tag | (i << 12)) & start_mask
                 self.live.append(LiveWord(f"{name}[{i}]", addr, value))
                 for w in slot_words[i]:
@@ -307,7 +315,7 @@ class SepUnmappedCfg:
                     )
             # The first word past the array aperture. It is a refusal point only
             # where no other RDL block owns it: the word past the alias-remap
-            # array is AP_OUTPUT_REMAP_CTRL[0], a live word.
+            # array is AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP[0], a live word.
             ap_end = bases[0] + total
             if _rdl_owner(ap_end) is None:
                 self.tails.append(
@@ -325,23 +333,23 @@ class SepUnmappedCfg:
     def _build_syscsr(self) -> None:
         g = GROUP_SYSCSR
         ap_last = REMAP_REGIONS - 1
-        ap_end = _slot_base("AP_OUTPUT_REMAP_CTRL", ap_last) + _slot_size(
-            "AP_OUTPUT_REMAP_CTRL", ap_last
+        ap_end = _slot_base("AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last) + _slot_size(
+            "AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last
         )
-        stee_end = _slot_base("STEE_OUTPUT_REMAP_CTRL", ap_last) + _slot_size(
-            "STEE_OUTPUT_REMAP_CTRL", ap_last
+        stee_end = _slot_base("STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last) + _slot_size(
+            "STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last
         )
         remap_img = ALIAS_BASE + _pow2_ceil(stee_end - ALIAS_BASE)
         out_last = OUTFILT_ENTRIES - 1
         out_img = OUTFILT_BASE + _pow2_ceil(
-            _slot_base("OUTBOUND_FILTER_CTRL", out_last)
-            + _slot_size("OUTBOUND_FILTER_CTRL", out_last)
+            _slot_base("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", out_last)
+            + _slot_size("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", out_last)
             - OUTFILT_BASE
         )
         in_last = INFILT_ENTRIES - 1
         in_img = INFILT_BASE + _pow2_ceil(
-            _slot_base("INBOUND_FILTER_CTRL", in_last)
-            + _slot_size("INBOUND_FILTER_CTRL", in_last)
+            _slot_base("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", in_last)
+            + _slot_size("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", in_last)
             - INFILT_BASE
         )
         cpu_base = sym("SEP_CPU_CTRL_REG_MAP_BASE_ADDR")
@@ -356,13 +364,13 @@ class SepUnmappedCfg:
             ("ap_output_remap[0]", AP_BASE, 0x00A5_A000),
             (
                 f"ap_output_remap[{ap_last}]",
-                _slot_base("AP_OUTPUT_REMAP_CTRL", ap_last),
+                _slot_base("AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last),
                 0x00C7_C000,
             ),
             ("stee_output_remap[0]", STEE_BASE, 0x00B6_B000),
             (
                 f"stee_output_remap[{ap_last}]",
-                _slot_base("STEE_OUTPUT_REMAP_CTRL", ap_last),
+                _slot_base("STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last),
                 0x00D8_D000,
             ),
         ):
@@ -549,13 +557,13 @@ class SepUnmappedCfg:
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
         # The token span past the efuse_mmr extent, 0x1093_0574 to 0x1093_05FF,
         # answers DECERR with read data 0xBADCAB1E:
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc:64 (eFuse Token Registers
-        # row, Past Extent column) states it, and this generated map is the
-        # golden CHK-UNMAPPED-CODE grades. Its codes were assigned from the RTL.
-        # hw/sys/sep/doc/otp_fuse_controller.adoc:45-46 states SLVERR for an
-        # address of the APB span outside the register windows; the two
-        # documents differ on this span, so the leaf also logs each code of
-        # the span as OBS-EFUSE-TOKEN-PAST-CODE.
+        # hw/sys/sep/regs/include/sep_memory_map.rdl:52 (efuse_mmr past-extent
+        # response; the sibling efuse_interface_ctrl answers SLVERR at :49)
+        # states it, and CHK-UNMAPPED-CODE grades it.
+        # hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the
+        # end of the last register window", which can mean the last token
+        # register (0x1093_0573) or the aperture end (0x1093_05FF), so the
+        # leaf also logs each code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),
@@ -595,12 +603,14 @@ class SepUnmappedCfg:
 
     # --- holes inside an extent ------------------------------------------
     def _build_inextent(self) -> None:
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc states the Hole in Extent
-        # cell of these two units: :69 SEP AXI-Lite Mailbox Wrapper (SLVERR,
-        # 0x0 / SLVERR) and :79 SEP CPU Control (OKAY, 0x0 / OKAY). Its codes
-        # were assigned from the RTL. Each word is read, written with
-        # PROBE_WDATA and read again; the second read shows the write was
-        # discarded. Each unit is probed on both 32-bit lanes of the bus.
+        # The mailbox word between two sub-blocks answers the mailbox wrapper
+        # gap response (ocah_gap_resp,
+        # hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
+        # SLVERR, 0x0 / SLVERR). The SEP CPU control word answers the SEP hole
+        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:13,
+        # OKAY, 0x0 / OKAY). Each word is read, written with PROBE_WDATA and
+        # read again; the second read shows the write was discarded. Each unit
+        # is probed on both 32-bit lanes of the bus.
         g = GROUP_INEXTENT
         out0 = "AXIL_MAILBOX_OUTBOUND_MAILBOX_0"
         out0_end = sym(f"{out0}_REG_MAP_BASE_ADDR") + block_size(out0)
@@ -616,6 +626,11 @@ class SepUnmappedCfg:
         ):
             for op in ("r", "w", "r"):
                 self.probes.append(Probe(g, addr, op, note))
+        # Offset 0 of SEP CPU control lies below its first register,
+        # CLOCK_GATE_CTRL. hw/sys/sep/regs/include/sep_memory_map.rdl:13
+        # states the hole response (OKAY, 0x0 / OKAY). The leaf grades it as
+        # CHK-CPU-CTRL-BASE-CODE outside the graded walk.
+        self.cpu_ctrl_base = sym("SEP_CPU_CTRL_REG_MAP_BASE_ADDR")
 
     def _self_check(self) -> None:
         backed = {
@@ -855,7 +870,7 @@ class SepUnmappedAccess:
                 task.kill()
             where = f"control {op} 0x{EXT_LOOPBACK_CTRL:08x}"
             self.log.info(
-                "UNMAPPED-EXT-CONTROL: %s resp=%s timed_out=%s; %d handshake(s) at the ext initiator",
+                "INFO-UNMAPPED-EXT-CONTROL: %s resp=%s timed_out=%s; %d handshake(s) at the ext initiator",
                 where,
                 RESP_NAME.get(resp, resp),
                 to,
@@ -881,7 +896,7 @@ class SepUnmappedAccess:
         for w in self.cfg.live:
             if w.addr in self.cfg.unreset:
                 self.log.info(
-                    "UNMAPPED-LIVE: %s 0x%08x has a field with no RDL reset; it is "
+                    "INFO-UNMAPPED-LIVE: %s 0x%08x has a field with no RDL reset; it is "
                     "written before its first read and is not restored",
                     w.name,
                     w.addr,

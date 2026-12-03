@@ -1,0 +1,1529 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<div class="ocah-reg-html">
+<style>
+.ocah-reg-html table{width:100%;border-collapse:collapse;background:#f4f4f4}
+.ocah-reg-html th,.ocah-reg-html td{border:1px solid #333;padding:4px;font-family:Arial,Helvetica,sans-serif}
+.ocah-reg-html th{background:#81BCE5;text-align:left}
+</style>
+<h2 id="regmap-ot_i3c">I3C</h2>
+<p>I3C Controller/Target</p>
+<p><strong>Register Arrays:</strong></p>
+<ul>
+<li><strong>TARG_TXBUF_CONFIG[4]</strong>: 4 registers, base 0xA4, stride 0x4</li>
+<li><strong>TARG_TXBUF_STATE[4]</strong>: 4 registers, base 0xB4, stride 0x4</li>
+<li><strong>TARG_TXDESC_CONFIG[4]</strong>: 4 registers, base 0xD4, stride 0x4</li>
+<li><strong>TARG_TXDESC_STATE[4]</strong>: 4 registers, base 0xE4, stride 0x4</li>
+<li><strong>TARG_RW_LEN[4]</strong>: 4 registers, base 0x340, stride 0x4</li>
+<li><strong>TARG_EVENT_ENABLE[4]</strong>: 4 registers, base 0x354, stride 0x4</li>
+<li><strong>TARG_GROUP[8]</strong>: 8 registers, base 0x36C, stride 0x4</li>
+<li><strong>TARG_TX_THLD_CTRL[4]</strong>: 4 registers, base 0x38C, stride 0x4</li>
+<li><strong>TARG_TX_QUEUE_STATUS_LEVEL[4]</strong>: 4 registers, base 0x39C, stride 0x4</li>
+<li><strong>TARG_ADDR[4]</strong>: 4 registers, base 0x3AC, stride 0x4</li>
+<li><strong>TARG_CHAR[4]</strong>: 4 registers, base 0x3BC, stride 0x4</li>
+<li><strong>TARG_PID_LO[4]</strong>: 4 registers, base 0x3CC, stride 0x4</li>
+<li><strong>TARG_CAPS[4]</strong>: 4 registers, base 0x3DC, stride 0x4</li>
+<li><strong>TARG_INFO[4]</strong>: 4 registers, base 0x3EC, stride 0x4</li>
+<li><strong>TARG_MAX_RDWR[4]</strong>: 4 registers, base 0x3FC, stride 0x4</li>
+</ul>
+<p><strong>Register List:</strong></p>
+<table>
+<tr><th>Address</th><th>Name</th><th>Access</th><th>Description</th></tr>
+<tr><td>0x0</td><td><a href="#INTR_STATE">INTR_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x4</td><td><a href="#INTR_ENABLE">INTR_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x8</td><td><a href="#INTR_TEST">INTR_TEST</a></td><td>W</td><td>-</td></tr>
+<tr><td>0xC</td><td><a href="#ALERT_TEST">ALERT_TEST</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x10</td><td><a href="#INFO">INFO</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x14</td><td><a href="#CTRL_STATUS">CTRL_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x18</td><td><a href="#CTRL_ERROR">CTRL_ERROR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1C</td><td><a href="#TARG_CONTROL">TARG_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x20</td><td><a href="#TARG_STATUS">TARG_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x24</td><td><a href="#TARG_SINK_CONTROL">TARG_SINK_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x28</td><td><a href="#TARG_SINK_STATUS">TARG_SINK_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2C</td><td><a href="#RESET_DET_CTRL">RESET_DET_CTRL</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x30</td><td><a href="#RESET_DET_STATUS">RESET_DET_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x34</td><td><a href="#CTRL_TIME_SP">CTRL_TIME_SP</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x38</td><td><a href="#CTRL_TIME_OD">CTRL_TIME_OD</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x3C</td><td><a href="#CTRL_TIME_PP">CTRL_TIME_PP</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x40</td><td><a href="#CTRL_TIME_SDR0">CTRL_TIME_SDR0</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x44</td><td><a href="#CTRL_TIME_SDR1">CTRL_TIME_SDR1</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x48</td><td><a href="#CTRL_TIME_SDR2">CTRL_TIME_SDR2</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x4C</td><td><a href="#CTRL_TIME_SDR3">CTRL_TIME_SDR3</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x50</td><td><a href="#CTRL_TIME_SDR4">CTRL_TIME_SDR4</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x54</td><td><a href="#CTRL_TIME_FMP">CTRL_TIME_FMP</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x58</td><td><a href="#CTRL_TIME_FM">CTRL_TIME_FM</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x5C</td><td><a href="#INTERVAL_TIME0">INTERVAL_TIME0</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x60</td><td><a href="#INTERVAL_TIME1">INTERVAL_TIME1</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x64</td><td><a href="#PHY_CONFIG">PHY_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x68</td><td><a href="#BLOCKED_ADDR">BLOCKED_ADDR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x6C</td><td><a href="#BUFFER_CTRL">BUFFER_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x70</td><td><a href="#BUFFER_STATUS">BUFFER_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x74</td><td><a href="#CTRL_TXBUF_CONFIG">CTRL_TXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x78</td><td><a href="#CTRL_TXBUF_STATE">CTRL_TXBUF_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x7C</td><td><a href="#CTRL_RXBUF_CONFIG">CTRL_RXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x80</td><td><a href="#CTRL_RXBUF_STATE">CTRL_RXBUF_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x84</td><td><a href="#COMMAND_QUEUE_CONFIG">COMMAND_QUEUE_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x88</td><td><a href="#COMMAND_QUEUE_STATE">COMMAND_QUEUE_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x8C</td><td><a href="#RESPONSE_QUEUE_CONFIG">RESPONSE_QUEUE_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x90</td><td><a href="#RESPONSE_QUEUE_STATE">RESPONSE_QUEUE_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x94</td><td><a href="#IBI_CONFIG">IBI_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x98</td><td><a href="#IBI_STATE">IBI_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x9C</td><td><a href="#IBI_STAT_CONFIG">IBI_STAT_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xA0</td><td><a href="#IBI_STAT_STATE">IBI_STAT_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xA4 - 0xB0</td><td><a href="#TARG_TXBUF_CONFIG_4_">TARG_TXBUF_CONFIG[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xB4 - 0xC0</td><td><a href="#TARG_TXBUF_STATE_4_">TARG_TXBUF_STATE[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xC4</td><td><a href="#TARG_RXBUF_CONFIG">TARG_RXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xC8</td><td><a href="#TARG_RXBUF_STATE">TARG_RXBUF_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xCC</td><td><a href="#TARG_IBI_CONFIG">TARG_IBI_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xD0</td><td><a href="#TARG_IBI_STATE">TARG_IBI_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xD4 - 0xE0</td><td><a href="#TARG_TXDESC_CONFIG_4_">TARG_TXDESC_CONFIG[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xE4 - 0xF0</td><td><a href="#TARG_TXDESC_STATE_4_">TARG_TXDESC_STATE[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xF4</td><td><a href="#TARG_RXDESC_CONFIG">TARG_RXDESC_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xF8</td><td><a href="#TARG_RXDESC_STATE">TARG_RXDESC_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xFC</td><td><a href="#TARG_IBIDESC_CONFIG">TARG_IBIDESC_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x100</td><td><a href="#TARG_IBIDESC_STATE">TARG_IBIDESC_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x104</td><td><a href="#TARG_ASYNC_CONFIG">TARG_ASYNC_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x108</td><td><a href="#TARG_ASYNC_STATE">TARG_ASYNC_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x180</td><td><a href="#HCI_VERSION">HCI_VERSION</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x184</td><td><a href="#HC_CONTROL">HC_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x188</td><td><a href="#CONTROLLER_DEVICE_ADDR">CONTROLLER_DEVICE_ADDR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x18C</td><td><a href="#HC_CAPABILITIES">HC_CAPABILITIES</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x190</td><td><a href="#RESET_CONTROL">RESET_CONTROL</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x194</td><td><a href="#PRESENT_STATE">PRESENT_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1A0</td><td><a href="#INTR_STATUS">INTR_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1A4</td><td><a href="#INTR_STATUS_ENABLE">INTR_STATUS_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1A8</td><td><a href="#INTR_SIGNAL_ENABLE">INTR_SIGNAL_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1AC</td><td><a href="#INTR_FORCE">INTR_FORCE</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x1B0</td><td><a href="#DAT_SECTION_OFFSET">DAT_SECTION_OFFSET</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1B4</td><td><a href="#DCT_SECTION_OFFSET">DCT_SECTION_OFFSET</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1B8</td><td><a href="#RING_HEADERS_SECTION_OFFSET">RING_HEADERS_SECTION_OFFSET</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1BC</td><td><a href="#PIO_SECTION_OFFSET">PIO_SECTION_OFFSET</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1C0</td><td><a href="#EXT_CAPS_SECTION_OFFSET">EXT_CAPS_SECTION_OFFSET</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1CC</td><td><a href="#INT_CTRL_CMDS_EN">INT_CTRL_CMDS_EN</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1D8</td><td><a href="#IBI_NOTIFY_CTRL">IBI_NOTIFY_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1DC</td><td><a href="#IBI_DATA_ABORT_CTRL">IBI_DATA_ABORT_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x1E0</td><td><a href="#DEV_CTX_BASE_LO">DEV_CTX_BASE_LO</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1E4</td><td><a href="#DEV_CTX_BASE_HI">DEV_CTX_BASE_HI</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x1E8</td><td><a href="#DEV_CTX_SG">DEV_CTX_SG</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x210</td><td><a href="#QUEUE_THLD_CTRL">QUEUE_THLD_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x214</td><td><a href="#DATA_BUFFER_THLD_CTRL">DATA_BUFFER_THLD_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x218</td><td><a href="#QUEUE_SIZE">QUEUE_SIZE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x21C</td><td><a href="#ALT_QUEUE_SIZE">ALT_QUEUE_SIZE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x220</td><td><a href="#PIO_INTR_STATUS">PIO_INTR_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x224</td><td><a href="#PIO_INTR_STATUS_ENABLE">PIO_INTR_STATUS_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x228</td><td><a href="#PIO_INTR_SIGNAL_ENABLE">PIO_INTR_SIGNAL_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x22C</td><td><a href="#PIO_INTR_FORCE">PIO_INTR_FORCE</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x230</td><td><a href="#PIO_CONTROL">PIO_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x2A0</td><td><a href="#ID_EXTCAP_HEADER">ID_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2A4</td><td><a href="#COMP_MANUFACTURER">COMP_MANUFACTURER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2A8</td><td><a href="#COMP_VERSION">COMP_VERSION</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2AC</td><td><a href="#COMP_TYPE">COMP_TYPE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2B0</td><td><a href="#CTRL_CFG_EXTCAP_HEADER">CTRL_CFG_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2B4</td><td><a href="#CONTROLLER_CONFIG">CONTROLLER_CONFIG</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2B8</td><td><a href="#DBR_EXTCAP_HEADER">DBR_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2BC</td><td><a href="#DBR_ENGAGE">DBR_ENGAGE</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x2C0</td><td><a href="#DEBUG_EXTCAP_HEADER">DEBUG_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2C4</td><td><a href="#QUEUE_STATUS_LEVEL">QUEUE_STATUS_LEVEL</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2C8</td><td><a href="#DATA_BUFFER_STATUS_LEVEL">DATA_BUFFER_STATUS_LEVEL</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2CC</td><td><a href="#PRESENT_STATE_DEBUG">PRESENT_STATE_DEBUG</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2D0</td><td><a href="#MX_ERROR_COUNTERS">MX_ERROR_COUNTERS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2D4</td><td><a href="#SCHED_CMDS_DEBUG">SCHED_CMDS_DEBUG</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2D8</td><td><a href="#STBY_CR_EXTCAP_HEADER">STBY_CR_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2DC</td><td><a href="#STBY_CR_CONTROL">STBY_CR_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x2E0</td><td><a href="#STBY_CR_DEVICE_ADDR">STBY_CR_DEVICE_ADDR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x2E4</td><td><a href="#STBY_CR_CAPABILITIES">STBY_CR_CAPABILITIES</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2EC</td><td><a href="#STBY_CR_STATUS">STBY_CR_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x2F0</td><td><a href="#STBY_CR_DEVICE_CHAR">STBY_CR_DEVICE_CHAR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x2F4</td><td><a href="#STBY_CR_DEVICE_PID_LO">STBY_CR_DEVICE_PID_LO</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x2F8</td><td><a href="#STBY_CR_INTR_STATUS">STBY_CR_INTR_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x300</td><td><a href="#STBY_CR_INTR_SIGNAL_ENABLE">STBY_CR_INTR_SIGNAL_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x304</td><td><a href="#STBY_CR_INTR_FORCE">STBY_CR_INTR_FORCE</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x308</td><td><a href="#STBY_CR_CCC_CONFIG_GETCAPS">STBY_CR_CCC_CONFIG_GETCAPS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x30C</td><td><a href="#STBY_CR_CCC_CONFIG_RSTACT_PARAMS">STBY_CR_CCC_CONFIG_RSTACT_PARAMS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x310</td><td><a href="#TTI_EXTCAP_HEADER">TTI_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x314</td><td><a href="#TARG_INTR_STATUS">TARG_INTR_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x318</td><td><a href="#TARG_INTR_STATUS_ENABLE">TARG_INTR_STATUS_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x31C</td><td><a href="#TARG_INTR_SIGNAL_ENABLE">TARG_INTR_SIGNAL_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x320</td><td><a href="#TARG_INTR_FORCE">TARG_INTR_FORCE</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x324</td><td><a href="#TARG_PIO_CONTROL">TARG_PIO_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x328</td><td><a href="#TARG_ASYNC_EVT_CONTROL">TARG_ASYNC_EVT_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x32C</td><td><a href="#TARG_ERROR">TARG_ERROR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x330</td><td><a href="#TARG_QUEUE_THLD_CTRL">TARG_QUEUE_THLD_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x334</td><td><a href="#TARG_QUEUE_STATUS_LEVEL">TARG_QUEUE_STATUS_LEVEL</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x338</td><td><a href="#TARG_BUF_THLD_CTRL">TARG_BUF_THLD_CTRL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x33C</td><td><a href="#TARG_BUF_STATUS_LEVEL">TARG_BUF_STATUS_LEVEL</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x340 - 0x34C</td><td><a href="#TARG_RW_LEN_4_">TARG_RW_LEN[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x350</td><td><a href="#TARG_IBI_LEN">TARG_IBI_LEN</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x354 - 0x360</td><td><a href="#TARG_EVENT_ENABLE_4_">TARG_EVENT_ENABLE[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x364</td><td><a href="#TARG_STATE_DEBUG">TARG_STATE_DEBUG</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x368</td><td><a href="#TARG_ENABLE">TARG_ENABLE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x36C - 0x388</td><td><a href="#TARG_GROUP_8_">TARG_GROUP[8]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x38C - 0x398</td><td><a href="#TARG_TX_THLD_CTRL_4_">TARG_TX_THLD_CTRL[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x39C - 0x3A8</td><td><a href="#TARG_TX_QUEUE_STATUS_LEVEL_4_">TARG_TX_QUEUE_STATUS_LEVEL[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x3AC - 0x3B8</td><td><a href="#TARG_ADDR_4_">TARG_ADDR[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x3BC - 0x3C8</td><td><a href="#TARG_CHAR_4_">TARG_CHAR[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x3CC - 0x3D8</td><td><a href="#TARG_PID_LO_4_">TARG_PID_LO[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x3DC - 0x3E8</td><td><a href="#TARG_CAPS_4_">TARG_CAPS[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x3EC - 0x3F8</td><td><a href="#TARG_INFO_4_">TARG_INFO[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x3FC - 0x408</td><td><a href="#TARG_MAX_RDWR_4_">TARG_MAX_RDWR[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x474</td><td><a href="#TARGEXT_EXTCAP_HEADER">TARGEXT_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x478</td><td><a href="#TERM_EXTCAP_HEADER">TERM_EXTCAP_HEADER</a></td><td>R</td><td>-</td></tr>
+</table>
+<p><strong>Register Details:</strong></p>
+<h3 id="INTR_STATE">INTR_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>targ</td><td>R</td><td>0x0</td><td>Target interrupt.</td></tr>
+<tr><td>0</td><td>hci</td><td>R</td><td>0x0</td><td>HCI interrupt.</td></tr>
+</table>
+<h3 id="INTR_ENABLE">INTR_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>targ</td><td>RW</td><td>0x0</td><td>Enable interrupt when !!INTR_STATE.targ is set.</td></tr>
+<tr><td>0</td><td>hci</td><td>RW</td><td>0x0</td><td>Enable interrupt when !!INTR_STATE.hci is set.</td></tr>
+</table>
+<h3 id="INTR_TEST">INTR_TEST</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>targ</td><td>W</td><td>0x0</td><td>Write 1 to force !!INTR_STATE.targ to 1.</td></tr>
+<tr><td>0</td><td>hci</td><td>W</td><td>0x0</td><td>Write 1 to force !!INTR_STATE.hci to 1.</td></tr>
+</table>
+<h3 id="ALERT_TEST">ALERT_TEST</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>regwen</td><td>RW0C</td><td>0x1</td><td>Write 0 to disable alert testing until the next reset.</td></tr>
+<tr><td>30:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>0</td><td>fatal_fault</td><td>W</td><td>0x0</td><td>Write 1 to trigger one alert event of this kind.</td></tr>
+</table>
+<h3 id="INFO">INFO</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:29</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>28:18</td><td>BUF_DWORD_MAX</td><td>R</td><td>0x3FF</td><td>Index of the final DWORD of the shared Message Buffer.<br>i.e. one less than its size in DWORDs.</td></tr>
+<tr><td>17:13</td><td>DCT_ENTRY_MAX</td><td>R</td><td>0x1F</td><td>Index of the final entry of the HCI Device Characteristics Table.<br>i.e. one less than the number of entries.</td></tr>
+<tr><td>12:8</td><td>DAT_ENTRY_MAX</td><td>R</td><td>0x1F</td><td>Index of the final entry of the HCI Device Address Table.<br>i.e. one less than the number of entries.</td></tr>
+<tr><td>7:4</td><td>VERSION</td><td>R</td><td>0x1</td><td>Version number of the IP block.</td></tr>
+<tr><td>3:0</td><td>REVISION</td><td>R</td><td>0x0</td><td>Revision number of the IP block.</td></tr>
+</table>
+<h3 id="CTRL_STATUS">CTRL_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>PRESENT</td><td>R</td><td>0x1</td><td>Indicates the presence of Controller functionality.</td></tr>
+<tr><td>30:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="CTRL_ERROR">CTRL_ERROR</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:12</td><td>CE3</td><td>RW1C</td><td>0x0</td><td>Count of type 3 Controller Errors.</td></tr>
+<tr><td>11:8</td><td>CE2</td><td>RW1C</td><td>0x0</td><td>Count of type 2 Controller Errors.</td></tr>
+<tr><td>7:4</td><td>CE1</td><td>RW1C</td><td>0x0</td><td>Count of type 1 Controller Errors.</td></tr>
+<tr><td>3:0</td><td>CE0</td><td>RW1C</td><td>0x0</td><td>Count of type 0 Controller Errors.</td></tr>
+</table>
+<h3 id="TARG_CONTROL">TARG_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>SW_RESET</td><td>W</td><td>0x0</td><td>Software reset of Target logic.<br><br>Writing &#x27;1&#x27; to this field will reset all of the Target-side logic and registers.<br>When the Standby Controller is enabled, this will also reset the registers of the Standby Controller, disabling it.<br>To reset only the Standby Controller whilst it is enabled, software should use the `SOFT_RST` field of the HCI-specified `RESET_CONTROL` register instead, to avoid impacting other Virtual Targets.</td></tr>
+<tr><td>30</td><td>HJ_REQUEST</td><td>RW</td><td>0x0</td><td>Issue Hot-Join request.<br><br>This applies to all Virtual Targets since they share a single physical Target.<br>Software shall set this to &#x27;1&#x27; to issue the request, and the hardware will clear it when the request has been sent and acknowledged.</td></tr>
+<tr><td>29:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>8</td><td>EN_HDR_DDR</td><td>RW</td><td>0x1</td><td>Declare support for HDR-DDR mode in the GETCAPS response of the Target.<br><br>HDR-DDR mode should normally be enabled, and the ability for software to deactivate HDR-DDR mode is included only as a contingency.<br>This configuration bit shall be modified only before the Target is enabled.<br>For the Controller, the issuing of HDR-DDR communications may be avoided in software by the construction of appropriate Command Descriptors.</td></tr>
+<tr><td>7:5</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>4</td><td>CRHDLY1_SET_AS</td><td>RW</td><td>0x0</td><td>Set Bus Activity State.<br>This information is returned in response to the CRHDLY form of the GETMXDS CCC.</td></tr>
+<tr><td>3:2</td><td>CRHDLY1_AS</td><td>RW</td><td>0x0</td><td>Controller Handoff Activity State.<br>This information is returned in response to the CRHDLY form of the GETMXDS CCC.</td></tr>
+<tr><td>1</td><td>STBY_CR_SUPPORT</td><td>RW</td><td>0x1</td><td>Standby Controller role supported.<br><br>When set the Controller shall have the option of performing Controller Role Handoff and switching into Standby Controller mode.<br>If this field is clear the Controller will refuse to hand off the bus when requested and will instead remain the Active Controller,<br>thus freeing up the first Virtual Target to operate independently as a dedicated Target device.<br>This version of the IP block does not support Controller Role Handoff.</td></tr>
+<tr><td>0</td><td>EN</td><td>RW</td><td>0x0</td><td>Target enable.<br><br>Enable the Target-side logic as a separate I3C device, instead of supporting Standby Controller mode.<br>In this configuration the Controller-side logic must remain the Active Controller and cannot perform Controller Role Handoff.</td></tr>
+</table>
+<h3 id="TARG_STATUS">TARG_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>PRESENT</td><td>R</td><td>0x1</td><td>Indicates the presence of Target functionality.</td></tr>
+<tr><td>30</td><td>ACTIVE</td><td>R</td><td>0x0</td><td>Indicates whether the Target logic is presently active, as opposed to under reset.</td></tr>
+<tr><td>29</td><td>CONNECTED</td><td>R</td><td>0x0</td><td>Indicates whether the Target logic is connected to the bus and monitoring traffic.</td></tr>
+<tr><td>28</td><td>PROTOCOL_ERROR</td><td>R</td><td>0x0</td><td>Protocol error detected since the last GETSTATUS CCC to read this indicator.</td></tr>
+<tr><td>27</td><td>VTM</td><td>R</td><td>0x0</td><td>Vendor Test Mode active, in response to ENTTM.</td></tr>
+<tr><td>26:24</td><td>NUM_TARGETS</td><td>R</td><td>0x2</td><td>The number of Targets in this implementation.</td></tr>
+<tr><td>23:16</td><td>RSTACT</td><td>R</td><td>0x0</td><td>Configured Target Reset action.</td></tr>
+<tr><td>15</td><td>EXT_PRESENT</td><td>R</td><td>0x0</td><td>Indicates whether one or more additional protocols is implemented in the Target hardware.<br><br>Some protocols require a sufficiently fast response that software involvement is not possible.<br>These may be implemented as an extension within the Target core.</td></tr>
+<tr><td>14:0</td><td>EXT_INFO</td><td>RW</td><td>0x0</td><td>Extension-specific information.</td></tr>
+</table>
+<h3 id="TARG_SINK_CONTROL">TARG_SINK_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>START</td><td>W</td><td>0x0</td><td>Initiate removal of DWORDs from a transmission buffer.<br><br>The &#x27;data sink&#x27; logic is a mechanism for recovering from aborting or failed transmissions without impacting subsequent, already-queued transfers.<br>Software shall write &#x27;1&#x27; to this field to start the &#x27;data sink&#x27; logic.<br>The ACTIVE field in the corresponding `TARG_SINK_STATUS` register shows whether the logic is still active.</td></tr>
+<tr><td>30:27</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>26:16</td><td>LENGTH</td><td>RW</td><td>0x0</td><td>Specifies the number of DWORDs to be removed, minus 1.<br><br>This field instructs the &#x27;data sink&#x27; logic to remove a specified number of DWORDs of data from the specified source.<br>Software shall program &#x27;n-1&#x27; into this field to remove &#x27;n&#x27; DWORDs.</td></tr>
+<tr><td>15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14:12</td><td>BUFFER</td><td>RW</td><td>0x0</td><td>Specifies the transmission buffer from which DWORDs are to be removed.<br><br>0 - IBI Data buffer.<br>1 - Virtual Target 0 Tx buffer<br>2 - Virtual Target 1 Tx buffer...</td></tr>
+<tr><td>11:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="TARG_SINK_STATUS">TARG_SINK_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:27</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>26:16</td><td>LENGTH</td><td>R</td><td>0x0</td><td>Reports the numbers of DWORDs still to be removed when `ERROR` is asserted.<br><br>In the event of an error, this value may be used to ascertain how much of the operation was performed.<br>When this field reports &#x27;m&#x27;, there are still &#x27;m+1&#x27; DWORDs to be removed.<br>In the event of successful completion (&#x27;ACTIVE&#x27; and &#x27;ERROR&#x27; both reset) this field is not meaningful and the DWORDs were removed as expected.</td></tr>
+<tr><td>15:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>ERROR</td><td>R</td><td>0x0</td><td>Indicates whether the data sink mechanism stopped prematurely.<br>If the specified buffer did not contain sufficient data for the logic to remove the specified number of DWORDs it will set this bit when becoming inactive.</td></tr>
+<tr><td>0</td><td>ACTIVE</td><td>R</td><td>0x0</td><td>Indicates whether the data sink logic is active.<br>This bit becomes set when the operation is started and will be cleared at most a few tens of microseconds later when the operation is complete.</td></tr>
+</table>
+<h3 id="RESET_DET_CTRL">RESET_DET_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21</td><td>RST_TARGET_EN</td><td>W</td><td>0x0</td><td>Enable response to a Whole Target reset request.</td></tr>
+<tr><td>20</td><td>RST_PERIPH_EN</td><td>W</td><td>0x0</td><td>Enable response to a Peripheral reset request.</td></tr>
+<tr><td>19:17</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>16</td><td>WAKE_ACK</td><td>W</td><td>0x0</td><td>Wake acknowledgement.</td></tr>
+<tr><td>15:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>SLEEP_REQ</td><td>W</td><td>0x0</td><td>Activate the reset detector prior to entry into &#x27;Deepest Sleep&#x27; state.</td></tr>
+<tr><td>0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="RESET_DET_STATUS">RESET_DET_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>3</td><td>RST_TARGET</td><td>R</td><td>0x0</td><td>Indicates that a Whole Target reset request was received.</td></tr>
+<tr><td>2</td><td>RST_PERIPH</td><td>R</td><td>0x0</td><td>Indicates that a Peripheral reset request was received.</td></tr>
+<tr><td>1</td><td>WAKE_UP</td><td>R</td><td>0x0</td><td>Indicates that a Wake Up request was received.</td></tr>
+<tr><td>0</td><td>ACTIVE</td><td>R</td><td>0x0</td><td>Indicates whether the reset detector is active.</td></tr>
+</table>
+<h3 id="CTRL_TIME_SP">CTRL_TIME_SP</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCAS_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the delay between SDA falling and SCL falling in START timing, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCBP_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the delay between SCL rising and SDA rising in STOP timing, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_OD">CTRL_TIME_OD</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>SCLHI_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the SCL high interval during Open Drain signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>SCLLO_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the SCL low interval during Open Drain signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_PP">CTRL_TIME_PP</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCHS</td><td>RW</td><td>0x3FF</td><td>Duration of setup phase before falling SCL during Push-Pull signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15</td><td>HCEXT</td><td>RW</td><td>0x1</td><td>Enable half-cycle SCL extension.<br>If the field `TCHS` has been set to something other than 0x3ff, this bit controls whether the half-cycle SCL extension is enabled.<br>If `TCHS` has all bits set then the hardware will determine this setting automatically.<br>Extending SCL high by half a cycle of the IP clock enables support for other clock frequencies such as 96 MHz.</td></tr>
+<tr><td>14:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCHH</td><td>RW</td><td>0x3FF</td><td>Duration of hold phase after rising SCL during Push-Pull signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_SDR0">CTRL_TIME_SDR0</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCLS</td><td>RW</td><td>0x3FF</td><td>Duration of setup phase before rising SCL when using Push-Pull signaling at SDR0 rate/HDR-DDR, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCLH</td><td>RW</td><td>0x3FF</td><td>Duration of hold phase after falling SCL when using Push-Pull signaling at SDR0 rate/HDR-DDR, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_SDR1">CTRL_TIME_SDR1</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCLS</td><td>RW</td><td>0x3FF</td><td>Duration of setup phase before rising SCL when using Push-Pull signaling at SDR1 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCLH</td><td>RW</td><td>0x3FF</td><td>Duration of hold phase after falling SCL when using Push-Pull signaling at SDR1 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_SDR2">CTRL_TIME_SDR2</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCLS</td><td>RW</td><td>0x3FF</td><td>Duration of setup phase before rising SCL when using Push-Pull signaling at SDR2, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCLH</td><td>RW</td><td>0x3FF</td><td>Duration of hold phase after falling SCL when using Push-Pull signaling at SDR2 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_SDR3">CTRL_TIME_SDR3</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCLS</td><td>RW</td><td>0x3FF</td><td>Duration of setup phase before rising SCL when using Push-Pull signaling at SDR3 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCLH</td><td>RW</td><td>0x3FF</td><td>Duration of hold phase after falling SCL when using Push-Pull signaling at SDR3 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_SDR4">CTRL_TIME_SDR4</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>TCLS</td><td>RW</td><td>0x3FF</td><td>Duration of setup phase before rising SCL when using Push-Pull signaling at SDR4 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>TCLH</td><td>RW</td><td>0x3FF</td><td>Duration of hold phase after falling SCL when using Push-Pull signaling at SDR4 rate, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_FMP">CTRL_TIME_FMP</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>SCLHI_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the SCL high interval during I2C Fast Mode Plus signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>SCLLO_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the SCL low interval during I2C Fast Mode Plus signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="CTRL_TIME_FM">CTRL_TIME_FM</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>SCLHI_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the SCL high interval during I2C Fast Mode signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>SCLLO_DIV2</td><td>RW</td><td>0x3FF</td><td>Half of the SCL low interval during I2C Fast Mode signaling, minus 1.<br>This interval is in terms of the IP clock period.<br>If this field has all bits set then the hardware will calculate a suitable value.</td></tr>
+</table>
+<h3 id="INTERVAL_TIME0">INTERVAL_TIME0</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>DEAD_BUS</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Dead Bus timer.<br><br>Default interval: 50 milliseconds.<br>Base weighting: 0x4000 IP clock cycles.</td></tr>
+<tr><td>23:16</td><td>CTRL_BUS_AVAIL</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Controller Bus Available timer.<br><br>Default interval: 1 microsecond.<br>Base weighting: 1 IP clock cycle.</td></tr>
+<tr><td>15:8</td><td>READ_STALLED</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the SDA read stall (no Controller SCL activity during Read Transfer) timer.<br><br>Default interval: 150 microseconds.<br>Base weighting: 0x40 IP clock cycles.</td></tr>
+<tr><td>7:0</td><td>TARG_BUS_AVAIL</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Target Bus Available timer.<br><br>Default interval: 1 microsecond.<br>Base weighting: 1 IP clock cycle.</td></tr>
+</table>
+<h3 id="INTERVAL_TIME1">INTERVAL_TIME1</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>TARG_TRX_RST</td><td>RW</td><td>0x0</td><td>Adjustment to the Target Reset timer.<br><br>Default interval: 5 microseconds.<br>Base weighting: 1 IP clock cycle.</td></tr>
+<tr><td>23:16</td><td>TE0_RECOV</td><td>RW</td><td>0x0</td><td>Adjustment to the interval after which the Target shall attempt recovery from a Target Error 0 (TE0) condition.<br><br>Default interval: 60 microseconds.<br>Base weighting: 0x10 IP clock cycles.</td></tr>
+<tr><td>15:8</td><td>TARG_BUS_IDLE</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Target Bus Idle timer.<br><br>Default interval: 200 microseconds.<br>Base weighting: 0x40 IP clock cycles.</td></tr>
+<tr><td>7:0</td><td>COMMAND_RETRY</td><td>RW</td><td>0x0</td><td>Adjustment to the interval after which NACKed commands are retried.<br><br>Default interval: 800 microseconds.<br>Base weighting: 0x100 IP clock cycles.</td></tr>
+</table>
+<h3 id="PHY_CONFIG">PHY_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>CTRL_DIRECT_DRIVE_EN</td><td>RW</td><td>0x0</td><td>Enable direct driving of the Serial Clock (SCL) and Serial Data (SDA) lines by software.</td></tr>
+<tr><td>30:28</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>27</td><td>CTRL_SCL_PP_EN</td><td>RW</td><td>0x0</td><td>Enable push-pull driving of SCL in direct-driving mode.</td></tr>
+<tr><td>26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25</td><td>CTRL_SCL_PU_EN</td><td>RW</td><td>0x0</td><td>Enable pull-up on SCL in direct-driving mode.</td></tr>
+<tr><td>24</td><td>CTRL_SCL</td><td>RW</td><td>0x1</td><td>State of the SCL line when direct-driving is enabled.</td></tr>
+<tr><td>23</td><td>CTRL_SDA_PP_EN</td><td>RW</td><td>0x0</td><td>Enable push-pull driving of SDA in direct-driving mode, when open drain driving is not also enabled.</td></tr>
+<tr><td>22</td><td>CTRL_SDA_OD_EN</td><td>RW</td><td>0x0</td><td>Enable open drain driving of SDA in direct-driving mode.</td></tr>
+<tr><td>21</td><td>CTRL_SDA_PU_EN</td><td>RW</td><td>0x0</td><td>Enable pull-up on SDA in direct-driving mode.</td></tr>
+<tr><td>20</td><td>CTRL_SDA</td><td>RW</td><td>0x1</td><td>State of the SDA line when direct-driving is enabled.</td></tr>
+<tr><td>19:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>SDA_HK_EN</td><td>RW</td><td>0x1</td><td>High-keeper enable for the SDA lane.</td></tr>
+<tr><td>0</td><td>SCL_HK_EN</td><td>RW</td><td>0x1</td><td>High-keeper enable for the SCL line.</td></tr>
+</table>
+<h3 id="BLOCKED_ADDR">BLOCKED_ADDR</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30:24</td><td>MASK1</td><td>RW</td><td>0x0</td><td>Address mask for the second set of blocked addresses.<br><br>This mask determines which bits of the device address will be tested and matched against the address in &#x27;ADDR1&#x27;.<br>I2C devices are commonly configured with one of a small set of static addresses, differing in only one or two address bits.</td></tr>
+<tr><td>23</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>22:16</td><td>ADDR1</td><td>RW</td><td>0x7F</td><td>Second blocked address.<br><br>Accesses to the target address (`TARG_ADDR`) will be blocked if the following expression matches:<br>`(TARG_ADDR &amp; MASK1) == ADDR1`<br>The reset values of `MASK1` and `ADDR1` cannot yield a match, deactivating this check.</td></tr>
+<tr><td>15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14:8</td><td>MASK0</td><td>RW</td><td>0x0</td><td>Address mask for the first set of blocked addresses.<br><br>This mask determines which bits of the device address will be tested and matched against the address in &#x27;ADDR0&#x27;.<br>I2C devices are commonly configured with one of a small set of static addresses, differing in only one or two address bits.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6:0</td><td>ADDR0</td><td>RW</td><td>0x7F</td><td>First blocked address.<br><br>Accesses to the target address (`TARG_ADDR`) will be blocked if the following expression matches:<br>`(TARG_ADDR &amp; MASK0) == ADDR0`<br>The reset values of `MASK0` and `ADDR0` cannot yield a match, deactivating this check.</td></tr>
+</table>
+<h3 id="BUFFER_CTRL">BUFFER_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>CLEAR</td><td>W</td><td>0x0</td><td>Software clear of buffer state including the following:<br>All `WPTR` and `RPTR` values are set to the corresponding `MIN` values, emptying all circular buffers.<br>This shall only be used when both the Controller- and the Target-side functionality are disabled.</td></tr>
+<tr><td>30</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>29:28</td><td>SW_ADDR_HI</td><td>RW</td><td>0x0</td><td>Supplies the high address bits when software performs direct accesses to the internal message buffer.<br>The IP may be configured to map part of its internal message buffer into the upper half of the IP address space.<br>This provides more RAM to a memory-limited system when the I3C is not being used, and may be diagnostically useful when it is used.<br>Since half of the IP address space is typically 2 KiB but the message buffer is larger, this field allows software-controlled paging.</td></tr>
+<tr><td>27:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="BUFFER_STATUS">BUFFER_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>HCIQ_ERR</td><td>RW1C</td><td>0x0</td><td>Diagnostic error indicator for the Host Controller Interface (HCI) queues.<br>The hardware sets this bit in the event of a write to a full or read-only queue, or a read from an empty or write-only queue.<br>Software shall clear this bit by writing &#x27;1&#x27;.</td></tr>
+<tr><td>30</td><td>TTIQ_ERR</td><td>RW1C</td><td>0x0</td><td>Diagnostic error indicator for the Target Transaction Interface (TTI) queues.<br>The hardware sets this bit in the event of a write to a full or read-only queue, or a read from an empty or write-only queue.<br>Software shall clear this bit by writing &#x27;1&#x27;.</td></tr>
+<tr><td>29:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="CTRL_TXBUF_CONFIG">CTRL_TXBUF_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30:28</td><td>SIZE_VAL</td><td>RW</td><td>0x6</td><td>Size value presented as `QUEUE_SIZE.TX_DATA_BUFFER_SIZE`.<br>This value is log2(size in DWORDs) - 1.</td></tr>
+<tr><td>27:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0x7F</td><td>Maximum address for Controller TX use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x0</td><td>Minimum address for Controller TX use.</td></tr>
+</table>
+<h3 id="CTRL_TXBUF_STATE">CTRL_TXBUF_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the buffer is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="CTRL_RXBUF_CONFIG">CTRL_RXBUF_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30:28</td><td>SIZE_VAL</td><td>RW</td><td>0x6</td><td>Size value presented as `QUEUE_SIZE.RX_DATA_BUFFER_SIZE`.<br>This value is log2(size in DWORDs) - 1.</td></tr>
+<tr><td>27:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0xFF</td><td>Maximum address for Controller RX use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x80</td><td>Minimum address for Controller RX use.</td></tr>
+</table>
+<h3 id="CTRL_RXBUF_STATE">CTRL_RXBUF_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the buffer is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x80</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x80</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="COMMAND_QUEUE_CONFIG">COMMAND_QUEUE_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>SIZE_VAL</td><td>RW</td><td>0x10</td><td>Size value presented as `QUEUE_SIZE.CR_QUEUE_SIZE`.</td></tr>
+<tr><td>23:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21:12</td><td>MAX_ADDR</td><td>RW</td><td>0x11F</td><td>Maximum address for Command Queue use (inclusive).</td></tr>
+<tr><td>11:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x100</td><td>Minimum address for Command Queue use.</td></tr>
+</table>
+<h3 id="COMMAND_QUEUE_STATE">COMMAND_QUEUE_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x100</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x100</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="RESPONSE_QUEUE_CONFIG">RESPONSE_QUEUE_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>SIZE_VAL</td><td>RW</td><td>0x10</td><td>Size value presented as `ALT_QUEUE_SIZE.ALT_RSP_QUEUE_SIZE`.</td></tr>
+<tr><td>23:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21:12</td><td>MAX_ADDR</td><td>RW</td><td>0x12F</td><td>Maximum address for Response Queue use (inclusive).</td></tr>
+<tr><td>11:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x120</td><td>Minimum address for Response Queue use.</td></tr>
+</table>
+<h3 id="RESPONSE_QUEUE_STATE">RESPONSE_QUEUE_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x120</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x120</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="IBI_CONFIG">IBI_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>SIZE_VAL</td><td>RW</td><td>0x14</td><td>Size value presented as `QUEUE_SIZE.IBI_STATUS_SIZE`.<br><br>This value represents the sum of the IBI Queue and the IBI Status Descriptor FIFO.<br>Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value.</td></tr>
+<tr><td>23:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21:12</td><td>MAX_ADDR</td><td>RW</td><td>0x1AF</td><td>Maximum address for IBI Queue use (inclusive).</td></tr>
+<tr><td>11:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x130</td><td>Minimum address for IBI Queue use.</td></tr>
+</table>
+<h3 id="IBI_STATE">IBI_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x130</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x130</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="IBI_STAT_CONFIG">IBI_STAT_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21:12</td><td>MAX_ADDR</td><td>RW</td><td>0x1CF</td><td>Maximum address for IBI Status Descriptor FIFO use (inclusive).</td></tr>
+<tr><td>11:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x1B0</td><td>Minimum address for IBI Status Descriptor FIFO use.</td></tr>
+</table>
+<h3 id="IBI_STAT_STATE">IBI_STAT_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the FIFO is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x1B0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x1B0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_TXBUF_CONFIG_4_">TARG_TXBUF_CONFIG[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR_0</td><td>RW</td><td>0x20F</td><td>Maximum address for Target TX use (inclusive).<br>The default addressing apportions the available storage space among the maximum number of Virtual Targets.<br>For configurations employing fewer Virtual Targets, software should modify the configuration.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR_0</td><td>RW</td><td>0x1D0</td><td>Minimum address for Target TX use.<br>The default addressing apportions the available storage space among the maximum number of Virtual Targets.<br>For configurations employing fewer Virtual Targets, software should modify the configuration.</td></tr>
+</table>
+<h3 id="TARG_TXBUF_STATE_4_">TARG_TXBUF_STATE[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL_0</td><td>R</td><td>0x0</td><td>Indicates if the buffer is full.</td></tr>
+<tr><td>30</td><td>PRE_0</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR_0</td><td>R</td><td>0x1D0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR_0</td><td>R</td><td>0x1D0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_RXBUF_CONFIG">TARG_RXBUF_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0x36F</td><td>Maximum address for Target RX use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x2D0</td><td>Minimum address for Target RX use.</td></tr>
+</table>
+<h3 id="TARG_RXBUF_STATE">TARG_RXBUF_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the buffer is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x2D0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x2D0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_IBI_CONFIG">TARG_IBI_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0x3AF</td><td>Maximum address for Target RX data use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x370</td><td>Minimum address for Target IBI data use.</td></tr>
+</table>
+<h3 id="TARG_IBI_STATE">TARG_IBI_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the buffer is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x370</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x370</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_TXDESC_CONFIG_4_">TARG_TXDESC_CONFIG[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR_0</td><td>RW</td><td>0x3B7</td><td>Maximum address for Target 0 Tx Descriptor Queue use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR_0</td><td>RW</td><td>0x3B0</td><td>Minimum address for Target 0 Tx Descriptor Queue use.</td></tr>
+</table>
+<h3 id="TARG_TXDESC_STATE_4_">TARG_TXDESC_STATE[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL_0</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE_0</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR_0</td><td>R</td><td>0x3B0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR_0</td><td>R</td><td>0x3B0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_RXDESC_CONFIG">TARG_RXDESC_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0x3DF</td><td>Maximum address for Target Rx Descriptor Queue use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x3D0</td><td>Minimum address for Target Rx Descriptor Queue use.</td></tr>
+</table>
+<h3 id="TARG_RXDESC_STATE">TARG_RXDESC_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x3D0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x3D0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_IBIDESC_CONFIG">TARG_IBIDESC_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0x3EF</td><td>Maximum address for Target IBI Descriptor Queue use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x3E0</td><td>Minimum address for Target IBI Descriptor Queue use.</td></tr>
+</table>
+<h3 id="TARG_IBIDESC_STATE">TARG_IBIDESC_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x3E0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x3E0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="TARG_ASYNC_CONFIG">TARG_ASYNC_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>MAX_ADDR</td><td>RW</td><td>0x3FF</td><td>Maximum address for Target Asynchronous Event Queue use (inclusive).</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>MIN_ADDR</td><td>RW</td><td>0x3F0</td><td>Minimum address for Target Asynchronous Event Queue use.</td></tr>
+</table>
+<h3 id="TARG_ASYNC_STATE">TARG_ASYNC_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>FULL</td><td>R</td><td>0x0</td><td>Indicates if the queue is full.</td></tr>
+<tr><td>30</td><td>PRE</td><td>R</td><td>0x0</td><td>Indicates if prefetched data is available.</td></tr>
+<tr><td>29:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>25:16</td><td>RPTR</td><td>R</td><td>0x3F0</td><td>Current read pointer.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:0</td><td>WPTR</td><td>R</td><td>0x3F0</td><td>Current write pointer.</td></tr>
+</table>
+<h3 id="HCI_VERSION">HCI_VERSION</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>VERSION</td><td>R</td><td>0x120</td><td>HCI Version.</td></tr>
+</table>
+<h3 id="HC_CONTROL">HC_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>BUS_ENABLE</td><td>RW</td><td>0x0</td><td>Host Controller Bus Enable.</td></tr>
+<tr><td>30</td><td>RESUME</td><td>RW</td><td>0x0</td><td>Host Controller Resume.</td></tr>
+<tr><td>29</td><td>ABORT</td><td>RW</td><td>0x0</td><td>Host Controller Abort.</td></tr>
+<tr><td>28:13</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>12</td><td>HALT_ON_CMD_SEQ_TIMEOUT</td><td>RW</td><td>0x0</td><td>Halt on Command Sequence Timeout.</td></tr>
+<tr><td>11:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>8</td><td>HOT_JOIN_CTRL</td><td>RW</td><td>0x0</td><td>Hot-Join ACK/NACK Control.</td></tr>
+<tr><td>7</td><td>I2C_DEV_PRESENT</td><td>RW</td><td>0x0</td><td>I2C Device Present on Bus.</td></tr>
+<tr><td>6</td><td>MODE_SELECTOR</td><td>R</td><td>0x1</td><td>DMA/PIO Mode Selector.</td></tr>
+<tr><td>5</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>4</td><td>DATA_BYTE_ORDER_MODE</td><td>R</td><td>0x0</td><td>Data Byte Ordering Mode.</td></tr>
+<tr><td>3</td><td>AUTOCMD_DATA_RPT</td><td>RW</td><td>0x1</td><td>Auto-Command Data Report.</td></tr>
+<tr><td>2:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>0</td><td>IBA_INCLUDE</td><td>RW</td><td>0x0</td><td>Include I3C Broadcast Address.</td></tr>
+</table>
+<h3 id="CONTROLLER_DEVICE_ADDR">CONTROLLER_DEVICE_ADDR</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>DYNAMIC_ADDR_VALID</td><td>RW</td><td>0x0</td><td>Dynamic Address is Valid.</td></tr>
+<tr><td>30:23</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>22:16</td><td>DYNAMIC_ADDR</td><td>RW</td><td>0x0</td><td>Device Dynamic Address.</td></tr>
+<tr><td>15:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="HC_CAPABILITIES">HC_CAPABILITIES</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30</td><td>SG_CAPABILITY_DC_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Scatter-Gather for Device Context memory.</td></tr>
+<tr><td>29</td><td>SG_CAPABILITY_IBI_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Scatter-Gather for IBI Status and IBI Data Rings.</td></tr>
+<tr><td>28</td><td>SG_CAPABILITY_CR_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Scatter-Gather for Command and Response Rings.</td></tr>
+<tr><td>27:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21:20</td><td>CMD_SIZE</td><td>R</td><td>0x0</td><td>Defines the size and structure of the Command Descriptor supported by the Host Controller.</td></tr>
+<tr><td>19:14</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>13</td><td>SCHEDULED_COMMANDS_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Scheduled Commands capabilities.</td></tr>
+<tr><td>12</td><td>IBI_CREDIT_COUNT_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Target IBI Credit Counting.</td></tr>
+<tr><td>11</td><td>IBI_DATA_ABORT_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports the IBI Data Abort operation.</td></tr>
+<tr><td>10</td><td>CMD_CCC_DEFBYTE</td><td>R</td><td>0x1</td><td>Defines whether the Host Controller supports Transfer Commands that indicate CCCs with Defining Bytes.</td></tr>
+<tr><td>9:8</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>7</td><td>HDR_TS_EN</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports HDR-Ternary transfers.</td></tr>
+<tr><td>6</td><td>HDR_DDR_EN</td><td>R</td><td>0x1</td><td>Defines whether the Host Controller supports HDR-DDR transfers.</td></tr>
+<tr><td>5</td><td>STANDBY_CR_CAP</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports handoff of the Active Controller role.</td></tr>
+<tr><td>4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>3</td><td>AUTO_COMMAND</td><td>R</td><td>0x1</td><td>Defines whether the Host Controller supports Auto-Command functionality.</td></tr>
+<tr><td>2</td><td>COMBO_COMMAND</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Combo Transfer Command transfers.</td></tr>
+<tr><td>1:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="RESET_CONTROL">RESET_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>IBI_QUEUE_RST</td><td>W</td><td>0x0</td><td>IBI Queue Buffer Software Reset.</td></tr>
+<tr><td>4</td><td>RX_FIFO_RST</td><td>W</td><td>0x0</td><td>Receive Queue Buffer Software Reset.</td></tr>
+<tr><td>3</td><td>TX_FIFO_RST</td><td>W</td><td>0x0</td><td>Transmit Queue Buffer Software Reset.</td></tr>
+<tr><td>2</td><td>RESP_QUEUE_RST</td><td>W</td><td>0x0</td><td>Response Queue Software Reset.</td></tr>
+<tr><td>1</td><td>CMD_QUEUE_RST</td><td>W</td><td>0x0</td><td>Command Queue Software Reset.</td></tr>
+<tr><td>0</td><td>SOFT_RST</td><td>W</td><td>0x0</td><td>Core Software Reset.</td></tr>
+</table>
+<h3 id="PRESENT_STATE">PRESENT_STATE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2</td><td>AC_CURRENT_OWN</td><td>R</td><td>0x0</td><td>Active Controller.</td></tr>
+<tr><td>1:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="INTR_STATUS">INTR_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>SCHED_CMD_MISSED_TICK_STAT</td><td>RW1C</td><td>0x0</td><td>Scheduled Command Missed Tick.</td></tr>
+<tr><td>13</td><td>HC_ERR_CMD_SEQ_TIMEOUT_STAT</td><td>RW1C</td><td>0x0</td><td>Host Controller Command Sequence Timeout.</td></tr>
+<tr><td>12</td><td>HC_WARN_CMD_SEQ_STALL_STAT</td><td>RW1C</td><td>0x0</td><td>Host Controller Command Sequence Stall.</td></tr>
+<tr><td>11</td><td>HC_SEQ_CANCEL_STAT</td><td>RW1C</td><td>0x0</td><td>Host Controller Cancelled Transaction Sequence.</td></tr>
+<tr><td>10</td><td>HC_INTERNAL_ERR_STAT</td><td>RW1C</td><td>0x0</td><td>Host Controller Internal Error.</td></tr>
+<tr><td>9:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="INTR_STATUS_ENABLE">INTR_STATUS_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>SCHED_CMD_MISSED_TICK_STAT_EN</td><td>RW</td><td>0x0</td><td>Scheduled Command Missed Tick Status Enable.</td></tr>
+<tr><td>13</td><td>HC_ERR_CMD_SEQ_TIMEOUT_STAT_EN</td><td>RW</td><td>0x0</td><td>Host Controller Command Sequence Timeout Status Enable.</td></tr>
+<tr><td>12</td><td>HC_WARN_CMD_SEQ_STALL_STAT_EN</td><td>RW</td><td>0x0</td><td>Host Controller Command Sequence Stall Status Enable.</td></tr>
+<tr><td>11</td><td>HC_SEQ_CANCEL_STAT_EN</td><td>RW</td><td>0x0</td><td>Host Controller Cancelled Transaction Sequence Status Enable.</td></tr>
+<tr><td>10</td><td>HC_INTERNAL_ERR_STAT_EN</td><td>RW</td><td>0x0</td><td>Host Controller Internal Error Status Enable.</td></tr>
+<tr><td>9:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="INTR_SIGNAL_ENABLE">INTR_SIGNAL_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>SCHED_CMD_MISSED_TICK_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Scheduled Command Missed Tick Signal Enable.</td></tr>
+<tr><td>13</td><td>HC_ERR_CMD_SEQ_TIMEOUT_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Host Controller Command Sequence Timeout Signal Enable.</td></tr>
+<tr><td>12</td><td>HC_WARN_CMD_SEQ_STALL_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Host Controller Command Sequence Stall Signal Enable.</td></tr>
+<tr><td>11</td><td>HC_SEQ_CANCEL_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Host Controller Cancelled Transaction Sequence Signal Enable.</td></tr>
+<tr><td>10</td><td>HC_INTERNAL_ERR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Host Controller Internal Error Signal Enable.</td></tr>
+<tr><td>9:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="INTR_FORCE">INTR_FORCE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>SCHED_CMD_MISSED_TICK_FORCE</td><td>W</td><td>0x0</td><td>Force Scheduled Command Missed Tick.</td></tr>
+<tr><td>13</td><td>HC_ERR_CMD_SEQ_TIMEOUT_FORCE</td><td>W</td><td>0x0</td><td>Force Host Controller Command Sequence Timeout.</td></tr>
+<tr><td>12</td><td>HC_WARN_CMD_SEQ_STALL_FORCE</td><td>W</td><td>0x0</td><td>Force Host Controller Command Sequence Stall.</td></tr>
+<tr><td>11</td><td>HC_SEQ_CANCEL_FORCE</td><td>W</td><td>0x0</td><td>Force Host Controller Cancelled Transaction Sequence.</td></tr>
+<tr><td>10</td><td>HC_INTERNAL_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force Host Controller Internal Error.</td></tr>
+<tr><td>9:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="DAT_SECTION_OFFSET">DAT_SECTION_OFFSET</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>ENTRY_SIZE</td><td>R</td><td>0x0</td><td>DAT Entry size.</td></tr>
+<tr><td>27:19</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>18:12</td><td>TABLE_SIZE</td><td>R</td><td>0x20</td><td>DAT Table Size.</td></tr>
+<tr><td>11:0</td><td>TABLE_OFFSET</td><td>R</td><td>0x880</td><td>DAT Table Offset.</td></tr>
+</table>
+<h3 id="DCT_SECTION_OFFSET">DCT_SECTION_OFFSET</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>ENTRY_SIZE</td><td>R</td><td>0x0</td><td>DCT Entry size.</td></tr>
+<tr><td>27:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:19</td><td>TABLE_INDEX</td><td>RW</td><td>0x0</td><td>DCT Table Index.</td></tr>
+<tr><td>18:12</td><td>TABLE_SIZE</td><td>R</td><td>0x20</td><td>DCT Table Size.</td></tr>
+<tr><td>11:0</td><td>TABLE_OFFSET</td><td>R</td><td>0xA80</td><td>DCT Table Offset.</td></tr>
+</table>
+<h3 id="RING_HEADERS_SECTION_OFFSET">RING_HEADERS_SECTION_OFFSET</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:0</td><td>SECTION_OFFSET</td><td>R</td><td>0x0</td><td>Ring Headers Section Offset.</td></tr>
+</table>
+<h3 id="PIO_SECTION_OFFSET">PIO_SECTION_OFFSET</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:0</td><td>SECTION_OFFSET</td><td>R</td><td>0x80</td><td>PIO Section Offset.</td></tr>
+</table>
+<h3 id="EXT_CAPS_SECTION_OFFSET">EXT_CAPS_SECTION_OFFSET</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:0</td><td>SECTION_OFFSET</td><td>R</td><td>0x120</td><td>Extended Capabilities Section Offset.</td></tr>
+</table>
+<h3 id="INT_CTRL_CMDS_EN">INT_CTRL_CMDS_EN</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:1</td><td>MIPI_CMDS_SUPPORTED</td><td>R</td><td>0x107A</td><td>MIPI Alliance Commands Supported.</td></tr>
+<tr><td>0</td><td>ICC_SUPPORT</td><td>R</td><td>0x1</td><td>Internal Control Commands Supported.</td></tr>
+</table>
+<h3 id="IBI_NOTIFY_CTRL">IBI_NOTIFY_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>3</td><td>NOTIFY_IBI_REJECTED</td><td>RW</td><td>0x0</td><td>Notify Rejected In-Band Interrupt Request Control.</td></tr>
+<tr><td>2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>NOTIFY_CRR_REJECTED</td><td>RW</td><td>0x0</td><td>Notify Rejected Controller Role Request Control.</td></tr>
+<tr><td>0</td><td>NOTIFY_HJ_REJECTED</td><td>RW</td><td>0x0</td><td>Notify Rejected Hot-Join Control.</td></tr>
+</table>
+<h3 id="IBI_DATA_ABORT_CTRL">IBI_DATA_ABORT_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>IBI_DATA_ABORT_MON</td><td>RW</td><td>0x0</td><td>IBI Data Abort Monitor.</td></tr>
+<tr><td>30:21</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>20:18</td><td>MATCH_STATUS_TYPE</td><td>W</td><td>0x0</td><td>Match IBI Status Type.</td></tr>
+<tr><td>17:16</td><td>AFTER_N_CHUNKS</td><td>W</td><td>0x0</td><td>Abort After N Chunks.</td></tr>
+<tr><td>15:8</td><td>MATCH_IBI_ID</td><td>W</td><td>0x0</td><td>Match IBI Target Address.</td></tr>
+<tr><td>7:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="DEV_CTX_BASE_LO">DEV_CTX_BASE_LO</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>BASE_LO</td><td>R</td><td>0x0</td><td>Device Context Base Low.</td></tr>
+</table>
+<h3 id="DEV_CTX_BASE_HI">DEV_CTX_BASE_HI</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>BASE_HI</td><td>R</td><td>0x0</td><td>Device Context Base High.</td></tr>
+</table>
+<h3 id="DEV_CTX_SG">DEV_CTX_SG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>BLP</td><td>R</td><td>0x0</td><td>Buffer Vs. List Pointer.</td></tr>
+<tr><td>30:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:0</td><td>LIST_SIZE</td><td>R</td><td>0x0</td><td>List Size.</td></tr>
+</table>
+<h3 id="QUEUE_THLD_CTRL">QUEUE_THLD_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>IBI_STATUS_THLD</td><td>RW</td><td>0x1</td><td>IBI Status Threshold.</td></tr>
+<tr><td>23:16</td><td>IBI_DATA_SEGMENT_SIZE</td><td>RW</td><td>0x1</td><td>IBI Data Segment Size.</td></tr>
+<tr><td>15:8</td><td>RESP_BUF_THLD</td><td>RW</td><td>0x1</td><td>Response Ready Buffer Threshold.</td></tr>
+<tr><td>7:0</td><td>CMD_EMPTY_BUF_THLD</td><td>RW</td><td>0x1</td><td>Command Ready Buffer Threshold.</td></tr>
+</table>
+<h3 id="DATA_BUFFER_THLD_CTRL">DATA_BUFFER_THLD_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:27</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>26:24</td><td>RX_START_THLD</td><td>RW</td><td>0x1</td><td>Receive Start Threshold in DWORDs.<br>Wait until there are at least 2^(N+1) DWORD entries available before starting a Read Transfer.</td></tr>
+<tr><td>23:19</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>18:16</td><td>TX_START_THLD</td><td>RW</td><td>0x1</td><td>Transmit (Transfer) Start Threshold in DWORDs.<br>Wait until there are at least 2^(N+1) DWORDs of data available before starting a Write Transfer.</td></tr>
+<tr><td>15:11</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>10:8</td><td>RX_BUF_THLD</td><td>RW</td><td>0x1</td><td>Receive Buffer Threshold.<br>Interrupt triggers when there are at least 2^(N+1) Rx Buffer DWORDs of data available.</td></tr>
+<tr><td>7:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2:0</td><td>TX_BUF_THLD</td><td>RW</td><td>0x1</td><td>Transmit Buffer Threshold.<br>Interrupt triggers when there are at least 2^(N+1) Tx Buffer DWORD entries available.</td></tr>
+</table>
+<h3 id="QUEUE_SIZE">QUEUE_SIZE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>TX_DATA_BUFFER_SIZE</td><td>R</td><td>0x6</td><td>Transmit Data Buffer Size.</td></tr>
+<tr><td>23:16</td><td>RX_DATA_BUFFER_SIZE</td><td>R</td><td>0x6</td><td>Receive Data Buffer Size.</td></tr>
+<tr><td>15:8</td><td>IBI_STATUS_SIZE</td><td>R</td><td>0x14</td><td>IBI Queue Size.</td></tr>
+<tr><td>7:0</td><td>CR_QUEUE_SIZE</td><td>R</td><td>0x10</td><td>Command/Response Queue Size.</td></tr>
+</table>
+<h3 id="ALT_QUEUE_SIZE">ALT_QUEUE_SIZE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:29</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>28</td><td>EXT_IBI_QUEUE_EN</td><td>R</td><td>0x1</td><td>Extended IBI Queue Size.</td></tr>
+<tr><td>27:25</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>24</td><td>ALT_RESP_QUEUE_EN</td><td>R</td><td>0x1</td><td>Alternate Response Queue.</td></tr>
+<tr><td>23:8</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>7:0</td><td>ALT_RESP_QUEUE_SIZE</td><td>R</td><td>0x10</td><td>Alternate Response Queue Size.</td></tr>
+</table>
+<h3 id="PIO_INTR_STATUS">PIO_INTR_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9</td><td>TRANSFER_ERR_STAT</td><td>RW1C</td><td>0x0</td><td>Transfer Error Status.</td></tr>
+<tr><td>8:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>TRANSFER_ABORT_STAT</td><td>RW1C</td><td>0x0</td><td>Transfer Abort Status.</td></tr>
+<tr><td>4</td><td>RESP_READY_STAT</td><td>R</td><td>0x0</td><td>Response Ready Status.</td></tr>
+<tr><td>3</td><td>CMD_QUEUE_READY_STAT</td><td>R</td><td>0x0</td><td>Command Queue Ready Status.</td></tr>
+<tr><td>2</td><td>IBI_STATUS_THLD_STAT</td><td>R</td><td>0x0</td><td>IBI Status Threshold Status.</td></tr>
+<tr><td>1</td><td>RX_THLD_STAT</td><td>R</td><td>0x0</td><td>Rx Data Buffer Threshold Status.</td></tr>
+<tr><td>0</td><td>TX_THLD_STAT</td><td>R</td><td>0x0</td><td>Tx Data Buffer Threshold Status.</td></tr>
+</table>
+<h3 id="PIO_INTR_STATUS_ENABLE">PIO_INTR_STATUS_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9</td><td>TRANSFER_ERR_STAT_EN</td><td>RW</td><td>0x0</td><td>Transfer Error Status Enable.</td></tr>
+<tr><td>8:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>TRANSFER_ABORT_STAT_EN</td><td>RW</td><td>0x0</td><td>Transfer Abort Status Enable.</td></tr>
+<tr><td>4</td><td>RESP_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Response Ready Status Enable.</td></tr>
+<tr><td>3</td><td>CMD_QUEUE_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Command Queue Ready Status Enable.</td></tr>
+<tr><td>2</td><td>IBI_STATUS_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>IBI Status Threshold Status Enable.</td></tr>
+<tr><td>1</td><td>RX_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Threshold Status Enable.</td></tr>
+<tr><td>0</td><td>TX_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Tx Data Buffer Threshold Status Enable.</td></tr>
+</table>
+<h3 id="PIO_INTR_SIGNAL_ENABLE">PIO_INTR_SIGNAL_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9</td><td>TRANSFER_ERR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Transfer Error Signal Enable.</td></tr>
+<tr><td>8:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>TRANSFER_ABORT_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Transfer Abort Signal Enable.</td></tr>
+<tr><td>4</td><td>RESP_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Response Ready Signal Enable.</td></tr>
+<tr><td>3</td><td>CMD_QUEUE_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Command Queue Ready Signal Enable.</td></tr>
+<tr><td>2</td><td>IBI_STATUS_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>IBI Status Threshold Signal Enable.</td></tr>
+<tr><td>1</td><td>RX_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Threshold Signal Enable.</td></tr>
+<tr><td>0</td><td>TX_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Tx Data Buffer Threshold Signal Enable.</td></tr>
+</table>
+<h3 id="PIO_INTR_FORCE">PIO_INTR_FORCE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9</td><td>TRANSFER_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force Transfer Error.</td></tr>
+<tr><td>8:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>TRANSFER_ABORT_FORCE</td><td>W</td><td>0x0</td><td>Force Transfer Abort.</td></tr>
+<tr><td>4</td><td>RESP_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Response Ready.</td></tr>
+<tr><td>3</td><td>CMD_QUEUE_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Command Queue Ready.</td></tr>
+<tr><td>2</td><td>IBI_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force IBI Status Threshold.</td></tr>
+<tr><td>1</td><td>RX_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Rx Data Buffer Threshold.</td></tr>
+<tr><td>0</td><td>TX_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Tx Data Buffer Threshold.</td></tr>
+</table>
+<h3 id="PIO_CONTROL">PIO_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2</td><td>ABORT</td><td>RW</td><td>0x0</td><td>PIO Abort Request.</td></tr>
+<tr><td>1</td><td>RS</td><td>RW</td><td>0x0</td><td>PIO Run/Stop Request.</td></tr>
+<tr><td>0</td><td>ENABLE</td><td>RW</td><td>0x1</td><td>PIO Queues Enable Request.</td></tr>
+</table>
+<h3 id="ID_EXTCAP_HEADER">ID_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x4</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0x1</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="COMP_MANUFACTURER">COMP_MANUFACTURER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>MIPI_VENDOR_ID</td><td>R</td><td>0x0</td><td>MIPI-assigned Manufacturer ID for the Host Controller.</td></tr>
+</table>
+<h3 id="COMP_VERSION">COMP_VERSION</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>I3C_VER_ID</td><td>R</td><td>0x0</td><td>Vendor-assigned component version for the Host Controller.</td></tr>
+</table>
+<h3 id="COMP_TYPE">COMP_TYPE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>I3C_PRODUCT_ID</td><td>R</td><td>0x0</td><td>Vendor-assigned component type for the Host Controller.</td></tr>
+</table>
+<h3 id="CTRL_CFG_EXTCAP_HEADER">CTRL_CFG_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x2</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0x2</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="CONTROLLER_CONFIG">CONTROLLER_CONFIG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5:4</td><td>OPERATION_MODE</td><td>R</td><td>0x1</td><td>Controller Operation Mode.<br>0x1 : Controller Role functionality only.<br>0x2 : Target Role functionality only.<br>0x3 : Both Controller Role and Target Role functionality.</td></tr>
+<tr><td>3:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="DBR_EXTCAP_HEADER">DBR_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x2</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0xB</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="DBR_ENGAGE">DBR_ENGAGE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:23</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>22:16</td><td>DBR_IBI_ADDRESS</td><td>W</td><td>0x0</td><td>IBI Address.</td></tr>
+<tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9:8</td><td>DBR_ASX_TIMING</td><td>W</td><td>0x0</td><td>Activity State Timing.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6:4</td><td>DBR_MODE</td><td>W</td><td>0x0</td><td>Engagement Mode.</td></tr>
+<tr><td>3:0</td><td>DBR_VERIF_KEY</td><td>W</td><td>0x0</td><td>Verification Key.</td></tr>
+</table>
+<h3 id="DEBUG_EXTCAP_HEADER">DEBUG_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x6</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0xC</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="QUEUE_STATUS_LEVEL">QUEUE_STATUS_LEVEL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:29</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>28:24</td><td>IBI_STATUS_CNT</td><td>R</td><td>0x0</td><td>IBI Buffer Status Count.</td></tr>
+<tr><td>23:16</td><td>IBI_BUFFER_LVL</td><td>R</td><td>0x0</td><td>IBI Buffer Level.</td></tr>
+<tr><td>15:8</td><td>RESPONSE_BUFFER_LVL</td><td>R</td><td>0x0</td><td>Response Buffer Level.</td></tr>
+<tr><td>7:0</td><td>CMD_QUEUE_FREE_LVL</td><td>R</td><td>0x10</td><td>Command Queue Free Buffer Level.</td></tr>
+</table>
+<h3 id="DATA_BUFFER_STATUS_LEVEL">DATA_BUFFER_STATUS_LEVEL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:8</td><td>RX_BUF_LVL</td><td>R</td><td>0x0</td><td>Rx Data Buffer Status Count.</td></tr>
+<tr><td>7:0</td><td>TX_BUF_FREE_LVL</td><td>R</td><td>0x80</td><td>Tx Data Buffer Status Count.</td></tr>
+</table>
+<h3 id="PRESENT_STATE_DEBUG">PRESENT_STATE_DEBUG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>27:24</td><td>CMD_TID</td><td>R</td><td>0x0</td><td>Command Transaction ID.</td></tr>
+<tr><td>23:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21:16</td><td>BCL_TFR_ST_STATUS</td><td>R</td><td>0x0</td><td>Bus Controller Logic State.</td></tr>
+<tr><td>15:14</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>13:8</td><td>BCL_TFR_STATUS</td><td>R</td><td>0x0</td><td>Bus Controller Logic Transfer Type Status.</td></tr>
+<tr><td>7:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>SDA_LINE_SIGNAL_LEVEL</td><td>R</td><td>0x1</td><td>SDA Line Signal Level.</td></tr>
+<tr><td>0</td><td>SCL_LINE_SIGNAL_LEVEL</td><td>R</td><td>0x1</td><td>SCL Line Signal Level.</td></tr>
+</table>
+<h3 id="MX_ERROR_COUNTERS">MX_ERROR_COUNTERS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:8</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>7:0</td><td>CE2_ERROR_COUNT</td><td>R</td><td>0x0</td><td>CE2 Error Counter; resets to zero when read.</td></tr>
+</table>
+<h3 id="SCHED_CMDS_DEBUG">SCHED_CMDS_DEBUG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21</td><td>ERR_OCCURRED</td><td>R</td><td>0x0</td><td>Error Occurred.</td></tr>
+<tr><td>20:16</td><td>TICK_INTERVAL</td><td>R</td><td>0x0</td><td>Tick Interval Number.</td></tr>
+<tr><td>15:8</td><td>ENTITY_ID</td><td>R</td><td>0x0</td><td>Entity ID.</td></tr>
+<tr><td>7</td><td>ERR_TYPE</td><td>R</td><td>0x0</td><td>Error Type.</td></tr>
+<tr><td>6:4</td><td>INST_ID</td><td>R</td><td>0x0</td><td>Instance ID.</td></tr>
+<tr><td>3:0</td><td>SCHED_HANDLER</td><td>R</td><td>0x0</td><td>Scheduled Command Handler Type.</td></tr>
+</table>
+<h3 id="STBY_CR_EXTCAP_HEADER">STBY_CR_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0xE</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0x12</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="STBY_CR_CONTROL">STBY_CR_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:30</td><td>STBY_CR_ENABLE_INIT</td><td>RW</td><td>0x0</td><td>Host Controller Secondary Controller Enable.<br>0 - DISABLED: Secondary Controller operation is disabled.<br>1 - ACM_INIT: Enabled, but Host Controller initializes in Active Controller mode.<br>2 - SCM_RUNNING: Enabled, initializes in Standby Controller mode.<br>3 - SCM_HOT_JOIN: Enabled, Host Controller conditionally becomes a Hot-Joining Device before operating in Standby Controller mode.</td></tr>
+<tr><td>29:21</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>20</td><td>RSTACT_DEFBYTE_02</td><td>RW</td><td>0x0</td><td>RSTACT Support DefByte 0x02</td></tr>
+<tr><td>19:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15</td><td>DAA_ENTDAA_ENABLE</td><td>RW</td><td>0x0</td><td>Dynamic Address Method Enable.</td></tr>
+<tr><td>14</td><td>DAA_SETDASA_ENABLE</td><td>RW</td><td>0x0</td><td>Dynamic Address Method Enable.</td></tr>
+<tr><td>13</td><td>DAA_SETAASA_ENABLE</td><td>RW</td><td>0x0</td><td>Dynamic Address Method Enable.</td></tr>
+<tr><td>12</td><td>TARGET_XACT_ENABLE</td><td>RW</td><td>0x1</td><td>Target Transaction Interface Servicing Enable.</td></tr>
+<tr><td>11</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>10:8</td><td>BCAST_CCC_IBI_RING</td><td>RW</td><td>0x0</td><td>Ring Bundle IBI Selector for Broadcast CCC Capture.</td></tr>
+<tr><td>7:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>CR_REQUEST_SEND</td><td>W</td><td>0x0</td><td>Send Controller Role Request.</td></tr>
+<tr><td>4</td><td>HANDOFF_DEEP_SLEEP</td><td>RW</td><td>0x0</td><td>Handoff Deep Sleep.</td></tr>
+<tr><td>3</td><td>PRIME_ACCEPT_GETACCCR</td><td>RW</td><td>0x1</td><td>Prime to Accept Controller Role.</td></tr>
+<tr><td>2</td><td>ACR_FSM_OP_SELECT</td><td>RW</td><td>0x1</td><td>Active Controller Select.</td></tr>
+<tr><td>1</td><td>HANDOFF_DELAY_NACK</td><td>RW1C</td><td>0x0</td><td>Handoff Delay NACK.</td></tr>
+<tr><td>0</td><td>PENDING_RX_NACK</td><td>RW1C</td><td>0x0</td><td>Pending RX NACK.</td></tr>
+</table>
+<h3 id="STBY_CR_DEVICE_ADDR">STBY_CR_DEVICE_ADDR</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>DYNAMIC_ADDR_VALID</td><td>R</td><td>0x0</td><td>Dynamic Address is Valid.</td></tr>
+<tr><td>30:23</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>22:16</td><td>DYNAMIC_ADDR</td><td>R</td><td>0x0</td><td>Device Dynamic Address.</td></tr>
+<tr><td>15</td><td>STATIC_ADDR_VALID</td><td>RW</td><td>0x0</td><td>Static Address is Valid.</td></tr>
+<tr><td>14:7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6:0</td><td>STATIC_ADDR</td><td>RW</td><td>0x0</td><td>Device Static Address.</td></tr>
+</table>
+<h3 id="STBY_CR_CAPABILITIES">STBY_CR_CAPABILITIES</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15</td><td>DAA_ENTDAA_SUPPORT</td><td>R</td><td>0x1</td><td>Dynamic Address Assignment with ENTDAA is supported.</td></tr>
+<tr><td>14</td><td>DAA_SETDASA_SUPPORT</td><td>R</td><td>0x1</td><td>Dynamic Address Assignment with SETDASA is supported.</td></tr>
+<tr><td>13</td><td>DAA_SETAASA_SUPPORT</td><td>R</td><td>0x1</td><td>Dynamic Address Assignment with SETAASA is supported.</td></tr>
+<tr><td>12</td><td>TARGET_XACT_SUPPORT</td><td>R</td><td>0x1</td><td>I3C Target Transaction Interface is supported.</td></tr>
+<tr><td>11:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>SIMPLE_CRR_SUPPORT</td><td>R</td><td>0x1</td><td>Simple Controller Role Request is supported.</td></tr>
+<tr><td>4:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="STBY_CR_STATUS">STBY_CR_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>8</td><td>HJ_REQ_STATUS</td><td>R</td><td>0x0</td><td>Hot-Join Request Status.</td></tr>
+<tr><td>7:5</td><td>SIMPLE_CRR_STATUS</td><td>R</td><td>0x0</td><td>Simple Controller Role Request Status.</td></tr>
+<tr><td>4:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2</td><td>AC_CURRENT_OWN</td><td>R</td><td>0x0</td><td>Active Controller.</td></tr>
+<tr><td>1:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="STBY_CR_DEVICE_CHAR">STBY_CR_DEVICE_CHAR</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:29</td><td>BCR_FIXED</td><td>R</td><td>0x3</td><td>Bus Characteristics Register Fixed.</td></tr>
+<tr><td>28:24</td><td>BCR_VAR</td><td>RW</td><td>0x0</td><td>Bus Characteristics Register Variable.</td></tr>
+<tr><td>23:16</td><td>DCR</td><td>RW</td><td>0x0</td><td>Device Characteristics Register.</td></tr>
+<tr><td>15:1</td><td>PID_HI</td><td>RW</td><td>0x0</td><td>Device Provisioned ID High.</td></tr>
+<tr><td>0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="STBY_CR_DEVICE_PID_LO">STBY_CR_DEVICE_PID_LO</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>PID_LO</td><td>RW</td><td>0x0</td><td>Device Provisioned ID Low.</td></tr>
+</table>
+<h3 id="STBY_CR_INTR_STATUS">STBY_CR_INTR_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>CCC_FATAL_RSTDAA_ERR_STAT</td><td>RW1C</td><td>0x0</td><td>CCC Fatal RSTDAA Error Status.</td></tr>
+<tr><td>18</td><td>CCC_UNHANDLED_NACK_STAT</td><td>RW1C</td><td>0x0</td><td>CCC Unhandled NACK Status.</td></tr>
+<tr><td>17</td><td>CCC_PARAM_MODIFIED_STAT</td><td>RW1C</td><td>0x0</td><td>CCC Parameter Modified Status.</td></tr>
+<tr><td>16</td><td>STBY_CR_OP_RSTACT_STAT</td><td>RW1C</td><td>0x0</td><td>Secondary Controller Operation Reset Action.</td></tr>
+<tr><td>15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>STBY_CR_ACCEPT_ERR_STAT</td><td>RW1C</td><td>0x0</td><td>Secondary Controller Transition Error Status.</td></tr>
+<tr><td>13</td><td>STBY_CR_ACCEPT_OK_STAT</td><td>RW1C</td><td>0x0</td><td>Secondary Controller Transition OK Status.</td></tr>
+<tr><td>12</td><td>STBY_CR_ACCEPT_NACKED_STAT</td><td>RW1C</td><td>0x0</td><td>Secondary Controller Transition NACKed.</td></tr>
+<tr><td>11</td><td>STBY_CR_DYN_ADDR_STAT</td><td>RW1C</td><td>0x0</td><td>Secondary Controller Dynamic Address Status.</td></tr>
+<tr><td>10</td><td>CRR_RESPONSE_STAT</td><td>RW1C</td><td>0x0</td><td>Controller Role Request Response Status.</td></tr>
+<tr><td>9:4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>3</td><td>ACR_HANDOFF_ERR_M3_STAT</td><td>RW1C</td><td>0x0</td><td>Controller Role Handoff Error Type CE3 Recovery.</td></tr>
+<tr><td>2</td><td>ACR_HANDOFF_ERR_FAIL_STAT</td><td>RW1C</td><td>0x0</td><td>Controller Role Handoff Error Due To Failure.</td></tr>
+<tr><td>1</td><td>ACR_HANDOFF_OK_PRIMED_STAT</td><td>RW1C</td><td>0x0</td><td>Controller Role Handoff OK and Primed to Accept.</td></tr>
+<tr><td>0</td><td>ACR_HANDOFF_OK_REMAIN_STAT</td><td>RW1C</td><td>0x0</td><td>Controller Role Handoff OK and Will Remain Secondary Controller.</td></tr>
+</table>
+<h3 id="STBY_CR_INTR_SIGNAL_ENABLE">STBY_CR_INTR_SIGNAL_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>CCC_FATAL_RSTDAA_ERR_SIGNAL_EN</td><td>RW</td><td>0x1</td><td>CCC Fatal RSTDAA Error Signal Enable.</td></tr>
+<tr><td>18</td><td>CCC_UNHANDLED_NACK_SIGNAL_EN</td><td>RW</td><td>0x1</td><td>CCC Unhandled NACK Signal Enable.</td></tr>
+<tr><td>17</td><td>CCC_PARAM_MODIFIED_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>CCC Parameter Modified Signal Enable.</td></tr>
+<tr><td>16</td><td>STBY_CR_OP_RSTACT_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Secondary Controller Operation Reset Action Signal Enable.</td></tr>
+<tr><td>15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>STBY_CR_ACCEPT_ERR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Secondary Controller Transition Error Signal Enable.</td></tr>
+<tr><td>13</td><td>STBY_CR_ACCEPT_OK_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Secondary Controller Transition OK Signal Enable.</td></tr>
+<tr><td>12</td><td>STBY_CR_ACCEPT_NACKED_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Secondary Controller Transition NACKed Signal Enable.</td></tr>
+<tr><td>11</td><td>STBY_CR_DYN_ADDR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Secondary Controller Dynamic Address Signal Enable.</td></tr>
+<tr><td>10</td><td>CRR_RESPONSE_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Controller Role Request Response Signal Enable.</td></tr>
+<tr><td>9:4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>3</td><td>ACR_HANDOFF_ERR_M3_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Controller Role Handoff Error Type CE3 Recovery Signal Enable.</td></tr>
+<tr><td>2</td><td>ACR_HANDOFF_ERR_FAIL_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Controller Role Handoff Error Due To Failure Signal Enable.</td></tr>
+<tr><td>1</td><td>ACR_HANDOFF_OK_PRIMED_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Controller Role Handoff OK and Primed to Accept Signal Enable.</td></tr>
+<tr><td>0</td><td>ACR_HANDOFF_OK_REMAIN_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Controller Role Handoff OK and Will Remain Secondary Signal Enable.</td></tr>
+</table>
+<h3 id="STBY_CR_INTR_FORCE">STBY_CR_INTR_FORCE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>CCC_FATAL_RSTDAA_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force CCC Fatal RSTDAA Error.</td></tr>
+<tr><td>18</td><td>CCC_UNHANDLED_NACK_FORCE</td><td>W</td><td>0x0</td><td>Force CCC Unhandled NACK.</td></tr>
+<tr><td>17</td><td>CCC_PARAM_MODIFIED_FORCE</td><td>W</td><td>0x0</td><td>Force CCC Parameter Modified.</td></tr>
+<tr><td>16</td><td>STBY_CR_OP_RSTACT_FORCE</td><td>W</td><td>0x0</td><td>Force Secondary Controller Operation Reset Action.</td></tr>
+<tr><td>15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>14</td><td>STBY_CR_ACCEPT_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force Secondary Controller Transition Error.</td></tr>
+<tr><td>13</td><td>STBY_CR_ACCEPT_OK_FORCE</td><td>W</td><td>0x0</td><td>Force Secondary Controller Transition OK.</td></tr>
+<tr><td>12</td><td>STBY_CR_ACCEPT_NACKED_FORCE</td><td>W</td><td>0x0</td><td>Force Secondary Controller Transition NACKed.</td></tr>
+<tr><td>11</td><td>STBY_CR_DYN_ADDR_FORCE</td><td>W</td><td>0x0</td><td>Force Secondary Controller Dynamic Address Status.</td></tr>
+<tr><td>10</td><td>CRR_RESPONSE_FORCE</td><td>W</td><td>0x0</td><td>Force Controller Role Request Response.</td></tr>
+<tr><td>9:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="STBY_CR_CCC_CONFIG_GETCAPS">STBY_CR_CCC_CONFIG_GETCAPS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11:8</td><td>F2_CRCAP2_DEV_INTERACT</td><td>RW</td><td>0x0</td><td>GETCAPS CCC CRCAPS Byte 2.</td></tr>
+<tr><td>7:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2:0</td><td>F2_CRCAP1_BUS_CONFIG</td><td>RW</td><td>0x0</td><td>GETCAPS CCC CRCAPS Byte 1.</td></tr>
+</table>
+<h3 id="STBY_CR_CCC_CONFIG_RSTACT_PARAMS">STBY_CR_CCC_CONFIG_RSTACT_PARAMS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>RESET_DYNAMIC_ADDR</td><td>RW</td><td>0x1</td><td>Reset Dynamic Address After Target Reset.</td></tr>
+<tr><td>30:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:16</td><td>RESET_TIME_TARGET</td><td>RW</td><td>0x0</td><td>Time to Reset Target.</td></tr>
+<tr><td>15:8</td><td>RESET_TIME_PERIPHERAL</td><td>RW</td><td>0x0</td><td>Time to Reset Peripheral.</td></tr>
+<tr><td>7:0</td><td>RST_ACTION</td><td>R</td><td>0x0</td><td>Defining Byte of the RSTACT CCC.</td></tr>
+</table>
+<h3 id="TTI_EXTCAP_HEADER">TTI_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x59</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0xC8</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="TARG_INTR_STATUS">TARG_INTR_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>TE_STAT</td><td>R</td><td>0x0</td><td>Target Error Status.</td></tr>
+<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>TX3_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 3 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
+<tr><td>18</td><td>TX2_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 2 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
+<tr><td>17</td><td>TX1_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 1 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
+<tr><td>16</td><td>TX0_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 0 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11</td><td>TX3_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 3 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
+<tr><td>10</td><td>TX2_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 2 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
+<tr><td>9</td><td>TX1_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 1 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
+<tr><td>8</td><td>TX0_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 0 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6</td><td>ASYNC_EVT_OVF_STAT</td><td>R</td><td>0x0</td><td>Asynchronous Event Queue Overflow Status.</td></tr>
+<tr><td>5</td><td>RX_BUFFER_OVF_STAT</td><td>R</td><td>0x0</td><td>Rx Data Buffer Overflow Status.</td></tr>
+<tr><td>4</td><td>TRANSFER_ERR_STAT</td><td>R</td><td>0x0</td><td>Transfer Error Status.</td></tr>
+<tr><td>3</td><td>TRANSFER_ABORT_STAT</td><td>R</td><td>0x0</td><td>Transfer Abort Status.</td></tr>
+<tr><td>2</td><td>ASYNC_EVT_READY_STAT</td><td>R</td><td>0x0</td><td>Asynchronous Event Queue Ready Status.</td></tr>
+<tr><td>1</td><td>IBI_STATUS_THLD_STAT</td><td>R</td><td>0x0</td><td>IBI Status Threshold Status.</td></tr>
+<tr><td>0</td><td>RX_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Rx Descriptor Queue Ready Status.</td></tr>
+</table>
+<h3 id="TARG_INTR_STATUS_ENABLE">TARG_INTR_STATUS_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>TE_STAT_EN</td><td>RW</td><td>0x0</td><td>Target Error Status Enable.</td></tr>
+<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>TX3_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 3 Tx Descriptor Queue Ready Status Enable.</td></tr>
+<tr><td>18</td><td>TX2_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Descriptor Queue Ready Status Enable.</td></tr>
+<tr><td>17</td><td>TX1_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Descriptor Queue Ready Status Enable.</td></tr>
+<tr><td>16</td><td>TX0_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 0 Tx Descriptor Queue Ready Status Enable.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11</td><td>TX3_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 3 Tx Data Buffer Threshold Status Enable.</td></tr>
+<tr><td>10</td><td>TX2_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Data Buffer Threshold Status Enable.</td></tr>
+<tr><td>9</td><td>TX1_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Data Buffer Threshold Status Enable.</td></tr>
+<tr><td>8</td><td>TX0_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 0 Tx Data Buffer Threshold Status Enable.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6</td><td>ASYNC_EVT_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Overflow Status Enable.</td></tr>
+<tr><td>5</td><td>RX_BUFFER_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Overflow Status Enable.</td></tr>
+<tr><td>4</td><td>TRANSFER_ERR_STAT_EN</td><td>RW</td><td>0x0</td><td>Transfer Error Status Enable.</td></tr>
+<tr><td>3</td><td>TRANSFER_ABORT_STAT_EN</td><td>RW</td><td>0x0</td><td>Transfer Abort Status Enable.</td></tr>
+<tr><td>2</td><td>ASYNC_EVT_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Ready Status Enable.</td></tr>
+<tr><td>1</td><td>IBI_STATUS_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>IBI Status Threshold Status Enable.</td></tr>
+<tr><td>0</td><td>RX_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Rx Descriptor Queue Ready Status Enable.</td></tr>
+</table>
+<h3 id="TARG_INTR_SIGNAL_ENABLE">TARG_INTR_SIGNAL_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>TE_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target Error Signal Enable.</td></tr>
+<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>TX3_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 3 Tx Descriptor Queue Ready Signal Enable.</td></tr>
+<tr><td>18</td><td>TX2_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Descriptor Queue Ready Signal Enable.</td></tr>
+<tr><td>17</td><td>TX1_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Descriptor Queue Ready Signal Enable.</td></tr>
+<tr><td>16</td><td>TX0_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 0 Tx Descriptor Queue Ready Signal Enable.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11</td><td>TX3_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 3 Tx Data Buffer Threshold Signal Enable.</td></tr>
+<tr><td>10</td><td>TX2_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Data Buffer Threshold Signal Enable.</td></tr>
+<tr><td>9</td><td>TX1_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Data Buffer Threshold Signal Enable.</td></tr>
+<tr><td>8</td><td>TX0_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 0 Tx Data Buffer Threshold Signal Enable.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6</td><td>ASYNC_EVT_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Overflow Signal Enable.</td></tr>
+<tr><td>5</td><td>RX_BUFFER_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Overflow Signal Enable.</td></tr>
+<tr><td>4</td><td>TRANSFER_ERR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Transfer Error Signal Enable.</td></tr>
+<tr><td>3</td><td>TRANSFER_ABORT_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Transfer Abort Signal Enable.</td></tr>
+<tr><td>2</td><td>ASYNC_EVT_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Ready Signal Enable.</td></tr>
+<tr><td>1</td><td>IBI_STATUS_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>IBI Status Threshold Signal Enable.</td></tr>
+<tr><td>0</td><td>RX_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Rx Descriptor Queue Ready Signal Enable.</td></tr>
+</table>
+<h3 id="TARG_INTR_FORCE">TARG_INTR_FORCE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>TE_FORCE</td><td>W</td><td>0x0</td><td>Force Target Error.</td></tr>
+<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19</td><td>TX3_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 3 Tx Descriptor Queue Ready.</td></tr>
+<tr><td>18</td><td>TX2_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 2 Tx Descriptor Queue Ready.</td></tr>
+<tr><td>17</td><td>TX1_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 1 Tx Descriptor Queue Ready.</td></tr>
+<tr><td>16</td><td>TX0_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 0 Tx Descriptor Queue Ready.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11</td><td>TX3_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 3 Tx Data Buffer Threshold.</td></tr>
+<tr><td>10</td><td>TX2_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 2 Tx Data Buffer Threshold.</td></tr>
+<tr><td>9</td><td>TX1_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 1 Tx Data Buffer Threshold.</td></tr>
+<tr><td>8</td><td>TX0_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 0 Tx Data Buffer Threshold.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6</td><td>ASYNC_EVT_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Asynchronous Event Queue Overflow.</td></tr>
+<tr><td>5</td><td>RX_BUFFER_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Rx Data Buffer Overflow.</td></tr>
+<tr><td>4</td><td>TRANSFER_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force Transfer Error.</td></tr>
+<tr><td>3</td><td>TRANSFER_ABORT_FORCE</td><td>W</td><td>0x0</td><td>Force Transfer Abort.</td></tr>
+<tr><td>2</td><td>ASYNC_EVT_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Asynchronous Event Queue Ready.</td></tr>
+<tr><td>1</td><td>IBI_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force IBI Status Threshold.</td></tr>
+<tr><td>0</td><td>RX_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Rx Descriptor Queue Ready.</td></tr>
+</table>
+<h3 id="TARG_PIO_CONTROL">TARG_PIO_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>27:24</td><td>ABORT</td><td>RW</td><td>0x0</td><td>Allows software to abort transmission for each Virtual Target in turn.<br>Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.<br>Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.</td></tr>
+<tr><td>23:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19:16</td><td>SUSPENDED</td><td>RW1C</td><td>0x0</td><td>Indicates, for each Virtual Target in turn, whether transmission has been suspended.<br>If an error occurs during transmission, the corresponding bit will be set automatically by hardware.<br>Software use of the Abort mechanism described above also causes this bit to become set.<br>It remains asserted until the software writes a 1 to clear this bit.</td></tr>
+<tr><td>15:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>IBI_ABORT</td><td>RW</td><td>0x0</td><td>Allows software to abort transmission of In-Band Interrupts.<br>Writing 1 to this bit will abort any in-progress IBI transmission.<br>IBI transmission will enter the Suspended stateand will not resume until the Suspended state is cleared.</td></tr>
+<tr><td>0</td><td>IBI_SUSPENDED</td><td>RW1C</td><td>0x0</td><td>Indicates whether transmission of In-Band Interrupts has been suspended.<br>If an error occurs during transmission, this bit will be set automatically by hardware.<br>Software use of the IBI Abort mechanism described above also causes this bit to become set.<br>It remains asserted until the software writes a 1 to clear this bit.</td></tr>
+</table>
+<h3 id="TARG_ASYNC_EVT_CONTROL">TARG_ASYNC_EVT_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>QUEUE_RESET</td><td>RW1C</td><td>0x0</td><td>Write 1 to reset the Asynchronous Event Queue.</td></tr>
+<tr><td>30:8</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>7</td><td>BUS_EVENTS</td><td>RW</td><td>0x0</td><td>Report I3C Bus Events.</td></tr>
+<tr><td>6</td><td>IBI_SUSPEND</td><td>RW</td><td>0x0</td><td>Report Suspension of In-Band Interrupt transmission.</td></tr>
+<tr><td>5</td><td>TX_SUSPEND</td><td>RW</td><td>0x0</td><td>Report Suspension of Target transmissions.</td></tr>
+<tr><td>4</td><td>IBI_NOTIFY</td><td>RW</td><td>0x0</td><td>Notify results of In-Band Interrupt transmissions.</td></tr>
+<tr><td>3</td><td>TX_NOTIFY</td><td>RW</td><td>0x0</td><td>Notify results of Target transmissions.</td></tr>
+<tr><td>2</td><td>DIR_GET_CCC</td><td>RW</td><td>0x0</td><td>Capture `Direct GET` CCC traffic.</td></tr>
+<tr><td>1</td><td>DIR_SET_CCC</td><td>RW</td><td>0x0</td><td>Capture `Direct SET` CCC traffic.</td></tr>
+<tr><td>0</td><td>BCST_CCC</td><td>RW</td><td>0x0</td><td>Capture `Broadcast CCC` traffic.</td></tr>
+</table>
+<h3 id="TARG_ERROR">TARG_ERROR</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>DBR</td><td>RW1C</td><td>0x0</td><td>Count of Dead Bus Recovery attempts.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>27:24</td><td>TE6</td><td>RW1C</td><td>0x0</td><td>Count of type 6 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>23:20</td><td>TE5</td><td>RW1C</td><td>0x0</td><td>Count of type 5 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>19:16</td><td>TE4</td><td>RW1C</td><td>0x0</td><td>Count of type 4 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>15:12</td><td>TE3</td><td>RW1C</td><td>0x0</td><td>Count of type 3 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>11:8</td><td>TE2</td><td>RW1C</td><td>0x0</td><td>Count of type 2 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>7:4</td><td>TE1</td><td>RW1C</td><td>0x0</td><td>Count of type 1 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+<tr><td>3:0</td><td>TE0</td><td>RW1C</td><td>0x0</td><td>Count of type 0 Target Errors.<br>Write 4&#x27;hf to clear the error count.</td></tr>
+</table>
+<h3 id="TARG_QUEUE_THLD_CTRL">TARG_QUEUE_THLD_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>IBI_STATUS_THLD</td><td>RW</td><td>0x1</td><td>IBI Status Threshold.<br>Interrupt is issued when the IBI Status Descriptor Queue has space available for at least N entries.<br>0: Do not raise any interrupts.</td></tr>
+<tr><td>23:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:8</td><td>RX_DESC_THLD</td><td>RW</td><td>0x1</td><td>Rx Descriptor Queue Threshold.<br>Interrupt is issued when the Rx Descriptor Queue contains at least N descriptors.<br>0: Do not raise any interrupts.</td></tr>
+<tr><td>7:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="TARG_QUEUE_STATUS_LEVEL">TARG_QUEUE_STATUS_LEVEL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>27:16</td><td>ASYNC_EVT_LVL</td><td>R</td><td>0x0</td><td>The number of Asynchronous Event descriptors in the queue.</td></tr>
+<tr><td>15:8</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>7:0</td><td>RX_DESC_LVL</td><td>R</td><td>0x0</td><td>The number of descriptors present in the Rx Descriptor queue.</td></tr>
+</table>
+<h3 id="TARG_BUF_THLD_CTRL">TARG_BUF_THLD_CTRL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30:28</td><td>RX_START_THLD</td><td>RW</td><td>0x1</td><td>Receive Start Threshold in DWORDs.<br>Wait until there are at least 2^(N+1) DWORD available before accepting a Private Write transfer.<br>If the Active Controller attempts to perform a write transfer when this condition is not met, it will be NACKed.</td></tr>
+<tr><td>27:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11:0</td><td>RX_SEGMENT_SIZE</td><td>RW</td><td>0x1</td><td>Maximum length of received data segment, minus 1.<br>Received data is divided into DWORDs of no more than this length.</td></tr>
+</table>
+<h3 id="TARG_BUF_STATUS_LEVEL">TARG_BUF_STATUS_LEVEL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>27:16</td><td>IBI_FREE_LVL</td><td>R</td><td>0x40</td><td>The available space (in DWORDs) in the Target IBI queue.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11:0</td><td>RX_BUF_LVL</td><td>R</td><td>-</td><td>The number of DWORDs of data present in the Rx Buffer.</td></tr>
+</table>
+<h3 id="TARG_RW_LEN_4_">TARG_RW_LEN[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:16</td><td>MWL_0</td><td>RW</td><td>0xFFFF</td><td>Maximum Write transfer Length, in bytes.</td></tr>
+<tr><td>15:0</td><td>MRL_0</td><td>RW</td><td>0xFFFF</td><td>Maximum Read transfer Length, in bytes.</td></tr>
+</table>
+<h3 id="TARG_IBI_LEN">TARG_IBI_LEN</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>IBI_LEN_3</td><td>RW</td><td>0xFF</td><td>Maximum length of IBI data payload, in bytes.</td></tr>
+<tr><td>23:16</td><td>IBI_LEN_2</td><td>RW</td><td>0xFF</td><td>Maximum length of IBI data payload, in bytes.</td></tr>
+<tr><td>15:8</td><td>IBI_LEN_1</td><td>RW</td><td>0xFF</td><td>Maximum length of IBI data payload, in bytes.</td></tr>
+<tr><td>7:0</td><td>IBI_LEN_0</td><td>RW</td><td>0xFF</td><td>Maximum length of IBI data payload, in bytes.</td></tr>
+</table>
+<h3 id="TARG_EVENT_ENABLE_4_">TARG_EVENT_ENABLE[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2</td><td>ENHJ_0</td><td>R</td><td>0x1</td><td>If 1 then Hot-Join requests are enabled for this Target.</td></tr>
+<tr><td>1</td><td>ENCR_0</td><td>R</td><td>0x1</td><td>If 1 then Controller Role Requests are enabled for this Target.</td></tr>
+<tr><td>0</td><td>ENINT_0</td><td>R</td><td>0x1</td><td>If 1 then In-Band Interrupts are enabled for this Target.</td></tr>
+</table>
+<h3 id="TARG_STATE_DEBUG">TARG_STATE_DEBUG</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>TRX_STATE</td><td>R</td><td>0x0</td><td>Transceiver state.</td></tr>
+<tr><td>23:16</td><td>FSM_STATE</td><td>R</td><td>0x0</td><td>Core FSM state.</td></tr>
+<tr><td>15:12</td><td>BUS_MODE</td><td>R</td><td>0x0</td><td>Current bus mode.</td></tr>
+<tr><td>11:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>9</td><td>BUS_IDLE</td><td>R</td><td>0x0</td><td>Reports whether the Bus Idle condition is met at this instant.</td></tr>
+<tr><td>8</td><td>BUS_AVAIL</td><td>R</td><td>0x0</td><td>Reports whether the Bus Available condition is met at this instant.</td></tr>
+<tr><td>7:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>SDA_LINE_SIGNAL_LEVEL</td><td>R</td><td>0x1</td><td>SDA Line Signal Level.</td></tr>
+<tr><td>0</td><td>SCL_LINE_SIGNAL_LEVEL</td><td>R</td><td>0x1</td><td>SCL Line Signal Level.</td></tr>
+</table>
+<h3 id="TARG_ENABLE">TARG_ENABLE</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>3</td><td>ENABLE_3</td><td>RW</td><td>0x0</td><td>Enable virtual target.<br>A disabled target will not participate in address assignment or respond to bus traffic.</td></tr>
+<tr><td>2</td><td>ENABLE_2</td><td>RW</td><td>0x0</td><td>Enable virtual target.<br>A disabled target will not participate in address assignment or respond to bus traffic.</td></tr>
+<tr><td>1</td><td>ENABLE_1</td><td>RW</td><td>0x0</td><td>Enable virtual target.<br>A disabled target will not participate in address assignment or respond to bus traffic.</td></tr>
+<tr><td>0</td><td>ENABLE_0</td><td>RW</td><td>0x0</td><td>Enable virtual target.<br>A disabled target will not participate in address assignment or respond to bus traffic.</td></tr>
+</table>
+<h3 id="TARG_GROUP_8_">TARG_GROUP[8]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11:8</td><td>TARGETS_0</td><td>RW</td><td>0x0</td><td>The set of virtual targets subscribed to this group address.<br>If zero, this entry in the list of group addresses is unused.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6:0</td><td>GROUP_ADDR_0</td><td>RW</td><td>0x0</td><td>Group address, iff the entry is used.<br>If software sets this address to zero and TARGETS to non-zero, all I3C traffic will be captured as if addressed to the selected Target(s).</td></tr>
+</table>
+<h3 id="TARG_TX_THLD_CTRL_4_">TARG_TX_THLD_CTRL[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>TX_START_THLD_0</td><td>RW</td><td>0x1</td><td>Transmit (Transfer) Start Threshold in DWORDs.<br>Wait until there are at least 2^(N+1) DWORDs of data available before responding to a Read Transfer request.</td></tr>
+<tr><td>27:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:16</td><td>TX_DESC_EMPTY_THLD_0</td><td>RW</td><td>0x1</td><td>Tx Descriptor Queue Threshold.<br>Interrupt is issued when the Tx Descriptor Queue contains at least N empty entries.<br>0: Do not raise an interrupt.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11:0</td><td>TX_BUF_FREE_THLD_0</td><td>RW</td><td>0x1</td><td>Transmit Buffer Threshold.<br>Interrupt triggers when there are at least N DWORDs of free space in the Tx Data Buffer.<br>0: Do not raise an interrupt.</td></tr>
+</table>
+<h3 id="TARG_TX_QUEUE_STATUS_LEVEL_4_">TARG_TX_QUEUE_STATUS_LEVEL[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:16</td><td>TX_DESC_FREE_LVL_0</td><td>R</td><td>0x8</td><td>The number of free Tx Descriptor Queue entries.</td></tr>
+<tr><td>15:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>11:0</td><td>TX_BUF_FREE_LVL_0</td><td>R</td><td>0x40</td><td>The number of free DWORDs in the Tx Buffer.</td></tr>
+</table>
+<h3 id="TARG_ADDR_4_">TARG_ADDR[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>DYNAMIC_ADDR_VALID_0</td><td>RW</td><td>0x0</td><td>Dynamic Address is Valid.</td></tr>
+<tr><td>30:23</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>22:16</td><td>DYNAMIC_ADDR_0</td><td>RW</td><td>0x0</td><td>Device Dynamic Address.</td></tr>
+<tr><td>15</td><td>STATIC_ADDR_VALID_0</td><td>RW</td><td>0x0</td><td>Static Address is Valid.</td></tr>
+<tr><td>14:7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6:0</td><td>STATIC_ADDR_0</td><td>RW</td><td>0x0</td><td>Device Static Address.</td></tr>
+</table>
+<h3 id="TARG_CHAR_4_">TARG_CHAR[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>BCR_0</td><td>RW</td><td>0x3E</td><td>Bus Characteristics Register.</td></tr>
+<tr><td>23:16</td><td>DCR_0</td><td>RW</td><td>0x0</td><td>Device Characteristics Register.</td></tr>
+<tr><td>15:0</td><td>PID_HI_0</td><td>RW</td><td>0x0</td><td>High part of Provisioned ID.</td></tr>
+</table>
+<h3 id="TARG_PID_LO_4_">TARG_PID_LO[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>PID_LO_0</td><td>RW</td><td>0x0</td><td>Low part of Provisioned ID.</td></tr>
+</table>
+<h3 id="TARG_CAPS_4_">TARG_CAPS[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:13</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>12:11</td><td>VTCAP2_BUS_CTX_0</td><td>RW</td><td>0x0</td><td>Bus Context and Conditions.</td></tr>
+<tr><td>10</td><td>VTCAP2_ADDR_REMAP_0</td><td>RW</td><td>0x0</td><td>Address Remapping.</td></tr>
+<tr><td>9:8</td><td>VTCAP2_IRQ_0</td><td>RW</td><td>0x0</td><td>Interrupt Requests.</td></tr>
+<tr><td>7:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>VTCAP1_SHARED_DET_0</td><td>RW</td><td>0x0</td><td>Shared Peripheral Detect.</td></tr>
+<tr><td>4</td><td>VTCAP1_SIDE_FX_0</td><td>RW</td><td>0x0</td><td>Side Effects.</td></tr>
+<tr><td>3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2:0</td><td>VTCAP1_TYPE_0</td><td>RW</td><td>0x0</td><td>Virtual Target Type.</td></tr>
+</table>
+<h3 id="TARG_INFO_4_">TARG_INFO[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:14</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>13</td><td>ENDXFER_CAND_CRC_EARLY_0</td><td>R</td><td>0x1</td><td>Candidate setting for &#x27;CRC Word Indicator.&#x27;</td></tr>
+<tr><td>12</td><td>ENDXFER_CAND_WR_EARLY_TERM_0</td><td>R</td><td>0x0</td><td>Candidate setting for &#x27;Enable WRITE Early Termination Request.&#x27;</td></tr>
+<tr><td>11</td><td>ENDXFER_CAND_WR_NACK_0</td><td>R</td><td>0x0</td><td>Candidate setting for &#x27;Enable ACK/NACK Capability for WRITE Command.&#x27;</td></tr>
+<tr><td>10:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>5</td><td>ENDXFER_CRC_EARLY_0</td><td>R</td><td>0x1</td><td>CRC Word Indicator.</td></tr>
+<tr><td>4</td><td>ENDXFER_WR_EARLY_TERM_0</td><td>R</td><td>0x0</td><td>Enable WRITE Early Termination Request.</td></tr>
+<tr><td>3</td><td>ENDXFER_WR_NACK_0</td><td>R</td><td>0x0</td><td>Enable ACK/NACK Capability for WRITE Command.</td></tr>
+<tr><td>2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1:0</td><td>AS_0</td><td>R</td><td>0x0</td><td>Activity State (ENTASn).</td></tr>
+</table>
+<h3 id="TARG_MAX_RDWR_4_">TARG_MAX_RDWR[4]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:28</td><td>RDTURN_SCALE_0</td><td>RW</td><td>0x0</td><td>Maximum Read Turnaround Time Scale.<br><br>This value scales the Turnaround Time Value, giving the Maximum Read Turnaround Time in microseconds.<br>max time = RDTURN_VAL &lt;&lt; (RDTURN_SCALE + 1)</td></tr>
+<tr><td>27:16</td><td>RDTURN_VAL_0</td><td>RW</td><td>0x1</td><td>Maximum Read Turnaround Time Value.</td></tr>
+<tr><td>15:8</td><td>MAXWR_0</td><td>RW</td><td>0x0</td><td>Maximum Write Settings.</td></tr>
+<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>6:0</td><td>MAXRD_0</td><td>RW</td><td>0x0</td><td>Maximum Read Settings</td></tr>
+</table>
+<h3 id="TARGEXT_EXTCAP_HEADER">TARGEXT_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x1</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0xC0</td><td>Extended Capability ID</td></tr>
+</table>
+<h3 id="TERM_EXTCAP_HEADER">TERM_EXTCAP_HEADER</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>23:8</td><td>CAP_LENGTH</td><td>R</td><td>0x1</td><td>Capability Structure Length in DWORDs.</td></tr>
+<tr><td>7:0</td><td>CAP_ID</td><td>R</td><td>0x0</td><td>Extended Capability ID</td></tr>
+</table>
+</div>

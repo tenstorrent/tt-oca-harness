@@ -54,7 +54,7 @@ up is needed: +skip_fuse_sense, no_cpu.
 
 Crypto interrupt-line leg (RANDCFG, after the body above). Ten sources: HMAC done and
 error, KMAC done and error, the four CSRNG sources and the two EDN sources; vector bit
-N-1 carries PIC source N (hw/sys/sep/doc/interrupts.adoc:23, :117-161). Each line is
+N-1 carries PIC source N (hw/sys/sep/doc/interrupts.adoc:23, :125-169). Each line is
 INTR_STATE AND INTR_ENABLE, INTR_TEST sets a state bit, and the state bits clear on a
 write of one (the INTR_* rows of
 vendor/lowRISC/opentitan/overlay/regs/<ip>/regs/gen/adoc/<ip>.adoc). Every trial starts
@@ -66,8 +66,9 @@ order of the cells after the cell (1, 1), the masks and the flip order.
                     low line is one that rose in the cell (1, 1) of the same run, and a
                     write-one clear drops state and line
   CHK-INTR-FLIP     with the state set, the line follows each enable toggle both ways
-  CHK-INTR-LINE     after INTR_TEST of mask T, INTR_STATE reads T and each line equals
-                    state AND enable over a hold of 4 times t_rise
+  CHK-INTR-LINE     INTR_ENABLE reads back E, after INTR_TEST of mask T INTR_STATE
+                    reads T, and each line equals state AND enable over a hold of 4
+                    times t_rise
   CHK-INTR-CLEAR    a write-one clear of mask C leaves T AND NOT C and the lines follow
 The leg grades only the cells the body above and the simultaneous fan-in test do not
 walk; the other cells run as controls (CTRL-INTR-OPEN). t_rise is the clocks from the
@@ -152,7 +153,7 @@ _STICKY_HOLD = 32
 
 
 # Crypto interrupt-line leg. The ten driven sources of HMAC, KMAC, CSRNG and EDN; vector bit
-# = PIC source - 1 (hw/sys/sep/doc/interrupts.adoc:23, rows :117-161). The fifo_empty bits of
+# = PIC source - 1 (hw/sys/sep/doc/interrupts.adoc:23, rows :125-169). The fifo_empty bits of
 # HMAC and KMAC are not driven: every mask holds 0 there.
 _KMAC_ERR = IrqSrc(
     "kmac_err",
@@ -681,7 +682,7 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
     async def _crypto_line_leg(self) -> None:
         """INTR_STATE AND INTR_ENABLE drives each crypto line; INTR_TEST sets; W1C clears.
 
-        Spec: hw/sys/sep/doc/interrupts.adoc:23 (bit i is PIC source i+1) and :117-161;
+        Spec: hw/sys/sep/doc/interrupts.adoc:23 (bit i is PIC source i+1) and :125-169;
         the INTR_STATE, INTR_ENABLE and INTR_TEST rows of
         vendor/lowRISC/opentitan/overlay/regs/{hmac,kmac,csrng,edn}/regs/gen/adoc/*.adoc.
         Every trial starts from a block reset. The leg and the ESRC leg run twice with the
@@ -865,7 +866,7 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
                 except BitWatchTimeout:
                     t_rise = None
             self.t_rise[src.name] = t_rise
-            self.chk.obs(
+            self.chk.info(
                 "INTR-TRISE",
                 src=src.name,
                 t_rise="timeout" if t_rise is None else t_rise,
@@ -995,6 +996,7 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
         m0 = self.vec.mark()
         self._open()
         await self.irq.write32(src0.enable_addr, trial.enable)
+        en_rb = await self.irq.read32(src0.enable_addr) & drv
         await self.irq.write32(src0.test_addr, trial.test)
         st = await self.irq.read32(src0.state_addr) & drv
         expect = st & trial.enable
@@ -1017,10 +1019,11 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
         self._grade(
             "chk",
             "INTR-LINE",
-            rise_ok and bits_ok and st == trial.test,
+            rise_ok and bits_ok and st == trial.test and en_rb == trial.enable & drv,
             block=block,
             trial=trial.kind,
             enable=f"0x{trial.enable:x}",
+            enable_rb=f"0x{en_rb:x}",
             test=f"0x{trial.test:x}",
             state=f"0x{st:x}",
             vec=f"0x{vec:x}",
@@ -1157,7 +1160,7 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
         """INTR_STATUS and INTR_ENABLE; the bits outside the defined fields are logged only."""
         st = await self.irq.read32(ESRC_STATUS)
         en = await self.irq.read32(ESRC_ENABLE)
-        self.chk.obs(
+        self.chk.info(
             "ESRC-RSVD",
             case=case,
             run=self._run_tag,
@@ -1337,13 +1340,12 @@ class sep_irq_ip_to_aggregator_test(sep_base_test):
             bound=self._LEG_RISE_BOUND,
             hold=4 * tr,
         )
-        # Which register names the contributor of source 16 is an open specification
-        # question: the INTR_STATUS value with the line is logged only.
-        self.chk.obs(
+        self.chk.info(
             "ESRC-CONTRIBUTOR",
             run=self._run_tag,
             line=self.evec.level(),
             intr_status=f"0x{st:08x}",
+            chk="CHK-ESRC-PAIR",
         )
         # Clear one of the two: the line stays high, and the cleared bit drops (probe).
         mc = self.evec.mark()

@@ -8,21 +8,31 @@
 // Address rules derive from smc_top_addrmap_pkg; EFUSE_SHIM_SIZE partitions the external
 // window between the eFuse shim and the external target.
 // EFUSE_SHIM_SIZE is the vendor eFuse shim CSR block carved off the base of the
-// smc_external window and is threaded from smc_peripherals.sv. The shim bytes route to the
-// efuse target, which also serves the SMC eFuse map and the eFuse interface control
+// smc_external window and is threaded from smc_peripherals.sv. The shim bytes, and the
+// SUPPLEMENTARY_FUSE_WORDS-word supplementary fuse window at SUPPLEMENTARY_FUSE_BASE within smc_external, route
+// to the efuse target, which also serves the SMC eFuse map and the eFuse interface control
 // registers. Addresses outside every rule receive DECERR.
 
 `include "axi/typedef.svh"
 `include "axi/assign.svh"
+`include "ocah_assert.svh"
 
 module smc_periph_axi_lite_xbar
   import smc_periph_axi_lite_xbar_pkg::axi_lite32_req_t;
   import smc_periph_axi_lite_xbar_pkg::axi_lite32_resp_t;
 #(
-  parameter int unsigned EFUSE_SHIM_SIZE = 'h44  // Vendor eFuse shim CSR block carved off
-                                                 // the base of the smc_external window, in
-                                                 // bytes; those addresses route to the
-                                                 // efuse target.
+  parameter int unsigned EFUSE_SHIM_SIZE = 'h44,  // Vendor eFuse shim CSR block carved off
+                                                  // the base of the smc_external window, in
+                                                  // bytes; those addresses route to the
+                                                  // efuse target.
+  parameter int unsigned SUPPLEMENTARY_FUSE_BASE = 0,  // Byte offset of the supplementary fuse window in
+                                                       // smc_external, at or above EFUSE_SHIM_SIZE.
+  parameter int unsigned SUPPLEMENTARY_FUSE_WORDS = 0,  // Supplementary fuse window size in 32-bit words;
+                                                        // 0 routes no supplementary window.
+  localparam int unsigned SupplementaryStart =  // First supplementary window byte.
+      SUPPLEMENTARY_FUSE_WORDS > 0 ? SUPPLEMENTARY_FUSE_BASE : EFUSE_SHIM_SIZE,
+  localparam int unsigned SupplementaryEnd = SupplementaryStart + 4 * SUPPLEMENTARY_FUSE_WORDS  // Byte after the
+                                                                                                // supplementary window.
 )
 (
   input  logic clk_i,                   // SMC core clock.
@@ -73,7 +83,10 @@ module smc_periph_axi_lite_xbar
 
   output axi_lite32_req_t  external_req_o,  // Request for the smc_external window above
                                             // the eFuse shim carve-out.
-  input  axi_lite32_resp_t external_resp_i  // Response from the smc_external target.
+  input  axi_lite32_resp_t external_resp_i,  // Response from the smc_external target.
+
+  output axi_lite32_req_t  pwm_req_o,   // Request for the PWM wrapper window.
+  input  axi_lite32_resp_t pwm_resp_i   // Response from the PWM wrapper.
 );
 
   // ===========================================================================
@@ -81,6 +94,20 @@ module smc_periph_axi_lite_xbar
   // ===========================================================================
   // Every address boundary comes from the generated RDL map. EFUSE_SHIM_SIZE
   // partitions the generated external window without duplicating its bounds.
+  // addr_decode rejects an empty rule, so the supplementary window and the gap below it
+  // repeat a neighbouring rule for the same target when they have no bytes.
+  localparam bit HasSupplementaryRule = SUPPLEMENTARY_FUSE_WORDS > 0;
+  localparam bit HasGapRule = SupplementaryStart > EFUSE_SHIM_SIZE;
+
+  // The four external rules tile the window in this order: shim, gap, supplementary, tail.
+  `OCAH_ASSERT_STATIC(SupplementaryWindowAboveShim_A,
+      !HasSupplementaryRule ||
+      (SUPPLEMENTARY_FUSE_BASE >= EFUSE_SHIM_SIZE && SupplementaryEnd <= smc_pkg::SmcExternalWindowSize),
+      "The supplementary fuse window must lie in smc_external at or above EFUSE_SHIM_SIZE")
+  localparam int unsigned SupplementaryRuleStart = HasSupplementaryRule ? SupplementaryStart : 0;
+  localparam int unsigned SupplementaryRuleEnd = HasSupplementaryRule ? SupplementaryEnd : EFUSE_SHIM_SIZE;
+  localparam int unsigned GapRuleStart = HasGapRule ? EFUSE_SHIM_SIZE : SupplementaryEnd;
+  localparam int unsigned GapRuleEnd = HasGapRule ? SupplementaryStart : smc_pkg::SmcExternalWindowSize;
   localparam smc_periph_axi_lite_xbar_pkg::addr_rule_t [smc_periph_axi_lite_xbar_pkg::NumAddrRules-1:0] AddrMap = '{
     // reset_unit: RDL — smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_{BASE_ADDR,SIZE}
     '{idx: 0,
@@ -93,9 +120,9 @@ module smc_periph_axi_lite_xbar
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_BASE_ADDR
                     + smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_SIZE)},
     '{idx: 2,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_BASE_ADDR(0)),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_BASE_ADDR(0)
-                    + smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_TOTAL_SIZE)},
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR
+                    + smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_SIZE)},
     // apb2avsbus: RDL — smc_top_addrmap_pkg::SMC_TOP_SMC_AVSBUS_CONTROLLER_{BASE_ADDR,SIZE}
     '{idx: 3,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_AVSBUS_CONTROLLER_BASE_ADDR),
@@ -144,9 +171,23 @@ module smc_periph_axi_lite_xbar
                     + EFUSE_SHIM_SIZE)},
     '{idx: 11,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
-                    + EFUSE_SHIM_SIZE),
+                    + GapRuleStart),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
-                    + smc_pkg::SmcExternalWindowSize)}
+                    + GapRuleEnd)},
+    '{idx: 6,
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
+                    + SupplementaryRuleStart),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
+                    + SupplementaryRuleEnd)},
+    '{idx: 11,
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
+                    + SupplementaryEnd),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
+                    + smc_pkg::SmcExternalWindowSize)},
+    '{idx: 12,
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_BASE_ADDR),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_BASE_ADDR
+                    + smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_SIZE)}
   };
 
   // ===========================================================================
@@ -162,8 +203,8 @@ module smc_periph_axi_lite_xbar
   // ===========================================================================
   // Crossbar
   // ===========================================================================
-  smc_periph_axi_lite_xbar_pkg::xbar_mst_req_t  [11:0] xbar_mst_req;
-  smc_periph_axi_lite_xbar_pkg::xbar_mst_resp_t [11:0] xbar_mst_resp;
+  smc_periph_axi_lite_xbar_pkg::xbar_mst_req_t  [12:0] xbar_mst_req;
+  smc_periph_axi_lite_xbar_pkg::xbar_mst_resp_t [12:0] xbar_mst_resp;
 
   axi_lite_xbar #(
     .Cfg          (smc_periph_axi_lite_xbar_pkg::XbarCfg),
@@ -262,5 +303,11 @@ module smc_periph_axi_lite_xbar
   // ---------------------------------------------------------------------------
   assign external_req_o = xbar_mst_req[11];
   assign xbar_mst_resp[11] = external_resp_i;
+
+  // ---------------------------------------------------------------------------
+  // Output: pwm (AXI4_LITE, 32-bit)
+  // ---------------------------------------------------------------------------
+  assign pwm_req_o = xbar_mst_req[12];
+  assign xbar_mst_resp[12] = pwm_resp_i;
 
 endmodule : smc_periph_axi_lite_xbar

@@ -29,9 +29,11 @@ Checks:
   code is the seeded code, and each of the eight R beats carries its seeded
   RRESP and RDATA. A fabric that forwards the request and answers with a
   response of its own fails.
-* CTL-EXT-RSP-DRIVE (bench control): each port reply beat carries the code and
+* CTRL-EXT-RSP-DRIVE (bench control): each port reply beat carries the code and
   word the leaf set on the responder. The bench drives that net, so the DUT
-  cannot fail it; it runs before CHK-EXT-REPLY.
+  cannot fail it; it runs before CHK-EXT-REPLY. Each single beat and each
+  admitted burst logs one ``CTRL-EXT-RSP-DRIVE seen`` line with the code set
+  and the code seen (and, for reads, the word set and the word seen).
 * CHK-EXT-REACH: each SI single beat shows one PR-XEXT handshake with the issued
   address.
 * CHK-EXT-PORT: each LSU and SI single beat leaves on PR-EXT once, with the
@@ -46,14 +48,14 @@ Checks:
   to a seeded lane of the shim word, each between two LSU word reads of that
   word. The read after equals the read before with only that lane replaced by
   the written byte, and no access of the leg leaves on PR-EXT
-  (``hw/sys/sep/doc/memory_map.adoc:154-157``: the shim window is forwarded
+  (``hw/sys/sep/doc/memory_map.adoc:158-163``: the shim window is forwarded
   unchanged to the SHIM). The written byte always differs from the byte it
   replaces, so the change is the positive probe. The two lanes differ, so the
   word after both legs is not the SHIM reset value. The response codes are
   logged only (``OBS-EXT-SHIM-BYTE-RESP``).
 * CHK-EXT-SHIM-BURST: an SI INCR read burst and then an SI INCR write burst,
   AxSIZE 3 and seeded AxLEN 1 to 3, at the shim window base through the
-  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:142-144``: SEP
+  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:220-222``: SEP
   routes a burst on its first address, so its later beats go to the SHIM).
   Each burst shows one PR-XEXT handshake at the issued address (it passed the
   filter into the local crossbar) and no PR-EXT request or reply beat. The
@@ -63,7 +65,7 @@ Checks:
   LSU read after it returns that reset value while the read before did not.
   The response codes and the later read beats are logged only
   (``OBS-EXT-SHIM-BURST-RESP``): a burst to a register region may answer its
-  later beats with errors or alias (``hw/sys/sep/doc/memory_map.adoc:90-93``).
+  later beats with errors or alias (``hw/sys/sep/doc/memory_map.adoc:96-99``).
 * CHK-EXT-BURST: an SI INCR write burst (AxLEN 3) and read burst (AxLEN 7)
   through an entry with ``allow_burst`` 1 reach PR-XEXT and PR-EXT with the
   issued AxLEN, AxSIZE and write beats, and the port returns one B, or eight R
@@ -321,7 +323,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         )
         # Exactly one reply beat on the port, before the initiator's response.
         # The beat's code and word are the bench responder's own output, so
-        # that comparison is a bench control (CTL-EXT-RSP-DRIVE), not a DUT check.
+        # that comparison is a bench control (CTRL-EXT-RSP-DRIVE), not a DUT check.
         rep = c["reply"]
         assert len(rep) == 1, (
             f"CHK-EXT-PORT FAIL: {tag} PR-EXT reply beats={len(rep)}, expected 1: "
@@ -334,8 +336,16 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             f"t_init={c['t_init']}ps; expected one known reply beat before the initiator response"
         )
         assert r.resp == c["code"] and (want_word is None or r.data == want_word), (
-            f"CTL-EXT-RSP-DRIVE FAIL: {tag} port reply {r.fmt()}; the responder was set to "
+            f"CTRL-EXT-RSP-DRIVE FAIL: {tag} port reply {r.fmt()}; the responder was set to "
             f"resp={RESP_NAME[c['code']]}" + ("" if want_word is None else f" data=0x{want_word:x}")
+        )
+        self.logger.info(
+            "CTRL-EXT-RSP-DRIVE seen: %s code_set=%s code_seen=%s data_set=%s data_seen=%s",
+            tag,
+            RESP_NAME[c["code"]],
+            RESP_NAME.get(r.resp, r.resp),
+            "na" if want_word is None else f"0x{want_word:016x}",
+            "na" if want_word is None else f"0x{r.data:016x}",
         )
         strb = _strb(c["addr"], c["size"])
         data_ok = "na"
@@ -398,22 +408,22 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         golden = feat_ctrl_expected(LC_PROD, _SIP_DIS, _SYS_DIS, demote_1=0, sec_dis=0)
         feat = await self.csr._rd(LCC_FEAT_CTRL) | (await self.csr._rd(LCC_FEAT_CTRL + 4) << 32)
         self.logger.info(
-            "CTL-EXT-FILTER-ACTIVE LOG: feat_ctrl=0x%016x golden=0x%016x sep_dbg=%d fcov=%d",
+            "CTRL-EXT-FILTER-ACTIVE LOG: feat_ctrl=0x%016x golden=0x%016x sep_dbg=%d fcov=%d",
             feat,
             golden,
             feat & 1,
             int(fcov_present()),
         )
         assert feat == golden and (golden & 1) == 0, (
-            f"CTL-EXT-FILTER-ACTIVE FAIL: feat_ctrl=0x{feat:016x} golden=0x{golden:016x}; "
+            f"CTRL-EXT-FILTER-ACTIVE FAIL: feat_ctrl=0x{feat:016x} golden=0x{golden:016x}; "
             "the bring-up does not leave the inbound filter active"
         )
 
     def _check_responder(self) -> None:
         on = self.rd_known(cocotb.top.ext_port_rsp_on_o)
-        self.logger.info("CTL-EXT-RESPONDER LOG: on=%d", on)
+        self.logger.info("CTRL-EXT-RESPONDER LOG: on=%d", on)
         assert on == 1, (
-            "CTL-EXT-RESPONDER FAIL: the bench responder of the extension port is off; the "
+            "CTRL-EXT-RESPONDER FAIL: the bench responder of the extension port is off; the "
             "leaf runs with +sep_ext_port_responder"
         )
 
@@ -481,7 +491,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             f"CHK-EXT-SHIM-BYTE FAIL: {tag} shim leg left on PR-EXT: "
             + "; ".join(b.fmt() for b in c["ext"] + c["ext_rsp"])
         )
-        # memory_map.adoc:154-157: the shim window is forwarded unchanged, so
+        # memory_map.adoc:158-163: the shim window is forwarded unchanged, so
         # only the written lane changes and it takes the written byte.
         want = (c["pre"] & ~(0xFF << (8 * lane)) & WORD32) | (c["byte"] << (8 * lane))
         assert c["byte"] != old_byte and c["post"] == want, (
@@ -534,7 +544,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             )
             c["after"] = after.rdata & WORD32
         # The later beats of a burst to a register region are not stated
-        # (memory_map.adoc:90-93); the SHIM codes are adopter-owned.
+        # (memory_map.adoc:96-99); the SHIM codes are adopter-owned.
         later = []
         if op is SepAxiOp.READ:
             later = [(seq.rdata >> (64 * k)) & WORD_MASK for k in range(1, axlen + 1)]
@@ -879,15 +889,21 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             + ",".join(f"0x{v:016x}" for v in want_beats)
         )
         # One B on the port before the initiator's response. Its code is the
-        # responder's own output (bench control CTL-EXT-RSP-DRIVE).
+        # responder's own output (bench control CTRL-EXT-RSP-DRIVE).
         assert len(wb_rep) == 1 and wb_rep[0].t_ps < wb_t, (
             "CHK-EXT-BURST FAIL: dir=W admitted port reply "
             + "; ".join(r.fmt() for r in wb_rep)
             + f" t_init={wb_t}ps; expected one B on PR-EXT before the initiator response"
         )
         assert wb_rep[0].resp == wb_code, (
-            f"CTL-EXT-RSP-DRIVE FAIL: dir=W burst port reply {wb_rep[0].fmt()}; the responder "
+            f"CTRL-EXT-RSP-DRIVE FAIL: dir=W burst port reply {wb_rep[0].fmt()}; the responder "
             f"was set to {RESP_NAME[wb_code]}"
+        )
+        self.logger.info(
+            "CTRL-EXT-RSP-DRIVE seen: dir=W burst issued=0x%08x code_set=%s code_seen=%s",
+            wr_burst_addr,
+            RESP_NAME[wb_code],
+            RESP_NAME.get(wb_rep[0].resp, wb_rep[0].resp),
         )
         assert wd.resp_code == RESP_DECERR and not wd_x, (
             f"CHK-EXT-BURST FAIL: dir=W denied resp={RESP_NAME.get(wd.resp_code)} "
@@ -914,7 +930,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
 
         # CHK-EXT-BURST, read. Eight R beats on the port, RLAST on the eighth
         # only, before the initiator's response. The codes and words are the
-        # responder's own output (bench control CTL-EXT-RSP-DRIVE).
+        # responder's own output (bench control CTRL-EXT-RSP-DRIVE).
         assert (
             len(rb_rep) == 8
             and all(not r.has_unknown() for r in rb_rep)
@@ -929,9 +945,18 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         assert [r.resp for r in rb_rep] == list(rb_codes) and [r.data for r in rb_rep] == list(
             rb_words
         ), (
-            "CTL-EXT-RSP-DRIVE FAIL: dir=R burst port reply "
+            "CTRL-EXT-RSP-DRIVE FAIL: dir=R burst port reply "
             + "; ".join(r.fmt() for r in rb_rep)
             + "; the responder was set to the seeded codes and words"
+        )
+        self.logger.info(
+            "CTRL-EXT-RSP-DRIVE seen: dir=R burst issued=0x%08x code_set=%s code_seen=%s "
+            "data_set=%s data_seen=%s",
+            rd_burst_addr,
+            ",".join(RESP_NAME[x] for x in rb_codes),
+            ",".join(RESP_NAME.get(r.resp, str(r.resp)) for r in rb_rep),
+            ",".join(f"0x{w:016x}" for w in rb_words),
+            ",".join(f"0x{r.data:016x}" for r in rb_rep),
         )
         assert rb_x == [rd_burst_addr], (
             f"CHK-EXT-BURST FAIL: dir=R admitted xbar={[hex(a) for a in rb_x if a is not None]}, "
@@ -971,7 +996,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             len(rb_rep),
         )
 
-        # CHK-EXT-REPLY runs last, after CTL-EXT-RSP-DRIVE (in CHK-EXT-PORT and
+        # CHK-EXT-REPLY runs last, after CTRL-EXT-RSP-DRIVE (in CHK-EXT-PORT and
         # CHK-EXT-BURST) has shown that the port gave the seeded reply, so a
         # responder fault reports as the control and not as a DUT failure.
         # CHK-EXT-REPLY, single beats.

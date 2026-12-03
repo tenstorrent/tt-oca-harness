@@ -4,7 +4,9 @@
 
 Write-policy and ``SECURE_TM`` membership come from ``_FIELD_ROWS``
 (``hw/sys/sep/doc/otp_fuse_controller.adoc`` fuse-field table). Widths and used
-bits are transcribed from the same table. Offsets come from the generated RDL
+bits are transcribed from the same table, except ``ROM_CTL`` ("32 (0 used)"): its
+walk mask is its one reserved rw field, the 32 bits of storage that the writable
+walk writes and reads back. Offsets come from the generated RDL
 header. The set-only, lock, and writable
 walks together cover every row except ``LC_STATE``. ``LOCK`` is walked
 only when both RDL windows (``LOCKS`` and ``LOCKS_SPARE``) are written.
@@ -16,14 +18,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sep_reg_meta import RegBlock
+
 # Walk pins that are not write-policy. DIS word 0 carries sep_debug,
 # chiplet_dbg, the fuse-dbg bits and sip_debug. Assigned LOCK slots lock a
 # field this sweep still writes, so those bits stay 0 until the lock walk.
 # LC_STATE used bits are the lifecycle nibble; the LC W1S leaves own them.
 _DIS_FUNCTION_GROUP = (0xFFFF_0000, 1)
 # LOCKS_SPARE: slots 32-40 in [17:0], slots 41-47 unassigned in [31:18].
-_LOCK_ASSIGNED = 0x0003_FFFF
-_LOCK_UNASSIGNED = 0xFFFC_0000
+_LOCK_UNASSIGNED = RegBlock("SEP_EFUSE_MAP").field_mask("LOCKS_SPARE", "spare_lock_rsvd")
+_LOCK_ASSIGNED = ~_LOCK_UNASSIGNED & 0xFFFF_FFFF
 _SWEEP_EXCLUDE = frozenset({"LC_STATE", "LOCK"})
 
 

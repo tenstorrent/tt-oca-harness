@@ -16,7 +16,7 @@ package smc_pkg;
   // Include register header file
 
   // Peripheral parameters
-  localparam int unsigned NumGpioWraps = 65;
+  localparam int unsigned NumGpioWraps = 67;
 
   // DFD parameters
   localparam int unsigned XtriggerWidth = 2;
@@ -309,6 +309,9 @@ package smc_pkg;
   localparam smc_axi_user_t MmodeSrcId = smc_axi_user_t'('hC);
   localparam smc_axi_user_t SepSrcId = smc_axi_user_t'('hF);
 
+  // AxPROT of every SMC-internal initiator: data, secure, privileged.
+  localparam axi_pkg::prot_t SmcInitiatorProt = 3'b001;
+
   // Address Remap Parameters
   // The remap starts are offsets into the SMC register window, since the fabric adds them to a
   // runtime window base. SMC_TOP_BASE_ADDR is the addrmap root (0), not the window base, so the
@@ -498,10 +501,13 @@ package smc_pkg;
   // RAS //
   /////////
 
-  // SMC error and hang levels for chip-level RAS aggregation, all on the SMC clock.
+  // SMC error and hang indications for chip-level RAS aggregation, all on the SMC clock.
   // The AXI hang bits are the detector timeouts, independent of the hang interrupt enables.
   typedef struct packed {
-    logic cluster_ded;         // CPU cluster uncorrectable ECC.
+    logic cluster_ded;         // CPU cluster uncorrectable ECC, not held: one cycle per
+                               // uncorrectable data-cache tag access or writeback beat; an
+                               // uncorrectable scratchpad read holds it until a later read of
+                               // that bank is free of uncorrectable errors.
     logic wdt_first_timeout;   // OR of the per-core watchdog first timeouts.
     logic wdt_second_timeout;  // Watchdog second timeout; also the watchdog reset.
     logic axi_hang_sys;        // Hang: system AXI stalled past its threshold.
