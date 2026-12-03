@@ -47,122 +47,128 @@ localparam int unsigned TARG_CONTROL_REG_OFFSET                                 
 localparam int unsigned TARG_CONTROL_REG_ADDR                                                                     = 32'h0000001C;
 localparam int unsigned TARG_STATUS_REG_OFFSET                                                                    = 32'h00000020;
 localparam int unsigned TARG_STATUS_REG_ADDR                                                                      = 32'h00000020;
-localparam int unsigned TARG_SINK_CONTROL_REG_OFFSET                                                              = 32'h00000024;
-localparam int unsigned TARG_SINK_CONTROL_REG_ADDR                                                                = 32'h00000024;
-localparam int unsigned TARG_SINK_STATUS_REG_OFFSET                                                               = 32'h00000028;
-localparam int unsigned TARG_SINK_STATUS_REG_ADDR                                                                 = 32'h00000028;
-localparam int unsigned RESET_DET_CTRL_REG_OFFSET                                                                 = 32'h0000002C;
-localparam int unsigned RESET_DET_CTRL_REG_ADDR                                                                   = 32'h0000002C;
-localparam int unsigned RESET_DET_STATUS_REG_OFFSET                                                               = 32'h00000030;
-localparam int unsigned RESET_DET_STATUS_REG_ADDR                                                                 = 32'h00000030;
-localparam int unsigned CTRL_TIME_SP_REG_OFFSET                                                                   = 32'h00000034;
-localparam int unsigned CTRL_TIME_SP_REG_ADDR                                                                     = 32'h00000034;
-localparam int unsigned CTRL_TIME_OD_REG_OFFSET                                                                   = 32'h00000038;
-localparam int unsigned CTRL_TIME_OD_REG_ADDR                                                                     = 32'h00000038;
-localparam int unsigned CTRL_TIME_PP_REG_OFFSET                                                                   = 32'h0000003C;
-localparam int unsigned CTRL_TIME_PP_REG_ADDR                                                                     = 32'h0000003C;
-localparam int unsigned CTRL_TIME_SDR0_REG_OFFSET                                                                 = 32'h00000040;
-localparam int unsigned CTRL_TIME_SDR0_REG_ADDR                                                                   = 32'h00000040;
-localparam int unsigned CTRL_TIME_SDR1_REG_OFFSET                                                                 = 32'h00000044;
-localparam int unsigned CTRL_TIME_SDR1_REG_ADDR                                                                   = 32'h00000044;
-localparam int unsigned CTRL_TIME_SDR2_REG_OFFSET                                                                 = 32'h00000048;
-localparam int unsigned CTRL_TIME_SDR2_REG_ADDR                                                                   = 32'h00000048;
-localparam int unsigned CTRL_TIME_SDR3_REG_OFFSET                                                                 = 32'h0000004C;
-localparam int unsigned CTRL_TIME_SDR3_REG_ADDR                                                                   = 32'h0000004C;
-localparam int unsigned CTRL_TIME_SDR4_REG_OFFSET                                                                 = 32'h00000050;
-localparam int unsigned CTRL_TIME_SDR4_REG_ADDR                                                                   = 32'h00000050;
-localparam int unsigned CTRL_TIME_FMP_REG_OFFSET                                                                  = 32'h00000054;
-localparam int unsigned CTRL_TIME_FMP_REG_ADDR                                                                    = 32'h00000054;
-localparam int unsigned CTRL_TIME_FM_REG_OFFSET                                                                   = 32'h00000058;
-localparam int unsigned CTRL_TIME_FM_REG_ADDR                                                                     = 32'h00000058;
-localparam int unsigned INTERVAL_TIME0_REG_OFFSET                                                                 = 32'h0000005C;
-localparam int unsigned INTERVAL_TIME0_REG_ADDR                                                                   = 32'h0000005C;
-localparam int unsigned INTERVAL_TIME1_REG_OFFSET                                                                 = 32'h00000060;
-localparam int unsigned INTERVAL_TIME1_REG_ADDR                                                                   = 32'h00000060;
-localparam int unsigned PHY_CONFIG_REG_OFFSET                                                                     = 32'h00000064;
-localparam int unsigned PHY_CONFIG_REG_ADDR                                                                       = 32'h00000064;
-localparam int unsigned BLOCKED_ADDR_REG_OFFSET                                                                   = 32'h00000068;
-localparam int unsigned BLOCKED_ADDR_REG_ADDR                                                                     = 32'h00000068;
-localparam int unsigned BUFFER_CTRL_REG_OFFSET                                                                    = 32'h0000006C;
-localparam int unsigned BUFFER_CTRL_REG_ADDR                                                                      = 32'h0000006C;
-localparam int unsigned BUFFER_STATUS_REG_OFFSET                                                                  = 32'h00000070;
-localparam int unsigned BUFFER_STATUS_REG_ADDR                                                                    = 32'h00000070;
-localparam int unsigned CTRL_TXBUF_CONFIG_REG_OFFSET                                                              = 32'h00000074;
-localparam int unsigned CTRL_TXBUF_CONFIG_REG_ADDR                                                                = 32'h00000074;
-localparam int unsigned CTRL_TXBUF_STATE_REG_OFFSET                                                               = 32'h00000078;
-localparam int unsigned CTRL_TXBUF_STATE_REG_ADDR                                                                 = 32'h00000078;
-localparam int unsigned CTRL_RXBUF_CONFIG_REG_OFFSET                                                              = 32'h0000007C;
-localparam int unsigned CTRL_RXBUF_CONFIG_REG_ADDR                                                                = 32'h0000007C;
-localparam int unsigned CTRL_RXBUF_STATE_REG_OFFSET                                                               = 32'h00000080;
-localparam int unsigned CTRL_RXBUF_STATE_REG_ADDR                                                                 = 32'h00000080;
-localparam int unsigned COMMAND_QUEUE_CONFIG_REG_OFFSET                                                           = 32'h00000084;
-localparam int unsigned COMMAND_QUEUE_CONFIG_REG_ADDR                                                             = 32'h00000084;
-localparam int unsigned COMMAND_QUEUE_STATE_REG_OFFSET                                                            = 32'h00000088;
-localparam int unsigned COMMAND_QUEUE_STATE_REG_ADDR                                                              = 32'h00000088;
-localparam int unsigned RESPONSE_QUEUE_CONFIG_REG_OFFSET                                                          = 32'h0000008C;
-localparam int unsigned RESPONSE_QUEUE_CONFIG_REG_ADDR                                                            = 32'h0000008C;
-localparam int unsigned RESPONSE_QUEUE_STATE_REG_OFFSET                                                           = 32'h00000090;
-localparam int unsigned RESPONSE_QUEUE_STATE_REG_ADDR                                                             = 32'h00000090;
-localparam int unsigned IBI_CONFIG_REG_OFFSET                                                                     = 32'h00000094;
-localparam int unsigned IBI_CONFIG_REG_ADDR                                                                       = 32'h00000094;
-localparam int unsigned IBI_STATE_REG_OFFSET                                                                      = 32'h00000098;
-localparam int unsigned IBI_STATE_REG_ADDR                                                                        = 32'h00000098;
-localparam int unsigned IBI_STAT_CONFIG_REG_OFFSET                                                                = 32'h0000009C;
-localparam int unsigned IBI_STAT_CONFIG_REG_ADDR                                                                  = 32'h0000009C;
-localparam int unsigned IBI_STAT_STATE_REG_OFFSET                                                                 = 32'h000000A0;
-localparam int unsigned IBI_STAT_STATE_REG_ADDR                                                                   = 32'h000000A0;
-localparam int unsigned TARG_TXBUF_CONFIG_0__REG_OFFSET                                                           = 32'h000000A4;
-localparam int unsigned TARG_TXBUF_CONFIG_0__REG_ADDR                                                             = 32'h000000A4;
-localparam int unsigned TARG_TXBUF_CONFIG_1__REG_OFFSET                                                           = 32'h000000A8;
-localparam int unsigned TARG_TXBUF_CONFIG_1__REG_ADDR                                                             = 32'h000000A8;
-localparam int unsigned TARG_TXBUF_CONFIG_2__REG_OFFSET                                                           = 32'h000000AC;
-localparam int unsigned TARG_TXBUF_CONFIG_2__REG_ADDR                                                             = 32'h000000AC;
-localparam int unsigned TARG_TXBUF_CONFIG_3__REG_OFFSET                                                           = 32'h000000B0;
-localparam int unsigned TARG_TXBUF_CONFIG_3__REG_ADDR                                                             = 32'h000000B0;
-localparam int unsigned TARG_TXBUF_STATE_0__REG_OFFSET                                                            = 32'h000000B4;
-localparam int unsigned TARG_TXBUF_STATE_0__REG_ADDR                                                              = 32'h000000B4;
-localparam int unsigned TARG_TXBUF_STATE_1__REG_OFFSET                                                            = 32'h000000B8;
-localparam int unsigned TARG_TXBUF_STATE_1__REG_ADDR                                                              = 32'h000000B8;
-localparam int unsigned TARG_TXBUF_STATE_2__REG_OFFSET                                                            = 32'h000000BC;
-localparam int unsigned TARG_TXBUF_STATE_2__REG_ADDR                                                              = 32'h000000BC;
-localparam int unsigned TARG_TXBUF_STATE_3__REG_OFFSET                                                            = 32'h000000C0;
-localparam int unsigned TARG_TXBUF_STATE_3__REG_ADDR                                                              = 32'h000000C0;
-localparam int unsigned TARG_RXBUF_CONFIG_REG_OFFSET                                                              = 32'h000000C4;
-localparam int unsigned TARG_RXBUF_CONFIG_REG_ADDR                                                                = 32'h000000C4;
-localparam int unsigned TARG_RXBUF_STATE_REG_OFFSET                                                               = 32'h000000C8;
-localparam int unsigned TARG_RXBUF_STATE_REG_ADDR                                                                 = 32'h000000C8;
-localparam int unsigned TARG_IBI_CONFIG_REG_OFFSET                                                                = 32'h000000CC;
-localparam int unsigned TARG_IBI_CONFIG_REG_ADDR                                                                  = 32'h000000CC;
-localparam int unsigned TARG_IBI_STATE_REG_OFFSET                                                                 = 32'h000000D0;
-localparam int unsigned TARG_IBI_STATE_REG_ADDR                                                                   = 32'h000000D0;
-localparam int unsigned TARG_TXDESC_CONFIG_0__REG_OFFSET                                                          = 32'h000000D4;
-localparam int unsigned TARG_TXDESC_CONFIG_0__REG_ADDR                                                            = 32'h000000D4;
-localparam int unsigned TARG_TXDESC_CONFIG_1__REG_OFFSET                                                          = 32'h000000D8;
-localparam int unsigned TARG_TXDESC_CONFIG_1__REG_ADDR                                                            = 32'h000000D8;
-localparam int unsigned TARG_TXDESC_CONFIG_2__REG_OFFSET                                                          = 32'h000000DC;
-localparam int unsigned TARG_TXDESC_CONFIG_2__REG_ADDR                                                            = 32'h000000DC;
-localparam int unsigned TARG_TXDESC_CONFIG_3__REG_OFFSET                                                          = 32'h000000E0;
-localparam int unsigned TARG_TXDESC_CONFIG_3__REG_ADDR                                                            = 32'h000000E0;
-localparam int unsigned TARG_TXDESC_STATE_0__REG_OFFSET                                                           = 32'h000000E4;
-localparam int unsigned TARG_TXDESC_STATE_0__REG_ADDR                                                             = 32'h000000E4;
-localparam int unsigned TARG_TXDESC_STATE_1__REG_OFFSET                                                           = 32'h000000E8;
-localparam int unsigned TARG_TXDESC_STATE_1__REG_ADDR                                                             = 32'h000000E8;
-localparam int unsigned TARG_TXDESC_STATE_2__REG_OFFSET                                                           = 32'h000000EC;
-localparam int unsigned TARG_TXDESC_STATE_2__REG_ADDR                                                             = 32'h000000EC;
-localparam int unsigned TARG_TXDESC_STATE_3__REG_OFFSET                                                           = 32'h000000F0;
-localparam int unsigned TARG_TXDESC_STATE_3__REG_ADDR                                                             = 32'h000000F0;
-localparam int unsigned TARG_RXDESC_CONFIG_REG_OFFSET                                                             = 32'h000000F4;
-localparam int unsigned TARG_RXDESC_CONFIG_REG_ADDR                                                               = 32'h000000F4;
-localparam int unsigned TARG_RXDESC_STATE_REG_OFFSET                                                              = 32'h000000F8;
-localparam int unsigned TARG_RXDESC_STATE_REG_ADDR                                                                = 32'h000000F8;
-localparam int unsigned TARG_IBIDESC_CONFIG_REG_OFFSET                                                            = 32'h000000FC;
-localparam int unsigned TARG_IBIDESC_CONFIG_REG_ADDR                                                              = 32'h000000FC;
-localparam int unsigned TARG_IBIDESC_STATE_REG_OFFSET                                                             = 32'h00000100;
-localparam int unsigned TARG_IBIDESC_STATE_REG_ADDR                                                               = 32'h00000100;
-localparam int unsigned TARG_ASYNC_CONFIG_REG_OFFSET                                                              = 32'h00000104;
-localparam int unsigned TARG_ASYNC_CONFIG_REG_ADDR                                                                = 32'h00000104;
-localparam int unsigned TARG_ASYNC_STATE_REG_OFFSET                                                               = 32'h00000108;
-localparam int unsigned TARG_ASYNC_STATE_REG_ADDR                                                                 = 32'h00000108;
+localparam int unsigned TARG_EXT_STATUS_REG_OFFSET                                                                = 32'h00000024;
+localparam int unsigned TARG_EXT_STATUS_REG_ADDR                                                                  = 32'h00000024;
+localparam int unsigned TARG_SINK_CONTROL_REG_OFFSET                                                              = 32'h00000028;
+localparam int unsigned TARG_SINK_CONTROL_REG_ADDR                                                                = 32'h00000028;
+localparam int unsigned TARG_SINK_STATUS_REG_OFFSET                                                               = 32'h0000002C;
+localparam int unsigned TARG_SINK_STATUS_REG_ADDR                                                                 = 32'h0000002C;
+localparam int unsigned RESET_DET_CONTROL_REG_OFFSET                                                              = 32'h00000030;
+localparam int unsigned RESET_DET_CONTROL_REG_ADDR                                                                = 32'h00000030;
+localparam int unsigned RESET_DET_STATUS_REG_OFFSET                                                               = 32'h00000034;
+localparam int unsigned RESET_DET_STATUS_REG_ADDR                                                                 = 32'h00000034;
+localparam int unsigned CTRL_TIME_SP_REG_OFFSET                                                                   = 32'h00000038;
+localparam int unsigned CTRL_TIME_SP_REG_ADDR                                                                     = 32'h00000038;
+localparam int unsigned CTRL_TIME_OD_REG_OFFSET                                                                   = 32'h0000003C;
+localparam int unsigned CTRL_TIME_OD_REG_ADDR                                                                     = 32'h0000003C;
+localparam int unsigned CTRL_TIME_PP_REG_OFFSET                                                                   = 32'h00000040;
+localparam int unsigned CTRL_TIME_PP_REG_ADDR                                                                     = 32'h00000040;
+localparam int unsigned CTRL_TIME_SDR0_REG_OFFSET                                                                 = 32'h00000044;
+localparam int unsigned CTRL_TIME_SDR0_REG_ADDR                                                                   = 32'h00000044;
+localparam int unsigned CTRL_TIME_SDR1_REG_OFFSET                                                                 = 32'h00000048;
+localparam int unsigned CTRL_TIME_SDR1_REG_ADDR                                                                   = 32'h00000048;
+localparam int unsigned CTRL_TIME_SDR2_REG_OFFSET                                                                 = 32'h0000004C;
+localparam int unsigned CTRL_TIME_SDR2_REG_ADDR                                                                   = 32'h0000004C;
+localparam int unsigned CTRL_TIME_SDR3_REG_OFFSET                                                                 = 32'h00000050;
+localparam int unsigned CTRL_TIME_SDR3_REG_ADDR                                                                   = 32'h00000050;
+localparam int unsigned CTRL_TIME_SDR4_REG_OFFSET                                                                 = 32'h00000054;
+localparam int unsigned CTRL_TIME_SDR4_REG_ADDR                                                                   = 32'h00000054;
+localparam int unsigned CTRL_TIME_FMP_REG_OFFSET                                                                  = 32'h00000058;
+localparam int unsigned CTRL_TIME_FMP_REG_ADDR                                                                    = 32'h00000058;
+localparam int unsigned CTRL_TIME_FM_REG_OFFSET                                                                   = 32'h0000005C;
+localparam int unsigned CTRL_TIME_FM_REG_ADDR                                                                     = 32'h0000005C;
+localparam int unsigned INTERVAL_TIME0_REG_OFFSET                                                                 = 32'h00000060;
+localparam int unsigned INTERVAL_TIME0_REG_ADDR                                                                   = 32'h00000060;
+localparam int unsigned INTERVAL_TIME1_REG_OFFSET                                                                 = 32'h00000064;
+localparam int unsigned INTERVAL_TIME1_REG_ADDR                                                                   = 32'h00000064;
+localparam int unsigned INTERVAL_TIME2_REG_OFFSET                                                                 = 32'h00000068;
+localparam int unsigned INTERVAL_TIME2_REG_ADDR                                                                   = 32'h00000068;
+localparam int unsigned BUS_CONTROL_REG_OFFSET                                                                    = 32'h0000006C;
+localparam int unsigned BUS_CONTROL_REG_ADDR                                                                      = 32'h0000006C;
+localparam int unsigned PHY_CONFIG_REG_OFFSET                                                                     = 32'h00000070;
+localparam int unsigned PHY_CONFIG_REG_ADDR                                                                       = 32'h00000070;
+localparam int unsigned BLOCKED_ADDR_REG_OFFSET                                                                   = 32'h00000074;
+localparam int unsigned BLOCKED_ADDR_REG_ADDR                                                                     = 32'h00000074;
+localparam int unsigned BUFFER_CONTROL_REG_OFFSET                                                                 = 32'h00000078;
+localparam int unsigned BUFFER_CONTROL_REG_ADDR                                                                   = 32'h00000078;
+localparam int unsigned BUFFER_STATUS_REG_OFFSET                                                                  = 32'h0000007C;
+localparam int unsigned BUFFER_STATUS_REG_ADDR                                                                    = 32'h0000007C;
+localparam int unsigned CTRL_TXBUF_CONFIG_REG_OFFSET                                                              = 32'h00000080;
+localparam int unsigned CTRL_TXBUF_CONFIG_REG_ADDR                                                                = 32'h00000080;
+localparam int unsigned CTRL_TXBUF_STATE_REG_OFFSET                                                               = 32'h00000084;
+localparam int unsigned CTRL_TXBUF_STATE_REG_ADDR                                                                 = 32'h00000084;
+localparam int unsigned CTRL_RXBUF_CONFIG_REG_OFFSET                                                              = 32'h00000088;
+localparam int unsigned CTRL_RXBUF_CONFIG_REG_ADDR                                                                = 32'h00000088;
+localparam int unsigned CTRL_RXBUF_STATE_REG_OFFSET                                                               = 32'h0000008C;
+localparam int unsigned CTRL_RXBUF_STATE_REG_ADDR                                                                 = 32'h0000008C;
+localparam int unsigned COMMAND_QUEUE_CONFIG_REG_OFFSET                                                           = 32'h00000090;
+localparam int unsigned COMMAND_QUEUE_CONFIG_REG_ADDR                                                             = 32'h00000090;
+localparam int unsigned COMMAND_QUEUE_STATE_REG_OFFSET                                                            = 32'h00000094;
+localparam int unsigned COMMAND_QUEUE_STATE_REG_ADDR                                                              = 32'h00000094;
+localparam int unsigned RESPONSE_QUEUE_CONFIG_REG_OFFSET                                                          = 32'h00000098;
+localparam int unsigned RESPONSE_QUEUE_CONFIG_REG_ADDR                                                            = 32'h00000098;
+localparam int unsigned RESPONSE_QUEUE_STATE_REG_OFFSET                                                           = 32'h0000009C;
+localparam int unsigned RESPONSE_QUEUE_STATE_REG_ADDR                                                             = 32'h0000009C;
+localparam int unsigned IBI_CONFIG_REG_OFFSET                                                                     = 32'h000000A0;
+localparam int unsigned IBI_CONFIG_REG_ADDR                                                                       = 32'h000000A0;
+localparam int unsigned IBI_STATE_REG_OFFSET                                                                      = 32'h000000A4;
+localparam int unsigned IBI_STATE_REG_ADDR                                                                        = 32'h000000A4;
+localparam int unsigned IBI_STAT_CONFIG_REG_OFFSET                                                                = 32'h000000A8;
+localparam int unsigned IBI_STAT_CONFIG_REG_ADDR                                                                  = 32'h000000A8;
+localparam int unsigned IBI_STAT_STATE_REG_OFFSET                                                                 = 32'h000000AC;
+localparam int unsigned IBI_STAT_STATE_REG_ADDR                                                                   = 32'h000000AC;
+localparam int unsigned TARG_TXBUF_CONFIG_0__REG_OFFSET                                                           = 32'h000000B0;
+localparam int unsigned TARG_TXBUF_CONFIG_0__REG_ADDR                                                             = 32'h000000B0;
+localparam int unsigned TARG_TXBUF_CONFIG_1__REG_OFFSET                                                           = 32'h000000B4;
+localparam int unsigned TARG_TXBUF_CONFIG_1__REG_ADDR                                                             = 32'h000000B4;
+localparam int unsigned TARG_TXBUF_CONFIG_2__REG_OFFSET                                                           = 32'h000000B8;
+localparam int unsigned TARG_TXBUF_CONFIG_2__REG_ADDR                                                             = 32'h000000B8;
+localparam int unsigned TARG_TXBUF_CONFIG_3__REG_OFFSET                                                           = 32'h000000BC;
+localparam int unsigned TARG_TXBUF_CONFIG_3__REG_ADDR                                                             = 32'h000000BC;
+localparam int unsigned TARG_TXBUF_STATE_0__REG_OFFSET                                                            = 32'h000000C0;
+localparam int unsigned TARG_TXBUF_STATE_0__REG_ADDR                                                              = 32'h000000C0;
+localparam int unsigned TARG_TXBUF_STATE_1__REG_OFFSET                                                            = 32'h000000C4;
+localparam int unsigned TARG_TXBUF_STATE_1__REG_ADDR                                                              = 32'h000000C4;
+localparam int unsigned TARG_TXBUF_STATE_2__REG_OFFSET                                                            = 32'h000000C8;
+localparam int unsigned TARG_TXBUF_STATE_2__REG_ADDR                                                              = 32'h000000C8;
+localparam int unsigned TARG_TXBUF_STATE_3__REG_OFFSET                                                            = 32'h000000CC;
+localparam int unsigned TARG_TXBUF_STATE_3__REG_ADDR                                                              = 32'h000000CC;
+localparam int unsigned TARG_RXBUF_CONFIG_REG_OFFSET                                                              = 32'h000000D0;
+localparam int unsigned TARG_RXBUF_CONFIG_REG_ADDR                                                                = 32'h000000D0;
+localparam int unsigned TARG_RXBUF_STATE_REG_OFFSET                                                               = 32'h000000D4;
+localparam int unsigned TARG_RXBUF_STATE_REG_ADDR                                                                 = 32'h000000D4;
+localparam int unsigned TARG_IBI_CONFIG_REG_OFFSET                                                                = 32'h000000D8;
+localparam int unsigned TARG_IBI_CONFIG_REG_ADDR                                                                  = 32'h000000D8;
+localparam int unsigned TARG_IBI_STATE_REG_OFFSET                                                                 = 32'h000000DC;
+localparam int unsigned TARG_IBI_STATE_REG_ADDR                                                                   = 32'h000000DC;
+localparam int unsigned TARG_TXDESC_CONFIG_0__REG_OFFSET                                                          = 32'h000000E0;
+localparam int unsigned TARG_TXDESC_CONFIG_0__REG_ADDR                                                            = 32'h000000E0;
+localparam int unsigned TARG_TXDESC_CONFIG_1__REG_OFFSET                                                          = 32'h000000E4;
+localparam int unsigned TARG_TXDESC_CONFIG_1__REG_ADDR                                                            = 32'h000000E4;
+localparam int unsigned TARG_TXDESC_CONFIG_2__REG_OFFSET                                                          = 32'h000000E8;
+localparam int unsigned TARG_TXDESC_CONFIG_2__REG_ADDR                                                            = 32'h000000E8;
+localparam int unsigned TARG_TXDESC_CONFIG_3__REG_OFFSET                                                          = 32'h000000EC;
+localparam int unsigned TARG_TXDESC_CONFIG_3__REG_ADDR                                                            = 32'h000000EC;
+localparam int unsigned TARG_TXDESC_STATE_0__REG_OFFSET                                                           = 32'h000000F0;
+localparam int unsigned TARG_TXDESC_STATE_0__REG_ADDR                                                             = 32'h000000F0;
+localparam int unsigned TARG_TXDESC_STATE_1__REG_OFFSET                                                           = 32'h000000F4;
+localparam int unsigned TARG_TXDESC_STATE_1__REG_ADDR                                                             = 32'h000000F4;
+localparam int unsigned TARG_TXDESC_STATE_2__REG_OFFSET                                                           = 32'h000000F8;
+localparam int unsigned TARG_TXDESC_STATE_2__REG_ADDR                                                             = 32'h000000F8;
+localparam int unsigned TARG_TXDESC_STATE_3__REG_OFFSET                                                           = 32'h000000FC;
+localparam int unsigned TARG_TXDESC_STATE_3__REG_ADDR                                                             = 32'h000000FC;
+localparam int unsigned TARG_RXDESC_CONFIG_REG_OFFSET                                                             = 32'h00000100;
+localparam int unsigned TARG_RXDESC_CONFIG_REG_ADDR                                                               = 32'h00000100;
+localparam int unsigned TARG_RXDESC_STATE_REG_OFFSET                                                              = 32'h00000104;
+localparam int unsigned TARG_RXDESC_STATE_REG_ADDR                                                                = 32'h00000104;
+localparam int unsigned TARG_IBIDESC_CONFIG_REG_OFFSET                                                            = 32'h00000108;
+localparam int unsigned TARG_IBIDESC_CONFIG_REG_ADDR                                                              = 32'h00000108;
+localparam int unsigned TARG_IBIDESC_STATE_REG_OFFSET                                                             = 32'h0000010C;
+localparam int unsigned TARG_IBIDESC_STATE_REG_ADDR                                                               = 32'h0000010C;
+localparam int unsigned TARG_ASYNC_CONFIG_REG_OFFSET                                                              = 32'h00000110;
+localparam int unsigned TARG_ASYNC_CONFIG_REG_ADDR                                                                = 32'h00000110;
+localparam int unsigned TARG_ASYNC_STATE_REG_OFFSET                                                               = 32'h00000114;
+localparam int unsigned TARG_ASYNC_STATE_REG_ADDR                                                                 = 32'h00000114;
 localparam int unsigned HCI_VERSION_REG_OFFSET                                                                    = 32'h00000180;
 localparam int unsigned HCI_VERSION_REG_ADDR                                                                      = 32'h00000180;
 localparam int unsigned HC_CONTROL_REG_OFFSET                                                                     = 32'h00000184;
@@ -455,10 +461,11 @@ localparam longint unsigned OT_I3C_INFO_REG_DEFAULT                             
 localparam longint unsigned OT_I3C_CTRL_STATUS_REG_DEFAULT                                                        = 32'h80000000;
 localparam longint unsigned OT_I3C_CTRL_ERROR_REG_DEFAULT                                                         = 32'h00000000;
 localparam longint unsigned OT_I3C_TARG_CONTROL_REG_DEFAULT                                                       = 32'h00000102;
-localparam longint unsigned OT_I3C_TARG_STATUS_REG_DEFAULT                                                        = 32'h82000000;
+localparam longint unsigned OT_I3C_TARG_STATUS_REG_DEFAULT                                                        = 32'h88000000;
+localparam longint unsigned OT_I3C_TARG_EXT_STATUS_REG_DEFAULT                                                    = 32'h00000000;
 localparam longint unsigned OT_I3C_TARG_SINK_CONTROL_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned OT_I3C_TARG_SINK_STATUS_REG_DEFAULT                                                   = 32'h00000000;
-localparam longint unsigned OT_I3C_RESET_DET_CTRL_REG_DEFAULT                                                     = 32'h00000000;
+localparam longint unsigned OT_I3C_RESET_DET_CONTROL_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned OT_I3C_RESET_DET_STATUS_REG_DEFAULT                                                   = 32'h00000000;
 localparam longint unsigned OT_I3C_CTRL_TIME_SP_REG_DEFAULT                                                       = 32'h03FF03FF;
 localparam longint unsigned OT_I3C_CTRL_TIME_OD_REG_DEFAULT                                                       = 32'h03FF03FF;
@@ -472,9 +479,11 @@ localparam longint unsigned OT_I3C_CTRL_TIME_FMP_REG_DEFAULT                    
 localparam longint unsigned OT_I3C_CTRL_TIME_FM_REG_DEFAULT                                                       = 32'h03FF03FF;
 localparam longint unsigned OT_I3C_INTERVAL_TIME0_REG_DEFAULT                                                     = 32'h00000000;
 localparam longint unsigned OT_I3C_INTERVAL_TIME1_REG_DEFAULT                                                     = 32'h00000000;
+localparam longint unsigned OT_I3C_INTERVAL_TIME2_REG_DEFAULT                                                     = 32'h00000000;
+localparam longint unsigned OT_I3C_BUS_CONTROL_REG_DEFAULT                                                        = 32'h40000000;
 localparam longint unsigned OT_I3C_PHY_CONFIG_REG_DEFAULT                                                         = 32'h01100003;
 localparam longint unsigned OT_I3C_BLOCKED_ADDR_REG_DEFAULT                                                       = 32'h007F007F;
-localparam longint unsigned OT_I3C_BUFFER_CTRL_REG_DEFAULT                                                        = 32'h00000000;
+localparam longint unsigned OT_I3C_BUFFER_CONTROL_REG_DEFAULT                                                     = 32'h00000000;
 localparam longint unsigned OT_I3C_BUFFER_STATUS_REG_DEFAULT                                                      = 32'h00000000;
 localparam longint unsigned OT_I3C_CTRL_TXBUF_CONFIG_REG_DEFAULT                                                  = 32'h607F0000;
 localparam longint unsigned OT_I3C_CTRL_TXBUF_STATE_REG_DEFAULT                                                   = 32'h00000000;
@@ -503,9 +512,9 @@ localparam longint unsigned OT_I3C_TARG_IBIDESC_STATE_REG_DEFAULT               
 localparam longint unsigned OT_I3C_TARG_ASYNC_CONFIG_REG_DEFAULT                                                  = 32'h03FF03F0;
 localparam longint unsigned OT_I3C_TARG_ASYNC_STATE_REG_DEFAULT                                                   = 32'h03F003F0;
 localparam longint unsigned OT_I3C_HCI_VERSION_REG_DEFAULT                                                        = 32'h00000120;
-localparam longint unsigned OT_I3C_HC_CONTROL_REG_DEFAULT                                                         = 32'h00000048;
+localparam longint unsigned OT_I3C_HC_CONTROL_REG_DEFAULT                                                         = 32'h00000040;
 localparam longint unsigned OT_I3C_CONTROLLER_DEVICE_ADDR_REG_DEFAULT                                             = 32'h00000000;
-localparam longint unsigned OT_I3C_HC_CAPABILITIES_REG_DEFAULT                                                    = 32'h00000448;
+localparam longint unsigned OT_I3C_HC_CAPABILITIES_REG_DEFAULT                                                    = 32'h00000440;
 localparam longint unsigned OT_I3C_RESET_CONTROL_REG_DEFAULT                                                      = 32'h00000000;
 localparam longint unsigned OT_I3C_PRESENT_STATE_REG_DEFAULT                                                      = 32'h00000000;
 localparam longint unsigned OT_I3C_INTR_STATUS_REG_DEFAULT                                                        = 32'h00000000;
@@ -517,7 +526,7 @@ localparam longint unsigned OT_I3C_DCT_SECTION_OFFSET_REG_DEFAULT               
 localparam longint unsigned OT_I3C_RING_HEADERS_SECTION_OFFSET_REG_DEFAULT                                        = 32'h00000000;
 localparam longint unsigned OT_I3C_PIO_SECTION_OFFSET_REG_DEFAULT                                                 = 32'h00000080;
 localparam longint unsigned OT_I3C_EXT_CAPS_SECTION_OFFSET_REG_DEFAULT                                            = 32'h00000120;
-localparam longint unsigned OT_I3C_INT_CTRL_CMDS_EN_REG_DEFAULT                                                   = 32'h000020F5;
+localparam longint unsigned OT_I3C_INT_CTRL_CMDS_EN_REG_DEFAULT                                                   = 32'h00000055;
 localparam longint unsigned OT_I3C_IBI_NOTIFY_CTRL_REG_DEFAULT                                                    = 32'h00000000;
 localparam longint unsigned OT_I3C_IBI_DATA_ABORT_CTRL_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned OT_I3C_DEV_CTX_BASE_LO_REG_DEFAULT                                                    = 32'h00000000;
@@ -662,29 +671,35 @@ localparam int unsigned OT_I3C_TARG_CONTROL_CRHDLY1_SET_AS_SHIFT                
 localparam int unsigned OT_I3C_TARG_CONTROL_EN_HDR_DDR_MASK                                                       = 32'h100;
 localparam int unsigned OT_I3C_TARG_CONTROL_EN_HDR_DDR_SHIFT                                                      = 8;
 
+localparam int unsigned OT_I3C_TARG_CONTROL_IBI_NACK_RETRY_CNT_MASK                                               = 32'h30000000;
+localparam int unsigned OT_I3C_TARG_CONTROL_IBI_NACK_RETRY_CNT_SHIFT                                              = 28;
+
 localparam int unsigned OT_I3C_TARG_CONTROL_HJ_REQUEST_MASK                                                       = 32'h40000000;
 localparam int unsigned OT_I3C_TARG_CONTROL_HJ_REQUEST_SHIFT                                                      = 30;
 
 localparam int unsigned OT_I3C_TARG_CONTROL_SW_RESET_MASK                                                         = 32'h80000000;
 localparam int unsigned OT_I3C_TARG_CONTROL_SW_RESET_SHIFT                                                        = 31;
 
-localparam int unsigned OT_I3C_TARG_STATUS_EXT_INFO_MASK                                                          = 32'h7FFF;
-localparam int unsigned OT_I3C_TARG_STATUS_EXT_INFO_SHIFT                                                         = 0;
+localparam int unsigned OT_I3C_TARG_STATUS_HJ_REQ_ACKED_MASK                                                      = 32'h4000;
+localparam int unsigned OT_I3C_TARG_STATUS_HJ_REQ_ACKED_SHIFT                                                     = 14;
 
-localparam int unsigned OT_I3C_TARG_STATUS_EXT_PRESENT_MASK                                                       = 32'h8000;
-localparam int unsigned OT_I3C_TARG_STATUS_EXT_PRESENT_SHIFT                                                      = 15;
+localparam int unsigned OT_I3C_TARG_STATUS_HJ_REQ_STATUS_MASK                                                     = 32'h8000;
+localparam int unsigned OT_I3C_TARG_STATUS_HJ_REQ_STATUS_SHIFT                                                    = 15;
 
 localparam int unsigned OT_I3C_TARG_STATUS_RSTACT_MASK                                                            = 32'hFF0000;
 localparam int unsigned OT_I3C_TARG_STATUS_RSTACT_SHIFT                                                           = 16;
 
-localparam int unsigned OT_I3C_TARG_STATUS_NUM_TARGETS_MASK                                                       = 32'h7000000;
-localparam int unsigned OT_I3C_TARG_STATUS_NUM_TARGETS_SHIFT                                                      = 24;
+localparam int unsigned OT_I3C_TARG_STATUS_RSTACT_VIRT_TARG_DET_MASK                                              = 32'h1000000;
+localparam int unsigned OT_I3C_TARG_STATUS_RSTACT_VIRT_TARG_DET_SHIFT                                             = 24;
 
-localparam int unsigned OT_I3C_TARG_STATUS_VTM_MASK                                                               = 32'h8000000;
-localparam int unsigned OT_I3C_TARG_STATUS_VTM_SHIFT                                                              = 27;
+localparam int unsigned OT_I3C_TARG_STATUS_VTM_MASK                                                               = 32'h2000000;
+localparam int unsigned OT_I3C_TARG_STATUS_VTM_SHIFT                                                              = 25;
 
-localparam int unsigned OT_I3C_TARG_STATUS_PROTOCOL_ERROR_MASK                                                    = 32'h10000000;
-localparam int unsigned OT_I3C_TARG_STATUS_PROTOCOL_ERROR_SHIFT                                                   = 28;
+localparam int unsigned OT_I3C_TARG_STATUS_PROTOCOL_ERROR_MASK                                                    = 32'h4000000;
+localparam int unsigned OT_I3C_TARG_STATUS_PROTOCOL_ERROR_SHIFT                                                   = 26;
+
+localparam int unsigned OT_I3C_TARG_STATUS_TARGETS_MASK                                                           = 32'h18000000;
+localparam int unsigned OT_I3C_TARG_STATUS_TARGETS_SHIFT                                                          = 27;
 
 localparam int unsigned OT_I3C_TARG_STATUS_CONNECTED_MASK                                                         = 32'h20000000;
 localparam int unsigned OT_I3C_TARG_STATUS_CONNECTED_SHIFT                                                        = 29;
@@ -695,7 +710,13 @@ localparam int unsigned OT_I3C_TARG_STATUS_ACTIVE_SHIFT                         
 localparam int unsigned OT_I3C_TARG_STATUS_PRESENT_MASK                                                           = 32'h80000000;
 localparam int unsigned OT_I3C_TARG_STATUS_PRESENT_SHIFT                                                          = 31;
 
-localparam int unsigned OT_I3C_TARG_SINK_CONTROL_BUFFER_MASK                                                      = 32'h7000;
+localparam int unsigned OT_I3C_TARG_EXT_STATUS_INFO_MASK                                                          = 32'hFFFF;
+localparam int unsigned OT_I3C_TARG_EXT_STATUS_INFO_SHIFT                                                         = 0;
+
+localparam int unsigned OT_I3C_TARG_EXT_STATUS_PRESENT_MASK                                                       = 32'h80000000;
+localparam int unsigned OT_I3C_TARG_EXT_STATUS_PRESENT_SHIFT                                                      = 31;
+
+localparam int unsigned OT_I3C_TARG_SINK_CONTROL_BUFFER_MASK                                                      = 32'hF000;
 localparam int unsigned OT_I3C_TARG_SINK_CONTROL_BUFFER_SHIFT                                                     = 12;
 
 localparam int unsigned OT_I3C_TARG_SINK_CONTROL_LENGTH_MASK                                                      = 32'h7FF0000;
@@ -713,29 +734,38 @@ localparam int unsigned OT_I3C_TARG_SINK_STATUS_ERROR_SHIFT                     
 localparam int unsigned OT_I3C_TARG_SINK_STATUS_LENGTH_MASK                                                       = 32'h7FF0000;
 localparam int unsigned OT_I3C_TARG_SINK_STATUS_LENGTH_SHIFT                                                      = 16;
 
-localparam int unsigned OT_I3C_RESET_DET_CTRL_SLEEP_REQ_MASK                                                      = 32'h2;
-localparam int unsigned OT_I3C_RESET_DET_CTRL_SLEEP_REQ_SHIFT                                                     = 1;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_ACTIVATE_MASK                                                    = 32'h1;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_ACTIVATE_SHIFT                                                   = 0;
 
-localparam int unsigned OT_I3C_RESET_DET_CTRL_WAKE_ACK_MASK                                                       = 32'h10000;
-localparam int unsigned OT_I3C_RESET_DET_CTRL_WAKE_ACK_SHIFT                                                      = 16;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_WAKE_UP_EN_MASK                                                  = 32'h10000;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_WAKE_UP_EN_SHIFT                                                 = 16;
 
-localparam int unsigned OT_I3C_RESET_DET_CTRL_RST_PERIPH_EN_MASK                                                  = 32'h100000;
-localparam int unsigned OT_I3C_RESET_DET_CTRL_RST_PERIPH_EN_SHIFT                                                 = 20;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_RST_PERIPH_EN_MASK                                               = 32'h100000;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_RST_PERIPH_EN_SHIFT                                              = 20;
 
-localparam int unsigned OT_I3C_RESET_DET_CTRL_RST_TARGET_EN_MASK                                                  = 32'h200000;
-localparam int unsigned OT_I3C_RESET_DET_CTRL_RST_TARGET_EN_SHIFT                                                 = 21;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_RST_TARGET_EN_MASK                                               = 32'h200000;
+localparam int unsigned OT_I3C_RESET_DET_CONTROL_RST_TARGET_EN_SHIFT                                              = 21;
 
 localparam int unsigned OT_I3C_RESET_DET_STATUS_ACTIVE_MASK                                                       = 32'h1;
 localparam int unsigned OT_I3C_RESET_DET_STATUS_ACTIVE_SHIFT                                                      = 0;
 
-localparam int unsigned OT_I3C_RESET_DET_STATUS_WAKE_UP_MASK                                                      = 32'h2;
-localparam int unsigned OT_I3C_RESET_DET_STATUS_WAKE_UP_SHIFT                                                     = 1;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_WAKE_UP_EN_MASK                                                   = 32'h10000;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_WAKE_UP_EN_SHIFT                                                  = 16;
 
-localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_PERIPH_MASK                                                   = 32'h4;
-localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_PERIPH_SHIFT                                                  = 2;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_PERIPH_EN_MASK                                                = 32'h100000;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_PERIPH_EN_SHIFT                                               = 20;
 
-localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_TARGET_MASK                                                   = 32'h8;
-localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_TARGET_SHIFT                                                  = 3;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_TARGET_EN_MASK                                                = 32'h200000;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_TARGET_EN_SHIFT                                               = 21;
+
+localparam int unsigned OT_I3C_RESET_DET_STATUS_WAKE_UP_MASK                                                      = 32'h1000000;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_WAKE_UP_SHIFT                                                     = 24;
+
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_PERIPH_MASK                                                   = 32'h10000000;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_PERIPH_SHIFT                                                  = 28;
+
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_TARGET_MASK                                                   = 32'h20000000;
+localparam int unsigned OT_I3C_RESET_DET_STATUS_RST_TARGET_SHIFT                                                  = 29;
 
 localparam int unsigned OT_I3C_CTRL_TIME_SP_TCBP_DIV2_MASK                                                        = 32'h3FF;
 localparam int unsigned OT_I3C_CTRL_TIME_SP_TCBP_DIV2_SHIFT                                                       = 0;
@@ -824,6 +854,24 @@ localparam int unsigned OT_I3C_INTERVAL_TIME1_TE0_RECOV_SHIFT                   
 localparam int unsigned OT_I3C_INTERVAL_TIME1_TARG_TRX_RST_MASK                                                   = 32'hFF000000;
 localparam int unsigned OT_I3C_INTERVAL_TIME1_TARG_TRX_RST_SHIFT                                                  = 24;
 
+localparam int unsigned OT_I3C_INTERVAL_TIME2_IBI_RETRY_MASK                                                      = 32'hFF;
+localparam int unsigned OT_I3C_INTERVAL_TIME2_IBI_RETRY_SHIFT                                                     = 0;
+
+localparam int unsigned OT_I3C_INTERVAL_TIME2_POLL_TARGETS_MASK                                                   = 32'hFF00;
+localparam int unsigned OT_I3C_INTERVAL_TIME2_POLL_TARGETS_SHIFT                                                  = 8;
+
+localparam int unsigned OT_I3C_INTERVAL_TIME2_DEAD_CTRL_MASK                                                      = 32'hFF0000;
+localparam int unsigned OT_I3C_INTERVAL_TIME2_DEAD_CTRL_SHIFT                                                     = 16;
+
+localparam int unsigned OT_I3C_INTERVAL_TIME2_DEAD_TARG_MASK                                                      = 32'hFF000000;
+localparam int unsigned OT_I3C_INTERVAL_TIME2_DEAD_TARG_SHIFT                                                     = 24;
+
+localparam int unsigned OT_I3C_BUS_CONTROL_POLL_FM_TIMING_MASK                                                    = 32'h40000000;
+localparam int unsigned OT_I3C_BUS_CONTROL_POLL_FM_TIMING_SHIFT                                                   = 30;
+
+localparam int unsigned OT_I3C_BUS_CONTROL_PASSIVE_POLL_EN_MASK                                                   = 32'h80000000;
+localparam int unsigned OT_I3C_BUS_CONTROL_PASSIVE_POLL_EN_SHIFT                                                  = 31;
+
 localparam int unsigned OT_I3C_PHY_CONFIG_SCL_HK_EN_MASK                                                          = 32'h1;
 localparam int unsigned OT_I3C_PHY_CONFIG_SCL_HK_EN_SHIFT                                                         = 0;
 
@@ -866,11 +914,11 @@ localparam int unsigned OT_I3C_BLOCKED_ADDR_ADDR1_SHIFT                         
 localparam int unsigned OT_I3C_BLOCKED_ADDR_MASK1_MASK                                                            = 32'h7F000000;
 localparam int unsigned OT_I3C_BLOCKED_ADDR_MASK1_SHIFT                                                           = 24;
 
-localparam int unsigned OT_I3C_BUFFER_CTRL_SW_ADDR_HI_MASK                                                        = 32'h30000000;
-localparam int unsigned OT_I3C_BUFFER_CTRL_SW_ADDR_HI_SHIFT                                                       = 28;
+localparam int unsigned OT_I3C_BUFFER_CONTROL_SW_ADDR_HI_MASK                                                     = 32'h30000000;
+localparam int unsigned OT_I3C_BUFFER_CONTROL_SW_ADDR_HI_SHIFT                                                    = 28;
 
-localparam int unsigned OT_I3C_BUFFER_CTRL_CLEAR_MASK                                                             = 32'h80000000;
-localparam int unsigned OT_I3C_BUFFER_CTRL_CLEAR_SHIFT                                                            = 31;
+localparam int unsigned OT_I3C_BUFFER_CONTROL_CLEAR_MASK                                                          = 32'h80000000;
+localparam int unsigned OT_I3C_BUFFER_CONTROL_CLEAR_SHIFT                                                         = 31;
 
 localparam int unsigned OT_I3C_BUFFER_STATUS_TTIQ_ERR_MASK                                                        = 32'h40000000;
 localparam int unsigned OT_I3C_BUFFER_STATUS_TTIQ_ERR_SHIFT                                                       = 30;
@@ -1835,11 +1883,14 @@ localparam int unsigned OT_I3C_TARG_INTR_STATUS_TRANSFER_ABORT_STAT_SHIFT       
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TRANSFER_ERR_STAT_MASK                                            = 32'h10;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TRANSFER_ERR_STAT_SHIFT                                           = 4;
 
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_RX_BUFFER_OVF_STAT_MASK                                           = 32'h20;
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_RX_BUFFER_OVF_STAT_SHIFT                                          = 5;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_RX_DESC_OVF_STAT_MASK                                             = 32'h20;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_RX_DESC_OVF_STAT_SHIFT                                            = 5;
 
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_ASYNC_EVT_OVF_STAT_MASK                                           = 32'h40;
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_ASYNC_EVT_OVF_STAT_SHIFT                                          = 6;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_RX_BUFFER_OVF_STAT_MASK                                           = 32'h40;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_RX_BUFFER_OVF_STAT_SHIFT                                          = 6;
+
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ASYNC_EVT_OVF_STAT_MASK                                           = 32'h80;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ASYNC_EVT_OVF_STAT_SHIFT                                          = 7;
 
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TX0_THLD_STAT_MASK                                                = 32'h100;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TX0_THLD_STAT_SHIFT                                               = 8;
@@ -1865,6 +1916,9 @@ localparam int unsigned OT_I3C_TARG_INTR_STATUS_TX2_DESC_READY_STAT_SHIFT       
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TX3_DESC_READY_STAT_MASK                                          = 32'h80000;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TX3_DESC_READY_STAT_SHIFT                                         = 19;
 
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_INTERNAL_ERR_STAT_MASK                                            = 32'h40000000;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_INTERNAL_ERR_STAT_SHIFT                                           = 30;
+
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TE_STAT_MASK                                                      = 32'h80000000;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_TE_STAT_SHIFT                                                     = 31;
 
@@ -1883,11 +1937,14 @@ localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TRANSFER_ABORT_STAT_EN_SH
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TRANSFER_ERR_STAT_EN_MASK                                  = 32'h10;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TRANSFER_ERR_STAT_EN_SHIFT                                 = 4;
 
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_RX_BUFFER_OVF_STAT_EN_MASK                                 = 32'h20;
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_RX_BUFFER_OVF_STAT_EN_SHIFT                                = 5;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_RX_DESC_OVF_STAT_EN_MASK                                   = 32'h20;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_RX_DESC_OVF_STAT_EN_SHIFT                                  = 5;
 
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_ASYNC_EVT_OVF_STAT_EN_MASK                                 = 32'h40;
-localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_ASYNC_EVT_OVF_STAT_EN_SHIFT                                = 6;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_RX_BUFFER_OVF_STAT_EN_MASK                                 = 32'h40;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_RX_BUFFER_OVF_STAT_EN_SHIFT                                = 6;
+
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_ASYNC_EVT_OVF_STAT_EN_MASK                                 = 32'h80;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_ASYNC_EVT_OVF_STAT_EN_SHIFT                                = 7;
 
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TX0_THLD_STAT_EN_MASK                                      = 32'h100;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TX0_THLD_STAT_EN_SHIFT                                     = 8;
@@ -1913,6 +1970,9 @@ localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TX2_DESC_READY_STAT_EN_SH
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TX3_DESC_READY_STAT_EN_MASK                                = 32'h80000;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TX3_DESC_READY_STAT_EN_SHIFT                               = 19;
 
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_INTERNAL_ERR_STAT_EN_MASK                                  = 32'h40000000;
+localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_INTERNAL_ERR_STAT_EN_SHIFT                                 = 30;
+
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TE_STAT_EN_MASK                                            = 32'h80000000;
 localparam int unsigned OT_I3C_TARG_INTR_STATUS_ENABLE_TE_STAT_EN_SHIFT                                           = 31;
 
@@ -1931,11 +1991,14 @@ localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TRANSFER_ABORT_SIGNAL_EN_
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TRANSFER_ERR_SIGNAL_EN_MASK                                = 32'h10;
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TRANSFER_ERR_SIGNAL_EN_SHIFT                               = 4;
 
-localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_RX_BUFFER_OVF_SIGNAL_EN_MASK                               = 32'h20;
-localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_RX_BUFFER_OVF_SIGNAL_EN_SHIFT                              = 5;
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_RX_DESC_OVF_SIGNAL_EN_MASK                                 = 32'h20;
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_RX_DESC_OVF_SIGNAL_EN_SHIFT                                = 5;
 
-localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_ASYNC_EVT_OVF_SIGNAL_EN_MASK                               = 32'h40;
-localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_ASYNC_EVT_OVF_SIGNAL_EN_SHIFT                              = 6;
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_RX_BUFFER_OVF_SIGNAL_EN_MASK                               = 32'h40;
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_RX_BUFFER_OVF_SIGNAL_EN_SHIFT                              = 6;
+
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_ASYNC_EVT_OVF_SIGNAL_EN_MASK                               = 32'h80;
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_ASYNC_EVT_OVF_SIGNAL_EN_SHIFT                              = 7;
 
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TX0_THLD_SIGNAL_EN_MASK                                    = 32'h100;
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TX0_THLD_SIGNAL_EN_SHIFT                                   = 8;
@@ -1961,6 +2024,9 @@ localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TX2_DESC_READY_SIGNAL_EN_
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TX3_DESC_READY_SIGNAL_EN_MASK                              = 32'h80000;
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TX3_DESC_READY_SIGNAL_EN_SHIFT                             = 19;
 
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_INTERNAL_ERR_SIGNAL_EN_MASK                                = 32'h40000000;
+localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_INTERNAL_ERR_SIGNAL_EN_SHIFT                               = 30;
+
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TE_SIGNAL_EN_MASK                                          = 32'h80000000;
 localparam int unsigned OT_I3C_TARG_INTR_SIGNAL_ENABLE_TE_SIGNAL_EN_SHIFT                                         = 31;
 
@@ -1979,11 +2045,14 @@ localparam int unsigned OT_I3C_TARG_INTR_FORCE_TRANSFER_ABORT_FORCE_SHIFT       
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TRANSFER_ERR_FORCE_MASK                                            = 32'h10;
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TRANSFER_ERR_FORCE_SHIFT                                           = 4;
 
-localparam int unsigned OT_I3C_TARG_INTR_FORCE_RX_BUFFER_OVF_FORCE_MASK                                           = 32'h20;
-localparam int unsigned OT_I3C_TARG_INTR_FORCE_RX_BUFFER_OVF_FORCE_SHIFT                                          = 5;
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_RX_DESC_OVF_FORCE_MASK                                             = 32'h20;
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_RX_DESC_OVF_FORCE_SHIFT                                            = 5;
 
-localparam int unsigned OT_I3C_TARG_INTR_FORCE_ASYNC_EVT_OVF_FORCE_MASK                                           = 32'h40;
-localparam int unsigned OT_I3C_TARG_INTR_FORCE_ASYNC_EVT_OVF_FORCE_SHIFT                                          = 6;
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_RX_BUFFER_OVF_FORCE_MASK                                           = 32'h40;
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_RX_BUFFER_OVF_FORCE_SHIFT                                          = 6;
+
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_ASYNC_EVT_OVF_FORCE_MASK                                           = 32'h80;
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_ASYNC_EVT_OVF_FORCE_SHIFT                                          = 7;
 
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TX0_THLD_FORCE_MASK                                                = 32'h100;
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TX0_THLD_FORCE_SHIFT                                               = 8;
@@ -2009,6 +2078,9 @@ localparam int unsigned OT_I3C_TARG_INTR_FORCE_TX2_DESC_READY_FORCE_SHIFT       
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TX3_DESC_READY_FORCE_MASK                                          = 32'h80000;
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TX3_DESC_READY_FORCE_SHIFT                                         = 19;
 
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_INTERNAL_ERR_FORCE_MASK                                            = 32'h40000000;
+localparam int unsigned OT_I3C_TARG_INTR_FORCE_INTERNAL_ERR_FORCE_SHIFT                                           = 30;
+
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TE_FORCE_MASK                                                      = 32'h80000000;
 localparam int unsigned OT_I3C_TARG_INTR_FORCE_TE_FORCE_SHIFT                                                     = 31;
 
@@ -2018,11 +2090,23 @@ localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBI_SUSPENDED_SHIFT             
 localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBI_ABORT_MASK                                                    = 32'h2;
 localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBI_ABORT_SHIFT                                                   = 1;
 
-localparam int unsigned OT_I3C_TARG_PIO_CONTROL_SUSPENDED_MASK                                                    = 32'hF0000;
-localparam int unsigned OT_I3C_TARG_PIO_CONTROL_SUSPENDED_SHIFT                                                   = 16;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBI_SUSPEND_AUTO_MASK                                             = 32'h4;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBI_SUSPEND_AUTO_SHIFT                                            = 2;
 
-localparam int unsigned OT_I3C_TARG_PIO_CONTROL_ABORT_MASK                                                        = 32'hF000000;
-localparam int unsigned OT_I3C_TARG_PIO_CONTROL_ABORT_SHIFT                                                       = 24;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_RXBUF_CLEAR_MASK                                                  = 32'h400;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_RXBUF_CLEAR_SHIFT                                                 = 10;
+
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBIBUF_CLEAR_MASK                                                 = 32'h800;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_IBIBUF_CLEAR_SHIFT                                                = 11;
+
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_TXBUF_CLEAR_MASK                                                  = 32'hF000;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_TXBUF_CLEAR_SHIFT                                                 = 12;
+
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_TX_SUSPENDED_MASK                                                 = 32'hF0000;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_TX_SUSPENDED_SHIFT                                                = 16;
+
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_TX_ABORT_MASK                                                     = 32'hF000000;
+localparam int unsigned OT_I3C_TARG_PIO_CONTROL_TX_ABORT_SHIFT                                                    = 24;
 
 localparam int unsigned OT_I3C_TARG_ASYNC_EVT_CONTROL_BCST_CCC_MASK                                               = 32'h1;
 localparam int unsigned OT_I3C_TARG_ASYNC_EVT_CONTROL_BCST_CCC_SHIFT                                              = 0;
@@ -2329,7 +2413,8 @@ typedef struct packed {
 typedef struct packed {
     logic [0:0]   sw_reset ;
     logic [0:0]   hj_request ;
-    logic [20:0]   rsvd_1 ;
+    logic [1:0]   ibi_nack_retry_cnt ;
+    logic [18:0]   rsvd_1 ;
     logic [0:0]   en_hdr_ddr ;
     logic [2:0]   rsvd_0 ;
     logic [0:0]   crhdly1_set_as ;
@@ -2344,22 +2429,31 @@ typedef struct packed {
     logic [0:0]   present ;
     logic [0:0]   active ;
     logic [0:0]   connected ;
+    logic [1:0]   targets ;
     logic [0:0]   protocol_error ;
     logic [0:0]   vtm ;
-    logic [2:0]   num_targets ;
+    logic [0:0]   rstact_virt_targ_det ;
     logic [7:0]   rstact ;
-    logic [0:0]   ext_present ;
-    logic [14:0]   ext_info ;
+    logic [0:0]   hj_req_status ;
+    logic [0:0]   hj_req_acked ;
+    logic [13:0]   rsvd_0 ;
 } ot_i3c_targ_status_reg_t;
 
 
 
 typedef struct packed {
+    logic [0:0]   present ;
+    logic [14:0]   rsvd_0 ;
+    logic [15:0]   info ;
+} ot_i3c_targ_ext_status_reg_t;
+
+
+
+typedef struct packed {
     logic [0:0]   start ;
-    logic [3:0]   rsvd_2 ;
+    logic [3:0]   rsvd_1 ;
     logic [10:0]   length ;
-    logic [0:0]   rsvd_1 ;
-    logic [2:0]   buffer ;
+    logic [3:0]   buffer ;
     logic [11:0]   rsvd_0 ;
 } ot_i3c_targ_sink_control_reg_t;
 
@@ -2377,19 +2471,25 @@ typedef struct packed {
 typedef struct packed {
     logic [0:0]   rst_target_en ;
     logic [0:0]   rst_periph_en ;
-    logic [2:0]   rsvd_2 ;
-    logic [0:0]   wake_ack ;
-    logic [13:0]   rsvd_1 ;
-    logic [0:0]   sleep_req ;
-    logic [0:0]   rsvd_0 ;
-} ot_i3c_reset_det_ctrl_reg_t;
+    logic [2:0]   rsvd_1 ;
+    logic [0:0]   wake_up_en ;
+    logic [14:0]   rsvd_0 ;
+    logic [0:0]   activate ;
+} ot_i3c_reset_det_control_reg_t;
 
 
 
 typedef struct packed {
     logic [0:0]   rst_target ;
     logic [0:0]   rst_periph ;
+    logic [2:0]   rsvd_3 ;
     logic [0:0]   wake_up ;
+    logic [1:0]   rsvd_2 ;
+    logic [0:0]   rst_target_en ;
+    logic [0:0]   rst_periph_en ;
+    logic [2:0]   rsvd_1 ;
+    logic [0:0]   wake_up_en ;
+    logic [14:0]   rsvd_0 ;
     logic [0:0]   active ;
 } ot_i3c_reset_det_status_reg_t;
 
@@ -2495,6 +2595,23 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [7:0]   dead_targ ;
+    logic [7:0]   dead_ctrl ;
+    logic [7:0]   poll_targets ;
+    logic [7:0]   ibi_retry ;
+} ot_i3c_interval_time2_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   passive_poll_en ;
+    logic [0:0]   poll_fm_timing ;
+    logic [29:0]   rsvd_0 ;
+} ot_i3c_bus_control_reg_t;
+
+
+
+typedef struct packed {
     logic [0:0]   ctrl_direct_drive_en ;
     logic [2:0]   rsvd_2 ;
     logic [0:0]   ctrl_scl_pp_en ;
@@ -2529,7 +2646,7 @@ typedef struct packed {
     logic [0:0]   rsvd_1 ;
     logic [1:0]   sw_addr_hi ;
     logic [27:0]   rsvd_0 ;
-} ot_i3c_buffer_ctrl_reg_t;
+} ot_i3c_buffer_control_reg_t;
 
 
 
@@ -3372,19 +3489,20 @@ typedef struct packed {
 
 typedef struct packed {
     logic [0:0]   te_stat ;
-    logic [10:0]   rsvd_2 ;
+    logic [0:0]   internal_err_stat ;
+    logic [9:0]   rsvd_1 ;
     logic [0:0]   tx3_desc_ready_stat ;
     logic [0:0]   tx2_desc_ready_stat ;
     logic [0:0]   tx1_desc_ready_stat ;
     logic [0:0]   tx0_desc_ready_stat ;
-    logic [3:0]   rsvd_1 ;
+    logic [3:0]   rsvd_0 ;
     logic [0:0]   tx3_thld_stat ;
     logic [0:0]   tx2_thld_stat ;
     logic [0:0]   tx1_thld_stat ;
     logic [0:0]   tx0_thld_stat ;
-    logic [0:0]   rsvd_0 ;
     logic [0:0]   async_evt_ovf_stat ;
     logic [0:0]   rx_buffer_ovf_stat ;
+    logic [0:0]   rx_desc_ovf_stat ;
     logic [0:0]   transfer_err_stat ;
     logic [0:0]   transfer_abort_stat ;
     logic [0:0]   async_evt_ready_stat ;
@@ -3396,19 +3514,20 @@ typedef struct packed {
 
 typedef struct packed {
     logic [0:0]   te_stat_en ;
-    logic [10:0]   rsvd_2 ;
+    logic [0:0]   internal_err_stat_en ;
+    logic [9:0]   rsvd_1 ;
     logic [0:0]   tx3_desc_ready_stat_en ;
     logic [0:0]   tx2_desc_ready_stat_en ;
     logic [0:0]   tx1_desc_ready_stat_en ;
     logic [0:0]   tx0_desc_ready_stat_en ;
-    logic [3:0]   rsvd_1 ;
+    logic [3:0]   rsvd_0 ;
     logic [0:0]   tx3_thld_stat_en ;
     logic [0:0]   tx2_thld_stat_en ;
     logic [0:0]   tx1_thld_stat_en ;
     logic [0:0]   tx0_thld_stat_en ;
-    logic [0:0]   rsvd_0 ;
     logic [0:0]   async_evt_ovf_stat_en ;
     logic [0:0]   rx_buffer_ovf_stat_en ;
+    logic [0:0]   rx_desc_ovf_stat_en ;
     logic [0:0]   transfer_err_stat_en ;
     logic [0:0]   transfer_abort_stat_en ;
     logic [0:0]   async_evt_ready_stat_en ;
@@ -3420,19 +3539,20 @@ typedef struct packed {
 
 typedef struct packed {
     logic [0:0]   te_signal_en ;
-    logic [10:0]   rsvd_2 ;
+    logic [0:0]   internal_err_signal_en ;
+    logic [9:0]   rsvd_1 ;
     logic [0:0]   tx3_desc_ready_signal_en ;
     logic [0:0]   tx2_desc_ready_signal_en ;
     logic [0:0]   tx1_desc_ready_signal_en ;
     logic [0:0]   tx0_desc_ready_signal_en ;
-    logic [3:0]   rsvd_1 ;
+    logic [3:0]   rsvd_0 ;
     logic [0:0]   tx3_thld_signal_en ;
     logic [0:0]   tx2_thld_signal_en ;
     logic [0:0]   tx1_thld_signal_en ;
     logic [0:0]   tx0_thld_signal_en ;
-    logic [0:0]   rsvd_0 ;
     logic [0:0]   async_evt_ovf_signal_en ;
     logic [0:0]   rx_buffer_ovf_signal_en ;
+    logic [0:0]   rx_desc_ovf_signal_en ;
     logic [0:0]   transfer_err_signal_en ;
     logic [0:0]   transfer_abort_signal_en ;
     logic [0:0]   async_evt_ready_signal_en ;
@@ -3444,19 +3564,20 @@ typedef struct packed {
 
 typedef struct packed {
     logic [0:0]   te_force ;
-    logic [10:0]   rsvd_2 ;
+    logic [0:0]   internal_err_force ;
+    logic [9:0]   rsvd_1 ;
     logic [0:0]   tx3_desc_ready_force ;
     logic [0:0]   tx2_desc_ready_force ;
     logic [0:0]   tx1_desc_ready_force ;
     logic [0:0]   tx0_desc_ready_force ;
-    logic [3:0]   rsvd_1 ;
+    logic [3:0]   rsvd_0 ;
     logic [0:0]   tx3_thld_force ;
     logic [0:0]   tx2_thld_force ;
     logic [0:0]   tx1_thld_force ;
     logic [0:0]   tx0_thld_force ;
-    logic [0:0]   rsvd_0 ;
     logic [0:0]   async_evt_ovf_force ;
     logic [0:0]   rx_buffer_ovf_force ;
+    logic [0:0]   rx_desc_ovf_force ;
     logic [0:0]   transfer_err_force ;
     logic [0:0]   transfer_abort_force ;
     logic [0:0]   async_evt_ready_force ;
@@ -3467,10 +3588,14 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [3:0]   abort ;
+    logic [3:0]   tx_abort ;
     logic [3:0]   rsvd_1 ;
-    logic [3:0]   suspended ;
-    logic [13:0]   rsvd_0 ;
+    logic [3:0]   tx_suspended ;
+    logic [3:0]   txbuf_clear ;
+    logic [0:0]   ibibuf_clear ;
+    logic [0:0]   rxbuf_clear ;
+    logic [6:0]   rsvd_0 ;
+    logic [0:0]   ibi_suspend_auto ;
     logic [0:0]   ibi_abort ;
     logic [0:0]   ibi_suspended ;
 } ot_i3c_targ_pio_control_reg_t;

@@ -238,9 +238,19 @@ typedef union {
 #define OT_I3C__TARG_CONTROL__EN_HDR_DDR_bp 8
 #define OT_I3C__TARG_CONTROL__EN_HDR_DDR_bw 1
 #define OT_I3C__TARG_CONTROL__EN_HDR_DDR_reset 0x1
+// IBI NACK Retry Count.
+// The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.
+// If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.
+// This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.
+#define OT_I3C__TARG_CONTROL__IBI_NACK_RETRY_CNT_bm 0x30000000
+#define OT_I3C__TARG_CONTROL__IBI_NACK_RETRY_CNT_bp 28
+#define OT_I3C__TARG_CONTROL__IBI_NACK_RETRY_CNT_bw 2
+#define OT_I3C__TARG_CONTROL__IBI_NACK_RETRY_CNT_reset 0x0
 // Issue Hot-Join request.
 // This applies to all Virtual Targets since they share a single physical Target.
-// Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.
+// Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.
+// A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.
+// If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.
 #define OT_I3C__TARG_CONTROL__HJ_REQUEST_bm 0x40000000
 #define OT_I3C__TARG_CONTROL__HJ_REQUEST_bp 30
 #define OT_I3C__TARG_CONTROL__HJ_REQUEST_bw 1
@@ -277,10 +287,17 @@ typedef union {
         // This configuration bit shall be modified only before the Target is enabled.
         // For the Controller, the issuing of HDR-DDR communications may be avoided in software by the construction of appropriate Command Descriptors.
         uint32_t EN_HDR_DDR :1;
-        uint32_t :21;
+        uint32_t :19;
+        // IBI NACK Retry Count.
+        // The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.
+        // If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.
+        // This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.
+        uint32_t IBI_NACK_RETRY_CNT :2;
         // Issue Hot-Join request.
         // This applies to all Virtual Targets since they share a single physical Target.
-        // Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.
+        // Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.
+        // A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.
+        // If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.
         uint32_t HJ_REQUEST :1;
         // Software reset of Target logic.
         // Writing '1' to this field will reset all of the Target-side logic and registers.
@@ -292,38 +309,53 @@ typedef union {
 } ot_i3c__TARG_CONTROL_t;
 
 // reg - ot_i3c::TARG_STATUS
-// Extension-specific information.
-#define OT_I3C__TARG_STATUS__EXT_INFO_bm 0x7fff
-#define OT_I3C__TARG_STATUS__EXT_INFO_bp 0
-#define OT_I3C__TARG_STATUS__EXT_INFO_bw 15
-#define OT_I3C__TARG_STATUS__EXT_INFO_reset 0x0
-// Indicates whether one or more additional protocols is implemented in the Target hardware.
-// Some protocols require a sufficiently fast response that software involvement is not possible.
-// These may be implemented as an extension within the Target core.
-#define OT_I3C__TARG_STATUS__EXT_PRESENT_bm 0x8000
-#define OT_I3C__TARG_STATUS__EXT_PRESENT_bp 15
-#define OT_I3C__TARG_STATUS__EXT_PRESENT_bw 1
-#define OT_I3C__TARG_STATUS__EXT_PRESENT_reset 0x0
+// Hot-Join Request Result, when `HJ_REQ_STATUS` is set.
+// This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.
+// If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.
+#define OT_I3C__TARG_STATUS__HJ_REQ_ACKED_bm 0x4000
+#define OT_I3C__TARG_STATUS__HJ_REQ_ACKED_bp 14
+#define OT_I3C__TARG_STATUS__HJ_REQ_ACKED_bw 1
+#define OT_I3C__TARG_STATUS__HJ_REQ_ACKED_reset 0x0
+// Hot-Join Request Status.
+// Indicates the status of a pending or attempted Hot-Join request.
+// 0 = No pending request.
+// 1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.
+// This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.
+// It becomes set when the request is acknowledged by the Active Controller.
+#define OT_I3C__TARG_STATUS__HJ_REQ_STATUS_bm 0x8000
+#define OT_I3C__TARG_STATUS__HJ_REQ_STATUS_bp 15
+#define OT_I3C__TARG_STATUS__HJ_REQ_STATUS_bw 1
+#define OT_I3C__TARG_STATUS__HJ_REQ_STATUS_reset 0x0
 // Configured Target Reset action.
+// The reset value of this field is 'NoReset' (0) as per the HCI Standby Controller specification.
+// When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.
+// This response must still be enabled by software, however.
 #define OT_I3C__TARG_STATUS__RSTACT_bm 0xff0000
 #define OT_I3C__TARG_STATUS__RSTACT_bp 16
 #define OT_I3C__TARG_STATUS__RSTACT_bw 8
 #define OT_I3C__TARG_STATUS__RSTACT_reset 0x0
-// The number of Targets in this implementation.
-#define OT_I3C__TARG_STATUS__NUM_TARGETS_bm 0x7000000
-#define OT_I3C__TARG_STATUS__NUM_TARGETS_bp 24
-#define OT_I3C__TARG_STATUS__NUM_TARGETS_bw 3
-#define OT_I3C__TARG_STATUS__NUM_TARGETS_reset 0x2
+// RSTACT Virtual Target Detect.
+#define OT_I3C__TARG_STATUS__RSTACT_VIRT_TARG_DET_bm 0x1000000
+#define OT_I3C__TARG_STATUS__RSTACT_VIRT_TARG_DET_bp 24
+#define OT_I3C__TARG_STATUS__RSTACT_VIRT_TARG_DET_bw 1
+#define OT_I3C__TARG_STATUS__RSTACT_VIRT_TARG_DET_reset 0x0
 // Vendor Test Mode active, in response to ENTTM.
-#define OT_I3C__TARG_STATUS__VTM_bm 0x8000000
-#define OT_I3C__TARG_STATUS__VTM_bp 27
+#define OT_I3C__TARG_STATUS__VTM_bm 0x2000000
+#define OT_I3C__TARG_STATUS__VTM_bp 25
 #define OT_I3C__TARG_STATUS__VTM_bw 1
 #define OT_I3C__TARG_STATUS__VTM_reset 0x0
 // Protocol error detected since the last GETSTATUS CCC to read this indicator.
-#define OT_I3C__TARG_STATUS__PROTOCOL_ERROR_bm 0x10000000
-#define OT_I3C__TARG_STATUS__PROTOCOL_ERROR_bp 28
+#define OT_I3C__TARG_STATUS__PROTOCOL_ERROR_bm 0x4000000
+#define OT_I3C__TARG_STATUS__PROTOCOL_ERROR_bp 26
 #define OT_I3C__TARG_STATUS__PROTOCOL_ERROR_bw 1
 #define OT_I3C__TARG_STATUS__PROTOCOL_ERROR_reset 0x0
+// Indicates the number of extra Virtual Targets present.
+// If PRESENT is 1, this is the number of Targets in this implementation minus 1.
+// If PRESENT is 0, this field is also zero.
+#define OT_I3C__TARG_STATUS__TARGETS_bm 0x18000000
+#define OT_I3C__TARG_STATUS__TARGETS_bp 27
+#define OT_I3C__TARG_STATUS__TARGETS_bw 2
+#define OT_I3C__TARG_STATUS__TARGETS_reset 0x1
 // Indicates whether the Target logic is connected to the bus and monitoring traffic.
 #define OT_I3C__TARG_STATUS__CONNECTED_bm 0x20000000
 #define OT_I3C__TARG_STATUS__CONNECTED_bp 29
@@ -341,20 +373,33 @@ typedef union {
 #define OT_I3C__TARG_STATUS__PRESENT_reset 0x1
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Extension-specific information.
-        uint32_t EXT_INFO :15;
-        // Indicates whether one or more additional protocols is implemented in the Target hardware.
-        // Some protocols require a sufficiently fast response that software involvement is not possible.
-        // These may be implemented as an extension within the Target core.
-        uint32_t EXT_PRESENT :1;
+        uint32_t :14;
+        // Hot-Join Request Result, when `HJ_REQ_STATUS` is set.
+        // This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.
+        // If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.
+        uint32_t HJ_REQ_ACKED :1;
+        // Hot-Join Request Status.
+        // Indicates the status of a pending or attempted Hot-Join request.
+        // 0 = No pending request.
+        // 1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.
+        // This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.
+        // It becomes set when the request is acknowledged by the Active Controller.
+        uint32_t HJ_REQ_STATUS :1;
         // Configured Target Reset action.
+        // The reset value of this field is 'NoReset' (0) as per the HCI Standby Controller specification.
+        // When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.
+        // This response must still be enabled by software, however.
         uint32_t RSTACT :8;
-        // The number of Targets in this implementation.
-        uint32_t NUM_TARGETS :3;
+        // RSTACT Virtual Target Detect.
+        uint32_t RSTACT_VIRT_TARG_DET :1;
         // Vendor Test Mode active, in response to ENTTM.
         uint32_t VTM :1;
         // Protocol error detected since the last GETSTATUS CCC to read this indicator.
         uint32_t PROTOCOL_ERROR :1;
+        // Indicates the number of extra Virtual Targets present.
+        // If PRESENT is 1, this is the number of Targets in this implementation minus 1.
+        // If PRESENT is 0, this field is also zero.
+        uint32_t TARGETS :2;
         // Indicates whether the Target logic is connected to the bus and monitoring traffic.
         uint32_t CONNECTED :1;
         // Indicates whether the Target logic is presently active, as opposed to under reset.
@@ -365,14 +410,48 @@ typedef union {
     uint32_t w;
 } ot_i3c__TARG_STATUS_t;
 
+// reg - ot_i3c::TARG_EXT_STATUS
+// Extension-specific information.
+#define OT_I3C__TARG_EXT_STATUS__INFO_bm 0xffff
+#define OT_I3C__TARG_EXT_STATUS__INFO_bp 0
+#define OT_I3C__TARG_EXT_STATUS__INFO_bw 16
+#define OT_I3C__TARG_EXT_STATUS__INFO_reset 0x0
+// Indicates whether one or more additional protocols is implemented in the Target hardware.
+// Some protocols require a sufficiently fast response that software involvement is not possible.
+// These may be implemented as an extension within the Target core.
+#define OT_I3C__TARG_EXT_STATUS__PRESENT_bm 0x80000000
+#define OT_I3C__TARG_EXT_STATUS__PRESENT_bp 31
+#define OT_I3C__TARG_EXT_STATUS__PRESENT_bw 1
+#define OT_I3C__TARG_EXT_STATUS__PRESENT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // Extension-specific information.
+        uint32_t INFO :16;
+        uint32_t :15;
+        // Indicates whether one or more additional protocols is implemented in the Target hardware.
+        // Some protocols require a sufficiently fast response that software involvement is not possible.
+        // These may be implemented as an extension within the Target core.
+        uint32_t PRESENT :1;
+    } f;
+    uint32_t w;
+} ot_i3c__TARG_EXT_STATUS_t;
+
 // reg - ot_i3c::TARG_SINK_CONTROL
 // Specifies the transmission buffer from which DWORDs are to be removed.
 // 0 - IBI Data buffer.
-// 1 - Virtual Target 0 Tx buffer
-// 2 - Virtual Target 1 Tx buffer...
-#define OT_I3C__TARG_SINK_CONTROL__BUFFER_bm 0x7000
+// 1 - IBI Descriptor queue.
+// 2 - Virtual Target 0 Tx Data buffer.
+// 3 - Virtual Target 0 Tx Descriptor queue.
+// 4 - Virtual Target 1 Tx Data buffer.
+// 5 - Virtual Target 1 Tx Descriptor queue.
+// 6 - Virtual Target 2 Tx Data buffer.
+// 7 - Virtual Target 2 Tx Descriptor queue.
+// 8 - Virtual Target 3 Tx Data buffer.
+// 9 - Virtual Target 3 Tx Descriptor queue.
+// Other values are invalid.
+#define OT_I3C__TARG_SINK_CONTROL__BUFFER_bm 0xf000
 #define OT_I3C__TARG_SINK_CONTROL__BUFFER_bp 12
-#define OT_I3C__TARG_SINK_CONTROL__BUFFER_bw 3
+#define OT_I3C__TARG_SINK_CONTROL__BUFFER_bw 4
 #define OT_I3C__TARG_SINK_CONTROL__BUFFER_reset 0x0
 // Specifies the number of DWORDs to be removed, minus 1.
 // This field instructs the 'data sink' logic to remove a specified number of DWORDs of data from the specified source.
@@ -394,10 +473,17 @@ typedef union {
         uint32_t :12;
         // Specifies the transmission buffer from which DWORDs are to be removed.
         // 0 - IBI Data buffer.
-        // 1 - Virtual Target 0 Tx buffer
-        // 2 - Virtual Target 1 Tx buffer...
-        uint32_t BUFFER :3;
-        uint32_t :1;
+        // 1 - IBI Descriptor queue.
+        // 2 - Virtual Target 0 Tx Data buffer.
+        // 3 - Virtual Target 0 Tx Descriptor queue.
+        // 4 - Virtual Target 1 Tx Data buffer.
+        // 5 - Virtual Target 1 Tx Descriptor queue.
+        // 6 - Virtual Target 2 Tx Data buffer.
+        // 7 - Virtual Target 2 Tx Descriptor queue.
+        // 8 - Virtual Target 3 Tx Data buffer.
+        // 9 - Virtual Target 3 Tx Descriptor queue.
+        // Other values are invalid.
+        uint32_t BUFFER :4;
         // Specifies the number of DWORDs to be removed, minus 1.
         // This field instructs the 'data sink' logic to remove a specified number of DWORDs of data from the specified source.
         // Software shall program 'n-1' into this field to remove 'n' DWORDs.
@@ -452,44 +538,43 @@ typedef union {
     uint32_t w;
 } ot_i3c__TARG_SINK_STATUS_t;
 
-// reg - ot_i3c::RESET_DET_CTRL
-// Activate the reset detector prior to entry into 'Deepest Sleep' state.
-#define OT_I3C__RESET_DET_CTRL__SLEEP_REQ_bm 0x2
-#define OT_I3C__RESET_DET_CTRL__SLEEP_REQ_bp 1
-#define OT_I3C__RESET_DET_CTRL__SLEEP_REQ_bw 1
-#define OT_I3C__RESET_DET_CTRL__SLEEP_REQ_reset 0x0
-// Wake acknowledgement.
-#define OT_I3C__RESET_DET_CTRL__WAKE_ACK_bm 0x10000
-#define OT_I3C__RESET_DET_CTRL__WAKE_ACK_bp 16
-#define OT_I3C__RESET_DET_CTRL__WAKE_ACK_bw 1
-#define OT_I3C__RESET_DET_CTRL__WAKE_ACK_reset 0x0
-// Enable response to a Peripheral reset request.
-#define OT_I3C__RESET_DET_CTRL__RST_PERIPH_EN_bm 0x100000
-#define OT_I3C__RESET_DET_CTRL__RST_PERIPH_EN_bp 20
-#define OT_I3C__RESET_DET_CTRL__RST_PERIPH_EN_bw 1
-#define OT_I3C__RESET_DET_CTRL__RST_PERIPH_EN_reset 0x0
-// Enable response to a Whole Target reset request.
-#define OT_I3C__RESET_DET_CTRL__RST_TARGET_EN_bm 0x200000
-#define OT_I3C__RESET_DET_CTRL__RST_TARGET_EN_bp 21
-#define OT_I3C__RESET_DET_CTRL__RST_TARGET_EN_bw 1
-#define OT_I3C__RESET_DET_CTRL__RST_TARGET_EN_reset 0x0
+// reg - ot_i3c::RESET_DET_CONTROL
+// Activate the reset detector logic.
+#define OT_I3C__RESET_DET_CONTROL__ACTIVATE_bm 0x1
+#define OT_I3C__RESET_DET_CONTROL__ACTIVATE_bp 0
+#define OT_I3C__RESET_DET_CONTROL__ACTIVATE_bw 1
+#define OT_I3C__RESET_DET_CONTROL__ACTIVATE_reset 0x0
+// Enable wake up signaling, prior to entering 'Deepest Sleep' state.
+#define OT_I3C__RESET_DET_CONTROL__WAKE_UP_EN_bm 0x10000
+#define OT_I3C__RESET_DET_CONTROL__WAKE_UP_EN_bp 16
+#define OT_I3C__RESET_DET_CONTROL__WAKE_UP_EN_bw 1
+#define OT_I3C__RESET_DET_CONTROL__WAKE_UP_EN_reset 0x0
+// Enable response to a Peripheral reset request, when RSTACT has been set accordingly.
+#define OT_I3C__RESET_DET_CONTROL__RST_PERIPH_EN_bm 0x100000
+#define OT_I3C__RESET_DET_CONTROL__RST_PERIPH_EN_bp 20
+#define OT_I3C__RESET_DET_CONTROL__RST_PERIPH_EN_bw 1
+#define OT_I3C__RESET_DET_CONTROL__RST_PERIPH_EN_reset 0x0
+// Enable response to a Whole Target reset request, when RSTACT has been set accordingly.
+#define OT_I3C__RESET_DET_CONTROL__RST_TARGET_EN_bm 0x200000
+#define OT_I3C__RESET_DET_CONTROL__RST_TARGET_EN_bp 21
+#define OT_I3C__RESET_DET_CONTROL__RST_TARGET_EN_bw 1
+#define OT_I3C__RESET_DET_CONTROL__RST_TARGET_EN_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        uint32_t :1;
-        // Activate the reset detector prior to entry into 'Deepest Sleep' state.
-        uint32_t SLEEP_REQ :1;
-        uint32_t :14;
-        // Wake acknowledgement.
-        uint32_t WAKE_ACK :1;
+        // Activate the reset detector logic.
+        uint32_t ACTIVATE :1;
+        uint32_t :15;
+        // Enable wake up signaling, prior to entering 'Deepest Sleep' state.
+        uint32_t WAKE_UP_EN :1;
         uint32_t :3;
-        // Enable response to a Peripheral reset request.
+        // Enable response to a Peripheral reset request, when RSTACT has been set accordingly.
         uint32_t RST_PERIPH_EN :1;
-        // Enable response to a Whole Target reset request.
+        // Enable response to a Whole Target reset request, when RSTACT has been set accordingly.
         uint32_t RST_TARGET_EN :1;
         uint32_t :10;
     } f;
     uint32_t w;
-} ot_i3c__RESET_DET_CTRL_t;
+} ot_i3c__RESET_DET_CONTROL_t;
 
 // reg - ot_i3c::RESET_DET_STATUS
 // Indicates whether the reset detector is active.
@@ -497,32 +582,69 @@ typedef union {
 #define OT_I3C__RESET_DET_STATUS__ACTIVE_bp 0
 #define OT_I3C__RESET_DET_STATUS__ACTIVE_bw 1
 #define OT_I3C__RESET_DET_STATUS__ACTIVE_reset 0x0
+// Wake up signaling enabled.
+// This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.
+// Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+#define OT_I3C__RESET_DET_STATUS__WAKE_UP_EN_bm 0x10000
+#define OT_I3C__RESET_DET_STATUS__WAKE_UP_EN_bp 16
+#define OT_I3C__RESET_DET_STATUS__WAKE_UP_EN_bw 1
+#define OT_I3C__RESET_DET_STATUS__WAKE_UP_EN_reset 0x0
+// Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.
+// This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.
+// Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_EN_bm 0x100000
+#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_EN_bp 20
+#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_EN_bw 1
+#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_EN_reset 0x0
+// Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.
+// This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.
+// Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+#define OT_I3C__RESET_DET_STATUS__RST_TARGET_EN_bm 0x200000
+#define OT_I3C__RESET_DET_STATUS__RST_TARGET_EN_bp 21
+#define OT_I3C__RESET_DET_STATUS__RST_TARGET_EN_bw 1
+#define OT_I3C__RESET_DET_STATUS__RST_TARGET_EN_reset 0x0
 // Indicates that a Wake Up request was received.
-#define OT_I3C__RESET_DET_STATUS__WAKE_UP_bm 0x2
-#define OT_I3C__RESET_DET_STATUS__WAKE_UP_bp 1
+#define OT_I3C__RESET_DET_STATUS__WAKE_UP_bm 0x1000000
+#define OT_I3C__RESET_DET_STATUS__WAKE_UP_bp 24
 #define OT_I3C__RESET_DET_STATUS__WAKE_UP_bw 1
 #define OT_I3C__RESET_DET_STATUS__WAKE_UP_reset 0x0
 // Indicates that a Peripheral reset request was received.
-#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_bm 0x4
-#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_bp 2
+#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_bm 0x10000000
+#define OT_I3C__RESET_DET_STATUS__RST_PERIPH_bp 28
 #define OT_I3C__RESET_DET_STATUS__RST_PERIPH_bw 1
 #define OT_I3C__RESET_DET_STATUS__RST_PERIPH_reset 0x0
 // Indicates that a Whole Target reset request was received.
-#define OT_I3C__RESET_DET_STATUS__RST_TARGET_bm 0x8
-#define OT_I3C__RESET_DET_STATUS__RST_TARGET_bp 3
+#define OT_I3C__RESET_DET_STATUS__RST_TARGET_bm 0x20000000
+#define OT_I3C__RESET_DET_STATUS__RST_TARGET_bp 29
 #define OT_I3C__RESET_DET_STATUS__RST_TARGET_bw 1
 #define OT_I3C__RESET_DET_STATUS__RST_TARGET_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Indicates whether the reset detector is active.
         uint32_t ACTIVE :1;
+        uint32_t :15;
+        // Wake up signaling enabled.
+        // This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.
+        // Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+        uint32_t WAKE_UP_EN :1;
+        uint32_t :3;
+        // Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.
+        // This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.
+        // Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+        uint32_t RST_PERIPH_EN :1;
+        // Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.
+        // This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.
+        // Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+        uint32_t RST_TARGET_EN :1;
+        uint32_t :2;
         // Indicates that a Wake Up request was received.
         uint32_t WAKE_UP :1;
+        uint32_t :3;
         // Indicates that a Peripheral reset request was received.
         uint32_t RST_PERIPH :1;
         // Indicates that a Whole Target reset request was received.
         uint32_t RST_TARGET :1;
-        uint32_t :28;
+        uint32_t :2;
     } f;
     uint32_t w;
 } ot_i3c__RESET_DET_STATUS_t;
@@ -952,6 +1074,97 @@ typedef union {
     uint32_t w;
 } ot_i3c__INTERVAL_TIME1_t;
 
+// reg - ot_i3c::INTERVAL_TIME2
+// Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.
+// Default interval: 800 microseconds.
+// Base weighting: 0x100 IP clock cycles.
+#define OT_I3C__INTERVAL_TIME2__IBI_RETRY_bm 0xff
+#define OT_I3C__INTERVAL_TIME2__IBI_RETRY_bp 0
+#define OT_I3C__INTERVAL_TIME2__IBI_RETRY_bw 8
+#define OT_I3C__INTERVAL_TIME2__IBI_RETRY_reset 0x0
+// Adjustment to the interval of the Controller Passive Target polling timer.
+// To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.
+// When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.
+// Default interval: 10 milliseconds.
+// Base weighting: 0x1000 IP clock cycles.
+#define OT_I3C__INTERVAL_TIME2__POLL_TARGETS_bm 0xff00
+#define OT_I3C__INTERVAL_TIME2__POLL_TARGETS_bp 8
+#define OT_I3C__INTERVAL_TIME2__POLL_TARGETS_bw 8
+#define OT_I3C__INTERVAL_TIME2__POLL_TARGETS_reset 0x0
+// Adjustment to the interval of the Dead Controller timer.
+// When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+// If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.
+// Default interval: 20 milliseconds.
+// Base weighting: 0x800 IP clock cycles.
+#define OT_I3C__INTERVAL_TIME2__DEAD_CTRL_bm 0xff0000
+#define OT_I3C__INTERVAL_TIME2__DEAD_CTRL_bp 16
+#define OT_I3C__INTERVAL_TIME2__DEAD_CTRL_bw 8
+#define OT_I3C__INTERVAL_TIME2__DEAD_CTRL_reset 0x0
+// Adjustment to the interval of the Dead Target timer.
+// When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+// If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.
+// Default interval: 20 milliseconds.
+// Base weighting: 0x800 IP clock cycles.
+#define OT_I3C__INTERVAL_TIME2__DEAD_TARG_bm 0xff000000
+#define OT_I3C__INTERVAL_TIME2__DEAD_TARG_bp 24
+#define OT_I3C__INTERVAL_TIME2__DEAD_TARG_bw 8
+#define OT_I3C__INTERVAL_TIME2__DEAD_TARG_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.
+        // Default interval: 800 microseconds.
+        // Base weighting: 0x100 IP clock cycles.
+        uint32_t IBI_RETRY :8;
+        // Adjustment to the interval of the Controller Passive Target polling timer.
+        // To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.
+        // When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.
+        // Default interval: 10 milliseconds.
+        // Base weighting: 0x1000 IP clock cycles.
+        uint32_t POLL_TARGETS :8;
+        // Adjustment to the interval of the Dead Controller timer.
+        // When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+        // If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.
+        // Default interval: 20 milliseconds.
+        // Base weighting: 0x800 IP clock cycles.
+        uint32_t DEAD_CTRL :8;
+        // Adjustment to the interval of the Dead Target timer.
+        // When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+        // If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.
+        // Default interval: 20 milliseconds.
+        // Base weighting: 0x800 IP clock cycles.
+        uint32_t DEAD_TARG :8;
+    } f;
+    uint32_t w;
+} ot_i3c__INTERVAL_TIME2_t;
+
+// reg - ot_i3c::BUS_CONTROL
+// Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.
+// This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.
+// If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.
+#define OT_I3C__BUS_CONTROL__POLL_FM_TIMING_bm 0x40000000
+#define OT_I3C__BUS_CONTROL__POLL_FM_TIMING_bp 30
+#define OT_I3C__BUS_CONTROL__POLL_FM_TIMING_bw 1
+#define OT_I3C__BUS_CONTROL__POLL_FM_TIMING_reset 0x1
+// Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.
+// When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.
+#define OT_I3C__BUS_CONTROL__PASSIVE_POLL_EN_bm 0x80000000
+#define OT_I3C__BUS_CONTROL__PASSIVE_POLL_EN_bp 31
+#define OT_I3C__BUS_CONTROL__PASSIVE_POLL_EN_bw 1
+#define OT_I3C__BUS_CONTROL__PASSIVE_POLL_EN_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t :30;
+        // Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.
+        // This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.
+        // If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.
+        uint32_t POLL_FM_TIMING :1;
+        // Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.
+        // When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.
+        uint32_t PASSIVE_POLL_EN :1;
+    } f;
+    uint32_t w;
+} ot_i3c__BUS_CONTROL_t;
+
 // reg - ot_i3c::PHY_CONFIG
 // High-keeper enable for the SCL line.
 #define OT_I3C__PHY_CONFIG__SCL_HK_EN_bm 0x1
@@ -1091,22 +1304,22 @@ typedef union {
     uint32_t w;
 } ot_i3c__BLOCKED_ADDR_t;
 
-// reg - ot_i3c::BUFFER_CTRL
+// reg - ot_i3c::BUFFER_CONTROL
 // Supplies the high address bits when software performs direct accesses to the internal message buffer.
 // The IP may be configured to map part of its internal message buffer into the upper half of the IP address space.
 // This provides more RAM to a memory-limited system when the I3C is not being used, and may be diagnostically useful when it is used.
 // Since half of the IP address space is typically 2 KiB but the message buffer is larger, this field allows software-controlled paging.
-#define OT_I3C__BUFFER_CTRL__SW_ADDR_HI_bm 0x30000000
-#define OT_I3C__BUFFER_CTRL__SW_ADDR_HI_bp 28
-#define OT_I3C__BUFFER_CTRL__SW_ADDR_HI_bw 2
-#define OT_I3C__BUFFER_CTRL__SW_ADDR_HI_reset 0x0
+#define OT_I3C__BUFFER_CONTROL__SW_ADDR_HI_bm 0x30000000
+#define OT_I3C__BUFFER_CONTROL__SW_ADDR_HI_bp 28
+#define OT_I3C__BUFFER_CONTROL__SW_ADDR_HI_bw 2
+#define OT_I3C__BUFFER_CONTROL__SW_ADDR_HI_reset 0x0
 // Software clear of buffer state including the following:
 // All `WPTR` and `RPTR` values are set to the corresponding `MIN` values, emptying all circular buffers.
 // This shall only be used when both the Controller- and the Target-side functionality are disabled.
-#define OT_I3C__BUFFER_CTRL__CLEAR_bm 0x80000000
-#define OT_I3C__BUFFER_CTRL__CLEAR_bp 31
-#define OT_I3C__BUFFER_CTRL__CLEAR_bw 1
-#define OT_I3C__BUFFER_CTRL__CLEAR_reset 0x0
+#define OT_I3C__BUFFER_CONTROL__CLEAR_bm 0x80000000
+#define OT_I3C__BUFFER_CONTROL__CLEAR_bp 31
+#define OT_I3C__BUFFER_CONTROL__CLEAR_bw 1
+#define OT_I3C__BUFFER_CONTROL__CLEAR_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t :28;
@@ -1122,7 +1335,7 @@ typedef union {
         uint32_t CLEAR :1;
     } f;
     uint32_t w;
-} ot_i3c__BUFFER_CTRL_t;
+} ot_i3c__BUFFER_CONTROL_t;
 
 // reg - ot_i3c::BUFFER_STATUS
 // Diagnostic error indicator for the Target Transaction Interface (TTI) queues.
@@ -2011,7 +2224,7 @@ typedef union {
 #define OT_I3C__HC_CONTROL__AUTOCMD_DATA_RPT_bm 0x8
 #define OT_I3C__HC_CONTROL__AUTOCMD_DATA_RPT_bp 3
 #define OT_I3C__HC_CONTROL__AUTOCMD_DATA_RPT_bw 1
-#define OT_I3C__HC_CONTROL__AUTOCMD_DATA_RPT_reset 0x1
+#define OT_I3C__HC_CONTROL__AUTOCMD_DATA_RPT_reset 0x0
 // Data Byte Ordering Mode.
 #define OT_I3C__HC_CONTROL__DATA_BYTE_ORDER_MODE_bm 0x10
 #define OT_I3C__HC_CONTROL__DATA_BYTE_ORDER_MODE_bp 4
@@ -2115,7 +2328,7 @@ typedef union {
 #define OT_I3C__HC_CAPABILITIES__AUTO_COMMAND_bm 0x8
 #define OT_I3C__HC_CAPABILITIES__AUTO_COMMAND_bp 3
 #define OT_I3C__HC_CAPABILITIES__AUTO_COMMAND_bw 1
-#define OT_I3C__HC_CAPABILITIES__AUTO_COMMAND_reset 0x1
+#define OT_I3C__HC_CAPABILITIES__AUTO_COMMAND_reset 0x0
 // Defines whether the Host Controller supports handoff of the Active Controller role.
 #define OT_I3C__HC_CAPABILITIES__STANDBY_CR_CAP_bm 0x20
 #define OT_I3C__HC_CAPABILITIES__STANDBY_CR_CAP_bp 5
@@ -2571,7 +2784,7 @@ typedef union {
 #define OT_I3C__INT_CTRL_CMDS_EN__MIPI_CMDS_SUPPORTED_bm 0xfffe
 #define OT_I3C__INT_CTRL_CMDS_EN__MIPI_CMDS_SUPPORTED_bp 1
 #define OT_I3C__INT_CTRL_CMDS_EN__MIPI_CMDS_SUPPORTED_bw 15
-#define OT_I3C__INT_CTRL_CMDS_EN__MIPI_CMDS_SUPPORTED_reset 0x107a
+#define OT_I3C__INT_CTRL_CMDS_EN__MIPI_CMDS_SUPPORTED_reset 0x2a
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Internal Control Commands Supported.
@@ -4150,14 +4363,19 @@ typedef union {
 #define OT_I3C__TARG_INTR_STATUS__TRANSFER_ERR_STAT_bp 4
 #define OT_I3C__TARG_INTR_STATUS__TRANSFER_ERR_STAT_bw 1
 #define OT_I3C__TARG_INTR_STATUS__TRANSFER_ERR_STAT_reset 0x0
+// Rx Desc Queue Overflow Status.
+#define OT_I3C__TARG_INTR_STATUS__RX_DESC_OVF_STAT_bm 0x20
+#define OT_I3C__TARG_INTR_STATUS__RX_DESC_OVF_STAT_bp 5
+#define OT_I3C__TARG_INTR_STATUS__RX_DESC_OVF_STAT_bw 1
+#define OT_I3C__TARG_INTR_STATUS__RX_DESC_OVF_STAT_reset 0x0
 // Rx Data Buffer Overflow Status.
-#define OT_I3C__TARG_INTR_STATUS__RX_BUFFER_OVF_STAT_bm 0x20
-#define OT_I3C__TARG_INTR_STATUS__RX_BUFFER_OVF_STAT_bp 5
+#define OT_I3C__TARG_INTR_STATUS__RX_BUFFER_OVF_STAT_bm 0x40
+#define OT_I3C__TARG_INTR_STATUS__RX_BUFFER_OVF_STAT_bp 6
 #define OT_I3C__TARG_INTR_STATUS__RX_BUFFER_OVF_STAT_bw 1
 #define OT_I3C__TARG_INTR_STATUS__RX_BUFFER_OVF_STAT_reset 0x0
 // Asynchronous Event Queue Overflow Status.
-#define OT_I3C__TARG_INTR_STATUS__ASYNC_EVT_OVF_STAT_bm 0x40
-#define OT_I3C__TARG_INTR_STATUS__ASYNC_EVT_OVF_STAT_bp 6
+#define OT_I3C__TARG_INTR_STATUS__ASYNC_EVT_OVF_STAT_bm 0x80
+#define OT_I3C__TARG_INTR_STATUS__ASYNC_EVT_OVF_STAT_bp 7
 #define OT_I3C__TARG_INTR_STATUS__ASYNC_EVT_OVF_STAT_bw 1
 #define OT_I3C__TARG_INTR_STATUS__ASYNC_EVT_OVF_STAT_reset 0x0
 // Target 0 Tx Data Buffer Threshold Status.
@@ -4208,6 +4426,13 @@ typedef union {
 #define OT_I3C__TARG_INTR_STATUS__TX3_DESC_READY_STAT_bp 19
 #define OT_I3C__TARG_INTR_STATUS__TX3_DESC_READY_STAT_bw 1
 #define OT_I3C__TARG_INTR_STATUS__TX3_DESC_READY_STAT_reset 0x0
+// Target Internal Error Status.
+// Asserted when the Target logic encounters an unrecoverable internal error.
+// To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.
+#define OT_I3C__TARG_INTR_STATUS__INTERNAL_ERR_STAT_bm 0x40000000
+#define OT_I3C__TARG_INTR_STATUS__INTERNAL_ERR_STAT_bp 30
+#define OT_I3C__TARG_INTR_STATUS__INTERNAL_ERR_STAT_bw 1
+#define OT_I3C__TARG_INTR_STATUS__INTERNAL_ERR_STAT_reset 0x0
 // Target Error Status.
 #define OT_I3C__TARG_INTR_STATUS__TE_STAT_bm 0x80000000
 #define OT_I3C__TARG_INTR_STATUS__TE_STAT_bp 31
@@ -4225,11 +4450,12 @@ typedef union {
         uint32_t TRANSFER_ABORT_STAT :1;
         // Transfer Error Status.
         uint32_t TRANSFER_ERR_STAT :1;
+        // Rx Desc Queue Overflow Status.
+        uint32_t RX_DESC_OVF_STAT :1;
         // Rx Data Buffer Overflow Status.
         uint32_t RX_BUFFER_OVF_STAT :1;
         // Asynchronous Event Queue Overflow Status.
         uint32_t ASYNC_EVT_OVF_STAT :1;
-        uint32_t :1;
         // Target 0 Tx Data Buffer Threshold Status.
         // Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
         uint32_t TX0_THLD_STAT :1;
@@ -4255,7 +4481,11 @@ typedef union {
         // Target 3 Tx Descriptor Queue Ready Status.
         // Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.
         uint32_t TX3_DESC_READY_STAT :1;
-        uint32_t :11;
+        uint32_t :10;
+        // Target Internal Error Status.
+        // Asserted when the Target logic encounters an unrecoverable internal error.
+        // To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.
+        uint32_t INTERNAL_ERR_STAT :1;
         // Target Error Status.
         uint32_t TE_STAT :1;
     } f;
@@ -4288,14 +4518,19 @@ typedef union {
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TRANSFER_ERR_STAT_EN_bp 4
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TRANSFER_ERR_STAT_EN_bw 1
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TRANSFER_ERR_STAT_EN_reset 0x0
+// Rx Desc Queue Overflow Status Enable.
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_DESC_OVF_STAT_EN_bm 0x20
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_DESC_OVF_STAT_EN_bp 5
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_DESC_OVF_STAT_EN_bw 1
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_DESC_OVF_STAT_EN_reset 0x0
 // Rx Data Buffer Overflow Status Enable.
-#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_BUFFER_OVF_STAT_EN_bm 0x20
-#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_BUFFER_OVF_STAT_EN_bp 5
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_BUFFER_OVF_STAT_EN_bm 0x40
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_BUFFER_OVF_STAT_EN_bp 6
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_BUFFER_OVF_STAT_EN_bw 1
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__RX_BUFFER_OVF_STAT_EN_reset 0x0
 // Asynchronous Event Queue Overflow Status Enable.
-#define OT_I3C__TARG_INTR_STATUS_ENABLE__ASYNC_EVT_OVF_STAT_EN_bm 0x40
-#define OT_I3C__TARG_INTR_STATUS_ENABLE__ASYNC_EVT_OVF_STAT_EN_bp 6
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__ASYNC_EVT_OVF_STAT_EN_bm 0x80
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__ASYNC_EVT_OVF_STAT_EN_bp 7
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__ASYNC_EVT_OVF_STAT_EN_bw 1
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__ASYNC_EVT_OVF_STAT_EN_reset 0x0
 // Target 0 Tx Data Buffer Threshold Status Enable.
@@ -4338,6 +4573,11 @@ typedef union {
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TX3_DESC_READY_STAT_EN_bp 19
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TX3_DESC_READY_STAT_EN_bw 1
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TX3_DESC_READY_STAT_EN_reset 0x0
+// Target Internal Error Status Enable.
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__INTERNAL_ERR_STAT_EN_bm 0x40000000
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__INTERNAL_ERR_STAT_EN_bp 30
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__INTERNAL_ERR_STAT_EN_bw 1
+#define OT_I3C__TARG_INTR_STATUS_ENABLE__INTERNAL_ERR_STAT_EN_reset 0x0
 // Target Error Status Enable.
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TE_STAT_EN_bm 0x80000000
 #define OT_I3C__TARG_INTR_STATUS_ENABLE__TE_STAT_EN_bp 31
@@ -4355,11 +4595,12 @@ typedef union {
         uint32_t TRANSFER_ABORT_STAT_EN :1;
         // Transfer Error Status Enable.
         uint32_t TRANSFER_ERR_STAT_EN :1;
+        // Rx Desc Queue Overflow Status Enable.
+        uint32_t RX_DESC_OVF_STAT_EN :1;
         // Rx Data Buffer Overflow Status Enable.
         uint32_t RX_BUFFER_OVF_STAT_EN :1;
         // Asynchronous Event Queue Overflow Status Enable.
         uint32_t ASYNC_EVT_OVF_STAT_EN :1;
-        uint32_t :1;
         // Target 0 Tx Data Buffer Threshold Status Enable.
         uint32_t TX0_THLD_STAT_EN :1;
         // Target 1 Tx Data Buffer Threshold Status Enable.
@@ -4377,7 +4618,9 @@ typedef union {
         uint32_t TX2_DESC_READY_STAT_EN :1;
         // Target 3 Tx Descriptor Queue Ready Status Enable.
         uint32_t TX3_DESC_READY_STAT_EN :1;
-        uint32_t :11;
+        uint32_t :10;
+        // Target Internal Error Status Enable.
+        uint32_t INTERNAL_ERR_STAT_EN :1;
         // Target Error Status Enable.
         uint32_t TE_STAT_EN :1;
     } f;
@@ -4410,14 +4653,19 @@ typedef union {
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TRANSFER_ERR_SIGNAL_EN_bp 4
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TRANSFER_ERR_SIGNAL_EN_bw 1
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TRANSFER_ERR_SIGNAL_EN_reset 0x0
+// Rx Desc Queue Overflow Signal Enable.
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_DESC_OVF_SIGNAL_EN_bm 0x20
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_DESC_OVF_SIGNAL_EN_bp 5
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_DESC_OVF_SIGNAL_EN_bw 1
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_DESC_OVF_SIGNAL_EN_reset 0x0
 // Rx Data Buffer Overflow Signal Enable.
-#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_BUFFER_OVF_SIGNAL_EN_bm 0x20
-#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_BUFFER_OVF_SIGNAL_EN_bp 5
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_BUFFER_OVF_SIGNAL_EN_bm 0x40
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_BUFFER_OVF_SIGNAL_EN_bp 6
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_BUFFER_OVF_SIGNAL_EN_bw 1
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__RX_BUFFER_OVF_SIGNAL_EN_reset 0x0
 // Asynchronous Event Queue Overflow Signal Enable.
-#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__ASYNC_EVT_OVF_SIGNAL_EN_bm 0x40
-#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__ASYNC_EVT_OVF_SIGNAL_EN_bp 6
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__ASYNC_EVT_OVF_SIGNAL_EN_bm 0x80
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__ASYNC_EVT_OVF_SIGNAL_EN_bp 7
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__ASYNC_EVT_OVF_SIGNAL_EN_bw 1
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__ASYNC_EVT_OVF_SIGNAL_EN_reset 0x0
 // Target 0 Tx Data Buffer Threshold Signal Enable.
@@ -4460,6 +4708,11 @@ typedef union {
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TX3_DESC_READY_SIGNAL_EN_bp 19
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TX3_DESC_READY_SIGNAL_EN_bw 1
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TX3_DESC_READY_SIGNAL_EN_reset 0x0
+// Target Internal Error Signal Enable.
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__INTERNAL_ERR_SIGNAL_EN_bm 0x40000000
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__INTERNAL_ERR_SIGNAL_EN_bp 30
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__INTERNAL_ERR_SIGNAL_EN_bw 1
+#define OT_I3C__TARG_INTR_SIGNAL_ENABLE__INTERNAL_ERR_SIGNAL_EN_reset 0x0
 // Target Error Signal Enable.
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TE_SIGNAL_EN_bm 0x80000000
 #define OT_I3C__TARG_INTR_SIGNAL_ENABLE__TE_SIGNAL_EN_bp 31
@@ -4477,11 +4730,12 @@ typedef union {
         uint32_t TRANSFER_ABORT_SIGNAL_EN :1;
         // Transfer Error Signal Enable.
         uint32_t TRANSFER_ERR_SIGNAL_EN :1;
+        // Rx Desc Queue Overflow Signal Enable.
+        uint32_t RX_DESC_OVF_SIGNAL_EN :1;
         // Rx Data Buffer Overflow Signal Enable.
         uint32_t RX_BUFFER_OVF_SIGNAL_EN :1;
         // Asynchronous Event Queue Overflow Signal Enable.
         uint32_t ASYNC_EVT_OVF_SIGNAL_EN :1;
-        uint32_t :1;
         // Target 0 Tx Data Buffer Threshold Signal Enable.
         uint32_t TX0_THLD_SIGNAL_EN :1;
         // Target 1 Tx Data Buffer Threshold Signal Enable.
@@ -4499,7 +4753,9 @@ typedef union {
         uint32_t TX2_DESC_READY_SIGNAL_EN :1;
         // Target 3 Tx Descriptor Queue Ready Signal Enable.
         uint32_t TX3_DESC_READY_SIGNAL_EN :1;
-        uint32_t :11;
+        uint32_t :10;
+        // Target Internal Error Signal Enable.
+        uint32_t INTERNAL_ERR_SIGNAL_EN :1;
         // Target Error Signal Enable.
         uint32_t TE_SIGNAL_EN :1;
     } f;
@@ -4532,14 +4788,19 @@ typedef union {
 #define OT_I3C__TARG_INTR_FORCE__TRANSFER_ERR_FORCE_bp 4
 #define OT_I3C__TARG_INTR_FORCE__TRANSFER_ERR_FORCE_bw 1
 #define OT_I3C__TARG_INTR_FORCE__TRANSFER_ERR_FORCE_reset 0x0
+// Force Rx Desc Queue Overflow.
+#define OT_I3C__TARG_INTR_FORCE__RX_DESC_OVF_FORCE_bm 0x20
+#define OT_I3C__TARG_INTR_FORCE__RX_DESC_OVF_FORCE_bp 5
+#define OT_I3C__TARG_INTR_FORCE__RX_DESC_OVF_FORCE_bw 1
+#define OT_I3C__TARG_INTR_FORCE__RX_DESC_OVF_FORCE_reset 0x0
 // Force Rx Data Buffer Overflow.
-#define OT_I3C__TARG_INTR_FORCE__RX_BUFFER_OVF_FORCE_bm 0x20
-#define OT_I3C__TARG_INTR_FORCE__RX_BUFFER_OVF_FORCE_bp 5
+#define OT_I3C__TARG_INTR_FORCE__RX_BUFFER_OVF_FORCE_bm 0x40
+#define OT_I3C__TARG_INTR_FORCE__RX_BUFFER_OVF_FORCE_bp 6
 #define OT_I3C__TARG_INTR_FORCE__RX_BUFFER_OVF_FORCE_bw 1
 #define OT_I3C__TARG_INTR_FORCE__RX_BUFFER_OVF_FORCE_reset 0x0
 // Force Asynchronous Event Queue Overflow.
-#define OT_I3C__TARG_INTR_FORCE__ASYNC_EVT_OVF_FORCE_bm 0x40
-#define OT_I3C__TARG_INTR_FORCE__ASYNC_EVT_OVF_FORCE_bp 6
+#define OT_I3C__TARG_INTR_FORCE__ASYNC_EVT_OVF_FORCE_bm 0x80
+#define OT_I3C__TARG_INTR_FORCE__ASYNC_EVT_OVF_FORCE_bp 7
 #define OT_I3C__TARG_INTR_FORCE__ASYNC_EVT_OVF_FORCE_bw 1
 #define OT_I3C__TARG_INTR_FORCE__ASYNC_EVT_OVF_FORCE_reset 0x0
 // Force Target 0 Tx Data Buffer Threshold.
@@ -4582,6 +4843,11 @@ typedef union {
 #define OT_I3C__TARG_INTR_FORCE__TX3_DESC_READY_FORCE_bp 19
 #define OT_I3C__TARG_INTR_FORCE__TX3_DESC_READY_FORCE_bw 1
 #define OT_I3C__TARG_INTR_FORCE__TX3_DESC_READY_FORCE_reset 0x0
+// Force Target Internal Error.
+#define OT_I3C__TARG_INTR_FORCE__INTERNAL_ERR_FORCE_bm 0x40000000
+#define OT_I3C__TARG_INTR_FORCE__INTERNAL_ERR_FORCE_bp 30
+#define OT_I3C__TARG_INTR_FORCE__INTERNAL_ERR_FORCE_bw 1
+#define OT_I3C__TARG_INTR_FORCE__INTERNAL_ERR_FORCE_reset 0x0
 // Force Target Error.
 #define OT_I3C__TARG_INTR_FORCE__TE_FORCE_bm 0x80000000
 #define OT_I3C__TARG_INTR_FORCE__TE_FORCE_bp 31
@@ -4599,11 +4865,12 @@ typedef union {
         uint32_t TRANSFER_ABORT_FORCE :1;
         // Force Transfer Error.
         uint32_t TRANSFER_ERR_FORCE :1;
+        // Force Rx Desc Queue Overflow.
+        uint32_t RX_DESC_OVF_FORCE :1;
         // Force Rx Data Buffer Overflow.
         uint32_t RX_BUFFER_OVF_FORCE :1;
         // Force Asynchronous Event Queue Overflow.
         uint32_t ASYNC_EVT_OVF_FORCE :1;
-        uint32_t :1;
         // Force Target 0 Tx Data Buffer Threshold.
         uint32_t TX0_THLD_FORCE :1;
         // Force Target 1 Tx Data Buffer Threshold.
@@ -4621,7 +4888,9 @@ typedef union {
         uint32_t TX2_DESC_READY_FORCE :1;
         // Force Target 3 Tx Descriptor Queue Ready.
         uint32_t TX3_DESC_READY_FORCE :1;
-        uint32_t :11;
+        uint32_t :10;
+        // Force Target Internal Error.
+        uint32_t INTERNAL_ERR_FORCE :1;
         // Force Target Error.
         uint32_t TE_FORCE :1;
     } f;
@@ -4644,21 +4913,53 @@ typedef union {
 #define OT_I3C__TARG_PIO_CONTROL__IBI_ABORT_bp 1
 #define OT_I3C__TARG_PIO_CONTROL__IBI_ABORT_bw 1
 #define OT_I3C__TARG_PIO_CONTROL__IBI_ABORT_reset 0x0
+// Determines whether IBI transmission is automatically suspended when an IBI request fails.
+// When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.
+// An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.
+// Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.
+// Notification of a IBI request failure may be provided by the Asynchronous Event queue.
+#define OT_I3C__TARG_PIO_CONTROL__IBI_SUSPEND_AUTO_bm 0x4
+#define OT_I3C__TARG_PIO_CONTROL__IBI_SUSPEND_AUTO_bp 2
+#define OT_I3C__TARG_PIO_CONTROL__IBI_SUSPEND_AUTO_bw 1
+#define OT_I3C__TARG_PIO_CONTROL__IBI_SUSPEND_AUTO_reset 0x0
+// Reset the reception buffers.
+// If software writes a '1' to a bit, then the reception data buffer and descriptor queue will both be emptied.
+// This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.
+#define OT_I3C__TARG_PIO_CONTROL__RXBUF_CLEAR_bm 0x400
+#define OT_I3C__TARG_PIO_CONTROL__RXBUF_CLEAR_bp 10
+#define OT_I3C__TARG_PIO_CONTROL__RXBUF_CLEAR_bw 1
+#define OT_I3C__TARG_PIO_CONTROL__RXBUF_CLEAR_reset 0x0
+// Reset the IBI transmission buffers.
+// This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.
+// This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).
+#define OT_I3C__TARG_PIO_CONTROL__IBIBUF_CLEAR_bm 0x800
+#define OT_I3C__TARG_PIO_CONTROL__IBIBUF_CLEAR_bp 11
+#define OT_I3C__TARG_PIO_CONTROL__IBIBUF_CLEAR_bw 1
+#define OT_I3C__TARG_PIO_CONTROL__IBIBUF_CLEAR_reset 0x0
+// Clears the transmission buffers of a Virtual Target.
+// If software writes a '1' to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.
+// This is a recovery mechanism that is only available when transmission has been suspended.
+// It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.
+// If some or all of the queued descriptor(s) and/or data must be retained, the 'Data Sink' feature should be used instead.
+#define OT_I3C__TARG_PIO_CONTROL__TXBUF_CLEAR_bm 0xf000
+#define OT_I3C__TARG_PIO_CONTROL__TXBUF_CLEAR_bp 12
+#define OT_I3C__TARG_PIO_CONTROL__TXBUF_CLEAR_bw 4
+#define OT_I3C__TARG_PIO_CONTROL__TXBUF_CLEAR_reset 0x0
 // Indicates, for each Virtual Target in turn, whether transmission has been suspended.
 // If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
 // Software use of the Abort mechanism described above also causes this bit to become set.
 // It remains asserted until the software writes a 1 to clear this bit.
-#define OT_I3C__TARG_PIO_CONTROL__SUSPENDED_bm 0xf0000
-#define OT_I3C__TARG_PIO_CONTROL__SUSPENDED_bp 16
-#define OT_I3C__TARG_PIO_CONTROL__SUSPENDED_bw 4
-#define OT_I3C__TARG_PIO_CONTROL__SUSPENDED_reset 0x0
+#define OT_I3C__TARG_PIO_CONTROL__TX_SUSPENDED_bm 0xf0000
+#define OT_I3C__TARG_PIO_CONTROL__TX_SUSPENDED_bp 16
+#define OT_I3C__TARG_PIO_CONTROL__TX_SUSPENDED_bw 4
+#define OT_I3C__TARG_PIO_CONTROL__TX_SUSPENDED_reset 0x0
 // Allows software to abort transmission for each Virtual Target in turn.
 // Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
 // Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.
-#define OT_I3C__TARG_PIO_CONTROL__ABORT_bm 0xf000000
-#define OT_I3C__TARG_PIO_CONTROL__ABORT_bp 24
-#define OT_I3C__TARG_PIO_CONTROL__ABORT_bw 4
-#define OT_I3C__TARG_PIO_CONTROL__ABORT_reset 0x0
+#define OT_I3C__TARG_PIO_CONTROL__TX_ABORT_bm 0xf000000
+#define OT_I3C__TARG_PIO_CONTROL__TX_ABORT_bp 24
+#define OT_I3C__TARG_PIO_CONTROL__TX_ABORT_bw 4
+#define OT_I3C__TARG_PIO_CONTROL__TX_ABORT_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Indicates whether transmission of In-Band Interrupts has been suspended.
@@ -4670,17 +4971,37 @@ typedef union {
         // Writing 1 to this bit will abort any in-progress IBI transmission.
         // IBI transmission will enter the Suspended stateand will not resume until the Suspended state is cleared.
         uint32_t IBI_ABORT :1;
-        uint32_t :14;
+        // Determines whether IBI transmission is automatically suspended when an IBI request fails.
+        // When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.
+        // An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.
+        // Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.
+        // Notification of a IBI request failure may be provided by the Asynchronous Event queue.
+        uint32_t IBI_SUSPEND_AUTO :1;
+        uint32_t :7;
+        // Reset the reception buffers.
+        // If software writes a '1' to a bit, then the reception data buffer and descriptor queue will both be emptied.
+        // This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.
+        uint32_t RXBUF_CLEAR :1;
+        // Reset the IBI transmission buffers.
+        // This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.
+        // This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).
+        uint32_t IBIBUF_CLEAR :1;
+        // Clears the transmission buffers of a Virtual Target.
+        // If software writes a '1' to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.
+        // This is a recovery mechanism that is only available when transmission has been suspended.
+        // It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.
+        // If some or all of the queued descriptor(s) and/or data must be retained, the 'Data Sink' feature should be used instead.
+        uint32_t TXBUF_CLEAR :4;
         // Indicates, for each Virtual Target in turn, whether transmission has been suspended.
         // If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
         // Software use of the Abort mechanism described above also causes this bit to become set.
         // It remains asserted until the software writes a 1 to clear this bit.
-        uint32_t SUSPENDED :4;
+        uint32_t TX_SUSPENDED :4;
         uint32_t :4;
         // Allows software to abort transmission for each Virtual Target in turn.
         // Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
         // Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.
-        uint32_t ABORT :4;
+        uint32_t TX_ABORT :4;
         uint32_t :4;
     } f;
     uint32_t w;
@@ -4892,7 +5213,7 @@ typedef union {
 
 // reg - ot_i3c::TARG_BUF_THLD_CTRL
 // Maximum length of received data segment, minus 1.
-// Received data is divided into DWORDs of no more than this length.
+// Received data is divided into DWORDs of no more than the maximum length.
 #define OT_I3C__TARG_BUF_THLD_CTRL__RX_SEGMENT_SIZE_bm 0xfff
 #define OT_I3C__TARG_BUF_THLD_CTRL__RX_SEGMENT_SIZE_bp 0
 #define OT_I3C__TARG_BUF_THLD_CTRL__RX_SEGMENT_SIZE_bw 12
@@ -4907,7 +5228,7 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Maximum length of received data segment, minus 1.
-        // Received data is divided into DWORDs of no more than this length.
+        // Received data is divided into DWORDs of no more than the maximum length.
         uint32_t RX_SEGMENT_SIZE :12;
         uint32_t :16;
         // Receive Start Threshold in DWORDs.
@@ -5519,9 +5840,10 @@ typedef struct __attribute__ ((__packed__)) {
     ot_i3c__CTRL_ERROR_t CTRL_ERROR;
     ot_i3c__TARG_CONTROL_t TARG_CONTROL;
     ot_i3c__TARG_STATUS_t TARG_STATUS;
+    ot_i3c__TARG_EXT_STATUS_t TARG_EXT_STATUS;
     ot_i3c__TARG_SINK_CONTROL_t TARG_SINK_CONTROL;
     ot_i3c__TARG_SINK_STATUS_t TARG_SINK_STATUS;
-    ot_i3c__RESET_DET_CTRL_t RESET_DET_CTRL;
+    ot_i3c__RESET_DET_CONTROL_t RESET_DET_CONTROL;
     ot_i3c__RESET_DET_STATUS_t RESET_DET_STATUS;
     ot_i3c__CTRL_TIME_SP_t CTRL_TIME_SP;
     ot_i3c__CTRL_TIME_OD_t CTRL_TIME_OD;
@@ -5535,9 +5857,11 @@ typedef struct __attribute__ ((__packed__)) {
     ot_i3c__CTRL_TIME_FM_t CTRL_TIME_FM;
     ot_i3c__INTERVAL_TIME0_t INTERVAL_TIME0;
     ot_i3c__INTERVAL_TIME1_t INTERVAL_TIME1;
+    ot_i3c__INTERVAL_TIME2_t INTERVAL_TIME2;
+    ot_i3c__BUS_CONTROL_t BUS_CONTROL;
     ot_i3c__PHY_CONFIG_t PHY_CONFIG;
     ot_i3c__BLOCKED_ADDR_t BLOCKED_ADDR;
-    ot_i3c__BUFFER_CTRL_t BUFFER_CTRL;
+    ot_i3c__BUFFER_CONTROL_t BUFFER_CONTROL;
     ot_i3c__BUFFER_STATUS_t BUFFER_STATUS;
     ot_i3c__CTRL_TXBUF_CONFIG_t CTRL_TXBUF_CONFIG;
     ot_i3c__CTRL_TXBUF_STATE_t CTRL_TXBUF_STATE;
@@ -5565,7 +5889,7 @@ typedef struct __attribute__ ((__packed__)) {
     ot_i3c__TARG_IBIDESC_STATE_t TARG_IBIDESC_STATE;
     ot_i3c__TARG_ASYNC_CONFIG_t TARG_ASYNC_CONFIG;
     ot_i3c__TARG_ASYNC_STATE_t TARG_ASYNC_STATE;
-    uint8_t RESERVED_10c_17f[0x74];
+    uint8_t RESERVED_118_17f[0x68];
     ot_i3c__HCI_VERSION_t HCI_VERSION;
     ot_i3c__HC_CONTROL_t HC_CONTROL;
     ot_i3c__CONTROLLER_DEVICE_ADDR_t CONTROLLER_DEVICE_ADDR;

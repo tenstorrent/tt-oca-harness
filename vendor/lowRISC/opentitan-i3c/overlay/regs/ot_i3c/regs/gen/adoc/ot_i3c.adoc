@@ -12,10 +12,10 @@ I3C Controller/Target
 ======
 *Register Arrays:*
 
-* *TARG_TXBUF_CONFIG[4]*: 4 registers, base 0xA4, stride 0x4
-* *TARG_TXBUF_STATE[4]*: 4 registers, base 0xB4, stride 0x4
-* *TARG_TXDESC_CONFIG[4]*: 4 registers, base 0xD4, stride 0x4
-* *TARG_TXDESC_STATE[4]*: 4 registers, base 0xE4, stride 0x4
+* *TARG_TXBUF_CONFIG[4]*: 4 registers, base 0xB0, stride 0x4
+* *TARG_TXBUF_STATE[4]*: 4 registers, base 0xC0, stride 0x4
+* *TARG_TXDESC_CONFIG[4]*: 4 registers, base 0xE0, stride 0x4
+* *TARG_TXDESC_STATE[4]*: 4 registers, base 0xF0, stride 0x4
 * *TARG_RW_LEN[4]*: 4 registers, base 0x340, stride 0x4
 * *TARG_EVENT_ENABLE[4]*: 4 registers, base 0x354, stride 0x4
 * *TARG_GROUP[8]*: 8 registers, base 0x36C, stride 0x4
@@ -40,53 +40,56 @@ I3C Controller/Target
 | 0x14 | <<reg-{regmap-instance}-ot_i3c-CTRL_STATUS,CTRL_STATUS>> | R a| -
 | 0x18 | <<reg-{regmap-instance}-ot_i3c-CTRL_ERROR,CTRL_ERROR>> | RW a| -
 | 0x1C | <<reg-{regmap-instance}-ot_i3c-TARG_CONTROL,TARG_CONTROL>> | RW a| -
-| 0x20 | <<reg-{regmap-instance}-ot_i3c-TARG_STATUS,TARG_STATUS>> | RW a| -
-| 0x24 | <<reg-{regmap-instance}-ot_i3c-TARG_SINK_CONTROL,TARG_SINK_CONTROL>> | RW a| -
-| 0x28 | <<reg-{regmap-instance}-ot_i3c-TARG_SINK_STATUS,TARG_SINK_STATUS>> | R a| -
-| 0x2C | <<reg-{regmap-instance}-ot_i3c-RESET_DET_CTRL,RESET_DET_CTRL>> | W a| -
-| 0x30 | <<reg-{regmap-instance}-ot_i3c-RESET_DET_STATUS,RESET_DET_STATUS>> | R a| -
-| 0x34 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SP,CTRL_TIME_SP>> | RW a| -
-| 0x38 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_OD,CTRL_TIME_OD>> | RW a| -
-| 0x3C | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_PP,CTRL_TIME_PP>> | RW a| -
-| 0x40 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR0,CTRL_TIME_SDR0>> | RW a| -
-| 0x44 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR1,CTRL_TIME_SDR1>> | RW a| -
-| 0x48 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR2,CTRL_TIME_SDR2>> | RW a| -
-| 0x4C | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR3,CTRL_TIME_SDR3>> | RW a| -
-| 0x50 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR4,CTRL_TIME_SDR4>> | RW a| -
-| 0x54 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_FMP,CTRL_TIME_FMP>> | RW a| -
-| 0x58 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_FM,CTRL_TIME_FM>> | RW a| -
-| 0x5C | <<reg-{regmap-instance}-ot_i3c-INTERVAL_TIME0,INTERVAL_TIME0>> | RW a| -
-| 0x60 | <<reg-{regmap-instance}-ot_i3c-INTERVAL_TIME1,INTERVAL_TIME1>> | RW a| -
-| 0x64 | <<reg-{regmap-instance}-ot_i3c-PHY_CONFIG,PHY_CONFIG>> | RW a| -
-| 0x68 | <<reg-{regmap-instance}-ot_i3c-BLOCKED_ADDR,BLOCKED_ADDR>> | RW a| -
-| 0x6C | <<reg-{regmap-instance}-ot_i3c-BUFFER_CTRL,BUFFER_CTRL>> | RW a| -
-| 0x70 | <<reg-{regmap-instance}-ot_i3c-BUFFER_STATUS,BUFFER_STATUS>> | RW a| -
-| 0x74 | <<reg-{regmap-instance}-ot_i3c-CTRL_TXBUF_CONFIG,CTRL_TXBUF_CONFIG>> | RW a| -
-| 0x78 | <<reg-{regmap-instance}-ot_i3c-CTRL_TXBUF_STATE,CTRL_TXBUF_STATE>> | R a| -
-| 0x7C | <<reg-{regmap-instance}-ot_i3c-CTRL_RXBUF_CONFIG,CTRL_RXBUF_CONFIG>> | RW a| -
-| 0x80 | <<reg-{regmap-instance}-ot_i3c-CTRL_RXBUF_STATE,CTRL_RXBUF_STATE>> | R a| -
-| 0x84 | <<reg-{regmap-instance}-ot_i3c-COMMAND_QUEUE_CONFIG,COMMAND_QUEUE_CONFIG>> | RW a| -
-| 0x88 | <<reg-{regmap-instance}-ot_i3c-COMMAND_QUEUE_STATE,COMMAND_QUEUE_STATE>> | R a| -
-| 0x8C | <<reg-{regmap-instance}-ot_i3c-RESPONSE_QUEUE_CONFIG,RESPONSE_QUEUE_CONFIG>> | RW a| -
-| 0x90 | <<reg-{regmap-instance}-ot_i3c-RESPONSE_QUEUE_STATE,RESPONSE_QUEUE_STATE>> | R a| -
-| 0x94 | <<reg-{regmap-instance}-ot_i3c-IBI_CONFIG,IBI_CONFIG>> | RW a| -
-| 0x98 | <<reg-{regmap-instance}-ot_i3c-IBI_STATE,IBI_STATE>> | R a| -
-| 0x9C | <<reg-{regmap-instance}-ot_i3c-IBI_STAT_CONFIG,IBI_STAT_CONFIG>> | RW a| -
-| 0xA0 | <<reg-{regmap-instance}-ot_i3c-IBI_STAT_STATE,IBI_STAT_STATE>> | R a| -
-| 0xA4 - 0xB0 | <<reg-{regmap-instance}-ot_i3c-TARG_TXBUF_CONFIG-,TARG_TXBUF_CONFIG[4]>> | RW a| -
-| 0xB4 - 0xC0 | <<reg-{regmap-instance}-ot_i3c-TARG_TXBUF_STATE-,TARG_TXBUF_STATE[4]>> | R a| -
-| 0xC4 | <<reg-{regmap-instance}-ot_i3c-TARG_RXBUF_CONFIG,TARG_RXBUF_CONFIG>> | RW a| -
-| 0xC8 | <<reg-{regmap-instance}-ot_i3c-TARG_RXBUF_STATE,TARG_RXBUF_STATE>> | R a| -
-| 0xCC | <<reg-{regmap-instance}-ot_i3c-TARG_IBI_CONFIG,TARG_IBI_CONFIG>> | RW a| -
-| 0xD0 | <<reg-{regmap-instance}-ot_i3c-TARG_IBI_STATE,TARG_IBI_STATE>> | R a| -
-| 0xD4 - 0xE0 | <<reg-{regmap-instance}-ot_i3c-TARG_TXDESC_CONFIG-,TARG_TXDESC_CONFIG[4]>> | RW a| -
-| 0xE4 - 0xF0 | <<reg-{regmap-instance}-ot_i3c-TARG_TXDESC_STATE-,TARG_TXDESC_STATE[4]>> | R a| -
-| 0xF4 | <<reg-{regmap-instance}-ot_i3c-TARG_RXDESC_CONFIG,TARG_RXDESC_CONFIG>> | RW a| -
-| 0xF8 | <<reg-{regmap-instance}-ot_i3c-TARG_RXDESC_STATE,TARG_RXDESC_STATE>> | R a| -
-| 0xFC | <<reg-{regmap-instance}-ot_i3c-TARG_IBIDESC_CONFIG,TARG_IBIDESC_CONFIG>> | RW a| -
-| 0x100 | <<reg-{regmap-instance}-ot_i3c-TARG_IBIDESC_STATE,TARG_IBIDESC_STATE>> | R a| -
-| 0x104 | <<reg-{regmap-instance}-ot_i3c-TARG_ASYNC_CONFIG,TARG_ASYNC_CONFIG>> | RW a| -
-| 0x108 | <<reg-{regmap-instance}-ot_i3c-TARG_ASYNC_STATE,TARG_ASYNC_STATE>> | R a| -
+| 0x20 | <<reg-{regmap-instance}-ot_i3c-TARG_STATUS,TARG_STATUS>> | R a| -
+| 0x24 | <<reg-{regmap-instance}-ot_i3c-TARG_EXT_STATUS,TARG_EXT_STATUS>> | RW a| -
+| 0x28 | <<reg-{regmap-instance}-ot_i3c-TARG_SINK_CONTROL,TARG_SINK_CONTROL>> | RW a| -
+| 0x2C | <<reg-{regmap-instance}-ot_i3c-TARG_SINK_STATUS,TARG_SINK_STATUS>> | R a| -
+| 0x30 | <<reg-{regmap-instance}-ot_i3c-RESET_DET_CONTROL,RESET_DET_CONTROL>> | W a| -
+| 0x34 | <<reg-{regmap-instance}-ot_i3c-RESET_DET_STATUS,RESET_DET_STATUS>> | R a| -
+| 0x38 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SP,CTRL_TIME_SP>> | RW a| -
+| 0x3C | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_OD,CTRL_TIME_OD>> | RW a| -
+| 0x40 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_PP,CTRL_TIME_PP>> | RW a| -
+| 0x44 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR0,CTRL_TIME_SDR0>> | RW a| -
+| 0x48 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR1,CTRL_TIME_SDR1>> | RW a| -
+| 0x4C | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR2,CTRL_TIME_SDR2>> | RW a| -
+| 0x50 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR3,CTRL_TIME_SDR3>> | RW a| -
+| 0x54 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_SDR4,CTRL_TIME_SDR4>> | RW a| -
+| 0x58 | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_FMP,CTRL_TIME_FMP>> | RW a| -
+| 0x5C | <<reg-{regmap-instance}-ot_i3c-CTRL_TIME_FM,CTRL_TIME_FM>> | RW a| -
+| 0x60 | <<reg-{regmap-instance}-ot_i3c-INTERVAL_TIME0,INTERVAL_TIME0>> | RW a| -
+| 0x64 | <<reg-{regmap-instance}-ot_i3c-INTERVAL_TIME1,INTERVAL_TIME1>> | RW a| -
+| 0x68 | <<reg-{regmap-instance}-ot_i3c-INTERVAL_TIME2,INTERVAL_TIME2>> | RW a| -
+| 0x6C | <<reg-{regmap-instance}-ot_i3c-BUS_CONTROL,BUS_CONTROL>> | RW a| -
+| 0x70 | <<reg-{regmap-instance}-ot_i3c-PHY_CONFIG,PHY_CONFIG>> | RW a| -
+| 0x74 | <<reg-{regmap-instance}-ot_i3c-BLOCKED_ADDR,BLOCKED_ADDR>> | RW a| -
+| 0x78 | <<reg-{regmap-instance}-ot_i3c-BUFFER_CONTROL,BUFFER_CONTROL>> | RW a| -
+| 0x7C | <<reg-{regmap-instance}-ot_i3c-BUFFER_STATUS,BUFFER_STATUS>> | RW a| -
+| 0x80 | <<reg-{regmap-instance}-ot_i3c-CTRL_TXBUF_CONFIG,CTRL_TXBUF_CONFIG>> | RW a| -
+| 0x84 | <<reg-{regmap-instance}-ot_i3c-CTRL_TXBUF_STATE,CTRL_TXBUF_STATE>> | R a| -
+| 0x88 | <<reg-{regmap-instance}-ot_i3c-CTRL_RXBUF_CONFIG,CTRL_RXBUF_CONFIG>> | RW a| -
+| 0x8C | <<reg-{regmap-instance}-ot_i3c-CTRL_RXBUF_STATE,CTRL_RXBUF_STATE>> | R a| -
+| 0x90 | <<reg-{regmap-instance}-ot_i3c-COMMAND_QUEUE_CONFIG,COMMAND_QUEUE_CONFIG>> | RW a| -
+| 0x94 | <<reg-{regmap-instance}-ot_i3c-COMMAND_QUEUE_STATE,COMMAND_QUEUE_STATE>> | R a| -
+| 0x98 | <<reg-{regmap-instance}-ot_i3c-RESPONSE_QUEUE_CONFIG,RESPONSE_QUEUE_CONFIG>> | RW a| -
+| 0x9C | <<reg-{regmap-instance}-ot_i3c-RESPONSE_QUEUE_STATE,RESPONSE_QUEUE_STATE>> | R a| -
+| 0xA0 | <<reg-{regmap-instance}-ot_i3c-IBI_CONFIG,IBI_CONFIG>> | RW a| -
+| 0xA4 | <<reg-{regmap-instance}-ot_i3c-IBI_STATE,IBI_STATE>> | R a| -
+| 0xA8 | <<reg-{regmap-instance}-ot_i3c-IBI_STAT_CONFIG,IBI_STAT_CONFIG>> | RW a| -
+| 0xAC | <<reg-{regmap-instance}-ot_i3c-IBI_STAT_STATE,IBI_STAT_STATE>> | R a| -
+| 0xB0 - 0xBC | <<reg-{regmap-instance}-ot_i3c-TARG_TXBUF_CONFIG-,TARG_TXBUF_CONFIG[4]>> | RW a| -
+| 0xC0 - 0xCC | <<reg-{regmap-instance}-ot_i3c-TARG_TXBUF_STATE-,TARG_TXBUF_STATE[4]>> | R a| -
+| 0xD0 | <<reg-{regmap-instance}-ot_i3c-TARG_RXBUF_CONFIG,TARG_RXBUF_CONFIG>> | RW a| -
+| 0xD4 | <<reg-{regmap-instance}-ot_i3c-TARG_RXBUF_STATE,TARG_RXBUF_STATE>> | R a| -
+| 0xD8 | <<reg-{regmap-instance}-ot_i3c-TARG_IBI_CONFIG,TARG_IBI_CONFIG>> | RW a| -
+| 0xDC | <<reg-{regmap-instance}-ot_i3c-TARG_IBI_STATE,TARG_IBI_STATE>> | R a| -
+| 0xE0 - 0xEC | <<reg-{regmap-instance}-ot_i3c-TARG_TXDESC_CONFIG-,TARG_TXDESC_CONFIG[4]>> | RW a| -
+| 0xF0 - 0xFC | <<reg-{regmap-instance}-ot_i3c-TARG_TXDESC_STATE-,TARG_TXDESC_STATE[4]>> | R a| -
+| 0x100 | <<reg-{regmap-instance}-ot_i3c-TARG_RXDESC_CONFIG,TARG_RXDESC_CONFIG>> | RW a| -
+| 0x104 | <<reg-{regmap-instance}-ot_i3c-TARG_RXDESC_STATE,TARG_RXDESC_STATE>> | R a| -
+| 0x108 | <<reg-{regmap-instance}-ot_i3c-TARG_IBIDESC_CONFIG,TARG_IBIDESC_CONFIG>> | RW a| -
+| 0x10C | <<reg-{regmap-instance}-ot_i3c-TARG_IBIDESC_STATE,TARG_IBIDESC_STATE>> | R a| -
+| 0x110 | <<reg-{regmap-instance}-ot_i3c-TARG_ASYNC_CONFIG,TARG_ASYNC_CONFIG>> | RW a| -
+| 0x114 | <<reg-{regmap-instance}-ot_i3c-TARG_ASYNC_STATE,TARG_ASYNC_STATE>> | R a| -
 | 0x180 | <<reg-{regmap-instance}-ot_i3c-HCI_VERSION,HCI_VERSION>> | R a| -
 | 0x184 | <<reg-{regmap-instance}-ot_i3c-HC_CONTROL,HC_CONTROL>> | RW a| -
 | 0x188 | <<reg-{regmap-instance}-ot_i3c-CONTROLLER_DEVICE_ADDR,CONTROLLER_DEVICE_ADDR>> | RW a| -
@@ -271,8 +274,16 @@ To reset only the Standby Controller whilst it is enabled, software should use t
 | 30 | `HJ_REQUEST` | RW | 0x0 a| Issue Hot-Join request.
 
 This applies to all Virtual Targets since they share a single physical Target.
-Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.
-| 29:9 | `Reserved` | - | - a| Reserved
+Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.
+
+A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.
+If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.
+| 29:28 | `IBI_NACK_RETRY_CNT` | RW | 0x0 a| IBI NACK Retry Count.
+
+The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.
+If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.
+This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.
+| 27:9 | `Reserved` | - | - a| Reserved
 | 8 | `EN_HDR_DDR` | RW | 0x1 a| Declare support for HDR-DDR mode in the GETCAPS response of the Target.
 
 HDR-DDR mode should normally be enabled, and the ability for software to deactivate HDR-DDR mode is included only as a contingency.
@@ -304,15 +315,44 @@ In this configuration the Controller-side logic must remain the Active Controlle
 | 31 | `PRESENT` | R | 0x1 a| Indicates the presence of Target functionality.
 | 30 | `ACTIVE` | R | 0x0 a| Indicates whether the Target logic is presently active, as opposed to under reset.
 | 29 | `CONNECTED` | R | 0x0 a| Indicates whether the Target logic is connected to the bus and monitoring traffic.
-| 28 | `PROTOCOL_ERROR` | R | 0x0 a| Protocol error detected since the last GETSTATUS CCC to read this indicator.
-| 27 | `VTM` | R | 0x0 a| Vendor Test Mode active, in response to ENTTM.
-| 26:24 | `NUM_TARGETS` | R | 0x2 a| The number of Targets in this implementation.
+| 28:27 | `TARGETS` | R | 0x1 a| Indicates the number of extra Virtual Targets present.
+
+If PRESENT is 1, this is the number of Targets in this implementation minus 1.
+If PRESENT is 0, this field is also zero.
+| 26 | `PROTOCOL_ERROR` | R | 0x0 a| Protocol error detected since the last GETSTATUS CCC to read this indicator.
+| 25 | `VTM` | R | 0x0 a| Vendor Test Mode active, in response to ENTTM.
+| 24 | `RSTACT_VIRT_TARG_DET` | R | 0x0 a| RSTACT Virtual Target Detect.
 | 23:16 | `RSTACT` | R | 0x0 a| Configured Target Reset action.
-| 15 | `EXT_PRESENT` | R | 0x0 a| Indicates whether one or more additional protocols is implemented in the Target hardware.
+
+The reset value of this field is 'NoReset' (0) as per the HCI Standby Controller specification.
+When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.
+This response must still be enabled by software, however.
+| 15 | `HJ_REQ_STATUS` | R | 0x0 a| Hot-Join Request Status.
+
+Indicates the status of a pending or attempted Hot-Join request.
+0 = No pending request.
+1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.
+This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.
+It becomes set when the request is acknowledged by the Active Controller.
+| 14 | `HJ_REQ_ACKED` | R | 0x0 a| Hot-Join Request Result, when `HJ_REQ_STATUS` is set.
+
+This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.
+If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.
+| 13:0 | `Reserved` | - | - a| Reserved
+|===
+
+[#reg-{regmap-instance}-ot_i3c-TARG_EXT_STATUS]
+=== TARG_EXT_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `PRESENT` | R | 0x0 a| Indicates whether one or more additional protocols is implemented in the Target hardware.
 
 Some protocols require a sufficiently fast response that software involvement is not possible.
 These may be implemented as an extension within the Target core.
-| 14:0 | `EXT_INFO` | RW | 0x0 a| Extension-specific information.
+| 30:16 | `Reserved` | - | - a| Reserved
+| 15:0 | `INFO` | RW | 0x0 a| Extension-specific information.
 |===
 
 [#reg-{regmap-instance}-ot_i3c-TARG_SINK_CONTROL]
@@ -331,12 +371,20 @@ The ACTIVE field in the corresponding `TARG_SINK_STATUS` register shows whether 
 
 This field instructs the 'data sink' logic to remove a specified number of DWORDs of data from the specified source.
 Software shall program 'n-1' into this field to remove 'n' DWORDs.
-| 15 | `Reserved` | - | - a| Reserved
-| 14:12 | `BUFFER` | RW | 0x0 a| Specifies the transmission buffer from which DWORDs are to be removed.
+| 15:12 | `BUFFER` | RW | 0x0 a| Specifies the transmission buffer from which DWORDs are to be removed.
 
 0 - IBI Data buffer.
-1 - Virtual Target 0 Tx buffer
-2 - Virtual Target 1 Tx buffer...
+1 - IBI Descriptor queue.
+2 - Virtual Target 0 Tx Data buffer.
+3 - Virtual Target 0 Tx Descriptor queue.
+4 - Virtual Target 1 Tx Data buffer.
+5 - Virtual Target 1 Tx Descriptor queue.
+6 - Virtual Target 2 Tx Data buffer.
+7 - Virtual Target 2 Tx Descriptor queue.
+8 - Virtual Target 3 Tx Data buffer.
+9 - Virtual Target 3 Tx Descriptor queue.
+
+Other values are invalid.
 | 11:0 | `Reserved` | - | - a| Reserved
 |===
 
@@ -359,20 +407,19 @@ If the specified buffer did not contain sufficient data for the logic to remove 
 This bit becomes set when the operation is started and will be cleared at most a few tens of microseconds later when the operation is complete.
 |===
 
-[#reg-{regmap-instance}-ot_i3c-RESET_DET_CTRL]
-=== RESET_DET_CTRL
+[#reg-{regmap-instance}-ot_i3c-RESET_DET_CONTROL]
+=== RESET_DET_CONTROL
 
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
 | 31:22 | `Reserved` | - | - a| Reserved
-| 21 | `RST_TARGET_EN` | W | 0x0 a| Enable response to a Whole Target reset request.
-| 20 | `RST_PERIPH_EN` | W | 0x0 a| Enable response to a Peripheral reset request.
+| 21 | `RST_TARGET_EN` | W | 0x0 a| Enable response to a Whole Target reset request, when RSTACT has been set accordingly.
+| 20 | `RST_PERIPH_EN` | W | 0x0 a| Enable response to a Peripheral reset request, when RSTACT has been set accordingly.
 | 19:17 | `Reserved` | - | - a| Reserved
-| 16 | `WAKE_ACK` | W | 0x0 a| Wake acknowledgement.
-| 15:2 | `Reserved` | - | - a| Reserved
-| 1 | `SLEEP_REQ` | W | 0x0 a| Activate the reset detector prior to entry into 'Deepest Sleep' state.
-| 0 | `Reserved` | - | - a| Reserved
+| 16 | `WAKE_UP_EN` | W | 0x0 a| Enable wake up signaling, prior to entering 'Deepest Sleep' state.
+| 15:1 | `Reserved` | - | - a| Reserved
+| 0 | `ACTIVATE` | W | 0x0 a| Activate the reset detector logic.
 |===
 
 [#reg-{regmap-instance}-ot_i3c-RESET_DET_STATUS]
@@ -381,10 +428,23 @@ This bit becomes set when the operation is started and will be cleared at most a
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:4 | `Reserved` | - | - a| Reserved
-| 3 | `RST_TARGET` | R | 0x0 a| Indicates that a Whole Target reset request was received.
-| 2 | `RST_PERIPH` | R | 0x0 a| Indicates that a Peripheral reset request was received.
-| 1 | `WAKE_UP` | R | 0x0 a| Indicates that a Wake Up request was received.
+| 31:30 | `Reserved` | - | - a| Reserved
+| 29 | `RST_TARGET` | R | 0x0 a| Indicates that a Whole Target reset request was received.
+| 28 | `RST_PERIPH` | R | 0x0 a| Indicates that a Peripheral reset request was received.
+| 27:25 | `Reserved` | - | - a| Reserved
+| 24 | `WAKE_UP` | R | 0x0 a| Indicates that a Wake Up request was received.
+| 23:22 | `Reserved` | - | - a| Reserved
+| 21 | `RST_TARGET_EN` | R | 0x0 a| Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.
+This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.
+Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+| 20 | `RST_PERIPH_EN` | R | 0x0 a| Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.
+This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.
+Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+| 19:17 | `Reserved` | - | - a| Reserved
+| 16 | `WAKE_UP_EN` | R | 0x0 a| Wake up signaling enabled.
+This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.
+Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+| 15:1 | `Reserved` | - | - a| Reserved
 | 0 | `ACTIVE` | R | 0x0 a| Indicates whether the reset detector is active.
 |===
 
@@ -600,6 +660,53 @@ Default interval: 800 microseconds.
 Base weighting: 0x100 IP clock cycles.
 |===
 
+[#reg-{regmap-instance}-ot_i3c-INTERVAL_TIME2]
+=== INTERVAL_TIME2
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:24 | `DEAD_TARG` | RW | 0x0 a| Adjustment to the interval of the Dead Target timer.
+
+When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.
+
+Default interval: 20 milliseconds.
+Base weighting: 0x800 IP clock cycles.
+| 23:16 | `DEAD_CTRL` | RW | 0x0 a| Adjustment to the interval of the Dead Controller timer.
+
+When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.
+
+Default interval: 20 milliseconds.
+Base weighting: 0x800 IP clock cycles.
+| 15:8 | `POLL_TARGETS` | RW | 0x0 a| Adjustment to the interval of the Controller Passive Target polling timer.
+
+To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.
+When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.
+
+Default interval: 10 milliseconds.
+Base weighting: 0x1000 IP clock cycles.
+| 7:0 | `IBI_RETRY` | RW | 0x0 a| Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.
+
+Default interval: 800 microseconds.
+Base weighting: 0x100 IP clock cycles.
+|===
+
+[#reg-{regmap-instance}-ot_i3c-BUS_CONTROL]
+=== BUS_CONTROL
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31 | `PASSIVE_POLL_EN` | RW | 0x0 a| Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.
+When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.
+| 30 | `POLL_FM_TIMING` | RW | 0x1 a| Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.
+This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.
+If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.
+| 29:0 | `Reserved` | - | - a| Reserved
+|===
+
 [#reg-{regmap-instance}-ot_i3c-PHY_CONFIG]
 === PHY_CONFIG
 
@@ -651,8 +758,8 @@ Accesses to the target address (`TARG_ADDR`) will be blocked if the following ex
 The reset values of `MASK0` and `ADDR0` cannot yield a match, deactivating this check.
 |===
 
-[#reg-{regmap-instance}-ot_i3c-BUFFER_CTRL]
-=== BUFFER_CTRL
+[#reg-{regmap-instance}-ot_i3c-BUFFER_CONTROL]
+=== BUFFER_CONTROL
 
 [cols="1,3,1,1,6", options="header"]
 |===
@@ -1063,7 +1170,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
 | 6 | `MODE_SELECTOR` | R | 0x1 a| DMA/PIO Mode Selector.
 | 5 | `Reserved` | - | - a| Reserved
 | 4 | `DATA_BYTE_ORDER_MODE` | R | 0x0 a| Data Byte Ordering Mode.
-| 3 | `AUTOCMD_DATA_RPT` | RW | 0x1 a| Auto-Command Data Report.
+| 3 | `AUTOCMD_DATA_RPT` | RW | 0x0 a| Auto-Command Data Report.
 | 2:1 | `Reserved` | - | - a| Reserved
 | 0 | `IBA_INCLUDE` | RW | 0x0 a| Include I3C Broadcast Address.
 |===
@@ -1102,7 +1209,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
 | 6 | `HDR_DDR_EN` | R | 0x1 a| Defines whether the Host Controller supports HDR-DDR transfers.
 | 5 | `STANDBY_CR_CAP` | R | 0x0 a| Defines whether the Host Controller supports handoff of the Active Controller role.
 | 4 | `Reserved` | - | - a| Reserved
-| 3 | `AUTO_COMMAND` | R | 0x1 a| Defines whether the Host Controller supports Auto-Command functionality.
+| 3 | `AUTO_COMMAND` | R | 0x0 a| Defines whether the Host Controller supports Auto-Command functionality.
 | 2 | `COMBO_COMMAND` | R | 0x0 a| Defines whether the Host Controller supports Combo Transfer Command transfers.
 | 1:0 | `Reserved` | - | - a| Reserved
 |===
@@ -1255,7 +1362,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
 |===
 | Bits | Field | Access | Reset | Description
 | 31:16 | `Reserved` | - | - a| Reserved
-| 15:1 | `MIPI_CMDS_SUPPORTED` | R | 0x107A a| MIPI Alliance Commands Supported.
+| 15:1 | `MIPI_CMDS_SUPPORTED` | R | 0x2A a| MIPI Alliance Commands Supported.
 | 0 | `ICC_SUPPORT` | R | 0x1 a| Internal Control Commands Supported.
 |===
 
@@ -1836,7 +1943,10 @@ Interrupt triggers when there are at least 2^(N+1) Tx Buffer DWORD entries avail
 |===
 | Bits | Field | Access | Reset | Description
 | 31 | `TE_STAT` | R | 0x0 a| Target Error Status.
-| 30:20 | `Reserved` | - | - a| Reserved
+| 30 | `INTERNAL_ERR_STAT` | R | 0x0 a| Target Internal Error Status.
+Asserted when the Target logic encounters an unrecoverable internal error.
+To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.
+| 29:20 | `Reserved` | - | - a| Reserved
 | 19 | `TX3_DESC_READY_STAT` | R | 0x0 a| Target 3 Tx Descriptor Queue Ready Status.
 Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.
 | 18 | `TX2_DESC_READY_STAT` | R | 0x0 a| Target 2 Tx Descriptor Queue Ready Status.
@@ -1854,9 +1964,9 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
 | 8 | `TX0_THLD_STAT` | R | 0x0 a| Target 0 Tx Data Buffer Threshold Status.
 Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.
-| 7 | `Reserved` | - | - a| Reserved
-| 6 | `ASYNC_EVT_OVF_STAT` | R | 0x0 a| Asynchronous Event Queue Overflow Status.
-| 5 | `RX_BUFFER_OVF_STAT` | R | 0x0 a| Rx Data Buffer Overflow Status.
+| 7 | `ASYNC_EVT_OVF_STAT` | R | 0x0 a| Asynchronous Event Queue Overflow Status.
+| 6 | `RX_BUFFER_OVF_STAT` | R | 0x0 a| Rx Data Buffer Overflow Status.
+| 5 | `RX_DESC_OVF_STAT` | R | 0x0 a| Rx Desc Queue Overflow Status.
 | 4 | `TRANSFER_ERR_STAT` | R | 0x0 a| Transfer Error Status.
 | 3 | `TRANSFER_ABORT_STAT` | R | 0x0 a| Transfer Abort Status.
 | 2 | `ASYNC_EVT_READY_STAT` | R | 0x0 a| Asynchronous Event Queue Ready Status.
@@ -1871,7 +1981,8 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 |===
 | Bits | Field | Access | Reset | Description
 | 31 | `TE_STAT_EN` | RW | 0x0 a| Target Error Status Enable.
-| 30:20 | `Reserved` | - | - a| Reserved
+| 30 | `INTERNAL_ERR_STAT_EN` | RW | 0x0 a| Target Internal Error Status Enable.
+| 29:20 | `Reserved` | - | - a| Reserved
 | 19 | `TX3_DESC_READY_STAT_EN` | RW | 0x0 a| Target 3 Tx Descriptor Queue Ready Status Enable.
 | 18 | `TX2_DESC_READY_STAT_EN` | RW | 0x0 a| Target 2 Tx Descriptor Queue Ready Status Enable.
 | 17 | `TX1_DESC_READY_STAT_EN` | RW | 0x0 a| Target 1 Tx Descriptor Queue Ready Status Enable.
@@ -1881,9 +1992,9 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 | 10 | `TX2_THLD_STAT_EN` | RW | 0x0 a| Target 2 Tx Data Buffer Threshold Status Enable.
 | 9 | `TX1_THLD_STAT_EN` | RW | 0x0 a| Target 1 Tx Data Buffer Threshold Status Enable.
 | 8 | `TX0_THLD_STAT_EN` | RW | 0x0 a| Target 0 Tx Data Buffer Threshold Status Enable.
-| 7 | `Reserved` | - | - a| Reserved
-| 6 | `ASYNC_EVT_OVF_STAT_EN` | RW | 0x0 a| Asynchronous Event Queue Overflow Status Enable.
-| 5 | `RX_BUFFER_OVF_STAT_EN` | RW | 0x0 a| Rx Data Buffer Overflow Status Enable.
+| 7 | `ASYNC_EVT_OVF_STAT_EN` | RW | 0x0 a| Asynchronous Event Queue Overflow Status Enable.
+| 6 | `RX_BUFFER_OVF_STAT_EN` | RW | 0x0 a| Rx Data Buffer Overflow Status Enable.
+| 5 | `RX_DESC_OVF_STAT_EN` | RW | 0x0 a| Rx Desc Queue Overflow Status Enable.
 | 4 | `TRANSFER_ERR_STAT_EN` | RW | 0x0 a| Transfer Error Status Enable.
 | 3 | `TRANSFER_ABORT_STAT_EN` | RW | 0x0 a| Transfer Abort Status Enable.
 | 2 | `ASYNC_EVT_READY_STAT_EN` | RW | 0x0 a| Asynchronous Event Queue Ready Status Enable.
@@ -1898,7 +2009,8 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 |===
 | Bits | Field | Access | Reset | Description
 | 31 | `TE_SIGNAL_EN` | RW | 0x0 a| Target Error Signal Enable.
-| 30:20 | `Reserved` | - | - a| Reserved
+| 30 | `INTERNAL_ERR_SIGNAL_EN` | RW | 0x0 a| Target Internal Error Signal Enable.
+| 29:20 | `Reserved` | - | - a| Reserved
 | 19 | `TX3_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 3 Tx Descriptor Queue Ready Signal Enable.
 | 18 | `TX2_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 2 Tx Descriptor Queue Ready Signal Enable.
 | 17 | `TX1_DESC_READY_SIGNAL_EN` | RW | 0x0 a| Target 1 Tx Descriptor Queue Ready Signal Enable.
@@ -1908,9 +2020,9 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 | 10 | `TX2_THLD_SIGNAL_EN` | RW | 0x0 a| Target 2 Tx Data Buffer Threshold Signal Enable.
 | 9 | `TX1_THLD_SIGNAL_EN` | RW | 0x0 a| Target 1 Tx Data Buffer Threshold Signal Enable.
 | 8 | `TX0_THLD_SIGNAL_EN` | RW | 0x0 a| Target 0 Tx Data Buffer Threshold Signal Enable.
-| 7 | `Reserved` | - | - a| Reserved
-| 6 | `ASYNC_EVT_OVF_SIGNAL_EN` | RW | 0x0 a| Asynchronous Event Queue Overflow Signal Enable.
-| 5 | `RX_BUFFER_OVF_SIGNAL_EN` | RW | 0x0 a| Rx Data Buffer Overflow Signal Enable.
+| 7 | `ASYNC_EVT_OVF_SIGNAL_EN` | RW | 0x0 a| Asynchronous Event Queue Overflow Signal Enable.
+| 6 | `RX_BUFFER_OVF_SIGNAL_EN` | RW | 0x0 a| Rx Data Buffer Overflow Signal Enable.
+| 5 | `RX_DESC_OVF_SIGNAL_EN` | RW | 0x0 a| Rx Desc Queue Overflow Signal Enable.
 | 4 | `TRANSFER_ERR_SIGNAL_EN` | RW | 0x0 a| Transfer Error Signal Enable.
 | 3 | `TRANSFER_ABORT_SIGNAL_EN` | RW | 0x0 a| Transfer Abort Signal Enable.
 | 2 | `ASYNC_EVT_READY_SIGNAL_EN` | RW | 0x0 a| Asynchronous Event Queue Ready Signal Enable.
@@ -1925,7 +2037,8 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 |===
 | Bits | Field | Access | Reset | Description
 | 31 | `TE_FORCE` | W | 0x0 a| Force Target Error.
-| 30:20 | `Reserved` | - | - a| Reserved
+| 30 | `INTERNAL_ERR_FORCE` | W | 0x0 a| Force Target Internal Error.
+| 29:20 | `Reserved` | - | - a| Reserved
 | 19 | `TX3_DESC_READY_FORCE` | W | 0x0 a| Force Target 3 Tx Descriptor Queue Ready.
 | 18 | `TX2_DESC_READY_FORCE` | W | 0x0 a| Force Target 2 Tx Descriptor Queue Ready.
 | 17 | `TX1_DESC_READY_FORCE` | W | 0x0 a| Force Target 1 Tx Descriptor Queue Ready.
@@ -1935,9 +2048,9 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 | 10 | `TX2_THLD_FORCE` | W | 0x0 a| Force Target 2 Tx Data Buffer Threshold.
 | 9 | `TX1_THLD_FORCE` | W | 0x0 a| Force Target 1 Tx Data Buffer Threshold.
 | 8 | `TX0_THLD_FORCE` | W | 0x0 a| Force Target 0 Tx Data Buffer Threshold.
-| 7 | `Reserved` | - | - a| Reserved
-| 6 | `ASYNC_EVT_OVF_FORCE` | W | 0x0 a| Force Asynchronous Event Queue Overflow.
-| 5 | `RX_BUFFER_OVF_FORCE` | W | 0x0 a| Force Rx Data Buffer Overflow.
+| 7 | `ASYNC_EVT_OVF_FORCE` | W | 0x0 a| Force Asynchronous Event Queue Overflow.
+| 6 | `RX_BUFFER_OVF_FORCE` | W | 0x0 a| Force Rx Data Buffer Overflow.
+| 5 | `RX_DESC_OVF_FORCE` | W | 0x0 a| Force Rx Desc Queue Overflow.
 | 4 | `TRANSFER_ERR_FORCE` | W | 0x0 a| Force Transfer Error.
 | 3 | `TRANSFER_ABORT_FORCE` | W | 0x0 a| Force Transfer Abort.
 | 2 | `ASYNC_EVT_READY_FORCE` | W | 0x0 a| Force Asynchronous Event Queue Ready.
@@ -1952,15 +2065,35 @@ Asserted when the requested amount of space is available in the Tx Data Buffer, 
 |===
 | Bits | Field | Access | Reset | Description
 | 31:28 | `Reserved` | - | - a| Reserved
-| 27:24 | `ABORT` | RW | 0x0 a| Allows software to abort transmission for each Virtual Target in turn.
+| 27:24 | `TX_ABORT` | RW | 0x0 a| Allows software to abort transmission for each Virtual Target in turn.
 Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
 Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.
 | 23:20 | `Reserved` | - | - a| Reserved
-| 19:16 | `SUSPENDED` | RW1C | 0x0 a| Indicates, for each Virtual Target in turn, whether transmission has been suspended.
+| 19:16 | `TX_SUSPENDED` | RW1C | 0x0 a| Indicates, for each Virtual Target in turn, whether transmission has been suspended.
 If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
 Software use of the Abort mechanism described above also causes this bit to become set.
 It remains asserted until the software writes a 1 to clear this bit.
-| 15:2 | `Reserved` | - | - a| Reserved
+| 15:12 | `TXBUF_CLEAR` | W | 0x0 a| Clears the transmission buffers of a Virtual Target.
+
+If software writes a '1' to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.
+This is a recovery mechanism that is only available when transmission has been suspended.
+It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.
+If some or all of the queued descriptor(s) and/or data must be retained, the 'Data Sink' feature should be used instead.
+| 11 | `IBIBUF_CLEAR` | W | 0x0 a| Reset the IBI transmission buffers.
+
+This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.
+This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).
+| 10 | `RXBUF_CLEAR` | W | 0x0 a| Reset the reception buffers.
+
+If software writes a '1' to a bit, then the reception data buffer and descriptor queue will both be emptied.
+This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.
+| 9:3 | `Reserved` | - | - a| Reserved
+| 2 | `IBI_SUSPEND_AUTO` | RW | 0x0 a| Determines whether IBI transmission is automatically suspended when an IBI request fails.
+
+When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.
+An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.
+Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.
+Notification of a IBI request failure may be provided by the Asynchronous Event queue.
 | 1 | `IBI_ABORT` | RW | 0x0 a| Allows software to abort transmission of In-Band Interrupts.
 Writing 1 to this bit will abort any in-progress IBI transmission.
 IBI transmission will enter the Suspended stateand will not resume until the Suspended state is cleared.
@@ -2052,7 +2185,7 @@ Wait until there are at least 2^(N+1) DWORD available before accepting a Private
 If the Active Controller attempts to perform a write transfer when this condition is not met, it will be NACKed.
 | 27:12 | `Reserved` | - | - a| Reserved
 | 11:0 | `RX_SEGMENT_SIZE` | RW | 0x1 a| Maximum length of received data segment, minus 1.
-Received data is divided into DWORDs of no more than this length.
+Received data is divided into DWORDs of no more than the maximum length.
 |===
 
 [#reg-{regmap-instance}-ot_i3c-TARG_BUF_STATUS_LEVEL]

@@ -450,11 +450,26 @@
           desc:     '''Issue Hot-Join request.
 
                     This applies to all Virtual Targets since they share a single physical Target.
-                    Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.
+                    Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.
+
+                    A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.
+                    If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.
                     ''',
           hwqe:     "true",
           swaccess: "rw",
           hwaccess: "hrw",
+          resval:   "0"
+        }
+        { bits:     "29:28",
+          name:     "IBI_NACK_RETRY_CNT",
+          desc:     '''IBI NACK Retry Count.
+
+                    The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.
+                    If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.
+                    This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.
+                    ''',
+          swaccess: "rw",
+          hwaccess: "hro",
           resval:   "0"
         }
         { bits:     "8",
@@ -542,43 +557,88 @@
                    // The reset value is deterministic, so only the non-init tests exclude it.
                    "excl:CsrNonInitTests:CsrExclCheck"]
         }
-        { bits:     "28",
+        { bits:     "28:27",
+          name:     "TARGETS",
+          desc:     '''Indicates the number of extra Virtual Targets present.
+
+                    If PRESENT is 1, this is the number of Targets in this implementation minus 1.
+                    If PRESENT is 0, this field is also zero.
+                    ''',
+          hwaccess: "hwo",
+          resval:   "1"
+        }
+        { bits:     "26",
           name:     "PROTOCOL_ERROR",
           desc:     "Protocol error detected since the last GETSTATUS CCC to read this indicator.",
           hwaccess: "hrw",
           hwqe:     "true",
           resval:   "0"
         }
-        { bits:     "27",
+        { bits:     "25",
           name:     "VTM",
           desc:     "Vendor Test Mode active, in response to ENTTM.",
           hwaccess: "hwo",
           resval:   "0"
         }
-        { bits:     "26:24",
-          name:     "NUM_TARGETS",
-          desc:     "The number of Targets in this implementation.",
+        { bits:     "24",
+          name:     "RSTACT_VIRT_TARG_DET",
+          desc:     "RSTACT Virtual Target Detect.",
           hwaccess: "hwo",
-          resval:   "2"
+          resval:   "0"
         }
         { bits:     "23:16",
           name:     "RSTACT",
-          desc:     "Configured Target Reset action.",
+          desc:     '''Configured Target Reset action.
+
+                    The reset value of this field is 'NoReset' (0) as per the HCI Standby Controller specification.
+                    When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.
+                    This response must still be enabled by software, however.
+                    ''',
           hwaccess: "hwo",
           resval:   "0"
         }
         { bits:     "15",
-          name:     "EXT_PRESENT",
+          name:     "HJ_REQ_STATUS",
+          desc:     '''Hot-Join Request Status.
+
+                    Indicates the status of a pending or attempted Hot-Join request.
+                    0 = No pending request.
+                    1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.
+                    This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.
+                    It becomes set when the request is acknowledged by the Active Controller.
+                    ''',
+          hwaccess: "hwo",
+          resval:   "0"
+        }
+        { bits:     "14",
+          name:     "HJ_REQ_ACKED",
+          desc:     '''Hot-Join Request Result, when `HJ_REQ_STATUS` is set.
+
+                    This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.
+                    If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.
+                    ''',
+          hwaccess: "hwo",
+          resval:   "0"
+        }
+      ]
+    }
+    { name:  "TARG_EXT_STATUS"
+      desc:  "Target Extension Status."
+      hwext: "true",
+      fields: [
+        { bits:     "31",
+          name:     "PRESENT",
           desc:     '''Indicates whether one or more additional protocols is implemented in the Target hardware.
 
                     Some protocols require a sufficiently fast response that software involvement is not possible.
                     These may be implemented as an extension within the Target core.
                     '''
+          swaccess: "ro",
           hwaccess: "hwo",
           resval:   "0"
         }
-        { bits:     "14:0",
-          name:     "EXT_INFO",
+        { bits:     "15:0",
+          name:     "INFO",
           desc:     "Extension-specific information."
           swaccess: "rw",
           hwaccess: "hrw",
@@ -617,13 +677,22 @@
           hwaccess: "hro",
           resval:   "0"
         }
-        { bits:     "14:12",
+        { bits:     "15:12",
           name:     "BUFFER",
           desc:     '''Specifies the transmission buffer from which DWORDs are to be removed.
 
                     0 - IBI Data buffer.
-                    1 - Virtual Target 0 Tx buffer
-                    2 - Virtual Target 1 Tx buffer...
+                    1 - IBI Descriptor queue.
+                    2 - Virtual Target 0 Tx Data buffer.
+                    3 - Virtual Target 0 Tx Descriptor queue.
+                    4 - Virtual Target 1 Tx Data buffer.
+                    5 - Virtual Target 1 Tx Descriptor queue.
+                    6 - Virtual Target 2 Tx Data buffer.
+                    7 - Virtual Target 2 Tx Descriptor queue.
+                    8 - Virtual Target 3 Tx Data buffer.
+                    9 - Virtual Target 3 Tx Descriptor queue.
+
+                    Other values are invalid.
                     ''',
           hwaccess: "hro",
           resval:   "0"
@@ -669,34 +738,34 @@
     // even though the reset detector logic itself operates on the SCL signal this cannot be used
     // for the register interface because doing so could stall the CPU indefinitely.
     // Therefore `clk_aon_i` for this purpose.
-    { name:     "RESET_DET_CTRL",
+    { name:     "RESET_DET_CONTROL",
       desc:     "Reset detector control.",
       swaccess: "wo",
       hwaccess: "hro",
-      hwext:    "true",
-      hwqe:     "true",
       async:    "clk_aon_i",
       fields: [
         { bits:   "21",
           name:   "RST_TARGET_EN",
-          desc:   "Enable response to a Whole Target reset request.",
+          desc:   "Enable response to a Whole Target reset request, when RSTACT has been set accordingly.",
           resval: "0"
         }
         { bits:   "20",
           name:   "RST_PERIPH_EN",
-          desc:   "Enable response to a Peripheral reset request.",
+          desc:   "Enable response to a Peripheral reset request, when RSTACT has been set accordingly.",
           resval: "0"
         }
         { bits:   "16",
-          name:   "WAKE_ACK",
-          desc:   "Wake acknowledgement.",
-          resval: "0"
-        }
-        { bits:   "1",
-          name:   "SLEEP_REQ",
-          desc:   "Activate the reset detector prior to entry into 'Deepest Sleep' state.",
+          name:   "WAKE_UP_EN",
+          desc:   "Enable wake up signaling, prior to entering 'Deepest Sleep' state.",
           resval: "0",
-          tags: [// Prevent the reset detector from being activated outside of directed tests
+          tags: [// Prevent wake/reset functions from being turned on outside of directed tests
+                 "excl:CsrNonInitTests:CsrExclWrite"]
+        }
+        { bits:   "0",
+          name:   "ACTIVATE",
+          desc:   "Activate the reset detector logic.",
+          resval: "0",
+          tags: [// Prevent wake/reset functions from being turned on outside of directed tests
                  "excl:CsrNonInitTests:CsrExclWrite"]
         }
       ]
@@ -707,21 +776,45 @@
       hwaccess: "hwo",
       async:    "clk_aon_i",
       fields: [
-        { bits:   "3",
+        { bits:   "29",
           name:   "RST_TARGET",
           desc:   "Indicates that a Whole Target reset request was received.",
           resval: "0"
         }
-        { bits:   "2",
+        { bits:   "28",
           name:   "RST_PERIPH",
           desc:   "Indicates that a Peripheral reset request was received.",
           resval: "0"
         }
-        { bits:   "1",
+        { bits:   "24",
           name:   "WAKE_UP",
           desc:   "Indicates that a Wake Up request was received.",
           resval: "0"
         },
+        { bits:   "21",
+          name:   "RST_TARGET_EN",
+          desc:   '''Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.
+                  This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.
+                  Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+                  ''',
+          resval: "0"
+        }
+        { bits:   "20",
+          name:   "RST_PERIPH_EN",
+          desc:   '''Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.
+                  This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.
+                  Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+                  ''',
+          resval: "0"
+        }
+        { bits:   "16",
+          name:   "WAKE_UP_EN",
+          desc:   '''Wake up signaling enabled.
+                  This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.
+                  Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.
+                  ''',
+          resval: "0",
+        }
         { bits:   "0",
           name:   "ACTIVE",
           desc:   "Indicates whether the reset detector is active.",
@@ -1110,6 +1203,87 @@
         }
       ]
     }
+    { name:     "INTERVAL_TIME2",
+      desc:     '''Interval Timers 2 register.
+                Time intervals are specified as two's complement 8-bit signed adjustments to the default values calculated by the hardware.
+
+                The granularity of the adjustment is timer-dependent and clock frequency-dependent.
+                The weightings given here apply to the base case of an IP clock frequency up to 64 MHz, inclusive.
+                See `INTERVAL_TIME0` for details.
+                '''
+      swaccess: "rw",
+      hwaccess: "hro",
+      fields: [
+        { bits:   "31:24",
+          name:   "DEAD_TARG",
+          desc:   '''Adjustment to the interval of the Dead Target timer.
+
+                  When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+                  If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.
+
+                  Default interval: 20 milliseconds.
+                  Base weighting: 0x800 IP clock cycles.
+                  '''
+          resval: "0"
+        }
+        { bits:   "23:16",
+          name:   "DEAD_CTRL",
+          desc:   '''Adjustment to the interval of the Dead Controller timer.
+
+                  When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+                  If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.
+
+                  Default interval: 20 milliseconds.
+                  Base weighting: 0x800 IP clock cycles.
+                  '''
+          resval: "0"
+        }
+        { bits:   "15:8",
+          name:   "POLL_TARGETS",
+          desc:   '''Adjustment to the interval of the Controller Passive Target polling timer.
+
+                  To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.
+                  When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.
+
+                  Default interval: 10 milliseconds.
+                  Base weighting: 0x1000 IP clock cycles.
+                  '''
+          resval: "0"
+        }
+        { bits:   "7:0",
+          name:   "IBI_RETRY",
+          desc:   '''Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.
+
+                  Default interval: 800 microseconds.
+                  Base weighting: 0x100 IP clock cycles.
+                  '''
+          resval: "0"
+        }
+      ]
+    }
+    { name:     "BUS_CONTROL",
+      desc:     "Controller Bus Control Register.",
+      swaccess: "rw",
+      hwaccess: "hro",
+      reinit:   "hci_sw_reinit_i",
+      fields: [
+        { bits:   "31",
+          name:   "PASSIVE_POLL_EN",
+          desc:   '''Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.
+                  When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.
+                  ''',
+          resval: "0"
+        }
+        { bits:   "30",
+          name:   "POLL_FM_TIMING",
+          desc:   '''Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.
+                  This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.
+                  If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.
+                  ''',
+          resval: "1"
+        }
+      ]
+    }
     { name:     "PHY_CONFIG",
       desc:     "PHY configuration",
       swaccess: "rw",
@@ -1218,7 +1392,7 @@
         }
       ]
     }
-    { name:     "BUFFER_CTRL",
+    { name:     "BUFFER_CONTROL",
       desc:     "Buffer control",
       hwext:    "true",
       hwqe:     "true",
@@ -2067,7 +2241,7 @@
           name:     "AUTOCMD_DATA_RPT",
           desc:     "Auto-Command Data Report.",
           hwqe:     "true",
-          resval:   "1"
+          resval:   "0"
         },
         { bits:     "0",
           name:     "IBA_INCLUDE",
@@ -2166,7 +2340,7 @@
         { bits:   "3",
           name:   "AUTO_COMMAND",
           desc:   "Defines whether the Host Controller supports Auto-Command functionality.",
-          resval: "1"
+          resval: "0"
         }
         { bits:   "2",
           name:   "COMBO_COMMAND",
@@ -2474,7 +2648,7 @@
         { bits:     "15:1",
           name:     "MIPI_CMDS_SUPPORTED",
           desc:     "MIPI Alliance Commands Supported.",
-          resval:   "0x107a"
+          resval:   "0x2a"
         }
         { bits:     "0",
           name:     "ICC_SUPPORT",
@@ -2863,17 +3037,18 @@
       desc:     "PIO Interrupt Force.",
       swaccess: "wo",
       hwaccess: "hro",
-      hwqe:     "true",
       reinit:   "hci_sw_reinit_i",
       fields: [
         { bits:   "9",
           name:   "TRANSFER_ERR_FORCE",
           desc:   "Force Transfer Error.",
+          hwqe:   "true",
           resval: "0"
         }
         { bits:   "5",
           name:   "TRANSFER_ABORT_FORCE",
           desc:   "Force Transfer Abort.",
+          hwqe:   "true",
           resval: "0"
         }
         { bits:   "4",
@@ -3806,6 +3981,14 @@
           desc:     "Target Error Status.",
           resval:   "0"
         }
+        { bits:     "30",
+          name:     "INTERNAL_ERR_STAT",
+          desc:     '''Target Internal Error Status.
+                    Asserted when the Target logic encounters an unrecoverable internal error.
+                    To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.
+                    '''
+          resval:   "0",
+        }
         { bits:     "19",
           name:     "TX3_DESC_READY_STAT",
           desc:     '''Target 3 Tx Descriptor Queue Ready Status.
@@ -3862,14 +4045,19 @@
                     '''
           resval:   "0"
         }
-        { bits:     "6",
+        { bits:     "7",
           name:     "ASYNC_EVT_OVF_STAT",
           desc:     "Asynchronous Event Queue Overflow Status.",
           resval:   "0"
         }
-        { bits:     "5",
+        { bits:     "6",
           name:     "RX_BUFFER_OVF_STAT",
           desc:     "Rx Data Buffer Overflow Status.",
+          resval:   "0"
+        }
+        { bits:     "5",
+          name:     "RX_DESC_OVF_STAT",
+          desc:     "Rx Desc Queue Overflow Status.",
           resval:   "0"
         }
         { bits:     "4",
@@ -3909,6 +4097,11 @@
           name:   "TE_STAT_EN",
           desc:   "Target Error Status Enable.",
           resval: "0"
+        }
+        { bits:   "30",
+          name:   "INTERNAL_ERR_STAT_EN",
+          desc:   "Target Internal Error Status Enable.",
+          resval: "0",
         }
         { bits:   "19",
           name:   "TX3_DESC_READY_STAT_EN",
@@ -3950,14 +4143,19 @@
           desc:   "Target 0 Tx Data Buffer Threshold Status Enable.",
           resval: "0"
         }
-        { bits:   "6",
+        { bits:   "7",
           name:   "ASYNC_EVT_OVF_STAT_EN",
           desc:   "Asynchronous Event Queue Overflow Status Enable.",
           resval: "0"
         }
-        { bits:   "5",
+        { bits:   "6",
           name:   "RX_BUFFER_OVF_STAT_EN",
           desc:   "Rx Data Buffer Overflow Status Enable.",
+          resval: "0"
+        }
+        { bits:   "5",
+          name:   "RX_DESC_OVF_STAT_EN",
+          desc:   "Rx Desc Queue Overflow Status Enable.",
           resval: "0"
         }
         { bits:   "4",
@@ -3997,6 +4195,11 @@
           name:   "TE_SIGNAL_EN",
           desc:   "Target Error Signal Enable.",
           resval: "0"
+        }
+        { bits:   "30",
+          name:   "INTERNAL_ERR_SIGNAL_EN",
+          desc:   "Target Internal Error Signal Enable.",
+          resval: "0",
         }
         { bits:   "19",
           name:   "TX3_DESC_READY_SIGNAL_EN",
@@ -4038,14 +4241,19 @@
           desc:   "Target 0 Tx Data Buffer Threshold Signal Enable.",
           resval: "0"
         }
-        { bits:   "6",
+        { bits:   "7",
           name:   "ASYNC_EVT_OVF_SIGNAL_EN",
           desc:   "Asynchronous Event Queue Overflow Signal Enable.",
           resval: "0"
         }
-        { bits:   "5",
+        { bits:   "6",
           name:   "RX_BUFFER_OVF_SIGNAL_EN",
           desc:   "Rx Data Buffer Overflow Signal Enable.",
+          resval: "0"
+        }
+        { bits:   "5",
+          name:   "RX_DESC_OVF_SIGNAL_EN",
+          desc:   "Rx Desc Queue Overflow Signal Enable.",
           resval: "0"
         }
         { bits:   "4",
@@ -4087,6 +4295,11 @@
           desc:   "Force Target Error.",
           resval: "0"
         }
+        { bits:   "30",
+          name:   "INTERNAL_ERR_FORCE",
+          desc:   "Force Target Internal Error.",
+          resval: "0",
+        }
         { bits:   "19",
           name:   "TX3_DESC_READY_FORCE",
           desc:   "Force Target 3 Tx Descriptor Queue Ready.",
@@ -4127,14 +4340,19 @@
           desc:   "Force Target 0 Tx Data Buffer Threshold.",
           resval: "0"
         }
-        { bits:   "6",
+        { bits:   "7",
           name:   "ASYNC_EVT_OVF_FORCE",
           desc:   "Force Asynchronous Event Queue Overflow.",
           resval: "0"
         }
-        { bits:   "5",
+        { bits:   "6",
           name:   "RX_BUFFER_OVF_FORCE",
           desc:   "Force Rx Data Buffer Overflow.",
+          resval: "0"
+        }
+        { bits:   "5",
+          name:   "RX_DESC_OVF_FORCE",
+          desc:   "Force Rx Desc Queue Overflow.",
           resval: "0"
         }
         { bits:   "4",
@@ -4166,27 +4384,80 @@
     }
     { name:     "TARG_PIO_CONTROL",
       desc:     "Target PIO mode Control register.",
-      hwaccess: "hrw",
-      hwqe:     "true",
       reinit:   "tti_sw_reinit_i",
       fields: [
         { bits:     "27:24",
-          name:     "ABORT",
+          name:     "TX_ABORT",
           desc:     '''Allows software to abort transmission for each Virtual Target in turn.
                     Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
                     Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.
                     ''',
           swaccess: "rw",
+          hwaccess: "hrw",
+          hwqe:     "true",
           resval:   "0"
         }
         { bits:     "19:16",
-          name:     "SUSPENDED",
+          name:     "TX_SUSPENDED",
           desc:     '''Indicates, for each Virtual Target in turn, whether transmission has been suspended.
                     If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
                     Software use of the Abort mechanism described above also causes this bit to become set.
                     It remains asserted until the software writes a 1 to clear this bit.
                     ''',
           swaccess: "rw1c",
+          hwaccess: "hrw",
+          hwqe:     "true",
+          resval:   "0"
+        }
+        { bits:     "15:12",
+          name:     "TXBUF_CLEAR",
+          desc:     '''Clears the transmission buffers of a Virtual Target.
+
+                    If software writes a '1' to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.
+                    This is a recovery mechanism that is only available when transmission has been suspended.
+                    It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.
+                    If some or all of the queued descriptor(s) and/or data must be retained, the 'Data Sink' feature should be used instead.
+                    ''',
+          swaccess: "wo",
+          hwaccess: "hro",
+          hwqe:     "true",
+          resval:   "0"
+        }
+        { bits:     "11",
+          name:     "IBIBUF_CLEAR",
+          desc:     '''Reset the IBI transmission buffers.
+
+                    This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.
+                    This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).
+                    '''
+          swaccess: "wo",
+          hwaccess: "hro",
+          hwqe:     "true",
+          resval:   "0"
+        }
+        { bits:     "10",
+          name:     "RXBUF_CLEAR",
+          desc:     '''Reset the reception buffers.
+
+                    If software writes a '1' to a bit, then the reception data buffer and descriptor queue will both be emptied.
+                    This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.
+                    '''
+          swaccess: "wo",
+          hwaccess: "hro",
+          hwqe:     "true",
+          resval:   "0"
+        }
+        { bits:     "2",
+          name:     "IBI_SUSPEND_AUTO",
+          desc:     '''Determines whether IBI transmission is automatically suspended when an IBI request fails.
+
+                    When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.
+                    An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.
+                    Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.
+                    Notification of a IBI request failure may be provided by the Asynchronous Event queue.
+                    '''
+          swaccess: "rw",
+          hwaccess: "hro",
           resval:   "0"
         }
         { bits:     "1",
@@ -4196,6 +4467,8 @@
                     IBI transmission will enter the Suspended stateand will not resume until the Suspended state is cleared.
                     ''',
           swaccess: "rw",
+          hwaccess: "hrw",
+          hwqe:     "true",
           resval:   "0"
         }
         { bits:     "0",
@@ -4206,6 +4479,8 @@
                     It remains asserted until the software writes a 1 to clear this bit.
                     ''',
           swaccess: "rw1c",
+          hwaccess: "hrw",
+          hwqe:     "true",
           resval:   "0"
         }
       ]
@@ -4213,13 +4488,13 @@
     { name:     "TARG_ASYNC_EVT_CONTROL",
       desc:     "Target Asynchronous Event Queue Control.",
       hwaccess: "hro",
-      hwqe:     "true",
       reinit:   "tti_sw_reinit_i",
       fields: [
         { bits:     "31",
           name:     "QUEUE_RESET",
           desc:     "Write 1 to reset the Asynchronous Event Queue.",
           swaccess: "rw1c",
+          hwqe:     "true",
           resval:   "0",
         }
         { bits:     "7",
@@ -4398,7 +4673,7 @@
         { bits:   "11:0",
           name:   "RX_SEGMENT_SIZE",
           desc:   '''Maximum length of received data segment, minus 1.
-                  Received data is divided into DWORDs of no more than this length.
+                  Received data is divided into DWORDs of no more than the maximum length.
                   '''
           resval: "1"
         }
@@ -4881,7 +5156,7 @@
       }
     }
     // ----- Target Extension 0xC0 (Extended Capability). -----
-    // TODO: This is a placeholder; Open Compute Project Firmware Recovery Protocol is
+    // Note: This is a placeholder; Open Compute Project Firmware Recovery Protocol is
     // anticipated to implement its register interface here.
     { name:     "TARGEXT_EXTCAP_HEADER",
       desc:     "Target Extension Extended Capability Header",

@@ -1800,188 +1800,200 @@ function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_STATUS_BAS
     return 64'hC003A020 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_STATUS_NUM = 64'h6;
-function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_SINK_CONTROL_BASE_ADDR(input int unsigned i3c_csr_idx);
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_EXT_STATUS_BASE_ADDR(input int unsigned i3c_csr_idx);
     return 64'hC003A024 + (i3c_csr_idx * 64'h1000);
+endfunction
+localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_EXT_STATUS_NUM = 64'h6;
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_SINK_CONTROL_BASE_ADDR(input int unsigned i3c_csr_idx);
+    return 64'hC003A028 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_SINK_CONTROL_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_SINK_STATUS_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A028 + (i3c_csr_idx * 64'h1000);
-endfunction
-localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_SINK_STATUS_NUM = 64'h6;
-function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_CTRL_BASE_ADDR(input int unsigned i3c_csr_idx);
     return 64'hC003A02C + (i3c_csr_idx * 64'h1000);
 endfunction
-localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_CTRL_NUM = 64'h6;
-function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_STATUS_BASE_ADDR(input int unsigned i3c_csr_idx);
+localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_SINK_STATUS_NUM = 64'h6;
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_CONTROL_BASE_ADDR(input int unsigned i3c_csr_idx);
     return 64'hC003A030 + (i3c_csr_idx * 64'h1000);
+endfunction
+localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_CONTROL_NUM = 64'h6;
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_STATUS_BASE_ADDR(input int unsigned i3c_csr_idx);
+    return 64'hC003A034 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESET_DET_STATUS_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SP_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A034 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A038 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SP_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_OD_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A038 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A03C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_OD_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_PP_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A03C + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A040 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_PP_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR0_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A040 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A044 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR0_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR1_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A044 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A048 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR1_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR2_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A048 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A04C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR2_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR3_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A04C + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A050 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR3_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR4_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A050 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A054 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_SDR4_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_FMP_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A054 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A058 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_FMP_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_FM_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A058 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A05C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TIME_FM_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME0_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A05C + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A060 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME0_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME1_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A060 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A064 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME1_NUM = 64'h6;
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME2_BASE_ADDR(input int unsigned i3c_csr_idx);
+    return 64'hC003A068 + (i3c_csr_idx * 64'h1000);
+endfunction
+localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME2_NUM = 64'h6;
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUS_CONTROL_BASE_ADDR(input int unsigned i3c_csr_idx);
+    return 64'hC003A06C + (i3c_csr_idx * 64'h1000);
+endfunction
+localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUS_CONTROL_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_PHY_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A064 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A070 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_PHY_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BLOCKED_ADDR_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A068 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A074 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BLOCKED_ADDR_NUM = 64'h6;
-function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUFFER_CTRL_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A06C + (i3c_csr_idx * 64'h1000);
+function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUFFER_CONTROL_BASE_ADDR(input int unsigned i3c_csr_idx);
+    return 64'hC003A078 + (i3c_csr_idx * 64'h1000);
 endfunction
-localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUFFER_CTRL_NUM = 64'h6;
+localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUFFER_CONTROL_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUFFER_STATUS_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A070 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A07C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BUFFER_STATUS_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TXBUF_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A074 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A080 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TXBUF_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TXBUF_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A078 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A084 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_TXBUF_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_RXBUF_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A07C + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A088 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_RXBUF_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_RXBUF_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A080 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A08C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_CTRL_RXBUF_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_COMMAND_QUEUE_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A084 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A090 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_COMMAND_QUEUE_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_COMMAND_QUEUE_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A088 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A094 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_COMMAND_QUEUE_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESPONSE_QUEUE_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A08C + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A098 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESPONSE_QUEUE_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESPONSE_QUEUE_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A090 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A09C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_RESPONSE_QUEUE_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A094 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0A0 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A098 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0A4 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_STAT_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A09C + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0A8 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_STAT_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_STAT_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0A0 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0AC + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_IBI_STAT_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXBUF_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx, input int unsigned TARG_TXBUF_CONFIG_idx);
-    return 64'hC003A0A4 + (i3c_csr_idx * 64'h1000) + (TARG_TXBUF_CONFIG_idx * 64'h4);
+    return 64'hC003A0B0 + (i3c_csr_idx * 64'h1000) + (TARG_TXBUF_CONFIG_idx * 64'h4);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXBUF_CONFIG_NUM = 64'h4;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXBUF_STATE_BASE_ADDR(input int unsigned i3c_csr_idx, input int unsigned TARG_TXBUF_STATE_idx);
-    return 64'hC003A0B4 + (i3c_csr_idx * 64'h1000) + (TARG_TXBUF_STATE_idx * 64'h4);
+    return 64'hC003A0C0 + (i3c_csr_idx * 64'h1000) + (TARG_TXBUF_STATE_idx * 64'h4);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXBUF_STATE_NUM = 64'h4;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXBUF_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0C4 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0D0 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXBUF_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXBUF_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0C8 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0D4 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXBUF_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBI_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0CC + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0D8 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBI_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBI_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0D0 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A0DC + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBI_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXDESC_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx, input int unsigned TARG_TXDESC_CONFIG_idx);
-    return 64'hC003A0D4 + (i3c_csr_idx * 64'h1000) + (TARG_TXDESC_CONFIG_idx * 64'h4);
+    return 64'hC003A0E0 + (i3c_csr_idx * 64'h1000) + (TARG_TXDESC_CONFIG_idx * 64'h4);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXDESC_CONFIG_NUM = 64'h4;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXDESC_STATE_BASE_ADDR(input int unsigned i3c_csr_idx, input int unsigned TARG_TXDESC_STATE_idx);
-    return 64'hC003A0E4 + (i3c_csr_idx * 64'h1000) + (TARG_TXDESC_STATE_idx * 64'h4);
+    return 64'hC003A0F0 + (i3c_csr_idx * 64'h1000) + (TARG_TXDESC_STATE_idx * 64'h4);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_TXDESC_STATE_NUM = 64'h4;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXDESC_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0F4 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A100 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXDESC_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXDESC_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0F8 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A104 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_RXDESC_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBIDESC_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A0FC + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A108 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBIDESC_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBIDESC_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A100 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A10C + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_IBIDESC_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_ASYNC_CONFIG_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A104 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A110 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_ASYNC_CONFIG_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_ASYNC_STATE_BASE_ADDR(input int unsigned i3c_csr_idx);
-    return 64'hC003A108 + (i3c_csr_idx * 64'h1000);
+    return 64'hC003A114 + (i3c_csr_idx * 64'h1000);
 endfunction
 localparam longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_TARG_ASYNC_STATE_NUM = 64'h6;
 function automatic longint unsigned SMC_TOP_OCA_I3C_WRAP_I3C_CSR_HCI_VERSION_BASE_ADDR(input int unsigned i3c_csr_idx);

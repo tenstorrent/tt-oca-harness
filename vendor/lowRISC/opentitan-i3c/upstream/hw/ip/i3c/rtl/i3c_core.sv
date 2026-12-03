@@ -133,15 +133,15 @@ module i3c_core
   output                            dat_mem_req_o,
   output                            dat_mem_write_o,
   output             [DATAddrW-1:0] dat_mem_addr_o,
-  output [$bits(i3c_dat_mem_t)-1:0] dat_mem_wdata_o,
-  output [$bits(i3c_dat_mem_t)-1:0] dat_mem_wmask_o,
-  input  [$bits(i3c_dat_mem_t)-1:0] dat_mem_rdata_i,
+  output [$bits(i3c_hci_pkg::i3c_dat_mem_t)-1:0] dat_mem_wdata_o,
+  output [$bits(i3c_hci_pkg::i3c_dat_mem_t)-1:0] dat_mem_wmask_o,
+  input  [$bits(i3c_hci_pkg::i3c_dat_mem_t)-1:0] dat_mem_rdata_i,
   output                            dct_mem_req_o,
   output                            dct_mem_write_o,
   output             [DCTAddrW-1:0] dct_mem_addr_o,
-  output [$bits(i3c_dct_mem_t)-1:0] dct_mem_wdata_o,
-  output [$bits(i3c_dct_mem_t)-1:0] dct_mem_wmask_o,
-  input  [$bits(i3c_dct_mem_t)-1:0] dct_mem_rdata_i,
+  output [$bits(i3c_hci_pkg::i3c_dct_mem_t)-1:0] dct_mem_wdata_o,
+  output [$bits(i3c_hci_pkg::i3c_dct_mem_t)-1:0] dct_mem_wmask_o,
+  input  [$bits(i3c_hci_pkg::i3c_dct_mem_t)-1:0] dct_mem_rdata_i,
 
   // DFT-related controls.
   input  ram_1p_cfg_t   ram_cfg_i,
@@ -252,10 +252,15 @@ module i3c_core
   // Indicate to software whether the Target transceiver logic is connected to the bus and
   // monitoring traffic.
   assign hw2reg_o.targ_status.connected.d = targ_trx_rst_n & inbuf_enable;
-  // Report the number of Targets supported, because any software driver will need this information.
-  assign hw2reg_o.targ_status.num_targets.d = (Target | SecondaryCtrl) ? 3'(NumTargets) : 3'b000;
+  // Report the number of additional Virtual Targets supported, because any software driver will
+  // need this information. This augments the `PRESENT` field and reports 0 in the event that
+  // PRESENT is clear (no Targets at all).
+  assign hw2reg_o.targ_status.targets.d = (Target | SecondaryCtrl) ? 2'(NumTargets - 1) : 2'b00;
+  // TODO(#31337): Target Hot-Join request status and response; dummy drivers.
+  assign hw2reg_o.targ_status.hj_req_status.d = 1'b0;
+  assign hw2reg_o.targ_status.hj_req_acked.d  = 1'b0;
 
-  // We measure tAVAL from the most recently bus active _and_ the most recent transceiver reset.
+  // We measure tAVAL from the most recent bus activity _and_ the most recent transceiver reset.
   assign targ_rst_bus_avail = targ_bus_active | !targ_trx_rst_n;
 
   // Report measured duration of bus inactivity, for diagnostic use.
@@ -276,7 +281,7 @@ module i3c_core
   // Reset generation for SCL-driven logic
   // - since SCL is supplied by whichever Controller is actively driving the bus, it is asynchronous
   //   with respect to any asynchronous reset, sw-initiated reset or recovery mechanism that is
-  //   required, so we re-enable the buffers only when we the bus has been idle for tAVAL (4.3.3.2).
+  //   required, so we re-enable the buffers only when the bus has been idle for tAVAL (4.3.3.2).
   i3c_target_rst u_targ_rst(
     // Main IP clock and reset.
     .clk_i      (clk_i),
@@ -626,14 +631,14 @@ module i3c_core
   logic hdr_restart_det_en;  // Enable HDR Restart Pattern detector.
 
   // Target device descriptions.
-  i3c_targ_dev_t      targ_dev[MaxTargets];
+  i3c_targ_dev_t      targ_dev[NumTargets];
   // Group address descriptions.
   i3c_grp_addr_t      grp_addr[NumGroups];
 
   // Interface between Target logic and transceiver.
-  logic               targ_trx_dvalid[MaxTargets];
-  logic               targ_trx_dready[MaxTargets];
-  i3c_targ_trx_txd_t  targ_trx_dreq[MaxTargets];
+  logic               targ_trx_dvalid[NumTargets];
+  logic               targ_trx_dready[NumTargets];
+  i3c_targ_trx_txd_t  targ_trx_dreq[NumTargets];
 
   // Direct Read CCC data for all Targets is carried as a single unit.
   logic               targ_trx_ctvalid;
@@ -669,6 +674,7 @@ module i3c_core
 
   logic                 targ_tx_desc_rvalid[NumTargets];
   logic [DataWidth-1:0] targ_tx_desc_rdata[NumTargets];
+  logic                 targ_tx_desc_rempty[NumTargets];
   logic [FIFODepthW:0]  targ_tx_desc_rused[NumTargets];
   logic [FIFODepthW:0]  targ_tx_desc_ravail[NumTargets];
 
@@ -679,13 +685,14 @@ module i3c_core
   logic [FIFODepthW:0]  targ_buf_ravail[NumTargets];
 
   always_comb begin
-    // Read access to the message buffer for the configured, extant Virtual Targets.
+    // Read access to the message buffer for the configured, existing Virtual Targets.
     for (int unsigned t = 0; t < NumTargets; t++) begin
       fifo_in[FIFO_TxDTarg0 + t].rready = targ_tx_desc_rready[t];
       fifo_in[FIFO_TxTarg0  + t].rready = targ_buf_rready[t];
 
       targ_tx_desc_rvalid[t] = fifo_out[FIFO_TxDTarg0 + t].rvalid;
       targ_tx_desc_rdata[t]  = fifo_out[FIFO_TxDTarg0 + t].rdata;
+      targ_tx_desc_rempty[t] = fifo_state[FIFO_TxDTarg0 + t].empty;
       targ_tx_desc_rused[t]  = fifo_state[FIFO_TxDTarg0 + t].used;
       targ_tx_desc_ravail[t] = fifo_state[FIFO_TxDTarg0 + t].avail;
 
@@ -695,7 +702,7 @@ module i3c_core
       targ_buf_rused[t]  = fifo_state[FIFO_TxTarg0 + t].used;
       targ_buf_ravail[t] = fifo_state[FIFO_TxTarg0 + t].avail;
     end
-    // Non-extant Virtual Targets.
+    // Any Virtual Targets that are excluded from the design.
     for (int unsigned t = NumTargets; t < MaxTargets; t++) begin
       fifo_in[FIFO_TxDTarg0 + t].rready = 1'b0;
       fifo_in[FIFO_TxTarg0  + t].rready = 1'b0;
@@ -703,23 +710,24 @@ module i3c_core
   end
 
   // Suspend transmission from Virtual Targets.
-  logic [MaxTargets-1:0] targ_suspend_tx;
-  assign hw2reg_o.targ_pio_control.suspended.de = |targ_suspend_tx;
-  assign hw2reg_o.targ_pio_control.suspended.d  = reg2hw_i.targ_pio_control.suspended.q
-                                                | targ_suspend_tx;
+  logic [NumTargets-1:0] targ_suspend_tx;
+  assign hw2reg_o.targ_pio_control.tx_suspended.de = |targ_suspend_tx;
+  assign hw2reg_o.targ_pio_control.tx_suspended.d  = reg2hw_i.targ_pio_control.tx_suspended.q
+                                                   | MaxTargets'(targ_suspend_tx);
   // Suspend IBI Transmission from target; hardware only ever sets the 'suspended' bit.
   assign hw2reg_o.targ_pio_control.ibi_suspended.d = 1'b1;
   // Abort clearing.
-  logic [MaxTargets-1:0] targ_abort_clr;
-  assign hw2reg_o.targ_pio_control.abort.de = |targ_abort_clr;
-  assign hw2reg_o.targ_pio_control.abort.d  = reg2hw_i.targ_pio_control.abort.q
-                                            & ~targ_abort_clr;
+  logic [NumTargets-1:0] targ_abort_clr;
+  wire  [MaxTargets-1:0] maxtarg_abort_clr = MaxTargets'(targ_abort_clr);
+  assign hw2reg_o.targ_pio_control.tx_abort.de = |targ_abort_clr;
+  assign hw2reg_o.targ_pio_control.tx_abort.d  = reg2hw_i.targ_pio_control.tx_abort.q &
+                                                ~maxtarg_abort_clr;
   assign hw2reg_o.targ_pio_control.ibi_abort.d = 1'b0;  // Hardware only ever clears the 'abort'.
 
   // Shared configuration/status for all Virtual Targets.
-  logic [MaxTargets-1:0] targ_mwl_de;
-  logic [MaxTargets-1:0] targ_mrl_de;
-  logic [MaxTargets-1:0] targ_ibi_de;
+  logic [NumTargets-1:0] targ_mwl_de;
+  logic [NumTargets-1:0] targ_mrl_de;
+  logic [NumTargets-1:0] targ_ibi_de;
   logic           [15:0] targ_mwl_d;
   logic           [15:0] targ_mrl_d;
   logic            [7:0] targ_ibi_d;
@@ -745,9 +753,9 @@ module i3c_core
   end
 
   // Updating of Target dynamic addresses.
-  logic [MaxTargets-1:0] targ_dynaddr_de;
+  logic [NumTargets-1:0] targ_dynaddr_de;
   logic                  targ_dynaddr_valid_d;
-  logic            [6:0] targ_dynaddr_d[MaxTargets];
+  logic            [6:0] targ_dynaddr_d[NumTargets];
   always_comb begin
     for (int unsigned t = 0; t < MaxTargets; t++) begin
       if (t < NumTargets) begin
@@ -761,12 +769,12 @@ module i3c_core
   end
 
   // Updating of Target Activity State (ENTASn) and ENDXFER configuration.
-  logic [MaxTargets-1:0] targ_act_state_de;
+  logic [NumTargets-1:0] targ_act_state_de;
   logic            [1:0] targ_act_state_d;
-  logic [MaxTargets-1:0] targ_endxfer_cand_de;
+  logic [NumTargets-1:0] targ_endxfer_cand_de;
   logic            [2:0] targ_endxfer_cand_d;
-  logic [MaxTargets-1:0] targ_endxfer_de;
-  logic            [2:0] targ_endxfer_d[MaxTargets];
+  logic [NumTargets-1:0] targ_endxfer_de;
+  logic            [2:0] targ_endxfer_d[NumTargets];
   always_comb begin
     for (int unsigned t = 0; t < MaxTargets; t++) begin
       if (t < NumTargets) begin
@@ -873,6 +881,7 @@ module i3c_core
     .dynaddr_de_o         (targ_dynaddr_de),
     .dynaddr_valid_d_o    (targ_dynaddr_valid_d),
     .dynaddr_d_o          (targ_dynaddr_d),
+    .virt_targ_det_o      (hw2reg_o.targ_status.rstact_virt_targ_det.d),  // I3C Basic 4.3.7.3.23.2.
     .mwl_de_o             (targ_mwl_de),
     .mrl_de_o             (targ_mrl_de),
     .ibi_de_o             (targ_ibi_de),
@@ -925,6 +934,7 @@ module i3c_core
     .tx_desc_rready_o     (targ_tx_desc_rready),
     .tx_desc_rvalid_i     (targ_tx_desc_rvalid),
     .tx_desc_rdata_i      (targ_tx_desc_rdata),
+    .tx_desc_rempty_i     (targ_tx_desc_rempty),
     .tx_desc_rused_i      (targ_tx_desc_rused),
     .tx_desc_ravail_i     (targ_tx_desc_ravail),
 
@@ -939,6 +949,7 @@ module i3c_core
     .ibi_desc_rready_o    (fifo_in[FIFO_IBIDTarg].rready),
     .ibi_desc_rvalid_i    (fifo_out[FIFO_IBIDTarg].rvalid),
     .ibi_desc_rdata_i     (fifo_out[FIFO_IBIDTarg].rdata),
+    .ibi_desc_rempty_i    (fifo_state[FIFO_IBIDTarg].empty),
     .ibi_desc_ravail_i    (fifo_state[FIFO_IBIDTarg].avail),
 
     // Buffer reading.
@@ -1011,8 +1022,8 @@ module i3c_core
     .sink_error_o         (hw2reg_o.targ_sink_status.error.d),
 
     // Extension hardware.
-    .ext_present_o        (hw2reg_o.targ_status.ext_present.d),
-    .ext_info_o           (hw2reg_o.targ_status.ext_info.d),
+    .ext_present_o        (hw2reg_o.targ_ext_status.present.d),
+    .ext_info_o           (hw2reg_o.targ_ext_status.info.d),
     .ext_reg2hw_i         ('0),
     .ext_hw2reg_o         (),
 
@@ -1066,7 +1077,7 @@ module i3c_core
   assign fifo_cfg[FIFO_AsyncTarg].max_addr = BufAddrW'(reg2hw_i.targ_async_config.max_addr.q);
   assign fifo_cfg[FIFO_AsyncTarg].size     = fifo_size(fifo_cfg[FIFO_AsyncTarg]);
 
-  // The number of extant Virtual Targets may be configured; extract their buffer configuration.
+  // The number of existing Virtual Targets may be configured; extract their buffer configuration.
   for (genvar t = 0; t < NumTargets; t++) begin : gen_vt_buf_config
     assign fifo_cfg[FIFO_TxTarg0 + t].min_addr =
         BufAddrW'(reg2hw_i.targ_txbuf_config[t].min_addr.q);
@@ -1091,11 +1102,12 @@ module i3c_core
 
   // FIFO software reset signals.
   // - when first enabling one or more FIFO use cases, `i3c_buffer` needs to initialize pointers.
-  // - there is also a global reset (`BUFFER_CTRL.CLEAR`) for software use _when the IP block is
+  // - there is also a global reset (`BUFFER_CONTROL.CLEAR`) for software use _when the IP block is
   //   disabled_.
   // - both the HCI and the TTI require that their associated FIFOs be cleared when the software
   //   reset is asserted (`RESET_CONTROL.SOFT_RST` and `TARG_CONTROL.SW_RESET`).
-  wire buffer_clear  = (reg2hw_i.buffer_ctrl.clear.qe & reg2hw_i.buffer_ctrl.clear.q) | enabling;
+  wire buffer_clear  = (reg2hw_i.buffer_control.clear.qe & reg2hw_i.buffer_control.clear.q) |
+                       enabling;
   wire hci_buf_clear = ctrl_sw_reset | buffer_clear;
   wire tti_buf_clear = targ_sw_reset | buffer_clear;
 
@@ -1111,15 +1123,33 @@ module i3c_core
   assign fifo_rst[FIFO_RxBuf]  = (reg2hw_i.reset_control.rx_fifo_rst.qe &
                                   reg2hw_i.reset_control.rx_fifo_rst.q) | hci_buf_clear;
 
-  assign fifo_rst[FIFO_RxTarg]    = tti_buf_clear;
-  assign fifo_rst[FIFO_IBITarg]   = tti_buf_clear;
-  assign fifo_rst[FIFO_RxDTarg]   = tti_buf_clear;
-  assign fifo_rst[FIFO_IBIDTarg]  = tti_buf_clear;
-  assign fifo_rst[FIFO_AsyncTarg] = tti_buf_clear | async_evt_rst;
+  // Target-side FIFOs may be reset under software control; for the transmission paths they must be
+  // suspended. For the receive path it is the responsibility of software to ensure that reset is
+  // used only as documented.
+  assign fifo_rst[FIFO_RxTarg]    = (reg2hw_i.targ_pio_control.rxbuf_clear.qe &
+                                     reg2hw_i.targ_pio_control.rxbuf_clear.q) | tti_buf_clear;
+  assign fifo_rst[FIFO_RxDTarg]   = (reg2hw_i.targ_pio_control.rxbuf_clear.qe &
+                                     reg2hw_i.targ_pio_control.rxbuf_clear.q) | tti_buf_clear;
+  assign fifo_rst[FIFO_IBITarg]   = &{reg2hw_i.targ_pio_control.ibibuf_clear.qe,
+                                      reg2hw_i.targ_pio_control.ibibuf_clear.q,
+                                      reg2hw_i.targ_pio_control.ibi_suspended.q} |
+                                    tti_buf_clear;
+  assign fifo_rst[FIFO_IBIDTarg]  = &{reg2hw_i.targ_pio_control.ibibuf_clear.qe,
+                                      reg2hw_i.targ_pio_control.ibibuf_clear.q,
+                                      reg2hw_i.targ_pio_control.ibi_suspended.q} |
+                                    tti_buf_clear;
+  // The Asynchronous Event Queues offers a software reset via its own control register.
+  assign fifo_rst[FIFO_AsyncTarg] = async_evt_rst | tti_buf_clear;
 
   for (genvar t = 0; t < MaxTargets; t++) begin : gen_targ_fifo_rst
-    assign fifo_rst[FIFO_TxTarg0  + t] = tti_buf_clear;
-    assign fifo_rst[FIFO_TxDTarg0 + t] = tti_buf_clear;
+    assign fifo_rst[FIFO_TxTarg0  + t] = &{reg2hw_i.targ_pio_control.txbuf_clear.qe,
+                                           reg2hw_i.targ_pio_control.txbuf_clear.q[t],
+                                           reg2hw_i.targ_pio_control.tx_suspended.q[t]} |
+                                         tti_buf_clear;
+    assign fifo_rst[FIFO_TxDTarg0 + t] = &{reg2hw_i.targ_pio_control.txbuf_clear.qe,
+                                           reg2hw_i.targ_pio_control.txbuf_clear.q[t],
+                                           reg2hw_i.targ_pio_control.tx_suspended.q[t]} |
+                                         tti_buf_clear;
   end
 
   // Diagnostic information about the virtual FIFOs is presented in the register API.
@@ -1172,7 +1202,7 @@ module i3c_core
   assign hw2reg_o.targ_rxdesc_state.full.d    = fifo_state[FIFO_RxDTarg].full;
   assign hw2reg_o.targ_ibidesc_state.full.d   = fifo_state[FIFO_IBIDTarg].full;
   assign hw2reg_o.targ_async_state.full.d     = fifo_state[FIFO_AsyncTarg].full;
-  // The number of extant Virtual Targets may be configured; group their diagnostic state here.
+  // The number of existing Virtual Targets may be configured; group their diagnostic state here.
   for (genvar t = 0; t < NumTargets; t++) begin : gen_targ_tx
     assign hw2reg_o.targ_txbuf_state[t].wptr.d  = fifo_state[FIFO_TxTarg0  + t].wptr;
     assign hw2reg_o.targ_txdesc_state[t].wptr.d = fifo_state[FIFO_TxDTarg0 + t].wptr;
@@ -1211,19 +1241,19 @@ module i3c_core
   assign hw2reg_o.buffer_status.ttiq_err.de = ttiq_access_err | targ_sw_reset;
   assign hw2reg_o.buffer_status.ttiq_err.d  = ~targ_sw_reset;
 
-  logic hci_wvalid[HCI_Count], tti_wvalid[TTI_Count];
-  logic hci_rready[HCI_Count], tti_rready[TTI_Count];
+  logic [HCI_Count-1:0] hci_wvalid, hci_rready;
+  logic [TTI_Count-1:0] tti_wvalid, tti_rready;
   logic [DataWidth-1:0] hci_wdata, tti_wdata;
   always_comb begin
     // Writing to the message buffer via HCI ports.
-    fifo_in[FIFO_CmdQ].wvalid      = hci_wvalid[HCI_Command];
-    fifo_in[FIFO_CmdQ].wdata       = hci_wdata;
-    fifo_in[FIFO_TxBuf].wvalid     = hci_wvalid[HCI_XferData];
-    fifo_in[FIFO_TxBuf].wdata      = hci_wdata;
-    fifo_in[FIFO_IBIDTarg].wvalid  = tti_wvalid[TTI_IBIDesc];
-    fifo_in[FIFO_IBIDTarg].wdata   = tti_wdata;
-    fifo_in[FIFO_IBITarg].wvalid   = tti_wvalid[TTI_IBIData];
-    fifo_in[FIFO_IBITarg].wdata    = tti_wdata;
+    fifo_in[FIFO_CmdQ].wvalid     = hci_wvalid[HCI_Command];
+    fifo_in[FIFO_CmdQ].wdata      = hci_wdata;
+    fifo_in[FIFO_TxBuf].wvalid    = hci_wvalid[HCI_XferData];
+    fifo_in[FIFO_TxBuf].wdata     = hci_wdata;
+    fifo_in[FIFO_IBIDTarg].wvalid = tti_wvalid[TTI_IBIDesc];
+    fifo_in[FIFO_IBIDTarg].wdata  = tti_wdata;
+    fifo_in[FIFO_IBITarg].wvalid  = tti_wvalid[TTI_IBIData];
+    fifo_in[FIFO_IBITarg].wdata   = tti_wdata;
 
     // Writing to the message buffer via TTI ports.
     for (int unsigned t = 0; t < NumTargets; t++) begin
@@ -1274,30 +1304,30 @@ module i3c_core
     .rdata_o     (bufq_rdata_o[TL_HCI]),
 
     // Writes to logical queues.
-    .buf_wready_i('{fifo_out[FIFO_CmdQ].wready,
-                    fifo_out[FIFO_RspQ].wready,
-                    fifo_out[FIFO_TxBuf].wready,
-                    fifo_out[FIFO_IBIQ].wready}),
-    .buf_full_i  ('{fifo_state[FIFO_CmdQ].full,
-                    fifo_state[FIFO_RspQ].full,
-                    fifo_state[FIFO_TxBuf].full,
-                    fifo_state[FIFO_IBIQ].full}),
+    .buf_wready_i({fifo_out[FIFO_IBIQ].wready,
+                   fifo_out[FIFO_TxBuf].wready,
+                   fifo_out[FIFO_RspQ].wready,
+                   fifo_out[FIFO_CmdQ].wready}),
+    .buf_full_i  ({fifo_state[FIFO_IBIQ].full,
+                   fifo_state[FIFO_TxBuf].full,
+                   fifo_state[FIFO_RspQ].full,
+                   fifo_state[FIFO_CmdQ].full}),
     .buf_wvalid_o(hci_wvalid),
     .buf_wdata_o (hci_wdata),
 
     // Reads from logical queues.
-    .buf_rvalid_i('{fifo_out[FIFO_CmdQ].rvalid,
-                    fifo_out[FIFO_RspQ].rvalid,
-                    fifo_out[FIFO_RxBuf].rvalid,
-                    ibi_avail}),
-    .buf_rdata_i ('{fifo_out[FIFO_CmdQ].rdata,
-                    fifo_out[FIFO_RspQ].rdata,
-                    fifo_out[FIFO_RxBuf].rdata,
-                    ibi_rdata}),
-    .buf_empty_i ('{fifo_state[FIFO_CmdQ].empty,
-                    fifo_state[FIFO_RspQ].empty,
-                    fifo_state[FIFO_RxBuf].empty,
-                    ibi_empty}),
+    .buf_rvalid_i({ibi_avail,
+                   fifo_out[FIFO_RxBuf].rvalid,
+                   fifo_out[FIFO_RspQ].rvalid,
+                   fifo_out[FIFO_CmdQ].rvalid}),
+    .buf_rdata_i ({ibi_rdata,
+                   fifo_out[FIFO_RxBuf].rdata,
+                   fifo_out[FIFO_RspQ].rdata,
+                   fifo_out[FIFO_CmdQ].rdata}),
+    .buf_empty_i ({ibi_empty,
+                   fifo_state[FIFO_RxBuf].empty,
+                   fifo_state[FIFO_RspQ].empty,
+                   fifo_state[FIFO_CmdQ].empty}),
     .buf_rready_o(hci_rready),
 
     // Diagnostic error indicator.
@@ -1325,81 +1355,81 @@ module i3c_core
     .rdata_o     (bufq_rdata_o[TL_TTI]),
 
     // Writes to logical queues.
-    .buf_wready_i('{fifo_out[FIFO_RxDTarg].wready,
-                    fifo_out[FIFO_RxTarg].wready,
-                    fifo_out[FIFO_IBIDTarg].wready,
-                    fifo_out[FIFO_IBITarg].wready,
-                    fifo_out[FIFO_AsyncTarg].wready,
-                    fifo_out[FIFO_TxDTarg0].wready,
-                    fifo_out[FIFO_TxDTarg1].wready,
-                    fifo_out[FIFO_TxDTarg2].wready,
-                    fifo_out[FIFO_TxDTarg3].wready,
-                    fifo_out[FIFO_TxTarg0].wready,
-                    fifo_out[FIFO_TxTarg1].wready,
-                    fifo_out[FIFO_TxTarg2].wready,
-                    fifo_out[FIFO_TxTarg3].wready}),
-    .buf_full_i  ('{fifo_state[FIFO_RxDTarg].full,
-                    fifo_state[FIFO_RxTarg].full,
-                    fifo_state[FIFO_IBIDTarg].full,
-                    fifo_state[FIFO_IBITarg].full,
-                    fifo_state[FIFO_AsyncTarg].full,
-                    // Qualifying the `full` signals for the Virtual Targets both allows synthesis
-                    // to strip out unused logic and prevents system-side bus accesses from locking
-                    // up; writes will complete immediately.
-                    fifo_state[FIFO_TxDTarg0].full | (NumTargets < 1),
-                    fifo_state[FIFO_TxDTarg1].full | (NumTargets < 2),
-                    fifo_state[FIFO_TxDTarg2].full | (NumTargets < 3),
-                    fifo_state[FIFO_TxDTarg3].full | (NumTargets < 4),
-                    fifo_state[FIFO_TxTarg0].full  | (NumTargets < 1),
-                    fifo_state[FIFO_TxTarg1].full  | (NumTargets < 2),
-                    fifo_state[FIFO_TxTarg2].full  | (NumTargets < 3),
-                    fifo_state[FIFO_TxTarg3].full  | (NumTargets < 4)}),
+    .buf_wready_i({fifo_out[FIFO_TxTarg3].wready,
+                   fifo_out[FIFO_TxTarg2].wready,
+                   fifo_out[FIFO_TxTarg1].wready,
+                   fifo_out[FIFO_TxTarg0].wready,
+                   fifo_out[FIFO_TxDTarg3].wready,
+                   fifo_out[FIFO_TxDTarg2].wready,
+                   fifo_out[FIFO_TxDTarg1].wready,
+                   fifo_out[FIFO_TxDTarg0].wready,
+                   fifo_out[FIFO_AsyncTarg].wready,
+                   fifo_out[FIFO_IBITarg].wready,
+                   fifo_out[FIFO_IBIDTarg].wready,
+                   fifo_out[FIFO_RxTarg].wready,
+                   fifo_out[FIFO_RxDTarg].wready}),
+    .buf_full_i  ({// Qualifying the `full` signals for the Virtual Targets both allows
+                   // synthesis to strip out unused logic and prevents system-side bus accesses
+                   // from locking up; writes will complete immediately.
+                   fifo_state[FIFO_TxTarg3].full  | (NumTargets < 4),
+                   fifo_state[FIFO_TxTarg2].full  | (NumTargets < 3),
+                   fifo_state[FIFO_TxTarg1].full  | (NumTargets < 2),
+                   fifo_state[FIFO_TxTarg0].full  | (NumTargets < 1),
+                   fifo_state[FIFO_TxDTarg3].full | (NumTargets < 4),
+                   fifo_state[FIFO_TxDTarg2].full | (NumTargets < 3),
+                   fifo_state[FIFO_TxDTarg1].full | (NumTargets < 2),
+                   fifo_state[FIFO_TxDTarg0].full | (NumTargets < 1),
+                   fifo_state[FIFO_AsyncTarg].full,
+                   fifo_state[FIFO_IBITarg].full,
+                   fifo_state[FIFO_IBIDTarg].full,
+                   fifo_state[FIFO_RxTarg].full,
+                   fifo_state[FIFO_RxDTarg].full}),
     .buf_wvalid_o(tti_wvalid),
     .buf_wdata_o (tti_wdata),
 
     // Reads from logical queues.
-    .buf_rvalid_i('{fifo_out[FIFO_RxDTarg].rvalid,
-                    fifo_out[FIFO_RxTarg].rvalid,
-                    fifo_out[FIFO_IBIDTarg].rvalid,
-                    fifo_out[FIFO_IBITarg].rvalid,
-                    fifo_out[FIFO_AsyncTarg].rvalid,
-                    fifo_out[FIFO_TxDTarg0].rvalid,
-                    fifo_out[FIFO_TxDTarg1].rvalid,
-                    fifo_out[FIFO_TxDTarg2].rvalid,
-                    fifo_out[FIFO_TxDTarg3].rvalid,
-                    fifo_out[FIFO_TxTarg0].rvalid,
-                    fifo_out[FIFO_TxTarg1].rvalid,
-                    fifo_out[FIFO_TxTarg2].rvalid,
-                    fifo_out[FIFO_TxTarg3].rvalid}),
-    .buf_rdata_i ('{fifo_out[FIFO_RxDTarg].rdata,
-                    fifo_out[FIFO_RxTarg].rdata,
-                    fifo_out[FIFO_IBIDTarg].rdata,
-                    fifo_out[FIFO_IBITarg].rdata,
-                    fifo_out[FIFO_AsyncTarg].rdata,
-                    fifo_out[FIFO_TxDTarg0].rdata,
-                    fifo_out[FIFO_TxDTarg1].rdata,
-                    fifo_out[FIFO_TxDTarg2].rdata,
-                    fifo_out[FIFO_TxDTarg3].rdata,
-                    fifo_out[FIFO_TxTarg0].rdata,
-                    fifo_out[FIFO_TxTarg1].rdata,
-                    fifo_out[FIFO_TxTarg2].rdata,
-                    fifo_out[FIFO_TxTarg3].rdata}),
-    .buf_empty_i ('{fifo_state[FIFO_RxDTarg].empty,
-                    fifo_state[FIFO_RxTarg].empty,
-                    fifo_state[FIFO_IBIDTarg].empty,
-                    fifo_state[FIFO_IBITarg].empty,
-                    fifo_state[FIFO_AsyncTarg].empty,
-                    // Qualifying the `empty` signals for the Virtual Targets both allows synthesis
-                    // to strip out unused logic and prevents system-side bus accesses from locking
-                    // up; writes will complete immediately.
-                    fifo_state[FIFO_TxDTarg0].empty | (NumTargets < 1),
-                    fifo_state[FIFO_TxDTarg1].empty | (NumTargets < 2),
-                    fifo_state[FIFO_TxDTarg2].empty | (NumTargets < 3),
-                    fifo_state[FIFO_TxDTarg3].empty | (NumTargets < 4),
-                    fifo_state[FIFO_TxTarg0].empty  | (NumTargets < 1),
-                    fifo_state[FIFO_TxTarg1].empty  | (NumTargets < 2),
-                    fifo_state[FIFO_TxTarg2].empty  | (NumTargets < 3),
-                    fifo_state[FIFO_TxTarg3].empty  | (NumTargets < 4)}),
+    .buf_rvalid_i({fifo_out[FIFO_TxTarg3].rvalid,
+                   fifo_out[FIFO_TxTarg2].rvalid,
+                   fifo_out[FIFO_TxTarg1].rvalid,
+                   fifo_out[FIFO_TxTarg0].rvalid,
+                   fifo_out[FIFO_TxDTarg3].rvalid,
+                   fifo_out[FIFO_TxDTarg2].rvalid,
+                   fifo_out[FIFO_TxDTarg1].rvalid,
+                   fifo_out[FIFO_TxDTarg0].rvalid,
+                   fifo_out[FIFO_AsyncTarg].rvalid,
+                   fifo_out[FIFO_IBITarg].rvalid,
+                   fifo_out[FIFO_IBIDTarg].rvalid,
+                   fifo_out[FIFO_RxTarg].rvalid,
+                   fifo_out[FIFO_RxDTarg].rvalid}),
+    .buf_rdata_i ({fifo_out[FIFO_TxTarg3].rdata,
+                   fifo_out[FIFO_TxTarg2].rdata,
+                   fifo_out[FIFO_TxTarg1].rdata,
+                   fifo_out[FIFO_TxTarg0].rdata,
+                   fifo_out[FIFO_TxDTarg3].rdata,
+                   fifo_out[FIFO_TxDTarg2].rdata,
+                   fifo_out[FIFO_TxDTarg1].rdata,
+                   fifo_out[FIFO_TxDTarg0].rdata,
+                   fifo_out[FIFO_AsyncTarg].rdata,
+                   fifo_out[FIFO_IBITarg].rdata,
+                   fifo_out[FIFO_IBIDTarg].rdata,
+                   fifo_out[FIFO_RxTarg].rdata,
+                   fifo_out[FIFO_RxDTarg].rdata}),
+    .buf_empty_i ({// Qualifying the `empty` signals for the Virtual Targets both allows
+                   // synthesis to strip out unused logic and prevents system-side bus accesses
+                   // from locking up; reads will complete immediately.
+                   fifo_state[FIFO_TxTarg3].empty  | (NumTargets < 4),
+                   fifo_state[FIFO_TxTarg2].empty  | (NumTargets < 3),
+                   fifo_state[FIFO_TxTarg1].empty  | (NumTargets < 2),
+                   fifo_state[FIFO_TxTarg0].empty  | (NumTargets < 1),
+                   fifo_state[FIFO_TxDTarg3].empty | (NumTargets < 4),
+                   fifo_state[FIFO_TxDTarg2].empty | (NumTargets < 3),
+                   fifo_state[FIFO_TxDTarg1].empty | (NumTargets < 2),
+                   fifo_state[FIFO_TxDTarg0].empty | (NumTargets < 1),
+                   fifo_state[FIFO_AsyncTarg].empty,
+                   fifo_state[FIFO_IBITarg].empty,
+                   fifo_state[FIFO_IBIDTarg].empty,
+                   fifo_state[FIFO_RxTarg].empty,
+                   fifo_state[FIFO_RxDTarg].empty}),
     .buf_rready_o(tti_rready),
 
     // Diagnostic error indicator.
@@ -1412,11 +1442,39 @@ module i3c_core
   logic [BufAddrW-1:0] sw_buf_addr;
   logic [1:0] sw_addr_hi_q;
   always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) sw_addr_hi_q <= I3C_BUFFER_CTRL_SW_ADDR_HI_RESVAL;
-    else if (reg2hw_i.buffer_ctrl.sw_addr_hi.qe) sw_addr_hi_q <= reg2hw_i.buffer_ctrl.sw_addr_hi.q;
+    if (!rst_ni) sw_addr_hi_q <= I3C_BUFFER_CONTROL_SW_ADDR_HI_RESVAL;
+    else if (reg2hw_i.buffer_control.sw_addr_hi.qe) begin
+      sw_addr_hi_q <= reg2hw_i.buffer_control.sw_addr_hi.q;
+    end
   end
-  assign hw2reg_o.buffer_ctrl.sw_addr_hi.d = sw_addr_hi_q;
+  assign hw2reg_o.buffer_control.sw_addr_hi.d = sw_addr_hi_q;
   assign sw_buf_addr = BufAddrW'({sw_addr_hi_q, sw_buf_addr_i});
+
+  // Presenting the default FIFO configuration permits the message buffer to initialize the write
+  // and read pointers for each FIFO such that they match the register descriptions even before
+  // any of the logic is enabled; this helps with CSR tests.
+  // - the FIFOs are listed in the order of their enumeration in `i3c_fifo_pkg`.
+  localparam logic [BufAddrW-1:0] BufDefMin[FIFO_Count] = '{
+    I3C_TARG_TXBUF_STATE_0_WPTR_0_RESVAL,   // FIFO_TxTarg0
+    I3C_TARG_TXBUF_STATE_1_WPTR_1_RESVAL,   // FIFO_TxTarg1
+    I3C_TARG_TXBUF_STATE_2_WPTR_2_RESVAL,   // FIFO_TxTarg2
+    I3C_TARG_TXBUF_STATE_3_WPTR_3_RESVAL,   // FIFO_TxTarg3
+    I3C_CTRL_TXBUF_STATE_WPTR_RESVAL,       // FIFO_TxBuf
+    I3C_TARG_IBI_STATE_WPTR_RESVAL,         // FIFO_IBITarg
+    I3C_TARG_RXBUF_STATE_WPTR_RESVAL,       // FIFO_RxTarg
+    I3C_CTRL_RXBUF_STATE_WPTR_RESVAL,       // FIFO_RxBuf
+    I3C_IBI_STATE_WPTR_RESVAL,              // FIFO_IBIQ
+    I3C_IBI_STAT_STATE_WPTR_RESVAL,         // FIFO_IBIStD
+    I3C_RESPONSE_QUEUE_STATE_WPTR_RESVAL,   // FIFO_RspQ
+    I3C_COMMAND_QUEUE_STATE_WPTR_RESVAL,    // FIFO_CmdQ
+    I3C_TARG_TXDESC_STATE_0_WPTR_0_RESVAL,  // FIFO_TxDTarg0
+    I3C_TARG_TXDESC_STATE_1_WPTR_1_RESVAL,  // FIFO_TxDTarg1
+    I3C_TARG_TXDESC_STATE_2_WPTR_2_RESVAL,  // FIFO_TxDTarg2
+    I3C_TARG_TXDESC_STATE_3_WPTR_3_RESVAL,  // FIFO_TxDTarg3
+    I3C_TARG_RXDESC_STATE_WPTR_RESVAL,      // FIFO_RxDTarg
+    I3C_TARG_IBIDESC_STATE_WPTR_RESVAL,     // FIFO_IBIDTarg
+    I3C_TARG_ASYNC_STATE_WPTR_RESVAL        // FIFO_AsyncTarg
+  };
 
   // Data buffer for transmission and reception.
   i3c_buffer #(
@@ -1428,30 +1486,10 @@ module i3c_core
     .DirTx     (FIFO_Count'((1 << FIFO_CmdQ)    | (1 << FIFO_TxBuf)    |
                             (1 << FIFO_TxTarg0) | (1 << FIFO_TxDTarg0) |
                             (1 << FIFO_TxTarg1) | (1 << FIFO_TxDTarg1) |
+                            (1 << FIFO_TxTarg2) | (1 << FIFO_TxDTarg2) |
+                            (1 << FIFO_TxTarg3) | (1 << FIFO_TxDTarg3) |
                             (1 << FIFO_IBITarg) | (1 << FIFO_IBIDTarg))),
-    // Presenting the default FIFO configuration permits the message buffer to initialize the write
-    // and read pointers for each FIFO such that they match the register descriptions even before
-    // any of the logic is enabled; this helps with CSR tests.
-    // - the FIFOs are listed in the order of their enumeration in `i3c_fifo_pkg`.
-    .DefMin    ('{I3C_TARG_TXBUF_STATE_0_WPTR_0_RESVAL,   // FIFO_TxTarg0
-                  I3C_TARG_TXBUF_STATE_1_WPTR_1_RESVAL,   // FIFO_TxTarg1
-                  I3C_TARG_TXBUF_STATE_2_WPTR_2_RESVAL,   // FIFO_TxTarg2
-                  I3C_TARG_TXBUF_STATE_3_WPTR_3_RESVAL,   // FIFO_TxTarg3
-                  I3C_CTRL_TXBUF_STATE_WPTR_RESVAL,       // FIFO_TxBuf
-                  I3C_TARG_IBI_STATE_WPTR_RESVAL,         // FIFO_IBITarg
-                  I3C_TARG_RXBUF_STATE_WPTR_RESVAL,       // FIFO_RxTarg
-                  I3C_CTRL_RXBUF_STATE_WPTR_RESVAL,       // FIFO_RxBuf
-                  I3C_IBI_STATE_WPTR_RESVAL,              // FIFO_IBIQ
-                  I3C_IBI_STAT_STATE_WPTR_RESVAL,         // FIFO_IBIStD
-                  I3C_RESPONSE_QUEUE_STATE_WPTR_RESVAL,   // FIFO_RspQ
-                  I3C_COMMAND_QUEUE_STATE_WPTR_RESVAL,    // FIFO_CmdQ
-                  I3C_TARG_TXDESC_STATE_0_WPTR_0_RESVAL,  // FIFO_TxDTarg0
-                  I3C_TARG_TXDESC_STATE_1_WPTR_1_RESVAL,  // FIFO_TxDTarg1
-                  I3C_TARG_TXDESC_STATE_2_WPTR_2_RESVAL,  // FIFO_TxDTarg2
-                  I3C_TARG_TXDESC_STATE_3_WPTR_3_RESVAL,  // FIFO_TxDTarg3
-                  I3C_TARG_RXDESC_STATE_WPTR_RESVAL,      // FIFO_RxDTarg
-                  I3C_TARG_IBIDESC_STATE_WPTR_RESVAL,     // FIFO_IBIDTarg
-                  I3C_TARG_ASYNC_STATE_WPTR_RESVAL})      // FIFO_AsyncTarg
+    .DefMin    (BufDefMin)
   ) u_buf (
     .clk_i          (clk_i),
     .rst_ni         (rst_ni),
@@ -1606,24 +1644,31 @@ module i3c_core
     // Diagnostic visibility into Target transceiver state, bus mode and Target Errors.
     .trx_state_o      (targ_trx_state),
     .bus_mode_o       (targ_bus_mode),
-    .te_o             (targ_trx_te),
-
-    // DFT-related controls.
-    .scanmode_i       (scanmode)
+    .te_o             (targ_trx_te)
   );
+
+  // TODO(#31304):Placeholder timer signals on the Controller side.
+  wire ctrl_heart_beat = 1'b1;
+  logic dead_ctrl;
+  logic ctrl_poll_now;
+  // TODO(#31337):Placeholder timer signals on the Target side.
+  wire targ_heart_beat = 1'b1;
+  wire targ_ibi_nacked = 1'b1;
+  logic dead_targ;
+  logic targ_ibi_retry;
 
   // Interval timers driven by the IP block, reporting on timed events related to bus activity or
   // inactivity.
   i3c_timers #(
     .ClkFreq     (ClkFreq),
-    .NumTimers   (8),
+    .NumTimers   (12),
     .MaxDefaultW (16),
     // Shift distances, in bits, for each software-programmed override interval.
-    .TimerShifts (32'he_0_6_0_0_4_6_8),
+    .TimerShifts (48'he_0_6_0_0_4_6_8_b_b_c_8),
     // For each timer, the minimum interval to be measured is specified in microseconds,
     // allocating 16 bits to each timer in turn.
-    //               50000, 1,  150, 1,   5,   60,  200, 800us
-    .DefaultInts (128'hc350_0001_0096_0001_0005_003c_00c8_0320)
+    //               50000, 1,   150, 1,   5,   60,  200,800us,20ms,20ms,10ms,800us
+    .DefaultInts (192'hc350_0001_0096_0001_0005_003c_00c8_0320_4e20_4e20_2710_0320)
   ) u_timers (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
@@ -1637,7 +1682,11 @@ module i3c_core
                    reg2hw_i.interval_time1.targ_trx_rst.q,
                    reg2hw_i.interval_time1.te0_recov.q,
                    reg2hw_i.interval_time1.targ_bus_idle.q,
-                   reg2hw_i.interval_time1.command_retry.q}),
+                   reg2hw_i.interval_time1.command_retry.q,
+                   reg2hw_i.interval_time2.dead_targ.q,
+                   reg2hw_i.interval_time2.dead_ctrl.q,
+                   reg2hw_i.interval_time2.poll_targets.q,
+                   reg2hw_i.interval_time2.ibi_retry.q}),
 
     // Resets for interval timers.
     .tm_resets_i ({rst_dead_bus,
@@ -1647,7 +1696,11 @@ module i3c_core
                    targ_trx_rst_trig,
                    targ_bus_active,
                    targ_bus_active,
-                   ctrl_cmd_nacked}),
+                   ctrl_cmd_nacked,
+                   targ_heart_beat,
+                   ctrl_heart_beat,
+                   ctrl_bus_active,
+                   targ_ibi_nacked}),
 
     // 'Time interval elapsed' signals.
     .tm_elapsed_o({dead_bus,
@@ -1657,7 +1710,11 @@ module i3c_core
                    targ_trx_prst_n,
                    te0_recov,
                    targ_bus_idle,
-                   ctrl_cmd_retry})
+                   ctrl_cmd_retry,
+                   dead_targ,
+                   dead_ctrl,
+                   ctrl_poll_now,
+                   targ_ibi_retry})
   );
 
   // I3C pattern detector:
@@ -1958,6 +2015,7 @@ module i3c_core
     .event_i    (targ_interrupts),
 
     .status_en_i({reg2hw_i.targ_intr_status_enable.te_stat_en.q,
+                  reg2hw_i.targ_intr_status_enable.internal_err_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.tx3_desc_ready_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.tx2_desc_ready_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.tx1_desc_ready_stat_en.q,
@@ -1968,12 +2026,14 @@ module i3c_core
                   reg2hw_i.targ_intr_status_enable.tx0_thld_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.async_evt_ovf_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.rx_buffer_ovf_stat_en.q,
+                  reg2hw_i.targ_intr_status_enable.rx_desc_ovf_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.transfer_err_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.transfer_abort_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.async_evt_ready_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.ibi_status_thld_stat_en.q,
                   reg2hw_i.targ_intr_status_enable.rx_desc_ready_stat_en.q}),
     .status_de_o({hw2reg_o.targ_intr_status.te_stat.de,
+                  hw2reg_o.targ_intr_status.internal_err_stat.de,
                   hw2reg_o.targ_intr_status.tx3_desc_ready_stat.de,
                   hw2reg_o.targ_intr_status.tx2_desc_ready_stat.de,
                   hw2reg_o.targ_intr_status.tx1_desc_ready_stat.de,
@@ -1984,12 +2044,14 @@ module i3c_core
                   hw2reg_o.targ_intr_status.tx0_thld_stat.de,
                   hw2reg_o.targ_intr_status.async_evt_ovf_stat.de,
                   hw2reg_o.targ_intr_status.rx_buffer_ovf_stat.de,
+                  hw2reg_o.targ_intr_status.rx_desc_ovf_stat.de,
                   hw2reg_o.targ_intr_status.transfer_err_stat.de,
                   hw2reg_o.targ_intr_status.transfer_abort_stat.de,
                   hw2reg_o.targ_intr_status.async_evt_ready_stat.de,
                   hw2reg_o.targ_intr_status.ibi_status_thld_stat.de,
                   hw2reg_o.targ_intr_status.rx_desc_ready_stat.de}),
     .status_d_o ({hw2reg_o.targ_intr_status.te_stat.d,
+                  hw2reg_o.targ_intr_status.internal_err_stat.d,
                   hw2reg_o.targ_intr_status.tx3_desc_ready_stat.d,
                   hw2reg_o.targ_intr_status.tx2_desc_ready_stat.d,
                   hw2reg_o.targ_intr_status.tx1_desc_ready_stat.d,
@@ -2000,6 +2062,7 @@ module i3c_core
                   hw2reg_o.targ_intr_status.tx0_thld_stat.d,
                   hw2reg_o.targ_intr_status.async_evt_ovf_stat.d,
                   hw2reg_o.targ_intr_status.rx_buffer_ovf_stat.d,
+                  hw2reg_o.targ_intr_status.rx_desc_ovf_stat.d,
                   hw2reg_o.targ_intr_status.transfer_err_stat.d,
                   hw2reg_o.targ_intr_status.transfer_abort_stat.d,
                   hw2reg_o.targ_intr_status.async_evt_ready_stat.d,
@@ -2007,6 +2070,7 @@ module i3c_core
                   hw2reg_o.targ_intr_status.rx_desc_ready_stat.d}),
     // These are all Status-type (level-sensitive), so the force is continuous until removed.
     .force_i    ({reg2hw_i.targ_intr_force.te_force.q,
+                  reg2hw_i.targ_intr_force.internal_err_force.q,
                   reg2hw_i.targ_intr_force.tx3_desc_ready_force.q,
                   reg2hw_i.targ_intr_force.tx2_desc_ready_force.q,
                   reg2hw_i.targ_intr_force.tx1_desc_ready_force.q,
@@ -2017,12 +2081,14 @@ module i3c_core
                   reg2hw_i.targ_intr_force.tx0_thld_force.q,
                   reg2hw_i.targ_intr_force.async_evt_ovf_force.q,
                   reg2hw_i.targ_intr_force.rx_buffer_ovf_force.q,
+                  reg2hw_i.targ_intr_force.rx_desc_ovf_force.q,
                   reg2hw_i.targ_intr_force.transfer_err_force.q,
                   reg2hw_i.targ_intr_force.transfer_abort_force.q,
                   reg2hw_i.targ_intr_force.async_evt_ready_force.q,
                   reg2hw_i.targ_intr_force.ibi_thld_force.q,
                   reg2hw_i.targ_intr_force.rx_desc_ready_force.q}),
     .status_i   ({reg2hw_i.targ_intr_status.te_stat.q,
+                  reg2hw_i.targ_intr_status.internal_err_stat.q,
                   reg2hw_i.targ_intr_status.tx3_desc_ready_stat.q,
                   reg2hw_i.targ_intr_status.tx2_desc_ready_stat.q,
                   reg2hw_i.targ_intr_status.tx1_desc_ready_stat.q,
@@ -2033,12 +2099,14 @@ module i3c_core
                   reg2hw_i.targ_intr_status.tx0_thld_stat.q,
                   reg2hw_i.targ_intr_status.async_evt_ovf_stat.q,
                   reg2hw_i.targ_intr_status.rx_buffer_ovf_stat.q,
+                  reg2hw_i.targ_intr_status.rx_desc_ovf_stat.q,
                   reg2hw_i.targ_intr_status.transfer_err_stat.q,
                   reg2hw_i.targ_intr_status.transfer_abort_stat.q,
                   reg2hw_i.targ_intr_status.async_evt_ready_stat.q,
                   reg2hw_i.targ_intr_status.ibi_status_thld_stat.q,
                   reg2hw_i.targ_intr_status.rx_desc_ready_stat.q}),
     .signal_en_i({reg2hw_i.targ_intr_signal_enable.te_signal_en.q,
+                  reg2hw_i.targ_intr_signal_enable.internal_err_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.tx3_desc_ready_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.tx2_desc_ready_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.tx1_desc_ready_signal_en.q,
@@ -2049,6 +2117,7 @@ module i3c_core
                   reg2hw_i.targ_intr_signal_enable.tx0_thld_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.async_evt_ovf_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.rx_buffer_ovf_signal_en.q,
+                  reg2hw_i.targ_intr_signal_enable.rx_desc_ovf_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.transfer_err_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.transfer_abort_signal_en.q,
                   reg2hw_i.targ_intr_signal_enable.async_evt_ready_signal_en.q,
@@ -2116,7 +2185,7 @@ module i3c_core
   assign hw2reg_o.hc_capabilities.hdr_ts_en.d             = 1'b0;  // HDR-Ternary not in I3C Basic.
   assign hw2reg_o.hc_capabilities.hdr_ddr_en.d            = 1'b1;
   assign hw2reg_o.hc_capabilities.standby_cr_cap.d        = SecondaryCtrl;
-  assign hw2reg_o.hc_capabilities.auto_command.d          = 1'b1;
+  assign hw2reg_o.hc_capabilities.auto_command.d          = 1'b0;  // TODO(#31304): Not yet decided.
   assign hw2reg_o.hc_capabilities.combo_command.d         = 1'b0;  // Not supported presently.
   // Active Controller indication.
   assign hw2reg_o.present_state.d = ac_current_own;
@@ -2136,7 +2205,7 @@ module i3c_core
                                                           BASE_OFFSET);
   // Internal Control Command Subtype Support.
   assign hw2reg_o.int_ctrl_cmds_en.icc_support.d         = 1'b1;
-  assign hw2reg_o.int_ctrl_cmds_en.mipi_cmds_supported.d = 'h107a;
+  assign hw2reg_o.int_ctrl_cmds_en.mipi_cmds_supported.d = 'h2a;
   // Device Context Base Address (applicable only to DMA).
   assign hw2reg_o.dev_ctx_base_lo.d      = '0;
   assign hw2reg_o.dev_ctx_base_hi.d      = '0;
@@ -2272,8 +2341,17 @@ module i3c_core
     assign hw2reg_o.targ_group[grp].targets.d     = targ_grp_targ_d[grp];
   end
 
-  assign hw2reg_o.reset_det_status.active.de     = 1'b1;
-  assign hw2reg_o.reset_det_status.active.d      = rstdet_i.active;
+  // Current activation state (delayed echo of requested activation).
+  assign hw2reg_o.reset_det_status.active.de        = 1'b1;
+  assign hw2reg_o.reset_det_status.active.d         = rstdet_i.active;
+  // Current configuration (delayed echo of requested configuration).
+  assign hw2reg_o.reset_det_status.wake_up_en.de    = 1'b1;
+  assign hw2reg_o.reset_det_status.wake_up_en.d     = rstdet_i.wake_up_en;
+  assign hw2reg_o.reset_det_status.rst_periph_en.de = 1'b1;
+  assign hw2reg_o.reset_det_status.rst_periph_en.d  = rstdet_i.rst_periph_en;
+  assign hw2reg_o.reset_det_status.rst_target_en.de = 1'b1;
+  assign hw2reg_o.reset_det_status.rst_target_en.d  = rstdet_i.rst_target_en;
+  // Detection status.
   assign hw2reg_o.reset_det_status.wake_up.de    = 1'b1;
   assign hw2reg_o.reset_det_status.wake_up.d     = rstdet_i.wake_up_det;
   assign hw2reg_o.reset_det_status.rst_periph.de = 1'b1;
@@ -2309,50 +2387,46 @@ module i3c_core
     reg2hw_i.ibi_data_abort_ctrl.match_status_type.q, reg2hw_i.ibi_data_abort_ctrl.reinit,
     reg2hw_i.ibi_notify_ctrl.reinit, reg2hw_i.intr_force.reinit,
     reg2hw_i.intr_signal_enable.reinit, reg2hw_i.intr_status.reinit,
-    reg2hw_i.intr_status_enable.reinit, reg2hw_i.mx_error_counters.q, reg2hw_i.phy_config.reinit,
-    reg2hw_i.pio_control.reinit, reg2hw_i.pio_intr_force.cmd_queue_ready_force.qe,
-    reg2hw_i.pio_intr_force.ibi_thld_force.qe, reg2hw_i.pio_intr_force.reinit,
-    reg2hw_i.pio_intr_force.resp_ready_force.qe, reg2hw_i.pio_intr_force.rx_thld_force.qe,
-    reg2hw_i.pio_intr_force.tx_thld_force.qe, reg2hw_i.pio_intr_signal_enable.reinit,
+    reg2hw_i.intr_status_enable.reinit, reg2hw_i.mx_error_counters.q,
+    reg2hw_i.bus_control.passive_poll_en.q, reg2hw_i.bus_control.poll_fm_timing.q,
+    reg2hw_i.bus_control.reinit, reg2hw_i.phy_config.reinit,
+    reg2hw_i.pio_intr_force.reinit,
+    reg2hw_i.pio_control.reinit, reg2hw_i.pio_intr_signal_enable.reinit,
     reg2hw_i.pio_intr_status.reinit, reg2hw_i.pio_intr_status_enable.reinit,
-    reg2hw_i.queue_thld_ctrl.reinit, reg2hw_i.reset_det_ctrl.rst_periph_en.qe,
-    reg2hw_i.reset_det_ctrl.rst_target_en.qe, reg2hw_i.reset_det_ctrl.sleep_req.qe,
-    reg2hw_i.reset_det_ctrl.wake_ack.q, reg2hw_i.reset_det_ctrl.wake_ack.qe,
+    reg2hw_i.queue_thld_ctrl.reinit,
     reg2hw_i.stby_cr_ccc_config_rstact_params.rst_action.q,
     reg2hw_i.stby_cr_ccc_config_rstact_params.rst_action.qe, reg2hw_i.stby_cr_intr_force.reinit,
     reg2hw_i.stby_cr_intr_signal_enable.reinit, reg2hw_i.stby_cr_intr_status.reinit,
-    reg2hw_i.targ_async_evt_control.bcst_ccc.qe, reg2hw_i.targ_async_evt_control.bus_events.qe,
-    reg2hw_i.targ_async_evt_control.dir_get_ccc.qe,
-    reg2hw_i.targ_async_evt_control.dir_set_ccc.qe,
-    reg2hw_i.targ_async_evt_control.ibi_notify.qe,
-    reg2hw_i.targ_async_evt_control.ibi_suspend.qe, reg2hw_i.targ_async_evt_control.reinit,
-    reg2hw_i.targ_async_evt_control.tx_notify.qe, reg2hw_i.targ_async_evt_control.tx_suspend.qe,
+    reg2hw_i.targ_async_evt_control.reinit,
     reg2hw_i.targ_buf_thld_ctrl.reinit, reg2hw_i.targ_buf_thld_ctrl.rx_segment_size.q,
     reg2hw_i.targ_buf_thld_ctrl.rx_start_thld.q, reg2hw_i.targ_control.hj_request.q,
-    reg2hw_i.targ_control.hj_request.qe, reg2hw_i.targ_control.reinit,
+    reg2hw_i.targ_control.hj_request.qe, reg2hw_i.targ_control.ibi_nack_retry_cnt.q,
+    reg2hw_i.targ_control.reinit,
     reg2hw_i.targ_error.reinit, reg2hw_i.targ_intr_force.async_evt_ovf_force.qe,
     reg2hw_i.targ_intr_force.async_evt_ready_force.qe,
     reg2hw_i.targ_intr_force.ibi_thld_force.qe, reg2hw_i.targ_intr_force.reinit,
     reg2hw_i.targ_intr_force.rx_buffer_ovf_force.qe,
     reg2hw_i.targ_intr_force.rx_desc_ready_force.qe, reg2hw_i.targ_intr_force.te_force.qe,
     reg2hw_i.targ_intr_force.transfer_abort_force.qe,
-    reg2hw_i.targ_intr_force.transfer_err_force.qe,
+    reg2hw_i.targ_intr_force.transfer_err_force.qe, reg2hw_i.targ_intr_force.rx_desc_ovf_force.qe,
     reg2hw_i.targ_intr_force.tx0_desc_ready_force.qe, reg2hw_i.targ_intr_force.tx0_thld_force.qe,
     reg2hw_i.targ_intr_force.tx1_desc_ready_force.qe, reg2hw_i.targ_intr_force.tx1_thld_force.qe,
     reg2hw_i.targ_intr_force.tx2_desc_ready_force.qe, reg2hw_i.targ_intr_force.tx2_thld_force.qe,
     reg2hw_i.targ_intr_force.tx3_desc_ready_force.qe, reg2hw_i.targ_intr_force.tx3_thld_force.qe,
+    reg2hw_i.targ_intr_force.internal_err_force.qe,
     reg2hw_i.targ_intr_signal_enable.reinit, reg2hw_i.targ_intr_status.reinit,
-    reg2hw_i.targ_intr_status_enable.reinit, reg2hw_i.targ_pio_control.abort.qe,
+    reg2hw_i.targ_intr_status_enable.reinit, reg2hw_i.targ_pio_control.tx_abort.qe,
     reg2hw_i.targ_pio_control.ibi_abort.q, reg2hw_i.targ_pio_control.ibi_abort.qe,
+    reg2hw_i.targ_pio_control.ibi_suspend_auto.q,
     reg2hw_i.targ_pio_control.reinit, reg2hw_i.targ_queue_thld_ctrl.reinit,
-    reg2hw_i.targ_sink_control.reinit, reg2hw_i.targ_status.ext_info.q,
-    reg2hw_i.targ_status.ext_info.qe, reg2hw_i.targ_status.protocol_error.qe,
+    reg2hw_i.targ_sink_control.reinit, reg2hw_i.targ_ext_status.info.q,
+    reg2hw_i.targ_ext_status.info.qe, reg2hw_i.targ_status.protocol_error.qe,
     reg2hw_i.targ_sink_control.buffer.q[2]
   };
   // - register fields of all Virtual Targets.
   logic [MaxTargets-1:0] unused_targ_reg2hw;
   for (genvar t = 0; t < MaxTargets; t++) begin : gen_unused_targ_reg2hw
-    if (t < NumTargets) begin : gen_extant
+    if (t < NumTargets) begin : gen_vt_cfg
       assign unused_targ_reg2hw[t] = ^{
         reg2hw_i.targ_addr[t].reinit, reg2hw_i.targ_caps[t].reinit,
         reg2hw_i.targ_char[t].reinit, reg2hw_i.targ_enable[t].reinit,
@@ -2361,8 +2435,8 @@ module i3c_core
         reg2hw_i.targ_pid_lo[t].reinit, reg2hw_i.targ_rw_len[t].reinit,
         reg2hw_i.targ_tx_thld_ctrl[t].reinit
       };
-    end else begin : gen_non_extant
-      // Non-extant Virtual Targets.
+    end else begin : gen_no_vt_cfg
+      // Non-existing Virtual Targets.
       assign unused_targ_reg2hw[t] = ^{
         reg2hw_i.targ_addr[t], reg2hw_i.targ_caps[t], reg2hw_i.targ_char[t],
         reg2hw_i.targ_enable[t], reg2hw_i.targ_event_enable[t], reg2hw_i.targ_ibi_len[t],
@@ -2384,12 +2458,9 @@ module i3c_core
   always_comb begin
     unused_absent_vt = 1'b0;
     for (int unsigned t = NumTargets; t < MaxTargets; t++) begin
-      unused_absent_vt ^= ^{targ_mwl_de[t], targ_mrl_de[t], targ_ibi_de[t],
-                            targ_endis_evt.enint[t], targ_endis_evt.disint[t],
+      unused_absent_vt ^= ^{targ_endis_evt.enint[t], targ_endis_evt.disint[t],
                             targ_endis_evt.encr[t], targ_endis_evt.discr[t],
-                            targ_endis_evt.enhj[t], targ_endis_evt.dishj[t],
-                            targ_dynaddr_de[t], targ_dynaddr_d[t], targ_act_state_de[t],
-                            targ_endxfer_cand_de[t], targ_endxfer_de[t], targ_endxfer_d[t]};
+                            targ_endis_evt.enhj[t], targ_endis_evt.dishj[t]};
     end
   end
   // - FIFO status that is not presented to software or the Controller/Target logic.
@@ -2423,6 +2494,9 @@ module i3c_core
   assign unused_hci_addr = ^bufq_addr_i[TL_HCI][3:2];
   // - TODO(#31333): timers whose outputs are not yet routed to the core logic.
   logic unused_timers;
-  assign unused_timers = ^{read_stalled, te0_recov};
+  assign unused_timers = ^{read_stalled, te0_recov, ctrl_poll_now, targ_ibi_retry};
+  // - TODO(#31307): these timers need associated interrupts to inform software drivers.
+  logic unused_timers_dead;
+  assign unused_timers_dead = ^{dead_ctrl, dead_targ};
 
 endmodule

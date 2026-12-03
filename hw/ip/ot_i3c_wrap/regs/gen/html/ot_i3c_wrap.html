@@ -19,52 +19,55 @@
 <li><strong>i3c_csr[6].CTRL_ERROR</strong>: 6 registers, base 0x18, stride 0x1000</li>
 <li><strong>i3c_csr[6].TARG_CONTROL</strong>: 6 registers, base 0x1C, stride 0x1000</li>
 <li><strong>i3c_csr[6].TARG_STATUS</strong>: 6 registers, base 0x20, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_SINK_CONTROL</strong>: 6 registers, base 0x24, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_SINK_STATUS</strong>: 6 registers, base 0x28, stride 0x1000</li>
-<li><strong>i3c_csr[6].RESET_DET_CTRL</strong>: 6 registers, base 0x2C, stride 0x1000</li>
-<li><strong>i3c_csr[6].RESET_DET_STATUS</strong>: 6 registers, base 0x30, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_SP</strong>: 6 registers, base 0x34, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_OD</strong>: 6 registers, base 0x38, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_PP</strong>: 6 registers, base 0x3C, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_SDR0</strong>: 6 registers, base 0x40, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_SDR1</strong>: 6 registers, base 0x44, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_SDR2</strong>: 6 registers, base 0x48, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_SDR3</strong>: 6 registers, base 0x4C, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_SDR4</strong>: 6 registers, base 0x50, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_FMP</strong>: 6 registers, base 0x54, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TIME_FM</strong>: 6 registers, base 0x58, stride 0x1000</li>
-<li><strong>i3c_csr[6].INTERVAL_TIME0</strong>: 6 registers, base 0x5C, stride 0x1000</li>
-<li><strong>i3c_csr[6].INTERVAL_TIME1</strong>: 6 registers, base 0x60, stride 0x1000</li>
-<li><strong>i3c_csr[6].PHY_CONFIG</strong>: 6 registers, base 0x64, stride 0x1000</li>
-<li><strong>i3c_csr[6].BLOCKED_ADDR</strong>: 6 registers, base 0x68, stride 0x1000</li>
-<li><strong>i3c_csr[6].BUFFER_CTRL</strong>: 6 registers, base 0x6C, stride 0x1000</li>
-<li><strong>i3c_csr[6].BUFFER_STATUS</strong>: 6 registers, base 0x70, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TXBUF_CONFIG</strong>: 6 registers, base 0x74, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_TXBUF_STATE</strong>: 6 registers, base 0x78, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_RXBUF_CONFIG</strong>: 6 registers, base 0x7C, stride 0x1000</li>
-<li><strong>i3c_csr[6].CTRL_RXBUF_STATE</strong>: 6 registers, base 0x80, stride 0x1000</li>
-<li><strong>i3c_csr[6].COMMAND_QUEUE_CONFIG</strong>: 6 registers, base 0x84, stride 0x1000</li>
-<li><strong>i3c_csr[6].COMMAND_QUEUE_STATE</strong>: 6 registers, base 0x88, stride 0x1000</li>
-<li><strong>i3c_csr[6].RESPONSE_QUEUE_CONFIG</strong>: 6 registers, base 0x8C, stride 0x1000</li>
-<li><strong>i3c_csr[6].RESPONSE_QUEUE_STATE</strong>: 6 registers, base 0x90, stride 0x1000</li>
-<li><strong>i3c_csr[6].IBI_CONFIG</strong>: 6 registers, base 0x94, stride 0x1000</li>
-<li><strong>i3c_csr[6].IBI_STATE</strong>: 6 registers, base 0x98, stride 0x1000</li>
-<li><strong>i3c_csr[6].IBI_STAT_CONFIG</strong>: 6 registers, base 0x9C, stride 0x1000</li>
-<li><strong>i3c_csr[6].IBI_STAT_STATE</strong>: 6 registers, base 0xA0, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_TXBUF_CONFIG[4]</strong>: 24 registers, base 0xA4 (i3c_csr x6 stride 0x1000, TARG_TXBUF_CONFIG x4 stride 0x4)</li>
-<li><strong>i3c_csr[6].TARG_TXBUF_STATE[4]</strong>: 24 registers, base 0xB4 (i3c_csr x6 stride 0x1000, TARG_TXBUF_STATE x4 stride 0x4)</li>
-<li><strong>i3c_csr[6].TARG_RXBUF_CONFIG</strong>: 6 registers, base 0xC4, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_RXBUF_STATE</strong>: 6 registers, base 0xC8, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_IBI_CONFIG</strong>: 6 registers, base 0xCC, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_IBI_STATE</strong>: 6 registers, base 0xD0, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_TXDESC_CONFIG[4]</strong>: 24 registers, base 0xD4 (i3c_csr x6 stride 0x1000, TARG_TXDESC_CONFIG x4 stride 0x4)</li>
-<li><strong>i3c_csr[6].TARG_TXDESC_STATE[4]</strong>: 24 registers, base 0xE4 (i3c_csr x6 stride 0x1000, TARG_TXDESC_STATE x4 stride 0x4)</li>
-<li><strong>i3c_csr[6].TARG_RXDESC_CONFIG</strong>: 6 registers, base 0xF4, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_RXDESC_STATE</strong>: 6 registers, base 0xF8, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_IBIDESC_CONFIG</strong>: 6 registers, base 0xFC, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_IBIDESC_STATE</strong>: 6 registers, base 0x100, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_ASYNC_CONFIG</strong>: 6 registers, base 0x104, stride 0x1000</li>
-<li><strong>i3c_csr[6].TARG_ASYNC_STATE</strong>: 6 registers, base 0x108, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_EXT_STATUS</strong>: 6 registers, base 0x24, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_SINK_CONTROL</strong>: 6 registers, base 0x28, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_SINK_STATUS</strong>: 6 registers, base 0x2C, stride 0x1000</li>
+<li><strong>i3c_csr[6].RESET_DET_CONTROL</strong>: 6 registers, base 0x30, stride 0x1000</li>
+<li><strong>i3c_csr[6].RESET_DET_STATUS</strong>: 6 registers, base 0x34, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_SP</strong>: 6 registers, base 0x38, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_OD</strong>: 6 registers, base 0x3C, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_PP</strong>: 6 registers, base 0x40, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_SDR0</strong>: 6 registers, base 0x44, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_SDR1</strong>: 6 registers, base 0x48, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_SDR2</strong>: 6 registers, base 0x4C, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_SDR3</strong>: 6 registers, base 0x50, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_SDR4</strong>: 6 registers, base 0x54, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_FMP</strong>: 6 registers, base 0x58, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TIME_FM</strong>: 6 registers, base 0x5C, stride 0x1000</li>
+<li><strong>i3c_csr[6].INTERVAL_TIME0</strong>: 6 registers, base 0x60, stride 0x1000</li>
+<li><strong>i3c_csr[6].INTERVAL_TIME1</strong>: 6 registers, base 0x64, stride 0x1000</li>
+<li><strong>i3c_csr[6].INTERVAL_TIME2</strong>: 6 registers, base 0x68, stride 0x1000</li>
+<li><strong>i3c_csr[6].BUS_CONTROL</strong>: 6 registers, base 0x6C, stride 0x1000</li>
+<li><strong>i3c_csr[6].PHY_CONFIG</strong>: 6 registers, base 0x70, stride 0x1000</li>
+<li><strong>i3c_csr[6].BLOCKED_ADDR</strong>: 6 registers, base 0x74, stride 0x1000</li>
+<li><strong>i3c_csr[6].BUFFER_CONTROL</strong>: 6 registers, base 0x78, stride 0x1000</li>
+<li><strong>i3c_csr[6].BUFFER_STATUS</strong>: 6 registers, base 0x7C, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TXBUF_CONFIG</strong>: 6 registers, base 0x80, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_TXBUF_STATE</strong>: 6 registers, base 0x84, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_RXBUF_CONFIG</strong>: 6 registers, base 0x88, stride 0x1000</li>
+<li><strong>i3c_csr[6].CTRL_RXBUF_STATE</strong>: 6 registers, base 0x8C, stride 0x1000</li>
+<li><strong>i3c_csr[6].COMMAND_QUEUE_CONFIG</strong>: 6 registers, base 0x90, stride 0x1000</li>
+<li><strong>i3c_csr[6].COMMAND_QUEUE_STATE</strong>: 6 registers, base 0x94, stride 0x1000</li>
+<li><strong>i3c_csr[6].RESPONSE_QUEUE_CONFIG</strong>: 6 registers, base 0x98, stride 0x1000</li>
+<li><strong>i3c_csr[6].RESPONSE_QUEUE_STATE</strong>: 6 registers, base 0x9C, stride 0x1000</li>
+<li><strong>i3c_csr[6].IBI_CONFIG</strong>: 6 registers, base 0xA0, stride 0x1000</li>
+<li><strong>i3c_csr[6].IBI_STATE</strong>: 6 registers, base 0xA4, stride 0x1000</li>
+<li><strong>i3c_csr[6].IBI_STAT_CONFIG</strong>: 6 registers, base 0xA8, stride 0x1000</li>
+<li><strong>i3c_csr[6].IBI_STAT_STATE</strong>: 6 registers, base 0xAC, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_TXBUF_CONFIG[4]</strong>: 24 registers, base 0xB0 (i3c_csr x6 stride 0x1000, TARG_TXBUF_CONFIG x4 stride 0x4)</li>
+<li><strong>i3c_csr[6].TARG_TXBUF_STATE[4]</strong>: 24 registers, base 0xC0 (i3c_csr x6 stride 0x1000, TARG_TXBUF_STATE x4 stride 0x4)</li>
+<li><strong>i3c_csr[6].TARG_RXBUF_CONFIG</strong>: 6 registers, base 0xD0, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_RXBUF_STATE</strong>: 6 registers, base 0xD4, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_IBI_CONFIG</strong>: 6 registers, base 0xD8, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_IBI_STATE</strong>: 6 registers, base 0xDC, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_TXDESC_CONFIG[4]</strong>: 24 registers, base 0xE0 (i3c_csr x6 stride 0x1000, TARG_TXDESC_CONFIG x4 stride 0x4)</li>
+<li><strong>i3c_csr[6].TARG_TXDESC_STATE[4]</strong>: 24 registers, base 0xF0 (i3c_csr x6 stride 0x1000, TARG_TXDESC_STATE x4 stride 0x4)</li>
+<li><strong>i3c_csr[6].TARG_RXDESC_CONFIG</strong>: 6 registers, base 0x100, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_RXDESC_STATE</strong>: 6 registers, base 0x104, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_IBIDESC_CONFIG</strong>: 6 registers, base 0x108, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_IBIDESC_STATE</strong>: 6 registers, base 0x10C, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_ASYNC_CONFIG</strong>: 6 registers, base 0x110, stride 0x1000</li>
+<li><strong>i3c_csr[6].TARG_ASYNC_STATE</strong>: 6 registers, base 0x114, stride 0x1000</li>
 <li><strong>i3c_csr[6].HCI_VERSION</strong>: 6 registers, base 0x180, stride 0x1000</li>
 <li><strong>i3c_csr[6].HC_CONTROL</strong>: 6 registers, base 0x184, stride 0x1000</li>
 <li><strong>i3c_csr[6].CONTROLLER_DEVICE_ADDR</strong>: 6 registers, base 0x188, stride 0x1000</li>
@@ -161,53 +164,56 @@
 <tr><td>0x14 - 0x5014</td><td><a href="#i3c_csr_6_.CTRL_STATUS">i3c_csr[6].CTRL_STATUS</a></td><td>R</td><td>-</td></tr>
 <tr><td>0x18 - 0x5018</td><td><a href="#i3c_csr_6_.CTRL_ERROR">i3c_csr[6].CTRL_ERROR</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x1C - 0x501C</td><td><a href="#i3c_csr_6_.TARG_CONTROL">i3c_csr[6].TARG_CONTROL</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x20 - 0x5020</td><td><a href="#i3c_csr_6_.TARG_STATUS">i3c_csr[6].TARG_STATUS</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x24 - 0x5024</td><td><a href="#i3c_csr_6_.TARG_SINK_CONTROL">i3c_csr[6].TARG_SINK_CONTROL</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x28 - 0x5028</td><td><a href="#i3c_csr_6_.TARG_SINK_STATUS">i3c_csr[6].TARG_SINK_STATUS</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x2C - 0x502C</td><td><a href="#i3c_csr_6_.RESET_DET_CTRL">i3c_csr[6].RESET_DET_CTRL</a></td><td>W</td><td>-</td></tr>
-<tr><td>0x30 - 0x5030</td><td><a href="#i3c_csr_6_.RESET_DET_STATUS">i3c_csr[6].RESET_DET_STATUS</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x34 - 0x5034</td><td><a href="#i3c_csr_6_.CTRL_TIME_SP">i3c_csr[6].CTRL_TIME_SP</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x38 - 0x5038</td><td><a href="#i3c_csr_6_.CTRL_TIME_OD">i3c_csr[6].CTRL_TIME_OD</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x3C - 0x503C</td><td><a href="#i3c_csr_6_.CTRL_TIME_PP">i3c_csr[6].CTRL_TIME_PP</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x40 - 0x5040</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR0">i3c_csr[6].CTRL_TIME_SDR0</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x44 - 0x5044</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR1">i3c_csr[6].CTRL_TIME_SDR1</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x48 - 0x5048</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR2">i3c_csr[6].CTRL_TIME_SDR2</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x4C - 0x504C</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR3">i3c_csr[6].CTRL_TIME_SDR3</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x50 - 0x5050</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR4">i3c_csr[6].CTRL_TIME_SDR4</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x54 - 0x5054</td><td><a href="#i3c_csr_6_.CTRL_TIME_FMP">i3c_csr[6].CTRL_TIME_FMP</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x58 - 0x5058</td><td><a href="#i3c_csr_6_.CTRL_TIME_FM">i3c_csr[6].CTRL_TIME_FM</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x5C - 0x505C</td><td><a href="#i3c_csr_6_.INTERVAL_TIME0">i3c_csr[6].INTERVAL_TIME0</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x60 - 0x5060</td><td><a href="#i3c_csr_6_.INTERVAL_TIME1">i3c_csr[6].INTERVAL_TIME1</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x64 - 0x5064</td><td><a href="#i3c_csr_6_.PHY_CONFIG">i3c_csr[6].PHY_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x68 - 0x5068</td><td><a href="#i3c_csr_6_.BLOCKED_ADDR">i3c_csr[6].BLOCKED_ADDR</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x6C - 0x506C</td><td><a href="#i3c_csr_6_.BUFFER_CTRL">i3c_csr[6].BUFFER_CTRL</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x70 - 0x5070</td><td><a href="#i3c_csr_6_.BUFFER_STATUS">i3c_csr[6].BUFFER_STATUS</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x74 - 0x5074</td><td><a href="#i3c_csr_6_.CTRL_TXBUF_CONFIG">i3c_csr[6].CTRL_TXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x78 - 0x5078</td><td><a href="#i3c_csr_6_.CTRL_TXBUF_STATE">i3c_csr[6].CTRL_TXBUF_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x7C - 0x507C</td><td><a href="#i3c_csr_6_.CTRL_RXBUF_CONFIG">i3c_csr[6].CTRL_RXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x80 - 0x5080</td><td><a href="#i3c_csr_6_.CTRL_RXBUF_STATE">i3c_csr[6].CTRL_RXBUF_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x84 - 0x5084</td><td><a href="#i3c_csr_6_.COMMAND_QUEUE_CONFIG">i3c_csr[6].COMMAND_QUEUE_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x88 - 0x5088</td><td><a href="#i3c_csr_6_.COMMAND_QUEUE_STATE">i3c_csr[6].COMMAND_QUEUE_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x8C - 0x508C</td><td><a href="#i3c_csr_6_.RESPONSE_QUEUE_CONFIG">i3c_csr[6].RESPONSE_QUEUE_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x90 - 0x5090</td><td><a href="#i3c_csr_6_.RESPONSE_QUEUE_STATE">i3c_csr[6].RESPONSE_QUEUE_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x94 - 0x5094</td><td><a href="#i3c_csr_6_.IBI_CONFIG">i3c_csr[6].IBI_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x98 - 0x5098</td><td><a href="#i3c_csr_6_.IBI_STATE">i3c_csr[6].IBI_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x9C - 0x509C</td><td><a href="#i3c_csr_6_.IBI_STAT_CONFIG">i3c_csr[6].IBI_STAT_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xA0 - 0x50A0</td><td><a href="#i3c_csr_6_.IBI_STAT_STATE">i3c_csr[6].IBI_STAT_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0xA4 - 0x50B0</td><td><a href="#i3c_csr_6_.TARG_TXBUF_CONFIG_4_">i3c_csr[6].TARG_TXBUF_CONFIG[4]</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xB4 - 0x50C0</td><td><a href="#i3c_csr_6_.TARG_TXBUF_STATE_4_">i3c_csr[6].TARG_TXBUF_STATE[4]</a></td><td>R</td><td>-</td></tr>
-<tr><td>0xC4 - 0x50C4</td><td><a href="#i3c_csr_6_.TARG_RXBUF_CONFIG">i3c_csr[6].TARG_RXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xC8 - 0x50C8</td><td><a href="#i3c_csr_6_.TARG_RXBUF_STATE">i3c_csr[6].TARG_RXBUF_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0xCC - 0x50CC</td><td><a href="#i3c_csr_6_.TARG_IBI_CONFIG">i3c_csr[6].TARG_IBI_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xD0 - 0x50D0</td><td><a href="#i3c_csr_6_.TARG_IBI_STATE">i3c_csr[6].TARG_IBI_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0xD4 - 0x50E0</td><td><a href="#i3c_csr_6_.TARG_TXDESC_CONFIG_4_">i3c_csr[6].TARG_TXDESC_CONFIG[4]</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xE4 - 0x50F0</td><td><a href="#i3c_csr_6_.TARG_TXDESC_STATE_4_">i3c_csr[6].TARG_TXDESC_STATE[4]</a></td><td>R</td><td>-</td></tr>
-<tr><td>0xF4 - 0x50F4</td><td><a href="#i3c_csr_6_.TARG_RXDESC_CONFIG">i3c_csr[6].TARG_RXDESC_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xF8 - 0x50F8</td><td><a href="#i3c_csr_6_.TARG_RXDESC_STATE">i3c_csr[6].TARG_RXDESC_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0xFC - 0x50FC</td><td><a href="#i3c_csr_6_.TARG_IBIDESC_CONFIG">i3c_csr[6].TARG_IBIDESC_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x100 - 0x5100</td><td><a href="#i3c_csr_6_.TARG_IBIDESC_STATE">i3c_csr[6].TARG_IBIDESC_STATE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x104 - 0x5104</td><td><a href="#i3c_csr_6_.TARG_ASYNC_CONFIG">i3c_csr[6].TARG_ASYNC_CONFIG</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0x108 - 0x5108</td><td><a href="#i3c_csr_6_.TARG_ASYNC_STATE">i3c_csr[6].TARG_ASYNC_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x20 - 0x5020</td><td><a href="#i3c_csr_6_.TARG_STATUS">i3c_csr[6].TARG_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x24 - 0x5024</td><td><a href="#i3c_csr_6_.TARG_EXT_STATUS">i3c_csr[6].TARG_EXT_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x28 - 0x5028</td><td><a href="#i3c_csr_6_.TARG_SINK_CONTROL">i3c_csr[6].TARG_SINK_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x2C - 0x502C</td><td><a href="#i3c_csr_6_.TARG_SINK_STATUS">i3c_csr[6].TARG_SINK_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x30 - 0x5030</td><td><a href="#i3c_csr_6_.RESET_DET_CONTROL">i3c_csr[6].RESET_DET_CONTROL</a></td><td>W</td><td>-</td></tr>
+<tr><td>0x34 - 0x5034</td><td><a href="#i3c_csr_6_.RESET_DET_STATUS">i3c_csr[6].RESET_DET_STATUS</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x38 - 0x5038</td><td><a href="#i3c_csr_6_.CTRL_TIME_SP">i3c_csr[6].CTRL_TIME_SP</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x3C - 0x503C</td><td><a href="#i3c_csr_6_.CTRL_TIME_OD">i3c_csr[6].CTRL_TIME_OD</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x40 - 0x5040</td><td><a href="#i3c_csr_6_.CTRL_TIME_PP">i3c_csr[6].CTRL_TIME_PP</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x44 - 0x5044</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR0">i3c_csr[6].CTRL_TIME_SDR0</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x48 - 0x5048</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR1">i3c_csr[6].CTRL_TIME_SDR1</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x4C - 0x504C</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR2">i3c_csr[6].CTRL_TIME_SDR2</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x50 - 0x5050</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR3">i3c_csr[6].CTRL_TIME_SDR3</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x54 - 0x5054</td><td><a href="#i3c_csr_6_.CTRL_TIME_SDR4">i3c_csr[6].CTRL_TIME_SDR4</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x58 - 0x5058</td><td><a href="#i3c_csr_6_.CTRL_TIME_FMP">i3c_csr[6].CTRL_TIME_FMP</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x5C - 0x505C</td><td><a href="#i3c_csr_6_.CTRL_TIME_FM">i3c_csr[6].CTRL_TIME_FM</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x60 - 0x5060</td><td><a href="#i3c_csr_6_.INTERVAL_TIME0">i3c_csr[6].INTERVAL_TIME0</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x64 - 0x5064</td><td><a href="#i3c_csr_6_.INTERVAL_TIME1">i3c_csr[6].INTERVAL_TIME1</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x68 - 0x5068</td><td><a href="#i3c_csr_6_.INTERVAL_TIME2">i3c_csr[6].INTERVAL_TIME2</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x6C - 0x506C</td><td><a href="#i3c_csr_6_.BUS_CONTROL">i3c_csr[6].BUS_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x70 - 0x5070</td><td><a href="#i3c_csr_6_.PHY_CONFIG">i3c_csr[6].PHY_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x74 - 0x5074</td><td><a href="#i3c_csr_6_.BLOCKED_ADDR">i3c_csr[6].BLOCKED_ADDR</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x78 - 0x5078</td><td><a href="#i3c_csr_6_.BUFFER_CONTROL">i3c_csr[6].BUFFER_CONTROL</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x7C - 0x507C</td><td><a href="#i3c_csr_6_.BUFFER_STATUS">i3c_csr[6].BUFFER_STATUS</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x80 - 0x5080</td><td><a href="#i3c_csr_6_.CTRL_TXBUF_CONFIG">i3c_csr[6].CTRL_TXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x84 - 0x5084</td><td><a href="#i3c_csr_6_.CTRL_TXBUF_STATE">i3c_csr[6].CTRL_TXBUF_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x88 - 0x5088</td><td><a href="#i3c_csr_6_.CTRL_RXBUF_CONFIG">i3c_csr[6].CTRL_RXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x8C - 0x508C</td><td><a href="#i3c_csr_6_.CTRL_RXBUF_STATE">i3c_csr[6].CTRL_RXBUF_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x90 - 0x5090</td><td><a href="#i3c_csr_6_.COMMAND_QUEUE_CONFIG">i3c_csr[6].COMMAND_QUEUE_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x94 - 0x5094</td><td><a href="#i3c_csr_6_.COMMAND_QUEUE_STATE">i3c_csr[6].COMMAND_QUEUE_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x98 - 0x5098</td><td><a href="#i3c_csr_6_.RESPONSE_QUEUE_CONFIG">i3c_csr[6].RESPONSE_QUEUE_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x9C - 0x509C</td><td><a href="#i3c_csr_6_.RESPONSE_QUEUE_STATE">i3c_csr[6].RESPONSE_QUEUE_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xA0 - 0x50A0</td><td><a href="#i3c_csr_6_.IBI_CONFIG">i3c_csr[6].IBI_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xA4 - 0x50A4</td><td><a href="#i3c_csr_6_.IBI_STATE">i3c_csr[6].IBI_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xA8 - 0x50A8</td><td><a href="#i3c_csr_6_.IBI_STAT_CONFIG">i3c_csr[6].IBI_STAT_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xAC - 0x50AC</td><td><a href="#i3c_csr_6_.IBI_STAT_STATE">i3c_csr[6].IBI_STAT_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xB0 - 0x50BC</td><td><a href="#i3c_csr_6_.TARG_TXBUF_CONFIG_4_">i3c_csr[6].TARG_TXBUF_CONFIG[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xC0 - 0x50CC</td><td><a href="#i3c_csr_6_.TARG_TXBUF_STATE_4_">i3c_csr[6].TARG_TXBUF_STATE[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xD0 - 0x50D0</td><td><a href="#i3c_csr_6_.TARG_RXBUF_CONFIG">i3c_csr[6].TARG_RXBUF_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xD4 - 0x50D4</td><td><a href="#i3c_csr_6_.TARG_RXBUF_STATE">i3c_csr[6].TARG_RXBUF_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xD8 - 0x50D8</td><td><a href="#i3c_csr_6_.TARG_IBI_CONFIG">i3c_csr[6].TARG_IBI_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xDC - 0x50DC</td><td><a href="#i3c_csr_6_.TARG_IBI_STATE">i3c_csr[6].TARG_IBI_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0xE0 - 0x50EC</td><td><a href="#i3c_csr_6_.TARG_TXDESC_CONFIG_4_">i3c_csr[6].TARG_TXDESC_CONFIG[4]</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xF0 - 0x50FC</td><td><a href="#i3c_csr_6_.TARG_TXDESC_STATE_4_">i3c_csr[6].TARG_TXDESC_STATE[4]</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x100 - 0x5100</td><td><a href="#i3c_csr_6_.TARG_RXDESC_CONFIG">i3c_csr[6].TARG_RXDESC_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x104 - 0x5104</td><td><a href="#i3c_csr_6_.TARG_RXDESC_STATE">i3c_csr[6].TARG_RXDESC_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x108 - 0x5108</td><td><a href="#i3c_csr_6_.TARG_IBIDESC_CONFIG">i3c_csr[6].TARG_IBIDESC_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x10C - 0x510C</td><td><a href="#i3c_csr_6_.TARG_IBIDESC_STATE">i3c_csr[6].TARG_IBIDESC_STATE</a></td><td>R</td><td>-</td></tr>
+<tr><td>0x110 - 0x5110</td><td><a href="#i3c_csr_6_.TARG_ASYNC_CONFIG">i3c_csr[6].TARG_ASYNC_CONFIG</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x114 - 0x5114</td><td><a href="#i3c_csr_6_.TARG_ASYNC_STATE">i3c_csr[6].TARG_ASYNC_STATE</a></td><td>R</td><td>-</td></tr>
 <tr><td>0x180 - 0x5180</td><td><a href="#i3c_csr_6_.HCI_VERSION">i3c_csr[6].HCI_VERSION</a></td><td>R</td><td>-</td></tr>
 <tr><td>0x184 - 0x5184</td><td><a href="#i3c_csr_6_.HC_CONTROL">i3c_csr[6].HC_CONTROL</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x188 - 0x5188</td><td><a href="#i3c_csr_6_.CONTROLLER_DEVICE_ADDR">i3c_csr[6].CONTROLLER_DEVICE_ADDR</a></td><td>RW</td><td>-</td></tr>
@@ -351,8 +357,9 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31</td><td>SW_RESET</td><td>W</td><td>0x0</td><td>Software reset of Target logic.<br><br>Writing &#x27;1&#x27; to this field will reset all of the Target-side logic and registers.<br>When the Standby Controller is enabled, this will also reset the registers of the Standby Controller, disabling it.<br>To reset only the Standby Controller whilst it is enabled, software should use the `SOFT_RST` field of the HCI-specified `RESET_CONTROL` register instead, to avoid impacting other Virtual Targets.</td></tr>
-<tr><td>30</td><td>HJ_REQUEST</td><td>RW</td><td>0x0</td><td>Issue Hot-Join request.<br><br>This applies to all Virtual Targets since they share a single physical Target.<br>Software shall set this to &#x27;1&#x27; to issue the request, and the hardware will clear it when the request has been sent and acknowledged.</td></tr>
-<tr><td>29:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30</td><td>HJ_REQUEST</td><td>RW</td><td>0x0</td><td>Issue Hot-Join request.<br><br>This applies to all Virtual Targets since they share a single physical Target.<br>Software shall set this to &#x27;1&#x27; to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.<br><br>A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.<br>If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.</td></tr>
+<tr><td>29:28</td><td>IBI_NACK_RETRY_CNT</td><td>RW</td><td>0x0</td><td>IBI NACK Retry Count.<br><br>The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.<br>If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.<br>This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.</td></tr>
+<tr><td>27:9</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>8</td><td>EN_HDR_DDR</td><td>RW</td><td>0x1</td><td>Declare support for HDR-DDR mode in the GETCAPS response of the Target.<br><br>HDR-DDR mode should normally be enabled, and the ability for software to deactivate HDR-DDR mode is included only as a contingency.<br>This configuration bit shall be modified only before the Target is enabled.<br>For the Controller, the issuing of HDR-DDR communications may be avoided in software by the construction of appropriate Command Descriptors.</td></tr>
 <tr><td>7:5</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>4</td><td>CRHDLY1_SET_AS</td><td>RW</td><td>0x0</td><td>Set Bus Activity State.<br>This information is returned in response to the CRHDLY form of the GETMXDS CCC.</td></tr>
@@ -366,12 +373,21 @@
 <tr><td>31</td><td>PRESENT</td><td>R</td><td>0x1</td><td>Indicates the presence of Target functionality.</td></tr>
 <tr><td>30</td><td>ACTIVE</td><td>R</td><td>0x0</td><td>Indicates whether the Target logic is presently active, as opposed to under reset.</td></tr>
 <tr><td>29</td><td>CONNECTED</td><td>R</td><td>0x0</td><td>Indicates whether the Target logic is connected to the bus and monitoring traffic.</td></tr>
-<tr><td>28</td><td>PROTOCOL_ERROR</td><td>R</td><td>0x0</td><td>Protocol error detected since the last GETSTATUS CCC to read this indicator.</td></tr>
-<tr><td>27</td><td>VTM</td><td>R</td><td>0x0</td><td>Vendor Test Mode active, in response to ENTTM.</td></tr>
-<tr><td>26:24</td><td>NUM_TARGETS</td><td>R</td><td>0x2</td><td>The number of Targets in this implementation.</td></tr>
-<tr><td>23:16</td><td>RSTACT</td><td>R</td><td>0x0</td><td>Configured Target Reset action.</td></tr>
-<tr><td>15</td><td>EXT_PRESENT</td><td>R</td><td>0x0</td><td>Indicates whether one or more additional protocols is implemented in the Target hardware.<br><br>Some protocols require a sufficiently fast response that software involvement is not possible.<br>These may be implemented as an extension within the Target core.</td></tr>
-<tr><td>14:0</td><td>EXT_INFO</td><td>RW</td><td>0x0</td><td>Extension-specific information.</td></tr>
+<tr><td>28:27</td><td>TARGETS</td><td>R</td><td>0x1</td><td>Indicates the number of extra Virtual Targets present.<br><br>If PRESENT is 1, this is the number of Targets in this implementation minus 1.<br>If PRESENT is 0, this field is also zero.</td></tr>
+<tr><td>26</td><td>PROTOCOL_ERROR</td><td>R</td><td>0x0</td><td>Protocol error detected since the last GETSTATUS CCC to read this indicator.</td></tr>
+<tr><td>25</td><td>VTM</td><td>R</td><td>0x0</td><td>Vendor Test Mode active, in response to ENTTM.</td></tr>
+<tr><td>24</td><td>RSTACT_VIRT_TARG_DET</td><td>R</td><td>0x0</td><td>RSTACT Virtual Target Detect.</td></tr>
+<tr><td>23:16</td><td>RSTACT</td><td>R</td><td>0x0</td><td>Configured Target Reset action.<br><br>The reset value of this field is &#x27;NoReset&#x27; (0) as per the HCI Standby Controller specification.<br>When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.<br>This response must still be enabled by software, however.</td></tr>
+<tr><td>15</td><td>HJ_REQ_STATUS</td><td>R</td><td>0x0</td><td>Hot-Join Request Status.<br><br>Indicates the status of a pending or attempted Hot-Join request.<br>0 = No pending request.<br>1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.<br>This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.<br>It becomes set when the request is acknowledged by the Active Controller.</td></tr>
+<tr><td>14</td><td>HJ_REQ_ACKED</td><td>R</td><td>0x0</td><td>Hot-Join Request Result, when `HJ_REQ_STATUS` is set.<br><br>This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.<br>If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.</td></tr>
+<tr><td>13:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
+<h3 id="i3c_csr_6_.TARG_EXT_STATUS">i3c_csr[6].TARG_EXT_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>PRESENT</td><td>R</td><td>0x0</td><td>Indicates whether one or more additional protocols is implemented in the Target hardware.<br><br>Some protocols require a sufficiently fast response that software involvement is not possible.<br>These may be implemented as an extension within the Target core.</td></tr>
+<tr><td>30:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>15:0</td><td>INFO</td><td>RW</td><td>0x0</td><td>Extension-specific information.</td></tr>
 </table>
 <h3 id="i3c_csr_6_.TARG_SINK_CONTROL">i3c_csr[6].TARG_SINK_CONTROL</h3>
 <table>
@@ -379,8 +395,7 @@
 <tr><td>31</td><td>START</td><td>W</td><td>0x0</td><td>Initiate removal of DWORDs from a transmission buffer.<br><br>The &#x27;data sink&#x27; logic is a mechanism for recovering from aborting or failed transmissions without impacting subsequent, already-queued transfers.<br>Software shall write &#x27;1&#x27; to this field to start the &#x27;data sink&#x27; logic.<br>The ACTIVE field in the corresponding `TARG_SINK_STATUS` register shows whether the logic is still active.</td></tr>
 <tr><td>30:27</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>26:16</td><td>LENGTH</td><td>RW</td><td>0x0</td><td>Specifies the number of DWORDs to be removed, minus 1.<br><br>This field instructs the &#x27;data sink&#x27; logic to remove a specified number of DWORDs of data from the specified source.<br>Software shall program &#x27;n-1&#x27; into this field to remove &#x27;n&#x27; DWORDs.</td></tr>
-<tr><td>15</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>14:12</td><td>BUFFER</td><td>RW</td><td>0x0</td><td>Specifies the transmission buffer from which DWORDs are to be removed.<br><br>0 - IBI Data buffer.<br>1 - Virtual Target 0 Tx buffer<br>2 - Virtual Target 1 Tx buffer...</td></tr>
+<tr><td>15:12</td><td>BUFFER</td><td>RW</td><td>0x0</td><td>Specifies the transmission buffer from which DWORDs are to be removed.<br><br>0 - IBI Data buffer.<br>1 - IBI Descriptor queue.<br>2 - Virtual Target 0 Tx Data buffer.<br>3 - Virtual Target 0 Tx Descriptor queue.<br>4 - Virtual Target 1 Tx Data buffer.<br>5 - Virtual Target 1 Tx Descriptor queue.<br>6 - Virtual Target 2 Tx Data buffer.<br>7 - Virtual Target 2 Tx Descriptor queue.<br>8 - Virtual Target 3 Tx Data buffer.<br>9 - Virtual Target 3 Tx Descriptor queue.<br><br>Other values are invalid.</td></tr>
 <tr><td>11:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 </table>
 <h3 id="i3c_csr_6_.TARG_SINK_STATUS">i3c_csr[6].TARG_SINK_STATUS</h3>
@@ -392,25 +407,31 @@
 <tr><td>1</td><td>ERROR</td><td>R</td><td>0x0</td><td>Indicates whether the data sink mechanism stopped prematurely.<br>If the specified buffer did not contain sufficient data for the logic to remove the specified number of DWORDs it will set this bit when becoming inactive.</td></tr>
 <tr><td>0</td><td>ACTIVE</td><td>R</td><td>0x0</td><td>Indicates whether the data sink logic is active.<br>This bit becomes set when the operation is started and will be cleared at most a few tens of microseconds later when the operation is complete.</td></tr>
 </table>
-<h3 id="i3c_csr_6_.RESET_DET_CTRL">i3c_csr[6].RESET_DET_CTRL</h3>
+<h3 id="i3c_csr_6_.RESET_DET_CONTROL">i3c_csr[6].RESET_DET_CONTROL</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>21</td><td>RST_TARGET_EN</td><td>W</td><td>0x0</td><td>Enable response to a Whole Target reset request.</td></tr>
-<tr><td>20</td><td>RST_PERIPH_EN</td><td>W</td><td>0x0</td><td>Enable response to a Peripheral reset request.</td></tr>
+<tr><td>21</td><td>RST_TARGET_EN</td><td>W</td><td>0x0</td><td>Enable response to a Whole Target reset request, when RSTACT has been set accordingly.</td></tr>
+<tr><td>20</td><td>RST_PERIPH_EN</td><td>W</td><td>0x0</td><td>Enable response to a Peripheral reset request, when RSTACT has been set accordingly.</td></tr>
 <tr><td>19:17</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>16</td><td>WAKE_ACK</td><td>W</td><td>0x0</td><td>Wake acknowledgement.</td></tr>
-<tr><td>15:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>1</td><td>SLEEP_REQ</td><td>W</td><td>0x0</td><td>Activate the reset detector prior to entry into &#x27;Deepest Sleep&#x27; state.</td></tr>
-<tr><td>0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>16</td><td>WAKE_UP_EN</td><td>W</td><td>0x0</td><td>Enable wake up signaling, prior to entering &#x27;Deepest Sleep&#x27; state.</td></tr>
+<tr><td>15:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>0</td><td>ACTIVATE</td><td>W</td><td>0x0</td><td>Activate the reset detector logic.</td></tr>
 </table>
 <h3 id="i3c_csr_6_.RESET_DET_STATUS">i3c_csr[6].RESET_DET_STATUS</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>3</td><td>RST_TARGET</td><td>R</td><td>0x0</td><td>Indicates that a Whole Target reset request was received.</td></tr>
-<tr><td>2</td><td>RST_PERIPH</td><td>R</td><td>0x0</td><td>Indicates that a Peripheral reset request was received.</td></tr>
-<tr><td>1</td><td>WAKE_UP</td><td>R</td><td>0x0</td><td>Indicates that a Wake Up request was received.</td></tr>
+<tr><td>31:30</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>29</td><td>RST_TARGET</td><td>R</td><td>0x0</td><td>Indicates that a Whole Target reset request was received.</td></tr>
+<tr><td>28</td><td>RST_PERIPH</td><td>R</td><td>0x0</td><td>Indicates that a Peripheral reset request was received.</td></tr>
+<tr><td>27:25</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>24</td><td>WAKE_UP</td><td>R</td><td>0x0</td><td>Indicates that a Wake Up request was received.</td></tr>
+<tr><td>23:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>21</td><td>RST_TARGET_EN</td><td>R</td><td>0x0</td><td>Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.<br>This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.<br>Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.</td></tr>
+<tr><td>20</td><td>RST_PERIPH_EN</td><td>R</td><td>0x0</td><td>Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.<br>This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.<br>Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.</td></tr>
+<tr><td>19:17</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>16</td><td>WAKE_UP_EN</td><td>R</td><td>0x0</td><td>Wake up signaling enabled.<br>This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.<br>Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.</td></tr>
+<tr><td>15:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>0</td><td>ACTIVE</td><td>R</td><td>0x0</td><td>Indicates whether the reset detector is active.</td></tr>
 </table>
 <h3 id="i3c_csr_6_.CTRL_TIME_SP">i3c_csr[6].CTRL_TIME_SP</h3>
@@ -510,6 +531,21 @@
 <tr><td>15:8</td><td>TARG_BUS_IDLE</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Target Bus Idle timer.<br><br>Default interval: 200 microseconds.<br>Base weighting: 0x40 IP clock cycles.</td></tr>
 <tr><td>7:0</td><td>COMMAND_RETRY</td><td>RW</td><td>0x0</td><td>Adjustment to the interval after which NACKed commands are retried.<br><br>Default interval: 800 microseconds.<br>Base weighting: 0x100 IP clock cycles.</td></tr>
 </table>
+<h3 id="i3c_csr_6_.INTERVAL_TIME2">i3c_csr[6].INTERVAL_TIME2</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:24</td><td>DEAD_TARG</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Dead Target timer.<br><br>When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.<br>If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.<br><br>Default interval: 20 milliseconds.<br>Base weighting: 0x800 IP clock cycles.</td></tr>
+<tr><td>23:16</td><td>DEAD_CTRL</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Dead Controller timer.<br><br>When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.<br>If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.<br><br>Default interval: 20 milliseconds.<br>Base weighting: 0x800 IP clock cycles.</td></tr>
+<tr><td>15:8</td><td>POLL_TARGETS</td><td>RW</td><td>0x0</td><td>Adjustment to the interval of the Controller Passive Target polling timer.<br><br>To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.<br>When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.<br><br>Default interval: 10 milliseconds.<br>Base weighting: 0x1000 IP clock cycles.</td></tr>
+<tr><td>7:0</td><td>IBI_RETRY</td><td>RW</td><td>0x0</td><td>Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.<br><br>Default interval: 800 microseconds.<br>Base weighting: 0x100 IP clock cycles.</td></tr>
+</table>
+<h3 id="i3c_csr_6_.BUS_CONTROL">i3c_csr[6].BUS_CONTROL</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31</td><td>PASSIVE_POLL_EN</td><td>RW</td><td>0x0</td><td>Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.<br>When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.</td></tr>
+<tr><td>30</td><td>POLL_FM_TIMING</td><td>RW</td><td>0x1</td><td>Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.<br>This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.<br>If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.</td></tr>
+<tr><td>29:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+</table>
 <h3 id="i3c_csr_6_.PHY_CONFIG">i3c_csr[6].PHY_CONFIG</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
@@ -539,7 +575,7 @@
 <tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>6:0</td><td>ADDR0</td><td>RW</td><td>0x7F</td><td>First blocked address.<br><br>Accesses to the target address (`TARG_ADDR`) will be blocked if the following expression matches:<br>`(TARG_ADDR &amp; MASK0) == ADDR0`<br>The reset values of `MASK0` and `ADDR0` cannot yield a match, deactivating this check.</td></tr>
 </table>
-<h3 id="i3c_csr_6_.BUFFER_CTRL">i3c_csr[6].BUFFER_CTRL</h3>
+<h3 id="i3c_csr_6_.BUFFER_CONTROL">i3c_csr[6].BUFFER_CONTROL</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31</td><td>CLEAR</td><td>W</td><td>0x0</td><td>Software clear of buffer state including the following:<br>All `WPTR` and `RPTR` values are set to the corresponding `MIN` values, emptying all circular buffers.<br>This shall only be used when both the Controller- and the Target-side functionality are disabled.</td></tr>
@@ -814,7 +850,7 @@
 <tr><td>6</td><td>MODE_SELECTOR</td><td>R</td><td>0x1</td><td>DMA/PIO Mode Selector.</td></tr>
 <tr><td>5</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>4</td><td>DATA_BYTE_ORDER_MODE</td><td>R</td><td>0x0</td><td>Data Byte Ordering Mode.</td></tr>
-<tr><td>3</td><td>AUTOCMD_DATA_RPT</td><td>RW</td><td>0x1</td><td>Auto-Command Data Report.</td></tr>
+<tr><td>3</td><td>AUTOCMD_DATA_RPT</td><td>RW</td><td>0x0</td><td>Auto-Command Data Report.</td></tr>
 <tr><td>2:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>0</td><td>IBA_INCLUDE</td><td>RW</td><td>0x0</td><td>Include I3C Broadcast Address.</td></tr>
 </table>
@@ -845,7 +881,7 @@
 <tr><td>6</td><td>HDR_DDR_EN</td><td>R</td><td>0x1</td><td>Defines whether the Host Controller supports HDR-DDR transfers.</td></tr>
 <tr><td>5</td><td>STANDBY_CR_CAP</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports handoff of the Active Controller role.</td></tr>
 <tr><td>4</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>3</td><td>AUTO_COMMAND</td><td>R</td><td>0x1</td><td>Defines whether the Host Controller supports Auto-Command functionality.</td></tr>
+<tr><td>3</td><td>AUTO_COMMAND</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Auto-Command functionality.</td></tr>
 <tr><td>2</td><td>COMBO_COMMAND</td><td>R</td><td>0x0</td><td>Defines whether the Host Controller supports Combo Transfer Command transfers.</td></tr>
 <tr><td>1:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 </table>
@@ -950,7 +986,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:16</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>15:1</td><td>MIPI_CMDS_SUPPORTED</td><td>R</td><td>0x107A</td><td>MIPI Alliance Commands Supported.</td></tr>
+<tr><td>15:1</td><td>MIPI_CMDS_SUPPORTED</td><td>R</td><td>0x2A</td><td>MIPI Alliance Commands Supported.</td></tr>
 <tr><td>0</td><td>ICC_SUPPORT</td><td>R</td><td>0x1</td><td>Internal Control Commands Supported.</td></tr>
 </table>
 <h3 id="i3c_csr_6_.IBI_NOTIFY_CTRL">i3c_csr[6].IBI_NOTIFY_CTRL</h3>
@@ -1352,7 +1388,8 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31</td><td>TE_STAT</td><td>R</td><td>0x0</td><td>Target Error Status.</td></tr>
-<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30</td><td>INTERNAL_ERR_STAT</td><td>R</td><td>0x0</td><td>Target Internal Error Status.<br>Asserted when the Target logic encounters an unrecoverable internal error.<br>To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.</td></tr>
+<tr><td>29:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>19</td><td>TX3_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 3 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
 <tr><td>18</td><td>TX2_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 2 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
 <tr><td>17</td><td>TX1_DESC_READY_STAT</td><td>R</td><td>0x0</td><td>Target 1 Tx Descriptor Queue Ready Status.<br>Asserted when the Tx Descriptor Queue has at least the requested amount of space, see `TARG_TX_THLD_CTRL.TX_DESC_EMPTY_THLD`.</td></tr>
@@ -1362,9 +1399,9 @@
 <tr><td>10</td><td>TX2_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 2 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
 <tr><td>9</td><td>TX1_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 1 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
 <tr><td>8</td><td>TX0_THLD_STAT</td><td>R</td><td>0x0</td><td>Target 0 Tx Data Buffer Threshold Status.<br>Asserted when the requested amount of space is available in the Tx Data Buffer, see `TARG_TX_THLD_CTRL.TX_BUF_FREE_THLD`.</td></tr>
-<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>6</td><td>ASYNC_EVT_OVF_STAT</td><td>R</td><td>0x0</td><td>Asynchronous Event Queue Overflow Status.</td></tr>
-<tr><td>5</td><td>RX_BUFFER_OVF_STAT</td><td>R</td><td>0x0</td><td>Rx Data Buffer Overflow Status.</td></tr>
+<tr><td>7</td><td>ASYNC_EVT_OVF_STAT</td><td>R</td><td>0x0</td><td>Asynchronous Event Queue Overflow Status.</td></tr>
+<tr><td>6</td><td>RX_BUFFER_OVF_STAT</td><td>R</td><td>0x0</td><td>Rx Data Buffer Overflow Status.</td></tr>
+<tr><td>5</td><td>RX_DESC_OVF_STAT</td><td>R</td><td>0x0</td><td>Rx Desc Queue Overflow Status.</td></tr>
 <tr><td>4</td><td>TRANSFER_ERR_STAT</td><td>R</td><td>0x0</td><td>Transfer Error Status.</td></tr>
 <tr><td>3</td><td>TRANSFER_ABORT_STAT</td><td>R</td><td>0x0</td><td>Transfer Abort Status.</td></tr>
 <tr><td>2</td><td>ASYNC_EVT_READY_STAT</td><td>R</td><td>0x0</td><td>Asynchronous Event Queue Ready Status.</td></tr>
@@ -1375,7 +1412,8 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31</td><td>TE_STAT_EN</td><td>RW</td><td>0x0</td><td>Target Error Status Enable.</td></tr>
-<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30</td><td>INTERNAL_ERR_STAT_EN</td><td>RW</td><td>0x0</td><td>Target Internal Error Status Enable.</td></tr>
+<tr><td>29:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>19</td><td>TX3_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 3 Tx Descriptor Queue Ready Status Enable.</td></tr>
 <tr><td>18</td><td>TX2_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Descriptor Queue Ready Status Enable.</td></tr>
 <tr><td>17</td><td>TX1_DESC_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Descriptor Queue Ready Status Enable.</td></tr>
@@ -1385,9 +1423,9 @@
 <tr><td>10</td><td>TX2_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Data Buffer Threshold Status Enable.</td></tr>
 <tr><td>9</td><td>TX1_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Data Buffer Threshold Status Enable.</td></tr>
 <tr><td>8</td><td>TX0_THLD_STAT_EN</td><td>RW</td><td>0x0</td><td>Target 0 Tx Data Buffer Threshold Status Enable.</td></tr>
-<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>6</td><td>ASYNC_EVT_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Overflow Status Enable.</td></tr>
-<tr><td>5</td><td>RX_BUFFER_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Overflow Status Enable.</td></tr>
+<tr><td>7</td><td>ASYNC_EVT_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Overflow Status Enable.</td></tr>
+<tr><td>6</td><td>RX_BUFFER_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Overflow Status Enable.</td></tr>
+<tr><td>5</td><td>RX_DESC_OVF_STAT_EN</td><td>RW</td><td>0x0</td><td>Rx Desc Queue Overflow Status Enable.</td></tr>
 <tr><td>4</td><td>TRANSFER_ERR_STAT_EN</td><td>RW</td><td>0x0</td><td>Transfer Error Status Enable.</td></tr>
 <tr><td>3</td><td>TRANSFER_ABORT_STAT_EN</td><td>RW</td><td>0x0</td><td>Transfer Abort Status Enable.</td></tr>
 <tr><td>2</td><td>ASYNC_EVT_READY_STAT_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Ready Status Enable.</td></tr>
@@ -1398,7 +1436,8 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31</td><td>TE_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target Error Signal Enable.</td></tr>
-<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30</td><td>INTERNAL_ERR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target Internal Error Signal Enable.</td></tr>
+<tr><td>29:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>19</td><td>TX3_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 3 Tx Descriptor Queue Ready Signal Enable.</td></tr>
 <tr><td>18</td><td>TX2_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Descriptor Queue Ready Signal Enable.</td></tr>
 <tr><td>17</td><td>TX1_DESC_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Descriptor Queue Ready Signal Enable.</td></tr>
@@ -1408,9 +1447,9 @@
 <tr><td>10</td><td>TX2_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 2 Tx Data Buffer Threshold Signal Enable.</td></tr>
 <tr><td>9</td><td>TX1_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 1 Tx Data Buffer Threshold Signal Enable.</td></tr>
 <tr><td>8</td><td>TX0_THLD_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Target 0 Tx Data Buffer Threshold Signal Enable.</td></tr>
-<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>6</td><td>ASYNC_EVT_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Overflow Signal Enable.</td></tr>
-<tr><td>5</td><td>RX_BUFFER_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Overflow Signal Enable.</td></tr>
+<tr><td>7</td><td>ASYNC_EVT_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Overflow Signal Enable.</td></tr>
+<tr><td>6</td><td>RX_BUFFER_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Rx Data Buffer Overflow Signal Enable.</td></tr>
+<tr><td>5</td><td>RX_DESC_OVF_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Rx Desc Queue Overflow Signal Enable.</td></tr>
 <tr><td>4</td><td>TRANSFER_ERR_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Transfer Error Signal Enable.</td></tr>
 <tr><td>3</td><td>TRANSFER_ABORT_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Transfer Abort Signal Enable.</td></tr>
 <tr><td>2</td><td>ASYNC_EVT_READY_SIGNAL_EN</td><td>RW</td><td>0x0</td><td>Asynchronous Event Queue Ready Signal Enable.</td></tr>
@@ -1421,7 +1460,8 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31</td><td>TE_FORCE</td><td>W</td><td>0x0</td><td>Force Target Error.</td></tr>
-<tr><td>30:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>30</td><td>INTERNAL_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force Target Internal Error.</td></tr>
+<tr><td>29:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>19</td><td>TX3_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 3 Tx Descriptor Queue Ready.</td></tr>
 <tr><td>18</td><td>TX2_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 2 Tx Descriptor Queue Ready.</td></tr>
 <tr><td>17</td><td>TX1_DESC_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Target 1 Tx Descriptor Queue Ready.</td></tr>
@@ -1431,9 +1471,9 @@
 <tr><td>10</td><td>TX2_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 2 Tx Data Buffer Threshold.</td></tr>
 <tr><td>9</td><td>TX1_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 1 Tx Data Buffer Threshold.</td></tr>
 <tr><td>8</td><td>TX0_THLD_FORCE</td><td>W</td><td>0x0</td><td>Force Target 0 Tx Data Buffer Threshold.</td></tr>
-<tr><td>7</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>6</td><td>ASYNC_EVT_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Asynchronous Event Queue Overflow.</td></tr>
-<tr><td>5</td><td>RX_BUFFER_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Rx Data Buffer Overflow.</td></tr>
+<tr><td>7</td><td>ASYNC_EVT_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Asynchronous Event Queue Overflow.</td></tr>
+<tr><td>6</td><td>RX_BUFFER_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Rx Data Buffer Overflow.</td></tr>
+<tr><td>5</td><td>RX_DESC_OVF_FORCE</td><td>W</td><td>0x0</td><td>Force Rx Desc Queue Overflow.</td></tr>
 <tr><td>4</td><td>TRANSFER_ERR_FORCE</td><td>W</td><td>0x0</td><td>Force Transfer Error.</td></tr>
 <tr><td>3</td><td>TRANSFER_ABORT_FORCE</td><td>W</td><td>0x0</td><td>Force Transfer Abort.</td></tr>
 <tr><td>2</td><td>ASYNC_EVT_READY_FORCE</td><td>W</td><td>0x0</td><td>Force Asynchronous Event Queue Ready.</td></tr>
@@ -1444,10 +1484,14 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:28</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>27:24</td><td>ABORT</td><td>RW</td><td>0x0</td><td>Allows software to abort transmission for each Virtual Target in turn.<br>Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.<br>Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.</td></tr>
+<tr><td>27:24</td><td>TX_ABORT</td><td>RW</td><td>0x0</td><td>Allows software to abort transmission for each Virtual Target in turn.<br>Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.<br>Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.</td></tr>
 <tr><td>23:20</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>19:16</td><td>SUSPENDED</td><td>RW1C</td><td>0x0</td><td>Indicates, for each Virtual Target in turn, whether transmission has been suspended.<br>If an error occurs during transmission, the corresponding bit will be set automatically by hardware.<br>Software use of the Abort mechanism described above also causes this bit to become set.<br>It remains asserted until the software writes a 1 to clear this bit.</td></tr>
-<tr><td>15:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>19:16</td><td>TX_SUSPENDED</td><td>RW1C</td><td>0x0</td><td>Indicates, for each Virtual Target in turn, whether transmission has been suspended.<br>If an error occurs during transmission, the corresponding bit will be set automatically by hardware.<br>Software use of the Abort mechanism described above also causes this bit to become set.<br>It remains asserted until the software writes a 1 to clear this bit.</td></tr>
+<tr><td>15:12</td><td>TXBUF_CLEAR</td><td>W</td><td>0x0</td><td>Clears the transmission buffers of a Virtual Target.<br><br>If software writes a &#x27;1&#x27; to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.<br>This is a recovery mechanism that is only available when transmission has been suspended.<br>It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.<br>If some or all of the queued descriptor(s) and/or data must be retained, the &#x27;Data Sink&#x27; feature should be used instead.</td></tr>
+<tr><td>11</td><td>IBIBUF_CLEAR</td><td>W</td><td>0x0</td><td>Reset the IBI transmission buffers.<br><br>This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.<br>This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).</td></tr>
+<tr><td>10</td><td>RXBUF_CLEAR</td><td>W</td><td>0x0</td><td>Reset the reception buffers.<br><br>If software writes a &#x27;1&#x27; to a bit, then the reception data buffer and descriptor queue will both be emptied.<br>This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.</td></tr>
+<tr><td>9:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>2</td><td>IBI_SUSPEND_AUTO</td><td>RW</td><td>0x0</td><td>Determines whether IBI transmission is automatically suspended when an IBI request fails.<br><br>When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.<br>An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.<br>Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.<br>Notification of a IBI request failure may be provided by the Asynchronous Event queue.</td></tr>
 <tr><td>1</td><td>IBI_ABORT</td><td>RW</td><td>0x0</td><td>Allows software to abort transmission of In-Band Interrupts.<br>Writing 1 to this bit will abort any in-progress IBI transmission.<br>IBI transmission will enter the Suspended stateand will not resume until the Suspended state is cleared.</td></tr>
 <tr><td>0</td><td>IBI_SUSPENDED</td><td>RW1C</td><td>0x0</td><td>Indicates whether transmission of In-Band Interrupts has been suspended.<br>If an error occurs during transmission, this bit will be set automatically by hardware.<br>Software use of the IBI Abort mechanism described above also causes this bit to become set.<br>It remains asserted until the software writes a 1 to clear this bit.</td></tr>
 </table>
@@ -1499,7 +1543,7 @@
 <tr><td>31</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>30:28</td><td>RX_START_THLD</td><td>RW</td><td>0x1</td><td>Receive Start Threshold in DWORDs.<br>Wait until there are at least 2^(N+1) DWORD available before accepting a Private Write transfer.<br>If the Active Controller attempts to perform a write transfer when this condition is not met, it will be NACKed.</td></tr>
 <tr><td>27:12</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>11:0</td><td>RX_SEGMENT_SIZE</td><td>RW</td><td>0x1</td><td>Maximum length of received data segment, minus 1.<br>Received data is divided into DWORDs of no more than this length.</td></tr>
+<tr><td>11:0</td><td>RX_SEGMENT_SIZE</td><td>RW</td><td>0x1</td><td>Maximum length of received data segment, minus 1.<br>Received data is divided into DWORDs of no more than the maximum length.</td></tr>
 </table>
 <h3 id="i3c_csr_6_.TARG_BUF_STATUS_LEVEL">i3c_csr[6].TARG_BUF_STATUS_LEVEL</h3>
 <table>

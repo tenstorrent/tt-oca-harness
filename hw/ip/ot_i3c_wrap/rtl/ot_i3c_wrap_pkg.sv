@@ -35,9 +35,9 @@ package ot_i3c_wrap_pkg;
   localparam int unsigned BufAw = i3c_pkg::BufAddrW;
   localparam int unsigned BufDw = 32;
   localparam int unsigned DatAw = $clog2(i3c_pkg::NumDATEntries);
-  localparam int unsigned DatDw = $bits(i3c_pkg::i3c_dat_mem_t);
+  localparam int unsigned DatDw = $bits(i3c_hci_pkg::i3c_dat_mem_t);
   localparam int unsigned DctAw = $clog2(i3c_pkg::NumDCTEntries);
-  localparam int unsigned DctDw = $bits(i3c_pkg::i3c_dct_mem_t);
+  localparam int unsigned DctDw = $bits(i3c_hci_pkg::i3c_dct_mem_t);
 
   // Message buffer.
   typedef struct packed {

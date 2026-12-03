@@ -367,11 +367,30 @@ For the Controller, the issuing of HDR-DDR communications may be avoided in soft
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>IBI_NACK_RETRY_CNT</ipxact:name>
+            <ipxact:description>IBI NACK Retry Count.
+
+The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.
+If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.
+This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.</ipxact:description>
+            <ipxact:bitOffset>28</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>HJ_REQUEST</ipxact:name>
             <ipxact:description>Issue Hot-Join request.
 
 This applies to all Virtual Targets since they share a single physical Target.
-Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.</ipxact:description>
+Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.
+
+A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.
+If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.</ipxact:description>
             <ipxact:bitOffset>30</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -404,24 +423,30 @@ To reset only the Standby Controller whilst it is enabled, software should use t
           <ipxact:addressOffset>'h20</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
-            <ipxact:name>EXT_INFO</ipxact:name>
-            <ipxact:description>Extension-specific information.</ipxact:description>
-            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:name>HJ_REQ_ACKED</ipxact:name>
+            <ipxact:description>Hot-Join Request Result, when `HJ_REQ_STATUS` is set.
+
+This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.
+If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.</ipxact:description>
+            <ipxact:bitOffset>14</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>15</ipxact:bitWidth>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
-            <ipxact:access>read-write</ipxact:access>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>EXT_PRESENT</ipxact:name>
-            <ipxact:description>Indicates whether one or more additional protocols is implemented in the Target hardware.
+            <ipxact:name>HJ_REQ_STATUS</ipxact:name>
+            <ipxact:description>Hot-Join Request Status.
 
-Some protocols require a sufficiently fast response that software involvement is not possible.
-These may be implemented as an extension within the Target core.</ipxact:description>
+Indicates the status of a pending or attempted Hot-Join request.
+0 = No pending request.
+1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.
+This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.
+It becomes set when the request is acknowledged by the Active Controller.</ipxact:description>
             <ipxact:bitOffset>15</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -434,7 +459,11 @@ These may be implemented as an extension within the Target core.</ipxact:descrip
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>RSTACT</ipxact:name>
-            <ipxact:description>Configured Target Reset action.</ipxact:description>
+            <ipxact:description>Configured Target Reset action.
+
+The reset value of this field is 'NoReset' (0) as per the HCI Standby Controller specification.
+When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.
+This response must still be enabled by software, however.</ipxact:description>
             <ipxact:bitOffset>16</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -446,22 +475,22 @@ These may be implemented as an extension within the Target core.</ipxact:descrip
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>NUM_TARGETS</ipxact:name>
-            <ipxact:description>The number of Targets in this implementation.</ipxact:description>
+            <ipxact:name>RSTACT_VIRT_TARG_DET</ipxact:name>
+            <ipxact:description>RSTACT Virtual Target Detect.</ipxact:description>
             <ipxact:bitOffset>24</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
-                <ipxact:value>'h2</ipxact:value>
+                <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>3</ipxact:bitWidth>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>VTM</ipxact:name>
             <ipxact:description>Vendor Test Mode active, in response to ENTTM.</ipxact:description>
-            <ipxact:bitOffset>27</ipxact:bitOffset>
+            <ipxact:bitOffset>25</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -474,13 +503,29 @@ These may be implemented as an extension within the Target core.</ipxact:descrip
           <ipxact:field>
             <ipxact:name>PROTOCOL_ERROR</ipxact:name>
             <ipxact:description>Protocol error detected since the last GETSTATUS CCC to read this indicator.</ipxact:description>
-            <ipxact:bitOffset>28</ipxact:bitOffset>
+            <ipxact:bitOffset>26</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TARGETS</ipxact:name>
+            <ipxact:description>Indicates the number of extra Virtual Targets present.
+
+If PRESENT is 1, this is the number of Targets in this implementation minus 1.
+If PRESENT is 0, this field is also zero.</ipxact:description>
+            <ipxact:bitOffset>27</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h1</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
@@ -525,23 +570,66 @@ These may be implemented as an extension within the Target core.</ipxact:descrip
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
-          <ipxact:name>TARG_SINK_CONTROL</ipxact:name>
+          <ipxact:name>TARG_EXT_STATUS</ipxact:name>
           <ipxact:addressOffset>'h24</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>INFO</ipxact:name>
+            <ipxact:description>Extension-specific information.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>16</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>PRESENT</ipxact:name>
+            <ipxact:description>Indicates whether one or more additional protocols is implemented in the Target hardware.
+
+Some protocols require a sufficiently fast response that software involvement is not possible.
+These may be implemented as an extension within the Target core.</ipxact:description>
+            <ipxact:bitOffset>31</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>TARG_SINK_CONTROL</ipxact:name>
+          <ipxact:addressOffset>'h28</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>BUFFER</ipxact:name>
             <ipxact:description>Specifies the transmission buffer from which DWORDs are to be removed.
 
 0 - IBI Data buffer.
-1 - Virtual Target 0 Tx buffer
-2 - Virtual Target 1 Tx buffer...</ipxact:description>
+1 - IBI Descriptor queue.
+2 - Virtual Target 0 Tx Data buffer.
+3 - Virtual Target 0 Tx Descriptor queue.
+4 - Virtual Target 1 Tx Data buffer.
+5 - Virtual Target 1 Tx Descriptor queue.
+6 - Virtual Target 2 Tx Data buffer.
+7 - Virtual Target 2 Tx Descriptor queue.
+8 - Virtual Target 3 Tx Data buffer.
+9 - Virtual Target 3 Tx Descriptor queue.
+
+Other values are invalid.</ipxact:description>
             <ipxact:bitOffset>12</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>3</ipxact:bitWidth>
+            <ipxact:bitWidth>4</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
@@ -578,7 +666,7 @@ The ACTIVE field in the corresponding `TARG_SINK_STATUS` register shows whether 
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_SINK_STATUS</ipxact:name>
-          <ipxact:addressOffset>'h28</ipxact:addressOffset>
+          <ipxact:addressOffset>'h2c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>ACTIVE</ipxact:name>
@@ -627,13 +715,13 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
-          <ipxact:name>RESET_DET_CTRL</ipxact:name>
-          <ipxact:addressOffset>'h2c</ipxact:addressOffset>
+          <ipxact:name>RESET_DET_CONTROL</ipxact:name>
+          <ipxact:addressOffset>'h30</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
-            <ipxact:name>SLEEP_REQ</ipxact:name>
-            <ipxact:description>Activate the reset detector prior to entry into 'Deepest Sleep' state.</ipxact:description>
-            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:name>ACTIVATE</ipxact:name>
+            <ipxact:description>Activate the reset detector logic.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -643,8 +731,8 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
             <ipxact:access>write-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>WAKE_ACK</ipxact:name>
-            <ipxact:description>Wake acknowledgement.</ipxact:description>
+            <ipxact:name>WAKE_UP_EN</ipxact:name>
+            <ipxact:description>Enable wake up signaling, prior to entering 'Deepest Sleep' state.</ipxact:description>
             <ipxact:bitOffset>16</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -656,7 +744,7 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>RST_PERIPH_EN</ipxact:name>
-            <ipxact:description>Enable response to a Peripheral reset request.</ipxact:description>
+            <ipxact:description>Enable response to a Peripheral reset request, when RSTACT has been set accordingly.</ipxact:description>
             <ipxact:bitOffset>20</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -668,7 +756,7 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>RST_TARGET_EN</ipxact:name>
-            <ipxact:description>Enable response to a Whole Target reset request.</ipxact:description>
+            <ipxact:description>Enable response to a Whole Target reset request, when RSTACT has been set accordingly.</ipxact:description>
             <ipxact:bitOffset>21</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -681,7 +769,7 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>RESET_DET_STATUS</ipxact:name>
-          <ipxact:addressOffset>'h30</ipxact:addressOffset>
+          <ipxact:addressOffset>'h34</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>ACTIVE</ipxact:name>
@@ -697,9 +785,54 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>WAKE_UP_EN</ipxact:name>
+            <ipxact:description>Wake up signaling enabled.
+This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.
+Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.</ipxact:description>
+            <ipxact:bitOffset>16</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>RST_PERIPH_EN</ipxact:name>
+            <ipxact:description>Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.
+This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.
+Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.</ipxact:description>
+            <ipxact:bitOffset>20</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>RST_TARGET_EN</ipxact:name>
+            <ipxact:description>Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.
+This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.
+Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.</ipxact:description>
+            <ipxact:bitOffset>21</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>WAKE_UP</ipxact:name>
             <ipxact:description>Indicates that a Wake Up request was received.</ipxact:description>
-            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:bitOffset>24</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -712,7 +845,7 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
           <ipxact:field>
             <ipxact:name>RST_PERIPH</ipxact:name>
             <ipxact:description>Indicates that a Peripheral reset request was received.</ipxact:description>
-            <ipxact:bitOffset>2</ipxact:bitOffset>
+            <ipxact:bitOffset>28</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -725,7 +858,7 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
           <ipxact:field>
             <ipxact:name>RST_TARGET</ipxact:name>
             <ipxact:description>Indicates that a Whole Target reset request was received.</ipxact:description>
-            <ipxact:bitOffset>3</ipxact:bitOffset>
+            <ipxact:bitOffset>29</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -738,7 +871,7 @@ In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this fie
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_SP</ipxact:name>
-          <ipxact:addressOffset>'h34</ipxact:addressOffset>
+          <ipxact:addressOffset>'h38</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCBP_DIV2</ipxact:name>
@@ -771,7 +904,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_OD</ipxact:name>
-          <ipxact:addressOffset>'h38</ipxact:addressOffset>
+          <ipxact:addressOffset>'h3c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>SCLLO_DIV2</ipxact:name>
@@ -804,7 +937,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_PP</ipxact:name>
-          <ipxact:addressOffset>'h3c</ipxact:addressOffset>
+          <ipxact:addressOffset>'h40</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCHH</ipxact:name>
@@ -852,7 +985,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_SDR0</ipxact:name>
-          <ipxact:addressOffset>'h40</ipxact:addressOffset>
+          <ipxact:addressOffset>'h44</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCLH</ipxact:name>
@@ -885,7 +1018,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_SDR1</ipxact:name>
-          <ipxact:addressOffset>'h44</ipxact:addressOffset>
+          <ipxact:addressOffset>'h48</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCLH</ipxact:name>
@@ -918,7 +1051,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_SDR2</ipxact:name>
-          <ipxact:addressOffset>'h48</ipxact:addressOffset>
+          <ipxact:addressOffset>'h4c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCLH</ipxact:name>
@@ -951,7 +1084,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_SDR3</ipxact:name>
-          <ipxact:addressOffset>'h4c</ipxact:addressOffset>
+          <ipxact:addressOffset>'h50</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCLH</ipxact:name>
@@ -984,7 +1117,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_SDR4</ipxact:name>
-          <ipxact:addressOffset>'h50</ipxact:addressOffset>
+          <ipxact:addressOffset>'h54</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TCLH</ipxact:name>
@@ -1017,7 +1150,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_FMP</ipxact:name>
-          <ipxact:addressOffset>'h54</ipxact:addressOffset>
+          <ipxact:addressOffset>'h58</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>SCLLO_DIV2</ipxact:name>
@@ -1050,7 +1183,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TIME_FM</ipxact:name>
-          <ipxact:addressOffset>'h58</ipxact:addressOffset>
+          <ipxact:addressOffset>'h5c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>SCLLO_DIV2</ipxact:name>
@@ -1083,7 +1216,7 @@ If this field has all bits set then the hardware will calculate a suitable value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>INTERVAL_TIME0</ipxact:name>
-          <ipxact:addressOffset>'h5c</ipxact:addressOffset>
+          <ipxact:addressOffset>'h60</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TARG_BUS_AVAIL</ipxact:name>
@@ -1148,7 +1281,7 @@ Base weighting: 0x4000 IP clock cycles.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>INTERVAL_TIME1</ipxact:name>
-          <ipxact:addressOffset>'h60</ipxact:addressOffset>
+          <ipxact:addressOffset>'h64</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>COMMAND_RETRY</ipxact:name>
@@ -1212,8 +1345,114 @@ Base weighting: 1 IP clock cycle.</ipxact:description>
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
+          <ipxact:name>INTERVAL_TIME2</ipxact:name>
+          <ipxact:addressOffset>'h68</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>IBI_RETRY</ipxact:name>
+            <ipxact:description>Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.
+
+Default interval: 800 microseconds.
+Base weighting: 0x100 IP clock cycles.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>8</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>POLL_TARGETS</ipxact:name>
+            <ipxact:description>Adjustment to the interval of the Controller Passive Target polling timer.
+
+To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.
+When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.
+
+Default interval: 10 milliseconds.
+Base weighting: 0x1000 IP clock cycles.</ipxact:description>
+            <ipxact:bitOffset>8</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>8</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>DEAD_CTRL</ipxact:name>
+            <ipxact:description>Adjustment to the interval of the Dead Controller timer.
+
+When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.
+
+Default interval: 20 milliseconds.
+Base weighting: 0x800 IP clock cycles.</ipxact:description>
+            <ipxact:bitOffset>16</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>8</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>DEAD_TARG</ipxact:name>
+            <ipxact:description>Adjustment to the interval of the Dead Target timer.
+
+When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.
+
+Default interval: 20 milliseconds.
+Base weighting: 0x800 IP clock cycles.</ipxact:description>
+            <ipxact:bitOffset>24</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>8</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>BUS_CONTROL</ipxact:name>
+          <ipxact:addressOffset>'h6c</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>POLL_FM_TIMING</ipxact:name>
+            <ipxact:description>Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.
+This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.
+If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.</ipxact:description>
+            <ipxact:bitOffset>30</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h1</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>PASSIVE_POLL_EN</ipxact:name>
+            <ipxact:description>Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.
+When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.</ipxact:description>
+            <ipxact:bitOffset>31</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
           <ipxact:name>PHY_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h64</ipxact:addressOffset>
+          <ipxact:addressOffset>'h70</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>SCL_HK_EN</ipxact:name>
@@ -1338,7 +1577,7 @@ Base weighting: 1 IP clock cycle.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>BLOCKED_ADDR</ipxact:name>
-          <ipxact:addressOffset>'h68</ipxact:addressOffset>
+          <ipxact:addressOffset>'h74</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>ADDR0</ipxact:name>
@@ -1404,8 +1643,8 @@ I2C devices are commonly configured with one of a small set of static addresses,
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
-          <ipxact:name>BUFFER_CTRL</ipxact:name>
-          <ipxact:addressOffset>'h6c</ipxact:addressOffset>
+          <ipxact:name>BUFFER_CONTROL</ipxact:name>
+          <ipxact:addressOffset>'h78</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>SW_ADDR_HI</ipxact:name>
@@ -1440,7 +1679,7 @@ This shall only be used when both the Controller- and the Target-side functional
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>BUFFER_STATUS</ipxact:name>
-          <ipxact:addressOffset>'h70</ipxact:addressOffset>
+          <ipxact:addressOffset>'h7c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>TTIQ_ERR</ipxact:name>
@@ -1477,7 +1716,7 @@ Software shall clear this bit by writing '1'.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TXBUF_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h74</ipxact:addressOffset>
+          <ipxact:addressOffset>'h80</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -1519,7 +1758,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_TXBUF_STATE</ipxact:name>
-          <ipxact:addressOffset>'h78</ipxact:addressOffset>
+          <ipxact:addressOffset>'h84</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -1576,7 +1815,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_RXBUF_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h7c</ipxact:addressOffset>
+          <ipxact:addressOffset>'h88</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -1618,7 +1857,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>CTRL_RXBUF_STATE</ipxact:name>
-          <ipxact:addressOffset>'h80</ipxact:addressOffset>
+          <ipxact:addressOffset>'h8c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -1675,7 +1914,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>COMMAND_QUEUE_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h84</ipxact:addressOffset>
+          <ipxact:addressOffset>'h90</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -1716,7 +1955,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>COMMAND_QUEUE_STATE</ipxact:name>
-          <ipxact:addressOffset>'h88</ipxact:addressOffset>
+          <ipxact:addressOffset>'h94</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -1773,7 +2012,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>RESPONSE_QUEUE_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h8c</ipxact:addressOffset>
+          <ipxact:addressOffset>'h98</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -1814,7 +2053,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>RESPONSE_QUEUE_STATE</ipxact:name>
-          <ipxact:addressOffset>'h90</ipxact:addressOffset>
+          <ipxact:addressOffset>'h9c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -1871,7 +2110,7 @@ This value is log2(size in DWORDs) - 1.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>IBI_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h94</ipxact:addressOffset>
+          <ipxact:addressOffset>'ha0</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -1915,7 +2154,7 @@ Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>IBI_STATE</ipxact:name>
-          <ipxact:addressOffset>'h98</ipxact:addressOffset>
+          <ipxact:addressOffset>'ha4</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -1972,7 +2211,7 @@ Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>IBI_STAT_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h9c</ipxact:addressOffset>
+          <ipxact:addressOffset>'ha8</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -2001,7 +2240,7 @@ Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>IBI_STAT_STATE</ipxact:name>
-          <ipxact:addressOffset>'ha0</ipxact:addressOffset>
+          <ipxact:addressOffset>'hac</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -2059,7 +2298,7 @@ Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value
         <ipxact:register>
           <ipxact:name>TARG_TXBUF_CONFIG</ipxact:name>
           <ipxact:dim>4</ipxact:dim>
-          <ipxact:addressOffset>'ha4</ipxact:addressOffset>
+          <ipxact:addressOffset>'hb0</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR_0</ipxact:name>
@@ -2093,7 +2332,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         <ipxact:register>
           <ipxact:name>TARG_TXBUF_STATE</ipxact:name>
           <ipxact:dim>4</ipxact:dim>
-          <ipxact:addressOffset>'hb4</ipxact:addressOffset>
+          <ipxact:addressOffset>'hc0</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR_0</ipxact:name>
@@ -2150,7 +2389,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_RXBUF_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'hc4</ipxact:addressOffset>
+          <ipxact:addressOffset>'hd0</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -2179,7 +2418,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_RXBUF_STATE</ipxact:name>
-          <ipxact:addressOffset>'hc8</ipxact:addressOffset>
+          <ipxact:addressOffset>'hd4</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -2236,7 +2475,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_IBI_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'hcc</ipxact:addressOffset>
+          <ipxact:addressOffset>'hd8</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -2265,7 +2504,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_IBI_STATE</ipxact:name>
-          <ipxact:addressOffset>'hd0</ipxact:addressOffset>
+          <ipxact:addressOffset>'hdc</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -2323,7 +2562,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         <ipxact:register>
           <ipxact:name>TARG_TXDESC_CONFIG</ipxact:name>
           <ipxact:dim>4</ipxact:dim>
-          <ipxact:addressOffset>'hd4</ipxact:addressOffset>
+          <ipxact:addressOffset>'he0</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR_0</ipxact:name>
@@ -2353,7 +2592,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         <ipxact:register>
           <ipxact:name>TARG_TXDESC_STATE</ipxact:name>
           <ipxact:dim>4</ipxact:dim>
-          <ipxact:addressOffset>'he4</ipxact:addressOffset>
+          <ipxact:addressOffset>'hf0</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR_0</ipxact:name>
@@ -2410,7 +2649,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_RXDESC_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'hf4</ipxact:addressOffset>
+          <ipxact:addressOffset>'h100</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -2439,7 +2678,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_RXDESC_STATE</ipxact:name>
-          <ipxact:addressOffset>'hf8</ipxact:addressOffset>
+          <ipxact:addressOffset>'h104</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -2496,7 +2735,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_IBIDESC_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'hfc</ipxact:addressOffset>
+          <ipxact:addressOffset>'h108</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -2525,7 +2764,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_IBIDESC_STATE</ipxact:name>
-          <ipxact:addressOffset>'h100</ipxact:addressOffset>
+          <ipxact:addressOffset>'h10c</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -2582,7 +2821,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_ASYNC_CONFIG</ipxact:name>
-          <ipxact:addressOffset>'h104</ipxact:addressOffset>
+          <ipxact:addressOffset>'h110</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>MIN_ADDR</ipxact:name>
@@ -2611,7 +2850,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TARG_ASYNC_STATE</ipxact:name>
-          <ipxact:addressOffset>'h108</ipxact:addressOffset>
+          <ipxact:addressOffset>'h114</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>WPTR</ipxact:name>
@@ -2707,7 +2946,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
             <ipxact:bitOffset>3</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
-                <ipxact:value>'h1</ipxact:value>
+                <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
@@ -2873,7 +3112,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
             <ipxact:bitOffset>3</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
-                <ipxact:value>'h1</ipxact:value>
+                <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
@@ -3567,7 +3806,7 @@ For configurations employing fewer Virtual Targets, software should modify the c
             <ipxact:bitOffset>1</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
-                <ipxact:value>'h107a</ipxact:value>
+                <ipxact:value>'h2a</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>15</ipxact:bitWidth>
@@ -5971,9 +6210,22 @@ Wait until there are at least 2^(N+1) DWORD entries available before starting a 
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>RX_DESC_OVF_STAT</ipxact:name>
+            <ipxact:description>Rx Desc Queue Overflow Status.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>RX_BUFFER_OVF_STAT</ipxact:name>
             <ipxact:description>Rx Data Buffer Overflow Status.</ipxact:description>
-            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:bitOffset>6</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -5986,7 +6238,7 @@ Wait until there are at least 2^(N+1) DWORD entries available before starting a 
           <ipxact:field>
             <ipxact:name>ASYNC_EVT_OVF_STAT</ipxact:name>
             <ipxact:description>Asynchronous Event Queue Overflow Status.</ipxact:description>
-            <ipxact:bitOffset>6</ipxact:bitOffset>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6109,6 +6361,21 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>INTERNAL_ERR_STAT</ipxact:name>
+            <ipxact:description>Target Internal Error Status.
+Asserted when the Target logic encounters an unrecoverable internal error.
+To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.</ipxact:description>
+            <ipxact:bitOffset>30</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>TE_STAT</ipxact:name>
             <ipxact:description>Target Error Status.</ipxact:description>
             <ipxact:bitOffset>31</ipxact:bitOffset>
@@ -6187,9 +6454,21 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>RX_DESC_OVF_STAT_EN</ipxact:name>
+            <ipxact:description>Rx Desc Queue Overflow Status Enable.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>RX_BUFFER_OVF_STAT_EN</ipxact:name>
             <ipxact:description>Rx Data Buffer Overflow Status Enable.</ipxact:description>
-            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:bitOffset>6</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6201,7 +6480,7 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
           <ipxact:field>
             <ipxact:name>ASYNC_EVT_OVF_STAT_EN</ipxact:name>
             <ipxact:description>Asynchronous Event Queue Overflow Status Enable.</ipxact:description>
-            <ipxact:bitOffset>6</ipxact:bitOffset>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6307,6 +6586,18 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>INTERNAL_ERR_STAT_EN</ipxact:name>
+            <ipxact:description>Target Internal Error Status Enable.</ipxact:description>
+            <ipxact:bitOffset>30</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>TE_STAT_EN</ipxact:name>
             <ipxact:description>Target Error Status Enable.</ipxact:description>
             <ipxact:bitOffset>31</ipxact:bitOffset>
@@ -6384,9 +6675,21 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>RX_DESC_OVF_SIGNAL_EN</ipxact:name>
+            <ipxact:description>Rx Desc Queue Overflow Signal Enable.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>RX_BUFFER_OVF_SIGNAL_EN</ipxact:name>
             <ipxact:description>Rx Data Buffer Overflow Signal Enable.</ipxact:description>
-            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:bitOffset>6</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6398,7 +6701,7 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
           <ipxact:field>
             <ipxact:name>ASYNC_EVT_OVF_SIGNAL_EN</ipxact:name>
             <ipxact:description>Asynchronous Event Queue Overflow Signal Enable.</ipxact:description>
-            <ipxact:bitOffset>6</ipxact:bitOffset>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6504,6 +6807,18 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>INTERNAL_ERR_SIGNAL_EN</ipxact:name>
+            <ipxact:description>Target Internal Error Signal Enable.</ipxact:description>
+            <ipxact:bitOffset>30</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>TE_SIGNAL_EN</ipxact:name>
             <ipxact:description>Target Error Signal Enable.</ipxact:description>
             <ipxact:bitOffset>31</ipxact:bitOffset>
@@ -6581,9 +6896,21 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>write-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>RX_DESC_OVF_FORCE</ipxact:name>
+            <ipxact:description>Force Rx Desc Queue Overflow.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>write-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>RX_BUFFER_OVF_FORCE</ipxact:name>
             <ipxact:description>Force Rx Data Buffer Overflow.</ipxact:description>
-            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:bitOffset>6</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6595,7 +6922,7 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
           <ipxact:field>
             <ipxact:name>ASYNC_EVT_OVF_FORCE</ipxact:name>
             <ipxact:description>Force Asynchronous Event Queue Overflow.</ipxact:description>
-            <ipxact:bitOffset>6</ipxact:bitOffset>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -6701,6 +7028,18 @@ Asserted when the Tx Descriptor Queue has at least the requested amount of space
             <ipxact:access>write-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
+            <ipxact:name>INTERNAL_ERR_FORCE</ipxact:name>
+            <ipxact:description>Force Target Internal Error.</ipxact:description>
+            <ipxact:bitOffset>30</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>write-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
             <ipxact:name>TE_FORCE</ipxact:name>
             <ipxact:description>Force Target Error.</ipxact:description>
             <ipxact:bitOffset>31</ipxact:bitOffset>
@@ -6750,7 +7089,71 @@ IBI transmission will enter the Suspended stateand will not resume until the Sus
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>SUSPENDED</ipxact:name>
+            <ipxact:name>IBI_SUSPEND_AUTO</ipxact:name>
+            <ipxact:description>Determines whether IBI transmission is automatically suspended when an IBI request fails.
+
+When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.
+An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.
+Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.
+Notification of a IBI request failure may be provided by the Asynchronous Event queue.</ipxact:description>
+            <ipxact:bitOffset>2</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>RXBUF_CLEAR</ipxact:name>
+            <ipxact:description>Reset the reception buffers.
+
+If software writes a '1' to a bit, then the reception data buffer and descriptor queue will both be emptied.
+This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.</ipxact:description>
+            <ipxact:bitOffset>10</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>write-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>IBIBUF_CLEAR</ipxact:name>
+            <ipxact:description>Reset the IBI transmission buffers.
+
+This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.
+This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).</ipxact:description>
+            <ipxact:bitOffset>11</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>write-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TXBUF_CLEAR</ipxact:name>
+            <ipxact:description>Clears the transmission buffers of a Virtual Target.
+
+If software writes a '1' to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.
+This is a recovery mechanism that is only available when transmission has been suspended.
+It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.
+If some or all of the queued descriptor(s) and/or data must be retained, the 'Data Sink' feature should be used instead.</ipxact:description>
+            <ipxact:bitOffset>12</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>4</ipxact:bitWidth>
+            <ipxact:access>write-only</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TX_SUSPENDED</ipxact:name>
             <ipxact:description>Indicates, for each Virtual Target in turn, whether transmission has been suspended.
 If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
 Software use of the Abort mechanism described above also causes this bit to become set.
@@ -6767,7 +7170,7 @@ It remains asserted until the software writes a 1 to clear this bit.</ipxact:des
             <ipxact:modifiedWriteValue>oneToClear</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>ABORT</ipxact:name>
+            <ipxact:name>TX_ABORT</ipxact:name>
             <ipxact:description>Allows software to abort transmission for each Virtual Target in turn.
 Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
 Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.</ipxact:description>
@@ -7092,7 +7495,7 @@ Interrupt is issued when the IBI Status Descriptor Queue has space available for
           <ipxact:field>
             <ipxact:name>RX_SEGMENT_SIZE</ipxact:name>
             <ipxact:description>Maximum length of received data segment, minus 1.
-Received data is divided into DWORDs of no more than this length.</ipxact:description>
+Received data is divided into DWORDs of no more than the maximum length.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

@@ -166,12 +166,24 @@ addrmap ot_i3c {
         } EN_HDR_DDR[8:8] = 0x1;
         field {
             sw = rw;
+            hw = r;
+            desc = "IBI NACK Retry Count.
+
+            The number of times to retry an IBI transmission that has been rejected by the Active Controller issuing a NACK response.
+            If the Active Controller chooses to disable the IBI by issuing a `DISEC` CCC to disable IBIs from the relevant Virtual Target, the IBI transmission will be abandoned immediately without further retries.
+            This leaves the Target-side logic free to proceed with IBI transmission from other Virtual Targets.";
+        } IBI_NACK_RETRY_CNT[29:28] = 0x0;
+        field {
+            sw = rw;
             hw = rw;
             swmod = true;
             desc = "Issue Hot-Join request.
 
             This applies to all Virtual Targets since they share a single physical Target.
-            Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged.";
+            Software shall set this to '1' to issue the request, and the hardware will clear it when the request has been sent and acknowledged by the Active Controller.
+
+            A request will be sent to the Active Controller only if at least one Virtual Target does not have an assigned dynamic address but is permitted to send Hot-Join requests.
+            If Standby Controller mode is enabled, then the first Virtual Target does not contribute to this decision since it has its own configuration.";
         } HJ_REQUEST[30:30] = 0x0;
         field {
             sw = w;
@@ -186,40 +198,57 @@ addrmap ot_i3c {
     } TARG_CONTROL @ 0x1C;
     reg {
         field {
-            sw = rw;
-            hw = rw;
-            swmod = true;
-            desc = "Extension-specific information.";
-        } EXT_INFO[14:0] = 0x0;
-        field {
             sw = r;
             hw = w;
-            desc = "Indicates whether one or more additional protocols is implemented in the Target hardware.
+            desc = "Hot-Join Request Result, when `HJ_REQ_STATUS` is set.
 
-            Some protocols require a sufficiently fast response that software involvement is not possible.
-            These may be implemented as an extension within the Target core.";
-        } EXT_PRESENT[15:15] = 0x0;
+            This bit indicates whether the Active Controller responded to the Hot-Join request with an ACK, indicating that the Active Controller is now aware of the joining Target.
+            If a request was successfully issued, as indicated by `HJ_REQ_STATUS` being 1, but the Controller refused the Hot-Join request, this bit will be 0.";
+        } HJ_REQ_ACKED[14:14] = 0x0;
         field {
             sw = r;
             hw = w;
-            desc = "Configured Target Reset action.";
+            desc = "Hot-Join Request Status.
+
+            Indicates the status of a pending or attempted Hot-Join request.
+            0 = No pending request.
+            1 = The Target successfully emitted at least one Hot-Join Request, whether it received an ACK/NAK in response.
+            This bit is cleared when a new request is issued using `TARG_CONTROL.HJ_REQUEST`.
+            It becomes set when the request is acknowledged by the Active Controller.";
+        } HJ_REQ_STATUS[15:15] = 0x0;
+        field {
+            sw = r;
+            hw = w;
+            desc = "Configured Target Reset action.
+
+            The reset value of this field is 'NoReset' (0) as per the HCI Standby Controller specification.
+            When enabled, the default response to receipt of the Target Reset pattern is a reset of the I3C Peripheral only.
+            This response must still be enabled by software, however.";
         } RSTACT[23:16] = 0x0;
         field {
             sw = r;
             hw = w;
-            desc = "The number of Targets in this implementation.";
-        } NUM_TARGETS[26:24] = 0x2;
+            desc = "RSTACT Virtual Target Detect.";
+        } RSTACT_VIRT_TARG_DET[24:24] = 0x0;
         field {
             sw = r;
             hw = w;
             desc = "Vendor Test Mode active, in response to ENTTM.";
-        } VTM[27:27] = 0x0;
+        } VTM[25:25] = 0x0;
         field {
             sw = r;
             hw = rw;
             swmod = true;
             desc = "Protocol error detected since the last GETSTATUS CCC to read this indicator.";
-        } PROTOCOL_ERROR[28:28] = 0x0;
+        } PROTOCOL_ERROR[26:26] = 0x0;
+        field {
+            sw = r;
+            hw = w;
+            desc = "Indicates the number of extra Virtual Targets present.
+
+            If PRESENT is 1, this is the number of Targets in this implementation minus 1.
+            If PRESENT is 0, this field is also zero.";
+        } TARGETS[28:27] = 0x1;
         field {
             sw = r;
             hw = w;
@@ -239,13 +268,38 @@ addrmap ot_i3c {
     reg {
         field {
             sw = rw;
+            hw = rw;
+            swmod = true;
+            desc = "Extension-specific information.";
+        } INFO[15:0] = 0x0;
+        field {
+            sw = r;
+            hw = w;
+            desc = "Indicates whether one or more additional protocols is implemented in the Target hardware.
+
+            Some protocols require a sufficiently fast response that software involvement is not possible.
+            These may be implemented as an extension within the Target core.";
+        } PRESENT[31:31] = 0x0;
+    } external TARG_EXT_STATUS @ 0x24;
+    reg {
+        field {
+            sw = rw;
             hw = r;
             desc = "Specifies the transmission buffer from which DWORDs are to be removed.
 
             0 - IBI Data buffer.
-            1 - Virtual Target 0 Tx buffer
-            2 - Virtual Target 1 Tx buffer...";
-        } BUFFER[14:12] = 0x0;
+            1 - IBI Descriptor queue.
+            2 - Virtual Target 0 Tx Data buffer.
+            3 - Virtual Target 0 Tx Descriptor queue.
+            4 - Virtual Target 1 Tx Data buffer.
+            5 - Virtual Target 1 Tx Descriptor queue.
+            6 - Virtual Target 2 Tx Data buffer.
+            7 - Virtual Target 2 Tx Descriptor queue.
+            8 - Virtual Target 3 Tx Data buffer.
+            9 - Virtual Target 3 Tx Descriptor queue.
+
+            Other values are invalid.";
+        } BUFFER[15:12] = 0x0;
         field {
             sw = rw;
             hw = r;
@@ -264,7 +318,7 @@ addrmap ot_i3c {
             Software shall write '1' to this field to start the 'data sink' logic.
             The ACTIVE field in the corresponding `TARG_SINK_STATUS` register shows whether the logic is still active.";
         } START[31:31] = 0x0;
-    } TARG_SINK_CONTROL @ 0x24;
+    } TARG_SINK_CONTROL @ 0x28;
     reg {
         field {
             sw = r;
@@ -287,33 +341,29 @@ addrmap ot_i3c {
             When this field reports 'm', there are still 'm+1' DWORDs to be removed.
             In the event of successful completion ('ACTIVE' and 'ERROR' both reset) this field is not meaningful and the DWORDs were removed as expected.";
         } LENGTH[26:16] = 0x0;
-    } external TARG_SINK_STATUS @ 0x28;
+    } external TARG_SINK_STATUS @ 0x2C;
     reg {
         field {
             sw = w;
             hw = r;
-            swmod = true;
-            desc = "Activate the reset detector prior to entry into 'Deepest Sleep' state.";
-        } SLEEP_REQ[1:1] = 0x0;
+            desc = "Activate the reset detector logic.";
+        } ACTIVATE[0:0] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
-            desc = "Wake acknowledgement.";
-        } WAKE_ACK[16:16] = 0x0;
+            desc = "Enable wake up signaling, prior to entering 'Deepest Sleep' state.";
+        } WAKE_UP_EN[16:16] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
-            desc = "Enable response to a Peripheral reset request.";
+            desc = "Enable response to a Peripheral reset request, when RSTACT has been set accordingly.";
         } RST_PERIPH_EN[20:20] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
-            desc = "Enable response to a Whole Target reset request.";
+            desc = "Enable response to a Whole Target reset request, when RSTACT has been set accordingly.";
         } RST_TARGET_EN[21:21] = 0x0;
-    } external RESET_DET_CTRL @ 0x2C;
+    } RESET_DET_CONTROL @ 0x30;
     reg {
         field {
             sw = r;
@@ -323,19 +373,40 @@ addrmap ot_i3c {
         field {
             sw = r;
             hw = w;
+            desc = "Wake up signaling enabled.
+            This field echoes the field `RESET_DET_CTRL.WAKE_UP_EN`, indicating that the requested configuration has been set.
+            Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.";
+        } WAKE_UP_EN[16:16] = 0x0;
+        field {
+            sw = r;
+            hw = w;
+            desc = "Response to a Peripheral reset request enabled, when RSTACT has been set accordingly.
+            This field echoes the field `RESET_DET_CONTROL.RST_PERIPH_EN`, indicating that the requested configuration has been set.
+            Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.";
+        } RST_PERIPH_EN[20:20] = 0x0;
+        field {
+            sw = r;
+            hw = w;
+            desc = "Response to a Whole Target reset request enabled, when RSTACT has been set accordingly.
+            This field echoes the field `RESET_DET_CONTROL.RST_TARGET_EN`, indicating that the requested configuration has been set.
+            Since the Reset Detector resides within a low power domain on a slow clock, this update can take up to 15 us.";
+        } RST_TARGET_EN[21:21] = 0x0;
+        field {
+            sw = r;
+            hw = w;
             desc = "Indicates that a Wake Up request was received.";
-        } WAKE_UP[1:1] = 0x0;
+        } WAKE_UP[24:24] = 0x0;
         field {
             sw = r;
             hw = w;
             desc = "Indicates that a Peripheral reset request was received.";
-        } RST_PERIPH[2:2] = 0x0;
+        } RST_PERIPH[28:28] = 0x0;
         field {
             sw = r;
             hw = w;
             desc = "Indicates that a Whole Target reset request was received.";
-        } RST_TARGET[3:3] = 0x0;
-    } RESET_DET_STATUS @ 0x30;
+        } RST_TARGET[29:29] = 0x0;
+    } RESET_DET_STATUS @ 0x34;
     reg {
         field {
             sw = rw;
@@ -351,7 +422,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCAS_DIV2[25:16] = 0x3FF;
-    } CTRL_TIME_SP @ 0x34;
+    } CTRL_TIME_SP @ 0x38;
     reg {
         field {
             sw = rw;
@@ -367,7 +438,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } SCLHI_DIV2[25:16] = 0x3FF;
-    } CTRL_TIME_OD @ 0x38;
+    } CTRL_TIME_OD @ 0x3C;
     reg {
         field {
             sw = rw;
@@ -391,7 +462,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCHS[25:16] = 0x3FF;
-    } CTRL_TIME_PP @ 0x3C;
+    } CTRL_TIME_PP @ 0x40;
     reg {
         field {
             sw = rw;
@@ -407,7 +478,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCLS[25:16] = 0x3FF;
-    } CTRL_TIME_SDR0 @ 0x40;
+    } CTRL_TIME_SDR0 @ 0x44;
     reg {
         field {
             sw = rw;
@@ -423,7 +494,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCLS[25:16] = 0x3FF;
-    } CTRL_TIME_SDR1 @ 0x44;
+    } CTRL_TIME_SDR1 @ 0x48;
     reg {
         field {
             sw = rw;
@@ -439,7 +510,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCLS[25:16] = 0x3FF;
-    } CTRL_TIME_SDR2 @ 0x48;
+    } CTRL_TIME_SDR2 @ 0x4C;
     reg {
         field {
             sw = rw;
@@ -455,7 +526,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCLS[25:16] = 0x3FF;
-    } CTRL_TIME_SDR3 @ 0x4C;
+    } CTRL_TIME_SDR3 @ 0x50;
     reg {
         field {
             sw = rw;
@@ -471,7 +542,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } TCLS[25:16] = 0x3FF;
-    } CTRL_TIME_SDR4 @ 0x50;
+    } CTRL_TIME_SDR4 @ 0x54;
     reg {
         field {
             sw = rw;
@@ -487,7 +558,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } SCLHI_DIV2[25:16] = 0x3FF;
-    } CTRL_TIME_FMP @ 0x54;
+    } CTRL_TIME_FMP @ 0x58;
     reg {
         field {
             sw = rw;
@@ -503,7 +574,7 @@ addrmap ot_i3c {
             This interval is in terms of the IP clock period.
             If this field has all bits set then the hardware will calculate a suitable value.";
         } SCLHI_DIV2[25:16] = 0x3FF;
-    } CTRL_TIME_FM @ 0x58;
+    } CTRL_TIME_FM @ 0x5C;
     reg {
         field {
             sw = rw;
@@ -537,7 +608,7 @@ addrmap ot_i3c {
             Default interval: 50 milliseconds.
             Base weighting: 0x4000 IP clock cycles.";
         } DEAD_BUS[31:24] = 0x0;
-    } INTERVAL_TIME0 @ 0x5C;
+    } INTERVAL_TIME0 @ 0x60;
     reg {
         field {
             sw = rw;
@@ -571,7 +642,65 @@ addrmap ot_i3c {
             Default interval: 5 microseconds.
             Base weighting: 1 IP clock cycle.";
         } TARG_TRX_RST[31:24] = 0x0;
-    } INTERVAL_TIME1 @ 0x60;
+    } INTERVAL_TIME1 @ 0x64;
+    reg {
+        field {
+            sw = rw;
+            hw = r;
+            desc = "Adjustment to the interval after which NACKed In-Band Interrupt requests are retried.
+
+            Default interval: 800 microseconds.
+            Base weighting: 0x100 IP clock cycles.";
+        } IBI_RETRY[7:0] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
+            desc = "Adjustment to the interval of the Controller Passive Target polling timer.
+
+            To support the detection of Passive Hot-Join Targets, the bus must not remain inactive indefinitely.
+            When enabled by `BUS_CONTROL.PASSIVE_EN` the Controller will periodically emit a `GETSTATUS` CCC during periods of bus inactivity, affording Passive Hot-Join Targets an opportunity to declare their presence.
+
+            Default interval: 10 milliseconds.
+            Base weighting: 0x1000 IP clock cycles.";
+        } POLL_TARGETS[15:8] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
+            desc = "Adjustment to the interval of the Dead Controller timer.
+
+            When enabled, the Controller core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+            If the programmed time interval elapses without a heart beat being observed, the interrupt `INTR_STATUS.HC_INTERNAL_ERR_STAT` will be asserted.
+
+            Default interval: 20 milliseconds.
+            Base weighting: 0x800 IP clock cycles.";
+        } DEAD_CTRL[23:16] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
+            desc = "Adjustment to the interval of the Dead Target timer.
+
+            When enabled, the Target core logic is required to emit a heart beat response often enough to prevent this timer expiring.
+            If the programmed time interval elapses without a heart beat being observed, the interrupt `TARG_INTR_STATUS.INTERNAL_ERR_STAT` will be asserted.
+
+            Default interval: 20 milliseconds.
+            Base weighting: 0x800 IP clock cycles.";
+        } DEAD_TARG[31:24] = 0x0;
+    } INTERVAL_TIME2 @ 0x68;
+    reg {
+        field {
+            sw = rw;
+            hw = r;
+            desc = "Specifies whether to emit the I3C Broadcast Address of the `GETSTATUS` polling CCC using FM timing.
+            This should be set to 1 if any Passive Hot-Join Target may have an enabled spike filter.
+            If set to 0, the bus utilization is reduced, but such a Target with an enabled spike filter will not see the request.";
+        } POLL_FM_TIMING[30:30] = 0x1;
+        field {
+            sw = rw;
+            hw = r;
+            desc = "Enable timer-driven polling for Passive Hot-Join Targets when the bus is inactive.
+            When enabled, the Controller issues `GETSTATUS` polling CCCs, using the signaling speed specified by `POLL_FM_TIMING`.";
+        } PASSIVE_POLL_EN[31:31] = 0x0;
+    } BUS_CONTROL @ 0x6C;
     reg {
         field {
             sw = rw;
@@ -623,7 +752,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Enable direct driving of the Serial Clock (SCL) and Serial Data (SDA) lines by software.";
         } CTRL_DIRECT_DRIVE_EN[31:31] = 0x0;
-    } PHY_CONFIG @ 0x64;
+    } PHY_CONFIG @ 0x70;
     reg {
         field {
             sw = rw;
@@ -659,7 +788,7 @@ addrmap ot_i3c {
             This mask determines which bits of the device address will be tested and matched against the address in 'ADDR1'.
             I2C devices are commonly configured with one of a small set of static addresses, differing in only one or two address bits.";
         } MASK1[30:24] = 0x0;
-    } BLOCKED_ADDR @ 0x68;
+    } BLOCKED_ADDR @ 0x74;
     reg {
         field {
             sw = rw;
@@ -678,7 +807,7 @@ addrmap ot_i3c {
             All `WPTR` and `RPTR` values are set to the corresponding `MIN` values, emptying all circular buffers.
             This shall only be used when both the Controller- and the Target-side functionality are disabled.";
         } CLEAR[31:31] = 0x0;
-    } external BUFFER_CTRL @ 0x6C;
+    } external BUFFER_CONTROL @ 0x78;
     reg {
         field {
             sw = rw;
@@ -696,7 +825,7 @@ addrmap ot_i3c {
             The hardware sets this bit in the event of a write to a full or read-only queue, or a read from an empty or write-only queue.
             Software shall clear this bit by writing '1'.";
         } HCIQ_ERR[31:31] = 0x0;
-    } BUFFER_STATUS @ 0x70;
+    } BUFFER_STATUS @ 0x7C;
     reg {
         field {
             sw = rw;
@@ -714,7 +843,7 @@ addrmap ot_i3c {
             desc = "Size value presented as `QUEUE_SIZE.TX_DATA_BUFFER_SIZE`.
             This value is log2(size in DWORDs) - 1.";
         } SIZE_VAL[30:28] = 0x6;
-    } CTRL_TXBUF_CONFIG @ 0x74;
+    } CTRL_TXBUF_CONFIG @ 0x80;
     reg {
         field {
             sw = r;
@@ -736,7 +865,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the buffer is full.";
         } FULL[31:31] = 0x0;
-    } external CTRL_TXBUF_STATE @ 0x78;
+    } external CTRL_TXBUF_STATE @ 0x84;
     reg {
         field {
             sw = rw;
@@ -754,7 +883,7 @@ addrmap ot_i3c {
             desc = "Size value presented as `QUEUE_SIZE.RX_DATA_BUFFER_SIZE`.
             This value is log2(size in DWORDs) - 1.";
         } SIZE_VAL[30:28] = 0x6;
-    } CTRL_RXBUF_CONFIG @ 0x7C;
+    } CTRL_RXBUF_CONFIG @ 0x88;
     reg {
         field {
             sw = r;
@@ -776,7 +905,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the buffer is full.";
         } FULL[31:31] = 0x0;
-    } external CTRL_RXBUF_STATE @ 0x80;
+    } external CTRL_RXBUF_STATE @ 0x8C;
     reg {
         field {
             sw = rw;
@@ -793,7 +922,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Size value presented as `QUEUE_SIZE.CR_QUEUE_SIZE`.";
         } SIZE_VAL[31:24] = 0x10;
-    } COMMAND_QUEUE_CONFIG @ 0x84;
+    } COMMAND_QUEUE_CONFIG @ 0x90;
     reg {
         field {
             sw = r;
@@ -815,7 +944,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL[31:31] = 0x0;
-    } external COMMAND_QUEUE_STATE @ 0x88;
+    } external COMMAND_QUEUE_STATE @ 0x94;
     reg {
         field {
             sw = rw;
@@ -832,7 +961,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Size value presented as `ALT_QUEUE_SIZE.ALT_RSP_QUEUE_SIZE`.";
         } SIZE_VAL[31:24] = 0x10;
-    } RESPONSE_QUEUE_CONFIG @ 0x8C;
+    } RESPONSE_QUEUE_CONFIG @ 0x98;
     reg {
         field {
             sw = r;
@@ -854,7 +983,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL[31:31] = 0x0;
-    } external RESPONSE_QUEUE_STATE @ 0x90;
+    } external RESPONSE_QUEUE_STATE @ 0x9C;
     reg {
         field {
             sw = rw;
@@ -874,7 +1003,7 @@ addrmap ot_i3c {
             This value represents the sum of the IBI Queue and the IBI Status Descriptor FIFO.
             Since EXT_IBI_QUEUE_EN is set, the actual number of DWORDs is 8 times this value.";
         } SIZE_VAL[31:24] = 0x14;
-    } IBI_CONFIG @ 0x94;
+    } IBI_CONFIG @ 0xA0;
     reg {
         field {
             sw = r;
@@ -896,7 +1025,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL[31:31] = 0x0;
-    } external IBI_STATE @ 0x98;
+    } external IBI_STATE @ 0xA4;
     reg {
         field {
             sw = rw;
@@ -908,7 +1037,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for IBI Status Descriptor FIFO use (inclusive).";
         } MAX_ADDR[21:12] = 0x1CF;
-    } IBI_STAT_CONFIG @ 0x9C;
+    } IBI_STAT_CONFIG @ 0xA8;
     reg {
         field {
             sw = r;
@@ -930,7 +1059,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the FIFO is full.";
         } FULL[31:31] = 0x0;
-    } external IBI_STAT_STATE @ 0xA0;
+    } external IBI_STAT_STATE @ 0xAC;
     reg {
         field {
             sw = rw;
@@ -946,7 +1075,7 @@ addrmap ot_i3c {
             The default addressing apportions the available storage space among the maximum number of Virtual Targets.
             For configurations employing fewer Virtual Targets, software should modify the configuration.";
         } MAX_ADDR_0[25:16] = 0x20F;
-    } TARG_TXBUF_CONFIG[4] @ 0xA4 += 0x4;
+    } TARG_TXBUF_CONFIG[4] @ 0xB0 += 0x4;
     reg {
         field {
             sw = r;
@@ -968,7 +1097,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the buffer is full.";
         } FULL_0[31:31] = 0x0;
-    } external TARG_TXBUF_STATE[4] @ 0xB4 += 0x4;
+    } external TARG_TXBUF_STATE[4] @ 0xC0 += 0x4;
     reg {
         field {
             sw = rw;
@@ -980,7 +1109,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for Target RX use (inclusive).";
         } MAX_ADDR[25:16] = 0x36F;
-    } TARG_RXBUF_CONFIG @ 0xC4;
+    } TARG_RXBUF_CONFIG @ 0xD0;
     reg {
         field {
             sw = r;
@@ -1002,7 +1131,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the buffer is full.";
         } FULL[31:31] = 0x0;
-    } external TARG_RXBUF_STATE @ 0xC8;
+    } external TARG_RXBUF_STATE @ 0xD4;
     reg {
         field {
             sw = rw;
@@ -1014,7 +1143,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for Target RX data use (inclusive).";
         } MAX_ADDR[25:16] = 0x3AF;
-    } TARG_IBI_CONFIG @ 0xCC;
+    } TARG_IBI_CONFIG @ 0xD8;
     reg {
         field {
             sw = r;
@@ -1036,7 +1165,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the buffer is full.";
         } FULL[31:31] = 0x0;
-    } external TARG_IBI_STATE @ 0xD0;
+    } external TARG_IBI_STATE @ 0xDC;
     reg {
         field {
             sw = rw;
@@ -1048,7 +1177,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for Target 0 Tx Descriptor Queue use (inclusive).";
         } MAX_ADDR_0[25:16] = 0x3B7;
-    } TARG_TXDESC_CONFIG[4] @ 0xD4 += 0x4;
+    } TARG_TXDESC_CONFIG[4] @ 0xE0 += 0x4;
     reg {
         field {
             sw = r;
@@ -1070,7 +1199,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL_0[31:31] = 0x0;
-    } external TARG_TXDESC_STATE[4] @ 0xE4 += 0x4;
+    } external TARG_TXDESC_STATE[4] @ 0xF0 += 0x4;
     reg {
         field {
             sw = rw;
@@ -1082,7 +1211,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for Target Rx Descriptor Queue use (inclusive).";
         } MAX_ADDR[25:16] = 0x3DF;
-    } TARG_RXDESC_CONFIG @ 0xF4;
+    } TARG_RXDESC_CONFIG @ 0x100;
     reg {
         field {
             sw = r;
@@ -1104,7 +1233,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL[31:31] = 0x0;
-    } external TARG_RXDESC_STATE @ 0xF8;
+    } external TARG_RXDESC_STATE @ 0x104;
     reg {
         field {
             sw = rw;
@@ -1116,7 +1245,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for Target IBI Descriptor Queue use (inclusive).";
         } MAX_ADDR[25:16] = 0x3EF;
-    } TARG_IBIDESC_CONFIG @ 0xFC;
+    } TARG_IBIDESC_CONFIG @ 0x108;
     reg {
         field {
             sw = r;
@@ -1138,7 +1267,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL[31:31] = 0x0;
-    } external TARG_IBIDESC_STATE @ 0x100;
+    } external TARG_IBIDESC_STATE @ 0x10C;
     reg {
         field {
             sw = rw;
@@ -1150,7 +1279,7 @@ addrmap ot_i3c {
             hw = r;
             desc = "Maximum address for Target Asynchronous Event Queue use (inclusive).";
         } MAX_ADDR[25:16] = 0x3FF;
-    } TARG_ASYNC_CONFIG @ 0x104;
+    } TARG_ASYNC_CONFIG @ 0x110;
     reg {
         field {
             sw = r;
@@ -1172,7 +1301,7 @@ addrmap ot_i3c {
             hw = w;
             desc = "Indicates if the queue is full.";
         } FULL[31:31] = 0x0;
-    } external TARG_ASYNC_STATE @ 0x108;
+    } external TARG_ASYNC_STATE @ 0x114;
     reg {
         field {
             sw = r;
@@ -1192,7 +1321,7 @@ addrmap ot_i3c {
             hw = rw;
             swmod = true;
             desc = "Auto-Command Data Report.";
-        } AUTOCMD_DATA_RPT[3:3] = 0x1;
+        } AUTOCMD_DATA_RPT[3:3] = 0x0;
         field {
             sw = r;
             hw = w;
@@ -1264,7 +1393,7 @@ addrmap ot_i3c {
             sw = r;
             hw = w;
             desc = "Defines whether the Host Controller supports Auto-Command functionality.";
-        } AUTO_COMMAND[3:3] = 0x1;
+        } AUTO_COMMAND[3:3] = 0x0;
         field {
             sw = r;
             hw = w;
@@ -1555,7 +1684,7 @@ addrmap ot_i3c {
             sw = r;
             hw = w;
             desc = "MIPI Alliance Commands Supported.";
-        } MIPI_CMDS_SUPPORTED[15:1] = 0x107A;
+        } MIPI_CMDS_SUPPORTED[15:1] = 0x2A;
     } external INT_CTRL_CMDS_EN @ 0x1CC;
     reg {
         field {
@@ -1830,31 +1959,26 @@ addrmap ot_i3c {
         field {
             sw = w;
             hw = r;
-            swmod = true;
             desc = "Force Tx Data Buffer Threshold.";
         } TX_THLD_FORCE[0:0] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
             desc = "Force Rx Data Buffer Threshold.";
         } RX_THLD_FORCE[1:1] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
             desc = "Force IBI Status Threshold.";
         } IBI_THLD_FORCE[2:2] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
             desc = "Force Command Queue Ready.";
         } CMD_QUEUE_READY_FORCE[3:3] = 0x0;
         field {
             sw = w;
             hw = r;
-            swmod = true;
             desc = "Force Response Ready.";
         } RESP_READY_FORCE[4:4] = 0x0;
         field {
@@ -2579,13 +2703,18 @@ addrmap ot_i3c {
         field {
             sw = r;
             hw = rw;
+            desc = "Rx Desc Queue Overflow Status.";
+        } RX_DESC_OVF_STAT[5:5] = 0x0;
+        field {
+            sw = r;
+            hw = rw;
             desc = "Rx Data Buffer Overflow Status.";
-        } RX_BUFFER_OVF_STAT[5:5] = 0x0;
+        } RX_BUFFER_OVF_STAT[6:6] = 0x0;
         field {
             sw = r;
             hw = rw;
             desc = "Asynchronous Event Queue Overflow Status.";
-        } ASYNC_EVT_OVF_STAT[6:6] = 0x0;
+        } ASYNC_EVT_OVF_STAT[7:7] = 0x0;
         field {
             sw = r;
             hw = rw;
@@ -2637,6 +2766,13 @@ addrmap ot_i3c {
         field {
             sw = r;
             hw = rw;
+            desc = "Target Internal Error Status.
+            Asserted when the Target logic encounters an unrecoverable internal error.
+            To resume operation, software must reset the Target logic using `TARG_CONTROL.SW_RESET`, and all Virtual Targets are therefore affected.";
+        } INTERNAL_ERR_STAT[30:30] = 0x0;
+        field {
+            sw = r;
+            hw = rw;
             desc = "Target Error Status.";
         } TE_STAT[31:31] = 0x0;
     } TARG_INTR_STATUS @ 0x314;
@@ -2669,13 +2805,18 @@ addrmap ot_i3c {
         field {
             sw = rw;
             hw = r;
+            desc = "Rx Desc Queue Overflow Status Enable.";
+        } RX_DESC_OVF_STAT_EN[5:5] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
             desc = "Rx Data Buffer Overflow Status Enable.";
-        } RX_BUFFER_OVF_STAT_EN[5:5] = 0x0;
+        } RX_BUFFER_OVF_STAT_EN[6:6] = 0x0;
         field {
             sw = rw;
             hw = r;
             desc = "Asynchronous Event Queue Overflow Status Enable.";
-        } ASYNC_EVT_OVF_STAT_EN[6:6] = 0x0;
+        } ASYNC_EVT_OVF_STAT_EN[7:7] = 0x0;
         field {
             sw = rw;
             hw = r;
@@ -2719,6 +2860,11 @@ addrmap ot_i3c {
         field {
             sw = rw;
             hw = r;
+            desc = "Target Internal Error Status Enable.";
+        } INTERNAL_ERR_STAT_EN[30:30] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
             desc = "Target Error Status Enable.";
         } TE_STAT_EN[31:31] = 0x0;
     } TARG_INTR_STATUS_ENABLE @ 0x318;
@@ -2751,13 +2897,18 @@ addrmap ot_i3c {
         field {
             sw = rw;
             hw = r;
+            desc = "Rx Desc Queue Overflow Signal Enable.";
+        } RX_DESC_OVF_SIGNAL_EN[5:5] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
             desc = "Rx Data Buffer Overflow Signal Enable.";
-        } RX_BUFFER_OVF_SIGNAL_EN[5:5] = 0x0;
+        } RX_BUFFER_OVF_SIGNAL_EN[6:6] = 0x0;
         field {
             sw = rw;
             hw = r;
             desc = "Asynchronous Event Queue Overflow Signal Enable.";
-        } ASYNC_EVT_OVF_SIGNAL_EN[6:6] = 0x0;
+        } ASYNC_EVT_OVF_SIGNAL_EN[7:7] = 0x0;
         field {
             sw = rw;
             hw = r;
@@ -2801,6 +2952,11 @@ addrmap ot_i3c {
         field {
             sw = rw;
             hw = r;
+            desc = "Target Internal Error Signal Enable.";
+        } INTERNAL_ERR_SIGNAL_EN[30:30] = 0x0;
+        field {
+            sw = rw;
+            hw = r;
             desc = "Target Error Signal Enable.";
         } TE_SIGNAL_EN[31:31] = 0x0;
     } TARG_INTR_SIGNAL_ENABLE @ 0x31C;
@@ -2839,14 +2995,20 @@ addrmap ot_i3c {
             sw = w;
             hw = r;
             swmod = true;
+            desc = "Force Rx Desc Queue Overflow.";
+        } RX_DESC_OVF_FORCE[5:5] = 0x0;
+        field {
+            sw = w;
+            hw = r;
+            swmod = true;
             desc = "Force Rx Data Buffer Overflow.";
-        } RX_BUFFER_OVF_FORCE[5:5] = 0x0;
+        } RX_BUFFER_OVF_FORCE[6:6] = 0x0;
         field {
             sw = w;
             hw = r;
             swmod = true;
             desc = "Force Asynchronous Event Queue Overflow.";
-        } ASYNC_EVT_OVF_FORCE[6:6] = 0x0;
+        } ASYNC_EVT_OVF_FORCE[7:7] = 0x0;
         field {
             sw = w;
             hw = r;
@@ -2899,6 +3061,12 @@ addrmap ot_i3c {
             sw = w;
             hw = r;
             swmod = true;
+            desc = "Force Target Internal Error.";
+        } INTERNAL_ERR_FORCE[30:30] = 0x0;
+        field {
+            sw = w;
+            hw = r;
+            swmod = true;
             desc = "Force Target Error.";
         } TE_FORCE[31:31] = 0x0;
     } TARG_INTR_FORCE @ 0x320;
@@ -2923,6 +3091,45 @@ addrmap ot_i3c {
         } IBI_ABORT[1:1] = 0x0;
         field {
             sw = rw;
+            hw = r;
+            desc = "Determines whether IBI transmission is automatically suspended when an IBI request fails.
+
+            When this bit is set, IBI transmission will automatically be suspended if an IBI transmission attempt fails.
+            An attempt fails if it has been disabled by the Active Controller using a `DISEC` CCC, or if all retries have been met with a NACK response from the Controller.
+            Note that suspending IBI transmission affects all Virtual Targets and not just the one that experienced the failed attempt.
+            Notification of a IBI request failure may be provided by the Asynchronous Event queue.";
+        } IBI_SUSPEND_AUTO[2:2] = 0x0;
+        field {
+            sw = w;
+            hw = r;
+            swmod = true;
+            desc = "Reset the reception buffers.
+
+            If software writes a '1' to a bit, then the reception data buffer and descriptor queue will both be emptied.
+            This is a recovery mechanism that shall only be used when the Target is unable to receive new transfers, e.g., when handling an error condition or when there are no Virtual Targets enabled.";
+        } RXBUF_CLEAR[10:10] = 0x0;
+        field {
+            sw = w;
+            hw = r;
+            swmod = true;
+            desc = "Reset the IBI transmission buffers.
+
+            This bit clears the IBI transmission buffer and descriptor queue in the same manner as described for `TXBUF_CLEAR` above.
+            This facility is only available when IBI transmission has been suspended (see `IBI_SUSPENDED` below).";
+        } IBIBUF_CLEAR[11:11] = 0x0;
+        field {
+            sw = w;
+            hw = r;
+            swmod = true;
+            desc = "Clears the transmission buffers of a Virtual Target.
+
+            If software writes a '1' to a bit, then the transmission data buffer and descriptor queue for the corresponding Virtual Target will both be emptied.
+            This is a recovery mechanism that is only available when transmission has been suspended.
+            It provides an instantaneous way to discard any transfer and data already queued for transmission, in the event that software deems such action appropriate.
+            If some or all of the queued descriptor(s) and/or data must be retained, the 'Data Sink' feature should be used instead.";
+        } TXBUF_CLEAR[15:12] = 0x0;
+        field {
+            sw = rw;
             onwrite = woclr;
             hw = rw;
             swmod = true;
@@ -2930,7 +3137,7 @@ addrmap ot_i3c {
             If an error occurs during transmission, the corresponding bit will be set automatically by hardware.
             Software use of the Abort mechanism described above also causes this bit to become set.
             It remains asserted until the software writes a 1 to clear this bit.";
-        } SUSPENDED[19:16] = 0x0;
+        } TX_SUSPENDED[19:16] = 0x0;
         field {
             sw = rw;
             hw = rw;
@@ -2938,55 +3145,47 @@ addrmap ot_i3c {
             desc = "Allows software to abort transmission for each Virtual Target in turn.
             Writing 1 to the corresponding bit will abort any in-progress transmission from that Virtual Target.
             Transmission will enter the Suspended state and will not resume until the Suspended state is cleared.";
-        } ABORT[27:24] = 0x0;
+        } TX_ABORT[27:24] = 0x0;
     } TARG_PIO_CONTROL @ 0x324;
     reg {
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Capture `Broadcast CCC` traffic.";
         } BCST_CCC[0:0] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Capture `Direct SET` CCC traffic.";
         } DIR_SET_CCC[1:1] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Capture `Direct GET` CCC traffic.";
         } DIR_GET_CCC[2:2] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Notify results of Target transmissions.";
         } TX_NOTIFY[3:3] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Notify results of In-Band Interrupt transmissions.";
         } IBI_NOTIFY[4:4] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Report Suspension of Target transmissions.";
         } TX_SUSPEND[5:5] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Report Suspension of In-Band Interrupt transmission.";
         } IBI_SUSPEND[6:6] = 0x0;
         field {
             sw = rw;
             hw = r;
-            swmod = true;
             desc = "Report I3C Bus Events.";
         } BUS_EVENTS[7:7] = 0x0;
         field {
@@ -3088,7 +3287,7 @@ addrmap ot_i3c {
             sw = rw;
             hw = r;
             desc = "Maximum length of received data segment, minus 1.
-            Received data is divided into DWORDs of no more than this length.";
+            Received data is divided into DWORDs of no more than the maximum length.";
         } RX_SEGMENT_SIZE[11:0] = 0x1;
         field {
             sw = rw;

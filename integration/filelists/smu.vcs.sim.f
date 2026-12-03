@@ -1188,6 +1188,7 @@ hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv
 vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/i3c_consts_pkg.sv
 vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/i3c_reg_pkg.sv
 vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/i3c_pkg.sv
+vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/i3c_hci_pkg.sv
 vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/io_vod/i3c_io_pkg.sv
 vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/i3c_tti_pkg.sv
 vendor/lowRISC/opentitan-i3c/upstream/hw/ip/i3c/rtl/i3c_async_event_pkg.sv

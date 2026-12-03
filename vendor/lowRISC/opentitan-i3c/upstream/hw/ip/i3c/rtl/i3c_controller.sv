@@ -156,15 +156,15 @@ module i3c_controller
   output                            dat_mem_req_o,
   output                            dat_mem_write_o,
   output             [DATAddrW-1:0] dat_mem_addr_o,
-  output [$bits(i3c_dat_mem_t)-1:0] dat_mem_wdata_o,
-  output [$bits(i3c_dat_mem_t)-1:0] dat_mem_wmask_o,
-  input  [$bits(i3c_dat_mem_t)-1:0] dat_mem_rdata_i,
+  output [$bits(i3c_hci_pkg::i3c_dat_mem_t)-1:0] dat_mem_wdata_o,
+  output [$bits(i3c_hci_pkg::i3c_dat_mem_t)-1:0] dat_mem_wmask_o,
+  input  [$bits(i3c_hci_pkg::i3c_dat_mem_t)-1:0] dat_mem_rdata_i,
   output                            dct_mem_req_o,
   output                            dct_mem_write_o,
   output             [DCTAddrW-1:0] dct_mem_addr_o,
-  output [$bits(i3c_dct_mem_t)-1:0] dct_mem_wdata_o,
-  output [$bits(i3c_dct_mem_t)-1:0] dct_mem_wmask_o,
-  input  [$bits(i3c_dct_mem_t)-1:0] dct_mem_rdata_i,
+  output [$bits(i3c_hci_pkg::i3c_dct_mem_t)-1:0] dct_mem_wdata_o,
+  output [$bits(i3c_hci_pkg::i3c_dct_mem_t)-1:0] dct_mem_wmask_o,
+  input  [$bits(i3c_hci_pkg::i3c_dct_mem_t)-1:0] dct_mem_rdata_i,
 
   // DFT-related signals.
   input  ram_1p_cfg_t     dat_cfg_i,
@@ -174,6 +174,7 @@ module i3c_controller
 );
 
   import i3c_consts_pkg::*;
+  import i3c_hci_pkg::*;
 
   // Number of byte write strobes per DCT entry.
   localparam int unsigned DCTMaskW = ($bits(i3c_dct_mem_t) + 7) / 8;

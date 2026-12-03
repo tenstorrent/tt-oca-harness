@@ -38,179 +38,188 @@ TARG_CONTROL_REG_TYPE = 'OT_I3C_TARG_CONTROL'
 TARG_STATUS_REG_OFFSET = 0x00000020
 TARG_STATUS_REG_ADDR = 0x00000020
 TARG_STATUS_REG_TYPE = 'OT_I3C_TARG_STATUS'
-TARG_SINK_CONTROL_REG_OFFSET = 0x00000024
-TARG_SINK_CONTROL_REG_ADDR = 0x00000024
+TARG_EXT_STATUS_REG_OFFSET = 0x00000024
+TARG_EXT_STATUS_REG_ADDR = 0x00000024
+TARG_EXT_STATUS_REG_TYPE = 'OT_I3C_TARG_EXT_STATUS'
+TARG_SINK_CONTROL_REG_OFFSET = 0x00000028
+TARG_SINK_CONTROL_REG_ADDR = 0x00000028
 TARG_SINK_CONTROL_REG_TYPE = 'OT_I3C_TARG_SINK_CONTROL'
-TARG_SINK_STATUS_REG_OFFSET = 0x00000028
-TARG_SINK_STATUS_REG_ADDR = 0x00000028
+TARG_SINK_STATUS_REG_OFFSET = 0x0000002C
+TARG_SINK_STATUS_REG_ADDR = 0x0000002C
 TARG_SINK_STATUS_REG_TYPE = 'OT_I3C_TARG_SINK_STATUS'
-RESET_DET_CTRL_REG_OFFSET = 0x0000002C
-RESET_DET_CTRL_REG_ADDR = 0x0000002C
-RESET_DET_CTRL_REG_TYPE = 'OT_I3C_RESET_DET_CTRL'
-RESET_DET_STATUS_REG_OFFSET = 0x00000030
-RESET_DET_STATUS_REG_ADDR = 0x00000030
+RESET_DET_CONTROL_REG_OFFSET = 0x00000030
+RESET_DET_CONTROL_REG_ADDR = 0x00000030
+RESET_DET_CONTROL_REG_TYPE = 'OT_I3C_RESET_DET_CONTROL'
+RESET_DET_STATUS_REG_OFFSET = 0x00000034
+RESET_DET_STATUS_REG_ADDR = 0x00000034
 RESET_DET_STATUS_REG_TYPE = 'OT_I3C_RESET_DET_STATUS'
-CTRL_TIME_SP_REG_OFFSET = 0x00000034
-CTRL_TIME_SP_REG_ADDR = 0x00000034
+CTRL_TIME_SP_REG_OFFSET = 0x00000038
+CTRL_TIME_SP_REG_ADDR = 0x00000038
 CTRL_TIME_SP_REG_TYPE = 'OT_I3C_CTRL_TIME_SP'
-CTRL_TIME_OD_REG_OFFSET = 0x00000038
-CTRL_TIME_OD_REG_ADDR = 0x00000038
+CTRL_TIME_OD_REG_OFFSET = 0x0000003C
+CTRL_TIME_OD_REG_ADDR = 0x0000003C
 CTRL_TIME_OD_REG_TYPE = 'OT_I3C_CTRL_TIME_OD'
-CTRL_TIME_PP_REG_OFFSET = 0x0000003C
-CTRL_TIME_PP_REG_ADDR = 0x0000003C
+CTRL_TIME_PP_REG_OFFSET = 0x00000040
+CTRL_TIME_PP_REG_ADDR = 0x00000040
 CTRL_TIME_PP_REG_TYPE = 'OT_I3C_CTRL_TIME_PP'
-CTRL_TIME_SDR0_REG_OFFSET = 0x00000040
-CTRL_TIME_SDR0_REG_ADDR = 0x00000040
+CTRL_TIME_SDR0_REG_OFFSET = 0x00000044
+CTRL_TIME_SDR0_REG_ADDR = 0x00000044
 CTRL_TIME_SDR0_REG_TYPE = 'OT_I3C_CTRL_TIME_SDR0'
-CTRL_TIME_SDR1_REG_OFFSET = 0x00000044
-CTRL_TIME_SDR1_REG_ADDR = 0x00000044
+CTRL_TIME_SDR1_REG_OFFSET = 0x00000048
+CTRL_TIME_SDR1_REG_ADDR = 0x00000048
 CTRL_TIME_SDR1_REG_TYPE = 'OT_I3C_CTRL_TIME_SDR1'
-CTRL_TIME_SDR2_REG_OFFSET = 0x00000048
-CTRL_TIME_SDR2_REG_ADDR = 0x00000048
+CTRL_TIME_SDR2_REG_OFFSET = 0x0000004C
+CTRL_TIME_SDR2_REG_ADDR = 0x0000004C
 CTRL_TIME_SDR2_REG_TYPE = 'OT_I3C_CTRL_TIME_SDR2'
-CTRL_TIME_SDR3_REG_OFFSET = 0x0000004C
-CTRL_TIME_SDR3_REG_ADDR = 0x0000004C
+CTRL_TIME_SDR3_REG_OFFSET = 0x00000050
+CTRL_TIME_SDR3_REG_ADDR = 0x00000050
 CTRL_TIME_SDR3_REG_TYPE = 'OT_I3C_CTRL_TIME_SDR3'
-CTRL_TIME_SDR4_REG_OFFSET = 0x00000050
-CTRL_TIME_SDR4_REG_ADDR = 0x00000050
+CTRL_TIME_SDR4_REG_OFFSET = 0x00000054
+CTRL_TIME_SDR4_REG_ADDR = 0x00000054
 CTRL_TIME_SDR4_REG_TYPE = 'OT_I3C_CTRL_TIME_SDR4'
-CTRL_TIME_FMP_REG_OFFSET = 0x00000054
-CTRL_TIME_FMP_REG_ADDR = 0x00000054
+CTRL_TIME_FMP_REG_OFFSET = 0x00000058
+CTRL_TIME_FMP_REG_ADDR = 0x00000058
 CTRL_TIME_FMP_REG_TYPE = 'OT_I3C_CTRL_TIME_FMP'
-CTRL_TIME_FM_REG_OFFSET = 0x00000058
-CTRL_TIME_FM_REG_ADDR = 0x00000058
+CTRL_TIME_FM_REG_OFFSET = 0x0000005C
+CTRL_TIME_FM_REG_ADDR = 0x0000005C
 CTRL_TIME_FM_REG_TYPE = 'OT_I3C_CTRL_TIME_FM'
-INTERVAL_TIME0_REG_OFFSET = 0x0000005C
-INTERVAL_TIME0_REG_ADDR = 0x0000005C
+INTERVAL_TIME0_REG_OFFSET = 0x00000060
+INTERVAL_TIME0_REG_ADDR = 0x00000060
 INTERVAL_TIME0_REG_TYPE = 'OT_I3C_INTERVAL_TIME0'
-INTERVAL_TIME1_REG_OFFSET = 0x00000060
-INTERVAL_TIME1_REG_ADDR = 0x00000060
+INTERVAL_TIME1_REG_OFFSET = 0x00000064
+INTERVAL_TIME1_REG_ADDR = 0x00000064
 INTERVAL_TIME1_REG_TYPE = 'OT_I3C_INTERVAL_TIME1'
-PHY_CONFIG_REG_OFFSET = 0x00000064
-PHY_CONFIG_REG_ADDR = 0x00000064
+INTERVAL_TIME2_REG_OFFSET = 0x00000068
+INTERVAL_TIME2_REG_ADDR = 0x00000068
+INTERVAL_TIME2_REG_TYPE = 'OT_I3C_INTERVAL_TIME2'
+BUS_CONTROL_REG_OFFSET = 0x0000006C
+BUS_CONTROL_REG_ADDR = 0x0000006C
+BUS_CONTROL_REG_TYPE = 'OT_I3C_BUS_CONTROL'
+PHY_CONFIG_REG_OFFSET = 0x00000070
+PHY_CONFIG_REG_ADDR = 0x00000070
 PHY_CONFIG_REG_TYPE = 'OT_I3C_PHY_CONFIG'
-BLOCKED_ADDR_REG_OFFSET = 0x00000068
-BLOCKED_ADDR_REG_ADDR = 0x00000068
+BLOCKED_ADDR_REG_OFFSET = 0x00000074
+BLOCKED_ADDR_REG_ADDR = 0x00000074
 BLOCKED_ADDR_REG_TYPE = 'OT_I3C_BLOCKED_ADDR'
-BUFFER_CTRL_REG_OFFSET = 0x0000006C
-BUFFER_CTRL_REG_ADDR = 0x0000006C
-BUFFER_CTRL_REG_TYPE = 'OT_I3C_BUFFER_CTRL'
-BUFFER_STATUS_REG_OFFSET = 0x00000070
-BUFFER_STATUS_REG_ADDR = 0x00000070
+BUFFER_CONTROL_REG_OFFSET = 0x00000078
+BUFFER_CONTROL_REG_ADDR = 0x00000078
+BUFFER_CONTROL_REG_TYPE = 'OT_I3C_BUFFER_CONTROL'
+BUFFER_STATUS_REG_OFFSET = 0x0000007C
+BUFFER_STATUS_REG_ADDR = 0x0000007C
 BUFFER_STATUS_REG_TYPE = 'OT_I3C_BUFFER_STATUS'
-CTRL_TXBUF_CONFIG_REG_OFFSET = 0x00000074
-CTRL_TXBUF_CONFIG_REG_ADDR = 0x00000074
+CTRL_TXBUF_CONFIG_REG_OFFSET = 0x00000080
+CTRL_TXBUF_CONFIG_REG_ADDR = 0x00000080
 CTRL_TXBUF_CONFIG_REG_TYPE = 'OT_I3C_CTRL_TXBUF_CONFIG'
-CTRL_TXBUF_STATE_REG_OFFSET = 0x00000078
-CTRL_TXBUF_STATE_REG_ADDR = 0x00000078
+CTRL_TXBUF_STATE_REG_OFFSET = 0x00000084
+CTRL_TXBUF_STATE_REG_ADDR = 0x00000084
 CTRL_TXBUF_STATE_REG_TYPE = 'OT_I3C_CTRL_TXBUF_STATE'
-CTRL_RXBUF_CONFIG_REG_OFFSET = 0x0000007C
-CTRL_RXBUF_CONFIG_REG_ADDR = 0x0000007C
+CTRL_RXBUF_CONFIG_REG_OFFSET = 0x00000088
+CTRL_RXBUF_CONFIG_REG_ADDR = 0x00000088
 CTRL_RXBUF_CONFIG_REG_TYPE = 'OT_I3C_CTRL_RXBUF_CONFIG'
-CTRL_RXBUF_STATE_REG_OFFSET = 0x00000080
-CTRL_RXBUF_STATE_REG_ADDR = 0x00000080
+CTRL_RXBUF_STATE_REG_OFFSET = 0x0000008C
+CTRL_RXBUF_STATE_REG_ADDR = 0x0000008C
 CTRL_RXBUF_STATE_REG_TYPE = 'OT_I3C_CTRL_RXBUF_STATE'
-COMMAND_QUEUE_CONFIG_REG_OFFSET = 0x00000084
-COMMAND_QUEUE_CONFIG_REG_ADDR = 0x00000084
+COMMAND_QUEUE_CONFIG_REG_OFFSET = 0x00000090
+COMMAND_QUEUE_CONFIG_REG_ADDR = 0x00000090
 COMMAND_QUEUE_CONFIG_REG_TYPE = 'OT_I3C_COMMAND_QUEUE_CONFIG'
-COMMAND_QUEUE_STATE_REG_OFFSET = 0x00000088
-COMMAND_QUEUE_STATE_REG_ADDR = 0x00000088
+COMMAND_QUEUE_STATE_REG_OFFSET = 0x00000094
+COMMAND_QUEUE_STATE_REG_ADDR = 0x00000094
 COMMAND_QUEUE_STATE_REG_TYPE = 'OT_I3C_COMMAND_QUEUE_STATE'
-RESPONSE_QUEUE_CONFIG_REG_OFFSET = 0x0000008C
-RESPONSE_QUEUE_CONFIG_REG_ADDR = 0x0000008C
+RESPONSE_QUEUE_CONFIG_REG_OFFSET = 0x00000098
+RESPONSE_QUEUE_CONFIG_REG_ADDR = 0x00000098
 RESPONSE_QUEUE_CONFIG_REG_TYPE = 'OT_I3C_RESPONSE_QUEUE_CONFIG'
-RESPONSE_QUEUE_STATE_REG_OFFSET = 0x00000090
-RESPONSE_QUEUE_STATE_REG_ADDR = 0x00000090
+RESPONSE_QUEUE_STATE_REG_OFFSET = 0x0000009C
+RESPONSE_QUEUE_STATE_REG_ADDR = 0x0000009C
 RESPONSE_QUEUE_STATE_REG_TYPE = 'OT_I3C_RESPONSE_QUEUE_STATE'
-IBI_CONFIG_REG_OFFSET = 0x00000094
-IBI_CONFIG_REG_ADDR = 0x00000094
+IBI_CONFIG_REG_OFFSET = 0x000000A0
+IBI_CONFIG_REG_ADDR = 0x000000A0
 IBI_CONFIG_REG_TYPE = 'OT_I3C_IBI_CONFIG'
-IBI_STATE_REG_OFFSET = 0x00000098
-IBI_STATE_REG_ADDR = 0x00000098
+IBI_STATE_REG_OFFSET = 0x000000A4
+IBI_STATE_REG_ADDR = 0x000000A4
 IBI_STATE_REG_TYPE = 'OT_I3C_IBI_STATE'
-IBI_STAT_CONFIG_REG_OFFSET = 0x0000009C
-IBI_STAT_CONFIG_REG_ADDR = 0x0000009C
+IBI_STAT_CONFIG_REG_OFFSET = 0x000000A8
+IBI_STAT_CONFIG_REG_ADDR = 0x000000A8
 IBI_STAT_CONFIG_REG_TYPE = 'OT_I3C_IBI_STAT_CONFIG'
-IBI_STAT_STATE_REG_OFFSET = 0x000000A0
-IBI_STAT_STATE_REG_ADDR = 0x000000A0
+IBI_STAT_STATE_REG_OFFSET = 0x000000AC
+IBI_STAT_STATE_REG_ADDR = 0x000000AC
 IBI_STAT_STATE_REG_TYPE = 'OT_I3C_IBI_STAT_STATE'
-TARG_TXBUF_CONFIG_0__REG_OFFSET = 0x000000A4
-TARG_TXBUF_CONFIG_0__REG_ADDR = 0x000000A4
+TARG_TXBUF_CONFIG_0__REG_OFFSET = 0x000000B0
+TARG_TXBUF_CONFIG_0__REG_ADDR = 0x000000B0
 TARG_TXBUF_CONFIG_0__REG_TYPE = 'OT_I3C_TARG_TXBUF_CONFIG'
-TARG_TXBUF_CONFIG_1__REG_OFFSET = 0x000000A8
-TARG_TXBUF_CONFIG_1__REG_ADDR = 0x000000A8
+TARG_TXBUF_CONFIG_1__REG_OFFSET = 0x000000B4
+TARG_TXBUF_CONFIG_1__REG_ADDR = 0x000000B4
 TARG_TXBUF_CONFIG_1__REG_TYPE = 'OT_I3C_TARG_TXBUF_CONFIG'
-TARG_TXBUF_CONFIG_2__REG_OFFSET = 0x000000AC
-TARG_TXBUF_CONFIG_2__REG_ADDR = 0x000000AC
+TARG_TXBUF_CONFIG_2__REG_OFFSET = 0x000000B8
+TARG_TXBUF_CONFIG_2__REG_ADDR = 0x000000B8
 TARG_TXBUF_CONFIG_2__REG_TYPE = 'OT_I3C_TARG_TXBUF_CONFIG'
-TARG_TXBUF_CONFIG_3__REG_OFFSET = 0x000000B0
-TARG_TXBUF_CONFIG_3__REG_ADDR = 0x000000B0
+TARG_TXBUF_CONFIG_3__REG_OFFSET = 0x000000BC
+TARG_TXBUF_CONFIG_3__REG_ADDR = 0x000000BC
 TARG_TXBUF_CONFIG_3__REG_TYPE = 'OT_I3C_TARG_TXBUF_CONFIG'
-TARG_TXBUF_STATE_0__REG_OFFSET = 0x000000B4
-TARG_TXBUF_STATE_0__REG_ADDR = 0x000000B4
+TARG_TXBUF_STATE_0__REG_OFFSET = 0x000000C0
+TARG_TXBUF_STATE_0__REG_ADDR = 0x000000C0
 TARG_TXBUF_STATE_0__REG_TYPE = 'OT_I3C_TARG_TXBUF_STATE'
-TARG_TXBUF_STATE_1__REG_OFFSET = 0x000000B8
-TARG_TXBUF_STATE_1__REG_ADDR = 0x000000B8
+TARG_TXBUF_STATE_1__REG_OFFSET = 0x000000C4
+TARG_TXBUF_STATE_1__REG_ADDR = 0x000000C4
 TARG_TXBUF_STATE_1__REG_TYPE = 'OT_I3C_TARG_TXBUF_STATE'
-TARG_TXBUF_STATE_2__REG_OFFSET = 0x000000BC
-TARG_TXBUF_STATE_2__REG_ADDR = 0x000000BC
+TARG_TXBUF_STATE_2__REG_OFFSET = 0x000000C8
+TARG_TXBUF_STATE_2__REG_ADDR = 0x000000C8
 TARG_TXBUF_STATE_2__REG_TYPE = 'OT_I3C_TARG_TXBUF_STATE'
-TARG_TXBUF_STATE_3__REG_OFFSET = 0x000000C0
-TARG_TXBUF_STATE_3__REG_ADDR = 0x000000C0
+TARG_TXBUF_STATE_3__REG_OFFSET = 0x000000CC
+TARG_TXBUF_STATE_3__REG_ADDR = 0x000000CC
 TARG_TXBUF_STATE_3__REG_TYPE = 'OT_I3C_TARG_TXBUF_STATE'
-TARG_RXBUF_CONFIG_REG_OFFSET = 0x000000C4
-TARG_RXBUF_CONFIG_REG_ADDR = 0x000000C4
+TARG_RXBUF_CONFIG_REG_OFFSET = 0x000000D0
+TARG_RXBUF_CONFIG_REG_ADDR = 0x000000D0
 TARG_RXBUF_CONFIG_REG_TYPE = 'OT_I3C_TARG_RXBUF_CONFIG'
-TARG_RXBUF_STATE_REG_OFFSET = 0x000000C8
-TARG_RXBUF_STATE_REG_ADDR = 0x000000C8
+TARG_RXBUF_STATE_REG_OFFSET = 0x000000D4
+TARG_RXBUF_STATE_REG_ADDR = 0x000000D4
 TARG_RXBUF_STATE_REG_TYPE = 'OT_I3C_TARG_RXBUF_STATE'
-TARG_IBI_CONFIG_REG_OFFSET = 0x000000CC
-TARG_IBI_CONFIG_REG_ADDR = 0x000000CC
+TARG_IBI_CONFIG_REG_OFFSET = 0x000000D8
+TARG_IBI_CONFIG_REG_ADDR = 0x000000D8
 TARG_IBI_CONFIG_REG_TYPE = 'OT_I3C_TARG_IBI_CONFIG'
-TARG_IBI_STATE_REG_OFFSET = 0x000000D0
-TARG_IBI_STATE_REG_ADDR = 0x000000D0
+TARG_IBI_STATE_REG_OFFSET = 0x000000DC
+TARG_IBI_STATE_REG_ADDR = 0x000000DC
 TARG_IBI_STATE_REG_TYPE = 'OT_I3C_TARG_IBI_STATE'
-TARG_TXDESC_CONFIG_0__REG_OFFSET = 0x000000D4
-TARG_TXDESC_CONFIG_0__REG_ADDR = 0x000000D4
+TARG_TXDESC_CONFIG_0__REG_OFFSET = 0x000000E0
+TARG_TXDESC_CONFIG_0__REG_ADDR = 0x000000E0
 TARG_TXDESC_CONFIG_0__REG_TYPE = 'OT_I3C_TARG_TXDESC_CONFIG'
-TARG_TXDESC_CONFIG_1__REG_OFFSET = 0x000000D8
-TARG_TXDESC_CONFIG_1__REG_ADDR = 0x000000D8
+TARG_TXDESC_CONFIG_1__REG_OFFSET = 0x000000E4
+TARG_TXDESC_CONFIG_1__REG_ADDR = 0x000000E4
 TARG_TXDESC_CONFIG_1__REG_TYPE = 'OT_I3C_TARG_TXDESC_CONFIG'
-TARG_TXDESC_CONFIG_2__REG_OFFSET = 0x000000DC
-TARG_TXDESC_CONFIG_2__REG_ADDR = 0x000000DC
+TARG_TXDESC_CONFIG_2__REG_OFFSET = 0x000000E8
+TARG_TXDESC_CONFIG_2__REG_ADDR = 0x000000E8
 TARG_TXDESC_CONFIG_2__REG_TYPE = 'OT_I3C_TARG_TXDESC_CONFIG'
-TARG_TXDESC_CONFIG_3__REG_OFFSET = 0x000000E0
-TARG_TXDESC_CONFIG_3__REG_ADDR = 0x000000E0
+TARG_TXDESC_CONFIG_3__REG_OFFSET = 0x000000EC
+TARG_TXDESC_CONFIG_3__REG_ADDR = 0x000000EC
 TARG_TXDESC_CONFIG_3__REG_TYPE = 'OT_I3C_TARG_TXDESC_CONFIG'
-TARG_TXDESC_STATE_0__REG_OFFSET = 0x000000E4
-TARG_TXDESC_STATE_0__REG_ADDR = 0x000000E4
+TARG_TXDESC_STATE_0__REG_OFFSET = 0x000000F0
+TARG_TXDESC_STATE_0__REG_ADDR = 0x000000F0
 TARG_TXDESC_STATE_0__REG_TYPE = 'OT_I3C_TARG_TXDESC_STATE'
-TARG_TXDESC_STATE_1__REG_OFFSET = 0x000000E8
-TARG_TXDESC_STATE_1__REG_ADDR = 0x000000E8
+TARG_TXDESC_STATE_1__REG_OFFSET = 0x000000F4
+TARG_TXDESC_STATE_1__REG_ADDR = 0x000000F4
 TARG_TXDESC_STATE_1__REG_TYPE = 'OT_I3C_TARG_TXDESC_STATE'
-TARG_TXDESC_STATE_2__REG_OFFSET = 0x000000EC
-TARG_TXDESC_STATE_2__REG_ADDR = 0x000000EC
+TARG_TXDESC_STATE_2__REG_OFFSET = 0x000000F8
+TARG_TXDESC_STATE_2__REG_ADDR = 0x000000F8
 TARG_TXDESC_STATE_2__REG_TYPE = 'OT_I3C_TARG_TXDESC_STATE'
-TARG_TXDESC_STATE_3__REG_OFFSET = 0x000000F0
-TARG_TXDESC_STATE_3__REG_ADDR = 0x000000F0
+TARG_TXDESC_STATE_3__REG_OFFSET = 0x000000FC
+TARG_TXDESC_STATE_3__REG_ADDR = 0x000000FC
 TARG_TXDESC_STATE_3__REG_TYPE = 'OT_I3C_TARG_TXDESC_STATE'
-TARG_RXDESC_CONFIG_REG_OFFSET = 0x000000F4
-TARG_RXDESC_CONFIG_REG_ADDR = 0x000000F4
+TARG_RXDESC_CONFIG_REG_OFFSET = 0x00000100
+TARG_RXDESC_CONFIG_REG_ADDR = 0x00000100
 TARG_RXDESC_CONFIG_REG_TYPE = 'OT_I3C_TARG_RXDESC_CONFIG'
-TARG_RXDESC_STATE_REG_OFFSET = 0x000000F8
-TARG_RXDESC_STATE_REG_ADDR = 0x000000F8
+TARG_RXDESC_STATE_REG_OFFSET = 0x00000104
+TARG_RXDESC_STATE_REG_ADDR = 0x00000104
 TARG_RXDESC_STATE_REG_TYPE = 'OT_I3C_TARG_RXDESC_STATE'
-TARG_IBIDESC_CONFIG_REG_OFFSET = 0x000000FC
-TARG_IBIDESC_CONFIG_REG_ADDR = 0x000000FC
+TARG_IBIDESC_CONFIG_REG_OFFSET = 0x00000108
+TARG_IBIDESC_CONFIG_REG_ADDR = 0x00000108
 TARG_IBIDESC_CONFIG_REG_TYPE = 'OT_I3C_TARG_IBIDESC_CONFIG'
-TARG_IBIDESC_STATE_REG_OFFSET = 0x00000100
-TARG_IBIDESC_STATE_REG_ADDR = 0x00000100
+TARG_IBIDESC_STATE_REG_OFFSET = 0x0000010C
+TARG_IBIDESC_STATE_REG_ADDR = 0x0000010C
 TARG_IBIDESC_STATE_REG_TYPE = 'OT_I3C_TARG_IBIDESC_STATE'
-TARG_ASYNC_CONFIG_REG_OFFSET = 0x00000104
-TARG_ASYNC_CONFIG_REG_ADDR = 0x00000104
+TARG_ASYNC_CONFIG_REG_OFFSET = 0x00000110
+TARG_ASYNC_CONFIG_REG_ADDR = 0x00000110
 TARG_ASYNC_CONFIG_REG_TYPE = 'OT_I3C_TARG_ASYNC_CONFIG'
-TARG_ASYNC_STATE_REG_OFFSET = 0x00000108
-TARG_ASYNC_STATE_REG_ADDR = 0x00000108
+TARG_ASYNC_STATE_REG_OFFSET = 0x00000114
+TARG_ASYNC_STATE_REG_ADDR = 0x00000114
 TARG_ASYNC_STATE_REG_TYPE = 'OT_I3C_TARG_ASYNC_STATE'
 HCI_VERSION_REG_OFFSET = 0x00000180
 HCI_VERSION_REG_ADDR = 0x00000180
@@ -884,6 +893,7 @@ OT_I3C_TARG_CONTROL_REG_FIELD_ACCESS = (
     ('CRHDLY1_AS', 'rw', '', '', False),
     ('CRHDLY1_SET_AS', 'rw', '', '', False),
     ('EN_HDR_DDR', 'rw', '', '', False),
+    ('IBI_NACK_RETRY_CNT', 'rw', '', '', False),
     ('HJ_REQUEST', 'rw', '', '', False),
     ('SW_RESET', 'w', '', '', False),
 )
@@ -895,6 +905,7 @@ OT_I3C_TARG_CONTROL_REG_FIELDS = (
     ('CRHDLY1_AS', 2, 3, 'rw', 'r', '', '', False, False, 0),
     ('CRHDLY1_SET_AS', 4, 4, 'rw', 'r', '', '', False, False, 0),
     ('EN_HDR_DDR', 8, 8, 'rw', 'r', '', '', False, False, 1),
+    ('IBI_NACK_RETRY_CNT', 28, 29, 'rw', 'r', '', '', False, False, 0),
     ('HJ_REQUEST', 30, 30, 'rw', 'rw', '', '', False, True, 0),
     ('SW_RESET', 31, 31, 'w', 'r', '', '', False, False, 0),
 )
@@ -907,7 +918,8 @@ class OT_I3C_TARG_CONTROL_reg_t(Structure):
         ('crhdly1_set_as', c_uint32, 1),
         ('rsvd_0', c_uint32, 3),
         ('en_hdr_ddr', c_uint32, 1),
-        ('rsvd_1', c_uint32, 21),
+        ('rsvd_1', c_uint32, 19),
+        ('ibi_nack_retry_cnt', c_uint32, 2),
         ('hj_request', c_uint32, 1),
         ('sw_reset', c_uint32, 1),
     ]
@@ -934,14 +946,15 @@ class OT_I3C_TARG_CONTROL_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-OT_I3C_TARG_STATUS_REG_DEFAULT = 0x82000000
+OT_I3C_TARG_STATUS_REG_DEFAULT = 0x88000000
 OT_I3C_TARG_STATUS_REG_FIELD_ACCESS = (
-    ('EXT_INFO', 'rw', '', '', False),
-    ('EXT_PRESENT', 'r', '', '', False),
+    ('HJ_REQ_ACKED', 'r', '', '', False),
+    ('HJ_REQ_STATUS', 'r', '', '', False),
     ('RSTACT', 'r', '', '', False),
-    ('NUM_TARGETS', 'r', '', '', False),
+    ('RSTACT_VIRT_TARG_DET', 'r', '', '', False),
     ('VTM', 'r', '', '', False),
     ('PROTOCOL_ERROR', 'r', '', '', False),
+    ('TARGETS', 'r', '', '', False),
     ('CONNECTED', 'r', '', '', False),
     ('ACTIVE', 'r', '', '', False),
     ('PRESENT', 'r', '', '', False),
@@ -949,12 +962,13 @@ OT_I3C_TARG_STATUS_REG_FIELD_ACCESS = (
 
 OT_I3C_TARG_STATUS_REG_WIDTH = 32
 OT_I3C_TARG_STATUS_REG_FIELDS = (
-    ('EXT_INFO', 0, 14, 'rw', 'rw', '', '', False, True, 0),
-    ('EXT_PRESENT', 15, 15, 'r', 'w', '', '', False, True, 0),
+    ('HJ_REQ_ACKED', 14, 14, 'r', 'w', '', '', False, True, 0),
+    ('HJ_REQ_STATUS', 15, 15, 'r', 'w', '', '', False, True, 0),
     ('RSTACT', 16, 23, 'r', 'w', '', '', False, True, 0),
-    ('NUM_TARGETS', 24, 26, 'r', 'w', '', '', False, True, 2),
-    ('VTM', 27, 27, 'r', 'w', '', '', False, True, 0),
-    ('PROTOCOL_ERROR', 28, 28, 'r', 'rw', '', '', False, True, 0),
+    ('RSTACT_VIRT_TARG_DET', 24, 24, 'r', 'w', '', '', False, True, 0),
+    ('VTM', 25, 25, 'r', 'w', '', '', False, True, 0),
+    ('PROTOCOL_ERROR', 26, 26, 'r', 'rw', '', '', False, True, 0),
+    ('TARGETS', 27, 28, 'r', 'w', '', '', False, True, 1),
     ('CONNECTED', 29, 29, 'r', 'w', '', '', False, True, 0),
     ('ACTIVE', 30, 30, 'r', 'w', '', '', False, True, 0),
     ('PRESENT', 31, 31, 'r', 'w', '', '', False, True, 1),
@@ -962,18 +976,20 @@ OT_I3C_TARG_STATUS_REG_FIELDS = (
 
 class OT_I3C_TARG_STATUS_reg_t(Structure):
     _fields_ = [
-        ('ext_info', c_uint32, 15),
-        ('ext_present', c_uint32, 1),
+        ('rsvd_0', c_uint32, 14),
+        ('hj_req_acked', c_uint32, 1),
+        ('hj_req_status', c_uint32, 1),
         ('rstact', c_uint32, 8),
-        ('num_targets', c_uint32, 3),
+        ('rstact_virt_targ_det', c_uint32, 1),
         ('vtm', c_uint32, 1),
         ('protocol_error', c_uint32, 1),
+        ('targets', c_uint32, 2),
         ('connected', c_uint32, 1),
         ('active', c_uint32, 1),
         ('present', c_uint32, 1),
     ]
 
-OT_I3C_TARG_STATUS_REG_DEFAULT = 0x82000000
+OT_I3C_TARG_STATUS_REG_DEFAULT = 0x88000000
 
 class OT_I3C_TARG_STATUS_reg_u(Union):
     _fields_ = [
@@ -995,6 +1011,47 @@ class OT_I3C_TARG_STATUS_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
+OT_I3C_TARG_EXT_STATUS_REG_DEFAULT = 0x00000000
+OT_I3C_TARG_EXT_STATUS_REG_FIELD_ACCESS = (
+    ('INFO', 'rw', '', '', False),
+    ('PRESENT', 'r', '', '', False),
+)
+
+OT_I3C_TARG_EXT_STATUS_REG_WIDTH = 32
+OT_I3C_TARG_EXT_STATUS_REG_FIELDS = (
+    ('INFO', 0, 15, 'rw', 'rw', '', '', False, True, 0),
+    ('PRESENT', 31, 31, 'r', 'w', '', '', False, True, 0),
+)
+
+class OT_I3C_TARG_EXT_STATUS_reg_t(Structure):
+    _fields_ = [
+        ('info', c_uint32, 16),
+        ('rsvd_0', c_uint32, 15),
+        ('present', c_uint32, 1),
+    ]
+
+OT_I3C_TARG_EXT_STATUS_REG_DEFAULT = 0x00000000
+
+class OT_I3C_TARG_EXT_STATUS_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', OT_I3C_TARG_EXT_STATUS_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(OT_I3C_TARG_EXT_STATUS_reg_u, self).__init__(*args, **kwargs)
+        self.val = OT_I3C_TARG_EXT_STATUS_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
 OT_I3C_TARG_SINK_CONTROL_REG_DEFAULT = 0x00000000
 OT_I3C_TARG_SINK_CONTROL_REG_FIELD_ACCESS = (
     ('BUFFER', 'rw', '', '', False),
@@ -1004,7 +1061,7 @@ OT_I3C_TARG_SINK_CONTROL_REG_FIELD_ACCESS = (
 
 OT_I3C_TARG_SINK_CONTROL_REG_WIDTH = 32
 OT_I3C_TARG_SINK_CONTROL_REG_FIELDS = (
-    ('BUFFER', 12, 14, 'rw', 'r', '', '', False, False, 0),
+    ('BUFFER', 12, 15, 'rw', 'r', '', '', False, False, 0),
     ('LENGTH', 16, 26, 'rw', 'r', '', '', False, False, 0),
     ('START', 31, 31, 'w', 'r', '', '', False, False, 0),
 )
@@ -1012,10 +1069,9 @@ OT_I3C_TARG_SINK_CONTROL_REG_FIELDS = (
 class OT_I3C_TARG_SINK_CONTROL_reg_t(Structure):
     _fields_ = [
         ('rsvd_0', c_uint32, 12),
-        ('buffer', c_uint32, 3),
-        ('rsvd_1', c_uint32, 1),
+        ('buffer', c_uint32, 4),
         ('length', c_uint32, 11),
-        ('rsvd_2', c_uint32, 4),
+        ('rsvd_1', c_uint32, 4),
         ('start', c_uint32, 1),
     ]
 
@@ -1085,44 +1141,43 @@ class OT_I3C_TARG_SINK_STATUS_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-OT_I3C_RESET_DET_CTRL_REG_DEFAULT = 0x00000000
-OT_I3C_RESET_DET_CTRL_REG_FIELD_ACCESS = (
-    ('SLEEP_REQ', 'w', '', '', False),
-    ('WAKE_ACK', 'w', '', '', False),
+OT_I3C_RESET_DET_CONTROL_REG_DEFAULT = 0x00000000
+OT_I3C_RESET_DET_CONTROL_REG_FIELD_ACCESS = (
+    ('ACTIVATE', 'w', '', '', False),
+    ('WAKE_UP_EN', 'w', '', '', False),
     ('RST_PERIPH_EN', 'w', '', '', False),
     ('RST_TARGET_EN', 'w', '', '', False),
 )
 
-OT_I3C_RESET_DET_CTRL_REG_WIDTH = 32
-OT_I3C_RESET_DET_CTRL_REG_FIELDS = (
-    ('SLEEP_REQ', 1, 1, 'w', 'r', '', '', False, False, 0),
-    ('WAKE_ACK', 16, 16, 'w', 'r', '', '', False, False, 0),
+OT_I3C_RESET_DET_CONTROL_REG_WIDTH = 32
+OT_I3C_RESET_DET_CONTROL_REG_FIELDS = (
+    ('ACTIVATE', 0, 0, 'w', 'r', '', '', False, False, 0),
+    ('WAKE_UP_EN', 16, 16, 'w', 'r', '', '', False, False, 0),
     ('RST_PERIPH_EN', 20, 20, 'w', 'r', '', '', False, False, 0),
     ('RST_TARGET_EN', 21, 21, 'w', 'r', '', '', False, False, 0),
 )
 
-class OT_I3C_RESET_DET_CTRL_reg_t(Structure):
+class OT_I3C_RESET_DET_CONTROL_reg_t(Structure):
     _fields_ = [
-        ('rsvd_0', c_uint32, 1),
-        ('sleep_req', c_uint32, 1),
-        ('rsvd_1', c_uint32, 14),
-        ('wake_ack', c_uint32, 1),
-        ('rsvd_2', c_uint32, 3),
+        ('activate', c_uint32, 1),
+        ('rsvd_0', c_uint32, 15),
+        ('wake_up_en', c_uint32, 1),
+        ('rsvd_1', c_uint32, 3),
         ('rst_periph_en', c_uint32, 1),
         ('rst_target_en', c_uint32, 1),
     ]
 
-OT_I3C_RESET_DET_CTRL_REG_DEFAULT = 0x00000000
+OT_I3C_RESET_DET_CONTROL_REG_DEFAULT = 0x00000000
 
-class OT_I3C_RESET_DET_CTRL_reg_u(Union):
+class OT_I3C_RESET_DET_CONTROL_reg_u(Union):
     _fields_ = [
         ('val', c_uint32),
-        ('f', OT_I3C_RESET_DET_CTRL_reg_t),
+        ('f', OT_I3C_RESET_DET_CONTROL_reg_t),
     ]
 
     def __init__(self, *args, **kwargs):
-        super(OT_I3C_RESET_DET_CTRL_reg_u, self).__init__(*args, **kwargs)
-        self.val = OT_I3C_RESET_DET_CTRL_REG_DEFAULT
+        super(OT_I3C_RESET_DET_CONTROL_reg_u, self).__init__(*args, **kwargs)
+        self.val = OT_I3C_RESET_DET_CONTROL_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8
@@ -1137,6 +1192,9 @@ class OT_I3C_RESET_DET_CTRL_reg_u(Union):
 OT_I3C_RESET_DET_STATUS_REG_DEFAULT = 0x00000000
 OT_I3C_RESET_DET_STATUS_REG_FIELD_ACCESS = (
     ('ACTIVE', 'r', '', '', False),
+    ('WAKE_UP_EN', 'r', '', '', False),
+    ('RST_PERIPH_EN', 'r', '', '', False),
+    ('RST_TARGET_EN', 'r', '', '', False),
     ('WAKE_UP', 'r', '', '', False),
     ('RST_PERIPH', 'r', '', '', False),
     ('RST_TARGET', 'r', '', '', False),
@@ -1145,17 +1203,27 @@ OT_I3C_RESET_DET_STATUS_REG_FIELD_ACCESS = (
 OT_I3C_RESET_DET_STATUS_REG_WIDTH = 32
 OT_I3C_RESET_DET_STATUS_REG_FIELDS = (
     ('ACTIVE', 0, 0, 'r', 'w', '', '', False, True, 0),
-    ('WAKE_UP', 1, 1, 'r', 'w', '', '', False, True, 0),
-    ('RST_PERIPH', 2, 2, 'r', 'w', '', '', False, True, 0),
-    ('RST_TARGET', 3, 3, 'r', 'w', '', '', False, True, 0),
+    ('WAKE_UP_EN', 16, 16, 'r', 'w', '', '', False, True, 0),
+    ('RST_PERIPH_EN', 20, 20, 'r', 'w', '', '', False, True, 0),
+    ('RST_TARGET_EN', 21, 21, 'r', 'w', '', '', False, True, 0),
+    ('WAKE_UP', 24, 24, 'r', 'w', '', '', False, True, 0),
+    ('RST_PERIPH', 28, 28, 'r', 'w', '', '', False, True, 0),
+    ('RST_TARGET', 29, 29, 'r', 'w', '', '', False, True, 0),
 )
 
 class OT_I3C_RESET_DET_STATUS_reg_t(Structure):
     _fields_ = [
-        ('active', c_uint8, 1),
-        ('wake_up', c_uint8, 1),
-        ('rst_periph', c_uint8, 1),
-        ('rst_target', c_uint8, 1),
+        ('active', c_uint32, 1),
+        ('rsvd_0', c_uint32, 15),
+        ('wake_up_en', c_uint32, 1),
+        ('rsvd_1', c_uint32, 3),
+        ('rst_periph_en', c_uint32, 1),
+        ('rst_target_en', c_uint32, 1),
+        ('rsvd_2', c_uint32, 2),
+        ('wake_up', c_uint32, 1),
+        ('rsvd_3', c_uint32, 3),
+        ('rst_periph', c_uint32, 1),
+        ('rst_target', c_uint32, 1),
     ]
 
 OT_I3C_RESET_DET_STATUS_REG_DEFAULT = 0x00000000
@@ -1685,6 +1753,93 @@ class OT_I3C_INTERVAL_TIME1_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
+OT_I3C_INTERVAL_TIME2_REG_DEFAULT = 0x00000000
+OT_I3C_INTERVAL_TIME2_REG_FIELD_ACCESS = (
+    ('IBI_RETRY', 'rw', '', '', False),
+    ('POLL_TARGETS', 'rw', '', '', False),
+    ('DEAD_CTRL', 'rw', '', '', False),
+    ('DEAD_TARG', 'rw', '', '', False),
+)
+
+OT_I3C_INTERVAL_TIME2_REG_WIDTH = 32
+OT_I3C_INTERVAL_TIME2_REG_FIELDS = (
+    ('IBI_RETRY', 0, 7, 'rw', 'r', '', '', False, False, 0),
+    ('POLL_TARGETS', 8, 15, 'rw', 'r', '', '', False, False, 0),
+    ('DEAD_CTRL', 16, 23, 'rw', 'r', '', '', False, False, 0),
+    ('DEAD_TARG', 24, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class OT_I3C_INTERVAL_TIME2_reg_t(Structure):
+    _fields_ = [
+        ('ibi_retry', c_uint32, 8),
+        ('poll_targets', c_uint32, 8),
+        ('dead_ctrl', c_uint32, 8),
+        ('dead_targ', c_uint32, 8),
+    ]
+
+OT_I3C_INTERVAL_TIME2_REG_DEFAULT = 0x00000000
+
+class OT_I3C_INTERVAL_TIME2_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', OT_I3C_INTERVAL_TIME2_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(OT_I3C_INTERVAL_TIME2_reg_u, self).__init__(*args, **kwargs)
+        self.val = OT_I3C_INTERVAL_TIME2_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+OT_I3C_BUS_CONTROL_REG_DEFAULT = 0x40000000
+OT_I3C_BUS_CONTROL_REG_FIELD_ACCESS = (
+    ('POLL_FM_TIMING', 'rw', '', '', False),
+    ('PASSIVE_POLL_EN', 'rw', '', '', False),
+)
+
+OT_I3C_BUS_CONTROL_REG_WIDTH = 32
+OT_I3C_BUS_CONTROL_REG_FIELDS = (
+    ('POLL_FM_TIMING', 30, 30, 'rw', 'r', '', '', False, False, 1),
+    ('PASSIVE_POLL_EN', 31, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class OT_I3C_BUS_CONTROL_reg_t(Structure):
+    _fields_ = [
+        ('rsvd_0', c_uint32, 30),
+        ('poll_fm_timing', c_uint32, 1),
+        ('passive_poll_en', c_uint32, 1),
+    ]
+
+OT_I3C_BUS_CONTROL_REG_DEFAULT = 0x40000000
+
+class OT_I3C_BUS_CONTROL_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', OT_I3C_BUS_CONTROL_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(OT_I3C_BUS_CONTROL_reg_u, self).__init__(*args, **kwargs)
+        self.val = OT_I3C_BUS_CONTROL_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
 OT_I3C_PHY_CONFIG_REG_DEFAULT = 0x01100003
 OT_I3C_PHY_CONFIG_REG_FIELD_ACCESS = (
     ('SCL_HK_EN', 'rw', '', '', False),
@@ -1801,19 +1956,19 @@ class OT_I3C_BLOCKED_ADDR_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-OT_I3C_BUFFER_CTRL_REG_DEFAULT = 0x00000000
-OT_I3C_BUFFER_CTRL_REG_FIELD_ACCESS = (
+OT_I3C_BUFFER_CONTROL_REG_DEFAULT = 0x00000000
+OT_I3C_BUFFER_CONTROL_REG_FIELD_ACCESS = (
     ('SW_ADDR_HI', 'rw', '', '', False),
     ('CLEAR', 'w', '', '', False),
 )
 
-OT_I3C_BUFFER_CTRL_REG_WIDTH = 32
-OT_I3C_BUFFER_CTRL_REG_FIELDS = (
+OT_I3C_BUFFER_CONTROL_REG_WIDTH = 32
+OT_I3C_BUFFER_CONTROL_REG_FIELDS = (
     ('SW_ADDR_HI', 28, 29, 'rw', 'rw', '', '', False, True, 0),
     ('CLEAR', 31, 31, 'w', 'r', '', '', False, False, 0),
 )
 
-class OT_I3C_BUFFER_CTRL_reg_t(Structure):
+class OT_I3C_BUFFER_CONTROL_reg_t(Structure):
     _fields_ = [
         ('rsvd_0', c_uint32, 28),
         ('sw_addr_hi', c_uint32, 2),
@@ -1821,17 +1976,17 @@ class OT_I3C_BUFFER_CTRL_reg_t(Structure):
         ('clear', c_uint32, 1),
     ]
 
-OT_I3C_BUFFER_CTRL_REG_DEFAULT = 0x00000000
+OT_I3C_BUFFER_CONTROL_REG_DEFAULT = 0x00000000
 
-class OT_I3C_BUFFER_CTRL_reg_u(Union):
+class OT_I3C_BUFFER_CONTROL_reg_u(Union):
     _fields_ = [
         ('val', c_uint32),
-        ('f', OT_I3C_BUFFER_CTRL_reg_t),
+        ('f', OT_I3C_BUFFER_CONTROL_reg_t),
     ]
 
     def __init__(self, *args, **kwargs):
-        super(OT_I3C_BUFFER_CTRL_reg_u, self).__init__(*args, **kwargs)
-        self.val = OT_I3C_BUFFER_CTRL_REG_DEFAULT
+        super(OT_I3C_BUFFER_CONTROL_reg_u, self).__init__(*args, **kwargs)
+        self.val = OT_I3C_BUFFER_CONTROL_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8
@@ -3098,7 +3253,7 @@ class OT_I3C_HCI_VERSION_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-OT_I3C_HC_CONTROL_REG_DEFAULT = 0x00000048
+OT_I3C_HC_CONTROL_REG_DEFAULT = 0x00000040
 OT_I3C_HC_CONTROL_REG_FIELD_ACCESS = (
     ('IBA_INCLUDE', 'rw', '', '', False),
     ('AUTOCMD_DATA_RPT', 'rw', '', '', False),
@@ -3115,7 +3270,7 @@ OT_I3C_HC_CONTROL_REG_FIELD_ACCESS = (
 OT_I3C_HC_CONTROL_REG_WIDTH = 32
 OT_I3C_HC_CONTROL_REG_FIELDS = (
     ('IBA_INCLUDE', 0, 0, 'rw', 'rw', '', '', False, True, 0),
-    ('AUTOCMD_DATA_RPT', 3, 3, 'rw', 'rw', '', '', False, True, 1),
+    ('AUTOCMD_DATA_RPT', 3, 3, 'rw', 'rw', '', '', False, True, 0),
     ('DATA_BYTE_ORDER_MODE', 4, 4, 'r', 'w', '', '', False, True, 0),
     ('MODE_SELECTOR', 6, 6, 'r', 'w', '', '', False, True, 1),
     ('I2C_DEV_PRESENT', 7, 7, 'rw', 'rw', '', '', False, True, 0),
@@ -3144,7 +3299,7 @@ class OT_I3C_HC_CONTROL_reg_t(Structure):
         ('bus_enable', c_uint32, 1),
     ]
 
-OT_I3C_HC_CONTROL_REG_DEFAULT = 0x00000048
+OT_I3C_HC_CONTROL_REG_DEFAULT = 0x00000040
 
 class OT_I3C_HC_CONTROL_reg_u(Union):
     _fields_ = [
@@ -3208,7 +3363,7 @@ class OT_I3C_CONTROLLER_DEVICE_ADDR_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-OT_I3C_HC_CAPABILITIES_REG_DEFAULT = 0x00000448
+OT_I3C_HC_CAPABILITIES_REG_DEFAULT = 0x00000440
 OT_I3C_HC_CAPABILITIES_REG_FIELD_ACCESS = (
     ('COMBO_COMMAND', 'r', '', '', False),
     ('AUTO_COMMAND', 'r', '', '', False),
@@ -3228,7 +3383,7 @@ OT_I3C_HC_CAPABILITIES_REG_FIELD_ACCESS = (
 OT_I3C_HC_CAPABILITIES_REG_WIDTH = 32
 OT_I3C_HC_CAPABILITIES_REG_FIELDS = (
     ('COMBO_COMMAND', 2, 2, 'r', 'w', '', '', False, True, 0),
-    ('AUTO_COMMAND', 3, 3, 'r', 'w', '', '', False, True, 1),
+    ('AUTO_COMMAND', 3, 3, 'r', 'w', '', '', False, True, 0),
     ('STANDBY_CR_CAP', 5, 5, 'r', 'w', '', '', False, True, 0),
     ('HDR_DDR_EN', 6, 6, 'r', 'w', '', '', False, True, 1),
     ('HDR_TS_EN', 7, 7, 'r', 'w', '', '', False, True, 0),
@@ -3264,7 +3419,7 @@ class OT_I3C_HC_CAPABILITIES_reg_t(Structure):
         ('sg_capability_dc_en', c_uint32, 1),
     ]
 
-OT_I3C_HC_CAPABILITIES_REG_DEFAULT = 0x00000448
+OT_I3C_HC_CAPABILITIES_REG_DEFAULT = 0x00000440
 
 class OT_I3C_HC_CAPABILITIES_reg_u(Union):
     _fields_ = [
@@ -3778,7 +3933,7 @@ class OT_I3C_EXT_CAPS_SECTION_OFFSET_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-OT_I3C_INT_CTRL_CMDS_EN_REG_DEFAULT = 0x000020F5
+OT_I3C_INT_CTRL_CMDS_EN_REG_DEFAULT = 0x00000055
 OT_I3C_INT_CTRL_CMDS_EN_REG_FIELD_ACCESS = (
     ('ICC_SUPPORT', 'r', '', '', False),
     ('MIPI_CMDS_SUPPORTED', 'r', '', '', False),
@@ -3787,7 +3942,7 @@ OT_I3C_INT_CTRL_CMDS_EN_REG_FIELD_ACCESS = (
 OT_I3C_INT_CTRL_CMDS_EN_REG_WIDTH = 32
 OT_I3C_INT_CTRL_CMDS_EN_REG_FIELDS = (
     ('ICC_SUPPORT', 0, 0, 'r', 'w', '', '', False, True, 1),
-    ('MIPI_CMDS_SUPPORTED', 1, 15, 'r', 'w', '', '', False, True, 4218),
+    ('MIPI_CMDS_SUPPORTED', 1, 15, 'r', 'w', '', '', False, True, 42),
 )
 
 class OT_I3C_INT_CTRL_CMDS_EN_reg_t(Structure):
@@ -3796,7 +3951,7 @@ class OT_I3C_INT_CTRL_CMDS_EN_reg_t(Structure):
         ('mipi_cmds_supported', c_uint16, 15),
     ]
 
-OT_I3C_INT_CTRL_CMDS_EN_REG_DEFAULT = 0x000020F5
+OT_I3C_INT_CTRL_CMDS_EN_REG_DEFAULT = 0x00000055
 
 class OT_I3C_INT_CTRL_CMDS_EN_reg_u(Union):
     _fields_ = [
@@ -5755,6 +5910,7 @@ OT_I3C_TARG_INTR_STATUS_REG_FIELD_ACCESS = (
     ('ASYNC_EVT_READY_STAT', 'r', '', '', False),
     ('TRANSFER_ABORT_STAT', 'r', '', '', False),
     ('TRANSFER_ERR_STAT', 'r', '', '', False),
+    ('RX_DESC_OVF_STAT', 'r', '', '', False),
     ('RX_BUFFER_OVF_STAT', 'r', '', '', False),
     ('ASYNC_EVT_OVF_STAT', 'r', '', '', False),
     ('TX0_THLD_STAT', 'r', '', '', False),
@@ -5765,6 +5921,7 @@ OT_I3C_TARG_INTR_STATUS_REG_FIELD_ACCESS = (
     ('TX1_DESC_READY_STAT', 'r', '', '', False),
     ('TX2_DESC_READY_STAT', 'r', '', '', False),
     ('TX3_DESC_READY_STAT', 'r', '', '', False),
+    ('INTERNAL_ERR_STAT', 'r', '', '', False),
     ('TE_STAT', 'r', '', '', False),
 )
 
@@ -5775,8 +5932,9 @@ OT_I3C_TARG_INTR_STATUS_REG_FIELDS = (
     ('ASYNC_EVT_READY_STAT', 2, 2, 'r', 'rw', '', '', False, True, 0),
     ('TRANSFER_ABORT_STAT', 3, 3, 'r', 'rw', '', '', False, True, 0),
     ('TRANSFER_ERR_STAT', 4, 4, 'r', 'rw', '', '', False, True, 0),
-    ('RX_BUFFER_OVF_STAT', 5, 5, 'r', 'rw', '', '', False, True, 0),
-    ('ASYNC_EVT_OVF_STAT', 6, 6, 'r', 'rw', '', '', False, True, 0),
+    ('RX_DESC_OVF_STAT', 5, 5, 'r', 'rw', '', '', False, True, 0),
+    ('RX_BUFFER_OVF_STAT', 6, 6, 'r', 'rw', '', '', False, True, 0),
+    ('ASYNC_EVT_OVF_STAT', 7, 7, 'r', 'rw', '', '', False, True, 0),
     ('TX0_THLD_STAT', 8, 8, 'r', 'rw', '', '', False, True, 0),
     ('TX1_THLD_STAT', 9, 9, 'r', 'rw', '', '', False, True, 0),
     ('TX2_THLD_STAT', 10, 10, 'r', 'rw', '', '', False, True, 0),
@@ -5785,6 +5943,7 @@ OT_I3C_TARG_INTR_STATUS_REG_FIELDS = (
     ('TX1_DESC_READY_STAT', 17, 17, 'r', 'rw', '', '', False, True, 0),
     ('TX2_DESC_READY_STAT', 18, 18, 'r', 'rw', '', '', False, True, 0),
     ('TX3_DESC_READY_STAT', 19, 19, 'r', 'rw', '', '', False, True, 0),
+    ('INTERNAL_ERR_STAT', 30, 30, 'r', 'rw', '', '', False, True, 0),
     ('TE_STAT', 31, 31, 'r', 'rw', '', '', False, True, 0),
 )
 
@@ -5795,19 +5954,20 @@ class OT_I3C_TARG_INTR_STATUS_reg_t(Structure):
         ('async_evt_ready_stat', c_uint32, 1),
         ('transfer_abort_stat', c_uint32, 1),
         ('transfer_err_stat', c_uint32, 1),
+        ('rx_desc_ovf_stat', c_uint32, 1),
         ('rx_buffer_ovf_stat', c_uint32, 1),
         ('async_evt_ovf_stat', c_uint32, 1),
-        ('rsvd_0', c_uint32, 1),
         ('tx0_thld_stat', c_uint32, 1),
         ('tx1_thld_stat', c_uint32, 1),
         ('tx2_thld_stat', c_uint32, 1),
         ('tx3_thld_stat', c_uint32, 1),
-        ('rsvd_1', c_uint32, 4),
+        ('rsvd_0', c_uint32, 4),
         ('tx0_desc_ready_stat', c_uint32, 1),
         ('tx1_desc_ready_stat', c_uint32, 1),
         ('tx2_desc_ready_stat', c_uint32, 1),
         ('tx3_desc_ready_stat', c_uint32, 1),
-        ('rsvd_2', c_uint32, 11),
+        ('rsvd_1', c_uint32, 10),
+        ('internal_err_stat', c_uint32, 1),
         ('te_stat', c_uint32, 1),
     ]
 
@@ -5840,6 +6000,7 @@ OT_I3C_TARG_INTR_STATUS_ENABLE_REG_FIELD_ACCESS = (
     ('ASYNC_EVT_READY_STAT_EN', 'rw', '', '', False),
     ('TRANSFER_ABORT_STAT_EN', 'rw', '', '', False),
     ('TRANSFER_ERR_STAT_EN', 'rw', '', '', False),
+    ('RX_DESC_OVF_STAT_EN', 'rw', '', '', False),
     ('RX_BUFFER_OVF_STAT_EN', 'rw', '', '', False),
     ('ASYNC_EVT_OVF_STAT_EN', 'rw', '', '', False),
     ('TX0_THLD_STAT_EN', 'rw', '', '', False),
@@ -5850,6 +6011,7 @@ OT_I3C_TARG_INTR_STATUS_ENABLE_REG_FIELD_ACCESS = (
     ('TX1_DESC_READY_STAT_EN', 'rw', '', '', False),
     ('TX2_DESC_READY_STAT_EN', 'rw', '', '', False),
     ('TX3_DESC_READY_STAT_EN', 'rw', '', '', False),
+    ('INTERNAL_ERR_STAT_EN', 'rw', '', '', False),
     ('TE_STAT_EN', 'rw', '', '', False),
 )
 
@@ -5860,8 +6022,9 @@ OT_I3C_TARG_INTR_STATUS_ENABLE_REG_FIELDS = (
     ('ASYNC_EVT_READY_STAT_EN', 2, 2, 'rw', 'r', '', '', False, False, 0),
     ('TRANSFER_ABORT_STAT_EN', 3, 3, 'rw', 'r', '', '', False, False, 0),
     ('TRANSFER_ERR_STAT_EN', 4, 4, 'rw', 'r', '', '', False, False, 0),
-    ('RX_BUFFER_OVF_STAT_EN', 5, 5, 'rw', 'r', '', '', False, False, 0),
-    ('ASYNC_EVT_OVF_STAT_EN', 6, 6, 'rw', 'r', '', '', False, False, 0),
+    ('RX_DESC_OVF_STAT_EN', 5, 5, 'rw', 'r', '', '', False, False, 0),
+    ('RX_BUFFER_OVF_STAT_EN', 6, 6, 'rw', 'r', '', '', False, False, 0),
+    ('ASYNC_EVT_OVF_STAT_EN', 7, 7, 'rw', 'r', '', '', False, False, 0),
     ('TX0_THLD_STAT_EN', 8, 8, 'rw', 'r', '', '', False, False, 0),
     ('TX1_THLD_STAT_EN', 9, 9, 'rw', 'r', '', '', False, False, 0),
     ('TX2_THLD_STAT_EN', 10, 10, 'rw', 'r', '', '', False, False, 0),
@@ -5870,6 +6033,7 @@ OT_I3C_TARG_INTR_STATUS_ENABLE_REG_FIELDS = (
     ('TX1_DESC_READY_STAT_EN', 17, 17, 'rw', 'r', '', '', False, False, 0),
     ('TX2_DESC_READY_STAT_EN', 18, 18, 'rw', 'r', '', '', False, False, 0),
     ('TX3_DESC_READY_STAT_EN', 19, 19, 'rw', 'r', '', '', False, False, 0),
+    ('INTERNAL_ERR_STAT_EN', 30, 30, 'rw', 'r', '', '', False, False, 0),
     ('TE_STAT_EN', 31, 31, 'rw', 'r', '', '', False, False, 0),
 )
 
@@ -5880,19 +6044,20 @@ class OT_I3C_TARG_INTR_STATUS_ENABLE_reg_t(Structure):
         ('async_evt_ready_stat_en', c_uint32, 1),
         ('transfer_abort_stat_en', c_uint32, 1),
         ('transfer_err_stat_en', c_uint32, 1),
+        ('rx_desc_ovf_stat_en', c_uint32, 1),
         ('rx_buffer_ovf_stat_en', c_uint32, 1),
         ('async_evt_ovf_stat_en', c_uint32, 1),
-        ('rsvd_0', c_uint32, 1),
         ('tx0_thld_stat_en', c_uint32, 1),
         ('tx1_thld_stat_en', c_uint32, 1),
         ('tx2_thld_stat_en', c_uint32, 1),
         ('tx3_thld_stat_en', c_uint32, 1),
-        ('rsvd_1', c_uint32, 4),
+        ('rsvd_0', c_uint32, 4),
         ('tx0_desc_ready_stat_en', c_uint32, 1),
         ('tx1_desc_ready_stat_en', c_uint32, 1),
         ('tx2_desc_ready_stat_en', c_uint32, 1),
         ('tx3_desc_ready_stat_en', c_uint32, 1),
-        ('rsvd_2', c_uint32, 11),
+        ('rsvd_1', c_uint32, 10),
+        ('internal_err_stat_en', c_uint32, 1),
         ('te_stat_en', c_uint32, 1),
     ]
 
@@ -5925,6 +6090,7 @@ OT_I3C_TARG_INTR_SIGNAL_ENABLE_REG_FIELD_ACCESS = (
     ('ASYNC_EVT_READY_SIGNAL_EN', 'rw', '', '', False),
     ('TRANSFER_ABORT_SIGNAL_EN', 'rw', '', '', False),
     ('TRANSFER_ERR_SIGNAL_EN', 'rw', '', '', False),
+    ('RX_DESC_OVF_SIGNAL_EN', 'rw', '', '', False),
     ('RX_BUFFER_OVF_SIGNAL_EN', 'rw', '', '', False),
     ('ASYNC_EVT_OVF_SIGNAL_EN', 'rw', '', '', False),
     ('TX0_THLD_SIGNAL_EN', 'rw', '', '', False),
@@ -5935,6 +6101,7 @@ OT_I3C_TARG_INTR_SIGNAL_ENABLE_REG_FIELD_ACCESS = (
     ('TX1_DESC_READY_SIGNAL_EN', 'rw', '', '', False),
     ('TX2_DESC_READY_SIGNAL_EN', 'rw', '', '', False),
     ('TX3_DESC_READY_SIGNAL_EN', 'rw', '', '', False),
+    ('INTERNAL_ERR_SIGNAL_EN', 'rw', '', '', False),
     ('TE_SIGNAL_EN', 'rw', '', '', False),
 )
 
@@ -5945,8 +6112,9 @@ OT_I3C_TARG_INTR_SIGNAL_ENABLE_REG_FIELDS = (
     ('ASYNC_EVT_READY_SIGNAL_EN', 2, 2, 'rw', 'r', '', '', False, False, 0),
     ('TRANSFER_ABORT_SIGNAL_EN', 3, 3, 'rw', 'r', '', '', False, False, 0),
     ('TRANSFER_ERR_SIGNAL_EN', 4, 4, 'rw', 'r', '', '', False, False, 0),
-    ('RX_BUFFER_OVF_SIGNAL_EN', 5, 5, 'rw', 'r', '', '', False, False, 0),
-    ('ASYNC_EVT_OVF_SIGNAL_EN', 6, 6, 'rw', 'r', '', '', False, False, 0),
+    ('RX_DESC_OVF_SIGNAL_EN', 5, 5, 'rw', 'r', '', '', False, False, 0),
+    ('RX_BUFFER_OVF_SIGNAL_EN', 6, 6, 'rw', 'r', '', '', False, False, 0),
+    ('ASYNC_EVT_OVF_SIGNAL_EN', 7, 7, 'rw', 'r', '', '', False, False, 0),
     ('TX0_THLD_SIGNAL_EN', 8, 8, 'rw', 'r', '', '', False, False, 0),
     ('TX1_THLD_SIGNAL_EN', 9, 9, 'rw', 'r', '', '', False, False, 0),
     ('TX2_THLD_SIGNAL_EN', 10, 10, 'rw', 'r', '', '', False, False, 0),
@@ -5955,6 +6123,7 @@ OT_I3C_TARG_INTR_SIGNAL_ENABLE_REG_FIELDS = (
     ('TX1_DESC_READY_SIGNAL_EN', 17, 17, 'rw', 'r', '', '', False, False, 0),
     ('TX2_DESC_READY_SIGNAL_EN', 18, 18, 'rw', 'r', '', '', False, False, 0),
     ('TX3_DESC_READY_SIGNAL_EN', 19, 19, 'rw', 'r', '', '', False, False, 0),
+    ('INTERNAL_ERR_SIGNAL_EN', 30, 30, 'rw', 'r', '', '', False, False, 0),
     ('TE_SIGNAL_EN', 31, 31, 'rw', 'r', '', '', False, False, 0),
 )
 
@@ -5965,19 +6134,20 @@ class OT_I3C_TARG_INTR_SIGNAL_ENABLE_reg_t(Structure):
         ('async_evt_ready_signal_en', c_uint32, 1),
         ('transfer_abort_signal_en', c_uint32, 1),
         ('transfer_err_signal_en', c_uint32, 1),
+        ('rx_desc_ovf_signal_en', c_uint32, 1),
         ('rx_buffer_ovf_signal_en', c_uint32, 1),
         ('async_evt_ovf_signal_en', c_uint32, 1),
-        ('rsvd_0', c_uint32, 1),
         ('tx0_thld_signal_en', c_uint32, 1),
         ('tx1_thld_signal_en', c_uint32, 1),
         ('tx2_thld_signal_en', c_uint32, 1),
         ('tx3_thld_signal_en', c_uint32, 1),
-        ('rsvd_1', c_uint32, 4),
+        ('rsvd_0', c_uint32, 4),
         ('tx0_desc_ready_signal_en', c_uint32, 1),
         ('tx1_desc_ready_signal_en', c_uint32, 1),
         ('tx2_desc_ready_signal_en', c_uint32, 1),
         ('tx3_desc_ready_signal_en', c_uint32, 1),
-        ('rsvd_2', c_uint32, 11),
+        ('rsvd_1', c_uint32, 10),
+        ('internal_err_signal_en', c_uint32, 1),
         ('te_signal_en', c_uint32, 1),
     ]
 
@@ -6010,6 +6180,7 @@ OT_I3C_TARG_INTR_FORCE_REG_FIELD_ACCESS = (
     ('ASYNC_EVT_READY_FORCE', 'w', '', '', False),
     ('TRANSFER_ABORT_FORCE', 'w', '', '', False),
     ('TRANSFER_ERR_FORCE', 'w', '', '', False),
+    ('RX_DESC_OVF_FORCE', 'w', '', '', False),
     ('RX_BUFFER_OVF_FORCE', 'w', '', '', False),
     ('ASYNC_EVT_OVF_FORCE', 'w', '', '', False),
     ('TX0_THLD_FORCE', 'w', '', '', False),
@@ -6020,6 +6191,7 @@ OT_I3C_TARG_INTR_FORCE_REG_FIELD_ACCESS = (
     ('TX1_DESC_READY_FORCE', 'w', '', '', False),
     ('TX2_DESC_READY_FORCE', 'w', '', '', False),
     ('TX3_DESC_READY_FORCE', 'w', '', '', False),
+    ('INTERNAL_ERR_FORCE', 'w', '', '', False),
     ('TE_FORCE', 'w', '', '', False),
 )
 
@@ -6030,8 +6202,9 @@ OT_I3C_TARG_INTR_FORCE_REG_FIELDS = (
     ('ASYNC_EVT_READY_FORCE', 2, 2, 'w', 'r', '', '', False, False, 0),
     ('TRANSFER_ABORT_FORCE', 3, 3, 'w', 'r', '', '', False, False, 0),
     ('TRANSFER_ERR_FORCE', 4, 4, 'w', 'r', '', '', False, False, 0),
-    ('RX_BUFFER_OVF_FORCE', 5, 5, 'w', 'r', '', '', False, False, 0),
-    ('ASYNC_EVT_OVF_FORCE', 6, 6, 'w', 'r', '', '', False, False, 0),
+    ('RX_DESC_OVF_FORCE', 5, 5, 'w', 'r', '', '', False, False, 0),
+    ('RX_BUFFER_OVF_FORCE', 6, 6, 'w', 'r', '', '', False, False, 0),
+    ('ASYNC_EVT_OVF_FORCE', 7, 7, 'w', 'r', '', '', False, False, 0),
     ('TX0_THLD_FORCE', 8, 8, 'w', 'r', '', '', False, False, 0),
     ('TX1_THLD_FORCE', 9, 9, 'w', 'r', '', '', False, False, 0),
     ('TX2_THLD_FORCE', 10, 10, 'w', 'r', '', '', False, False, 0),
@@ -6040,6 +6213,7 @@ OT_I3C_TARG_INTR_FORCE_REG_FIELDS = (
     ('TX1_DESC_READY_FORCE', 17, 17, 'w', 'r', '', '', False, False, 0),
     ('TX2_DESC_READY_FORCE', 18, 18, 'w', 'r', '', '', False, False, 0),
     ('TX3_DESC_READY_FORCE', 19, 19, 'w', 'r', '', '', False, False, 0),
+    ('INTERNAL_ERR_FORCE', 30, 30, 'w', 'r', '', '', False, False, 0),
     ('TE_FORCE', 31, 31, 'w', 'r', '', '', False, False, 0),
 )
 
@@ -6050,19 +6224,20 @@ class OT_I3C_TARG_INTR_FORCE_reg_t(Structure):
         ('async_evt_ready_force', c_uint32, 1),
         ('transfer_abort_force', c_uint32, 1),
         ('transfer_err_force', c_uint32, 1),
+        ('rx_desc_ovf_force', c_uint32, 1),
         ('rx_buffer_ovf_force', c_uint32, 1),
         ('async_evt_ovf_force', c_uint32, 1),
-        ('rsvd_0', c_uint32, 1),
         ('tx0_thld_force', c_uint32, 1),
         ('tx1_thld_force', c_uint32, 1),
         ('tx2_thld_force', c_uint32, 1),
         ('tx3_thld_force', c_uint32, 1),
-        ('rsvd_1', c_uint32, 4),
+        ('rsvd_0', c_uint32, 4),
         ('tx0_desc_ready_force', c_uint32, 1),
         ('tx1_desc_ready_force', c_uint32, 1),
         ('tx2_desc_ready_force', c_uint32, 1),
         ('tx3_desc_ready_force', c_uint32, 1),
-        ('rsvd_2', c_uint32, 11),
+        ('rsvd_1', c_uint32, 10),
+        ('internal_err_force', c_uint32, 1),
         ('te_force', c_uint32, 1),
     ]
 
@@ -6092,26 +6267,38 @@ OT_I3C_TARG_PIO_CONTROL_REG_DEFAULT = 0x00000000
 OT_I3C_TARG_PIO_CONTROL_REG_FIELD_ACCESS = (
     ('IBI_SUSPENDED', 'rw', 'woclr', '', False),
     ('IBI_ABORT', 'rw', '', '', False),
-    ('SUSPENDED', 'rw', 'woclr', '', False),
-    ('ABORT', 'rw', '', '', False),
+    ('IBI_SUSPEND_AUTO', 'rw', '', '', False),
+    ('RXBUF_CLEAR', 'w', '', '', False),
+    ('IBIBUF_CLEAR', 'w', '', '', False),
+    ('TXBUF_CLEAR', 'w', '', '', False),
+    ('TX_SUSPENDED', 'rw', 'woclr', '', False),
+    ('TX_ABORT', 'rw', '', '', False),
 )
 
 OT_I3C_TARG_PIO_CONTROL_REG_WIDTH = 32
 OT_I3C_TARG_PIO_CONTROL_REG_FIELDS = (
     ('IBI_SUSPENDED', 0, 0, 'rw', 'rw', 'woclr', '', False, True, 0),
     ('IBI_ABORT', 1, 1, 'rw', 'rw', '', '', False, True, 0),
-    ('SUSPENDED', 16, 19, 'rw', 'rw', 'woclr', '', False, True, 0),
-    ('ABORT', 24, 27, 'rw', 'rw', '', '', False, True, 0),
+    ('IBI_SUSPEND_AUTO', 2, 2, 'rw', 'r', '', '', False, False, 0),
+    ('RXBUF_CLEAR', 10, 10, 'w', 'r', '', '', False, False, 0),
+    ('IBIBUF_CLEAR', 11, 11, 'w', 'r', '', '', False, False, 0),
+    ('TXBUF_CLEAR', 12, 15, 'w', 'r', '', '', False, False, 0),
+    ('TX_SUSPENDED', 16, 19, 'rw', 'rw', 'woclr', '', False, True, 0),
+    ('TX_ABORT', 24, 27, 'rw', 'rw', '', '', False, True, 0),
 )
 
 class OT_I3C_TARG_PIO_CONTROL_reg_t(Structure):
     _fields_ = [
         ('ibi_suspended', c_uint32, 1),
         ('ibi_abort', c_uint32, 1),
-        ('rsvd_0', c_uint32, 14),
-        ('suspended', c_uint32, 4),
+        ('ibi_suspend_auto', c_uint32, 1),
+        ('rsvd_0', c_uint32, 7),
+        ('rxbuf_clear', c_uint32, 1),
+        ('ibibuf_clear', c_uint32, 1),
+        ('txbuf_clear', c_uint32, 4),
+        ('tx_suspended', c_uint32, 4),
         ('rsvd_1', c_uint32, 4),
-        ('abort', c_uint32, 4),
+        ('tx_abort', c_uint32, 4),
     ]
 
 OT_I3C_TARG_PIO_CONTROL_REG_DEFAULT = 0x00000000
