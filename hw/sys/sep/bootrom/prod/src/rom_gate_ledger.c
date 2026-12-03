@@ -23,6 +23,15 @@
 #define SRAM_END (SRAM_BASE + (uint32_t)SEP_TOP_SEP_SRAM_SIZE)
 #define LOCKS_ADDR ((uint32_t)SEP_TOP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR)
 
+_Static_assert(HANDOFF_TOKEN_EXPECT != 0u, "the token must not be 0");
+_Static_assert(HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LEDGER_FIRST &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LEDGER_SECOND &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCUS_FIRST &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCUS_SECOND &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCKS_FIRST &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCKS_SECOND,
+               "the token must differ from every pass constant");
+
 static volatile uint32_t g_gate_ok;
 static volatile uint32_t g_gate_inv;
 static volatile uint32_t g_gate_manifest_len;
@@ -60,70 +69,111 @@ void gate_ledger_record_manifest_len(uint32_t len) {
 }
 
 // Each check is its own function so the two evaluations of one invariant stay
-// two separate pieces of code; the second launders every operand.
+// two separate pieces of code; the second launders every operand. A check
+// computes its result without a branch and has one return.
 
-__attribute__((noinline)) static bool check_ledger(void) {
-    return g_gate_ok == BOOT_GATE_EXPECT && g_gate_inv == (uint32_t)~BOOT_GATE_EXPECT;
+static inline uint32_t pass_if(bool holds, uint32_t pass) {
+    return (0u - (uint32_t)holds) & pass;
+}
+
+static inline bool ledger_holds(uint32_t ok, uint32_t inv, uint32_t expect) {
+    return ((ok ^ expect) | (inv ^ ~expect)) == 0u;
 }
 
 static inline bool locus_holds(uint32_t addr, uint32_t len, uint32_t base, uint32_t end) {
-    return addr == base && len <= end - addr;
-}
-
-__attribute__((noinline)) static bool check_locus_first(void) {
-    return locus_holds(get_bl0_state()->sep_sram_manifest_addr, g_gate_manifest_len, SRAM_BASE,
-                       SRAM_END);
-}
-
-__attribute__((noinline)) static bool check_locus_second(void) {
-    return locus_holds(harden_u32(get_bl0_state()->sep_sram_manifest_addr),
-                       harden_u32(g_gate_manifest_len), harden_u32(SRAM_BASE),
-                       harden_u32(SRAM_END));
+    return (addr == base) & (len <= end - addr);
 }
 
 static inline bool locks_hold(uint32_t locks, uint32_t mask) {
     return (locks & mask) == mask;
 }
 
-__attribute__((noinline)) static bool check_locks_first(void) {
-    return locks_hold(mmio_read32(LOCKS_ADDR), FUSE_SECRET_READ_LOCK_MASK);
+__attribute__((noinline)) static uint32_t check_ledger_first(void) {
+    const uint32_t ok = g_gate_ok;
+    const uint32_t inv = g_gate_inv;
+    return pass_if(ledger_holds(ok, inv, BOOT_GATE_EXPECT), SELFCHECK_PASS_LEDGER_FIRST);
 }
 
-__attribute__((noinline)) static bool check_locks_second(void) {
-    return locks_hold(harden_u32(mmio_read32(harden_u32(LOCKS_ADDR))),
-                      harden_u32(FUSE_SECRET_READ_LOCK_MASK));
+__attribute__((noinline)) static uint32_t check_locus_first(void) {
+    return pass_if(locus_holds(get_bl0_state()->sep_sram_manifest_addr, g_gate_manifest_len,
+                               SRAM_BASE, SRAM_END),
+                   SELFCHECK_PASS_LOCUS_FIRST);
 }
 
-typedef bool (*selfcheck_fn)(void);
+__attribute__((noinline)) static uint32_t check_locks_first(void) {
+    return pass_if(locks_hold(mmio_read32(LOCKS_ADDR), FUSE_SECRET_READ_LOCK_MASK),
+                   SELFCHECK_PASS_LOCKS_FIRST);
+}
 
-static const selfcheck_fn k_selfchecks[] = {
-    check_ledger, check_locus_first, check_locus_second, check_locks_first, check_locks_second,
+__attribute__((noinline)) static uint32_t check_ledger_second(void) {
+    const uint32_t ok = harden_u32(g_gate_ok);
+    const uint32_t inv = harden_u32(g_gate_inv);
+    return pass_if(ledger_holds(ok, inv, harden_u32(BOOT_GATE_EXPECT)),
+                   SELFCHECK_PASS_LEDGER_SECOND);
+}
+
+__attribute__((noinline)) static uint32_t check_locus_second(void) {
+    return pass_if(locus_holds(harden_u32(get_bl0_state()->sep_sram_manifest_addr),
+                               harden_u32(g_gate_manifest_len), harden_u32(SRAM_BASE),
+                               harden_u32(SRAM_END)),
+                   SELFCHECK_PASS_LOCUS_SECOND);
+}
+
+__attribute__((noinline)) static uint32_t check_locks_second(void) {
+    return pass_if(locks_hold(harden_u32(mmio_read32(harden_u32(LOCKS_ADDR))),
+                              harden_u32(FUSE_SECRET_READ_LOCK_MASK)),
+                   SELFCHECK_PASS_LOCKS_SECOND);
+}
+
+struct selfcheck {
+    uint32_t (*eval)(void);
+    uint32_t pass;
+};
+
+static const struct selfcheck k_selfchecks[] = {
+    {check_ledger_first, SELFCHECK_PASS_LEDGER_FIRST},
+    {check_ledger_second, SELFCHECK_PASS_LEDGER_SECOND},
+    {check_locus_first, SELFCHECK_PASS_LOCUS_FIRST},
+    {check_locus_second, SELFCHECK_PASS_LOCUS_SECOND},
+    {check_locks_first, SELFCHECK_PASS_LOCKS_FIRST},
+    {check_locks_second, SELFCHECK_PASS_LOCKS_SECOND},
 };
 
 #define SELFCHECK_COUNT ((uint32_t)(sizeof(k_selfchecks) / sizeof(k_selfchecks[0])))
 
-__attribute__((noreturn, noinline)) static void selfcheck_fail(void) {
+// noipa keeps callers from learning that this never returns, which would drop the trap
+// SELFCHECK_HALT() places after each call.
+__attribute__((noinline, noipa)) void rom_handoff_selfcheck_fail(void) {
     rom_err_fail_ext(ROM_ERR_HANDOFF_SELFCHECK_FAILED);
 }
 
-void rom_handoff_selfcheck(void) {
+uint32_t rom_handoff_selfcheck(void) {
     g_selfcheck_seen = 0u;
+    uint32_t token = 0u;
     // i advances through a laundered copy, so the compiler can neither derive it from
     // g_selfcheck_seen nor replace it with the trip count after the loop.
     uint32_t i = 0u;
     while (i < SELFCHECK_COUNT) {
-        if (!k_selfchecks[i]()) {
-            selfcheck_fail();
+        const uint32_t got = k_selfchecks[i].eval();
+        // The compare uses a laundered copy, so the token adds what the check returned.
+        if (harden_u32(got) != k_selfchecks[i].pass) {
+            SELFCHECK_HALT();
         }
+        token = token + got;
         g_selfcheck_seen = g_selfcheck_seen + 1u;
         if (g_selfcheck_seen != harden_u32(i) + 1u) {
-            selfcheck_fail();
+            SELFCHECK_HALT();
         }
         i = harden_u32(i) + 1u;
     }
     // The tally catches a loop left early, which every per-iteration compare missed.
     const uint32_t count = harden_u32(SELFCHECK_COUNT);
     if (i != count || g_selfcheck_seen != count) {
-        selfcheck_fail();
+        SELFCHECK_HALT();
     }
+    // A forced per-check compare leaves a wrong token, which this compare catches.
+    if (harden_u32(token) != HANDOFF_TOKEN_EXPECT) {
+        SELFCHECK_HALT();
+    }
+    return token;
 }

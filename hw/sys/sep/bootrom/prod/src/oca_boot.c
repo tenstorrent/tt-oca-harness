@@ -318,9 +318,7 @@ static uint32_t try_manifest_slot(uint32_t src_addr, bool from_spi, int64_t regi
         report_status(STATUS_TYPE_WARN, status_for_result(r));
         return OCA_BOOT_ERR_RESULT(r);
     }
-    if (gate_status_ok((uint32_t)r)) {
-        gate_stamp_manifest();
-    }
+    GATE_STAMP_IF_ZERO((uint32_t)r, gate_stamp_manifest);
     // Record the determination for the rest of the ROM and for BL1. The library
     // keeps it in the validation context, which does not outlive this function,
     // so it has to be copied into bl0_state. This is the field's only writer,
@@ -395,9 +393,7 @@ static uint32_t try_manifest_slot(uint32_t src_addr, bool from_spi, int64_t regi
         report_status(STATUS_TYPE_WARN, status_for_result(r));
         return OCA_BOOT_ERR_RESULT(r);
     }
-    if (gate_status_ok((uint32_t)r)) {
-        gate_stamp_hash();
-    }
+    GATE_STAMP_IF_ZERO((uint32_t)r, gate_stamp_hash);
     report_status(STATUS_TYPE_INFO, SEP_MSG_PAYLOAD_VALIDATED);
     // Console evidence that the payload was verified, not just staged: the DV
     // suite asserts on these strings rather than on the SEP_STATUS stream.

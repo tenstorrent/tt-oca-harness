@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #include "harden.h"
@@ -16,6 +15,19 @@
 #define BOOT_GATE_FUSELOCK 0x8u
 #define BOOT_GATE_EXPECT \
     (BOOT_GATE_MANIFEST | BOOT_GATE_CRYPTO | BOOT_GATE_HASH | BOOT_GATE_FUSELOCK)
+
+// Each self-check evaluation returns its own constant when its invariant holds, and 0 otherwise.
+#define SELFCHECK_PASS_LEDGER_FIRST 0xEAEA88EBu
+#define SELFCHECK_PASS_LEDGER_SECOND 0xF391F271u
+#define SELFCHECK_PASS_LOCUS_FIRST 0xBC5D02EAu
+#define SELFCHECK_PASS_LOCUS_SECOND 0xC7E23804u
+#define SELFCHECK_PASS_LOCKS_FIRST 0x004DAC3Du
+#define SELFCHECK_PASS_LOCKS_SECOND 0x19F5BA56u
+
+// The token a completed self-check returns: the sum, modulo 2^32, of the six pass constants.
+#define HANDOFF_TOKEN_EXPECT                                                                 \
+    (SELFCHECK_PASS_LEDGER_FIRST + SELFCHECK_PASS_LEDGER_SECOND + SELFCHECK_PASS_LOCUS_FIRST + \
+     SELFCHECK_PASS_LOCUS_SECOND + SELFCHECK_PASS_LOCKS_FIRST + SELFCHECK_PASS_LOCKS_SECOND)
 
 // Starts a manifest slot attempt with no gate passed and no manifest length recorded.
 void gate_ledger_reset(void);
@@ -29,15 +41,30 @@ void gate_stamp_fuselock(void);
 // Validated manifest body length, for the manifest-locus bound of the self-check.
 void gate_ledger_record_manifest_len(uint32_t len);
 
-// Returns only when every check passes; any failure halts with
+// Returns the accumulated token only when every check passes; any failure halts with
 // ROM_ERR_HANDOFF_SELFCHECK_FAILED.
-void rom_handoff_selfcheck(void);
+uint32_t rom_handoff_selfcheck(void);
 
-// A stamp decision on a status that must be zero. Both evaluations and both of their
-// results are laundered, so the compiler can neither fold an evaluation into an
-// earlier test of the status nor merge the two compares into one.
-static inline bool gate_status_ok(uint32_t status) {
-    const uint32_t first = harden_u32(harden_u32(status) == 0u);
-    const uint32_t second = harden_u32(harden_u32(status) == 0u);
-    return (first & second) != 0u;
-}
+// Halts with ROM_ERR_HANDOFF_SELFCHECK_FAILED. Call it only through SELFCHECK_HALT().
+void rom_handoff_selfcheck_fail(void);
+
+// rom_handoff_selfcheck_fail() is not declared noreturn, so the compiler keeps the illegal
+// instruction after each call: a skipped call traps instead of falling into the pass path.
+#define SELFCHECK_HALT()              \
+    do {                              \
+        rom_handoff_selfcheck_fail(); \
+        __asm__ volatile("unimp");    \
+        __builtin_unreachable();      \
+    } while (0)
+
+// Stamps a gate when a status is zero. The two evaluations launder the status separately and
+// each is its own branch, so the compiler can neither fold one into an earlier test of the
+// status nor merge the two into one compare.
+#define GATE_STAMP_IF_ZERO(status, stamp)   \
+    do {                                    \
+        if (harden_u32(status) == 0u) {     \
+            if (harden_u32(status) == 0u) { \
+                stamp();                    \
+            }                               \
+        }                                   \
+    } while (0)

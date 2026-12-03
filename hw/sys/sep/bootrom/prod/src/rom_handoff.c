@@ -5,8 +5,8 @@
 //
 //   1. locate BL1 in the payload TOC via oca_toc_image_at()
 //   2. sep_dma_copy() BL1 to the TOC entry's load address
-//   3. rom_handoff_selfcheck() -- gate ledger, manifest locus, fuse locks
-//   4. EXEC_IMAGE / STARTING_BL1, PMP release, jump_to_bl1()
+//   3. rom_handoff_selfcheck() -- gate ledger, manifest locus, fuse locks; its token
+//   4. EXEC_IMAGE / STARTING_BL1, PMP release, jump_to_bl1() with the token folded in
 //
 // BL1 executes from ICCM: the IFU fetches it there, and vector.S's warm-reset
 // handler check only accepts an ICCM address.  Nothing BL1 loads or stores can
@@ -119,6 +119,14 @@ static bool find_bl1(oca_image_info_t *out) {
 // faults the ones outside DCCM's offset range: a store to ICCM raises an
 // unmapped access fault and never reaches the bus. The DMA engine is a separate
 // crossbar master and does reach the ICCM window.
+
+// Bit 31 for every token but HANDOFF_TOKEN_EXPECT, since d | -d has bit 31 set for every d != 0.
+// It moves an entry in SEP SRAM or ICCM 2 GiB away, where no PMP rule grants execute, so a jump
+// with a wrong token takes an instruction-access fault.
+static uint32_t token_skew(uint32_t token) {
+    const uint32_t d = harden_u32(token) ^ HANDOFF_TOKEN_EXPECT;
+    return (d | (0u - d)) & 0x80000000u;
+}
 
 // Jump to BL1 entry point.  Does not return.
 __attribute__((noreturn)) static void jump_to_bl1(uint32_t entry_addr) {
@@ -272,7 +280,11 @@ uint32_t rom_handoff_bl1(void) {
     get_bl0_state()->bl1_image_src_addr = (uint32_t)(uintptr_t)bl1.bytes;
 
     // ── Step 3: Pre-hand-off self-check; halts with 0xF004 on any failure ──
-    rom_handoff_selfcheck();
+    const uint32_t token = rom_handoff_selfcheck();
+    // The compare uses a laundered copy, so the jump below computes with the returned token.
+    if (harden_u32(token) != HANDOFF_TOKEN_EXPECT) {
+        SELFCHECK_HALT();
+    }
 
     // ── Step 4: Jump to BL1 ──
     uint32_t entry_addr = load_addr + entry_off;
@@ -286,5 +298,5 @@ uint32_t rom_handoff_bl1(void) {
     if (!pmp_release_bl1(bl1_in_iccm)) {
         return ROM_ERR_HANDOFF_SELFCHECK_FAILED;
     }
-    jump_to_bl1(entry_addr);
+    jump_to_bl1(entry_addr ^ token_skew(token));
 }
