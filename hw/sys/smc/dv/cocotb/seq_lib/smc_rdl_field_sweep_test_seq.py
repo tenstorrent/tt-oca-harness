@@ -177,6 +177,9 @@ _EXCLUDED: dict[str, str] = {
     "smc_reset_unit/ISOLATE_REQ_REG": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_SMCEN_REG": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_VIS": "sw = r pin visibility; driven by smc_flr_sanity_test",
+    "smc_reset_unit/ISOLATE_REQ_ACK_CAPTURE": (
+        "sw = r; hardware writes it when the isolation sequence asserts the cool reset"
+    ),
     "smc_reset_unit/ISOLATE_REQ_FLR_COUNTER_VALUE": "driven by smc_flr_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_FLR_RESET_COUNTER_VALUE": "driven by smc_flr_sanity_test",
 }

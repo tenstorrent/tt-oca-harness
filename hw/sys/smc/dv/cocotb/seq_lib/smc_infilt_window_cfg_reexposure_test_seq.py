@@ -13,8 +13,9 @@ Every SYS_IN and SEP_IN access is graded from a passive per-port sampler of the 
 W, R and B handshakes. Where an access through a reprogrammed entry is graded, the expected
 answer comes from a lowest-hit decode of the sixteen inbound entries read back from SEP_IN.
 Values the contract leaves open (landing of unlocked writes through the window, reconfiguration
-timing, mixed bursts, the global-base switch point, burst beat codes and the REGION_SIZE
-recovery path) are OBS lines and are never compared.
+timing, mixed bursts, the global-base switch point and burst beat codes) are OBS lines and are
+not compared; the two REGION_SIZE write responses printed on the base-config OBS line are held
+to OKAY.
 """
 
 from __future__ import annotations
@@ -206,7 +207,8 @@ GRAN_X = SCRATCH[2] + 4
 OUT_4K = DMA_CTRL_CONFIG
 F_CFG = E_CFG
 
-REGION_SIZE_SHRINK = 0x1_0000
+# Written to the read-only REGION_SIZE; smaller than the base-config block's offset.
+REGION_SIZE_WRITTEN = 0x1_0000
 LOCAL_BASE_WRITE = 0x0000_0000_D000_0000
 
 FENCE = (
@@ -219,7 +221,7 @@ FENCE = (
     "SELF_DENY",
     "BASE_CONFIG",
     "ALLOW_BURST",
-    "SHRINK",
+    "REGION_SIZE_WRITE",
 )
 FENCE_STEP = dict(zip(FENCE, ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10")))
 # SYS_IN accesses each term issues at least (the GLOBAL_BASE poll adds reads).
@@ -233,7 +235,7 @@ PLANNED = {
     "SELF_DENY": 9,
     "BASE_CONFIG": 14,
     "ALLOW_BURST": 12,
-    "SHRINK": 3,
+    "REGION_SIZE_WRITE": 4,
 }
 
 PLANNED_CELLS = {
@@ -261,7 +263,7 @@ PLANNED_CELLS = {
     "AXIFAB-FWIN-BASECFG.S2": ("SYS_IN/uart_cg",),
     "AXIFAB-FWIN-BASECFG.S3": ("SYS_IN/hangdet",),
     "AXIFAB-FWIN-BASECFG.S4": ("SYS_IN/global_base",),
-    "AXIFAB-FWIN-BASECFG.S5": ("SYS_IN/shrink", "SEP_IN/shrink"),
+    "AXIFAB-FWIN-BASECFG.S5": ("SYS_IN/size-write", "SEP_IN/size-write"),
     "AXIFAB-INFILT-BURST.S1": ("SYS_IN/len=0/allow_burst=0",),
     "AXIFAB-INFILT-BURST.S2": ("SYS_IN/len=3/allow_burst=0/rd", "SYS_IN/len=3/allow_burst=0/wr"),
     "AXIFAB-INFILT-BURST.S3": ("SYS_IN/len=3/allow_burst=1/rd", "SYS_IN/len=3/allow_burst=1/wr"),
@@ -1417,25 +1419,30 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             )
         return item
 
-    async def _shrink(self) -> None:
+    async def _region_size_write(self) -> None:
         s = self.sys_count
         fam = "BASECFG"
-        shrink_bresp = await self._write(
-            fam, "SYS_IN", "S10_REGION_SIZE_SHRINK", REGION_SIZE_REG, REGION_SIZE_SHRINK, code=None
+        size_wr_bresp = await self._write(
+            fam, "SYS_IN", "S10_REGION_SIZE_WRITTEN", REGION_SIZE_REG, REGION_SIZE_WRITTEN
         )
-        await self._read(fam, "SYS_IN", "S10_SYS_BASECFG_RD", LOCAL_BASE_REG, code=DECERR)
-        self._cell("AXIFAB-FWIN-BASECFG.S5", "SYS_IN/shrink")
-        await self._read(fam, "SEP_IN", "S10_SEP_BASECFG_RD", LOCAL_BASE_REG, code=DECERR)
-        self._cell("AXIFAB-FWIN-BASECFG.S5", "SEP_IN/shrink")
-        restore = await self._write(
-            fam, "SEP_IN", "S10_REGION_SIZE_RESTORE", REGION_SIZE_REG, REGION_SIZE_RESET, code=None
+        for port in ("SYS_IN", "SEP_IN"):
+            tag = port[:3]
+            size = await self._rd(fam, port, f"S10_{tag}_REGION_SIZE_RD", REGION_SIZE_REG)
+            self._expect(
+                fam, f"S10 REGION_SIZE from {port} after the write", size, REGION_SIZE_RESET
+            )
+            base = await self._rd(fam, port, f"S10_{tag}_BASECFG_RD", LOCAL_BASE_REG)
+            self._expect(fam, f"S10 LOCAL_BASE from {port} after the write", base, LOCAL_BASE_RESET)
+            self._cell("AXIFAB-FWIN-BASECFG.S5", f"{port}/size-write")
+        reset_wr = await self._write(
+            fam, "SEP_IN", "S10_REGION_SIZE_WR_RESET", REGION_SIZE_REG, REGION_SIZE_RESET
         )
         self._obs(
             "OBS-FWIN-BASECFG",
             gb_bresp=self.notes["gb_bresp"],
             first_new_window_txn=self.notes["first_new_window_txn"],
-            shrink_bresp=_rname(shrink_bresp),
-            restore_bresp=_rname(restore),
+            size_wr_bresp=_rname(size_wr_bresp),
+            reset_wr_bresp=_rname(reset_wr),
         )
         for port in PORTS:
             assert not self.sampler.pending(port), f"{port} has a transaction outstanding"
@@ -1461,7 +1468,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
         self._expect(fam, "S10 REGION_SIZE after the primary reset", rs, REGION_SIZE_RESET)
         await self._sep_entry("SETUP", E_IDX, E_CFG, E_START, E_END, "S10_REARM")
         await self._live(fam, "S10")
-        self._mark("SHRINK", s)
+        self._mark("REGION_SIZE_WRITE", s)
 
     # ------------------------------------------------------------------ body
 
@@ -1475,7 +1482,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             states.append(f"{name}={int(sig.value)}")
         self.fuse_state = ",".join(states)
         self.env.axi_monitor.expected_decerr_addrs.update(
-            {FC(L_IDX), SA(L_IDX), EA(L_IDX), LOCAL_BASE_REG, REGION_SIZE_REG}
+            {FC(L_IDX), SA(L_IDX), EA(L_IDX), LOCAL_BASE_REG}
         )
         self.sampler = SmcPortHandshakeSampler(dut)
         cocotb.start_soon(self.sampler.run())
@@ -1489,7 +1496,7 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             await self._self_deny()
             await self._base_config()
             await self._allow_burst()
-            await self._shrink()
+            await self._region_size_write()
         finally:
             self.sampler.stop = True
         for port in PORTS:
@@ -1553,8 +1560,10 @@ class smc_infilt_window_cfg_reexposure_test_seq(SmcCsrSeq):
             "BASECFG": (
                 "CHK-FWIN-BASECFG",
                 "LOCAL_BASE kept, UART gate SLVERR 0xBADCAB1E then OKAY, threshold readback, "
-                f"global move decoded (old DECERR, new OKAY 0x{LOCAL_BASE_RESET:x}), shrink "
-                f"DECERR on SYS_IN and SEP_IN, REGION_SIZE 0x{REGION_SIZE_RESET:x} after recovery",
+                f"global move decoded (old DECERR, new OKAY 0x{LOCAL_BASE_RESET:x}), REGION_SIZE "
+                f"write of 0x{REGION_SIZE_WRITTEN:x} ignored (0x{REGION_SIZE_RESET:x} and "
+                f"LOCAL_BASE read OKAY on SYS_IN and SEP_IN), 0x{REGION_SIZE_RESET:x} after the "
+                f"primary reset",
             ),
             "BURST": (
                 "CHK-INFILT-BURST",

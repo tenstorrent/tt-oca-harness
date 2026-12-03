@@ -1156,7 +1156,7 @@ never reverses.
 |`smc_invalid_probe_recovery_test` |3 |Valid accesses answer OKAY after DECERR probe runs.
 |`smc_outstage_order_test` |3 |Outbound stage order: alias remap, output remap, filter, output.
 |`smc_region_gated_units_decode_test` |3 |DECERR until REGION_SIZE covers PLIC, CLINT and BEU units.
-|`smc_region_zero_reset_recovery_test` |3 |REGION_SIZE zero collapse and cold reset recovery.
+|`smc_region_zero_reset_recovery_test` |3 |Read-only REGION_SIZE under writes and cold reset recovery.
 |`smc_xbar_outstanding_limits_test` |3 |Outstanding read groups over the AXI-Lite and local crossbars.
 |`smc_fabric_errslv_axil_limits_test` |3 |With SEP_IN RREADY held the SEP region error subordinate
 admits exactly 32 reads and the internal CSR crossbar's manager demux exactly 4, each withholding
@@ -1485,10 +1485,10 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_ctrl_sema_test` |3 |SEMA[0..3] signed accumulate, independence, wrap and pipelined writes.
 |`smc_cpu_ctrl_wb_pc_test` |3 |WB_PC_CORE0..3[0..7] read decode and idle values beside probes.
 |`smc_cpu_ctrl_wdt_regs_test` |3 |WDT_TIMEOUT, WDT_TIMEOUT_RESET pulse bits and TEST_CTRL read-only.
-|`smc_ext_window_aperture_test` |3 |External window requests and REGION_SIZE aperture limit.
+|`smc_ext_window_aperture_test` |3 |External window requests under ignored REGION_SIZE writes.
 |`smc_flr_isolation_sources_test` |2 |Isolation sources, FLR latch set and clear, skip_mem_repair_o.
 |`smc_plic_register_test` |2 |PLIC PRIORITY, PENDING, ENABLE, THRESHOLD and CLAIM register behaviour.
-|`smc_spm_aperture_region_size_test` |3 |SPM window alias and REGION_SIZE reach and limit over SEP_IN.
+|`smc_spm_aperture_region_size_test` |3 |SPM window alias under ignored REGION_SIZE writes over SEP_IN.
 |`smc_cpu_reset_timeout_zero_test` |3 |A `RESET_TIMEOUT.timeout_value` of zero leaves a stuck uncore drain withheld past the field's longest count; a nonzero value written on the same request fires the timer after that value.
 |`smc_cpu_uncore_reset_scope_test` |3 |A software uncore reset holds all four cores on its own edge, and `isolate_req` stays up on every edge until the bit is set again.
 |`smc_cpu_l2_isolate_depth_and_block_test` |3 |The L2 frontend isolate holds four outstanding reads and makes a fifth wait; isolated, it blocks a new read until release and then answers it OKAY.
@@ -12794,7 +12794,7 @@ bench item returns one merged response code; a lowest-hit decode model of the in
 (`fabric.adoc` inbound filtering, `filter_ctrl.rdl` match fields and granule) whose input is the
 configuration of all sixteen inbound entries read back from SEP_IN; the reset agent for the
 `rst_cool_ni` primary reset of the last leg; `env.axi_monitor.expected_decerr_addrs` for the SEP_IN
-locked-entry writes and the SEP_IN accesses after the `REGION_SIZE` shrink; `tb_fuse_sense_done`,
+locked-entry writes; `tb_fuse_sense_done`,
 `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n` for the bring-up waits. Every address comes from the
 generated SMC address map (`smc_addr.h`, `smc_memory_map.py`) and every field mask and reset value
 from the generated register headers (`filter_ctrl.h`, `smc_base_config.h`, `cpu_ctrl.h`).
@@ -12850,8 +12850,9 @@ DECERR, and `allow_burst` selects burst matching and the address granule.
   `START_ADDR` = `END_ADDR` = `SCRATCH[2] + 4` at `allow_burst` 0 and 1 read at `SCRATCH[2]` (inside
   the 8-byte granule), `SCRATCH[3]` (inside the 4 KiB granule only) and the iDMA `CONFIG` register
   (outside the 4 KiB granule).
-* Last leg: `REGION_SIZE` written 0x1_0000 from SYS_IN, `LOCAL_BASE` read from SYS_IN and SEP_IN,
-  a SEP_IN restore write, a primary reset through `rst_cool_ni`, `REGION_SIZE` read from SEP_IN,
+* Last leg: `REGION_SIZE` written 0x1_0000 from SYS_IN (read-only, the write is accepted and
+  ignored), `REGION_SIZE` and `LOCAL_BASE` read from SYS_IN and SEP_IN, a SEP_IN write of
+  0x0100_0000, a primary reset through `rst_cool_ni`, `REGION_SIZE` read from SEP_IN,
   E re-programmed and a SYS_IN liveness read.
 * A fresh 64-bit SYS_IN read of `LOCAL_BASE` through E ends every family.
 * Observation only, never compared: `OBS-FWIN-READ` (the address E
@@ -12859,8 +12860,8 @@ DECERR, and `allow_burst` selects burst matching and the address granule.
   SEP_IN readback of the entry j writes), `OBS-FWIN-WRLOCKED` (BRESP of the burst spanning L
   and entry 9, entry 9 afterwards, BRESP and landing of the pre-lock SYS_IN write),
   `OBS-FWIN-SELFDENY` (BRESP of each self-deny write), `OBS-FWIN-BASECFG` (BRESP of the
-  `GLOBAL_BASE` write, the first poll read that sees the new window, BRESP of the shrink and of the
-  SEP_IN restore) and `OBS-INFILT-BURST` (per-beat RRESP and RDATA, BRESP and the
+  `GLOBAL_BASE` write, the first poll read that sees the new window, BRESP of the two
+  `REGION_SIZE` writes, both also graded OKAY) and `OBS-INFILT-BURST` (per-beat RRESP and RDATA, BRESP and the
   scratch landing of each burst).
 
 *Test Procedure*:
@@ -12873,7 +12874,7 @@ DECERR, and `allow_burst` selects burst matching and the address granule.
   Point: SYS_IN through E, U, G or B. Kind: single 64-bit and 32-bit accesses and INCR bursts.
   Expected response: the register descriptions, the lock description and the decode of the
   read-back configuration.
-. SHRINK: the last leg, with the reset waits bounded (primary asserted within 400 `clk_ref_i`
+. REGION_SIZE_WRITE: the last leg, with the reset waits bounded (primary asserted within 400 `clk_ref_i`
   cycles, all reset observables released within 2000).
 . Print one `INFO-CELL` line per planned cell and each checker only when its family has no
   finding. Print `CHK-TIMEOUT-PATHS` and the `CHK-NONVAC` fence, and only then fail the leaf on any
@@ -12906,15 +12907,16 @@ window OKAY; the SEP_IN restores answer OKAY and the next SYS_IN read OKAY
 |`CHK-FWIN-BASECFG` |`LOCAL_BASE` write OKAY and still 0xC000_0000; the UART read after the gate
 is set answers SLVERR with `RDATA[31:0]` = 0xBADCAB1E and after the clear OKAY; the threshold reads
 back the written 20-bit value; once the new window applies the old global address answers DECERR
-and the new one OKAY with 0xC000_0000; after the shrink the base-config reads from SYS_IN and
-SEP_IN answer DECERR, and after the primary reset `REGION_SIZE` reads 0x0100_0000
+and the new one OKAY with 0xC000_0000; the `REGION_SIZE` write of 0x1_0000 answers OKAY and is
+ignored: `REGION_SIZE` reads 0x0100_0000 and `LOCAL_BASE` 0xC000_0000 with OKAY from SYS_IN and
+SEP_IN, and after the primary reset `REGION_SIZE` reads 0x0100_0000
 |`CHK-INFILT-BURST` |The single-beat read through B answers OKAY with the scratch value; at
 `allow_burst` 0 the bursts return AxLEN+1 R beats with RLAST on the last only and no EXOKAY and one
 B with DECERR, and the scratch words are unchanged; at `allow_burst` 1 the bursts keep the protocol
 and are not refused; inside the granule OKAY and outside DECERR; the SYS_IN read through E answers
 OKAY 0x0000_0000_C000_0000
 |`CHK-NONVAC` |Ordered fence ADMIT < READS < UNLOCKED < LOWEST_HIT < PRELOCK < LOCKED < SELF_DENY <
-BASE_CONFIG < ALLOW_BURST < SHRINK, each term with its time and a SYS_IN access count no lower than
+BASE_CONFIG < ALLOW_BURST < REGION_SIZE_WRITE, each term with its time and a SYS_IN access count no lower than
 the planned count
 |`CHK-TIMEOUT-PATHS` |Every access is bounded at 100 000 ns, its expiry printing `INFO-CLASSIFY`
 with the last handshake of each channel and `rst_primary_smc_clk_no` and failing the leaf; the
@@ -12931,7 +12933,7 @@ value is a finding. Enrolled in: `all`.
 (accepted behaviour; the S4 deny writes are graded under `KEY-FWIN-LANDED`), the address the inbound filter compares, the response
 code and timing of a write that changes the admitting entry, a burst spanning a locked and
 an unlocked entry
-(its outcome), when a `GLOBAL_BASE` write applies, the `REGION_SIZE` recovery path and
+(its outcome), when a `GLOBAL_BASE` write applies and
 the beat codes and landing of filtered bursts are OBS lines. `ocah_axi_sva` fires
 are read from the kept log.
 
@@ -13591,7 +13593,7 @@ not pinned for this port. The PLIC first register, PLIC `CORE3_SEIP_CLAIM_COMPLE
 
 *BFM / Model*: SEP_IN `ocah_axi_vip` (AXI) master (`s_axi_*`, `sys_axi_agent`), SYS_IN
 `ocah_axi_vip` (AXI) master (`sys_axi_*`, `sys_in_axi_agent`) and JTAG AXI master (`jtag_axi_*`,
-`jtag_axi_agent`), including outstanding groups that tolerate a timeout or an error response; the
+`jtag_axi_agent`), including outstanding groups that tolerate an error response or an abandon by the reset; the
 reset agent (`reset_agent` sequencer) driving the cold reset with its asserted and released states
 waited on `powergood`, `rst_cold_stable_ref_clk_n`, `rst_primary_ref_clk_n`, `rst_primary_smc_clk_n`
 and `rst_wdt_smc_clk_n`; response holds `tb_sep_axi_r_hold`, `tb_sep_axi_b_hold`,
@@ -13602,9 +13604,9 @@ output responder counters `tb_output_axi_write_count` and `tb_output_axi_read_co
 responder memory (`sys_out_mem`); `tb_inb_read_hit` and `tb_inb_write_hit` bit 0 (printed);
 `tb_fuse_sense_done` (waited high, and low after each reset on `clk_ref_i`), `tb_fuse_reset_n` and
 `tb_rst_warm_smc_clk_n`; registers `GLOBAL_BASE`, `LOCAL_BASE` and `REGION_SIZE` of
-`SMC_BASE_CONFIG`, inbound filter entry 0 and `SCRATCH_COLD` words 0 to 3; for the size sweep the
-first word of each probed unit of the SMC Component Address Map, taken from the register
-description where one is declared at that offset
+`SMC_BASE_CONFIG`, inbound filter entry 0 and `SCRATCH_COLD` words 0 to 3; after the size walk the
+first register of the PLIC, the CLINT, BEU0 to BEU3, the base configuration, the inbound filter,
+DFX and the external block, taken from the register description
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `decode`; seed 1; tool Verilator (cocotb).
@@ -13612,23 +13614,21 @@ description where one is declared at that offset
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: REGION_SIZE zero collapse, the REGION_SIZE power-of-two sweep with its inbound aperture
-consequence, and cold reset recovery.
+*Objective*: `REGION_SIZE` is read-only at 16 MiB under a write of 0 and of every power of two, the
+inbound aperture stays the reset aperture, and a cold reset with traffic open recovers the fabric.
 
 *Test Coverage*:
 
-* With `REGION_SIZE` written to 0 the local and global apertures collapse and a read and a write at
-  `LOCAL_BASE` and at `GLOBAL_BASE` answer DECERR on SEP_IN and SYS_IN, while inbound filter entry 0
-  stays pass-all (`fabric.adoc`, Local and Remote Resource Access; `smc-programming.adoc`, Address
-  Map; `smc_base_config.rdl`, `REGION_SIZE`).
-* With `REGION_SIZE` 0, JTAG accesses at offset 0x2800 from the local base and from the global base
-  are not claimed by an SMC register: they leave through the output interface with
-  `tb_output_axi_araddr` and `awaddr` equal to the address, are answered by the SYS_OUT responder
-  (the seeded word read back, the written word held in the responder memory) and move the output
-  read and write counters by one each (`fabric.adoc`, Outbound Traffic Flow).
-* A cold reset is the recovery: `REGION_SIZE`, `GLOBAL_BASE` and `LOCAL_BASE` read their register
-  description reset values 0x0100_0000, 0x4000_0000 and 0xC000_0000 (`smc_base_config.rdl`) with
-  OKAY and `SCRATCH_COLD` word 0 reads its reset word.
+* A write of 0 to `REGION_SIZE` answers OKAY and the register still reads 0x0100_0000
+  (`smc_base_config.rdl`, `REGION_SIZE`, read-only: a write is accepted and ignored). The local
+  and the global aperture stay open: `SCRATCH_COLD` word 1 is written and read back with OKAY
+  through `LOCAL_BASE` and through `GLOBAL_BASE` on SEP_IN and on SYS_IN, while inbound filter
+  entry 0 is pass-all as read back in the setup (`fabric.adoc`, Local and Remote Resource Access).
+* After that write a JTAG access at offset 0x2800 from the local base is claimed by the SMC
+  register: the read returns the `SCRATCH_COLD` word 0 reset word, the written word reads back
+  over SEP_IN, no AR or AW handshake appears on the output interface, the output read and write
+  counters do not move and the SYS_OUT responder word seeded at that address is unchanged
+  (`fabric.adoc`, Outbound Traffic Flow).
 * A cold reset with 8 reads and 4 writes outstanding on each of SEP_IN and SYS_IN, with the R and B
   responses held: no read response is presented at either port at the release or for 64 cycles after
   the holds clear, and the first `REGION_SIZE` read afterwards answers OKAY with 0x0100_0000. The
@@ -13639,32 +13639,20 @@ consequence, and cold reset recovery.
   the reset over 64 cycles, so no response arrives without a request; whether the pre-reset address
   is re-issued is printed; a fresh JTAG write and read at 0x0200_0000 answer OKAY with an exact
   readback and `REGION_SIZE` reads its reset value.
-* A reprogrammed window does not survive the reset: `GLOBAL_BASE` 0x8000_0000 and `REGION_SIZE`
-  0x0200_0000 read back, and after a cold reset `GLOBAL_BASE`, `REGION_SIZE`, `LOCAL_BASE`, inbound
-  filter entry 0 and `SCRATCH_COLD` words 0 to 3 read their reset words.
-* `REGION_SIZE` takes every power of two 1<<k, k = 0 to 31, over SEP_IN: each write answers OKAY;
-  for k = 17 to 30 the readback is exactly 1<<k, and for k = 0 to 16 the readback answers DECERR,
-  as the base configuration aperture (BASE+0x1_0000 to 0x1_1FFF) then extends past BASE+2^k
-  (`smc_base_config.rdl`, `REGION_SIZE`; `memory_map.adoc`). The k = 31 responses and data are
-  recorded without an expected value.
-* At every k with a probe-eligible unit wholly beyond BASE+2^k, a read and a write of that unit's
-  first word (the write carrying its reset word) answer DECERR; at k = 24, the reset size, the
-  PLIC, CLINT and BEU0 to BEU3 answer DECERR to a read and a write (`memmap.adoc`). The
-  Debug Module Hart Interface and cluster error device (reached only by the harts) and the
-  forwarded `dtp_ctrl_reg`, M-mode and Xvisor regions are never probed.
-* A unit whose aperture straddles BASE+2^k stays reachable below the limit and answers DECERR at
-  and above it (`memmap.adoc`): at k = 17 the mailbox `STATUS` of pair 0 and at k = 19 and k = 20
-  the first scratch RAM word read OKAY; the mailbox `STATUS` of pair 8 (at BASE+0x2_0010) and the
-  scratch RAM word at BASE+2^k answer DECERR to a read and a write.
-* At each k from 10 the highest probe-eligible unit wholly below BASE+2^k answers a read of its
-  first word with OKAY; for DFX, the outbound filter and the CLA the fields the register
-  description does not mark volatile read their reset values, and hardware-driven fields are
-  recorded. The PLIC read at k = 27 answers OKAY; the cluster unit answers at k = 28 to 30
-  (`REGION_SIZE` 0x1000_0000 and above) and every k = 31 probe are recorded without an expected
-  value.
-* After each of the 32 sweep steps a cold reset restores `REGION_SIZE`, `GLOBAL_BASE` and
-  `LOCAL_BASE` to 0x0100_0000, 0x4000_0000 and 0xC000_0000 with OKAY, the fuse sense completing
-  within its bound.
+* Reprogrammed state does not survive the reset: inbound filter entry 0 pass-all, `SCRATCH_COLD`
+  words 0 to 3 and `GLOBAL_BASE` 0x8000_0000 read back,
+  a write of 0x0200_0000 to `REGION_SIZE` leaves it at 0x0100_0000, and after a cold reset
+  `GLOBAL_BASE`, `REGION_SIZE`, `LOCAL_BASE`, inbound filter entry 0 and `SCRATCH_COLD` words 0 to
+  3 read their reset words.
+* `REGION_SIZE` is written every power of two 1<<k, k = 0 to 31, over SEP_IN: each write answers
+  OKAY and each readback is exactly 0x0100_0000 (`smc_base_config.rdl`, `REGION_SIZE`). The
+  first register of the external block is read after each write of k = 17 to 22 and answers OKAY;
+  the first register of the PLIC is read after each write of k = 27 to 31 and answers DECERR.
+* After the walk the aperture is the reset aperture: a read and a write of the first register of
+  the PLIC, the CLINT and BEU0 to BEU3 (the write carrying its reset word) answer DECERR
+  (`memmap.adoc`), and a read of the first register of the base configuration, the inbound
+  filter, DFX and the external block answers OKAY; for the base configuration and the inbound
+  filter the fields the register description does not mark volatile read their reset values.
 
 *Test Procedure*:
 
@@ -13672,17 +13660,14 @@ consequence, and cold reset recovery.
 . Require the four response holds idle, start the output watcher, wait for the fuse sense, read
   `GLOBAL_BASE`, `LOCAL_BASE` and `REGION_SIZE` over SEP_IN expecting their reset values, and
   program inbound filter entry 0 pass-all with an exact readback of each word.
-. Error injection. Point: `REGION_SIZE` of `SMC_BASE_CONFIG`, written 0 over SEP_IN. Kind: a
-  collapsing aperture size, followed by a read and a write of `LOCAL_BASE` and `GLOBAL_BASE` from
-  SEP_IN and from SYS_IN. Expected response: DECERR on all eight; the hit probe levels are printed.
-. For the local and the global base seed the responder word at base plus 0x2800, JTAG-read it
-  requiring the seed and an AR at the output carrying that address (bounded by 200 cycles),
-  JTAG-write a new word requiring an AW carrying it, require the output read and write counters to
-  advance by one each and the responder memory to hold the written word.
-. Apply a cold reset (asserted and released states bounded on the reset signals,
-  `tb_fuse_sense_done`
-  seen low), wait for the fuse sense, then read `REGION_SIZE`, `GLOBAL_BASE` and `LOCAL_BASE`
-  requiring their reset values and `SCRATCH_COLD` word 0 requiring its reset word.
+. Write `REGION_SIZE` 0 over SEP_IN and read it back requiring 0x0100_0000. From SEP_IN and from
+  SYS_IN, through `LOCAL_BASE` and through `GLOBAL_BASE`, write a distinct word to `SCRATCH_COLD`
+  word 1 and read it back, requiring OKAY and the word on all four; the hit probe levels are
+  printed.
+. Seed the responder word at the local base plus 0x2800, JTAG-read that address requiring the
+  `SCRATCH_COLD` word 0 reset word, JTAG-write a new word and read it back over SEP_IN, wait 64
+  cycles, and require no AR or AW handshake at the output since the seed, the output read and
+  write counters unchanged and the responder word still equal to the seed.
 . Error injection. Point: the reset agent, with 8 reads and 4 writes of `SCRATCH_COLD` outstanding
   on each of SEP_IN and SYS_IN under the SEP_IN R and B holds and the SYS_IN R hold. Kind: a cold
   reset applied once a held read response is seen on both ports (400-cycle bound). Expected
@@ -13697,37 +13682,35 @@ consequence, and cold reset recovery.
   since the reset, and a fresh JTAG write and read at 0x0200_0000 answer OKAY with an exact
   readback while `REGION_SIZE` reads its reset value; whether the pre-reset address is re-issued is
   printed. Join the group before the fresh accesses.
-. Write `GLOBAL_BASE` 0x8000_0000 and `REGION_SIZE` 0x0200_0000 with exact readbacks, apply a cold
-  reset and wait for the fuse sense, then read `GLOBAL_BASE`, `REGION_SIZE`, `LOCAL_BASE`, inbound
-  filter entry 0 `START_ADDR`, `END_ADDR` and `FILTER_CONFIG` and `SCRATCH_COLD` words 0 to 3, each
-  expecting its reset word.
-. For k = 0 to 31: write `REGION_SIZE` 1<<k (BRESP OKAY required for k up to 30) and read it
-  back (DECERR for k up to 16, 1<<k for k = 17 to 30, recorded for k = 31); read and write the
-  first word of the first unit wholly beyond BASE+2^k requiring DECERR (at k = 24 the PLIC, CLINT
-  and BEU0 to BEU3); at k = 17, 19 and 20 read the straddling mailbox or scratch RAM below
-  BASE+2^k requiring OKAY and read and write its word at BASE+2^k requiring DECERR; at k from 10 read the highest unit wholly below BASE+2^k requiring OKAY (and the reset
-  value of the non-volatile fields where pinned); apply a cold reset, wait for the fuse sense and read `REGION_SIZE`,
-  `GLOBAL_BASE` and `LOCAL_BASE` requiring their reset values. Each probe address is registered
-  with the AXI monitor as an expected DECERR address until that step's reset. Log the bounded
-  waits and require the nine step stamps in increasing order, the per-k terms in order for all
-  32 steps with every term issuing at least one access over the sweep, the twelve checker lines in
-  order and at least 301 SEP_IN accesses.
+. Program inbound filter entry 0 pass-all, `SCRATCH_COLD` words 0 to 3 and `GLOBAL_BASE`
+  0x8000_0000, each with an exact readback, write `REGION_SIZE` 0x0200_0000 and read
+  it back requiring 0x0100_0000, apply a cold reset and wait for the fuse sense, then read
+  `GLOBAL_BASE`, `REGION_SIZE`, `LOCAL_BASE`, inbound filter entry 0 `START_ADDR`, `END_ADDR` and
+  `FILTER_CONFIG` and `SCRATCH_COLD` words 0 to 3, each expecting its reset word.
+. For k = 0 to 31 write `REGION_SIZE` 1<<k requiring OKAY and read it back requiring 0x0100_0000;
+  after k = 17 to 22 read the first register of the external block requiring OKAY, and after
+  k = 27 to 31 read the first register of the PLIC requiring DECERR.
+  Then read and write the first register of the PLIC, the CLINT and BEU0 to BEU3 requiring DECERR
+  (each address registered with the AXI monitor as an expected DECERR address for the probes), and
+  read the first register of the base configuration, the inbound filter, DFX and the external
+  block requiring OKAY and the reset value of the non-volatile fields where pinned. Log the
+  bounded waits and require the seven step stamps in increasing order, the 32 walk writes in
+  order between the last two stamps, the eight checker lines in order and at least 147 SEP_IN
+  accesses.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-REGION-ZERO-DECERR` |After `REGION_SIZE` is written 0 a read and a write at `LOCAL_BASE` and
-at `GLOBAL_BASE` answer DECERR on SEP_IN and on SYS_IN, eight cases in all; the inbound filter hit
-levels are printed, not compared
-|`CHK-REGION-ZERO-JTAG-OUTBOUND` |With `REGION_SIZE` 0 the JTAG read and write at offset 0x2800
-from each base answer OKAY from the SYS_OUT responder, with AR and AW on the output address bus
-equal to the address and the read and write counters advanced by one each; the SMC register at
-that address is not the one that answers
-|`CHK-REGION-ZERO-RESET-RECOVERY` |After the cold reset `REGION_SIZE`, `GLOBAL_BASE`
-and `LOCAL_BASE` read 0x0100_0000, 0x4000_0000 and 0xC000_0000 with OKAY and
-`SCRATCH_COLD` word 0 reads its reset word
+|`CHK-REGION-ZERO-WRITE-IGNORED` |A write of 0 to `REGION_SIZE` answers OKAY and the register reads
+0x0100_0000; `SCRATCH_COLD` word 1 is written and read back with OKAY through `LOCAL_BASE` and
+through `GLOBAL_BASE` on SEP_IN and on SYS_IN, four cases in all; the inbound filter hit levels are
+printed, not compared
+|`CHK-REGION-ZERO-JTAG-LOCAL` |After that write the JTAG read at offset 0x2800 from the local base
+returns the `SCRATCH_COLD` word 0 reset word and the JTAG-written word reads back over SEP_IN; no
+AR or AW handshake appears on the output address bus, the output read and write counters do not
+move and the responder word seeded at that address is unchanged
 |`CHK-RESET-MID-INBOUND` |After a cold reset with 8 reads and 4 writes outstanding on each of SEP_IN
 and SYS_IN the first `REGION_SIZE` read answers OKAY with 0x0100_0000 and neither raw read-response
 valid is high at the release or for 64 cycles after the holds clear; the outstanding accesses' fates
@@ -13737,54 +13720,46 @@ read at 0x0200_0000 answer OKAY with an exact readback and `REGION_SIZE` reads 0
 and over 64 cycles the output write and read counters never exceed the AW and AR handshakes
 since the reset; whether the pre-reset address is re-issued and the interrupted accesses'
 fates are printed, not compared
-|`CHK-RESET-RESTORES-WINDOW` |After `GLOBAL_BASE` 0x8000_0000 and `REGION_SIZE` 0x0200_0000 and a
-cold reset, `GLOBAL_BASE` and `REGION_SIZE` read 0x4000_0000 and 0x0100_0000 and `LOCAL_BASE`,
-inbound filter entry 0 and `SCRATCH_COLD` words 0 to 3 read their reset words
-|`CHK-REGION-SIZE-READBACK` |For k = 17 to 30 the `REGION_SIZE` write of 1<<k answers OKAY and the
-readback is exactly 1<<k; the k = 31 write and read responses and data are recorded (LINKED-ISSUE
-on the answer at `REGION_SIZE` 1<<31)
-|`CHK-REGION-SIZE-SELF-DECERR` |For k = 0 to 16 the `REGION_SIZE` write answers OKAY and the
-readback answers DECERR; the read data is recorded
-|`CHK-REGION-SIZE-BEYOND` |At every k with a unit wholly beyond BASE+2^k, a read and a write of
-its first word answer DECERR; at k = 24 the PLIC, CLINT and BEU0 to BEU3 reads and writes answer
-DECERR; read data recorded
-|`CHK-REGION-SIZE-STRADDLE` |At k = 17 the mailbox and at k = 19 and k = 20 the scratch RAM answer
-a read below BASE+2^k with OKAY and a read and a write of a readable word at or above BASE+2^k
-with DECERR; the read data is recorded
-|`CHK-REGION-SIZE-BELOW` |At each k from 10 to 30 the highest unit wholly below BASE+2^k answers
-OKAY, and the non-volatile fields of DFX, the outbound filter and the CLA read their reset values
-(a unit whose fields are all volatile is recorded); the cluster unit answers at `REGION_SIZE`
-0x1000_0000 and above (LINKED-ISSUE: the cluster units' answer at `REGION_SIZE` 0x1000_0000 and
-above) and the k = 31 probe are recorded
-|`CHK-REGION-SIZE-RECOVERY` |After each of the 32 sweep cold resets the fuse sense completes within
-its bound and `REGION_SIZE`, `GLOBAL_BASE` and `LOCAL_BASE` read 0x0100_0000, 0x4000_0000 and
-0xC000_0000 with OKAY
-|`CHK-NONVAC` |The nine stamps (S1, the six existing legs S2a to S2f, the sweep S3 closing at
-k = 30 and the top step S8) were taken in strictly increasing time, the six per-k terms (S3 write
-and read, S4 beyond, S5 straddle, S6 below, S7 reset) were stamped in order for each of the 32
-sweep steps with every term issuing an access over the sweep,
-and each checker line was printed in order and no earlier than its step; a control-flow invariant
-that catches a truncated run, not a DUT-failable compare
+|`CHK-RESET-RESTORES-WINDOW` |After inbound filter entry 0, `SCRATCH_COLD` words 0 to 3 and
+`GLOBAL_BASE` 0x8000_0000 are programmed (each read back), a write of 0x0200_0000
+to `REGION_SIZE` (read 0x0100_0000) and a cold reset, `GLOBAL_BASE` and `REGION_SIZE` read
+0x4000_0000 and 0x0100_0000 and `LOCAL_BASE`, inbound filter entry 0 and `SCRATCH_COLD` words 0 to
+3 read their reset words
+|`CHK-REGION-SIZE-WALK-IGNORED` |For k = 0 to 31 the `REGION_SIZE` write of 1<<k answers OKAY and
+the readback is exactly 0x0100_0000; the external block answers OKAY after k = 17 to 22 and the
+PLIC answers DECERR after k = 27 to 31
+|`CHK-REGION-SIZE-WALK-BEYOND` |After the walk a read and a write of the first register of the
+PLIC, the CLINT and BEU0 to BEU3 answer DECERR; read data recorded
+|`CHK-REGION-SIZE-WALK-BELOW` |After the walk a read of the first register of the base
+configuration, the inbound filter, DFX and the external block answers OKAY, and the non-volatile
+fields of the first two read their reset values
+|`CHK-NONVAC` |The seven stamps S1 to S7 were taken in strictly increasing time, the 32 walk
+writes were stamped in order between S6 and S7, and each checker line was printed in order and
+no earlier than its step; a control-flow invariant that catches a truncated run, not a
+DUT-failable compare
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits of the run (the fuse waits at 200 000 `clk_smc_i`
 cycles, the handshake polls at 200 cycles, the hold poll at 400 cycles, the 64-cycle windows, the
-reset asserted and released waits of all 36 cold resets, the fuse-clear waits on `clk_ref_i` and each AXI
+reset asserted and released waits of all three cold resets, the fuse-clear waits on `clk_ref_i` and each AXI
 access at 50 000 ns, no access allowed to time out; an access abandoned by a reset is accepted
 only when it ended with the reset asserted); the expiry of any raises, so the line is a record and
 not a compare
 |===
 
-*Pass Criteria*: every access at the collapsed apertures answers DECERR, the JTAG accesses reach the
-responder with the exact address, the registers and filter read their reset words after each cold
-reset, no read response or response without a request appears after the resets, every
-`REGION_SIZE` up to 1<<30 reads back or answers DECERR as its aperture requires, every beyond
-unit answers DECERR, every straddling unit answers OKAY below the limit and DECERR at it, every wholly-below unit outside the cluster answers OKAY, and at
-least 301 SEP_IN accesses are issued. The fates of accesses interrupted by a reset, the hit probe
-levels, the re-issued address, the k = 31 responses and the cluster unit answers at `REGION_SIZE` 0x1000_0000 and above are
+*Pass Criteria*: `REGION_SIZE` reads 0x0100_0000 after the write of 0, the write of 0x0200_0000
+and each of the 32 walk writes; the scratch word is reached through both apertures on both inbound
+ports and the JTAG access at the local base stays off the output interface; the registers, the
+filter and the scratch words read their reset words after the last cold reset; no read response or
+response without a request appears after the resets; after the walk every probed unit at or above
+BASE + 16 MiB answers DECERR and every probed unit below it answers OKAY; and at least 147 SEP_IN
+accesses are issued. The fates of accesses interrupted by a reset, the hit probe levels, the
+re-issued address, the DECERR read data and the first words of DFX and the external block are
 recorded without an expected value. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The inbound filter hit probe levels, the fates of the accesses outstanding when each
 cold reset is applied (they may end in any response or none), the `SCRATCH_COLD` words read
-afterwards and whether the pre-reset JTAG address is re-issued are printed and not compared.
+after the reset with inbound accesses outstanding, whether the pre-reset JTAG address is
+re-issued, the read data of the DECERR answers and the first words of DFX and the external block
+are printed and not compared.
 
 '''''
 
@@ -26410,7 +26385,7 @@ CSR.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: External window requests and REGION_SIZE aperture limit.
+*Objective*: External window requests, unchanged by writes to the read-only `REGION_SIZE`.
 
 *Test Coverage*:
 
@@ -26421,11 +26396,13 @@ draws nothing from the seed.
 * An access at the eFuse SHIM control window never appears on the external port
   (`tb_axil_external_active` stays 0) and drives `tb_axil_efuse_bank_active` (`memmap.adoc`: the
   SHIM request "never appears on the external port").
-* With `REGION_SIZE` programmed to `0x40_0000` and then `0x20_0000` the window read and write
-  answer DECERR with no external request; with the reset size `0x0100_0000` restored the read
-  reaches the external port again (`memmap.adoc` apertures sized by `REGION_SIZE`; `fabric.adoc`).
-* A window access outstanding together with a `REGION_SIZE` shrink completes with OKAY or DECERR, the
-  `REGION_SIZE` write answers OKAY, and the next window read answers DECERR without reaching the external port.
+* After a write of `0x40_0000` and then of `0x20_0000` to `REGION_SIZE` the register still reads
+  `0x0100_0000` and the window read and write each reach the external port as exactly one request
+  at the earlier address (`smc_base_config.rdl`, `REGION_SIZE`, read-only: a write is accepted and
+  ignored; `memmap.adoc`).
+* A window access outstanding together with a `REGION_SIZE` write of `0x20_0000` reaches the
+  external port as exactly one request, the `REGION_SIZE` write answers OKAY, the register then
+  reads `0x0100_0000` and the next window read reaches the external port.
 * The external AR address encoding, the response and data of the reference terminator, and the
   write data and strobes (not exported) are measured and printed (the specification does not state the value).
 
@@ -26440,18 +26417,14 @@ draws nothing from the seed.
   per write, no AR edge, and the AW address equal to the read's AR address.
 . Read and write the eFuse SHIM control window; require `tb_axil_external_active` low for every
   cycle and `tb_axil_efuse_bank_active` to rise at least once.
-. Error injection. Point: the supplementary external window, with `REGION_SIZE` programmed to
-  `0x40_0000` and then `0x20_0000`. Kind: a read and a write of the window beyond the reduced
-  aperture, at each size. Expected response: DECERR on the read and the write with no external
-  request. Write and read back each size before its accesses; restore `REGION_SIZE`, then read the
-  window and require exactly one external AR edge at the earlier address.
-. Error injection. Point: the supplementary external window, with a `REGION_SIZE` = `0x20_0000`
-  shrink issued while a window access is outstanding. Kind: a window read, and in a second group a
-  window write, each issued together with the `REGION_SIZE` shrink as one outstanding group,
-  followed by a window read beyond the reduced aperture. Expected response: the grouped window
-  access completes OKAY or DECERR, the `REGION_SIZE` write completes OKAY with at least one cycle of
-  two SEP_IN accesses outstanding, and the following window read answers DECERR with no external
-  request. Restore `REGION_SIZE` after each group.
+. Write `REGION_SIZE` `0x40_0000` and read it back requiring `0x0100_0000`; read the window
+  requiring exactly one external AR edge at the earlier address and write it requiring exactly one
+  external AW edge at that address. Repeat with `0x20_0000`.
+. Issue a window read, and in a second group a window write, each together with a `REGION_SIZE`
+  write of `0x20_0000` as one outstanding group. Require the grouped window access to drive
+  exactly one external request, the `REGION_SIZE` write to complete OKAY with at least one cycle
+  of two SEP_IN accesses outstanding, `REGION_SIZE` to read `0x0100_0000` afterwards and the
+  following window read to drive exactly one external AR edge.
 . Print the bounded waits and require the ten fence terms in order with strictly increasing time
   stamps and the five checker lines in order.
 
@@ -26468,12 +26441,14 @@ draws nothing from the seed.
 |`CHK-EXT-SHIM-ISOLATION` |Accesses at the eFuse SHIM control window must leave
   `tb_axil_external_active` low on every cycle and raise `tb_axil_efuse_bank_active` at least
   once; the response and data are measured and printed without comparing them.
-|`CHK-EXT-REGION-DECERR` |At `REGION_SIZE` `0x40_0000` and `0x20_0000` the window read and write
-  must answer DECERR with no external request, and at the restored reset size the read must drive
-  exactly one external AR edge at the earlier address.
-|`CHK-EXT-INFLIGHT` |A window read and a window write each outstanding with a `REGION_SIZE` shrink
-  must complete OKAY or DECERR, with the `REGION_SIZE` write answering OKAY, and with at least one overlap cycle, and the next window read must
-  answer DECERR with no external request; the grouped responses and handshake cycles are printed.
+|`CHK-EXT-REGION-SIZE-IGNORED` |After a `REGION_SIZE` write of `0x40_0000` and of `0x20_0000` the
+  register must read `0x0100_0000`, the window read must drive exactly one external AR edge and
+  the window write exactly one external AW edge, both at the earlier address.
+|`CHK-EXT-INFLIGHT` |A window read and a window write each outstanding with a `REGION_SIZE` write
+  of `0x20_0000` must drive exactly one external request, with the `REGION_SIZE` write answering
+  OKAY and at least one overlap cycle; `REGION_SIZE` must then read `0x0100_0000` and the next
+  window read must drive exactly one external AR edge; the grouped responses and handshake cycles
+  are printed.
 |`CHK-NONVAC` |The ten fence terms must stamp in order with strictly increasing time and the five
   checker lines must print in order, so a truncated run fails.
 |`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the SEP_IN access and group
@@ -26481,14 +26456,15 @@ draws nothing from the seed.
 |===
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold: one AR and one AW
-edge per window access with matching address, no external activity at the SHIM or beyond the
-reduced aperture, DECERR at both reduced sizes, an overlap of at least one cycle in each in-flight
-group, DECERR after each group and `REGION_SIZE` back to `0x0100_0000`. The AR address encoding,
+edge per window access with matching address, no external activity at the SHIM, `REGION_SIZE`
+at `0x0100_0000` after every write to it, an overlap of at least one cycle in each in-flight
+group and one external AR edge for the window read after each group. The AR address encoding,
 terminator response and data are recorded without comparison.
 
 *Scope limit*: The external AR address encoding, the response and data of the reference terminator,
 and the specific response code and the handshake cycles of the grouped in-flight accesses are
-printed; the window access is held to OKAY or DECERR and the `REGION_SIZE` write to OKAY. The write
+printed; the grouped window access must complete and drive one external request, and the
+`REGION_SIZE` write must answer OKAY. The write
 data and strobes are not exported to the external port.
 
 '''''
@@ -26715,9 +26691,8 @@ reads cannot tell a reset value from a bench that initializes to zero under 2-st
 *Source Module*: `smc_spm_aperture_region_size_test`
 
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`; 8-byte window accesses, 4-byte
-REGION_SIZE and GLOBAL_BASE accesses, a two-access group item);
-`env.axi_monitor.expected_decerr_addrs` (the window address registered as expected DECERR); a
-passive per-`clk_smc_i` sampler of the
+REGION_SIZE and GLOBAL_BASE accesses, a two-access group item); a passive per-`clk_smc_i` sampler
+of the
 SEP_IN handshakes `s_axi_arvalid`/`s_axi_arready`/`s_axi_araddr`,
 `s_axi_awvalid`/`s_axi_awready`/`s_axi_awaddr`, `s_axi_rvalid`/`s_axi_rready` and
 `s_axi_bvalid`/`s_axi_bready`; the scoreboard exact-value compare count; bench probe
@@ -26731,56 +26706,49 @@ through both the local alias (`0xC000_0000` base) and the global aperture (`0x40
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: SPM window alias and REGION_SIZE reach and limit over SEP_IN.
+*Objective*: SPM window alias over SEP_IN, with the window reach unchanged by writes to the
+read-only `REGION_SIZE`.
 
 *Test Coverage*:
 
 * The local alias and the global aperture reach the same scratchpad word: a write through one
   reads back identically through the other, both OKAY (`fabric.adoc`: a request for the global
   window reaches the same register as one for the local window; `memmap.adoc`).
-* The word is reachable at `REGION_SIZE` = `0x0100_0000` (reset, `fabric.adoc`) and at `0x20_0000`,
-  and unreachable at `0x10_0000`, where the window lies beyond the aperture and reads and writes
-  answer DECERR (`memmap.adoc`: an inbound access at or above `BASE + REGION_SIZE` answers DECERR,
-  and the word lies above the 1 MiB limit; an address outside the window answers DECERR); the refused write stores
-  nothing.
-* Two `REGION_SIZE` writes with no access between them: the second governs the next access, in
-  both orders.
-* A window access outstanding together with a `REGION_SIZE` write completes with OKAY or DECERR,
-  the `REGION_SIZE` write answers OKAY and is accepted while the access is outstanding, and the next access
-  answers DECERR.
-* The DECERR read data is measured and printed (the specification does not state the value).
+* A `REGION_SIZE` write of `0x20_0000` and one of `0x10_0000` each leave the register at
+  `0x0100_0000` (`smc_base_config.rdl`, `REGION_SIZE`, read-only: a write is accepted and
+  ignored), and the word, which lies above 1 MiB, still reads OKAY with its value and takes a new
+  write after each.
+* Two `REGION_SIZE` writes with no access between them, in both orders, leave the next window
+  read OKAY with the word and the register at `0x0100_0000`.
+* A window access outstanding together with a `REGION_SIZE` write answers OKAY (the read with
+  the word), the `REGION_SIZE` write answers OKAY and is accepted while the access is
+  outstanding, the register then reads `0x0100_0000` and the next window read returns the word.
 
 *Test Procedure*:
 
 [arabic]
-. Wait for `tb_fuse_sense_done` (bound 200000 `clk_smc_i` cycles); register the window address
-  with the AXI monitor; read `REGION_SIZE` and compare with `0x0100_0000`; read GLOBAL_BASE and
-  compare with `0x4000_0000`.
+. Wait for `tb_fuse_sense_done` (bound 200000 `clk_smc_i` cycles); read `REGION_SIZE` and compare
+  with `0x0100_0000`; read GLOBAL_BASE and compare with `0x4000_0000`.
 . Write `0x1111_2222_3333_4444` at the local window address and read the global address
   expecting the same; write `0x5555_6666_7777_8888` at the global address and read the local
   address expecting the same.
-. Read the window at the reset size; write `REGION_SIZE` = `0x20_0000`, read it back, read the
-  window expecting the same word; restore `REGION_SIZE` to its reset and compare the read-back.
-. Error injection. Point: the scratchpad window word, registered as expected DECERR with the AXI
-  monitor, with `REGION_SIZE` written to `0x10_0000`. Kind: a read of the window and a write of
-  `0x9999_AAAA_BBBB_CCCC` to it while the window lies beyond the aperture. Expected response: both
-  answer DECERR, the refused write stores nothing, and after the restore the window reads the word
-  held before the refused write; the DECERR read data is printed. Restore `REGION_SIZE` after the
-  two accesses; then write `0xDDDD_EEEE_FFFF_0123` and read it back.
+. Write `REGION_SIZE` = `0x20_0000`, read it back requiring `0x0100_0000`, and read the window
+  expecting the word. Write `REGION_SIZE` = `0x10_0000`, read it back requiring `0x0100_0000`,
+  read the window expecting the word, then write `0x9999_AAAA_BBBB_CCCC` to the window and read
+  it back.
 . Write `REGION_SIZE` = `0x10_0000` then `0x0100_0000` with no access between and read the window
   expecting the word; write `0x0100_0000` then `0x10_0000` with no access between and read the
-  window requiring DECERR; restore.
-. Error injection. Point: the scratchpad window word, with a `REGION_SIZE` = `0x10_0000` write
-  issued while a window access is outstanding. Kind: a window read, and in a second group a window
-  write of `0x0F0F_1E1E_2D2D_3C3C`, each issued together with the `REGION_SIZE` write as one
-  outstanding group, followed by a window read beyond the aperture. Expected response: the grouped
-  window access answers OKAY or DECERR and the `REGION_SIZE` write answers OKAY, the window request
-  cycle is no later than the `REGION_SIZE` AW cycle and that AW precedes the first R beat (the
-  first B beat for the write group), and the following window read answers DECERR. Restore
-  `REGION_SIZE` after each group.
+  window expecting the word; read `REGION_SIZE` requiring `0x0100_0000`.
+. Issue a window read, and in a second group a window write of `0x0F0F_1E1E_2D2D_3C3C`, each
+  together with a `REGION_SIZE` = `0x10_0000` write as one outstanding group. Require the grouped
+  window access and the `REGION_SIZE` write to answer OKAY, the grouped read to return the word,
+  the window request cycle to be no later than the `REGION_SIZE` AW cycle and that AW to precede
+  the first R beat (the first B beat for the write group); after each group read `REGION_SIZE`
+  requiring `0x0100_0000` and read the window requiring the word (after the write group, the
+  written word).
 . Require the scoreboard to have booked at least as many exact-value compares as the sequence
-  issued; print the bounded waits and require the eleven fence terms in order with strictly
-  increasing time stamps and the five checker lines each after its own step.
+  issued; print the bounded waits and require the eight fence terms in order with strictly
+  increasing time stamps and the four checker lines each after its own step.
 
 *Checkers*:
 
@@ -26789,33 +26757,26 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-SPM-ALIAS` |A word written through the local alias must read identically through the global
   aperture, and the reverse, both OKAY.
-|`CHK-SPM-REGION-REACH` |The window word must read OKAY with its written value at `REGION_SIZE`
-  `0x0100_0000` and at `0x20_0000`.
-|`CHK-SPM-REGION-DECERR` |At `REGION_SIZE` `0x10_0000` the window read and write must answer DECERR,
-  the refused write must store nothing, and after the restore a fresh write must read back; the
-  DECERR read data is measured and printed without comparing it.
-|`CHK-SPM-REGION-B2B` |After `0x10_0000` then `0x0100_0000` the next window read must be OKAY with
-  the word, and after `0x0100_0000` then `0x10_0000` it must answer DECERR; the DECERR read data is
-  measured and printed without comparing it.
+|`CHK-SPM-REGION-WRITE-IGNORED` |After a `REGION_SIZE` write of `0x20_0000` and of `0x10_0000`
+  the register must read `0x0100_0000` and the window word must read OKAY with its value; after
+  the second a fresh write to the word must read back.
+|`CHK-SPM-REGION-B2B` |After `REGION_SIZE` writes of `0x10_0000` then `0x0100_0000`, and of
+  `0x0100_0000` then `0x10_0000`, the next window read must be OKAY with the word and
+  `REGION_SIZE` must read `0x0100_0000`.
 |`CHK-SPM-REGION-INFLIGHT` |A window read and a window write each outstanding with a `REGION_SIZE`
-  write must complete with the window access OKAY or DECERR, the `REGION_SIZE` write OKAY, and the window request no later than the `REGION_SIZE`
-  AW and that AW before the first response beat, and the following window read must answer
-  DECERR; the cycles and DECERR read data are printed.
-|`CHK-NONVAC` |The eleven fence terms must stamp in order with strictly increasing time and the
-  five checker lines must print in order, so a truncated run fails.
+  write must both answer OKAY, the read with the word, with the window request no later than the
+  `REGION_SIZE` AW and that AW before the first response beat; `REGION_SIZE` must then read
+  `0x0100_0000` and the following window read must return the word; the cycles are printed.
+|`CHK-NONVAC` |The eight fence terms must stamp in order with strictly increasing time and the
+  four checker lines must print in order, so a truncated run fails.
 |`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the SEP_IN access and group
   member bounds) with the last observed state; an access that exceeds its bound fails the run.
 |===
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold: alias reads exact,
-reach exact at both sizes, DECERR at `0x10_0000` with no stored write, the second of two
-`REGION_SIZE` writes governing the next access, the in-flight overlap order observed with DECERR
-after each group, and `REGION_SIZE` back to `0x0100_0000`. The DECERR read data and the
-in-flight window response are recorded without comparison.
-
-*Scope limit*: The DECERR read data and the response (OKAY or DECERR) of the window access that is
-outstanding with a `REGION_SIZE` write are measured and printed and not compared, because the
-specification does not state them.
+`REGION_SIZE` at `0x0100_0000` after every write to it, the window word read exact after each
+write and in both back-to-back orders, and the in-flight overlap order observed with OKAY on both
+members of each group.
 
 '''''
 
