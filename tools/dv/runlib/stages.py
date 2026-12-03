@@ -24,7 +24,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from .buildcache import (
     apply_option_env,
@@ -94,6 +94,7 @@ from .coverage_policy import (
     native_policy_args,
     native_policy_manifest,
 )
+from .filelist_units import slang_argv, unresolved_units
 from .formal import grade_formal_stage
 from .junit import (
     discard_generated_junit,
@@ -1686,6 +1687,56 @@ def _verilator_compile_args(verilator_cfg: dict[str, Any]) -> list[str]:
     return configured or ["--timing", "-sv", "--language", "1800-2023"]
 
 
+def _verilator_target_flags(root: Path, target: dict[str, Any]) -> list[str]:
+    """The target's Verilator flags, with `{repo_root}` naming the repository root.
+
+    A Verilator build runs in its build directory, so a flag naming a repository file, such as
+    a `.vlt` configuration file, spells the root out.
+    """
+    return render_tokens(
+        expand_ocah_vendor_define_aliases(target_flags(target, "verilator")),
+        {"repo_root": str(root)},
+    )
+
+
+def _check_filelist_units(
+    args: argparse.Namespace,
+    root: Path,
+    build_args: list[str],
+    filelist: Path,
+    top: str,
+    log: TextIO,
+    leading: list[str] | None = None,
+) -> int:
+    """Fail a Verilator build whose top reaches a design unit that no listed file declares.
+
+    Verilator finds such a unit through its `+incdir` search, which VCS and Xcelium do not
+    do. The check needs slang on PATH and is skipped without it.
+    """
+    console = console_from_args(args)
+    slang = shutil.which("slang")
+    if slang is None:
+        console.event("note", "filelist unit check skipped: slang is not on PATH")
+        return 0
+    argv = slang_argv(slang, build_args, filelist, top, leading or [])
+    log.write("# cmd: " + shlex.join(argv) + "\n")
+    try:
+        unresolved = unresolved_units(argv, root)
+    except RuntimeError as exc:
+        log.write(f"{exc}\n")
+        console.event("error", f"filelist unit check: {exc}")
+        return 1
+    if not unresolved:
+        return 0
+    log.write("".join(f"{line}\n" for line in unresolved))
+    console.event(
+        "error",
+        f"{repo_rel(root, filelist)} names no file declaring a design unit the top reaches; "
+        "Verilator finds it through +incdir, VCS and Xcelium do not: " + "; ".join(unresolved),
+    )
+    return 1
+
+
 def verilator_compile(
     flow: Flow,
     root: Path,
@@ -1708,7 +1759,7 @@ def verilator_compile(
     argv = [launch.binary, "--cc", *_verilator_compile_args(verilator_cfg)]
     if build.get("top_module"):
         argv.extend(["--top-module", str(build["top_module"])])
-    argv.extend(expand_ocah_vendor_define_aliases(target_flags(compile_target, "verilator")))
+    argv.extend(_verilator_target_flags(root, compile_target))
     argv.extend(args.comp_arg or [])
     argv.extend(
         expand_ocah_vendor_define_aliases(
@@ -1767,7 +1818,7 @@ def _cocotb_build_args(
         verilator_cfg = build_verilator_cfg(build)
         return [
             *_verilator_compile_args(verilator_cfg),
-            *expand_ocah_vendor_define_aliases(target_flags(run_target, "verilator")),
+            *_verilator_target_flags(root, run_target),
             *(args.comp_arg or []),
             *defines,
             *option_build_args(options, verilator_cfg, _build_jobs_arg(args)),
@@ -2264,6 +2315,12 @@ def cocotb_build(
 
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("w", encoding="utf-8") as log:
+        if tool == "verilator":
+            rc = _check_filelist_units(
+                args, root, info["build_args"], info["filelist"], info["top_module"], log
+            )
+            if rc:
+                return rc
         log.write(f"# cocotb {tool} pre-build\n")
         with backend_output(log, quiet=args.quiet, verbose=args.verbose):
             with progress_step(console, f"cocotb {tool} load runner", args.quiet):
@@ -3335,7 +3392,7 @@ def _verilator_uvm_resolve_build(
     build_args = [
         *_verilator_compile_args(verilator_cfg),
         *(["--timescale", timescale] if timescale else []),
-        *expand_ocah_vendor_define_aliases(target_flags(compile_target, "verilator")),
+        *_verilator_target_flags(root, compile_target),
         *(args.comp_arg or []),
         *expand_ocah_vendor_define_aliases(
             [f"+define+{define}" for define in config_list(compile_target, "defines")]
@@ -3425,6 +3482,7 @@ def verilator_uvm_build(
         write_text_file(scope, _verilator_uvm_coverage_scope(uvm_src), args.dry_run)
         coverage_scope = [str(scope)]
     launch = stage_tool_launch(args, "verilator")
+    uvm_sources = [f"+incdir+{uvm_src}", str(uvm_src / "uvm_pkg.sv")]
     argv = [
         launch.binary,
         "--binary",
@@ -3437,12 +3495,19 @@ def verilator_uvm_build(
         str(build_dir),
         "-o",
         info["model"].name,
-        f"+incdir+{uvm_src}",
-        str(uvm_src / "uvm_pkg.sv"),
+        *uvm_sources,
         "-f",
         str(info["filelist"]),
         *_verilator_uvm_dpi_args(uvm_src),
     ]
+    if not args.dry_run:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("w", encoding="utf-8") as log:
+            rc = _check_filelist_units(
+                args, root, info["build_args"], info["filelist"], info["top"], log, uvm_sources
+            )
+        if rc:
+            return rc
     env = apply_option_env(info["options"], dict(os.environ), info["verilator_cfg"])
     console = console_from_args(args)
     console.artifact("build", build_dir)

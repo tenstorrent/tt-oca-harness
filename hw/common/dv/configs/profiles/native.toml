@@ -56,12 +56,17 @@ flags = [
   "-Wno-fatal",
   "-Wno-UNOPTFLAT",
   "-Wno-WIDTHEXPAND",
-  "-Wno-MULTIDRIVEN",
   "-Wno-UNSIGNED",
   "-Wno-REDEFMACRO",
   # A design unit declared twice is an error, as VCS reports it (Error-[MPD]). The runner
   # waives it only for the Bender source each `[build].stubs` entry shadows.
   "-Werror-MODDUP",
+  # A variable two processes write is an error, as VCS (Error-[ICPD]) and Xcelium
+  # (*E,MULAXX) report it for two always_ff blocks. The two configuration files waive it
+  # per file for the PeakRDL register blocks and the writers the commercial tools accept.
+  "-Werror-MULTIDRIVEN",
+  "{repo_root}/hw/common/regs/lint/peakrdl.verilator.vlt",
+  "{repo_root}/hw/common/dv/configs/profiles/native.verilator.vlt",
   # The inline assertion blocks of the vendored common_cells do not compile
   # under Verilator; VCS and Xcelium compile and run them.
   "+define+COMMON_CELLS_ASSERTS_OFF",
