@@ -339,6 +339,14 @@ Observation probe groups:
   error slave holds the burst at the reset. On Verilator
   `sep_public_scope.vlt` makes these four nets readable (`public_flat_rd`).
   Owner: `sep_sram_axi_shape_matrix_test` (CTRL-SRAM-OTF-REFUSE).
+* CPU register file read (`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.dec.arf.gpr_out`,
+  `vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_gpr_ctl.sv`):
+  x1 to x31, read by hierarchy at the retirement after a watched compare, so
+  every write older than the compare has landed. It is monitor-only: it drives
+  nothing and adds no force. On Verilator `sep_public_scope.vlt` makes this one
+  net readable (`public_flat_rd`). Owners: `sep_rom_selfcheck_ret_skip_test`
+  (a0 at the per-check compare) and `sep_rom_selfcheck_compare_forced_test` (a0
+  at every per-check compare and both operands of the accumulator compare).
 * Core JTAG and DMI outputs: `jtag_tdo_o` (core TAP TDO), `dmi_uncore_en_o`
   and `dmi_uncore_wr_en_o` (wrapper ports `dmi_uncore_en`,
   `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`.
