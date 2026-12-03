@@ -349,6 +349,9 @@ module tb_top
   logic                              xtrig_ctp_wire_group_mismatch;
   logic [dtp_dv_cfg_pkg::NumCtp-1:0] xtrig_ctp_ct_dst;
   logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_int_ct_dst;
+  // The mode and stretch_mult each internal lane's port core runs with.
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0]       xtrig_int_toggle;
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0][15:0] xtrig_int_stretch;
   // CONFIG.INVERT of every external CTP, from its register field.
   logic [dtp_dv_cfg_pkg::NumCtp-1:0] xtrig_ctp_invert;
 
@@ -1333,10 +1336,11 @@ module tb_top
         u_dut.u_cross_trigger_network.gen_ext_ctp[ctp].u_ctp.u_core.stretch_mult_i;
   end
 
-  // Cross-trigger coverage (CTP / CTM / CSR port): the XTRIG CSR port with the
-  // spill-register and crossbar-demux mirrors behind it, the cross-trigger
-  // GPIO and matrix handshake pins with the CT_Req_out wire grouping, and each
-  // CTP's configuration fields, all in the system-clock domain; the stimulus
+  // Cross-trigger coverage (CTP / internal lane / CTM / CSR port): the XTRIG
+  // CSR port with the spill-register and crossbar-demux mirrors behind it, the
+  // cross-trigger GPIO and matrix handshake pins with the CT_Req_out wire
+  // grouping, each CTP's configuration fields, and each internal lane's ct_src,
+  // ct_dst and configuration, all in the system-clock domain; the stimulus
   // rides dtp_xtrig_if in both frameworks.
   dtp_xtrig_fcov u_dtp_xtrig_fcov (
     .clk_i                 (clk_i),
@@ -1377,7 +1381,11 @@ module tb_top
     .ctp_mode_p2p_i        (xtrig_ctp_mode_p2p),
     .ctp_invert_i          (xtrig_ctp_invert),
     .ctp_cfg_reset_i       (xtrig_ctp_cfg_reset),
-    .ctp_stretch_i         (xtrig_ctp_stretch)
+    .ctp_stretch_i         (xtrig_ctp_stretch),
+    .int_ct_src_i          (u_xtrig_if.xtrig_int_ct_src),
+    .int_ct_dst_i          (xtrig_int_ct_dst),
+    .int_toggle_i          (xtrig_int_toggle),
+    .int_stretch_i         (xtrig_int_stretch)
   );
 
   // ------------------------------------------------------------------
@@ -2225,6 +2233,11 @@ module tb_top
         u_dut.u_cross_trigger_network.gen_int_ctp[ict].u_int_ctp_core.ct_dst_o;
     assign u_xtrig_if.xtrig_int_ct_src[ict] =
         u_dut.u_cross_trigger_network.gen_int_ctp[ict].u_int_ctp_core.ct_src_i;
+    assign xtrig_int_toggle[ict] =
+        (u_dut.u_cross_trigger_network.gen_int_ctp[ict].u_int_ctp_core.mode_i
+         == cross_trigger_port_pkg::MODE_TOGGLE);
+    assign xtrig_int_stretch[ict] =
+        u_dut.u_cross_trigger_network.gen_int_ctp[ict].u_int_ctp_core.stretch_mult_i;
   end
 
   // The internal-lane levels at the previous clk_i edge, as the peer of each
