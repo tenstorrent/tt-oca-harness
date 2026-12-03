@@ -64,6 +64,7 @@ from .dtp_types import (
     DTP_FEATURE_XTRIG_DECODE,
     JTAG2AXI_TARGETS,
     DtpJtag2AxiStatus,
+    unpack_single_op_fields,
 )
 from .dtp_xtrig_agent import DtpXtrigAgent
 
@@ -277,7 +278,8 @@ class DtpScoreboard(OcahScoreboard):
         return text
 
     def _compare_jtag2axi_status(self, observed: object, expected: object) -> None:
-        """One verdict per bridge capture: the status field, and the data after an OKAY read."""
+        """One verdict per bridge capture: the status field, the data after an OKAY read, and
+        the SINGLE_OP fields the prediction carries."""
         if not isinstance(observed, OcahJtagScanItem) or not isinstance(
             expected, DtpJtag2AxiStatusItem
         ):
@@ -285,19 +287,32 @@ class DtpScoreboard(OcahScoreboard):
         if not expected.compare:
             return
         target = JTAG2AXI_TARGETS[expected.target]
-        status = observed.tdo_value & 0x3
+        status, size, wstrb, data, addr = unpack_single_op_fields(observed.tdo_value, target=target)
         diff = []
         if status != int(expected.status):
             diff.append("status")
-        rdata = 0
-        if expected.compare_rdata:
-            data_off = 2 + target.size_bits + target.wstrb_bits
-            rdata = (observed.tdo_value >> data_off) & expected.rdata_mask
-            if rdata != expected.rdata & expected.rdata_mask:
-                diff.append("rdata")
+        rdata = data & expected.rdata_mask
+        if expected.compare_rdata and rdata != expected.rdata & expected.rdata_mask:
+            diff.append("rdata")
+        if expected.compare_fields:
+            diff += [
+                name
+                for name, seen, want in (
+                    ("size", size, expected.size),
+                    ("wstrb", wstrb, expected.wstrb),
+                    ("addr", addr, expected.addr),
+                )
+                if seen != want
+            ]
+        if expected.compare_wdata and data != expected.wdata:
+            diff.append("wdata")
         observed_text = f"status={DtpJtag2AxiStatus(status).name}"
         if expected.compare_rdata:
             observed_text += f" rdata=0x{rdata:x}"
+        if expected.compare_fields:
+            observed_text += f" size={size} wstrb=0x{wstrb:x} addr=0x{addr:x}"
+        if expected.compare_wdata:
+            observed_text += f" wdata=0x{data:x}"
         self.record_compare(
             DTP_FEATURE_JTAG2AXI_STATUS,
             passed=not diff,
