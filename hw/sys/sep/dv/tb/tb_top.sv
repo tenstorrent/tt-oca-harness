@@ -987,7 +987,8 @@ module sep_uvm_top
     // The SRAM memory interface zeroes every word after each SEP reset, so the image
     // loads after that zeroing ends, and again after every later SEP reset. The load
     // waits for the falling clk_i edge after init done: the last zeroing write
-    // commits on the rising edge that raises it.
+    // commits on the rising edge that raises it, and an access that waited for the
+    // zeroing reaches the macro on the next rising edge.
     initial begin : backdoor_sram_image_load
         string sram_img;
         int    sram_img_fd;
@@ -999,7 +1000,7 @@ module sep_uvm_top
         end
         if (sram_img != "") begin
             forever begin
-                @(posedge `SEP_CORE.sram_init_done);
+                @(posedge `SEP_CORE.u_sram_memory_interface.init_done_o);
                 @(negedge clk_i);
                 // SRAM images hold 64-bit data words; sram_add_ecc() adds each word's check bits.
                 $readmemh(sram_img, `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
@@ -1323,7 +1324,7 @@ module sep_uvm_top
     assign sep_cpu_reset_n_o = `SEP_CORE.sep_cpu_reset_n;
     assign pr_sram_memif_rst_n_o = `SEP_CORE.u_sram_memory_interface.rst_ni;
     assign pr_rom_memif_rst_n_o  = `SEP_CORE.u_boot_rom_memory_interface.rst_ni;
-    assign pr_sram_init_done_o   = `SEP_CORE.sram_init_done;
+    assign pr_sram_init_done_o   = `SEP_CORE.u_sram_memory_interface.init_done_o;
 
     // IP-interrupt aggregate vector feeding the PIC (sep.sv sep_internal_interrupts):
     // observation-only mirror for the IP->aggregator test. CSRNG INTR sources

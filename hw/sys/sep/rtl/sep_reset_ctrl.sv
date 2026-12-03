@@ -18,8 +18,7 @@
 // converter are reset by the SEP reset; the FSMs and synchronizers by rst_ni. Register map:
 // hw/sys/sep/regs/blocks/sep_reset_ctrl/sep_reset_ctrl.rdl.
 // The watchdog reset wdt_rst_ni resets the CPU directly and the watchdog timer through a
-// 2-flop capture on clk_i, which clears the SEP watchdog request. The CPU also stays in reset
-// until the scratch SRAM has been zeroed after the SEP reset.
+// 2-flop capture on clk_i, which clears the SEP watchdog request.
 
 `include "prim_assert.sv"
 
@@ -29,8 +28,6 @@ module sep_reset_ctrl (
                                               // override synchronizers and the watchdog timer
                                               // reset.
 
-  input  logic   sram_init_done_i,            // Scratch SRAM zeroing after the SEP reset is done;
-                                              // holds the CPU in reset while low.
   input  logic   wdt_rst_ni,                  // Watchdog reset, active-low: the SEP and SMC
                                               // watchdog requests combined. Resets the CPU and
                                               // the watchdog timer.
@@ -61,8 +58,7 @@ module sep_reset_ctrl (
                                               // test_en_i is high.
 
   output logic   sep_cpu_reset_no,            // Active-low CPU reset: the SEP reset ANDed with
-                                              // wdt_rst_ni and sram_init_done_i, or scan_rst_ni
-                                              // in test mode.
+                                              // wdt_rst_ni, or scan_rst_ni in test mode.
   output logic   sep_wdt_reset_no,            // Active-low watchdog timer reset: rst_ni, or
                                               // wdt_rst_ni captured on clk_i (two cycles);
                                               // scan_rst_ni in test mode.
@@ -89,21 +85,12 @@ module sep_reset_ctrl (
   // Internal reset signal (after JTAG override) for efuse sensing being done
   logic sep_reset_n;
   logic sep_cpu_func_reset_n;
-  logic sep_cpu_wdt_reset_n;
   // CPU reset = sep_reset_n gated with the Aggregated WDT Resets from SMC and SEP
   prim_and2 #(
     .Width(1)
   ) u_sep_cpu_rst_and (
     .in0_i (sep_reset_n),
     .in1_i (wdt_rst_ni),
-    .out_o (sep_cpu_wdt_reset_n)
-  );
-
-  prim_and2 #(
-    .Width(1)
-  ) u_sep_cpu_rst_sram_init_and (
-    .in0_i (sep_cpu_wdt_reset_n),
-    .in1_i (sram_init_done_i),
     .out_o (sep_cpu_func_reset_n)
   );
 

@@ -217,9 +217,9 @@ edges in (t0, t1].
   CHK-REGWEN-COLD uses the same preload before the cold reset.
 * CHK-BITE-CLEAR (legs T, P and H, at each held bite request). "A SEP bite
   asserts `wdt_rst_ni`, and this reset clears the bite. The capture holds the
-  bite for at least one `clk_i` cycle" (``hw/sys/sep/doc/reset_controller.adoc:60-62``);
+  bite for at least one `clk_i` cycle" (``hw/sys/sep/doc/reset_controller.adoc:58-60``);
   the watchdog reset is ``wdt_rst_ni`` "captured by the 2-flop `u_wdt_rst_sync`"
-  (``:54``), and its release to the timer domain is synchronized to ``clk_wdt_i``
+  (``:56``), and its release to the timer domain is synchronized to ``clk_wdt_i``
   (``hw/sys/sep/doc/clk_rst.adoc:62``). No sentence states when the reset asserts
   in the timer domain. The bench does not feed the bite back, so the leaf holds
   ``wdt_rst_ni_i`` low until the request falls, for at most ``BITE_FALL_WDT``
@@ -418,7 +418,6 @@ from env.sep_fcov_gate import (
     set_timer_contract_pass,
 )
 from env.sep_field_compare import field_compare
-from env.sep_mem_backdoor import wait_sram_init_done
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, WDT_TIMER
@@ -1221,7 +1220,7 @@ class sep_timer_clock_contract_test(sep_base_test):
                 return
             if attempt == 0 and cnt == c0 and not (st & BARK_BIT) and req:
                 # The bite request holds until wdt_rst_ni asserts; the watchdog
-                # reset clears it (reset_controller.adoc:60-62).
+                # reset clears it (reset_controller.adoc:58-60).
                 self.logger.info("INFO-WDT-BITE-HOLD: wdt_timer_rst_req_o=1 at the baseline")
                 await self._bite_clear("baseline")
                 continue
@@ -1236,7 +1235,7 @@ class sep_timer_clock_contract_test(sep_base_test):
 
         ``wdt_timer_rst_req_o`` reads 1 at the ``clk_i`` edge before the pulse
         (control) and at edge 1 of the pulse ("The capture holds the bite for at
-        least one `clk_i` cycle", reset_controller.adoc:61-62). The pulse holds
+        least one `clk_i` cycle", reset_controller.adoc:59-60). The pulse holds
         until the request reads 0, for at most ``BITE_FALL_WDT`` ``clk_wdt_i``
         periods (environment bound; no sentence times the assertion in the timer
         domain), and the request stays 0 over ``BITE_STAY_CLKS`` cycles after the
@@ -2895,8 +2894,6 @@ class sep_timer_clock_contract_test(sep_base_test):
             dut.jtag_sep_reset_n_ovrd_i.value = 0
             self._event_reached(chk, ev, "dbg_sep_reset_n_o", low)
             await self._wait_high(dut.dbg_sep_reset_n_o, "dbg_sep_reset_n_o")
-            # The SRAM reset zeroing that follows holds the CPU reset and the CPU-LSU path.
-            await wait_sram_init_done()
         else:
             raise ValueError(ev)
 
@@ -3286,7 +3283,7 @@ class sep_timer_clock_contract_test(sep_base_test):
             self.logger.info("CHK-WDT-THOLD-BELOW PASS: %s", line)
         self.logger.info("CTRL-WDT-THOLD-BELOW: seed=%d bark=0 bite=0 before each write", seed)
         # The bite request holds until wdt_rst_ni asserts; the watchdog reset
-        # clears it (reset_controller.adoc:60-62).
+        # clears it (reset_controller.adoc:58-60).
         await self._bite_clear("thold_below")
 
     async def _pet_after_bark(self) -> None:

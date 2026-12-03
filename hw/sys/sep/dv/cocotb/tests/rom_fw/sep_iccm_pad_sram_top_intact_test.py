@@ -4,7 +4,7 @@
 
 Extends ``sep_manifest_magic_survives_handoff_test`` with the last SEP SRAM word, which no
 step of a good boot writes. The test writes a sentinel there once the SRAM reset zeroing is
-done, before the boot, through the Verilator public scope (``env/sep_mem_backdoor.py``), and requires it unchanged when
+done, before any ROM access to the SRAM completes, through the Verilator public scope (``env/sep_mem_backdoor.py``), and requires it unchanged when
 ``BL1_COPIED`` is printed, after the ``[S29]`` pad and the BL1 copy.
 """
 

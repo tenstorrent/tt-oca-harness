@@ -133,8 +133,8 @@ Checks:
                   retirement follows on the trace port, and the
                   ``sep_cpu_reset_n`` and ``sep_reset_n`` taps stay high from
                   the start of the pulse to the readback
-                  (``hw/sys/sep/doc/reset_controller.adoc:45-57``, the terms of
-                  ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:81``,
+                  (``hw/sys/sep/doc/reset_controller.adoc:45-55``, the terms of
+                  ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:83``,
                   ``dbg_rstb_i``). Controls:
                   ``dmactive`` reads 1 before the pulse; the ``wdt_rst_ni_i``
                   pulse of step 12 drops the ``sep_cpu_reset_n`` tap; the cold
@@ -230,9 +230,9 @@ Checks:
                   4-byte read and write of HMAC ``MSG_LENGTH_LOWER`` each show
                   one R or B beat on PR-DBG-SB that answers SLVERR, the R beat
                   carries 0x1501A7ED in the 32-bit lane of the access, and
-                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:143-145``:
+                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:141-143``:
                   new transactions on an isolated path complete with SLVERR and
-                  that read data; the HMAC host path is isolated, ``:153``;
+                  that read data; the HMAC host path is isolated, ``:155``;
                   the debug master reaches ``sep_crypto``,
                   ``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:129``).
   CHK-DBG-SBA-REG: (entry S) 64-bit debug-master read and write of
@@ -350,7 +350,6 @@ from env.sep_jtag_dmi import (
     DmiError,
     SepJtagDmi,
 )
-from env.sep_mem_backdoor import wait_sram_init_done
 from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagMasterDriver
@@ -502,7 +501,7 @@ HOLE_LAST = 0x108F_FFF8
 DMA_PAST = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
 HMAC_RST_FIELD = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # A new transaction on an isolated path completes SLVERR with this read data in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:143-145).
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:141-143).
 ISO_DATA = 0x1501_A7ED
 # Every DEMOTE_2 field is sw=rw with onwrite=woset
 # (hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45), so a
@@ -2370,9 +2369,6 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             # The uncore never window covers every DMI access from step 1.
             self.uncore_armed = True
             self.uncore_never = True
-            # The core leaves reset only after the SRAM reset zeroing ends, so the
-            # retirement bound starts at the init-done tap.
-            await wait_sram_init_done()
             first = await self._wait_retire(0, "first retirement after the cold reset")
             self.logger.info("CTRL-RETIRE: first retirement seen (count %d)", first)
         await self._gate()

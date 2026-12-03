@@ -88,7 +88,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    reset the shared-key KEY_CTRL.key_valid and the 8 KEY words
                    also read 0. "Each engine wrapper, ``u_sep_trng`` and the Key
                    Manager crossbar are reset by their ``gated_rst_ni`` bit"
-                   (``hw/sys/sep/doc/reset_controller.adoc:134-135``);
+                   (``hw/sys/sep/doc/reset_controller.adoc:132-133``);
                    ``KEY_VALID`` ``reset = 1'b0`` (``aes_wrapper_key.rdl:75``,
                    the same field in each wrapper), shared-key ``KEY``
                    ``reset = 32'h0`` and ``KEY_VALID`` ``reset = 1'b0``
@@ -102,13 +102,13 @@ Checks (each anchored on a POKE readback or the POKE handler count):
   CHK-BANK-RST-OTHERS after each engine ``SW_RESET_N`` park and release, the
                    banks of every other engine still read KEY_CTRL.key_valid 1:
                    the ``gated_rst_ni`` bit of an engine resets that engine's
-                   wrapper only (``reset_controller.adoc:134-135``)
+                   wrapper only (``reset_controller.adoc:132-133``)
   CHK-KM-PARK      POKE image (``km_rom_poke``, no boot shred): the eight
                    KEY_CTRL.key_valid bits read the same after a KM
                    ``SW_RESET_N`` park and release as before it. The KM warm
                    reset does not list the engine banks
                    (``hw/ip/key_manager/doc/architecture.adoc:158-176``,
-                   ``reset_controller.adoc:186-190``), and only a rising edge
+                   ``reset_controller.adoc:184-188``), and only a rising edge
                    of ``wipe_state_i`` or a CPU trap clears them
                    (``architecture.adoc:512-518``). Its control
                    ``CTRL-KM-PARK-LIVE`` requires the set writes accepted and
@@ -1230,7 +1230,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             self._grade(
                 "BANK-RST",
                 own_cleared and (not abr or sk_cleared) and after["ok"],
-                contract="sep/doc/reset_controller.adoc:134-135,"
+                contract="sep/doc/reset_controller.adoc:132-133,"
                 "key_manager/regs/aes_wrapper_key.rdl:75,key_manager/regs/abr_wrapper_key.rdl:103,129",
                 eng=eng,
                 sw_reset_n_bit=SW_RESET_N_BIT[eng],
@@ -1243,12 +1243,12 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 how=how,
             )
             # The gated_rst_ni bit of an engine resets that engine's wrapper only
-            # (hw/sys/sep/doc/reset_controller.adoc:134-135).
+            # (hw/sys/sep/doc/reset_controller.adoc:132-133).
             others = pl.ALL_BANKS & ~own
             self._grade(
                 "BANK-RST-OTHERS",
                 (after["vec"] & others) == others and after["ok"],
-                contract="sep/doc/reset_controller.adoc:134-135",
+                contract="sep/doc/reset_controller.adoc:132-133",
                 eng=eng,
                 before=_v(before["vec"]),
                 after=_v(after["vec"]),
@@ -1303,13 +1303,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         after = _decode_state(await self._run(_state_ops(words=False)))
         # POKE image: no boot shred runs. The KM warm reset does not list the engine
         # banks (hw/ip/key_manager/doc/architecture.adoc:158-176,
-        # hw/sys/sep/doc/reset_controller.adoc:186-190); only a rising edge of
+        # hw/sys/sep/doc/reset_controller.adoc:184-188); only a rising edge of
         # wipe_state_i or a CPU trap clears them (architecture.adoc:512-518).
         self._grade(
             "KM-PARK",
             after["vec"] == before and after["ok"],
             contract="key_manager/doc/architecture.adoc:158-176,512-518;"
-            "sep/doc/reset_controller.adoc:186-190",
+            "sep/doc/reset_controller.adoc:184-188",
             image="km_rom_poke",
             before=_v(before),
             after=_v(after["vec"]),

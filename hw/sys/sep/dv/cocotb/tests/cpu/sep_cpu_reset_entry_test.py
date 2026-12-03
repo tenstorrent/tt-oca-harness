@@ -380,14 +380,14 @@ FILTER_CFG_OPEN = (
 DTM_DMCONTROL_WR = (1 << 8) | (1 << 7) | 0x10
 
 # Environment choices (logged).
-W_OBS = 10_000  # clk_i cycles from the sep_cpu_reset_n rise: first retire and marker
+# clk_i cycles from the sep_cpu_reset_n rise: first retire and marker. An SRAM fetch after a
+# SEP reset waits for the SRAM zeroing, one clock per word.
+W_OBS = SRAM_WORDS + 10_000
 RST_HOLD = 20  # clk_i cycles of each rst_ni and wdt_rst_ni pulse
 PASS_BOUND = 400_000  # clk_i cycles for one routine pass record
-# clk_i cycles from a reset release to the sep_cpu_reset_n rise. The SRAM reset zeroing
-# holds the CPU reset low for one clock per SRAM word.
-RISE_BOUND = SRAM_WORDS + 20_000
+RISE_BOUND = 20_000  # clk_i cycles from a reset release to the sep_cpu_reset_n rise
 # The same bound when real fuse sense runs between the release and the rise.
-RISE_BOUND_SENSE = SRAM_WORDS + 200_000
+RISE_BOUND_SENSE = 200_000
 B_BOUND = 2_000  # clk_i cycles for the write responses of the outbound stores
 QUIET = 8  # clk_i cycles after the last write response before a CPU reset
 SPIN = 400  # spin-loop iterations after each routine pass

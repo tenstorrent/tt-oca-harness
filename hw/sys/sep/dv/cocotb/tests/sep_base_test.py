@@ -87,7 +87,7 @@ _RUN_IDENTITY_MAX_PATHS = 40
 # pathological build cannot add minutes to every run's time 0.
 _SIM_BINARY_HASH_MAX_BYTES = 512 << 20
 # The SRAM interface zeroes one word per clk_i cycle after its reset releases, so
-# pr_sram_init_done_o rises 32768 cycles after it (hw/sys/sep/doc/reset_controller.adoc:55-56).
+# pr_sram_init_done_o rises 32768 cycles after it (hw/sys/sep/doc/reset_controller.adoc:50-52).
 # The margin covers the edge on which the release is seen.
 _SRAM_INIT_CLOCKS = 32_768
 _SRAM_INIT_MARGIN = 8
@@ -751,8 +751,8 @@ class sep_base_test(uvm_test):
     async def wait_fuse_sense(self, *, max_cycles: int = 20_000, sram_init: bool = True) -> None:
         """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare.
 
-        With ``sram_init`` it then waits for the SRAM reset zeroing, which holds the CPU
-        reset and so the CPU-LSU path; pass False to act during the zeroing. The zeroing
+        With ``sram_init`` it then waits for the SRAM reset zeroing, which wipes a backdoor
+        SRAM write staged before it; pass False to act during the zeroing. The zeroing
         wait raises under the bounds of ``_wait_sram_init``, with ``max_cycles`` as the
         bound on the SRAM interface staying in reset.
         """
@@ -875,8 +875,8 @@ class sep_base_test(uvm_test):
         self, *, hold_cycles: int = 20, max_cycles: int = 20_000, sram_init: bool = True
     ) -> None:
         """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running), then, with
-        ``sram_init``, wait for the SRAM reset zeroing that holds the CPU reset (the
-        ``wait_fuse_sense`` rules apply). Pass False when another reset term still holds
+        ``sram_init``, wait for the SRAM reset zeroing (the ``wait_fuse_sense`` rules
+        apply). Pass False when another reset term still holds
         ``sep_reset_n`` low after sense.
 
         This re-senses whatever the OTP bank currently holds. It does NOT reload
@@ -932,7 +932,7 @@ class sep_base_test(uvm_test):
         1 (the SEP Reset Controller release of ``sep_reset_n``), and then for
         fuse-sense-done with the post-sense shadow compare (the ``resense``
         rules apply: the OTP bank keeps its content across the reset), and then,
-        with ``sram_init``, for the SRAM reset zeroing that holds the CPU reset
+        with ``sram_init``, for the SRAM reset zeroing
         (bounded as in ``wait_fuse_sense``, with ``max_sense_cycles`` as the
         in-reset bound). An expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
         level on the last clock of the hold) and ``release_clks`` (clocks from

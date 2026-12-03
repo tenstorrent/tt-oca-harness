@@ -12,13 +12,11 @@ The TAP instruction that selects this TDR is outside this DUT. The per-port
 override pins stay 0, so a probe that rises is the register's output.
 
 ``SW_RESET_N`` sits in the ``sep_reset_n`` domain. After the TDR enables
-the override with the reset value released, ``sep_reset_n`` and the SRAM
-interface reset release while sensing is still open, the CPU reset stays held
-by the SRAM reset zeroing, and a read returns the register's reset default. Restoring the TDR enable holds
+the override with the reset value released, a read returns the register's
+reset default while sensing is still open. Restoring the TDR enable holds
 the reset again, graded on the reset probes. Feature control stays the
-withheld profile. After sensing completes with the override off, ``sep_reset_n``
-releases, the CPU reset follows the SRAM init-done tap 32768 clocks later, the
-same read returns the reset default again, and FEAT_CTRL reads
+withheld profile. After sensing completes with the override off, the reset
+releases, the same read returns the reset default again, and FEAT_CTRL reads
 the PROD golden of the pinned image, so the withheld read is not a register
 stuck at zero.
 
@@ -47,9 +45,6 @@ from seq_lib.sep_sw_reset_seq import (
 
 _MAX_SENSE_CYCLES = 20_000
 _RESET_SYNC_CYCLES = 32
-# hw/sys/sep/doc/reset_controller.adoc: the SRAM interface zeroes the scratch SRAM
-# after each SEP reset and releases the core 32768 clocks after sep_reset_no.
-_SRAM_INIT_CYCLES = 32_768
 # hw/sys/sep/doc/lifecycle_controller.adoc: INVALID feature-control profile
 # before sensing completes.
 _WITHHELD_LC = 0xF
@@ -127,80 +122,6 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
                 f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
                 f"at cycle {cycle} of {_RESET_SYNC_CYCLES}, want {want}/{want} throughout"
             )
-
-    async def _wait_tdr_release(self, label: str) -> None:
-        """``sep_reset_n`` and the SRAM interface reset rise within the release bound.
-
-        The CPU reset stays 0 on each of those edges, because the SRAM reset zeroing
-        that starts at the release holds it for ``_SRAM_INIT_CYCLES``.
-        """
-        dut = cocotb.top
-        for _ in range(_RESET_SYNC_CYCLES):
-            await RisingEdge(dut.clk_i)
-            self._require_sense_open(label)
-            cpu_rst, fabric_rst = self._probes()
-            memif = self.rd_known(dut.pr_sram_memif_rst_n_o)
-            done = self.rd_known(dut.pr_sram_init_done_o)
-            assert cpu_rst == 0 and done == 0, (
-                f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} pr_sram_init_done_o={done} "
-                "before the SRAM reset zeroing can end, want 0/0"
-            )
-            if (fabric_rst, memif) == (1, 1):
-                return
-        raise AssertionError(
-            f"{label} FAIL: dbg_sep_reset_n_o={fabric_rst} pr_sram_memif_rst_n_o={memif} "
-            f"want 1/1 within {_RESET_SYNC_CYCLES} cycles"
-        )
-
-    async def _wait_sense_release(self, label: str) -> tuple[int, int]:
-        """From before sense-done: ``sep_reset_n`` rises, then the CPU reset with init done.
-
-        Started while sensing is still open, so no rise is missed. ``sep_reset_n`` reads 0
-        until sense-done and 1 within the release bound after it. Returns the edge count
-        from sense-done to the ``sep_reset_n`` rise and from that rise to the CPU reset
-        rise. The CPU reset reads 0 on every edge where the init-done tap is 0.
-        """
-        dut = cocotb.top
-        sense_at = None
-        fabric_at = None
-        edge = 0
-        while sense_at is None or edge - sense_at <= 2 * _RESET_SYNC_CYCLES + _SRAM_INIT_CYCLES:
-            await RisingEdge(dut.clk_i)
-            edge += 1
-            cpu_rst, fabric_rst = self._probes()
-            done = self.rd_known(dut.pr_sram_init_done_o)
-            assert not (cpu_rst == 1 and done == 0), (
-                f"{label} FAIL: sep_cpu_reset_n_o=1 with pr_sram_init_done_o=0 at edge {edge}"
-            )
-            if sense_at is None:
-                if self.rd_known(dut.sep_fuse_sense_done_o):
-                    sense_at = edge
-                else:
-                    assert fabric_rst == 0, (
-                        f"{label} FAIL: dbg_sep_reset_n_o=1 before sense-done "
-                        "with the TDR override off"
-                    )
-                    continue
-            if fabric_at is None:
-                if fabric_rst == 1:
-                    fabric_at = edge
-                elif edge - sense_at >= _RESET_SYNC_CYCLES:
-                    raise AssertionError(
-                        f"{label} FAIL: dbg_sep_reset_n_o=0 for {_RESET_SYNC_CYCLES} "
-                        "cycles after sense-done, want 1"
-                    )
-            elif cpu_rst == 1:
-                gap = edge - fabric_at
-                assert _SRAM_INIT_CYCLES <= gap <= _SRAM_INIT_CYCLES + _RESET_SYNC_CYCLES, (
-                    f"{label} FAIL: sep_cpu_reset_n_o rose {gap} cycles after "
-                    f"dbg_sep_reset_n_o, want {_SRAM_INIT_CYCLES} to "
-                    f"{_SRAM_INIT_CYCLES + _RESET_SYNC_CYCLES}"
-                )
-                return fabric_at - sense_at, gap
-        raise AssertionError(
-            f"{label} FAIL: sep_cpu_reset_n_o=0 for "
-            f"{_SRAM_INIT_CYCLES + _RESET_SYNC_CYCLES} cycles after dbg_sep_reset_n_o rose"
-        )
 
     def _pins_stay_clear(self, label: str) -> None:
         dut = cocotb.top
@@ -289,7 +210,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         dut.jtag_ic_reset_select_i.value = 0
         return captured
 
-    async def _read_sw_reset(self, label: str, want_cpu: int) -> int:
+    async def _read_sw_reset(self, label: str) -> int:
         seq = SepAxiAccessSeq(
             "sw_reset_n_reach",
             op=SepAxiOp.READ,
@@ -305,8 +226,8 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
             f"resp_ok={int(seq.resp_ok)} timed_out={int(seq.timed_out)} "
             f"rdata=0x{got:08x} want AXI OKAY 0x{SW_RESET_N_RESET_DEFAULT:08x}"
         )
-        assert cpu_rst == want_cpu and fabric_rst == 1, (
-            f"{label} FAIL: probes {cpu_rst}/{fabric_rst} during the OKAY read, want {want_cpu}/1"
+        assert cpu_rst == 1 and fabric_rst == 1, (
+            f"{label} FAIL: probes {cpu_rst}/{fabric_rst} during the OKAY read, want 1/1"
         )
         return got
 
@@ -407,17 +328,16 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
             ctrl_word,
         )
         self._require_sense_open("CHK-TDR-RELEASE")
-        await self._wait_tdr_release("CHK-TDR-RELEASE")
+        await self._wait_probes(1, "CHK-TDR-RELEASE")
         self._pins_stay_clear("CHK-TDR-RELEASE")
         self.logger.info(
             "CHK-TDR-RELEASE PASS: TDR reset_enable[%d]=0 reset_control[%d]=1 "
-            "dbg_sep_reset_n_o=1 pr_sram_memif_rst_n_o=1 sep_cpu_reset_n_o=0 "
-            "pr_sram_init_done_o=0 sense_done=0, override pins 0",
+            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0",
             _SEP_RESET_N_PORT,
             _SEP_RESET_N_PORT,
         )
 
-        got = await self._read_sw_reset("CHK-REACH", want_cpu=0)
+        got = await self._read_sw_reset("CHK-REACH")
         self._require_sense_open("CHK-REACH")
         self.logger.info(
             "CHK-REACH PASS: SW_RESET_N @0x%08x AXI OKAY rdata=0x%08x "
@@ -454,20 +374,24 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
             "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 sense_done=0"
         )
 
-        release = cocotb.start_soon(self._wait_sense_release("CHK-SENSE-RELEASE"))
         await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
-        fabric_at, gap = await release
+        dut = cocotb.top
+        for _ in range(_RESET_SYNC_CYCLES):
+            await RisingEdge(dut.clk_i)
+            if self._probes() == (1, 1):
+                break
+        else:
+            cpu_rst, fabric_rst = self._probes()
+            raise AssertionError(
+                f"CHK-SENSE-RELEASE FAIL: after sense-done "
+                f"sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}, want 1/1"
+            )
         self.logger.info(
             "CHK-SENSE-RELEASE PASS: after sense-done, with the TDR override off, "
-            "dbg_sep_reset_n_o=1 %d cycles after sense-done, sep_cpu_reset_n_o=1 %d cycles later "
-            "(SRAM reset zeroing %d cycles), sep_cpu_reset_n_o=0 while "
-            "pr_sram_init_done_o=0",
-            fabric_at,
-            gap,
-            _SRAM_INIT_CYCLES,
+            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1"
         )
 
-        got = await self._read_sw_reset("CHK-SENSE-REACH", want_cpu=1)
+        got = await self._read_sw_reset("CHK-SENSE-REACH")
         self.logger.info(
             "CHK-SENSE-REACH PASS: SW_RESET_N @0x%08x AXI OKAY rdata=0x%08x "
             "after sense-done with the TDR override off",

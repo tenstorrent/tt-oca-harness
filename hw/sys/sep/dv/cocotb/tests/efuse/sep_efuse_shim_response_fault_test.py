@@ -154,7 +154,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, First, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_bank_watch import WORD_MASK, SepShimCmdMonitor, bank_words
 from env.sep_efuse_image import SHADOW_BASE
@@ -195,7 +195,6 @@ from env.sep_fcov_gate import (
     set_ef_hold_pass,
     set_ef_hold_tag,
 )
-from env.sep_mem_backdoor import SRAM_WORDS
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL, sym, word_reset
 
@@ -236,7 +235,6 @@ _HOLD_READS = 4  # frontdoor reads of EFUSE_PROGRAM_CTRL inside the held window
 _POLL_BOUND_MULT = 4  # bound of a program_done or busy poll, in sense times
 _REL_SETTLE = 128  # clocks after the release done (over the 64-clock sampler window)
 _RST_HOLD = 20
-_CPU_RST_SYNC_CLKS = 8  # sense done to the sep_reset_n release that starts the SRAM zeroing
 # Shadow words of the secret and token-digest fields: a log prints them only as a digest.
 _HIDDEN_WORDS = frozenset(
     field_word(f) + k for f in SECRET_FIELDS + DIGEST_FIELDS for k in range(field_n_words(f))
@@ -613,23 +611,22 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         """Pulse ``rst_ni``, wait for sense done and for the CPU reset release.
 
         The frontdoor enters at the CPU LSU demux, which sep_cpu_reset_n holds in
-        reset until the SRAM reset zeroing ends: SRAM_WORDS clocks after the
-        ``sep_reset_n`` release that follows sense done
-        (``hw/sys/sep/doc/reset_controller.adoc``). An AW sent before that release
-        is not counted, and its B response underflows the ID counter.
+        reset for the reset synchronizer clocks after sense done. An AW sent before
+        that release is not counted, and its B response underflows the ID counter.
         """
         dut = cocotb.top
         await rst_pulse(self, hold=_RST_HOLD)
         if await clocks_to_sense(self, sense_bound, started=True) is None:
             raise AssertionError(f"sense done missing after the bank-error reset seed={self.seed}")
-        if not self.rd(dut.sep_cpu_reset_n_o, allow_unknown=True):
-            rise = RisingEdge(dut.sep_cpu_reset_n_o)
-            bound = SRAM_WORDS + _CPU_RST_SYNC_CLKS
-            if await First(rise, ClockCycles(dut.clk_i, bound)) is not rise:
-                raise AssertionError(
-                    f"sep_cpu_reset_n_o low {bound} clocks after the bank-error sense "
-                    f"seed={self.seed}"
-                )
+        for _ in range(8):
+            if self.rd(dut.sep_cpu_reset_n_o, allow_unknown=True):
+                break
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+        else:
+            raise AssertionError(
+                f"sep_cpu_reset_n_o low after the bank-error sense seed={self.seed}"
+            )
         await RisingEdge(dut.clk_i)
 
     async def _prog_bank_err(

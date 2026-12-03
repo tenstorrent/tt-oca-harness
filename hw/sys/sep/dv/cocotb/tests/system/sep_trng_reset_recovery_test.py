@@ -101,7 +101,7 @@ _SRC_SEL_PARKED = (_SRC_SEL_RESET | _POOL_STREAM_BIT) & ~0x1
 _FIPS_LOCK_BIT = ENTROPY_SOURCE.fields("FIPS_LOCK")["LOCK"]["bm"]
 _ESRC_CTRL_RSVD0 = ENTROPY_SOURCE.fields("CTRL")["RSVD0"]["bm"]
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:143-145). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:141-143). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 
@@ -490,7 +490,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # AR and one R handshake of each stage belong to its drain read. A read
         # the stage accepted before its isolate request rose, and whose answer
         # completes after that rise, is accepted traffic the isolate must drain
-        # (reset_controller.adoc:146).
+        # (reset_controller.adoc:144).
         stage_states = []
         stage_text = []
         for name, log in zip(("esrc", "csrng", "edn"), self._stage_log, strict=True):
@@ -517,7 +517,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             int.from_bytes(bytes(response.data), "little") for response in drain_responses
         ]
         # An accepted read drains OKAY; a read the isolate did not accept gets
-        # the isolated answer (reset_controller.adoc:143-145, :159).
+        # the isolated answer (reset_controller.adoc:141-143, :157).
         refused_data = [
             data for code, data in zip(drain_codes, drain_data, strict=True) if code == RESP_SLVERR
         ]
@@ -612,7 +612,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         self._seed_high = 0
         seed_watch = cocotb.start_soon(self._watch_seed())
         # The override bit reaches the mux through a 2-flop synchronizer
-        # (hw/sys/sep/doc/reset_controller.adoc:64-68), clocked by clk_i, the clock
+        # (hw/sys/sep/doc/reset_controller.adoc:62-66), clocked by clk_i, the clock
         # the Reset Controller releases its resets on (:45-48). The clear lands between
         # two rising edges, so the first flop takes it on the first edge after the
         # clear, the second flop on the second edge, and the gated reset releases

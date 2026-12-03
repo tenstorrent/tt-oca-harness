@@ -634,9 +634,8 @@ Observation probe groups:
   `u_sram_memory_interface`, low from each SEP reset until the interface has
   zeroed every SRAM word. Monitor only. Owner: `sep_sram_ecc_test`
   (CHK-SRAM-INIT-*). Users: `wait_sram_init_done` (`env/sep_mem_backdoor.py`),
-  which every SRAM backdoor stager and the no-CPU bring-up and cold-reset
-  helpers of `sep_base_test` await, and
-  `sep_clock_uvm_wdt_rst_input_reset_path_test` (CHK-CPU-RST-AND).
+  which every SRAM backdoor stager awaits, and the bring-up and cold-reset
+  helpers of `sep_base_test`.
 * The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`): a
   saturating count, reset with the bench reset, of the clocks in which the
   CPU-LSU and DMA local-crossbar inputs both present an SRAM-aperture request
@@ -2193,7 +2192,9 @@ backdoor-loads images:
   `sep_sram.hex` / `km_rom.parhex`. The boot ROM and KM ROM images load at
   t=0. The SRAM interface zeroes the SEP SRAM after each SEP reset, so the SEP
   SRAM image loads on the falling `clk_i` edge after that zeroing ends, and
-  again after each later SEP reset (`backdoor_sram_image_load`). A SEP boot ROM image holds 72-bit words,
+  again after each later SEP reset (`backdoor_sram_image_load`). An access that
+  waited for the zeroing reaches the macro on the next rising edge, so it sees
+  the image. A SEP boot ROM image holds 72-bit words,
   64 data bits with the odd parity bit of byte i at bit 64+i, and loads as-is:
   `env/sep_rom_image.py` (`rom_word_with_parity`) and
   `hw/sys/sep/bootrom/prod/tools/elf-to-vmem.py` write the parity bits. A SEP
@@ -2208,7 +2209,10 @@ backdoor-loads images:
 A cocotb leaf that writes the SEP SRAM macro array by backdoor
 (`env/sep_mem_backdoor.py`) does so after `wait_sram_init_done`, which returns
 on the falling `clk_i` edge after the zeroing of the current SEP reset; a write
-staged earlier is lost to the zeroing. A CPU-only reset does not zero the SRAM.
+staged earlier is lost to the zeroing. The CPU runs during the zeroing, and an
+access that waited for it reaches the macro on the next rising edge, so the leaf
+stages its writes on that falling edge with no await between them. A CPU-only
+reset does not zero the SRAM.
 
 These backdoor writes require the target arrays to be public under Verilator
 (`sep_public_scope.vlt`: `prim_ram_1p.mem`, `prim_rom.mem`,

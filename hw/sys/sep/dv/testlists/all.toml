@@ -80,7 +80,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 308
+expected_count = 305
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -106,10 +106,6 @@ tests = [
     "sep_km_fault_inject_rand_test_unrec_shard12",
     "sep_km_fault_inject_rand_test_unrec_shard11",
     "sep_esrc_persistent_alert_rand_test_shard3",
-    "sep_reset_mid_transfer_recovery_test_shard1",
-    "sep_reset_mid_transfer_recovery_test_shard3",
-    "sep_reset_mid_transfer_recovery_test_shard2",
-    "sep_reset_mid_transfer_recovery_test_shard4",
     "sep_km_key_transfer_rand_test_shard2",
     "sep_esrc_health_pattern_rand_test_shard1",
     "sep_km_command_protocol_rand_test_shard1",
@@ -174,6 +170,7 @@ tests = [
     "sep_drbg_fatal_err_inject_rand_test",
     "sep_scan_reset_override_test",
     "sep_mailbox_plic_test",
+    "sep_reset_mid_transfer_recovery_test",
     "sep_fabric_filter_match_priority_rand_test",
     "sep_boot_rom_aperture_sweep_test",
     "sep_boot_rom_parity_test",
@@ -493,10 +490,7 @@ tests = [
     "sep_mailbox_datapath_walk_test",
     "sep_crypto_per_ip_reset_isolation_test",
     "sep_trng_reset_recovery_test",
-    "sep_reset_mid_transfer_recovery_test_shard1",
-    "sep_reset_mid_transfer_recovery_test_shard2",
-    "sep_reset_mid_transfer_recovery_test_shard3",
-    "sep_reset_mid_transfer_recovery_test_shard4",
+    "sep_reset_mid_transfer_recovery_test",
     "sep_fabric_inbound_filter_rule_matrix_test",
     "sep_sram_datapath_breadth_test",
     "sep_spi_ot_host_csr_irq_rand_test",

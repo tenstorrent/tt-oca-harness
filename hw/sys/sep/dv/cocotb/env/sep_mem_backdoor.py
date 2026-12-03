@@ -74,10 +74,12 @@ async def wait_sram_init_done(*, next_reset: bool = False) -> None:
     """Return on the falling ``clk_i`` edge after the SRAM reset zeroing is done.
 
     The memory interface writes the zero codeword to every SRAM word after each SEP
-    reset, so a backdoor SRAM write staged before this returns is lost. Before the
-    first reset the done probe can read 1, and it can change at the simulator's
-    first evaluation, so a caller that runs before the reset is asserted passes
-    ``next_reset``: done must then read 0 at a ``clk_i`` edge before its rise counts.
+    reset, so a backdoor SRAM write staged before this returns is lost. An access that
+    waited for the zeroing reaches the macro on the next rising edge, so stage the
+    writes with no await after this returns. Before the first reset the done probe can
+    read 1, and it can change at the simulator's first evaluation, so a caller that runs
+    before the reset is asserted passes ``next_reset``: done must then read 0 at a
+    ``clk_i`` edge before its rise counts.
     """
     done = cocotb.top.pr_sram_init_done_o
     clk = cocotb.top.clk_i

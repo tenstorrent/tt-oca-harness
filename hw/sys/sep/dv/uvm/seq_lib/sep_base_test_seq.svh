@@ -103,8 +103,8 @@ class sep_base_test_seq extends ocah_sequence;
   // sep_fuse_sense_done_o rises (a cycle after reset release under
   // +skip_fuse_sense, after the full OTP sense otherwise), so the poll is
   // bounded by test_cfg.fuse_sense_timeout_cycles system clocks and
-  // followed by the cocotb settle window and by the SRAM reset zeroing, which
-  // holds the CPU reset and with it the CPU-LSU path.
+  // followed by the cocotb settle window and by the SRAM reset zeroing
+  // (cocotb bring_up_no_cpu parity).
   //
   // CHK-FUSE-SENSE-DONE is recorded only for a real sense. Under
   // +skip_fuse_sense, efuse_shadow_regs.sv sets fuse_sense_done one cycle
@@ -144,8 +144,7 @@ class sep_base_test_seq extends ocah_sequence;
 
   // ------------------------------------------------------------------
   // SRAM reset zeroing. After each SEP reset the SRAM interface zeroes one
-  // SRAM word per clock and holds the CPU reset until it is done, so the
-  // poll is bounded by twice that length.
+  // SRAM word per clock, so the poll is bounded by twice that length.
   // ------------------------------------------------------------------
   task wait_sram_init_done();
     int unsigned cycles = 0;

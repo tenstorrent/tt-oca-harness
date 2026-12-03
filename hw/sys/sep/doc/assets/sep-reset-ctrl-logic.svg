@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="624" viewBox="0 0 1040 624" role="img" aria-labelledby="title desc">
 <title id="title">SEP Reset Controller reset logic</title>
-<desc id="desc">Reset logic that builds the SEP resets. In u_sep_efuse_wrapper, part of u_sep_crypto, an AND gate combines rst_ni, ext_boot_seq_done_i and fuse-sense done, and a synchroniser turns the result into sep_intermediate_reset_n. In u_sep_reset_ctrl the JTAG IC_RESET override mux, selected by the .ovrd field of jtag_sep_reset_ctrl_i and taking its .val field on input 1, and the 2-flop u_sep_reset_sync turn it into sep_reset_no. An AND gate combines sep_reset_n with wdt_rst_ni and sram_init_done_i, which stays low until the scratch SRAM has been zeroed, and a scan bypass mux follows, giving sep_cpu_reset_no. A 2-flop synchroniser u_wdt_rst_sync, a two-flop synchroniser reset by rst_ni, captures wdt_rst_ni and a scan bypass mux follows, giving sep_wdt_reset_no. For each of the seven SW_RESET_N bits, an AND gate combines an isolate sequencer output with sep_reset_n, a JTAG IP override mux fed by synchronised override bits follows, then a scan bypass mux, forming sep_crypto_gated_rst_no. Each scan bypass mux selects scan_rst_ni while test_en_i is high. rst_ni resets the isolation sequencers, the JTAG IP override synchronisers and u_wdt_rst_sync.</desc>
+<desc id="desc">Reset logic that builds the SEP resets. In u_sep_efuse_wrapper, part of u_sep_crypto, an AND gate combines rst_ni, ext_boot_seq_done_i and fuse-sense done, and a synchroniser turns the result into sep_intermediate_reset_n. In u_sep_reset_ctrl the JTAG IC_RESET override mux, selected by the .ovrd field of jtag_sep_reset_ctrl_i and taking its .val field on input 1, and the 2-flop u_sep_reset_sync turn it into sep_reset_no. An AND gate combines sep_reset_n with wdt_rst_ni and a scan bypass mux follows, giving sep_cpu_reset_no. A 2-flop synchroniser u_wdt_rst_sync, a two-flop synchroniser reset by rst_ni, captures wdt_rst_ni and a scan bypass mux follows, giving sep_wdt_reset_no. For each of the seven SW_RESET_N bits, an AND gate combines an isolate sequencer output with sep_reset_n, a JTAG IP override mux fed by synchronised override bits follows, then a scan bypass mux, forming sep_crypto_gated_rst_no. Each scan bypass mux selects scan_rst_ni while test_en_i is high. rst_ni resets the isolation sequencers, the JTAG IP override synchronisers and u_wdt_rst_sync.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -120,22 +120,20 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="619" y="240" text-anchor="start">.ovrd</text>
 <circle cx="785" cy="200" r="4" fill="#2f7f79"/>
 <path class="n-ref" d="M785,200 L785,244 L544,244"/>
-<path class="n-ref" d="M544,244 L544,264 M544,284 L544,325 M544,335 L544,403"/>
+<path class="n-ref" d="M544,244 L544,264 M544,274 L544,325 M544,335 L544,403"/>
 <circle cx="544" cy="255" r="4" fill="#2f7f79"/>
 <path class="a-ref" d="M544,255 L556,255"/>
 <path class="a-ref" d="M544,403 L556,403"/>
-<path class="fabric" d="M560,246 L569,246 A21.0,21.0 0 0 1 569,288 L560,288 Z"/>
+<path class="fabric" d="M560,248 L569.8,248 A14.0,14.0 0 0 1 569.8,276 L560,276 Z"/>
 <path class="fabric" d="M730,252 L756,260 L756,284 L730,292 Z"/>
 <text class="s" x="738" y="267" text-anchor="middle">0</text>
 <text class="s" x="738" y="287" text-anchor="middle">1</text>
-<path class="a-per" d="M590,267 L600,267 L600,262 L726,262"/>
+<path class="a-per" d="M583.8,262.0 L726,262.0"/>
 <path class="n-per" d="M756,272.0 L850,272.0"/>
 <text class="s" x="14" y="263" text-anchor="start">wdt_rst_ni</text>
 <path class="a-tel" d="M17,269 L556,269"/>
-<path class="a-slate" d="M17,279 L556,279"/>
-<text class="s" x="14" y="295" text-anchor="start">sram_init_done_i</text>
 <circle cx="300" cy="269" r="3.5" fill="#664488"/>
-<path class="n-tel" d="M300,269 L300,274 M300,284 L300,330"/>
+<path class="n-tel" d="M300,269 L300,330"/>
 <path class="a-tel" d="M300,330 L316,330"/>
 <rect class="fabric" x="320" y="310" width="120" height="40" rx="4"/>
 <text class="s" x="380" y="326" text-anchor="middle">u_wdt_rst_sync</text>
@@ -191,7 +189,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="a-jtag" d="M627.0,454 L627.0,440"/>
 <text class="s" x="600" y="449" text-anchor="start">.val</text>
 <text class="s" x="633" y="449" text-anchor="start">.ovrd</text>
-<path class="n-jtag" d="M270,212 L270,264 M270,284 L270,357 M270,367 L270,466"/>
+<path class="n-jtag" d="M270,212 L270,264 M270,274 L270,357 M270,367 L270,466"/>
 <path class="a-jtag" d="M270,466 L568,466"/>
 <path class="a-smu" d="M240,494 L627,494 L627,482"/>
 <circle cx="240" cy="494" r="4" fill="#103525"/>
@@ -204,7 +202,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="a-dash" d="M17,534 L256,534"/>
 <text class="s" x="272" y="520" text-anchor="start">Test mode: scan_rst_ni replaces the outputs of u_sep_reset_sync, the scan</text>
 <text class="s" x="272" y="536" text-anchor="start">bypass muxes, u_rst_wdt_sync and both Key Manager reset conditioner paths</text>
-<path class="n-smu" d="M240,66 L240,85 M240,95 L240,207 M240,217 L240,264 M240,284 L240,494"/>
+<path class="n-smu" d="M240,66 L240,85 M240,95 L240,207 M240,217 L240,264 M240,274 L240,494"/>
 <path class="a-ref" d="M875,200 L960,200"/>
 <text class="s" x="812" y="194" text-anchor="start">sep_reset_no</text>
 <path class="a-per" d="M850,272.0 L960,272.0"/>

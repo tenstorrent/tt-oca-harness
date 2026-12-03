@@ -7,8 +7,9 @@ byte parity bits (words 0 to 15 hold a
 fixed boot stub with distinct words) and writes it into the ROM macro through
 the backdoor before reset release. The stub jumps to code in the SEP SRAM,
 which the bench generates (``env/sep_rv32_asm``) and stages through the same
-backdoor together with its probe table half a clock after the SRAM reset zeroing,
-which holds the CPU in reset, is done. The code runs from the SRAM, so only
+backdoor together with its probe table half a clock after the SRAM reset zeroing
+is done; the stub's first SRAM fetch waits for the zeroing, so it reads the
+staged code. The code runs from the SRAM, so only
 its data loads use the LSU ROM path. It stores every logged value as a 32-bit
 word to the outbound mailbox; the PR-OUT tap decodes the records
 (``env/sep_mbx_words``). The probe plan (addresses, sizes, stores, flips) is
@@ -118,7 +119,7 @@ Logged only (INFO-ROM-WDT-OTF): after CHK-ROM-OTF, with the graded window
 closed, a set-up ``rst_ni`` pulse and the same anchor, ``wdt_rst_ni`` falls at
 the same offset o and is released after RST_HOLD cycles. The ``wdt_rst_ni``
 reset lowers the CPU reset and not the reset of the boot ROM interface
-(reset_controller.adoc:44-57), and no line states whether the accepted fetch
+(reset_controller.adoc:44-55), and no line states whether the accepted fetch
 reaches the ROM request or response channels while the CPU reset is low. The
 line logs the PR-ROM requests and responses and the PR-ROM-MACRO requests
 from the first ``clk_i`` edge with ``sep_cpu_reset_n_o`` at 0 to the release,
@@ -1778,7 +1779,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         """A ``wdt_rst_ni`` pulse with the stub fetch at word 1 in flight; logged, not graded.
 
         ``sep_reset_n`` resets the boot ROM interface and ``wdt_rst_ni`` does
-        not (reset_controller.adoc:44-57), and no line states whether the
+        not (reset_controller.adoc:44-55), and no line states whether the
         accepted fetch reaches the ROM request or response channels while the
         CPU reset is low. The leg runs with the graded window closed, after
         CHK-ROM-OTF, at the same offset o. CTRL-ROM-WDT-OTF fails the leaf

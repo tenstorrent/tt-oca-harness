@@ -254,7 +254,6 @@ module sep #(
   logic cpu_dccm_ecc_double_error;
   logic sram_ecc_correctable_err;
   logic sram_ecc_uncorrectable_err;
-  logic sram_init_done;
   logic boot_rom_parity_err;
 
   logic cpu_dec_tlu_perfcnt0; // toggles when slot0 perf counter 0 has an event inc
@@ -834,7 +833,7 @@ NumSramDemuxPorts
     .busy_o               (/* UNUSED */),
     .rdata_correctable_err_o   (sram_ecc_correctable_err),
     .rdata_uncorrectable_err_o (sram_ecc_uncorrectable_err),
-    .init_done_o               (sram_init_done)
+    .init_done_o               (/* UNUSED */)
   );
 
   //////////////////////////
@@ -1199,7 +1198,6 @@ NumSramDemuxPorts
     .clk_i                      (clk_i),
     .rst_ni                     (rst_ni),
     .wdt_rst_ni                 (wdt_rst_ni),
-    .sram_init_done_i           (sram_init_done),
     .jtag_sep_reset_ctrl_i      (jtag_sep_reset_ctrl_i),
     .sep_intermediate_reset_ni  (sep_intermediate_reset_n),
     .sep_reset_no               (sep_reset_n),

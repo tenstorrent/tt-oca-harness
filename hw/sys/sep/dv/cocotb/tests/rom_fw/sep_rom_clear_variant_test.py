@@ -8,8 +8,8 @@ of SEP SRAM, and at ``[S16]`` all of ICCM, each with one secure DMA zero fill. T
 clear takes the place of the pad past BL1 that the default build writes at hand-off.
 
 Before the boot the test writes a non-zero word to every ICCM row, and to every SEP SRAM
-word once the SRAM reset zeroing is done, so a clear that never ran cannot pass on memory
-that happened to be zero. Nothing is
+word once the SRAM reset zeroing is done, before any ROM access to the SRAM completes, so
+a clear that never ran cannot pass on memory that happened to be zero. Nothing is
 preloaded into SEP SRAM for the boot itself: the manifest comes over SPI after the scrub.
 When ``SRAM_CLR_OK`` reaches the console it requires every SEP SRAM word to be zero. When
 ``BL1_COPIED`` does, it reads every ICCM word outside the span BL1 was copied to
