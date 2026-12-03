@@ -30,9 +30,10 @@ module system_timer_octs_core
     input  logic                  is_primary_i,             // Runtime primary/secondary mode
                                                             // select; 1 selects primary.
 
-    input  logic                  reg_start_i,              // Software start pulse; loads the preset
-                                                            // and emits timer_sync_load_o. Ignored
-                                                            // in secondary mode.
+    input  logic                  reg_start_i,              // Software start pulse; once no pulse is
+                                                            // in flight, loads the preset and emits
+                                                            // timer_sync_load_o. Ignored in
+                                                            // secondary mode.
     input  logic [7:0]            reg_credit_val_i,         // Credit period in cycles for a primary
                                                             // and count advance per credit pulse
                                                             // for a secondary; must exceed the
@@ -82,6 +83,8 @@ module system_timer_octs_core
 
     // Register enable signals
     logic                      enable;
+    logic                      start_req;
+    logic                      start_pending_q;
     logic                      primary_start;
 
     // Timer preset signals
@@ -132,7 +135,13 @@ module system_timer_octs_core
 
     // A secondary has no path to the preset other than a sync-load pulse, so enabling it any
     // other way leaves it counting from zero.
-    assign primary_start = is_primary_i & reg_start_i;
+    assign start_req = is_primary_i & (reg_start_i | start_pending_q);
+
+    // A START waits for the pulse FSM to go idle, so every accepted START reloads the count and
+    // emits a sync-load pulse in the same cycle. Further STARTs while one waits merge into it.
+    assign primary_start = start_req & (pulse_active == PULSE_IDLE);
+
+    `OCAH_FF(start_pending_q, start_req & ~primary_start, 1'b0, clk_i, rst_ni)
 
     `OCAH_FF(enable, enable | primary_start | timer_sync_load_sync_posedge, 1'b0, clk_i, rst_ni)
 
@@ -208,7 +217,7 @@ module system_timer_octs_core
         if (~enable && ~primary_start && ~timer_sync_load_sync_posedge) begin
             timer_count_d = 64'b0;
         end else if (is_primary_i) begin
-            if (reg_start_i) begin
+            if (primary_start) begin
                 timer_count_d = timer_preset;
             end else begin
                 timer_count_d = timer_count_plus_one;
@@ -235,7 +244,7 @@ module system_timer_octs_core
 
         if (is_primary_i) begin
             // PRIMARY logic
-            if (~enable || reg_start_i) begin
+            if (~enable || primary_start) begin
                 credit_counter_d = 8'h0;
             end else begin
                 if (credit_counter_q >= (reg_credit_val_i - 1)) begin
@@ -319,7 +328,7 @@ module system_timer_octs_core
             pulse_active  <= PULSE_IDLE;
         end else begin
             // Start a new pulse on trigger of sync load
-            if (primary_start && pulse_active == PULSE_IDLE) begin
+            if (primary_start) begin
                 pulse_counter <= 8'h0;
                 pulse_active  <= PULSE_SYNC_LOAD;
             end
@@ -340,6 +349,7 @@ module system_timer_octs_core
         end
     end
 
+    `OCAH_OT_ASSERT(StartEntersSyncLoad_A, primary_start |=> pulse_active == PULSE_SYNC_LOAD) // An accepted START always emits a sync-load pulse
     `OCAH_OT_ASSERT(PulseActiveValid_A, pulse_active inside {PULSE_IDLE, PULSE_SYNC_LOAD, PULSE_CREDIT}) // Pulse active should never be anything other than idle, sync load, or credit
     `OCAH_OT_ASSERT(PulseCounterValid_A, pulse_counter < pulse_width) // Pulse counter should never exceed pulse width
     `OCAH_OT_ASSERT(CreditValGreaterThanPulseWidth_A, reg_credit_val_i > pulse_width) // Credit value must be greater than pulse width, otherwise pulses will be missed

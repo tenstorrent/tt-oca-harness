@@ -54,6 +54,10 @@ Tests
 * `system_timer_octs_clock_ratio_test` — the secondary at twice and at half
   the primary's clock period: tracking within tolerance, and `CREDIT_EXPIRED`
   accumulating and clearing on the fast secondary.
+* `system_timer_octs_restart_test` — a second `TIMER_START`, with a new
+  preset, while a `cnt_credit` or `sync_load` pulse is high: the primary
+  reloads when the pulse ends, on the cycle it raises `sync_load`, and the
+  secondary reloads and tracks it again.
 
 Expected behavior is taken from `../doc/architecture.adoc`,
 the System Timer section of `doc/programmer/src/smc-programming.adoc` and
