@@ -44,7 +44,7 @@ A repeated START therefore resyncs the secondaries, which reload their own prese
 | Bits | Field | Access | Reset | Description
 | 31:24 | `Reserved` | - | - a| Reserved
 | 23:16 | `STEP` | RW | 0x1 a| Step amount for secondary timer
-| 15:8 | `PULSE_WIDTH` | RW | 0x2 a| Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+| 15:8 | `PULSE_WIDTH` | RW | 0x2 a| Pulse width for sync load and credit signals, in primary clock cycles; keep it at least two receiving-clock periods long. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
 | 7:0 | `CREDIT_VAL` | RW | 0xA a| Credit value factor. WARNING: This value must be greater than PULSE_WIDTH
 |===
 

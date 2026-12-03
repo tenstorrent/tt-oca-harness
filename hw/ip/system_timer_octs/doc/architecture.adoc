@@ -121,6 +121,24 @@ successive events. Determine those intervals from the destination clock,
 routing delay and CDC analysis; the RTL defines no universal frequency
 ratio, nanosecond timing guarantee or fixed system-wide alignment bound.
 
+The input flop samples once per receiving-clock period, so a pulse is
+captured for certain only if it stays high longer than one receiving-clock
+period plus the input flop's setup and hold time and the pad and route skew.
+The low time between two pulses on the same input needs the same margin, or
+the edge detector sees one long pulse. Keep
+`+CTRL.PULSE_WIDTH * T_primary >= 2 * T_receiver+`, where `T_primary` and
+`T_receiver` are the two clock periods. Between pulses the load input is low
+for at least `PULSE_WIDTH` primary cycles and the credit input for
+`CREDIT_VAL - PULSE_WIDTH` primary cycles, so keep `CREDIT_VAL` above `PULSE_WIDTH` by the
+same margin.
+
+The edge detector's pulse comes straight from the second synchronizer flop, so
+a secondary loads or credits its count on the third receiving-clock edge after
+the input flop first samples the pin high: three to four of its own clock
+periods after the edge reaches its pin, plus the pad and route delay from the
+primary. The block states no system-wide alignment bound; derive one for the
+integration from these terms.
+
 [[octs-status]]
 === Status and Credit Expiration
 

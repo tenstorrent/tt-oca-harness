@@ -2254,7 +2254,16 @@ CLA.
   secondary role. Keep the synchronization inputs inactive during setup.
 . Program compatible `CTRL` values. Keep `CREDIT_VAL > max(PULSE_WIDTH, 1)`
   and use a nonzero secondary `STEP`. Choose pulse widths for the receiving
-  clock domains, not just the primary clock.
+  clock domains, not just the primary clock: keep each pulse, and the low time
+  between two pulses, at least two receiving-clock periods long, as the
+ifdef::backend-html5[]
+xref:ocah-docs:ip:system_timer_octs/doc/index.adoc#octs-pulses[Pulse Generation and Clock Crossing]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/ip/system_timer_octs/doc/index.html#octs-pulses[Pulse Generation and Clock Crossing]
+endif::backend-pdf[]
+  section of the System Timer OCTS chapter in the Technical Reference Manual
+  describes.
 . Write both halves of each timer's preset before any load event. For a common
   initial count, use the same preset on all timers. There is no high-word
   commit operation; a load event samples the assembled preset.

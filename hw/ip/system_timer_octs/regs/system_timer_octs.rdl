@@ -39,7 +39,7 @@ addrmap system_timer_octs {
         field {
             sw = rw;
             hw = r;
-            desc = "Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL";
+            desc = "Pulse width for sync load and credit signals, in primary clock cycles; keep it at least two receiving-clock periods long. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL";
         } PULSE_WIDTH[15:8] = 0x2;
 
         field {

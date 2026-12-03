@@ -44,7 +44,7 @@ typedef union {
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bp 0
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bw 8
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_reset 0xa
-// Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+// Pulse width for sync load and credit signals, in primary clock cycles; keep it at least two receiving-clock periods long. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
 #define SYSTEM_TIMER_OCTS__CTRL__PULSE_WIDTH_bm 0xff00
 #define SYSTEM_TIMER_OCTS__CTRL__PULSE_WIDTH_bp 8
 #define SYSTEM_TIMER_OCTS__CTRL__PULSE_WIDTH_bw 8
@@ -58,7 +58,7 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Credit value factor. WARNING: This value must be greater than PULSE_WIDTH
         uint32_t CREDIT_VAL :8;
-        // Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+        // Pulse width for sync load and credit signals, in primary clock cycles; keep it at least two receiving-clock periods long. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
         uint32_t PULSE_WIDTH :8;
         // Step amount for secondary timer
         uint32_t STEP :8;
