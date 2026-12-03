@@ -172,7 +172,7 @@ _PROBE_UNITS = (
     ("IDMA", "dma_ctrl", "dma_ctrl/CONFIG"),
     ("ZEROER", "zeroer_ctrl", "zeroer_ctrl/DEST_ADDR"),
     ("CPU_CTRL", "smc_cpu_ctrl", "smc_cpu_ctrl/RESET_VECTOR[0]"),
-    ("I3C", "oca_i3c_wrap", "oca_i3c_wrap/i3c_csr/I3CBase/HCI_VERSION"),
+    ("I3C", "oca_i3c_wrap", "oca_i3c_wrap/i3c_csr/INTR_STATE"),
     ("SPM_ROM", "spm_rom_memory", None),
     ("SPM_RAM", "spm_memory", None),
     ("CLA", "smc_cla", "smc_cla/dst_sink/Trdstramcontrol"),

@@ -96,9 +96,9 @@ PERIPHERALS: tuple[tuple[str, int, str, str, int, int, str, int], ...] = (
         "oca_i3c_wrap",
         "I3C0_HCI_VERSION",
         smc_indexed_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BASE_ADDR", 0) + HCI_VERSION_OFFSET,
-        0x70,
-        "I3C0_DEV_CTX_BASE_LO",
-        smc_indexed_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_I3CBASE_DEV_CTX_BASE_LO_BASE_ADDR", 0),
+        HCI_VERSION_OFFSET - 4,
+        "I3C0_INTERVAL_TIME0",
+        smc_indexed_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_INTERVAL_TIME0_BASE_ADDR", 0),
     ),
 )
 NAMES = [p[0] for p in PERIPHERALS]

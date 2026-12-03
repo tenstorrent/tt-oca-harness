@@ -23554,7 +23554,7 @@ The specification does not state the rule for the count latch, so the delta tole
 *BFM / Model*: SEP_IN AXI driver (`SmcCsrSeq` reads and writes of `CLOCK_GATE_CONTROL`,
 expected-error reads and writes, 4-byte accesses) to the AVSBus controller (`AVS_CFG_0`), I2C
 (`I2C_CTRL_0`), UART (`UART0_LOG_ENGINE_CTRL`), telemetry receiver (`TELEMETRY0_CTRL`) and I3C
-(`I3C0_HCI_VERSION` as probe, `I3C0_DEV_CTX_BASE_LO` as writable register) windows, each window's
+(`I3C0_HCI_VERSION` as probe, `I3C0_INTERVAL_TIME0` as writable register) windows, each window's
 bounds taken from the generated address map, with the peripheral enables `avs_cg_en`, `i2c_cg_en`,
 `uart_cg_en`, `telemetry_cg_en` and `i3c_cg_en` of `CLOCK_GATE_CONTROL`; AVS clock pad on
 `tb_top.tb_avs_clk_from_dut` (rises counted over 256 `clk_smc_i` cycles); no protocol VIP

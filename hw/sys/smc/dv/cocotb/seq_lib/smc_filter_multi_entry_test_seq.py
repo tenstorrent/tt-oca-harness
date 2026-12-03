@@ -392,7 +392,7 @@ _PXBAR_PROBES: tuple[tuple[str, str, bool], ...] = (
     ("telemetry", "smc_telemetry_receiver_wrap/telemetry_receiver/INTR_ENABLE", False),
     ("system_timer", "smc_system_timer_octs/TIMER_PRESET_LO", False),
     ("dfx_ctrl", "dfx_ctrl/DEBUG_BUS_MUX", False),
-    ("i3c", "oca_i3c_wrap/i3c_csr/I3CBase/DEV_CTX_BASE_LO", True),
+    ("i3c", "oca_i3c_wrap/i3c_csr/INTERVAL_TIME0", True),
 )
 #: The AXI-Lite extension window's straps word, `sw = r` in straps.rdl.
 _PXBAR_STRAPS_SYMBOL = "SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_LO_BASE_ADDR"

@@ -502,7 +502,7 @@ def build_instances() -> tuple[Inst, ...]:
         ("efuse_shadow", "smc_efuse_map/I2C_I3C_ID[0]"),
         ("zeroer_ctrl", "zeroer_ctrl/DEST_ADDR"),
         ("idma_ctrl", "dma_ctrl/DST_ADDRESS_LO"),
-        ("i3c_csr[0]", "oca_i3c_wrap/i3c_csr[0]/I3CBase/DEV_CTX_BASE_LO"),
+        ("i3c_csr[0]", "oca_i3c_wrap/i3c_csr[0]/INTERVAL_TIME0"),
         ("dfd_cla", "smc_cla/dst_sink/ScratchLo"),
     ):
         out.append(plain(name, name, rdl_contract(path)))
