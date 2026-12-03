@@ -47,7 +47,8 @@ endif::backend-html5[]
 === Counting and Synchronization
 
 A write of 1 to `TIMER_START.START` starts the primary and loads
-`TIMER_PRESET_HI:LO`. The primary then increments by one on each `clk_i`
+`TIMER_PRESET_HI:LO` in the cycle the pulse state machine accepts it
+(<<octs-pulses>>). The primary then increments by one on each `clk_i`
 cycle. It ignores synchronization inputs and generates load and credit
 pulses for the secondaries.
 
@@ -96,16 +97,21 @@ endif::backend-html5[]
 [cols="1,3",options="header"]
 |===
 |State |Behavior
-|`PULSE_IDLE` |Accept START, or a credit event while enabled. START has priority.
+|`PULSE_IDLE` |Accept START, including one held from an earlier pulse, or a credit
+event while enabled. START has priority.
 |`PULSE_SYNC_LOAD` |Assert the primary load output for the configured width.
 |`PULSE_CREDIT` |Assert the primary credit output for the configured width.
 |===
 
 `CTRL.PULSE_WIDTH` sets the high duration in primary clock cycles; zero
 is treated as one. `CREDIT_VAL` must exceed this effective width. The FSM
-accepts triggers only while idle and does not queue them. In particular,
-START can reload the primary count while an active pulse prevents a new
-load pulse; use a coordinated reset and setup sequence for restarting.
+accepts triggers only while idle. A START that arrives during a pulse is held
+until the pulse ends, and further STARTs meanwhile merge into it. The cycle
+that accepts a START reloads the primary count, clears the credit interval
+counter and enters `PULSE_SYNC_LOAD`, so each accepted START sends a load
+pulse and a repeated START reloads the secondaries from their own presets. A
+START held behind a load pulse leaves the load output low for one primary
+cycle between the two pulses.
 
 Each synchronization input passes through an input flop, a two-flop
 synchronizer and an edge detector in the receiving clock domain. Pulses

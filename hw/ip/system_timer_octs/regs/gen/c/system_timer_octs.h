@@ -18,6 +18,8 @@ extern "C" {
 // Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
 // In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
 // Ensure both primary and secondary are out of reset.
+// A write of 1 while a sync-load or credit pulse is in flight waits for that pulse to end, then loads the preset and sends the sync-load pulse; further writes while it waits merge into it.
+// A repeated START therefore resyncs the secondaries, which reload their own presets on that pulse.
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bm 0x1
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bw 1
@@ -27,6 +29,8 @@ typedef union {
         // Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
         // In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
         // Ensure both primary and secondary are out of reset.
+        // A write of 1 while a sync-load or credit pulse is in flight waits for that pulse to end, then loads the preset and sends the sync-load pulse; further writes while it waits merge into it.
+        // A repeated START therefore resyncs the secondaries, which reload their own presets on that pulse.
         uint32_t START :1;
         uint32_t :31;
     } f;
