@@ -71,7 +71,8 @@ Checkers:
   CHK-KPV-NEIGH    no op of the CTRL-rule, state-walk, race and trailing-word
                    steps changes CTRL (port read) or any of the 16 stored words
                    (KM-KPV snapshot; the scrambler is off) of the slots next to
-                   its slot. Control: CTRL of the slot itself changes in each
+                   its slot, against the first snapshot of the same watched
+                   sequence. Control: CTRL of the slot itself changes in each
                    sequence.
   CHK-KPV-NEIGH-PORT the KM-port read of word 0 of each watched neighbour, over
                    every snapshot that overlaps no erase, returns the stored
@@ -1045,7 +1046,6 @@ class sep_km_kpv_rand_test(sep_base_test):
         ops = 0
         moved = True
         for slot, ws in by_slot.items():
-            snaps = [sn for w in ws for sn in w.snaps]
             own = [o for w in ws for o in w.own]
             port = [
                 rd for w in ws for pv, ov in zip(w.port, w.erase_overlap) if not ov for rd in pv
@@ -1056,7 +1056,7 @@ class sep_km_kpv_rand_test(sep_base_test):
             port_nonzero += sum(1 for _v, _slv, exp in port if exp[0] != 0)
             port_bad += sum(1 for v, slv, exp in port if (v, slv) != exp)
             ops += sum(w.ops for w in ws)
-            changes += sum(1 for i in range(1, len(snaps)) if snaps[i] != snaps[0])
+            changes += sum(sn != w.snaps[0] for w in ws for sn in w.snaps[1:])
             slot_moved = any(o != own[0] for o in own)
             moved &= slot_moved
             if not slot_moved:
