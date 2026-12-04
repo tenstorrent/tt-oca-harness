@@ -3,10 +3,12 @@
 
 #include "fake_sep_dma.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "rom_mmio.h"
 #include "sep.h"
+#include "errors.h"
 #include "status_ring.h"
 
 #define MAX_REGS 512u
@@ -67,7 +69,35 @@ static void store(uint32_t addr, uint32_t value) {
     if (r != NULL) r->value = value;
 }
 
+static jmp_buf *s_halt_jmp;
+static unsigned s_halts;
+static uint32_t s_halt_status;
+
+void fake_dma_arm_halt(jmp_buf *where) {
+    s_halt_jmp = where;
+}
+
+unsigned fake_dma_stuck_halts(void) {
+    return s_halts;
+}
+
+uint32_t fake_dma_stuck_halt_status(void) {
+    return s_halt_status;
+}
+
+void rom_dma_stuck_halt(uint32_t status) {
+    ++s_halts;
+    s_halt_status = status;
+    if (s_halt_jmp != NULL) {
+        longjmp(*s_halt_jmp, 1);
+    }
+    abort();
+}
+
 void fake_dma_reset(void) {
+    s_halt_jmp = NULL;
+    s_halts = 0u;
+    s_halt_status = 0u;
     memset(&s, 0, sizeof(s));
     s.outcome = FAKE_DMA_DONE;
     s.busy_polls = 2u;

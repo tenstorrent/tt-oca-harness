@@ -15,6 +15,7 @@
 #ifndef FAKE_SEP_DMA_H
 #define FAKE_SEP_DMA_H
 
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -31,6 +32,12 @@ typedef struct {
 
 // Restores the defaults: idle, every run ends DONE after 2 busy polls.
 void fake_dma_reset(void);
+
+// The ROM's rom_dma_stuck_halt() records its status word, then longjmps to the
+// jmp_buf armed here. Disarmed after reset; a halt with nothing armed aborts.
+void fake_dma_arm_halt(jmp_buf *where);
+unsigned fake_dma_stuck_halts(void);
+uint32_t fake_dma_stuck_halt_status(void);
 
 void fake_dma_script(fake_dma_outcome_e outcome, uint32_t busy_polls, uint32_t error_code);
 

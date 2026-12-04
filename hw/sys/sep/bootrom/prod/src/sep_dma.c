@@ -43,6 +43,7 @@
 #define DMA_CTRL_ABORT SECURE_DMA__CONTROL__ABORT_bm
 #define DMA_STATUS_BUSY SECURE_DMA__STATUS__BUSY_bm
 #define DMA_STATUS_DONE SECURE_DMA__STATUS__DONE_bm
+#define DMA_STATUS_ABORTED SECURE_DMA__STATUS__ABORTED_bm
 #define DMA_STATUS_ERROR SECURE_DMA__STATUS__ERROR_bm
 #define DMA_STATUS_W1C \
     (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ABORTED_bm | DMA_STATUS_ERROR | \
@@ -164,11 +165,20 @@ static uint32_t dma_go_and_wait(uint32_t opcode, uint32_t dest, uint32_t src, ui
         simputshex32("DMA_LEN=", n);
         // Stop the engine before returning, so it issues no further beats into
         // memory the caller goes on to reuse -- the next manifest slot, for one.
+        // ABORT clears BUSY at once; ABORTED rises only when every host request
+        // the engine was granted has had its response, and until then a granted
+        // write can still land. An abort that does not drain is a device fault
+        // no other slot can get past, so it halts.
         dma_write(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, DMA_CTRL_ABORT);
+        uint32_t abort_status = 0u;
         for (uint32_t i = 0u; i < DMA_POLLS_SETUP; ++i) {
-            if (!(dma_read(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR) & DMA_STATUS_BUSY)) {
+            abort_status = dma_read(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
+            if (abort_status & DMA_STATUS_ABORTED) {
                 break;
             }
+        }
+        if (!(abort_status & DMA_STATUS_ABORTED)) {
+            rom_dma_stuck_halt(abort_status);
         }
         return SEP_DMA_ERR_TRANSFER;
     }

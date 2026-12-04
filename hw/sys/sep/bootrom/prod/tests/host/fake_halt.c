@@ -49,6 +49,10 @@ void rom_verdict_incoherent_halt(uint32_t raw) {
     halt(FAKE_HALT_VERDICT, 0u, raw, ROM_ERR_VERDICT_INCOHERENT);
 }
 
+void rom_dma_stuck_halt(uint32_t status) {
+    halt(FAKE_HALT_DMA_STUCK, 0u, status, ROM_ERR_DMA_ABORT_STUCK);
+}
+
 void rom_err_fail_ext(uint32_t error_code) {
     halt(FAKE_HALT_ERR_FAIL, 0u, 0u, error_code);
 }

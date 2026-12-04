@@ -243,6 +243,11 @@ __attribute__((noreturn)) void rom_verdict_incoherent_halt(uint32_t raw) {
     rom_fault_halt_end(raw, ROM_ERR_VERDICT_INCOHERENT);
 }
 
+__attribute__((noreturn)) void rom_dma_stuck_halt(uint32_t status) {
+    rom_fault_halt_begin(SEP_MSG_DMA_ERROR);
+    rom_fault_halt_end(status, ROM_ERR_DMA_ABORT_STUCK);
+}
+
 static inline void rom_check_runtime_init_or_fail(void) {
     if (g_data_init != 0x12345678u || g_bss_zero != 0u) {
         rom_err_fail(ROM_ERR_RUNTIME_INIT_FAILED);

@@ -117,6 +117,8 @@ __attribute__((noreturn)) void rom_crypto_fault_halt(enum rom_crypto_engine engi
 __attribute__((noreturn)) void rom_posture_halt(uint32_t raw);
 // ERROR CRYPTO_HW_FAULT, INFO_EXT raw; fatal ROM_ERR_VERDICT_INCOHERENT.
 __attribute__((noreturn)) void rom_verdict_incoherent_halt(uint32_t raw);
+// ERROR DMA_ERROR, INFO_EXT secure DMA STATUS; fatal ROM_ERR_DMA_ABORT_STUCK.
+__attribute__((noreturn)) void rom_dma_stuck_halt(uint32_t status);
 
 // ── Final verdict channel: cold_scratch[0] ──
 // Only the terminal outcome goes here, so one read gives one answer. It is
