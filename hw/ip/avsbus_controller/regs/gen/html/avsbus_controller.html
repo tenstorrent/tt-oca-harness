@@ -137,7 +137,7 @@
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>23:16</td><td>MAX_RETRIES</td><td>RW</td><td>0x5</td><td>Maximum number of retries, after the original attempt, if an AVS command returns a fail<br>status (either due to targeted resource being busy or CRC failure). A value of 0 disables<br>retries and MAX_RETRIES_ATTEMPTED_INT.</td></tr>
-<tr><td>15:0</td><td>RESYNC_INTERVAL</td><td>RW</td><td>0x1000</td><td>Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.</td></tr>
+<tr><td>15:0</td><td>RESYNC_INTERVAL</td><td>RW</td><td>0x1000</td><td>Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.</td></tr>
 </table>
 <h3 id="AVS_CFG_1">AVS_CFG_1</h3>
 <table>
@@ -145,7 +145,7 @@
 <tr><td>31:24</td><td>CLK_DIVIDER_DUTY_CYCLE_NUMERATOR</td><td>RW</td><td>0x80</td><td>Determines the desired duty cycle of the AVS clock.<br>This value will be divided by 256 to determine the high-pulse percentage of the AVS clock period. Depending on the clk_divider_value,<br>it may not be possible to precisely achieve the desired duty cycle - in that case, the closest possible fit is used. If this is set to 0,<br>a value of 1 will be assumed. A new value takes effect at the start of the next AVS clock period.</td></tr>
 <tr><td>23:16</td><td>CLK_DIVIDER_VALUE</td><td>RW</td><td>0x8</td><td>Determines the divisor applied to the APB clock to generate the AVS clock.<br>The duty cycle of the AVS clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%<br>duty cycle is only possible on even clk_divider_values with clk_divider_duty_cycle_numerator set to 128. This field requires a minimum value of<br>2 - for lower values, 2 will be assumed. A new value takes effect at the start of the next AVS clock period.</td></tr>
 <tr><td>15:10</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>9</td><td>FORCE_SLAVE_RESYNC_OPERATION</td><td>RW 1P</td><td>0x0</td><td>Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.</td></tr>
+<tr><td>9</td><td>FORCE_SLAVE_RESYNC_OPERATION</td><td>RW 1P</td><td>0x0</td><td>Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.</td></tr>
 <tr><td>8</td><td>STOP_AVS_CLOCK_ON_IDLE</td><td>RW</td><td>0x0</td><td>When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.<br>The master always issues a slave resync first when the clock restarts.</td></tr>
 <tr><td>7:0</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 </table>

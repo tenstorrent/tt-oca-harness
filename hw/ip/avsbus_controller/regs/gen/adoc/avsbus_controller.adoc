@@ -264,7 +264,7 @@ the AVS bus can accept the next command, thus freeing space in the cmd fifo
 | 23:16 | `MAX_RETRIES` | RW | 0x5 a| Maximum number of retries, after the original attempt, if an AVS command returns a fail
 status (either due to targeted resource being busy or CRC failure). A value of 0 disables
 retries and MAX_RETRIES_ATTEMPTED_INT.
-| 15:0 | `RESYNC_INTERVAL` | RW | 0x1000 a| Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.
+| 15:0 | `RESYNC_INTERVAL` | RW | 0x1000 a| Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.
 |===
 
 [#reg-{regmap-instance}-avsbus_controller-AVS_CFG_1]
@@ -282,7 +282,7 @@ The duty cycle of the AVS clock depends both on the clk_divider_value together w
 duty cycle is only possible on even clk_divider_values with clk_divider_duty_cycle_numerator set to 128. This field requires a minimum value of
 2 - for lower values, 2 will be assumed. A new value takes effect at the start of the next AVS clock period.
 | 15:10 | `Reserved` | - | - a| Reserved
-| 9 | `FORCE_SLAVE_RESYNC_OPERATION` | RW 1P | 0x0 a| Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.
+| 9 | `FORCE_SLAVE_RESYNC_OPERATION` | RW 1P | 0x0 a| Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.
 | 8 | `STOP_AVS_CLOCK_ON_IDLE` | RW | 0x0 a| When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.
 The master always issues a slave resync first when the clock restarts.
 | 7:0 | `Reserved` | - | - a| Reserved
