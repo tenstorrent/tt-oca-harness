@@ -96,5 +96,4 @@ if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
 # generated clock registered by the files above (cdc_group_extra); domains whose clocks
 # do not exist in this configuration are dropped with an INFO.
 # ---------------------------------------------------------------------------------
-cdc_apply_async_groups {REFCLK SMUCLK PERIPHERALCLK SPICLK TELEMETRYCLK JTAG_TCK SEP_WDT_CLK ENTROPY_ROSC_CLK ck_feedthru} \
-    -exclude {{AVS_*_FROM_REFCLK* AVS_*_FROM_PERIPHERALCLK*}}
+cdc_apply_async_groups {REFCLK SMUCLK PERIPHERALCLK SPICLK TELEMETRYCLK JTAG_TCK SEP_WDT_CLK ENTROPY_ROSC_CLK ck_feedthru}

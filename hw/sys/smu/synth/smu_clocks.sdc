@@ -9,8 +9,7 @@
 # populates that array first.
 #
 # `smu_sam_flow` selects whether the SMC/DTP/SEP subcomponents are elaborated
-# or replaced by signoff abstract models; the into-hierarchy AVS clock tree
-# exists only in the former.
+# or replaced by signoff abstract models.
 #-----------------------------------------------------------------------------
 
 if {[info procs cdc_is_block_top] eq ""} {
@@ -187,156 +186,6 @@ foreach mem {dat dct rlt} {
 }
 }
 
-if {$smu_owns_child_copies} {
-############################
-# AVS Clock Constraints
-############################
-# Note: For STA you need to care about the divided value (it is a programmable clock divider), but for CDC setup the fact its a divided value is all that matters
-set avs_hier u_smc/u_smc_peripherals/u_avsbus_controller
-
-# Refclk and periph clock both fed into a clock mux
-# I will create a generated clock on the output of the clockmux for both possible sources
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_REFCLK \
-    -master_clock REFCLK \
-    -divide_by 1 \
-    -source [get_ports "clk_ref_i"] \
-    [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"]
-
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK \
-    -master_clock PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_ports "clk_periph_i"] \
-    [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"]
-
-# The clock-sense stops below need a leaf pin, so they apply only once the mux
-# is mapped to a library cell, or in the sign-off scenario.
-set avs_mux_cell [get_cells -quiet -of_objects \
-    [get_pins -quiet "${avs_hier}/u_refclk_apbclk_mux/clk_o"]]
-set avs_mapped [expr { [cdc_ports_pinned] || ([sizeof_collection $avs_mux_cell] \
-                       && [get_attribute -quiet $avs_mux_cell is_hierarchical] ne "true") }]
-
-# Tell the tool the raw primaries stop at the mux output — the generated clocks take over from there
-if { $avs_mapped } {
-    set_clock_sense -stop_propagation \
-        [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-        -clocks {REFCLK PERIPHERALCLK}
-} else {
-    puts "INFO: smu_clocks: the clock-mux output is still a hierarchical pin; the REFCLK and\
-          PERIPHERALCLK clock-sense stops are not applied"
-}
-
-# Now the clock mux output is fed into a clock divider.
-# Important RTL nuance: `prim_prog_clk_div_posedge` can also bypass the divider
-# internally, so `avs_clock_o` may be launched either by the muxed parent clock
-# or by the divided clock depending on mode.
-# AVS clock when sourced from REFCLK (modes 10/11, DEFAULT)
-create_generated_clock -add -name AVS_CLK_FROM_REFCLK \
-    -master_clock REFCLK \
-    -divide_by 2 \
-    -source [get_ports "clk_ref_i"] \
-    [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"]
-
-# AVS clock when sourced from PERIPHERALCLK (modes 00/01)
-create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK \
-    -master_clock PERIPHERALCLK \
-    -divide_by 4 \
-    -source [get_ports "clk_periph_i"] \
-    [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"]
-
-# Same divided-clock intent on `u_clk_div/clk_o` (`pre_testmux_avs_clk`) so downstream
-# STA does not flag an undeclared setup clock when propagation from u_div_clk_buf/clk_o
-# alone does not reach the module output pin (prim_prog_clk_div_posedge).
-create_generated_clock -add -name AVS_CLK_DIV_CLK_O_FROM_REFCLK \
-    -master_clock REFCLK \
-    -divide_by 2 \
-    -source [get_ports "clk_ref_i"] \
-    [get_pins "${avs_hier}/u_clk_div/clk_o"]
-
-create_generated_clock -add -name AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK \
-    -master_clock PERIPHERALCLK \
-    -divide_by 4 \
-    -source [get_ports "clk_periph_i"] \
-    [get_pins "${avs_hier}/u_clk_div/clk_o"]
-
-# Internal `div_clk` net (flop -> prim_clock_buf clk_i): stamped so downstream STA can
-# resolve the setup clock looking for a PotentialRoot at `div_clk`, matching the
-# energy already modeled at y_o.
-create_generated_clock -add -name AVS_DIV_TOGGLE_FROM_REFCLK \
-    -master_clock REFCLK \
-    -divide_by 2 \
-    -source [get_ports "clk_ref_i"] \
-    [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_i"]
-
-create_generated_clock -add -name AVS_DIV_TOGGLE_FROM_PERIPHERALCLK \
-    -master_clock PERIPHERALCLK \
-    -divide_by 4 \
-    -source [get_ports "clk_periph_i"] \
-    [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_i"]
-
-# Toggle flop output (feeds u_div_clk_buf and u_postdiv_mux clk1_i). See the
-# `div_clk/Q` caveat in the file header: this pin only exists post-synthesis,
-# once technology mapping has assigned a concrete cell/pin name to the
-# `always_ff`-inferred `div_clk` register in prim_prog_clk_div_posedge.
-if { [sizeof_collection [get_pins -quiet "${avs_hier}/u_clk_div/div_clk/Q"]] } {
-    create_generated_clock -add -name AVS_DIV_CLK_Q_FROM_REFCLK \
-        -master_clock REFCLK \
-        -divide_by 2 \
-        -source [get_ports "clk_ref_i"] \
-        [get_pins "${avs_hier}/u_clk_div/div_clk/Q"]
-
-    create_generated_clock -add -name AVS_DIV_CLK_Q_FROM_PERIPHERALCLK \
-        -master_clock PERIPHERALCLK \
-        -divide_by 4 \
-        -source [get_ports "clk_periph_i"] \
-        [get_pins "${avs_hier}/u_clk_div/div_clk/Q"]
-} else {
-    puts "INFO: smu_clocks: u_clk_div/div_clk/Q does not exist yet; AVS_DIV_CLK_Q_FROM_REFCLK\
-          and AVS_DIV_CLK_Q_FROM_PERIPHERALCLK are not stamped"
-}
-
-# apply generated clock to the final gpio output pin as well
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO \
-    -master_clock AVS_CLKMUX_OUTPUT_FROM_REFCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-create_generated_clock -add -name AVS_CLK_FROM_REFCLK_GPIO \
-    -master_clock AVS_CLK_FROM_REFCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO \
-    -master_clock AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
-    -master_clock AVS_CLK_FROM_PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-# Downstream AVS flops should resolve against `AVS_CLK_FROM_REFCLK` /
-# `AVS_CLK_FROM_PERIPHERALCLK` families, which are `-logically_exclusive` below
-# (only one premux source mode is active at a time).
-if { $avs_mapped } {
-    set_clock_sense -stop_propagation \
-        [get_pins "${avs_hier}/u_clk_div/u_postdiv_mux/clk_o"] \
-        -clocks {AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK}
-} else {
-    puts "INFO: smu_clocks: the post-divider mux output is still a hierarchical pin; its\
-          clock-sense stop is not applied"
-}
-
-# These two can never be active simultaneously (muxed sources)
-set_clock_groups -logically_exclusive \
-    -group {AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLK_FROM_REFCLK AVS_CLK_DIV_CLK_O_FROM_REFCLK AVS_DIV_TOGGLE_FROM_REFCLK AVS_DIV_CLK_Q_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO AVS_CLK_FROM_REFCLK_GPIO} \
-    -group {AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK AVS_CLK_FROM_PERIPHERALCLK AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK AVS_DIV_TOGGLE_FROM_PERIPHERALCLK AVS_DIV_CLK_Q_FROM_PERIPHERALCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO AVS_CLK_FROM_PERIPHERALCLK_GPIO}
-}
-
 # SEP WDT clock
 create_clock -add -name SEP_WDT_CLK -period $clock_periods(REFCLK_PERIOD) [get_ports "clk_sep_wdt_i"]
 
@@ -357,4 +206,3 @@ create_clock -add -name SEP_WDT_CLK -period $clock_periods(REFCLK_PERIOD) [get_p
 # feedthrough clock for any async input/outputs
 create_clock -add -name ck_feedthru -period $clock_periods(ck_feedthru_PERIOD)
 
-# Async groups: include the AVS divider clocks only with full hierarchy (synth);

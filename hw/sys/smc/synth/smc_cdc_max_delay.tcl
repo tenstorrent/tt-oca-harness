@@ -11,26 +11,6 @@
 # set_async_clock_groups. See "CDC Timing Constraints" in the Integrator Guide.
 ################################################################################
 
-################################################################################
-# GENERATED-CLOCK PERIODS
-################################################################################
-# A generated clock carries no readable `period` attribute, so the periods of the
-# AVS clocks have to be stated. Derived from their create_generated_clock in
-# constraints.sdc, where divide_by N means N x the master's period. Keep these
-# in step with that file.
-set ::cdc_clock_period(AVS_CLKMUX_OUTPUT_FROM_REFCLK) \
-    $clock_periods(REFCLK_PERIOD)
-set ::cdc_clock_period(AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK) \
-    $clock_periods(PERIPHERALCLK_PERIOD)
-set ::cdc_clock_period(AVS_CLK_DIV_CLK_O_FROM_REFCLK) \
-    [expr { 2 * $clock_periods(REFCLK_PERIOD) }]
-set ::cdc_clock_period(AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK) \
-    [expr { 4 * $clock_periods(PERIPHERALCLK_PERIOD) }]
-set ::cdc_clock_period(AVS_CLK_FROM_REFCLK) \
-    [expr { 2 * $clock_periods(REFCLK_PERIOD) }]
-set ::cdc_clock_period(AVS_CLK_FROM_PERIPHERALCLK) \
-    [expr { 4 * $clock_periods(PERIPHERALCLK_PERIOD) }]
-
 source [file join $ocah_sdc_dir smc_cdc_max_delay_generated.tcl]
 
 ################################################################################

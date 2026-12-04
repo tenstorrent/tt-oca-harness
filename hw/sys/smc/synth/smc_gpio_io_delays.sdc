@@ -86,8 +86,6 @@ if {[cdc_is_block_top]} {
 
 # Budget reserved outside the block, per interface.
 set uart_ext_max       [expr $clock_periods(PERIPHERALCLK_PERIOD) * 0.4]
-set avs_refclk_ext_max [expr $clock_periods(REFCLK_PERIOD)        * 0.4]
-set avs_periph_ext_max [expr $clock_periods(PERIPHERALCLK_PERIOD) * 0.4]
 
 # Delay window each pad hop must land in. Ports it bounds keep a zero I/O
 # delay: a non-zero one is charged against the window, and removing it would
@@ -345,24 +343,6 @@ foreach bit $i2c_bits {
     set_max_delay $i2c_bal_max -from [get_ports "pad2core_i\[$bit\]"] -to [get_clocks PERIPHERALCLK]
     set_min_delay $i2c_bal_min -from [get_ports "pad2core_i\[$bit\]"] -to [get_clocks PERIPHERALCLK]
 }
-
-########################################################
-# AVS -- GPIO 49-51
-########################################################
-# MDATA = avs_mdata_i, launched source-synchronous to the AVS clock on GPIO 49.
-# The two source modes are logically exclusive, so both are stamped and the
-# tool picks the active one. MDATA is the only data bit of the interface, so it
-# has nothing to skew against and carries no data check. core2pad_o[49] is the
-# emitted AVS clock and takes no output delay.
-set_output_delay -max $avs_refclk_ext_max -clock [get_clock AVS_CLK_FROM_REFCLK_GPIO]        [get_ports {core2pad_o[50]}] -add_delay
-set_output_delay -min 0                   -clock [get_clock AVS_CLK_FROM_REFCLK_GPIO]        [get_ports {core2pad_o[50]}] -add_delay
-set_output_delay -max $avs_periph_ext_max -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [get_ports {core2pad_o[50]}] -add_delay
-set_output_delay -min 0                   -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [get_ports {core2pad_o[50]}] -add_delay
-
-# CLOCK and MDATA observe inputs (49-50) and SDATA (51) flop in the AVS divider
-# clock domain; the legal mux modes give each two possible roots.
-set_input_delay [expr $clock_periods(REFCLK_PERIOD)*$io_budget(default)]        -clock [get_clock AVS_CLK_DIV_CLK_O_FROM_REFCLK]        [smc_gpio_ports pad2core_i $avs_obs_in_bits] -add_delay
-set_input_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK] [smc_gpio_ports pad2core_i $avs_obs_in_bits] -add_delay
 
 ########################################################
 # Fixed-domain pads with no protocol section

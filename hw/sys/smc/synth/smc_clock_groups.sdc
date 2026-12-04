@@ -19,16 +19,10 @@ if {[info procs cdc_is_block_top] eq ""} {
 # Asynchronous groups, declared with `-allow_paths` plus a loose default bound
 # on every inter-group clock pair. The per-instance bounds sourced at the end of
 # this file refine that default; without `-allow_paths` they would be masked.
-# The two AVS families are already `-logically_exclusive` above, so `-exclude`
-# keeps them out of the asynchronous declaration -- a clock pair cannot carry
-# both relationships. Their async relationship with every other clock is
-# unaffected.
 
 # Register the generated clocks SMC defines against their canonical domains, so a parent
 # run that replays these constraints merges them into its own grouping. Registrations are
 # level-independent; the grouping itself is block-top work.
-cdc_group_extra REFCLK {AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLK_FROM_REFCLK AVS_CLK_DIV_CLK_O_FROM_REFCLK AVS_DIV_TOGGLE_FROM_REFCLK AVS_DIV_CLK_Q_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO AVS_CLK_FROM_REFCLK_GPIO}
-cdc_group_extra PERIPHERALCLK {AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK AVS_CLK_FROM_PERIPHERALCLK AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK AVS_DIV_TOGGLE_FROM_PERIPHERALCLK AVS_DIV_CLK_Q_FROM_PERIPHERALCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO AVS_CLK_FROM_PERIPHERALCLK_GPIO}
 cdc_group_extra SPICLK {SPICLK_IN_GPIO SPICLK_OUT_GPIO}
 
 # The memory-interface clocks are -divide_by 1 -combinational copies of SMCCLK and belong
@@ -63,5 +57,5 @@ if {[cdc_is_block_top]} {
         TELEMETRYCLK
         JTAG_TCK
         ck_feedthru
-    } -exclude {{AVS_*_FROM_REFCLK* AVS_*_FROM_PERIPHERALCLK*}}
+    }
 }
