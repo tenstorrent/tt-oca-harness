@@ -46246,7 +46246,7 @@ only the harness straps and the fuse image, which the checks do not depend on.
 
 *Test Coverage*:
 
-* I3C bring-up on the controller: target-ready pad, ENTDAA, channel selection.
+* I3C bring-up on the controller: target-ready pad, ENTDAA (the harness publishes no I3C static address in scratch 4 byte 2), channel selection.
 * OCCP `GET_VERSION` and a 4-byte OCCP `WRITE`, serviced by the target's ROM.
 
 *Test Procedure*:
@@ -56533,7 +56533,7 @@ here.
 
 * Payload staging into the controller's scratch SRAM over its inbound AXI manager.
 * The scratch 5-8 host protocol between testbench and controller firmware.
-* ENTDAA, chunked OCCP `WRITE`s and the `JUMP`, firmware to firmware.
+* ENTDAA (the harness publishes no I3C static address in scratch 4 byte 2), chunked OCCP `WRITE`s and the `JUMP`, firmware to firmware.
 * Real traffic on the shared I3C bus, counted by the testbench rather than reported by firmware.
 
 *Test Procedure*:
