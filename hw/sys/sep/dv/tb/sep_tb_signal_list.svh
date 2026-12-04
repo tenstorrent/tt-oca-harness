@@ -183,6 +183,11 @@
 // side idle (no FIFO read, no word to the KMAC core), so the FIFO fills. See the
 // force block in tb_top.sv.
 `SEP_TB_IN(logic, kmac_fifo_drain_stall_i)
+// Secure DMA host-response stall. Default 0. When 1, tb withholds the DMA's host
+// responses (d_valid 0) and leaves a_ready live, so requests are granted and never
+// answered. A port rather than a plusarg so a test can raise it mid-boot. See the
+// force block in tb_top.sv.
+`SEP_TB_IN(logic, dma_host_rsp_stall_i)
 // Crypto alert sender inject. Default 0. While crypto_alert_inject_i is 1, tb
 // forces alert_p and alert_n of crypto alert receiver crypto_alert_inject_idx_i
 // (0 to 10, the receiver order of crypto_alert_pulse_probe_o) both to

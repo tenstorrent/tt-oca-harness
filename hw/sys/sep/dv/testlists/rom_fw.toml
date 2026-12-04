@@ -4870,3 +4870,19 @@ args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_boot_from_spi",
 ]
+
+[[tests]]
+# A DMA abort that never drains during the manifest read must halt the ROM instead of
+# failing the slot.
+name = "sep_dma_abort_stuck_test"
+module = "rom_fw.sep_dma_abort_stuck_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "dma", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]

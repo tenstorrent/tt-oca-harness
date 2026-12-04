@@ -3695,6 +3695,18 @@ module sep_uvm_top
     always @(posedge clk_i) begin
         if (dma_host_stall_on) force `DMA_HOST_RSP = '0;
     end
+
+    // dma_host_rsp_stall_i=1 withholds only the host responses (d_valid 0) and
+    // leaves a_ready live, so the engine's requests are granted and never answered.
+    // The engine stays busy; after CONTROL.ABORT it clears BUSY at once but never
+    // sets ABORTED, because ABORTED waits for every granted request to drain.
+    always @(posedge clk_i) begin
+        if (dma_host_rsp_stall_i === 1'b1) begin
+            force `DMA_HOST_RSP.d_valid = 1'b0;
+        end else if (!dma_host_stall_on) begin
+            release `DMA_HOST_RSP.d_valid;
+        end
+    end
 `undef DMA_HOST_RSP
 
     // ------------------------------------------------------------------
@@ -6678,6 +6690,7 @@ module sep_uvm_top
     assign aes_ctrl_update_err_inject_i = 1'b0;
     assign hmac_fifo_drain_stall_i  = 1'b0;
     assign kmac_fifo_drain_stall_i  = 1'b0;
+    assign dma_host_rsp_stall_i     = 1'b0;
     assign crypto_alert_inject_i    = 1'b0;
     assign crypto_alert_inject_idx_i = '0;
     assign crypto_alert_inject_val_i = 1'b0;

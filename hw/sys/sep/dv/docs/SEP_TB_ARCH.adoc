@@ -1625,6 +1625,14 @@ Exceptions (a closed set):
   FIFO-full cells), `sep_kmac_stream_cfg_rand_test` (KMAC, the control of
   CHK-KMAC-FIFO-DONE: a `STATUS` read with message words held in the FIFO; and
   CHK-KMAC-FIFO-FULL: the fill to `fifo_full`).
+* *Secure DMA host-response stall* — `dma_host_rsp_stall_i` holds `d_valid` of
+  the DMA's host TL-UL response (`u_sep_dma_wrap.host_tl_h_i`) at 0 and leaves
+  `a_ready` live, so the engine's requests are granted and never answered. The
+  engine stays busy; after `CONTROL.ABORT` it clears `STATUS.BUSY` at once and
+  never sets `STATUS.ABORTED`, which waits for every granted request to drain.
+  The input is 0 by default, and the force is released when the input drops.
+  `+sep_dma_host_stall` differs: it also holds `a_ready` at 0, so no request is
+  granted and an abort drains at once. Owner: `sep_dma_abort_stuck_test`.
 * *`tb_backdoor_mem` image init* — power-up / hex load into public macro arrays
   (not runtime pass-faking).
 * *TCM bit-flip* — stored-bit error inject on the ICCM and DCCM macro arrays,
