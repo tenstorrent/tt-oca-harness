@@ -7,6 +7,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/wait.h>
@@ -229,13 +230,20 @@ TEST(fill_readback_mismatch_refused) {
     expect_readback_refused(R_LIMIT);
 }
 
-TEST(fill_after_undrained_abort_refused) {
+TEST(fill_undrained_abort_halts) {
     fake_dma_script(FAKE_DMA_NEVER, 0u, 0u);
     fake_dma_ignore_abort(1);
-    ASSERT_EQ_INT(sep_dma_zero(SRAM_BASE + 0x1000u, 256u), SEP_DMA_ERR_TRANSFER);
-    const unsigned gos = fake_go_count();
-    ASSERT_EQ_INT(sep_dma_zero(SRAM_BASE + 0x1000u, 256u), SEP_DMA_ERR_TRANSFER);
-    ASSERT_EQ_INT(fake_go_count(), gos);
+    jmp_buf halted;
+    volatile int returned = 0;
+    fake_dma_arm_halt(&halted);
+    if (setjmp(halted) == 0) {
+        (void)sep_dma_zero(SRAM_BASE + 0x1000u, 256u);
+        returned = 1;
+    }
+    fake_dma_arm_halt(NULL);
+    ASSERT_EQ_INT(returned, 0);
+    ASSERT_EQ_INT(fake_dma_stuck_halts(), 1);
+    ASSERT_EQ_INT(fake_dma_stuck_halt_status() & SECURE_DMA__STATUS__ABORTED_bm, 0);
 }
 
 TEST(fill_second_completion_read_disagrees) {
@@ -323,7 +331,7 @@ int main(void) {
     RUN_FORKED(fill_whole_sram);
     RUN_FORKED(fill_refusals_write_no_register);
     RUN_FORKED(fill_readback_mismatch_refused);
-    RUN_FORKED(fill_after_undrained_abort_refused);
+    RUN_FORKED(fill_undrained_abort_halts);
     RUN_FORKED(fill_second_completion_read_disagrees);
     RUN_FORKED(fill_leaves_window_and_regwen_alone_after_start);
     RUN_FORKED(fill_stale_done_with_dropped_go_is_not_success);

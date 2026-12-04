@@ -24,6 +24,7 @@ typedef enum {
     FAKE_HALT_CRYPTO_FAULT, // rom_crypto_fault_halt
     FAKE_HALT_POSTURE,      // rom_posture_halt
     FAKE_HALT_VERDICT,      // rom_verdict_incoherent_halt
+    FAKE_HALT_DMA_STUCK,    // rom_dma_stuck_halt
     FAKE_HALT_ERR_FAIL      // rom_err_fail_ext
 } fake_halt_kind_e;
 
