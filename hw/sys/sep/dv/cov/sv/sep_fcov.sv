@@ -17772,7 +17772,7 @@ module sep_fcov (
     // with the client's request live on the last released clock, no
     // acknowledge on that clock and through the reset, and a committed word is
     // not acknowledged to any client afterwards
-    // (hw/sys/sep/doc/reset_controller.adoc:151-155). No text states the bus
+    // (hw/sys/sep/doc/reset_controller.adoc:163-167). No text states the bus
     // of a cancelled endpoint, so the cell does not read it.
     cp_sw_rst_edn_cancel: coverpoint s.ec iff (s.ec_v) {
       bins aes = {3'b0_00};
