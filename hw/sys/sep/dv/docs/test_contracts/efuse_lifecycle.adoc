@@ -1003,7 +1003,7 @@ runs one seed per regression.
 . Read `SW_RESET_N`. The access returns AXI OKAY and the register reset default.
 . `FEAT_CTRL` equals the withheld-map golden and `sec_dis` stays 0.
 . Shift the all-ones word again. Both probes read 0 while sensing is still open.
-. Wait for sense-done. Both probes read 1 with the TDR override off.
+. Wait for sense-done. With the TDR override off, both probes read 0 until sense-done and 1 after it.
 . Read `SW_RESET_N` again. The access returns AXI OKAY and the register reset default.
 . Read `FEAT_CTRL`. It equals the PROD golden of the pinned image.
 
@@ -1027,7 +1027,7 @@ runs one seed per regression.
 |CHK-TDR-REHOLD
 |Restoring `reset_enable` makes both probes read 0 while sensing is still open.
 |CHK-SENSE-RELEASE
-|After sense-done, with the TDR override off, both probes read 1.
+|With the TDR override off, both probes read 0 on every clock from the re-hold to sense-done, and 1 within the release bound after sense-done. A reset that releases before sense-done, or not after it, fails.
 |CHK-SENSE-REACH
 |After that release, a read of `SW_RESET_N` returns AXI OKAY and the register reset default, with both probes at 1.
 |CHK-FEAT-SENSED
