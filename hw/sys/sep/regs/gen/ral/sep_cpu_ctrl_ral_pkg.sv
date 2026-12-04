@@ -308,7 +308,7 @@
 
         virtual function void build();
             this.size = uvm_reg_field::type_id::create("size");
-            this.size.configure(this, 32, 0, "RW", 0, 'h1000000, 1, 1, 0);
+            this.size.configure(this, 32, 0, "RO", 0, 'h1000000, 1, 1, 0);
         endfunction : build
     endclass : sep_cpu_ctrl__SEP_REGION_SIZE
 

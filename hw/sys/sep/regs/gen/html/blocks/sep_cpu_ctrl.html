@@ -29,7 +29,7 @@
 <tr><td>0xB0</td><td><a href="#SEP_TEST_CTRL">SEP_TEST_CTRL</a></td><td>R</td><td>-</td></tr>
 <tr><td>0xC0</td><td><a href="#SEP_GLOBAL_BASE_ADDR">SEP_GLOBAL_BASE_ADDR</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0xC8</td><td><a href="#SEP_LOCAL_BASE_ADDR">SEP_LOCAL_BASE_ADDR</a></td><td>RW</td><td>-</td></tr>
-<tr><td>0xD0</td><td><a href="#SEP_REGION_SIZE">SEP_REGION_SIZE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0xD0</td><td><a href="#SEP_REGION_SIZE">SEP_REGION_SIZE</a></td><td>R</td><td>-</td></tr>
 <tr><td>0x100</td><td><a href="#SMU_GLOBAL_BASE_ADDR">SMU_GLOBAL_BASE_ADDR</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x110</td><td><a href="#SMU_REGION_SIZE">SMU_REGION_SIZE</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x140</td><td><a href="#SMC_FUSE_SENSE_STATUS">SMC_FUSE_SENSE_STATUS</a></td><td>R</td><td>-</td></tr>
@@ -165,7 +165,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:32</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>31:0</td><td>size</td><td>RW</td><td>0x1000000</td><td>Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR. The SMU crossbar<br>routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR + this size) to the SEP,<br>and the SEP inbound remap maps that range onto SEP-local addresses from 0.<br>Both decode by range compare, so any size routes correctly, but a power of<br>two with SEP_GLOBAL_BASE_ADDR a multiple of it is recommended: the aperture<br>then fits one naturally aligned region, such as a single PMP NAPOT entry.<br>Zero disables the aperture.<br>Defaults to 16 MiB (0x0100_0000); FW reprograms per chiplet spec.</td></tr>
+<tr><td>31:0</td><td>size</td><td>R</td><td>0x1000000</td><td>Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR: 16MB (0x100_0000),<br>fixed. The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR +<br>this size) to the SEP, and offset n of that range reaches SEP-local<br>0x1000_0000 + n, so the aperture covers SEP-local 0x1000_0000 through<br>0x10FF_FFFF. The AP and STEE remap regions start at SEP-local 0x1100_0000,<br>just past the aperture. A SEP_GLOBAL_BASE_ADDR aligned to 16MB is<br>recommended: the aperture then fits one naturally aligned region, such as<br>a single PMP NAPOT entry.</td></tr>
 </table>
 <h3 id="SMU_GLOBAL_BASE_ADDR">SMU_GLOBAL_BASE_ADDR</h3>
 <table>

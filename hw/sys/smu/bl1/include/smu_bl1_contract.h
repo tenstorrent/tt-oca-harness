@@ -77,7 +77,6 @@
 // SEP inbound filter entry that admits the SMC to the mailbox inbound port only.
 #define SMU_BL1_FILTER_ENTRY 15u
 #define SMU_BL1_FILTER_SMC_SRC_ID 3u
-#define SMU_BL1_SEP_REGION_SIZE 0x20000000u
 
 // Soft-PCR slot of the SMC BL1 measurement: slots 0 and 1 belong to BL0.
 #define SMU_BL1_MEAS_SLOT_SMC_BL1 2u

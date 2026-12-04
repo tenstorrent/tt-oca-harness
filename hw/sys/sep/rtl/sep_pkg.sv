@@ -536,7 +536,7 @@ SEP_ROM_MUX_NUM_PORTS
   parameter int unsigned STEE_OUTPUT_REMAP_IDX_START = 19;  // 512KB region granularity.
 
   // Fixed size of the SEP local alias remap window. This is decoupled from the
-  // SMU-programmable SEP_REGION_SIZE CSR (exported as sep_region_size_o to size the
+  // SEP_REGION_SIZE CSR (exported as sep_region_size_o to size the
   // SMU-visible aperture); the local alias window is a fixed architectural constant.
   localparam logic [55:0] SepLocalAliasRegionSize = 56'h3000_0000;  // 768 MiB.
   localparam logic [55:0] SepLocalAliasRegionBase = 56'h1000_0000;  // 0x1000_0000 - 0x3FFF_FFFF.

@@ -248,28 +248,28 @@ typedef union {
 } sep_cpu_ctrl__SEP_LOCAL_BASE_ADDR_t;
 
 // reg - sep_cpu_ctrl::SEP_REGION_SIZE
-// Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR. The SMU crossbar
-// routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR + this size) to the SEP,
-// and the SEP inbound remap maps that range onto SEP-local addresses from 0.
-// Both decode by range compare, so any size routes correctly, but a power of
-// two with SEP_GLOBAL_BASE_ADDR a multiple of it is recommended: the aperture
-// then fits one naturally aligned region, such as a single PMP NAPOT entry.
-// Zero disables the aperture.
-// Defaults to 16 MiB (0x0100_0000); FW reprograms per chiplet spec.
+// Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR: 16MB (0x100_0000),
+// fixed. The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR +
+// this size) to the SEP, and offset n of that range reaches SEP-local
+// 0x1000_0000 + n, so the aperture covers SEP-local 0x1000_0000 through
+// 0x10FF_FFFF. The AP and STEE remap regions start at SEP-local 0x1100_0000,
+// just past the aperture. A SEP_GLOBAL_BASE_ADDR aligned to 16MB is
+// recommended: the aperture then fits one naturally aligned region, such as
+// a single PMP NAPOT entry.
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bm 0xffffffff
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bp 0
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bw 32
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_reset 0x1000000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR. The SMU crossbar
-        // routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR + this size) to the SEP,
-        // and the SEP inbound remap maps that range onto SEP-local addresses from 0.
-        // Both decode by range compare, so any size routes correctly, but a power of
-        // two with SEP_GLOBAL_BASE_ADDR a multiple of it is recommended: the aperture
-        // then fits one naturally aligned region, such as a single PMP NAPOT entry.
-        // Zero disables the aperture.
-        // Defaults to 16 MiB (0x0100_0000); FW reprograms per chiplet spec.
+        // Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR: 16MB (0x100_0000),
+        // fixed. The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR +
+        // this size) to the SEP, and offset n of that range reaches SEP-local
+        // 0x1000_0000 + n, so the aperture covers SEP-local 0x1000_0000 through
+        // 0x10FF_FFFF. The AP and STEE remap regions start at SEP-local 0x1100_0000,
+        // just past the aperture. A SEP_GLOBAL_BASE_ADDR aligned to 16MB is
+        // recommended: the aperture then fits one naturally aligned region, such as
+        // a single PMP NAPOT entry.
         uint64_t size :32;
         uint64_t :32;
     } f;
