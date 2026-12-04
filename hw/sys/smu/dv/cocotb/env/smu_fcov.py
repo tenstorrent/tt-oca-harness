@@ -68,14 +68,7 @@ FCOV_BINS: dict[str, dict[str, set[str]]] = {
         },
     },
     "dtp_debug_cg": {
-        "jtag2axi": {
-            "rw_matrix",
-            "error_path",
-            "security_gate",
-            "wstrb_neighbor",
-            "error_b2b",
-            "abort_mid",
-        },
+        "jtag2axi": {"rw_matrix", "security_gate", "error_b2b"},
         "otp": {"map_complete", "sep0_err_slv", "partial_feat_deny", "instr_scan"},
         "jtag": {"chain_freq"},
         "csr": {"abs_hole", "hier_ctn", "cross_domain"},

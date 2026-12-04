@@ -57,11 +57,12 @@ S10 TIMEOUT: every proof-path wait is bounded and logged with its bound, the cyc
     last state, the wait sites per step and kind match the literal plan of the step list, and
     every observation window is listed by OBS name with its bound, cycles used and expired flag.
 
-JTAG2AXI accesses are AXSIZE 8 at 8-byte aligned addresses; ISOLATE_REQ_SMC_REG shares its
-8-byte beat with ISOLATE_REQ_SMCEN_REG, so its clearing write strobes byte 0 only. After a
-failed SEP re-attach the PTAP's STAP select holds through Test-Logic-Reset and the SIB flops
-stay TDO-side of the PTAP; an IDCODE probe (CTRL-SMCRST-CHAIN) sets the pad every later PTAP
-scan carries.
+JTAG2AXI accesses are AXSIZE 8 at 8-byte aligned addresses, except the clearing write of
+ISOLATE_REQ_SMC_REG: that register shares its 8-byte beat with ISOLATE_REQ_SMCEN_REG, so the
+clear is a 1-byte System Bus Access whose strobe covers byte 0 only. After a failed SEP
+re-attach the PTAP's STAP select holds through Test-Logic-Reset and the SIB flops stay
+TDO-side of the PTAP; an IDCODE probe (CTRL-SMCRST-CHAIN) sets the pad every later PTAP scan
+carries.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_smc_reset_inflight_test --target compile_smu_chiplet
@@ -248,9 +249,11 @@ ISO_MASK = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_REG__ISOLATE_REQ_REG_bm")
 ISO_SMC_BM = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_SMC_REG__ISOLATE_REQ_SMC_REG_bm")
 ISO_SMC_BP = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_SMC_REG__ISOLATE_REQ_SMC_REG_bp")
 # ISOLATE_REQ_SMCEN_REG follows ISOLATE_REQ_SMC_REG inside the same 8-byte beat, so the clearing
-# write strobes only the byte that holds the field.
+# write is a 1-byte access (AXSIZE 0) to the byte that holds the field.
 ISO_SMC_REG_MASK = (1 << (8 * (ISO_SMCEN - ISO_SMC))) - 1
-ISO_SMC_CLEAR_WSTRB = 1 << (ISO_SMC % 8 + ISO_SMC_BP // 8)
+ISO_SMC_CLEAR_ADDR = ISO_SMC + ISO_SMC_BP // 8
+ISO_SMC_CLEAR_SIZE = 0
+ISO_SMC_CLEAR_WSTRB = 1 << (ISO_SMC_CLEAR_ADDR % 8)
 WDT_COREAWAKE = wdt_u32("WDT__CTRL__WDOGCOREAWAKE_bm")
 WDT_RSTEN = wdt_u32("WDT__CTRL__WDOGRSTEN_bm")
 WDT_ALWAYS = wdt_u32("WDT__CTRL__WDOGENALWAYS_bm")
@@ -828,14 +831,16 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     def _j2a_port(self) -> Jtag2AxiScanPort:
         return Jtag2AxiScanPort(self._ptap_dr, self.jtag)
 
-    async def _j2a_issue(self, op: int, addr: int, data: int, wstrb: int) -> None:
-        """Start one JTAG2AXI access; every access is AXSIZE 8 at an 8-byte aligned address."""
-        if addr & 0x7:
-            raise AssertionError(f"JTAG2AXI address 0x{addr:x} is not 8-byte aligned")
+    async def _j2a_issue(
+        self, op: int, addr: int, data: int, wstrb: int, *, size: int = SMC_DBG_AXSIZE_8B
+    ) -> None:
+        """Start one JTAG2AXI access of AXSIZE ``size`` at an address aligned to it."""
+        if addr % (1 << size):
+            raise AssertionError(f"JTAG2AXI address 0x{addr:x} is not aligned to AXSIZE {size}")
         self.j2a_access = await jtag2axi_start(
-            self._j2a_port(), op, addr, data, wstrb=wstrb, size=SMC_DBG_AXSIZE_8B
+            self._j2a_port(), op, addr, data, wstrb=wstrb, size=size
         )
-        self.j2a_sizes.append((addr, SMC_DBG_AXSIZE_8B))
+        self.j2a_sizes.append((addr, size))
         self._count()
 
     async def _j2a_capture(self, label: str, *, obs: str | None = None) -> tuple:
@@ -864,9 +869,15 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         return await self._j2a_capture(label, obs=obs)
 
     async def _j2a_wr(
-        self, addr: int, value: int, label: str, *, wstrb: int = J2A_FULL_WSTRB
+        self,
+        addr: int,
+        value: int,
+        label: str,
+        *,
+        wstrb: int = J2A_FULL_WSTRB,
+        size: int = SMC_DBG_AXSIZE_8B,
     ) -> int:
-        await self._j2a_issue(J2A_OP_WRITE, addr, value, wstrb)
+        await self._j2a_issue(J2A_OP_WRITE, addr, value, wstrb, size=size)
         status, _ = await self._j2a_capture(label)
         return status
 
@@ -1512,7 +1523,11 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         )
         self.log.info("INFO-S7 isolated egress read data=0x%x word=0x%x", rd_e, e_word)
         st_clear = await self._j2a_wr(
-            ISO_SMC, ISO_SMC_BM, "s7_latch_clear", wstrb=ISO_SMC_CLEAR_WSTRB
+            ISO_SMC_CLEAR_ADDR,
+            ISO_SMC_BM,
+            "s7_latch_clear",
+            wstrb=ISO_SMC_CLEAR_WSTRB,
+            size=ISO_SMC_CLEAR_SIZE,
         )
         self.log.info(
             "INFO-LIFECYCLE ISO-LATCH cleared: write 1 to bit 0, wstrb=0x%02x, status=%d",
@@ -1520,7 +1535,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             st_clear,
         )
         latch_clear = await self._latch_read("clear")
-        sizes = [size for addr, size in self.j2a_sizes if addr == ISO_SMC]
+        sizes = [size for addr, size in self.j2a_sizes if ISO_SMC <= addr < ISO_SMCEN]
         self.log.info(
             "CTRL-SMCRST-ISO-PRE: flr_edge=@%d flr_counter=%d accesses_issued=2 clear_status=%d "
             "latch_axsizes=%s",
@@ -1621,7 +1636,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         self._verdict(
             "CHK-SMC-ISO-LATCH-ACCESS",
             "CHK-SMC-ISO-LATCH-ACCESS: latch=1 at issue; accesses logged; latch=0 after clear "
-            "(8-byte, framed)",
+            "(8-byte reads, 1-byte clear, framed)",
             (
                 iso["edge"],
                 iso["framed"],
@@ -1635,7 +1650,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 True,
                 (True, True),
                 J2A_STATUS_SUCCESS,
-                [SMC_DBG_AXSIZE_8B] * 3,
+                [SMC_DBG_AXSIZE_8B, ISO_SMC_CLEAR_SIZE, SMC_DBG_AXSIZE_8B],
                 (ISO_SMC_BM, 0),
             ),
         )

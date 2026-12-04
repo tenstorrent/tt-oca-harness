@@ -20,13 +20,13 @@ All three kinds run on every seed, in a drawn order. Per kind the seed draws a p
 register under its writable mask, different from its reset value and from the value it holds
 before the write, the ``ISOLATE_REQ_REG`` bit whose ``isolate_req_o`` lane is sampled (set in
 the drawn pattern), one word of each scratch bank and its pattern, and a JTAG2AXI
-operation (none, a write or a read), its target and its issue cycle before the reset trigger
-(under the warm kind, after the arming access); the operation is not held in flight across the
-reset.
+operation (none, a write or a read), its target and a lead in ``clk_smu_i`` cycles. The
+operation runs to completion, polled like every other access, and the reset trigger follows it
+by the lead; under the warm kind the lead runs from the arming access to the operation.
 Every graded register is read back as its non-zero drawn pattern before the reset, so a 0 after
 a clearing reset separates cleared from kept on every simulator, the all-zero reset values
-included. The scratch banks, the ``ss_reset_ctrl_o`` lanes, the target of the operation and the
-JTAG2AXI status after the reset are printed, not compared.
+included. The scratch banks, the ``ss_reset_ctrl_o`` lanes and the target of the operation
+after the reset are printed, not compared.
 
 Every register access is a JTAG2AXI access on the SMC fabric; nothing is forced.
 """
@@ -63,7 +63,6 @@ from seq_lib.smu_jtag_helpers import (
     axi64_unpack32,
     jtag2axi_poll,
     jtag2axi_start,
-    jtag2axi_status,
     make_smu_jtag_tap,
     wdt_unlock,
 )
@@ -418,15 +417,17 @@ class smu_reset_retention_matrix_rand_test_seq:
 
     # Reset triggers.
 
-    async def _issue_op(self, cell: dict) -> None:
-        """Start the drawn JTAG2AXI access without polling it."""
-        self.j2a_access = None
+    async def _run_op(self, cell: dict) -> None:
+        """Run the drawn JTAG2AXI access to completion; a read keeps the word it returned."""
+        self.op_read = None
         if cell["op"] == "none":
             return
+        what = f"op {cell['target']}"
         addr = REGS[cell["target"]][0]
-        op = J2A_OP_WRITE if cell["op"] == "write" else J2A_OP_READ
-        _, beat = axi64_pack32(addr, cell["op_value"])
-        self.j2a_access = await jtag2axi_start(self.jtag, op, addr, beat, size=SMC_DBG_AXSIZE_4B)
+        if cell["op"] == "write":
+            await self._wr32(addr, cell["op_value"], what)
+        else:
+            self.op_read = await self._rd32(addr, what)
 
     @staticmethod
     def _first(trace: list[Sample], field: str, level: int, start: int = 0) -> int:
@@ -446,7 +447,7 @@ class smu_reset_retention_matrix_rand_test_seq:
 
     async def _pin_reset(self, kind: str, cell: dict, trace: list[Sample]) -> None:
         dut = self.dut
-        await self._issue_op(cell)
+        await self._run_op(cell)
         await ClockCycles(self.clk, cell["lead"] + 1)
         start = len(trace)
         if kind == COOL:
@@ -481,7 +482,7 @@ class smu_reset_retention_matrix_rand_test_seq:
         start = len(trace)
         await self._wr32(WDT_CTRL, WDT_ARM_BITS, "CORE0 WDT CTRL")
         await ClockCycles(self.clk, cell["lead"] + 1)
-        await self._issue_op(cell)
+        await self._run_op(cell)
         state = self._state(trace)
         await self._wait_until(
             "event",
@@ -549,9 +550,6 @@ class smu_reset_retention_matrix_rand_test_seq:
         sampler.cancel()
         await ClockCycles(self.clk, SYNC_CYCLES)
         await self._open_tap(f"after the {kind} reset")
-        op_status, op_data = "none", 0
-        if self.j2a_access is not None:
-            op_status, op_data = await jtag2axi_status(self.jtag, self.j2a_access)
 
         after = {}
         for name, (addr, _mask, _reset, _bank) in REGS.items():
@@ -576,15 +574,14 @@ class smu_reset_retention_matrix_rand_test_seq:
                 a,
             )
         self.log.info(
-            "OBSERVATION %s pre-reset op %s target=%s value=0x%08x lead=%d clk_smu_i: JTAG2AXI "
-            "status after the reset %s data=0x%x, target after=0x%08x; logged only",
+            "OBSERVATION %s pre-reset op %s target=%s value=0x%08x lead=%d clk_smu_i: completed "
+            "OKAY before the reset, read=%s; target after the reset=0x%08x; logged only",
             kind,
             cell["op"],
             cell["target"],
             cell["op_value"],
             cell["lead"],
-            op_status,
-            op_data,
+            "-" if self.op_read is None else f"0x{self.op_read:08x}",
             after[cell["target"]],
         )
         lanes = Counter((s.ss_cold, s.ss_warm) for s in trace)

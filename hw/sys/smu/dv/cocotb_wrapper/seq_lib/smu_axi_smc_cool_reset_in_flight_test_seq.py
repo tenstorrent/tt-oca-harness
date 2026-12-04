@@ -5,7 +5,10 @@
 The SMC primary reset is the AND of the stable cold reset, the de-glitched
 cool-reset pin and the FLR cool reset (``hw/sys/smc/doc/clk_rst.adoc``,
 "Primary and Warm Reset"), and it is the aresetn of every AXI link the bench
-grades. This sequence leaves requests accepted and unanswered on the external
+grades. It is also the ``rst_n_i`` of the DTP JTAG2AXI bridges
+(``hw/sys/dtp/doc/clk_rst.adoc``), which leaves dmactive 0 and the SBA
+registers at their reset values (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``).
+This sequence leaves requests accepted and unanswered on the external
 inbound port and on the DTP JTAG2AXI port, asserts the primary reset from the
 cool-reset pin and then from an FLR request, and watches every link on every
 ``clk_smu_i`` edge:
@@ -22,7 +25,7 @@ S3 LOAD: ext_in reads and writes under distinct IDs toward both apertures with
 S4 COOL RESET: the pin is held past the 32-sample de-glitcher; every VALID of
    every checked link is sampled on every edge with the primary reset low.
 S5 RELEASE WATCH: every B and R on smu_in and dtp_dbg after release is paired
-   with a request accepted after release.
+   with a request accepted after release; the bridge reads its reset state.
 S6 LIVENESS: X-free handshakes from release, then a fresh write and read on
    every route that answered OKAY before the reset.
 S7 FLR LEG: S3 to S6 again with the FLR cool reset as the source.
@@ -34,10 +37,10 @@ S9 HELD_RESP: the responder holds the B of one JTAG2AXI write toward ext_out
    aresetn is the primary reset, which withdraws the request; the responder
    drops the held B on the primary reset's falling edge, as a subordinate on
    that reset must. What the DUT presents after release (B on smu_out, the
-   crossbar ports and dtp_dbg, and the JTAG2AXI status) is printed as
-   OBS-G2A-HELD-RESP, never compared. A B presented after release would be
-   the bench's own protocol violation on that link, so it is not driven
-   (HELD_B_AFTER_RELEASE).
+   crossbar ports and dtp_dbg) is printed as OBS-G2A-HELD-RESP, never
+   compared; the bridge reads its reset state after release. A B presented
+   after release would be the bench's own protocol violation on that link, so
+   it is not driven (HELD_B_AFTER_RELEASE).
 """
 
 from __future__ import annotations
@@ -62,16 +65,18 @@ from seq_lib.smu_filter_helpers import (
 )
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
+    J2A_BRIDGE_RESET,
     J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
     SMC_DBG_AXSIZE_8B,
+    Jtag2AxiBridgeState,
     axi64_pack32,
+    jtag2axi_bridge_state,
     jtag2axi_poll,
     jtag2axi_start,
-    jtag2axi_status,
     make_smu_jtag_tap,
 )
 from seq_lib.smu_tb_pins import smc_primary_reset
@@ -118,7 +123,6 @@ FLR_RESET_HOLD = 64
 HANDSHAKE_BOUND_SMU = 4096
 SEP_RESET_BOUND_REF = 16384
 J2A_POLL_LIMIT = 32
-J2A_HELD_POLLS = 24
 HELD_SEEN_BOUND_SMU = 48_000
 AXI_BOUND_NS = 100_000
 # The responder holds the one response it is armed for this many clk_smu_i
@@ -573,7 +577,6 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         self.fence: list[tuple[str, int, int, int]] = []
         self.j2a_count = 0
         self.j2a_polls = 0
-        self.j2a_access = None
         self.ref: dict[str, tuple] = {}
         self.ref_ok: dict[str, bool] = {}
         self.done = False
@@ -942,7 +945,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         )
         # JTAG2AXI toward ext_out; the responder answers at its default delay.
         t_j = _now()
-        self.j2a_access = await jtag2axi_start(self.jtag, j2a_op, EXT_LOAD, 0xD7D7_0000_0000_00AA)
+        await jtag2axi_start(self.jtag, j2a_op, EXT_LOAD, 0xD7D7_0000_0000_00AA)
         self.j2a_count += 1
         chan = ("aw",) if j2a_op == J2A_OP_WRITE else ("ar",)
         await self._wait_count(
@@ -1052,29 +1055,16 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
             "held_ref": held,
         }
 
-    async def _dtp_after_release(self, leg: str, rst: dict) -> tuple[int, int]:
-        """S5: the JTAG2AXI state after release."""
-        dut = self.dut
-        t_rel = rst["t_release"]
-        polls = 0
-        status = J2A_STATUS_BUSY
-        for polls in range(1, J2A_HELD_POLLS + 1):
-            status, _ = await jtag2axi_status(self.jtag, self.j2a_access)
-            if status != J2A_STATUS_BUSY:
-                break
-            await ClockCycles(dut.clk_smu_i, 512)
-        self._bounded(
-            f"{leg}_j2a_status_after_release", J2A_HELD_POLLS, "polls", polls, f"st={status}"
-        )
-
-        dtp = self.watch.between(t_rel, None, "dtp_dbg", ("b", "r"))
+    async def _dtp_after_release(self, leg: str, rst: dict) -> Jtag2AxiBridgeState:
+        """S5: the SMC fabric bridge's state after release."""
+        bridge = await jtag2axi_bridge_state(self.jtag)
+        dtp = self.watch.between(rst["t_release"], None, "dtp_dbg", ("b", "r"))
         self._info(
-            f"OBS-G2A-DTP-RESET: leg={leg} j2a_status_after_release={status} polls={polls} "
+            f"INFO-G2A-DTP-RESET: leg={leg} bridge={bridge} "
             f"dtp_dbg_reset_edges={rst['edges'].get('dtp_dbg', 0)} "
-            f"dtp_responses_after_release={len(dtp)}; waits on an open spec question (which reset "
-            "drives dbg_rstb_i and the JTAG2AXI AXI side), never compared"
+            f"dtp_responses_after_release={len(dtp)}"
         )
-        return status, polls
+        return bridge
 
     def _stale(self, leg: str, load: dict, rst: dict, t_end: int) -> tuple[int, int, int]:
         """No pre-reset or never-issued response on smu_in or dtp_dbg after release."""
@@ -1229,15 +1219,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
             min(edges.values() or [0]),
             self.watch.low_edges.get(leg, 0),
         )
-        status, polls = await self._dtp_after_release(leg, rst)
-        if status == J2A_STATUS_BUSY:
-            self._expire(
-                f"{leg}_j2a_after_release",
-                J2A_HELD_POLLS,
-                "polls",
-                "dtp_dbg",
-                "JTAG2AXI leaving BUSY after the primary reset released",
-            )
+        bridge = await self._dtp_after_release(leg, rst)
         if leg == "flr":
             st = await self._wr32(ISOLATE_REQ_SMC_REG, ISOLATE_REQ_SMC_BM)
             self._info(f"CTRL-G2A-FLR-RECOVER: ISOLATE_REQ_SMC cleared status={st}")
@@ -1279,6 +1261,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
             "stale": stale,
             "phantom": phantom,
             "watch_edges": watch_edges,
+            "bridge": bridge,
         }
 
     async def run(self) -> None:
@@ -1387,22 +1370,26 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
             f"fresh_ok={flr['ok']}/{flr['graded']}"
         )
         dtp_hi = [v for v in valid_hi + flr["valid_hi"] if v[2] == "dtp_dbg"]
+        bridge_reset = [leg["bridge"] == J2A_BRIDGE_RESET for leg in (cool, flr)]
         dtp_ok = (
             not dtp_hi
             and cool_edges.get("dtp_dbg", 0) > 0
             and flr_edges.get("dtp_dbg", 0) > 0
             and cool["win_ok"]
             and flr["win_ok"]
+            and all(bridge_reset)
         )
         sb.expect_true(
             f"CHK-G2A-DTP-LINK reset_edges={cool_edges.get('dtp_dbg', 0)}+{flr_edges.get('dtp_dbg', 0)} "
-            f"valid_high={len(dtp_hi)} fresh_cool={cool['win_ok']} fresh_flr={flr['win_ok']}",
+            f"valid_high={len(dtp_hi)} fresh_cool={cool['win_ok']} fresh_flr={flr['win_ok']} "
+            f"bridge_reset_cool,flr={bridge_reset}",
             dtp_ok,
             evidence="CHK-G2A-DTP-LINK",
         )
         self._info(
             f"CHK-G2A-DTP-LINK: reset_edges={cool_edges.get('dtp_dbg', 0)}+{flr_edges.get('dtp_dbg', 0)} "
-            f"valid_high_in_reset={len(dtp_hi)} fresh_cool={cool['win_ok']} fresh_flr={flr['win_ok']}"
+            f"valid_high_in_reset={len(dtp_hi)} fresh_cool={cool['win_ok']} fresh_flr={flr['win_ok']} "
+            f"bridge_reset_cool,flr={bridge_reset}"
         )
         # ordered fence
         order = [f[0] for f in self.fence]
@@ -1459,7 +1446,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         word = 0xD7D7_0000_0000_00BB
         mem.set_response_delay(iter([RESP_HOLD_CYCLES]), read=False, write=True)
         t_j = _now()
-        self.j2a_access = await jtag2axi_start(self.jtag, J2A_OP_WRITE, EXT_LOAD, word)
+        await jtag2axi_start(self.jtag, J2A_OP_WRITE, EXT_LOAD, word)
         self.j2a_count += 1
         # The responder stores the beat before it queues the B, so the word in
         # its memory means the B is in its hold.
@@ -1504,7 +1491,12 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         if not dropped:
             dropper.cancel()
             raise AssertionError("S9 primary reset released without a falling edge seen")
-        status, polls = await self._dtp_after_release("held", rst)
+        bridge = await self._dtp_after_release("held", rst)
+        self.sb.expect_true(
+            f"CHK-G2A-DTP-LINK held bridge={bridge}",
+            bridge == J2A_BRIDGE_RESET,
+            evidence="CHK-G2A-DTP-LINK",
+        )
         await ClockCycles(dut.clk_smu_i, RESP_HOLD_CYCLES)
         t_rel = rst["t_release"]
         b_after = {
@@ -1514,8 +1506,8 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         self._info(
             f"OBS-G2A-HELD-RESP: responder_writes_held_at_reset={dropped[0][1]} "
             f"dropped_at={dropped[0][0]}ns release_at={t_rel}ns watched_after_release="
-            f"{_now() - t_rel}ns b_after_release={b_after} j2a_status_after_release={status} "
-            f"polls={polls} reset_nets={self.watch.reset_sample()}; the bench drops its held B "
+            f"{_now() - t_rel}ns b_after_release={b_after} "
+            f"reset_nets={self.watch.reset_sample()}; the bench drops its held B "
             f"at the link's reset, a B presented after release is HELD_B_AFTER_RELEASE "
             f"(not driven); waits on an open spec question (whether a request accepted before a "
             "reset completes or is withdrawn), never compared"

@@ -37,7 +37,7 @@ from dtp_types import (
 )
 from ocah_jtag_vip import OcahJtagDevice, OcahJtagMasterDriver
 
-from seq_lib.smu_tb_pins import smu_scope
+from seq_lib.smu_tb_pins import smu_scope, tb_pin
 
 # Lifecycle ungating: use seq_lib.smu_lcc_helpers (SEP=1 eFuse→LCC).
 
@@ -197,10 +197,10 @@ DBG_CLA_CLOCK_STOP_BIT = 4  # status readback (CLA / CTN OR)
 
 # Outcome of one JTAG2AXI access as the transports below return it.
 # System Bus Access reports SLVERR and DECERR alike as sberror 2, which
-# returns J2A_STATUS_DECERR, so no access returns J2A_STATUS_SLVERR.
-# J2A_STATUS_BUSY is an access outstanding when the poll budget runs out.
+# returns J2A_STATUS_DECERR; the bench's port pins (SmcDbgResponses) carry the
+# code the target returned. J2A_STATUS_BUSY is an access outstanding when the
+# poll budget runs out.
 J2A_STATUS_SUCCESS = 0
-J2A_STATUS_SLVERR = 1
 J2A_STATUS_DECERR = 2
 J2A_STATUS_BUSY = 3
 J2A_STATUS_NAME = {
@@ -208,6 +208,59 @@ J2A_STATUS_NAME = {
     J2A_STATUS_DECERR: "bus error",
     J2A_STATUS_BUSY: "BUSY (outstanding)",
 }
+
+
+_WORD = 0xFFFF_FFFF
+
+
+@dataclass(frozen=True)
+class SmcDbgResponses:
+    """The bench's response pins of the SMC fabric bridge's port into the SMC.
+
+    ``b_count`` counts B handshakes and ``r_count`` R handshakes of last beats;
+    ``bresp`` and ``rresp`` are the codes of the last of each. They carry the
+    AXI response code a target returns to the bridge, which the access status
+    reduces to J2A_STATUS_DECERR for SLVERR and DECERR alike.
+    """
+
+    b_count: int
+    r_count: int
+    bresp: int
+    rresp: int
+
+
+def _sample_int(dut, name: str) -> int:
+    """Resolve a bench pin to an int; fail closed on X/Z."""
+    val = tb_pin(dut, name).value
+    if not val.is_resolvable:
+        raise AssertionError(f"X/Z sample on {name}: {val}")
+    return int(val)
+
+
+def sample_smc_dbg_responses(dut) -> SmcDbgResponses:
+    """Sample the response pins of the SMC fabric bridge port."""
+    return SmcDbgResponses(
+        b_count=_sample_int(dut, "dtp_smc_dbg_b_count_o"),
+        r_count=_sample_int(dut, "dtp_smc_dbg_r_count_o"),
+        bresp=_sample_int(dut, "dtp_smc_dbg_bresp_o"),
+        rresp=_sample_int(dut, "dtp_smc_dbg_rresp_o"),
+    )
+
+
+def smc_dbg_response(
+    before: SmcDbgResponses, after: SmcDbgResponses, *, read: bool
+) -> Optional[int]:
+    """AXI response code of the one read or write the port completed between two samples.
+
+    None when the port completed no response of that kind between them, or
+    more than one, so a caller cannot grade a code that belongs to another
+    access.
+    """
+    if read:
+        count, resp = (after.r_count - before.r_count) & _WORD, after.rresp
+    else:
+        count, resp = (after.b_count - before.b_count) & _WORD, after.bresp
+    return resp if count == 1 else None
 
 
 def pack_ic_reset_ports(
@@ -447,9 +500,6 @@ def require_jtag_tdo_resolved(where: str) -> None:
         raise AssertionError(f"X/Z on jtag_tdo during {where}: {val}")
 
 
-_WORD = 0xFFFF_FFFF
-
-
 class Jtag2AxiScanPort:
     """A bench's own PTAP data-register scan, in the shape the transports below call.
 
@@ -684,6 +734,44 @@ async def jtag2axi_wait(
             f"{access.target.name} access at 0x{access.addr:x} outstanding after {poll_limit} polls"
         )
     return status, rdata
+
+
+@dataclass(frozen=True)
+class Jtag2AxiBridgeState:
+    """A bridge as JTAG reads it: DTMCS dmistat, then dmcontrol.dmactive, sbcs and sbdata0.
+
+    A field the bridge did not return reads None: every DMI field while dmistat
+    is not 0, which refuses DMI reads, and sbdata0 while sbcs.sbreadondata is
+    set, since that read would start an access.
+    """
+
+    dmistat: int
+    dmactive: Optional[int]
+    sbcs: Optional[int]
+    sbdata0: Optional[int]
+
+
+# The state rst_n_i leaves a bridge in; sbcs.sbaccess selects 32-bit accesses.
+J2A_BRIDGE_RESET = Jtag2AxiBridgeState(dmistat=0, dmactive=0, sbcs=pack_sbcs(sbaccess=2), sbdata0=0)
+_DTMCS_DMISTAT_LSB = 10
+
+
+async def jtag2axi_bridge_state(
+    jtag: OcahJtagMasterDriver, target: str = "smc_axi"
+) -> Jtag2AxiBridgeState:
+    """Read ``target``'s bridge state; the DTMCS scan shifts 0 and clears no status."""
+    cfg = JTAG2AXI_TARGETS[target]
+    dtmcs = await jtag.read(cfg.dtmcs_reg)
+    require_jtag_tdo_resolved(f"{cfg.dtmcs_reg} bridge state")
+    dmistat = (dtmcs >> _DTMCS_DMISTAT_LSB) & 0x3
+    if dmistat != DtpDmiStatus.SUCCESS:
+        return Jtag2AxiBridgeState(dmistat, None, None, None)
+    dmactive = await _dmi_read(jtag, cfg, DtpDmReg.DMCONTROL) & 0x1
+    sbcs = await _dmi_read(jtag, cfg, DtpDmReg.SBCS)
+    sbdata0 = None
+    if not unpack_sbcs(sbcs)["sbreadondata"]:
+        sbdata0 = await _dmi_read(jtag, cfg, DtpDmReg.SBDATA0)
+    return Jtag2AxiBridgeState(dmistat, dmactive, sbcs, sbdata0)
 
 
 async def jtag2axi_single_write(

@@ -10,7 +10,10 @@ Spec: axil_mailbox.rdl:46-244 (offsets, resets, rclr, ocah_hole_resp);
 Outbound mailbox 0 answers each of its ten offsets as its own register, WIRQT and IRQEN of mailboxes
 0, 1 and 31 and of the inbound aperture of pair 0 are independent, SMC_ATTRIBUTES reports 32
 mailboxes of depth 2 (the high word is read with a 4-byte upper-lane access; an 8-byte read and
-slice replaces it when that access does not answer SUCCESS). The response above the registers is
+slice replaces it when that access does not answer SUCCESS). The empty READ_DATA read answers
+0xFEEDDEAD with SLVERR on the bridge's port into the SMC, which the bench samples on
+``dtp_smc_dbg_rresp_o``; the bridge reports that SLVERR as ``sbcs.sberror`` 2, which
+``seq_lib.smu_jtag_helpers`` returns as J2A_STATUS_DECERR. The response above the registers is
 logged and not compared.
 """
 
@@ -18,13 +21,14 @@ from __future__ import annotations
 
 import cocotb
 from cocotb.triggers import ClockCycles, with_timeout
+from ocah_axi_vip import RESP_SLVERR
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import cpu_ctrl_bm, smc_addr
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_STATUS_BUSY,
-    J2A_STATUS_SLVERR,
+    J2A_STATUS_DECERR,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
     SMC_DBG_AXSIZE_8B,
@@ -32,6 +36,8 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    sample_smc_dbg_responses,
+    smc_dbg_response,
 )
 from seq_lib.smu_tb_pins import smc_primary_reset, tb_pin
 
@@ -41,7 +47,7 @@ RESET_DONE_NS = 10_000_000
 MASK32 = 0xFFFF_FFFF
 FEED_C0DE = 0xFEED_C0DE
 FEED_DEAD = 0xFEED_DEAD
-SC = {J2A_STATUS_SUCCESS: "SUCCESS", J2A_STATUS_SLVERR: "SLVERR", J2A_STATUS_BUSY: "BUSY"}
+SC = {J2A_STATUS_SUCCESS: "SUCCESS", J2A_STATUS_DECERR: "BUS_ERROR", J2A_STATUS_BUSY: "BUSY"}
 NUM_MAILBOXES_BM = cpu_ctrl_bm("CPU_CTRL__SMC_ATTRIBUTES__NUM_MAILBOXES_bm")
 MAILBOX_DEPTH_BM = cpu_ctrl_bm("CPU_CTRL__SMC_ATTRIBUTES__MAILBOX_DEPTH_bm")
 
@@ -195,7 +201,9 @@ class smu_smc_mailbox_aperture_layout_test_seq:
         # S2 outbound mailbox 0 offsets
         self._mark("S2", "outbound mailbox 0: ten offsets, WIRQT and IRQEN round trips")
         wd = await self._rd("ten_offsets_distinct.WRITE_DATA", _out(0, "WRITE_DATA"))
+        port = sample_smc_dbg_responses(dut)
         rd = await self._rd("ten_offsets_distinct.READ_DATA", _out(0, "READ_DATA"))
+        rd_resp = smc_dbg_response(port, sample_smc_dbg_responses(dut), read=True)
         _, status = await self._rd("ten_offsets_distinct.STATUS", _out(0, "STATUS"))
         _, err = await self._rd("ten_offsets_distinct.ERROR_FLAGS", _out(0, "ERROR_FLAGS"))
         _, rirqt = await self._rd("ten_offsets_distinct.RIRQT", _out(0, "RIRQT"))
@@ -207,12 +215,12 @@ class smu_smc_mailbox_aperture_layout_test_seq:
         await self._wr("irqen_roundtrip.write", _out(0, "IRQEN"), 0x5)
         _, irqen_rb = await self._rd("irqen_roundtrip.read", _out(0, "IRQEN"))
         sb.expect_eq(
-            "CHK-MBX-OFFSET-MAP (WRITE_DATA, READ_DATA, STATUS, ERROR_FLAGS, RIRQT, IRQS, IRQP, "
-            "CTRL, WIRQT rb, IRQEN rb)",
-            (wd, rd, status, err, rirqt, irqs, irqp, ctrl, wirqt_rb, irqen_rb),
+            "CHK-MBX-OFFSET-MAP (WRITE_DATA, READ_DATA with its port RRESP, STATUS, ERROR_FLAGS, "
+            "RIRQT, IRQS, IRQP, CTRL, WIRQT rb, IRQEN rb)",
+            (wd, (*rd, rd_resp), status, err, rirqt, irqs, irqp, ctrl, wirqt_rb, irqen_rb),
             (
                 (J2A_STATUS_SUCCESS, FEED_C0DE),
-                (J2A_STATUS_SLVERR, FEED_DEAD),
+                (J2A_STATUS_DECERR, FEED_DEAD, RESP_SLVERR),
                 0x1,
                 0x1,
                 0,
