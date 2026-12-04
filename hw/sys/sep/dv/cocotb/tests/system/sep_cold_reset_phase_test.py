@@ -444,9 +444,13 @@ class sep_cold_reset_phase_test(sep_base_test):
         )
 
     async def _raise_ext_boot(self, t_rel: int) -> int:
-        """Raise ``ext_boot_seq_done_i`` off a clk_i edge after sense done; return its rise time."""
+        """Raise ``ext_boot_seq_done_i`` off a clk_i edge after sense done; return its rise time.
+
+        The SRAM reset zeroing starts only when ``sep_reset_n`` releases, which this rise
+        allows, so the sense wait does not wait for the zeroing.
+        """
         dut = cocotb.top
-        await self.wait_fuse_sense(max_cycles=_SEP_BOUND)
+        await self.wait_fuse_sense(max_cycles=_SEP_BOUND, sram_init=False)
         await RisingEdge(dut.clk_i)
         await Timer(self.boot_off, units="ps")
         sense = self.rd_known(dut.sep_fuse_sense_done_o)

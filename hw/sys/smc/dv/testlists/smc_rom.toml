@@ -90,6 +90,50 @@ args = [
 ]
 
 [[tests]]
+name = "smc_occp_i3c_setdasa_test"
+# smc_occp_sanity_test's exchange with the target at its eFuse I3C static address:
+# +fuse_i3c_static_addr programs one seeded address into I3C slots 0, 1 and 3, the
+# harness publishes it in controller scratch 4 byte 2, and the controller assigns it
+# with SETDASA instead of ENTDAA.
+target = "dual"
+seed = 1
+timeout_sec = 3600
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_sanity", mode = "occp_rom_only" }
+args = [
+    "+BOOT_I3C",
+    "+rom_bin64=prod_rom.bin64",
+    "+bfm_rom_hex=occp_sanity.rom.hex",
+    "+occp_case=smc_occp_i3c_setdasa_test",
+    "+rom_test_timeout=200000000",
+    "+fuse_transport_timeout=400",
+    "+fuse_i3c_static_addr",
+]
+
+[[tests]]
+name = "smc_occp_i3c_setdasa_wrong_addr_test"
+# As smc_occp_i3c_setdasa_test, but +occp_i3c_wrong_static_addr publishes the eFuse
+# address XOR 0x01, which no target holds: the SETDASA is not acknowledged and the
+# controller must end in TEST_FAIL without ENTDAA.
+target = "dual"
+seed = 1
+timeout_sec = 3600
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_sanity", mode = "occp_rom_only" }
+args = [
+    "+BOOT_I3C",
+    "+rom_bin64=prod_rom.bin64",
+    "+bfm_rom_hex=occp_sanity.rom.hex",
+    "+occp_case=smc_occp_i3c_setdasa_wrong_addr_test",
+    "+rom_test_timeout=200000000",
+    "+fuse_transport_timeout=400",
+    "+fuse_i3c_static_addr",
+    "+occp_i3c_wrong_static_addr",
+]
+
+[[tests]]
 name = "smc_occp_random_command_test"
 module = "smc_occp_rom_only_test"
 target = "dual"
@@ -580,6 +624,42 @@ args = [
 ]
 
 [[tests]]
+name = "smc_rom_invalid_lc_state_0x4_test"
+module = "smc_rom_invalid_lc_state_test"
+target = "dual"
+seed = 1
+timeout_sec = 7200
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_master", mode = "occp_rom_only" }
+# 0x4 lies between RMA SoP (0x2..0x3) and RMA chiplet (0x6..0x7) and is not a lifecycle state.
+args = [
+    "+BOOT_I3C",
+    "+rom_bin64=prod_rom.bin64",
+    "+bfm_rom_hex=occp_master.rom.hex",
+    "+rom_test_timeout=1000000000",
+    "+lc_state=0x4",
+]
+
+[[tests]]
+name = "smc_rom_invalid_lc_state_0x5_test"
+module = "smc_rom_invalid_lc_state_test"
+target = "dual"
+seed = 1
+timeout_sec = 7200
+tags = ["dual", "occp_boot", "bl0_small"]
+run_modes = ["dual"]
+firmware = { name = "occp_master", mode = "occp_rom_only" }
+# 0x5 lies between RMA SoP (0x2..0x3) and RMA chiplet (0x6..0x7) and is not a lifecycle state.
+args = [
+    "+BOOT_I3C",
+    "+rom_bin64=prod_rom.bin64",
+    "+bfm_rom_hex=occp_master.rom.hex",
+    "+rom_test_timeout=1000000000",
+    "+lc_state=0x5",
+]
+
+[[tests]]
 name = "smc_rom_park_request_test"
 module = "smc_rom_park_request_test"
 target = "dual"
@@ -967,9 +1047,11 @@ tests = [
 
 [[groups]]
 name = "occp_rom"
-expected_count = 45
+expected_count = 49
 tests = [
     "smc_occp_sanity_test",
+    "smc_occp_i3c_setdasa_test",
+    "smc_occp_i3c_setdasa_wrong_addr_test",
     "smc_occp_random_command_test",
     "smc_occp_mem_boundary_access_test",
     "smc_occp_invalid_cmd_test",
@@ -995,6 +1077,8 @@ tests = [
     "smc_sep_ring_buffer_underflow_test",
     "smc_occp_jump_rejection_test",
     "smc_rom_invalid_lc_state_test",
+    "smc_rom_invalid_lc_state_0x4_test",
+    "smc_rom_invalid_lc_state_0x5_test",
     "smc_rom_park_request_test",
     "smc_rom_park_entry_clear_test",
     "smc_rom_mem_repair_fail_test",

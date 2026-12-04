@@ -696,8 +696,10 @@ sources:
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
       - hw/common/sync.sv
-  # Scrambled-RAM primitives: dtp has no scrambled memory, so excluded here.
-  - target: any(sep, smc, key_manager)
+  # The scrambled RAM and its ECC tiles. Only OTBN instantiates them, and the
+  # scrambler needs the PRINCE and substitution-permutation cells the sep graph
+  # carries.
+  - target: any(sep, key_manager)
     files:
       - hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv
       - hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv

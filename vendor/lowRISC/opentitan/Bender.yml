@@ -43,7 +43,7 @@ sources:
   # prim_flop_2sync instantiates prim_cdc_rand_delay when SIMULATION is
   # defined. The synthesis branch is a pass-through, so this one entry is
   # ungated: simulation and synthesis filelists take it from the same position.
-  - target: any(dtp, cross_trigger, uart, system_timer_octs, drbg, opentitan_smu, sep, smu)
+  - target: any(dtp, cross_trigger, uart, system_timer_octs, drbg, opentitan_smu, sep, smc, smu)
     files:
       - upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv
 

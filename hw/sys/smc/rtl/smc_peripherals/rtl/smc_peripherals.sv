@@ -210,7 +210,9 @@ module smc_peripherals #(
                                         // sensing and releases the shadow registers
                                         // without it.
 
-  output logic fuse_reset_n_o,          // Efuse Released Reset.
+  output logic fuse_reset_n_o,          // Efuse Released Reset, after the JTAG fuse-reset
+                                        // override, with deassertion synchronized to
+                                        // clk_smc_i.
                                         // Fuse sensing done && external boot sequence
                                         // done (includes memory repair and shadow reg
                                         // override being complete) - the rest of SMC can
@@ -1425,7 +1427,6 @@ module smc_peripherals #(
     .locked_field_access_interrupt_o (locked_field_access_interrupt)
   );
 
-  // In the reference integration, fuse_reset_n goes through jtag override first and second rstbypass, and then pipe stages
   prim_pipe_stages #(
     .WIDTH(1),
     .NUM_STAGES(16)
@@ -1433,7 +1434,7 @@ module smc_peripherals #(
     .clk_i(clk_smc_i),
     .rst_ni(rst_primary_smc_clk_no),
     .en_i(1'b1),
-    .d_i(fuse_reset_stalled_n),
+    .d_i(fuse_reset_n_o),
     .q_o(fuse_reset_n_delayed_o)
   );
 
@@ -1475,8 +1476,6 @@ module smc_peripherals #(
     .in1_i (boot_stall_sticky_n),
     .out_o (fuse_reset_stalled_n)
   );
-
-  assign fuse_reset_n_o = fuse_reset_stalled_n;
 
 
   ///////////////////////
@@ -1636,7 +1635,7 @@ module smc_peripherals #(
 
     .rst_cold_ni                (rst_cold_ni),
 
-    .fuse_reset_ni              (fuse_reset_n_o),
+    .fuse_reset_ni              (fuse_reset_stalled_n),
 
     .rst_cold_stable_ref_clk_no (rst_cold_stable_ref_clk_no),
     .rst_cold_stable_smc_clk_no (rst_cold_stable_smc_clk_n),
@@ -1664,6 +1663,7 @@ module smc_peripherals #(
     .rst_primary_ref_clk_no     (rst_primary_ref_clk_no),
     .rst_primary_smc_clk_no     (rst_primary_smc_clk_no),
     .rst_warm_smc_clk_no        (rst_warm_smc_clk_no),
+    .rst_fuse_smc_clk_no        (fuse_reset_n_o),
     .rst_wdt_smc_clk_no         (rst_wdt_smc_clk_no),
     .rst_primary_periph_clk_no  (rst_primary_periph_clk_n),
 

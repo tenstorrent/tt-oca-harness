@@ -116,7 +116,7 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
     int unsigned ints[$], ctps[$];
     bit [31:0] control_outputs;
     `uvm_info(get_type_name(), "XTRIG accepted-path CSR access", UVM_LOW)
-    require_pulse_mode_lanes("run_reg_stall");
+    require_unacknowledged_lanes("run_reg_stall");
     // Seeded per-pass control ports.
     pick_distinct(XtrigNumIntCt, 3, ints);
     pick_distinct(XtrigNumCtp, 2, ctps);
