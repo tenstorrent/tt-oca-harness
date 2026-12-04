@@ -335,7 +335,7 @@ vendor_package:
   # AXI-over-UCIe (AoU) bridge IP: RTL, CSR SystemRDL, and the MAS.
   - name: aou
     target_dir: "vendor/tenstorrent/aou/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "01ffe223eb56e954d625a9edc25e18034caa3889" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "810d7b57c89aa75af7e75127f39080f02db5900a" }
     include_from_upstream:
       - "RTL"
       - "csr"
@@ -346,7 +346,7 @@ vendor_package:
   # the patch moves from upstream's hw/ip/aou/dv to this tree.
   - name: aou-dv
     target_dir: "vendor/tenstorrent/aou/dv/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "01ffe223eb56e954d625a9edc25e18034caa3889" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "810d7b57c89aa75af7e75127f39080f02db5900a" }
     include_from_upstream:
       - "hw/ip/aou/dv"
     patch_dir: "vendor/tenstorrent/aou/dv/patches"

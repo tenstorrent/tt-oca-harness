@@ -12,7 +12,7 @@ minor release it updates.
 
 ### Changed
 
-- AoU moves to upstream 01ffe22, which carries the documentation and `AOU_TOP`
+- AoU moves to upstream 810d7b5, which carries the documentation and `AOU_TOP`
   comments this tree patched in. The RTL adds the asymmetric RP mapping, the
   256 B FDI (`FDI_CFG_SP_256B`), AXI USER signals carried as the AoU FLEX field,
   and granule stores for the RX W and R data. `AOU_TOP` gains ten 16-bit
