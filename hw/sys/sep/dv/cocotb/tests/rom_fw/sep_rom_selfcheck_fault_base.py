@@ -81,6 +81,7 @@ def status_entry(words: list[int]) -> int | None:
 class sep_rom_selfcheck_fault_base(sep_rom_gate_withheld_base):
     gate = "manifest"
     part = "call"
+    max_run_cycles = 2_400_000
 
     def fault_edits(self) -> dict[int, int]:
         raise NotImplementedError

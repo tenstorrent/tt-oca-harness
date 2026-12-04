@@ -75,8 +75,8 @@ PMP_CSR_LAST = CSR_PMPCFG0 + 0x4F
 OP_BRANCH = 0x63
 INSN_NOP = asm.addi(asm.ZERO, asm.ZERO, 0)
 INSN_RET = asm.jalr(asm.ZERO, asm.RA, 0)
-# unimp (csrrw zero, cycle, zero): the illegal instruction the build places after a halt call.
-INSN_UNIMP = 0xC000_1073
+# The all-zero word: the illegal instruction the build places after a halt call.
+INSN_ILLEGAL = 0x0000_0000
 CAUSE_INSN_ACCESS = 1
 CAUSE_ILLEGAL = 2
 _WORD = 0xFFFF_FFFF
@@ -387,7 +387,7 @@ def _halt_call(img: RomImage, body: list[Insn], after: int) -> tuple[int, int | 
     dst = img.syms[fail_fn(img)]
     call = next(i for i in body if i.pc > after and opcode(i.word) == OP_JALR and i.target == dst)
     trap = call.pc + 4
-    return call.pc - 4, trap if img.insn(trap) == INSN_UNIMP else None
+    return call.pc - 4, trap if img.insn(trap) == INSN_ILLEGAL else None
 
 
 @dataclass(frozen=True)
