@@ -47,8 +47,8 @@ def _stage_sep_boot_rom(item: str, cwd, sim_args) -> None:
     """Write the SEP boot ROM image the leaf selects as the ROM's init file in ``cwd``.
 
     The staged file holds one word per line for every ROM word. A leaf that selects
-    no image gets zero data words with valid parity. A selector with no value, or one that names no file,
-    raises. Both outputs are removed first, so a failed stage leaves no init file
+    no image gets zero data words with valid parity. A selector with no value, or one
+    that names no file, raises. Both outputs are removed first, so a failed stage leaves no init file
     and the bench ends the run at time 0. The record file names the source and the
     sha256 of the source and of the staged file.
     """
