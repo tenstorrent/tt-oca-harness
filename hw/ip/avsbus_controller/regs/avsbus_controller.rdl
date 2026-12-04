@@ -492,7 +492,7 @@ addrmap avsbus_controller {
       field {
          sw = rw;
          hw = r;
-         desc = "Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.";
+         desc = "Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.";
       } RESYNC_INTERVAL[15:0] = 0x1000;
    };
 
@@ -522,7 +522,7 @@ addrmap avsbus_controller {
          sw = rw;
          hw = r;
          singlepulse = true;
-         desc = "Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.";
+         desc = "Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.";
       } FORCE_SLAVE_RESYNC_OPERATION[9:9] = 0;
 
       field {

@@ -363,7 +363,7 @@ module smc_peripherals_cdc #(
     .q_o   (ndmreset_request_smc_clk_o)
   );
 
-  // AVSBus Controller State Debug: periph clk -> SMC clk (already synced from avs_clk to periph inside avsbus_controller)
+  // AVSBus Controller State Debug: periph clk -> SMC clk
   prim_sync_data_autohs #(
     .WIDTH(17),
     .DEPTH(3)

@@ -636,7 +636,7 @@ typedef union {
 
 // reg - avsbus_controller::AVS_CFG_0
 // Configuration register for APB2AVS bridge block
-// Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.
+// Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bm 0xffff
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bp 0
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bw 16
@@ -650,7 +650,7 @@ typedef union {
 #define AVSBUS_CONTROLLER__AVS_CFG_0__MAX_RETRIES_reset 0x5
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.
+        // Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.
         uint32_t RESYNC_INTERVAL :16;
         // Maximum number of retries, after the original attempt, if an AVS command returns a fail
         // status (either due to targeted resource being busy or CRC failure). A value of 0 disables
@@ -669,7 +669,7 @@ typedef union {
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_bp 8
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_bw 1
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_reset 0x0
-// Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.
+// Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bm 0x200
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bp 9
 #define AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bw 1
@@ -696,7 +696,7 @@ typedef union {
         // When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.
         // The master always issues a slave resync first when the clock restarts.
         uint32_t STOP_AVS_CLOCK_ON_IDLE :1;
-        // Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.
+        // Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.
         uint32_t FORCE_SLAVE_RESYNC_OPERATION :1;
         uint32_t :6;
         // Determines the divisor applied to the APB clock to generate the AVS clock.

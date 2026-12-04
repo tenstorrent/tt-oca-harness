@@ -21,12 +21,11 @@ addressing.
 through a two-wire protocol interface
 * *AXI4-Lite Register Interface*: A 32-bit AXI4-Lite port, bridged internally
 to the APB4 register file
-* *Command FIFO*: 8-deep command queue, crossing from the register clock
-domain to the AVS clock domain
+* *Command FIFO*: 8-deep command queue
 * *Readback FIFO*: 8-deep response buffer with automatic hardware retry on a
 failed acknowledgment or a bad CRC
-* *Flexible Clock Configuration*: AVS clock generated from either the register
-clock or a reference clock, with a programmable divider and duty cycle
+* *Single Clock*: the whole controller runs on the register clock, with a
+programmable divider and duty cycle setting the AVS bit rate
 * *Maskable Interrupts*: Nine sources covering FIFO overruns, retry
 exhaustion, an unresponsive target and target-signalled interrupts
 * *Slave Resync Operation*: Automatic periodic resynchronization at a

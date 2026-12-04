@@ -27,7 +27,7 @@ image::smc-clock-distribution.svg[alt="Clock gates in u_smc_base and the instanc
 
 [[smc-clock-tree-cpu-periph]]
 .SMC clock tree and clock domains in u_smc_cpu_wrapper and u_smc_peripherals
-image::smc-clock-distribution-cpu-periph.svg[alt="Clock inputs of u_smc_cpu_wrapper and u_smc_peripherals, their clock gates and gated instances, the synchronisers of u_smc_peripherals_cdc and the AVSBus clock chain",width=100%,pdfwidth=100%]
+image::smc-clock-distribution-cpu-periph.svg[alt="Clock inputs of u_smc_cpu_wrapper and u_smc_peripherals, their clock gates and gated instances, the synchronisers of u_smc_peripherals_cdc and the AVSBus controller clock",width=100%,pdfwidth=100%]
 
 The two figures split the SMC clock tree at its subsystem instances. Each
 clock input enters on the left in its own colour, with one arrow into each
@@ -74,17 +74,11 @@ redirected as soon as the `CLOCK_GATE_CONTROL` write completes; an access
 the peripheral has already accepted finishes there, since its clock stops
 only after the enable has crossed into its domain.
 
-The AVSBus clock starts at `u_avs_clk_ref_gater` and
-`u_avs_clk_periph_gater`, which drive the `clk_ref_i` and `clk_reg_i` ports of
-`u_avsbus_controller`. Inside it, `u_refclk_clkgate` and `u_apbclk_clkgate`
-feed the glitch-free mux `u_refclk_apbclk_mux`, selected by
-`avs_clock_select[1]`. The test mux `u_test_clkmux2_0` takes that output on
-`clk0_i` and the test clock input `clk_test_i` on `clk1_i`, and selects the
-test clock in test mode; `u_smc_peripherals` connects `clk_test_i` to
-`clk_periph_i`. The divider `u_clk_div`, used while `avs_clock_select[0]` is
-set, divides by a programmable value, 4 after reset, and `u_avs_bus_clkgate`
-stops the result on idle. The output, `avs_clock`, leaves through
-`u_smc_padring` on GPIO 49. `spi_clk_i` reaches only the SPI pad datapath in
+`u_avs_clk_periph_gater` drives the `clk_reg_i` port of
+`u_avsbus_controller`, the only clock it takes. The controller divides that
+clock by a programmable value, 8 after reset, into strobes that set and clear
+the `avs_clock_o` flop, and holds the flop low on idle. The output,
+`avs_clock`, leaves through `u_smc_padring` on GPIO 49. `spi_clk_i` reaches only the SPI pad datapath in
 `u_smc_padring`.
 
 [cols="1,3",options="header"]
@@ -155,9 +149,7 @@ in a second channel on the left of `u_smc_cpu`.
   the cluster AXI isolation blocks. The DFD block resynchronises it to
   `clk_ref_i` for its reference counter.
 * `rst_primary_periph_clk_no` resets the I2C, UART, I3C and AVSBus register
-  logic and the peripheral-clock side of `u_smc_peripherals_cdc`. The AVSBus
-  reference-clock logic takes `rst_primary_ref_clk_no` and its clock divider
-  takes `powergood_stable`.
+  logic and the peripheral-clock side of `u_smc_peripherals_cdc`.
 * `rst_warm_smc_clk_no` resets the warm scratch register and, inside
   `u_smc_cpu_ctrl_wrap`, the core reset flops that drive `core_reset_n` and the
   uncore reset flop that drives `cluster_uncore_reset_n`. The CPU control
