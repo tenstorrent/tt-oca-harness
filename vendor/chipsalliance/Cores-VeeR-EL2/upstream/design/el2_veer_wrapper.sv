@@ -21,6 +21,9 @@
 // Comments:
 //
 //********************************************************************************
+
+`include "common_defines.vh"
+
 module el2_veer_wrapper
 import el2_pkg::*;
  #(
@@ -381,6 +384,7 @@ import el2_pkg::*;
    output logic                            iccm_ecc_double_error,
    output logic                            dccm_ecc_single_error,
    output logic                            dccm_ecc_double_error,
+   output logic                            dccm_write_readback_error,
 
    // ICache export interface
    el2_mem_if.veer_icache_src              el2_icache_export,
@@ -410,10 +414,33 @@ import el2_pkg::*;
    el2_mem_if.veer_sram_src                el2_mem_export,
 
 `ifdef RV_LOCKSTEP_ENABLE
+   // Shadow Core trace
+   output logic [31:0] shadow_core_trace_rv_i_insn_ip,
+   output logic [31:0] shadow_core_trace_rv_i_address_ip,
+   output logic shadow_core_trace_rv_i_valid_ip,
+   output logic shadow_core_trace_rv_i_exception_ip,
+   output logic [4:0] shadow_core_trace_rv_i_ecause_ip,
+   output logic shadow_core_trace_rv_i_interrupt_ip,
+   output logic [31:0] shadow_core_trace_rv_i_tval_ip,
+
    // Shadow Core control
-   input logic  disable_corruption_detection_i,
-   input logic  lockstep_err_injection_en_i,
-   output logic corruption_detected_o,
+   input el2_mubi_pkg::el2_mubi_t disable_corruption_detection_i,
+   input el2_mubi_pkg::el2_mubi_t lockstep_err_injection_en_i,
+   output el2_mubi_pkg::el2_mubi_t corruption_detected_o,
+`endif
+
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+   // TMR status signals. Described in el2_tmr_complex
+   output el2_mubi_pkg::el2_mubi_t tmr_fatal,
+   output el2_mubi_pkg::el2_mubi_t tmr_recovery_pending,
+   output el2_mubi_pkg::el2_mubi_t tmr_recovery_fault,
+   output el2_mubi_pkg::el2_mubi_t tmr_core_fault_0,
+   output el2_mubi_pkg::el2_mubi_t tmr_core_fault_1,
+   output el2_mubi_pkg::el2_mubi_t tmr_core_fault_2,
+
+   input  el2_mubi_pkg::el2_mubi_t core_active_0,
+   input  el2_mubi_pkg::el2_mubi_t core_active_1,
+   input  el2_mubi_pkg::el2_mubi_t core_active_2,
 `endif
 
    // external MPC halt/run interface
@@ -477,7 +504,7 @@ import el2_pkg::*;
    logic [pt.ICACHE_NUM_WAYS-1:0]   ic_rd_hit;      // ic_rd_hit[3:0]
    logic         ic_tag_perr;                       // Ic tag parity error
 
-   logic [pt.ICACHE_INDEX_HI:3]  ic_debug_addr;     // Read/Write addresss to the Icache.
+   logic [pt.ICACHE_INDEX_HI:3]  ic_debug_addr;     // Read/Write address to the Icache.
    logic         ic_debug_rd_en;                    // Icache debug rd
    logic         ic_debug_wr_en;                    // Icache debug wr
    logic         ic_debug_tag_array;                // Debug tag array
@@ -485,15 +512,10 @@ import el2_pkg::*;
 
    logic [25:0]  ictag_debug_rd_data;               // Debug icache tag.
    logic [pt.ICACHE_BANKS_WAY-1:0][70:0]  ic_wr_data;
-   logic [63:0]  ic_rd_data;
+   logic [141:0] ic_rd_data;
    logic [70:0]  ic_debug_rd_data;                  // Data read from Icache. 2x64bits + parity bits. F2 stage. With ECC
    logic [70:0]  ic_debug_wr_data;                  // Debug wr cache.
 
-   logic [pt.ICACHE_BANKS_WAY-1:0] ic_eccerr;       // ecc error per bank
-   logic [pt.ICACHE_BANKS_WAY-1:0] ic_parerr;       // parity error per bank
-
-   logic [63:0]  ic_premux_data;
-   logic         ic_sel_premux_data;
 
    // ICCM ports
    logic [pt.ICCM_BITS-1:1]    iccm_rw_addr;
@@ -504,7 +526,6 @@ import el2_pkg::*;
    logic           iccm_buf_correct_ecc;
    logic           iccm_correction_state;
 
-   logic [63:0]    iccm_rd_data;
    logic [77:0]    iccm_rd_data_ecc;
 
    logic        core_rst_l;                         // Core reset including rst_l and dbg_rst_l
@@ -512,6 +533,7 @@ import el2_pkg::*;
    logic        dccm_clk_override;
    logic        icm_clk_override;
    logic        dec_tlu_core_ecc_disable;
+   logic        dec_tlu_dccm_wr_readback_disable;
 
 
    // zero out the signals not presented at the wrapper instantiation level
@@ -874,6 +896,7 @@ import el2_pkg::*;
    logic [31:0]            dmi_reg_rdata;
    logic [31:1]            dmi_rst_vec;
 
+`ifndef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
    el2_regfile_if regfile ();
 `endif
@@ -887,12 +910,7 @@ import el2_pkg::*;
 `endif
                                 .*
                                 );
-
 `ifdef RV_LOCKSTEP_ENABLE
-   initial begin
-      $display("Dual Core Lockstep enabled!\n");
-   end
-
    el2_veer_lockstep #(.pt(pt)) lockstep (
                                 .clk(clk),
                                 .rst_vec(dmi_rst_vec),
@@ -911,6 +929,22 @@ import el2_pkg::*;
                              .icache_export(el2_icache_export),
                              .*
                              );
+
+`else // RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+    el2_mubi_pkg::el2_mubi_t tmr_core_fault[3];
+
+    assign tmr_core_fault_0 = tmr_core_fault[0];
+    assign tmr_core_fault_1 = tmr_core_fault[1];
+    assign tmr_core_fault_2 = tmr_core_fault[2];
+
+    el2_tmr_complex #(.pt(pt)) tmr_complex(
+        .clk(clk),
+        .rst_vec(dmi_rst_vec),
+        .mem_export(el2_mem_export),
+        .icache_export(el2_icache_export),
+        .*
+    );
+`endif // RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
 
 
    logic unused_dmi_hard_reset;
@@ -972,4 +1006,50 @@ import el2_pkg::*;
   end
 `endif
 
+`ifdef RV_LOCKSTEP_ENABLE
+`ifdef RV_ASSERT_ON
+  `define RV_ASSERT_OR_VERILATOR
+`elsif VERILATOR
+  `define RV_ASSERT_OR_VERILATOR
+`endif
+`ifdef RV_ASSERT_OR_VERILATOR
+   logic disable_const_delay_assertion;
+   initial begin
+     disable_const_delay_assertion = 0;
+   end
+
+   if (`RV_LOCKSTEP_DELAY > 0) begin
+      property p_const_delay;
+      @(posedge clk)
+      disable iff (!core_rst_l || disable_const_delay_assertion)
+       shadow_core_trace_rv_i_valid_ip |-> (
+         $past(trace_rv_i_valid_ip, `RV_LOCKSTEP_DELAY) &&
+         shadow_core_trace_rv_i_insn_ip      == $past(trace_rv_i_insn_ip,      `RV_LOCKSTEP_DELAY) &&
+         shadow_core_trace_rv_i_address_ip   == $past(trace_rv_i_address_ip,   `RV_LOCKSTEP_DELAY) &&
+         shadow_core_trace_rv_i_exception_ip == $past(trace_rv_i_exception_ip, `RV_LOCKSTEP_DELAY) &&
+         shadow_core_trace_rv_i_ecause_ip    == $past(trace_rv_i_ecause_ip,    `RV_LOCKSTEP_DELAY) &&
+         shadow_core_trace_rv_i_interrupt_ip == $past(trace_rv_i_interrupt_ip, `RV_LOCKSTEP_DELAY) &&
+         shadow_core_trace_rv_i_tval_ip      == $past(trace_rv_i_tval_ip,      `RV_LOCKSTEP_DELAY)
+       );
+      endproperty
+      assert property (p_const_delay) else $fatal("Lockstep constant delay violation");
+    end else begin
+      property p_const_delay;
+      @(posedge clk)
+      disable iff (!core_rst_l || disable_const_delay_assertion)
+       shadow_core_trace_rv_i_valid_ip |-> (
+         trace_rv_i_valid_ip &&
+         shadow_core_trace_rv_i_insn_ip      == trace_rv_i_insn_ip      &&
+         shadow_core_trace_rv_i_address_ip   == trace_rv_i_address_ip   &&
+         shadow_core_trace_rv_i_exception_ip == trace_rv_i_exception_ip &&
+         shadow_core_trace_rv_i_ecause_ip    == trace_rv_i_ecause_ip    &&
+         shadow_core_trace_rv_i_interrupt_ip == trace_rv_i_interrupt_ip &&
+         shadow_core_trace_rv_i_tval_ip      == trace_rv_i_tval_ip
+       );
+      endproperty
+      assert property (p_const_delay) else $fatal("Lockstep constant delay violation");
+    end
+
+`endif // `ifdef RV_ASSERT_OR_VERILATOR
+`endif // `ifdef RV_LOCKSTEP_ENABLE
 endmodule

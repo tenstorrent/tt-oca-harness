@@ -258,6 +258,8 @@ module sep_cpu (
     .iccm_ecc_double_error (iccm_ecc_double_error_o),
     .dccm_ecc_single_error (dccm_ecc_single_error_o),
     .dccm_ecc_double_error (dccm_ecc_double_error_o),
+    // The SEP configuration leaves DCCM write read-back off, so this stays 0.
+    .dccm_write_readback_error (),
 
     .dec_tlu_perfcnt0 (dec_tlu_perfcnt0_o), // toggles when slot0 perf counter 0 has an event inc
     .dec_tlu_perfcnt1 (dec_tlu_perfcnt1_o),
