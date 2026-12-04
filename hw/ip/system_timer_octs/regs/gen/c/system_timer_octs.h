@@ -15,27 +15,40 @@ extern "C" {
 
 // reg - system_timer_octs::TIMER_START
 // System Timer Start Register
-// Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
+// Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+// Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
 // In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
 // Ensure both primary and secondary are out of reset.
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bm 0x1
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bw 1
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_reset 0x0
+// In SECONDARY mode, a write of 1 clears STATUS.SYNCED so that the next sync-load pulse loads the preset again. Until that pulse, the timer keeps counting and following credit pulses.
+// In PRIMARY mode, the write has no effect.
+#define SYSTEM_TIMER_OCTS__TIMER_START__RESYNC_bm 0x2
+#define SYSTEM_TIMER_OCTS__TIMER_START__RESYNC_bp 1
+#define SYSTEM_TIMER_OCTS__TIMER_START__RESYNC_bw 1
+#define SYSTEM_TIMER_OCTS__TIMER_START__RESYNC_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
+        // Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+        // Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
         // In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
         // Ensure both primary and secondary are out of reset.
         uint32_t START :1;
-        uint32_t :31;
+        // In SECONDARY mode, a write of 1 clears STATUS.SYNCED so that the next sync-load pulse loads the preset again. Until that pulse, the timer keeps counting and following credit pulses.
+        // In PRIMARY mode, the write has no effect.
+        uint32_t RESYNC :1;
+        uint32_t :30;
     } f;
     uint32_t w;
 } system_timer_octs__TIMER_START_t;
 
 // reg - system_timer_octs::CTRL
 // System Timer Control Register
-// Credit value factor. WARNING: This value must be greater than PULSE_WIDTH
+// Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
+// Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
+// WARNING: This value must be greater than PULSE_WIDTH
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bm 0xff
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bp 0
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bw 8
@@ -50,15 +63,29 @@ typedef union {
 #define SYSTEM_TIMER_OCTS__CTRL__STEP_bp 16
 #define SYSTEM_TIMER_OCTS__CTRL__STEP_bw 8
 #define SYSTEM_TIMER_OCTS__CTRL__STEP_reset 0x1
+// In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
+// A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
+// WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+// In PRIMARY mode, this field has no effect.
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bm 0xff000000
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bp 24
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bw 8
+#define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_reset 0x5
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Credit value factor. WARNING: This value must be greater than PULSE_WIDTH
+        // Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
+        // Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
+        // WARNING: This value must be greater than PULSE_WIDTH
         uint32_t CREDIT_VAL :8;
         // Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
         uint32_t PULSE_WIDTH :8;
         // Step amount for secondary timer
         uint32_t STEP :8;
-        uint32_t :8;
+        // In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
+        // A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
+        // WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+        // In PRIMARY mode, this field has no effect.
+        uint32_t LOAD_GUARD :8;
     } f;
     uint32_t w;
 } system_timer_octs__CTRL_t;
@@ -75,6 +102,12 @@ typedef union {
 #define SYSTEM_TIMER_OCTS__STATUS__RUNNING_bp 4
 #define SYSTEM_TIMER_OCTS__STATUS__RUNNING_bw 1
 #define SYSTEM_TIMER_OCTS__STATUS__RUNNING_reset 0x0
+// In SECONDARY mode, 1 once a sync-load pulse has loaded the preset. While it is 1, further sync-load pulses are ignored. Reset and TIMER_START.RESYNC clear it.
+// In PRIMARY mode, this field is always 0.
+#define SYSTEM_TIMER_OCTS__STATUS__SYNCED_bm 0x100
+#define SYSTEM_TIMER_OCTS__STATUS__SYNCED_bp 8
+#define SYSTEM_TIMER_OCTS__STATUS__SYNCED_bw 1
+#define SYSTEM_TIMER_OCTS__STATUS__SYNCED_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Timer mode driven by the is_primary_i input: 0=PRIMARY (is_primary_i=1), 1=SECONDARY (is_primary_i=0).
@@ -82,21 +115,25 @@ typedef union {
         uint32_t :3;
         // Timer is enabled and its count is nonzero.
         uint32_t RUNNING :1;
-        uint32_t :27;
+        uint32_t :3;
+        // In SECONDARY mode, 1 once a sync-load pulse has loaded the preset. While it is 1, further sync-load pulses are ignored. Reset and TIMER_START.RESYNC clear it.
+        // In PRIMARY mode, this field is always 0.
+        uint32_t SYNCED :1;
+        uint32_t :23;
     } f;
     uint32_t w;
 } system_timer_octs__STATUS_t;
 
 // reg - system_timer_octs::TIMER_PRESET_LO
 // System Timer Preset Value [31:0]
-// Lower 32 bits of preset value
+// Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_bw 32
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_LO__PRESET_LO_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Lower 32 bits of preset value
+        // Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.
         uint32_t PRESET_LO :32;
     } f;
     uint32_t w;
@@ -104,14 +141,16 @@ typedef union {
 
 // reg - system_timer_octs::TIMER_PRESET_HI
 // System Timer Preset Value [63:32]
-// Upper 32 bits of preset value
+// Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+// A running primary pulses the sync-load output when its count reaches the committed preset.
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bw 32
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Upper 32 bits of preset value
+        // Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+        // A running primary pulses the sync-load output when its count reaches the committed preset.
         uint32_t PRESET_HI :32;
     } f;
     uint32_t w;
@@ -151,7 +190,9 @@ typedef union {
 // Credit Expired Register
 // Maximum number of clock cycles since a count credit expired (SECONDARY only). To reset the value of this register, write anything to it.
 // If this number is very high (exact value depends on clock speed and credit value), this indicates that the secondary has not received a count credit pulse in a while, and is likely not syncing properly with the primary.
-// This register can also be used to determine the clock skew between the primary and secondary.
+// A secondary that missed a credit pulse stays behind the primary until it is synchronized again with TIMER_START.RESYNC and a new preset.
+// A secondary clock faster than the primary's also raises this value.
+// The value is meaningless before STATUS.SYNCED is set; write this register after the secondary synchronizes.
 // If PRIMARY, this field is always 0.
 #define SYSTEM_TIMER_OCTS__CREDIT_EXPIRED__MAX_CYCLES_EXPIRED_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__CREDIT_EXPIRED__MAX_CYCLES_EXPIRED_bp 0
@@ -161,7 +202,9 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Maximum number of clock cycles since a count credit expired (SECONDARY only). To reset the value of this register, write anything to it.
         // If this number is very high (exact value depends on clock speed and credit value), this indicates that the secondary has not received a count credit pulse in a while, and is likely not syncing properly with the primary.
-        // This register can also be used to determine the clock skew between the primary and secondary.
+        // A secondary that missed a credit pulse stays behind the primary until it is synchronized again with TIMER_START.RESYNC and a new preset.
+        // A secondary clock faster than the primary's also raises this value.
+        // The value is meaningless before STATUS.SYNCED is set; write this register after the secondary synchronizes.
         // If PRIMARY, this field is always 0.
         uint32_t MAX_CYCLES_EXPIRED :32;
     } f;

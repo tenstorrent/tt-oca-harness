@@ -11067,7 +11067,7 @@ localparam longint unsigned TELEMETRY_RECEIVER_TELEMETRY_PROBE_ID_REG_DEFAULT   
 localparam longint unsigned TELEMETRY_RECEIVER_TELEMETRY_COUNTER_VLDS_REG_DEFAULT                                 = 32'h00000000;
 localparam longint unsigned TELEMETRY_RECEIVER_TELEMETRY_COUNTER_REG_DEFAULT                                      = 32'h00000000;
 localparam longint unsigned SYSTEM_TIMER_OCTS_TIMER_START_REG_DEFAULT                                             = 32'h00000000;
-localparam longint unsigned SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT                                                    = 32'h0001020A;
+localparam longint unsigned SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT                                                    = 32'h0501020A;
 localparam longint unsigned SYSTEM_TIMER_OCTS_STATUS_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned SYSTEM_TIMER_OCTS_TIMER_PRESET_LO_REG_DEFAULT                                         = 32'h00000000;
 localparam longint unsigned SYSTEM_TIMER_OCTS_TIMER_PRESET_HI_REG_DEFAULT                                         = 32'h00000000;
@@ -12919,6 +12919,9 @@ localparam int unsigned TELEMETRY_RECEIVER_TELEMETRY_COUNTER_COUNTER_SHIFT      
 localparam int unsigned SYSTEM_TIMER_OCTS_TIMER_START_START_MASK                                                  = 32'h1;
 localparam int unsigned SYSTEM_TIMER_OCTS_TIMER_START_START_SHIFT                                                 = 0;
 
+localparam int unsigned SYSTEM_TIMER_OCTS_TIMER_START_RESYNC_MASK                                                 = 32'h2;
+localparam int unsigned SYSTEM_TIMER_OCTS_TIMER_START_RESYNC_SHIFT                                                = 1;
+
 localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_CREDIT_VAL_MASK                                                    = 32'hFF;
 localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_CREDIT_VAL_SHIFT                                                   = 0;
 
@@ -12928,11 +12931,17 @@ localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_PULSE_WIDTH_SHIFT                
 localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_STEP_MASK                                                          = 32'hFF0000;
 localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_STEP_SHIFT                                                         = 16;
 
+localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_LOAD_GUARD_MASK                                                    = 32'hFF000000;
+localparam int unsigned SYSTEM_TIMER_OCTS_CTRL_LOAD_GUARD_SHIFT                                                   = 24;
+
 localparam int unsigned SYSTEM_TIMER_OCTS_STATUS_MODE_MASK                                                        = 32'h1;
 localparam int unsigned SYSTEM_TIMER_OCTS_STATUS_MODE_SHIFT                                                       = 0;
 
 localparam int unsigned SYSTEM_TIMER_OCTS_STATUS_RUNNING_MASK                                                     = 32'h10;
 localparam int unsigned SYSTEM_TIMER_OCTS_STATUS_RUNNING_SHIFT                                                    = 4;
+
+localparam int unsigned SYSTEM_TIMER_OCTS_STATUS_SYNCED_MASK                                                      = 32'h100;
+localparam int unsigned SYSTEM_TIMER_OCTS_STATUS_SYNCED_SHIFT                                                     = 8;
 
 localparam int unsigned SYSTEM_TIMER_OCTS_TIMER_PRESET_LO_PRESET_LO_MASK                                          = 32'hFFFFFFFF;
 localparam int unsigned SYSTEM_TIMER_OCTS_TIMER_PRESET_LO_PRESET_LO_SHIFT                                         = 0;
@@ -18672,12 +18681,14 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [0:0]   resync ;
     logic [0:0]   start ;
 } system_timer_octs_timer_start_reg_t;
 
 
 
 typedef struct packed {
+    logic [7:0]   load_guard ;
     logic [7:0]   step ;
     logic [7:0]   pulse_width ;
     logic [7:0]   credit_val ;
@@ -18686,6 +18697,8 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [0:0]   synced ;
+    logic [2:0]   rsvd_1 ;
     logic [0:0]   running ;
     logic [2:0]   rsvd_0 ;
     logic [0:0]   mode ;
