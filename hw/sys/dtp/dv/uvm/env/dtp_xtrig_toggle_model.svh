@@ -70,14 +70,14 @@ class dtp_xtrig_toggle_model;
   static function void level_changes(input bit levels[$], output int unsigned cycles[$]);
     cycles.delete();
     for (int unsigned c = 1; c < levels.size(); c++)
-      if (levels[c] != levels[c-1]) cycles.push_back(c);
+    if (levels[c] != levels[c-1]) cycles.push_back(c);
   endfunction
 
   // Cycles at which a trace rises from the sample before.
   static function void rise_cycles(input bit levels[$], output int unsigned cycles[$]);
     cycles.delete();
     for (int unsigned c = 1; c < levels.size(); c++)
-      if (levels[c] && !levels[c-1]) cycles.push_back(c);
+    if (levels[c] && !levels[c-1]) cycles.push_back(c);
   endfunction
 
 endclass : dtp_xtrig_toggle_model

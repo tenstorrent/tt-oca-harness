@@ -92,8 +92,12 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
   virtual task dispatch_scenario();
     if (toggle_lanes.size() < 2 || wire_or_lanes.size() < 2)
       `uvm_fatal(get_type_name(), $sformatf(
-                 {"%s needs two toggle and two wire-OR internal lanes; ",
-                  "run it on the toggle_lanes build target"}, scenario))
+                 {
+                   "%s needs two toggle and two wire-OR internal lanes; ",
+                   "run it on the toggle_lanes build target"
+                 },
+                 scenario
+                 ))
     case (scenario)
       "toggle":            run_toggle();
       "toggle_reset":      run_toggle_reset();
@@ -150,8 +154,8 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
   // ------------------------------------------------------------------
   protected task run_toggle();
     int unsigned lanes[$] = toggle_lanes;
-    `uvm_info(get_type_name(),
-              "XTRIG toggle lanes: transmit, hold, burst, receive, acknowledges", UVM_LOW)
+    `uvm_info(get_type_name(), "XTRIG toggle lanes: transmit, hold, burst, receive, acknowledges",
+              UVM_LOW)
     lanes.shuffle();
     foreach (lanes[l]) begin
       int unsigned picks[$];
@@ -160,11 +164,16 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
       pick_distinct(wire_or_lanes.size(), 2, picks);
       sources = '{wire_or_lanes[picks[0]], wire_or_lanes[picks[1]]};
       `uvm_info(get_type_name(), $sformatf(
-                "Toggle lane %0d (stretch_mult=%0d) fed by wire-OR lanes %0d and %0d", lane,
-                dtp_xtrig_int_lane_stretch(lane), sources[0], sources[1]), UVM_LOW)
-      program_routes((32'd1 << internal_ct_port(sources[0])) |
-                     (32'd1 << internal_ct_port(sources[1])), 32'd1 << internal_ct_port(lane),
-                     $sformatf("toggle.lane%0d.tx", lane));
+                "Toggle lane %0d (stretch_mult=%0d) fed by wire-OR lanes %0d and %0d",
+                lane,
+                dtp_xtrig_int_lane_stretch(
+                    lane
+                ),
+                sources[0],
+                sources[1]
+                ), UVM_LOW)
+      program_routes((32'd1 << internal_ct_port(sources[0])) | (32'd1 << internal_ct_port(sources[1]
+                     )), 32'd1 << internal_ct_port(lane), $sformatf("toggle.lane%0d.tx", lane));
       run_toggle_transmit_directed(lane, sources);
       run_toggle_transmit_random(lane, sources);
       `uvm_info(get_type_name(), $sformatf("Toggle lane %0d receives a seeded level sequence", lane
@@ -187,7 +196,7 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
     end
     for (int unsigned cycle = 0; cycle <= last; cycle++) begin
       bit [31:0] levels = toggle_levels("xtrig_ctm_dst_req");
-      if (wanted.exists(cycle)) levels |= 32'd1 << sources[cycle % 2];
+      if (wanted.exists(cycle)) levels |= 32'd1 << sources[cycle%2];
       set_ctm_dst_req(levels);
       wait_sys_cycles(1);
     end
@@ -227,16 +236,17 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
     foreach (ct_src[i]) seen.push_back(ct_src[i] - ct_src[0]);
     check_evidence(ChkSignal, {label, ".ct_src_pattern"}, 64'(queues_equal(seen, driven)), 64'd1,
                    $sformatf("ct_src@%p offsets=%p", ct_src, offsets));
-    check_evidence(ChkToggleTx, {label, ".changes"}, 64'(queues_equal(changes, predicted)), 64'd1,
-                   $sformatf("changed@%p predicted@%p accepted@%p discarded@%p", changes,
-                             predicted, accepted, discarded));
+    check_evidence(
+        ChkToggleTx, {label, ".changes"}, 64'(queues_equal(changes, predicted)), 64'd1, $sformatf(
+        "changed@%p predicted@%p accepted@%p discarded@%p", changes, predicted, accepted, discarded
+        ));
     check_evidence(ChkToggleTx, {label, ".one_change_per_accept"}, 64'(changes.size()),
                    64'(accepted.size()));
     for (int i = 1; i < changes.size(); i++)
       if (changes[i] - changes[i-1] < shortest) shortest = changes[i] - changes[i-1];
     check_evidence(ChkToggleHold, {label, ".min_level"}, 64'(shortest >= model.hold_cycles()),
-                   64'd1, $sformatf("shortest level %0d cycles, hold %0d", shortest,
-                                    model.hold_cycles()));
+                   64'd1, $sformatf(
+                   "shortest level %0d cycles, hold %0d", shortest, model.hold_cycles()));
     check_evidence(ChkToggleAck, {label, ".dst_ack_idle"},
                    64'(window_activity["xtrig_ctm_dst_ack"] & 32'(DtpXtrigIntToggleMask)), 64'd0);
   endtask
@@ -263,17 +273,17 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
     transmit_window(lane, sources, offsets, label, ct_src, changes, predicted);
     xtrig_vif.xtrig_ctm_src_ack <= '0;
     first = ct_src.size() ? ct_src[0] : 0;
-    check_evidence(ChkToggleHold, {label, ".hold_ends"},
-                   64'(changes.size() >= 2 && changes[1] - changes[0] == hold), 64'd1, $sformatf(
-                   "changed@%p: the pulse at +%0d is discarded, +%0d accepted", changes, hold - 1,
-                   hold));
+    check_evidence(
+        ChkToggleHold, {label, ".hold_ends"},
+        64'(changes.size() >= 2 && changes[1] - changes[0] == hold), 64'd1, $sformatf(
+        "changed@%p: the pulse at +%0d is discarded, +%0d accepted", changes, hold - 1, hold));
     foreach (changes[i])
       if (changes[i] >= first + hold + 2 && changes[i] < first + 2 * hold + 2) in_burst++;
     check_evidence(ChkToggleBurst, {label, ".one_change"}, 64'(in_burst), 64'd1, $sformatf(
                    "changed@%p: %0d pulses from +%0d give one change", changes, hold, hold));
-    check_evidence(ChkToggleAck, {label, ".src_ack_ignored"}, 64'(queues_equal(changes, predicted
-                   )), 64'd1, $sformatf("ctm_src_ack=0x%0h changed@%p", DtpXtrigIntToggleMask,
-                                        changes));
+    check_evidence(ChkToggleAck, {label, ".src_ack_ignored"}, 64'(queues_equal(changes, predicted)),
+                   64'd1, $sformatf("ctm_src_ack=0x%0h changed@%p", DtpXtrigIntToggleMask, changes
+                   ));
   endtask
 
   // A seeded ct_src pattern judged against the model.
@@ -357,16 +367,18 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
     set_ctm_dst_req(lane_mask(peer_high));
     wait_sys_cycles(RxHoldMinCycles + RxDrainCycles);
     `uvm_info(get_type_name(), $sformatf(
-              "System reset with toggle outputs %p and peer levels %p high", outputs_high,
-              peer_high), UVM_LOW)
+                                   "System reset with toggle outputs %p and peer levels %p high",
+                                   outputs_high, peer_high), UVM_LOW)
     run_toggle_system_reset(outputs_high, peer_high);
     `uvm_info(get_type_name(), "Every toggle lane's peer changes its level once", UVM_LOW)
     run_toggle_first_change();
     seeded_subset(toggle_lanes, peer_reset);
     destination = pick_one(wire_or_lanes);
-    `uvm_info(get_type_name(), $sformatf(
-              "The peer of lanes %p resets, routed to wire-OR lane %0d, then with routes closed",
-              peer_reset, destination), UVM_LOW)
+    `uvm_info(
+        get_type_name(),
+        $sformatf(
+            "The peer of lanes %p resets, routed to wire-OR lane %0d, then with routes closed",
+            peer_reset, destination), UVM_LOW)
     run_toggle_peer_reset(peer_reset, destination, 1'b1);
     run_toggle_peer_reset(peer_reset, destination, 1'b0);
   endtask
@@ -430,8 +442,8 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
                    64'(window_last["xtrig_ctm_src_req"] & toggle), 64'd0);
     check_evidence(ChkSignal, "toggle_reset.peer_held",
                    64'((window_activity["xtrig_ctm_dst_req"] & toggle) == peer &&
-                       (window_hold["xtrig_ctm_dst_req"] & toggle) == peer), 64'd1, $sformatf(
-                   "peer levels 0x%0h", peer));
+                       (window_hold["xtrig_ctm_dst_req"] & toggle) == peer),
+                   64'd1, $sformatf("peer levels 0x%0h", peer));
     check_evidence(ChkToggleFirst, "toggle_reset.first_level",
                    64'(window_activity["xtrig_int_ct_dst"] & toggle), 64'd0, $sformatf(
                    "peer levels 0x%0h through the reset and %0d cycles", peer, ResetTailCycles));
@@ -467,15 +479,13 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
   // receives the fall as one trigger (CHK-XTRIG-TOGGLE-RESET). With the
   // lanes routed to the wire-OR `destination` it requests once; with every
   // route closed no output moves.
-  protected task run_toggle_peer_reset(int unsigned lanes[$], int unsigned destination,
-                                       bit routed);
+  protected task run_toggle_peer_reset(int unsigned lanes[$], int unsigned destination, bit routed);
     string label = $sformatf("toggle_reset.peer.%s", routed ? "routed" : "closed");
     bit [31:0] mask = lane_mask(lanes);
     clear_ctm_routes();
     set_ctm_dst_req(toggle_levels("xtrig_ctm_dst_req") | mask);
     wait_sys_cycles(RxHoldMinCycles + RxDrainCycles);
-    if (routed)
-      program_routes(mask << XtrigNumCtp, 32'd1 << internal_ct_port(destination), label);
+    if (routed) program_routes(mask << XtrigNumCtp, 32'd1 << internal_ct_port(destination), label);
     start_activity_window_on(peer_reset_names);
     wait_sys_cycles(2);
     set_ctm_dst_req(toggle_levels("xtrig_ctm_dst_req") & ~mask);
@@ -483,13 +493,13 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
     stop_activity_window();
     foreach (toggle_lanes[i])
       check_evidence(ChkToggleReset, $sformatf("%s.lane%0d.ct_dst", label, toggle_lanes[i]),
-                     64'(window_rise_count("xtrig_int_ct_dst", toggle_lanes[i])),
-                     64'(contains(lanes, toggle_lanes[i])));
+                     64'(window_rise_count("xtrig_int_ct_dst", toggle_lanes[i])), 64'(contains(
+                     lanes, toggle_lanes[i])));
     check_evidence(ChkToggleReset, {label, ".outputs"}, 64'(fired_vector()),
                    routed ? 64'(32'd1 << internal_ct_port(destination)) : 64'd0);
     if (routed)
-      check_evidence(ChkToggleReset, {label, ".one_trigger"},
-                     64'(window_rise_count("xtrig_ctm_src_trig", destination)), 64'd1);
+      check_evidence(ChkToggleReset, {label, ".one_trigger"}, 64'(window_rise_count(
+                     "xtrig_ctm_src_trig", destination)), 64'd1);
     clear_ctm_routes();
   endtask
 
@@ -520,8 +530,9 @@ class dtp_xtrig_toggle_test_seq extends dtp_xtrig_base_test_seq;
     };
     routes.shuffle();
     foreach (routes[r]) begin
-      `uvm_info(get_type_name(), $sformatf("%s: CTM port %0d to %0d", routes[r].name,
-                                           routes[r].source, routes[r].destination), UVM_LOW)
+      `uvm_info(get_type_name(), $sformatf(
+                "%s: CTM port %0d to %0d", routes[r].name, routes[r].source, routes[r].destination),
+                UVM_LOW)
       verify_route(routes[r].source, 32'd1 << routes[r].destination, routes[r].mode, {
                    "toggle_route.", routes[r].name});
     end

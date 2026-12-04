@@ -70,12 +70,15 @@ package dtp_dv_cfg_pkg;
     end
   endfunction
 
-  localparam logic [NumIntCt-1:0] IntCtWireOrMask =
-      int_ct_mode_mask(cross_trigger_port_pkg::MODE_WIRE_OR);
-  localparam logic [NumIntCt-1:0] IntCtP2pMask =
-      int_ct_mode_mask(cross_trigger_port_pkg::MODE_POINT_TO_POINT);
-  localparam logic [NumIntCt-1:0] IntCtToggleMask =
-      int_ct_mode_mask(cross_trigger_port_pkg::MODE_TOGGLE);
+  localparam logic [NumIntCt-1:0] IntCtWireOrMask = int_ct_mode_mask(
+      cross_trigger_port_pkg::MODE_WIRE_OR
+  );
+  localparam logic [NumIntCt-1:0] IntCtP2pMask = int_ct_mode_mask(
+      cross_trigger_port_pkg::MODE_POINT_TO_POINT
+  );
+  localparam logic [NumIntCt-1:0] IntCtToggleMask = int_ct_mode_mask(
+      cross_trigger_port_pkg::MODE_TOGGLE
+  );
 
   // Wire-OR shared-wire polarity per CONFIG.INVERT (cross_trigger_port.rdl),
   // bit index = INVERT: INVERT=0 is an active-low wire with a pull-up, INVERT=1

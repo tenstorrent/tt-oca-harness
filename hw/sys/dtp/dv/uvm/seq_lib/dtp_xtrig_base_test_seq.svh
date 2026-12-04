@@ -950,8 +950,10 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
   function void require_unacknowledged_lanes(string where);
     if (DtpXtrigIntP2pMask != '0)
       `uvm_fatal(get_type_name(), $sformatf(
-                 "%s: point-to-point internal lanes (0x%0h) need their acknowledge watched", where,
-                 DtpXtrigIntP2pMask))
+                 "%s: point-to-point internal lanes (0x%0h) need their acknowledge watched",
+                 where,
+                 DtpXtrigIntP2pMask
+                 ))
   endfunction
 
   // Start the live window over `names`: one sample per system clock period
@@ -1313,8 +1315,8 @@ class dtp_xtrig_base_test_seq extends dtp_base_test_seq;
                        ));
     port_bits(int_sources, bits);
     foreach (bits[i])
-    check_receive_edge("xtrig_int_ct_dst", bits[i], window_first_rise("xtrig_ctm_dst_trig", bits[i]),
-                       $sformatf("%s.int%0d", label, bits[i]),
+    check_receive_edge("xtrig_int_ct_dst", bits[i], window_first_rise("xtrig_ctm_dst_trig", bits[i]
+                       ), $sformatf("%s.int%0d", label, bits[i]),
                        DtpXtrigIntToggleMask[bits[i]] ? ChkToggleRx : ChkWire);
   endfunction
 

@@ -726,7 +726,9 @@ module dtp_xtrig_fcov (
     cp_direction: coverpoint transmit {bins receive = {1'b0}; bins transmit = {1'b1};}
     x_mode_direction: cross cp_mode, cp_direction;
     // A wire-OR lane carries a trigger on its request rise alone.
-    cp_toggle_edge: coverpoint rise iff (toggle) {bins fall = {1'b0}; bins rise = {1'b1};}
+    cp_toggle_edge: coverpoint rise iff (toggle) {
+      bins fall = {1'b0}; bins rise = {1'b1};
+    }
     x_toggle_direction_edge: cross cp_direction, cp_toggle_edge;
     // The bench elaborates every wire-OR lane at the default stretch_mult.
     cp_toggle_hold: coverpoint hold_class iff (toggle && transmit) {
