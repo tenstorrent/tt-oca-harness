@@ -555,7 +555,7 @@ module sep_system_peripherals (
     .mst_resp_i         (smn_inbound_filtered_from_local_axi_resp),
     .local_alias_base_i (sep_global_base_addr),
     .region_size_i      (sep_region_size),
-    .target_base_i      ('0)
+    .target_base_i      (sep_pkg::SepLocalAliasRegionBase)
   );
 
   /////////////
