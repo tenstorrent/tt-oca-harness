@@ -29,9 +29,10 @@ rom_handoff_bl1 of the loaded image) and the first PMP CSR write after the cold 
 Checks: CHK-STAMP-<GATE> (both stores of each gate retired after the attempt's reset),
 CHK-LEDGER-READBACK (gate_ok and gate_inv hold 0xF and 0xFFFF_FFF0 in DCCM when the
 self-check starts; BL1 reuses that memory later),
-CHK-SELFCHECK-RAN (each of the six checks in table order, the loop-index and counter arms and
-the accumulator arm of the tally, and the return retired), CHK-SELFCHECK-ORDER (copy return <
-self-check < its return < caller's token compare < EXEC_IMAGE < STARTING_BL1 < release),
+CHK-SELFCHECK-RAN (each of the six checks in the order SEP-ROM-HOFF-050 gives, the loop-index
+and counter arms and the accumulator arm of the tally, and the return retired),
+CHK-SELFCHECK-ORDER (copy return < self-check < its return < caller's token compare <
+EXEC_IMAGE < STARTING_BL1 < release),
 CHK-REACHED-BL1 (PASS verdict and the first post-mret retirement outside the ROM).
 """
 
@@ -53,6 +54,16 @@ from rom_fw.sep_rom_gate_ledger_base import (
     sep_rom_gate_ledger_base,
 )
 from rom_fw.sep_rom_observe_base import ROM_BASE
+
+# SEP-ROM-HOFF-050: the ledger pair twice, the manifest locus twice, the lock state twice.
+SPEC_ORDER = (
+    "check_ledger_first",
+    "check_ledger_second",
+    "check_locus_first",
+    "check_locus_second",
+    "check_locks_first",
+    "check_locks_second",
+)
 
 
 @pyuvm.test()
@@ -105,7 +116,7 @@ class sep_rom_gate_ledger_pass_test(sep_rom_gate_ledger_base):
         m = selfcheck_map(img)
         sc_lo, sc_hi = img.func("rom_handoff_selfcheck")
         sc = [r for r in obs.hits if sc_lo <= r.pc < sc_hi]
-        entries = [img.syms[n] for n in self.checks]
+        entries = [img.syms.get(n) for n in SPEC_ORDER]
         order = [r.pc for r in obs.hits if r.pc in entries]
         ret = [r for r in sc if opcode(r.insn) == OP_JALR and r.insn == 0x0000_8067]
         # The final tally compares the loop index and the counter with the check count, then
@@ -114,7 +125,7 @@ class sep_rom_gate_ledger_pass_test(sep_rom_gate_ledger_base):
         tally = len(m.tally_branches) == 2 and None not in arms and all(obs.at(p) for p in arms)
         chk.ok(
             "SELFCHECK-RAN",
-            order == entries and len(entries) == 6 and tally and bool(ret),
+            order == entries and None not in entries and tally and bool(ret),
             checks=[img.owner(p) for p in order],
             tally_branches=len(m.tally_branches),
             accumulator_arm=f"0x{m.token_branch:08x}" if m.token_branch else "none",
