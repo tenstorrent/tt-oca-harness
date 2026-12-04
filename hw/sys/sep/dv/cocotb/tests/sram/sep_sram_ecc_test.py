@@ -97,7 +97,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.handle import Immediate
-from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, with_timeout
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer, with_timeout
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import SepBitWatch
@@ -459,8 +459,12 @@ class sep_sram_ecc_test(sep_base_test):
 
     async def _fill(self, plan: _Plan, epoch: str) -> None:
         """CTRL-SRAM-INIT-FILL: write a nonzero codeword to every macro word before the
-        ``dbg_sep_reset_n_o`` rise that starts the zeroing of ``epoch``."""
-        await FallingEdge(cocotb.top.clk_i)
+        ``dbg_sep_reset_n_o`` rise that starts the zeroing of ``epoch``. The power-on fill
+        runs before bring-up starts ``clk_i``, after the testbench's time-0 macro fill."""
+        if epoch == "power_on":
+            await Timer(1, "ns")
+        else:
+            await FallingEdge(cocotb.top.clk_i)
         words = plan.fill[epoch]
         for w, word in enumerate(words):
             self.mem[w].value = Immediate(word)
