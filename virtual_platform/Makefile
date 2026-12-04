@@ -81,6 +81,7 @@ $(_FWD_FIRST):
 	  $(if $(WHISPER_REV),WHISPER_REV=$(WHISPER_REV)) \
 	  $(if $(SMC_ARGS),SMC_ARGS="$(SMC_ARGS)") \
 	  $(if $(SMU_ARGS),SMU_ARGS="$(SMU_ARGS)") \
+	  $(if $(SMU_BOOT_ARGS),SMU_BOOT_ARGS="$(SMU_BOOT_ARGS)") \
 	  $(if $(SMC_INI),SMC_INI="$(SMC_INI)") \
 	  $(if $(SEP_INI),SEP_INI="$(SEP_INI)") \
 	  $(if $(SIM_TIME_MS),SIM_TIME_MS=$(SIM_TIME_MS)) \
@@ -411,7 +412,7 @@ SMC_DEP_STAMP  := $(VP_DIR)/.vp-config-stamp-smc$(VP_TAG_SUFFIX)
 
 .PHONY: scratch-build scratch-build-smc download deps deps-info vp vp-clean clean env enable_vp \
         systemc boost openssl cci whisper submodule-init check-tt-oca-harness-model check-cxx smoke \
-        smc-vp smu-vp smc-test smu-test smc-clean \
+        smc-vp smu-vp smc-test smu-test smu-test-boot smc-clean \
         boot-build boot-run fw-run vp-test vp-test-host vp-py-deps FORCE
 
 # =============================================================================
@@ -1105,5 +1106,19 @@ smu-test: $(SMU_VP_BIN)
 	if [ -n "$(SEP_INI)" ]; then export SEP_INI="$(SEP_INI)"; fi
 	if [ -n "$(SIM_TIME_MS)" ]; then export SIM_TIME_MS="$(SIM_TIME_MS)"; fi
 	cd $(SIM_DIR)/sw/smu-vp-tests && ./run_smu_vp_tests.sh $(SMU_ARGS)
+
+# The SMU boot scenarios (tests/smu_boot) run both production ROMs, then SEP BL1 and SMC BL1,
+# from the images hw/sys/smu/bl1 builds. They skip unless SEPVP_SMU_BOOT=1, so vp-test never
+# runs them, and the fuse preloads the PROD and TEST_DEV configurations load are checked
+# against the RTL TOMLs first.
+## Run the SMU boot scenarios on smu-vp.
+## @param SMU_BOOT_ARGS=smc_sram_secure_boot Only the scenarios this pytest -k expression selects
+smu-test-boot: $(SMU_VP_BIN)
+	@echo "[VP] Running the SMU boot scenarios ($(if $(SMU_BOOT_ARGS),$(SMU_BOOT_ARGS),all))..."
+	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 vp-preload-check VP_PYTHON='$(VP_PYTHON)'
+	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 images
+	export SMU_VP_BIN="$(SMU_VP_BIN)" SEPVP_SMU_BOOT=1
+	cd $(VP_DIR) && $(VP_PYTHON) -m pytest tests/smu_boot -m smu_boot \
+	  $(if $(SMU_BOOT_ARGS),-k "$(SMU_BOOT_ARGS)") $(PYTEST_ARGS)
 
 endif  # VP_FORWARD
