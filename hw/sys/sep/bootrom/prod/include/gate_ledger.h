@@ -50,10 +50,11 @@ void rom_handoff_selfcheck_fail(void);
 
 // rom_handoff_selfcheck_fail() is not declared noreturn, so the compiler keeps the illegal
 // instruction after each call: a skipped call traps instead of falling into the pass path.
+// The illegal instruction is the all-zero word because the SEP core retires unimp as a no-op.
 #define SELFCHECK_HALT()              \
     do {                              \
         rom_handoff_selfcheck_fail(); \
-        __asm__ volatile("unimp");    \
+        __asm__ volatile(".4byte 0"); \
         __builtin_unreachable();      \
     } while (0)
 
