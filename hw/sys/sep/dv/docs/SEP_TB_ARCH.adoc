@@ -349,11 +349,13 @@ Observation probe groups:
   read-only). The CPU stub drives it to 0. Owner: `sep_cpu_reset_entry_test`
   (CHK-TDOEN-SHIFT; INFO-TDOEN-IDLE logged).
 * Test-pin walk (read-only): the leaf reads, through the cocotb hierarchy
-  handle, the `test_en_i` and `test_i` inputs of the consumers of the `sep`
-  input `test_en_i`: the clock gater `u_sep_dma_wrap.u_secure_dma.dma_clk_gate`
-  and the AXI cells with a `test_i` input in `sep_cpu.sv`, `sep.sv`,
-  `sep_crypto.sv`, `sep_crypto_axi_interconnect.sv` and `sep_wdt_wrap.sv`. It
-  drives nothing and adds no port. The VCS cocotb build has
+  handle, the `test_en_i` input of every clock gater below `u_dut`: the
+  entropy-source health-test gate
+  `u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_health_test_clk_gate`
+  and the DMA clock gate `u_sep_dma_wrap.u_secure_dma.dma_clk_gate`, which the
+  `sep` input `test_en_i` drives, and the clock-header gaters of the VeeR core
+  inside `sep_cpu`, whose test enables the core ties to 0. It drives nothing
+  and adds no port. The VCS cocotb build has
   `-debug_access+all`, which gives the read access; the leaf runs on VCS
   only. Owner: `sep_scan_reset_override_test`.
 * EDN and entropy-AXIS handshake probes (`crypto_edn_*`, `pool_edn_*`,
@@ -1899,36 +1901,37 @@ its contract.
 |===
 |Claim accepted
 |`sep_test_en_pin_reach_test` grades the "every such input" reading of
-`hw/sys/sep/doc/port_table.adoc` (`test_en_i`: "Drives clock-gater test ports
-and AXI cell test inputs.") on the pins of the committed inventory
+`hw/sys/sep/doc/port_table.adoc` (`test_en_i`: "Drives the clock-gater test
+enables ...") on the pins of the committed inventory
 (`cocotb/tests/system/sep_test_en_pin_inventory.py`), not on a set that the
 bench derives from the RTL when it runs. Selection rule (the SEP-owned
-boundary): the test inputs of the clock-gater and AXI cell instances that OCAH
-RTL instantiates. `GRADED_PINS` holds the pins outside `sep_cpu`, which every
-build has. `CPU_GRADED_PINS` holds the SEP-owned AXI cells inside `sep_cpu`,
-graded on the full-CPU build only, because the CPU stub is a different
-`sep_cpu` module; the testlist entry passes `+sep_require_full_cpu`, so a stub
-build fails CTRL-FULL-CPU. Pins inside vendor IP or a third-party library,
-including the VeeR core inside `sep_cpu`, are not graded. The expected value of each pin comes from the `port_table.adoc`
-sentence; the inventory sets only which pins are graded.
+boundary): the test inputs of the clock-gater instances that OCAH RTL
+instantiates. `GRADED_PINS` holds them; `sep_cpu` instantiates none, so every
+build has every entry. Pins inside vendor IP or a third-party library,
+including the clock headers of the VeeR core inside `sep_cpu`, are not graded.
+The expected value of each pin comes from the `port_table.adoc` sentence; the
+inventory sets only which pins are graded.
 
 |Why the real path is not needed
-|The specification names the two pin classes and no list of instances, so the
-graded set is a bench decision: the SEP-owned boundary. A committed list keeps the graded set independent of a source
+|The specification names the clock-gater class and no list of instances, so
+the graded set is a bench decision: the SEP-owned boundary. A committed list keeps the graded set independent of a source
 scan at run time: the hierarchy walk finds each inventory pin, an inventory
 pin that the walk does not find fails CTRL-PIN-WALK by name, and the source
 ownership scan of `cocotb/env/sep_test_en_walk.py` only labels the walked pins
 in the log. The inventory changes only by a reviewed edit.
 
 |Scope
-|`GRADED_PINS` (172 pins: 1 clock gater, 171 AXI cells) and `CPU_GRADED_PINS`
-(3 AXI cells: the `test_i` inputs of `u_ifu_axi_demux`, `u_ifu_axi_err_slv`
-and `u_lsu_axi_demux` in `sep_cpu`), 175 pins on the full-CPU build, as the
-graded set of CHK-TEST-EN-PINS and CTRL-PIN-WALK in
-`sep_test_en_pin_reach_test` (`testlists/system.toml`). No other test grades
-these pins. The leaf also reads the VeeR core `scan_mode` input
-(`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode`), read only, and logs it
-with no verdict (OBS-TEST-EN-CORE-SCAN-MODE); it is not an inventory pin.
+|`GRADED_PINS` (1 pin: the `test_en_i` input of the entropy-source
+health-test gate `u_health_test_clk_gate`) as the graded set of
+CHK-TEST-EN-PINS and CTRL-PIN-WALK in `sep_test_en_pin_reach_test`
+(`testlists/system.toml`). No other test grades this pin. The walk also finds
+the DMA clock gate and the 910 clock-header gaters of the VeeR core, whose
+test enables the core ties to 0; the leaf logs them with their group and
+grades none. The leaf grades the VeeR core
+`scan_mode` input (`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode`), read
+only, in CHK-TEST-EN-CORE-SCAN-MODE; it is not an inventory pin. The
+testlist entry passes `+sep_require_full_cpu`, so a CPU-stub build fails
+CTRL-FULL-CPU.
 |===
 
 [[sep-standin-src-id-carrier]]
@@ -2006,9 +2009,9 @@ real sense where it needs fuse content), and
 `feat_ctrl=0x0000000000000000`, the reset decode.
 
 |`test_en_i` pin inventory
-|`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G, CPU_GRADED_PINS as C; print(len(G), len(C), sum(c == "clock_gater" for _, c in G + C))'`,
+|`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G; print(len(G), sum(c == "clock_gater" for _, c in G))'`,
 then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_en_pin_reach_test`
-|`172 3 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=175 inventory=175 missing=0 class_mismatch=0`.
+|`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=1 inventory=1 missing=0 class_mismatch=0`.
 
 |Source ID carrier
 |`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git log -1 --format=%h -- $f; done`,

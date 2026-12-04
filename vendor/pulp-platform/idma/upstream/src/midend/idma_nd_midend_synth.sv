@@ -78,7 +78,6 @@ module idma_nd_midend_synth #(
 )(
     input  logic                   clk_i,
     input  logic                   rst_ni,
-    input  logic                   test_i,
 
     input  logic                   req_valid_i,
     output logic                   req_ready_o,
@@ -282,7 +281,6 @@ module idma_nd_midend_synth #(
     ) i_idma_backend (
         .clk_i,
         .rst_ni,
-        .testmode_i      ( test_i         ),
         .idma_req_i      ( idma_req       ),
         .req_valid_i     ( idma_req_valid ),
         .req_ready_o     ( idma_req_ready ),
@@ -368,6 +366,8 @@ module idma_nd_midend_synth #(
     assign nd_req.burst_req.opt.beo.decouple_rw    = req_decouple_rw_i;
     assign nd_req.burst_req.opt.beo.decouple_aw    = req_decouple_aw_i;
     assign nd_req.burst_req.opt.last               = req_last_i;
+    assign nd_req.burst_req.opt.compute            = '0;
+    assign nd_req.burst_req.scale_addr             = '0;
 
     for (genvar d = 0; d < NumDim-1; d++) begin : gen_nd_connect
         // local signal
@@ -375,6 +375,7 @@ module idma_nd_midend_synth #(
         assign d_req.reps        = req_reps_i[d];
         assign d_req.src_strides = req_src_strides_i[d];
         assign d_req.dst_strides = req_dst_strides_i[d];
+        assign d_req.scale_strides = '0;
         // connection
         assign nd_req.d_req[d]   = d_req;
     end

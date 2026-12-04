@@ -15,7 +15,6 @@ module sep_system_peripherals_xbar_wrapper
 (
     input  logic                                       clk_i,  // System clock.
     input  logic                                       rst_ni,  // Active-low reset.
-    input  logic                                       test_i,  // DFT test mode to axi_xbar.
 
     input  sep_pkg::sep_system_peripherals_internal_axi_req_t   sep_local_from_remap_req_i,  // Local-master request after the alias remap and SEP_LOCAL decode in
                                                                                              // sep_system_peripherals.
@@ -86,7 +85,6 @@ module sep_system_peripherals_xbar_wrapper
     sep_system_peripherals_xbar u_sep_system_peripherals_xbar (
         .clk_i                              (clk_i),
         .rst_ni                             (rst_ni),
-        .test_i                             (test_i),
 
         // Initiator ports
         .sep_local_from_remap_req_i         (sep_local_from_remap_req),

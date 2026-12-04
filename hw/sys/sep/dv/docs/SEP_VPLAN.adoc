@@ -1471,7 +1471,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |3
 |no_cpu, VCS only
 |`test_en_i` and `scan_rst_ni` top-port drives (added hook), reset taps, scan-net walk
-|Proves that with `test_en_i` high `scan_rst_ni` replaces the 16 SEP reset nets (among them the reset synchronizer outputs of the reference counter and of the eFuse interface), also while a functional reset is asserted: with `scan_rst_ni` high the nets stay high while `rst_ni` is low (CHK-SCAN-OVERRIDE; the same `rst_ni` pulse with `test_en_i` low takes each of the 16 nets low first, CTRL-SCAN-OVERRIDE-LIVE), that with `test_en_i` low it has no effect, and that `secure_tm_o` does not follow `test_en_i`. The `u_dut` inputs `test_en_i`, `scan_rst_ni` and `rst_ni` are read back on every sampled edge, so each toggle and each pulse is shown at the DUT (CTRL-STRAP-INDEP, CTRL-SCAN-IDLE, CTRL-SCAN-REPLACE, CTRL-SCAN-OVERRIDE, CTRL-SCAN-OVERRIDE-LIVE). The clock-gater test pins and AXI cell test inputs are logged only here; `sep_test_en_pin_reach_test` grades them. The state that a scan session must not move is graded in `sep_scan_mode_state_hold_test`.
+|Proves that with `test_en_i` high `scan_rst_ni` replaces the 16 SEP reset nets (among them the reset synchronizer outputs of the reference counter and of the eFuse interface), also while a functional reset is asserted: with `scan_rst_ni` high the nets stay high while `rst_ni` is low (CHK-SCAN-OVERRIDE; the same `rst_ni` pulse with `test_en_i` low takes each of the 16 nets low first, CTRL-SCAN-OVERRIDE-LIVE), that with `test_en_i` low it has no effect, and that `secure_tm_o` does not follow `test_en_i`. The `u_dut` inputs `test_en_i`, `scan_rst_ni` and `rst_ni` are read back on every sampled edge, so each toggle and each pulse is shown at the DUT (CTRL-STRAP-INDEP, CTRL-SCAN-IDLE, CTRL-SCAN-REPLACE, CTRL-SCAN-OVERRIDE, CTRL-SCAN-OVERRIDE-LIVE). The clock-gater test pins are logged only here; `sep_test_en_pin_reach_test` grades them. The state that a scan session must not move is graded in `sep_scan_mode_state_hold_test`.
 
 |<<sep_scan_mode_state_hold_test,`sep_scan_mode_state_hold_test`>>
 |3
@@ -1483,7 +1483,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |3
 |no_cpu, skip-sense plusarg, full-CPU build required (`+sep_require_full_cpu`), VCS only
 |`test_en_i` top-port drive (added hook), hierarchy walk of the test pins (observation taps)
-|Proves that every clock-gater test port and AXI cell test input of a committed pin inventory (bench configuration: the test inputs of the clock-gater and AXI cell instances that OCAH RTL instantiates) equals `test_en_i` after its rise and after its fall. The specification sentence is read as every such input. An inventory pin that the hierarchy walk does not find fails by name. The inventory holds 175 pins on the full-CPU build: 172 outside `sep_cpu` and the three SEP-owned AXI cells inside it; `CTRL-FULL-CPU` fails the leaf on a CPU-stub build. Pins inside vendor libraries, the VeeR core included, are logged only. The core `scan_mode` input is logged on both edges with no verdict (`OBS-TEST-EN-CORE-SCAN-MODE`): no specification names it. Owner window 773 opens after `CTRL-PIN-WALK` and the base read, before the rise of `test_en_i`. `sep_static_tieoff_cg.cp_test_en_consumer` has four cells (`test_en_i` value x clock-gater or AXI cell class). A cell samples on the rise of its bit of the pass label `te_pin_pass`, which the leaf writes only after `CHK-TEST-EN-PINS` passes with every graded pin of the class at the `test_en_i` value; a FAIL closes the window and writes no label.
+|Proves that the VeeR core `scan_mode` input and every clock-gater test port of a committed pin inventory (bench configuration: the test inputs of the clock-gater instances that OCAH RTL instantiates) equal `test_en_i` after its rise and after its fall. The clock-gater clause of the specification sentence is read as every such input. An inventory pin that the hierarchy walk does not find fails by name. The inventory holds one pin, the entropy-source health-test gate; `sep_cpu` instantiates no SEP-owned clock gater. `CTRL-FULL-CPU` fails the leaf on a CPU-stub build, so `CHK-TEST-EN-CORE-SCAN-MODE` always runs. Clock-gater pins inside vendor libraries, the VeeR clock headers included, are logged only. Owner window 773 opens after `CTRL-PIN-WALK` and the base read, before the rise of `test_en_i`. `sep_static_tieoff_cg.cp_test_en_consumer` has two cells (`test_en_i` value at the clock-gater test ports). A cell samples on the rise of its bit of the pass label `te_pin_pass`, which the leaf writes only after `CHK-TEST-EN-PINS` passes with every graded pin at the `test_en_i` value; a FAIL closes the window and writes no label.
 
 |<<sep_cpu_reset_entry_test,`sep_cpu_reset_entry_test`>>
 |3
@@ -2931,8 +2931,8 @@ the test does.
 |No test logs it.
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |`test_en_i` consumers
-|No specification question for the graded reading. `hw/sys/sep/doc/port_table.adoc` states that `test_en_i` drives clock-gater test ports and AXI cell test inputs and names none of them. This plan reads the sentence as every clock-gater test port and AXI cell test input that OCAH RTL instantiates. The specification states no latency.
-|`sep_test_en_pin_reach_test` grades the reading (CHK-TEST-EN-PINS). `sep_scan_reset_override_test` records the same walk as `INFO-TEST-EN-PINS` and `INFO-STRAP-PINS`
+|No specification question for the graded reading. `hw/sys/sep/doc/port_table.adoc` states that `test_en_i` drives the clock-gater test enables, naming none of them, and the VeeR core `scan_mode` input. This plan reads the clock-gater clause as every clock-gater test port that OCAH RTL instantiates. The specification states no latency.
+|`sep_test_en_pin_reach_test` grades the reading (CHK-TEST-EN-PINS, CHK-TEST-EN-CORE-SCAN-MODE). `sep_scan_reset_override_test` records the same walk as `INFO-TEST-EN-PINS` and `INFO-STRAP-PINS`
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |Zbf, Zbp and Zbr encodings
 |Which encodings do Zbf, Zbp and Zbr use? (`hw/sys/sep/doc/cpu.adoc` names the extensions and gives no encodings. The Zbe encodings and result functions come from the draft, unratified "RISC-V Bitmanip Extension" specification v0.93 (January 2021), the approved source for Zbe; `sep_cpu_zbe_exec_test` grades Zbe.)
@@ -4418,7 +4418,7 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |The `sep` output `lc_state_o`, the differentially encoded lifecycle state, which is open in the DUT instance without the tap.
 |`sep_lcc_lc_state_transition_matrix_test` (CHK-LC-STATE-PORT), `sep_efuse_sense_test` (CHK-LC-STATE-PRESENSE-HOLD, CHK-LC-STATE-RELEASE)
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
-|Clock-gater test pins and AXI cell test inputs
+|Clock-gater test pins
 |Read-only tap
 |The test pins found by a hierarchy walk.
 |`sep_test_en_pin_reach_test` (CHK-TEST-EN-PINS, CTRL-PIN-WALK), `sep_scan_reset_override_test` (recorded as `INFO-TEST-EN-PINS` and `INFO-STRAP-PINS`, not graded)

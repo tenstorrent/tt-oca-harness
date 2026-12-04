@@ -5,7 +5,7 @@
 Specs hw/sys/smc/doc/dma.adoc, hw/sys/smc/doc/memmap.adoc, vendor idma overlay dma_ctrl.rdl.
 
 The destination bytes of both copies are read through the SYS_OUT responder's backdoor.
-A CONFIG write with the reserved bits [31:11] set must read back 0 in them.
+A CONFIG write with the reserved bits [31:18] set must read back 0 in them.
 """
 
 from __future__ import annotations
@@ -53,7 +53,9 @@ HI_NAMES = tuple(n for n in REG_NAMES if n.endswith("_HI"))
 DONE_0 = smc_addr("SMC_TOP_DMA_CTRL_DONE_0_BASE_ADDR")
 NEXT_ID_0 = smc_addr("SMC_TOP_DMA_CTRL_NEXT_ID_0_BASE_ADDR")
 
-CONFIG_MASK = 0x7FF
+CONFIG_MASK = 0x3_FFFF
+CONFIG_BITS = 18
+CONFIG_PATTERN = 0x2_A5A5
 SRC_MAX_LLEN_SHIFT = 4
 DST_MAX_LLEN_SHIFT = 7
 
@@ -171,35 +173,37 @@ class smc_dma_csr_config_test_seq(SmcCsrSeq):
 
         async def sweep(value: int) -> None:
             nonlocal reserved_or, writes
-            await self.csr_write(f"CFG_WR_0x{value:03x}", ADDR["CONFIG"], value)
-            got = await self.csr_read(f"CFG_RD_0x{value:03x}", ADDR["CONFIG"])
+            await self.csr_write(f"CFG_WR_0x{value:05x}", ADDR["CONFIG"], value)
+            got = await self.csr_read(f"CFG_RD_0x{value:05x}", ADDR["CONFIG"])
             assert got & CONFIG_MASK == value, (
-                f"CONFIG wrote 0x{value:03x}, bits [10:0] read 0x{got & CONFIG_MASK:03x} "
+                f"CONFIG wrote 0x{value:05x}, bits [17:0] read 0x{got & CONFIG_MASK:05x} "
                 f"(full 0x{got:08x})"
             )
             reserved_or |= got & ~CONFIG_MASK & 0xFFFF_FFFF
             writes += 1
 
-        for bit in range(11):
+        for bit in range(CONFIG_BITS):
             await sweep(1 << bit)
         for n in range(8):
             await sweep(n << SRC_MAX_LLEN_SHIFT)
         for n in range(8):
             await sweep(n << DST_MAX_LLEN_SHIFT)
-        reserved_value = 0x5A5 | ~CONFIG_MASK & 0xFFFF_FFFF
+        reserved_value = CONFIG_PATTERN | ~CONFIG_MASK & 0xFFFF_FFFF
         await self.csr_write("CFG_WR_RESERVED", ADDR["CONFIG"], reserved_value)
         got = await self.csr_read("CFG_RD_RESERVED", ADDR["CONFIG"])
         assert got & ~CONFIG_MASK & 0xFFFF_FFFF == 0, (
-            f"CONFIG wrote 0x{reserved_value:08x}, reserved bits [31:11] read "
+            f"CONFIG wrote 0x{reserved_value:08x}, reserved bits [31:18] read "
             f"0x{got & ~CONFIG_MASK & 0xFFFF_FFFF:08x} (full 0x{got:08x})"
         )
-        assert got & CONFIG_MASK == 0x5A5, f"CONFIG bits [10:0] read 0x{got & CONFIG_MASK:03x}"
+        assert got & CONFIG_MASK == CONFIG_PATTERN, (
+            f"CONFIG bits [17:0] read 0x{got & CONFIG_MASK:05x}, want 0x{CONFIG_PATTERN:05x}"
+        )
         self._mark("S4")
         return (
-            f"{writes} CONFIG writes (bits 0..10 alone, SRC_MAX_LLEN 0..7, DST_MAX_LLEN 0..7) "
-            f"read back exactly in bits [10:0] with reserved bits [31:11] OR 0x{reserved_or:08x}; "
-            f"a write of 0x{reserved_value:08x} with bits [31:11] set read back 0x{got:08x}, "
-            f"reserved bits 0 (dma_ctrl.rdl defines CONFIG [10:0] only)"
+            f"{writes} CONFIG writes (bits 0..17 alone, SRC_MAX_LLEN 0..7, DST_MAX_LLEN 0..7) "
+            f"read back exactly in bits [17:0] with reserved bits [31:18] OR 0x{reserved_or:08x}; "
+            f"a write of 0x{reserved_value:08x} with bits [31:18] set read back 0x{got:08x}, "
+            f"reserved bits 0 (dma_ctrl.rdl defines CONFIG [17:0] only)"
         )
 
     def _seed(self, src: int, dst: int, rows: int, src_stride: int, dst_stride: int) -> bytes:

@@ -1,0 +1,129 @@
+# Copyright 2026 ETH Zurich and University of Bologna.
+# Solderpad Hardware License, Version 0.51, see LICENSE for details.
+# SPDX-License-Identifier: SHL-0.51
+
+# Authors:
+# - Daniel Keller <dankeller@iis.ee.ethz.ch>
+
+# Single source of the DMOPC contract; the decode package and target/sw/idma_compute.h
+prefix: "dmopc"
+opcode_width: 8
+operand_width: 64
+# The field holding the opcode byte
+opcode_field: "opc_byte"
+
+# The DMOPC operands an instruction carries; the value is the `acc_req_t` field
+operands:
+  rs1: "arga"
+  rs2: "argb"
+
+# Operand fields; `width` is the wire contract, `sv_width` the RTL type it must keep matching
+# (`sv_type` an enum type it is also cast to)
+fields:
+  - name: "opc_byte"
+    operand: "rs1"
+    lsb: 0
+    width: 8
+    sv_width: "OpcodeWidth"
+  - name: "tp_mode"
+    operand: "rs1"
+    lsb: 16
+    width: 2
+    sv_width: "TpModeWidth"
+  - name: "mx_poison_dis"
+    operand: "rs1"
+    lsb: 18
+    width: 1
+  - name: "mx_rceil"
+    operand: "rs1"
+    lsb: 19
+    width: 1
+  - name: "mx_elem_fmt"
+    operand: "rs1"
+    lsb: 20
+    width: 2
+    sv_type: "idma_pkg::mx_elem_e"
+  - name: "mx_group"
+    operand: "rs1"
+    lsb: 22
+    width: 1
+    sv_width: "$bits(idma_pkg::mx_group_e)"
+  # Opcodes reading disjoint field sets may share bits: the setter fields overlay the compute fields
+  - name: "mx_saddr_lo"
+    operand: "rs1"
+    lsb: 8
+    width: 24
+  - name: "mx_saddr_hi"
+    operand: "rs2"
+    lsb: 0
+    width: 32
+  - name: "mx_sstride"
+    operand: "rs2"
+    lsb: 0
+    width: 32
+  # The transpose dimensions need 24 bits, so they ride `rs2` rather than straddling `rs1`
+  - name: "tp_tensor_m"
+    operand: "rs2"
+    lsb: 0
+    width: 12
+    sv_width: "idma_pkg::TransposeDimWidth"
+  - name: "tp_tensor_n"
+    operand: "rs2"
+    lsb: 12
+    width: 12
+    sv_width: "idma_pkg::TransposeDimWidth"
+
+# `op` names an `idma_pkg::compute_op_e` member; `enable` false decodes to a plain copy
+opcodes:
+  - name: "passthrough"
+    byte: 0x08
+    op: "none"
+    enable: false
+  - name: "mx_quant"
+    byte: 0x20
+    op: "mxquant"
+    params:
+      "mx.poison_dis": "mx_poison_dis"
+      "mx.rceil": "mx_rceil"
+      "mx.elem_fmt": "mx_elem_fmt"
+      "mx.group": "mx_group"
+  - name: "mx_dequant"
+    byte: 0x21
+    op: "mxdequant"
+    params:
+      "mx.elem_fmt": "mx_elem_fmt"
+      "mx.group": "mx_group"
+  - name: "mx_quant_fp16"
+    byte: 0x22
+    op: "mxquant_fp16"
+    params:
+      "mx.poison_dis": "mx_poison_dis"
+      "mx.rceil": "mx_rceil"
+      "mx.elem_fmt": "mx_elem_fmt"
+      "mx.group": "mx_group"
+  - name: "mx_dequant_fp16"
+    byte: 0x23
+    op: "mxdequant_fp16"
+    params:
+      "mx.elem_fmt": "mx_elem_fmt"
+      "mx.group": "mx_group"
+  - name: "transpose"
+    byte: 0x50
+    op: "transpose"
+    # `compute_options_t.params` member fed by each operand field
+    params:
+      "transpose.mode": "tp_mode"
+      "transpose.tensor_m": "tp_tensor_m"
+      "transpose.tensor_n": "tp_tensor_n"
+
+# Frontend register setters: value = fields (MSB first, sign-extended if `signed`) << `shift`
+setters:
+  - name: "mx_scale_addr"
+    byte: 0x28
+    fields: ["mx_saddr_hi", "mx_saddr_lo"]
+    shift: 6
+  - name: "mx_scale_stride"
+    byte: 0x29
+    fields: ["mx_sstride"]
+    shift: 6
+    signed: true

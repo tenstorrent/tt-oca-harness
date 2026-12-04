@@ -300,9 +300,6 @@ module sep_wrapper
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
 
-
-    .test_en_i (test_en_i),
-
     .sep_sram_req (sep_sram_req),
     .sep_sram_rsp (sep_sram_rsp),
 

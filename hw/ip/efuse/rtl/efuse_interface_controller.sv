@@ -313,7 +313,6 @@ module efuse_interface_controller #(
   ) u_axi_lite_mux (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_reqs_i  ({axil_jtag_req, axil_xbar_mst_req}),
     .slv_resps_o ({axil_jtag_resp, axil_xbar_mst_resp}),
     .mst_req_o  (axil_mux_req),
@@ -359,7 +358,6 @@ module efuse_interface_controller #(
   ) u_axi_lite_demux_shim_or_interface_request (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
 
     .slv_req_i(axil_mux_req),
     .slv_aw_select_i(efuse_req_decode_select_aw),

@@ -429,7 +429,6 @@ module sep #(
   sep_local_axi_xbar_wrapper u_sep_local_axi_xbar_wrapper (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
 
     // AXI4 Slave Interfaces
     .ifu_sram_axi_req_i                 (ifu_sram_axi_req),
@@ -538,7 +537,6 @@ NumExtDemuxPorts
   ) u_efuse_shim_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_external_pre_demux_req),
     .slv_resp_o      (sep_external_pre_demux_resp),
     .slv_aw_select_i (ext_demux_aw_select),
@@ -777,7 +775,6 @@ NumSramDemuxPorts
   ) u_sram_burst_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sram_req),
     .slv_resp_o      (sram_rsp),
     .slv_aw_select_i (sram_demux_aw_select),
@@ -797,7 +794,6 @@ NumSramDemuxPorts
   ) u_sram_burst_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (sram_demux_req[SRAM_DEMUX_ERR_SLV]),
     .slv_resp_o (sram_demux_resp[SRAM_DEMUX_ERR_SLV])
   );
@@ -871,7 +867,6 @@ NumSramDemuxPorts
   ) u_boot_rom_axi_mux (
     .clk_i       (clk_i),
     .rst_ni      (sep_reset_n),
-    .test_i      (test_en_i),
     .slv_reqs_i  (rom_mux_req),
     .slv_resps_o (rom_mux_resp),
     .mst_req_o   (rom_axi_req),
@@ -1081,8 +1076,6 @@ NumSramDemuxPorts
     .clk_i                    (clk_i),
     .rst_ni                   (rst_ni),
     .entropy_clear_i          (trng_entropy_clear),
-
-    .test_en_i                (test_en_i),
 
     // Native EDN fill (HW pull from sep_crypto)
     .edn_req_o                (entropy_pool_edn_req),

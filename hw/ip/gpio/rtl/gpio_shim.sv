@@ -37,8 +37,6 @@ module gpio_shim
   input  logic        rst_cold_ni,                          // Cold reset, active-low; forces the
                                                             // default electrical controls and opens
                                                             // the strap latch while low.
-  input  logic        test_en_i,                            // DFT test enable, driven to the demux
-                                                            // test input.
 
   input  wire         core2pad_i,                           // Primary core-to-pad data.
   input  wire         core2pad_en_i,                        // Primary core-to-pad enable.
@@ -149,7 +147,6 @@ module gpio_shim
   ) u_shim_axil_demux (
     .clk_i(clk_i),
     .rst_ni(rst_primary_ni),
-    .test_i(test_en_i),
     .slv_req_i(axil_req_to_demux),
     .slv_aw_select_i(aw_select),
     .slv_ar_select_i(ar_select),
@@ -171,7 +168,6 @@ module gpio_shim
   ) u_axil_err_slv (
     .clk_i(clk_i),
     .rst_ni(rst_primary_ni),
-    .test_en_i(test_en_i),
     .axil_req_i(axil_reqs_demuxed[1]),
     .axil_resp_o(axil_resps_demuxed[1])
   );

@@ -28,7 +28,7 @@ window top that must answer, and the last word of the aperture must be refused.
   and refuses a write with an error response and an unchanged word, which is
   what read-only means at this boundary. No specification pins the word an
   unprogrammed ROM offset holds, so its value is not compared.
-* DMA controller (``dma_ctrl``, 512 B aperture, 312 B decoded) and memory
+* DMA controller (``dma_ctrl``, 512 B aperture, 336 B decoded) and memory
   zeroer (``zeroer_ctrl``, 256 B aperture, 24 B decoded): with distinct
   patterns resident in ``DMA_CTRL.DST_ADDRESS_LO`` and ``ZEROER_CTRL.DEST_ADDR``,
   the last word of each decoded extent answers OKAY and returns neither
