@@ -363,6 +363,16 @@ tags = ["ci", "fabric"]
 run_modes = ["smoke"]
 args = ["+axi_sva_need_jtag_in", "+axi_sva_need_stall_jtag_in"]
 
+# JTAG AXI port: address bits above the map leave on the output port intact; bit 27 falls after a set.
+[[tests]]
+name = "smc_jtag_axi_addr_bits_test"
+module = "smc_jtag_axi_addr_bits_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "fabric"]
+run_modes = ["smoke"]
+args = ["+axi_sva_need_jtag_in"]
+
 [[tests]]
 name = "smc_dual_base_addressing_test"
 module = "smc_dual_base_addressing_test"
@@ -777,6 +787,15 @@ run_modes = ["smoke"]
 # RREADY-held read groups past ErrSlvMaxTrans and the internal CSR AXI-Lite crossbar limit.
 name = "smc_fabric_errslv_axil_limits_test"
 module = "smc_fabric_errslv_axil_limits_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "fabric"]
+run_modes = ["smoke"]
+
+[[tests]]
+# RREADY-held same-ID read groups past the fabric demux bucket limits of 32 and 8.
+name = "smc_fabric_demux_bucket_limits_test"
+module = "smc_fabric_demux_bucket_limits_test"
 seed = 1
 timeout_sec = 1800
 tags = ["ci", "fabric"]

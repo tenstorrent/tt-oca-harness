@@ -21,7 +21,7 @@ Contracts (spec text, not RTL):
   hashes on from them (hmac.adoc:141, :161;
   vendor/lowRISC/opentitan/upstream/hw/ip/hmac/data/hmac.hjson:365-366, :372, :386).
   The context switch follows the OpenTitan HMAC programmer's guide that
-  doc/programmer/src/sep-programming.adoc:875-876 names: write whole blocks, then
+  doc/programmer/src/sep-programming.adoc:886-887 names: write whole blocks, then
   ``hash_stop``; wait for ``hmac_done``; save DIGEST and MSG_LENGTH; clear
   ``sha_en``; before the restore ``sha_en`` reads 0; write ``CFG``, DIGEST and
   MSG_LENGTH; set ``sha_en``; write ``hash_continue``.
@@ -42,7 +42,7 @@ Contracts (spec text, not RTL):
 * A completed hash sets ``INTR_STATE.hmac_done`` (hmac.adoc:51); with
   ``INTR_ENABLE.hmac_done`` set (hmac.adoc:63) vector bit 17 rises, because bit i of
   the vector is PIC source i + 1 and source 18 is HMAC done
-  (hw/sys/sep/doc/interrupts.adoc:23, :117-119).
+  (hw/sys/sep/doc/interrupts.adoc:23, :125-127).
 
 The golden is the software SHA-2 model (env/sep_hmac_golden.py ``sha2_bytes``). The
 message bytes of a swap cell are the AXI write lanes in write order; a multi-byte
@@ -65,7 +65,7 @@ Checkers:
   CHK-HMAC-CTX        split, stop, save, restore, continue == single pass (DUT against
                       DUT, word for word) and == golden in the big-endian read
   CHK-HMAC-STOP       after hash_stop: hmac_done reads 1 (STATUS.hmac_idle is logged as
-                      OBS-HMAC-STOP-IDLE; the register text does not state it)
+                      INFO-HMAC-STOP-IDLE; the register text does not state it)
   CHK-HMAC-SHAOFF     sha_en 1 -> 0 after a finished hash: every DIGEST word reads 0
   CHK-HMAC-DONE-LINE  at a graded completion with the enable set: bit 17 reads 0 before the
                       ending command, state reads 1, and bit 17 rises at or after the lower
@@ -128,7 +128,7 @@ assert len(HMAC_DIGEST) == CTX_DIGEST_WORDS, "register map does not declare DIGE
 # SW_RESET_N baseline: every crypto engine and the TRNG released, Key Manager held
 # (hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc).
 SW_RESET_N_BASELINE = 0x7E
-# Vector bit 17 carries PIC source 18, HMAC done (hw/sys/sep/doc/interrupts.adoc:23, :117-119).
+# Vector bit 17 carries PIC source 18, HMAC done (hw/sys/sep/doc/interrupts.adoc:23, :125-127).
 VEC_HMAC_DONE_BIT = 17
 
 SHA_SIZES = (256, 384, 512)
@@ -569,7 +569,7 @@ class sep_hmac_swap_context_rand_test(sep_base_test):
         if graded:
             post = (await self._rd(HMAC_INTR_STATE)) & HMAC_INTR_DONE
             await ClockCycles(self.dut.clk_i, 2)
-            self.chk.obs(
+            self.chk.info(
                 "HMAC-DONE-FALL",
                 event=idx,
                 state_after_w1c=int(post != 0),
@@ -762,7 +762,7 @@ class sep_hmac_swap_context_rand_test(sep_base_test):
             )
             # The register text states hmac_done after hash_stop, not STATUS.hmac_idle.
             st_stop = await self._rd(HMAC_STATUS)
-            self.chk.obs(
+            self.chk.info(
                 "HMAC-STOP-IDLE", tag=tag, part=i, idle=int(bool(st_stop & HMAC_STATUS_IDLE))
             )
             # Precondition of the context save: the engine is idle.

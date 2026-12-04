@@ -2869,6 +2869,165 @@ class dtp_jtag2axi_robustness_test_seq extends dtp_jtag2axi_base_test_seq;
     end
   endtask
 
+  // A bridge's SINGLE_OP capture after DR scans of other registers: SUCCESS
+  // and the size, wstrb, data and address of the bridge's own last
+  // SINGLE_OP.
+  localparam string DtpJ2aSingleFieldsCheckId = "CHK-J2A-SINGLE-FIELDS";
+  // Draws of a field leg write before its fields differ from the other
+  // bridges'.
+  localparam int unsigned SingleFieldsDraws = 64;
+  localparam int unsigned DebugControlLen = 5;
+
+  // One field leg write as its SINGLE_OP image carries it: the data and
+  // strobes on the lanes the address selects.
+  typedef struct {
+    bit [63:0] size;
+    bit [63:0] wstrb;
+    bit [63:0] data;
+    bit [63:0] addr;
+  } single_fields_t;
+  protected single_fields_t m_single_fields[NumTargets];
+
+  // A seeded SINGLE_OP write for bridge `idx` whose size, wstrb, data and
+  // address fields each differ from those of every lower bridge's write: a
+  // seeded address and size as the CDC FIFO entry sweep draws them, seeded
+  // data and strobes.
+  protected function void single_fields_draw(int unsigned idx);
+    dtp_j2a_target_t t = targets[idx];
+    for (int unsigned draw = 0; draw < SingleFieldsDraws; draw++) begin
+      single_fields_t f;
+      bit [63:0] addr;
+      int unsigned size, lane;
+      bit distinct = 1'b1;
+      sweep_addr(t, addr, size);
+      lane    = int'(addr % t.beat_bytes);
+      f.size  = 64'(size);
+      f.addr  = addr & bit_mask(t.addr_width);
+      f.data  = ((rand_data(t) & data_mask(size)) << (8 * lane)) & bit_mask(t.data_width);
+      f.wstrb = 64'($urandom_range(int'(full_wstrb(size)), 1)) << lane;
+      for (int unsigned j = 0; j < idx; j++) begin
+        distinct &= (f.size != m_single_fields[j].size) && (f.wstrb != m_single_fields[j].wstrb)
+            && (f.data != m_single_fields[j].data) && (f.addr != m_single_fields[j].addr);
+      end
+      if (distinct) begin
+        m_single_fields[idx] = f;
+        return;
+      end
+    end
+    `uvm_fatal(get_type_name(), $sformatf(
+               "%s: no field leg write differs from the other bridges'", t.name))
+  endfunction
+
+  // Shift bridge `idx`'s field leg image into its SINGLE_OP as a NOP,
+  // returning the capture.
+  protected task single_fields_nop(int unsigned idx, output bit captured[]);
+    single_fields_t f = m_single_fields[idx];
+    issue_single(targets[idx], DTP_J2A_OP_NOP, f.addr, f.data, 8'(f.wstrb), int'(f.size),
+                 .use_default_size(1'b0));
+    last_single_capture(captured);
+  endtask
+
+  // One DR scan of the field leg: scan 2i is bridge i's SINGLE_OP shifting
+  // its own image as a NOP, scan 2i + 1 bridge i's SERIES_CTRL NOP with the
+  // reset bit and a seeded address; the last three are IDCODE, BYPASS, and
+  // DEBUG_CONTROL captured and written back.
+  protected task single_fields_scan(int unsigned scan);
+    bit [63:0] observed;
+    bit captured[];
+    if (scan < 2 * NumTargets) begin
+      dtp_j2a_target_t t = select_target(scan / 2);
+      `uvm_info(get_type_name(), $sformatf(
+                                     "single_fields: %s scan of %s",
+                                     (scan % 2) ? string'("series_ctrl") : string'("single_op"),
+                                     t.name), UVM_MEDIUM)
+      if (scan % 2) series_ctrl_op(t, DTP_J2A_OP_NOP, sweep_beat(t), t.default_size, 0, 1'b1);
+      else single_fields_nop(scan / 2, captured);
+      return;
+    end
+    case (scan - 2 * NumTargets)
+      0: read_idcode(observed);
+      1: begin
+        load_ir(6'(BYPASS_INSTR));
+        shift_dr(64'($urandom_range(1)), 1, observed);
+      end
+      default: begin
+        read_tdr(6'(DEBUG_CONTROL_INSTR), DebugControlLen, observed);
+        write_tdr(6'(DEBUG_CONTROL_INSTR), DebugControlLen, observed);
+      end
+    endcase
+  endtask
+
+  // Every bridge's SINGLE_OP capture keeps the fields of its own last
+  // SINGLE_OP across DR scans of the other registers (CHK-J2A-SINGLE-FIELDS).
+  // Each bridge takes a checked SINGLE_OP write whose fields differ from the
+  // other bridges', then a NOP scan of the same image, so its SINGLE_OP holds
+  // the write's fields whichever way the data field after a NOP is read. The
+  // SINGLE_OP NOP and a SERIES_CTRL scan of every bridge, IDCODE, BYPASS and
+  // DEBUG_CONTROL then run in seeded order, and each bridge's capture, in
+  // seeded order, must hold SUCCESS and its own write's size, wstrb, data and
+  // address. Every capture shifts its own bridge's image back.
+  protected task single_fields_interleaved();
+    int unsigned scans[$];
+    int unsigned order[$];
+    for (int unsigned i = 0; i < NumTargets; i++) begin
+      dtp_j2a_target_t t = select_target(i);
+      single_fields_t f;
+      dtp_j2a_status_e op_status;
+      int unsigned lane;
+      bit captured[];
+      single_fields_draw(i);
+      f = m_single_fields[i];
+      lane = int'(f.addr % t.beat_bytes);
+      write_target_single_and_check(t, f.addr, f.data >> (8 * lane), op_status, int'(f.size),
+                                    8'(f.wstrb >> lane), $sformatf(
+                                    "series_corner.single_fields.%s", t.name));
+      operation_count++;
+      single_fields_nop(i, captured);
+    end
+    for (int unsigned scan = 0; scan < 2 * NumTargets + 3; scan++) scans.push_back(scan);
+    scans.shuffle();
+    foreach (scans[k]) single_fields_scan(scans[k]);
+    for (int unsigned i = 0; i < NumTargets; i++) order.push_back(i);
+    order.shuffle();
+    foreach (order[k]) begin
+      dtp_j2a_target_t t = select_target(order[k]);
+      single_fields_t f = m_single_fields[order[k]];
+      string names[5] = '{"op", "size", "wstrb", "data", "addr"};
+      int unsigned offsets[5];
+      int unsigned widths[5];
+      bit [63:0] expected[5];
+      bit captured[];
+      bit cap_q[$];
+      single_fields_nop(order[k], captured);
+      cap_q = captured;
+      offsets = '{
+          0,
+          2,
+          2 + t.size_bits,
+          2 + t.size_bits + t.wstrb_bits,
+          2 + t.size_bits + t.wstrb_bits + t.data_width
+      };
+      widths = '{2, t.size_bits, t.wstrb_bits, t.data_width, t.addr_width};
+      expected = '{64'(DTP_J2A_SUCCESS), f.size, f.wstrb, f.data, f.addr};
+      foreach (names[n]) begin
+        void'(axi_evidence.expect_equal(
+            DtpJ2aSingleFieldsCheckId,
+            dtp_bits_field(
+                cap_q, offsets[n], widths[n]
+            ),
+            expected[n],
+            $sformatf(
+                "series_corner.single_fields target=%s field=%s captured=0x%s",
+                t.name,
+                names[n],
+                dtp_bits_hex(
+                    captured
+                ))
+        ));
+      end
+    end
+  endtask
+
   protected task run_series_corner_all_bridges();
     // Seeded per-pass beat count, above the two beats a progression needs.
     int unsigned beats = $urandom_range(6, 3);
@@ -2880,11 +3039,10 @@ class dtp_jtag2axi_robustness_test_seq extends dtp_jtag2axi_base_test_seq;
     end
     for (int unsigned i = 0; i < NumTargets; i++) series_corner_sticky_status(i, beats);
     series_corner_interleaved(beats);
-    if (test_cfg != null && test_cfg.j2a_flush_edge_read) begin
-      for (int unsigned i = 0; i < NumTargets; i++) series_flush_fill(i);
-      for (int unsigned i = 0; i < NumTargets; i++) begin
-        series_flush_edge_read(i, bit'((scenario_seed + i + 1) % 2));
-      end
+    if (test_cfg != null && test_cfg.j2a_single_fields) single_fields_interleaved();
+    for (int unsigned i = 0; i < NumTargets; i++) series_flush_fill(i);
+    for (int unsigned i = 0; i < NumTargets; i++) begin
+      series_flush_edge_read(i, bit'((scenario_seed + i + 1) % 2));
     end
   endtask
 

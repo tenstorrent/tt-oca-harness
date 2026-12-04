@@ -79,7 +79,7 @@ Checkers:
                   (PREFETCHED also 0 after the partial beat); the next DATA read returns the first live beat
                   and the next prefetched word (PREFETCH_DATA and DATA) is the
                   second live beat, with no byte of the partial beat
-                  (architecture.adoc:859-863, 824-828, 833; trng.adoc:118 for
+                  (architecture.adoc:859-863, 824-828, 833; trng.adoc:120 for
                   the full live beats). The check does not show whether the
                   withdrawal or the start of the DATA read drops the partial
                   byte; CHK-SMP-PRE-PARTIAL grades PREFETCHED after the same
@@ -94,7 +94,7 @@ Checkers:
                   848). Controls: CFG reads PREFETCH 1 and timeout 0, STATUS reads
                   PREFETCHED 0 before the read, TREADY is high before the read
                   and the read start shows a TREADY-low stretch (length logged,
-                  OBS-SMP-READ-DIP) before the entropy initialization starts.
+                  INFO-SMP-READ-DIP) before the entropy initialization starts.
   CHK-SMP-WR     writes to DATA and PREFETCH_DATA answer SLVERR and leave STATUS
                   and PREFETCH_DATA unchanged, on the stalled stream and again
                   with a prefetched word held (a known PREFETCH_DATA value).
@@ -104,7 +104,7 @@ Checkers:
                   and DRBG_ERR 0. The pulse is seen on the reset-sequencer
                   probes: the TRNG gated reset is low for at least one clock,
                   every such clock has the three TRNG host paths isolated and
-                  the KM warm reset low (reset_controller.adoc:190-194, 211-212),
+                  the KM warm reset low (reset_controller.adoc:205-208, 226-228),
                   and it is high before and after the pulse. Control: before the
                   pulse the producer offers a beat (TVALID 1) that the held
                   sampler does not take (TREADY 0).
@@ -117,7 +117,7 @@ Checkers:
                   SLVERR and zero data (``architecture.adoc`` "Errors and
                   reset" and the state table). These values hold whichever
                   event ends the read, so the stated priority of a stream error
-                  over a timeout is not graded; ``OBS-SMP-STRM`` logs
+                  over a timeout is not graded; ``INFO-SMP-STRM`` logs
                   TIMEOUT_ERR after the read;
                   a write of 0 keeps STREAM_ERR and a write of 1 clears it.
                   Controls: the stalled timeouts and the first read after the
@@ -142,8 +142,10 @@ Checkers:
                   non-zero TSTRB that reach four valid bytes only with their last
                   beat, TVALID low after each handshake and a drawn wait (0, 1, 2
                   and 5 clocks each seed) before STATUS is read: PREFETCHED reads 0 after each beat but
-                  the last and 1 after the last; PREFETCH_DATA and the next DATA
-                  read (OKAY) return the word packed in beat order; STREAM_ERR
+                  the last and 1 after the last; PREFETCH_DATA equals the next
+                  DATA read (OKAY), which holds the four TSTRB-selected bytes
+                  in beat order at one byte placement for both words (as
+                  CHK-SMP-PACK); STREAM_ERR
                   0, COUNT_BAD and COUNT_GOOD unchanged; one handshake per beat.
                   Also PREFETCHED reads 0 after the single partial beat
                   (TSTRB 0x1) with no withdrawal of the prefetch-withdrawal leg
@@ -152,15 +154,20 @@ Checkers:
                   single prefetched word).
   CHK-SMP-PACK    with PREFETCH 0, every TSTRB 0x1 to 0xF once in drawn order and
                   two TSTRB 0x0 beats, queued before the reads: each DATA read
-                  (OKAY) returns the TSTRB-selected bytes in beat order, lanes 0
-                  to 3, filling the word from byte 0; bytes past the fourth are
-                  not carried into the next word (a pattern before the last
-                  drops bytes, so a later read shows a carry); a TSTRB 0x0 beat takes one handshake and packs no
-                  byte; the handshakes at the source and on the KM entropy taps
-                  equal the queued beats; STREAM_ERR and TIMEOUT_ERR 0, COUNT_BAD
-                  unchanged, COUNT_GOOD plus the reads (architecture.adoc, "Reads,
-                  prefetch and register access"). The byte position in the word
-                  follows the beat order from byte 0; the raw words are logged.
+                  (OKAY) holds the first four TSTRB-selected bytes of its beats,
+                  taken in beat order and lanes 0 to 3 within a beat, and one
+                  byte placement (the in-word position of the k-th byte) holds
+                  for every word of the leg; bytes past the fourth are not
+                  carried into the next word (a pattern before the last drops
+                  bytes, so a later read shows a carry); a TSTRB 0x0 beat takes
+                  one handshake and packs no byte; the handshakes at the source
+                  and on the KM entropy taps equal the queued beats; STREAM_ERR
+                  and TIMEOUT_ERR 0, COUNT_BAD unchanged, COUNT_GOOD plus the
+                  reads (architecture.adoc:828-831). The text does not state
+                  where each byte lands in the word, so the placement is not
+                  graded: the line logs the placements that fit
+                  (``lane_maps``), and ``OBS-SMP-PACK-WORD`` logs each word
+                  beside the word with the first byte at bits 7:0.
   CHK-SMP-TO-ASM  with PREFETCH 0 and a drawn T of 4 to 20, one beat with 1 to 3
                   valid bytes and then no beat: the DATA read answers SLVERR with
                   data 0, TIMEOUT_ERR 1 (0 before), STREAM_ERR 0, COUNT_BAD + 1,
@@ -186,15 +193,18 @@ reads back with bit 0 set before each leg) and ``CTRL-SMP-EXT-SEL-INTERNAL``
 (it reads back the written value, bit 0 clear, after each entropy
 initialization).
 
-Log only: ``OBS-SMP-PRE-WITHDRAW-READ`` (the response of the DATA read whose
+Log only: ``INFO-SMP-PRE-WITHDRAW-READ`` (the response of the DATA read whose
 start gives the withdrawal its TREADY-low clock: the text does not state
 whether that read ends through the stream error, so it is not graded; the
 line also carries the exact COUNT_BAD delta of CHK-SMP-PRE-WITHDRAW),
-``OBS-SMP-STRM`` (TIMEOUT_ERR and the exact COUNT_BAD delta of a withdrawal in
+``INFO-SMP-STRM`` (TIMEOUT_ERR and the exact COUNT_BAD delta of a withdrawal in
 the first active cycle), ``OBS-SMP-NEXT-HELD``
 (whether the refilled word differs), ``INFO-SMP-LOOP`` (the read-loop data
 summary), ``INFO-SMP-STRM-CTRL-READS`` (the responses and data of the reads of
-CHK-SMP-STRM-CTRL, not graded there).
+CHK-SMP-STRM-CTRL, not graded there), ``OBS-SMP-PACK-WORD`` and
+``OBS-SMP-PRE-PARTIAL-WORD`` (each DATA word of CHK-SMP-PACK and
+CHK-SMP-PRE-PARTIAL beside the word with the first byte at bits 7:0; no text
+states the in-word byte position).
 """
 
 from __future__ import annotations
@@ -359,6 +369,14 @@ class _Ops:
 
 def _h(v: int) -> str:
     return f"0x{v:08x}"
+
+
+def _bytes(seq: list[int]) -> str:
+    return ",".join(f"{b:02x}" for b in seq)
+
+
+def _maps(maps: frozenset[tuple[int, ...]]) -> str:
+    return "|".join("".join(str(i) for i in m) for m in sorted(maps)) or "none"
 
 
 def _clear_ops() -> list[kp.PokeOp]:
@@ -622,6 +640,15 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
     # --- scenario ----------------------------------------------------------------
 
     async def run_scenario(self) -> None:
+        self.noise = None
+        try:
+            await self._scenario()
+        finally:
+            if self.noise is not None:
+                await self.noise.stop()
+                self.noise = None
+
+    async def _scenario(self) -> None:
         seed = self.random_seed()
         self.logger.info("SEED seed=%d", seed)
         self.rng = SepSeededRng(seed)
@@ -638,7 +665,6 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.marks: list[int] = []
         self.true_withdrawals = 0
         self.first_active_graded = 0
-        self.noise = None
         self.entropy_cfg = SepEntropyCfg(glen=_EDN_GLEN, reseed_interval=_EDN_RESEED_EVERY)
 
         # Step 1: cold reset, stalled stream (no entropy initialization), KM boot.
@@ -1110,6 +1136,10 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         at = L.at
         rd = res[at["reads"]]
         words = list(rd.data)
+        seqs = [pl.pack_seq(p)[0] for p in patterns]
+        maps = pl.ALL_LANE_MAPS
+        for w, sq in zip(words, seqs):
+            maps &= pl.lane_maps(w, sq)
         want = [pl.pack(p)[0] for p in patterns]
         pre, post = self._status(res[at["pre"]].value), self._status(res[at["post"]].value)
         irq = self._irq(res[at["irq"]].value)
@@ -1120,7 +1150,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.chk.ok(
             "SMP-PACK",
             res[at["cfg"]].value == pl.cfg(pl.RESET_T, 0)
-            and words == want
+            and len(words) == n
+            and bool(maps)
             and got == beats
             and hs_taps == len(beats)
             and pl.st(post, "STREAM_ERR") == 0
@@ -1130,7 +1161,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             and not irq & pl.IRQ_DRBG_ERR
             and not acc,
             words=[_h(w) for w in words],
-            want=[_h(w) for w in want],
+            bytes_want=[_bytes(sq) for sq in seqs],
+            lane_maps=_maps(maps),
             strb=[",".join(f"{s:x}" for _, s in p) for p in patterns],
             dropped_bytes=[pl.pack(p)[1] for p in patterns],
             strb0_beats=sum(1 for _, s in beats if s == 0),
@@ -1143,6 +1175,12 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             timeout_err=pl.st(post, "TIMEOUT_ERR"),
             bad_responses=",".join(acc) or "none",
         )
+        self.chk.obs(
+            "SMP-PACK-WORD",
+            words=[_h(w) for w in words],
+            byte0_first=[_h(w) for w in want],
+            same=words == want,
+        )
 
     async def _leg_pre_partial(self) -> None:
         """PREFETCH 1: the beats of each pattern arrive one per sync, each followed
@@ -1150,8 +1188,10 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         e = self.ext_plan
         gaps = iter(e.pre_gaps)
         ok = True
+        maps = pl.ALL_LANE_MAPS
+        byte0_first: list[str] = []
         f: dict[str, list] = {
-            k: [] for k in ("strb", "gaps", "prefetched", "pdata", "data", "word", "flags")
+            k: [] for k in ("strb", "gaps", "prefetched", "pdata", "data", "bytes_want", "flags")
         }
         for pattern in e.pre_patterns:
             n = len(pattern)
@@ -1181,20 +1221,21 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             res = await self._run(L.ops, on_sync=on_sync)
             at = L.at
             got = self._ext_beats(mark)
-            word = pl.pack(pattern)[0]
+            seq = pl.pack_seq(pattern)[0]
+            byte0_first.append(_h(pl.pack(pattern)[0]))
             pre, post = self._status(res[at["pre"]].value), self._status(res[at["post"]].value)
             pf = [pl.st(self._status(res[at[f"b{j}"]].value), "PREFETCHED") for j in range(n)]
             pf_want = [0] * (n - 1) + [1]
             d, pdata = res[at["data"]], res[at["pdata"]].value
+            maps &= pl.lane_maps(d.value, seq)
             acc = self._acc(res)
             ok = ok and (
                 res[at["cfg"]].value == pl.cfg(pl.RESET_T, 1)
                 and got == pattern
                 and pl.st(pre, "PREFETCHED") == 0
                 and pf == pf_want
-                and pdata == word
+                and pdata == d.value
                 and d.slv == 0
-                and d.value == word
                 and pl.st(post, "STREAM_ERR") == 0
                 and pl.st(post, "COUNT_BAD") == pl.st(pre, "COUNT_BAD")
                 and pl.st(post, "COUNT_GOOD") == pl.st(pre, "COUNT_GOOD")
@@ -1205,13 +1246,15 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             f["prefetched"].append("".join(str(v) for v in pf))
             f["pdata"].append(_h(pdata))
             f["data"].append(_h(d.value))
-            f["word"].append(_h(word))
+            f["bytes_want"].append(_bytes(seq))
             f["flags"].append(
                 f"slv={d.slv},stream_err={pl.st(post, 'STREAM_ERR')},"
                 f"good_delta={pl.st(post, 'COUNT_GOOD') - pl.st(pre, 'COUNT_GOOD')},"
                 f"beats={len(got)}/{n},bad={','.join(acc) or 'none'}"
             )
-        self.pre_partial = {"ok": ok, "fields": f}
+        f["lane_maps"] = _maps(maps)
+        self.pre_partial = {"ok": ok and bool(maps), "fields": f}
+        self.chk.obs("SMP-PRE-PARTIAL-WORD", data=f["data"], byte0_first=byte0_first)
 
     async def _leg_strm_ctrl(self) -> None:
         """A full beat to the prefetch path and then TVALID low for the drawn gap;
@@ -1549,13 +1592,14 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         st_pre, st_part, st_post = stv("wd_pre"), stv("wd_partial"), stv("wd_post")
         wd_irq = self._irq(res[at["wd_irq"]].value)
         wd_pre_irq = self._irq(res[at["wd_pre_irq"]].value)
-        self.chk.obs(
+        self.chk.info(
             "SMP-PRE-WITHDRAW-READ",
             slv=ra.slv,
             dec=ra.dec,
             data=_h(ra.value),
             timeout_err=pl.st(st_post, "TIMEOUT_ERR"),
             count_bad_delta=pl.st(st_post, "COUNT_BAD") - pl.st(st_pre, "COUNT_BAD"),
+            chk="CHK-SMP-PRE-WITHDRAW",
         )
 
         # Active read: setup controls.
@@ -1579,7 +1623,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             tready_before_read=rel.get("tready_at_start"),
             read_start_clk=rel.get("read_start_clk", "none"),
         )
-        self.chk.obs("SMP-READ-DIP", dip_clks=rel.get("dip_clks", "none"))
+        self.chk.info("SMP-READ-DIP", dip_clks=rel.get("dip_clks", "none"))
         self.chk.ctrl(
             "SMP-PRE-DISCRIM",
             b1 is not None and b2 is not None and b1 != b2 and partial_word != b2,
@@ -2164,12 +2208,13 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                 set_km_strm_pass(True, self.logger)
                 await ClockCycles(cocotb.top.clk_i, 2)
             if not idle:
-                self.chk.obs(
+                self.chk.info(
                     "SMP-STRM",
                     case=case,
                     timeout=t,
                     timeout_err=pl.st(st, "TIMEOUT_ERR"),
                     count_bad_delta=delta,
+                    chk="CHK-SMP-STRM",
                 )
         await RisingEdge(cocotb.top.clk_i)
         set_km_strm_pass(False, self.logger)
@@ -2205,7 +2250,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.logger.info("LOG tready_monitor xz_cycles=%d runs=%d", self.mon.xz, len(self.mon.runs))
         self.mon.stop()
         if self.noise is not None:
-            self.noise.kill()
+            await self.noise.stop()
             self.noise = None
         self.chk.ok(
             "NONVAC",

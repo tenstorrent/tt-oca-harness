@@ -72,7 +72,7 @@ lines 99-100), so the bench count of clocks with ``hresp`` high
 included. Control ``CTRL-ABR-AHB-TAP``: each full-word access with an OKAY
 response at a word that an ABR register or memory window owns raises the
 bench transfer count (``abr_ahb_xfer_count_o``) by at least 1, so the tap
-watches a live bus. ``OBS-ABR-AHB-RESP`` logs, per access, the transfer count
+watches a live bus. ``INFO-ABR-AHB-RESP`` logs, per access, the transfer count
 and the wait clocks (``abr_ahb_wait_count_o``) it added: no text states the
 wait states of an ABR access.
 
@@ -368,7 +368,7 @@ class sep_abr_access_size_test(sep_base_test):
         """Issue ``acc``, tolerating exactly one monitor DECERR when ``expect`` is DECERR.
 
         Grades CHK-ABR-AHB-HRESP and CTRL-ABR-AHB-TAP on the access and logs
-        OBS-ABR-AHB-RESP.
+        INFO-ABR-AHB-RESP.
         """
         mon = self.env.axi_monitor
         if expect == RESP_DECERR:
@@ -380,7 +380,7 @@ class sep_abr_access_size_test(sep_base_test):
         x1, w1, e1 = self._ahb_counts()
         what = f"addr=0x{acc.addr:08x} {acc.op} bytes={acc.nbytes} size={acc.size}"
         self.logger.info(
-            "OBS-ABR-AHB-RESP %s resp=%s xfer_delta=%d wait_clocks=%d",
+            "INFO-ABR-AHB-RESP %s resp=%s xfer_delta=%d wait_clocks=%d",
             what,
             acc.resp_name,
             x1 - x0,
@@ -936,9 +936,8 @@ class sep_abr_access_size_test(sep_base_test):
         # hw/sys/sep/doc/adams_bridge.adoc:107-108: a malformed ABR register
         # address inside the extent returns no bus error. The response codes
         # and the read data (0x0) are the default hole response of the SEP
-        # register description, hw/sys/sep/regs/include/sep_memory_map.rdl (ocah_hole_resp),
-        # generated into the "Hole in Extent" cell of the ABR row of
-        # hw/sys/sep/regs/gen/adoc/memory_map.adoc:66 and read through
+        # register description, hw/sys/sep/regs/include/sep_memory_map.rdl:8,13
+        # (ocah_hole_resp, which the abr lines :54-56 do not override), read through
         # env/sep_decode_resp.py. Each word is read, written with all ones (the readback
         # shows no storage at the word), written with zero (an aliased write
         # clears bits of a primed register), read back, and every graded
@@ -974,13 +973,13 @@ class sep_abr_access_size_test(sep_base_test):
                 and not moved
             ), (
                 f"CHK-ABR-INMAP-HOLE FAIL: {line}; the SEP memory map states {exp_rd.cell} "
-                f"(memory_map.adoc:66, {exp_rd.row}, {exp_rd.column}), R beat "
+                f"(memory_map.adoc:68, {exp_rd.row}, {exp_rd.column}), R beat "
                 f"0x{want_beat:016x}, two AW handshakes, no graded register moved"
             )
             lines.append(line)
         self.logger.info(
             "CHK-ABR-INMAP-HOLE PASS: AxSIZE=2 accesses at %d in-extent words no register "
-            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:66) "
+            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:68) "
             "and moved no graded register: %s",
             len(lines),
             _unbacked(INMAP_COUNTER_HOLE, "r").cell,

@@ -19,6 +19,8 @@ sources:
       - upstream/hw/ip/prim/rtl/prim_util_pkg.sv
       - upstream/hw/ip/prim/rtl/prim_count_pkg.sv
       - upstream/hw/ip/prim/rtl/prim_ram_1p_pkg.sv
+      - upstream/hw/ip/prim/rtl/prim_mubi_pkg.sv
+      - upstream/hw/ip/prim/rtl/prim_subreg_pkg.sv
       - upstream/hw/ip/prim/rtl/prim_count.sv
       - upstream/hw/ip/prim/rtl/prim_edge_detector.sv
       - upstream/hw/ip/prim/rtl/prim_fifo_sync.sv
@@ -43,15 +45,10 @@ sources:
   # prim_flop_2sync instantiates prim_cdc_rand_delay when SIMULATION is
   # defined. The synthesis branch is a pass-through, so this one entry is
   # ungated: simulation and synthesis filelists take it from the same position.
-  - target: any(dtp, cross_trigger, uart, system_timer_octs, drbg, opentitan_smu, sep, smu)
+  - target: any(dtp, cross_trigger, uart, system_timer_octs, drbg, opentitan_smu, sep, smc, smu)
     files:
       - upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv
 
-  # prim_mubi_pkg for the standalone entropy_source bench. Subsystem graphs get
-  # the same file from the register-interface package.
-  - target: entropy_source
-    files:
-      - upstream/hw/ip/prim/rtl/prim_mubi_pkg.sv
   # Helpers shared with the subsystem graph.
   - target: any(entropy_source, drbg, opentitan_smu, sep, smu)
     files:

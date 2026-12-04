@@ -59,8 +59,10 @@ module zeroer #(
   input  mst_resp_t mst_axi_resp_i,                         // Clearing AXI master response.
 
   output logic zeroer_clk_active_o,                         // Register clock is running.
-  output logic zeroer_bus_active_o                          // Ctrl bus has a transaction in
+  output logic zeroer_bus_active_o,                         // Ctrl bus has a transaction in
                                                             // progress.
+  output logic [2:0] state_debug_o                          // Clear FSM state: 000 error, 001 idle,
+                                                            // 010 issue address, 100 issue data.
 );
 
   `include "ocah_assert.svh"
@@ -107,7 +109,6 @@ module zeroer #(
   ) u_ctrl_axi_to_axilite (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
     .slv_req_i(zeroer_ctrl_axi_req_i),
     .slv_resp_o(zeroer_ctrl_axi_resp_o),
     .mst_req_o(zeroer_ctrl_axil_req),
@@ -135,6 +136,8 @@ module zeroer #(
     ST_ISSUE_DATA = 3'b100
   } state_e;
   state_e cur_state, nxt_state;
+
+  assign state_debug_o = cur_state;
 
   // ----------
 

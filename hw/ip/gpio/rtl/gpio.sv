@@ -28,6 +28,9 @@ module gpio
   parameter bit INPUT_BY_DEFAULT = 1'b1,                    // pad2core_en_o value during cold reset
                                                             // and when no source owns the input
                                                             // enable.
+  parameter bit LSIO_PAD2CORE_IDLE = 1'b0,                  // lsio_pad2core_data_o value while no
+                                                            // LSIO select is active; the idle level
+                                                            // of the function the pad carries.
 
   parameter bit [AddrWidth-1:0] GPIO_INTF_REG_MAP_SIZE      = 0   // Interface register-map size in
                                                                   // bytes; its clog2 is the address
@@ -45,8 +48,6 @@ module gpio
                                                             // is disabled, pad2core_en_o is
                                                             // INPUT_BY_DEFAULT and pad2core_i
                                                             // passes to lsio_pad2core_data_o.
-  input logic test_en_i,                                    // DFT test enable, active-high; drives
-                                                            // the filter demux test input.
 
   input  gpio_axil_req_t  axil_req_i,                       // AXI-Lite CSR request.
                                                             // 32-bit address and data.
@@ -60,7 +61,7 @@ module gpio
   input  logic lsio_pad2core_en_ni,                         // LSIO pad-to-core enable, active-low.
   output logic lsio_pad2core_data_o,                        // Unsynchronized pad2core_i while an
                                                             // LSIO select is active or in cold
-                                                            // reset; low otherwise.
+                                                            // reset; LSIO_PAD2CORE_IDLE otherwise.
 
   output logic interrupt_o,                                 // GPIO interrupt, active-high,
                                                             // registered in clk_i and gated by
@@ -133,7 +134,6 @@ module gpio
   ) u_gpio_access_filter (
     .clk_i(clk_i),
     .rst_ni(rst_primary_ni),
-    .test_en_i(test_en_i),
 
     // Filter Configuration
     .write_filter_enable_i(filter__write_filter_enable),
@@ -208,7 +208,7 @@ module gpio
 
   always_comb begin
     reg__pad2core = 1'b0;
-    lsio_pad2core_data_o = 1'b0;
+    lsio_pad2core_data_o = LSIO_PAD2CORE_IDLE;
 
     core2pad = 1'b0;
     core2pad_en = 1'b0;

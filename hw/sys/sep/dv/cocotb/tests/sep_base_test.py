@@ -38,6 +38,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import (
     ClockCycles,
+    FallingEdge,
+    First,
     NextTimeStep,
     ReadOnly,
     RisingEdge,
@@ -84,6 +86,11 @@ _RUN_IDENTITY_MAX_PATHS = 40
 # Above this the simulator binary is named and sized but not hashed, so a
 # pathological build cannot add minutes to every run's time 0.
 _SIM_BINARY_HASH_MAX_BYTES = 512 << 20
+# The SRAM interface zeroes one word per clk_i cycle after its reset releases, so
+# pr_sram_init_done_o rises 32768 cycles after it (hw/sys/sep/doc/reset_controller.adoc:50-52).
+# The margin covers the edge on which the release is seen.
+_SRAM_INIT_CLOCKS = 32_768
+_SRAM_INIT_MARGIN = 8
 
 
 class _EvidenceFilter(logging.Filter):
@@ -125,7 +132,7 @@ class _EvidenceFilter(logging.Filter):
         "sep_otbn_mem_smoke_test": (
             "grades only the bench state (CTRL-OTBN-MEM-PRECOND); the IMEM/DMEM "
             "access result while STATUS reads BUSY_SEC_WIPE_INT is logged by "
-            "OBS-OTBN-MEM-BUSY-ACCESS under the OTBN wipe-state memory access "
+            "INFO-OTBN-MEM-BUSY-ACCESS under the OTBN wipe-state memory access "
             "exception (docs/test_contracts/smoke_uvm.adoc)"
         ),
     }
@@ -155,6 +162,43 @@ FILE_PLUSARGS: tuple[str, ...] = (
     "sep_shadow_reg_preload",
     "sep_smc_mem_hex",
 )
+
+
+class SepEsrcNoiseDriver:
+    """Raw-noise driver of ``start_esrc_noise_driver`` with a cooperative stop.
+
+    ``stop`` clears the run flag and waits until the loop exits, so no
+    ``NextTimeStep`` trigger is cancelled while it is pending. The loop exits at
+    the next clock edge, or after the write of the current cycle when ``stop``
+    comes between the edge and that write. Before the first clock edge the loop
+    waits only on ``RisingEdge``, so ``stop`` cancels it there: a caller that
+    fails before ``clk_i`` starts would otherwise wait for an edge that never
+    comes.
+    """
+
+    def __init__(self, noise_mode: str, seed_base: int) -> None:
+        self._gen = EntropyNoiseModel()
+        self._gen.configure(noise_mode, seed_base=seed_base)
+        self._run = True
+        self._seen_edge = False
+        self._task = cocotb.start_soon(self._drive())
+
+    async def _drive(self) -> None:
+        dut = cocotb.top
+        while self._run:
+            await RisingEdge(dut.clk_i)
+            self._seen_edge = True
+            if not self._run:
+                break
+            await NextTimeStep()
+            dut.esrc_noise_ext_i.value = self._gen.step_all()
+
+    async def stop(self) -> None:
+        self._run = False
+        if not self._seen_edge:
+            self._task.cancel()
+            return
+        await self._task
 
 
 class sep_base_test(uvm_test):
@@ -473,6 +517,11 @@ class sep_base_test(uvm_test):
         self._set_if_exists(dut, "dma_fill_fault_sel_i", 0)
         self._set_if_exists(dut, "token_digest_test_en_inject_i", 0)
         self._set_if_exists(dut, "dma_host_intg_inject_i", 0)
+        self._set_if_exists(dut, "spi_host_intg_inject_i", 0)
+        self._set_if_exists(dut, "dma_host_rsp_err_inject_i", 0)
+        self._set_if_exists(dut, "dma_host_rsp_err_pass_beats_i", 0)
+        self._set_if_exists(dut, "aes_sw_rst_readback_inject_i", 0)
+        self._set_if_exists(dut, "aes_ctrl_update_err_inject_i", 0)
         self._set_if_exists(dut, "hmac_fifo_drain_stall_i", 0)
         self._set_if_exists(dut, "kmac_fifo_drain_stall_i", 0)
         # Crypto and entropy injects off and the external TRNG streams and
@@ -533,8 +582,8 @@ class sep_base_test(uvm_test):
         for pin in ("mbox_lane_inject_arm_i", "mbox_lane_inject_mbx_i", "mbox_lane_inject_data_i"):
             self._set_if_exists(dut, pin, 0)
         # DFT pins in functional mode, DMI enables off, the core TAP pins on the
-        # tb_top registers, and the TCM and ROM bit-flip injects idle
-        # (docs/SEP_TB_ARCH.adoc).
+        # tb_top registers, and the TCM and ROM bit-flip injects and the runtime
+        # warm-handler deposit idle (docs/SEP_TB_ARCH.adoc).
         self._set_if_exists(dut, "test_en_i", 0)
         self._set_if_exists(dut, "scan_rst_ni_i", 1)
         self._set_if_exists(dut, "dmi_core_enable_i", 0)
@@ -547,6 +596,8 @@ class sep_base_test(uvm_test):
         for pin in ("tcm_flip_i", "tcm_flip_addr_i", "tcm_flip_mask_i"):
             self._set_if_exists(dut, pin, 0)
         for pin in ("rom_flip_i", "rom_flip_index_i", "rom_flip_mask_i"):
+            self._set_if_exists(dut, pin, 0)
+        for pin in ("runtime_cold_scratch7_we_i", "runtime_cold_scratch7_wdata_i"):
             self._set_if_exists(dut, pin, 0)
         # Idle the master strobes from t=0 (valid=0, ready=1) so a test that
         # does not construct OcahAxiMasterAgent still presents a resolved idle
@@ -697,9 +748,49 @@ class sep_base_test(uvm_test):
         await ClockCycles(dut.clk_i, 2)
         self.cfg.reset_done.set()
 
-    async def wait_fuse_sense(self, *, max_cycles: int = 20_000) -> None:
-        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare."""
+    async def wait_fuse_sense(self, *, max_cycles: int = 20_000, sram_init: bool = True) -> None:
+        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare.
+
+        With ``sram_init`` it then waits for the SRAM reset zeroing, which wipes a backdoor
+        SRAM write staged before it; pass False to act during the zeroing. The zeroing
+        wait raises under the bounds of ``_wait_sram_init``, with ``max_cycles`` as the
+        bound on the SRAM interface staying in reset.
+        """
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_cycles)
+
+    async def _wait_sram_init(self, hold_bound: int) -> None:
+        """Return on the falling ``clk_i`` edge after ``pr_sram_init_done_o`` reads 1.
+
+        Raises when ``pr_sram_memif_rst_n_o`` stays 0 for ``hold_bound`` ``clk_i``
+        cycles (a reset term still holds ``sep_reset_n`` low), or stays 1 for
+        ``_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN`` cycles with the zeroing not done.
+        Each bound restarts when the SRAM interface enters or leaves reset, so a reset
+        term that another coroutine releases within ``hold_bound`` cycles passes.
+        """
+        dut = cocotb.top
+        done, memif_rst_n, clk = dut.pr_sram_init_done_o, dut.pr_sram_memif_rst_n_o, dut.clk_i
+        while str(done.value) != "1":
+            in_reset = str(memif_rst_n.value) != "1"
+            bound = hold_bound if in_reset else _SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN
+            expiry = ClockCycles(clk, bound)
+            if in_reset:
+                fired = await First(RisingEdge(memif_rst_n), expiry)
+            else:
+                fired = await First(RisingEdge(done), FallingEdge(memif_rst_n), expiry)
+            if fired is expiry:
+                raise AssertionError(
+                    "SRAM-INIT-TIMEOUT: pr_sram_init_done_o=0 with "
+                    f"pr_sram_memif_rst_n_o={memif_rst_n.value} for {bound} clocks "
+                    f"(bound {hold_bound} in reset, "
+                    f"{_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN} out of reset); "
+                    f"dbg_sep_reset_n_o={dut.dbg_sep_reset_n_o.value} "
+                    f"rst_ni={dut.rst_ni.value} "
+                    f"sep_fuse_sense_done_o={dut.sep_fuse_sense_done_o.value} "
+                    f"ext_boot_seq_done_i={dut.ext_boot_seq_done_i.value}"
+                )
+        await FallingEdge(clk)
 
     async def check_pre_sense_fail_closed(self) -> None:
         """AXI-read ``FEAT_CTRL`` while sense is still running; expect fail-closed.
@@ -742,9 +833,11 @@ class sep_base_test(uvm_test):
         *,
         max_cycles: int = 20_000,
         park: tuple[str, ...] = (),
+        sram_init: bool = True,
     ) -> None:
         """Bring up the DUT (CPU held off; the stub drives the LSU AXI from the
-        cocotb master), gating on fuse-sense-done before returning.
+        cocotb master), gating on fuse-sense-done and, with ``sram_init``, on the
+        SRAM reset zeroing before returning.
 
         ``park`` names SW_RESET_N engines to JTAG-hold through ``rst_ni``
         release and fuse sense, then park in the CSR, then drop the override.
@@ -756,7 +849,7 @@ class sep_base_test(uvm_test):
         hardware reset default.
         """
         await self.release_no_cpu_reset(park=park)
-        await self.wait_fuse_sense(max_cycles=max_cycles)
+        await self.wait_fuse_sense(max_cycles=max_cycles, sram_init=sram_init)
         if park:
             from seq_lib.sep_sw_reset_seq import SepSwReset
 
@@ -778,8 +871,13 @@ class sep_base_test(uvm_test):
         """Alias for ``bring_up_no_cpu``; both gate on real fuse-sense-done."""
         await self.bring_up_no_cpu(max_cycles=max_cycles)
 
-    async def resense(self, *, hold_cycles: int = 20, max_cycles: int = 20_000) -> None:
-        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running).
+    async def resense(
+        self, *, hold_cycles: int = 20, max_cycles: int = 20_000, sram_init: bool = True
+    ) -> None:
+        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running), then, with
+        ``sram_init``, wait for the SRAM reset zeroing (the ``wait_fuse_sense`` rules
+        apply). Pass False when another reset term still holds
+        ``sep_reset_n`` low after sense.
 
         This re-senses whatever the OTP bank currently holds. It does NOT reload
         the image file: ``efuse_bank_model`` deposits the hex in a time-0
@@ -799,6 +897,8 @@ class sep_base_test(uvm_test):
         await RisingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_cycles)
         self.cfg.reset_done.set()
 
     def _require_sense_restart(self) -> None:
@@ -821,6 +921,7 @@ class sep_base_test(uvm_test):
         hold_cycles: int = 20,
         release_bound: int = 20_000,
         max_sense_cycles: int = 20_000,
+        sram_init: bool = True,
     ) -> dict[str, int]:
         """Cold reset with clocks running: pulse ``rst_ni``, then wait for the SEP reset release.
 
@@ -830,8 +931,10 @@ class sep_base_test(uvm_test):
         waits at most ``release_bound`` clocks for ``dbg_sep_reset_n_o`` to read
         1 (the SEP Reset Controller release of ``sep_reset_n``), and then for
         fuse-sense-done with the post-sense shadow compare (the ``resense``
-        rules apply: the OTP bank keeps its content across the reset). An
-        expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
+        rules apply: the OTP bank keeps its content across the reset), and then,
+        with ``sram_init``, for the SRAM reset zeroing
+        (bounded as in ``wait_fuse_sense``, with ``max_sense_cycles`` as the
+        in-reset bound). An expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
         level on the last clock of the hold) and ``release_clks`` (clocks from
         the ``rst_ni`` release to the first ``dbg_sep_reset_n_o`` = 1 sample),
         for the leaf to log or grade.
@@ -858,6 +961,8 @@ class sep_base_test(uvm_test):
                 "rst_ni release"
             )
         await self._wait_fuse_sense(max_sense_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_sense_cycles)
         self.cfg.reset_done.set()
         self.logger.info(
             "rst_ni pulse: hold=%d sep_reset_n_at_hold_end=%d release_clks=%d",
@@ -1218,20 +1323,28 @@ class sep_base_test(uvm_test):
         sb = self.env.scoreboard
         return len(sb.errors), sb.value_checks
 
-    def assert_sb_judged(self, mark: tuple[int, int], chk: str) -> None:
+    def assert_sb_judged(self, mark: tuple[int, int], chk: str, expected: int | None = None) -> int:
         """Fail ``chk`` unless the scoreboard judged a read and rejected none since ``mark``.
 
         SepScoreboard.write compares every read that carries ``item.expected``:
         a mismatch goes to ``errors`` and fails the test only at check_phase, and
         a match counts in ``value_checks``. A CHK PASS line logged after this
         call rests on that judgment, so it cannot print for a value the
-        scoreboard rejected.
+        scoreboard rejected. With ``expected``, the number of judged reads
+        since ``mark`` must equal it. Returns the number of judged reads.
         """
         errs, judged = mark
         sb = self.env.scoreboard
         new = sb.errors[errs:]
         assert not new, f"{chk} FAIL: scoreboard rejected {len(new)} read(s): " + "; ".join(new)
-        assert sb.value_checks > judged, f"{chk} FAIL: the scoreboard judged no read value"
+        n = sb.value_checks - judged
+        if expected is None:
+            assert n > 0, f"{chk} FAIL: the scoreboard judged no read value"
+        else:
+            assert n == expected, (
+                f"{chk} FAIL: the scoreboard judged {n} read value(s), expected {expected}"
+            )
+        return n
 
     def watch_sys_csr_lite(self, *, write: bool) -> tuple[object, list[int]]:
         """Record system-CSR AXI-Lite handshakes until the caller kills the task.
@@ -1502,8 +1615,8 @@ class sep_base_test(uvm_test):
 
     def start_esrc_noise_driver(
         self, *, noise_mode: str = "unbiased", seed_base: int = 0x1234_5678
-    ):
-        """Drive tb_top.esrc_noise_ext_i every cycle and return the forked task.
+    ) -> SepEsrcNoiseDriver:
+        """Drive tb_top.esrc_noise_ext_i every cycle and return the driver.
 
         ``+esrc_noise_force`` only routes this port onto the ring-oscillator
         noise input; it does not generate anything. A test that brings the
@@ -1515,21 +1628,15 @@ class sep_base_test(uvm_test):
         no scoring: the caller gets entropy that moves, not entropy that is
         graded. A test that needs the values checked wants ``bring_up_entropy``.
 
-        Kill the returned task before the test ends. A forked task still writing
-        a DUT port while the simulator tears down segfaults the run, which shows
-        up as a non-zero exit on an otherwise passing test.
+        Each cycle waits for ``RisingEdge(clk_i)``, then ``NextTimeStep()``, then
+        writes the next noise word. End the driver with ``await driver.stop()``
+        before the test ends, while ``clk_i`` still toggles. A forked task still
+        writing a DUT port while the simulator tears down segfaults the run.
+        Killing or cancelling a task that waits on ``NextTimeStep`` leaves the
+        simulator callback registered on Verilator, and the simulator later
+        calls freed callback data.
         """
-        dut = cocotb.top
-        gen = EntropyNoiseModel()
-        gen.configure(noise_mode, seed_base=seed_base)
-
-        async def _drive() -> None:
-            while True:
-                await RisingEdge(dut.clk_i)
-                await NextTimeStep()
-                dut.esrc_noise_ext_i.value = gen.step_all()
-
-        return cocotb.start_soon(_drive())
+        return SepEsrcNoiseDriver(noise_mode, seed_base)
 
     async def assert_noise_force_active(self, cycles: int = 16) -> None:
         """Prove +esrc_noise_force took: lane-0's actual DUT noise_i tracks the
@@ -1689,6 +1796,13 @@ class sep_base_test(uvm_test):
             for chunk in iter(lambda: fh.read(1 << 20), b""):
                 digest.update(chunk)
         return digest.hexdigest(), os.path.getsize(path)
+
+    def log_image_identity(self, label: str, path: str) -> None:
+        """Record sha256 of an image the test reads by path, so the log binds its bytes."""
+        digest, nbytes = self._sha256_file(path)
+        self.logger.info(
+            "RUN-IDENTITY-IMAGE: %s=%s sha256=%s bytes=%d", label, path, digest, nbytes
+        )
 
     def _log_firmware_identity(self, itcm_hex: str, dtcm_hex: str) -> None:
         """Record sha256 of the staged TCM images, then check their build identity.
@@ -2023,6 +2137,24 @@ class sep_base_test(uvm_test):
                     "" if len(areas) == len(shown_areas) else f", first {len(shown_areas)} shown",
                     ",".join(shown_areas),
                 )
+                # Same form as `git ls-files --others --exclude-standard | LC_ALL=C sort |
+                # xargs sha256sum | sha256sum`, so the digest can be recomputed.
+                repo_ok, repo_out = _git("rev-parse", "--show-toplevel", timeout=10)
+                repo = repo_out.decode("utf-8", "replace").strip() if repo_ok else git_dir
+                lines = []
+                for path in sorted(untracked):
+                    try:
+                        digest, _ = self._sha256_file(os.path.join(repo, path))
+                    except OSError:
+                        digest = "unreadable"
+                    lines.append(f"{digest}  {path}\n")
+                self.logger.info(
+                    "RUN-IDENTITY-UNTRACKED-SHA256: %s over %d file(s)",
+                    hashlib.sha256("".join(lines).encode()).hexdigest()[:16],
+                    len(lines),
+                )
+                for line in lines[:_RUN_IDENTITY_MAX_PATHS]:
+                    self.logger.info("RUN-IDENTITY-UNTRACKED-FILE: %s", line.rstrip("\n"))
 
     def _install_evidence_filter(self, filt: "_EvidenceFilter") -> None:
         """Put the evidence filter where every CHK-* record passes through it.

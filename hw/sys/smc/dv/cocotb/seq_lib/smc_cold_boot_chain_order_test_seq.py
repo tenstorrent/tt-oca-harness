@@ -33,7 +33,7 @@ value the DUT reads back.
 
 What this bench cannot show is named and left open: ``smc_disable_sram_auto_init_i``
 is tied high in ``tb_top`` so the automatic SRAM zeroing never runs
-(``smc_init_mem_done_o`` rises as soon as the cluster reset releases), the repair
+(``smc_init_mem_done_o`` rises two ``clk_smc_i`` edges after the fuse reset releases), the repair
 and MBIST done inputs are tied high (no repair engine to observe), and the
 uncore reset has no separate probe.
 """

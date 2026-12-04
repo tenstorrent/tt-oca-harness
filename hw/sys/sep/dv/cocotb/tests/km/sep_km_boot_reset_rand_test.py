@@ -42,7 +42,7 @@ Checks:
                   and rises before the first host read that shows the READY word
   CHK-BOOT-ORDER-WARM
                   at every warm boot COLD_BOOT_DONE reads 1 while the KM is held
-                  and after the READY word (``reset_controller.adoc:96,182``;
+                  and after the READY word (``reset_controller.adoc:98,184``;
                   ``km_csr.rdl:697,701``; ``architecture.adoc:1127``)
   CHK-BOOT-FLUSH  at each warm reset of the warm-reset leg: the FIFOs keep their
                   words while the KM is held (every stale write OKAY, inbound depth
@@ -81,11 +81,14 @@ Checks:
                   drops gets no response, during the reset or after the release
                   (``architecture.adoc:185-191``; "that edge" is the first
                   clock edge after the KM CPU reset asserts, with VALID still
-                  high). The cold points reach that case when
+                  high). A cold point grades this check only when
                   INFO-RST-AXI-HANDSHAKE shows ``handshake=1``, valid and ready
-                  both 1 in the first sample with the reset at 0; it stays INFO
-                  because READY is not constrained in reset
-                  (``architecture.adoc:189-190``). At the warm-read and
+                  both 1 in the first sample with the reset at 0; the handshake
+                  stays INFO because READY is not constrained in reset
+                  (``architecture.adoc:189-190``). A cold point with
+                  ``handshake=0`` drops no request: it logs ``INFO-BLOCKED
+                  CHK-RST-AXI-NORESP`` and grades the rules below as
+                  CHK-RST-AXI-RSP-PAIRED. At the warm-read and
                   warm-write points SW_RESET_N bit 0 asserts the KM CPU reset on
                   the clock edge that completes the first AR, then the first
                   AW, of a KM boot: the slave received that request just before
@@ -123,9 +126,15 @@ Checks:
                   by the crossbar's own warm reset; this check reads the slave
                   ports behind it and pairs each response with a request after
                   the release
+  CHK-RST-AXI-RSP-PAIRED
+                  at a cold AXI reset point with ``handshake=0``: the rules of
+                  CHK-RST-AXI-NORESP (R and B valids 0 in reset, each response
+                  after the release paired with a request since the release, no
+                  more W than AW at the window end), with no dropped request
+                  (AXI A3.1.2, A3.3.1)
 
-Observations: OBS-RST-AXI-EXT-RSP (per AXI reset point, with its
-CHK-RST-AXI-NORESP line: the same R and B pairing after the release on the
+Logged, not graded: INFO-RST-AXI-EXT-RSP (per AXI reset point, with its
+CHK-RST-AXI-NORESP or CHK-RST-AXI-RSP-PAIRED line: the same R and B pairing after the release on the
 crypto engine ports 4-7 and 9, which lead outside the KM
 (``architecture.adoc:180-182`` gives no completion or cancellation guarantee
 for an external transaction), and on port 8, which combines the KM-internal OTP
@@ -231,7 +240,7 @@ AXI_WARM_TRIES = 3  # warm resets per warm point: one to measure, then aimed one
 # the mailbox): 0 KPV, 1 KMCSR, 2 DRBG sampler, 3 mailbox. The other ports lead
 # to slaves outside the KM: 4-7 and 9 the crypto engines. The warm reset is not
 # a completion or cancellation guarantee for an external transaction
-# (architecture.adoc:180-182), so those ports are logged by OBS-RST-AXI-EXT-RSP
+# (architecture.adoc:180-182), so those ports are logged by INFO-RST-AXI-EXT-RSP
 # and not graded. Port 8 combines the KM-internal OTP error slave and the
 # forwarded eFuse path behind the OTP demux (key_manager.sv:379,400), which the
 # tap cannot separate, so it is logged with them and not graded.
@@ -342,12 +351,15 @@ class _NoResp:
     end only (the crossbar routes a W to a slave no earlier than its AW, so a
     window end between a W and its AW does not occur on this bench): a graded port with more W than AW handshakes since the release
     is in ``w_unpaired``, write data with no address since the release. The
-    CHK is logged then, with OBS-RST-AXI-EXT-RSP, which logs the same R and B
+    CHK is logged then, with INFO-RST-AXI-EXT-RSP, which logs the same R and B
     pairing on the external ports (KM_PORTS_EXT) and grades nothing. An
     unknown bit on an external port is not counted and sets that port in
     ``x_ports``. A paired response on a graded port whose valid and handshake
     read 1 counts, per port, for CTRL-RST-AXI-RSP-LIVE. The watcher reads
-    signals only.
+    signals only. A point whose request completed its handshake on the reset
+    edge (``handshake=1``) has a dropped request and grades
+    CHK-RST-AXI-NORESP; a cold point without one grades the same rules as
+    CHK-RST-AXI-RSP-PAIRED.
     """
 
     def __init__(
@@ -357,6 +369,7 @@ class _NoResp:
         self.point = point
         self.port = port
         self.handshake = handshake
+        self.check = "RST-AXI-NORESP" if handshake else "RST-AXI-RSP-PAIRED"
         self.r_rst = r0
         self.b_rst = b0
         self.rst_clks = 1
@@ -411,8 +424,8 @@ class _NoResp:
         }
 
     def log_ext(self) -> None:
-        """OBS-RST-AXI-EXT-RSP: the R and B pairing on the external ports; grades nothing."""
-        self.test.chk.obs(
+        """INFO-RST-AXI-EXT-RSP: the R and B pairing on the external ports; grades nothing."""
+        self.test.chk.info(
             "RST-AXI-EXT-RSP",
             point=self.point,
             ports=f"0x{KM_PORTS_EXT:03x}",
@@ -429,7 +442,7 @@ class _NoResp:
         self.logged = True
         u = self.unpaired
         self.test.chk.ok(
-            "RST-AXI-NORESP",
+            self.check,
             self.r_rst == 0
             and self.b_rst == 0
             and u["r"] == 0
@@ -596,15 +609,13 @@ class sep_km_boot_reset_rand_test(sep_base_test):
     def _noresp_end(self) -> None:
         """Stop the CHK-RST-AXI-NORESP watchers and log CTRL-RST-AXI-RSP-LIVE.
 
-        A watcher whose window has not ended fails CHK-RST-AXI-NORESP. The CTRL
+        A watcher whose window has not ended fails its check. The CTRL
         needs a paired R and a paired B on every port that a warm point hit.
         """
         for w in self.noresp:
             w.stop()
             if not w.logged:
-                self.chk.ok(
-                    "RST-AXI-NORESP", False, stage="post" if w.released else "rst", **w.fields()
-                )
+                self.chk.ok(w.check, False, stage="post" if w.released else "rst", **w.fields())
                 w.log_ext()
         warm = dict(AXI_WARM_POINTS)
         hit = 0
@@ -944,7 +955,7 @@ class sep_km_boot_reset_rand_test(sep_base_test):
     def _boot_order_warm(self, tag: str, cbd_held: int, cbd_ready: int) -> None:
         """CHK-BOOT-ORDER-WARM: a KM warm reset keeps COLD_BOOT_DONE at 1.
 
-        ``hw/sys/sep/doc/reset_controller.adoc:96,182``: SW_RESET_N bit 0 drives the
+        ``hw/sys/sep/doc/reset_controller.adoc:98,184``: SW_RESET_N bit 0 drives the
         KM warm reset; ``hw/ip/key_manager/regs/km_csr.rdl:697,701``: the bit stays
         set until the next cold reset; ``hw/ip/key_manager/doc/architecture.adoc:1127``:
         on a warm reset ``COLD_BOOT_DONE`` already reads 1. The cold-boot reference
@@ -1200,7 +1211,7 @@ class sep_km_boot_reset_rand_test(sep_base_test):
         await self._graded(False)
         await self.stop_fifo_drain()
         assert self.drbg_sb.report()
-        self.drbg_sb.stop()
+        await self.drbg_sb.stop()
         rec = await self.pulse_rst_ni(release_bound=SEP_RESET_BOUND)
         self.swrst.value = SW_RESET_N_RESET_DEFAULT
         self.logger.info("INFO-RELEASE %s release_clks=%d", tag, rec["release_clks"])
@@ -1224,8 +1235,11 @@ class sep_km_boot_reset_rand_test(sep_base_test):
         are both 1 in the first sample with the reset at 0, the dropped-request
         case of ``architecture.adoc:187-191``; READY is not constrained in
         reset, so that is not graded. At that sample the point starts its
-        CHK-RST-AXI-NORESP watcher, which runs on past the return: the KM stays
-        held until the next release.
+        response watcher, which runs on past the return: the KM stays held
+        until the next release. With ``handshake=1`` the watcher grades
+        CHK-RST-AXI-NORESP; with ``handshake=0`` no request is dropped, the
+        point logs ``INFO-BLOCKED CHK-RST-AXI-NORESP`` and the watcher grades
+        CHK-RST-AXI-RSP-PAIRED.
         """
         tag = f"axi-{point}"
         await self.swrst.release("km")
@@ -1262,6 +1276,8 @@ class sep_km_boot_reset_rand_test(sep_base_test):
         ready_rst = self.rd_known(self.dut.km_cpu_axi_ready_o)
         handshake = int((valid_rst & ready_rst & mask) != 0)
         self._noresp_start(point, port, handshake)
+        if not handshake:
+            self.chk.blocked("RST-AXI-NORESP", f"{point}_no_dropped_request")
         await FallingEdge(self.clk)
         await ReadOnly()
         valid = self.rd_known(self.dut.km_cpu_axi_valid_o)

@@ -32,8 +32,6 @@ module smc_padring #(
                                             // GPIO pad is held in its default direction
                                             // with the output disabled.
 
-  input  logic test_en_i,               // DFT test-mode enable, active-high, passed to
-                                        // the demux and the gpio interfaces.
   input  logic scan_rst_ni,             // DFT scan reset, active-low; unused.
 
   input  gpio_pkg::gpio_axil_req_t  axil_req_i,  // AXI-Lite Register Interface request.
@@ -269,7 +267,6 @@ module smc_padring #(
   ) u_gpio_intf_demux (
     .clk_i              (clk_i),
     .rst_ni             (rst_primary_ni),
-    .test_i             (test_en_i),
     .slv_req_i          (axil_req_i),
     .slv_resp_o         (axil_resp_o),
     .slv_aw_select_i    (gpio_intf_aw_select),
@@ -290,7 +287,6 @@ module smc_padring #(
   ) u_intf_demux_err_slv (
     .clk_i          (clk_i),
     .rst_ni         (rst_primary_ni),
-    .test_en_i      (test_en_i),
     .axil_req_i     (axil_reqs_to_intf[IntfErrIdx]),
     .axil_resp_o    (axil_resps_from_intf[IntfErrIdx])
   );
@@ -440,7 +436,7 @@ module smc_padring #(
         lsio_core2pad_en_n[39+4*i]  = ~i2c_smbus_alert_oe_i[i];
         lsio_core2pad_data[39+4*i]  = 1'b0;
         lsio_pad2core_en_n[39+4*i]  = smc_padring_pkg::DISABLED;
-        i2c_smbus_alert_n_o[i]      = 1'b0;
+        i2c_smbus_alert_n_o[i]      = 1'b1;
       end else begin
         lsio_core2pad_en_n[39+4*i]  = smc_padring_pkg::DISABLED;
         lsio_core2pad_data[39+4*i]  = 1'b0;
@@ -454,7 +450,7 @@ module smc_padring #(
         lsio_core2pad_en_n[40+4*i]  = i2c_smbus_n_i[i];
         lsio_core2pad_data[40+4*i]  = 1'b0;
         lsio_pad2core_en_n[40+4*i]  = smc_padring_pkg::DISABLED;
-        i2c_smbus_n_o[i]            = 1'b0;
+        i2c_smbus_n_o[i]            = 1'b1;
       end else begin
         lsio_core2pad_en_n[40+4*i]  = smc_padring_pkg::DISABLED;
         lsio_core2pad_data[40+4*i]  = 1'b0;
@@ -553,6 +549,7 @@ module smc_padring #(
 
     // Pad allocation settings
     localparam bit InputByDefault = smc_padring_pkg::DefaultDirectionMap[i];
+    localparam bit LsioIdleLevel = smc_padring_pkg::LsioIdleLevelMap[i];
 
     // Assertion to protect against truncation on casts
     `OCAH_ASSERT_STATIC(
@@ -563,6 +560,7 @@ module smc_padring #(
     gpio #(
       .MAX_TRANS                  (MAX_TRANS),
       .INPUT_BY_DEFAULT           (InputByDefault),
+      .LSIO_PAD2CORE_IDLE         (LsioIdleLevel),
 
       .GPIO_INTF_REG_MAP_SIZE     (gpio_pkg::AddrWidth'(
           smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_SIZE))
@@ -570,7 +568,6 @@ module smc_padring #(
       .clk_i                  (clk_i),
       .rst_primary_ni         (rst_primary_ni),
       .rst_cold_ni            (rst_cold_stable_smc_clk_ni),
-      .test_en_i              (test_en_i),
 
       // AXI-Lite Register Interface from secondary demux
       .axil_req_i             (axil_reqs_to_intf[i]),

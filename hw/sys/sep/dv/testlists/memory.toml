@@ -35,7 +35,7 @@ timeout_sec = 900
 tags = ["sram", "memory", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense"]
+args = ["+skip_fuse_sense", "+sep_sram_hex=sep_sram_preload.hex"]
 
 [[tests]]
 # Multi-beat FIXED and WRAP bursts into SEP SRAM answer SLVERR and leave SRAM unchanged
@@ -59,6 +59,20 @@ seed = 1
 reseed = 1
 timeout_sec = 900
 tags = ["sram", "memory", "fabric", "inbound", "subsystem", "logs_open_spec_value"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
+# A stored SRAM single-bit error is corrected and written back, a double-bit error
+# answers SLVERR, and a partial-strobe write is a read-modify-write
+# (hw/ip/memory_interface/README.adoc, ECC).
+name = "sep_sram_ecc_test"
+module = "sram.sep_sram_ecc_test"
+seed = 1
+reseed = 2
+timeout_sec = 900
+tags = ["sram", "memory", "ecc", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
@@ -282,7 +296,7 @@ args = ["+skip_fuse_sense", "+sep_require_full_cpu"]
 # read, a load above the aperture does not reach the ROM port, a stored-bit flip returns the
 # stored data, and a cold reset during an access leaves the interface usable. A wdt_rst_ni
 # reset during an access and the response to a load above the aperture are logged only.
-# Real fuse sense of a PROD image whose ROM_CTL is 0.
+# Real fuse sense of a PROD image.
 name = "sep_boot_rom_aperture_sweep_test"
 module = "cpu.sep_boot_rom_aperture_sweep_test"
 seed = 1
@@ -293,6 +307,19 @@ run_modes = ["cpu"]
 args = [
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
 ]
+
+[[tests]]
+# A boot ROM word with a flipped data or parity bit answers a CPU load with SLVERR (a
+# load bus-error NMI) and an instruction fetch with an instruction access fault, and
+# pulses boot_rom_parity_err (hw/ip/memory_interface/README.adoc, Parity).
+name = "sep_boot_rom_parity_test"
+module = "cpu.sep_boot_rom_parity_test"
+seed = 1
+reseed = 2
+timeout_sec = 1200
+tags = ["boot", "rom", "cpu", "memory", "parity", "subsystem"]
+run_modes = ["cpu"]
+args = ["+skip_fuse_sense"]
 
 [[tests]]
 # The IFU demux sends ROM and SRAM fetches to their ports and every other fetch to a

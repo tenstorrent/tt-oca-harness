@@ -8,7 +8,7 @@ LSU conflict). Firmware proves the ISR claim id, the SEC_DISABLE sticky
 bit, and that masking meie[40] stops re-entry. TOKEN_MATCH_FAULT is sw=r;
 there is no W1C. With meie[40] enabled again and the handler not masking,
 the handler enters at least twice in a fixed window
-(doc/programmer/src/sep-programming.adoc:235-237 "an unmasked handler
+(doc/programmer/src/sep-programming.adoc:241-243 "an unmasked handler
 re-enters"); the firmware storm cap stops it after five entries.
 
 Real fuse sense on a blank OTP image, staged with write_efuse_image before
@@ -17,7 +17,7 @@ compare is not fuse-gated.
 
 ``sep_ras_o.token_match_fault`` is "the token comparator redundancy fault on
 any token, a level sticky until reset" (``hw/sys/sep/rtl/sep_pkg.sv``,
-``sep_ras_t``, the field comments that ``hw/sys/sep/doc/port_table.adoc:130``, row
+``sep_ras_t``, the field comments that ``hw/sys/sep/doc/port_table.adoc:131``, row
 ``sep_ras_o``, names: "The ``sep_pkg::sep_ras_t`` field comments state how each one is
 held and cleared"). The
 host watches it on every clock on the bench tap ``sep_ras_probe_o``
@@ -44,7 +44,7 @@ comes before the firmware prints ``CHK-PIC-CLAIM PASS``. The line also logs
 
 The leaf applies no reset after the fault, so the clear is
 ``INFO-RAS-TOKEN_MATCH_FAULT-CLEAR``; the rise delay after the inject is
-``OBS-RAS-TOKEN_MATCH_FAULT-DELAY``.
+``INFO-RAS-TOKEN_MATCH_FAULT-DELAY``.
 """
 
 from __future__ import annotations
@@ -169,7 +169,7 @@ class sep_efuse_token_match_fault_pic_test(sep_base_test):
             clocks_after_inject_release=held_after_release,
             exp_min=_RAS_HOLD_CYCLES,
         )
-        chk.obs(
+        chk.info(
             f"{_RAS}-DELAY", inject_to_rise_clk=rise - m_inj.clk if rise is not None else "none"
         )
         chk.info(

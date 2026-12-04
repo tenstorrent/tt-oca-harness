@@ -9,7 +9,7 @@ RTL and DV flows compile against.
 |------|------|
 | [`ocah_prim_generic/`](ocah_prim_generic/) | Behavioral standard cells a synthesis flow swaps one-for-one with a technology library |
 | [`ocah_prim/`](ocah_prim/) | Composed TT building blocks with no OpenTitan counterpart |
-| [`sync.sv`](sync.sv) | PULP `common_cells` vendor shim — not product RTL |
+| [`tc_sync.sv`](tc_sync.sv) | Synchronizer for the vendored PULP `common_cells` — not product RTL |
 | [`axi/`](axi/), [`tlul/`](tlul/), [`ot_chip_cfg/`](ot_chip_cfg/), … | Shared buses, packages, and integration helpers |
 
 ## Primitive layering
@@ -28,7 +28,7 @@ Product RTL and TT blocks
         │         │
         │         └─► ocah_prim_generic leaf cells (prim_flop_3sync*, gates, latch, …)
         │
-        └─► sync  (PULP common_cells only — see below)
+        └─► tc_sync  (PULP common_cells only — see below)
 ```
 
 Nothing in [`ocah_prim/`](ocah_prim/) or [`ocah_prim_generic/`](ocah_prim_generic/)
@@ -49,16 +49,15 @@ Synchronizer-related sources split by caller and by abstraction:
 | TT 3/4-stage leaf flops | [`ocah_prim_generic/rtl/`](ocah_prim_generic/rtl/) | Only inside TT wrappers or tech-aware leaf logic |
 | TT width / CDC wrappers | [`ocah_prim/rtl/`](ocah_prim/rtl/) (`prim_sync3`, `prim_sync3r`, `prim_sync4`, `prim_sync4r`, …) | TT product RTL when a parametrized multi-bit sync or simulation CDC instrumentation is needed |
 | Composed CDC blocks | [`ocah_prim/rtl/`](ocah_prim/rtl/) (`prim_sync_reset`, `prim_sync_data_autohs`, `prim_sync3_pulse`, …) | TT product RTL for reset crossing, coherent multi-bit transfer, or pulse crossing |
-| PULP adapter | [`sync.sv`](sync.sv) | **Never** — compiled only for vendored `common_cells` |
+| PULP adapter | [`tc_sync.sv`](tc_sync.sv) | **Never** — compiled only for vendored `common_cells` |
 
-Product RTL must not instantiate `sync`. It exists so PULP CDC modules
-(`cdc_fifo_gray`, `cdc_4phase`, `clk_mux_glitch_free`, …) keep their upstream
-API while the implementation uses OpenTitan and TT primitives instead of PULP's
-generic two-stage `sync`.
+Product RTL must not instantiate `tc_sync`. It implements the
+`tech_cells_generic` synchronizer that the PULP CDC cells (`cc_cdc_fifo_gray`,
+`cc_cdc_4phase`, …) instantiate, built from OpenTitan and TT primitives instead
+of a generic flop chain, so `tech_cells_generic` is not vendored.
 
-When DV or integration flows pass `-t common_cell_sync_shim`, Bender excludes
-PULP's `vendor/pulp-platform/common_cells/upstream/src/sync.sv` and compiles
-[`sync.sv`](sync.sv) instead. That target is documented in
+Flows pass `-t common_cell_sync_shim`, which also leaves out the legacy `sync`
+wrapper in `common_cells`; see
 [`vendor/pulp-platform/common_cells/Bender.yml`](../vendor/pulp-platform/common_cells/Bender.yml).
 
 ## Where to add new code
@@ -68,7 +67,7 @@ PULP's `vendor/pulp-platform/common_cells/upstream/src/sync.sv` and compiles
 | Same job as an OpenTitan `prim_*` / `prim_generic` cell | OpenTitan vendor tree (patch) or instantiate the existing OT cell |
 | New mappable standard cell (gate, latch, N-stage sync flop chain) | [`ocah_prim_generic/`](ocah_prim_generic/) |
 | New composed block (mux, arbiter, reset sequencer, CDC handshake) | [`ocah_prim/`](ocah_prim/) |
-| Change how PULP `common_cells` builds its internal `sync` | [`sync.sv`](sync.sv) |
+| Change how PULP `common_cells` builds its synchronizers | [`tc_sync.sv`](tc_sync.sv) |
 
 See [`ocah_prim/README.md`](ocah_prim/README.md) and
 [`ocah_prim_generic/README.md`](ocah_prim_generic/README.md) for the module

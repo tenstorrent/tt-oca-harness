@@ -10,9 +10,10 @@
 // interrupts, the gated I3C clock, and debug buses.
 //
 // EFUSE_SHIM_SIZE is the vendor eFuse shim CSR carve-out at the base of the opaque
-// smc_external window. Each peripheral clock-gate enable stops its clock when high and
-// steers that peripheral's crossbar leg into an error slave, so an access to a gated
-// peripheral completes with SLVERR and read data 0xBADCAB1E instead of stalling. The DTP
+// smc_external window. Each peripheral clock-gate enable steers that peripheral's crossbar
+// leg into an error slave when high, so an access to a gated peripheral completes with
+// SLVERR and read data 0xBADCAB1E instead of stalling, and stops the peripheral's clock once
+// every access already handed to the peripheral has completed. The DTP
 // CSR, smc_external, eFuse shim and JTAG eFuse AXI-Lite ports each pass through an axi_cut.
 
 `include "ocah_assert.svh"
@@ -20,11 +21,18 @@
 module smc_peripherals #(
   parameter int unsigned MAX_TRANS = 2,  // Maximum outstanding transactions of the padring
                                          // GPIO demux and of each GPIO interface.
-  parameter int unsigned EFUSE_SHIM_SIZE = 'h4   // Vendor eFuse shim CSR block carved off
+  parameter int unsigned EFUSE_SHIM_SIZE = 'h4,  // Vendor eFuse shim CSR block carved off
                                                  // the base of the smc_external window;
                                                  // literal because the open smc_external
                                                  // map is opaque. Passed to the peripheral
                                                  // crossbar.
+  parameter int unsigned CHIPLET_TYPE = 0,  // Chiplet type reported in CHIP_CONFIG.CHIPLET_TYPE,
+                                            // passed to smc_misc_wrap.
+  parameter smc_efuse_pkg::supplementary_fuse_cfg_t SUPPLEMENTARY_FUSE = '0,  // Supplementary fuse region, its
+                                                                              // window at or above
+                                                                              // EFUSE_SHIM_SIZE; '0 omits it.
+  localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
+      efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS)
 ) (
   input  logic clk_ref_i,               // Reference clock for the reset unit.
   input  logic clk_smc_i,               // SMC core clock for the peripheral crossbar and the
@@ -164,6 +172,8 @@ module smc_peripherals #(
                                                           // count.
   output logic        system_timer_octs_credits_left_debug_o,  // High while system timer
                                                                // credits remain.
+  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulse FSM
+                                                              // state.
 
   output smc_pkg::smc_axil_32_32_req_t  fuse_bank_ctrl_req_o,  // Request to the vendor eFuse
                                                                // shim CSRs.
@@ -198,7 +208,9 @@ module smc_peripherals #(
                                         // sensing and releases the shadow registers
                                         // without it.
 
-  output logic fuse_reset_n_o,          // Efuse Released Reset.
+  output logic fuse_reset_n_o,          // Efuse Released Reset, after the JTAG fuse-reset
+                                        // override, with deassertion synchronized to
+                                        // clk_smc_i.
                                         // Fuse sensing done && external boot sequence
                                         // done (includes memory repair and shadow reg
                                         // override being complete) - the rest of SMC can
@@ -212,6 +224,13 @@ module smc_peripherals #(
   output smc_efuse_pkg::efuse_map_t shadow_regs_o,  // eFuse shadow-register contents; zero
                                                     // until fuse sensing completes unless
                                                     // sep_security_disable_i is set.
+  output logic [SupplementaryPortWords-1:0][smc_efuse_pkg::NumFuseWordWidth-1:0]  // Supplementary fuse shadow-register
+                                                                                                                                                                    // contents; zero until fuse
+                                                                                                                                                                    // sensing completes unless
+                                                                                                                                                                    // sep_security_disable_i is set,
+                                                                                                                                                                    // and always without the supplementary
+                                                                                                                                                                    // region.
+               supplementary_shadow_regs_o,
 
   input  logic [smc_config_pkg::CpuClusterCount-1:0] ndmreset_request_i,    // Asynchronous NDM reset
                                                                             // request from each
@@ -247,13 +266,15 @@ module smc_peripherals #(
   input  logic smc_wdt_second_timeout_i,  // Second-stage SMC watchdog timeout; asserts
                                           // the watchdog reset in the reset unit.
 
-  input  logic        cfg_flr_pf_active_i,  // PCIe function-level reset request, active-high;
-                                            // starts the reset unit's isolation and cool
-                                            // reset sequence.
+  input  logic        isolate_sequence_trigger_i,  // Isolation sequence trigger, active-high; its
+                                                   // rising edge starts the reset unit's isolation
+                                                   // and reset sequence.
+  input  logic [31:0] isolate_req_ack_i,  // Per-subsystem isolation acknowledges to the reset
+                                          // unit; end its isolation wait early.
   output logic [31:0] isolate_req_o,    // Per-subsystem isolation requests from the reset
                                         // unit, raised by its registers, the isolate pin or
-                                        // the function-level reset sequence.
-  output logic        skip_mem_repair_o,  // Asserted during a function-level reset to
+                                        // the isolation sequence.
+  output logic        skip_mem_repair_o,  // Asserted during subsystem isolation to
                                           // skip memory repair and MBIST.
 
   input  logic [31:0]                     ss_reset_complete_i,  // Per-subsystem reset
@@ -271,7 +292,7 @@ module smc_peripherals #(
                                                                    // synchronized to the
                                                                    // subsystem clock.
 
-  output logic rst_primary_ref_clk_no,  // Primary reset (cold, cool and function-level
+  output logic rst_primary_ref_clk_no,  // Primary reset (cold, cool and isolation sequence
                                         // reset combined), active-low, synchronized to the
                                         // reference clock.
   output logic rst_primary_smc_clk_no,  // Primary reset, active-low, synchronized to the
@@ -355,13 +376,18 @@ module smc_peripherals #(
   output logic [smc_config_pkg::NumI2c-1:0][3:0] i2c_debug_o,   // I2C debug (4 bits per
                                                                 // I2C; see i2c_core.sv
                                                                 // for field definitions).
+  output logic [smc_config_pkg::NumI2c-1:0][11:0] i2c_fsm_state_debug_o,  // I2C FSM states (12
+                                                                          // bits per I2C; see
+                                                                          // i2c_core.sv).
 
-  output logic [9:0] efuse_debug_o      // eFuse controller status for the SMC debug bus:
+  output logic [9:0] efuse_debug_o,     // eFuse controller status for the SMC debug bus:
                                         // shadow-register write and read locks, program
                                         // and read locks, write-setup-only, LC-state
                                         // access, read and program timeouts, request
                                         // error and secure-test-mode block, from bit 0
                                         // upward.
+  output logic [5:0] efuse_fsm_state_debug_o  // eFuse controller FSM states; see
+                                              // efuse_interface_controller.sv.
 );
 
   /////////////////////////
@@ -526,6 +552,7 @@ module smc_peripherals #(
   // debug signals
   logic [16:0]                             avsbus_cur_state_debug;
   logic [smc_config_pkg::NumI2c-1:0][3:0]  i2c_debug_periph_clk;
+  logic [smc_config_pkg::NumI2c-1:0][11:0] i2c_fsm_state_debug_periph_clk;
 
   // System Timer OCTS signals
   logic timer_sync_load_primary;
@@ -539,11 +566,12 @@ module smc_peripherals #(
   ///////////////////
 
   smc_periph_axi_lite_xbar #(
-    .EFUSE_SHIM_SIZE(EFUSE_SHIM_SIZE)
+    .EFUSE_SHIM_SIZE   (EFUSE_SHIM_SIZE),
+    .SUPPLEMENTARY_FUSE_BASE (SUPPLEMENTARY_FUSE.BASE),
+    .SUPPLEMENTARY_FUSE_WORDS(SUPPLEMENTARY_FUSE.WORDS)
   ) u_smc_periph_axi_lite_xbar (
     .clk_i                            (clk_smc_i),
     .rst_ni                           (rst_primary_smc_clk_no),
-    .test_i                           (test_en_i),
 
     // Input from smc_local_xbar
     .periph_in_req_i                  (axil_peripherals_req_i),
@@ -582,7 +610,18 @@ module smc_peripherals #(
   // Clock-gated peripheral access //
   ///////////////////////////////////
 
-  // Gated peripherals return SLVERR to prevent hangs upon attempted access
+  // Gated peripherals return SLVERR to prevent hangs upon attempted access. Each clock
+  // stops only once its gate has no access in flight to the peripheral: a register block
+  // stopped mid-handshake leaves its CDC taking the same R or B beat on every edge.
+
+  logic avs_pass_idle, i2c_pass_idle, uart_pass_idle, tel_pass_idle, i3c_pass_idle;
+  logic avs_clk_stop, i2c_clk_stop, uart_clk_stop, tel_clk_stop, i3c_clk_stop;
+
+  assign avs_clk_stop  = avs_cg_en_i & avs_pass_idle;
+  assign i2c_clk_stop  = i2c_cg_en_i & i2c_pass_idle;
+  assign uart_clk_stop = uart_cg_en_i & uart_pass_idle;
+  assign tel_clk_stop  = tel_cg_en_i & tel_pass_idle;
+  assign i3c_clk_stop  = i3c_cg_en_i & i3c_pass_idle;
 
   prim_axil_access_gate #(
     .ADDR_WIDTH     (smc_pkg::SmcLocalAddrWidth),
@@ -601,12 +640,12 @@ module smc_peripherals #(
   ) u_avsbus_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (avs_cg_en_i),
     .axil_req_i  (axil_avsbus_controller_req_xbar),
     .axil_resp_o (axil_avsbus_controller_resp_xbar),
     .axil_req_o  (axil_avsbus_controller_req_smc_clk),
-    .axil_resp_i (axil_avsbus_controller_resp_smc_clk)
+    .axil_resp_i (axil_avsbus_controller_resp_smc_clk),
+    .pass_idle_o (avs_pass_idle)
   );
 
   prim_axil_access_gate #(
@@ -626,12 +665,12 @@ module smc_peripherals #(
   ) u_i2c_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (i2c_cg_en_i),
     .axil_req_i  (axil_i2c_req_xbar),
     .axil_resp_o (axil_i2c_resp_xbar),
     .axil_req_o  (axil_i2c_req_smc_clk),
-    .axil_resp_i (axil_i2c_resp_smc_clk)
+    .axil_resp_i (axil_i2c_resp_smc_clk),
+    .pass_idle_o (i2c_pass_idle)
   );
 
   prim_axil_access_gate #(
@@ -651,12 +690,12 @@ module smc_peripherals #(
   ) u_uart_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (uart_cg_en_i),
     .axil_req_i  (axil_uart_req_xbar),
     .axil_resp_o (axil_uart_resp_xbar),
     .axil_req_o  (axil_uart_req_smc_clk),
-    .axil_resp_i (axil_uart_resp_smc_clk)
+    .axil_resp_i (axil_uart_resp_smc_clk),
+    .pass_idle_o (uart_pass_idle)
   );
 
   prim_axil_access_gate #(
@@ -676,12 +715,12 @@ module smc_peripherals #(
   ) u_telemetry_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (tel_cg_en_i),
     .axil_req_i  (axil_telemetry_req_xbar),
     .axil_resp_o (axil_telemetry_resp_xbar),
     .axil_req_o  (axil_telemetry_req),
-    .axil_resp_i (axil_telemetry_resp)
+    .axil_resp_i (axil_telemetry_resp),
+    .pass_idle_o (tel_pass_idle)
   );
 
   prim_axil_access_gate #(
@@ -701,12 +740,12 @@ module smc_peripherals #(
   ) u_i3c_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (i3c_cg_en_i),
     .axil_req_i  (axil_i3c_req_xbar),
     .axil_resp_o (axil_i3c_resp_xbar),
     .axil_req_o  (axil_i3c_req_smc_clk),
-    .axil_resp_i (axil_i3c_resp_smc_clk)
+    .axil_resp_i (axil_i3c_resp_smc_clk),
+    .pass_idle_o (i3c_pass_idle)
   );
 
   // Rebase DTP CSR addresses to zero: the xbar routes on the full system
@@ -823,6 +862,8 @@ module smc_peripherals #(
 
     .i2c_debug_periph_clk_i            (i2c_debug_periph_clk),
     .i2c_debug_smc_clk_o               (i2c_debug_o),
+    .i2c_fsm_state_debug_periph_clk_i  (i2c_fsm_state_debug_periph_clk),
+    .i2c_fsm_state_debug_smc_clk_o     (i2c_fsm_state_debug_o),
 
     .axil_uart_req_smc_clk_i           (axil_uart_req_smc_clk),
     .axil_uart_resp_smc_clk_o          (axil_uart_resp_smc_clk),
@@ -853,16 +894,16 @@ module smc_peripherals #(
     .avsbus_irq_periph_clk_i           (avsbus_irq),
     .avsbus_irq_smc_clk_o              (avsbus_irq_smc_clk),
 
-    .i2c_cg_en_smc_clk_i              (i2c_cg_en_i),
+    .i2c_cg_en_smc_clk_i              (i2c_clk_stop),
     .i2c_cg_en_periph_clk_o           (i2c_cg_en_periph_clk),
-    .uart_cg_en_smc_clk_i             (uart_cg_en_i),
+    .uart_cg_en_smc_clk_i             (uart_clk_stop),
     .uart_cg_en_periph_clk_o          (uart_cg_en_periph_clk),
-    .avs_cg_en_smc_clk_i              (avs_cg_en_i),
+    .avs_cg_en_smc_clk_i              (avs_clk_stop),
     .avs_cg_en_periph_clk_o           (avs_cg_en_periph_clk),
-    .i3c_cg_en_smc_clk_i              (i3c_cg_en_i),
+    .i3c_cg_en_smc_clk_i              (i3c_clk_stop),
     .i3c_cg_en_periph_clk_o           (i3c_cg_en_periph_clk),
 
-    .tel_cg_en_smc_clk_i             (tel_cg_en_i),
+    .tel_cg_en_smc_clk_i             (tel_clk_stop),
     .tel_cg_en_telemetry_clk_o       (tel_cg_en_telemetry_clk),
 
     .ndmreset_request_i              (ndmreset_request_i),
@@ -894,7 +935,6 @@ module smc_peripherals #(
     .rst_primary_ni             (rst_primary_smc_clk_no),
     .rst_cold_stable_smc_clk_ni (rst_cold_stable_smc_clk_n),
 
-    .test_en_i                  (test_en_i),
     .scan_rst_ni                (scan_rst_ni),
 
     // AXI-Lite Register Interface
@@ -1066,7 +1106,6 @@ module smc_peripherals #(
   ) u_i2c_wrap (
     .clk_i                    (gated_clk_periph_i2c),
     .rst_ni                   (rst_primary_periph_clk_n),
-    .test_en_i                (test_en_i),
 
     .axil_req_i               (axil_i2c_req_periph_clk),
     .axil_resp_o              (axil_i2c_resp_periph_clk),
@@ -1091,7 +1130,8 @@ module smc_peripherals #(
 
     .i2c_irq_o                (i2c_irqs_periph_clk),
     .i2c_fifo_intg_err_o      (i2c_fifo_intg_err_periph_clk),
-    .i2c_debug_o              (i2c_debug_periph_clk)
+    .i2c_debug_o              (i2c_debug_periph_clk),
+    .i2c_fsm_state_debug_o    (i2c_fsm_state_debug_periph_clk)
   );
 
   //////////
@@ -1155,7 +1195,6 @@ module smc_peripherals #(
   ) u_uart_wrap (
     .clk_i                  (gated_clk_periph_uart),
     .rst_ni                 (rst_primary_periph_clk_n),
-    .test_en_i              (test_en_i),
     .csr_axil_req_i         (axil_uart_req_periph_clk),
     .csr_axil_resp_o        (axil_uart_resp_periph_clk),
     .log_fetch_axil_req_o   (axil_log_engine_req_periph_clk),
@@ -1215,7 +1254,6 @@ module smc_peripherals #(
     .rst_ni          (rst_primary_smc_clk_no),
     .clk_core_i      (clk_smc_i),
     .rst_core_ni     (rst_primary_smc_clk_no),
-    .test_en_i       (test_en_i),
     .csr_axil_req_i  (axil_pwm_req),
     .csr_axil_resp_o (axil_pwm_resp),
     .pad_en_o        (pwm_pad_en),
@@ -1235,7 +1273,7 @@ module smc_peripherals #(
 
   prim_clock_gating u_tel_clk_smc_gater (
     .clk_i(clk_smc_i),
-    .en_i(~tel_cg_en_i),
+    .en_i(~tel_clk_stop),
     .test_en_i(test_en_i),
     .clk_o(gated_clk_smc_tel)
   );
@@ -1300,16 +1338,31 @@ module smc_peripherals #(
   /////////////////////
 
   logic fuse_reset_n;
-  logic ext_boot_seq_done_qual;
+  logic ext_boot_seq_done_qualified;
 
   ext_boot_seq_done_qual u_ext_boot_seq_done_qual (
     .clk_i                    (clk_smc_i),
     .rst_ni                   (rst_cold_stable_smc_clk_n),
     .ext_boot_seq_done_i      (ext_boot_seq_done_i),
-    .ext_boot_seq_done_qual_o (ext_boot_seq_done_qual)
+    .ext_boot_seq_done_qual_o (ext_boot_seq_done_qualified)
   );
 
-  smc_efuse_wrapper u_smc_efuse_wrapper (
+  `OCAH_ASSERT_STATIC(
+      SupplementaryFuseWindow_A,
+      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= 64'(smc_pkg::SmcExternalWindowSize)),
+      "SUPPLEMENTARY_FUSE.BASE must be word aligned with the window in smc_external at or above EFUSE_SHIM_SIZE")
+  `OCAH_ASSERT_STATIC(
+      SupplementaryFuseWords_A,
+      SUPPLEMENTARY_FUSE.WORDS <= smc_efuse_pkg::MaxSupplementaryFuseWords,
+      "SUPPLEMENTARY_FUSE.WORDS exceeds the supplementary fuse slot that sizes the fuse command")
+  `OCAH_ASSERT_STATIC(
+      SupplementaryLockRegionEnd_A, smc_efuse_pkg::supplementary_lock_region_end_valid(
+      SUPPLEMENTARY_FUSE),
+      "SUPPLEMENTARY_FUSE.LOCK_REGION_END must strictly increase, then be 0, and end at SUPPLEMENTARY_FUSE.WORDS")
+
+  smc_efuse_wrapper #(
+    .SUPPLEMENTARY_FUSE(SUPPLEMENTARY_FUSE)
+  ) u_smc_efuse_wrapper (
     .clk_i                           (clk_smc_i),
     .rst_ni                          (rst_primary_smc_clk_no),
     .test_en_i                       (test_en_i),
@@ -1334,17 +1387,18 @@ module smc_peripherals #(
     .efuse_shim_command_resp_i       (efuse_shim_command_resp_i),
 
     .sep_security_disable_i          (sep_security_disable_i),
-    .ext_boot_seq_done_i             (ext_boot_seq_done_qual),
+    .ext_boot_seq_done_i             (ext_boot_seq_done_qualified),
 
     .reset_n_o                       (fuse_reset_n),
     .fuse_sense_done_o               (fuse_sense_done_o),
     .shadow_regs_o                   (shadow_regs_o),
+    .supplementary_shadow_regs_o           (supplementary_shadow_regs_o),
 
     .efuse_debug_o                   (efuse_debug_o),
+    .efuse_fsm_state_debug_o         (efuse_fsm_state_debug_o),
     .locked_field_access_interrupt_o (locked_field_access_interrupt)
   );
 
-  // In the reference integration, fuse_reset_n goes through jtag override first and second rstbypass, and then pipe stages
   prim_pipe_stages #(
     .WIDTH(1),
     .NUM_STAGES(16)
@@ -1352,7 +1406,7 @@ module smc_peripherals #(
     .clk_i(clk_smc_i),
     .rst_ni(rst_primary_smc_clk_no),
     .en_i(1'b1),
-    .d_i(fuse_reset_stalled_n),
+    .d_i(fuse_reset_n_o),
     .q_o(fuse_reset_n_delayed_o)
   );
 
@@ -1395,8 +1449,6 @@ module smc_peripherals #(
     .out_o (fuse_reset_stalled_n)
   );
 
-  assign fuse_reset_n_o = fuse_reset_stalled_n;
-
 
   ///////////////////////
   // System Timer OCTS //
@@ -1425,7 +1477,8 @@ module smc_peripherals #(
 
     .timer_gpio_enable_o   (timer_gpio_enable),
     .cur_credits_debug_o   (system_timer_octs_credits_debug_o),
-    .credits_left_debug_o  (system_timer_octs_credits_left_debug_o)
+    .credits_left_debug_o  (system_timer_octs_credits_left_debug_o),
+    .pulse_state_debug_o   (system_timer_octs_pulse_state_debug_o)
   );
 
   // Route sync outputs to padring only when primary
@@ -1460,7 +1513,6 @@ module smc_peripherals #(
   ) u_i3ccore_wrapper (
     .clk_i              (gated_clk_periph_i3c),
     .rst_ni             (rst_primary_periph_clk_n),
-    .test_en_i          (test_en_i),
 
     // AXI4-Lite Write Address Channel
     .awvalid_i          (axil_i3c_req_periph_clk.aw_valid),
@@ -1524,13 +1576,12 @@ module smc_peripherals #(
   ///////////////////
 
   smc_misc_wrap #(
-    .CHIP_ID                    (smc_config_pkg::ChipId),
+    .CHIPLET_TYPE               (CHIPLET_TYPE),
     .LC_STATE_WIDTH             (2 * smc_pkg::LcStateWidth)
   ) u_smc_misc_wrap (
     .clk_i                      (clk_smc_i),
     .rst_ni                     (rst_primary_smc_clk_no),
     .rst_warm_ni                (rst_warm_smc_clk_no),
-    .test_en_i                  (test_en_i),
     .reg_axi_lite_req_i         (axil_misc_req),
     .reg_axi_lite_resp_o        (axil_misc_resp),
 
@@ -1554,7 +1605,7 @@ module smc_peripherals #(
 
     .rst_cold_ni                (rst_cold_ni),
 
-    .fuse_reset_ni              (fuse_reset_n_o),
+    .fuse_reset_ni              (fuse_reset_stalled_n),
 
     .rst_cold_stable_ref_clk_no (rst_cold_stable_ref_clk_no),
     .rst_cold_stable_smc_clk_no (rst_cold_stable_smc_clk_n),
@@ -1569,7 +1620,8 @@ module smc_peripherals #(
     .smc_wdt_second_timeout_i   (smc_wdt_second_timeout_i),
 
     .isolate_req_pin_i          (isolate_req_pin),
-    .cfg_flr_pf_active_i        (cfg_flr_pf_active_i),
+    .isolate_sequence_trigger_i        (isolate_sequence_trigger_i),
+    .isolate_req_ack_i          (isolate_req_ack_i),
     .rst_cool_ni                (rst_cool_ni),              // Driven from ip_integration - cool_rst_n_from_pin
     .isolate_req_o              (isolate_req_o),
     .skip_mem_repair_o          (skip_mem_repair_o),
@@ -1581,6 +1633,7 @@ module smc_peripherals #(
     .rst_primary_ref_clk_no     (rst_primary_ref_clk_no),
     .rst_primary_smc_clk_no     (rst_primary_smc_clk_no),
     .rst_warm_smc_clk_no        (rst_warm_smc_clk_no),
+    .rst_fuse_smc_clk_no        (fuse_reset_n_o),
     .rst_wdt_smc_clk_no         (rst_wdt_smc_clk_no),
     .rst_primary_periph_clk_no  (rst_primary_periph_clk_n),
 
@@ -1590,7 +1643,7 @@ module smc_peripherals #(
     .scan_rst_ni                (scan_rst_ni)
   );
 
-  assign ext_boot_seq_done_qual_o = ext_boot_seq_done_qual;
+  assign ext_boot_seq_done_qual_o = ext_boot_seq_done_qualified;
 
   assign powergood_stable_o = powergood_stable;
 

@@ -37,8 +37,9 @@ same read the port ``lc_state_o`` (``{~raw, raw}``,
 ``doc/integrator/src/smu-sep.adoc``) equals that ``LC_STATE`` reset value
 (CHK-LC-STATE-PORT). The compare
 takes each word's field bits and reset value from the generated IP-XACT, so the
-``rsvd`` and ``reserved`` fields (access R, reset 0x0) are compared too; only a bit
-with no field or no declared reset is masked and logged as ``rsvd=0x<v>``. A mismatch,
+``rsvd`` and ``reserved`` fields (``sw = rw``, reset 0x0 in ``sep_efuse_map.rdl``) are
+compared too; only a bit with no field or no declared reset is masked and logged as
+``rsvd=0x<v>``. A mismatch,
 a cold reset and a full sense recover the staged image; that recovery, the sense
 stop, the OKAY map read and the feature override are logged controls here.
 ``secure_tm_req_i`` stays 0 for the whole leaf.
@@ -49,8 +50,8 @@ release of the cold reset under the match, and on the first edge with
 ``security_disable_o``, sense done and ``lc_state_o``. No text states the
 feature-control value on those first cycles.
 
-Checkers: CHK-BIND, CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES, CHK-LC-STATE-PORT. A
-failing hook control logs ``CHK-HOOK FAIL`` and ends the leaf.
+Checkers: CHK-SDIS-HOLD, CHK-SDIS-RESET-VALUES, CHK-LC-STATE-PORT. Control:
+CTRL-BIND. A failing hook control logs ``CHK-HOOK FAIL`` and ends the leaf.
 The VPLAN evidence line of CHK-SDIS-HOLD names ``ctl_map_resp`` twice; the leaf
 logs the control-sense map read as ``ctl_map_resp`` and the read in the hold window
 as ``hold_map_resp``.
@@ -87,8 +88,8 @@ from env.sep_efuse_plan import (
 )
 from env.sep_efuse_test_lib import (
     SepEfuseFd,
-    chk_bind,
     clocks_to_sense,
+    ctrl_bind,
     hook_fail,
     log_line,
     rst_pulse,
@@ -142,7 +143,7 @@ def _reset_compare(name: str, k: int) -> tuple[int, int]:
     IP-XACT of ``sep_efuse_map``.
 
     The compared bits are every bit of a field that declares a reset, ``rsvd`` and
-    ``reserved`` fields included (access R, reset 0x0 in the map). Only a bit outside
+    ``reserved`` fields included (``sw = rw``, reset 0x0 in the map). Only a bit outside
     every field, or of a field with no declared reset, is left out.
     """
     addr = shadow_addr(name, 0)
@@ -246,7 +247,6 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
     """SEC_DIS match before and during sense; shadow hold and reset values."""
 
     required_evidence = (
-        "CHK-BIND",
         "CHK-SDIS-HOLD",
         "CHK-SDIS-RESET-VALUES",
         "CHK-LC-STATE-PORT",
@@ -412,7 +412,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         staged = [w for w in range(256) if w != _LC_WORD and p.image.words[w] != 0]
         staged_val = {w: p.image.words[w] & 0xFFFF_FFFF for w in staged}
 
-        await chk_bind(self.chk)
+        await ctrl_bind(self.chk)
 
         # ---------------------------------------------------------- control sense
         self.write_efuse_image(p.image)

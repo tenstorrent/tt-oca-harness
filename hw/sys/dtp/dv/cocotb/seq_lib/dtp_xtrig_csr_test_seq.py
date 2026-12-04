@@ -290,7 +290,7 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
         point-to-point, are the positive control that moves each of those
         observables.
         """
-        self.require_pulse_mode_lanes("run_reg_stall")
+        self.require_unacknowledged_lanes("run_reg_stall")
         self.log_banner("DTP XTRIG accepted-path CSR access")
         # Seeded per-pass CSR payloads and control ports: each loop writes
         # different values down the accepted path.

@@ -103,7 +103,7 @@ ISLANDS = (
         "ro(not specified)",
         _D,
     ),
-    Island("DMA", "dma_ctrl", 0x38000, 0x38134, 0x38138, 0x381FC, RW, RW, _D),
+    Island("DMA", "dma_ctrl", 0x38000, 0x3814C, 0x38150, 0x381FC, RW, RW, _D),
     Island(
         "ZEROER",
         "zeroer_ctrl",

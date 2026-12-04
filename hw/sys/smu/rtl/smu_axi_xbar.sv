@@ -21,7 +21,6 @@ module smu_axi_xbar
 (
   input  wire logic clk_i,                      // SMU fabric clock.
   input  wire logic rst_ni,                     // Active-low reset.
-  input  wire logic test_i,                     // DFT test enable for the crossbar.
 
   input  wire logic [55:0] sep_global_base_addr_i,  // SEP aperture base address; synchronous to
                                                     // clk_i. In smu, driven from the SEP CSRs.
@@ -71,7 +70,7 @@ module smu_axi_xbar
       int unsigned idx, logic [55:0] base, logic [31:0] size);
     aperture_rule.idx        = idx;
     aperture_rule.start_addr = base;
-    aperture_rule.end_addr   = 57'(base) + 57'(size);
+    aperture_rule.end_addr   = base + size;
   endfunction
 
   // A zero-size aperture decodes as no rule, but addr_decode accepts no empty range (start < end,
@@ -138,7 +137,6 @@ module smu_axi_xbar
   ) u_axi_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .sel_hash_i            (2'b0),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),

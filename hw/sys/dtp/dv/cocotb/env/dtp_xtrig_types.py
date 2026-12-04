@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from ctypes import Structure
+from dataclasses import dataclass
 from enum import IntEnum
 
 import cross_trigger_matrix_reg as _ctm_reg
@@ -32,6 +33,8 @@ from .dtp_dv_cfg import (
 
 __all__ = [
     "DtpXtrigCsrKind",
+    "DtpXtrigIntLanes",
+    "DtpXtrigLaneMode",
     "XTRIG_CSR_END",
     "XTRIG_CTM_BASE",
     "XTRIG_CTM_END",
@@ -258,6 +261,61 @@ def project_internal_mask(ctm_mask: int) -> int:
 def project_ctp_mask(ctm_mask: int) -> int:
     """Project full CTM-port mask into the external CTP vector."""
     return ctm_mask & ((1 << XTRIG_NUM_CTP) - 1)
+
+
+# One ctp_int_cfg_t: a two-bit mode above a sixteen-bit stretch_mult.
+_LANE_CFG_BITS = 18
+_LANE_CFG_MASK = (1 << _LANE_CFG_BITS) - 1
+
+
+class DtpXtrigLaneMode(IntEnum):
+    """Mode of an internal cross-trigger lane (``cross_trigger_port_pkg::ctp_mode_e``)."""
+
+    WIRE_OR = 0
+    POINT_TO_POINT = 1
+    TOGGLE = 2
+
+
+@dataclass(frozen=True)
+class DtpXtrigIntLanes:
+    """Mode and ``stretch_mult`` of every internal lane the build elaborated.
+
+    ``decode`` reads ``dtp_tb_if.cfg_int_ct_mode``, the packed
+    ``ctp_int_cfg_t`` array: element ``i`` is lane ``i``, its mode in the two
+    high bits and its ``stretch_mult`` in the sixteen low bits.
+    """
+
+    modes: tuple[DtpXtrigLaneMode, ...]
+    stretches: tuple[int, ...]
+
+    @classmethod
+    def decode(cls, packed: int) -> DtpXtrigIntLanes:
+        elements = [
+            (packed >> (_LANE_CFG_BITS * i)) & _LANE_CFG_MASK for i in range(XTRIG_NUM_INT_CT)
+        ]
+        return cls(
+            modes=tuple(DtpXtrigLaneMode(element >> 16) for element in elements),
+            stretches=tuple(element & 0xFFFF for element in elements),
+        )
+
+    def mask(self, mode: DtpXtrigLaneMode) -> int:
+        """One bit per lane in ``mode``."""
+        return sum(1 << lane for lane, lane_mode in enumerate(self.modes) if lane_mode == mode)
+
+    @property
+    def wire_or_mask(self) -> int:
+        return self.mask(DtpXtrigLaneMode.WIRE_OR)
+
+    @property
+    def p2p_mask(self) -> int:
+        return self.mask(DtpXtrigLaneMode.POINT_TO_POINT)
+
+    @property
+    def toggle_mask(self) -> int:
+        return self.mask(DtpXtrigLaneMode.TOGGLE)
+
+    def lanes(self, mode: DtpXtrigLaneMode) -> list[int]:
+        return [lane for lane, lane_mode in enumerate(self.modes) if lane_mode == mode]
 
 
 def pack_ctp_config(*, mode: int = XTRIG_CTP_MODE_WIRE_OR, invert: int = 0, reset: int = 0) -> int:

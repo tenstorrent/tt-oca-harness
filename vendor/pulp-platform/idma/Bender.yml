@@ -2,19 +2,19 @@
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 # SPDX-License-Identifier: SHL-0.51
 
-# Sources are vendored from upstream pulp-platform/iDMA into upstream/ via the `vendor_package`
-# entry in the root Bender.yml (bender vendor init), pinned at the v0.6.5-src release. The TT-local
-# delta to upstream src/ is applied as six numbered patches in sorted filename order: 0001 backend,
-# 0002 frontend, 0003 typedef, 0004 midend, 0005 generated-width sizing, and 0006 OCAH register
-# macros. Patch 0005 updates templates modified by 0001 and 0002, so it must follow both. See the
-# package README. Do not
-# hand-edit the upstream/ files; edit/regenerate the patches instead.
+# Sources are vendored from tenstorrent/tt-iDMA (upstream pulp-platform/iDMA v0.7.4 plus the TT
+# OCAH_PULP_ assertion prefix) into upstream/ via the `vendor_package` entry in the root Bender.yml
+# (bender vendor init). The TT-local delta to upstream src/ is applied as numbered patches in sorted
+# filename order: 0001 backend, 0003 typedef, 0004 midend, 0005 generated-width sizing, 0006
+# OCAH register macros and 0007 register map offsets. Patch 0005 updates templates modified by
+# 0001, so it must follow it. See the package README. Do not hand-edit the upstream/ files;
+# edit/regenerate the patches instead.
 #
-# overlay/target/rtl/ holds the TT-generated RTL OCA compiles (idma_generated.sv is the rw_axi
-# backend bundle; include/idma/tracer.svh). The -src release ships no generated RTL (its target/rtl
-# is empty), and this TT bundle is generated from the patched templates with a TT generator config,
-# so it has no upstream equivalent: it lives under overlay/ (TT-owned collateral) and is committed
-# directly, not touched by bender vendor init.
+# overlay/target/rtl/ holds the TT-generated RTL OCA compiles (idma_generated.sv is the backend and
+# register-frontend bundle; include/idma/{tracer,compute}.svh). tt-iDMA ships no generated RTL, and
+# this TT bundle is generated from the patched templates with a TT generator config, so it has no
+# upstream equivalent: it lives under overlay/ (TT-owned collateral) and is committed directly, not
+# touched by bender vendor init.
 
 
 package:
@@ -25,17 +25,16 @@ package:
     - "Tobias Senti <tsenti@ethz.ch>"
     - "Axel Vanoni <axvanoni@ethz.ch>"
 
-# axi / axi_stream / common_cells / common_verification / register_interface / obi are forced to
-# the locally vendored path packages for every consumer via the Bender.local overrides. The
-# declarations below are inert and point at the upstream pulp-platform commits actually vendored
-# (root Bender.yml vendor_package revs), so no TT-internal URL enters the graph.
+# apb / axi / axi_stream / common_cells / common_verification / obi are forced to the locally
+# vendored path packages for every consumer via the Bender.local overrides. The declarations below
+# are inert and point at the commits actually vendored (root Bender.yml vendor_package revs).
 dependencies:
-  axi:                 { git: "https://github.com/pulp-platform/axi.git",                       rev: "808e7b326f9f259bd2831847d9362291500db641" }
-  axi_stream:          { git: "https://github.com/pulp-platform/axi_stream.git",                rev: "54891ff40455ca94a37641b9da4604647878cc07" }
-  common_cells:        { git: "https://github.com/pulp-platform/common_cells.git",              rev: "b74f0ad63600762ef101cf1d3365d19dfbb3123b" }
-  common_verification: { git: "https://github.com/pulp-platform/common_verification.git",       rev: "c5d97a1fae01d2d8e8e311dee341b6b8849dcf38" }
-  register_interface:  { git: "https://github.com/pulp-platform/register_interface.git",        rev: "d6e1d4cdaab7870f4faf3f88a1c788eaf5ac129d" }
-  obi:                 { git: "https://github.com/pulp-platform/obi.git",                       rev: "0155fc34e900c7c884e081c0a1114a247937ff69" }
+  apb:                 { git: "https://github.com/tenstorrent/tt-apb.git",                 rev: "77ddf073f194d44b9119949d2421be59789e69ae" }
+  axi:                 { git: "https://github.com/tenstorrent/tt-axi.git",                 rev: "a53c7e30dd9f5d7ae8e7363ade81e25f0b95a3d2" }
+  axi_stream:          { git: "https://github.com/tenstorrent/tt-axi_stream.git",          rev: "54891ff40455ca94a37641b9da4604647878cc07" }
+  common_cells:        { git: "https://github.com/tenstorrent/tt-common_cells.git",        rev: "749395d582e61dff4762f7503c2f5aebb46db74b" }
+  common_verification: { git: "https://github.com/tenstorrent/tt-common_verification.git", rev: "c5d97a1fae01d2d8e8e311dee341b6b8849dcf38" }
+  obi:                 { git: "https://github.com/tenstorrent/tt-obi.git",                 rev: "b3f47e00e3a60ee3346253e3e7be7d1f732f05fd" }
 
 export_include_dirs:
   - upstream/src/include
@@ -49,7 +48,7 @@ sources:
     files:
       # Level 0
       - upstream/src/idma_pkg.sv
-      - upstream/src/frontend/inst64/idma_inst64_snitch_pkg.sv
+      - upstream/src/idma_float_pkg.sv
       # Level 1
       - upstream/src/backend/idma_axil_read.sv
       - upstream/src/backend/idma_axil_write.sv
@@ -59,6 +58,10 @@ sources:
       - upstream/src/backend/idma_axis_write.sv
       - upstream/src/backend/idma_channel_coupler.sv
       - upstream/src/backend/idma_dataflow_element.sv
+      - upstream/src/backend/idma_otf_transpose.sv
+      - upstream/src/backend/idma_otf_mxquant.sv
+      - upstream/src/backend/idma_otf_mxdequant.sv
+      - upstream/src/backend/idma_otf_compute.sv
       - upstream/src/backend/idma_error_handler.sv
       - upstream/src/backend/idma_init_read.sv
       - upstream/src/backend/idma_init_write.sv
@@ -76,6 +79,8 @@ sources:
       - upstream/src/midend/idma_mp_split_midend.sv
       - upstream/src/midend/idma_nd_midend.sv
       - upstream/src/midend/idma_rt_midend.sv
+      - upstream/src/midend/idma_transpose_midend.sv
+      - upstream/src/midend/idma_transpose_req_replay.sv
 
       # Level 0
       - upstream/src/frontend/desc64/idma_desc64_ar_gen.sv
@@ -84,9 +89,7 @@ sources:
       - upstream/src/frontend/desc64/idma_desc64_reader_gater.sv
       - upstream/src/frontend/desc64/idma_desc64_reshaper.sv
       - upstream/src/frontend/idma_transfer_id_gen.sv
-      - upstream/src/frontend/inst64/idma_inst64_events.sv
       # Level 1
       - upstream/src/frontend/desc64/idma_desc64_reg_wrapper.sv
-      - upstream/src/frontend/inst64/idma_inst64_top.sv
       # Level 2
       - upstream/src/frontend/desc64/idma_desc64_top.sv

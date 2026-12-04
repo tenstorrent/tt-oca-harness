@@ -79,8 +79,8 @@ module smc_cpu_wrapper #(
                                           // selects the default core reset vector.
   input  wire logic fuse_reset_ni,      // Active-low reset for the scratch RAM zero-fill sequencer;
                                         // its release starts the zero-fill.
-  input  wire logic scan_rst_ni,        // Active-low scan reset, passed to cpu_ctrl, which does not
-                                        // use it.
+  input  wire logic scan_rst_ni,        // Active-low scan reset for the cluster reset synchronizers
+                                        // while test_en_i is high.
 
   input  wire logic chiplet_is_primary_i,  // High on the primary chiplet; reported by cpu_ctrl in
                                            // SMC_ATTRIBUTES.
@@ -145,12 +145,14 @@ module smc_cpu_wrapper #(
                                                // fuse_reset_ni releases.
   output logic      init_mem_done_o,    // High once the scratch RAM zero-fill has completed or been
                                         // skipped.
+  output logic [2:0] mem_zero_state_debug_o,  // Scratch RAM zero-fill FSM state: 001 idle,
+                                              // 010 busy, 100 done.
 
   input  wire logic rom_flip_endianness_i,  // High byte-reverses each ROM word returned to the
                                             // cluster.
 
-  input  wire logic test_en_i,          // Scan test mode enable for the front-port demux, AXI-Lite
-                                        // converter and cluster debug clock gate.
+  input  wire logic test_en_i,          // Scan test mode enable for the cluster debug clock gate
+                                        // and cluster reset synchronizer bypass.
 
   input  wire logic        smc_cpu_jtag_TCK_i,  // JTAG test clock for the cluster debug transport
                                                 // module.
@@ -240,7 +242,6 @@ module smc_cpu_wrapper #(
   ) u_front_port_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_primary_smc_clk_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'b00),
     .slv_req_i       (axi_front_port_req_i),
     .slv_aw_select_i (front_port_aw_select),
@@ -264,7 +265,6 @@ module smc_cpu_wrapper #(
   ) u_cpu_ctrl_axi_to_axi_lite (
     .clk_i      (clk_i),
     .rst_ni     (rst_primary_smc_clk_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (front_port_demux_req[FrontPortCpuCtrl]),
     .slv_resp_o (front_port_demux_resp[FrontPortCpuCtrl]),
     .mst_req_o  (axil_cpu_ctrl_req),
@@ -364,8 +364,10 @@ module smc_cpu_wrapper #(
 
     .disable_sram_auto_init_i     (disable_sram_auto_init_i),
     .init_mem_done_o              (init_mem_done_o),
+    .mem_zero_state_debug_o       (mem_zero_state_debug_o),
 
-    .test_en_i                    (test_en_i)
+    .test_en_i                    (test_en_i),
+    .scan_rst_ni                  (scan_rst_ni)
   );
 
   // Convert ROM tilelink req to generic memory interface req

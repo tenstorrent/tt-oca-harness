@@ -34,7 +34,7 @@ cdc_create_port_reset JTAG_RESET "smc_cpu_jtag_reset_i" -both -type reset -value
 # POWERGOOD_STABLE_N is the 32-stage async-assert / sync-deassert stretched version of POWERGOOD_RESET_N
 # produced by u_powergood_stretcher_n0_scan inside smc_reset_ctrl.
 
-create_reset -name POWERGOOD_STABLE_N [cdc_inst "${reset_unit_hier}/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/gen_rst_sync_stage\[31\].u_sync_dffr/q_d/Q"] -async -type reset -value low -disable_assertions_db
+create_reset -name POWERGOOD_STABLE_N [cdc_inst "${reset_unit_hier}/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/gen_rst_sync_stage\[31\].u_sync_dffr/q_o"] -async -type reset -value low -disable_assertions_db
 
 set_reset_groups \
     -name POWERGOOD_RESET_GROUP \
@@ -69,8 +69,14 @@ set_reset_groups \
 create_reset -name COOL_RESET_FROM_FLR_N [cdc_inst "${reset_unit_hier}/u_smc_cool_reset_wrap/rst_cool_no"] -both -type reset -value low -disable_assertions_db
 
 # assign fuse_reset_stalled_n = fuse_reset_n & ~boot_stall_sticky;
-# Final efuse-released reset after boot-stall processing inside u_smc_peripherals
-create_reset -name FUSE_RESET_N [cdc_inst "u_smc_peripherals/fuse_reset_n_o"] -both -type reset -value low -disable_assertions_db
+# Efuse-released reset after boot-stall processing inside u_smc_peripherals, before the JTAG override
+create_reset -name FUSE_RESET_N [cdc_inst "u_smc_peripherals/u_fuse_reset_stall_and/out_o"] -both -type reset -value low -disable_assertions_db
+# The same reset after the JTAG override, synchronized to SMCCLK; resets the scratch RAM zero-fill
+create_reset -name FUSE_RESET_N_SMC_CLK [cdc_inst "${reset_unit_hier}/rst_fuse_smc_clk_no"] -both -type reset -value low -disable_assertions_db
+
+set_reset_groups \
+    -name FUSE_RESET_GROUP \
+    -group {FUSE_RESET_N FUSE_RESET_N_SMC_CLK}
 
 # assign rst_warm_no = wdt_reset_stretched_n && rst_primary_no && fuse_reset_ni;
 create_reset -name WARM_RESET_N [cdc_inst "${reset_unit_hier}/u_smc_reset_ctrl/rst_warm_no"] -async -type reset -value low -disable_assertions_db
@@ -130,18 +136,18 @@ create_reset -name BOOT_STALL_N [cdc_inst "u_smc_peripherals/boot_stall_sticky/Q
 # back through the sync chain to the raw parent. Declaring the tail as a named
 # reset + an assertion sequence from the parent gives a clean boundary.
 #
-# Stamps are placed on gen_rst_sync_stage[WIDTH-1].u_sync_dffr/q_d/Q (the last
-# stage flop Q).
+# Stamps are placed on gen_rst_sync_stage[WIDTH-1].u_sync_dffr/q_o, the last stage's
+# output port, which names the same net under any cell binding of the stage flop.
 
 # u_refclk_counter (inside u_smc_cpu_ctrl_wrap): prim_refclk_count_w_cdc syncs the
 # primary reset into the SMCCLK (write) and REFCLK (read) domains using two WIDTH=16
 # prim_sync_reset chains. Source: hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv.
-create_reset -name PRIMARY_RESET_N_REFCNT_SMC_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_wr_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_d/Q"] -both -type reset -value low -disable_assertions_db
-create_reset -name PRIMARY_RESET_N_REFCNT_REF_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_rd_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_d/Q"] -both -type reset -value low -disable_assertions_db
+create_reset -name PRIMARY_RESET_N_REFCNT_SMC_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_wr_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
+create_reset -name PRIMARY_RESET_N_REFCNT_REF_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_rd_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 
 # AVS-bus controller internal reset sync (hw/ip/avsbus_controller/rtl/avsbus_controller.sv).
 #   apb_clk_reset_sync : 6-stage sync of rst_ni = rst_primary_periph_clk_n into clk_reg_i (PERIPHCLK).
-create_reset -name AVS_APB_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus_controller/u_apb_clk_reset_sync/gen_rst_sync_stage\[5\].u_sync_dffr/q_d/Q"] -both -type reset -value low -disable_assertions_db
+create_reset -name AVS_APB_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus_controller/u_apb_clk_reset_sync/gen_rst_sync_stage\[5\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 
 ##############################
 # RESET ASSERTION SEQUENCES #
@@ -195,7 +201,7 @@ set_rdc_define_assertion_sequence \
 # PRIMARY => FUSE:
 set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N PRIMARY_RESET_N_REF_CLK PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_PERIPH_CLK} \
-    -to_reset {FUSE_RESET_N}
+    -to_reset {FUSE_RESET_N FUSE_RESET_N_SMC_CLK}
 
 # PRIMARY/WDT/FUSE => WARM: when primary, wdt, or fuse asserts, warm asserts.
 set_rdc_define_assertion_sequence \
@@ -248,7 +254,7 @@ set_app_var rdc_new_asyncrst_commands true
 # WDT (WDT trigger indicates system will go into reset) and FUSE is asserted during boot,
 # so system is in reset
 asyncrst_assert_sequence \
-    -from_reset {WARM_RESET_N WARM_RESET_N_SMC_CLK FUSE_RESET_N} \
+    -from_reset {WARM_RESET_N WARM_RESET_N_SMC_CLK FUSE_RESET_N FUSE_RESET_N_SMC_CLK} \
     -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
 
 # TELEMETRY => PRIMARY: the other direction of the telemetry reset pairing above, which

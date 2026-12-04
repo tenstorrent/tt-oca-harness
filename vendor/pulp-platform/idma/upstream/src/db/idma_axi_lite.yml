@@ -53,7 +53,7 @@ legalizer_read_meta_channel: |
 legalizer_write_meta_channel: |
     w_req_o.aw_req.axi_lite.aw_chan = '{
         addr: { w_tf_q.addr[AddrWidth-1:OffsetWidth], {{OffsetWidth}{1'b0}} },
-        prot: opt_tf_q.dst_axi_opt.prot
+        prot: opt_w_q.dst_axi_opt.prot
     };
 read_template: |
     idma_axil_read #(
@@ -65,7 +65,7 @@ read_template: |
         .ar_chan_t  ( read_meta_channel_t ),
         .read_req_t ( ${req_t}      ),
         .read_rsp_t ( ${rsp_t}      )
-    ) i_idma_axil_read (
+    ) i_idma_axil_read${mh} (
         .r_dp_req_i        ( r_dp_req_i ),
         .r_dp_valid_i      ( ${r_dp_valid_i} ),
         .r_dp_ready_o      ( ${r_dp_ready_o} ),
@@ -79,6 +79,7 @@ read_template: |
         .read_rsp_i        ( ${read_response}     ),
         .buffer_in_o       ( ${buffer_in}         ),
         .buffer_in_valid_o ( ${buffer_in_valid}   ),
+        .buffer_in_beat_o  ( ${buffer_in_beat}    ),
         .buffer_in_ready_i ( buffer_in_ready      )
     );
 write_template: |
@@ -93,7 +94,7 @@ write_template: |
         .aw_chan_t       ( write_meta_channel_t ),
         .write_req_t     ( ${req_t}       ),
         .write_rsp_t     ( ${rsp_t}       )
-    ) i_idma_axil_write (
+    ) i_idma_axil_write${mh} (
         .w_dp_req_i         ( w_dp_req_i ),
         .w_dp_valid_i       ( ${w_dp_valid_i} ),
         .w_dp_ready_o       ( ${w_dp_ready_o} ),
@@ -111,7 +112,9 @@ write_template: |
         .w_chan_first_o     ( ${w_chan_first} ),
         .buffer_out_i       ( buffer_out_shifted ),
         .buffer_out_valid_i ( buffer_out_valid_shifted ),
-        .buffer_out_ready_o ( ${buffer_out_ready} )
+        .buffer_out_ready_o ( ${buffer_out_ready} ),
+        .buffer_out_offer_o ( ${buffer_out_offer} ),
+        .buffer_out_consumed_o ( ${buffer_out_consumed} )
     );
 synth_wrapper_ports_write: |
     output addr_t                  axi_lite_aw_addr_o,

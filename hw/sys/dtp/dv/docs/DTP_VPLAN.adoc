@@ -110,27 +110,30 @@ from its cross-trigger sequences through `dtp_xtrig_if`.
 
 This plan claims DTP behaviour at the DTP boundary, with the DUT elaborated from the
 bench configuration table, `tb/dtp_dv_cfg_pkg.sv` mirrored by
-`cocotb/env/dtp_dv_cfg.py`: sixteen CTPs, ten internal cross triggers in pulse mode
+`cocotb/env/dtp_dv_cfg.py`: sixteen CTPs, ten internal cross triggers in wire-OR mode
 with their acknowledge unused, nine clock-stop requests, one extra STAP, one IC_RESET
 slice per port, every instruction enabled. The JTAG_CAPS and IDCODE scenarios compare
 what the DUT publishes with that table. The `bsr_disabled` build target compiles the
 same table with `DTP_BSR_DISABLED`, which clears the boundary-scan enable and the
 three optional enables that require it. `dtp_jtag_bsr_disabled_test` (0.19) runs only
 on it; the JTAG and debug-TDR scenarios whose checks do not depend on the boundary-scan
-chain run on both builds, and their testlist entries name both targets. The behaviours
+chain run on both builds, and their testlist entries name both targets. The
+`toggle_lanes` build target compiles the table with `DTP_TOGGLE_LANES`, which puts
+internal lanes 0, 3, 6 and 9 in toggle mode with `stretch_mult` 5, 0, 12 and 1 and
+leaves the others wire-OR; the toggle-lane scenarios run only on it. The behaviours
 below exist only where DTP is integrated and are the integration level's plan, not this
 one; a green DTP regression says nothing about them.
 
 [cols="1,2",options="header",]
 |===
 |Behaviour |Why it is out of scope here
-|DTP parameterizations other than the bench configuration and its `bsr_disabled` variant (`XTRIG_INT_CT_MODE` lanes in handshake mode, the other `JTAG_*_ENABLE` flags, the bridge types and pipeline depths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`) and, for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; every other entry here is closed for the bench configuration only
+|DTP parameterizations other than the bench configuration and its `bsr_disabled` and `toggle_lanes` variants (`XTRIG_INT_CT_MODE` lanes in point-to-point mode, toggle lanes at other positions or `stretch_mult` values, the other `JTAG_*_ENABLE` flags, the bridge types and pipeline depths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`); for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; and for the toggle-lane scenarios, that configuration with four internal lanes in toggle mode. Every other entry here is closed for the bench configuration only
 |The `dbg_disable_i` producer (deriving the eleven disables from lifecycle policy) |SEP-level verification; the bench drives the pre-resolved vector directly
 |The CLA clock-stop loop, the acknowledge handshake of a handshake-mode internal lane, and the CTM lane partition of an integration |Tie-offs and wiring outside DTP
 |Address decode on the three JTAG2AXI bridge paths |The bench responders map every address; the fabric's decoder and default subordinate are SMC-level, so the decode scenarios prove responder-injected error handling (section 4)
 |A bridge subordinate reset without `rst_n_i` while a bridge transaction is in flight |The bench resets the three bridge responders with `rst_n_i`, the bridges' AXI-side reset, so a reset drops a transaction on both sides of the port; how the subordinates reset relative to `rst_n_i` is set where DTP is integrated
 |iJTAG instruments behind the SIBs, real downstream TAPs behind every STAP, and the external STAP chain behind the extended STAP host scan interface |The bench places 4-, 5-, and 6-bit stubs behind the SIBs, attaches behavioural downstream TAPs only in the STAP-selection scenarios and the zero-length-bypass chain leg (0.11), and places a 7-bit host segment behind the extended STAP host scan interface only in the extended-STAP scenario, which every other scenario loops back (section 5)
-|The DFT ports `test_en_i` and `scan_rst_ni` |Driven inactive from `dtp_tb_if` (functional mode); DFT-mode behaviour is a scan-insertion level concern
+|The DFT port `scan_rst_ni` |Driven inactive from `dtp_tb_if` (functional mode); DFT-mode behaviour is a scan-insertion level concern
 |===
 
 [[dtp-scope-traceability]]
@@ -175,7 +178,7 @@ of this bench.
 |F2 Debug-control TDRs |`jtag_ptap`: debug control, JTAG capabilities, IC_RESET support, `*_JTAG2AXI_CAPS`; DTP JTAG integration: IC_RESET overrides; DTP clock stop |Test Procedures section 1; `debug_tdr`
 |F3 STAP, 3DCR, and iJTAG scan routing |`jtag_intf_unit`: scan-chain topology, iJTAG network, debug-disable synchronization; `jtag_stap`: 3DCR register, STAP types, debug disable, lockup latches; `jtag_ptap`: 3DIC and iJTAG support; DTP JTAG integration: STAP secondary scan path, debug disable |Test Procedures section 5; `scan`
 |F4 JTAG2AXI debug bridges |`jtag_ptap`: JTAG2AXI support (`*_AXI_SINGLE_OP`, `*_AXI_SERIES_*`); `jtag_intf_unit`: JTAG2AXI interfaces; DTP JTAG integration: debug disable, bridge paragraph |Test Procedures sections 2–4; `jtag2axi`
-|F5 Cross-trigger network |`cross_trigger_network`: CTP wire-OR and point-to-point modes, CTM, address map, clock-stop control, port indexing; the `cross_trigger_port` and `cross_trigger_matrix` chapters; the SystemRDL |Test Procedures section 6; `xtrig`
+|F5 Cross-trigger network |`cross_trigger_network`: CTP wire-OR and point-to-point modes, toggle mode on the internal CTPs, CTM, address map, clock-stop control, port indexing; the `cross_trigger_port` and `cross_trigger_matrix` chapters; the SystemRDL |Test Procedures section 6; `xtrig`
 |===
 
 [[dtp-live-groups]]
@@ -262,7 +265,7 @@ expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |F3.5 3DCR `config_hold` and `tms_hold` |`dtp_3dcr_config_hold_test`, `dtp_3dcr_tms_hold_test` |scan |`cg_3dcr_hold` `x_hold`; `cg_stap_3dcr` `x_config` |`CHK-SCAN-CHAIN` chain readbacks after TLR/TRST, `CHK-SCAN-OBS` PTAP 3DCR over the TDR return path, `CHK-SCAN-WIN` parked TMS polarity |YES
 |F3.6 Every scan-side disable field gates exactly its path, with no replay after release and full recovery |`dtp_scan_dbg_disable_matrix_test` |scan, dbg_disable |`DtpDbgDisableFcov`: the sixteen scan-side cells; `cg_dbg_disable_scan` `x_cell`, `cp_mask`, `x_field_isolation`, and `x_sequence` |`CHK-SCAN-WIN`, `CHK-SCAN-LEN`, `CHK-SCAN-CHAIN` in both realizations; ledger `require_cells` (cocotb) |YES
 |F4.1 Single-operation write and read on the SMC fabric, SMC OTP, and SEP OTP bridges, with data verification |`+dtp_jtag2axi_<target>_single_write_test+`, `+dtp_jtag2axi_<target>_single_write_data_verify_test+`, `+dtp_jtag2axi_<target>_single_write_read_test+` |jtag2axi; functional also carries `dtp_jtag2axi_smc_axi_single_write_test` and `dtp_jtag2axi_smc_axi_single_write_read_test`, and smoke `dtp_jtag2axi_smc_axi_single_write_read_test` |`cg_jtag2axi_single_op` `cp_op_shape` and `x_target_addr`; `cg_jtag2axi_response` `x_target_outcome` `success`; `cg_jtag2axi_poll` `x_target_capture` and `x_target_wait` |`CHK-AXI-RESP`, `CHK-AXI-STRB`, `CHK-AXI-COMPLETION`, `CHK-J2A-BUS-REQ`, `CHK-AXI-RDATA` (read-back scenarios), `CHK-AXI-WMEM` (write-read and data-verify scenarios, against the stimulus), the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR` on the reads, and `CHK-AXI-NONVAC` (SV-UVM) |YES
-|F4.2 Series operations: INCR, NO_INCR, WITH_ERROR_STATUS, narrow beat offset, size field wider than the bus, randomized sequences, per-bridge independence, the SERIES_CTRL status held until `SERIES_CTRL.reset`, SERIES_CTRL reprogrammed under a held series read, `SERIES_CTRL.pl_depth` read pipelining |`+dtp_jtag2axi_<target>_series_write_{incr,no_incr,incr_with_error}_test+`, `+dtp_jtag2axi_<target>_series_write_read_{incr,no_incr,incr_with_error}_test+`, `+dtp_jtag2axi_<target>_random_ops_test+`, `+dtp_jtag2axi_<target>_read_random_ops_test+`, `dtp_jtag2axi_smc_axi_series_write_incr_narrow_test`, `dtp_jtag2axi_smc_axi_series_write_read_incr_narrow_test`, `dtp_jtag2axi_smc_otp_axi_series_write_read_incr_oversize_test`, `dtp_jtag2axi_series_corner_all_bridges_test`, `dtp_jtag2axi_series_reprogram_held_read_test` |jtag2axi |`cg_jtag2axi_series` `x_mode_dir`, `x_target_status_step`, `cp_shape`, and `x_mode_beat` `after_fault` |`CHK-J2A-BUS-REQ` (every scenario but the series corner), `CHK-AXI-RDATA` (write-read and read random operations, the series corner's read-back series, and the reprogram scenario's readbacks and read pipeline captures), `CHK-AXI-WMEM` (every series write beat and with-error recovery write, against the stimulus), `CHK-J2A-MEM-IMAGE` (random write operations, their series programmings included), `CHK-J2A-SERIES-ADDR` (incrementing and narrow write-read, narrow write, series corner, reprogram, and the random write operations' series programmings), `CHK-AXI-STRB` (narrow write, random write operations, with-error recovery writes), `CHK-AXI-COMPLETION`, `CHK-J2A-STATUS-BIT` (the WITH_ERROR_STATUS bit on every shift of the with-error series and of the random write operations' series, and on the reprogram scenario's WITH_ERROR_STATUS capture), `CHK-J2A-FAULT-STATUS` (the SERIES_CTRL captures of the series corner and the reprogram scenario), `CHK-AXI-NOACT` (the series corner's SERIES_DATA scan before any SERIES_CTRL), the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb; credits where strobe or response credits are armed); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR` (SV-UVM single operations and the narrow write); `CHK-AXI-NONVAC` (SV-UVM, and cocotb on the with-error series and the reprogram scenario's held reads) |YES
+|F4.2 Series operations: INCR, NO_INCR, WITH_ERROR_STATUS, narrow beat offset, size field wider than the bus, randomized sequences, per-bridge independence, the SERIES_CTRL status held until `SERIES_CTRL.reset`, SERIES_CTRL reprogrammed under a held series read, `SERIES_CTRL.pl_depth` read pipelining |`+dtp_jtag2axi_<target>_series_write_{incr,no_incr,incr_with_error}_test+`, `+dtp_jtag2axi_<target>_series_write_read_{incr,no_incr,incr_with_error}_test+`, `+dtp_jtag2axi_<target>_random_ops_test+`, `+dtp_jtag2axi_<target>_read_random_ops_test+`, `dtp_jtag2axi_smc_axi_series_write_incr_narrow_test`, `dtp_jtag2axi_smc_axi_series_write_read_incr_narrow_test`, `dtp_jtag2axi_smc_otp_axi_series_write_read_incr_oversize_test`, `dtp_jtag2axi_series_corner_all_bridges_test`, `dtp_jtag2axi_series_reprogram_held_read_test` |jtag2axi |`cg_jtag2axi_series` `x_mode_dir`, `x_target_status_step`, `cp_shape`, and `x_mode_beat` `after_fault` |`CHK-J2A-BUS-REQ` (every scenario but the series corner), `CHK-AXI-RDATA` (write-read and read random operations, the series corner's read-back series, and the reprogram scenario's readbacks and read pipeline captures), `CHK-AXI-WMEM` (every series write beat and with-error recovery write, against the stimulus), `CHK-J2A-MEM-IMAGE` (random write operations, their series programmings included), `CHK-J2A-SERIES-ADDR` (incrementing and narrow write-read, narrow write, series corner, reprogram, and the random write operations' series programmings), `CHK-AXI-STRB` (narrow write, random write operations, with-error recovery writes), `CHK-AXI-COMPLETION`, `CHK-J2A-STATUS-BIT` (the WITH_ERROR_STATUS bit on every shift of the with-error series and of the random write operations' series, and on the reprogram scenario's WITH_ERROR_STATUS capture), `CHK-J2A-FAULT-STATUS` (the SERIES_CTRL captures of the series corner and the reprogram scenario), `CHK-AXI-NOACT` (the series corner's SERIES_DATA scan before any SERIES_CTRL), `CHK-J2A-SINGLE-FIELDS` (the series corner's SINGLE_OP field leg, enabled by the `DTP_J2A_SINGLE_FIELDS` knob), the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb; credits where strobe or response credits are armed); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR` (SV-UVM single operations and the narrow write); `CHK-AXI-NONVAC` (SV-UVM, and cocotb on the with-error series and the reprogram scenario's held reads) |YES
 |F4.3 Response status: SLVERR and DECERR on single and series operations, the error-status TDR, recovery after an error |`+dtp_jtag2axi_<target>_error_{single_write,single_read,series_incr_write,series_incr_read,series_no_incr_write,series_no_incr_read,series_incr_write_with_status,series_incr_read_with_status}_test+`, `+dtp_jtag2axi_<target>_series_write{,_read}_incr_with_error_test+`, `dtp_jtag2axi_decode_error_decerr_write_test`, `dtp_jtag2axi_decode_error_decerr_read_test`, `dtp_jtag2axi_decode_error_mixed_test` |jtag2axi |`cg_jtag2axi_response` `x_target_outcome` `slverr` and `decerr`; `cg_jtag2axi_recovery` `x_target_prior_path`; `cg_jtag2axi_series` `x_mode_beat` `fault` |Armed non-OKAY response (`CHK-AXI-RESP-EXPECTED` cocotb, `CHK-AXI-ERR-INJ` SV-UVM), `CHK-AXI-NONVAC`, `CHK-AXI-RESP`, `CHK-AXI-COMPLETION`, `CHK-AXI-STRB` (scenarios with a single-operation write), `CHK-AXI-RDATA` (scenarios with reads), `CHK-AXI-WMEM` (recovery writes and the with-error series write beats, against the stimulus), `CHK-J2A-BUS-REQ` (every scenario but the decode-error ones, fault beats included), `CHK-J2A-FAULT-STATUS` (the sequence's judgement of the SINGLE_OP or SERIES_CTRL status: the injected code right after the fault beat, OKAY after a plain series beat before it), `CHK-J2A-STATUS-BIT` (the per-shift status bit of the with-error series and of the with-status error series), `CHK-J2A-ERR-RDATA` (the seeded word of the errored read beat on the single-read, plain series read, and decode-error read scenarios), `CHK-J2A-SERIES-ADDR` (the SERIES_CTRL address after the plain series error beats and after the fault beat of the with-status write error), the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb); `CHK-AXI-WADDR` and `CHK-AXI-WDATA` on the single-operation writes and `CHK-AXI-RADDR` on the reads (SV-UVM) |YES
 |F4.4 Backpressure and reset recovery: AW-before-W skew, long READY stalls, refused operations behind a held request (PTAP op code 3), reset around the data phase, narrow and back-to-back resets, resets inside a running CDC clear sequence, a TAP reset with a request held on the fabric, TAP and system resets with every CDC FIFO entry holding a payload, writes and a series-read system reset under CDC jitter |`dtp_jtag2axi_backpressure_aw_before_w_test`, `dtp_jtag2axi_backpressure_long_stall_test`, `dtp_jtag2axi_backpressure_abort_at_data_w_test`, `dtp_jtag2axi_cdc_clear_abort_narrow_reset_mid_xaction_test`, `dtp_jtag2axi_cdc_clear_abort_back_to_back_reset_test`, `dtp_jtag2axi_series_corner_all_bridges_test`, `dtp_jtag2axi_cdc_jitter_all_bridges_test` |jtag2axi |`cg_jtag2axi_backpressure` `x_target_handshake`; `cg_jtag2axi_reset` `x_target_phase` and `cp_spacing`; `cg_jtag2axi_cdc` `x_target_clear`; `cg_jtag2axi_poll` `x_target_wait` `long_wait`; `cg_jtag2axi_response` and `cg_jtag2axi_recovery` `reset_discard` bins |`CHK-AXI-COMPLETION`, `CHK-AXI-RESP`, `CHK-AXI-STRB`, `CHK-AXI-WMEM` (the backpressured and recovery writes against the stimulus, and the entry sweep's errored writes against the slot's prior word), `CHK-AXI-RDATA` on the long-stall, back-to-back, narrow-reset and series-corner leaves; `CHK-J2A-STALL-FSM`, `CHK-J2A-STALL-BUSY`, `CHK-J2A-STALL-HOLD` on the two backpressure leaves; `CHK-J2A-REFUSED` and `CHK-J2A-UPDATE-EDGE` on the long-stall leaf; `CHK-J2A-ABORT-MIDFLIGHT` on the two reset-abort leaves; `CHK-J2A-ABORT-FSM` on the two reset-abort leaves, the back-to-back leaf and the series-corner leaf's entry sweep; `CHK-J2A-ABORT-ESCAPE` on the two reset-abort leaves; `CHK-J2A-SERIES-ADDR` and `CHK-J2A-FAULT-STATUS` on the abort-at-data-W leaf's series leg and the narrow-reset leaf's series legs, and `CHK-J2A-SERIES-ADDR` on the long-stall leaf's refused and update-edge legs; `CHK-J2A-ABORT-RECOVERY`, `CHK-RESET-COUNT` on the three system-reset leaves and the entry sweep; `CHK-J2A-CDC-CLEAR` on the three system-reset leaves, the narrow-reset leaf's TAP-reset legs and the entry sweep; `CHK-J2A-CDC-PHASE` on the back-to-back leaf; `CHK-J2A-ORPHAN-DRAIN`, `CHK-J2A-ORPHAN-DISCARD`, `CHK-J2A-ORPHAN-ORDER` on the narrow-reset leaf's TAP-reset legs; `CHK-J2A-ERR-RDATA` on the entry sweep's errored reads; on the back-to-back leaf's armed SLVERR, the TAP-reset legs' armed SLVERR and DECERR, and the entry sweep's armed codes, `CHK-AXI-RESP-EXPECTED` (cocotb) and `CHK-AXI-ERR-INJ` (SV-UVM); `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR` on the reads (SV-UVM); `CHK-AXI-NONVAC` (SV-UVM, and cocotb on the entry sweep); on the CDC-jitter leaf, `CHK-AXI-WMEM`, `CHK-J2A-MEM-IMAGE` and `CHK-J2A-STATUS-BIT` on the write traffic, and `CHK-J2A-CDC-CLEAR`, `CHK-J2A-ABORT-FSM`, `CHK-J2A-ABORT-ESCAPE`, `CHK-J2A-ABORT-RECOVERY`, `CHK-J2A-SERIES-ADDR`, `CHK-RESET-COUNT` and `CHK-AXI-RDATA` on the series-read reset; the `jtag2axi_req` and `jtag2axi_status` scoreboard features |YES
 |F4.5 Each bridge's disable field: a gated bridge latches no TDR update, drops buffered requests, and generates no AXI traffic; release without replay; recovery |`+dtp_jtag2axi_<target>_{write,read,error}_security_gating_test+`, `dtp_jtag2axi_smc_axi_read_security_gating_no_axi_activity_test`, `dtp_jtag2axi_dbg_disable_matrix_test` |jtag2axi, dbg_disable |`DtpDbgDisableFcov`: the six bridge cells; `cg_dbg_disable_jtag2axi` `x_cell`, `cp_mask`, and `x_field_isolation`; `cg_jtag2axi_gating` `x_target_event` |`CHK-J2A-GATE-TDR` (every gated SINGLE_OP capture repeats the image captured before the disable, and on the write gating scenarios a SERIES_CTRL programming shifted while gated leaves the SERIES_DATA length and the SERIES_CTRL captures at the programming made before the disable), `CHK-AXI-RESP`, `CHK-AXI-COMPLETION`, `CHK-AXI-NONVAC` (the directed gating scenarios, and the matrix in SV-UVM), `CHK-AXI-STRB` (write and error gating, the matrix), `CHK-AXI-RDATA` (read gating, the matrix), and on the error gating scenarios the armed non-OKAY response (`CHK-AXI-RESP-EXPECTED` and `CHK-AXI-CREDITS` cocotb, `CHK-AXI-ERR-INJ` SV-UVM), `CHK-AXI-WMEM` (the recovery writes, against the stimulus), and `CHK-J2A-FAULT-STATUS`; `CHK-AXI-NOACT` on the gating scenarios and the matrix; `CHK-AXI-STREAM-MIN` and `CHK-AXI-BLOCKED` on the matrix (cocotb); `CHK-AXI-GATE-EXACT`, `CHK-AXI-WADDR` and `CHK-AXI-WDATA` with `CHK-AXI-STRB`, and `CHK-AXI-RADDR` with `CHK-AXI-RDATA` (SV-UVM); the write gating scenarios' queued series beats for the dropped buffered requests, with `CHK-AXI-WMEM` on their recovery write; the `jtag2axi_req` and `jtag2axi_status` scoreboard features, `jtag2axi_req` proving no transaction while disabled; ledger `require_cells` (cocotb) |YES
@@ -273,6 +276,7 @@ expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |F5.5 AXI4-Lite CSR port: registered channels, channel skew, demux pending-W admission, read-decode backpressure, several accesses outstanding with the responses held, the demux AW lock, every AxPROT value, unaligned and high addresses; unmapped addresses complete with DECERR |`dtp_xtrig_axi_channel_skew_test`, `dtp_xtrig_axi_channel_skew_demux_aw_lock_release_test`, `dtp_xtrig_axi_channel_skew_read_decode_backpressure_test`, `dtp_xtrig_axi_outstanding_test` |xtrig |`cg_xtrig_axil_flow` `cp_flow`; `cg_xtrig_csr_write` `cp_order`, `cp_resp`, and `cp_wait`; `cg_xtrig_csr_read` `cp_resp` and `cp_wait` |`CHK-XTRIG-AXIL` (with the spill-register and port stall counters), `CHK-XTRIG-CSR`, `CHK-XTRIG-AW-LOCK` (the demux pending-W state, the demux AW lock and the demux open-write counters), `CHK-XTRIG-AR-STALL` (the demux open-read counters and the port AR stall counter); `xtrig_csr` scoreboard feature, and `xtrig_decode` on the read-decode backpressure and outstanding tests |YES
 |F5.6 CTP and CTM reset recovery in each mode |`dtp_xtrig_reset_test`, `dtp_ctm_reset_wire_or_mode_test`, `dtp_ctm_reset_p2p_mode_test`, `dtp_ctm_reset_all_modes_test` |xtrig |`cg_ctp_reset` `cp_system_reset`, `cp_config_reset`, and `cp_recovery`; `cg_xtrig_csr_read` `cp_reset_value` |`CHK-XTRIG-ROUTE-MODEL`, `CHK-XTRIG-QUIET`, `CHK-XTRIG-SIGNAL` (each watched observable active before the reset), `CHK-RESET-COUNT`; the `xtrig_csr` shadow is cleared on every reset |YES
 |F5.7 Clock-stop aggregation: registered `stop_clks_o` from `jtag_clock_stop` OR any `xtrig_clk_stop_req_i` bit; `cla_clock_stop` status from the CLA requests alone |`dtp_dbg_ctrl_clk_stop_cla_clock_stop_test`, `dtp_dbg_ctrl_clk_stop_random_clock_stop_test` (shared with F2.3) |debug_tdr |`cg_clock_stop` `cp_req_source`, `cp_stop_clks`, and `x_aggregation`; `cg_debug_control` `x_readback` |As F2.3 |YES
+|F5.8 Internal CTP toggle mode: one level change per accepted trigger, the hold of `stretch_mult + 2` cycles, a trigger in the hold discarded without restarting it, one `ct_dst` per level change in each direction, the first level after reset taken as the reference, the acknowledges unused, the reset of one end of a lane, and routes between a toggle lane and a wire-OR lane, a toggle lane, and an external CTP in each mode |`dtp_xtrig_toggle_test`, `dtp_xtrig_toggle_reset_test`, `dtp_ctm_toggle_route_test`, each on the `toggle_lanes` build |xtrig |`cg_int_lane` `x_mode_direction`, `x_toggle_direction_edge` and `cp_toggle_hold`; `cg_int_toggle` `cp_discard`, `cp_reset_level` and `cp_first_edge`; `cg_ctm` and `cg_ctm_route` counting either edge of a toggle lane |`CHK-XTRIG-TOGGLE-TX`, `CHK-XTRIG-TOGGLE-HOLD`, `CHK-XTRIG-TOGGLE-BURST`, `CHK-XTRIG-TOGGLE-RX`, `CHK-XTRIG-TOGGLE-ACK`, `CHK-XTRIG-TOGGLE-FIRST`, `CHK-XTRIG-TOGGLE-RESET` against the toggle-lane model (`dtp_xtrig_toggle_model`); `CHK-XTRIG-ROUTE-MODEL`, `CHK-XTRIG-ISOLATION`, `CHK-XTRIG-SIGNAL`, `CHK-XTRIG-WIRE` and `CHK-RESET-COUNT` on the routes and resets |YES, for the four toggle lanes of the `toggle_lanes` build
 |===
 
 === Scenario-Expanded Test Summary
@@ -493,6 +497,9 @@ the same source-input bit.
 |`dtp_ctm_rand_ctp_to_cla_test` |`ocah_axi_vip`, OCAH-local CTM/CTP BFMs |Random CTM CTP to CLA
 |`dtp_ctm_rand_deterministic_csr_sweep_test` |`ocah_axi_vip`, OCAH-local CTM BFM |CTM CSR deterministic sweep
 |`dtp_ctm_rand_all_source_select_coverage_test` |`ocah_axi_vip`, OCAH-local CTM BFM |CTM all-source select coverage
+|`dtp_xtrig_toggle_test` |`ocah_axi_vip`, OCAH-local CTM BFM, toggle-lane model |Toggle-lane transmit, hold and receive
+|`dtp_xtrig_toggle_reset_test` |`ocah_axi_vip`, OCAH-local CTM BFM, toggle-lane model |Toggle-lane reset
+|`dtp_ctm_toggle_route_test` |`ocah_axi_vip`, OCAH-local CTM/CTP BFMs |Routes through a toggle lane
 |===
 
 === Test Procedures
@@ -5124,6 +5131,7 @@ a. Confirm status is preserved across the interleave and that the clean slot's d
 * Incrementing and fixed-address write series on each enabled bridge: the SERIES_CTRL address captured after the series and the memory every beat lands
 * Held series status: one faulted beat sets the SERIES_CTRL status, the status holds across the clean beats that follow, and `SERIES_CTRL.reset` clears it for the next series
 * Per-bridge independence: the three bridges' series beats landed interleaved in seeded order leave every bridge's captured address and every written word exact
+* The SINGLE_OP field leg, enabled by the `DTP_J2A_SINGLE_FIELDS` knob and off by default: a bridge's SINGLE_OP capture presents the size, wstrb, data and address of its own last SINGLE_OP Update-DR, whatever DR scans of its SERIES_CTRL register, of the other bridges' registers and of the IDCODE, BYPASS and DEBUG_CONTROL registers follow it (PTAP document, single-operation fields table). The same knob has the `jtag2axi_status` reference model predict the size, wstrb and address of every SINGLE_OP capture it compares, and the data field after a write, in every scenario
 * A bridge whose `SERIES_CTRL.op` reads OKAY after the clean beats that follow a faulted beat fails `CHK-J2A-FAULT-STATUS`: the PTAP document holds the SLVERR or DECERR code until `SERIES_CTRL.reset`
 * Outside the knob-gated fill leg, the series FIFO depth corners and `SERIES_CTRL.pl_depth` read pipelining are the subject of `dtp_jtag2axi_series_reprogram_held_read_test` (<<sec-438-dtp_jtag2axi_series_reprogram_held_read_test>>), and every series starts aligned to its bridge's beat size
 * The CDC FIFO entry sweep: every entry of the five CDC FIFOs of each bridge's clock crossing written at least twice in one TAP session. A FIFO pushes into its entries in turn from its last clear, and its entry count N is the power of two at or above the bridge's read pipeline depth plus two: eight on the SMC fabric and SEP OTP bridges, four on the SMC OTP bridge. Each bridge takes 2N + 2 checked SINGLE_OP writes and as many reads, with N - 2 reads ahead of them, so the R FIFO has taken 3N beats, its write pointer half its range from zero, when the TAP reset lands
@@ -5133,8 +5141,8 @@ a. Confirm status is preserved across the interleave and that the clean slot's d
 * A SERIES_DATA_INCR scan on every bridge after the TAP reset and before any SERIES_CTRL programming: the bridge has no series mode, so no request reaches its port
 * Series at size fields other than the bus width on both OTP bridges in a run's first pass only: a fixed-address write series at size field 1 (halfword) at a word address, since the bench gives the OTP ports word addresses only; an incrementing write series at size field 3, wider than the 32-bit bus, which the bridge carries as full 4-byte beats (the PTAP document's effective size E = min(size, data_size)); and an incrementing WITH_ERROR_STATUS write series at size field 3. Each is read back, every beat of an incrementing series and the last word of the fixed one, and SERIES_CTRL captures the address after the series with OKAY
 * SERIES_CTRL captured while an incrementing beat waits for its response, on every bridge in a run's first pass only: a write with its B held, then a read with its R held, in a `tb_top` queue between the responder and the bridge (`dtp_tb_if.j2a_b_hold`, `j2a_r_hold`). The capture shows the beat's own address, since the series address advances when the beat completes (PTAP document); once the response is released, the capture shows the next address and the read's word reaches the next SERIES_DATA scan
-* The flush-edge legs, enabled by the `DTP_J2A_FLUSH_EDGE_READ` knob and off by default, on every bridge: a SERIES_CTRL(READ) whose Update-DR lands on the TCK edge where the bridge's state machine leaves idle for a series read queued under the previous programming, or, by a seeded choice per bridge, one edge later. A response to a read issued under the previous programming never enters the new programming's response FIFO, so the readback returns the new programming's word
-* The fill leg, under the same knob, on every bridge: the same programming landing on that edge at the bridge's read pipeline depth D, whose D + 1 reads fill the series response FIFO. With SERIES_CTRL selected while the reads complete, SERIES_CTRL reads OKAY at the programmed address, and D + 1 readback scans each return the new programming's word
+* The flush-edge legs, on every bridge: a SERIES_CTRL(READ) whose Update-DR lands on the TCK edge where the bridge's state machine leaves idle for a series read queued under the previous programming, or, by a seeded choice per bridge, one edge later. A response to a read issued under the previous programming never enters the new programming's response FIFO, so the readback returns the new programming's word
+* The fill leg, on every bridge: the same programming landing on that edge at the bridge's read pipeline depth D, whose D + 1 reads fill the series response FIFO. With SERIES_CTRL selected while the reads complete, SERIES_CTRL reads OKAY at the programmed address, and D + 1 readback scans each return the new programming's word
 * The bench does not sample the CDC FIFO entries; the sweep is judged by every access's status and data, the CDC clear and idle state machine after each reset, the SINGLE_OP status after them, and the recovery write and read
 * The SINGLE_OP status, an error code before the TAP reset, reads OKAY after it (the `op` field's reset value), and the system reset on the idle bridge discards nothing and keeps it; a bridge whose TAP reset leaves the error code fails `CHK-J2A-ABORT-RECOVERY`
 * A recovery write and read complete on every bridge after the two resets
@@ -5148,8 +5156,8 @@ b. Program a fixed-address write series and land the same beat count: the memory
 c. In a run's first pass, on both OTP bridges, for a fixed-address series at size field 1 and incrementing series at size field 3, plain and WITH_ERROR_STATUS: reset SERIES_CTRL, program the write series, land every beat with its word compared at the effective size (`CHK-AXI-WMEM`), and capture SERIES_CTRL (`CHK-J2A-SERIES-ADDR`, `CHK-J2A-FAULT-STATUS`); read the series back through SERIES_CTRL(READ) and two SERIES_DATA shifts per beat (`CHK-AXI-RDATA`), and capture SERIES_CTRL again.
 d. In a run's first pass, on each bridge, reset SERIES_CTRL, program an incrementing write series, hold the bridge's B, shift one beat, and step TCK until its response is held with the state machine on the write path; capture SERIES_CTRL: the beat's own address and OKAY (`CHK-J2A-SERIES-ADDR`, `CHK-J2A-FAULT-STATUS`). Release B, wait for the completion, check the word, and capture the next address. Repeat with SERIES_CTRL(READ) and its R held; after the release the next SERIES_DATA_INCR capture returns the slot's word (`CHK-AXI-RDATA`).
 . On each bridge, arm one SLVERR or DECERR beat of a fresh incrementing series and land every beat: the faulted beat leaves its slot untouched, the capture right after it and the capture after the last beat both carry the injected code with the advanced address (the `op` status holds until `SERIES_CTRL.reset`, PTAP document), and after `SERIES_CTRL.reset` a fresh one-beat series captures OKAY.
-. Program an incrementing series on all three bridges, land their beats interleaved in seeded order, and capture each bridge: its own address progression and every one of its words exact.
-. With `DTP_J2A_FLUSH_EDGE_READ` set, on every bridge:
+. Program an incrementing series on all three bridges, land their beats interleaved in seeded order, and capture each bridge: its own address progression and every one of its words exact. With the `DTP_J2A_SINGLE_FIELDS` knob set, on each bridge issue a checked SINGLE_OP write whose size, strobe pattern, data and address are seeded and each differ from the other bridges', and shift the same image as a SINGLE_OP NOP. In seeded order, shift a SINGLE_OP NOP of its own image and a SERIES_CTRL NOP on every bridge, an IDCODE scan, a BYPASS scan and a DEBUG_CONTROL scan that writes back its captured value; then capture each bridge's SINGLE_OP, in seeded bridge order: OKAY with the bridge's own size, wstrb, data and address (`CHK-J2A-SINGLE-FIELDS`).
+. On every bridge:
 a. Fill leg: reset SERIES_CTRL, hold the bridge's B (`dtp_tb_if.j2a_b_hold`) and issue a SINGLE_OP write; once its response is held with the state machine waiting, program SERIES_CTRL(READ) at pipeline depth 0 on slot A, hold R (`j2a_r_hold`) and shift one SERIES_DATA_NO_INCR scan, which queues the read of A. Shift SERIES_CTRL(READ) of slot B at the bridge's read pipeline depth D into Pause-DR, release B, wait for the write to complete, step TCK in Pause-DR until the state machine takes the write's response on the next edge (`dtp_tb_if.<target>_fsm_beat_done`), and leave Pause-DR on that edge. Shift D + 1 SERIES_DATA_NO_INCR scans, their captures not judged, load SERIES_CTRL, release R, and step TCK until the port completes the read of A and the D + 1 reads of B (`CHK-AXI-COMPLETION`). Capture SERIES_CTRL: B and OKAY (`CHK-J2A-SERIES-ADDR`, `CHK-J2A-FAULT-STATUS`). Shift D + 1 SERIES_DATA_NO_INCR scans, each returning B's word (`CHK-AXI-RDATA`), and capture SERIES_CTRL again: B and OKAY.
 b. Edge legs: the same programming at pipeline depth 0, leaving Pause-DR on that edge or, by a seeded choice per bridge, one edge later. Shift the issue scan into Pause-DR, release R, step TCK until the read of A completes and the state machine is idle, and finish the scan. Once the read of B completes (`CHK-AXI-COMPLETION`), SERIES_CTRL reads OKAY at B and the readback scan returns B's word (`CHK-AXI-RDATA`).
 . Reset the TAP and enter Run-Test/Idle; no TAP reset follows until step 7. On every bridge, shift a one-byte SERIES_DATA_INCR scan before any SERIES_CTRL and step 32 TCK cycles: no AW, W or AR reaches the port (`CHK-AXI-NOACT`).
@@ -5168,15 +5176,16 @@ b. Issue a SINGLE_OP read. An OKAY read returns, on the lanes its address and si
 |`j2a_series_addr_chk` |SERIES_CTRL captures the beat-count-advanced address after an incrementing series, at every size field, the programmed address after a fixed-address series, and the waiting beat's own address while its response is held (`CHK-J2A-SERIES-ADDR`)
 |`j2a_series_status_chk` |The injected code is captured after the faulted beat and the clean beats that follow it; the capture after `SERIES_CTRL.reset` and a fresh beat reads OKAY (`CHK-J2A-FAULT-STATUS`)
 |`j2a_series_isolation_chk` |Interleaving the three bridges' beats leaves each bridge's captured address and every written word exact
+|`j2a_single_fields_chk` |With the `DTP_J2A_SINGLE_FIELDS` knob set, each bridge's SINGLE_OP capture after the field leg's DR scans reads OKAY with the size, wstrb, data and address of the bridge's own write (`CHK-J2A-SINGLE-FIELDS`), and the `jtag2axi_status` scoreboard feature compares the size, wstrb and address of every SINGLE_OP capture, and the data field after a write, with the bridge's last SINGLE_OP Update-DR
 |`j2a_series_mode_chk` |A SERIES_DATA scan before any SERIES_CTRL after the TAP reset puts no request on the port (`CHK-AXI-NOACT`)
-|`j2a_series_flush_chk` |With `DTP_J2A_FLUSH_EDGE_READ` set, every readback after a SERIES_CTRL(READ) that lands as the bridge takes a queued read returns the new programming's word (`CHK-AXI-RDATA`), and SERIES_CTRL reads OKAY at the programmed address (`CHK-J2A-SERIES-ADDR`, `CHK-J2A-FAULT-STATUS`)
+|`j2a_series_flush_chk` |Every readback after a SERIES_CTRL(READ) that lands as the bridge takes a queued read returns the new programming's word (`CHK-AXI-RDATA`), and SERIES_CTRL reads OKAY at the programmed address (`CHK-J2A-SERIES-ADDR`, `CHK-J2A-FAULT-STATUS`)
 |`j2a_cdc_sweep_access_chk` |Every write and read of the sweep reports its expected status: OKAY writes land their enabled bytes, errored writes leave their slot unchanged (`CHK-AXI-WMEM`), OKAY reads return the preloaded lanes (`CHK-AXI-RDATA`), errored reads return the errored beat's word (`CHK-J2A-ERR-RDATA`), and every armed code is classified as expected (`CHK-AXI-RESP-EXPECTED` cocotb, `CHK-AXI-ERR-INJ` SV-UVM)
 |`j2a_cdc_sweep_clear_chk` |After the TAP reset and after the system reset, every bridge's CDC ran its TCK-side isolate-and-clear (`CHK-J2A-CDC-CLEAR`) and its state machine is idle (`CHK-J2A-ABORT-FSM`); the system-reset pulse was counted (`CHK-RESET-COUNT`)
 |`j2a_cdc_sweep_status_chk` |The SINGLE_OP status reads OKAY after the two resets, the last read before them having reported an error code (`CHK-J2A-ABORT-RECOVERY`)
 |`j2a_cdc_sweep_recovery_chk` |The recovery write lands (`CHK-AXI-WMEM`) and the recovery read returns the preloaded word (`CHK-AXI-RDATA`) on every bridge
 |===
 
-*Pass Criteria*: The address progression, the held status and its clear, and the interleaved-series memory hold on each of the three bridges; every access of the sweep reports its expected status and data on every bridge, both resets clear every bridge's CDC with its state machine idle, the SINGLE_OP status reads OKAY after them, and the recovery write and read complete, with zero scoreboard/reference-model errors.
+*Pass Criteria*: The address progression, the held status and its clear, the interleaved-series memory and, with the `DTP_J2A_SINGLE_FIELDS` knob set, the SINGLE_OP fields hold on each of the three bridges; every access of the sweep reports its expected status and data on every bridge, both resets clear every bridge's CDC with its state machine idle, the SINGLE_OP status reads OKAY after them, and the recovery write and read complete, with zero scoreboard/reference-model errors.
 
 '''''
 
@@ -6183,7 +6192,7 @@ d. Pulse the internal CT acknowledge for that destination; every route of the sw
 
 * With one access in flight the XTRIG regblock presents the crossbar a ready interface, so its local stall (back-pressure) paths stay idle: the crossbar demux's AW and AR READY-low stall counters (`dtp_tb_if`), which count the cycles a request waits at the demux behind the CSR port's spill registers (<<sec-68-dtp_xtrig_axi_channel_skew_test>>), do not advance across the accesses. The regblock stalls only with a read and a write to it in flight together (<<sec-630-dtp_xtrig_axi_outstanding_test>>)
 * Confirms XTRIG CSR writes and reads complete without corruption when the register interface is exercised
-* No trigger state changes occur while an access is in flight: an activity window over the internal-lane requests, every CTP request and acknowledge enable, and every CTP busy flop spans the accesses (the pad levels follow the polarity CSR the accesses write, so they stay out of it, and the internal lanes run in pulse mode, where their acknowledge is unused)
+* No trigger state changes occur while an access is in flight: an activity window over the internal-lane requests, every CTP request and acknowledge enable, and every CTP busy flop spans the accesses (the pad levels follow the polarity CSR the accesses write, so they stay out of it, and the internal lanes run in wire-OR mode, where their acknowledge is unused)
 * Two routes after the accesses are the positive control: a wire-OR route from an internal CT to a CTP and a second internal CT, and a point-to-point route from an internal CT to another CTP, move every observable the quiet records judge
 
 *Test Procedure*:
@@ -6608,7 +6617,7 @@ b. Verify no other destination observes the request.
 * `+CT_SRC[cla_dst]_CONFIG_0.CT_DST_SELECT+` programmed with exactly one source-input bit set
 * Request appears only at the selected destination CLA; no spurious triggers elsewhere
 * No feedback loop where the source CLA re-triggers itself
-* The bench configuration runs every internal lane in pulse mode, so the route carries one pulse and involves no handshake
+* The bench configuration runs every internal lane in wire-OR mode, so the route carries one pulse and involves no handshake
 
 *Test Procedure*:
 
@@ -7159,6 +7168,128 @@ e. Clear every CTM source select, program a single-destination route from the so
 
 '''''
 
+[[sec-631-dtp_xtrig_toggle_test]]
+===== 6.31 `dtp_xtrig_toggle_test`
+
+*BFM / Model*: `ocah_axi_vip`, OCAH-local CTM BFM, toggle-lane model (`dtp_xtrig_toggle_model`)
+
+*Objective*: Toggle-lane transmit, hold and receive
+
+*Test Coverage*:
+
+* Runs on the `toggle_lanes` build target, which puts internal lanes 0, 3, 6 and 9 in toggle mode with `stretch_mult` 5, 0, 12 and 1
+* Each accepted `ct_src` pulse changes the lane's `xtrig_ctm_src_req_o` level once, two cycles later, through the toggle register and the registered pad
+* The hold: a pulse in the last of the `stretch_mult + 1` cycles after an accepted one is discarded, and a pulse in the next cycle is accepted, so each level lasts `stretch_mult + 2` cycles at least
+* A burst of pulses filling one hold gives one level change, and the discarded pulses change nothing after the hold ends
+* Seeded `ct_src` patterns, with pulses one cycle apart, judged against the model
+* Each level change of `xtrig_ctm_dst_req_i`, rising and falling, held two to six cycles, gives one `ct_dst` pulse three cycles later
+* The acknowledges are unused: `xtrig_ctm_dst_ack_o` stays low on every toggle lane, and `xtrig_ctm_src_ack_i` held high changes nothing
+
+*Test Procedure*:
+
+[arabic]
+. For each toggle lane in a seeded order, route two seeded wire-OR internal lanes to it. A one-cycle request on a wire-OR lane gives one `ct_src` pulse on the toggle lane, and the two sources alternate by cycle parity, so the lane sees a pulse on any chosen cycle.
+. Hold `xtrig_ctm_src_ack_i` high on every toggle lane and drive the directed pattern: with hold `h = stretch_mult + 2`, pulses at 0, `h-1`, `h` to `2h-1`, and `2h`. Release the acknowledge.
+a. Verify the lane's `ct_src` carries the pattern as driven.
+b. Verify the lane changes its level at the cycles the model predicts from that `ct_src`, once per accepted pulse: the pulses at 0, `h` and `2h`.
+c. Verify the first two level changes are `h` cycles apart, and that one change falls between the accepted pulse at `h` and the one at `2h`.
+. Drive a seeded pattern of 40 cycles, each carrying a pulse with probability 0.4, and verify the level changes against the model and that no level lasts less than `h` cycles.
+. Drive a seeded sequence of eight level changes on the lane's `xtrig_ctm_dst_req_i`, the first two levels held two cycles and the rest two to six. Verify `ct_dst` pulses three cycles after each change, rising or falling, and at no other cycle.
+. Throughout, verify `xtrig_ctm_dst_ack_o` stays low on every toggle lane.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`toggle_tx_chk` |The lane's level changes are the ones the model predicts from the `ct_src` it saw, one per accepted pulse (`CHK-XTRIG-TOGGLE-TX`); the directed pattern reached `ct_src` as driven (`CHK-XTRIG-SIGNAL`)
+|`toggle_hold_chk` |No level lasts less than `stretch_mult + 2` cycles, and in the directed pattern the pulse in the hold's last cycle is discarded and the next is accepted (`CHK-XTRIG-TOGGLE-HOLD`)
+|`toggle_burst_chk` |The burst filling one hold gives one level change (`CHK-XTRIG-TOGGLE-BURST`)
+|`toggle_rx_chk` |Each received level change gives one `ct_dst` three cycles later, counted on rising and on falling levels (`CHK-XTRIG-TOGGLE-RX`)
+|`toggle_ack_chk` |`xtrig_ctm_dst_ack_o` stays low on every toggle lane, and the transmit follows the model with `xtrig_ctm_src_ack_i` held high (`CHK-XTRIG-TOGGLE-ACK`)
+|===
+
+*Pass Criteria*: Every toggle lane transmits and receives as the model predicts at its `stretch_mult`, with the acknowledges idle, and zero scoreboard/reference-model errors.
+
+'''''
+
+[[sec-632-dtp_xtrig_toggle_reset_test]]
+===== 6.32 `dtp_xtrig_toggle_reset_test`
+
+*BFM / Model*: `ocah_axi_vip`, OCAH-local CTM BFM, toggle-lane model (`dtp_xtrig_toggle_model`)
+
+*Objective*: Toggle-lane reset
+
+*Test Coverage*:
+
+* Runs on the `toggle_lanes` build target
+* A system reset with a seeded set of toggle outputs high: each of them falls once, the one trigger the peer sees, and the others do not move
+* The peer holds a seeded set of levels high through the reset: no toggle lane gives a `ct_dst` from the reset until eight cycles after its release
+* The first level change after the reset gives one `ct_dst` on every toggle lane, on the fall of a lane held high and the rise of a lane held low
+* The reset of the peer alone, with a seeded set of its levels high: each such lane receives one trigger; routed to a wire-OR lane, that lane requests once, and with every route through the lanes closed no output moves
+
+*Test Procedure*:
+
+[arabic]
+. Route a seeded wire-OR lane to the toggle lanes whose output differs from a seeded set, request once, and verify the toggle outputs read that set. Clear the routes.
+. Drive a seeded non-empty set of toggle-lane inputs high and wait past the receive latency.
+. Hold the system reset for three cycles and watch eight cycles after its release.
+a. Verify each toggle output that was high changed once and the others did not, and every toggle output is low.
+b. Verify the peer levels held through the window and no toggle lane gave a `ct_dst`.
+c. Verify the reset counter advanced.
+. Change every toggle-lane input once and verify each lane gives one `ct_dst`, at the model's cycle.
+. Raise a seeded set of toggle-lane inputs with every route closed, route them to a seeded wire-OR lane, and drop them together. Verify one `ct_dst` on each of them and none on the other toggle lanes, and that the wire-OR lane requests once and no other output fires.
+. Raise the same inputs, clear every route, and drop them again. Verify one `ct_dst` on each and that no output fires.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`toggle_first_level_chk` |No toggle lane gives a `ct_dst` from the level its peer holds through a reset, and the first change after it gives exactly one (`CHK-XTRIG-TOGGLE-FIRST`)
+|`toggle_one_end_reset_chk` |A DUT reset changes each high toggle output once and leaves every toggle output low; a peer reset gives one trigger on each lane whose level was high, delivered once through an open route and nowhere with the routes closed (`CHK-XTRIG-TOGGLE-RESET`)
+|`toggle_reset_setup_chk` |The toggle outputs reach the seeded set before the reset, the peer levels hold through it (`CHK-XTRIG-SIGNAL`), and the reset is counted (`CHK-RESET-COUNT`)
+|===
+
+*Pass Criteria*: A reset of the DUT or of the peer gives each lane the triggers the toggle-mode reset rule states and no other, with zero scoreboard/reference-model errors.
+
+'''''
+
+[[sec-633-dtp_ctm_toggle_route_test]]
+===== 6.33 `dtp_ctm_toggle_route_test`
+
+*BFM / Model*: `ocah_axi_vip`, OCAH-local CTM/CTP BFMs
+
+*Objective*: Routes through a toggle lane
+
+*Test Coverage*:
+
+* Runs on the `toggle_lanes` build target
+* A toggle lane routed to and from a wire-OR internal lane, a second toggle lane, a wire-OR external CTP and a point-to-point external CTP, in a seeded order
+* A toggle source requests through one level change, and a toggle destination fires through one level change
+* Isolation of every unrouted output, and the receive latency of every toggle and wire-OR source
+
+*Test Procedure*:
+
+[arabic]
+. Draw a toggle lane, a second toggle lane, a wire-OR internal lane, and two external CTPs.
+. For each of the seven routes in a seeded order, program the external CTP's mode (wire-OR, or point-to-point after a CONFIG.RESET) and the CTM select, and run a route window: change the toggle source's level once, pulse a wire-OR source, or run the four-phase handshake on a point-to-point source, and answer a point-to-point destination's request.
+. Return the point-to-point CTP to wire-OR mode and clear every route.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`toggle_route_model_chk` |The outputs that fired are the ones the CTM model predicts, each once and after the window's first input (`CHK-XTRIG-ROUTE-MODEL`), and every unrouted output stays idle (`CHK-XTRIG-ISOLATION`)
+|`toggle_route_receive_chk` |A toggle source's `ct_dst` pulses once, three cycles after its level change (`CHK-XTRIG-TOGGLE-RX`); a wire-OR source's three cycles after its request (`CHK-XTRIG-WIRE`)
+|`toggle_route_handshake_chk` |The point-to-point CTP completes each handshake phase in time (`CHK-XTRIG-SIGNAL`)
+|===
+
+*Pass Criteria*: Every route through a toggle lane delivers one trigger to its destination and none elsewhere, with zero scoreboard/reference-model errors.
+
+'''''
+
 [[dtp-formal-plan]]
 === Formal Verification Plan
 
@@ -7169,7 +7300,7 @@ flow runs SymbiYosys through the runner's formal mode
 style in `hw/common/dv/docs/formal-property-style.adoc`. `dtp_formal_cfg.toml`
 and `testlists/formal.toml` are the launch entry; the properties, the bind
 files, the task files and the reset environments live under `formal/`. The
-plan names nine targets, T1 to T9, over three formal tops: `dtp` for the
+plan names ten targets, T1 to T10, over three formal tops: `dtp` for the
 JTAG-domain blocks, `jtag2axi` for the bridge control, and
 `cross_trigger_network` for the single-clock cross-trigger logic. Every
 target row names the traceability rows it corroborates, the item `run_dv.py
@@ -7195,9 +7326,10 @@ fixed access policy. Data movement is out (<<dtp-formal-exclusions>>).
 |T4 STAP selection and debug disable |The PTAP 3DCR select, the four `jtag_stap` instances (I/O, SMC, SEP, extra) with their 3DCR and lockup flops, the `stap_host` return path in `jtag_intf_unit`, the two-flop `dbg_disable_i` synchronizers |F3.3, F3.4, F3.5, F3.6 |`dtp`, `dtp_stap_fpv` |Open
 |T5 iJTAG SIB network and debug disable |The three `prim_jtag_sib_mux_post` instances (DFT secure, DFT non-secure, DFD) |F3.1, F3.2, F3.6 |`dtp`, `dtp_sib_fpv` |Open
 |T6 Debug control and clock stop |`jtag_debug_ctrl_reg` with its `cla_clock_stop` synchronizer; `ctn_clock_stop_ctrl` |F2.3, F2.4, F5.7 |`dtp`, `dtp_dbgctl_fpv`; `cross_trigger_network`, `dtp_ctn_clkstop_fpv` |Open
-|T7 JTAG2AXI bridge control |`jtag2axi`: the seven-state request machine, the TCK-side admit counters, the status encoder, the disable gate and its flush |F4.3 (status encoding), F4.4 (control), F4.5 |`jtag2axi`, `dtp_jtag2axi_ctrl_fpv` |Open for the control with the AXI side free; the CDC transport and the mid-transaction reset are excluded (<<dtp-formal-exclusions>>)
+|T7 JTAG2AXI bridge control |`jtag2axi`: the seven-state request machine, the TCK-side admit counters, the status encoder, the disable gate and its flush, and the fields of a SINGLE_OP capture |F4.1 (SINGLE_OP capture fields), F4.3 (status encoding), F4.4 (control), F4.5 |`jtag2axi`, `dtp_jtag2axi_ctrl_fpv`; the `j2a_capture` tasks for the capture fields |Open for the control with the AXI side free; the CDC transport and the mid-transaction reset are excluded (<<dtp-formal-exclusions>>)
 |T8 Cross-trigger port and matrix |`ctp_handshake_ctrl` (sender and receiver), `cross_trigger_port_core` mode multiplexers and wire-OR edge detect, `ctp_pulse_stretcher`, one `ctm_src_selector` slice |F5.1, F5.2, F5.3, F5.6 |`cross_trigger_network`, `dtp_ctn_xtrig_fpv` |Open
 |T9 Cross-trigger CSR access |The CTN address map into the AXI-Lite crossbar and its error subordinate; the generated register blocks' field access, strobes and reset values |F5.4, F5.5 |`cross_trigger_network`, `dtp_ctn_csr_fpv` |Open for the address-map contract and the field policy of one CTP and one CTM slice
+|T10 Cross-trigger toggle mode |The toggle accept of `cross_trigger_port_core`, the hold in `ctp_pulse_stretcher`, the toggle register and the level a lane drives, the edge detect and first-level mask on receive, and the network's toggle-lane wiring |F5.8 |`cross_trigger_network` with internal lanes 0 and 1 in toggle mode, `dtp_ctn_toggle_fpv` |Open for lanes at `stretch_mult` 0 and 3
 |===
 
 [[dtp-formal-exclusions]]
@@ -7209,7 +7341,7 @@ fixed access policy. Data movement is out (<<dtp-formal-exclusions>>).
 |JTAG2AXI data path: the 132-bit shared shift register with a variable active length, the byte-lane shifts by `addr mod BeatBytes`, the 56-bit series address increment and its wrap, the `DEADBEEF` pending-read capture |Wide arithmetic and per-bit loops; a bounded proof over them is a data check the F4.1 and F4.2 scenarios make with data verification. The bridge target proves control only.
 |The five gray-coded clearable CDC FIFOs with three-stage synchronizers and the coupled reset controller inside `axi_cdc_clearable` |Third-party IP with its own correctness argument; the open path takes the AXI side as free inputs and the CDC FIFO and synchronizer internals stay outside it. A system or TAP reset runs the CDC's isolate-and-clear on both sides, and the bridge returns to idle and reports DECERR for the discarded operation, which <<sec-430-dtp_jtag2axi_backpressure_abort_at_data_w_test>> to <<sec-432-dtp_jtag2axi_cdc_clear_abort_back_to_back_reset_test>> check in simulation. The ACLK outstanding counters exceed one only when a CDC clear orphans requests of the single-issue machine, as a reset mid-transaction does; the environment asserts the resets only before the first edge, and the counters' saturation has no property on the open path.
 |Boundary-scan data and the external iJTAG instrument chains |Loopbacks in `tb_top`; the design carries selection and gating only, which T2 and T5 cover.
-|`ctp_pulse_stretcher` at large `STRETCH_MULT` |A 16-bit down counter, up to 65 536 cycles. The T8 proofs assume `STRETCH_MULT <= 4`; the counter's reload and terminal behaviour is one inductive property of its own.
+|`ctp_pulse_stretcher` at large `STRETCH_MULT` |A 16-bit down counter, up to 65 536 cycles. The T8 proofs assume `STRETCH_MULT <= 4` and T10 elaborates its toggle lanes at `stretch_mult` 0 and 3; the counter's reload and terminal behaviour is one inductive property of its own.
 |The full 26 x 26 cross-trigger matrix |A generate of identical selector slices; one slice with a free select mask stands for the array.
 |The AXI-Lite crossbar internals (demux address-write lock, per-port FIFOs) |Vendor IP; T9 checks the address-map contract at the CTN port and the register blocks behind it.
 |The pad-ring wire-OR bus |The shared wire and its pull live outside the RTL; the receive polarity is the port's own and T8 states it on the synchronized pad input. A property over several chiplets on one wire needs an environment model of the bus and is not a DUT property.
@@ -7267,9 +7399,10 @@ The remaining targets, one property module per block under
 `formal/props/`, with the intents the labels carry. T2 and T3 bind to
 `jtag_ptap`, T4 and T5 to `jtag_intf_unit` with the four STAPs and the three
 SIBs packed into per-instance vectors, T6 to `jtag_debug_ctrl_reg` and
-`ctn_clock_stop_ctrl`, T7 to `jtag2axi`, and T8 and T9 to
+`ctn_clock_stop_ctrl`, T7 to `jtag2axi`, T8 and T9 to
 `cross_trigger_network` with external port 0 and matrix slice 0 standing for
-their arrays:
+their arrays, and T10 to `cross_trigger_network` with internal lanes 0 and 1
+in toggle mode:
 
 [cols="1,3,4,1",options="header",]
 |===
@@ -7280,8 +7413,10 @@ their arrays:
 |T5 |`dtp_sib_props.sv` on the three SIBs |`ast_sib_disable_forces_en_low`, `ast_sib_disable_blocks_update`, `ast_sib_disable_host_quiet`: with the SIB's field high, the segment enable is 0, the SIB bit does not update, and the host `capture_en`, `shift_en`, `update_en`, `select` and `host_scan_out_o` are 0. `ast_sib_open_routes_host`: with the enable set, the client scan output is the host scan input, else the SIB's own bit. `ast_sib_host_ctrl_follows_client`: the host enables equal the client enables AND `select` while enabled. `ast_sib_chain_order`: the DFD SIB's input is the non-secure SIB's output, whose input is the secure SIB's output. Covers: every SIB pattern (eight), each SIB disabled while open. |P0
 |T6 |`dtp_dbgctl_props.sv` on `jtag_debug_ctrl_reg`; `dtp_ctn_clkstop_props.sv` on `ctn_clock_stop_ctrl` |`ast_dbgctl_rw_bits_hold`: bits 3:0 change only on an Update-DR of the DEBUG_CONTROL TDR. `ast_dbgctl_ro_bit_captures_status`: bit 4 captures the synchronized `cla_clock_stop` and ignores the shifted value. `ast_dbgctl_outputs_follow_update_reg`: the four outputs equal the update register bits. `ast_clkstop_or_after_three`: `stop_clks_o` equals the OR of `jtag_clock_stop_i` and every `clk_stop_req_i` bit sampled three `clk_i` cycles earlier. `ast_cla_status_excludes_jtag`: `cla_clock_stop_o` is the OR of the request bits alone, with no register. `ast_clkstop_low_in_reset`: `stop_clks_o` is 0 while `rst_ni` is low. Covers: a JTAG stop with no CLA request, a CLA request with no JTAG stop, the boot-stall override with each stall value. |P1
 |T7 |`dtp_jtag2axi_ctrl_props.sv` on `jtag2axi`, one bind serving the three instances |`ast_j2a_state_valid`: the request machine holds one of its seven states. `ast_j2a_valid_only_in_send_states`: the TCK-side `aw_valid`, `w_valid` and `ar_valid` requests are high only in the address and data states. `ast_j2a_idle_after_status`: UPDATE_STATUS returns to IDLE in one cycle. `ast_j2a_resp_only_while_waiting`: a response beat from a responder that follows the shared checker's rules arrives no earlier than the request's last handshake and no later than the state that consumes it, so it depends on the assumed responder rules and fails without them. `ast_j2a_status_encodes_resp`: OKAY, SLVERR and DECERR responses map to SUCCESS, SLVERR and DECERR, any other code to SLVERR. `ast_j2a_series_status_sticky`: the first series error status holds across later series completions until the series-control reset bit, a SINGLE_OP completion leaves the series status unchanged, the full flag holds until a reset write, and a reset write with no completion beside it returns the status to SUCCESS and clears the full flag. `ast_j2a_series_error_holds`: an error code holds until the series-control reset bit. `ast_j2a_one_read_in_flight`: at most one series read is in flight, and only while the machine waits for its data. `ast_j2a_admit_bounded_by_depth`: the request FIFO, in-flight and pushed counters never exceed the pipeline depth plus one, the pipeline depth is clamped to `FIFO_DEPTH`, and the response FIFO never holds more than `FIFO_DEPTH + 1`. `ast_j2a_series_ops_are_axi`: the series mode never holds the reserved op code, and every request-FIFO push carries READ or WRITE. `ast_j2a_disable_holds_idle`: after a cycle with the disable high and the machine idle, the machine is idle, the single-request buffer, both series FIFOs and the read counters are empty, and no Update-DR latches while the disable is high. `ast_j2a_disable_inflight_completes`: a disable that arrives outside IDLE does not abort the transaction in flight: the send states keep their valids, a response completes into UPDATE_STATUS, and IDLE is entered from UPDATE_STATUS alone. `ast_j2a_release_replays_nothing`: an idle machine with an empty single buffer and request FIFO stays idle, so a released disable issues nothing until a new Update-DR. Covers: a single write and a single read to completion, a series of `FIFO_DEPTH + 1` reads admitted, a SLVERR and a DECERR status, the full flag set outside a reset write, a series-control reset write with no completion beside it, a clean completion while an error code is held, an error status held across a later OKAY series completion, a series-control update with the reserved op code, a disable landing in each non-idle state. |P0 for the disable and admit properties, P1 otherwise
-|T8 |`dtp_ctn_xtrig_props.sv` on `ctp_handshake_ctrl`, `cross_trigger_port_core`, `ctp_pulse_stretcher`, `ctm_src_selector` |`ast_hs_sender_states`, `ast_hs_receiver_states`: the two machines hold legal states and take only the four-phase arcs, as functions of the controller's own inputs. `ast_hs_req_stable_until_ack`: `ct_req_out` holds until the synchronized ack. `ast_hs_ack_mirrors_req`: the receiver asserts ack on a synchronized request and drops it when the request drops. `ast_hs_dst_is_one_pulse`: `ct_dst` rises only from the idle receiver on a synchronized request and lasts one cycle. `ast_hs_busy_lags_state`: `busy` is the registered not-idle of either machine. `ast_hs_reset_recovers_sender`: `reset_i` returns the sender to IDLE with `ct_req_out` low, and leaves the receiver untouched. `ast_ctp_mode_enables_exclusive`: the wire-OR and point-to-point pad enables are mutually exclusive and match `CONFIG.MODE`, and wire-OR mode masks the handshake's source and holds its sender in reset. `ast_ctp_p2p_inputs_gated`: the controller sees the synchronized request and acknowledge ANDed with the registered point-to-point input enable of two cycles earlier, so they read low until the pads have been enabled that long. `ast_ctp_wire_or_sense`: the optional inversion sits after the synchronizer, so the sensed wire rests at 1 in either sense. `ast_ctp_wire_or_edge_pulse`: in wire-OR mode `ct_dst` is the sensed wire having moved from rest to asserted one cycle earlier, the falling edge of the raw pad for INVERT=0 and its rising edge for INVERT=1, and the release edge yields nothing; in point-to-point mode it is the handshake's `ct_dst`. `ast_stretch_width`: a trigger holds the output for `STRETCH_MULT + 1` cycles and a new trigger reloads the counter. `ast_ctm_slice_route`: `ct_src_o` equals the registered OR of `ct_dst AND select`, and an all-zero select isolates the output. `ast_ctp_status_reflects_pins`: `STATUS.REQ_IN` and `ACK_IN` equal the synchronized de-inverted pad values, `REQ_OUT` and `ACK_OUT` the de-inverted registered outputs, and `BUSY` the registered busy of the active mode, the stretched pulse in wire-OR mode and the handshake's busy otherwise; in wire-OR mode `REQ_OUT` and `ACK_OUT` read 0. Covers: a full four-phase cycle against the peer model, a synchronized request held off by the input gate, a stretched wire-OR pulse of the maximum assumed width, a wire-OR receive in each sense, a route from an internal source to an external port and back, reset in each mode. |P1
+|T7 |`dtp_jtag2axi_capture_props.sv` on `jtag2axi`, with a bind of its own, checked by the `j2a_capture` tasks of `dtp_jtag2axi.sby`, which no formal app runs |`ast_j2a_single_capture_own_fields`: while SINGLE_OP is selected, the size, wstrb and address fields of the capture data are those of the bridge's own last SINGLE_OP Update-DR, whatever Update-DRs of its other registers or of the rest of the TAP followed (PTAP document, single-operation fields table); the data field, the read data after a read, is left to simulation. Cover: a SINGLE_OP capture with non-zero fields after an Update-DR of another register. |P1
+|T8 |`dtp_ctn_xtrig_props.sv` on `ctp_handshake_ctrl`, `cross_trigger_port_core`, `ctp_pulse_stretcher`, `ctm_src_selector` |`ast_hs_sender_states`, `ast_hs_receiver_states`: the two machines hold legal states and take only the four-phase arcs, as functions of the controller's own inputs. `ast_hs_req_stable_until_ack`: `ct_req_out` holds until the synchronized ack. `ast_hs_ack_mirrors_req`: the receiver asserts ack on a synchronized request and drops it when the request drops. `ast_hs_dst_is_one_pulse`: `ct_dst` rises only from the idle receiver on a synchronized request and lasts one cycle. `ast_hs_busy_lags_state`: `busy` is the registered not-idle of either machine. `ast_hs_reset_recovers_sender`: `reset_i` returns the sender to IDLE with `ct_req_out` low, and leaves the receiver untouched. `ast_ctp_mode_enables_exclusive`: `CONFIG.MODE` selects wire-OR or point-to-point mode (`ctp_mode_e`), the pad enables of the two are mutually exclusive and match it, and every mode but point-to-point masks the handshake's source and holds its sender in reset; each internal port drives its CLA request with the output enable in wire-OR mode and with the pad level in the other modes, and acknowledges a CLA request in point-to-point mode alone. `ast_ctp_p2p_inputs_gated`: the controller sees the synchronized request and acknowledge ANDed with the registered point-to-point input enable of two cycles earlier, so they read low until the pads have been enabled that long. `ast_ctp_wire_or_sense`: the optional inversion sits after the synchronizer, so the sensed wire rests at 1 in either sense. `ast_ctp_wire_or_edge_pulse`: in wire-OR mode `ct_dst` is the sensed wire having moved from rest to asserted one cycle earlier, the falling edge of the raw pad for INVERT=0 and its rising edge for INVERT=1, and the release edge yields nothing; in point-to-point mode it is the handshake's `ct_dst`. `ast_stretch_width`: a trigger holds the output for `STRETCH_MULT + 1` cycles and a new trigger reloads the counter. `ast_ctm_slice_route`: `ct_src_o` equals the registered OR of `ct_dst AND select`, and an all-zero select isolates the output. `ast_ctp_status_reflects_pins`: `STATUS.REQ_IN` and `ACK_IN` equal the synchronized de-inverted pad values, `REQ_OUT` and `ACK_OUT` the de-inverted registered outputs, and `BUSY` the registered busy of the active mode, the stretched pulse in wire-OR mode and the handshake's busy otherwise; in wire-OR mode `REQ_OUT` and `ACK_OUT` read 0. Covers: a full four-phase cycle against the peer model, a synchronized request held off by the input gate, a stretched wire-OR pulse of the maximum assumed width, a wire-OR receive in each sense, a route from an internal source to an external port and back, reset in each mode. |P1
 |T9 |`dtp_ctn_csr_props.sv` on `cross_trigger_network` and one CTP and one CTM register block |`ast_csr_unmapped_decerr`: an address outside the matrix register extent (`0x000` to `0x0CF`) and the port windows (`0x200` to `0x2FF`) completes with DECERR on both channels, including `0x0D0` to `0x1FF` of the matrix aperture; every byte address inside them completes with OKAY. `ast_csr_ctp_window`: an address in `0x200 + 16n` to `0x20F + 16n` reaches CTP `n` alone, and a crossbar master port carries a request only while the subordinate port holds it accepted and unanswered, from the cycle after its address handshake, and never again once a master port has released it. `ast_csr_ctm_readback`: the matrix block dispatches the word address it receives, its readback follows address bits 7:2, and the response carries the dispatched readback. `ast_csr_reset_values`: CONFIG, STRETCH_MULT and every CT_DST_SELECT read 0 after reset. `ast_csr_status_write_ignored`: a write to STATUS returns OKAY and changes nothing. `ast_csr_write_reaches_regblock`: a write that the port 0 register block dispatches carries the word address of the AW and the data of the W the subordinate port accepted, with the W strobes expanded to the bit-enable. `ast_csr_strobe_masks_bytes`: a write changes only the strobed bytes. `ast_csr_read_after_write`: a read after a completed write returns the written field value. Covers: a DECERR write and read, a DECERR read past the matrix register extent, a CTP and a CTM read-after-write, a masked write, a write and a read that a master port has released before the subordinate port answers them. |P1
+|T10 |`dtp_ctn_toggle_props.sv` on internal lanes 0 and 1, elaborated in toggle mode |`ast_toggle_lane_mode`: the lane runs in toggle mode. `ast_toggle_accept_outside_hold`: the toggle register flips on a `ct_src` pulse while no hold is active and on no other, so a pulse during the hold is discarded. `ast_toggle_hold`: an accepted pulse starts the hold at `stretch_mult`, the hold counts down to zero whatever `ct_src` does, and it ends there, so it lasts `stretch_mult + 1` cycles after the accept and a discarded pulse does not restart it. `ast_toggle_lane_wiring`: the lane's CLA request is the toggle register one cycle later, through the registered pad output, so it changes once per accepted pulse; the CLA input reaches the port core unchanged and the acknowledge to the CLA stays low. `ast_toggle_rx_one_dst_per_edge`: the edge detector holds the last synchronized input level, and `ct_dst` pulses one cycle after each change of it, rising or falling, while the input is valid. `ast_toggle_first_level_masked`: until the CLA input leaves the level it held through reset, the lane delivers no `ct_dst`. Covers: a pulse discarded in the last cycle of the hold, a pulse accepted in the first cycle after it, the lane's level falling, a received rise and fall, and an input held high from reset past the start of the valid window. |P1
 |===
 
 [[dtp-formal-observations]]
@@ -7294,9 +7429,14 @@ These properties pin the following behaviour:
   completes (`ast_j2a_disable_inflight_completes`).
 * `stop_clks_o` is the OR of the requests through a two-flop synchronizer
   and an output flop, three `clk_i` cycles (`ast_clkstop_or_after_three`).
-* `INT_CT_MODE[i] = 0` is the wire-OR pulse mode,
-  `ModeWireOr = ~INT_CT_MODE[i]` (`ast_ctp_mode_enables_exclusive`, checked
-  per internal port).
+* Each internal port drives its CLA request with the output enable in
+  wire-OR mode and with the pad level in point-to-point and toggle mode, and
+  acknowledges a CLA request in point-to-point mode alone
+  (`ast_ctp_mode_enables_exclusive`, checked per internal port).
+* A toggle lane's input is valid from the third cycle after reset release,
+  and a level held high through the reset reaches the edge detector in the
+  second, so the first-level mask rests on that one cycle
+  (`ast_toggle_first_level_masked`).
 * `CONFIG.RESET` returns only the sender machine to IDLE; the receiver has no
   reset arc (`ast_hs_reset_recovers_sender`).
 
@@ -7350,8 +7490,7 @@ by those tasks only. Beyond that:
   the system reset is low. The `dbg_disable_i` synchronizers, which only the
   power-on reset clears, start from any value when TRST alone is low, as
   after a power-on reset long past. `asm_env_scan_reset_inactive` holds the
-  scan reset high, which the RTL leaves unused, and
-  `asm_env_test_mode_inactive` holds DFT test mode off.
+  scan reset high, which the RTL leaves unused.
   `dbg_disable_i`, `tms`, `tdi` and every host scan input are free, except
   that the return data of the external scan chains and of the downstream
   TAPs holds through the tck-high phase
@@ -7425,7 +7564,10 @@ by those tasks only. Beyond that:
   the acknowledge, and raises no new one while the acknowledge is high). The
   T8 item alone also reads `dtp_ctn_xtrig_sby_env.sv`, whose
   `asm_env_ctp_stretch_small` bounds port 0's `STRETCH_MULT` to 4; the T6
-  and T9 items take the full field. The pad inputs are otherwise free.
+  and T9 items take the full field. The T10 item reads no further
+  environment: its toggle lanes' `stretch_mult` values are elaboration
+  constants, set in the task file, and their CLA inputs are free. The pad
+  inputs are otherwise free.
 
 Every `cov_` label stays reachable under these assumptions; an unreached
 cover fails the item, and an assumption change re-runs every cover of its
@@ -7470,9 +7612,10 @@ zero, `z` at most five, loads in `6 - z` shifts, `z` edges fewer.
 |T4 |`cov_stap_disabled_while_selected` on the extra STAP: TAP_3DCR loaded and the PTAP 3DCR select set in a scan of its own, one chain scan opens every SIB and a second sets every `stap_sel`, then the synchronized disable rises |67 |75
 |T5 |`cov_sib_disabled_while_open` on the DFD SIB and the eight SIB patterns: SELECT_IJTAG or RUNBIST loaded in five IR shifts, a 3-bit DR scan writes the SIBs, and the synchronized disable is high at the edge into Run-Test/Idle that follows |41 |55
 |T6 |`cov_dbgctl_boot_stall_ovrd_stall_high`: DEBUG_CONTROL (`0x18`) loaded in three IR shifts, then a 4-bit DR scan moves the captured `cla_clock_stop` bit into bit 0 and the first TDI bit into bit 1 |37 |55 on `dtp`; the `dtp_ctn_clkstop_fpv` covers are reached at step 6 and its triple uses depth 10
-|T7 |`cov_j2a_error_then_clean_completion` and `cov_j2a_series_error_held`: a request completes with an error status and a later one completes clean while the error code is held; the series of `FIFO_DEPTH + 1` reads is admitted at step 23, and a single write or read completes through the free response side at step 13 |27 |40; the `prove` task runs `abc pdr` on the model with the CDC in the loop, since k-induction cannot close `$past` relations under explicit clocks, where an induction window may hold a single `tck` edge
+|T7 |`cov_j2a_error_then_clean_completion` and `cov_j2a_series_error_held`: a request completes with an error status and a later one completes clean while the error code is held; the series of `FIFO_DEPTH + 1` reads is admitted at step 23, and a single write or read completes through the free response side at step 13 |27 |40; the `prove` task runs `abc pdr` on the model with the CDC in the loop, since k-induction cannot close `$past` relations under explicit clocks, where an induction window may hold a single `tck` edge; the `j2a_capture` tasks reach `cov_j2a_single_capture_after_other_update` at step 9 and use depth 16
 |T8 |`cov_hs_four_phase_complete`: a CSR write sets the mode, a source pulse starts the sender, the peer acknowledges and releases |18 |20; the item runs `bmc` and `cover` alone, since the block is P1 and signs off on a bounded result
 |T9 |`cov_csr_ctp_read_after_write`: a write to CONFIG and a read of it complete through the crossbar and the register block |8 |12; the `prove` task also carries the shared AXI checker's assertions on the port
+|T10 |`cov_toggle_level_falls` on lane 1: a CSR write selects a source for the lane, two pulses from it are accepted a hold of five cycles apart, and the lane's level falls one cycle after the second |14 |20
 |===
 
 A cover added at a greater distance raises its block's depth. The
@@ -7497,7 +7640,7 @@ five-edge TMS reset sequence with one edge of margin.
 [cols="3,2,5",options="header",]
 |===
 |Check |Targets |What it establishes
-|Property checking (`fpv`) |T1 to T9 as listed |The properties above, with `prove` for the P0 set and bounded `bmc` plus `cover` at the block depth.
+|Property checking (`fpv`) |T1 to T10 as listed |The properties above, with `prove` for the P0 set and bounded `bmc` plus `cover` at the block depth.
 |Security-path checks for the debug-disable gating, the P0 set of T4, T5 and T7 |T4, T5, T7 |With a disable field high, its path's select, TDO, host enables and bridge machine are quiet, and a release replays nothing; unbounded by `prove` for T4 and T5, and bounded by `bmc` at depth 40 for T7.
 |===
 
@@ -7529,7 +7672,8 @@ and `prove` tasks in one `sby` invocation whose work directories are
 holds every item: `dtp_tap_fpv`, `dtp_ir_fpv`, `dtp_reset_fpv`,
 `dtp_stap_fpv`, `dtp_sib_fpv` and `dtp_dbgctl_fpv` on the `dtp` top,
 `dtp_jtag2axi_ctrl_fpv` on `jtag2axi`, and `dtp_ctn_clkstop_fpv`,
-`dtp_ctn_xtrig_fpv` and `dtp_ctn_csr_fpv` on `cross_trigger_network`. The
+`dtp_ctn_xtrig_fpv`, `dtp_ctn_csr_fpv` and `dtp_ctn_toggle_fpv` on
+`cross_trigger_network`. The
 runner grades an item from the task status files and JUnit reports, never
 from the exit code: every task `PASS` with every cover reached is `PASS`; a
 counterexample, an induction failure or an unreached cover is `FAIL` in the
@@ -7556,7 +7700,8 @@ T3 and T4 hold the P0 set and stand alone on the `dtp` top. T7 and T9 take
 the AXI and AXI-Lite handshake rules from the shared checker `ocah_axi_fv`,
 bound with the environment's side assumed, and T1 takes the host's phase
 rule from `ocah_jtag_fv`; the point-to-point peer model stays in the
-`cross_trigger_network` environment, which T8 needs. A target is complete
+`cross_trigger_network` environment, which T8 needs, and T10 needs that
+environment's reset model alone. A target is complete
 when its item passes with every cover reached and its FAIL path is checked.
 
 === Regression Groups
@@ -7592,6 +7737,6 @@ Each row names the level that owns the behaviour the bench cannot reach
 |The downstream STAP TAPs are behavioral `ocah_jtag_vip` devices (5-bit IR, IDCODE, one writable TDR) attached only by the STAP-selection scenarios and the zero-length-bypass scenario |Other scan scenarios see the STAP host ports as wire loopbacks; the real SMC and SEP debug TAPs are integration level
 |The extended STAP host scan interface ends in the bench's 7-bit host segment in `tb_top`, placed only by the extended-STAP scenario |Other scenarios see the host scan as a wire loopback; the external STAP chain is integration level
 |The JTAG2AXI bridge ports end in bench responders that map every address |Fabric address decode and the default subordinate are SMC-level; the decode scenarios prove responder-injected DECERR handling on every bridge
-|The DUT is elaborated from the bench configuration table, or for 0.19 from that table with the boundary-scan enables clear, and the DFT ports are driven inactive |Entries are closed for the bench configuration, and 0.19 also for its boundary-scan-disabled variant; other DTP parameterizations are integration level, and DFT-mode behaviour is scan-insertion level
+|The DUT is elaborated from the bench configuration table, or for 0.19 from that table with the boundary-scan enables clear, and the DFT port is driven inactive |Entries are closed for the bench configuration, and 0.19 also for its boundary-scan-disabled variant; other DTP parameterizations are integration level, and DFT-mode behaviour is scan-insertion level
 |The bring-up startup vector clears all debug disables |Gating behavior is only observable under explicit disable stimulus; the `dbg_disable` group drives directed and seeded disable vectors and closes the 22-cell coverage contract
 |===

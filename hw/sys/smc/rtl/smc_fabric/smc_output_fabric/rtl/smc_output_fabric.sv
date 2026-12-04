@@ -6,7 +6,9 @@
 // With NO_ADDR_REMAP clear, requests inside the M-mode or Xvisor remap window at either SMC base go
 // through the matching output_remap, which rewrites the address and replaces AxUSER with the M-mode
 // or the other source ID; all other requests have AxUSER replaced with the SMC source ID; a mux
-// merges the three paths and widens the ID. With NO_ADDR_REMAP set, only the ID widening remains. A
+// merges the three paths and widens the ID. With NO_ADDR_REMAP set, only the ID widening remains.
+// The Xvisor remap sets AxPROT[1] (NS) to 1; the M-mode remap, the direct path and the
+// NO_ADDR_REMAP pass-through set it to the inverse of bit 55 of the outgoing address. A
 // clock-gated outbound access filter, which allows traffic that hits no rule, then guards the port,
 // which it reaches through an axi_cut.
 
@@ -40,9 +42,9 @@ module smc_output_fabric #(
   input  logic clk_i,                   // SMC core clock.
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
-  input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the AXI
-                                        // primitives and forces the fabric and filter clock gates
-                                        // on.
+  input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the ID
+                                        // converter and address remappers and forces the fabric
+                                        // and filter clock gates on.
 
   input  smc_pkg::smc_axi_addr_t global_base_addr_i,  // Global base address of the SMC address
                                                       // window; requests inside the M-mode or
@@ -125,6 +127,14 @@ module smc_output_fabric #(
 
   if (NO_ADDR_REMAP == 1'b1) begin : gen_stub_remap
 
+    smc_pkg::smc_56_64_6_12_axi_req_t axi_ns_req;
+
+    always_comb begin
+      axi_ns_req            = axi_req_i;
+      axi_ns_req.aw.prot[1] = ~axi_req_i.aw.addr[55];
+      axi_ns_req.ar.prot[1] = ~axi_req_i.ar.addr[55];
+    end
+
     // Pass through main AXI data path (no remapping), still need ID width conversion
     prim_axi_id_converter #(
       .AXI_ADDR_WIDTH   (smc_pkg::AxiAddrWidth),
@@ -141,7 +151,7 @@ module smc_output_fabric #(
       .rst_ni             (rst_ni),
       .test_en_i          (test_en_i),
 
-      .axi_in_req_i       (axi_req_i),
+      .axi_in_req_i       (axi_ns_req),
       .axi_in_resp_o      (axi_resp_o),
       .axi_out_req_o      (axi_remapped_to_filter_req),
       .axi_out_resp_i     (axi_remapped_to_filter_resp)
@@ -250,7 +260,6 @@ module smc_output_fabric #(
     ) u_output_axi_demux (
       .clk_i              (fabric_clk),
       .rst_ni             (rst_ni),
-      .test_i             (test_en_i),
       .sel_hash_i         (2'd0),  // unused
 
       .slv_req_i          (axi_req_i),
@@ -262,6 +271,14 @@ module smc_output_fabric #(
       .mst_resps_i        (axi_from_demux_resp)
     );
 
+    smc_pkg::smc_56_64_6_12_axi_req_t axi_direct_ns_req;
+
+    always_comb begin
+      axi_direct_ns_req            = axi_from_demux_req.filter;
+      axi_direct_ns_req.aw.prot[1] = ~axi_from_demux_req.filter.aw.addr[55];
+      axi_direct_ns_req.ar.prot[1] = ~axi_from_demux_req.filter.ar.addr[55];
+    end
+
     prim_axi_user_override_struct #(
       .AXI_ADDR_WIDTH   (smc_pkg::AxiAddrWidth),
       .AXI_DATA_WIDTH   (smc_pkg::AxiDataWidth),
@@ -272,7 +289,7 @@ module smc_output_fabric #(
       .axi_req_t        (smc_pkg::smc_56_64_6_12_axi_req_t),
       .axi_resp_t       (smc_pkg::smc_56_64_6_12_axi_resp_t)
     ) u_prim_axi_user_override_struct (
-      .axi_in_req_i   (axi_from_demux_req.filter),
+      .axi_in_req_i   (axi_direct_ns_req),
       .axi_in_resp_o  (axi_from_demux_resp.filter),
       .axi_out_req_o  (axi_remap_out_req.filter),
       .axi_out_resp_i (axi_remap_out_resp.filter)
@@ -287,7 +304,8 @@ module smc_output_fabric #(
       .REGION_BASE        (MMODE_BASE_ADDR),
       .IDX_START          (smc_pkg::OutputRemapIdxStart),
       .USER_OVERRIDE_EN   (1'b1),
-      .USER_OVERRIDE_VAL  (smc_pkg::MmodeSrcId)
+      .USER_OVERRIDE_VAL  (smc_pkg::MmodeSrcId),
+      .PROT_NS_FROM_ADDR_EN(1'b1)
     ) u_mmode_addr_remap (
       .clk_i              (clk_i),
       .rst_ni             (rst_ni),
@@ -310,7 +328,9 @@ module smc_output_fabric #(
       .REGION_BASE        (XVISOR_BASE_ADDR),
       .IDX_START          (smc_pkg::OutputRemapIdxStart),
       .USER_OVERRIDE_EN   (1'b1),
-      .USER_OVERRIDE_VAL  (smc_pkg::OthersSrcId)
+      .USER_OVERRIDE_VAL  (smc_pkg::OthersSrcId),
+      .PROT_NS_OVERRIDE_EN (1'b1),
+      .PROT_NS_OVERRIDE_VAL(1'b1)
     ) u_xvisor_addr_remap (
       .clk_i              (clk_i),
       .rst_ni             (rst_ni),
@@ -350,7 +370,6 @@ module smc_output_fabric #(
     ) u_output_mux (
       .clk_i          (fabric_clk),
       .rst_ni         (rst_ni),
-      .test_i         (test_en_i),
 
       .slv_reqs_i     (axi_remap_out_req),
       .slv_resps_o    (axi_remap_out_resp),
@@ -432,7 +451,6 @@ module smc_output_fabric #(
   ) u_smc_sys_outbound_filter (
     .clk_i                      (filter_clk),
     .rst_ni                     (rst_ni),
-    .test_en_i                  (test_en_i),
 
     .filter_skip_i              (1'b0),
 

@@ -104,8 +104,11 @@ foreach mem {dat dct rlt} {
 # so it is created at both levels: on the port at block top, on the instance pin above.
 create_clock -add -name SPICLK            -period $clock_periods(SPICLK_PERIOD)                [cdc_port_or_pin "spi_clk_i"]
 
-create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO  -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
-create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+# SPI.CLK on the GPIO pads. Block-top only: a parent stamps these on its own pads.
+if {[cdc_is_block_top]} {
+    create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO  -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+    create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+}
 
 # I2C
 # controller uses PERIPHCLK + a counter to create output SCL, there is no logic based on SCL output

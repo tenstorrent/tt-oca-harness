@@ -20,6 +20,7 @@ from .smc_addr_map import (
     REGION_SIZE_RESET,
     ZEROER_CG_EN,
     _component_row,
+    dma_ctrl_holes,
     generated_decoded_extent,
     generated_past_extent_resp,
     generated_window,
@@ -43,7 +44,7 @@ DMA_STATUS_0 = smc_addr("SMC_TOP_DMA_CTRL_STATUS_0_BASE_ADDR")
 DMA_NEXT_ID_0 = smc_addr("SMC_TOP_DMA_CTRL_NEXT_ID_0_BASE_ADDR")
 DMA_DONE_0 = smc_addr("SMC_TOP_DMA_CTRL_DONE_0_BASE_ADDR")
 DMA_DST_LO = smc_addr("SMC_TOP_DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")
-DMA_REPS_HI = smc_addr("SMC_TOP_DMA_CTRL_NUM_REPETITIONS_HI_BASE_ADDR")
+DMA_SCALE_STRIDE_HI = smc_addr("SMC_TOP_DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR")
 ZER_DEST = smc_addr("SMC_TOP_ZEROER_CTRL_DEST_ADDR_BASE_ADDR")
 ZER_SIZE = smc_addr("SMC_TOP_ZEROER_CTRL_SIZE_BASE_ADDR")
 ZER_CTRL_STATUS = smc_addr("SMC_TOP_ZEROER_CTRL_CTRL_STATUS_BASE_ADDR")
@@ -68,7 +69,7 @@ ZEROER_PAST_RRESP, ZEROER_PAST_BRESP = (
     AXI_RESP_CODE[name] for name in generated_past_extent_resp("zeroer_ctrl")
 )
 
-DMA_HOLES = [DMA_BASE + 0x44] + [DMA_BASE + 0x4C + 8 * n for n in range(16)]
+DMA_HOLES = [DMA_BASE + off for off in dma_ctrl_holes()]
 DMA_PAST = list(range(DMA_BASE + generated_decoded_extent("dma_ctrl"), DMA_APERTURE_END + 1, 4))
 ZEROER_PAST = list(
     range(ZEROER_BASE + generated_decoded_extent("zeroer_ctrl"), ZEROER_APERTURE_END + 1, 8)
@@ -185,7 +186,9 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         self.saved = {
             "REGION_SIZE": region,
             "DMA_CONFIG": await self.csr_read("DMA_CONFIG_RD", DMA_CONFIG),
-            "DMA_REPS_HI": await self.csr_read("DMA_REPS_HI_RD", DMA_REPS_HI),
+            "DMA_SCALE_STRIDE_HI": await self.csr_read(
+                "DMA_SCALE_STRIDE_HI_RD", DMA_SCALE_STRIDE_HI
+            ),
             "DMA_DST_LO": await self.csr_read("DMA_DST_LO_RD", DMA_DST_LO),
             "ZER_DEST": await self.csr_read("ZER_DEST_RD", ZER_DEST, length=8),
             "ZER_SIZE": await self.csr_read("ZER_SIZE_RD", ZER_SIZE, length=8),
@@ -219,9 +222,9 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
     async def _s3(self) -> str:
         dma_pat, zer_pat = self.patterns
         await self.csr_write("DMA_CONFIG_WR", DMA_CONFIG, 0x5A5)
-        await self.csr_write("DMA_REPS_HI_WR", DMA_REPS_HI, 0x0012_3456)
+        await self.csr_write("DMA_SCALE_STRIDE_HI_WR", DMA_SCALE_STRIDE_HI, 0x0012_3456)
         first_dma = await self.csr_read("DMA_FIRST_RD", DMA_CONFIG, expected=0x5A5)
-        last_dma = await self.csr_read("DMA_LAST_RD", DMA_REPS_HI, expected=0x0012_3456)
+        last_dma = await self.csr_read("DMA_LAST_RD", DMA_SCALE_STRIDE_HI, expected=0x0012_3456)
         first_zer = await self.csr_read("ZER_FIRST_RD", ZER_DEST, expected=zer_pat, length=8)
         last_zer = await self.csr_read("ZER_LAST_RD", ZER_CTRL_STATUS, expected=0, length=8)
         dma_dst = await self.csr_read("DMA_DST_LO_RD", DMA_DST_LO, expected=dma_pat)
@@ -230,12 +233,14 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         above = await self.csr_read("ZER_BOUNDARY_RD", ZEROER_BASE, expected=zer_pat, length=8)
         assert below == ERR_DATA, f"DMA word past its extent reads 0x{below:x}, not 0x{ERR_DATA:x}"
         await self.csr_write("DMA_CONFIG_RESTORE", DMA_CONFIG, self.saved["DMA_CONFIG"])
-        await self.csr_write("DMA_REPS_HI_RESTORE", DMA_REPS_HI, self.saved["DMA_REPS_HI"])
+        await self.csr_write(
+            "DMA_SCALE_STRIDE_HI_RESTORE", DMA_SCALE_STRIDE_HI, self.saved["DMA_SCALE_STRIDE_HI"]
+        )
         await self.csr_write("DMA_DST_LO_RESTORE", DMA_DST_LO, self.saved["DMA_DST_LO"])
         await self.csr_write("ZER_DEST_RESTORE", ZER_DEST, self.saved["ZER_DEST"], length=8)
         self._mark("S3")
         return (
-            f"DMA first CONFIG=0x{first_dma:x} and last NUM_REPETITIONS_HI=0x{last_dma:x} and "
+            f"DMA first CONFIG=0x{first_dma:x} and last SCALE_STRIDE_HI=0x{last_dma:x} and "
             f"zeroer first DEST_ADDR=0x{first_zer:x} and last CTRL_STATUS=0x{last_zer:x} "
             f"answered OKAY with their own content; DST_ADDRESS_LO=0x{dma_dst:x}; "
             f"DMA word past its extent (0x{DMA_APERTURE_LAST_WORD:08x}) answered "

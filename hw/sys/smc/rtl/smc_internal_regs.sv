@@ -189,7 +189,10 @@ module smc_internal_regs #(
                                                   // interrupt, for HANG_DET_DATA_ACCEL_CTRL.irq.
 
   output logic                                             cla_interrupt_o,  // Debug interrupt raised by
-                                                                             // a CLA external action.
+                                                                             // a CLA external action; held
+                                                                             // until EnableEap is cleared
+                                                                             // and the EAP status W2C is
+                                                                             // then written.
   output logic [cla_pkg::CLA_NUMBER_OF_CUSTOM_ACTIONS-1:0] cla_ext_action_custom_o,  // Custom CLA
                                                                                      // external-action
                                                                                      // outputs, one bit per
@@ -203,9 +206,10 @@ module smc_internal_regs #(
 
   input  wire logic tdr_dbg_ctrl_clock_stop_en_i,  // Enables reporting a CLA halt-clock
                                                    // action as a clock stop.
-  output logic      tdr_dbg_ctrl_clocks_stopped_by_cla_o,  // High while an enabled CLA
-                                                           // halt-clock action requests a
-                                                           // clock stop.
+  output logic      tdr_dbg_ctrl_clocks_stopped_by_cla_o,  // CLA clock-halt request, set
+                                                           // by a halt-clock action and
+                                                           // held until primary reset;
+                                                           // gated by its enables.
 
   input  logic [1023:0] debug_bus_i,    // Debug bus observed by the CLA, 64 lanes of 16 bits whose
                                         // upper 32 lanes carry adopter signals; not synchronized to
@@ -332,7 +336,6 @@ module smc_internal_regs #(
   ) u_smc_axil_mailbox (
     .clk_i                  (mailbox_clk),
     .rst_ni                 (rst_primary_smc_clk_ni),
-    .test_en_i              (test_en_i),
 
     .mailbox_axi_req_i      (axil_mailbox_req_i),
     .mailbox_axi_resp_o     (axil_mailbox_resp_o),
@@ -407,7 +410,6 @@ module smc_internal_regs #(
   ) u_outbound_filter_axil_demux (
     .clk_i            (outbound_filter_clk),
     .rst_ni           (rst_primary_smc_clk_ni),
-    .test_i           (test_en_i),
     .slv_req_i        (axil_outbound_filter_ctrl_req_i),
     .slv_resp_o       (axil_outbound_filter_ctrl_resp_o),
 
@@ -432,11 +434,12 @@ module smc_internal_regs #(
     logic aw_valid, aw_ready;
     logic filter_reg_aw_select;
 
-    stream_throttle #(
+    cc_stream_throttle #(
       .MaxNumPending(1)
     ) u_outbound_filter_aw_throttle (
       .clk_i       (outbound_filter_clk),
       .rst_ni      (rst_primary_smc_clk_ni),
+      .clr_i       (1'b0),
       .req_valid_i (outbound_filter_axi_lite_reqs[f].aw_valid),
       .req_valid_o (aw_valid),
       .req_ready_i (gated_resp.aw_ready),
@@ -478,7 +481,6 @@ module smc_internal_regs #(
     ) u_outbound_filter_axi_lite_demux (
       .clk_i            (outbound_filter_clk),
       .rst_ni           (rst_primary_smc_clk_ni),
-      .test_i           (test_en_i),
       .slv_req_i        (gated_req),
       .slv_resp_o       (gated_resp),
 
@@ -528,7 +530,6 @@ module smc_internal_regs #(
     ) u_err_slv (
       .clk_i          (outbound_filter_clk),
       .rst_ni         (rst_primary_smc_clk_ni),
-      .test_en_i      (test_en_i),
       .axil_req_i     (locked_reg_req),
       .axil_resp_o    (locked_reg_resp)
     );
@@ -601,7 +602,6 @@ module smc_internal_regs #(
   ) u_inbound_filter_axil_demux (
     .clk_i            (inbound_filter_clk),
     .rst_ni           (rst_primary_smc_clk_ni),
-    .test_i           (test_en_i),
     .slv_req_i        (axil_inbound_filter_ctrl_req_i),
     .slv_resp_o       (axil_inbound_filter_ctrl_resp_o),
 
@@ -626,11 +626,12 @@ module smc_internal_regs #(
     logic aw_valid, aw_ready;
     logic filter_reg_aw_select;
 
-    stream_throttle #(
+    cc_stream_throttle #(
       .MaxNumPending(1)
     ) u_inbound_filter_aw_throttle (
       .clk_i       (inbound_filter_clk),
       .rst_ni      (rst_primary_smc_clk_ni),
+      .clr_i       (1'b0),
       .req_valid_i (inbound_filter_axi_lite_reqs[f].aw_valid),
       .req_valid_o (aw_valid),
       .req_ready_i (gated_resp.aw_ready),
@@ -672,7 +673,6 @@ module smc_internal_regs #(
     ) u_inbound_filter_axi_lite_demux (
       .clk_i            (inbound_filter_clk),
       .rst_ni           (rst_primary_smc_clk_ni),
-      .test_i           (test_en_i),
       .slv_req_i        (gated_req),
       .slv_resp_o       (gated_resp),
 
@@ -722,7 +722,6 @@ module smc_internal_regs #(
     ) u_err_slv (
       .clk_i       (inbound_filter_clk),
       .rst_ni      (rst_primary_smc_clk_ni),
-      .test_en_i   (test_en_i),
       .axil_req_i  (locked_reg_req),
       .axil_resp_o (locked_reg_resp)
     );
@@ -791,7 +790,6 @@ module smc_internal_regs #(
   ) u_mmode_remap_axil_demux (
     .clk_i           (mR_local_clk),
     .rst_ni          (rst_primary_smc_clk_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (axil_mR_ctrl_req_i),
     .slv_resp_o      (axil_mR_ctrl_resp_o),
     .slv_aw_select_i (axil_mR_ctrl_req_i.aw.addr[MmodeRemapSelEndIdx:MmodeRemapSelStartIdx]),
@@ -890,7 +888,6 @@ module smc_internal_regs #(
   ) u_xvisor_remap_axil_demux (
     .clk_i           (xR_local_clk),
     .rst_ni          (rst_primary_smc_clk_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (axil_xR_ctrl_req_i),
     .slv_resp_o      (axil_xR_ctrl_resp_o),
     .slv_aw_select_i (axil_xR_ctrl_req_i.aw.addr[XvisorRemapSelEndIdx:XvisorRemapSelStartIdx]),
@@ -990,7 +987,6 @@ module smc_internal_regs #(
   ) u_axi_alias_remap_demux (
     .clk_i            (aR_local_clk),
     .rst_ni           (rst_primary_smc_clk_ni),
-    .test_i           (test_en_i),
     .slv_req_i        (axil_aR_ctrl_req_i),
     .slv_resp_o       (axil_aR_ctrl_resp_o),
     .slv_aw_select_i  (axil_aR_ctrl_req_i.aw.addr[AliasRemapSelEndIdx:AliasRemapSelStartIdx]),

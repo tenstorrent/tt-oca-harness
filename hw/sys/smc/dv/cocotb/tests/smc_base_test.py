@@ -1342,6 +1342,7 @@ class smc_base_test(uvm_test):
             "tb_efuse_program_state_inject",
             "tb_efuse_read_state_inject",
             "tb_efuse_read_error_inject",
+            "tb_efuse_write_pslverr_inject",
         ):
             if hasattr(dut, name):
                 getattr(dut, name).value = 0
@@ -1362,8 +1363,10 @@ class smc_base_test(uvm_test):
             dut.tb_sep_wdt_reset_n.value = 1
         if hasattr(dut, "tb_ndmreset_request"):
             dut.tb_ndmreset_request.value = 0
-        if hasattr(dut, "tb_cfg_flr_pf_active"):
-            dut.tb_cfg_flr_pf_active.value = 0
+        if hasattr(dut, "tb_isolate_sequence_trigger"):
+            dut.tb_isolate_sequence_trigger.value = 0
+        if hasattr(dut, "tb_isolate_req_ack"):
+            dut.tb_isolate_req_ack.value = 0
         if hasattr(dut, "tb_temp_interrupt_i"):
             dut.tb_temp_interrupt_i.value = 0
         if hasattr(dut, "tb_ext_interrupt_0_i"):

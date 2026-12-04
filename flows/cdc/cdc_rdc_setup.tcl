@@ -116,7 +116,7 @@ configure_cdc_nff_sync -depth 2 -detect_insufficient_depth_nff true
 # CDC modules — skip internal analysis but understand they perform CDC.
 # Use explicit module names, not wildcards, to avoid accidental matching.
 
-# AXI CDC chain: axi_cdc_intf → axi_cdc → axi_cdc_src/dst → cdc_fifo_gray_*
+# AXI CDC chain: axi_cdc_intf → axi_cdc → axi_cdc_src/dst → cc_cdc_fifo_gray_*
 configure_ip_block -names [cdc_mod {axi_cdc_intf}] -type {cdc}
 configure_ip_block -names [cdc_mod {axi_cdc}] -type {cdc}
 configure_ip_block -names [cdc_mod {axi_cdc_src}] -type {cdc}
@@ -127,20 +127,20 @@ configure_ip_block -names [cdc_mod {axi_cdc_dst}] -type {cdc}
 # configure_ip_block -names {apb_cdc_intf} -type {cdc}
 
 # CDC FIFO primitives (common_cells library)
-configure_ip_block -names [cdc_mod {cdc_fifo_gray}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_fifo_gray_src}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_fifo_gray_dst}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_src}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_dst}] -type {cdc}
 
 # Clearable variants of common_cells CDC suite
 configure_ip_block -names [cdc_mod {axi_cdc_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_fifo_gray_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_fifo_gray_src_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_fifo_gray_dst_clearable}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_reset_ctrlr}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_reset_ctrlr_half}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_4phase}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_4phase_src}] -type {cdc}
-configure_ip_block -names [cdc_mod {cdc_4phase_dst}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_clearable}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_src_clearable}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_dst_clearable}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_reset_ctrlr}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_reset_ctrlr_half}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_4phase}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_4phase_src}] -type {cdc}
+configure_ip_block -names [cdc_mod {cc_cdc_4phase_dst}] -type {cdc}
 
 # Handshake-based data synchronizer
 configure_ip_block -names [cdc_mod {prim_sync_data_autohs}] -type {cdc}
@@ -153,7 +153,7 @@ configure_ip_block -names [cdc_mod {prim_sync_data_autohs}] -type {cdc}
 # By construction both FIFO sides are held in isolate/clear for the whole state
 # transition, so no live data can capture an intermediate value
 set cdc_rstctrl_state_src [list]
-foreach _rstctrl_cell [get_object_name [get_cells -hier -filter "ref_name =~ ${::MODPREFIX}cdc_4phase_src*" -quiet]] {
+foreach _rstctrl_cell [get_object_name [get_cells -hier -filter "ref_name =~ ${::MODPREFIX}cc_cdc_4phase_src*" -quiet]] {
     if { [string match {*i_cdc_reset_ctrlr*} $_rstctrl_cell] } {
         set _p [get_pins "$_rstctrl_cell/data_src_q/Q" -quiet]
         if { [sizeof_collection $_p] > 0 } {

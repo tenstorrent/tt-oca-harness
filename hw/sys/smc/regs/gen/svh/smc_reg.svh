@@ -264,7 +264,7 @@ localparam int unsigned DEBUG_MODULE_ROM_25__REG_ADDR                           
 
 
 localparam int unsigned SMC_RESET_UNIT_REG_MAP_BASE_ADDR                                                          = 32'hC0002000;
-localparam int unsigned SMC_RESET_UNIT_REG_MAP_SIZE                                                               = 32'h000000CC;
+localparam int unsigned SMC_RESET_UNIT_REG_MAP_SIZE                                                               = 32'h000000D0;
 
 
 localparam int unsigned SMC_RESET_UNIT_SS_CONFIG_REG_OFFSET                                                       = 32'h00000020;
@@ -305,6 +305,8 @@ localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_OFFSET 
 localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_ADDR                                     = 32'hC00020C4;
 localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_OFFSET                             = 32'h000000C8;
 localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_ADDR                               = 32'hC00020C8;
+localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_OFFSET                                         = 32'h000000CC;
+localparam int unsigned SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_ADDR                                           = 32'hC00020CC;
 
 
 //==============================================================================
@@ -385,8 +387,8 @@ localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_REG_OFFSET         
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_REG_ADDR                                             = 32'hC0002900;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_OFFSET                                           = 32'h00000004;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_ADDR                                             = 32'hC0002904;
-localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_OFFSET                                              = 32'h00000008;
-localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_ADDR                                                = 32'hC0002908;
+localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_OFFSET                                         = 32'h00000008;
+localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_ADDR                                           = 32'hC0002908;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_OFFSET                                             = 32'h0000000C;
 localparam int unsigned SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_ADDR                                               = 32'hC000290C;
 
@@ -2319,91 +2321,49 @@ localparam int unsigned SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_3__LOG_ENGINE_LOG_CTR
 
 
 localparam int unsigned SMC_EFUSE_MAP_REG_MAP_BASE_ADDR                                                           = 32'hC0007000;
-localparam int unsigned SMC_EFUSE_MAP_REG_MAP_SIZE                                                                = 32'h00000400;
+localparam int unsigned SMC_EFUSE_MAP_REG_MAP_SIZE                                                                = 32'h00000100;
 
 
-localparam int unsigned SMC_EFUSE_MAP_LOCKS_REG_OFFSET                                                            = 32'h00000000;
-localparam int unsigned SMC_EFUSE_MAP_LOCKS_REG_ADDR                                                              = 32'hC0007000;
-localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_OFFSET                                             = 32'h00000008;
-localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_ADDR                                               = 32'hC0007008;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_OFFSET                                                    = 32'h00000028;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_ADDR                                                      = 32'hC0007028;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_OFFSET                                                    = 32'h00000030;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_ADDR                                                      = 32'hC0007030;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_OFFSET                                                    = 32'h00000038;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_ADDR                                                      = 32'hC0007038;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_OFFSET                                                    = 32'h00000040;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_ADDR                                                      = 32'hC0007040;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_OFFSET                                                    = 32'h00000048;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_ADDR                                                      = 32'hC0007048;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_OFFSET                                                    = 32'h00000050;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_ADDR                                                      = 32'hC0007050;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_OFFSET                                                    = 32'h00000058;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_ADDR                                                      = 32'hC0007058;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_OFFSET                                                    = 32'h00000060;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_ADDR                                                      = 32'hC0007060;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_OFFSET                                                    = 32'h00000068;
-localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_ADDR                                                      = 32'hC0007068;
-localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_OFFSET                                                       = 32'h00000070;
-localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_ADDR                                                         = 32'hC0007070;
-localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_OFFSET                                           = 32'h00000078;
-localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_ADDR                                             = 32'hC0007078;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_OFFSET                                                         = 32'h00000080;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_ADDR                                                           = 32'hC0007080;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_OFFSET                                                         = 32'h000000A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_ADDR                                                           = 32'hC00070A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_OFFSET                                                         = 32'h000000C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_ADDR                                                           = 32'hC00070C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_3__REG_OFFSET                                                         = 32'h000000E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_3__REG_ADDR                                                           = 32'hC00070E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_4__REG_OFFSET                                                         = 32'h00000100;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_4__REG_ADDR                                                           = 32'hC0007100;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_5__REG_OFFSET                                                         = 32'h00000120;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_5__REG_ADDR                                                           = 32'hC0007120;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_6__REG_OFFSET                                                         = 32'h00000140;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_6__REG_ADDR                                                           = 32'hC0007140;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_7__REG_OFFSET                                                         = 32'h00000160;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_7__REG_ADDR                                                           = 32'hC0007160;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_8__REG_OFFSET                                                         = 32'h00000180;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_8__REG_ADDR                                                           = 32'hC0007180;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_9__REG_OFFSET                                                         = 32'h000001A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_9__REG_ADDR                                                           = 32'hC00071A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_10__REG_OFFSET                                                        = 32'h000001C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_10__REG_ADDR                                                          = 32'hC00071C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_11__REG_OFFSET                                                        = 32'h000001E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_11__REG_ADDR                                                          = 32'hC00071E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_12__REG_OFFSET                                                        = 32'h00000200;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_12__REG_ADDR                                                          = 32'hC0007200;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_13__REG_OFFSET                                                        = 32'h00000220;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_13__REG_ADDR                                                          = 32'hC0007220;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_14__REG_OFFSET                                                        = 32'h00000240;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_14__REG_ADDR                                                          = 32'hC0007240;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_15__REG_OFFSET                                                        = 32'h00000260;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_15__REG_ADDR                                                          = 32'hC0007260;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_16__REG_OFFSET                                                        = 32'h00000280;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_16__REG_ADDR                                                          = 32'hC0007280;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_17__REG_OFFSET                                                        = 32'h000002A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_17__REG_ADDR                                                          = 32'hC00072A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_18__REG_OFFSET                                                        = 32'h000002C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_18__REG_ADDR                                                          = 32'hC00072C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_19__REG_OFFSET                                                        = 32'h000002E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_19__REG_ADDR                                                          = 32'hC00072E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_20__REG_OFFSET                                                        = 32'h00000300;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_20__REG_ADDR                                                          = 32'hC0007300;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_21__REG_OFFSET                                                        = 32'h00000320;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_21__REG_ADDR                                                          = 32'hC0007320;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_22__REG_OFFSET                                                        = 32'h00000340;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_22__REG_ADDR                                                          = 32'hC0007340;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_23__REG_OFFSET                                                        = 32'h00000360;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_23__REG_ADDR                                                          = 32'hC0007360;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_24__REG_OFFSET                                                        = 32'h00000380;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_24__REG_ADDR                                                          = 32'hC0007380;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_25__REG_OFFSET                                                        = 32'h000003A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_25__REG_ADDR                                                          = 32'hC00073A0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_26__REG_OFFSET                                                        = 32'h000003C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_26__REG_ADDR                                                          = 32'hC00073C0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_27__REG_OFFSET                                                        = 32'h000003E0;
-localparam int unsigned SMC_EFUSE_MAP_SPARE_27__REG_ADDR                                                          = 32'hC00073E0;
+localparam int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_REG_OFFSET                                                    = 32'h00000000;
+localparam int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_REG_ADDR                                                      = 32'hC0007000;
+localparam int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REG_OFFSET                                              = 32'h00000008;
+localparam int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REG_ADDR                                                = 32'hC0007008;
+localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_OFFSET                                             = 32'h00000010;
+localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_REG_ADDR                                               = 32'hC0007010;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_OFFSET                                                    = 32'h00000030;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_0__REG_ADDR                                                      = 32'hC0007030;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_OFFSET                                                    = 32'h00000038;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_1__REG_ADDR                                                      = 32'hC0007038;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_OFFSET                                                    = 32'h00000040;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_2__REG_ADDR                                                      = 32'hC0007040;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_OFFSET                                                    = 32'h00000048;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_3__REG_ADDR                                                      = 32'hC0007048;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_OFFSET                                                    = 32'h00000050;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_4__REG_ADDR                                                      = 32'hC0007050;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_OFFSET                                                    = 32'h00000058;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_5__REG_ADDR                                                      = 32'hC0007058;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_OFFSET                                                    = 32'h00000060;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_6__REG_ADDR                                                      = 32'hC0007060;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_OFFSET                                                    = 32'h00000068;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_7__REG_ADDR                                                      = 32'hC0007068;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_OFFSET                                                    = 32'h00000070;
+localparam int unsigned SMC_EFUSE_MAP_I2C_I3C_ID_8__REG_ADDR                                                      = 32'hC0007070;
+localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_OFFSET                                                       = 32'h00000078;
+localparam int unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_ADDR                                                         = 32'hC0007078;
+localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_OFFSET                                           = 32'h00000080;
+localparam int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_ADDR                                             = 32'hC0007080;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_OFFSET                                                         = 32'h00000088;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_0__REG_ADDR                                                           = 32'hC0007088;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_OFFSET                                                         = 32'h000000A8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_1__REG_ADDR                                                           = 32'hC00070A8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_OFFSET                                                         = 32'h000000C8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_2__REG_ADDR                                                           = 32'hC00070C8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_0__REG_OFFSET                                                    = 32'h000000E8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_0__REG_ADDR                                                      = 32'hC00070E8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_1__REG_OFFSET                                                    = 32'h000000F0;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_1__REG_ADDR                                                      = 32'hC00070F0;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_2__REG_OFFSET                                                    = 32'h000000F8;
+localparam int unsigned SMC_EFUSE_MAP_SPARE_TAIL_2__REG_ADDR                                                      = 32'hC00070F8;
 
 
 //==============================================================================
@@ -2412,7 +2372,7 @@ localparam int unsigned SMC_EFUSE_MAP_SPARE_27__REG_ADDR                        
 
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR                                                    = 32'hC0008000;
-localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_SIZE                                                         = 32'h0000001C;
+localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_SIZE                                                         = 32'h00000024;
 
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_OFFSET                               = 32'h00000000;
@@ -2429,6 +2389,10 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_OFFSET  
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR                                      = 32'hC0008014;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_OFFSET                                 = 32'h00000018;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR                                   = 32'hC0008018;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_OFFSET                                        = 32'h0000001C;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR                                          = 32'hC000801C;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_OFFSET                                           = 32'h00000020;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR                                             = 32'hC0008020;
 
 
 //==============================================================================
@@ -6024,7 +5988,7 @@ localparam int unsigned SMC_MAILBOX_INBOUND_MAILBOX_31_CTRL_REG_ADDR            
 
 
 localparam int unsigned DMA_CTRL_REG_MAP_BASE_ADDR                                                                = 32'hC0038000;
-localparam int unsigned DMA_CTRL_REG_MAP_SIZE                                                                     = 32'h00000138;
+localparam int unsigned DMA_CTRL_REG_MAP_SIZE                                                                     = 32'h00000150;
 
 
 localparam int unsigned DMA_CTRL_CONFIG_REG_OFFSET                                                                = 32'h00000000;
@@ -6149,6 +6113,18 @@ localparam int unsigned DMA_CTRL_NUM_REPETITIONS_LO_REG_OFFSET                  
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_LO_REG_ADDR                                                      = 32'hC0038130;
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_REG_OFFSET                                                    = 32'h00000134;
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_REG_ADDR                                                      = 32'hC0038134;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_REG_OFFSET                                                           = 32'h00000138;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_REG_ADDR                                                             = 32'hC0038138;
+localparam int unsigned DMA_CTRL_MX_CFG_REG_OFFSET                                                                = 32'h0000013C;
+localparam int unsigned DMA_CTRL_MX_CFG_REG_ADDR                                                                  = 32'hC003813C;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_REG_OFFSET                                                      = 32'h00000140;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_REG_ADDR                                                        = 32'hC0038140;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_REG_OFFSET                                                      = 32'h00000144;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_REG_ADDR                                                        = 32'hC0038144;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_REG_OFFSET                                                       = 32'h00000148;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_REG_ADDR                                                         = 32'hC0038148;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_REG_OFFSET                                                       = 32'h0000014C;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_REG_ADDR                                                         = 32'hC003814C;
 
 
 //==============================================================================
@@ -9173,7 +9149,7 @@ localparam int unsigned SMC_CLA_DST_0__SCRATCHHI_REG_ADDR                       
 
 
 localparam int unsigned SMC_EXTERNAL_REG_MAP_BASE_ADDR                                                            = 32'hC0400000;
-localparam int unsigned SMC_EXTERNAL_REG_MAP_SIZE                                                                 = 32'h00006548;
+localparam int unsigned SMC_EXTERNAL_REG_MAP_SIZE                                                                 = 32'h0000B000;
 
 
 
@@ -9835,7 +9811,7 @@ localparam int unsigned SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_HI_REG_ADDR        
 
 
 localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_REG_MAP_BASE_ADDR                                              = 32'hC0404000;
-localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_REG_MAP_SIZE                                                   = 32'h00002548;
+localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_REG_MAP_SIZE                                                   = 32'h00007000;
 
 
 
@@ -9873,6 +9849,15 @@ localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_GPIO_EXTRA_CTRL_MEM_SIZE     
 
 localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_SMC_PVT_WRAP_MEM_BASE_ADDR                                     = 32'hC0405C00;
 localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_SMC_PVT_WRAP_MEM_SIZE                                          = 32'h00000948;
+
+
+
+//==============================================================================
+// Memory: fuse
+//==============================================================================
+
+localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_FUSE_MEM_BASE_ADDR                                             = 32'hC0407000;
+localparam int unsigned SMC_EXTERNAL_SUPPLEMENTARY_FUSE_MEM_SIZE                                                  = 32'h00004000;
 
 
 
@@ -10977,13 +10962,14 @@ localparam longint unsigned RESET_UNIT_ISOLATE_REQ_REG_REG_DEFAULT              
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_PINEN_REG_REG_DEFAULT                                          = 32'h00000000;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_SMC_REG_REG_DEFAULT                                            = 32'h00000000;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_SMCEN_REG_REG_DEFAULT                                          = 32'h00000000;
-localparam longint unsigned RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT                                                = 32'h00000111;
+localparam longint unsigned RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT                                                = 32'h00000001;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_DEFAULT                                  = 32'h00000000;
 localparam longint unsigned RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_DEFAULT                            = 32'h00000000;
+localparam longint unsigned RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_DEFAULT                                        = 32'h00000000;
 localparam longint unsigned SCRATCH_SCRATCH_REG_DEFAULT                                                           = 32'h00000000;
 localparam longint unsigned CHIP_CONFIG_VERSION_LO_REG_DEFAULT                                                    = 32'h000100A0;
 localparam longint unsigned CHIP_CONFIG_VERSION_HI_REG_DEFAULT                                                    = 32'h00000000;
-localparam longint unsigned CHIP_CONFIG_CHIP_ID_REG_DEFAULT                                                       = 32'h00000000;
+localparam longint unsigned CHIP_CONFIG_CHIPLET_TYPE_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned CHIP_CONFIG_LC_STATE_REG_DEFAULT                                                      = 32'h0000000F;
 localparam longint unsigned NDM_RESET_NDMRESET_REQUEST_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned NDM_RESET_NDMRESET_PROCESS_REG_DEFAULT                                                = 32'h00000000;
@@ -11057,10 +11043,12 @@ localparam longint unsigned LOG_ENGINE_INTR_STATUS_REG_DEFAULT                  
 localparam longint unsigned LOG_ENGINE_INTR_ENABLE_REG_DEFAULT                                                    = 32'h00000000;
 localparam longint unsigned LOG_ENGINE_INTR_TEST_REG_DEFAULT                                                      = 32'h00000000;
 localparam longint unsigned LOG_ENGINE_LOG_CTRL_REG_DEFAULT                                                       = 32'h00000000;
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_REG_DEFAULT                                                       = 64'h0000000000000000;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_REG_DEFAULT                                               = 64'h0000000000000000;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REG_DEFAULT                                         = 64'h0000000000000000;
 localparam longint unsigned SMC_EFUSE_MAP_I2C_I3C_ID_REG_DEFAULT                                                  = 64'h0000000000000000;
 localparam longint unsigned SMC_EFUSE_MAP_SMC_CONFIG_REG_DEFAULT                                                  = 64'h0000000000000000;
 localparam longint unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_REG_DEFAULT                                      = 64'h0000000000000000;
+localparam longint unsigned SMC_EFUSE_MAP_SPARE_64_BITS_REG_DEFAULT                                               = 64'h0000000000000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_DEFAULT                          = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_DEFAULT                                   = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_DEFAULT                                      = 32'h00000000;
@@ -11068,6 +11056,8 @@ localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DA
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_DEFAULT                       = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_DEFAULT                               = 32'h00800000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_DEFAULT                            = 32'h00800000;
+localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_DEFAULT                                   = 32'h00000000;
+localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_DEFAULT                                      = 32'h00000000;
 localparam longint unsigned TELEMETRY_RECEIVER_CTRL_REG_DEFAULT                                                   = 32'h00000000;
 localparam longint unsigned TELEMETRY_RECEIVER_STATUS_REG_DEFAULT                                                 = 32'h00000001;
 localparam longint unsigned TELEMETRY_RECEIVER_INTR_STATUS_REG_DEFAULT                                            = 32'h00000000;
@@ -11137,6 +11127,12 @@ localparam longint unsigned DMA_CTRL_SRC_STRIDE_LO_REG_DEFAULT                  
 localparam longint unsigned DMA_CTRL_SRC_STRIDE_HI_REG_DEFAULT                                                    = 32'h00000000;
 localparam longint unsigned DMA_CTRL_NUM_REPETITIONS_LO_REG_DEFAULT                                               = 32'h00000000;
 localparam longint unsigned DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT                                               = 32'h00000000;
+localparam longint unsigned DMA_CTRL_COMPUTE_CFG_REG_DEFAULT                                                      = 32'h00000000;
+localparam longint unsigned DMA_CTRL_MX_CFG_REG_DEFAULT                                                           = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_ADDRESS_LO_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_ADDRESS_HI_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_STRIDE_LO_REG_DEFAULT                                                  = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned ZEROER_CTRL_DEST_ADDR_REG_DEFAULT                                                     = 64'h0000000000000000;
 localparam longint unsigned ZEROER_CTRL_SIZE_REG_DEFAULT                                                          = 64'h0000000000000000;
 localparam longint unsigned ZEROER_CTRL_CTRL_STATUS_REG_DEFAULT                                                   = 64'h0000000000000000;
@@ -11462,6 +11458,7 @@ localparam longint unsigned STRAPS_STRAPS_HI_REG_DEFAULT                        
 localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_E4_MEM_WORD_REG_DEFAULT                                        = 32'h00000000;
 localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_3_MEM_WORD_REG_DEFAULT                                         = 32'h00000000;
 localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_252_MEM_WORD_REG_DEFAULT                                       = 32'h00000000;
+localparam longint unsigned EXT_MEMORY_NUM_ENTRIES_1000_MEM_WORD_REG_DEFAULT                                      = 32'h00000000;
 localparam longint unsigned REMAPPED_REGION_MEM_WORD_REG_DEFAULT                                                  = 64'h0000000000000000;
 localparam longint unsigned PLIC_PRIORITY_REG_DEFAULT                                                             = 32'h00000000;
 localparam longint unsigned PLIC_PENDING_REG_DEFAULT                                                              = 32'h00000000;
@@ -11626,17 +11623,17 @@ localparam int unsigned RESET_UNIT_ISOLATE_REQ_SMCEN_REG_ISOLATE_REQ_SMCEN_REG_S
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_ISOLATE_REQ_PIN_MASK                                           = 32'h1;
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_ISOLATE_REQ_PIN_SHIFT                                          = 0;
 
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_I_MASK                                            = 32'h10;
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_I_SHIFT                                           = 4;
-
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_O_MASK                                            = 32'h100;
-localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_N_O_SHIFT                                           = 8;
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_CAUSE_MASK                                          = 32'h30;
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_VIS_COOL_RESET_CAUSE_SHIFT                                         = 4;
 
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_ISOLATE_REQ_FLR_COUNTER_VALUE_MASK               = 32'hFFFFFFFF;
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_ISOLATE_REQ_FLR_COUNTER_VALUE_SHIFT              = 0;
 
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_MASK    = 32'hFFFFFFFF;
 localparam int unsigned RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_SHIFT    = 0;
+
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_ISOLATE_REQ_ACK_CAPTURE_MASK                           = 32'hFFFFFFFF;
+localparam int unsigned RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_ISOLATE_REQ_ACK_CAPTURE_SHIFT                          = 0;
 
 localparam int unsigned SCRATCH_SCRATCH_DATA_MASK                                                                 = 32'hFFFFFFFF;
 localparam int unsigned SCRATCH_SCRATCH_DATA_SHIFT                                                                = 0;
@@ -11647,8 +11644,8 @@ localparam int unsigned CHIP_CONFIG_VERSION_LO_VERSION_LO_SHIFT                 
 localparam int unsigned CHIP_CONFIG_VERSION_HI_VERSION_HI_MASK                                                    = 32'hFFFFFFFF;
 localparam int unsigned CHIP_CONFIG_VERSION_HI_VERSION_HI_SHIFT                                                   = 0;
 
-localparam int unsigned CHIP_CONFIG_CHIP_ID_CHIP_ID_MASK                                                          = 32'hFFFFFFFF;
-localparam int unsigned CHIP_CONFIG_CHIP_ID_CHIP_ID_SHIFT                                                         = 0;
+localparam int unsigned CHIP_CONFIG_CHIPLET_TYPE_CHIPLET_TYPE_MASK                                                = 32'hFFFFFFFF;
+localparam int unsigned CHIP_CONFIG_CHIPLET_TYPE_CHIPLET_TYPE_SHIFT                                               = 0;
 
 localparam int unsigned CHIP_CONFIG_LC_STATE_LC_STATE_MASK                                                        = 32'hFF;
 localparam int unsigned CHIP_CONFIG_LC_STATE_LC_STATE_SHIFT                                                       = 0;
@@ -12514,197 +12511,245 @@ localparam int unsigned LOG_ENGINE_INTR_TEST_LOG_WRITE_ERR_SHIFT                
 localparam int unsigned LOG_ENGINE_LOG_CTRL_LOG_LEN_MASK                                                          = 32'hFFFF;
 localparam int unsigned LOG_ENGINE_LOG_CTRL_LOG_LEN_SHIFT                                                         = 0;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_MASK                              = 64'h1;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_SHIFT                             = 0;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_MASK                      = 64'h1;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_WRITE_LOCK_SHIFT                     = 0;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_MASK                               = 64'h2;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_SHIFT                              = 1;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_MASK                       = 64'h2;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_JTAG_PUBLIC_IDENTITY_READ_LOCK_SHIFT                      = 1;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_WRITE_LOCK_MASK                                        = 64'h4;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_WRITE_LOCK_SHIFT                                       = 2;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_WRITE_LOCK_MASK                                = 64'h4;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_WRITE_LOCK_SHIFT                               = 2;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_READ_LOCK_MASK                                         = 64'h8;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_I2C_I3C_ID_READ_LOCK_SHIFT                                        = 3;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_READ_LOCK_MASK                                 = 64'h8;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_I2C_I3C_ID_READ_LOCK_SHIFT                                = 3;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_WRITE_LOCK_MASK                                        = 64'h10;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_WRITE_LOCK_SHIFT                                       = 4;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_WRITE_LOCK_MASK                                = 64'h10;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_WRITE_LOCK_SHIFT                               = 4;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_READ_LOCK_MASK                                         = 64'h20;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SMC_CONFIG_READ_LOCK_SHIFT                                        = 5;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_READ_LOCK_MASK                                 = 64'h20;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SMC_CONFIG_READ_LOCK_SHIFT                                = 5;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_MASK                            = 64'h40;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_SHIFT                           = 6;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_MASK                    = 64'h40;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_WRITE_LOCK_SHIFT                   = 6;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_MASK                             = 64'h80;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_SHIFT                            = 7;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_MASK                     = 64'h80;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_OCCP_TRANSPORT_TIMEOUT_READ_LOCK_SHIFT                    = 7;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_WRITE_LOCK_MASK                                            = 64'h100;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_WRITE_LOCK_SHIFT                                           = 8;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_WRITE_LOCK_MASK                                    = 64'h100;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_WRITE_LOCK_SHIFT                                   = 8;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_READ_LOCK_MASK                                             = 64'h200;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE0_READ_LOCK_SHIFT                                            = 9;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_READ_LOCK_MASK                                     = 64'h200;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE0_READ_LOCK_SHIFT                                    = 9;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_WRITE_LOCK_MASK                                            = 64'h400;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_WRITE_LOCK_SHIFT                                           = 10;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_WRITE_LOCK_MASK                                    = 64'h400;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_WRITE_LOCK_SHIFT                                   = 10;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_READ_LOCK_MASK                                             = 64'h800;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE1_READ_LOCK_SHIFT                                            = 11;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_READ_LOCK_MASK                                     = 64'h800;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE1_READ_LOCK_SHIFT                                    = 11;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_WRITE_LOCK_MASK                                            = 64'h1000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_WRITE_LOCK_SHIFT                                           = 12;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_WRITE_LOCK_MASK                                    = 64'h1000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_WRITE_LOCK_SHIFT                                   = 12;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_READ_LOCK_MASK                                             = 64'h2000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE2_READ_LOCK_SHIFT                                            = 13;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_READ_LOCK_MASK                                     = 64'h2000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE2_READ_LOCK_SHIFT                                    = 13;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_WRITE_LOCK_MASK                                            = 64'h4000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_WRITE_LOCK_SHIFT                                           = 14;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_WRITE_LOCK_MASK                                = 64'h4000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_WRITE_LOCK_SHIFT                               = 14;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_READ_LOCK_MASK                                             = 64'h8000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE3_READ_LOCK_SHIFT                                            = 15;
+localparam longint unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_READ_LOCK_MASK                                 = 64'h8000;
+localparam     int unsigned SMC_EFUSE_MAP_HARNESS_LOCKS_SPARE_TAIL_READ_LOCK_SHIFT                                = 15;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_WRITE_LOCK_MASK                                            = 64'h10000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_WRITE_LOCK_SHIFT                                           = 16;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_WRITE_LOCK_MASK                             = 64'h1;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_WRITE_LOCK_SHIFT                            = 0;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_READ_LOCK_MASK                                             = 64'h20000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE4_READ_LOCK_SHIFT                                            = 17;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_READ_LOCK_MASK                              = 64'h2;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION0_READ_LOCK_SHIFT                             = 1;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_WRITE_LOCK_MASK                                            = 64'h40000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_WRITE_LOCK_SHIFT                                           = 18;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_WRITE_LOCK_MASK                             = 64'h4;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_WRITE_LOCK_SHIFT                            = 2;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_READ_LOCK_MASK                                             = 64'h80000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE5_READ_LOCK_SHIFT                                            = 19;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_READ_LOCK_MASK                              = 64'h8;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION1_READ_LOCK_SHIFT                             = 3;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_WRITE_LOCK_MASK                                            = 64'h100000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_WRITE_LOCK_SHIFT                                           = 20;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_WRITE_LOCK_MASK                             = 64'h10;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_WRITE_LOCK_SHIFT                            = 4;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_READ_LOCK_MASK                                             = 64'h200000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE6_READ_LOCK_SHIFT                                            = 21;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_READ_LOCK_MASK                              = 64'h20;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION2_READ_LOCK_SHIFT                             = 5;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_WRITE_LOCK_MASK                                            = 64'h400000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_WRITE_LOCK_SHIFT                                           = 22;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_WRITE_LOCK_MASK                             = 64'h40;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_WRITE_LOCK_SHIFT                            = 6;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_READ_LOCK_MASK                                             = 64'h800000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE7_READ_LOCK_SHIFT                                            = 23;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_READ_LOCK_MASK                              = 64'h80;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION3_READ_LOCK_SHIFT                             = 7;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_WRITE_LOCK_MASK                                            = 64'h1000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_WRITE_LOCK_SHIFT                                           = 24;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_WRITE_LOCK_MASK                             = 64'h100;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_WRITE_LOCK_SHIFT                            = 8;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_READ_LOCK_MASK                                             = 64'h2000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE8_READ_LOCK_SHIFT                                            = 25;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_READ_LOCK_MASK                              = 64'h200;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION4_READ_LOCK_SHIFT                             = 9;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_WRITE_LOCK_MASK                                            = 64'h4000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_WRITE_LOCK_SHIFT                                           = 26;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_WRITE_LOCK_MASK                             = 64'h400;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_WRITE_LOCK_SHIFT                            = 10;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_READ_LOCK_MASK                                             = 64'h8000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE9_READ_LOCK_SHIFT                                            = 27;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_READ_LOCK_MASK                              = 64'h800;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION5_READ_LOCK_SHIFT                             = 11;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_WRITE_LOCK_MASK                                           = 64'h10000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_WRITE_LOCK_SHIFT                                          = 28;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_WRITE_LOCK_MASK                             = 64'h1000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_WRITE_LOCK_SHIFT                            = 12;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_READ_LOCK_MASK                                            = 64'h20000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE10_READ_LOCK_SHIFT                                           = 29;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_READ_LOCK_MASK                              = 64'h2000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION6_READ_LOCK_SHIFT                             = 13;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_WRITE_LOCK_MASK                                           = 64'h40000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_WRITE_LOCK_SHIFT                                          = 30;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_WRITE_LOCK_MASK                             = 64'h4000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_WRITE_LOCK_SHIFT                            = 14;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_READ_LOCK_MASK                                            = 64'h80000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE11_READ_LOCK_SHIFT                                           = 31;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_READ_LOCK_MASK                              = 64'h8000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION7_READ_LOCK_SHIFT                             = 15;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_WRITE_LOCK_MASK                                           = 64'h100000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_WRITE_LOCK_SHIFT                                          = 32;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_WRITE_LOCK_MASK                             = 64'h10000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_WRITE_LOCK_SHIFT                            = 16;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_READ_LOCK_MASK                                            = 64'h200000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE12_READ_LOCK_SHIFT                                           = 33;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_READ_LOCK_MASK                              = 64'h20000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION8_READ_LOCK_SHIFT                             = 17;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_WRITE_LOCK_MASK                                           = 64'h400000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_WRITE_LOCK_SHIFT                                          = 34;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_WRITE_LOCK_MASK                             = 64'h40000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_WRITE_LOCK_SHIFT                            = 18;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_READ_LOCK_MASK                                            = 64'h800000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE13_READ_LOCK_SHIFT                                           = 35;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_READ_LOCK_MASK                              = 64'h80000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION9_READ_LOCK_SHIFT                             = 19;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_WRITE_LOCK_MASK                                           = 64'h1000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_WRITE_LOCK_SHIFT                                          = 36;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_WRITE_LOCK_MASK                            = 64'h100000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_WRITE_LOCK_SHIFT                           = 20;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_READ_LOCK_MASK                                            = 64'h2000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE14_READ_LOCK_SHIFT                                           = 37;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_READ_LOCK_MASK                             = 64'h200000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION10_READ_LOCK_SHIFT                            = 21;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_WRITE_LOCK_MASK                                           = 64'h4000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_WRITE_LOCK_SHIFT                                          = 38;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_WRITE_LOCK_MASK                            = 64'h400000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_WRITE_LOCK_SHIFT                           = 22;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_READ_LOCK_MASK                                            = 64'h8000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE15_READ_LOCK_SHIFT                                           = 39;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_READ_LOCK_MASK                             = 64'h800000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION11_READ_LOCK_SHIFT                            = 23;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_WRITE_LOCK_MASK                                           = 64'h10000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_WRITE_LOCK_SHIFT                                          = 40;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_WRITE_LOCK_MASK                            = 64'h1000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_WRITE_LOCK_SHIFT                           = 24;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_READ_LOCK_MASK                                            = 64'h20000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE16_READ_LOCK_SHIFT                                           = 41;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_READ_LOCK_MASK                             = 64'h2000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION12_READ_LOCK_SHIFT                            = 25;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_WRITE_LOCK_MASK                                           = 64'h40000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_WRITE_LOCK_SHIFT                                          = 42;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_WRITE_LOCK_MASK                            = 64'h4000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_WRITE_LOCK_SHIFT                           = 26;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_READ_LOCK_MASK                                            = 64'h80000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE17_READ_LOCK_SHIFT                                           = 43;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_READ_LOCK_MASK                             = 64'h8000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION13_READ_LOCK_SHIFT                            = 27;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_WRITE_LOCK_MASK                                           = 64'h100000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_WRITE_LOCK_SHIFT                                          = 44;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_WRITE_LOCK_MASK                            = 64'h10000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_WRITE_LOCK_SHIFT                           = 28;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_READ_LOCK_MASK                                            = 64'h200000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE18_READ_LOCK_SHIFT                                           = 45;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_READ_LOCK_MASK                             = 64'h20000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION14_READ_LOCK_SHIFT                            = 29;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_WRITE_LOCK_MASK                                           = 64'h400000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_WRITE_LOCK_SHIFT                                          = 46;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_WRITE_LOCK_MASK                            = 64'h40000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_WRITE_LOCK_SHIFT                           = 30;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_READ_LOCK_MASK                                            = 64'h800000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE19_READ_LOCK_SHIFT                                           = 47;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_READ_LOCK_MASK                             = 64'h80000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION15_READ_LOCK_SHIFT                            = 31;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_WRITE_LOCK_MASK                                           = 64'h1000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_WRITE_LOCK_SHIFT                                          = 48;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_WRITE_LOCK_MASK                            = 64'h100000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_WRITE_LOCK_SHIFT                           = 32;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_READ_LOCK_MASK                                            = 64'h2000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE20_READ_LOCK_SHIFT                                           = 49;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_READ_LOCK_MASK                             = 64'h200000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION16_READ_LOCK_SHIFT                            = 33;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_WRITE_LOCK_MASK                                           = 64'h4000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_WRITE_LOCK_SHIFT                                          = 50;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_WRITE_LOCK_MASK                            = 64'h400000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_WRITE_LOCK_SHIFT                           = 34;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_READ_LOCK_MASK                                            = 64'h8000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE21_READ_LOCK_SHIFT                                           = 51;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_READ_LOCK_MASK                             = 64'h800000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION17_READ_LOCK_SHIFT                            = 35;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_WRITE_LOCK_MASK                                           = 64'h10000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_WRITE_LOCK_SHIFT                                          = 52;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_WRITE_LOCK_MASK                            = 64'h1000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_WRITE_LOCK_SHIFT                           = 36;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_READ_LOCK_MASK                                            = 64'h20000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE22_READ_LOCK_SHIFT                                           = 53;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_READ_LOCK_MASK                             = 64'h2000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION18_READ_LOCK_SHIFT                            = 37;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_WRITE_LOCK_MASK                                           = 64'h40000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_WRITE_LOCK_SHIFT                                          = 54;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_WRITE_LOCK_MASK                            = 64'h4000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_WRITE_LOCK_SHIFT                           = 38;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_READ_LOCK_MASK                                            = 64'h80000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE23_READ_LOCK_SHIFT                                           = 55;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_READ_LOCK_MASK                             = 64'h8000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION19_READ_LOCK_SHIFT                            = 39;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_WRITE_LOCK_MASK                                           = 64'h100000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_WRITE_LOCK_SHIFT                                          = 56;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_WRITE_LOCK_MASK                            = 64'h10000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_WRITE_LOCK_SHIFT                           = 40;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_READ_LOCK_MASK                                            = 64'h200000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE24_READ_LOCK_SHIFT                                           = 57;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_READ_LOCK_MASK                             = 64'h20000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION20_READ_LOCK_SHIFT                            = 41;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_WRITE_LOCK_MASK                                           = 64'h400000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_WRITE_LOCK_SHIFT                                          = 58;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_WRITE_LOCK_MASK                            = 64'h40000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_WRITE_LOCK_SHIFT                           = 42;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_READ_LOCK_MASK                                            = 64'h800000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE25_READ_LOCK_SHIFT                                           = 59;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_READ_LOCK_MASK                             = 64'h80000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION21_READ_LOCK_SHIFT                            = 43;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_WRITE_LOCK_MASK                                           = 64'h1000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_WRITE_LOCK_SHIFT                                          = 60;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_WRITE_LOCK_MASK                            = 64'h100000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_WRITE_LOCK_SHIFT                           = 44;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_READ_LOCK_MASK                                            = 64'h2000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE26_READ_LOCK_SHIFT                                           = 61;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_READ_LOCK_MASK                             = 64'h200000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION22_READ_LOCK_SHIFT                            = 45;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_WRITE_LOCK_MASK                                           = 64'h4000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_WRITE_LOCK_SHIFT                                          = 62;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_WRITE_LOCK_MASK                            = 64'h400000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_WRITE_LOCK_SHIFT                           = 46;
 
-localparam longint unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_READ_LOCK_MASK                                            = 64'h8000000000000000;
-localparam     int unsigned SMC_EFUSE_MAP_LOCKS_SPARE27_READ_LOCK_SHIFT                                           = 63;
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_READ_LOCK_MASK                             = 64'h800000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION23_READ_LOCK_SHIFT                            = 47;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_WRITE_LOCK_MASK                            = 64'h1000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_WRITE_LOCK_SHIFT                           = 48;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_READ_LOCK_MASK                             = 64'h2000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION24_READ_LOCK_SHIFT                            = 49;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_WRITE_LOCK_MASK                            = 64'h4000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_WRITE_LOCK_SHIFT                           = 50;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_READ_LOCK_MASK                             = 64'h8000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION25_READ_LOCK_SHIFT                            = 51;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_WRITE_LOCK_MASK                            = 64'h10000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_WRITE_LOCK_SHIFT                           = 52;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_READ_LOCK_MASK                             = 64'h20000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION26_READ_LOCK_SHIFT                            = 53;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_WRITE_LOCK_MASK                            = 64'h40000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_WRITE_LOCK_SHIFT                           = 54;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_READ_LOCK_MASK                             = 64'h80000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION27_READ_LOCK_SHIFT                            = 55;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_WRITE_LOCK_MASK                            = 64'h100000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_WRITE_LOCK_SHIFT                           = 56;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_READ_LOCK_MASK                             = 64'h200000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION28_READ_LOCK_SHIFT                            = 57;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_WRITE_LOCK_MASK                            = 64'h400000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_WRITE_LOCK_SHIFT                           = 58;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_READ_LOCK_MASK                             = 64'h800000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION29_READ_LOCK_SHIFT                            = 59;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_WRITE_LOCK_MASK                            = 64'h1000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_WRITE_LOCK_SHIFT                           = 60;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_READ_LOCK_MASK                             = 64'h2000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION30_READ_LOCK_SHIFT                            = 61;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_WRITE_LOCK_MASK                            = 64'h4000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_WRITE_LOCK_SHIFT                           = 62;
+
+localparam longint unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_READ_LOCK_MASK                             = 64'h8000000000000000;
+localparam     int unsigned SMC_EFUSE_MAP_SUPPLEMENTARY_LOCKS_REGION31_READ_LOCK_SHIFT                            = 63;
 
 localparam  bit [255:0] SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_VALUE_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
 localparam int unsigned SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_VALUE_SHIFT                                            = 0;
@@ -12739,6 +12784,9 @@ localparam     int unsigned SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_TIMEOUT_RSVD_SH
 localparam  bit [255:0] SMC_EFUSE_MAP_SPARE_256_BITS_RSVD_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
 localparam int unsigned SMC_EFUSE_MAP_SPARE_256_BITS_RSVD_SHIFT                                                   = 0;
 
+localparam longint unsigned SMC_EFUSE_MAP_SPARE_64_BITS_RSVD_MASK                                                 = 64'hFFFFFFFFFFFFFFFF;
+localparam     int unsigned SMC_EFUSE_MAP_SPARE_64_BITS_RSVD_SHIFT                                                = 0;
+
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_SENSE_DONE_MASK                    = 32'h1;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_SENSE_DONE_SHIFT                   = 0;
 
@@ -12760,17 +12808,11 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_P
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_READ_ADDR_ERROR_CLEAR_MASK         = 32'h400;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_READ_ADDR_ERROR_CLEAR_SHIFT        = 10;
 
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_MASK                                   = 32'hFFFF;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_SHIFT                                  = 0;
-
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_DATA_MASK                                   = 32'h10000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_DATA_SHIFT                                  = 16;
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK                             = 32'h20000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_SHIFT                            = 17;
-
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_READ_BACK_MASK                      = 32'h40000;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_READ_BACK_SHIFT                     = 18;
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_BUSY_MASK                                 = 32'h1000000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_BUSY_SHIFT                                = 24;
@@ -12783,9 +12825,6 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_STATUS_S
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_ENABLE_MASK                               = 32'h8000000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_ENABLE_SHIFT                              = 27;
-
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_ADDR_MASK                                      = 32'hFFFF;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_ADDR_SHIFT                                     = 0;
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_READ_GO_MASK                                   = 32'h10000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_READ_GO_SHIFT                                  = 16;
@@ -12819,6 +12858,12 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_PROGRAM_R
 
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_PROGRAM_REQ_TIMEOUT_ENABLE_MASK            = 32'h10000000;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_PROGRAM_REQ_TIMEOUT_ENABLE_SHIFT           = 28;
+
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK                                   = 32'hFFFFFFFF;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT                                  = 0;
+
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_EFUSE_ADDR_MASK                                      = 32'hFFFFFFFF;
+localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_EFUSE_ADDR_SHIFT                                     = 0;
 
 localparam int unsigned TELEMETRY_RECEIVER_CTRL_BUFFER_POP_MASK                                                   = 32'h1;
 localparam int unsigned TELEMETRY_RECEIVER_CTRL_BUFFER_POP_SHIFT                                                  = 0;
@@ -13228,8 +13273,14 @@ localparam int unsigned DMA_CTRL_CONFIG_SRC_MAX_LLEN_SHIFT                      
 localparam int unsigned DMA_CTRL_CONFIG_DST_MAX_LLEN_MASK                                                         = 32'h380;
 localparam int unsigned DMA_CTRL_CONFIG_DST_MAX_LLEN_SHIFT                                                        = 7;
 
-localparam int unsigned DMA_CTRL_CONFIG_ENABLED_ND_MASK                                                           = 32'h400;
+localparam int unsigned DMA_CTRL_CONFIG_ENABLED_ND_MASK                                                           = 32'hC00;
 localparam int unsigned DMA_CTRL_CONFIG_ENABLED_ND_SHIFT                                                          = 10;
+
+localparam int unsigned DMA_CTRL_CONFIG_SRC_PROTOCOL_MASK                                                         = 32'h7000;
+localparam int unsigned DMA_CTRL_CONFIG_SRC_PROTOCOL_SHIFT                                                        = 12;
+
+localparam int unsigned DMA_CTRL_CONFIG_DST_PROTOCOL_MASK                                                         = 32'h38000;
+localparam int unsigned DMA_CTRL_CONFIG_DST_PROTOCOL_SHIFT                                                        = 15;
 
 localparam int unsigned DMA_CTRL_STATUS_BUSY_MASK                                                                 = 32'h3FF;
 localparam int unsigned DMA_CTRL_STATUS_BUSY_SHIFT                                                                = 0;
@@ -13275,6 +13326,48 @@ localparam int unsigned DMA_CTRL_NUM_REPETITIONS_LO_DATA_SHIFT                  
 
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_DATA_MASK                                                     = 32'hFFFFFFFF;
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_DATA_SHIFT                                                    = 0;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_ENABLE_MASK                                                  = 32'h1;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_ENABLE_SHIFT                                                 = 0;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_OP_MASK                                                      = 32'h1E;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_OP_SHIFT                                                     = 1;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_MODE_MASK                                                  = 32'h60;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_MODE_SHIFT                                                 = 5;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_M_MASK                                              = 32'h7FF80;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_M_SHIFT                                             = 7;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_N_MASK                                              = 32'h7FF80000;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_N_SHIFT                                             = 19;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_COMPACT_MASK                                               = 32'h80000000;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_COMPACT_SHIFT                                              = 31;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_POISON_DIS_MASK                                                        = 32'h1;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_POISON_DIS_SHIFT                                                       = 0;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_RCEIL_MASK                                                             = 32'h2;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_RCEIL_SHIFT                                                            = 1;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_ELEM_FMT_MASK                                                          = 32'hC;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_ELEM_FMT_SHIFT                                                         = 2;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_GROUP_MASK                                                             = 32'h10;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_GROUP_SHIFT                                                            = 4;
+
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_DATA_MASK                                                       = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_DATA_SHIFT                                                      = 0;
+
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_DATA_MASK                                                       = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_DATA_SHIFT                                                      = 0;
+
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_DATA_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_DATA_SHIFT                                                       = 0;
+
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_DATA_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_DATA_SHIFT                                                       = 0;
 
 localparam longint unsigned ZEROER_CTRL_DEST_ADDR_DEST_ADDR_MASK                                                  = 64'hFFFFFFFFFFFFFFFF;
 localparam     int unsigned ZEROER_CTRL_DEST_ADDR_DEST_ADDR_SHIFT                                                 = 0;
@@ -16405,6 +16498,9 @@ localparam int unsigned EXT_MEMORY_NUM_ENTRIES_3_MEM_WORD_DATA_SHIFT            
 localparam int unsigned EXT_MEMORY_NUM_ENTRIES_252_MEM_WORD_DATA_MASK                                             = 32'hFFFFFFFF;
 localparam int unsigned EXT_MEMORY_NUM_ENTRIES_252_MEM_WORD_DATA_SHIFT                                            = 0;
 
+localparam int unsigned EXT_MEMORY_NUM_ENTRIES_1000_MEM_WORD_DATA_MASK                                            = 32'hFFFFFFFF;
+localparam int unsigned EXT_MEMORY_NUM_ENTRIES_1000_MEM_WORD_DATA_SHIFT                                           = 0;
+
 localparam longint unsigned REMAPPED_REGION_MEM_WORD_DATA_MASK                                                    = 64'hFFFFFFFFFFFFFFFF;
 localparam     int unsigned REMAPPED_REGION_MEM_WORD_DATA_SHIFT                                                   = 0;
 
@@ -17559,9 +17655,7 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   cool_reset_n_o ;
-    logic [2:0]   rsvd_1 ;
-    logic [0:0]   cool_reset_n_i ;
+    logic [1:0]   cool_reset_cause ;
     logic [2:0]   rsvd_0 ;
     logic [0:0]   isolate_req_pin ;
 } reset_unit_isolate_req_vis_reg_t;
@@ -17577,6 +17671,12 @@ typedef struct packed {
 typedef struct packed {
     logic [31:0]   isolate_req_flr_reset_counter_value ;
 } reset_unit_isolate_req_flr_reset_counter_value_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   isolate_req_ack_capture ;
+} reset_unit_isolate_req_ack_capture_reg_t;
 
 
 
@@ -17599,8 +17699,8 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [31:0]   chip_id ;
-} chip_config_chip_id_reg_t;
+    logic [31:0]   chiplet_type ;
+} chip_config_chiplet_type_reg_t;
 
 
 
@@ -18292,56 +18392,8 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   spare27_read_lock ;
-    logic [0:0]   spare27_write_lock ;
-    logic [0:0]   spare26_read_lock ;
-    logic [0:0]   spare26_write_lock ;
-    logic [0:0]   spare25_read_lock ;
-    logic [0:0]   spare25_write_lock ;
-    logic [0:0]   spare24_read_lock ;
-    logic [0:0]   spare24_write_lock ;
-    logic [0:0]   spare23_read_lock ;
-    logic [0:0]   spare23_write_lock ;
-    logic [0:0]   spare22_read_lock ;
-    logic [0:0]   spare22_write_lock ;
-    logic [0:0]   spare21_read_lock ;
-    logic [0:0]   spare21_write_lock ;
-    logic [0:0]   spare20_read_lock ;
-    logic [0:0]   spare20_write_lock ;
-    logic [0:0]   spare19_read_lock ;
-    logic [0:0]   spare19_write_lock ;
-    logic [0:0]   spare18_read_lock ;
-    logic [0:0]   spare18_write_lock ;
-    logic [0:0]   spare17_read_lock ;
-    logic [0:0]   spare17_write_lock ;
-    logic [0:0]   spare16_read_lock ;
-    logic [0:0]   spare16_write_lock ;
-    logic [0:0]   spare15_read_lock ;
-    logic [0:0]   spare15_write_lock ;
-    logic [0:0]   spare14_read_lock ;
-    logic [0:0]   spare14_write_lock ;
-    logic [0:0]   spare13_read_lock ;
-    logic [0:0]   spare13_write_lock ;
-    logic [0:0]   spare12_read_lock ;
-    logic [0:0]   spare12_write_lock ;
-    logic [0:0]   spare11_read_lock ;
-    logic [0:0]   spare11_write_lock ;
-    logic [0:0]   spare10_read_lock ;
-    logic [0:0]   spare10_write_lock ;
-    logic [0:0]   spare9_read_lock ;
-    logic [0:0]   spare9_write_lock ;
-    logic [0:0]   spare8_read_lock ;
-    logic [0:0]   spare8_write_lock ;
-    logic [0:0]   spare7_read_lock ;
-    logic [0:0]   spare7_write_lock ;
-    logic [0:0]   spare6_read_lock ;
-    logic [0:0]   spare6_write_lock ;
-    logic [0:0]   spare5_read_lock ;
-    logic [0:0]   spare5_write_lock ;
-    logic [0:0]   spare4_read_lock ;
-    logic [0:0]   spare4_write_lock ;
-    logic [0:0]   spare3_read_lock ;
-    logic [0:0]   spare3_write_lock ;
+    logic [0:0]   spare_tail_read_lock ;
+    logic [0:0]   spare_tail_write_lock ;
     logic [0:0]   spare2_read_lock ;
     logic [0:0]   spare2_write_lock ;
     logic [0:0]   spare1_read_lock ;
@@ -18356,7 +18408,76 @@ typedef struct packed {
     logic [0:0]   i2c_i3c_id_write_lock ;
     logic [0:0]   jtag_public_identity_read_lock ;
     logic [0:0]   jtag_public_identity_write_lock ;
-} smc_efuse_map_locks_reg_t;
+} smc_efuse_map_harness_locks_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   region31_read_lock ;
+    logic [0:0]   region31_write_lock ;
+    logic [0:0]   region30_read_lock ;
+    logic [0:0]   region30_write_lock ;
+    logic [0:0]   region29_read_lock ;
+    logic [0:0]   region29_write_lock ;
+    logic [0:0]   region28_read_lock ;
+    logic [0:0]   region28_write_lock ;
+    logic [0:0]   region27_read_lock ;
+    logic [0:0]   region27_write_lock ;
+    logic [0:0]   region26_read_lock ;
+    logic [0:0]   region26_write_lock ;
+    logic [0:0]   region25_read_lock ;
+    logic [0:0]   region25_write_lock ;
+    logic [0:0]   region24_read_lock ;
+    logic [0:0]   region24_write_lock ;
+    logic [0:0]   region23_read_lock ;
+    logic [0:0]   region23_write_lock ;
+    logic [0:0]   region22_read_lock ;
+    logic [0:0]   region22_write_lock ;
+    logic [0:0]   region21_read_lock ;
+    logic [0:0]   region21_write_lock ;
+    logic [0:0]   region20_read_lock ;
+    logic [0:0]   region20_write_lock ;
+    logic [0:0]   region19_read_lock ;
+    logic [0:0]   region19_write_lock ;
+    logic [0:0]   region18_read_lock ;
+    logic [0:0]   region18_write_lock ;
+    logic [0:0]   region17_read_lock ;
+    logic [0:0]   region17_write_lock ;
+    logic [0:0]   region16_read_lock ;
+    logic [0:0]   region16_write_lock ;
+    logic [0:0]   region15_read_lock ;
+    logic [0:0]   region15_write_lock ;
+    logic [0:0]   region14_read_lock ;
+    logic [0:0]   region14_write_lock ;
+    logic [0:0]   region13_read_lock ;
+    logic [0:0]   region13_write_lock ;
+    logic [0:0]   region12_read_lock ;
+    logic [0:0]   region12_write_lock ;
+    logic [0:0]   region11_read_lock ;
+    logic [0:0]   region11_write_lock ;
+    logic [0:0]   region10_read_lock ;
+    logic [0:0]   region10_write_lock ;
+    logic [0:0]   region9_read_lock ;
+    logic [0:0]   region9_write_lock ;
+    logic [0:0]   region8_read_lock ;
+    logic [0:0]   region8_write_lock ;
+    logic [0:0]   region7_read_lock ;
+    logic [0:0]   region7_write_lock ;
+    logic [0:0]   region6_read_lock ;
+    logic [0:0]   region6_write_lock ;
+    logic [0:0]   region5_read_lock ;
+    logic [0:0]   region5_write_lock ;
+    logic [0:0]   region4_read_lock ;
+    logic [0:0]   region4_write_lock ;
+    logic [0:0]   region3_read_lock ;
+    logic [0:0]   region3_write_lock ;
+    logic [0:0]   region2_read_lock ;
+    logic [0:0]   region2_write_lock ;
+    logic [0:0]   region1_read_lock ;
+    logic [0:0]   region1_write_lock ;
+    logic [0:0]   region0_read_lock ;
+    logic [0:0]   region0_write_lock ;
+} smc_efuse_map_supplementary_locks_reg_t;
 
 
 
@@ -18397,6 +18518,12 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [63:0]   rsvd ;
+} smc_efuse_map_spare_64_bits_reg_t;
+
+
+
+typedef struct packed {
     logic [0:0]   efuse_read_addr_error_clear ;
     logic [0:0]   efuse_program_addr_error_clear ;
     logic [0:0]   efuse_req_error_clear ;
@@ -18415,24 +18542,23 @@ typedef struct packed {
     logic [0:0]   program_status ;
     logic [0:0]   program_done ;
     logic [0:0]   program_busy ;
-    logic [4:0]   rsvd_0 ;
-    logic [0:0]   efuse_program_read_back ;
+    logic [5:0]   rsvd_1 ;
     logic [0:0]   efuse_program_go ;
     logic [0:0]   efuse_data ;
-    logic [15:0]   efuse_addr ;
+    logic [15:0]   rsvd_0 ;
 } efuse_interface_ctrl_efuse_program_ctrl_reg_t;
 
 
 
 typedef struct packed {
     logic [0:0]   read_enable ;
-    logic [0:0]   rsvd_1 ;
+    logic [0:0]   rsvd_2 ;
     logic [0:0]   read_status ;
     logic [0:0]   read_done ;
     logic [0:0]   read_busy ;
-    logic [6:0]   rsvd_0 ;
+    logic [6:0]   rsvd_1 ;
     logic [0:0]   efuse_read_go ;
-    logic [15:0]   efuse_addr ;
+    logic [15:0]   rsvd_0 ;
 } efuse_interface_ctrl_efuse_read_ctrl_reg_t;
 
 
@@ -18460,6 +18586,18 @@ typedef struct packed {
     logic [0:0]   program_req_timeout_enable ;
     logic [27:0]   program_req_timeout_cycles ;
 } efuse_interface_ctrl_efuse_program_req_timeout_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   efuse_addr ;
+} efuse_interface_ctrl_efuse_program_addr_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   efuse_addr ;
+} efuse_interface_ctrl_efuse_read_addr_reg_t;
 
 
 
@@ -18885,7 +19023,9 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   enabled_nd ;
+    logic [2:0]   dst_protocol ;
+    logic [2:0]   src_protocol ;
+    logic [1:0]   enabled_nd ;
     logic [2:0]   dst_max_llen ;
     logic [2:0]   src_max_llen ;
     logic [0:0]   dst_reduce_len ;
@@ -18983,6 +19123,50 @@ typedef struct packed {
 typedef struct packed {
     logic [31:0]   data ;
 } dma_ctrl_num_repetitions_hi_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   transpose_compact ;
+    logic [11:0]   transpose_tensor_n ;
+    logic [11:0]   transpose_tensor_m ;
+    logic [1:0]   transpose_mode ;
+    logic [3:0]   compute_op ;
+    logic [0:0]   compute_enable ;
+} dma_ctrl_compute_cfg_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   mx_group ;
+    logic [1:0]   mx_elem_fmt ;
+    logic [0:0]   mx_rceil ;
+    logic [0:0]   mx_poison_dis ;
+} dma_ctrl_mx_cfg_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_address_lo_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_address_hi_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_stride_lo_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_stride_hi_reg_t;
 
 
 
@@ -21757,6 +21941,12 @@ typedef struct packed {
 typedef struct packed {
     logic [31:0]   data ;
 } ext_memory_num_entries_252_mem_word_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} ext_memory_num_entries_1000_mem_word_reg_t;
 
 
 

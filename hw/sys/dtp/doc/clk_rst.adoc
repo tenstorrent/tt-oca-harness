@@ -179,7 +179,7 @@ with `cla_clock_stop_en_o`; it also raises an SMC CPU interrupt. The remaining l
 `xtrig_clk_stop_req_i` ports. The same mask gates the CLA cross-trigger outputs,
 which reach the cross-trigger matrix through internal lanes 1 and 0
 (`xtrig_ctm_dst_req_i[1:0]`); `xtrig_ctm_src_req_o[1:0]` returns to the CLA. The
-SMU runs both SMC lanes in pulse-synchronization mode and ties their
+SMU runs both SMC lanes in wire-OR mode and ties their
 acknowledges low, and exports internal lanes 9 to 2.
 
 For the CTN clock-stop controller implementation and the `xtrig_clk_stop_req_i`
@@ -237,9 +237,8 @@ and a reset ends on the bottom edge of the flop it resets.
   ports.
 
 The two-flop `cla_clock_stop` synchronizer in the DEBUG_CONTROL TDR has no reset.
-`test_en_i` drives the test mode of the cross-trigger network and the JTAG2AXI
-bridges. `scan_rst_ni` is not connected inside the DTP, which has no reset
-synchronizer, so `rst_n_i` must arrive scan-controlled. A STAP whose enable
+`scan_rst_ni` is not connected inside the DTP, which has no reset synchronizer,
+so `rst_n_i` must arrive scan-controlled. A STAP whose enable
 parameter is 0 drives its host TRST low.
 
 [[dtp-reset-tree]]
