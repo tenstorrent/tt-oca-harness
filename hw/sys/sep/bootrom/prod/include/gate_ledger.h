@@ -25,7 +25,7 @@
 #define SELFCHECK_PASS_LOCKS_SECOND 0x19F5BA56u
 
 // The token a completed self-check returns: the sum, modulo 2^32, of the six pass constants.
-#define HANDOFF_TOKEN_EXPECT                                                                 \
+#define HANDOFF_TOKEN_EXPECT \
     (SELFCHECK_PASS_LEDGER_FIRST + SELFCHECK_PASS_LEDGER_SECOND + SELFCHECK_PASS_LOCUS_FIRST + \
      SELFCHECK_PASS_LOCUS_SECOND + SELFCHECK_PASS_LOCKS_FIRST + SELFCHECK_PASS_LOCKS_SECOND)
 
@@ -51,21 +51,21 @@ void rom_handoff_selfcheck_fail(void);
 // rom_handoff_selfcheck_fail() is not declared noreturn, so the compiler keeps the illegal
 // instruction after each call: a skipped call traps instead of falling into the pass path.
 // The illegal instruction is the all-zero word because the SEP core retires unimp as a no-op.
-#define SELFCHECK_HALT()              \
-    do {                              \
+#define SELFCHECK_HALT() \
+    do { \
         rom_handoff_selfcheck_fail(); \
         __asm__ volatile(".4byte 0"); \
-        __builtin_unreachable();      \
+        __builtin_unreachable(); \
     } while (0)
 
 // Stamps a gate when a status is zero. The two evaluations launder the status separately and
 // each is its own branch, so the compiler can neither fold one into an earlier test of the
 // status nor merge the two into one compare.
-#define GATE_STAMP_IF_ZERO(status, stamp)   \
-    do {                                    \
-        if (harden_u32(status) == 0u) {     \
+#define GATE_STAMP_IF_ZERO(status, stamp) \
+    do { \
+        if (harden_u32(status) == 0u) { \
             if (harden_u32(status) == 0u) { \
-                stamp();                    \
-            }                               \
-        }                                   \
+                stamp(); \
+            } \
+        } \
     } while (0)
