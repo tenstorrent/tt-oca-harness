@@ -1892,7 +1892,7 @@ cocotb bench instantiates it:
 
 * every input the bench ties to a constant holds that value: the DTP CSR
   response idle, the eFuse security-disable input low (except under
-  `+smc_sep_security_disable`, which one leaf carries), the SRAM auto-init
+  `+smc_sep_security_disable`, which two leaves carry), the SRAM auto-init
   bypass high, the BISR and MBIST status inputs done, successful and passed,
   the scan reset released, the cross-trigger, TDR clock-stop and external debug inputs at
   zero, the external interrupts above the bench's seventeen pins low, AW.ATOP

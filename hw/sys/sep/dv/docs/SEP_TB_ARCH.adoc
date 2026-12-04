@@ -632,8 +632,17 @@ Observation probe groups:
   Monitor only. Owner: `sep_cpu_reset_entry_test` (CHK-MEMIF-WDT-RST). User:
   `sep_ip_reset_override_matrix_test` (CHK-OVR-AND: low in the `sep_reset_n`
   override, 1 after it).
-* The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`) and the
-  DMA/CPU DCCM write overlap counter (`dma_cpu_dccm_overlap_count_o[31:0]`):
+* SRAM init-done tap (`pr_sram_init_done_o`): `init_done_o` of
+  `u_sram_memory_interface`, low from each SEP reset until the interface has
+  zeroed every SRAM word. Monitor only. Owner: `sep_sram_ecc_test`
+  (CHK-SRAM-INIT-*). Users: `wait_sram_init_done` (`env/sep_mem_backdoor.py`),
+  which every SRAM backdoor stager awaits, and the bring-up and cold-reset
+  helpers of `sep_base_test`.
+* The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`): a
+  saturating count, reset with the bench reset, of the clocks in which the
+  CPU-LSU and DMA local-crossbar inputs both present an SRAM-aperture request
+  on the AW channel, or both on the AR channel. Monitor only.
+* The DMA/CPU DCCM write overlap counter (`dma_cpu_dccm_overlap_count_o[31:0]`):
   a saturating count, reset with the bench reset, of the clocks in which the
   VeeR LSU sees a DMA DCCM write request (`lsu.dma_dccm_wen`) and a
   store-buffer DCCM write request (`lsu.stbuf_reqvld_any`) together. It
@@ -850,13 +859,14 @@ Observation probe groups:
    stream inside `u_dut.u_sep.u_sram_memory_interface` and
    `u_dut.u_sep.u_boot_rom_memory_interface`, ahead of the macro port:
    request, address, write enable, write data, strobe, read valid and read
-   data. PR-ROM also carries the macro side of the boot ROM memory interface
+   data; the SRAM read data is after ECC correction. PR-ROM also carries the macro side of the boot ROM memory interface
    (`pr_rom_macro_*`: `req` and `addr`, the 64-bit word index, of the wrapper
-   net `u_dut.sep_boot_rom_req`, and `rdata` of `u_dut.sep_boot_rom_rsp`;
-   monitor PR-ROM-MACRO). PR-SRAM also carries the SRAM macro request
+   net `u_dut.sep_boot_rom_req`, and `rdata`, the 64 data bits 63:0 of
+   `u_dut.sep_boot_rom_rsp` without the parity bits; monitor PR-ROM-MACRO).
+   The PR-ROM read data is the same 64 data bits. PR-SRAM also carries the SRAM macro request
    (`pr_sram_macro_*`: `req`, `we`, `addr`, the 64-bit word index, and
-   `wmask`, the bit write mask, of the wrapper net `u_dut.sep_sram_req`;
-   monitor PR-SRAM-MACRO).
+   `wmask`, bits 63:0 of the bit write mask, of the wrapper net
+   `u_dut.sep_sram_req`; monitor PR-SRAM-MACRO).
    The PR-SRAM address (`pr_sram_addr_o`) is the byte offset of the request
    from the SRAM base `SEP_SRAM_MEM_BASE_ADDR`, not the bus address; a check
    compares it at 8-byte word granularity, the width of one SRAM word.
@@ -1542,14 +1552,16 @@ Exceptions (a closed set):
   it tracks the request as a single-beat burst and checks every other rule; the
   DUT gets the WRAP burst. The SRAM response and the read-back the checkers read
   are not forced. Owner: `sep_sram_axi_shape_matrix_test`.
-* *SRAM stored-bit flip* — the leaf XORs one drawn bit into one 64-bit word of
-  the scratch SRAM macro array (`u_sep_sram.gen_ram_inst[0].u_mem.mem`, public
-  under Verilator) by a cocotb backdoor write, after a frontdoor write of the
-  word and with no access in flight. Software cannot store a word other than
-  the one it writes, so a stored-bit error has no frontdoor. The leaf reads the
-  array before and after the flip (CTRL-SRAM-FLIP). The AXI response, the read
-  data and the PR-SRAM read data it logs are not forced. Owner:
-  `sep_sram_axi_shape_matrix_test`.
+* *SRAM stored-bit flip* — the leaf XORs one or two drawn bits into one 72-bit
+  word (64 data bits, 8 SECDED check bits above them) of the scratch SRAM macro
+  array (`u_sep_sram.gen_ram_inst[0].u_mem.mem`) by a
+  cocotb backdoor write, after a frontdoor write of the word and with no access
+  in flight. Software cannot store a word other than the one it writes, so a
+  stored-bit error has no frontdoor. The leaf reads the array before and after
+  the flip (CTRL-SRAM-FLIP, CTRL-SRAM-ECC-INJECT). The AXI response, the read
+  data, the `sep_ras_probe_o` pulses and the PR-SRAM read data it logs are not
+  forced. Owners: `sep_sram_axi_shape_matrix_test` (one data bit),
+  `sep_sram_ecc_test` (one data bit, one check bit, or two bits).
 * *Adams Bridge ML-DSA command drop* — `+sep_abr_cmd_drop` makes `tb_top`
   hold `mldsa_cmd_reg` of `abr_ctrl_inst` in the Adams Bridge top at
   `MLDSA_NONE` on every rising edge of `clk_i`. The decoded ML-DSA command is
@@ -1564,9 +1576,13 @@ Exceptions (a closed set):
   (`SEP_ABR_EN` defined). Owner: `sep_abr_cmd_drop_test`.
 * *ROM bit-flip* — stored-bit error inject on the boot ROM macro array,
   outside `sep`, behind `sep_boot_rom_rsp_i`. A rising edge of `rom_flip_i`
-  XORs `rom_flip_mask_i` into the stored 64-bit word `rom_flip_index_i`. The
-  ROM has no write path, so a changed stored bit has no frontdoor. Driver:
-  `env/sep_rom_image.py`. Owner: `sep_boot_rom_aperture_sweep_test`.
+  XORs the 72-bit `rom_flip_mask_i` into the stored word `rom_flip_index_i`:
+  data bits 63:0 and the odd parity bit of byte i at bit 64+i. A mask that also
+  flips the parity bit of each byte with an odd number of flipped data bits
+  keeps the word parity-valid (`rom_parity_keeping_mask`). The ROM has no write
+  path, so a changed stored bit has no frontdoor. Driver: `env/sep_rom_image.py`.
+  Owners: `sep_boot_rom_aperture_sweep_test` (parity-valid flips) and
+  `sep_boot_rom_parity_test` (parity errors).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
@@ -2170,16 +2186,36 @@ core. The TB does not back those ports with responders.
 
 Real `prim_ram_1p` / `prim_rom` / EL2 TCM (`ram_16384x39`) macros. They have no
 runtime init, so `tb_backdoor_mem` (in `tb/tb_top.sv`) pre-fills correct
-power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid parity, OTBN
-SECDED-valid zero) and backdoor-loads images:
+power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid parity, OTBN and SEP
+SRAM SECDED-valid zero, SEP boot ROM parity-valid zero `{8'hFF, 64'h0}`) and
+backdoor-loads images:
 
 * boot-ROM / SEP-SRAM / KM-ROM via the `+sep_boot_rom_hex` / `+sep_sram_hex` /
   `+km_rom_hex` plusargs, with a CWD-default fallback to `sep_boot_rom.hex` /
-  `sep_sram.hex` / `km_rom.parhex`. A named `+km_rom_hex` file must exist at
+  `sep_sram.hex` / `km_rom.parhex`. The boot ROM and KM ROM images load at
+  t=0. The SRAM interface zeroes the SEP SRAM after each SEP reset, so the SEP
+  SRAM image loads on the falling `clk_i` edge after that zeroing ends, and
+  again after each later SEP reset (`backdoor_sram_image_load`). An access that
+  waited for the zeroing reaches the macro on the next rising edge, so it sees
+  the image. A SEP boot ROM image holds 72-bit words,
+  64 data bits with the odd parity bit of byte i at bit 64+i, and loads as-is:
+  `env/sep_rom_image.py` (`rom_word_with_parity`) and
+  `hw/sys/sep/bootrom/prod/tools/elf-to-vmem.py` write the parity bits. A SEP
+  SRAM image holds 64-bit data words;
+  after the load `tb_top` adds the SECDED check bits of each word
+  (`sram_add_ecc`). A named `+km_rom_hex` file must exist at
   t=0 (`$fatal`); `rom_main` tests declare
   `firmware = { name = "rom_main", mode = "km_rom_main" }` so `c_compile` builds
   it.
 * the ICCM/DCCM firmware on `tcm_load_i`, de-interleaved with per-word Hsiao ECC.
+
+A cocotb leaf that writes the SEP SRAM macro array by backdoor
+(`env/sep_mem_backdoor.py`) does so after `wait_sram_init_done`, which returns
+on the falling `clk_i` edge after the zeroing of the current SEP reset; a write
+staged earlier is lost to the zeroing. The CPU runs during the zeroing, and an
+access that waited for it reaches the macro on the next rising edge, so the leaf
+stages its writes on that falling edge with no await between them. A CPU-only
+reset does not zero the SRAM.
 
 These backdoor writes require the target arrays to be public under Verilator
 (`sep_public_scope.vlt`: `prim_ram_1p.mem`, `prim_rom.mem`,

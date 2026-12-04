@@ -193,3 +193,5 @@ localparam int unsigned FcovOwnSepEfuseKmPublicIdTest = 779;
 localparam int unsigned FcovOwnSepKmacModeStrengthRandTest = 787;
 localparam int unsigned FcovOwnSepOtbnLoadChecksumReadTest = 788;
 localparam int unsigned FcovOwnSepSramDatapathBreadthTest = 789;
+localparam int unsigned FcovOwnSepSramEccTest = 790;
+localparam int unsigned FcovOwnSepBootRomParityTest = 791;

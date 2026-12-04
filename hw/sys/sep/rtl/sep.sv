@@ -123,11 +123,13 @@ module sep #(
 
   output sep_pkg::sep_sram_req_t    sep_sram_req_o,  // Read or write request, with the macro
                                                      // clock, to the SRAM macro.
-  input  sep_pkg::sep_sram_rsp_t    sep_sram_rsp_i,  // SRAM read data, one clock later.
+  input  sep_pkg::sep_sram_rsp_t    sep_sram_rsp_i,  // SRAM read data and ECC bits, one clock
+                                                     // later.
 
   output sep_pkg::sep_boot_rom_req_t sep_boot_rom_req_o,  // Read request, with the macro clock,
                                                           // to the boot ROM macro.
-  input  sep_pkg::sep_boot_rom_rsp_t sep_boot_rom_rsp_i,  // Boot ROM read data, one clock later.
+  input  sep_pkg::sep_boot_rom_rsp_t sep_boot_rom_rsp_i,  // Boot ROM read data and parity bits,
+                                                          // one clock later.
 
   output sep_pkg::sep_system_peripherals_outbound_axi_req_t  smn_outbound_axi_req_o,  // Outbound request to the SMN after the outbound filter.
   input  sep_pkg::sep_system_peripherals_outbound_axi_resp_t smn_outbound_axi_resp_i,  // Outbound response from the SMN.
@@ -250,6 +252,9 @@ module sep #(
   logic cpu_iccm_ecc_double_error;
   logic cpu_dccm_ecc_single_error;
   logic cpu_dccm_ecc_double_error;
+  logic sram_ecc_correctable_err;
+  logic sram_ecc_uncorrectable_err;
+  logic boot_rom_parity_err;
 
   logic cpu_dec_tlu_perfcnt0; // toggles when slot0 perf counter 0 has an event inc
   logic cpu_dec_tlu_perfcnt1;
@@ -800,6 +805,8 @@ NumSramDemuxPorts
     .mem_req_t        (sep_pkg::sep_sram_req_t),
     .mem_rsp_t        (sep_pkg::sep_sram_rsp_t),
     .READ_FLOP_STAGES (SRAM_READ_FLOP_STAGES),
+    .ENABLE_ECC       (1'b1),
+    .INIT_WORDS       (sep_pkg::SEP_SRAM_WORDS),
     .mem_axi_req_t    (sep_pkg::sep_32_64_6_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_6_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
@@ -819,7 +826,10 @@ NumSramDemuxPorts
     .csr_out_axil_resp_i  ('0),
     .mem_req_o            (sep_sram_req_o),
     .mem_rsp_i            (sep_sram_rsp_i),
-    .busy_o               (/* UNUSED */)
+    .busy_o               (/* UNUSED */),
+    .rdata_correctable_err_o   (sram_ecc_correctable_err),
+    .rdata_uncorrectable_err_o (sram_ecc_uncorrectable_err),
+    .init_done_o               (/* UNUSED */)
   );
 
   //////////////////////////
@@ -871,6 +881,7 @@ NumSramDemuxPorts
     .mem_rsp_t        (sep_pkg::sep_boot_rom_rsp_t),
     .READ_ONLY        (1'b1),
     .READ_FLOP_STAGES (BOOT_ROM_READ_FLOP_STAGES),
+    .ENABLE_PARITY    (1'b1),
     .mem_axi_req_t    (sep_pkg::sep_32_64_4_12_axi_req_t),
     .mem_axi_resp_t   (sep_pkg::sep_32_64_4_12_axi_resp_t),
     .CSR_ADDR_WIDTH   (sep_pkg::SEP_32_64_4_12_ADDR_WIDTH),
@@ -890,7 +901,10 @@ NumSramDemuxPorts
     .csr_out_axil_resp_i  ('0),
     .mem_req_o            (sep_boot_rom_req_o),
     .mem_rsp_i            (sep_boot_rom_rsp_i),
-    .busy_o               (/* UNUSED */)
+    .busy_o               (/* UNUSED */),
+    .rdata_correctable_err_o   (/* UNUSED */),
+    .rdata_uncorrectable_err_o (boot_rom_parity_err),
+    .init_done_o               (/* UNUSED */)
   );
 
   ///////////////////
@@ -1257,6 +1271,9 @@ NumSramDemuxPorts
           iccm_ecc_ue: cpu_iccm_ecc_double_error,
           dccm_ecc_ce: cpu_dccm_ecc_single_error,
           dccm_ecc_ue: cpu_dccm_ecc_double_error,
+          sram_ecc_ce: sram_ecc_correctable_err,
+          sram_ecc_ue: sram_ecc_uncorrectable_err,
+          boot_rom_parity_err: boot_rom_parity_err,
           km_uncorrectable: km_unrecoverable_err,
           km_correctable: km_recoverable_err,
           dma_alert: dma_alert,
