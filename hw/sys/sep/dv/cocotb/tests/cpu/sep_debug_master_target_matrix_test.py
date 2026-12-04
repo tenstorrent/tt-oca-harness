@@ -133,8 +133,8 @@ Checks:
                   retirement follows on the trace port, and the
                   ``sep_cpu_reset_n`` and ``sep_reset_n`` taps stay high from
                   the start of the pulse to the readback
-                  (``hw/sys/sep/doc/reset_controller.adoc:45-53``, the terms of
-                  ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:81``,
+                  (``hw/sys/sep/doc/reset_controller.adoc:45-55``, the terms of
+                  ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:83``,
                   ``dbg_rstb_i``). Controls:
                   ``dmactive`` reads 1 before the pulse; the ``wdt_rst_ni_i``
                   pulse of step 12 drops the ``sep_cpu_reset_n`` tap; the cold
@@ -230,9 +230,9 @@ Checks:
                   4-byte read and write of HMAC ``MSG_LENGTH_LOWER`` each show
                   one R or B beat on PR-DBG-SB that answers SLVERR, the R beat
                   carries 0x1501A7ED in the 32-bit lane of the access, and
-                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:139-141``:
+                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:141-143``:
                   new transactions on an isolated path complete with SLVERR and
-                  that read data; the HMAC host path is isolated, ``:153``;
+                  that read data; the HMAC host path is isolated, ``:155``;
                   the debug master reaches ``sep_crypto``,
                   ``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:129``).
   CHK-DBG-SBA-REG: (entry S) 64-bit debug-master read and write of
@@ -350,6 +350,7 @@ from env.sep_jtag_dmi import (
     DmiError,
     SepJtagDmi,
 )
+from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagMasterDriver
 from sep_base_test import sep_base_test
@@ -500,7 +501,7 @@ HOLE_LAST = 0x108F_FFF8
 DMA_PAST = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
 HMAC_RST_FIELD = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # A new transaction on an isolated path completes SLVERR with this read data in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:139-141).
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:141-143).
 ISO_DATA = 0x1501_A7ED
 # Every DEMOTE_2 field is sw=rw with onwrite=woset
 # (hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45), so a
@@ -836,14 +837,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
     # ---------------------------------------------------------------- bring-up
     def _stage_rom(self) -> None:
         mem = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
-        mem[0].value = (SPIN_LOOP << 32) | SPIN_LOOP
-        self.logger.info("INFO-STAGE rom word0 <- 0x%016x", (SPIN_LOOP << 32) | SPIN_LOOP)
+        word = rom_word_with_parity((SPIN_LOOP << 32) | SPIN_LOOP)
+        mem[0].value = word
+        self.logger.info("INFO-STAGE rom word0 <- 0x%018x", word)
 
     def _check_rom_stage(self) -> None:
         """CTRL-STAGE-ROM: the staged spin loop is in the ROM array after the bring-up."""
         word = int(cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem[0].value)
-        want = (SPIN_LOOP << 32) | SPIN_LOOP
-        line = f"rom word0=0x{word:016x} expect=0x{want:016x} (jal x0, 0 at 0x{ROM_BASE:08x})"
+        want = rom_word_with_parity((SPIN_LOOP << 32) | SPIN_LOOP)
+        line = f"rom word0=0x{word:018x} expect=0x{want:018x} (jal x0, 0 at 0x{ROM_BASE:08x})"
         if word != want:
             self.logger.error("CTRL-MISSING STAGE-ROM: %s", line)
             self.failures.append(f"CTRL-MISSING STAGE-ROM: {line}")

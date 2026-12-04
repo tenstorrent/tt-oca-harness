@@ -909,13 +909,7 @@ module sep_uvm_top
     // sweep over ~100k rows unrolls into an uncompilable C++ function).
     initial begin : backdoor_default_fill_zero
         for (int i = 0; i < 32768; i++)
-            `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem[i] = 64'h0;
-        for (
-            int i = 0;
-            i < sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / 8;
-            i++
-        )
-            `SEP_IPI.u_sep_boot_rom.mem[i] = 64'h0;
+            `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem[i] = '0;
         for (int r = 0; r < 16384; r++) begin
             `BD_ICCM(0)[r] = 39'h0; `BD_ICCM(1)[r] = 39'h0;
             `BD_ICCM(2)[r] = 39'h0; `BD_ICCM(3)[r] = 39'h0;
@@ -935,17 +929,33 @@ module sep_uvm_top
         ocah_require_file_plusargs(names);
     end
 
-    // Image loads into the ROM/SRAM macros at t=0. Honor the plusarg first, else
+    // Image loads into the ROM macros at t=0. Honor the plusarg first, else
     // the CWD default filename (tests that stage a committed hex into the sim
     // CWD without a plusarg still get it -- e.g. sep_boot_rom_smoke_test relies
     // on the default sep_boot_rom.hex). A missing default file leaves the
     // default fill intact.
     // A named `+km_rom_hex` file must exist: $readmemh of an absent path leaves
     // the KM ROM empty and the firmware never posts ready.
+    // A zero data word with valid odd parity: every parity bit set.
+    task automatic boot_rom_fill_zero();
+        for (int i = 0; i < $size(`SEP_IPI.u_sep_boot_rom.mem); i++) begin
+            `SEP_IPI.u_sep_boot_rom.mem[i] = {8'hFF, 64'h0};
+        end
+    endtask
+
+    task automatic sram_add_ecc();
+        for (int i = 0; i < $size(`SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem); i++) begin
+            `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem[i] = prim_secded_pkg::prim_secded_72_64_enc(
+                `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem[i][63:0]);
+        end
+    endtask
+
     initial begin : backdoor_image_loads
         string img;
         int    fd;
         #0;  // let the default-fill initials settle first
+        // Boot ROM images carry their parity bits (elf-to-vmem.py, sep_rom_image.py).
+        boot_rom_fill_zero();
         if ($value$plusargs("sep_boot_rom_hex=%s", img)) begin
             $readmemh(img, `SEP_IPI.u_sep_boot_rom.mem);
             $display("[tb_backdoor_mem] boot ROM image loaded (%0s)", img);
@@ -955,15 +965,6 @@ module sep_uvm_top
                 $fclose(fd);
                 $readmemh("sep_boot_rom.hex", `SEP_IPI.u_sep_boot_rom.mem);
                 $display("[tb_backdoor_mem] boot ROM image loaded (sep_boot_rom.hex)");
-            end
-        end
-        if ($value$plusargs("sep_sram_hex=%s", img)) begin
-            $readmemh(img, `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
-        end else begin
-            fd = $fopen("sep_sram.hex", "r");
-            if (fd != 0) begin
-                $fclose(fd);
-                $readmemh("sep_sram.hex", `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
             end
         end
         if ($value$plusargs("km_rom_hex=%s", img)) begin
@@ -979,6 +980,32 @@ module sep_uvm_top
             if (fd != 0) begin
                 $fclose(fd);
                 $readmemh("km_rom.parhex", `SEP_IPI.u_km_rom.mem);
+            end
+        end
+    end
+
+    // The SRAM memory interface zeroes every word after each SEP reset, so the image
+    // loads after that zeroing ends, and again after every later SEP reset. The load
+    // waits for the falling clk_i edge after init done: the last zeroing write
+    // commits on the rising edge that raises it, and an access that waited for the
+    // zeroing reaches the macro on the next rising edge.
+    initial begin : backdoor_sram_image_load
+        string sram_img;
+        int    sram_img_fd;
+        if (!$value$plusargs("sep_sram_hex=%s", sram_img)) begin
+            sram_img = "sep_sram.hex";
+            sram_img_fd = $fopen(sram_img, "r");
+            if (sram_img_fd == 0) sram_img = "";
+            else $fclose(sram_img_fd);
+        end
+        if (sram_img != "") begin
+            forever begin
+                @(posedge `SEP_CORE.u_sram_memory_interface.init_done_o);
+                @(negedge clk_i);
+                // SRAM images hold 64-bit data words; sram_add_ecc() adds each word's check bits.
+                $readmemh(sram_img, `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem);
+                sram_add_ecc();
+                $display("[tb_backdoor_mem] SEP SRAM image loaded after SRAM init (%0s)", sram_img);
             end
         end
     end
@@ -1016,11 +1043,11 @@ module sep_uvm_top
     end
 
     // Runtime boot ROM bit-flip on a rising edge of rom_flip_i: XOR
-    // rom_flip_mask_i into the stored 64-bit word rom_flip_index_i.
+    // rom_flip_mask_i into the stored 72-bit word (data and parity) rom_flip_index_i.
     always @(posedge rom_flip_i) begin : rom_flip_hook
         `SEP_IPI.u_sep_boot_rom.mem[rom_flip_index_i] =
             `SEP_IPI.u_sep_boot_rom.mem[rom_flip_index_i] ^ rom_flip_mask_i;
-        $display("[tb] ROM bit-flip word=%0d mask=0x%016x", rom_flip_index_i, rom_flip_mask_i);
+        $display("[tb] ROM bit-flip word=%0d mask=0x%018x", rom_flip_index_i, rom_flip_mask_i);
     end
 
     // TCM (ICCM/DCCM) firmware backdoor-load on tcm_load_i, de-interleaved into the
@@ -1297,6 +1324,7 @@ module sep_uvm_top
     assign sep_cpu_reset_n_o = `SEP_CORE.sep_cpu_reset_n;
     assign pr_sram_memif_rst_n_o = `SEP_CORE.u_sram_memory_interface.rst_ni;
     assign pr_rom_memif_rst_n_o  = `SEP_CORE.u_boot_rom_memory_interface.rst_ni;
+    assign pr_sram_init_done_o   = `SEP_CORE.u_sram_memory_interface.init_done_o;
 
     // IP-interrupt aggregate vector feeding the PIC (sep.sv sep_internal_interrupts):
     // observation-only mirror for the IP->aggregator test. CSRNG INTR sources
@@ -2366,33 +2394,34 @@ module sep_uvm_top
     assign pr_alias_out_arcache_o = `SEP_CORE.u_sep_system_peripherals.sep_system_peripheral_56_remapped_precut_axi_req.ar.cache;
     assign pr_alias_out_arprot_o = `SEP_CORE.u_sep_system_peripherals.sep_system_peripheral_56_remapped_precut_axi_req.ar.prot;
     // PR-SRAM and PR-ROM: the byte-addressed request stream inside each
-    // memory_interface, ahead of the macro port, and its response.
-    assign pr_sram_req_o = `SEP_CORE.u_sram_memory_interface.mem_req;
-    assign pr_sram_addr_o = `SEP_CORE.u_sram_memory_interface.mem_addr;
-    assign pr_sram_we_o = `SEP_CORE.u_sram_memory_interface.mem_we;
-    assign pr_sram_wdata_o = `SEP_CORE.u_sram_memory_interface.mem_wdata;
-    assign pr_sram_strb_o = `SEP_CORE.u_sram_memory_interface.mem_strb;
-    assign pr_sram_rvalid_o = `SEP_CORE.u_sram_memory_interface.mem_rvalid_q;
-    assign pr_sram_rdata_o = u_dut.sep_sram_rsp.rdata;
-    assign pr_rom_req_o = `SEP_CORE.u_boot_rom_memory_interface.mem_req;
-    assign pr_rom_addr_o = `SEP_CORE.u_boot_rom_memory_interface.mem_addr;
-    assign pr_rom_we_o = `SEP_CORE.u_boot_rom_memory_interface.mem_we;
-    assign pr_rom_wdata_o = `SEP_CORE.u_boot_rom_memory_interface.mem_wdata;
-    assign pr_rom_strb_o = `SEP_CORE.u_boot_rom_memory_interface.mem_strb;
-    assign pr_rom_rvalid_o = `SEP_CORE.u_boot_rom_memory_interface.mem_rvalid_q;
-    assign pr_rom_rdata_o = u_dut.sep_boot_rom_rsp.rdata;
+    // memory_interface, ahead of the macro port, and its response; SRAM read data
+    // is after ECC correction.
+    assign pr_sram_req_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_accept;
+    assign pr_sram_addr_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_addr;
+    assign pr_sram_we_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_we;
+    assign pr_sram_wdata_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_wdata;
+    assign pr_sram_strb_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_strb;
+    assign pr_sram_rvalid_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_rvalid;
+    assign pr_sram_rdata_o = `SEP_CORE.u_sram_memory_interface.axi_to_mem_rdata;
+    assign pr_rom_req_o = `SEP_CORE.u_boot_rom_memory_interface.axi_to_mem_accept;
+    assign pr_rom_addr_o = `SEP_CORE.u_boot_rom_memory_interface.axi_to_mem_addr;
+    assign pr_rom_we_o = `SEP_CORE.u_boot_rom_memory_interface.axi_to_mem_we;
+    assign pr_rom_wdata_o = `SEP_CORE.u_boot_rom_memory_interface.axi_to_mem_wdata;
+    assign pr_rom_strb_o = `SEP_CORE.u_boot_rom_memory_interface.axi_to_mem_strb;
+    assign pr_rom_rvalid_o = `SEP_CORE.u_boot_rom_memory_interface.axi_to_mem_rvalid;
+    assign pr_rom_rdata_o = u_dut.sep_boot_rom_rsp.rdata[sep_pkg::SEP_MEM_DATA_WIDTH-1:0];
     // PR-ROM macro side: the boot ROM macro request (wrapper net
     // u_dut.sep_boot_rom_req, out of the memory_interface) and the read data.
     assign pr_rom_macro_req_o   = u_dut.sep_boot_rom_req.req;
     assign pr_rom_macro_addr_o  = u_dut.sep_boot_rom_req.addr;
-    assign pr_rom_macro_rdata_o = u_dut.sep_boot_rom_rsp.rdata;
+    assign pr_rom_macro_rdata_o = u_dut.sep_boot_rom_rsp.rdata[sep_pkg::SEP_MEM_DATA_WIDTH-1:0];
     // PR-SRAM macro side: the SRAM macro request (wrapper net u_dut.sep_sram_req,
     // out of the memory_interface); addr is the 64-bit word index and wmask the
     // bit write mask.
     assign pr_sram_macro_req_o   = u_dut.sep_sram_req.req;
     assign pr_sram_macro_we_o    = u_dut.sep_sram_req.we;
     assign pr_sram_macro_addr_o  = u_dut.sep_sram_req.addr;
-    assign pr_sram_macro_wmask_o = u_dut.sep_sram_req.wmask;
+    assign pr_sram_macro_wmask_o = u_dut.sep_sram_req.wmask[sep_pkg::SEP_MEM_DATA_WIDTH-1:0];
     // PR-TCM: the ICCM and DCCM macro request and response (wrapper nets
     // u_dut.sep_cpu_tcm_req and u_dut.sep_cpu_tcm_rsp), bank 0 in the low bits.
     assign pr_tcm_iccm_clken_o = u_dut.sep_cpu_tcm_req.iccm_clken;
@@ -2631,10 +2660,10 @@ module sep_uvm_top
     // Read-only XMRs observe the manifest at SRAM word 0 and the decrypted
     // payload at byte offset 0x1000. Firmware owns the SRAM AXI frontdoor during
     // boot, and these memory-array reads sit outside the ready/valid cones.
-    assign sram_word0_probe_o = `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem['h000];
+    assign sram_word0_probe_o = `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem['h000][63:0];
 `define SRAM_PL(i) \
     assign sram_payload_probe_o[64*(i) +: 64] = \
-        `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem['h200 + (i)]
+        `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem['h200 + (i)][63:0]
     `SRAM_PL(0); `SRAM_PL(1); `SRAM_PL(2);
     `SRAM_PL(3); `SRAM_PL(4); `SRAM_PL(5);
 `undef SRAM_PL
@@ -6282,6 +6311,7 @@ module sep_uvm_top
     assign u_tb_if.fuse_sense_done              = sep_fuse_sense_done_o;
     assign u_tb_if.sep_reset_n                  = dbg_sep_reset_n_o;
     assign u_tb_if.sep_cpu_reset_n              = sep_cpu_reset_n_o;
+    assign u_tb_if.sram_init_done               = pr_sram_init_done_o;
     assign u_tb_if.secure_tm                    = secure_tm_o;
     assign u_tb_if.dbg_disable_smc_otp_jtag2axi = dbg_disable_smc_otp_jtag2axi_o;
     assign u_tb_if.dbg_disable_sep_otp_jtag2axi = dbg_disable_sep_otp_jtag2axi_o;
