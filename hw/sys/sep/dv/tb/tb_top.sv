@@ -3852,6 +3852,23 @@ module sep_uvm_top
     wire [31:0] esrc_cc_pri [8][entropy_source_pkg::NRings][8];
     wire [31:0] esrc_cc_sec [8][entropy_source_pkg::NRings][8];
     wire        esrc_cc_err [8][entropy_source_pkg::NRings][8];
+    // The count assertions of prim_count take the copy that the bench holds as
+    // a counter step whenever the held value and the primary still sum to the
+    // maximum, which the copy-mismatch error does not disable. With
+    // +sep_esrc_cc_assert_waive the assertions of the injected prim_count are
+    // killed, attempts in flight included, on the falling edge where the force
+    // starts, and come back on where it is released; the copies then disagree,
+    // which disables them. The error-to-alert assertion of entropy_source.sv
+    // stays on. Verilator compiles these assertions out.
+`ifndef VERILATOR
+    bit esrc_cc_waive_plusarg;
+    initial esrc_cc_waive_plusarg = $test$plusargs("sep_esrc_cc_assert_waive");
+`define ESRC_CC_ASSERT_KILL(NODE) if (esrc_cc_waive_plusarg) $assertkill(0, NODE);
+`define ESRC_CC_ASSERT_ON(NODE) if (esrc_cc_waive_plusarg) $asserton(0, NODE);
+`else
+`define ESRC_CC_ASSERT_KILL(NODE)
+`define ESRC_CC_ASSERT_ON(NODE)
+`endif
 `define ESRC_CC_HOOK(KIND, TGT, L, S, W, NODE) \
     if (1) begin : g_esrc_cc_``KIND``_``L``_``S \
         logic         on  = 1'b0; \
@@ -3862,6 +3879,7 @@ module sep_uvm_top
             if (sel) begin \
                 if (!on) begin \
                     on  = 1'b1; \
+                    `ESRC_CC_ASSERT_KILL(NODE) \
                     val = NODE.gen_cnts[1].cnt_unforced_q ^ W'(64'h1 << esrc_cntr_inject_bit_i[4:0]); \
                     $display("[tb] ESRC counter-copy inject: target=%0d lane=%0d slot=%0d bit=%0d value=0x%08x", \
                              TGT, L, S, esrc_cntr_inject_bit_i[4:0], 32'(val)); \
@@ -3870,6 +3888,7 @@ module sep_uvm_top
             end else if (on) begin \
                 on = 1'b0; \
                 release NODE.gen_cnts[1].cnt_unforced_q; \
+                `ESRC_CC_ASSERT_ON(NODE) \
             end \
         end \
         assign esrc_cc_pri[TGT][L][S] = 32'(NODE.gen_cnts[0].cnt_unforced_q); \
@@ -3916,6 +3935,8 @@ module sep_uvm_top
 `undef ESRC_CC_LANE
 `undef ESRC_CC_LANE_SLOT
 `undef ESRC_CC_HOOK
+`undef ESRC_CC_ASSERT_KILL
+`undef ESRC_CC_ASSERT_ON
     assign esrc_cntr_copy_pri_o = esrc_cc_named ? esrc_cc_pri[esrc_cc_tgt][esrc_cc_lane][esrc_cc_slot] : 32'd0;
     assign esrc_cntr_copy_sec_o = esrc_cc_named ? esrc_cc_sec[esrc_cc_tgt][esrc_cc_lane][esrc_cc_slot] : 32'd0;
     assign esrc_cntr_copy_err_o = esrc_cc_named ? esrc_cc_err[esrc_cc_tgt][esrc_cc_lane][esrc_cc_slot] : 1'b0;
