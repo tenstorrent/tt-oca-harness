@@ -15,7 +15,8 @@
 // OthersSourceId and AxPROT[1] to 1 (AP) or to the inverse of bit 55 of the remapped address
 // (STEE), then to the outbound filter; everything else to the peripheral xbar. No path changes
 // address bit 55. SMN inbound requests pass an axi_cut and the inbound filter, have
-// SEP_GLOBAL_BASE_ADDR within SEP_REGION_SIZE rebased to 0, and enter the same xbar. The xbar
+// SEP_GLOBAL_BASE_ADDR within SEP_REGION_SIZE rebased onto 0x1000_0000, and enter the same
+// xbar. The xbar
 // serves the mailbox and system CSR windows and forwards other addresses below 0x4000_0000,
 // truncated to 32 address bits with a 3-bit ID, on smn_inbound_to_sep_axi_req_o. Both filters
 // block by default and check the 4-bit source ID and the non-secure bit.
