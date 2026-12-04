@@ -14,6 +14,9 @@ _Static_assert(SMU_BL1_SEP_ZONE_END == SEP_SAFE_SRAM_END,
                "SEP zone end differs from the SMC Boot ROM's SEP-safe range");
 _Static_assert(SMU_BL1_SEP_ZONE_END <= SMC_STATUS_BUFFER_ADDR,
                "SEP zone overlaps the SMC Boot ROM's status rings");
+_Static_assert(SMU_BL1_RING_REGION_START == SMC_STATUS_BUFFER_ADDR &&
+                   SMU_BL1_RING_REGION_END == SMC_SRAM_END,
+               "ring region differs from the SMC Boot ROM's status rings");
 _Static_assert(SMU_BL1_SMC_ROM_RESET_VECTOR == CPU_CTRL__RESET_VECTOR__VECTOR_reset,
                "SMC Boot ROM base differs from the RESET_VECTOR reset value");
 _Static_assert(SMU_BL1_SCRATCH_PARK_REQ == SMC_SCRATCH_PARK_REQ &&

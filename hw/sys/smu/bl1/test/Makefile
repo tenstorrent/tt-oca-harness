@@ -13,19 +13,23 @@ BUILD_DIR ?= $(TEST_DIR)/build
 
 include $(ROM_DIR)/pack.mk
 include $(ROM_DIR)/oca_config.mk
+OCAH_FW_REG_OVERLAY_INCLUDE_DIRS_sep :=
+OCAH_FW_REG_OVERLAY_INCLUDE_DIRS_smc :=
+include $(OCAH_ROOT)/hw/common/dv/fw/reg_includes.mk
 
 CC       ?= cc
 SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all
 CFLAGS   := -std=c11 -Wall -Wextra -Werror -O1 -g -MMD -MP
 CPPFLAGS := -I$(TEST_DIR) -I$(SEP_BL1)/include -I$(OCAH_ROOT)/hw/sys/smu/bl1/include \
 	-I$(ROM_DIR)/include $(OCA_CFLAGS) \
-	-I$(OCAH_ROOT)/hw/sys/sep/regs/gen/c -I$(OCAH_ROOT)/hw/sys/smc/regs/gen/c \
-	-DUNIT_FIXTURE_DIR='"$(BUILD_DIR)"'
+	$(call ocah_fw_reg_includes,sep) $(call ocah_fw_reg_includes,smc) \
+	-DBL1_HOST_TEST -DUNIT_FIXTURE_DIR='"$(BUILD_DIR)"'
 
 TEST_SRCS  := $(addprefix $(TEST_DIR)/,run_all.c host_sha256.c test_zones.c test_message.c \
-	test_secure_state.c test_record.c test_handoff.c)
+	test_secure_state.c test_record.c test_handoff.c test_csrng.c test_ring.c test_dma_guard.c \
+	fake_bus.c)
 LOGIC_SRCS := $(addprefix $(SEP_BL1)/src/,zones.c message.c secure_state_cmp.c measure.c \
-	handoff.c)
+	handoff.c csrng.c ring.c dma_guard.c)
 
 OBJS := $(patsubst $(TEST_DIR)/%.c,$(BUILD_DIR)/test/%.o,$(TEST_SRCS)) \
 	$(patsubst $(SEP_BL1)/src/%.c,$(BUILD_DIR)/logic/%.o,$(LOGIC_SRCS)) \

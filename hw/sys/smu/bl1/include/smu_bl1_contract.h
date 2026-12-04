@@ -36,6 +36,11 @@
 #define SMU_BL1_RW_WINDOW_START 0xC00C0000u
 #define SMU_BL1_RW_WINDOW_END SMU_BL1_SEP_ZONE_END
 
+// The SMC Boot ROM's two status rings, the SMC's then the SEP's, at the end of SMC SRAM. A
+// ring SEP BL1 writes lies wholly inside this region.
+#define SMU_BL1_RING_REGION_START 0xC015EFE8u
+#define SMU_BL1_RING_REGION_END 0xC0160000u
+
 // TOC image type of the SMC BL1: 16 ASCII bytes, vendor string then label.
 #define SMU_BL1_SMC_IMAGE_TYPE "OCAHSMC BLSTAGE1"
 
@@ -113,4 +118,8 @@ _Static_assert(SMU_BL1_SMC_SRAM_BASE <= SMU_BL1_SEP_ZONE_START &&
                    SMU_BL1_SEP_ZONE_END <= SMU_BL1_SMC_SRAM_BASE + SMU_BL1_SMC_SRAM_SIZE,
                "the SEP zone lies inside SMC SRAM");
 _Static_assert(SMU_BL1_IMAGE_WINDOW_START % 8u == 0u, "image window is 8-byte aligned");
+_Static_assert(SMU_BL1_SEP_ZONE_END <= SMU_BL1_RING_REGION_START &&
+                   SMU_BL1_RING_REGION_START < SMU_BL1_RING_REGION_END &&
+                   SMU_BL1_RING_REGION_END <= SMU_BL1_SMC_SRAM_BASE + SMU_BL1_SMC_SRAM_SIZE,
+               "the status rings lie above the SEP zone, inside SMC SRAM");
 #endif
