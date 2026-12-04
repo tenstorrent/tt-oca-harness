@@ -509,7 +509,7 @@ partition "Hand-off ([S28]-[S29])" {
     :report EXEC_IMAGE, STARTING_BL1;
     :release: rewrite BL1-region
     rule to executable (under RLB);
-    :mepc (entry, token folded in);
+    :mepc (entry, token folded in)
     fence.i; fence; mret;
     :BL1 executing;<<#e6f0f8>>
     stop
