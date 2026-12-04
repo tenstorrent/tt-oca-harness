@@ -181,7 +181,8 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="139" y="578.5" text-anchor="middle">timer, telemetry, eFuse,</text>
 <text class="s" x="139" y="593.5" text-anchor="middle">misc, reset unit, DTP, ext</text>
 <text class="s" x="612" y="566" text-anchor="start">sep_in also reaches the CPU front port,</text>
-<text class="s" x="612" y="583" text-anchor="start">data accelerator, internal CSRs and DFD</text>
+<text class="s" x="612" y="583" text-anchor="start">CPU control, data accelerator,</text>
+<text class="s" x="612" y="600" text-anchor="start">internal CSRs and DFD</text>
 <rect class="fabric" x="14" y="681" width="36" height="18" rx="4"/>
 <text class="s" x="58" y="694.5" text-anchor="start">Crossbar</text>
 <path class="fabric" d="M139.2,685 L161.2,680 L161.2,700 L139.2,695 Z"/>

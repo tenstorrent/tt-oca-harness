@@ -51,7 +51,7 @@ bits, and every other address receives DECERR. The SEP input is not filtered.
 
 [[smc-local-fabric-diagram]]
 .SMC local fabric and peripheral islands
-image::smc-local-fabric.svg[alt="SMC local fabric: three rebased initiators into the 3 by 5 local crossbar, which serves the CPU front port, the data accelerator control port, the internal CSR crossbar, the CLA over APB and the 12-target peripheral crossbar",width=100%,pdfwidth=100%]
+image::smc-local-fabric.svg[alt="SMC local fabric: three rebased initiators into the 3 by 6 local crossbar, which serves the CPU front port, the data accelerator control port, the CPU control registers, the internal CSR crossbar, the CLA over APB and the 12-target peripheral crossbar",width=100%,pdfwidth=100%]
 
 <<smc-local-fabric-diagram>> shows `smc_local_fabric` in the upper left, the
 `smc_internal_regs` island on the right and the `smc_peripherals` island along
@@ -63,9 +63,10 @@ crossbar `u_smc_local_xbar` connects every initiator to every target, widens the
 ID to 8 bits, registers every port and answers unmapped addresses with DECERR,
 as do the internal CSR and peripheral crossbars. Its targets, in port order, are
 the CPU cluster front port, the data accelerator control port, the internal CSR
-crossbar, the peripheral crossbar and the CLA register window of the DFD block,
-which is reached over APB. The converters in front of the last three belong to
-`smc_local_xbar`. In the peripheral island, the AVSBus, I2C, UART, I3C and PWM
+crossbar, the peripheral crossbar, the CLA register window of the DFD block,
+which is reached over APB, and the CPU control registers in `smc_cpu_wrapper`.
+The converters in front of the last four belong to `smc_local_xbar`. In the
+peripheral island, the AVSBus, I2C, UART, I3C and PWM
 register ports cross to the peripheral clock, the DTP CSR window is rebased to
 zero, and the eFuse registers have a second AXI-Lite port for JTAG access. The
 PWM register window is the last peripheral crossbar target. The one before it
