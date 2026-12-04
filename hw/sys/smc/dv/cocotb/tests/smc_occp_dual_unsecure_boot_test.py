@@ -162,7 +162,7 @@ async def smc_occp_dual_unsecure_boot_test(harness: SmcDualHarness) -> None:
     dut_csr = DualCsr("s_axi", dut.dut_rst_primary_smc_clk_no)
     bfm_csr = DualCsr("bfm_axi", dut.bfm_rst_primary_smc_clk_no)
 
-    # Release the target first: it must be servicing OCCP before the controller issues ENTDAA.
+    # Release the target first: it must serve OCCP before the controller assigns it an address.
     await harness.release_cpu(dut_csr, "dut", CPU_RESET_VECTOR_ROM)
 
     phase_trace: list[int] = []

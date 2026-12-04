@@ -112,7 +112,7 @@ from cocotb.triggers import ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from dv_sim_prestage import BOOT_ROM_INIT_FILE, readmemh_words
 from env.sep_boot_scoreboard import SepBootScoreboard
-from env.sep_rom_image import ROM_WORD_BYTES, ROM_WORDS
+from env.sep_rom_image import ROM_WORD_BITS, ROM_WORDS, ROM_ZERO_WORD
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 
@@ -348,7 +348,7 @@ class sep_cpu_rom_ar_contention_test(sep_base_test):
         path = Path(os.getcwd()) / BOOT_ROM_INIT_FILE
         assert path.is_file(), f"CTRL-ROM-AR-IMAGE FAIL: boot ROM init file {path} is absent"
         staged = [int(word, 16) for word in path.read_text().split()]
-        want = readmemh_words(_GEN.hex_text(), ROM_WORDS, 8 * ROM_WORD_BYTES)
+        want = readmemh_words(_GEN.hex_text(), ROM_WORDS, ROM_WORD_BITS, ROM_ZERO_WORD)
         assert staged == want, (
             f"CTRL-ROM-AR-IMAGE FAIL: {path} differs from the output of "
             "gen_rom_ar_contention_rom.py; select rom_ar_contention_rom.hex with "

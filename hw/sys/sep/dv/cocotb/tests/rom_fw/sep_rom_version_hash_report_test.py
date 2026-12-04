@@ -62,7 +62,8 @@ def _hex(v: int | None) -> str:
 
 
 def _rom_image(path: Path) -> bytes:
-    """Bytes of a 64-bit-word $readmemh image, word 0 at the ROM base."""
+    """Data bytes of a $readmemh image of 72-bit words (parity in bits 71:64), word 0 at
+    the ROM base."""
     image = bytearray()
     for tok in path.read_text().split():
         if tok.startswith("@"):
@@ -73,7 +74,7 @@ def _rom_image(path: Path) -> bytes:
                 )
             image.extend(bytes(at - len(image)))
         else:
-            image.extend(int(tok, 16).to_bytes(8, "little"))
+            image.extend((int(tok, 16) & ((1 << 64) - 1)).to_bytes(8, "little"))
     return bytes(image)
 
 

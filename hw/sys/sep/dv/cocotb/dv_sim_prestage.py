@@ -409,15 +409,15 @@ _READMEMH_ADDR = re.compile(r"@([0-9a-fA-F][0-9a-fA-F_]*)")
 _READMEMH_WORD = re.compile(r"[0-9a-fA-F][0-9a-fA-F_]*")
 
 
-def readmemh_words(text: str, depth: int, width: int) -> list[int]:
+def readmemh_words(text: str, depth: int, width: int, fill: int = 0) -> list[int]:
     """The memory a ``$readmemh`` file describes, ``depth`` words of ``width`` bits.
 
     Comments are skipped and ``@<hex>`` sets the word address of the next word.
-    A word no record or data line reaches is zero. A word past ``depth``, a word
+    A word no record or data line reaches is ``fill``. A word past ``depth``, a word
     wider than ``width`` bits, or a token that is not a hex word raises
     ``ValueError``.
     """
-    words = [0] * depth
+    words = [fill] * depth
     addr = 0
     for tok in _READMEMH_COMMENT.sub(" ", text).split():
         m = _READMEMH_ADDR.fullmatch(tok)
@@ -478,8 +478,8 @@ def _stage_boot_rom(item: str, cwd, sim_args) -> None:
     with open(src, "rb") as fh:
         data = fh.read()
     rom = _load_env_module("sep_rom_image", "sep_rom_image.py")
-    width = 8 * rom.ROM_WORD_BYTES
-    words = readmemh_words(data.decode("ascii"), rom.ROM_WORDS, width)
+    width = rom.ROM_WORD_BITS
+    words = readmemh_words(data.decode("ascii"), rom.ROM_WORDS, width, rom.ROM_ZERO_WORD)
     text = "".join(f"{w:0{width // 4}x}\n" for w in words)
     tmp = cwd / f".{BOOT_ROM_INIT_FILE}.tmp.{os.getpid()}"
     tmp.write_text(text, encoding="ascii")

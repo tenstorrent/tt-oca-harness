@@ -84,7 +84,7 @@ module smu_wrapper_uvm_top
   endfunction
 
   // The SV-UVM flow runs no pre-sim hook, and the SEP CPU fetches from its boot ROM after
-  // reset, so the ROM loads the all-zero image kept beside this file.
+  // reset, so the ROM loads the zero-data image with valid parity kept beside this file.
   localparam string SepBootRomInitFile = {dir_of(`__FILE__), "sep_boot_rom_zero.hex"};
 `endif
 

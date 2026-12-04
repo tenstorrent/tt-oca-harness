@@ -47,7 +47,7 @@ def _stage_sep_boot_rom(item: str, cwd, sim_args) -> None:
     """Write the SEP boot ROM image the leaf selects as the ROM's init file in ``cwd``.
 
     The staged file holds one word per line for every ROM word. A leaf that selects
-    no image gets all zeros. A selector with no value, or one that names no file,
+    no image gets zero data words with valid parity. A selector with no value, or one that names no file,
     raises. Both outputs are removed first, so a failed stage leaves no init file
     and the bench ends the run at time 0. The record file names the source and the
     sha256 of the source and of the staged file.
@@ -58,15 +58,17 @@ def _stage_sep_boot_rom(item: str, cwd, sim_args) -> None:
     dst.unlink(missing_ok=True)
     record.unlink(missing_ok=True)
     rom = _sep._load_env_module("sep_rom_image", "sep_rom_image.py")
-    width = 8 * rom.ROM_WORD_BYTES
+    width = rom.ROM_WORD_BITS
     args = sim_args or []
     if any(a == SEP_BOOT_ROM_SELECTOR or a.startswith(SEP_BOOT_ROM_SELECTOR + "=") for a in args):
         src = _sep._boot_rom_source(args, cwd)
         data = src.read_bytes()
-        words = _sep.readmemh_words(data.decode("ascii"), rom.ROM_WORDS, width)
+        words = _sep.readmemh_words(
+            data.decode("ascii"), rom.ROM_WORDS, width, rom.ROM_ZERO_WORD
+        )
         source = f"source={src} source_sha256={hashlib.sha256(data).hexdigest()}"
     else:
-        words = [0] * rom.ROM_WORDS
+        words = [rom.ROM_ZERO_WORD] * rom.ROM_WORDS
         source = "source=none source_sha256=none"
     tmp = cwd / f".{SEP_BOOT_ROM_INIT_FILE}.tmp.{os.getpid()}"
     tmp.write_text("".join(f"{w:0{width // 4}x}\n" for w in words), encoding="ascii")

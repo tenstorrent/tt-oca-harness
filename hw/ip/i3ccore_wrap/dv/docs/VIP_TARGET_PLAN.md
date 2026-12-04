@@ -126,12 +126,10 @@ not `all`.
 All category (A), all pre-existing except the last:
 
 1. **Verilator could not build the TB at all**, including the existing tests.
-   The `smc` bender target supplies `prim_ram_1p_scr_ext.sv` but not the
-   `prim_cipher_pkg` / `prim_prince` / `prim_subst_perm` it instantiates, which
-   are gated on `any(opentitan_smu, sep, smu, key_manager)`. Nothing in this TB
-   uses a scrambled RAM, so `i3ccore_wrap_sim_cfg.toml` drops the file through
-   `build.exclude_files`. `i3c_write_read_sanity` passes again after that. The
-   same gap presumably affects any other `smc`- or `dtp`-target build.
+   The `smc` bender target supplied `prim_ram_1p_scr_ext.sv` but not the
+   `prim_cipher_pkg` / `prim_prince` / `prim_subst_perm` it instantiates. Only
+   OTBN uses a scrambled RAM, so `Bender.yml` gives the file to the `sep` and
+   `key_manager` targets alone. `i3c_write_read_sanity` passes again after that.
 2. **cocotbext-i3c does not import under the repo's cocotb.** Version 1.1.0
    reads `cocotb.utils._get_log_time_scale` / `_get_simulator_precision` and
    `cocotb.handle.ModifiableObject`, all moved or dropped in cocotb 2.0.

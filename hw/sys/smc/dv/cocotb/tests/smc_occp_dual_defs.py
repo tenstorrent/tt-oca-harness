@@ -93,8 +93,11 @@ SCRATCH_SEP_RB_PHASE = SMC_CPU_CTRL_SCRATCH_14__REG_ADDR
 SCRATCH_SEP_RB_FIRST = SMC_CPU_CTRL_SCRATCH_5__REG_ADDR
 SCRATCH_SEP_RB_SECOND = SMC_CPU_CTRL_SCRATCH_6__REG_ADDR
 
-# Controller only: the two OCCP I2C target addresses, one byte per channel in channel order.
-SCRATCH_I2C_TARGET_IDS = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
+# Controller only: bytes 0 and 1 are the OCCP I2C target addresses of channels 0 and 1, and
+# byte 2 the target's I3C static address (0 when the eFuse I3C slots are unprogrammed, which
+# makes the controller run ENTDAA instead of SETDASA).
+SCRATCH_TARGET_IDS = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
+SCRATCH_I3C_STATIC_ADDR_SHIFT = 16
 
 # Target side: write the entry offset first; the controller proceeds once the base is non-zero.
 SCRATCH_JUMP_BASE = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR

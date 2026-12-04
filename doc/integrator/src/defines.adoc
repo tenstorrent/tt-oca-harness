@@ -347,10 +347,9 @@ RTL also reads these view names:
 `SYNTHESIS` nor `EMULATION` is set.
 
 The `prim_flop_2sync`, `prim_sync3` and `prim_sync4` synchronizers instantiate
-`prim_cdc_rand_delay` in the simulation view, but no `smc` Bender target lists
-`prim_cdc_rand_delay.sv`. Add it to any `SIMULATION` compile of the `smc`
-filelist; SMC DV lists it as an extra source in
-`hw/sys/smc/dv/smc_sim_cfg.toml`.
+`prim_cdc_rand_delay` in the simulation view. The `smc` Bender target lists
+`prim_cdc_rand_delay.sv` in every view, so a `SIMULATION` compile of the `smc`
+filelist needs no extra source.
 
 The SMC DV `dual` target sets `SYNTHESIS` next to `SMC_DUAL`, so the CPU
 clusters in that build get no time-zero initialization (<<smc-defines-cluster>>).

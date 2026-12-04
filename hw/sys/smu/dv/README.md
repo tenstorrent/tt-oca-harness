@@ -313,11 +313,11 @@ loads its own TCM, covering the step the backdoor hides.
 The SEP boot ROM (`u_sep_boot_rom`) loads only its `prim_rom` init file,
 `sep_boot_rom_init.hex` in the sim directory. The pre-sim hook
 `cocotb_wrapper/dv_sim_prestage.py` writes it before each cocotb leaf from the
-image `+sep_boot_rom_image` selects in the testlist entry, or all zeros when the
+image `+sep_boot_rom_image` selects in the testlist entry, or zero data words with valid parity when the
 entry selects none, and `smu_base_test` logs the hook's record as
 `RUN-IDENTITY-SEP-BOOT-ROM`. The bench ends a run at time 0 when the init file
 is absent or the run names the retired `+sep_boot_rom_hex`. The SV-UVM shape
-runs no pre-sim hook; its init file is the all-zero `tb/sep_boot_rom_zero.hex`.
+runs no pre-sim hook; its init file is `tb/sep_boot_rom_zero.hex`, zero data words with valid parity.
 
 The same holds for every file-path plusarg the bench consumes
 (`+smc_efuse_hex`, `+sep_efuse_hex`,

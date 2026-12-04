@@ -8,8 +8,8 @@ in the sim directory before the simulator starts, and records the source and
 staged sha256. These tests hold that contract with no simulator:
 
 * the staged file is the memory the source describes under ``$readmemh`` rules,
-  one word per line for all 8192 64-bit words of the ROM (64 KiB);
-* a word past the ROM depth or wider than 64 bits is rejected;
+  one word per line for all 8192 72-bit words of the ROM (64 KiB of data and the parity bytes);
+* a word past the ROM depth or wider than 72 bits is rejected;
 * a test with no selector gets the committed stub;
 * the record holds the sha256 of the source and of the staged file;
 * a selector that names a missing or unreadable file raises and leaves no
@@ -41,6 +41,7 @@ for p in (str(COCOTB / "env"), str(COCOTB)):
 import dv_sim_prestage as H  # noqa: E402
 
 DEPTH = 8192
+ZERO_WORD = 0xFF << 64
 STUB = COCOTB / "tests" / "sep_boot_rom.hex"
 ITEM = "sep_boot_rom_prestage_unit"
 
@@ -55,7 +56,7 @@ def _staged(cwd: Path) -> list[str]:
 
 
 def _flat(words: dict[int, int]) -> list[str]:
-    return [f"{words.get(i, 0):016x}" for i in range(DEPTH)]
+    return [f"{words.get(i, ZERO_WORD):018x}" for i in range(DEPTH)]
 
 
 class BootRomStageTest(unittest.TestCase):
@@ -77,7 +78,7 @@ class BootRomStageTest(unittest.TestCase):
     def test_word_past_depth_or_wider_than_width_is_rejected(self) -> None:
         cases = {
             "past the ROM depth": "@00001fff\n1\n2\n",
-            "wider than 64 bits": "@00000004\n10000000000000000\n",
+            "wider than 72 bits": "@00000004\n1" + "0" * 18 + "\n",
         }
         for message, text in cases.items():
             with self.subTest(message=message):
@@ -88,19 +89,19 @@ class BootRomStageTest(unittest.TestCase):
     def test_address_records_and_comments_expand_with_zero_padding(self) -> None:
         text = (
             "// SPDX-License-Identifier: Apache-2.0\n"
-            "1111111111111111 2222_2222_2222_2222\n"
-            "/* 3333333333333333\n   4444444444444444 */\n"
+            "ff1111111111111111 ff22_2222_2222_2222_22\n"
+            "/* ff3333333333333333\n   ff4444444444444444 */\n"
             "@00000010 // jump\n"
-            "aaaaaaaaaaaaaaaa\n"
+            "ffaaaaaaaaaaaaaaaa\n"
             "@1fff\n"
-            "ffffffffffffffff\n"
+            "ffffffffffffffffff\n"
         )
         _stage(self.cwd, self._source(text))
         want = {
-            0x0000: 0x1111_1111_1111_1111,
-            0x0001: 0x2222_2222_2222_2222,
-            0x0010: 0xAAAA_AAAA_AAAA_AAAA,
-            0x1FFF: 0xFFFF_FFFF_FFFF_FFFF,
+            0x0000: 0xFF_1111_1111_1111_1111,
+            0x0001: 0xFF_2222_2222_2222_2222,
+            0x0010: 0xFF_AAAA_AAAA_AAAA_AAAA,
+            0x1FFF: (1 << 72) - 1,
         }
         self.assertEqual(_staged(self.cwd), _flat(want))
 

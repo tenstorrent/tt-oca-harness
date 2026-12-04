@@ -8,8 +8,8 @@ before the simulator starts, and records the source and staged sha256. These tes
 hold that contract with no simulator:
 
 * the staged file is the memory the source describes under ``$readmemh`` rules,
-  one word per line for all 8192 64-bit words of the ROM;
-* a test with no selector gets all zeros;
+  one word per line for all 8192 72-bit words of the ROM;
+* a test with no selector gets zero data words with valid parity;
 * the record holds the sha256 of the source and of the staged file;
 * a selector with no value, or one that names no file, raises and leaves no
   staged file.
@@ -37,6 +37,7 @@ H = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(H)
 
 DEPTH = 8192
+ZERO_WORD = "ff" + "0" * 16
 ITEM = "smu_sep_boot_rom_prestage_unit"
 
 
@@ -83,30 +84,30 @@ class SmuSepBootRomStageTest(unittest.TestCase):
         tb = (ROOT / "hw" / "sys" / "smu" / "dv" / "tb" / "tb_wrapper_top.sv").read_text()
         self.assertIn(f'localparam string SepBootRomInitFile = "{H.SEP_BOOT_ROM_INIT_FILE}";', tb)
 
-    def test_no_selector_stages_all_zeros(self) -> None:
+    def test_no_selector_stages_zero_data_words(self) -> None:
         self._plant_stale_outputs()
         _stage(self.cwd, ["+other=1"])
-        self._assert_staged(["0" * 16] * DEPTH)
+        self._assert_staged([ZERO_WORD] * DEPTH)
         record = self._record()
         self.assertEqual(record["source"], "none")
         self.assertEqual(record["words"], str(DEPTH))
 
     def test_selected_image_expands_to_full_depth(self) -> None:
-        text = "// header\n1111111111111111\n@0010\naaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb\n"
+        text = "// header\nff1111111111111111\n@0010\nffaaaaaaaaaaaaaaaa ffbbbbbbbbbbbbbbbb\n"
         _stage(self.cwd, self._source(text))
-        want = ["0" * 16] * DEPTH
-        want[0] = "1111111111111111"
-        want[0x10] = "aaaaaaaaaaaaaaaa"
-        want[0x11] = "bbbbbbbbbbbbbbbb"
+        want = [ZERO_WORD] * DEPTH
+        want[0] = "ff1111111111111111"
+        want[0x10] = "ffaaaaaaaaaaaaaaaa"
+        want[0x11] = "ffbbbbbbbbbbbbbbbb"
         self._assert_staged(want)
 
     def test_last_selector_wins(self) -> None:
-        self._source("2222222222222222\n", "second.hex")
-        args = self._source("1111111111111111\n", "first.hex") + [
+        self._source("ff2222222222222222\n", "second.hex")
+        args = self._source("ff1111111111111111\n", "first.hex") + [
             f"{H.SEP_BOOT_ROM_SELECTOR}=second.hex"
         ]
         _stage(self.cwd, args)
-        self.assertEqual(self._staged()[0], "2222222222222222")
+        self.assertEqual(self._staged()[0], "ff2222222222222222")
 
     def test_record_holds_source_and_staged_digests(self) -> None:
         text = "@00000002\n0123456789abcdef\n"

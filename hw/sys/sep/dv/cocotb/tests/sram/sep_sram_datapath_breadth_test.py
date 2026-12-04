@@ -56,14 +56,18 @@ request tap, the others value-compare an exact read-back against the cfg golden)
                  own value after all are written, so every SRAM address bit
                  selects distinct storage; the offsets at or above 0x1_0000
                  are the upper 192 KiB of the 256 KiB SRAM.
-  CHK-SRAM-MACRO-MAP: every SRAM access of the checks above makes exactly one
-                 SRAM macro request (PR-SRAM-MACRO tap, sampled after ReadOnly):
-                 ``we`` is 1 for a write and 0 for a read, ``addr`` is the AXI byte
-                 offset from the SRAM base divided by the word size and truncated
-                 to the word count, and a write's ``wmask`` is its AXI byte strobe
-                 with each bit widened to eight bits. The leaf grades each request
-                 as soon as its access completes, before the read-back checks of
-                 that access.
+  CHK-SRAM-MACRO-MAP: every SRAM access of the checks above makes the SRAM macro
+                 requests of its kind (PR-SRAM-MACRO tap, sampled after ReadOnly),
+                 all at ``addr`` = the AXI byte offset from the SRAM base divided by
+                 the word size and truncated to the word count: a read makes one
+                 request with ``we`` 0; a write whose strobe covers all 8 bytes makes
+                 one request with ``we`` 1 and the whole ``wmask`` set; a write with
+                 a narrower strobe is a read-modify-write and makes a ``we`` 0 request
+                 followed by a ``we`` 1 request with the whole ``wmask`` set
+                 (``hw/ip/memory_interface/README.adoc``, ECC). The leaf grades the
+                 requests as soon as the access completes, before the read-back
+                 checks of that access, and requires at least one graded
+                 read-modify-write.
 
 Run mode: no_cpu with +skip_fuse_sense (SRAM reached via the xbar sram port; no OTP read).
 
@@ -136,28 +140,24 @@ def preload_word(w: int) -> int:
     return 0x5555_5555_5555_5555 if (w >> 2) & 1 else 0xAAAA_AAAA_AAAA_AAAA
 
 
-# The macro request fields: ``we`` qualifies ``req`` as a write, ``addr`` is the
-# word address (the byte address shifted right by the word size, truncated to
-# the field) and ``wmask`` widens each AXI byte strobe to eight bits
-# (hw/ip/memory_interface/README.adoc, "Macro port").
-
-
 def macro_word(addr: int) -> int:
     """Golden macro ``addr``: the byte offset from the SRAM base over the word size,
     truncated to the word count."""
     return ((addr - SEP_SRAM_BASE) // SRAM_WORD_BYTES) % SRAM_WORDS
 
 
-def macro_wmask(strb: int) -> int:
-    """Golden macro ``wmask``: each AXI byte strobe bit widened to eight bits."""
-    return sum(0xFF << (8 * i) for i in range(SRAM_WORD_BYTES) if (strb >> i) & 1)
+# Every macro write sets the whole ``wmask``; the tap carries its 64 data bits.
+FULL_STRB = (1 << SRAM_WORD_BYTES) - 1
+FULL_WMASK = MASK64
 
 
 class SepSramMacroMapped(SepSramBreadth):
-    """SepSramBreadth that grades the SRAM macro request of every access.
+    """SepSramBreadth that grades the SRAM macro requests of every access.
 
-    Each access must make exactly one request on the PR-SRAM-MACRO tap, with the
-    golden ``we``, ``addr`` and, for a write, ``wmask``. A mismatch raises
+    Each access must make the golden request sequence on the PR-SRAM-MACRO tap:
+    a read one ``we`` 0 request, a full-strobe write one ``we`` 1 request, and a
+    partial-strobe write a ``we`` 0 request then a ``we`` 1 request; every
+    ``we`` 1 request has the whole ``wmask``. A mismatch raises
     CHK-SRAM-MACRO-MAP FAIL as soon as the access completes.
     """
 
@@ -167,31 +167,30 @@ class SepSramMacroMapped(SepSramBreadth):
         self.writes = 0
         self.reads = 0
         self.words: set[int] = set()
-        self.wmasks: set[int] = set()
+        self.rmw_writes = 0
+        self.rmw_strbs: set[int] = set()
 
-    async def _graded(self, what: str, access, we: int, word: int, wmask: int | None):
+    async def _graded(self, what: str, access, wes: tuple[int, ...], word: int):
         mark = self.tap.mark()
         result = await access
-        # The request precedes the AXI response; one more edge lets the tap
+        # The requests precede the AXI response; one more edge lets the tap
         # sample the edge on which the response completed.
         await RisingEdge(cocotb.top.clk_i)
         reqs = self.tap.since(mark, "req")
-        want = f"we={we} addr=0x{word:x}" + ("" if wmask is None else f" wmask=0x{wmask:016x}")
-        if len(reqs) != 1:
-            got = ", ".join(b.fmt() for b in reqs) or "none"
+        want = ", ".join(
+            f"we={we} addr=0x{word:x}" + (f" wmask=0x{FULL_WMASK:016x}" if we else "") for we in wes
+        )
+        got = ", ".join(b.fmt() for b in reqs) or "none"
+        ok = len(reqs) == len(wes) and all(
+            b.we == we and b.addr == word and (not we or b.wmask == FULL_WMASK)
+            for b, we in zip(reqs, wes)
+        )
+        if not ok:
             raise AssertionError(
                 f"CHK-SRAM-MACRO-MAP FAIL: {what} made {len(reqs)} macro requests "
-                f"({got}); want exactly one with {want}"
+                f"({got}); want {want}"
             )
-        b = reqs[0]
-        if b.we != we or b.addr != word or (wmask is not None and b.wmask != wmask):
-            raise AssertionError(f"CHK-SRAM-MACRO-MAP FAIL: {what} macro {b.fmt()} want {want}")
         self.words.add(word)
-        if wmask is None:
-            self.reads += 1
-        else:
-            self.writes += 1
-            self.wmasks.add(wmask)
         return result
 
     async def write(self, addr: int, data: int, length: int = 8) -> None:
@@ -200,22 +199,24 @@ class SepSramMacroMapped(SepSramBreadth):
             f"CHK-SRAM-MACRO-MAP FAIL: write @0x{addr:08x} len{length} is not one beat"
         )
         strb = ((1 << length) - 1) << lane
+        rmw = strb != FULL_STRB
         await self._graded(
             f"write @0x{addr:08x} len{length} strb=0x{strb:02x}",
             super().write(addr, data, length),
-            1,
+            (0, 1) if rmw else (1,),
             macro_word(addr),
-            macro_wmask(strb),
         )
+        self.writes += 1
+        if rmw:
+            self.rmw_writes += 1
+            self.rmw_strbs.add(strb)
 
     async def read(self, addr: int, length: int = 8) -> int:
-        return await self._graded(
-            f"read @0x{addr:08x} len{length}",
-            super().read(addr, length),
-            0,
-            macro_word(addr),
-            None,
+        result = await self._graded(
+            f"read @0x{addr:08x} len{length}", super().read(addr, length), (0,), macro_word(addr)
         )
+        self.reads += 1
+        return result
 
 
 @pyuvm.test()
@@ -341,23 +342,21 @@ class sep_sram_datapath_breadth_test(sep_base_test):
     async def _chk_sram_macro_map(self) -> None:
         sram = self.sram
         await self.macro_tap.stop()
-        full = macro_wmask((1 << SRAM_WORD_BYTES) - 1)
-        partial = len(sram.wmasks - {full})
-        if sram.writes == 0 or sram.reads == 0 or partial == 0:
+        if sram.writes == 0 or sram.reads == 0 or sram.rmw_writes == 0:
             raise AssertionError(
                 f"CHK-SRAM-MACRO-MAP FAIL: graded writes={sram.writes} reads={sram.reads} "
-                f"partial_wmasks={partial}; each must be non-zero"
+                f"rmw_writes={sram.rmw_writes}; each must be non-zero"
             )
         self.logger.info(
             "CHK-SRAM-MACRO-MAP PASS: macro_reqs=%d writes=%d reads=%d distinct_words=%d "
-            "distinct_wmasks=%d partial_wmasks=%d (addr = byte offset / %d, wmask = strobe "
-            "bits widened to 8)",
-            sram.writes + sram.reads,
+            "rmw_writes=%d rmw_strbs=%d (addr = byte offset / %d; read: we=0; full-strobe "
+            "write: we=1; partial-strobe write: we=0 then we=1; every write wmask full)",
+            sram.writes + sram.rmw_writes + sram.reads,
             sram.writes,
             sram.reads,
             len(sram.words),
-            len(sram.wmasks),
-            partial,
+            sram.rmw_writes,
+            len(sram.rmw_strbs),
             SRAM_WORD_BYTES,
         )
 

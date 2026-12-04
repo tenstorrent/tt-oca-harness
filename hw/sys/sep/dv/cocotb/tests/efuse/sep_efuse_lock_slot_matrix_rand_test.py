@@ -98,14 +98,14 @@ Checkers:
                     slot does not return the staged word, while the sensed-shadow
                     output holds the staged word and the staged word is not 0
                     (``otp_fuse_controller.adoc:110-111``: a read-lock blocks JTAG
-                    reads of the shadow; ``lifecycle_controller.adoc:714-719``: in
+                    reads of the shadow; ``lifecycle_controller.adoc:806-813``: in
                     TEST_DEV the JTAG path reaches the whole shadow map). The
                     locked read completes with SLVERR and read data ``0xBADCAB1E``
                     (``otp_fuse_controller.adoc:112-114``).
   CHK-LOCK-JTAG-WR  lock leg, two lines (``part=shadow_write``, ``part=program``),
                     TEST_DEV JTAG writes after CHK-LOCK-JTAG-RD
                     (``otp_fuse_controller.adoc:110-114``, ``:122-126``, ``:136-138``;
-                    ``lifecycle_controller.adoc:714-719``: in TEST_DEV the JTAG path
+                    ``lifecycle_controller.adoc:806-813``: in TEST_DEV the JTAG path
                     reaches the shadow map and the program controls, enforcement is
                     per-field ``LOCKS``). Shadow write: a JTAG write of the shadow word
                     with one drawn used 0 bit set, to a drawn word of a write-locked
@@ -1367,7 +1367,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     async def _jtag_wlock(self) -> None:
         """JTAG shadow write and JTAG program of a write-locked field, each with a twin
         on a field without a write-lock (``otp_fuse_controller.adoc:110-114``,
-        ``:136-138``; ``lifecycle_controller.adoc:714-719``).
+        ``:136-138``; ``lifecycle_controller.adoc:806-813``).
 
         A layout with no write-locked shadow-write word that has a used 0 bit
         (``no_wlocked_field``) or no twin word that has one (``no_twin_bit``) logs the

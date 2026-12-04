@@ -154,14 +154,13 @@ module sep_ip_integration
   // SRAM External Module //
   //////////////////////////
 
-  localparam int unsigned SramDataWidth = 64;
   localparam int unsigned SramNEntries = int'(
-      sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (SramDataWidth / 8)
+      sep_top_addrmap_pkg::SEP_TOP_SEP_SRAM_SIZE / (sep_pkg::SEP_MEM_DATA_WIDTH / 8)
   );
 
   prim_ram_1p_adv #(
     .Depth       (SramNEntries),
-    .Width       (SramDataWidth),
+    .Width       (sep_pkg::SEP_SRAM_WORD_WIDTH),
     .MemInitFile ("")
   ) u_sep_sram (
     .clk_i     (sep_sram_req.clk),
@@ -183,13 +182,12 @@ module sep_ip_integration
   // ROM External Module //
   /////////////////////////
 
-  localparam int unsigned RomDataWidth = 64;
   localparam int unsigned RomNEntries = int'(
-      sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / (RomDataWidth / 8)
+      sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_SIZE / (sep_pkg::SEP_MEM_DATA_WIDTH / 8)
   );
 
   prim_rom #(
-    .Width       (RomDataWidth),
+    .Width       (sep_pkg::SEP_BOOT_ROM_WORD_WIDTH),
     .Depth       (RomNEntries),
     .MemInitFile (BOOT_ROM_INIT_FILE)
   ) u_sep_boot_rom (
