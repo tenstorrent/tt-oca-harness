@@ -39,7 +39,7 @@
 
 CHECKSUM: "3579852188 1455020830"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1074-1082 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:545) and :564 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:488,495,507 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
+ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1204-1212 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:545) and :564 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:488,495,507 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
 Toggle ifu_demux_req[0].ar.size "logic ifu_demux_req[0].ar.size[2:0]"
 Toggle ifu_demux_req[0].ar.prot "logic ifu_demux_req[0].ar.prot[2:0]"
 Toggle ifu_demux_req[0].ar.cache "logic ifu_demux_req[0].ar.cache[3:0]"
@@ -123,7 +123,7 @@ Toggle ifu_axi_req_raw.r_ready "logic ifu_axi_req_raw.r_ready"
 
 CHECKSUM: "3579852188 1455020830"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-DECERR-CONST: port [2] of the IFU demux is the axi_err_slv at sep_cpu.sv:630-643 (Resp DECERR, default RespData). axi_err_slv.sv:193-197 drive r.data to the RespData constant and r.user to 0 on every cycle; :142-145 drive b.user 0 and b.resp DECERR. The IFU never issues AW or W (el2_ifu_mem_ctl.sv:1085-1101), so the B FIFO is never pushed (b_valid 0, b.id holds the tied AW id 0), the W FIFO stays empty (w_ready 0, axi_err_slv.sv:109-114) and aw_ready = ~w_fifo_full stays 1 (:88). NOT waived: ar_ready, r_valid, r.id, r.last and r.resp, which an IFU fetch from an unmapped address moves."
+ANNOTATION: "SEP-CPU-IFU-DECERR-CONST: port [2] of the IFU demux is the axi_err_slv at sep_cpu.sv:630-643 (Resp DECERR, default RespData). axi_err_slv.sv:193-197 drive r.data to the RespData constant and r.user to 0 on every cycle; :142-145 drive b.user 0 and b.resp DECERR. The IFU never issues AW or W (el2_ifu_mem_ctl.sv:1215-1231), so the B FIFO is never pushed (b_valid 0, b.id holds the tied AW id 0), the W FIFO stays empty (w_ready 0, axi_err_slv.sv:109-114) and aw_ready = ~w_fifo_full stays 1 (:88). NOT waived: ar_ready, r_valid, r.id, r.last and r.resp, which an IFU fetch from an unmapped address moves."
 Toggle ifu_demux_resp[2].r.data "logic ifu_demux_resp[2].r.data[63:0]"
 Toggle ifu_demux_resp[2].r.user "logic ifu_demux_resp[2].r.user[11:0]"
 Toggle ifu_demux_resp[2].b.user "logic ifu_demux_resp[2].b.user[11:0]"
@@ -151,7 +151,7 @@ Toggle lockstep_status_o.corruption_detected "logic lockstep_status_o.corruption
 
 CHECKSUM: "3579852188 1455020830"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-SB-ID-TIED: el2_dbg.sv:738 and :761 tie the system-bus AWID/ARID to 0; sep_cpu.sv:362 and :383 connect them to these nets. NOT waived: the B/R ids returned by the fabric."
+ANNOTATION: "SEP-CPU-SB-ID-TIED: el2_dbg.sv:758 and :781 tie the system-bus AWID/ARID to 0; sep_cpu.sv:362 and :383 connect them to these nets. NOT waived: the B/R ids returned by the fabric."
 Toggle sb_axi_awid_raw "logic sb_axi_awid_raw[0:0]"
 Toggle sb_axi_arid_raw "logic sb_axi_arid_raw[0:0]"
 
@@ -181,7 +181,7 @@ Toggle target_base_i "logic target_base_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1074-1082 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:545) and :564 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:488,495,507 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
+ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1204-1212 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1085-1101 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:493-495 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:545) and :564 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:488,495,507 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
 Toggle slv_req_i.ar.size "logic slv_req_i.ar.size[2:0]"
 Toggle slv_req_i.ar.prot "logic slv_req_i.ar.prot[2:0]"
 Toggle slv_req_i.ar.cache "logic slv_req_i.ar.cache[3:0]"
@@ -252,7 +252,7 @@ Toggle slv_req_i.w.user "logic slv_req_i.w.user[11:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_dbg_local_alias_remap
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this remap. el2_dbg.sv:738-774 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:501-503 and :508 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:545) and AWATOP to 0; axi_window_remap.sv passes them unchanged. NOT waived: addr, size, region, valid, data and strobe, which a system-bus access moves."
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this remap. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:501-503 and :508 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:545) and AWATOP to 0; axi_window_remap.sv passes them unchanged. NOT waived: addr, size, region, valid, data and strobe, which a system-bus access moves."
 Toggle slv_req_i.aw.id "logic slv_req_i.aw.id[2:0]"
 Toggle slv_req_i.aw.prot "logic slv_req_i.aw.prot[2:0]"
 Toggle slv_req_i.aw.cache "logic slv_req_i.aw.cache[3:0]"
@@ -3254,7 +3254,7 @@ Toggle target_base_i "logic target_base_i[55:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-TIED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1073 assigns ifu_axi_araddr = {addr[31:3], 3'b0} & {32{valid}}, so AR address bits [2:0] are 0. NOT waived: AR address bits [31:3] and the post-remap mst_req_o address, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-CPU-IFU-TIED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203 assigns ifu_axi_araddr = {addr[31:3], 3'b0} & {32{valid}}, so AR address bits [2:0] are 0. NOT waived: AR address bits [31:3] and the post-remap mst_req_o address, which SEP_LOCAL_BASE_ADDR moves."
 Toggle slv_req_i.ar.addr [2:0] "logic slv_req_i.ar.addr[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
@@ -3715,7 +3715,7 @@ Toggle ifu_demux_resp[0].r.user "logic ifu_demux_resp[0].r.user[11:0]"
 
 CHECKSUM: "1185615089 1455020830"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-TRACE-PC-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec.sv:511 drives trace_rv_i_address_ip as {dec_i0_pc_wb[31:1],1'b0}, through vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_veer.sv:1447 to hw/sys/sep/rtl/sep_cpu.sv:245, so bit [0] holds 0. NOT waived: trace_rv_i_address_ip[31:1] and the other trace fields."
+ANNOTATION: "SEP-CPU-TRACE-PC-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec.sv:601 drives trace_rv_i_address_ip as {dec_i0_pc_wb[31:1],1'b0}, through vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_veer.sv:1637 to hw/sys/sep/rtl/sep_cpu.sv:245, so bit [0] holds 0. NOT waived: trace_rv_i_address_ip[31:1] and the other trace fields."
 Toggle sep_cpu_trace_o.trace_rv_i_address_ip [0] "logic sep_cpu_trace_o.trace_rv_i_address_ip[31:0]"
 
 CHECKSUM: "883981495 759020956"

@@ -49,8 +49,8 @@ Checks:
                        Control: the DCCM pair reads K, writes V2 and reads V2.
   CHK-IFU-TRAP       : each fetch at U traps once, with mcause 0x1 (instruction
                        access fault) and mtval U (VeeR EL2 PRM at
-                       tt-Cores-VeeR-EL2@07a51d817, ``docs/source/memory-map.md``
-                       "Unmapped Addresses" ``:273-276``: a fetch with a bus
+                       tt-Cores-VeeR-EL2@bff442536, ``docs/source/memory-map.md``
+                       "Unmapped Addresses" ``:279-282``: a fetch with a bus
                        error is a precise instruction access fault; "Exception
                        Handling" ``:199``: a precise exception captures the
                        faulting address in mtval;
@@ -60,8 +60,8 @@ Checks:
   CHK-LSU-ICCM-CAUSE : the LSU load at the ICCM word traps once with mcause 0x5
                        (load access fault) and the LSU store once with mcause
                        0x7 (store access fault) (PRM at the same revision,
-                       ``memory-map.md`` "Unmapped Addresses" ``:281``,
-                       ``:300`` with footnote 4 ``:330``: loads and stores to
+                       ``memory-map.md`` "Unmapped Addresses" ``:287``,
+                       ``:306`` with footnote 4 ``:336``: loads and stores to
                        the ICCM range in the DCCM region fault; codes
                        ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``; ICCM and DCCM
@@ -89,10 +89,10 @@ Checks:
                        at the 8-byte word of G is on PR-LSU-XBAR, PR-EXT or
                        PR-OUT between the GB and GE markers of G (PRM at the
                        same revision, ``memory-map.md`` "Rules for Core-Local
-                       Memory Accesses" ``:242-244``: a load/store to a region
+                       Memory Accesses" ``:244-246``: a load/store to a region
                        that holds a DCCM/PIC sub-region faults when it is not
                        completely inside that sub-region; "Handling of Unmapped
-                       Addresses" ``:278-282`` (load, core) and ``:298-301``
+                       Addresses" ``:284-288`` (load, core) and ``:304-307``
                        (store, core); "Exception Handling" ``:199``: mtval;
                        codes ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``). The base register holds G and the offset
@@ -309,7 +309,7 @@ def _crt0_mrac(path: Path) -> tuple[int, int]:
 # VeeR EL2 mrac (region access control) as fw/startup/crt0.s writes it.
 CSR_MRAC, MRAC_SEP = _crt0_mrac(CRT0)
 
-# mcause exception codes (VeeR EL2 PRM at tt-Cores-VeeR-EL2@07a51d817,
+# mcause exception codes (VeeR EL2 PRM at tt-Cores-VeeR-EL2@bff442536,
 # docs/source/physical-memory-protection.md "Exceptions" :99-107).
 MCAUSE_FETCH_FAULT = 0x1
 MCAUSE_LOAD_FAULT = 0x5
@@ -932,7 +932,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                     "CHK-IFU-TRAP",
                     [r.val for r in causes] == [MCAUSE_FETCH_FAULT]
                     and [r.val for r in tvals] == [u],
-                    f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md 'Unmapped Addresses' :273-276 "
+                    f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Unmapped Addresses' :279-282 "
                     f"'Exception Handling' :199 k={k} fetch=0x{u:08x} mcause={mc} "
                     f"mtval={mt} expect_mcause=0x{MCAUSE_FETCH_FAULT:x} expect_mtval=0x{u:08x}",
                 )
@@ -1177,7 +1177,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                 "CHK-LSU-ICCM-CAUSE",
                 [r.val for r in traps] == [MCAUSE_LOAD_FAULT]
                 and [r.val for r in straps] == [MCAUSE_STORE_FAULT],
-                f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md 'Unmapped Addresses' :281,300,330 "
+                f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Unmapped Addresses' :287,306,336 "
                 f"load_mcause={lc} store_mcause={sc} "
                 f"expect=0x{MCAUSE_LOAD_FAULT:x}/0x{MCAUSE_STORE_FAULT:x}",
             )
@@ -1264,7 +1264,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                     f"mtval={'-' if got_v is None else f'0x{got_v:08x}'} "
                     f"expect_mcause=0x{exp:x} expect_mtval=0x{g:08x} "
                     f"window_mcause={mc} window_mtval={mt} {req} "
-                    f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md "
-                    f"'Rules for Core-Local Memory Accesses' :242-244 "
-                    f"'Handling of Unmapped Addresses' :278-282,298-301 'Exception Handling' :199",
+                    f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md "
+                    f"'Rules for Core-Local Memory Accesses' :244-246 "
+                    f"'Handling of Unmapped Addresses' :284-288,304-307 'Exception Handling' :199",
                 )

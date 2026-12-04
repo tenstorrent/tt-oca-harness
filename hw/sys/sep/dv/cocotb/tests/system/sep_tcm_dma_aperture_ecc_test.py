@@ -37,9 +37,9 @@ Checkers:
   CHK-TCM-SBE-WB after each CHK-TCM-SBE read, the PR-TCM tap shows a write of
                  the flipped word whose 39-bit word (data and ECC bits) equals
                  the word of the original write
-                 (VeeR EL2 PRM at tt-Cores-VeeR-EL2@07a51d817,
+                 (VeeR EL2 PRM at tt-Cores-VeeR-EL2@bff442536,
                  ``docs/source/memory-map.md``, "Correctable Ecc/Parity Errors"
-                 ``:638-639`` ICCM, ``:646-647`` DCCM: a DMA read error is
+                 ``:644-645`` ICCM, ``:652-653`` DCCM: a DMA read error is
                  corrected in line and
                  the corrected data is written back). No write, or another
                  data or ECC value, fails.
@@ -72,9 +72,9 @@ Checkers:
                  whole 32-bit words from the DMA, any other write ends in
                  BUS_ERROR and sets the host-path fault; ``:97-98``: error
                  reporting is the same for a copy; VeeR EL2 PRM at
-                 tt-Cores-VeeR-EL2@07a51d817, ``docs/source/memory-map.md``,
-                 "Write Alignment Rules" ``:1203-1204`` and "Misaligned
-                 Accesses" ``:422-427``). The spec states no other bit of
+                 tt-Cores-VeeR-EL2@bff442536, ``docs/source/memory-map.md``,
+                 "Write Alignment Rules" ``:1209-1210`` and "Misaligned
+                 Accesses" ``:428-433``). The spec states no other bit of
                  ERROR_CODE, so the whole code is logged (INFO-TCM-SUBWORD-CODE)
                  and only its BUS_ERROR bit is graded; that line and the
                  ``dir=write`` INFO-TCM-SUBWORD line name CHK-TCM-SUBWORD-WR in
@@ -743,8 +743,8 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         self.n_checks += 1
         wb = self._written_word(mem, addr, mark)
         line = (
-            f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md 'Correctable Ecc/Parity Errors' "
-            f":638-639,646-647 mem={mem} addr=0x{addr:08x} k={k} "
+            f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Correctable Ecc/Parity Errors' "
+            f":644-645,652-653 mem={mem} addr=0x{addr:08x} k={k} "
             f"written_data={'X' if wb is None else hex(wb & M32)} "
             f"written_ecc={'X' if wb is None else hex(wb >> DATA_BITS)} expect=0x{data:08x} "
             f"expect_ecc={'X' if written is None else hex(written >> DATA_BITS)}"
