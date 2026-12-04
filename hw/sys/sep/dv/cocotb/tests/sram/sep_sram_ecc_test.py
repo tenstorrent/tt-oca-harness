@@ -65,14 +65,15 @@ a ``wdt_rst_ni`` pulse, then an ``rst_ni`` cold reset.
                         rises SRAM_WORDS ``clk_i`` edges after ``dbg_sep_reset_n_o`` rises,
                         and ``sep_cpu_reset_n_o`` reads 1 on every edge from that release
                         to the edge init done rises.
-  CHK-SRAM-INIT-ZERO    after each of those resets, on the falling edge after init done,
-                        every SRAM macro word reads 72'h0.
+  CHK-SRAM-INIT-ZERO    before each of those resets releases, every SRAM macro word holds a
+                        seeded nonzero codeword; after it, on the falling edge after init
+                        done, every word reads 72'h0.
   CHK-SRAM-INIT-STALL   an 8-byte inbound (``m_axi``) write and an 8-byte CPU-LSU write to
                         another word, both issued while ``pr_sram_init_done_o`` reads 0,
                         complete OKAY after it rises, and an inbound read and a CPU-LSU
                         read return the written values with OKAY.
-  CHK-SRAM-INIT-NARROW  after the power-on zeroing, a 4-byte CPU-LSU write to a word the
-                        bench never wrote answers OKAY, an 8-byte read returns the written
+  CHK-SRAM-INIT-NARROW  after the power-on zeroing, a 4-byte CPU-LSU write to a word no
+                        access wrote answers OKAY, an 8-byte read returns the written
                         bytes with the other four bytes 0, the macro word is
                         ``sram_ecc_word`` of that value, and neither RAS field rises.
   CHK-SRAM-INIT-CLEAR   a word planted by backdoor with a double-bit error before the
@@ -83,7 +84,9 @@ a ``wdt_rst_ni`` pulse, then an ``rst_ni`` cold reset.
                         ``pr_sram_memif_rst_n_o`` read 1 on every clock from the fall to
                         KEEP_WATCH clocks after the release. Control: ``sep_cpu_reset_n_o``
                         reads 0 in the pulse and 1 again after it.
-Control: CTRL-SRAM-INIT-PLANT: the planted word reads back before the cold reset.
+Controls: CTRL-SRAM-INIT-FILL: every word reads its nonzero fill back, and the reset it
+precedes has not released yet. CTRL-SRAM-INIT-PLANT: the planted word reads back before
+the cold reset.
 
 The graded window (owner code of this test) is open around the legs, so
 ``sep_ras_cg`` samples the rises of ``sram_ecc_ce`` and ``sram_ecc_ue``.
@@ -227,6 +230,10 @@ class _Plan:
             "data": rng.getrandbits(8 * NARROW_BYTES),
         }
         self.keep = {"addr": self._addr(keep_w), "value": self._nonzero64(rng)}
+        self.fill = {
+            epoch: [sram_ecc_word(self._nonzero64(rng)) for _ in range(SRAM_WORDS)]
+            for epoch in INIT_EPOCHS
+        }
 
     @staticmethod
     def _addr(w: int) -> int:
@@ -450,6 +457,25 @@ class sep_sram_ecc_test(sep_base_test):
             self.logger.error(msg)
             self.fails.append(msg)
 
+    async def _fill(self, plan: _Plan, epoch: str) -> None:
+        """CTRL-SRAM-INIT-FILL: write a nonzero codeword to every macro word before the
+        ``dbg_sep_reset_n_o`` rise that starts the zeroing of ``epoch``."""
+        await FallingEdge(cocotb.top.clk_i)
+        words = plan.fill[epoch]
+        for w, word in enumerate(words):
+            self.mem[w].value = Immediate(word)
+        mismatch = sum(int(self.mem[w].value) != word for w, word in enumerate(words))
+        released = len(self.init.epochs) - INIT_EPOCHS.index(epoch)
+        fields = (
+            f"seed={self.seed} epoch={epoch} words={len(words)} mismatch={mismatch} "
+            f"releases_since_epoch_start={released} w0=0x{words[0]:018x}"
+        )
+        if mismatch or released:
+            msg = f"CTRL-MISSING SRAM-INIT-FILL: {fields}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-SRAM-INIT-FILL seen: %s", fields)
+
     def _zero_sweep(self, epoch: str) -> None:
         """Every macro word, read on the falling edge after init done; graded at the end."""
         nonzero = []
@@ -622,7 +648,7 @@ class sep_sram_ecc_test(sep_base_test):
         p = plan.clear
         widx = (p["addr"] - SRAM_BASE) // SRAM_WORD_BYTES
         planted = sram_ecc_word(p["value"]) ^ sum(1 << b for b in p["bits"])
-        await FallingEdge(cocotb.top.clk_i)
+        await self._fill(plan, "cold_reset")
         self.mem[widx].value = Immediate(planted)
         got = int(self.mem[widx].value)
         fields = f"@0x{p['addr']:08x} bits={p['bits']} planted=0x{got:018x} want=0x{planted:018x}"
@@ -782,8 +808,9 @@ class sep_sram_ecc_test(sep_base_test):
         self.fails: list[str] = []
         self.sweeps: dict[str, list] = {}
         self.init = _InitWatch().start()
-        await self.bring_up_no_cpu(sram_init=False)
         self.mem = sram_array()
+        await self._fill(plan, "power_on")
+        await self.bring_up_no_cpu(sram_init=False)
         check_tap_width(cocotb.top.sep_ras_probe_o)
         self.ras = SepBitWatch(
             cocotb.top.sep_ras_probe_o,
