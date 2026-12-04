@@ -984,7 +984,8 @@ module idma_inst64_top #(
         logic   fe_push;
         tf_id_t inflight_q;
         assign fe_push = idma_fe_req_valid[c] & idma_fe_req_ready[c];
-        `OCAH_FF(inflight_q, inflight_q + tf_id_t'(fe_push) - tf_id_t'(retire_id[c]), '0, clk_i, rst_ni)
+        `OCAH_FF(inflight_q, inflight_q + tf_id_t'(fe_push) - tf_id_t'(retire_id[c]), '0,
+                 clk_i, rst_ni)
         // the guard skips the id wraparound window
         `OCAH_PULP_ASSERT(TfIdMatchesInflight, (next_id[c] > completed_id[c]) |->
                 (next_id[c] - completed_id[c] - tf_id_t'(1) == inflight_q), clk_i, !rst_ni)

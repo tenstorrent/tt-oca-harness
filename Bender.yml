@@ -176,10 +176,10 @@ vendor_package:
       - "src"
       - "include"
 
-  # idma: vendored src with in-place edits; generated bundle lives in overlay/.
+  # idma: vendored src; generated bundle lives in overlay/.
   - name: idma
     target_dir: "vendor/pulp-platform/idma/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "5b97eeaa1774f873a9f405f3e51a944a1f88446d" }
+    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "b7c2efd0b5e53fcf95814133a6df611b5ac70f37" }
     include_from_upstream:
       - "src"
     patch_dir: "vendor/pulp-platform/idma/patches"
@@ -206,7 +206,7 @@ vendor_package:
       - "test"
     patch_dir: "vendor/pulp-platform/axi_stream/patches"
 
-  # obi/register_interface: pruned to the sources tt-oca instantiates.
+  # obi: pruned to the sources tt-oca instantiates.
   - name: obi
     target_dir: "vendor/pulp-platform/obi/upstream"
     upstream: { git: "https://github.com/tenstorrent/tt-obi.git", rev: "717e89c00f56426c7f3b9eb402c79ec9e8012d17" }
@@ -214,19 +214,6 @@ vendor_package:
       - "src/obi_pkg.sv"
       - "include/obi/typedef.svh"
     patch_dir: "vendor/pulp-platform/obi/patches"
-
-  - name: register_interface
-    target_dir: "vendor/pulp-platform/register_interface/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-register_interface.git", rev: "d6e1d4cdaab7870f4faf3f88a1c788eaf5ac129d" }
-    include_from_upstream:
-      - "src/reg_intf.sv"
-      - "src/reg_demux.sv"
-      - "src/reg_mux.sv"
-      - "src/periph_to_reg.sv"
-      - "src/axi_to_reg_v2.sv"
-      - "include/register_interface/typedef.svh"
-      - "include/register_interface/assign.svh"
-    patch_dir: "vendor/pulp-platform/register_interface/patches"
 
   # Adams Bridge post-quantum engine (ML-DSA-87 / ML-KEM-1024).
   # RTL reachable from abr_top and reference figures for the SEP documentation;
