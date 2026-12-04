@@ -122,7 +122,7 @@ configure_ip_block -names [cdc_mod {axi_cdc}] -type {cdc}
 configure_ip_block -names [cdc_mod {axi_cdc_src}] -type {cdc}
 configure_ip_block -names [cdc_mod {axi_cdc_dst}] -type {cdc}
 
-# APB CDC chain: apb_cdc_intf → apb_cdc → cdc_fifo_gray
+# APB CDC chain: apb_cdc_intf → apb_cdc → cc_cdc_fifo_gray
 # Note: We are not using APB CDC in this design, but it is still a valid CDC module
 # configure_ip_block -names {apb_cdc_intf} -type {cdc}
 

@@ -3,10 +3,9 @@ package:
   authors:
     - "Andreas Kurth <akurth@iis.ee.ethz.ch>"
 
-# Sources are vendored from upstream pulp-platform/common_verification into upstream/
-# via the `vendor_package` entry in the root Bender.yml (bender vendor init). TT-local
-# deltas live as patches under vendor/patches/common_verification. Do NOT hand-edit the
-# upstream/ files; edit/regenerate the patch instead.
+# upstream/ is tenstorrent/tt-common_verification, copied by the `vendor_package` entry in
+# the root Bender.yml without local patches. The fork carries the TT delta to clk_rst_gen.
+# Do NOT hand-edit the upstream/ files.
 
 sources:
   # Files in this package are meant for simulation only.
