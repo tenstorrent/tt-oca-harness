@@ -3852,19 +3852,20 @@ module sep_uvm_top
     wire [31:0] esrc_cc_pri [8][entropy_source_pkg::NRings][8];
     wire [31:0] esrc_cc_sec [8][entropy_source_pkg::NRings][8];
     wire        esrc_cc_err [8][entropy_source_pkg::NRings][8];
-    // The count assertions of prim_count take the copy that the bench holds as
-    // a counter step whenever the held value and the primary still sum to the
+    // IncrDnCnt_A of prim_count takes the copy that the bench holds as a
+    // counter step whenever the held value and the primary still sum to the
     // maximum, which the copy-mismatch error does not disable. With
-    // +sep_esrc_cc_assert_waive the assertions of the injected prim_count are
+    // +sep_esrc_cc_assert_waive that assertion of the injected prim_count is
     // killed, attempts in flight included, on the falling edge where the force
-    // starts, and come back on where it is released; the copies then disagree,
-    // which disables them. The error-to-alert assertion of entropy_source.sv
-    // stays on. Verilator compiles these assertions out.
+    // starts, and comes back on where it is released; the copies then
+    // disagree, which disables it. The other assertions of the counter,
+    // CntErrReported_A among them, and the error-to-alert assertion of
+    // entropy_source.sv stay on. Verilator compiles these assertions out.
 `ifndef VERILATOR
     bit esrc_cc_waive_plusarg;
     initial esrc_cc_waive_plusarg = $test$plusargs("sep_esrc_cc_assert_waive");
-`define ESRC_CC_ASSERT_KILL(NODE) if (esrc_cc_waive_plusarg) $assertkill(0, NODE);
-`define ESRC_CC_ASSERT_ON(NODE) if (esrc_cc_waive_plusarg) $asserton(0, NODE);
+`define ESRC_CC_ASSERT_KILL(NODE) if (esrc_cc_waive_plusarg) $assertkill(0, NODE.g_check_incr.IncrDnCnt_A);
+`define ESRC_CC_ASSERT_ON(NODE) if (esrc_cc_waive_plusarg) $asserton(0, NODE.g_check_incr.IncrDnCnt_A);
 `else
 `define ESRC_CC_ASSERT_KILL(NODE)
 `define ESRC_CC_ASSERT_ON(NODE)

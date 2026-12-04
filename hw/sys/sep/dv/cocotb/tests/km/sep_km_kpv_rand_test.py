@@ -71,8 +71,8 @@ Checkers:
   CHK-KPV-NEIGH    no op of the CTRL-rule, state-walk, race and trailing-word
                    steps changes CTRL (port read) or any of the 16 stored words
                    (KM-KPV snapshot; the scrambler is off) of the slots next to
-                   its slot, against the first snapshot of the same watched
-                   sequence. Control: CTRL of the slot itself changes in each
+                   its slot, against the first snapshot that the same step takes
+                   on that slot. Control: CTRL of the slot itself changes in each
                    sequence.
   CHK-KPV-NEIGH-PORT the KM-port read of word 0 of each watched neighbour, over
                    every snapshot that overlaps no erase, returns the stored
