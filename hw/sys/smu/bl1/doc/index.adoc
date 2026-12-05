@@ -56,11 +56,11 @@ The SEP reaches SMC-local address _a_ at `0x4000_0000 + (_a_ - 0xC000_0000)`.
 |`0x4000_290C`
 
 |SEP mailbox 0, outbound port (the SEP pushes)
-|SEP aperture + `0x10A0_0000`
+|SEP aperture + `0x00A0_0000`
 |`0x10A0_0000`
 
 |SEP mailbox 0, inbound port (the SMC pushes)
-|SEP aperture + `0x10A0_0800`
+|SEP aperture + `0x00A0_0800`
 |`0x10A0_0800`
 |===
 
