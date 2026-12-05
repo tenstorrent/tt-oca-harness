@@ -17794,12 +17794,12 @@ class SMC_BASE_CONFIG_LOCAL_BASE_reg_u(Union):
 
 SMC_BASE_CONFIG_REGION_SIZE_REG_DEFAULT = 0x0000000001000000
 SMC_BASE_CONFIG_REGION_SIZE_REG_FIELD_ACCESS = (
-    ('size', 'rw', '', '', False),
+    ('size', 'r', '', '', False),
 )
 
 SMC_BASE_CONFIG_REGION_SIZE_REG_WIDTH = 64
 SMC_BASE_CONFIG_REGION_SIZE_REG_FIELDS = (
-    ('size', 0, 31, 'rw', 'r', '', '', False, False, 16777216),
+    ('size', 0, 31, 'r', 'r', '', '', False, False, 16777216),
 )
 
 class SMC_BASE_CONFIG_REGION_SIZE_reg_t(Structure):

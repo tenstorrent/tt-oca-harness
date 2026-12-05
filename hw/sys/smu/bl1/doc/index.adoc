@@ -268,7 +268,6 @@ Debug builds may shorten either limit for timeout tests. Release builds reject a
 == State left for the next stage
 
 * **SEP inbound filter**: entry 15 admits the SMC to mailbox 0's inbound port, and is locked.
-* **SEP region size**: `SEP_REGION_SIZE` is `0x2000_0000`.
 * **SMC reset control**:
 ** `RESET_VECTOR[0]` holds the SMC Boot ROM base;
 ** the park request is cleared;

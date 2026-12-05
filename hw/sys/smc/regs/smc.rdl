@@ -106,8 +106,8 @@ addrmap smc_top #(
 
 
     // The SMC harts reach the cluster resources below inside the CPU cluster.
-    // Inbound initiators reach the PLIC, CLINT and bus-error units only while
-    // REGION_SIZE covers them, and never reach the error device.
+    // They lie past the fixed 16 MiB REGION_SIZE, so inbound initiators never
+    // reach the PLIC, CLINT, bus-error units or the error device.
 `ifndef EXCLUDE_CORE_LOCAL_RESOURCES
     plic                                      smc_cluster_plic               @BASE_ADDR + 0x400_0000;
 
