@@ -318,26 +318,6 @@ module sep_uvm_top
 
     end
 
-    // otbn_rnd.sv UrndNoReseedOnReset_A cannot pass on this instance. It arms
-    // only while OTBN is in reset -- disable iff (rst_ni !== '0) -- and its guard
-    // reads CURRENT rst_ni while the property body reads SAMPLED rst_ni. SEP
-    // asserts OTBN's reset ON a clk_i edge: the reset is a posedge clk_i flop
-    // output (sep_isolate_rst_seq.sv gated_rst_n_q), routed through the JTAG
-    // override mux u_otbn_rst_ovrd_mux in sep_reset_ctrl.sv to
-    // gated_rst_ni.otbn at sep_crypto.sv. At that edge the guard sees reset
-    // active and arms an attempt whose body still sees the pre-reset value and
-    // therefore demands seed_en_q be high. It fires on every software reset
-    // whatever the DUT does.
-    //
-    // This holds the property off for the WHOLE RUN, not just that edge, so no
-    // in-reset cycle is checked in any test. The seed_en_q flop in otbn_rnd.sv
-    // covers the same contract: seed_en_q is asynchronously cleared by the same
-    // rst_ni the property checks it against, which is what stops a reseed
-    // request held high through reset from starting one mid-reset.
-    initial begin
-        $assertoff(0, `SEP_CORE.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
-            .u_otbn.u_otbn_core.u_otbn_rnd.UrndNoReseedOnReset_A);
-    end
     // The watchdog reset resets the CPU but not the interconnect, and does not
     // drain its transactions; the cold reset that follows every watchdog timeout
     // clears that state (doc/trm/src/reset.adoc, Watchdog timeout). A B
