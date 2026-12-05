@@ -92,7 +92,7 @@ module axi_isolate #(
 
   // Match the inner counter capacity to the terminating demux.
   localparam int unsigned DemuxLookBits   = 32'd1;
-  localparam int unsigned DemuxCntWidth   = cf_math_pkg::idx_width(NumPending);
+  localparam int unsigned DemuxCntWidth   = cc_pkg::idx_width(NumPending);
   localparam int unsigned DemuxMaxPending =
       (32'd1 << DemuxLookBits) * ((32'd1 << DemuxCntWidth) - 32'd1);
   localparam int unsigned InnerPending    =
@@ -177,7 +177,6 @@ module axi_isolate #(
     ) i_axi_demux (
       .clk_i,
       .rst_ni,
-      .test_i          ( 1'b0          ),
       .sel_hash_i      ( 2'd0          ),   // unused
       .slv_req_i       ( demux_slv_req ),
       .slv_aw_select_i ( sel_aw_q      ),
@@ -201,7 +200,6 @@ module axi_isolate #(
     ) i_axi_err_slv (
       .clk_i,
       .rst_ni,
-      .test_i     ( 1'b0         ),
       .slv_req_i  ( demux_req[1] ),
       .slv_resp_o ( demux_rsp[1] )
     );
@@ -514,7 +512,7 @@ module axi_isolate_inner #(
   initial begin
     assume (NumPending > 0) else $fatal(1, "At least one pending transaction required.");
   end
-`ifndef XSIM
+`ifndef XILINX_SIMULATOR
   default disable iff (!rst_ni);
   aw_overflow: assert property (@(posedge clk_i)
       (pending_aw_q == '1) |=> (pending_aw_q != '0)) else

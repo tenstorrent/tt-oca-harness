@@ -158,7 +158,9 @@ INTERFACES AND CONFIGURATION
 !Feature !Integration options
 !Clocks and resets !System, reference, entropy-sample, and watchdog clocks;
 cold, debug, watchdog, scan, and software-controlled resets. The CPU reset is
-released after fuse sensing completes rather than as a separate controllable reset
+released after fuse sensing completes rather than as a separate controllable reset.
+The scratch SRAM is zeroed after every SEP reset, and SRAM accesses wait until
+that is done
 !System fabric !Inbound and outbound 56-address/64-data AXI4; SEP-to-SMC AXI4;
 32-address/64-data external AXI extension
 !Debug and lifecycle !CPU JTAG; OTP-debug AXI4-Lite; lifecycle, debug-disable,

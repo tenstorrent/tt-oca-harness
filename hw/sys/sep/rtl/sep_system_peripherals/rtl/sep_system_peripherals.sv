@@ -282,7 +282,6 @@ module sep_system_peripherals (
   ) u_axi_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'h0),
     .slv_req_i       (sep_system_peripheral_56_remapped_axi_req),
     .slv_aw_select_i (address_remap_demux_select_aw),
@@ -409,7 +408,6 @@ module sep_system_peripherals (
   ) u_outbound_filter_mux (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_i                      (test_en_i),
     .slv_reqs_i                  ({sep_ap_remapped_axi_req, sep_stee_remapped_axi_req, sep_ext_to_smu_axi_req}),
     .slv_resps_o                 ({sep_ap_remapped_axi_resp, sep_stee_remapped_axi_resp, sep_system_peripheral_56_remapped_from_demux_axi_resps[sep_pkg::SEP_EXT_TO_SMU]}),
     .mst_req_o                   (pre_outbound_filter_axi_req),
@@ -448,7 +446,6 @@ module sep_system_peripherals (
   ) u_outbound_filter (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_en_i                   (test_en_i),
     .filter_skip_i               (outbound_filter_skip_i),
 
     .filter_ctrl_i               (outbound_filter_ctrl),
@@ -530,7 +527,6 @@ module sep_system_peripherals (
   ) u_inbound_filter (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_en_i                   (test_en_i),
     .filter_skip_i               (inbound_filter_skip_i),
 
     .filter_ctrl_i               (inbound_filter_ctrl),
@@ -600,7 +596,6 @@ module sep_system_peripherals (
   ) u_sep_axil_mailbox (
     .clk_i                       (clk_i),
     .rst_ni                      (rst_ni),
-    .test_en_i                   (test_en_i),
 
     .mailbox_axi_req_i           (mailbox_axil_req),
     .mailbox_axi_resp_o          (mailbox_axil_resp),
@@ -661,7 +656,6 @@ module sep_system_peripherals (
   sep_system_peripherals_xbar_wrapper u_sep_system_peripherals_xbar_wrapper (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
 
     // Input ports
     .sep_local_from_remap_req_i         (sep_system_peripheral_56_remapped_from_demux_axi_reqs[sep_pkg::SEP_LOCAL]),

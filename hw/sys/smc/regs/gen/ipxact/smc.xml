@@ -33599,7 +33599,7 @@ is discarded.</ipxact:description>
         <ipxact:displayName>iDMA Controller Address Map</ipxact:displayName>
         <ipxact:description>Source, destination, length, and control registers for the iDMA data-mover engine.</ipxact:description>
         <ipxact:baseAddress>'hc0038000</ipxact:baseAddress>
-        <ipxact:range>'h138</ipxact:range>
+        <ipxact:range>'h150</ipxact:range>
         <ipxact:width>32</ipxact:width>
         <ipxact:register>
           <ipxact:name>CONFIG</ipxact:name>
@@ -33679,14 +33679,38 @@ is discarded.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>ENABLED_ND</ipxact:name>
-            <ipxact:description>Repetition enable. 1: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps; set it for every transfer, including a linear copy with NUM_REPETITIONS = 1. 0: the repetition count is forced to zero, so the command completes with an error response, moves no data, and still retires its transfer ID.</ipxact:description>
+            <ipxact:description>Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.</ipxact:description>
             <ipxact:bitOffset>10</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>SRC_PROTOCOL</ipxact:name>
+            <ipxact:description>Source protocol. This configuration implements AXI (0) only; program 0.</ipxact:description>
+            <ipxact:bitOffset>12</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>3</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>DST_PROTOCOL</ipxact:name>
+            <ipxact:description>Destination protocol. This configuration implements AXI (0) only; program 0.</ipxact:description>
+            <ipxact:bitOffset>15</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>3</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
         </ipxact:register>
@@ -33984,7 +34008,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34002,7 +34026,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34020,7 +34044,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34038,7 +34062,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34056,7 +34080,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34074,7 +34098,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34092,7 +34116,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34110,7 +34134,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34128,7 +34152,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34146,7 +34170,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34164,7 +34188,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34182,7 +34206,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34200,7 +34224,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34218,7 +34242,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34236,7 +34260,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34254,7 +34278,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34730,7 +34754,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is 1.</ipxact:description>
+            <ipxact:description>Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is non-zero.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34748,6 +34772,204 @@ is discarded.</ipxact:description>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
             <ipxact:description>Number of rows to copy, upper 32 bits. The DMA uses only the low 32 bits of the row count, so this register is discarded, not checked; program it as zero.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>COMPUTE_CFG</ipxact:name>
+          <ipxact:addressOffset>'h138</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>COMPUTE_ENABLE</ipxact:name>
+            <ipxact:description>On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>COMPUTE_OP</ipxact:name>
+            <ipxact:description>Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.</ipxact:description>
+            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>4</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_MODE</ipxact:name>
+            <ipxact:description>Transpose element-size mode. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_TENSOR_M</ipxact:name>
+            <ipxact:description>Transpose tensor M dimension in elements. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>12</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_TENSOR_N</ipxact:name>
+            <ipxact:description>Transpose tensor N dimension in elements. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>19</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>12</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_COMPACT</ipxact:name>
+            <ipxact:description>Compact row-major transpose output. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>31</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>MX_CFG</ipxact:name>
+          <ipxact:addressOffset>'h13c</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>MX_POISON_DIS</ipxact:name>
+            <ipxact:description>MX option: keep Inf/NaN blocks finite. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>MX_RCEIL</ipxact:name>
+            <ipxact:description>MX option: round the block scale up. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>MX_ELEM_FMT</ipxact:name>
+            <ipxact:description>MX element format. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>2</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>MX_GROUP</ipxact:name>
+            <ipxact:description>MX blocks per scale group. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>4</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_ADDRESS_LO</ipxact:name>
+          <ipxact:addressOffset>'h140</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane address, lower 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_ADDRESS_HI</ipxact:name>
+          <ipxact:addressOffset>'h144</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane address, upper 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_STRIDE_LO</ipxact:name>
+          <ipxact:addressOffset>'h148</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane stride, lower 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_STRIDE_HI</ipxact:name>
+          <ipxact:addressOffset>'h14c</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane stride, upper 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

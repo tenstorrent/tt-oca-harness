@@ -92,16 +92,30 @@ dedicated request/response interfaces. The `sep_cpu_tcm` interface provides
 tightly-coupled memory (ICCM and DCCM) for the VeeR EL2 CPU. The `sep_sram`
 interface connects scratch SRAM used for firmware data; its request carries the
 macro clock, a request, a write enable, the 64-bit word address, the write data
-and a bit write mask. The `sep_boot_rom` interface provides the BL0 ROM
+and a bit write mask, each data field 72 bits wide. The `sep_boot_rom` interface provides the BL0 ROM
 containing the first-stage bootloader; its request carries the macro clock, a
-read request and the 64-bit word address. Both macros accept every request and
-return read data on the next clock, and need no reset.
+read request and the 64-bit word address, and its read data is 72 bits wide.
+Both macros accept every request and return read data on the next clock, and
+need no reset.
 
-The scratch SRAM path carries no parity, ECC or scrambling, and the interface
-has no error return: a read returns the stored bits with an OKAY response, so a
-flipped stored bit reaches the initiator as silent bad data. An integrator who
-needs protection must build it into the macro, which can correct but not report
-an error through this interface.
+The SEP stores each scratch SRAM word as 64 data bits in bits 63:0 and 8 Hsiao
+SECDED check bits in bits 71:64, and every macro write covers the whole word; a
+narrower write is a read-modify-write inside the SEP. A single-bit error is
+corrected and written back, a double-bit error answers the access with SLVERR,
+and both are reported on `sep_ras_o`. The macro needs no ECC of its own. The
+scratch SRAM is not scrambled.
+
+Every SEP reset zeroes the whole SRAM with valid check bits, one word per clock,
+for 32768 clocks after the SEP reset deasserts. An SRAM access in that time
+waits until the zeroing is done. A CPU reset alone, such as a watchdog reset, keeps the SRAM.
+
+Each boot ROM word holds 64 data bits in bits 63:0 and one odd parity bit per
+data byte in bits 71:64: bit 64+i is the inverted XOR of byte i. The SEP checks
+every byte of each word it reads; a failing word answers the read with SLVERR
+and is reported on `sep_ras_o`. The ROM contents therefore include the parity
+bits: `hw/sys/sep/bootrom/prod/tools/elf-to-vmem.py` writes them into
+`boot_rom.vmem`, and a ROM word left out of the image needs valid parity too
+if anything can read it.
 
 The crypto subsystem requires additional memory interfaces.
 `sep_crypto_pka_imem_sram` and `sep_crypto_pka_dmem_sram` connect to the OTBN

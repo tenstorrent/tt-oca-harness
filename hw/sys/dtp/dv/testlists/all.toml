@@ -211,7 +211,7 @@ tests = [
 
 [[groups]]
 name = "xtrig"
-expected_count = 30
+expected_count = 33
 tests = [
     "dtp_xtrig_reg_stall_test",
     "dtp_xtrig_rand_deterministic_csr_sweep_test",
@@ -243,13 +243,16 @@ tests = [
     "dtp_ctm_rand_p2p_only_test",
     "dtp_ctm_rand_cla_to_ctp_test",
     "dtp_ctm_rand_ctp_to_cla_test",
+    "dtp_xtrig_toggle_test",
+    "dtp_xtrig_toggle_reset_test",
+    "dtp_ctm_toggle_route_test",
 ]
 
 [[groups]]
 name = "all"
 # Exact nightly inventory; must match the VPLAN's scenario-expanded test-case
 # count. The loader errors when the list and this count diverge.
-expected_count = 158
+expected_count = 161
 tests = [
     "dtp_sanity_test",
     "dtp_jtag_bypass_test",
@@ -409,4 +412,7 @@ tests = [
     "dtp_ctm_rand_p2p_only_test",
     "dtp_ctm_rand_cla_to_ctp_test",
     "dtp_ctm_rand_ctp_to_cla_test",
+    "dtp_xtrig_toggle_test",
+    "dtp_xtrig_toggle_reset_test",
+    "dtp_ctm_toggle_route_test",
 ]

@@ -50,7 +50,7 @@ Checkers:
                     trial that does not write the window fails the check.
   CHK-ABR-RESET-VALID
                     after an ABR reset (``SW_RESET_N`` bit 6,
-                    ``reset_controller.adoc``:102) the first STATUS read with
+                    ``reset_controller.adoc``:104) the first STATUS read with
                     READY set shows VALID=0, the reset value of the field
                     (``abr_reg.rdl``:102-104 MLDSA, :349-351 MLKEM,
                     ``resetsignal = reset_b``, ``VALID = 1'b0``). VALID read 1
@@ -67,7 +67,7 @@ Checkers:
                     two keys (``adams_bridge.adoc``:15), so at that VALID all
                     8 words of ``MLKEM_SHARED_KEY`` equal their RDL reset value
                     (``abr_reg.rdl``:392-393, ``default resetsignal = reset_b``,
-                    ``KEY[32] = 32'b0``; reset chain ``reset_controller.adoc``:102
+                    ``KEY[32] = 32'b0``; reset chain ``reset_controller.adoc``:104
                     and ``abr_reg.rdl``:25), taken from the generated IP-XACT.
                     ``CTRL-ABR-RESET-SK-PRE`` is its control: before the reset
                     the window holds a non-zero word, so a key that the

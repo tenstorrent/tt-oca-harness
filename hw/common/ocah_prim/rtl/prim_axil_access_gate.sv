@@ -37,7 +37,6 @@ module prim_axil_access_gate #(
 ) (
   input logic clk_i,  // AXI-Lite clock; runs while block_i is high.
   input logic rst_ni,  // Async reset, active-low.
-  input logic test_en_i,  // DFT/test enable for the internal AXI-Lite demux.
 
   input logic block_i,  // Answer every newly accepted access with RESP while high.
 
@@ -77,7 +76,6 @@ module prim_axil_access_gate #(
   ) u_axi_lite_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (axil_req_i),
     .slv_aw_select_i (block_i ? ErrPort : PassPort),
     .slv_ar_select_i (block_i ? ErrPort : PassPort),
@@ -98,7 +96,6 @@ module prim_axil_access_gate #(
   ) u_err_slv (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .axil_req_i  (axil_reqs[ErrPort]),
     .axil_resp_o (axil_resps[ErrPort])
   );

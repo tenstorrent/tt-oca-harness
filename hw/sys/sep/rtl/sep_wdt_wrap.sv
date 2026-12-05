@@ -130,7 +130,6 @@ module sep_wdt_wrap (
   ) u_wdt_axi_to_axi_lite (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_i      (test_en_i),
     .slv_req_i   (sep_wdt_tlul_axi_req_offset),
     .slv_resp_o  (sep_wdt_tlul_axi_resp),
     .mst_req_o   (axi_lite_req),

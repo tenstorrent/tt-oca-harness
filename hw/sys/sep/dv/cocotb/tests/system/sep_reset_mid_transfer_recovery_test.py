@@ -314,7 +314,7 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         stop = [False]
         stale: list[tuple[str, int]] = []
         stale_task = cocotb.start_soon(watch_stale(stop, stale))
-        await self.resense(hold_cycles=_HOLD, max_cycles=_MAX_SENSE_CYCLES)
+        await self.resense(hold_cycles=_HOLD, max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         self.env.axi_monitor.forget_pending_reads(PROBE_ID)
         if outstanding:
             assert ev.is_set() and ev.data is None, (
@@ -403,7 +403,7 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
     async def _restarted_sense(self, tag: str) -> None:
         """Release rst_ni (low on entry) and let the next sense complete and compare."""
         try:
-            await self.resense(hold_cycles=1, max_cycles=_MAX_SENSE_CYCLES)
+            await self.resense(hold_cycles=1, max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         except AssertionError as exc:
             raise AssertionError(f"CHK-SENSE-RESTART FAIL: {tag}: {exc}") from exc
 

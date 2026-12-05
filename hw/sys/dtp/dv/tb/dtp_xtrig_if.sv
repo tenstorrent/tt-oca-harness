@@ -31,6 +31,15 @@ interface dtp_xtrig_if;
   logic [dtp_dv_cfg_pkg::NumCtp-1:0]    xtrig_ctp_wire_mismatch;
   logic [dtp_dv_cfg_pkg::NumCtp-1:0]    xtrig_ctp_ct_dst;
   logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_int_ct_dst;
+  // Per internal lane: the ct_src pulse its port transmits, the level changes
+  // of the two request vectors at the last clk_i edge, and the trigger each
+  // request vector carries: its level on a wire-OR lane, its level change on
+  // a toggle lane.
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_int_ct_src;
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_ctm_src_req_edge;
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_ctm_dst_req_edge;
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_ctm_src_trig;
+  logic [dtp_dv_cfg_pkg::NumIntCt-1:0] xtrig_ctm_dst_trig;
   logic [dtp_dv_cfg_pkg::NumCtp-1:0]    xtrig_ctp_req_out_dout;
   logic [dtp_dv_cfg_pkg::NumCtp-1:0]    xtrig_ctp_req_out_dout_en;
   logic [dtp_dv_cfg_pkg::NumCtp-1:0]    xtrig_ctp_req_out_din_en;

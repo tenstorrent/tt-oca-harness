@@ -3,10 +3,15 @@
 """Boot ROM image writer and the ROM bit-flip hook driver.
 
 The boot ROM macro (``sep_ip_integration`` ``u_sep_boot_rom``, a ``prim_rom``)
-holds 8192 words of 64 bits for the 64 KiB aperture at 0x1004_0000. Word ``i``
-holds bytes ``8*i`` to ``8*i+7`` of the aperture, little-endian: byte offset 0
-is bits 7:0. ``tb_backdoor_mem`` loads it at time 0 from ``+sep_boot_rom_hex``
-(``$readmemh``, one 16-digit word per line, word 0 first).
+holds 8192 words of 72 bits for the 64 KiB aperture at 0x1004_0000. Bits 63:0
+of word ``i`` hold bytes ``8*i`` to ``8*i+7`` of the aperture, little-endian:
+byte offset 0 is bits 7:0. Bit ``64 + k`` is the odd parity of data byte ``k``
+(``rom_word_with_parity``), which the SEP checks on every read.
+``tb_backdoor_mem`` loads the image at time 0 from ``+sep_boot_rom_hex``
+(``$readmemh``, one 18-digit word per line, word 0 first) without adding parity.
+
+``SepRomImage`` keeps the 64 data bits of each word and writes the parity with
+them. ``rom_flip`` takes a 72-bit mask, so it can corrupt data or parity bits.
 
 The aperture base and size come from the generated RDL register map
 (``sep_reg_meta.sym``). The module has no simulator import at load time, so the pre-sim stage hook
@@ -42,10 +47,33 @@ STUB_WORDS = 16
 INSN_SPIN = 0x0000_006F  # jal x0, 0
 INSN_NOP = 0x0000_0013  # addi x0, x0, 0
 _MASK64 = (1 << 64) - 1
+ROM_PARITY_BITS = ROM_WORD_BYTES
+_MASK72 = (1 << (64 + ROM_PARITY_BITS)) - 1
+
+
+def rom_parity(data: int) -> int:
+    """Odd parity of each byte of a 64-bit word, byte 0 in bit 0."""
+    return sum(
+        ((bin((data >> (8 * k)) & 0xFF).count("1") & 1) ^ 1) << k for k in range(ROM_WORD_BYTES)
+    )
+
+
+def rom_word_with_parity(data: int) -> int:
+    """72-bit ROM macro word holding ``data`` and its parity bits."""
+    data &= _MASK64
+    return (rom_parity(data) << 64) | data
+
+
+def rom_parity_keeping_mask(data_mask: int) -> int:
+    """72-bit flip mask: ``data_mask`` plus the parity bit of each byte it flips an odd
+    number of bits in, so the flipped word keeps valid parity."""
+    data_mask &= _MASK64
+    odd = sum((bin((data_mask >> (8 * k)) & 0xFF).count("1") & 1) << k for k in range(8))
+    return (odd << 64) | data_mask
 
 
 class SepRomImage:
-    """A full boot ROM image of ``ROM_WORDS`` 64-bit words."""
+    """A full boot ROM image of ``ROM_WORDS`` words; ``words`` holds their data bits."""
 
     def __init__(self, stub: Iterable[int] | None = None, fill: int = 0) -> None:
         self.words = [fill & _MASK64] * ROM_WORDS
@@ -94,11 +122,15 @@ class SepRomImage:
             self.words[i] = rng.getrandbits(64)
 
     def flipped(self, index: int, mask: int) -> int:
-        """Word ``index`` with ``mask`` XORed in, the value after a ROM bit-flip."""
+        """Data bits of word ``index`` after a ROM bit-flip of the 72-bit ``mask``."""
         return (self.words[index] ^ mask) & _MASK64
 
+    def stored(self, index: int) -> int:
+        """The 72-bit macro word of ``index``: data and parity."""
+        return rom_word_with_parity(self.words[index])
+
     def hex_lines(self) -> list[str]:
-        return [f"{w:016x}" for w in self.words]
+        return [f"{rom_word_with_parity(w):018x}" for w in self.words]
 
     def write_hex(self, path: str | Path) -> Path:
         """Write the ``$readmemh`` file; returns its path."""
@@ -109,13 +141,13 @@ class SepRomImage:
 
 
 async def rom_flip(dut, index: int, mask: int) -> None:
-    """Pulse the ROM bit-flip hook: XOR ``mask`` into stored word ``index``."""
+    """Pulse the ROM bit-flip hook: XOR the 72-bit ``mask`` into stored word ``index``."""
     from cocotb.triggers import Timer
 
     if not 0 <= index < ROM_WORDS:
         raise ValueError(f"ROM word index {index} out of range")
     dut.rom_flip_index_i.value = index
-    dut.rom_flip_mask_i.value = mask & _MASK64
+    dut.rom_flip_mask_i.value = mask & _MASK72
     await Timer(1, units="ns")
     dut.rom_flip_i.value = 1
     await Timer(1, units="ns")
@@ -135,4 +167,9 @@ if __name__ == "__main__":
     assert img.read(ROM_BASE + 44, 4) == 0x0123_4567
     assert img.flipped(5, 1) == 0x0123_4567_89AB_CDEE
     assert len(img.hex_lines()) == ROM_WORDS
+    assert rom_word_with_parity(0) == 0xFF << 64
+    assert rom_word_with_parity(0x0000_0000_0000_0101) == (0xFC << 64) | 0x101
+    for m in (1 << 3, (1 << 3) | (1 << 9), (1 << 3) | (1 << 5)):
+        w = rom_word_with_parity(0x0123_4567_89AB_CDEF) ^ rom_parity_keeping_mask(m)
+        assert w == rom_word_with_parity(w & _MASK64)
     print("sep_rom_image self-check PASS")

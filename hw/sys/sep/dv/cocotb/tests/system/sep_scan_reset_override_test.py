@@ -18,7 +18,7 @@ Controller; ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
   ``sep_reset_n``, ``sep_cpu_reset_n``, ``ip_rst_n[6:0]`` (each scan bypass
   mux), ``aon_rst_n``, ``km_cond_rst[1:0]``, ``refcnt_rst[1:0]``,
   ``sep_wdt_reset_n`` and ``efuse_rst_sync``. The reset controller section
-  (``reset_controller.adoc:83``) lists all of them except ``refcnt_rst[1:0]``
+  (``reset_controller.adoc:85``) lists all of them except ``refcnt_rst[1:0]``
   and ``efuse_rst_sync``;
   ``sep_wdt_reset_n`` is the output of the scan bypass
   ``u_sep_wdt_rst_scan_bypass``, and with ``test_en_i`` low it is the 2-flop
@@ -34,7 +34,7 @@ Controller; ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
   ``rst_ni`` is high. ``sep_reset_n`` and ``aon_rst_n`` rise before the next
   edge of their own clock after the ``scan_rst_ni`` rise (the synchronizer is
   not in the path). With ``test_en_i`` low, ``scan_rst_ni`` has no effect.
-* "Replaces" and "selects" (``reset_controller.adoc:82-84``,
+* "Replaces" and "selects" (``reset_controller.adoc:84-86``,
   ``clk_rst.adoc:85-86``) make each net equal ``scan_rst_ni`` whatever its
   functional reset is, so with ``scan_rst_ni`` = 1 and ``test_en_i`` = 1 the 16
   nets stay high while ``rst_ni``, which is in the functional cone of every one
@@ -71,8 +71,8 @@ on every sample of the pulse), CTRL-SCAN-OVERRIDE (the ``rst_ni`` low edges,
 CTRL-SCAN-OVERRIDE-LIVE (the same fields with ``test_en_i`` = 0, and the count of
 nets low on an edge with ``rst_ni`` low).
 
-``sep_test_en_pin_reach_test`` grades the clock-gater and AXI cell test
-inputs that ``test_en_i`` reaches. This leaf runs the same read-only walk
+``sep_test_en_pin_reach_test`` grades the clock-gater test inputs that
+``test_en_i`` reaches. This leaf runs the same read-only walk
 (``env/sep_test_en_walk.py``, root ``u_dut``) and grades no pin. It records
 ``INFO-TEST-EN-PINS`` (the walk totals, the count of pins that follow
 ``test_en_i`` and the path of every pin that does not) and ``INFO-STRAP-PINS``
@@ -95,7 +95,7 @@ from cocotb.utils import get_sim_time
 from env.sep_edge_timer import SepEdgeTimer, SepPinEdgeCounter
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
-from env.sep_test_en_walk import PIN_BOUND, pin_value, walk_test_en_pins
+from env.sep_test_en_walk import CLASS_NAMES, PIN_BOUND, pin_value, walk_test_en_pins
 from sep_base_test import sep_base_test
 from seq_lib.sep_sw_reset_seq import SepSwReset
 
@@ -187,7 +187,7 @@ class sep_scan_reset_override_test(sep_base_test):
         """Read-only walk of the DUT for the test pins of each class (logged only)."""
         top: Any = cocotb.top
         walk = walk_test_en_pins(top.u_dut, "u_dut")
-        found: dict[str, list[tuple[str, object]]] = {"clock_gater": [], "axi_cell": []}
+        found: dict[str, list[tuple[str, object]]] = {c: [] for c in CLASS_NAMES}
         for p in walk.pins:
             found[p.cls].append((f"{p.path} ({p.cell})", p))
         self.logger.info(
@@ -522,12 +522,11 @@ class sep_scan_reset_override_test(sep_base_test):
         for path in sorted(self.pin_stuck):
             self.logger.info("INFO-TEST-EN-PINS: not_following=%s", path)
         self.logger.info(
-            "INFO-TEST-EN-PINS: pins=%d clock_gater=%d axi_cell=%d follow_test_en_i=%d "
+            "INFO-TEST-EN-PINS: pins=%d %s follow_test_en_i=%d "
             "not_following=%d (test_en_i toggled at strap 1 and 0; graded by "
             "sep_test_en_pin_reach_test)",
             npins,
-            len(self.walk["clock_gater"]),
-            len(self.walk["axi_cell"]),
+            " ".join(f"{c}={len(v)}" for c, v in self.walk.items()),
             npins - len(self.pin_stuck),
             len(self.pin_stuck),
         )

@@ -41,7 +41,7 @@ endif::backend-html5[]
 |`cpu_halt_req_i` |`logic` |Input |1 |Async halt request to CPU. |Debug controller |Tie to '0 if unused
 |`cpu_run_req_i` |`logic` |Input |1 |Async restart request to CPU. |Debug controller |Tie to '0 if unused
 
-|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives clock-gater test ports and AXI cell test inputs. |Test controller |1'b0
+|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives the clock-gater test enables and the VeeR core `scan_mode` input, selects `scan_rst_ni` in the reset synchronizers and reset bypass muxes, holds the entropy-source ring oscillators off and freezes the retained eFuse token digests. |Test controller |1'b0
 |`scan_rst_ni` |`logic` |Input |1 |Scan reset (active-low). Bypasses reset synchronizers during DFT. |Test controller |1'b1
 |`ext_boot_seq_done_i` |`logic` |Input |1 |Boot sequence completion qualified to `clk_i` (memory repair and shadow register override done); gates reset release. In SMU, driven from SMC-qualified logic. In standalone SEP, synchronize and qualify before this port. |SMC-qualified boot done or external synchronizer |1'b1
 
@@ -66,10 +66,10 @@ endif::backend-html5[]
 
 |`sep_cpu_tcm_req_o` |`sep_cpu_tcm_req_t` |Output |- |CPU tightly-coupled memory (TCM) request (ICCM + DCCM). |SRAM macros |N/A
 |`sep_cpu_tcm_rsp_i` |`sep_cpu_tcm_rsp_t` |Input |- |CPU TCM response. |SRAM macros |N/A
-|`sep_sram_req_o` |`sep_sram_req_t` |Output |- |Scratch SRAM read or write request with the macro clock. |SRAM macros |N/A
-|`sep_sram_rsp_i` |`sep_sram_rsp_t` |Input |- |Scratch SRAM read data, one clock after the request. |SRAM macros |N/A
+|`sep_sram_req_o` |`sep_sram_req_t` |Output |- |Scratch SRAM read or write request with the macro clock; write data and mask are 72 bits, 64 data and 8 ECC, and every write covers the whole word. |SRAM macros |N/A
+|`sep_sram_rsp_i` |`sep_sram_rsp_t` |Input |- |Scratch SRAM read data and ECC bits, one clock after the request. |SRAM macros |N/A
 |`sep_boot_rom_req_o` |`sep_boot_rom_req_t` |Output |- |Boot ROM (BL0) read request with the macro clock. |ROM macro |N/A
-|`sep_boot_rom_rsp_i` |`sep_boot_rom_rsp_t` |Input |- |Boot ROM (BL0) read data, one clock after the request. |ROM macro |N/A
+|`sep_boot_rom_rsp_i` |`sep_boot_rom_rsp_t` |Input |- |Boot ROM (BL0) read data and odd per-byte parity, 72 bits, one clock after the request. |ROM macro |N/A
 
 |`smn_outbound_axi_req_o` |`sep_system_peripherals_outbound_axi_req_t` |Output |- |SMN outbound AXI request (system bus master). |SMN fabric |N/A
 |`smn_outbound_axi_resp_i` |`sep_system_peripherals_outbound_axi_resp_t` |Input |- |SMN outbound AXI response. |SMN fabric |N/A
@@ -128,7 +128,7 @@ endif::backend-html5[]
 |`smc_global_base_addr_i` |`logic` |Input |`[55:0]` |SMC global base address for outbound address translation. |System configuration |N/A
 |`smc_region_size_i` |`logic` |Input |`[55:0]` |SMC region size for outbound address translation. |SMC `smc_region_size_o` |N/A
 
-|`sep_ras_o` |`sep_pkg::sep_ras_t` |Output |- |SEP RAS indications on the SEP clock: eFuse lifecycle differential-encoding error, CPU lockstep corruption, watchdog bark and bite (the bite synchronized from `clk_wdt_i`), ICCM and DCCM single- and double-bit ECC, Key Manager trap and recoverable faults, DMA alert and sticky register-bridge and host-integrity faults, the per-block sticky register-bridge faults, whose SPI bit also latches the SPI host fatal alert (`periph_bus_err`, indexed by `periph_bus_err_e`), CSRNG and EDN fatal alerts, the aggregated crypto alert, entropy-pool fill stall and integrity error, and the token comparator redundancy fault. `iccm_ecc_ce`, `iccm_ecc_ue`, `dccm_ecc_ce`, `dccm_ecc_ue`, `csrng_fatal` and `edn_fatal` are one-cycle pulses, one per event; after a fatal CSRNG or EDN error the pulse repeats every few cycles until reset. `dma_alert` and `crypto_alert` combine pulses and levels: each alert handshake gives a one-cycle pulse, repeating until reset after a fatal alert, and the field is a level for as long as an alert pair fails its integrity check. `crypto_alert` is also held high from a crypto or pool EDN adapter fault until reset. A consumer on another clock must stretch or pulse-synchronize the pulse fields. The other fields are levels. The `sep_pkg::sep_ras_t` field comments state how each one is held and cleared. |Chip-level RAS aggregation; SMU `lc_sigint_err_o` |N/A
+|`sep_ras_o` |`sep_pkg::sep_ras_t` |Output |- |SEP RAS indications on the SEP clock: eFuse lifecycle differential-encoding error, CPU lockstep corruption, watchdog bark and bite (the bite synchronized from `clk_wdt_i`), ICCM, DCCM and scratch SRAM single- and double-bit ECC, boot ROM parity, Key Manager trap and recoverable faults, DMA alert and sticky register-bridge and host-integrity faults, the per-block sticky register-bridge faults, whose SPI bit also latches the SPI host fatal alert (`periph_bus_err`, indexed by `periph_bus_err_e`), CSRNG and EDN fatal alerts, the aggregated crypto alert, entropy-pool fill stall and integrity error, and the token comparator redundancy fault. `iccm_ecc_ce`, `iccm_ecc_ue`, `dccm_ecc_ce`, `dccm_ecc_ue`, `sram_ecc_ce`, `sram_ecc_ue`, `boot_rom_parity_err`, `csrng_fatal` and `edn_fatal` are one-cycle pulses, one per event; after a fatal CSRNG or EDN error the pulse repeats every few cycles until reset. `dma_alert` and `crypto_alert` combine pulses and levels: each alert handshake gives a one-cycle pulse, repeating until reset after a fatal alert, and the field is a level for as long as an alert pair fails its integrity check. `crypto_alert` is also held high from a crypto or pool EDN adapter fault until reset. A consumer on another clock must stretch or pulse-synchronize the pulse fields. The other fields are levels. The `sep_pkg::sep_ras_t` field comments state how each one is held and cleared. |Chip-level RAS aggregation; SMU `lc_sigint_err_o` |N/A
 
 |`ext_debug_bus_o` |`logic` |Output |`[383:0]` |External debug observation bus, 24 lanes of 16 bits; unused lanes are 0. |Debug infrastructure |N/A
 |===

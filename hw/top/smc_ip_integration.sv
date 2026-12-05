@@ -48,9 +48,6 @@ module smc_ip_integration (
     input  smc_pkg::smc_axil_32_32_req_t  smc_external_req_i,
     output smc_pkg::smc_axil_32_32_resp_t smc_external_resp_o,
 
-    // Test/DFT passthrough (used by the external-window demux)
-    input  logic test_en_i,
-
     // Efuse interfaces (from smc.sv)
     input  smc_pkg::smc_axil_32_32_req_t      efuse_bank_ctrl_req_i,
     output smc_pkg::smc_axil_32_32_resp_t     efuse_bank_ctrl_resp_o,
@@ -242,7 +239,6 @@ module smc_ip_integration (
     ) u_smc_external_demux (
         .clk_i           (clk_sys_o),
         .rst_ni          (rst_primary_smc_clk_ni),
-        .test_i          (test_en_i),
         .slv_req_i       (smc_external_req_i),
         .slv_resp_o      (smc_external_resp_o),
         .slv_aw_select_i (ext_aw_select),
@@ -461,7 +457,6 @@ module smc_ip_integration (
     ) u_gpio_ctrl_err_slv (
         .clk_i      (clk_sys),
         .rst_ni     (rst_primary_smc_clk_ni),
-        .test_en_i  (test_en_i),
         .axil_req_i (ext_req[ExtGpioCtrl]),
         .axil_resp_o(ext_resp[ExtGpioCtrl])
     );
@@ -478,7 +473,6 @@ module smc_ip_integration (
     ) u_ext_unmapped_err_slv (
         .clk_i      (clk_sys),
         .rst_ni     (rst_primary_smc_clk_ni),
-        .test_en_i  (test_en_i),
         .axil_req_i (ext_req[ExtUnmapped]),
         .axil_resp_o(ext_resp[ExtUnmapped])
     );

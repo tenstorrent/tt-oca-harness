@@ -394,12 +394,12 @@ clears `CLOCK_GATE_CONTROL.ZEROER_CG_EN`, which sets `disable_cg`
 |`smc_dma_fcov::cg_dma_gates` |Frontend clock held, backend clock running
 |The frontend clock runs whenever the backend clock does, with the same
 hysteresis (`dma.adoc`, SMC DMA Clock Gating Configuration)
-|`smc_dma_fcov::smc_dma_geometry_cg` |`LENGTH` 0 in the copy rows; a no-data
-launch in `cp_length_reps`, `cp_start`, `cp_start_x_length_reps` and
-`cp_burst_cfg` |The owner issues one zero-length launch with one configuration
-(`dma.adoc`, a length-0 command moves no data), and both no-data launches
-reuse a drawn transfer's geometry and `CONFIG`; they are the two cells of
-`cp_no_data`
+|`smc_dma_fcov::smc_dma_geometry_cg` |`LENGTH` 0 in the copy rows; a
+zero-length or `ENABLED_ND` 0 launch in `cp_length_reps`, `cp_start`,
+`cp_start_x_length_reps` and `cp_burst_cfg` |The owner issues one zero-length
+launch with one configuration (`dma.adoc`, a length-0 command moves no data),
+and the zero-length and `ENABLED_ND` 0 launches reuse a drawn transfer's
+geometry and `CONFIG`; they are the two cells of `cp_special_launch`
 |`smc_reset_fcov::smc_reset_kind_inflight_cg` |`cp_kind_op_phase` watchdog x
 SPM write and SPM read, 6 cells |A watchdog warm reset with an SPM access in
 flight leaves the cluster boundary unanswering until a primary reset (#3510),
@@ -1341,8 +1341,8 @@ offsets within a 64-bit word (0 to 7), `DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_length_reps` |`LENGTH` (1, 2 to 7, 8, 9 to 255, 256 and above: 5) x `NUM_REPETITIONS` (1, 2,
 3 to 15, 16 and above: 4); 20 cells, one tuple coverpoint with one bin per cell; copy launches
-only (`ENABLED_ND` set and `LENGTH` non-zero): the `ENABLED_ND` clear and zero-length launches
-reuse a drawn transfer's geometry and count in `cp_no_data` only; a byte-exact copy and the
+only (`ENABLED_ND` non-zero and `LENGTH` non-zero): the `ENABLED_ND` 0 and zero-length launches
+reuse a drawn transfer's geometry and count in `cp_special_launch` only; a byte-exact copy and the
 retired ID are the stated outcome (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, repetition
 enable) |`tb_dma_length`, `tb_dma_reps`; the decoded `CONFIG` `ENABLED_ND` (copy flag)
 |`smc_dma_transfer_matrix_rand_test` |live
@@ -1363,11 +1363,13 @@ write data on `sep_axi_in_req_i` decoded to the DMA `CONFIG` register (the last 
 completed OKAY at its address; the decode assumes one SEP_IN write outstanding at a time, all four
 strobes of the low 32-bit lane set and no DMA reset inside the window, which the owner's writes
 meet) |`smc_dma_transfer_matrix_rand_test` |live
-|`cp_no_data` |`LENGTH` 0 launch (1 bin: a non-zero ID and no destination byte changes, `DONE_0`
-after it `NUM_REPETITIONS` ahead of its pre-launch value, the owner's `CHK-DXM-ZERO-LENGTH-DONE`);
-`ENABLED_ND` clear launch (1 bin: a non-zero ID, no destination byte changes and `DONE_0` reaches
-the ID); 2 cells, one launch each with one drawn configuration (`dma.adoc`, Transfer
-Configuration, the two commands that move no data; `dma_ctrl.rdl`, `NEXT_ID`, `ENABLED_ND`)
+|`cp_special_launch` |`zero_length`: `ENABLED_ND` non-zero, `LENGTH` 0 launch (1 bin: no data; a
+non-zero ID and no destination byte changes, `DONE_0` after it `NUM_REPETITIONS` ahead of its
+pre-launch value, the owner's `CHK-DXM-ZERO-LENGTH-DONE`); `nd_clear_one_row`: `ENABLED_ND` 0,
+`LENGTH` non-zero launch on a drawn transfer of two or more rows (1 bin: a non-zero ID, one row
+copied, the remaining rows keep the sentinel and `DONE_0` reaches the returned ID); 2 cells, one
+launch each with one drawn configuration (`dma.adoc`, Linear and Two-Dimensional Copies;
+`dma_ctrl.rdl`, `NEXT_ID`, `ENABLED_ND`)
 |`tb_dma_length`, the decoded `CONFIG`
 `ENABLED_ND` and the `NEXT_ID_0` read strobe `tb_dma_next_id_re`; `DONE_0` as the owner reads it
 (graded by the owner) |`smc_dma_transfer_matrix_rand_test` |live
@@ -1377,7 +1379,8 @@ Configuration, the two commands that move no data; `dma_ctrl.rdl`, `NEXT_ID`, `E
 drawn starts belong to `smc_dma_fcov::cg_dma_burst`); `LENGTH` 0 crossed with any other axis (the
 owner issues one zero-length launch with one configuration); `DECOUPLE_RW` 1, zero or overlapping
 strides, addresses near 2^56, the backpressure and abort cells (the owner's filters and Scope
-limit); `STATUS_0` after either no-data launch and the place its error response is reported
+limit); `STATUS_0` after either `cp_special_launch` launch and the place the zero-length launch's
+error response is reported
 (printed; the Blocked legs row of SMC_VPLAN); the `*_MAX_LLEN` values (the bounds the sampled
 bursts are checked against, not bins).
 
