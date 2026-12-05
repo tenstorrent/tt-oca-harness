@@ -210,10 +210,12 @@ clock/reset/powergood inputs.
 policy against the OCA Payload Manifest. Fuse map: REQUIRED_SIGNERS and
 REQUIRED_ALGS widened from 32 to 64 bits (co-signer mask with owner codes and a
 ROOT owner code; per-entity algorithm minimum), new 64-bit SIGNATURE_REVOKE at
-lock slot 32, spare8 reduced from 256 to 128 bits, and CHIPLET_PUBK_REVOKE
-renamed PUBK_REVOKE. Lock slots 0-31 do not move; the nine spare fields move to
-slots 33-41, and field offsets change from REQUIRED_ALGS onward. The four
-policy fields ignore their lock fuse bits. Life Cycle Controller: added
-Secure-Boot Signing Model, Signature Algorithm Revocation and Policy Fuse
-Updates.
+lock slot 32, new 128-bit VERIFIER_REVOKE at lock slot 41 and 64-bit
+VERIFIER_VERSION at lock slot 42 for verifier keys, and CHIPLET_PUBK_REVOKE
+renamed PUBK_REVOKE. The spare fields fund the additions: there are eight
+instead of nine, spare0 to spare7 in slots 33-40, and spare7 is 192 bits. Lock
+slots 0-31 do not move, and field offsets change from REQUIRED_ALGS onward. The
+six policy fields ignore their lock fuse bits. The fuse-map figure shows the
+1.0 map. Life Cycle Controller: added Secure-Boot Signing Model, Signature
+Algorithm Revocation and Policy Fuse Updates.
 |=======================================================================

@@ -201,43 +201,57 @@ on its own.
 The eFuse map also reserves fields for a multi-owner signing model, which the
 current SEP ROM does not implement: BL0 does not read `REQUIRED_SIGNERS` or
 `REQUIRED_ALGS`, and does not verify a manifest's verifier-key and co-signer
-entries. In that model, each chiplet's `REQUIRED_SIGNERS` eFuse field sets which
-owners must sign the bundles its SEP ROM verifies:
+entries. The TRM specifies the model in the _Secure-Boot Signing Model_ section
+of its Life Cycle Controller chapter. In that model the bundle BL0 verifies is
+always signed by the chiplet creator, as its ROOT, and a manifest can also carry
+up to eight co-signer entries, each with its own public keys and signatures.
+Each chiplet's `REQUIRED_SIGNERS` eFuse field sets which co-signers a bundle
+needs and which owner each belongs to:
 
-* the chiplet creator always signs;
-* the SiP owner also signs when `REQUIRED_SIGNERS[0]` is burned; and
-* the system owner also signs when `REQUIRED_SIGNERS[1]` is burned.
+* bit N-1 of `REQUIRED_SIGNERS[7:0]`, when burned, requires co-signer N; and
+* `REQUIRED_SIGNERS[4N+7:4N+4]` holds the owner code of co-signer N: a
+  chiplet-designated signer, the SiP owner or the system owner. A required
+  co-signer entry is accepted only if every key it signs with matches an anchor
+  of that owner.
 
-Burning a bit adds a requirement; leaving it clear does not require that
-owner's key to be provisioned. `REQUIRED_ALGS` then selects, per required owner,
-a classical signature (ECDSA P-384 or RSA), a post-quantum one (ML-DSA), or
-both, and post-quantum signing arrives with the same model. For each required
-owner, the manifest must carry a valid signature for every selected algorithm,
-made with a provisioned, non-revoked key; when both are selected, neither
-signature alone suffices. Signatures from owners outside the required set are
-ignored. Firmware performs these checks; the lifecycle controller does not
-inspect manifests or signatures.
+Burning a bit of `[7:0]` adds a requirement; while it is clear, that owner's
+keys need not be provisioned. An owner's anchors are programmed before the bit
+that requires its co-signer, because a required co-signer whose owner has no
+programmed anchor causes every bundle to be rejected. `REQUIRED_ALGS` then
+sets, for the ROOT, the verifier key and each required co-signer, the least it
+has to sign with: a classical signature, a post-quantum one (ML-DSA-87), or
+both, and post-quantum signing arrives with the same model. It sets a minimum
+and does not select what is verified: every signature a manifest declares is
+verified, and so is every co-signer entry the manifest enables, whether or not
+it is required. An entry whose keys match no anchor names no owner, but it
+still has to verify, or the bundle is rejected. The TRM gives the complete
+rule, including key and algorithm revocation. Firmware performs these checks;
+the lifecycle controller does not inspect manifests or signatures.
 
 The fuse fields set only the initial requirement. At cold reset they reload a
 shadow policy for BL1, and in the model each authenticated stage may change the
-shadow signer set for the next manifest, adding or dropping owners. Firmware
-enforces this propagation; there is no hardware signer-policy gate. For
-example:
+shadow policy for the next manifest: it may require more co-signers, fewer or
+different ones, hand the ROOT role to another owner, and raise, but not lower,
+an algorithm minimum. Firmware enforces this propagation; there is no hardware
+signer-policy gate. For example:
 
-* With no signer bits burned, BL1 requires the chiplet creator only.
-* With the SiP bit burned, BL1 requires the chiplet creator and the SiP owner,
-  and an authenticated BL1 may hand off to a BL2 policy requiring only the SiP
-  owner.
-* An authenticated stage can add the system owner to the shadow policy for its
-  successor, alone or alongside the SiP owner.
+* With no bit of `REQUIRED_SIGNERS[7:0]` burned, the BL1 bundle needs the
+  chiplet creator's signature only.
+* With co-signer 1 required and bound to the SiP owner, the BL1 bundle needs the
+  chiplet creator's signature and a co-signer entry signed with a SiP-owner
+  key. An authenticated BL1 may then hand the ROOT role to the SiP owner and
+  drop the co-signer requirement, so that the BL2 manifest is signed by the SiP
+  owner alone.
+* An authenticated stage can require a co-signer bound to the system owner for
+  its successor, alone or alongside one bound to the SiP owner.
 
 The next cold reset restores the fused requirement.
 
-Demotion authorization in the model follows the manifest's required-signer set
-and is not tied to a particular boot stage. Both demotions use the same signing
-rules; the inter-chiplet effect of the second demotion adds no hardware signer
-check. A SiP owner can require its signature for the initial manifest and
-commit a non-demoted decision with the demotion lock.
+Demotion authorization in the model follows the signing policy in force for the
+manifest and is not tied to a particular boot stage. Both demotions use the
+same signing rules; the inter-chiplet effect of the second demotion adds no
+hardware signer check. A SiP owner can require its co-signature on the initial
+manifest and commit a non-demoted decision with the demotion lock.
 
 The owners need not be the same parties on each chiplet, and chiplets need not
 share any anchors. Each chiplet's creator fixes its ROM keys, and each chiplet's

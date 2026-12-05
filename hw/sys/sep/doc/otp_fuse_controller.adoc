@@ -14,7 +14,7 @@ updating its shadow are separate operations.
 
 [[sep-otp-fuse-bank-diagram]]
 .SEP OTP fuse bank
-image::sep-otp-fuse-map.svg[alt="SEP fuse map: 256 32-bit words drawn eight per row with each field at its offset, coloured by storage class, and the nine spare fields compressed into one band",width=100%,pdfwidth=100%]
+image::sep-otp-fuse-map.svg[alt="SEP fuse map of the 1.0 release: 256 32-bit words drawn eight per row with each field at its offset, coloured by storage class, and the seven rows that hold only spare fields compressed into one band",width=100%,pdfwidth=100%]
 
 Each row of <<sep-otp-fuse-bank-diagram>> is 32 bytes, eight 32-bit words, at
 the offset given on the left from the base of the MAP window; a field that
@@ -23,16 +23,12 @@ gives the storage class of each field's shadow register. The lock field, the
 lifecycle state, the two disable vectors and the two RMA token digests are held
 in non-scannable storage. CLASS_KEY, CHIPLET_UID, SIP_UID and SYS_UID are
 non-scannable as well and read as zero downstream while SECURE_TM is 1. The
-nine spare fields fill the last nine rows and are drawn as one band.
+eight spare fields start at `0x2F0`, in the middle of a row; the seven rows
+that hold only spare fields are drawn as one band.
 
-// Review labels: [New] marks prose added, and [Changed] prose reworded, since
-// commit de4903467 (the revision reviewed on PR #2921). Tables carry no
-// labels. The labels are a review aid: remove them all before this is merged.
-
-NOTE: #*[New]*# <<sep-otp-fuse-bank-diagram>> shows the fuse map of the 0.5 release.
-<<sep-fuse-fields-table>> is the 1.0 map. In it two fields are wider, the last
-spare field is shorter and `SIGNATURE_REVOKE` is added, so the spare fields no
-longer start on a row boundary. <<fuse-fields>> lists the differences.
+NOTE: <<sep-otp-fuse-bank-diagram>> shows the fuse map of the 1.0 release, the
+map of <<sep-fuse-fields-table>>. The RDL and the register reference generated
+from it implement the 0.5 map. <<fuse-fields>> lists the differences.
 
 <<sep-efuse-interface-diagram>> shows the controller boundary and the
 technology-specific fuse interface.
@@ -118,24 +114,24 @@ A write-lock blocks fuse programming and shadow writes; a read-lock blocks
 software and JTAG reads of both the fuse field and its shadow. The sensing FSM
 can still read locked fuses to populate the shadows.
 
-#*[Changed]*#
 There are three exceptions. The slot numbers and bit positions are defined in
 <<sep-fuse-fields-table>>.
 
 * The `LOCKS` and `LOCKS_SPARE` registers have no lock slot of their own.
 * `LC_STATE` ignores its assigned lock bits. Lifecycle transition and token
 checks still apply to it.
-* #*[New]*# The four signing-policy fields, `PUBK_REVOKE`, `REQUIRED_SIGNERS`,
-`REQUIRED_ALGS` and `SIGNATURE_REVOKE`, ignore the fuse value of their lock
-bits. At fuse sensing the lock shadow bits of their slots are loaded as 0,
-whatever the fuse holds. Their read-lock bits have no effect at any time, so
-the four fields are always readable. Their write-lock bits take effect only
-when firmware sets them in the `LOCKS` or `LOCKS_SPARE` shadow register, and
-last until the next cold reset. For `PUBK_REVOKE` and `SIGNATURE_REVOKE` that write-lock blocks
-fuse programming and shadow writes. For `REQUIRED_SIGNERS` and `REQUIRED_ALGS`
-it blocks fuse programming only, and the shadow register stays writable.
+* The six signing-policy fields, `PUBK_REVOKE`, `REQUIRED_SIGNERS`,
+`REQUIRED_ALGS`, `SIGNATURE_REVOKE`, `VERIFIER_REVOKE` and `VERIFIER_VERSION`,
+ignore the fuse value of their lock bits. At fuse sensing the lock shadow bits
+of their slots are loaded as 0, whatever the fuse holds. Their read-lock bits
+have no effect at any time, so the six fields are always readable. Their
+write-lock bits take effect only when firmware sets them in the `LOCKS` or
+`LOCKS_SPARE` shadow register, and last until the next cold reset. For
+`PUBK_REVOKE`, `SIGNATURE_REVOKE`, `VERIFIER_REVOKE` and `VERIFIER_VERSION`
+that write-lock blocks fuse programming and shadow writes. For
+`REQUIRED_SIGNERS` and `REQUIRED_ALGS` it blocks fuse programming only, and the
+shadow register stays writable.
 
-#*[New]*#
 The third exception exists because the lock field cannot protect itself: any
 code that can program fuses can program a lock bit, and a programmed lock bit
 takes effect at the next cold reset, before any firmware runs. A read-locked
@@ -235,18 +231,22 @@ downstream logic during test.
 Slot numbers select lock bits; they are neither OTP word offsets nor register
 addresses. Access permissions remain subject to the lock and lifecycle rules above.
 
-NOTE: #*[New]*# <<sep-fuse-fields-table>> is the fuse map of the 1.0 release. The RDL, the
-register reference generated from it at the end of this chapter,
-<<sep-otp-fuse-bank-diagram>> and the released 0.5 RTL, ROM and DV implement
-the 0.5 map, which differs in four places: `REQUIRED_SIGNERS` and
-`REQUIRED_ALGS` are 32 bits each, spare8 is 256 bits, there is no
-`SIGNATURE_REVOKE`, and `PUBK_REVOKE` is named `CHIPLET_PUBK_REVOKE`. Slots
-0–31 are the same in both maps. `SIGNATURE_REVOKE` takes slot 32, so the nine
-spare fields move from slots 32–40 to slots 33–41. Fields are packed in slot
-order from the base of the MAP window, so in the 1.0 map `REQUIRED_ALGS` moves
-from offset `0x1BC` to `0x1C0`, every field from `CHIPLET_PUBK_PQC_HASH0`
-through `SEP_SYS_ID` starts 8 bytes later, `SIGNATURE_REVOKE` is at `0x2E8`,
-and the spare fields start 16 bytes later, from `0x2F0`.
+NOTE: <<sep-fuse-fields-table>> and <<sep-otp-fuse-bank-diagram>> give the fuse
+map of the 1.0 release. The RDL, the register reference generated from it at
+the end of this chapter, and the released 0.5 RTL, ROM and DV implement the
+0.5 map, which differs in five places: `REQUIRED_SIGNERS` and
+`REQUIRED_ALGS` are 32 bits each, there are nine spare fields of 256 bits
+each, there is no `SIGNATURE_REVOKE`, there is no `VERIFIER_REVOKE` or
+`VERIFIER_VERSION`, and `PUBK_REVOKE` is named `CHIPLET_PUBK_REVOKE`. Slots
+0–31 are the same in both maps. `SIGNATURE_REVOKE` takes slot 32, so the spare
+fields move up by one slot: the 0.5 map holds spare0 to spare8 in slots 32–40,
+and the 1.0 map holds spare0 to spare7 in slots 33–40, followed by
+`VERIFIER_REVOKE` in slot 41 and `VERIFIER_VERSION` in slot 42. Fields are
+packed in slot order from the base of the MAP window, so in the 1.0 map
+`REQUIRED_ALGS` moves from offset `0x1BC` to `0x1C0`, every field from
+`CHIPLET_PUBK_PQC_HASH0` through `SEP_SYS_ID` starts 8 bytes later,
+`SIGNATURE_REVOKE` is at `0x2E8`, the spare fields start 16 bytes later, from
+`0x2F0`, `VERIFIER_REVOKE` is at `0x3E8` and `VERIFIER_VERSION` at `0x3F8`.
 
 [[sep-fuse-fields-table]]
 [width="100%",cols="<15%,<10%,<10%,<10%,<10%,<45%",options="header",]
@@ -258,15 +258,16 @@ and the spare fields start 16 bytes later, from `0x2F0`.
 `LOCKS` (64 bits at `0x0`) covers slots 0–31: write-lock at bit `2n`,
 read-lock at bit `2n+1` for slot `n`.
 
-`LOCKS_SPARE` (32 bits at `0x8`) covers slots 32–41: write-lock at bit
+`LOCKS_SPARE` (32 bits at `0x8`) covers slots 32–42: write-lock at bit
 `2(n-32)`, read-lock at bit `2(n-32)+1`. Slot 32 (SIGNATURE_REVOKE) is in bits
-[1:0]; bits [31:20] are unassigned slots 42–47.
+[1:0], slot 41 (VERIFIER_REVOKE) in bits [19:18] and slot 42
+(VERIFIER_VERSION) in bits [21:20]; bits [31:22] are unassigned slots 43–47.
 
 Firmware reads the complete state as three consecutive 32-bit words.
-There are 42 assigned slots (0–41); slot 0 belongs to `LC_STATE`, which ignores
+There are 43 assigned slots (0–42); slot 0 belongs to `LC_STATE`, which ignores
 both lock bits. LOCK has no lock-bit pair and cannot lock itself. The lock bits
-of slots 8, 21, 22 and 32, the four signing-policy fields, behave as described
-under Shadow Register and JTAG Access Control.
+of slots 8, 21, 22, 32, 41 and 42, the six signing-policy fields, behave as
+described under Shadow Register and JTAG Access Control.
 
 |LC_STATE |0 |32 (4-bit state, 8-bit encoding) |set-only |true |Life-cycle state of the
 chiplet. The shadow encodes the logical state as `{~raw[3:0], raw[3:0]}`
@@ -468,18 +469,30 @@ Controller section.
 
 |spare6 |39 |256 |true |true |Spare field 6 for future use.
 
-|spare7 |40 |256 |true |true |Spare field 7 for future use.
+|spare7 |40 |192 |true |true |Spare field 7 for future use. Reduced from 256 to
+192 bits to fund VERIFIER_VERSION.
 
-|spare8 |41 |128 |true |true |Spare field 8 for future use. Reduced from 256 to
-128 bits to fund the REQUIRED_SIGNERS and REQUIRED_ALGS widening and the new
-SIGNATURE_REVOKE field, keeping the map at exactly 8192 bits.
+|VERIFIER_REVOKE |41 |128 |set-only |true |Verifier-key revocation: one bit for
+each verifier key. SEP ROM rejects a verifier key entry whose bit is set. The
+layout is that of bits [127:0] of the OCA Payload Manifest's
+verifier_key_id_revoke field: bit 0 reserved, bits [63:1] keys 1 to 63 of
+group 1, bit 64 reserved, bits [127:65] keys 1 to 63 of group 2. See
+Secure-Boot Signing Model and Policy Fuse Updates in the Life Cycle Controller
+section.
+
+|VERIFIER_VERSION |42 |64 |set-only |true |Verifier security version: 64
+independent flags, in the layout of the OCA Payload Manifest's
+verifier_security_version field. SEP ROM rejects a manifest that does not
+carry every flag set here. See Secure-Boot Signing Model and Policy Fuse
+Updates in the Life Cycle Controller section.
 |=======================================================================
 
 The fuse map is exactly 8192 bits with exclusive end address `0x400` (1024 bytes, 256 × 32-bit words).
 This budget is fully allocated, so every field added or widened must be funded by
-reclaiming bits from the spare pool; the co-signer alignment takes its 128 bits
-(32 each for the REQUIRED_SIGNERS and REQUIRED_ALGS widening, 64 for
-SIGNATURE_REVOKE) out of spare8.
+reclaiming bits from the spare pool. The co-signer alignment takes 128 bits (32
+each for the REQUIRED_SIGNERS and REQUIRED_ALGS widening, 64 for
+SIGNATURE_REVOKE) and VERIFIER_REVOKE another 128, which together use up the
+ninth spare field of the 0.5 map; VERIFIER_VERSION takes 64 bits out of spare7.
 
 The JTAG_ID field has been removed from the fuse map and will be implemented as a top-level port.
 
