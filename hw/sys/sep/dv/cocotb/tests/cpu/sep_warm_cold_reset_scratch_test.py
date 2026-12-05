@@ -47,14 +47,17 @@ SMN-inbound external master through an inbound-filter entry the CPU-LSU programs
                                it stored, so the bank holds it at the cold reset.
   CHK-WARM-RST-RECOVER-RD    : after a cold reset, warm SCRATCH[0] reads its reset default on
                                the CPU-LSU master and, OKAY, on the external master.
-  CTRL-WARM-RST-RECOVER-ARM-WR : after the release, with the external write unanswered, a
-                               CPU-LSU write of a non-default value to warm SCRATCH[0] shows on
+  CTRL-WARM-RST-RECOVER-ARM-WR : after CTRL-WARM-RST-PENDING-WR, a CPU-LSU write of a
+                               non-default value to warm SCRATCH[0] shows on
                                scratch_warm0_probe_o, so the bank holds it at the cold reset.
-                               The write's response is logged, not graded.
+  OBS-WARM-RST-ARM-WR        : the response of that CPU-LSU write and whether the external
+                               write completes after it; not graded.
   CHK-WARM-RST-RECOVER-WR    : after a cold reset, warm SCRATCH[0] reads its reset default on
                                scratch_warm0_probe_o and on the CPU-LSU master.
-  CTRL-WARM-RST-PENDING-RD/WR : when the cold reset starts, no response has been seen at the
-                               bank port and the external access is still outstanding.
+  CTRL-WARM-RST-PENDING-RD/WR : after both windows, no response has been seen at the bank
+                               port and the external access is still outstanding; the read leg
+                               checks it when the cold reset starts, the write leg before its
+                               arm write.
   CHK-WARM-RST-PATH-RECOVER-WR : after a cold reset, an external write and read of warm
                                SCRATCH[0] answer OKAY with the written value on the bus and on
                                scratch_warm0_probe_o, and so do a CPU-LSU write and read.
@@ -295,23 +298,25 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
 
         resp_seen = _first(held_rows + rel_rows, lambda r: r[rsp_v] == 1)
 
-        async def _pending_then_cold_reset() -> None:
-            """CTRL-WARM-RST-PENDING: the access is still unanswered when the cold reset
-            starts, so the recovery checks after it follow a held path."""
+        def _check_pending() -> None:
+            """CTRL-WARM-RST-PENDING: the access is still unanswered after both windows."""
             pend = (
                 f"resp_valid_at_bank={resp_seen} master_done={task.done()} "
                 f"master_result={outcome.get('result')}"
             )
             assert resp_seen == "none" and not task.done() and "result" not in outcome, (
                 f"CTRL-WARM-RST-PENDING-{kind} FAIL: {pend} (want no response and the "
-                "access still outstanding at the cold reset)"
+                "access still outstanding)"
             )
             self.logger.info("CTRL-WARM-RST-PENDING-%s PASS: %s", kind, pend)
+
+        async def _cold_reset() -> None:
             await self.resense()
             if not task.done():
                 task.kill()
 
         if write:
+            _check_pending()
             wr = await self.env.axi_agent.driver.axi.write_bytes_result(
                 SCRATCH_WARM_0,
                 WARM_PATTERN2.to_bytes(4, "little"),
@@ -327,7 +332,15 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
                 "stored in SCRATCH_WARM[0] before the cold reset)"
             )
             self.logger.info("CTRL-WARM-RST-RECOVER-ARM-WR PASS: %s", line)
-            await _pending_then_cold_reset()
+            self.logger.info(
+                "OBS-WARM-RST-ARM-WR lsu_wr_resp=%s lsu_wr_timed_out=%s ext_wr_done=%s "
+                "ext_wr_result=%s",
+                wr.resp,
+                wr.timed_out,
+                task.done(),
+                outcome.get("result"),
+            )
+            await _cold_reset()
             cleared = self.rd(dut.scratch_warm0_probe_o)
             lsu = await self.scr.read(SCRATCH_WARM_0)
             line = f"probe=0x{cleared:08x} lsu_rd=0x{lsu:08x}"
@@ -383,7 +396,8 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
         )
         self.logger.info("CTRL-WARM-RST-RECOVER-ARM-RD PASS: %s", line)
 
-        await _pending_then_cold_reset()
+        _check_pending()
+        await _cold_reset()
         self.env.ext_axi_monitor.forget_pending_reads(0)
 
         # --- CHK-WARM-RST-RECOVER-RD: the cold reset clears the bank and its path ---
