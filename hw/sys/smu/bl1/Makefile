@@ -103,6 +103,7 @@ images: ensure-pack-deps
 	  rm -f $(IMAGE_DIR)/$$name.ecc.hex.tmp; \
 	  echo "$(IMAGE_DIR)/$$name.bin"; \
 	done
+	$(MAKE) -C $(BL1_SMU_DIR)/test scenario-addrs SCENARIO_ADDRS=$(IMAGE_DIR)/scenario_addrs.txt
 endif
 
 clean:

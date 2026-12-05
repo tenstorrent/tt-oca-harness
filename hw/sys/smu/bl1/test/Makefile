@@ -38,7 +38,7 @@ OBJS := $(patsubst $(TEST_DIR)/%.c,$(BUILD_DIR)/test/%.o,$(TEST_SRCS)) \
 FIXTURES := $(addprefix $(BUILD_DIR)/,one.bin none.bin two.bin)
 RECORD_VECTORS := $(BUILD_DIR)/record_vectors.h
 
-.PHONY: host-test check-consts clean
+.PHONY: host-test check-consts scenario-addrs clean
 host-test: $(BUILD_DIR)/run_all $(FIXTURES) check-consts
 	$(BUILD_DIR)/run_all
 
@@ -81,6 +81,14 @@ check-consts:
 		-I$(OCAH_ROOT)/hw/sys/smc/bootrom/prod/lib/include \
 		-I$(OCAH_ROOT)/hw/sys/smc/regs/gen/c/blocks \
 		$(TEST_DIR)/check_smc_rom_consts.c
+
+# The addresses the virtual-platform boot scenarios poke, from the firmware's own headers.
+SCENARIO_ADDRS ?= $(BUILD_DIR)/scenario_addrs.txt
+scenario-addrs:
+	@mkdir -p $(BUILD_DIR) $(dir $(SCENARIO_ADDRS))
+	$(CC) -std=c11 -Wall -Wextra -Werror $(CPPFLAGS) -o $(BUILD_DIR)/scenario_addrs \
+		$(TEST_DIR)/scenario_addrs.c
+	$(BUILD_DIR)/scenario_addrs > $(SCENARIO_ADDRS)
 
 clean:
 	rm -rf $(BUILD_DIR)
