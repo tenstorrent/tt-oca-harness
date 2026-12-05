@@ -129,9 +129,10 @@ graded coverage window closed.
 Last step, starts PROD and TEST_DEV without leg B: a program of bit 2 with
 RMA_CHIPLET matched (CTRL-PROG-LC-ORDER-MATCH) and bit 1 clear is refused
 (CHK-PROG-LC-ORDER ``step=clear``): ``otp_fuse_controller.adoc`` (row ``LC_STATE``)
-requires bit 1 in the pre-write state. A shadow write then sets bit 1 in the
-``LC_STATE`` shadow with RMA_SIP matched (CTRL-PROG-LC-ORDER-SHADOW), and the same
-program is still refused (CHK-PROG-LC-ORDER ``step=shadow``): the controller reads
+requires bit 1 in the pre-write state. The CHIPLET match then ends, a shadow write
+with RMA_SIP matched sets bit 1 in the ``LC_STATE`` shadow, the SIP match ends and
+the CHIPLET match is presented again (CTRL-PROG-LC-ORDER-SHADOW grades the codes and
+the whole shadow word), and the same program is still refused (CHK-PROG-LC-ORDER ``step=shadow``): the controller reads
 bit 1 from the fuses as sensed, not from the shadow
 (``doc/programmer/src/sep-programming.adoc``). A refusal is no program command within
 W and the OTP word equal to the staged word. CTRL-PROG-LC-ORDER-GO: the request fields
@@ -915,9 +916,10 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         pre-write state, and ``doc/programmer/src/sep-programming.adoc`` (RMA token
         matching) takes bit 1 from the fuses at the last sense. ``step=clear``: bit 1
         is clear in the fuses and in the shadow, and the program is refused.
-        ``step=shadow``: a shadow write with RMA_SIP matched sets bit 1 in the
-        ``LC_STATE`` shadow only (CTRL-PROG-LC-ORDER-SHADOW), and the program is still
-        refused. A refusal is no program command within W and the OTP word equal to
+        ``step=shadow``: with the CHIPLET match ended, a shadow write with RMA_SIP
+        matched sets bit 1 in the ``LC_STATE`` shadow only; after the SIP match ends
+        and the CHIPLET match is presented again (CTRL-PROG-LC-ORDER-SHADOW), the
+        program is still refused. A refusal is no program command within W and the OTP word equal to
         the staged word. CTRL-PROG-LC-ORDER-MATCH shows the RMA_CHIPLET match, and
         CTRL-PROG-LC-ORDER-GO shows each go write reached ``EFUSE_PROGRAM_CTRL``. The
         step runs last, with the graded window closed, because a landed bit changes
@@ -933,27 +935,33 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         go_clear = self._go_issued(2, _LC_BIT2, clear, name="PROG-LC-ORDER-GO")
         self._grade_order_refused("clear", go_clear, clear, staged_word, code)
 
+        # The CHIPLET match ends before bit 1 reaches the shadow, so no held match
+        # acts on the shadow word that the control grades.
+        chp_mid = await self._mismatch(CH_CHIPLET, "o.chp_mid")
         sip = await self._match(CH_SIP, "o.sip")
-        wr_resp = await self.fd.wr_graded_by_readback(
-            shadow_addr("LC_STATE"), _lc_word(raw0 | (1 << _LC_SIP_BIT))
-        )
+        exp_shadow = _lc_word(raw0 | (1 << _LC_SIP_BIT))
+        wr_resp = await self.fd.wr_graded_by_readback(shadow_addr("LC_STATE"), exp_shadow)
         shadow = await self.fd.rd(shadow_addr("LC_STATE"))
-        chp_code = await self.fd.match(CH_CHIPLET)
+        sip_end = await self._mismatch(CH_SIP, "o.sip_end")
+        chp_code = await self._match(CH_CHIPLET, "o.chp2")
         self._ctrl(
             "PROG-LC-ORDER-SHADOW",
-            sip == CODE_MATCH
-            and chp_code == CODE_MATCH
-            and (shadow >> _LC_SIP_BIT) & 1 == 1
-            and (shadow >> (LC_RAW_WIDTH + _LC_SIP_BIT)) & 1 == 0,
+            chp_mid == CODE_MISMATCH
+            and sip == CODE_MATCH
+            and shadow == exp_shadow
+            and sip_end == CODE_MISMATCH
+            and chp_code == CODE_MATCH,
+            chp_mid=_hex2(chp_mid),
             sip_code=_hex2(sip),
-            chp_code=_hex2(chp_code),
             shadow=f"0x{shadow:08x}",
+            exp_shadow=f"0x{exp_shadow:08x}",
             wr_resp=wr_resp,
+            sip_end=_hex2(sip_end),
+            chp_code=_hex2(chp_code),
         )
         sh = await self._program(_LC_BIT2, go_by_readback=True)
         go_sh = self._go_issued(2, _LC_BIT2, sh, name="PROG-LC-ORDER-GO")
         self._grade_order_refused("shadow", go_sh, sh, staged_word, chp_code)
-        await self._mismatch(CH_SIP, "o.sip_end")
         await self._mismatch(CH_CHIPLET, "o.chp_end")
 
     def _grade_order_refused(
