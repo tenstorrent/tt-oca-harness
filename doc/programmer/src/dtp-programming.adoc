@@ -418,8 +418,8 @@ Give each element enough Run-Test/Idle cycles for its AXI transfer, or read
 *OpenOCD*
 
 The bridges have the DTMCS and DMI registers that the OpenOCD `riscv` target
-uses, but operation with OpenOCD is not validated. The setup for one bridge,
-here the SMC fabric bridge, is:
+uses, but operation with OpenOCD is not validated. OpenOCD reaches a bridge at
+the DMI level only. The setup for one bridge, here the SMC fabric bridge, is:
 
 [source,tcl]
 ----
@@ -427,13 +427,18 @@ jtag newtap chiplet ptap -irlen 6 -expected-id <idcode>
 target create chiplet.smc_bridge riscv -chain-position chiplet.ptap
 riscv set_ir dtmcs 0x1f
 riscv set_ir dmi 0x20
-riscv set_mem_access sysbus
 ----
 
 `riscv set_ir` applies to the whole OpenOCD process, so one process addresses
-one bridge. The one hart of the Debug Module is always unavailable: halt, resume
-and register access have no function, and memory access goes through the system
-bus only.
+one bridge. When OpenOCD examines the target, it reads `abits` and `idle` from
+DTMCS and then halts the hart to read its XLEN and `misa`. The one hart of the
+Debug Module is always unavailable, so examine fails. The OpenOCD memory
+commands (`mdw`, `mww`, `read_memory`, `write_memory`, `load_image`) need an
+examined target and are not available.
+
+Access memory with `riscv dmi_write` and `riscv dmi_read` on `sbcs`,
+`sbaddress0`/`sbaddress1` and `sbdata0`/`sbdata1`, with the SBA sequences of
+this section. OpenOCD handles the busy status of these commands.
 
 The `irscan`, `drscan` and `runtest` commands give direct access to the two TDRs
 with the sequences of this section, for example `irscan chiplet.ptap 0x20`,
