@@ -32,27 +32,30 @@ Access during the warm reset, once as a read and once as a write of SCRATCH_WARM
 SMN-inbound external master through an inbound-filter entry the CPU-LSU programs:
   CTRL-WARM-RST-PATH-RD/WR   : with the bank out of reset, the external write and read answer
                                OKAY and both masters see the written values.
-  CTRL-WARM-RST-HELD-RD/WR   : with wdt_rst_ni_i low, the bank's reset reads 0 and the SEP
-                               reset reads 1.
+  CTRL-WARM-RST-HELD-RD/WR   : with wdt_rst_ni_i low, the bank's reset reads 0.
   CTRL-WARM-RST-REACH-RD/WR  : the request is valid at the bank port while the bank's reset is
                                low, so the OBS line observes a real access.
   OBS-WARM-RST-RD/WR         : the request and write-data handshakes and the response at the
                                bank port, the master's result and the stored SCRATCH_WARM[0]
                                value, over a fixed window with the reset held and another after
-                               it releases. No SEP document states
-                               the response to an access during this reset, so nothing is graded.
+                               it releases. No SEP document states the response to an access
+                               during this reset, so no response value is graded; the leg then
+                               requires the access to stay unanswered (CTRL-WARM-RST-PENDING),
+                               so a DUT that answers it fails the leaf.
   CTRL-WARM-RST-RECOVER-ARM-RD : after the release, a CPU-LSU write of a non-default value
                                to warm SCRATCH[0] answers OKAY and scratch_warm0_probe_o shows
                                it stored, so the bank holds it at the cold reset.
   CHK-WARM-RST-RECOVER-RD    : after a cold reset, warm SCRATCH[0] reads its reset default on
                                the CPU-LSU master and, OKAY, on the external master.
+  CTRL-WARM-RST-NO-ARM-WR    : after the release, with the external write unanswered, a
+                               CPU-LSU write of a non-default value to warm SCRATCH[0] times
+                               out and scratch_warm0_probe_o does not show it, so the bank
+                               cannot be armed and the clear is not claimed.
   CTRL-WARM-RST-PENDING-RD/WR : when the cold reset starts, no response has been seen at the
                                bank port and the external access is still outstanding.
   CHK-WARM-RST-PATH-RECOVER-WR : after a cold reset, an external write and read of warm
                                SCRATCH[0] answer OKAY with the written value on the bus and on
-                               scratch_warm0_probe_o, and so do a CPU-LSU write and read. The
-                               unanswered write holds the write path, so the bank cannot be
-                               armed and the clear is not claimed.
+                               scratch_warm0_probe_o, and so do a CPU-LSU write and read.
 
 Cold-domain isolation is shown by CHK-WARM-CLEAR / CHK-WARM-RETAIN: dbg_sep_reset_n_o has no
 fan-out from wdt_rst_ni_i, so a check that it stays 1 could not fail.
@@ -179,7 +182,7 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
 
     async def _reset_window_leg(self, *, write: bool) -> None:
         """One external access to warm SCRATCH[0] while wdt_rst_ni_i holds the bank
-        in reset. The response is logged, not graded: no SEP document states it."""
+        in reset. No response value is graded: no SEP document states it."""
         dut = cocotb.top
         kind = "WR" if write else "RD"
         req_v, req_r, rsp_v = (
@@ -194,12 +197,11 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
 
         dut.wdt_rst_ni_i.value = 0
         await ClockCycles(dut.clk_i, _SETTLE)
-        held = (self.rd(dut.scratch_warm_arst_n_o), self.rd(dut.dbg_sep_reset_n_o))
-        assert held == (0, 1), (
-            f"CTRL-WARM-RST-HELD-{kind} FAIL: scratch_warm_arst_n={held[0]} "
-            f"sep_reset_n={held[1]} (want the bank in reset and the fabric out of it)"
+        arst_n = self.rd(dut.scratch_warm_arst_n_o)
+        assert arst_n == 0, (
+            f"CTRL-WARM-RST-HELD-{kind} FAIL: scratch_warm_arst_n={arst_n} (want the bank in reset)"
         )
-        self.logger.info("CTRL-WARM-RST-HELD-%s PASS: warm bank reset low, SEP reset high", kind)
+        self.logger.info("CTRL-WARM-RST-HELD-%s PASS: warm bank reset low", kind)
 
         log = {"held": [], "released": []}
         phase = {"now": "held", "clk": 0}
@@ -308,8 +310,21 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
                 task.kill()
 
         if write:
-            # The unanswered write holds the write path, so the bank cannot be armed
-            # before the cold reset; this leg grades the path, not the clear.
+            wr = await self.env.axi_agent.driver.axi.write_bytes_result(
+                SCRATCH_WARM_0,
+                WARM_PATTERN2.to_bytes(4, "little"),
+                size=2,
+                check_response=False,
+                timeout_ns=_ARM_NS,
+                allow_timeout=True,
+            )
+            armed = self.rd(dut.scratch_warm0_probe_o, allow_unknown=True)
+            line = f"wr_resp={wr.resp} wr_timed_out={wr.timed_out} probe=0x{armed:08x}"
+            assert wr.timed_out and armed != WARM_PATTERN2, (
+                f"CTRL-WARM-RST-NO-ARM-WR FAIL: {line} (want the CPU-LSU write unanswered and "
+                f"0x{WARM_PATTERN2:08x} not stored, so the leg grades the path, not the clear)"
+            )
+            self.logger.info("CTRL-WARM-RST-NO-ARM-WR PASS: %s", line)
             await _pending_then_cold_reset()
             await self._open_warm_window()
             wr = await self._ext(SepAxiOp.WRITE, SCRATCH_WARM_0, _EXT_PATTERN)
