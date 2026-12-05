@@ -14,10 +14,14 @@ Algorithms:
 * ML-DSA-87 (FIPS 204) -- key generation, signature generation and verification
 * ML-KEM-1024 (FIPS 203) -- key generation, encapsulation and decapsulation
 
-ML-DSA is the post-quantum signature path intended for secure boot: each owner
-may be provisioned with an ML-DSA root public key alongside its classical key,
-with `REQUIRED_SIGNERS` selecting which owners must sign and `REQUIRED_ALGS`
-selecting, per owner, which of the two algorithms it must sign with (see
+ML-DSA-87 is the post-quantum signature path intended for secure boot, and the
+only post-quantum signature algorithm the SEP hardware provides. Each owner
+may be provisioned with an ML-DSA root public key alongside its classical key.
+In the secure-boot signing model, every signature a manifest declares is
+verified; `REQUIRED_SIGNERS` sets which co-signers a manifest shall carry and
+which owner each belongs to, and `REQUIRED_ALGS` sets, for each signer, the
+minimum it shall sign with: a classical signature, a post-quantum one, or both
+(see
 ifdef::backend-html5[]
 xref:sep:lifecycle_controller.adoc#life-cycle-controller-lcc-life-cycle-controller-lcc[Life Cycle Controller (LCC)]). SEP ROM does not use
 endif::backend-html5[]
