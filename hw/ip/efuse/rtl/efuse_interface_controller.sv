@@ -528,9 +528,12 @@ module efuse_interface_controller #(
     .s_apb_pwrite  (apb_endpoint_reqs[efuse_pkg::EFUSE_CSR_REG_MAP].pwrite),
     .s_apb_pprot   (apb_endpoint_reqs[efuse_pkg::EFUSE_CSR_REG_MAP].pprot),
     // TODO(#3517, 3517-rtlsmc-axi-decode-register-targets-in-power-of-two-windows-owned-by-their-register-blocks):
-    // the generated register block takes over aliasing within its window; until then the full
-    // address is passed so a register map that grows past the next power of two still decodes.
-    .s_apb_paddr   (apb_endpoint_reqs[efuse_pkg::EFUSE_CSR_REG_MAP].paddr),
+    // the generated register block takes over aliasing within its window; until then the address
+    // is cut to the block's own width so a register map that grows past the next power of two
+    // still decodes.
+    .s_apb_paddr   (apb_endpoint_reqs[efuse_pkg::EFUSE_CSR_REG_MAP].paddr[
+                        efuse_interface_ctrl_reg_pkg::EFUSE_INTERFACE_CTRL_REG_MIN_ADDR_WIDTH-1:0
+                    ]),
     .s_apb_pwdata  (apb_endpoint_reqs[efuse_pkg::EFUSE_CSR_REG_MAP].pwdata),
     .s_apb_pstrb   (apb_endpoint_reqs[efuse_pkg::EFUSE_CSR_REG_MAP].pstrb),
     .s_apb_pready  (apb_endpoint_resps[efuse_pkg::EFUSE_CSR_REG_MAP].pready),
@@ -841,7 +844,11 @@ module efuse_interface_controller #(
       .ISSUE_SENSE          (1'b0),
       .LOCK_VECTOR_BITS     (SupplementaryLockBits),
       .EXT_LOCKS            (1'b1),
+`ifdef SIMULATION
+`ifndef EMULATION
       .PRELOAD_PLUSARG      ("supplementary_shadow_reg_preload"),
+`endif
+`endif
 
       .efuse_apb_resp_t     (efuse_apb_resp_t),
 

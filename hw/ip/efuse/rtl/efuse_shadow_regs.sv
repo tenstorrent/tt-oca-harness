@@ -53,8 +53,12 @@ module efuse_shadow_regs
                                                                 // indices address; at most LOCK_VECTOR_BITS.
     parameter bit EXT_LOCKS = 1'b0,  // Set to take the hardware lock bits from ext_locks_i; clear to
                                      // take them from the leading shadow words.
+`ifdef SIMULATION
+`ifndef EMULATION
     parameter string PRELOAD_PLUSARG =  // Plusarg naming the simulation preload file.
         HAS_LC_STATE ? "sep_shadow_reg_preload" : "smc_shadow_reg_preload",
+`endif
+`endif
 
     parameter logic [5:0] TOKEN_MATCH_CODE = 6'b010101,  // Token-match code that permits the RMA
                                                          // lifecycle-state transitions.
