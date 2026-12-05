@@ -1910,6 +1910,19 @@ module sep_uvm_top
     assign sys_csr_axil_awaddr_o =
         `SEP_CORE.u_sep_system_peripherals.system_csr_axil_req.aw.addr[31:0];
 
+    // Warm scratch bank AXI-Lite port and reset. See port comment.
+    assign scratch_warm_arst_n_o        = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.arst_n;
+    assign scratch_warm_axil_arvalid_o  = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_arvalid;
+    assign scratch_warm_axil_arready_o  = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_arready;
+    assign scratch_warm_axil_rvalid_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_rvalid;
+    assign scratch_warm_axil_awvalid_o  = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_awvalid;
+    assign scratch_warm_axil_awready_o  = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_awready;
+    assign scratch_warm_axil_wvalid_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_wvalid;
+    assign scratch_warm_axil_wready_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_wready;
+    assign scratch_warm_axil_bvalid_o   = `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.s_axil_bvalid;
+    assign scratch_warm0_probe_o        =
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm.field_storage.SCRATCH[0].data.value;
+
     // Local crossbar `ext` initiator (sep.sv smn_inbound_to_sep_axi_*). See port comment.
     assign xbar_ext_in_arvalid_o = `SEP_CORE.smn_inbound_to_sep_axi_req.ar_valid;
     assign xbar_ext_in_arready_o = `SEP_CORE.smn_inbound_to_sep_axi_resp.ar_ready;
