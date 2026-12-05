@@ -1197,7 +1197,6 @@ ESRC_CNT_PASS_FIRST_PUSH = 1 << 2  # CHK-COND-FIRST-PUSH (cp_ds_first_push)
 ESRC_CNT_PASS_CTRL_CELL = {(1, 1): 1 << 3, (1, 0): 1 << 4, (0, 1): 1 << 5, (0, 0): 1 << 6}
 ESRC_CNT_PASS_DECOR_MASK = 1 << 7  # CHK-COND-DECOR-MASK (x_decor_mask_class)
 ESRC_CNT_PASS_LANES_OFF = 1 << 8  # CHK-COND-LANES-OFF (cp_lane_pop no_lane)
-ESRC_CNT_PASS_ONE_LANE = 1 << 9  # CHK-COND-ONE-LANE (cp_lane_pop one_lane)
 ESRC_CNT_PASS_DS_INTERVAL = 1 << 10  # CHK-COND-DS-INTERVAL (cp_ds_interval)
 ESRC_CNT_PASS_BITS = 11
 
@@ -1206,8 +1205,9 @@ def set_esrc_cnt_pass(bits: int, log=None) -> bool:
     """Write ``u_sep_fcov.esrc_cnt_pass`` (the passed check bits ``ESRC_CNT_PASS_*``, or 0).
 
     The pass label of ``cp_sample_clk_div``, ``cp_first_strobe``,
-    ``cp_ds_first_push``, ``x_path_fifo_off``, ``x_decor_mask_class``,
-    ``cp_lane_pop`` and ``cp_ds_interval`` of ``sep_esrc_conditioning_cg``,
+    ``cp_ds_first_push``, ``x_path_fifo_off``, ``x_decor_mask_class``, the
+    ``no_lane`` bin of ``cp_lane_pop`` and ``cp_ds_interval`` of
+    ``sep_esrc_conditioning_cg``,
     which ``sep_esrc_conditioning_matrix_rand_test`` owns. The sampler reads
     the class of the stored value that the check graded (``SAMPLE_CLK_DIV``,
     ``DOWNSAMPLE_RATE``, the ``CTRL`` path with ``FIFO_CTRL.ENABLE``, the

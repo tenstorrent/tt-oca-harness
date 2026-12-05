@@ -697,8 +697,10 @@ sources:
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
       - hw/common/sync.sv
-  # Scrambled-RAM primitives: dtp has no scrambled memory, so excluded here.
-  - target: any(sep, smc, key_manager)
+  # The scrambled RAM and its ECC tiles. Only OTBN instantiates them, and the
+  # scrambler needs the PRINCE and substitution-permutation cells the sep graph
+  # carries.
+  - target: any(sep, key_manager)
     files:
       - hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv
       - hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv
@@ -819,9 +821,7 @@ sources:
       - hw/ip/entropy_source/rtl/entropy_generator.sv
       - hw/ip/entropy_source/rtl/entropy_generator_complex.sv
       - hw/ip/entropy_source/rtl/entropy_health_test.sv
-      - hw/ip/entropy_source/rtl/entropy_noise_source.sv
-      - hw/ip/entropy_source/rtl/entropy_ring_stage_wrappers.sv
-      - hw/ip/entropy_source/rtl/entropy_ring_oscillator.sv
+      - hw/ip/entropy_source/rtl/entropy_noise_sampler.sv
       - hw/ip/entropy_source/rtl/entropy_ripple_divider.sv
       - hw/ip/entropy_source/rtl/entropy_rosc_tune_fsm.sv
       - hw/ip/entropy_source/rtl/entropy_sampler_clocks.sv
@@ -829,6 +829,15 @@ sources:
       - hw/ip/entropy_source/rtl/entropy_source.sv
       - hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv
       - hw/ip/entropy_source/rtl/gf_muladd.sv
+  # The ring oscillators, or with -t entropy_rosc_stub a loop-free stand-in of the same module
+  - target: all(any(sep, entropy_source), not(entropy_rosc_stub))
+    files:
+      - hw/ip/entropy_source/rtl/entropy_ring_stage_wrappers.sv
+      - hw/ip/entropy_source/rtl/entropy_ring_oscillator.sv
+      - hw/ip/entropy_source/rtl/entropy_rosc_array.sv
+  - target: all(any(sep, entropy_source), entropy_rosc_stub)
+    files:
+      - hw/ip/entropy_source/rtl/stub/entropy_rosc_array.sv
   - target: smc
     files:
       - hw/ip/gpio/regs/gen/sv/gpio_intf_reg.sv

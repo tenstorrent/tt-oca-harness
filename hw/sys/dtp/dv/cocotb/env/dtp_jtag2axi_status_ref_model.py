@@ -5,16 +5,21 @@
 The status a SINGLE_OP or SERIES_CTRL scan captures is the outcome of the
 bridge's completed AXI transactions (SUCCESS, SLVERR, DECERR, or BUSY_OR_FULL
 while one is pending), and the data a SINGLE_OP capture returns after a
-completed OKAY read is the word the bus returned. Consumes the reconstructed
-scan stream (``write``) and the per-TCK event stream (``event_export``)
-through a ``DtpJtagIrModel``, applies every bridge-register DR scan, on the
-TCK cycle that leaves Update-DR, and every observed bridge completion
-(``axi_export``) to a ``DtpJtag2AxiModel``, and publishes one
-``DtpJtag2AxiStatusItem`` per scan item so the scoreboard pairs the two
-streams in lockstep; scans that are not a bridge capture, captures while the
-PTAP 3DCR select is set, captures inside the CDC settle window after a
-completion, and the captures the bridge model exempts carry no contract.
-Series-data captures (the pipelined read FIFO) are not predicted. Where a
+completed OKAY read is the word the bus returned; with
+``DTP_J2A_SINGLE_FIELDS`` set, a SINGLE_OP capture's size, wstrb and address
+fields, and its data field after a write, are those of the bridge's own last
+SINGLE_OP Update-DR. Consumes the reconstructed scan stream (``write``) and
+the per-TCK event stream (``event_export``) through a ``DtpJtagIrModel``,
+applies every bridge-register DR scan, on the TCK cycle that leaves
+Update-DR, and every observed bridge completion (``axi_export``) to a
+``DtpJtag2AxiModel``, and publishes one ``DtpJtag2AxiStatusItem`` per scan
+item so the scoreboard pairs the two streams in lockstep; a SINGLE_OP scan of
+a length the model cannot decode, or any DR scan while the instruction is
+unknown, leaves the fields unknown on the bridges it may have reached. Scans
+that are not a bridge capture, captures while the PTAP 3DCR select is set,
+captures inside the CDC settle window after a completion, and the captures
+the bridge model exempts carry no contract. Series-data captures (the
+pipelined read FIFO) are not predicted. Where a
 completion raced a system reset, the bridge model reads the capture's status
 field to choose between the completion's status and DECERR, the two outcomes
 of the race. No comparison, no reporting. The SV-UVM twin is
@@ -25,14 +30,19 @@ from __future__ import annotations
 
 from ocah_axi_vip import OcahAxiItem
 from ocah_jtag_vip import OcahJtagEvent, OcahJtagScanItem, OcahJtagState
-from ocah_lib import OcahRefModel
+from ocah_lib import OcahKnobs, OcahRefModel
 from pyuvm import ConfigDB
 
 from .dtp_expected_item import DtpAnalysisImp
 from .dtp_jtag2axi_model import DtpJ2aRequest, DtpJ2aScanKind, DtpJtag2AxiModel
 from .dtp_jtag2axi_status_item import DtpJtag2AxiStatusItem
 from .dtp_jtag_ir_model import DtpJtagIrModel
-from .dtp_types import DTP_J2A_STATUS_SETTLE_TCK, JTAG2AXI_TARGETS, DtpJtag2AxiTargetCfg
+from .dtp_types import (
+    DTP_J2A_SINGLE_FIELDS_KNOB,
+    DTP_J2A_STATUS_SETTLE_TCK,
+    JTAG2AXI_TARGETS,
+    DtpJtag2AxiTargetCfg,
+)
 
 __all__ = ["DtpJtag2AxiStatusRefModel"]
 
@@ -51,12 +61,16 @@ class DtpJtag2AxiStatusRefModel(OcahRefModel):
         self._ir = DtpJtagIrModel()
         # CDC window after a completion during which a capture is not checkable.
         self._bridge = DtpJtag2AxiModel(
-            settle_window_ns=DTP_J2A_STATUS_SETTLE_TCK * self.cfg.jtag_period_ns
+            settle_window_ns=DTP_J2A_STATUS_SETTLE_TCK * self.cfg.jtag_period_ns,
+            predict_single_fields=OcahKnobs.is_set(DTP_J2A_SINGLE_FIELDS_KNOB),
         )
         self._target_by_source: dict[str, str] = {}
         self._sys_rst_seen = 0
         # The bridge scan waiting for the TAP to leave Update-DR.
         self._pending: tuple[DtpJtag2AxiTargetCfg, DtpJ2aRequest] | None = None
+        # The bridges whose SINGLE_OP register the scan waiting for Update-DR
+        # shifted with an image the model cannot decode.
+        self._undecoded: tuple[str, ...] = ()
 
     def bind_port(self, target: str, source: str) -> None:
         """Name the monitor whose items carry a bridge's transactions."""
@@ -87,18 +101,25 @@ class DtpJtag2AxiStatusRefModel(OcahRefModel):
                     observed_status=item.tdo_value & 0x3,
                 )
             self._pending = (target, request)
+        else:
+            self._undecoded = self._bridge.single_op_reach(
+                self._ir.ir() if self._ir.ir_known() else None
+            )
         self.expected_ap.write(expected)
 
     def write_event(self, item: OcahJtagEvent) -> None:
         self._sync_reset()
         if item.kind == "STEP" and item.trst_n:
             self._bridge.tck_step(item.time_ns or 0.0)
-        if (
-            self._pending is not None
-            and item.kind == "STEP"
-            and item.trst_n
-            and self._ir.tap_state() is OcahJtagState.UPDATE_DR
-        ):
+        leaving_update = (
+            item.kind == "STEP" and item.trst_n and self._ir.tap_state() is OcahJtagState.UPDATE_DR
+        )
+        if leaving_update:
+            for name in self._undecoded:
+                if not self.tb_if.dbg_field(JTAG2AXI_TARGETS[name].dbg_disable_bit):
+                    self._bridge.single_fields_unknown(name)
+            self._undecoded = ()
+        if self._pending is not None and leaving_update:
             target, request = self._pending
             self._pending = None
             if self.tb_if.dbg_field(target.dbg_disable_bit):
@@ -127,4 +148,5 @@ class DtpJtag2AxiStatusRefModel(OcahRefModel):
         """The bridges' JTAG-side registers reset whenever the TAP is in Test-Logic-Reset."""
         if self._ir.take_tap_reset():
             self._pending = None
+            self._undecoded = ()
             self._bridge.reset()
