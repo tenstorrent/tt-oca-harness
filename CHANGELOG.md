@@ -10,6 +10,12 @@ minor release it updates.
 
 ## [Unreleased]
 
+### RTL bugs
+
+- OCTS system timer: a `TIMER_START` while a sync-load or credit pulse was in
+  flight reloaded the primary without a sync-load pulse, so its secondaries
+  drifted; the START now waits for the pulse to end.
+
 ## [0.7.0] - 2026-12-01 (Beta)
 
 ### Added

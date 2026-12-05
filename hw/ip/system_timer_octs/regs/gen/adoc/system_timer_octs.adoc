@@ -32,6 +32,8 @@ Open Chiplet Time Synchronization (OCTS) System Timer Registers
 | 0 | `START` | RW 1P | 0x0 a| Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
 In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
 Ensure both primary and secondary are out of reset.
+A write of 1 while a sync-load or credit pulse is in flight waits until that pulse has ended and the sync-load output has been low for PULSE_WIDTH cycles, then loads the preset and sends the sync-load pulse; further writes while it waits merge into it.
+A repeated START therefore resyncs the secondaries, which reload their own presets on that pulse.
 |===
 
 [#reg-{regmap-instance}-system_timer_octs-CTRL]
@@ -42,7 +44,7 @@ Ensure both primary and secondary are out of reset.
 | Bits | Field | Access | Reset | Description
 | 31:24 | `Reserved` | - | - a| Reserved
 | 23:16 | `STEP` | RW | 0x1 a| Step amount for secondary timer
-| 15:8 | `PULSE_WIDTH` | RW | 0x2 a| Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+| 15:8 | `PULSE_WIDTH` | RW | 0x2 a| Pulse width for sync load and credit signals, in primary clock cycles; keep it at least two receiving-clock periods long. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
 | 7:0 | `CREDIT_VAL` | RW | 0xA a| Credit value factor. WARNING: This value must be greater than PULSE_WIDTH
 |===
 

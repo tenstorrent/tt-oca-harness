@@ -12,10 +12,11 @@ run:
 * **A first start from zero.** `TIMER_PRESET` is 0, so the count starts at
   zero. After `TIMER_START` `STATUS.RUNNING` must set and `TIMER_COUNT` must
   advance.
-* **A start during the sync pulse.** `TIMER_START` "asserts the sync_load
-  signal"; a pulse lasts `PULSE_WIDTH` cycles. A second start written while
-  the first one's pulse is still out must reload the preset: the count read
-  right after it has to be below the count read twice after the first start.
+* **A start during the sync pulse.** A second start written while the first
+  one's pulse is still out is held until that pulse has ended and the load
+  output has been low for `PULSE_WIDTH` cycles. The count read right after it
+  must still be above the count read twice after the first start, and a later
+  read must find it reloaded to the preset of 0 and counting again.
 """
 
 from __future__ import annotations
@@ -45,6 +46,9 @@ def _ctrl(credit: int, pulse: int, step: int = 1) -> int:
 #: long enough to still be out when a second start lands.
 RUN_CTRL = _ctrl(0xFF, 0xF0)
 RUN_CYCLES = 400
+#: COUNT reads to wait for the held start: it is taken within the sync pulse, its low
+#: interval and one credit pulse, under 3 * 0xFF cycles, and a read takes several cycles.
+RELOAD_READS = 200
 
 
 class smc_octs_primary_start_test_seq(SmcCsrSeq):
@@ -75,6 +79,17 @@ class smc_octs_primary_start_test_seq(SmcCsrSeq):
         second = await self.csr_read("COUNT_SECOND", _OCTS_COUNT_LO)
         await self.csr_write("START_AGAIN", _OCTS_TIMER_START, 1)
         again = await self.csr_read("COUNT_AGAIN", _OCTS_COUNT_LO)
+        previous = again
+        for read in range(RELOAD_READS):
+            reloaded = await self.csr_read(f"COUNT_RELOAD_{read}", _OCTS_COUNT_LO)
+            if reloaded < previous:
+                break
+            previous = reloaded
+        else:
+            raise AssertionError(
+                f"TIMER_COUNT never dropped in {RELOAD_READS} reads after the second start "
+                f"(last 0x{previous:x}); the held start did not reload the preset of 0"
+            )
         await ClockCycles(clk, RUN_CYCLES)
         later = await self._count("COUNT_LATER")
         status = await self.csr_read("STATUS_RUN", _OCTS_STATUS)
@@ -82,19 +97,20 @@ class smc_octs_primary_start_test_seq(SmcCsrSeq):
             f"STATUS.RUNNING clear after TIMER_START (0x{status:08x})"
         )
         assert first < second, f"TIMER_COUNT did not advance after the start ({first}, {second})"
-        assert again < second, (
+        assert again > second, (
             f"TIMER_COUNT read {first} and then {second} after the first start, and {again} "
-            f"after the second; a start reloads the preset of 0, so the read after it, taken "
-            f"as soon after it as the first read was after the first start, is below the "
-            f"second read"
+            f"right after the second; a start written during the sync pulse is held until the "
+            f"pulse has ended, so the count keeps running past the second read"
         )
-        assert later > again, f"TIMER_COUNT did not advance after the second start ({later})"
+        assert later > reloaded, (
+            f"TIMER_COUNT did not advance after the held start reloaded it ({reloaded}, {later})"
+        )
         cocotb.log.info(
             "CHK-OCTS-PRIMARY-START: a never-run PRIMARY timer programmed while idle started "
             "from a preset of 0 with STATUS.RUNNING set; a second TIMER_START written during "
-            "the first one's sync pulse brought the count back to 0x%x after it had reached "
-            "0x%x, and it advanced to 0x%x",
-            again,
-            second,
+            "the first one's sync pulse left the count running to 0x%x, then reloaded it to "
+            "0x%x after the pulse, and it advanced to 0x%x",
+            previous,
+            reloaded,
             later,
         )

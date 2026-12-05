@@ -17,7 +17,7 @@ class smc_octs_pulse_timing_test(smc_base_test):
         "CHK-OCTS-CREDIT-PERIOD",
         "CHK-OCTS-GPIO-ENABLE-PADS",
         "CHK-OCTS-PRIMARY-IGNORES-INPUTS",
-        "CHK-OCTS-PULSE-NO-QUEUE",
+        "CHK-OCTS-PULSE-START-HELD",
         "CHK-OCTS-PULSE-WIDTH",
         "CHK-OCTS-SECONDARY-OUTPUTS-QUIET",
         "CHK-OCTS-START-CLEARS-INTERVAL",

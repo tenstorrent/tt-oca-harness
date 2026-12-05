@@ -8239,13 +8239,13 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `interface.adoc` (OCTS Synchronization Interface): a PRIMARY asserts `timer_sync_load_o` for `CTRL.PULSE_WIDTH` cycles on START and `timer_cnt_credit_o` for `CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles; any synchronization input is ignored in PRIMARY mode; in SECONDARY mode the outputs remain inactive. `architecture.adoc` (Pulse Generation and Clock Crossing): `PULSE_WIDTH` zero is treated as one, the FSM accepts triggers only while idle and does not queue them, START reloads the count while an active pulse prevents a new load pulse; (OCTS credit management): START clears the interval counter. `system_timer_octs.rdl`: `TIMER_GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which `smc_padring` places on pads 55 and 56.
+* `interface.adoc` (OCTS Synchronization Interface): a PRIMARY asserts `timer_sync_load_o` for `CTRL.PULSE_WIDTH` cycles on START and `timer_cnt_credit_o` for `CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles; any synchronization input is ignored in PRIMARY mode; in SECONDARY mode the outputs remain inactive. `architecture.adoc` (Pulse Generation and Clock Crossing): `PULSE_WIDTH` zero is treated as one, the FSM accepts triggers only while idle, and a START written during a pulse is held until the pulse has ended, then reloads the count and sends a load pulse; (OCTS credit management): START clears the interval counter. `system_timer_octs.rdl`: `TIMER_GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which `smc_padring` places on pads 55 and 56.
 * The SECONDARY phase runs first, under `TIMER_GPIO_ENABLE` 1: the pads read select 1, OE 0, IE 1; a pad-injected sync and two credits start the timer with COUNT in [PRESET + CREDIT_VAL, PRESET + 2 CREDIT_VAL + 16]; the timer's own pulse outputs and both pads stay 0 over four credit intervals.
 * PRIMARY with `TIMER_GPIO_ENABLE` 0: the pads read select 0 and DATA_CTRL of wraps 55/56 owns them (OE 1, data 1); a START reloads the count and neither pad moves; with `TIMER_GPIO_ENABLE` 1 the pads read select 1, OE 1, IE 0, pad 56 carries credit pulses and pad 55 stays 0 with DATA_CTRL unchanged.
-* Every START's landing cycle is the cycle the count reloads to the preset in the trace; a START that lands inside a credit pulse is repeated for the width legs and sought for the no-queue leg.
+* Every START's acceptance cycle is the cycle the count reloads to the preset in the trace.
 * PULSE_WIDTH 2, 7 and 0 with CREDIT_VAL 0x10, then 2 with 0xFF: one load pulse of exactly the stated width starts at the reload cycle, every credit pulse in the window is that width, the first credit rise is CREDIT_VAL after the reload and every later one CREDIT_VAL after the previous.
 * CREDIT_VAL 0xFF: a START written a third of an interval after a credit rise moves the next credit to START + CREDIT_VAL, away from the cycle the untouched interval would have pulsed at.
-* CREDIT_VAL 0xFF, PULSE_WIDTH 0xF0: a START written on a credit rise lands inside the 240-cycle credit pulse: the count reloads, pad 55 never rises, the credit pulse runs its full width and the next credit is START + CREDIT_VAL.
+* CREDIT_VAL 0xFF, PULSE_WIDTH 0xF0: a START written on a credit rise is held behind the 240-cycle credit pulse: the count keeps stepping by 1, the credit pulse runs its full width, the count reloads on the first idle cycle after it with one load pulse of PULSE_WIDTH starting there, and the next credit is the reload + CREDIT_VAL.
 * PRIMARY running: three sync and three credit pulses injected on pads 55/56 leave every count step at exactly 1 and the DUT's own credits CREDIT_VAL apart; the samples on which the pulses reached the timer's input ports are reported (the padring disables a PRIMARY's pad receivers before the timer masks a synchronized edge); the same pins loaded the SECONDARY count earlier in the run.
 * Every trace wait is bounded by 542 `clk_smc_i` rises and every pad wait by the same bound; expiry fails.
 
@@ -8254,8 +8254,8 @@ draws nothing from the seed.
 [arabic]
 . Check STATUS idle and PRIMARY, write CTRL, the preset 0x100 and `TIMER_GPIO_ENABLE` 1, strap SECONDARY, read the pad directions, inject sync then two credits, read COUNT and STATUS, watch the pads for four intervals.
 . Strap PRIMARY, clear `TIMER_GPIO_ENABLE`, program DATA_CTRL 55/56 as outputs driving 1, write START, watch the pads; set `TIMER_GPIO_ENABLE`, read the pad directions, watch the pads, restore DATA_CTRL.
-. For each (CREDIT_VAL, PULSE_WIDTH) setting write CTRL, write START outside a credit pulse, and measure the high runs and rises of both pads over three intervals.
-. Write CTRL for the interval and no-queue legs, write START at the stated phase, and measure the rises after it.
+. For each (CREDIT_VAL, PULSE_WIDTH) setting write CTRL, write START, and measure the high runs and rises of both pads over three intervals.
+. Write CTRL for the interval and held-START legs, write START at the stated phase, and measure the rises after it.
 . Inject three sync and three credit pulses while PRIMARY and compare every count step.
 
 *Checkers*:
@@ -8266,14 +8266,14 @@ draws nothing from the seed.
 |`CHK-OCTS-CREDIT-PERIOD` |In every width window the credit rises on pad 56 are CREDIT_VAL `clk_smc_i` apart and the first one is CREDIT_VAL after the reload cycle, for CREDIT_VAL 0x10 and 0xFF. Fails on any other spacing
 |`CHK-OCTS-GPIO-ENABLE-PADS` |`TIMER_GPIO_ENABLE` 1 under SECONDARY: pads 55/56 select 1, OE 0, IE 1; 0 under PRIMARY: select 0 and DATA_CTRL owns the pads, a START leaves both at 1 with no rise; 1 under PRIMARY: select 1, OE 1, IE 0, pad 56 shows >= 2 credit rises and pad 55 stays 0 with DATA_CTRL still driving 1. Fails on a select, OE or IE off the stated value, a timer pulse reaching a pad with the bit clear, or the register still owning a pad with the bit set
 |`CHK-OCTS-PRIMARY-IGNORES-INPUTS` |Under the PRIMARY strap with three sync and three credit pulses injected on pads 55/56, every count step over the inject is 1, STATUS reads PRIMARY and RUNNING, and the own credit rises stay CREDIT_VAL apart; the samples on which the timer's input ports read 1 are reported. Fails on a reload, a jump, a missing step or a changed spacing
-|`CHK-OCTS-PULSE-NO-QUEUE` |A START that lands inside a 0xF0-cycle credit pulse reloads the count to the preset, pad 55 stays 0 over the window, the credit pulse runs exactly 0xF0 cycles and the next credit rise is START + CREDIT_VAL; the STARTs outside a pulse each gave one load pulse. Fails on a load pulse, a cut or stretched credit pulse, a missing reload or a credit off START + CREDIT_VAL
+|`CHK-OCTS-PULSE-START-HELD` |A START written inside a 0xF0-cycle credit pulse leaves the count stepping by 1 while the pulse runs exactly 0xF0 cycles, then reloads it to the preset on the first idle cycle after the pulse, where one 0xF0-cycle load pulse starts on pad 55, and the next credit rise is the reload + CREDIT_VAL; the earlier STARTs each gave one load pulse. Fails on a reload during the pulse, a cut or stretched credit pulse, a missing, late or extra load pulse, or a credit off the reload + CREDIT_VAL
 |`CHK-OCTS-PULSE-WIDTH` |For PULSE_WIDTH 2, 7 and 0 the single load pulse after the START and every credit pulse in the window are high for exactly 2, 7 and 1 `clk_smc_i`, on both pads. Fails on any other run length or a second load pulse
 |`CHK-OCTS-SECONDARY-OUTPUTS-QUIET` |A SECONDARY started by a pad-injected sync and two credits (RUNNING 1, COUNT in the stated range) holds its sync-load and credit outputs at 0 on every sample, drives neither pad high on any sample over four credit intervals and keeps both output enables 0. Fails on any high sample, rise or output enable
-|`CHK-OCTS-START-CLEARS-INTERVAL` |With CREDIT_VAL 0xFF a START landing a third of an interval after a credit rise gives the next credit at START + CREDIT_VAL, not at the untouched interval's cycle. Fails on a credit at the old phase or anywhere but START + CREDIT_VAL; a START that happens to land on the old phase or inside a pulse fails as inconclusive
+|`CHK-OCTS-START-CLEARS-INTERVAL` |With CREDIT_VAL 0xFF a START landing a third of an interval after a credit rise gives the next credit at START + CREDIT_VAL, not at the untouched interval's cycle. Fails on a credit at the old phase or anywhere but START + CREDIT_VAL; a START that happens to land on the old phase fails as inconclusive
 |`CHK-TIMEOUT-PATHS` |Every SEP_IN access is bounded by the AXI driver timeout and every trace and pad wait by 542 rises, each reported with the rises it took
 |===
 
-*Pass Criteria*: `CHK-OCTS-CREDIT-PERIOD`, `CHK-OCTS-GPIO-ENABLE-PADS`, `CHK-OCTS-PRIMARY-IGNORES-INPUTS`, `CHK-OCTS-PULSE-NO-QUEUE`, `CHK-OCTS-PULSE-WIDTH`, `CHK-OCTS-SECONDARY-OUTPUTS-QUIET`, `CHK-OCTS-START-CLEARS-INTERVAL`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-OCTS-CREDIT-PERIOD`, `CHK-OCTS-GPIO-ENABLE-PADS`, `CHK-OCTS-PRIMARY-IGNORES-INPUTS`, `CHK-OCTS-PULSE-START-HELD`, `CHK-OCTS-PULSE-WIDTH`, `CHK-OCTS-SECONDARY-OUTPUTS-QUIET`, `CHK-OCTS-START-CLEARS-INTERVAL`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 
@@ -51756,20 +51756,20 @@ draws nothing from the seed.
 
 * `CTRL` is written while the timer is idle with the setting it runs on: `CREDIT_VAL` 0xFF and `PULSE_WIDTH` 0xF0, which keeps the RDL's rule that the credit value exceed the pulse width. `STATUS.RUNNING` must read clear.
 * `TIMER_PRESET` is 0. After `TIMER_START`, `STATUS.RUNNING` must set and `TIMER_COUNT` must advance.
-* `TIMER_START` "asserts the sync_load signal", a pulse `PULSE_WIDTH` cycles long. A second start written while that pulse is still out must reload the preset. The count read right after it must be below the count read twice after the first start.
+* A second start written while the first start's `PULSE_WIDTH`-cycle sync pulse is still out is held until the pulse has ended and the load output has been low for `PULSE_WIDTH` cycles. The count read right after it must still be above the count read twice after the first start, and later reads must find it reloaded to 0 and advancing.
 
 *Test Procedure*:
 
 [arabic]
 . Check `STATUS` is PRIMARY and idle, program `CTRL` and the preset to 0.
-. Write `TIMER_START`, read the count twice, write `TIMER_START` again, read it, wait, and read it again.
+. Write `TIMER_START`, read the count twice, write `TIMER_START` again, read it until it drops, wait, and read it again.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-OCTS-PRIMARY-START` |A never-run PRIMARY timer started from 0 with `RUNNING` set, and a second start during its sync pulse reloaded the count
+|`CHK-OCTS-PRIMARY-START` |A never-run PRIMARY timer started from 0 with `RUNNING` set, and a second start during its sync pulse was held, then reloaded the count
 |===
 
 *Pass Criteria*: the checker holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.

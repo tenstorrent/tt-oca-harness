@@ -26,8 +26,10 @@ types, with 32-bit address and data, are defined in `system_timer_octs_pkg`.
 
 When operating in PRIMARY mode, the timer generates synchronization
 pulses: `timer_sync_load_o` is asserted for `CTRL.PULSE_WIDTH` cycles when
-the START register is written, and `timer_cnt_credit_o` is asserted for
-`CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles. Any
+the START register is written, once any pulse in flight has ended and the
+load output has been low for `CTRL.PULSE_WIDTH` cycles, and
+`timer_cnt_credit_o` is asserted for `CTRL.PULSE_WIDTH` cycles every
+`CTRL.CREDIT_VAL` cycles. Any
 synchronization input signals are ignored in PRIMARY mode. In contrast,
 SECONDARY mode relies on input from the PRIMARY: `timer_sync_load_i`
 directs the timer to initialize using a preset value, and
