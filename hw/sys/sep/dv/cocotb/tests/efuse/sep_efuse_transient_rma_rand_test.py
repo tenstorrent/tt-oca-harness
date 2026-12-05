@@ -725,7 +725,13 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         if p.setup_fail:
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
         if leg_b:
-            self.required_evidence = (*type(self).required_evidence, "CHK-PROG-LC")
+            self.required_evidence = (
+                *type(self).required_evidence,
+                "CHK-PROG-LC",
+                "CHK-PROG-LC-RESENSE",
+            )
+        elif start in (ST_PROD, ST_TEST_DEV):
+            self.required_evidence = (*type(self).required_evidence, "CHK-PROG-LC-ORDER")
         if leg_s:
             self.required_evidence = (
                 *self.required_evidence,
