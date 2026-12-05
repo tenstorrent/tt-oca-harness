@@ -127,15 +127,22 @@ This section describes how control can reach code in an executable window
 behind the SMC output fabric, and what caching that code gets.
 
 After a cold reset, hardware releases all four cores at the SMC Boot ROM base
-`0xC004_0000`, the reset value of every `RESET_VECTOR` register. No strap, fuse
-or SEP software selects another cold-reset start address
-(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). The reset value is fixed in the
-register definition, so a different cold-reset vector needs an RTL change. A
-value written to `RESET_VECTOR[n]` takes effect when `RESET_CTRL` next releases
-core `n`, after a held core reset or a reset pulse. Code started at a programmed
-vector does not run the ROM's start-up code. It must not rely on the ROM's early
-initialization, such as the conditional SRAM zeroing and the memory-health
-checks.
+`0xC004_0000`, and no SEP software releases a core for the ROM
+(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). That address is the reset value of
+every `RESET_VECTOR` register, a constant of the register definition that no
+strap or fuse changes (see the
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-per-core-reset[SMC CPU reset description]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-per-core-reset[SMC CPU reset description]
+endif::backend-pdf[]
+in the Technical Reference Manual). A different cold-reset vector therefore
+needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
+`RESET_CTRL` next releases core `n`, after a held core reset or a reset pulse.
+Code started at a programmed vector does not run the ROM's start-up code. It
+must not rely on the ROM's early initialization, such as the conditional SRAM
+zeroing and the memory-health checks.
 
 The SMC Boot ROM's hand-off policy depends on the lifecycle state alone, so it
 also accepts `ExecuteImage` in debug-locked TEST_DEV and RMA_SiP
@@ -163,8 +170,10 @@ hash and measures it. It then sets `RESET_VECTOR[0]` to the SMC BL1 entry and
 pulses hart 0 alone. SMC BL1 answers the challenge from SEP BL1 and parks. After
 the confirmation, SEP BL1 re-hashes the image and restores `RESET_VECTOR[0]` to
 `0xC004_0000`. Neither the confirmation nor the re-hash gates what the SMC
-executes. The boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in the
-ROM's `wfi` loop.
+executes. If a step after the release fails, such as the confirmation or the
+re-hash, SEP BL1 holds hart 0 in reset, records and reports the failure, and
+stops. Otherwise the boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in
+the ROM's `wfi` loop.
 
 In the SMU, code in an adopter window then starts when the SEP, or another
 manager outside the SMC cluster, restarts a parked core at the window through
@@ -174,24 +183,14 @@ Quiesce a core before its reset, and avoid this restart flow where possible. The
 <<smu-boot-spec,SMU Boot Specification>> excludes everything after SMC BL1
 confirms, so it does not define this restart.
 
-An adopter window is uncached. The cores cache only the boot ROM and the
-scratchpad reached through the local alias, so loads and stores to the window
-bypass the L1 D-cache. Instruction fetches still use the L1 I-cache, which has
-no uncached fetch path: a non-speculative fetch from the window that misses
-refills a 64-byte line, and later fetches from that line hit until the line is
-replaced or invalidated. Cacheability governs only speculative refills. The
-I-cache does not observe stores, so each hart runs `fence.i` before it executes
-code that has changed in the window.
-
-No software or integration setting adds a cacheable range, and the AxCACHE that
-an alias remap region applies does not make a range cacheable in the L1 caches.
-To cache code from the window, regenerate the cluster from
+An adopter window is uncached, like every range other than the boot ROM and the
+local scratchpad alias: loads and stores bypass the L1 D-cache, non-speculative
+fetches still fill 64-byte L1 I-cache lines, and each hart runs `fence.i` before
+it executes code that has changed in the window. No software or integration
+setting, the AxCACHE of an alias remap region included, makes the window
+cacheable. That needs the cluster regenerated from
 `OCAH4COREClusterConfig.scala` with the range marked cacheable, which is an RTL
-change. One option is a second alias of the window, which the adopter decodes to
-the same target, in a range that the regenerated cluster marks cacheable.
-Firmware moves between the two aliases by jumping. Through the cacheable alias,
-loads and stores use the L1 D-cache, and once M-mode software clears bit 3 of
-CSR `0x7C1`, which resets to 1, the I-cache also takes speculative refills. The
+change. The
 ifdef::backend-html5[]
 xref:ocah-docs:smc:cpu.adoc#smc-physical-memory-attributes[SMC physical memory attributes]
 endif::backend-html5[]
@@ -199,6 +198,17 @@ ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-physical-memory-attributes[SMC physical memory attributes]
 endif::backend-pdf[]
 in the Technical Reference Manual give the caching rules.
+
+One option is a second alias of the window, which the adopter decodes to the
+same target, in a range that the regenerated cluster marks cacheable. Firmware
+moves between the two aliases by jumping. Through the cacheable alias, loads and
+stores use the L1 D-cache, and once M-mode software clears bit 3 of CSR `0x7C1`
+the I-cache also takes speculative refills. The L1 caches do not keep the two
+aliases coherent: the D-cache is write-back, so a store through the cacheable
+alias can stay in it while an access through the uncached alias reaches memory,
+and the I-cache does not observe stores. Firmware must not access the same data
+through both aliases. When it switches aliases, it first writes back what it
+stored through the cacheable alias and then runs `fence.i`.
 
 ==== SRAM Initialization using Memory Zeroer
 
