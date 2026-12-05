@@ -72,7 +72,7 @@ class smu_smc_wdt_timeout_irq_test_seq extends smu_base_test_seq;
   localparam int unsigned MaxIp0Polls = 32;
   localparam int unsigned HoldSamples = 4;
   // Bridge transactions of a pass whose first poll already reads WDOGIP0
-  // set: twenty-five SINGLE_OP accesses. Every further poll adds one.
+  // set: twenty-five System Bus Accesses. Every further poll adds one.
   localparam int unsigned BridgeOpsPerPass = 25;
   // Accesses of a pass outside the poll loop, and the bounded-wait sites
   // beside them: s1_rti and the poll loop.

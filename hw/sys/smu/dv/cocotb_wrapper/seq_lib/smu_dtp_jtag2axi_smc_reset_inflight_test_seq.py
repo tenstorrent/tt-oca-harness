@@ -13,22 +13,30 @@ Expected values: ``hw/sys/smc/regs/gen/adoc/blocks/cpu_ctrl.adoc`` (RESET_VECTOR
 0xC0040000), ``reset_unit.adoc`` (SS_CONFIG reset 0x0; ISOLATE_REQ_REG) and
 ``hw/sys/smc/doc/clk_rst.adoc`` (the cool-reset pin and the FLR cool reset feed the primary
 reset; SS_CONFIG is on the primary reset, the isolation registers on the stable cold reset; the
-watchdog second timeout asserts warm reset and not the primary reset).
+watchdog second timeout asserts warm reset and not the primary reset),
+``hw/sys/dtp/doc/clk_rst.adoc`` (the primary reset is the bridge's ``rst_n_i``) and
+``hw/ip/jtag/jtag_ptap/doc/architecture.adoc`` (while ``rst_n_i`` holds the bridge it ignores
+Update-DR and the DMI captures 0; after it dmactive is 0, the SBA registers hold their reset
+values and dmistat is 0).
 
-An access issued inside a reset may never complete; its outcome is an ``OBS-`` line
-and only its launch inside the window is graded. A launch is the TCK falling edge in
-Update-DR of the SMC_DMI scan that starts the System Bus Access. The warm-reset read's
-starting scan is shifted in and held in Pause-DR until the warm probe reads 0, then updated.
+A launch is the TCK falling edge in Update-DR of the SMC_DMI scan that starts the System Bus
+Access. A launch inside a cool reset is dropped: no AW or AR reaches the bridge's port into the
+SMC, counted by the bench pins ``dtp_smc_dbg_aw_count_o`` and ``dtp_smc_dbg_ar_count_o``, and
+after the release the bridge reads its reset state. The status polls of a dropped access are
+``OBS-`` lines. The warm reset does not reach the bridge; the warm-reset read's starting scan is
+shifted in and held in Pause-DR until the warm probe reads 0, then updated.
 
 S1 SETUP: TAP reset, IDCODE, JTAG2AXI gate and DTMCS; sampling starts.
 S2 BASELINE: RESET_VECTOR[0] read; ISOLATE_REQ_REG and SS_CONFIG written and read back.
 S3 DURING_COOL: RESET_VECTOR[0] read and SCRATCH[0] write inside a pin cool reset released
-   20000 clk_ref after the hold starts, then inside an FLR-timed cool reset (counters 0 / 4096).
-S4 MID_RELEASE: a read launched with the pin held; the pin releases 0, 8 and 32 TCK after it.
+   20000 clk_ref after the hold starts, then inside an FLR-timed cool reset (counters 0 / 4096);
+   both dropped.
+S4 MID_RELEASE: a read launched with the pin held, the pin released 0, 8 and 32 TCK after it;
+   the read is dropped though the reset ends before its poll does.
 S5 POST: SS_CONFIG and ISOLATE_REQ_REG.
 S6 FRESH: SCRATCH[0] write and read, RESET_VECTOR[0] read.
 S7 DURING_WARM: SS_CONFIG pattern, CORE0 watchdog armed with WDOGRSTEN, SS_CONFIG read
-   launched while the warm probe reads 0.
+   launched while the warm probe reads 0; it reads the pattern and dmactive stays 1.
 S8 TIMEOUT: every status poll, reset level wait and warm wait is bounded and logged.
 """
 
@@ -47,9 +55,11 @@ from seq_lib.smu_addr_map import cpu_ctrl_bm, reset_unit_u32, smc_addr, smc_inde
 from seq_lib.smu_compose_helpers import hier
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
+    J2A_BRIDGE_RESET,
     J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
+    J2A_STATUS_NAME,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
     SMC_DBG_AXSIZE_8B,
@@ -58,6 +68,7 @@ from seq_lib.smu_jtag_helpers import (
     axi64_unpack32,
     dtp_ir_opcode,
     jtag2axi_arm,
+    jtag2axi_bridge_state,
     jtag2axi_status,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
@@ -98,9 +109,16 @@ FLR_HOLD_REF = 4096
 POLL_LIMIT = 128
 FIRST_POLL_GAP_SMU = 32
 POLL_GAP_SMU = 16
-# TCK of one DMI scan from Run-Test/Idle and its settle; a status sample and a launch
-# take up to six each.
-DMI_SCAN_TCK = DTP_IR_WIDTH + DMI_LEN + 12 + DTP_DMI_SETTLE_TCK
+# TCK of one DMI scan from Run-Test/Idle, and of one with the settle of a read or write; a
+# status sample and a launch take up to six each.
+DMI_SHIFT_TCK = DTP_IR_WIDTH + DMI_LEN + 12
+DMI_SCAN_TCK = DMI_SHIFT_TCK + DTP_DMI_SETTLE_TCK
+# TCK from the Update-DR of the WDT_CTRL write to the S7 read in Pause-DR: the write's settle
+# and status sample, then the read's three programming writes and its starting shift. The read
+# parks before the warm reset falls only if these end within WDT_TIMEOUT clk_smu, the second
+# watchdog stage, less the poll's first gap; the TCK period is capped to meet that.
+WARM_PARK_TCK = DTP_DMI_SETTLE_TCK + 4 * DMI_SCAN_TCK + 2 * DMI_SHIFT_TCK
+WDT_TIMEOUT_RESET = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_reset")
 COOL_HOLD_REF = 20000
 ASSERT_BOUND_REF = 128
 RELEASE_BOUND_REF = 8192
@@ -111,11 +129,10 @@ STEP_CLOCK_GAP = 2
 
 TERMS = ("SETUP", "BASELINE", "DURING_COOL", "MID_RELEASE", "POST", "FRESH", "DURING_WARM")
 # Wait sites per kind, from the step list: graded status polls (S2 5, S3 FLR counters 2,
-# S5 2, S6 3, S7 arming 5), in-reset status polls (S3 4, S4 3, S7 1), reset level waits
-# (S3 2 + 2, S4 3 x 2) and warm waits (fall, rise).
-EXPECTED_SITE_KINDS = {"capture": 17, "obs_capture": 8, "reset": 10, "warm": 2}
-
-STATUS_NAME = {0: "OKAY", 1: "SLVERR", 2: "DECERR", 3: "BUSY"}
+# S5 2, S6 3, S7 arming 5 and the read 1), in-reset status polls (S3 4, S4 3), reset level
+# waits (S3 2 + 2, S4 3 x 2) and warm waits (fall, rise).
+EXPECTED_SITE_KINDS = {"capture": 18, "obs_capture": 7, "reset": 10, "warm": 2}
+PORT_PINS = ("dtp_smc_dbg_aw_count_o", "dtp_smc_dbg_ar_count_o")
 
 
 def _level(signal) -> int:
@@ -143,7 +160,9 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         self.primary = self.dut.obs_smc_rst_n_o
         self.smu_ps = round(self.cfg.smu_clk_period_ns * 1000)
         self.ref_ps = round(self.cfg.ref_clk_period_ns * 1000)
-        self.tck_ps = round(self.cfg.jtag_period_ns * 1000)
+        park_ns = (WDT_TIMEOUT_RESET - FIRST_POLL_GAP_SMU) * self.cfg.smu_clk_period_ns
+        self.tck_ns = min(self.cfg.jtag_period_ns, int(park_ns / WARM_PARK_TCK))
+        self.tck_ps = round(self.tck_ns * 1000)
         self.t: list[int] = []
         self.p: list[int] = []
         self.w: list[int] = []
@@ -158,14 +177,18 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
 
     # ---- probes ------------------------------------------------------------------------
 
-    def _bit(self, name: str) -> int:
+    def _pin(self, name: str) -> int:
         pin = getattr(self.dut, name, None)
         if pin is None:
             raise AssertionError(f"{name} unobservable on this TB top")
         val = pin.value
         if not val.is_resolvable:
             raise AssertionError(f"X/Z on {name}: {val}")
-        return int(val) & 1
+        return int(val)
+
+    def _port_requests(self) -> tuple[int, ...]:
+        """The AW and AR handshake counts at the bridge's port into the SMC."""
+        return tuple(self._pin(name) for name in PORT_PINS)
 
     async def _monitor(self) -> None:
         while True:
@@ -247,7 +270,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
 
     async def _open_tap(self) -> None:
         """S1 bring-up: TAP reset, IDCODE, gate closed-check, SMC JTAG2AXI DTMCS."""
-        self.jtag = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
+        self.jtag = make_smu_jtag_tap(self.dut, self.tck_ns)
         await self.jtag.reset_tap()
         await self.jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
         for _ in range(8):
@@ -255,7 +278,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         idcode = await self.jtag.read_idcode()
         if idcode != DTP_DEFAULT_IDCODE:
             raise AssertionError(f"IDCODE want 0x{DTP_DEFAULT_IDCODE:x} got 0x{idcode:08x}")
-        gate = self._bit("tb_smc_jtag2axi_security_disable")
+        gate = self._pin("tb_smc_jtag2axi_security_disable")
         if gate != 0:
             raise AssertionError(f"SMC J2A still gated after TCK sync: security_disable={gate}")
         dtmcs = int(await self.jtag.read("SMC_DTMCS"))
@@ -361,7 +384,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         if graded and not complete:
             raise AssertionError(
                 f"TIMEOUT capture {label} @0x{rec['addr']:08x}: bound={POLL_LIMIT} used={used} "
-                f"status={STATUS_NAME[status]} last_state={self.sites[-1]['last']}"
+                f"status={J2A_STATUS_NAME[status]} last_state={self.sites[-1]['last']}"
             )
         rec.update(
             status=status if complete else None,
@@ -393,6 +416,13 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         if rec["status"] != J2A_STATUS_SUCCESS:
             raise AssertionError(f"{label} write @0x{addr:08x} status={rec['status']}")
 
+    async def _bridge_after(self, label: str, port_before: tuple[int, ...]) -> tuple:
+        """The bridge state, then the AW and AR handshakes at its port since ``port_before``."""
+        state = await jtag2axi_bridge_state(self.jtag)
+        port = tuple(b - a for a, b in zip(port_before, self._port_requests()))
+        self.log.info("%s bridge=%s port (AW, AR)=%s", label, state, port)
+        return state, port
+
     def _obs_status(self, rec: dict) -> str:
         return "none" if rec["status"] is None else str(rec["status"])
 
@@ -411,13 +441,13 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         cfg_r = await self._access(J2A_OP_READ, SS_CONFIG, label="s2_sscfg_rd")
         await self._mark("BASELINE", "RESET_VECTOR[0] read; ISOLATE_REQ_REG and SS_CONFIG rw")
         got = (
-            STATUS_NAME[rv["status"]],
+            J2A_STATUS_NAME[rv["status"]],
             rv["value"],
-            STATUS_NAME[iso_w["status"]],
-            STATUS_NAME[iso_r["status"]],
+            J2A_STATUS_NAME[iso_w["status"]],
+            J2A_STATUS_NAME[iso_r["status"]],
             iso_r["value"],
-            STATUS_NAME[cfg_w["status"]],
-            STATUS_NAME[cfg_r["status"]],
+            J2A_STATUS_NAME[cfg_w["status"]],
+            J2A_STATUS_NAME[cfg_r["status"]],
             cfg_r["value"],
         )
         want = ("OKAY", RV_RESET, "OKAY", "OKAY", ISO_PAT, "OKAY", "OKAY", SS_CONFIG_PAT)
@@ -466,6 +496,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         # The clk_smu samples place the fall; the clk_ref wait above sees it one edge late.
         t_fall = self._first_level(0, t_hold)
         deadline = t_hold + COOL_HOLD_REF * self.ref_ps
+        port = self._port_requests()
         rd = await self._access(
             J2A_OP_READ,
             RV0,
@@ -493,6 +524,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
             (t_rel - t_hold) // self.ref_ps,
         )
         await self._ensure_tap("s3_pin", rd["complete"] and wr["complete"])
+        bridge, port = await self._bridge_after("S3 pin", port)
         low = self._window(t_fall, t_rel)
         return {
             "upd_p": (rd["p_upd"], wr["p_upd"]),
@@ -500,6 +532,8 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
             "samples_high": sum(1 for i in low if self.p[i] != 0),
             "samples": len(low),
             "rise_after_schedule": t_rise >= t_rel,
+            "port": port,
+            "bridge": bridge,
         }
 
     async def _cool_flr(self) -> dict:
@@ -512,6 +546,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         await self._wait_obs(0, ASSERT_BOUND_REF, "s3 flr assert")
         t_fall = self._first_level(0, t_edge)
         deadline = t_fall + FLR_HOLD_REF * self.ref_ps
+        port = self._port_requests()
         rd = await self._access(
             J2A_OP_READ,
             RV0,
@@ -536,6 +571,7 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
             FLR_HOLD_REF,
         )
         await self._ensure_tap("s3_flr", rd["complete"] and wr["complete"])
+        bridge, port = await self._bridge_after("S3 flr", port)
         sched = t_fall + FLR_HOLD_REF * self.ref_ps
         low = self._window(t_fall, sched)
         return {
@@ -544,6 +580,8 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
             "samples_high": sum(1 for i in low if self.p[i] != 0),
             "samples": len(low),
             "rise_after_schedule": t_rise >= sched,
+            "port": port,
+            "bridge": bridge,
         }
 
     async def _during_cool(self) -> None:
@@ -558,17 +596,20 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
                 r["samples_high"],
                 r["samples"] > 0,
                 r["rise_after_schedule"],
+                r["port"],
+                r["bridge"],
             )
             for src, r in (("pin", pin), ("flr", flr))
         }
-        want = {src: ((0, 0), True, 0, True, True) for src in ("pin", "flr")}
+        want = {src: ((0, 0), True, 0, True, True, (0, 0), J2A_BRIDGE_RESET) for src in got}
         self.log.info(
             "S3 (primary at the two Update-DRs, both inside the window, samples not 0 until the "
-            "scheduled release, samples present, release not before the schedule)=%s",
+            "scheduled release, samples present, release not before the schedule, AW and AR at "
+            "the port, bridge state after the release)=%s",
             got,
         )
         self.sb.expect_eq(
-            "CHK-J2A-DURING-COOL: pin rd/wr inside reset; flr rd/wr inside reset",
+            "CHK-J2A-DURING-COOL: pin and flr rd/wr inside reset, dropped; bridge reset after",
             got,
             want,
             evidence="CHK-J2A-DURING-COOL",
@@ -580,13 +621,14 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         for offset in MID_OFFSETS_TCK:
             self.dut.tb_cool_reset_pin.value = 1
             await self._wait_obs(0, ASSERT_BOUND_REF, f"s4 off{offset} assert")
+            port = self._port_requests()
             rec = await self._launch(J2A_OP_READ, RV0, 0, SMC_DBG_AXSIZE_8B)
             await self._idle(max(offset, DTP_DMI_SETTLE_TCK), at=offset, action=self._release_now)
             t_rel = self.pin_release_ps
             rec = await self._poll(rec, f"s4_off{offset}", graded=False)
             rec["value"] = rec["rdata"] & RV_BM
             self.log.info(
-                "OBS-J2A-MID-RELEASE: offset=%d status=%s rdata=0x%x",
+                "OBS-J2A-MID-RELEASE: offset=%d poll of the dropped read status=%s rdata=0x%x",
                 offset,
                 self._obs_status(rec),
                 rec["value"],
@@ -602,22 +644,27 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
                 t_rise,
                 rec["t_end"],
             )
+            await self._ensure_tap(f"s4_off{offset}", rec["complete"])
+            bridge, port = await self._bridge_after(f"S4 offset={offset}", port)
             results[offset] = (
                 rec["p_upd"],
                 round((t_rel - rec["t_upd"]) / self.tck_ps),
                 rec["t_upd"] < t_rise <= rec["t_end"],
+                port,
+                bridge,
             )
-            await self._ensure_tap(f"s4_off{offset}", rec["complete"])
         await self._mark("MID_RELEASE", "pin released 0, 8 and 32 TCK after the launching update")
-        inside = sum(1 for o in MID_OFFSETS_TCK if results[o][0] == 0 and results[o][2])
+        dropped = sum(1 for o in MID_OFFSETS_TCK if results[o][3:] == ((0, 0), J2A_BRIDGE_RESET))
         self.log.info(
-            "S4 (primary at Update-DR, release offset in TCK, rise inside the access) per offset=%s",
+            "S4 (primary at Update-DR, release offset in TCK, rise inside the access, AW and AR "
+            "at the port, bridge state after the rise) per offset=%s",
             results,
         )
         self.sb.expect_eq(
-            f"CHK-J2A-MID-RELEASE: {inside}/3 offsets release inside the access",
+            f"CHK-J2A-MID-RELEASE: {dropped}/3 reads launched in reset dropped, the reset "
+            "ending inside each",
             {o: results[o] for o in MID_OFFSETS_TCK},
-            {o: (0, o, True) for o in MID_OFFSETS_TCK},
+            {o: (0, o, True, (0, 0), J2A_BRIDGE_RESET) for o in MID_OFFSETS_TCK},
             evidence="CHK-J2A-MID-RELEASE",
         )
 
@@ -626,7 +673,12 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         cfg = await self._access(J2A_OP_READ, SS_CONFIG, label="s5_sscfg")
         iso = await self._access(J2A_OP_READ, ISOLATE_REQ_REG, label="s5_iso")
         await self._mark("POST", "SS_CONFIG and ISOLATE_REQ_REG read after the resets")
-        got = (STATUS_NAME[cfg["status"]], cfg["value"], STATUS_NAME[iso["status"]], iso["value"])
+        got = (
+            J2A_STATUS_NAME[cfg["status"]],
+            cfg["value"],
+            J2A_STATUS_NAME[iso["status"]],
+            iso["value"],
+        )
         want = ("OKAY", SS_CONFIG_RESET, "OKAY", ISO_PAT)
         self.log.info("S5 observed (status, SS_CONFIG, status, ISOLATE_REQ_REG)=%s", got)
         self.sb.expect_eq(
@@ -643,10 +695,10 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         rv = await self._access(J2A_OP_READ, RV0, size=SMC_DBG_AXSIZE_8B, label="s6_rv0")
         await self._mark("FRESH", "SCRATCH[0] write and read, RESET_VECTOR[0] read")
         got = (
-            STATUS_NAME[wr["status"]],
-            STATUS_NAME[rd["status"]],
+            J2A_STATUS_NAME[wr["status"]],
+            J2A_STATUS_NAME[rd["status"]],
             rd["value"],
-            STATUS_NAME[rv["status"]],
+            J2A_STATUS_NAME[rv["status"]],
             rv["value"],
         )
         want = ("OKAY", "OKAY", SCRATCH_FRESH, "OKAY", RV_RESET)
@@ -676,34 +728,33 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
             park=(lambda: _level(self.warm) == 0, bound, "s7 warm fall (Pause-DR)"),
         )
         await self._idle(DTP_DMI_SETTLE_TCK)
-        rec = await self._poll(rec, "s7_warm_rd", graded=False)
+        rec = await self._poll(rec, "s7_warm_rd", graded=True)
         rec["value"] = axi64_unpack32(SS_CONFIG, rec["rdata"])
-        self.log.info(
-            "OBS-J2A-DURING-WARM: status=%s rdata=0x%x", self._obs_status(rec), rec["value"]
-        )
         await self._wait_warm(1, WARM_RISE_BOUND_SMU, "s7 warm rise")
         t_end = _now_ps()
         await self._ensure_tap("s7_warm", rec["complete"])
+        bridge = await jtag2axi_bridge_state(self.jtag)
         await self._mark("DURING_WARM", "SS_CONFIG read launched while the warm probe read 0")
         win = self._window(t_arm, t_end)
         primary_low = sum(1 for i in win if self.p[i] != 1)
-        okay = rec["status"] == J2A_STATUS_SUCCESS
-        capture = "OKAY==pat" if okay else "logged"
         got = (
             rec["w_upd"],
             rec["p_upd"],
             primary_low,
             len(win) > 0,
-            (not okay) or (rec["value"] == SS_CONFIG_WARM_PAT),
+            J2A_STATUS_NAME[rec["status"]],
+            rec["value"],
+            bridge.dmactive,
         )
-        want = (0, 1, 0, True, True)
+        want = (0, 1, 0, True, "OKAY", SS_CONFIG_WARM_PAT, 1)
         self.log.info(
             "S7 (warm at Update-DR, primary at Update-DR, samples with primary not 1 from arming "
-            "to warm release, samples present, an OKAY capture carries the pattern)=%s",
+            "to warm release, samples present, status, SS_CONFIG, dmactive after the warm "
+            "release)=%s",
             got,
         )
         self.sb.expect_eq(
-            f"CHK-J2A-DURING-WARM: launched in warm; capture={capture}",
+            "CHK-J2A-DURING-WARM: launched in warm; OKAY with the pattern, dmactive 1",
             got,
             want,
             evidence="CHK-J2A-DURING-WARM",
@@ -750,6 +801,12 @@ class smu_dtp_jtag2axi_smc_reset_inflight_test_seq:
         await self._open_tap()
         monitor = cocotb.start_soon(self._monitor())
         await self._mark("SETUP", "TAP reset, IDCODE, JTAG2AXI gate open, DTMCS; sampling on")
+        self.log.info(
+            "TCK period %s ns (drawn %s ns, at most %d TCK to the S7 park)",
+            self.tck_ns,
+            self.cfg.jtag_period_ns,
+            WARM_PARK_TCK,
+        )
         await self._baseline()
         await self._during_cool()
         await self._mid_release()

@@ -9,12 +9,12 @@
 // (CHK-MBX-STATUS, CHK-MBX-ERR-FLAGS); S3 an IRQEN write of every enable and
 // its readback (CHK-MBX-IRQEN); S4 the IRQEN clear, its readback and a second
 // STATUS read (CHK-MBX-IRQEN-CLR, CHK-MBX-STATUS); TIMEOUT the bounded-wait
-// inventory (CHK-TIMEOUT-PATHS). Every access is a 4-byte SINGLE_OP whose
-// bridge status is graded SUCCESS under the check of its step, and the pass
-// ends with IRQEN back at its reset value. Independently, the embedded DTP's
-// jtag2axi_req and jtag2axi_status features pair every bridge transaction.
-// Each check has its own negative switch of smu_test_cfg that corrupts the
-// expected value of that check only, so the run must FAIL on it.
+// inventory (CHK-TIMEOUT-PATHS). Every access is a 4-byte System Bus Access
+// whose bridge status is graded SUCCESS under the check of its step, and the
+// pass ends with IRQEN back at its reset value. Independently, the embedded
+// DTP's jtag2axi_req and jtag2axi_status features pair every bridge
+// transaction. Each check has its own negative switch of smu_test_cfg that
+// corrupts the expected value of that check only, so the run must FAIL on it.
 
 class smu_smc_mailbox_sanity_test_seq extends smu_base_test_seq;
   `uvm_object_utils(smu_smc_mailbox_sanity_test_seq)
@@ -52,7 +52,7 @@ class smu_smc_mailbox_sanity_test_seq extends smu_base_test_seq;
   localparam int unsigned Size4B = 2;
   // Idle TCK cycles after the baseline reset (cocotb: eight TMS=0 steps).
   localparam int unsigned IdleAfterReset = 8;
-  // Bridge transactions of a pass: seven SINGLE_OP accesses.
+  // Bridge transactions of a pass: seven System Bus Accesses.
   localparam int unsigned BridgeOpsPerPass = 7;
   // Bounded-wait sites: s1_rti and one status poll per access.
   localparam int unsigned ExpectedTimeoutPaths = 8;

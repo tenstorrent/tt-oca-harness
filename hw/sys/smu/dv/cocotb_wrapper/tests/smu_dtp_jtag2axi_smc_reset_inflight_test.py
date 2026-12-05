@@ -6,8 +6,9 @@
 """smu_dtp_jtag2axi_smc_reset_inflight_test - DTP JTAG2AXI into the SMC fabric across SMC resets.
 
 JTAG2AXI accesses launched inside a pin cool reset, an FLR-timed cool reset and a
-CORE0 watchdog warm reset, and across the release of the pin; the values read after the
-resets and a fresh access.
+CORE0 watchdog warm reset, and across the release of the pin. A cool reset drops the
+access and leaves the bridge in its reset state; the warm reset does not reach the bridge,
+and its read completes. Then the values read after the resets and a fresh access.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_dtp_jtag2axi_smc_reset_inflight_test --target compile_smu_chiplet
