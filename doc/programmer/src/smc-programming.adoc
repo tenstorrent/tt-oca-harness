@@ -1843,25 +1843,31 @@ stream bank 0 is functional: treat `NEXT_ID_1..15` and their `STATUS` and `DONE`
 registers as reserved.
 
 A read of `NEXT_ID_0` submits a transfer. Exclude it from diagnostic register
-dumps, and note that any read whose bytes include it, such as a 64-bit read at
-`0x48`, also submits. The source, destination, length, stride, repetition and
-`CONFIG` registers are shared and have no lock, so serialize their writes and
-the submission read between software contexts. Do not assume the low and high
+dumps. Each `NEXT_ID_n` occupies its own 64-bit word at `0x48 + 8n`, whose
+upper half is unmapped and reads 0, so a 64-bit read of `NEXT_ID_0` submits one
+transfer and a 64-bit read of any `STATUS` or `DONE` register submits nothing.
+The source, destination, length, stride, repetition and `CONFIG` registers are
+shared and have no lock, so serialize their writes and the submission read
+between software contexts. Do not assume the low and high
 32-bit halves of a 64-bit field update atomically. Program unused upper bits
 as zero: the engine truncates each field to its effective width rather than
 rejecting an out-of-range value. Row addresses step modulo 2^56^ with no error
 on wrap, so keep every row inside the permitted range.
 
-For a linear copy, set `CONFIG.ENABLED_ND`, `NUM_REPETITIONS_LO = 1` and
-`NUM_REPETITIONS_HI = 0`. For a 2D copy, also program the source and destination
-strides and the row count. The length must be nonzero. A command with zero
-repetitions, including one with `ENABLED_ND` clear, retires without copying any
-data, so a retirement alone does not prove the copy happened.
+For a linear copy, leave `CONFIG.ENABLED_ND` 0: the engine then copies one
+row of the programmed length whatever `NUM_REPETITIONS` holds. For a 2D copy,
+set `ENABLED_ND` non-zero and also program the source and destination strides
+and the row count. The length must be nonzero. A command with `ENABLED_ND`
+non-zero and zero repetitions, or with a length of 0, retires without copying
+any data, so a retirement alone does not prove the copy happened. A command
+that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set and
+`COMPUTE_CFG.COMPUTE_OP` non-zero) is refused and its submission read returns
+0; SMC implements no compute operation.
 
 `DONE_0` counts retirements: it resets to 1 and adds 1 for each one. Every
-command retires once, except that a command with `ENABLED_ND` set, a length of
-0 and N repetitions (N of 1 or more) retires N times, still without copying
-any data. The counter never reads 0; it reads 1 from the cycle after it reaches
+command retires once, except that a command with `ENABLED_ND` non-zero, a
+length of 0 and N repetitions (N of 1 or more) retires N times, still without
+copying any data. The counter never reads 0; it reads 1 from the cycle after it reaches
 `0xFFFFFFFF`, so it cycles through 2^32^ - 2 counts. To confirm that a set of
 commands has retired, sum their retirements R and wait for `DONE_0` to read
 ((D - 1 + R) mod (2^32^ - 2)) + 1, where D is its value before the first
@@ -1874,9 +1880,11 @@ To run a transfer:
   cache-maintenance rules.
 . Program `CONFIG`, both halves of each address, the length, the strides and
   the repetition count, checking effective widths and address bounds.
-. Make the configuration writes visible, then read `NEXT_ID_0` exactly once and
-  record the returned transfer ID. The read can be backpressured until the
-  frontend accepts the request.
+. Make the configuration writes visible. Read `STATUS_0` and continue only
+  while bits [7:0] report readiness, then read `NEXT_ID_0` exactly once and
+  record the returned transfer ID. The read completes at once; the command then
+  waits for room in the request FIFO. A read made while the previous command is
+  still waiting submits nothing and returns that command's ID.
 . Track retirement with `DONE_0`. While every command submitted since reset
   has retired once, the returned ID is the value `DONE_0` reaches when that
   command retires. With a single outstanding command, wait for its ID; with
@@ -1903,6 +1911,7 @@ poll `DONE_0`.
 // In SMC-local address space.
 #define DMA_BASE                   0xC0038000
 #define DMA_REG_CONFIG             (DMA_BASE + 0x0)
+#define DMA_REG_STATUS_0           (DMA_BASE + 0x4)
 #define DMA_REG_NEXT_ID_0          (DMA_BASE + 0x48)
 #define DMA_REG_DONE_0             (DMA_BASE + 0xC8)
 #define DMA_REG_DST_ADDRESS_LO     (DMA_BASE + 0x108)
@@ -1911,11 +1920,9 @@ poll `DONE_0`.
 #define DMA_REG_SRC_ADDRESS_HI     (DMA_BASE + 0x114)
 #define DMA_REG_LENGTH_LO          (DMA_BASE + 0x118)
 #define DMA_REG_LENGTH_HI          (DMA_BASE + 0x11C)
-#define DMA_REG_NUM_REPETITIONS_LO (DMA_BASE + 0x130)
-#define DMA_REG_NUM_REPETITIONS_HI (DMA_BASE + 0x134)
 
 // Register constants.
-#define DMA_CONFIG_ENABLED_ND 0x400
+#define DMA_STATUS_READY_MASK 0xFF
 ----
 
 .DMA example C usage.
@@ -1924,18 +1931,20 @@ poll `DONE_0`.
 // Copy `len` bytes from `src` to `dst` as one linear transfer, with no
 // other transfer outstanding. Returns once the transfer has retired.
 void dma_copy(uint64_t dst, uint64_t src, uint32_t len) {
-    write32(DMA_REG_CONFIG, DMA_CONFIG_ENABLED_ND);
+    // ENABLED_ND 0: one row of `len` bytes.
+    write32(DMA_REG_CONFIG, 0);
     write32(DMA_REG_SRC_ADDRESS_LO, (uint32_t)src);
     write32(DMA_REG_SRC_ADDRESS_HI, (uint32_t)(src >> 32));
     write32(DMA_REG_DST_ADDRESS_LO, (uint32_t)dst);
     write32(DMA_REG_DST_ADDRESS_HI, (uint32_t)(dst >> 32));
     write32(DMA_REG_LENGTH_LO, len);
     write32(DMA_REG_LENGTH_HI, 0);
-    write32(DMA_REG_NUM_REPETITIONS_LO, 1);
-    write32(DMA_REG_NUM_REPETITIONS_HI, 0);
 
     // Make the configuration visible before submitting.
     __asm__ volatile("fence" ::: "memory");
+
+    // A launch made while an earlier one still waits for queue space is dropped.
+    while ((read32(DMA_REG_STATUS_0) & DMA_STATUS_READY_MASK) == 0);
 
     // Reading NEXT_ID_0 submits the transfer and returns its ID.
     uint32_t id = read32(DMA_REG_NEXT_ID_0);

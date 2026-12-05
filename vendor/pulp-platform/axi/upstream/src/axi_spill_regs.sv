@@ -19,11 +19,12 @@ module axi_spill_regs
   // --------------------------------------
   // Spill Registers for each AXI channels
   // --------------------------------------
-    spill_register #(
-      .T       ( aw_chan_t  )
+    cc_spill_register #(
+      .data_t  ( aw_chan_t  )
     ) i_aw_spill_reg (
       .clk_i   ( clk                    ),
       .rst_ni  ( reset_n                ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( axi_req_i.aw_valid  ),
       .ready_o ( axi_rsp_o.aw_ready ),
       .data_i  ( axi_req_i.aw        ),
@@ -31,11 +32,12 @@ module axi_spill_regs
       .ready_i ( axi_rsp_i.aw_ready      ),
       .data_o  ( axi_req_o.aw             )
     );
-    spill_register #(
-      .T       ( w_chan_t )
+    cc_spill_register #(
+      .data_t  ( w_chan_t )
     ) i_w_spill_reg (
       .clk_i   ( clk                    ),
       .rst_ni  ( reset_n                ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( axi_req_i.w_valid   ),
       .ready_o ( axi_rsp_o.w_ready  ),
       .data_i  ( axi_req_i.w         ),
@@ -43,11 +45,12 @@ module axi_spill_regs
       .ready_i ( axi_rsp_i.w_ready       ),
       .data_o  ( axi_req_o.w              )
     );
-    spill_register #(
-      .T       ( b_chan_t )
+    cc_spill_register #(
+      .data_t  ( b_chan_t )
     ) i_b_spill_reg (
       .clk_i   ( clk                    ),
       .rst_ni  ( reset_n                ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( axi_rsp_i.b_valid       ),
       .ready_o ( axi_req_o.b_ready        ),
       .data_i  ( axi_rsp_i.b             ),
@@ -55,11 +58,12 @@ module axi_spill_regs
       .ready_i ( axi_req_i.b_ready   ),
       .data_o  ( axi_rsp_o.b        )
     );
-    spill_register #(
-      .T       ( ar_chan_t )
+    cc_spill_register #(
+      .data_t  ( ar_chan_t )
     ) i_ar_spill_reg (
       .clk_i   ( clk                    ),
       .rst_ni  ( reset_n                ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( axi_req_i.ar_valid  ),
       .ready_o ( axi_rsp_o.ar_ready ),
       .data_i  ( axi_req_i.ar        ),
@@ -67,11 +71,12 @@ module axi_spill_regs
       .ready_i ( axi_rsp_i.ar_ready      ),
       .data_o  ( axi_req_o.ar             )
     );
-    spill_register #(
-      .T       ( r_chan_t )
+    cc_spill_register #(
+      .data_t  ( r_chan_t )
     ) i_r_spill_reg (
       .clk_i   ( clk                    ),
       .rst_ni  ( reset_n                ),
+      .clr_i   ( 1'b0                   ),
       .valid_i ( axi_rsp_i.r_valid       ),
       .ready_o ( axi_req_o.r_ready        ),
       .data_i  ( axi_rsp_i.r             ),

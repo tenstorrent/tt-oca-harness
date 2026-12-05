@@ -11,8 +11,12 @@
 // one CTP window per external port and one CTM source register per port,
 // which the cross-trigger network document's parameter table states as
 // NUM_CTP 16 and NUM_INT_CT 10; the clock-stop request count is that table's
-// NUM_CLK_STOP_REQ. INT_CT_MODE puts every internal port in wire-OR mode,
-// where the acknowledge signals are unused. The STAP count, the IC_RESET
+// NUM_CLK_STOP_REQ. INT_CT_MODE puts every internal port in wire-OR mode with
+// the default stretch_mult of 1, where the acknowledge signals are unused.
+// DTP_TOGGLE_LANES puts lanes 0, 3, 6 and 9 in toggle mode instead, where the
+// acknowledges are unused as well. Their stretch_mult values differ and do
+// not rise with the lane index, so a stretch_mult wired to the wrong lane
+// changes a hold the toggle scenarios measure. The STAP count, the IC_RESET
 // slice widths, the instruction enables, the IDCODE fields, and the version
 // are the bench's choice; the DUT publishes them through JTAG_CAPS ("JTAG
 // Capabilities" table, PTAP document) and IDCODE. DTP_BSR_DISABLED clears the
@@ -43,18 +47,38 @@ package dtp_dv_cfg_pkg;
       int'(cross_trigger_network_addrmap_pkg::CROSS_TRIGGER_NETWORK_CTM_CT_SRC_NUM);
   localparam int unsigned NumIntCt = NumCtmPorts - NumCtp;
   localparam int unsigned NumClkStopReq = 9;
-  localparam cross_trigger_port_pkg::ctp_int_cfg_t [NumIntCt-1:0] IntCtMode =
-      {NumIntCt{cross_trigger_port_pkg::CtpIntCfgDefault}};
 
-  // One bit per internal lane, set where IntCtMode selects the point-to-point handshake.
-  function automatic logic [NumIntCt-1:0] int_ct_p2p_mask(
-      input cross_trigger_port_pkg::ctp_int_cfg_t [NumIntCt-1:0] cfg);
+  typedef cross_trigger_port_pkg::ctp_int_cfg_t [NumIntCt-1:0] int_ct_cfg_t;
+
+  function automatic int_ct_cfg_t int_ct_cfg();
+    int_ct_cfg = {NumIntCt{cross_trigger_port_pkg::CtpIntCfgDefault}};
+`ifdef DTP_TOGGLE_LANES
+    int_ct_cfg[0] = '{mode: cross_trigger_port_pkg::MODE_TOGGLE, stretch_mult: 16'd5};
+    int_ct_cfg[3] = '{mode: cross_trigger_port_pkg::MODE_TOGGLE, stretch_mult: 16'd0};
+    int_ct_cfg[6] = '{mode: cross_trigger_port_pkg::MODE_TOGGLE, stretch_mult: 16'd12};
+    int_ct_cfg[9] = '{mode: cross_trigger_port_pkg::MODE_TOGGLE, stretch_mult: 16'd1};
+`endif
+  endfunction
+
+  localparam int_ct_cfg_t IntCtMode = int_ct_cfg();
+
+  // One bit per internal lane, set where IntCtMode selects `mode`.
+  function automatic logic [NumIntCt-1:0] int_ct_mode_mask(
+      input cross_trigger_port_pkg::ctp_mode_e mode);
     for (int unsigned i = 0; i < NumIntCt; i++) begin
-      int_ct_p2p_mask[i] = (cfg[i].mode == cross_trigger_port_pkg::MODE_POINT_TO_POINT);
+      int_ct_mode_mask[i] = (IntCtMode[i].mode == mode);
     end
   endfunction
 
-  localparam logic [NumIntCt-1:0] IntCtP2pMask = int_ct_p2p_mask(IntCtMode);
+  localparam logic [NumIntCt-1:0] IntCtWireOrMask = int_ct_mode_mask(
+      cross_trigger_port_pkg::MODE_WIRE_OR
+  );
+  localparam logic [NumIntCt-1:0] IntCtP2pMask = int_ct_mode_mask(
+      cross_trigger_port_pkg::MODE_POINT_TO_POINT
+  );
+  localparam logic [NumIntCt-1:0] IntCtToggleMask = int_ct_mode_mask(
+      cross_trigger_port_pkg::MODE_TOGGLE
+  );
 
   // Wire-OR shared-wire polarity per CONFIG.INVERT (cross_trigger_port.rdl),
   // bit index = INVERT: INVERT=0 is an active-low wire with a pull-up, INVERT=1

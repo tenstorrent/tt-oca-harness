@@ -55,7 +55,7 @@ Checks:
   logged only (``OBS-EXT-SHIM-BYTE-RESP``).
 * CHK-EXT-SHIM-BURST: an SI INCR read burst and then an SI INCR write burst,
   AxSIZE 3 and seeded AxLEN 1 to 3, at the shim window base through the
-  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:220-222``: SEP
+  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:234-236``: SEP
   routes a burst on its first address, so its later beats go to the SHIM).
   Each burst shows one PR-XEXT handshake at the issued address (it passed the
   filter into the local crossbar) and no PR-EXT request or reply beat. The

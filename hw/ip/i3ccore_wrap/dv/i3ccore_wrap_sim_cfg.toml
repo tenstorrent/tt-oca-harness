@@ -28,15 +28,12 @@ filelist = "hw/ip/i3ccore_wrap/dv/build/i3ccore_wrap_dut_compile.f"
 bender_filelist = "hw/ip/i3ccore_wrap/dv/build/i3ccore_wrap_bender.f"
 work_dir = "hw/ip/i3ccore_wrap/dv/build"
 # Canonical common set, mirroring hw/sys/smc/dv/smc_wrapper_sim_cfg.toml.
-# register_interface_l1 supplies the prim packages the register-interface RAM
-# needs; without it prim_ram_1p_adv_ext.sv fails to elaborate.
 common_bender_targets = [
   "axi_rtl",
   "apb_rtl",
   "common_cells_rtl",
   "common_cell_sync_shim",
   "idma_rtl",
-  "register_interface_l1",
 ]
 bender_targets = ["smc"]
 incdirs = ["hw/ip/i3ccore_wrap/dv/tb"]

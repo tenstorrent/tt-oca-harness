@@ -609,7 +609,6 @@ module sep_cpu (
   ) u_ifu_axi_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (ifu_axi_req),
     .slv_aw_select_i (ifu_aw_select),
     .slv_ar_select_i (ifu_ar_select),
@@ -637,7 +636,6 @@ module sep_cpu (
   ) u_ifu_axi_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (ifu_demux_req[sep_pkg::SEP_IFU_DEMUX_PORT_ERR_SLV]),
     .slv_resp_o (ifu_demux_resp[sep_pkg::SEP_IFU_DEMUX_PORT_ERR_SLV])
   );
@@ -687,7 +685,6 @@ module sep_cpu (
   ) u_lsu_axi_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (lsu_axi_req),
     .slv_aw_select_i (lsu_aw_select),
     .slv_ar_select_i (lsu_ar_select),

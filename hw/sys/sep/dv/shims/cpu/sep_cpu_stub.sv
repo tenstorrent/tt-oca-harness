@@ -62,7 +62,7 @@ module sep_cpu
   input  logic cpu_run_req_i,       // Async restart req to CPU
   output logic cpu_run_ack_o,       // Core response to run req
 
-  input logic test_en_i,  // DFT test-enable, passed to the LSU demux test_i
+  input logic test_en_i,  // DFT test-enable; unused.
 
   // DMI port for uncore
   input  logic        dmi_core_enable_i,
@@ -187,7 +187,6 @@ module sep_cpu
   ) u_lsu_axi_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (lsu_axi_req),
     .slv_aw_select_i (lsu_aw_select),
     .slv_ar_select_i (lsu_ar_select),

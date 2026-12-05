@@ -793,6 +793,15 @@ tags = ["ci", "fabric"]
 run_modes = ["smoke"]
 
 [[tests]]
+# RREADY-held same-ID read groups past the fabric demux bucket limits of 32 and 8.
+name = "smc_fabric_demux_bucket_limits_test"
+module = "smc_fabric_demux_bucket_limits_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "fabric"]
+run_modes = ["smoke"]
+
+[[tests]]
 # The system inbound filter clock stops while SYS_IN is idle and runs for a SYS_IN read.
 name = "smc_sys_in_filter_idle_clock_gate_test"
 module = "smc_sys_in_filter_idle_clock_gate_test"
