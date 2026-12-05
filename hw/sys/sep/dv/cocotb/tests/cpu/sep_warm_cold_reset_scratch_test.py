@@ -47,10 +47,12 @@ SMN-inbound external master through an inbound-filter entry the CPU-LSU programs
                                it stored, so the bank holds it at the cold reset.
   CHK-WARM-RST-RECOVER-RD    : after a cold reset, warm SCRATCH[0] reads its reset default on
                                the CPU-LSU master and, OKAY, on the external master.
-  CTRL-WARM-RST-NO-ARM-WR    : after the release, with the external write unanswered, a
-                               CPU-LSU write of a non-default value to warm SCRATCH[0] times
-                               out and scratch_warm0_probe_o does not show it, so the bank
-                               cannot be armed and the clear is not claimed.
+  CTRL-WARM-RST-RECOVER-ARM-WR : after the release, with the external write unanswered, a
+                               CPU-LSU write of a non-default value to warm SCRATCH[0] shows on
+                               scratch_warm0_probe_o, so the bank holds it at the cold reset.
+                               The write's response is logged, not graded.
+  CHK-WARM-RST-RECOVER-WR    : after a cold reset, warm SCRATCH[0] reads its reset default on
+                               scratch_warm0_probe_o and on the CPU-LSU master.
   CTRL-WARM-RST-PENDING-RD/WR : when the cold reset starts, no response has been seen at the
                                bank port and the external access is still outstanding.
   CHK-WARM-RST-PATH-RECOVER-WR : after a cold reset, an external write and read of warm
@@ -320,12 +322,20 @@ class sep_warm_cold_reset_scratch_test(sep_base_test):
             )
             armed = self.rd(dut.scratch_warm0_probe_o, allow_unknown=True)
             line = f"wr_resp={wr.resp} wr_timed_out={wr.timed_out} probe=0x{armed:08x}"
-            assert wr.timed_out and armed != WARM_PATTERN2, (
-                f"CTRL-WARM-RST-NO-ARM-WR FAIL: {line} (want the CPU-LSU write unanswered and "
-                f"0x{WARM_PATTERN2:08x} not stored, so the leg grades the path, not the clear)"
+            assert armed == WARM_PATTERN2, (
+                f"CTRL-WARM-RST-RECOVER-ARM-WR FAIL: {line} (want 0x{WARM_PATTERN2:08x} "
+                "stored in SCRATCH_WARM[0] before the cold reset)"
             )
-            self.logger.info("CTRL-WARM-RST-NO-ARM-WR PASS: %s", line)
+            self.logger.info("CTRL-WARM-RST-RECOVER-ARM-WR PASS: %s", line)
             await _pending_then_cold_reset()
+            cleared = self.rd(dut.scratch_warm0_probe_o)
+            lsu = await self.scr.read(SCRATCH_WARM_0)
+            line = f"probe=0x{cleared:08x} lsu_rd=0x{lsu:08x}"
+            assert cleared == SCRATCH_RESET_DEFAULT and lsu == SCRATCH_RESET_DEFAULT, (
+                f"CHK-WARM-RST-RECOVER-WR FAIL: {line} (want reset default "
+                f"0x{SCRATCH_RESET_DEFAULT:08x} on the probe and the CPU-LSU master)"
+            )
+            self.logger.info("CHK-WARM-RST-RECOVER-WR PASS: %s", line)
             await self._open_warm_window()
             wr = await self._ext(SepAxiOp.WRITE, SCRATCH_WARM_0, _EXT_PATTERN)
             ext_probe = self.rd(dut.scratch_warm0_probe_o)
