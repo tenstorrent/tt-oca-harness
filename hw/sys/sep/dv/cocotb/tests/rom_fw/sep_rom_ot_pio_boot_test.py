@@ -12,7 +12,7 @@ at build time:
 The PIO path has the CPU poll FIFO status and copy words, and ``build_pio/boot_rom.elf``
 does not link ``ot_spi_flash_read_dma``, so the DMA test cannot cover this code.
 
-The testlist selects the ``build_pio/`` ROM through ``+sep_boot_rom_hex``; the scenario and
+The testlist selects the ``build_pio/`` ROM through ``+sep_boot_rom_image``; the scenario and
 checks are inherited unchanged.
 """
 

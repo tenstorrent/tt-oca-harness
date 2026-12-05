@@ -556,9 +556,19 @@ module sep_uvm_top
     assign km_recoverable_err_o   = sep_ras_w.km_correctable;
     assign sep_ras_probe_o        = sep_ras_w;
 
+`ifndef UVM
+    // The pre-sim hook (cocotb/dv_sim_prestage.py) writes the image a test selects to this
+    // name in the sim directory; u_sep_boot_rom loads it at time 0.
+    localparam string BootRomInitFile = "sep_boot_rom_init.hex";
+`else
+    // No SV-UVM test fetches or reads the boot ROM, so it loads no image.
+    localparam string BootRomInitFile = "";
+`endif
+
     sep_wrapper #(
         .EXT_TRNG_NUM_AXIS     (3),
-        .SEP_SEC_DISABLE_TOKEN (SecDisTbDigest)
+        .SEP_SEC_DISABLE_TOKEN (SecDisTbDigest),
+        .BOOT_ROM_INIT_FILE    (BootRomInitFile)
     ) u_dut (
         // Clocks / resets
         .clk_i                        (clk_i),
@@ -903,26 +913,30 @@ module sep_uvm_top
     `include "ocah_path_plusargs.svh"
     initial begin : path_plusarg_guard
         static string names[] = '{
-            "sep_boot_rom_hex", "sep_sram_hex", "km_rom_hex", "sep_efuse_hex",
+            "sep_sram_hex", "km_rom_hex", "sep_efuse_hex",
             "sep_efuse_shadow_hex", "sep_shadow_reg_preload", "sep_smc_mem_hex"
         };
         ocah_require_file_plusargs(names);
     end
 
-    // Image loads into the ROM macros at t=0. Honor the plusarg first, else
-    // the CWD default filename (tests that stage a committed hex into the sim
-    // CWD without a plusarg still get it -- e.g. sep_boot_rom_smoke_test relies
-    // on the default sep_boot_rom.hex). A missing default file leaves the
-    // default fill intact.
+    // The boot ROM takes its contents only from its init file, so a run that names the
+    // retired image plusarg, or whose init file is absent, ends at time 0.
+    initial begin : boot_rom_init_guard
+        int fd;
+        if ($test$plusargs("sep_boot_rom_hex"))
+            $fatal(1, "[tb_backdoor_mem] +sep_boot_rom_hex is retired: select the boot ROM image with +sep_boot_rom_image, which cocotb/dv_sim_prestage.py stages");
+        if (BootRomInitFile != "") begin
+            fd = $fopen(BootRomInitFile, "r");
+            if (fd == 0)
+                $fatal(1, "[tb_backdoor_mem] boot ROM init file %0s is absent from the sim directory: run the test through tools/dv/run_dv.py, whose pre-sim hook stages it", BootRomInitFile);
+            $fclose(fd);
+        end
+    end
+
+    // Image loads into the KM ROM macro at t=0. Honor the plusarg first, else the
+    // CWD default filename. A missing default file leaves the default fill intact.
     // A named `+km_rom_hex` file must exist: $readmemh of an absent path leaves
     // the KM ROM empty and the firmware never posts ready.
-    // A zero data word with valid odd parity: every parity bit set.
-    task automatic boot_rom_fill_zero();
-        for (int i = 0; i < $size(`SEP_IPI.u_sep_boot_rom.mem); i++) begin
-            `SEP_IPI.u_sep_boot_rom.mem[i] = {8'hFF, 64'h0};
-        end
-    endtask
-
     task automatic sram_add_ecc();
         for (int i = 0; i < $size(`SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem); i++) begin
             `SEP_IPI.u_sep_sram.gen_ram_inst[0].u_mem.mem[i] = prim_secded_pkg::prim_secded_72_64_enc(
@@ -934,19 +948,6 @@ module sep_uvm_top
         string img;
         int    fd;
         #0;  // let the default-fill initials settle first
-        // Boot ROM images carry their parity bits (elf-to-vmem.py, sep_rom_image.py).
-        boot_rom_fill_zero();
-        if ($value$plusargs("sep_boot_rom_hex=%s", img)) begin
-            $readmemh(img, `SEP_IPI.u_sep_boot_rom.mem);
-            $display("[tb_backdoor_mem] boot ROM image loaded (%0s)", img);
-        end else begin
-            fd = $fopen("sep_boot_rom.hex", "r");
-            if (fd != 0) begin
-                $fclose(fd);
-                $readmemh("sep_boot_rom.hex", `SEP_IPI.u_sep_boot_rom.mem);
-                $display("[tb_backdoor_mem] boot ROM image loaded (sep_boot_rom.hex)");
-            end
-        end
         if ($value$plusargs("km_rom_hex=%s", img)) begin
             fd = $fopen(img, "r");
             if (fd == 0) begin

@@ -253,7 +253,7 @@ def gen_preloads() -> None:
     """Generate the deterministic default preload images.
 
     These are blank (all-zero) memory contents in the formats the SV loaders
-    expect: word64 lines for the SMC ROM / SEP boot-ROM models, byte lines
+    expect: word64 lines for the SEP boot-ROM model, byte lines
     for the SEP ICCM/DCCM shim, and word lines for the eFuse OTP responder.
     No RISC-V toolchain is required, so the elaboration tests stay runnable
     on a source-only setup.
@@ -263,7 +263,6 @@ def gen_preloads() -> None:
     word32_zeros = ("0" * 8 + "\n") * 16
     byte_zeros = ("00\n") * 16
     images = {
-        "smc_rom_default.hex": word64_zeros,
         "sep_boot_rom_default.hex": word64_zeros,
         "smc_efuse_default.hex": word32_zeros,
         "sep_efuse_default.hex": word32_zeros,

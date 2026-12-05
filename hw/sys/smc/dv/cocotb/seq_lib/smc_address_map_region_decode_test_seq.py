@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import cocotb
+from smc_rom_init import staged_words
 
 from .smc_addr_map import (
     _REPO,
@@ -68,8 +69,6 @@ from smc_reg import (  # noqa: E402
     UART_16550_MAIN_LSR_REG_DEFAULT,
     WDT_CMP_REG_DEFAULT,
 )
-
-_ROM_IMAGE = _REPO / "hw" / "sys" / "smc" / "dv" / "assets" / "smc_rom_default.hex"
 
 # --- WDT region: four 1 KiB instances, CMP is the last register of each ---------
 WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR")
@@ -230,17 +229,8 @@ EXPECTED_DECERR_CHECKS = 4
 
 
 def _rom_word0() -> int:
-    """First 64-bit word of the ROM image the run mode preloads at the ROM base.
-
-    The image carries an SPDX header, so the first data word is the first line
-    that is neither blank nor a `//` comment -- the same lines the Verilog
-    `$readmemh` that loads it skips.
-    """
-    for line in _ROM_IMAGE.read_text(encoding="utf-8").splitlines():
-        word = line.strip()
-        if word and not word.startswith("//"):
-            return int(word, 16)
-    raise AssertionError(f"{_ROM_IMAGE} carries no data word")
+    """First 64-bit word of the ROM image staged as the CPU ROM's init file."""
+    return staged_words()[0]
 
 
 class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
