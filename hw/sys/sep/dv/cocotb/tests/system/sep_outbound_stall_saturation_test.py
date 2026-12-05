@@ -55,10 +55,10 @@ point of a request the filters answer themselves.
 Controls (printed as ``CTRL-<NAME> seen: <fields>``; an absent control prints
 ``CTRL-MISSING <NAME>`` and fails the leaf, because the checks after it would
 grade nothing). Each is a stimulus-reach condition, not a contract: no
-specification states the outstanding limit, so a DUT that accepts all 20
+specification states the outstanding limit, so a DUT that accepts all 40
 requests is not wrong, but this leaf cannot hold a request at its stop.
   CTRL-OUT-STOP     for writes and for reads, the LSU master stalls (AW or AR
-                    stall cycles > 0) with fewer than its 20 issued requests
+                    stall cycles > 0) with fewer than its 40 issued requests
                     accepted. The accepted count is logged (INFO-LIMIT).
   CTRL-XBAR-HELD-STOP
                     the one extra LSU write of a held session at that count
@@ -177,7 +177,7 @@ TEST = "sep_outbound_stall_saturation_test"
 
 DEPTH_PLUSARG = "sep_outbound_depth"
 WINDOW = 256
-LSU_ISSUE = 20
+LSU_ISSUE = 40
 DMA_WORDS = 16
 # One response beat per channel leaves per release, so the releases of a held
 # session are bounded by the responses it can have queued.
