@@ -5895,7 +5895,9 @@ module sep_uvm_top
         .IS_LITE    (1'b0),
         .ADDR_WIDTH (32),
         .DATA_WIDTH (64),
-        .ID_WIDTH   (3)
+        .ID_WIDTH   (3),
+        // Room for every request the outbound chain holds under a held target.
+        .MAX_OUTSTANDING (32)
     ) u_s_axi_sva (                       // CPU LSU master (TB-driven when !cpu_boot)
         .aclk    (clk_i),
         .aresetn (rst_ni),
@@ -6228,7 +6230,9 @@ module sep_uvm_top
         .IS_LITE    (1'b0),
         .ADDR_WIDTH (56),
         .DATA_WIDTH (64),
-        .ID_WIDTH   (8)
+        .ID_WIDTH   (8),
+        // Room for every request the outbound chain holds under a held target.
+        .MAX_OUTSTANDING (32)
     ) u_smn_out_axi_sva (                 // SMN outbound port
         .en_i (`SEP_AXI_SVA_ON),
         `SEP_AXI_SVA_PORTS(smn_outbound_req_w, smn_outbound_resp_w)
