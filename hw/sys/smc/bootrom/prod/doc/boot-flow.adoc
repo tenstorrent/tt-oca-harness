@@ -102,7 +102,7 @@ the production ROM FW is a no-op, and then disables its interrupt sources.
 Hart 0 calls `main`; the other harts enter the `secondary_main` `wfi` loop.
 
 Unused ROM is filled with the 32-bit `EBREAK` instruction.
-Once the early trap vector is installed, a breakpoint whose `mepc` lies in the linker-defined padding range writes `0xBADF00D0` to scratch register 15.
+Once the early trap vector is installed, a breakpoint whose `mepc` lies in the linker-defined padding range writes `0xBADF00D0` to scratch register 15, replacing the memory-health code it held.
 Other traps write `0xFFFFFFFF` to scratch register 0.
 The trap vector stays installed for the whole ROM run. Hart 0 then parks (<<smc-park-interlock>>); a secondary hart loops.
 

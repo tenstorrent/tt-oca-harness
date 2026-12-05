@@ -218,15 +218,22 @@ kill
 `__metal_memory_repair_check` performs the following steps:
 
 . Check the `MEM_REPAIR_BYPASS` strap (strap 13, RDL `BYPASS_SRAM_REPAIR`,
-`STRAPS_LO` bit 13). If set, skip memory repair check, otherwise continue.
+`STRAPS_LO` bit 13). If set, record `0x12340001` in scratch register 15 over any
+earlier code, an MBIST failure or abort code included, and skip memory repair
+check; otherwise continue.
 . Read the DFT Control's `STATUS_SMU` register.
 . Check if memory repair was performed (register `STATUS_SMU` bit 0). If unset,
 assume memory repair was not required, and return.
 . Check if memory repair passed (register `STATUS_SMU` bit 1). If set, return --
 memory repair has passed.
-. Memory repair has failed: record `0xBADC0FFE` in scratch register 15. If the
+. Memory repair has failed: record `0xBADC0FFE` in scratch register 15, which
+replaces an earlier MBIST failure, abort or bypass code. If the
 eFuse `SMC_CONFIG.dft_ignore_error` (bit 15) is set, ignore the failure and
-return with that code in place.
+return with that code in place. Because scratch register 15 holds one code, read
+the complete result of both checks from the `STATUS_SMU` register
+(`DFX_CTRL_STATUS_SMU`), whose MBIST and memory-repair bits hold their value
+until reset, the `MEM_BIST_BYPASS` and `MEM_REPAIR_BYPASS` straps, and the eFuse
+`SMC_CONFIG.dft_ignore_error`.
 . Park the core in a `wfi` loop.
 
 .SMC Boot ROM `__metal_memory_repair_check`.
