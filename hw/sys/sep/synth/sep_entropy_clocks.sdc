@@ -2,17 +2,43 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
 #-----------------------------------------------------------------------------
-# SEP entropy_source ripple-divider clocks.
+# SEP entropy_source ring-oscillator loop breaks and ripple-divider clocks.
 #
 # Every lookup is by hierarchical instance path and by cell reference name, both
 # of which differ per entropy_source implementation and per target library. A
 # flow with a different entropy_source stamps its own tree instead of sourcing
-# this file. After the hierarchy is flattened the lookups find nothing and the
+# this file. The loop breaks match the hierarchical names and their flattened
+# form; the clock lookups find nothing once the hierarchy is flattened, and that
 # section is skipped.
 #
 # Sourced after sep_clocks.sdc, which stamps the ENTROPY_ROSC_CLK port clock
 # these reference.
 #-----------------------------------------------------------------------------
+# Each ring oscillator is a timing loop by design: twelve noise rings and the
+# shared ring. Each is cut at its enable NAND, on the input the ring's feedback
+# net drives; a timer left to break a loop picks an arc of its own. The pin is
+# found through that net, so no library pin is named. A stub or a hard macro in
+# place of entropy_rosc_array has no feedback nets.
+set entropy_feedback_nets [get_nets -quiet -hierarchical \
+    -filter "full_name =~ *u_entropy_rosc_array*feedback"]
+set entropy_ring_count [sizeof_collection $entropy_feedback_nets]
+if {$entropy_ring_count == 0} {
+    puts "INFO: entropy ring oscillators are absent; loop breaks skipped"
+} elseif {$entropy_ring_count != 13} {
+    error "entropy ring oscillators: expected 13, found $entropy_ring_count"
+} else {
+    foreach_in_collection entropy_feedback_net $entropy_feedback_nets {
+        set entropy_feedback_pin [get_pins -quiet -leaf \
+            -of_objects $entropy_feedback_net \
+            -filter "full_name =~ */u_en/* || full_name =~ *_u_en_*"]
+        if {[sizeof_collection $entropy_feedback_pin] != 1} {
+            error "no single enable NAND pin on\
+                [get_object_name $entropy_feedback_net]"
+        }
+        set_disable_timing $entropy_feedback_pin
+    }
+}
+
 # Twelve sampler lanes, five ripple stages each, plus the debug monitor's
 # seven-stage divider. Stage n is Q of gen_div_stage n and divides the selected
 # source by 2^(n+1). The flop Q is not a clock cell, so each tap is declared
