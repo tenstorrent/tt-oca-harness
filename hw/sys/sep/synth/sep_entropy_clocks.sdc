@@ -2,17 +2,42 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
 #-----------------------------------------------------------------------------
-# SEP entropy_source ripple-divider clocks.
+# SEP entropy_source ring-oscillator loop breaks and ripple-divider clocks.
 #
-# Every lookup is by hierarchical instance path and by cell reference name, both
-# of which differ per entropy_source implementation and per target library. A
-# flow with a different entropy_source stamps its own tree instead of sourcing
-# this file. After the hierarchy is flattened the lookups find nothing and the
-# section is skipped.
+# Every lookup is by instance name, which differs per entropy_source
+# implementation. A flow with a different entropy_source stamps its own tree
+# instead of sourcing this file. The loop breaks match the hierarchical names
+# and their flattened form; the clock lookups find nothing once the hierarchy is
+# flattened, and that section is skipped.
 #
 # Sourced after sep_clocks.sdc, which stamps the ENTROPY_ROSC_CLK port clock
 # these reference.
 #-----------------------------------------------------------------------------
+# Each ring oscillator is a timing loop by design: twelve noise rings and the
+# shared ring. Each is cut at its enable NAND, on the input the ring's feedback
+# net drives; a timer left to break a loop picks an arc of its own. The pin is
+# found through that net, so no library pin is named. A stub or a hard macro in
+# place of entropy_rosc_array has no feedback nets.
+set entropy_feedback_nets [get_nets -quiet -hierarchical \
+    -filter "full_name =~ *u_entropy_rosc_array*feedback"]
+set entropy_ring_count [sizeof_collection $entropy_feedback_nets]
+if {$entropy_ring_count == 0} {
+    puts "INFO: entropy ring oscillators are absent; loop breaks skipped"
+} elseif {$entropy_ring_count != 13} {
+    error "entropy ring oscillators: expected 13, found $entropy_ring_count"
+} else {
+    foreach_in_collection entropy_feedback_net $entropy_feedback_nets {
+        set entropy_feedback_pin [get_pins -quiet -leaf \
+            -of_objects $entropy_feedback_net \
+            -filter "full_name =~ */u_en/* || full_name =~ *_u_en_*"]
+        if {[sizeof_collection $entropy_feedback_pin] != 1} {
+            error "no single enable NAND pin on\
+                [get_object_name $entropy_feedback_net]"
+        }
+        set_disable_timing $entropy_feedback_pin
+    }
+}
+
 # Twelve sampler lanes, five ripple stages each, plus the debug monitor's
 # seven-stage divider. Stage n is Q of gen_div_stage n and divides the selected
 # source by 2^(n+1). The flop Q is not a clock cell, so each tap is declared
@@ -27,23 +52,9 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     create_clock -add -name ENTROPY_SHARED_RO \
         -period $clock_periods(ENTROPY_SHARED_RO_PERIOD) $entropy_shared_ro_pin
 
-    if {![info exists ::MODPREFIX]} {set ::MODPREFIX ""}
-    set entropy_ref_cells [get_cells -hierarchical -quiet \
-        -filter "ref_name =~ ${::MODPREFIX}prim_flop*"]
-    set entropy_div_flops {}
-    if {[sizeof_collection $entropy_ref_cells] > 0} {
-        set entropy_div_flops [get_object_name $entropy_ref_cells]
-    }
-    set entropy_sampler_flops [lsearch -all -inline -glob $entropy_div_flops \
-        {*u_sampler_clocks*u_sample_clk_divider*u_div_ff}]
-    if {[llength $entropy_sampler_flops] == 0} {
-        set entropy_sampler_cells [get_cells -hierarchical -quiet \
-            *u_sampler_clocks*u_sample_clk_divider*u_div_ff]
-        if {[sizeof_collection $entropy_sampler_cells] > 0} {
-            set entropy_sampler_flops [get_object_name $entropy_sampler_cells]
-        }
-    }
-    set entropy_sampler_flops [lsort -dictionary $entropy_sampler_flops]
+    set entropy_sampler_flops [lsort -dictionary [get_object_name \
+        [get_cells -hierarchical -quiet -filter \
+            "full_name =~ *u_sampler_clocks*u_sample_clk_divider*u_div_ff"]]]
 
     set entropy_tap_idx 0
     foreach entropy_tap_cell $entropy_sampler_flops {
@@ -72,16 +83,9 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     # Debug-monitor divider: observability only. Its source is a debug mux, so
     # each tap is its own clock and the group below keeps it off the functional
     # clocks.
-    set entropy_dbg_flops [lsearch -all -inline -glob $entropy_div_flops \
-        {*u_debug_monitor*u_ripple_divider*u_div_ff}]
-    if {[llength $entropy_dbg_flops] == 0} {
-        set entropy_dbg_cells [get_cells -hierarchical -quiet \
-            *u_debug_monitor*u_ripple_divider*u_div_ff]
-        if {[sizeof_collection $entropy_dbg_cells] > 0} {
-            set entropy_dbg_flops [get_object_name $entropy_dbg_cells]
-        }
-    }
-    set entropy_dbg_flops [lsort -dictionary $entropy_dbg_flops]
+    set entropy_dbg_flops [lsort -dictionary [get_object_name \
+        [get_cells -hierarchical -quiet -filter \
+            "full_name =~ *u_debug_monitor*u_ripple_divider*u_div_ff"]]]
     set entropy_dbg_tap_idx 0
     foreach entropy_dbg_cell $entropy_dbg_flops {
         create_clock -add -name ENTROPY_DBG_MON_${entropy_dbg_tap_idx} \
