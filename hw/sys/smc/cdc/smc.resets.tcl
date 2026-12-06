@@ -261,12 +261,13 @@ set_rdc_define_assertion_sequence \
 # asyncrst_assert_sequence needs this app var (default off); set before first use.
 set_app_var rdc_new_asyncrst_commands true
 
-# WARM / FUSE => PRIMARY
-# Both are only asserted when the SMU is going into reset, as WARM is asserted by
-# WDT (WDT trigger indicates system will go into reset) and FUSE is asserted during boot,
-# so system is in reset
+# FUSE => PRIMARY: the eFuse controller's reset output asserts only through its rst_ni,
+# the primary reset; sense-done, ext_boot_seq_done and the boot stall only delay its
+# release. FUSE_RESET_N_SMC_CLK is the same reset after the JTAG override, which
+# smc.case_analysis.tcl pins off in this scenario. The warm reset is not ordered: a
+# watchdog bite asserts it alone.
 asyncrst_assert_sequence \
-    -from_reset {WARM_RESET_N WARM_RESET_N_SMC_CLK FUSE_RESET_N FUSE_RESET_N_SMC_CLK} \
+    -from_reset {FUSE_RESET_N FUSE_RESET_N_SMC_CLK} \
     -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
 
 # TELEMETRY => PRIMARY: the other direction of the telemetry reset pairing above, which
