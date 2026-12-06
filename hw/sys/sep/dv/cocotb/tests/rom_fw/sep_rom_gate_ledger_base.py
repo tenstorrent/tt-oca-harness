@@ -45,7 +45,7 @@ import cocotb
 from cocotb.triggers import RisingEdge
 from env import sep_rv32_asm as asm
 from env.sep_esrc_noise import esrc_noise_task
-from env.sep_rom_image import ROM_BYTES, rom_flip
+from env.sep_rom_image import ROM_BYTES, rom_flip, rom_parity_keeping_mask
 from env.sep_rom_observer import Retire, SepRomObserver, load_rom_syms
 from env.sep_rv32_trace_decode import (
     CSR_PMPCFG0,
@@ -214,7 +214,8 @@ class RomImage:
             if line.startswith("@"):
                 index = int(line[1:], 16)
                 continue
-            self.words[index] = int(line, 16)
+            # Drop the parity byte stored above the 64 data bits.
+            self.words[index] = int(line, 16) & ((1 << 64) - 1)
             index += 1
         self.syms = load_rom_syms(self.path.with_suffix(".sym"))
         # A static function defined in several files (simputs) has one address per file.
@@ -640,7 +641,7 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
         return obs.at(pc)[count - 1]
 
     async def patch(self, edits: dict[int, int]) -> None:
-        """Replace ROM instructions, one hook pulse per 64-bit ROM word."""
+        """Replace ROM instructions, one parity-valid hook pulse per 64-bit ROM word."""
         words: dict[int, int] = {}
         for pc, new in edits.items():
             off = pc - ROM_BASE
@@ -655,7 +656,7 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
                 new=f"0x{new:08x}",
             )
         for index, mask in sorted(words.items()):
-            await rom_flip(cocotb.top, index, mask)
+            await rom_flip(cocotb.top, index, rom_parity_keeping_mask(mask))
 
     async def dccm_flip(self, addr: int, data_mask: int) -> tuple[int, int]:
         """Flip data bits of a DCCM word with a consistent ECC; returns (before, after)."""
