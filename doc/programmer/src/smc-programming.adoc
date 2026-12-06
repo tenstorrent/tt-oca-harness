@@ -120,6 +120,96 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-ph
 endif::backend-pdf[]
 in the Technical Reference Manual give the attributes of every range.
 
+[[smc-adopter-window-exec]]
+==== Running Code from an Adopter Window
+
+This section describes how control can reach code in an executable window
+behind the SMC output fabric, and what caching that code gets.
+
+After a cold reset, hardware releases all four cores at the SMC Boot ROM base
+`0xC004_0000`, and no SEP software releases a core for the ROM
+(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). That address is the reset value of
+every `RESET_VECTOR` register, a constant of the register definition that no
+strap or fuse changes (see the
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-per-core-reset[SMC CPU reset description]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-per-core-reset[SMC CPU reset description]
+endif::backend-pdf[]
+in the Technical Reference Manual). A different cold-reset vector therefore
+needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
+`RESET_CTRL` next releases core `n`, after a held core reset or a reset pulse.
+Code started at a programmed vector does not run the ROM's start-up code. It
+must not rely on the ROM's early initialization, such as the conditional SRAM
+zeroing and the memory-health checks.
+
+The SMC Boot ROM's hand-off policy depends on the lifecycle state alone, so it
+also accepts `ExecuteImage` in debug-locked TEST_DEV and RMA_SiP
+(<<req-SMU-BOOT-SB-040,SMU-BOOT-SB-040>>):
+
+* In a non-secure lifecycle state, the ROM accepts `ExecuteImage` from an OCCP
+  host for an address that passes its
+  <<memory-access-policy,memory-access policy>>, which allows addresses outside
+  SMC SRAM. It sends the success response and jumps hart 0 to the address.
+  Harts 1 to 3 stay in the ROM's `wfi` loop. OCCP can also write `CPU_CTRL` in
+  these states, so an OCCP agent can redirect and restart the cores
+  (<<req-SMU-BOOT-LC-050,SMU-BOOT-LC-050>>).
+* In a secure lifecycle state (PROD, PROD_END), the ROM refuses `ExecuteImage`.
+  OCCP memory access stays inside SMC SRAM, so an OCCP agent cannot reach
+  `CPU_CTRL`.
+
+In a non-secure lifecycle state, `ExecuteImage` is the hand-off to adopter code
+for a standalone SMC.
+
+In the SMU, SEP BL1 starts SMC BL1 on hart 0 in every valid lifecycle state
+(<<smu-bl1-sequence,SMU First-Stage Boot Contract>>). It parks hart 0 through
+the park interlock, and forces the park with a core reset pulse if the parked
+bit does not appear within 10 ms. It stages SMC BL1 in SMC SRAM, verifies its
+hash and measures it. It then sets `RESET_VECTOR[0]` to the SMC BL1 entry and
+pulses hart 0 alone. SMC BL1 answers the challenge from SEP BL1 and parks. After
+the confirmation, SEP BL1 re-hashes the image and restores `RESET_VECTOR[0]` to
+`0xC004_0000`. Neither the confirmation nor the re-hash gates what the SMC
+executes. If a step after the release fails, such as the confirmation or the
+re-hash, SEP BL1 holds hart 0 in reset, records and reports the failure, and
+stops. Otherwise the boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in
+the ROM's `wfi` loop.
+
+In the SMU, code in an adopter window then starts when the SEP, or another
+manager outside the SMC cluster, restarts a parked core at the window through
+`RESET_VECTOR[n]` and a reset pulse (see
+<<smc-hart0-park,parking and restarting a hart>> and <<smc-core-reset-pulse>>).
+Quiesce a core before its reset, and avoid this restart flow where possible. The
+<<smu-boot-spec,SMU Boot Specification>> excludes everything after SMC BL1
+confirms, so it does not define this restart.
+
+An adopter window is uncached, like every range other than the boot ROM and the
+local scratchpad alias: loads and stores bypass the L1 D-cache, non-speculative
+fetches still fill 64-byte L1 I-cache lines, and each hart runs `fence.i` before
+it executes code that has changed in the window. No software or integration
+setting, the AxCACHE of an alias remap region included, makes the window
+cacheable. That needs the cluster regenerated from
+`OCAH4COREClusterConfig.scala` with the range marked cacheable, which is an RTL
+change. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-pdf[]
+in the Technical Reference Manual give the caching rules.
+
+One option is a second alias of the window, which the adopter decodes to the
+same target, in a range that the regenerated cluster marks cacheable. Firmware
+moves between the two aliases by jumping. Through the cacheable alias, loads and
+stores use the L1 D-cache, and once M-mode software clears bit 3 of CSR `0x7C1`
+the I-cache also takes speculative refills. The L1 caches do not keep the two
+aliases coherent: the D-cache is write-back, so a store through the cacheable
+alias can stay in it while an access through the uncached alias reaches memory,
+and the I-cache does not observe stores. Firmware must not access the same data
+through both aliases. When it switches aliases, it first writes back what it
+stored through the cacheable alias and then runs `fence.i`.
+
 ==== SRAM Initialization using Memory Zeroer
 
 The SMC contains a Memory Zeroer unit at `BASE + 0x0003_8200`, which can be used
