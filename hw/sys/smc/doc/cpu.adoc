@@ -217,8 +217,11 @@ endif::backend-html5[]
 `CPU_CTRL.RESET_CTRL` provides per-core reset controls and reset-pulse
 requests, plus separate uncore and debug-module reset controls. Each core has
 a 56-bit `RESET_VECTOR` register, reset to the boot ROM base `0xC004_0000`.
-The wrapper supplies these values to the generated cluster. While warm reset
-is asserted, it selects `0xC004_0000` instead of the programmed vectors.
+The wrapper supplies these values to the generated cluster, and a core starts
+at its `RESET_VECTOR`, with bit 0 ignored, each time its reset releases,
+including when a warm reset ends. While warm reset is asserted, the wrapper
+drives `0xC004_0000` instead; the cores are held in reset then, so that value
+is not a start address.
 
 Individual core reset clears the core's private L1 cache and TileLink client
 state without resetting the shared coherence manager. While a core is held in

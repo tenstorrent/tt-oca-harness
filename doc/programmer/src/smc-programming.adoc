@@ -76,9 +76,13 @@ The cores support Machine, Supervisor, and User mode privilege levels.
 
 The CPU cold-reset vector is `0xC004_0000`, corresponding to the start of ROM
 memory -- see the SMC's address map above. Each core's `RESET_VECTOR` register,
-part of the CPU Control block, sets the address the core fetches from after a
-per-core reset or reset pulse through `RESET_CTRL`. A warm reset ignores the
-programmed vectors and restarts every core at `0xC004_0000`.
+part of the CPU Control block, sets the address the core first fetches from,
+with bit 0 ignored, each time `RESET_CTRL` releases the core after a per-core
+reset, a reset pulse or a warm reset. A warm reset keeps the programmed vectors,
+so a core restarts at its `RESET_VECTOR`, which software can set to a warm-reset
+vector beforehand. A primary reset returns every `RESET_VECTOR` to
+`0xC004_0000`, so a core released after it starts at that address unless
+software writes its `RESET_VECTOR` before that release.
 
 During early bring-up, it is advised to allow only one core to perform some
 early initialization procedures. Each core's ID can be read from the `mhartid`
@@ -139,7 +143,9 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-pe
 endif::backend-pdf[]
 in the Technical Reference Manual). A different cold-reset vector therefore
 needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
-`RESET_CTRL` next releases core `n`, after a held core reset or a reset pulse.
+`RESET_CTRL` next releases core `n`, after a held core reset, a reset pulse or
+a warm reset, unless a primary reset returns the register to `0xC004_0000`
+first.
 Code started at a programmed vector does not run the ROM's start-up code. It
 must not rely on the ROM's early initialization, such as the conditional SRAM
 zeroing and the memory-health checks.
