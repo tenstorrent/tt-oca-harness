@@ -31,7 +31,7 @@ package axi_test;
     parameter time TA = 0.001ns , // stimuli application time
     parameter time TT = 0.001ns   // stimuli test time
   );
-    virtual AXI_LITE_DV #(
+    virtual AXI5_LITE_DV #(
       .AXI_ADDR_WIDTH(AW),
       .AXI_DATA_WIDTH(DW),
       .AXI_ID_WIDTH(IW),
@@ -39,7 +39,7 @@ package axi_test;
     ) axi;
 
     function new(
-      virtual AXI_LITE_DV #(
+      virtual AXI5_LITE_DV #(
         .AXI_ADDR_WIDTH(AW),
         .AXI_DATA_WIDTH(DW),
         .AXI_ID_WIDTH(IW),
@@ -1490,7 +1490,7 @@ package axi_test;
           automatic logic [AXI_STRB_WIDTH-1:0] rand_strb, strb_mask;
           addr = axi_pkg::beat_addr(aw_beat.ax_addr, aw_beat.ax_size, aw_beat.ax_len,
                                     aw_beat.ax_burst, i);
-`ifdef XSIM
+`ifdef XILINX_SIMULATOR
           // std::randomize(w_beat) may behave differently to w_beat.randomize() wrt. limited ranges
           // Keeping alternate implementation for XSIM only
           rand_success = std::randomize(w_beat); assert (rand_success);
@@ -1535,9 +1535,9 @@ package axi_test;
     task run(input int n_reads, input int n_writes);
       automatic logic  ar_done = 1'b0,
                        aw_done = 1'b0;
+      // Cache-Partition: randomize the patid
+      automatic user_t ax_user = rand_user(AX_USER_RANGE, AX_USER_RAND);
       fork
-        // Cache-Partition: randomize the patid
-        automatic user_t ax_user = rand_user(AX_USER_RANGE, AX_USER_RAND);
         begin
           send_ars(n_reads, ax_user);
           ar_done = 1'b1;
@@ -1653,7 +1653,7 @@ package axi_test;
         wait (ar_queue.size > 0);
         ar_beat      = ar_queue.peek();
         byte_addr    = axi_pkg::aligned_addr(ar_beat.ax_addr, axi_pkg::size_t'($clog2(DW/8)));
-`ifdef XSIM
+`ifdef XILINX_SIMULATOR
         // std::randomize(r_beat) may behave differently to r_beat.randomize() wrt. limited ranges
         // Keeping alternate implementation for XSIM only
         rand_success = std::randomize(r_beat); assert(rand_success);
@@ -1753,7 +1753,7 @@ package axi_test;
         automatic logic rand_success;
         wait (b_wait_cnt > 0 && (aw_queue.size() != 0));
         aw_beat = aw_queue.pop_front();
-`ifdef XSIM
+`ifdef XILINX_SIMULATOR
         // std::randomize(b_beat) may behave differently to b_beat.randomize() wrt. limited ranges
         // Keeping alternate implementation for XSIM only
         rand_success = std::randomize(b_beat); assert (rand_success);
@@ -1810,7 +1810,7 @@ package axi_test;
     parameter int   RESP_MIN_WAIT_CYCLES = 0,
     parameter int   RESP_MAX_WAIT_CYCLES = 20
   );
-    typedef axi_test::axi_lite_driver #(
+    typedef axi_test::axi5_lite_driver #(
       .AW(AW), .DW(DW), .IW(IW), .UW(UW), .TA(TA), .TT(TT)
     ) axi_driver_t;
 
@@ -1828,7 +1828,7 @@ package axi_test;
     logic          w_queue[$];
 
     function new(
-      virtual AXI_LITE_DV #(
+      virtual AXI5_LITE_DV #(
         .AXI_ADDR_WIDTH(AW),
         .AXI_DATA_WIDTH(DW),
         .AXI_ID_WIDTH(IW),
@@ -1989,7 +1989,7 @@ package axi_test;
     parameter int   RESP_MIN_WAIT_CYCLES = 1,
     parameter int   RESP_MAX_WAIT_CYCLES = 1
   );
-    typedef axi_test::axi_lite_driver #(
+    typedef axi_test::axi5_lite_driver #(
       .AW(AW), .DW(DW), .IW(IW), .UW(UW), .TA(TA), .TT(TT)
     ) axi_driver_t;
 
@@ -2008,7 +2008,7 @@ package axi_test;
     logic          b_queue[$];
 
     function new(
-      virtual AXI_LITE_DV #(
+      virtual AXI5_LITE_DV #(
         .AXI_ADDR_WIDTH(AW),
         .AXI_DATA_WIDTH(DW),
         .AXI_ID_WIDTH(IW),

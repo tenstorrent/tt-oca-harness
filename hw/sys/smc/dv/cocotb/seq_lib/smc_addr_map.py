@@ -120,6 +120,17 @@ def dma_ctrl_offset(symbol: str) -> int:
         raise KeyError(f"{symbol} not in {_DMA_CTRL_ADDR_H}") from exc
 
 
+def dma_ctrl_holes() -> list[int]:
+    """Offsets of the 32-bit words inside ``DMA_CTRL_SIZE`` that no register owns."""
+    table = _parse_simple_defines(_DMA_CTRL_ADDR_H)
+    owned = {
+        value
+        for name, value in table.items()
+        if name.endswith("_BASE_ADDR") and name != "DMA_CTRL_BASE_ADDR"
+    }
+    return [off for off in range(0, table["DMA_CTRL_SIZE"], 4) if off not in owned]
+
+
 def _field_mask(path: Path, symbol: str) -> int:
     table = _parse_simple_defines(path)
     try:
@@ -249,6 +260,7 @@ DMA_CTRL_BASE = smc_addr("SMC_TOP_DMA_CTRL_BASE_ADDR")
 
 DMA_CTRL_CONFIG = DMA_CTRL_BASE + dma_ctrl_offset("DMA_CTRL_CONFIG_BASE_ADDR")
 DMA_CTRL_STATUS_0 = DMA_CTRL_BASE + dma_ctrl_offset("DMA_CTRL_STATUS_0_BASE_ADDR")
+DMA_CTRL_STATUS_15 = DMA_CTRL_BASE + dma_ctrl_offset("DMA_CTRL_STATUS_15_BASE_ADDR")
 DMA_CTRL_NEXT_ID_0 = DMA_CTRL_BASE + dma_ctrl_offset("DMA_CTRL_NEXT_ID_0_BASE_ADDR")
 DMA_CTRL_DONE_0 = DMA_CTRL_BASE + dma_ctrl_offset("DMA_CTRL_DONE_0_BASE_ADDR")
 DMA_CTRL_DST_ADDRESS_LO = DMA_CTRL_BASE + dma_ctrl_offset("DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")

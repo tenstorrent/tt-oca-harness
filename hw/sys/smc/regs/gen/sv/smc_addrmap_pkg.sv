@@ -405,7 +405,7 @@ localparam longint unsigned SMC_TOP_SMC_MAILBOX_INBOUND_MAILBOX_31_BASE_ADDR = 6
 localparam longint unsigned SMC_TOP_SMC_MAILBOX_INBOUND_MAILBOX_31_SIZE = 64'h50;
 
 localparam longint unsigned SMC_TOP_DMA_CTRL_BASE_ADDR = 64'hC0038000;
-localparam longint unsigned SMC_TOP_DMA_CTRL_SIZE = 64'h138;
+localparam longint unsigned SMC_TOP_DMA_CTRL_SIZE = 64'h150;
 
 localparam longint unsigned SMC_TOP_ZEROER_CTRL_BASE_ADDR = 64'hC0038200;
 localparam longint unsigned SMC_TOP_ZEROER_CTRL_SIZE = 64'h18;
@@ -1749,6 +1749,12 @@ localparam longint unsigned SMC_TOP_DMA_CTRL_SRC_STRIDE_LO_BASE_ADDR = 64'hC0038
 localparam longint unsigned SMC_TOP_DMA_CTRL_SRC_STRIDE_HI_BASE_ADDR = 64'hC003812C;
 localparam longint unsigned SMC_TOP_DMA_CTRL_NUM_REPETITIONS_LO_BASE_ADDR = 64'hC0038130;
 localparam longint unsigned SMC_TOP_DMA_CTRL_NUM_REPETITIONS_HI_BASE_ADDR = 64'hC0038134;
+localparam longint unsigned SMC_TOP_DMA_CTRL_COMPUTE_CFG_BASE_ADDR = 64'hC0038138;
+localparam longint unsigned SMC_TOP_DMA_CTRL_MX_CFG_BASE_ADDR = 64'hC003813C;
+localparam longint unsigned SMC_TOP_DMA_CTRL_SCALE_ADDRESS_LO_BASE_ADDR = 64'hC0038140;
+localparam longint unsigned SMC_TOP_DMA_CTRL_SCALE_ADDRESS_HI_BASE_ADDR = 64'hC0038144;
+localparam longint unsigned SMC_TOP_DMA_CTRL_SCALE_STRIDE_LO_BASE_ADDR = 64'hC0038148;
+localparam longint unsigned SMC_TOP_DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR = 64'hC003814C;
 localparam longint unsigned SMC_TOP_ZEROER_CTRL_DEST_ADDR_BASE_ADDR = 64'hC0038200;
 localparam longint unsigned SMC_TOP_ZEROER_CTRL_SIZE_BASE_ADDR = 64'hC0038208;
 localparam longint unsigned SMC_TOP_ZEROER_CTRL_CTRL_STATUS_BASE_ADDR = 64'hC0038210;

@@ -31,7 +31,8 @@ bender_filelist = "hw/sys/smu/dv/formal/build/smu_bender.f"
 work_dir = "hw/sys/smu/dv/formal/build"
 # assert/yosys precedes assert/ so that the frontend picks up the prim_assert.sv shim over the
 # vendored OpenTitan header; the formal macros and ocah_assert.svh come from assert/.
-incdirs = ["hw/common/assert/yosys", "hw/common/assert"]
+# The common cells include ocah_registers.svh from registers/.
+incdirs = ["hw/common/assert/yosys", "hw/common/assert", "hw/common/registers"]
 # The vendored AXI crossbar and the common cells it decodes and spills with.
 common_bender_targets = ["axi_rtl", "common_cells_rtl"]
 # The SMU sources sit in the Bender target all(dtp, sep, smc), which brings in the whole SEP and
