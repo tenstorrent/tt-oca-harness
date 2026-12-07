@@ -143,7 +143,11 @@ implements two 256-bit registers, RMA_SIP_TOKEN_I and RMA_CHIPLET_TOKEN_I.
 These two registers can be populated by both SEP software and JTAG. Each input
 is hashed (SHA-256) and compared with the stored RMA_SIP_TOKEN_DIGEST and
 RMA_CHIPLET_TOKEN_DIGEST, respectively. Only on a match can LC_STATE[1] and
-LC_STATE[2] be programmed; the
+LC_STATE[2] be programmed. A program of LC_STATE[2] additionally requires
+LC_STATE[1] to have been set in the fuses at the last sense; a shadow write or a
+program of LC_STATE[1] does not satisfy this until a chiplet cold reset senses
+the fuses again. While security disable holds off fuse sensing, a program of
+LC_STATE[2] is always refused. The
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#sep-token-matching[token matching section]
 endif::backend-html5[]
@@ -225,8 +229,10 @@ in bits [7:0]; the bit numbers below refer to the logical state.
 *_LC_STATE shall never be write-locked or read-locked by the
 corresponding LOCKS bits_*. LC_STATE[3] and LC_STATE[0] are set-only.
 LC_STATE[2:1] shall be set-only when the corresponding *_TOKEN has a
-match. Setting bit 2 also requires bit 1 to be set in the pre-write state;
-one write cannot establish both RMA stages. Invalid lifecycle encodings are
+match. A shadow write of bit 2 also requires bit 1 to be set in the shadow
+before the write; one write cannot establish both RMA stages. A fuse program
+of bit 2 requires bit 1 as sensed from the fuses, so bit 1 and bit 2 cannot be
+burned in the same boot. Invalid lifecycle encodings are
 terminal. Otherwise, LC_STATE[2:1] cannot be updated.
 
 |SBOOT_DIS |1 |32 (use only 1 bit) |true |true |Disables secure boot when
