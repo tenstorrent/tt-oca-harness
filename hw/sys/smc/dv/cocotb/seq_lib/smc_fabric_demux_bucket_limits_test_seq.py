@@ -5,11 +5,6 @@
 Spec source: fabric.adoc SMC Fabric Transaction Limits (`smc_pkg::FabricMaxTrans` 32 per AXI
 ID bucket in the fabric demultiplexers; `smc_local_xbar_pkg::XbarCfg.MaxMstTrans` 8 per manager
 of the local AXI4 crossbar).
-
-The vendored `axi_demux` sizes its per-ID-bucket in-flight counter to `clog2(MaxTrans)` bits
-and reports the bucket full when the counter is all ones, so the design admits `MaxTrans - 1`
-per bucket (31 and 7). This leaf is the reproducer: it grades the stated numbers and is
-expected to fail with the measured ones.
 """
 
 from __future__ import annotations
@@ -21,10 +16,11 @@ from .smc_fabric_limit_seq_base import SmcFabricLimitSeqBase
 FABRIC_MAX_TRANS = 32
 LOCAL_XBAR_MAX_MST_TRANS = 8
 SAME_ID = 5
-# Reads offered past each limit: the limit plus the pipeline registers between the SEP_IN
-# port and the limiter, plus one, so the limiter sees a withheld AR behind its bound.
+# Reads offered on each leg: at least the demux limit, plus the R beats the cuts between the
+# SEP_IN port and the demux absorb while RREADY is held (each retires at the demux and frees a
+# bucket slot), plus one, so an AR waits behind the full bucket. The local leg is 8 + 4 + 1.
 BUCKET_OFFERED = 40
-LOCAL_OFFERED = 12
+LOCAL_OFFERED = 13
 REGION_SIZE_ADDR = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 
 
@@ -34,8 +30,7 @@ class smc_fabric_demux_bucket_limits_test_seq(SmcFabricLimitSeqBase):
     Each leg grades its invariants at once: one ID on every AR, an AR withheld at the
     peak, the next AR accepted only after an R-last, every read accepted, and the port
     behind the demux withholding nothing, so the demux's own counter is what withheld. The
-    peak against the chapter's number is graded last and the collected failure names it;
-    the counter width admits one fewer, so that failure is the expected one.
+    peak against the chapter's number is graded last, and a failure names the measured peak.
     """
 
     PROBES = (

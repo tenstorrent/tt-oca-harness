@@ -140,7 +140,7 @@ vendor_package:
   # pulp-platform packages, each pinned to a vendored rev.
   - name: common_verification
     target_dir: "vendor/pulp-platform/common_verification/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-common_verification.git", rev: "c5d97a1fae01d2d8e8e311dee341b6b8849dcf38" }
+    upstream: { git: "https://github.com/tenstorrent/tt-common_verification.git", rev: "132fb7d78734d8105a997869bdcf9041e65990fc" }
     include_from_upstream:
       - "src"
       - "test"
@@ -148,20 +148,21 @@ vendor_package:
 
   - name: common_cells
     target_dir: "vendor/pulp-platform/common_cells/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-common_cells.git", rev: "c0961324117d186b1c4d87e2815dd31389ca7838" }
+    upstream: { git: "https://github.com/tenstorrent/tt-common_cells.git", rev: "749395d582e61dff4762f7503c2f5aebb46db74b" }
     include_from_upstream:
       - "src"
       - "include"
       - "test"
-    patch_dir: "vendor/pulp-platform/common_cells/patches"
+    exclude_from_upstream:
+      - "include/ocah_registers.svh"
 
   # apb: flattened per-file mapping of the sources tt-oca instantiates.
   - name: apb
     target_dir: "vendor/pulp-platform/apb/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-apb.git", rev: "77ddf073f194d44b9119949d2421be59789e69ae" }
+    upstream: { git: "https://github.com/tenstorrent/tt-apb.git", rev: "19f9259eb7c228e059e58f8f5790e43224cd2bb8" }
     patch_dir: "vendor/pulp-platform/apb/patches"
     mapping:
-      - { from: "src/apb_demux.sv",   to: "apb_demux.sv",   patch_dir: "." }
+      - { from: "src/apb_demux.sv",   to: "apb_demux.sv" }
       - { from: "src/apb_pkg.sv",     to: "apb_pkg.sv" }
       - { from: "src/apb_intf.sv",    to: "apb_intf.sv" }
       - { from: "src/apb_cdc.sv",     to: "apb_cdc.sv" }
@@ -170,16 +171,15 @@ vendor_package:
   # axi: pinned rev with in-place edits and extra modules applied via patch.
   - name: axi
     target_dir: "vendor/pulp-platform/axi/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "88272276295f3156eea26fa70b91894029151dd5" }
+    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "a53c7e30dd9f5d7ae8e7363ade81e25f0b95a3d2" }
     include_from_upstream:
       - "src"
       - "include"
-    patch_dir: "vendor/pulp-platform/axi/patches"
 
   # idma: vendored src with in-place edits; generated bundle lives in overlay/.
   - name: idma
     target_dir: "vendor/pulp-platform/idma/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "54b28d5e41fc3f01b45d1d9e0ea48d3ae99822c6" }
+    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "5b97eeaa1774f873a9f405f3e51a944a1f88446d" }
     include_from_upstream:
       - "src"
     patch_dir: "vendor/pulp-platform/idma/patches"
@@ -199,7 +199,7 @@ vendor_package:
 
   - name: axi_stream
     target_dir: "vendor/pulp-platform/axi_stream/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-axi_stream.git", rev: "54891ff40455ca94a37641b9da4604647878cc07" }
+    upstream: { git: "https://github.com/tenstorrent/tt-axi_stream.git", rev: "ab0cafca92dd77d3b111efd80f128325c109d7cb" }
     include_from_upstream:
       - "src"
       - "include"
@@ -209,7 +209,7 @@ vendor_package:
   # obi/register_interface: pruned to the sources tt-oca instantiates.
   - name: obi
     target_dir: "vendor/pulp-platform/obi/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-obi.git", rev: "b3f47e00e3a60ee3346253e3e7be7d1f732f05fd" }
+    upstream: { git: "https://github.com/tenstorrent/tt-obi.git", rev: "717e89c00f56426c7f3b9eb402c79ec9e8012d17" }
     include_from_upstream:
       - "src/obi_pkg.sv"
       - "include/obi/typedef.svh"
@@ -696,7 +696,7 @@ sources:
       - hw/common/ocah_prim/rtl/prim_sync_reset.sv
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
-      - hw/common/sync.sv
+      - hw/common/tc_sync.sv
   # The scrambled RAM and its ECC tiles. Only OTBN instantiates them, and the
   # scrambler needs the PRINCE and substitution-permutation cells the sep graph
   # carries.

@@ -31,10 +31,22 @@ module idma_backend_${name_uniqueifier} #(
     parameter int unsigned TFLenWidth       = 32'd24,
     /// The depth of the memory system the backend is attached to
     parameter int unsigned MemSysDepth      = 32'd0,
+    /// Burst Len (for actual burst length do 8 byte * 2^(BurstLen))
+    parameter int unsigned BurstLen = 4'd8,
     /// Should both data shifts be done before the dataflow element?
     /// If this is enabled, then the data inserted into the dataflow element
     /// will no longer be word aligned, but only a single shifter is needed
     parameter bit          CombinedShifter  = 1'b0,
+% if compute_eligible:
+    /// Elaborate the optional on-the-fly compute engine
+    parameter bit          EnableCompute    = 1'b0,
+    /// Per-operation compute support mask
+    parameter idma_pkg::compute_enable_t ComputeOps = '1,
+    /// Implementation tuning knobs for the compute engines
+    parameter idma_pkg::compute_tuning_t ComputeTuning = '1,
+% endif
+    /// Opt-in timing cuts
+    parameter idma_pkg::timing_cuts_t TimingCuts = '0,
     /// Should the `R`-`AW` coupling hardware be present? (recommended)
     parameter bit          RAWCouplingAvail = 1'b\
 % if one_read_port and one_write_port and ('axi' in used_read_protocols) and ('axi' in used_write_protocols):
@@ -98,8 +110,6 @@ module idma_backend_${name_uniqueifier} #(
     input  logic clk_i,
     /// Asynchronous reset, active low
     input  logic rst_ni,
-    /// Testmode in
-    input  logic testmode_i,
 
     /// 1D iDMA request
     input  idma_req_t idma_req_i,
@@ -129,13 +139,13 @@ module idma_backend_${name_uniqueifier} #(
 % if database[protocol]['read_slave'] == 'true':
 _read\
 % endif
-_req_t ${protocol}_read_req_i,
+_req_t ${mh_format['ar'][protocol]}${protocol}_read_req_i,
 % else:
     output ${protocol}\
 % if database[protocol]['read_slave'] == 'true':
 _read\
 % endif
-_req_t ${protocol}_read_req_o,
+_req_t ${mh_format['ar'][protocol]}${protocol}_read_req_o,
 % endif
     /// ${database[protocol]['full_name']} read response
 % if database[protocol]['passive_req'] == 'true':
@@ -143,13 +153,13 @@ _req_t ${protocol}_read_req_o,
 % if database[protocol]['read_slave'] == 'true':
 _read\
 % endif
-_rsp_t ${protocol}_read_rsp_o,
+_rsp_t ${mh_format['ar'][protocol]}${protocol}_read_rsp_o,
 % else:
     input  ${protocol}\
 % if database[protocol]['read_slave'] == 'true':
 _read\
 % endif
-_rsp_t ${protocol}_read_rsp_i,
+_rsp_t ${mh_format['ar'][protocol]}${protocol}_read_rsp_i,
 % endif
 % endfor
 % for protocol in used_write_protocols:
@@ -159,22 +169,34 @@ _rsp_t ${protocol}_read_rsp_i,
 % if database[protocol]['read_slave'] == 'true':
 _write\
 % endif
-_req_t ${protocol}_write_req_o,
+_req_t ${mh_format['aw'][protocol]}${protocol}_write_req_o,
     /// ${database[protocol]['full_name']} write response
     input  ${protocol}\
 % if database[protocol]['read_slave'] == 'true':
 _write\
 % endif
-_rsp_t ${protocol}_write_rsp_i,
+_rsp_t ${mh_format['aw'][protocol]}${protocol}_write_rsp_i,
 % endfor
 
     /// iDMA busy flags
     output idma_busy_t busy_o
 );
 
+    /// Extra write-descriptor slots covering the compute (transpose) tile-fill latency.
+% if compute_eligible:
+    localparam int unsigned ComputeFifoDepth = EnableCompute ? StrbWidth : 32'd0;
+% else:
+    localparam int unsigned ComputeFifoDepth = 32'd0;
+% endif
+
+    /// Dataflow element depth; each ready cut needs one more entry for the same rate
+    localparam int unsigned DfeDepth = BufferDepth + 32'(TimingCuts.dfe_ready_cut) +
+        32'(TimingCuts.dfe_ready_ahead);
+
     /// The localparam MetaFifoDepth holds the maximum number of transfers that can be
     /// in-flight under any circumstances.
-    localparam int unsigned MetaFifoDepth = BufferDepth + NumAxInFlight + MemSysDepth;
+    localparam int unsigned MetaFifoDepth = DfeDepth + NumAxInFlight + MemSysDepth +
+        ComputeFifoDepth + 32'd2 * 32'(TimingCuts.wdp_head_spill);
 
     /// Address type
     typedef logic [AddrWidth-1:0]   addr_t;
@@ -199,13 +221,20 @@ _rsp_t ${protocol}_write_rsp_i,
     /// - `shift`: The amount the data needs to be shifted
     /// - `decouple_aw`: If the transfer has the AW decoupled from the R
     /// - `is_single`: Is this transfer just one beat long? `(len == 0)`
+% if compute_eligible:
+    /// - `mx`: MX tag of the burst's beats (`last`: last burst of the transfer)
+% endif
     typedef struct packed {
-        idma_pkg::protocol_e src_protocol;
-        offset_t             offset;
-        offset_t             tailer;
-        offset_t             shift;
-        logic                decouple_aw;
-        logic                is_single;
+        idma_pkg::protocol_e  src_protocol;
+        idma_pkg::multihead_t src_head;  // ignored unless multi-head (one head: tied 0)
+        offset_t              offset;
+        offset_t              tailer;
+        offset_t              shift;
+        logic                 decouple_aw;
+        logic                 is_single;
+% if compute_eligible:
+        idma_pkg::mx_tag_t    mx;
+% endif
     } r_dp_req_t;
 
     /// The datapath read response type provides feedback from the read part of the datapath:
@@ -227,12 +256,14 @@ _rsp_t ${protocol}_write_rsp_i,
     /// - `num_beats`: The number of beats this burst consist of
     /// - `is_single`: Is this transfer just one beat long? `(len == 0)`
     typedef struct packed {
-        idma_pkg::protocol_e dst_protocol;
-        offset_t             offset;
-        offset_t             tailer;
-        offset_t             shift;
-        axi_pkg::len_t       num_beats;
-        logic                is_single;
+        idma_pkg::protocol_e  dst_protocol;
+        idma_pkg::multihead_t dst_head;  // ignored unless multi-head (one head: tied 0)
+        offset_t              offset;
+        offset_t              tailer;
+        offset_t              shift;
+        axi_pkg::len_t        num_beats;
+        logic                 is_single;
+        idma_pkg::compute_options_t compute;
     } w_dp_req_t;
 
     /// The datapath write response type provides feedback from the write part of the datapath:
@@ -250,8 +281,9 @@ _rsp_t ${protocol}_write_rsp_i,
     } idma_r_req_t;
 % if not one_read_port:
     typedef struct packed {
-        idma_pkg::protocol_e src_protocol;
-        read_meta_channel_t  ar_req;
+        idma_pkg::protocol_e  src_protocol;
+        idma_pkg::multihead_t src_head;
+        read_meta_channel_t   ar_req;
     } read_meta_channel_tagged_t;
 % endif
 
@@ -270,8 +302,9 @@ _rsp_t ${protocol}_write_rsp_i,
     } idma_w_req_t;
 % if not one_write_port:
     typedef struct packed {
-        idma_pkg::protocol_e dst_protocol;
-        write_meta_channel_t aw_req;
+        idma_pkg::protocol_e  dst_protocol;
+        idma_pkg::multihead_t dst_head;
+        write_meta_channel_t  aw_req;
     } write_meta_channel_tagged_t;
 % endif
 
@@ -280,6 +313,8 @@ _rsp_t ${protocol}_write_rsp_i,
     typedef struct packed {
         idma_pkg::protocol_e    src_protocol;
         idma_pkg::protocol_e    dst_protocol;
+        idma_pkg::multihead_t   src_head;
+        idma_pkg::multihead_t   dst_head;
         offset_t                read_shift;
         offset_t                write_shift;
         logic                   decouple_rw;
@@ -292,6 +327,7 @@ _rsp_t ${protocol}_write_rsp_i,
         idma_pkg::axi_options_t src_axi_opt;
         idma_pkg::axi_options_t dst_axi_opt;
         logic                   super_last;
+        idma_pkg::compute_options_t compute;
     } idma_mut_tf_opt_t;
 
     /// The mutable transfer type holds important information that is mutated by the
@@ -337,6 +373,10 @@ _rsp_t ${protocol}_write_rsp_i,
     logic r_dp_req_out_ready, w_dp_req_out_ready;
     r_dp_req_t r_dp_req_out;
     w_dp_req_t w_dp_req_out;
+    logic      w_dp_req_head_valid, w_dp_req_head_ready, w_dp_busy;
+    w_dp_req_t w_dp_req_head;
+    // decouple_aw tag of the R-AW coupler, kept with the write datapath request head
+    logic      w_decouple_aw_out, w_decouple_aw_head;
 
     // datapah responses
     r_dp_rsp_t r_dp_rsp;
@@ -369,6 +409,7 @@ _rsp_t ${protocol}_write_rsp_i,
     /// intermediate signals to reject zero length transfers
     logic      is_length_zero;
     logic      req_valid;
+    logic      zero_len_stall;
     idma_rsp_t idma_rsp;
     logic      rsp_valid;
     logic      rsp_ready;
@@ -381,12 +422,60 @@ _rsp_t ${protocol}_write_rsp_i,
     //--------------------------------------
     // Reject Zero Length Transfers
     //--------------------------------------
+    /// number of accepted transfers that still owe a response
+    typedef logic [$clog2(MetaFifoDepth + 32'd2)-1:0] num_outst_t;
+
     if (RejectZeroTransfers) begin : gen_reject_zero_transfers
+        num_outst_t num_outst_q;
+        logic       tf_accept, tf_complete, outst;
+        logic       zero_len_accept, zero_rsp_pending_q;
+
         // is the current transfer length 0?
         assign is_length_zero = idma_req_i.length == '0;
 
         // bypass valid as long as length is not zero, otherwise suppress it
         assign req_valid = is_length_zero ? 1'b0 : req_valid_i;
+
+        // Stall a zero-length request while a response or an older rejection is still owed
+        assign zero_len_stall = is_length_zero & (zero_rsp_pending_q | outst);
+
+        // outstanding transfer counter; mirrors the one in the error handler
+        assign tf_accept   = req_valid & req_ready_o;
+        assign tf_complete = rsp_valid & rsp_ready & ~idma_rsp.error;
+
+        if (TimingCuts.outst_cnt_reg) begin : gen_outst_cnt_reg
+            // the accept of the last cycle is counted now, so the counter needs no req_ready_o
+            logic tf_accept_q;
+            assign outst = (num_outst_q != '0) | tf_accept_q;
+
+            always_ff @(posedge clk_i or negedge rst_ni) begin : proc_num_outst
+                if (!rst_ni) begin
+                    num_outst_q <= '0;
+                    tf_accept_q <= 1'b0;
+                end else begin
+                    num_outst_q <= num_outst_q + num_outst_t'(tf_accept_q) -
+                                   num_outst_t'(tf_complete);
+                    tf_accept_q <= tf_accept;
+                end
+            end
+        end else begin : gen_outst_cnt
+            assign outst = num_outst_q != '0;
+
+            always_ff @(posedge clk_i or negedge rst_ni) begin : proc_num_outst
+                if (!rst_ni)                        num_outst_q <= '0;
+                else if (tf_accept & ~tf_complete)  num_outst_q <= num_outst_q + 'd1;
+                else if (tf_complete & ~tf_accept)  num_outst_q <= num_outst_q - 'd1;
+            end
+        end
+
+        // the rejection is a proper stream: it is held until the consumer accepts it
+        assign zero_len_accept = is_length_zero & req_valid_i & req_ready_o;
+
+        always_ff @(posedge clk_i or negedge rst_ni) begin : proc_zero_rsp_pending
+            if (!rst_ni)                               zero_rsp_pending_q <= 1'b0;
+            else if (zero_len_accept)                  zero_rsp_pending_q <= 1'b1;
+            else if (zero_rsp_pending_q & rsp_ready_i) zero_rsp_pending_q <= 1'b0;
+        end
 
         // modify response
         always_comb begin : proc_modify_response_zero_length
@@ -395,8 +484,8 @@ _rsp_t ${protocol}_write_rsp_i,
             rsp_ready   = rsp_ready_i;
             rsp_valid_o = rsp_valid;
 
-            // a zero transfer happens
-            if (is_length_zero & req_valid_i & req_ready_o) begin
+            // a zero transfer is pending
+            if (zero_rsp_pending_q) begin
                 // block backend
                 rsp_ready = 1'b0;
                 // generate new response
@@ -411,12 +500,44 @@ _rsp_t ${protocol}_write_rsp_i,
     // just bypass signals
     end else begin : gen_bypass_zero_transfers
         // bypass
-        assign req_valid   = req_valid_i;
-        assign idma_rsp_o  = idma_rsp;
-        assign rsp_ready   = rsp_ready_i;
-        assign rsp_valid_o = rsp_valid;
+        assign req_valid      = req_valid_i;
+        assign zero_len_stall = 1'b0;
+        assign idma_rsp_o     = idma_rsp;
+        assign rsp_ready      = rsp_ready_i;
+        assign rsp_valid_o    = rsp_valid;
     end
 
+
+    //--------------------------------------
+    // Compute config serialization interlock
+    //--------------------------------------
+    logic req_valid_leg, leg_ready;
+% if compute_eligible:
+    if (EnableCompute) begin : gen_compute_cfg_gate
+        // a transpose config change (to or from transpose) waits until the datapath drained
+        idma_pkg::compute_options_t cmp_cfg_q;
+        logic backend_active, cmp_cfg_stall, cmp_cfg_tp;
+        assign backend_active = busy_o.buffer_busy | busy_o.r_dp_busy | busy_o.w_dp_busy |
+                                busy_o.r_leg_busy | busy_o.w_leg_busy | busy_o.raw_coupler_busy;
+        assign cmp_cfg_tp     = (idma_req_i.opt.compute.enable &
+                                 (idma_req_i.opt.compute.op == idma_pkg::COMPUTE_TRANSPOSE)) |
+                                (cmp_cfg_q.enable & (cmp_cfg_q.op == idma_pkg::COMPUTE_TRANSPOSE));
+        assign cmp_cfg_stall  = req_valid & cmp_cfg_tp & (idma_req_i.opt.compute != cmp_cfg_q) &
+                                backend_active;
+        assign req_valid_leg  = req_valid & ~cmp_cfg_stall;
+        assign req_ready_o    = leg_ready & ~cmp_cfg_stall & ~zero_len_stall;
+        always_ff @(posedge clk_i or negedge rst_ni) begin
+            if (!rst_ni)                        cmp_cfg_q <= '0;
+            else if (req_valid_leg & leg_ready) cmp_cfg_q <= idma_req_i.opt.compute;
+        end
+    end else begin : gen_no_compute_cfg_gate
+        assign req_valid_leg = req_valid;
+        assign req_ready_o   = leg_ready & ~zero_len_stall;
+    end
+% else:
+    assign req_valid_leg = req_valid;
+    assign req_ready_o   = leg_ready & ~zero_len_stall;
+% endif
 
     //--------------------------------------
     // Legalization
@@ -425,8 +546,13 @@ _rsp_t ${protocol}_write_rsp_i,
         // hardware legalizer is present
         idma_legalizer_${name_uniqueifier} #(
             .CombinedShifter   ( CombinedShifter   ),
+% if compute_eligible:
+            .EnableCompute     ( EnableCompute     ),
+            .ComputeOps        ( ComputeOps        ),
+% endif
             .DataWidth         ( DataWidth         ),
             .AddrWidth         ( AddrWidth         ),
+            .BurstLen          ( BurstLen          ),
             .idma_req_t        ( idma_req_t        ),
             .idma_r_req_t      ( idma_r_req_t      ),
             .idma_w_req_t      ( idma_w_req_t      ),
@@ -436,8 +562,8 @@ _rsp_t ${protocol}_write_rsp_i,
             .clk_i     ( clk_i             ),
             .rst_ni    ( rst_ni            ),
             .req_i     ( idma_req_i        ),
-            .valid_i   ( req_valid         ),
-            .ready_o   ( req_ready_o       ),
+            .valid_i   ( req_valid_leg     ),
+            .ready_o   ( leg_ready         ),
             .r_req_o   ( r_req             ),
             .w_req_o   ( w_req             ),
             .r_valid_o ( r_valid           ),
@@ -453,13 +579,14 @@ _rsp_t ${protocol}_write_rsp_i,
     end else begin : gen_no_hw_legalizer
         // stream fork is used to synchronize the two decoupled channels without the need for a
         // FIFO here.
-        stream_fork #(
-            .N_OUP   ( 32'd2 )
+        cc_stream_fork #(
+            .NumOup  ( 32'd2 )
         ) i_stream_fork (
             .clk_i   ( clk_i                ),
             .rst_ni  ( rst_ni               ),
-            .valid_i ( req_valid            ),
-            .ready_o ( req_ready_o          ),
+            .clr_i   ( 1'b0                 ),
+            .valid_i ( req_valid_leg        ),
+            .ready_o ( leg_ready            ),
             .valid_o ( { r_valid, w_valid } ),
             .ready_i ( { r_ready, w_ready } )
         );
@@ -472,21 +599,30 @@ _rsp_t ${protocol}_write_rsp_i,
         // assemble read datapath request
         assign r_req.r_dp_req = '{
             src_protocol: idma_req_i.opt.src_protocol,
-            offset:      idma_req_i.src_addr[OffsetWidth-1:0],
-            tailer:      OffsetWidth'(idma_req_i.length + idma_req_i.src_addr[OffsetWidth-1:0]),
-            shift:       OffsetWidth'(idma_req_i.src_addr[OffsetWidth-1:0]),
-            decouple_aw: idma_req_i.opt.beo.decouple_aw,
-            is_single:   len == '0
+            src_head:     idma_req_i.opt.src_head,
+            offset:       idma_req_i.src_addr[OffsetWidth-1:0],
+            tailer:       OffsetWidth'(idma_req_i.length + idma_req_i.src_addr[OffsetWidth-1:0]),
+            shift:        OffsetWidth'(idma_req_i.src_addr[OffsetWidth-1:0]),
+            decouple_aw:  idma_req_i.opt.beo.decouple_aw,
+% if compute_eligible:
+            is_single:    len == '0,
+            mx:           EnableCompute ? idma_pkg::mx_tag(ComputeOps, idma_req_i.opt.compute,
+                                                           1'b0, 1'b0, 1'b1) : '0
+% else:
+            is_single:    len == '0
+% endif
         };
 
         // assemble write datapath request
         assign w_req.w_dp_req = '{
             dst_protocol: idma_req_i.opt.dst_protocol,
-            offset:    idma_req_i.dst_addr[OffsetWidth-1:0],
-            tailer:    OffsetWidth'(idma_req_i.length + idma_req_i.dst_addr[OffsetWidth-1:0]),
-            shift:     OffsetWidth'(- idma_req_i.dst_addr[OffsetWidth-1:0]),
-            num_beats: len,
-            is_single: len == '0
+            dst_head:     idma_req_i.opt.dst_head,
+            offset:       idma_req_i.dst_addr[OffsetWidth-1:0],
+            tailer:       OffsetWidth'(idma_req_i.length + idma_req_i.dst_addr[OffsetWidth-1:0]),
+            shift:        OffsetWidth'(- idma_req_i.dst_addr[OffsetWidth-1:0]),
+            num_beats:    len,
+            is_single:    len == '0,
+            compute:      idma_req_i.opt.compute
         };
 
         // if the legalizer is bypassed; every burst is the last of the 1D transfer
@@ -524,7 +660,6 @@ _rsp_t ${protocol}_write_rsp_i,
         ) i_idma_error_handler (
             .clk_i             ( clk_i              ),
             .rst_ni            ( rst_ni             ),
-            .testmode_i        ( testmode_i         ),
             .rsp_o             ( idma_rsp           ),
             .rsp_valid_o       ( rsp_valid          ),
             .rsp_ready_i       ( rsp_ready          ),
@@ -594,14 +729,14 @@ _rsp_t ${protocol}_write_rsp_i,
     //--------------------------------------
     // Datapath decoupling
     //--------------------------------------
-    stream_fifo_optimal_wrap #(
+    cc_stream_fifo_optimal_wrap #(
         .Depth     ( NumAxInFlight ),
-        .type_t    ( r_dp_req_t    ),
+        .data_t    ( r_dp_req_t    ),
         .PrintInfo ( PrintFifoInfo )
     ) i_r_dp_req (
         .clk_i      ( clk_i               ),
         .rst_ni     ( rst_ni              ),
-        .testmode_i ( testmode_i          ),
+        .clr_i      ( 1'b0                ),
         .flush_i    ( 1'b0                ),
         .usage_o    ( /* NOT CONNECTED */ ),
         .data_i     ( r_req.r_dp_req      ),
@@ -612,14 +747,14 @@ _rsp_t ${protocol}_write_rsp_i,
         .ready_i    ( r_dp_req_out_ready  )
     );
 
-    stream_fifo_optimal_wrap #(
-        .Depth     ( NumAxInFlight ),
-        .type_t    ( w_dp_req_t    ),
+    cc_stream_fifo_optimal_wrap #(
+        .Depth     ( NumAxInFlight + ComputeFifoDepth ),
+        .data_t    ( w_dp_req_t    ),
         .PrintInfo ( PrintFifoInfo )
     ) i_w_dp_req (
         .clk_i      ( clk_i               ),
         .rst_ni     ( rst_ni              ),
-        .testmode_i ( testmode_i          ),
+        .clr_i      ( 1'b0                ),
         .flush_i    ( 1'b0                ),
         .usage_o    ( /* NOT CONNECTED */ ),
         .data_i     ( w_req.w_dp_req      ),
@@ -630,17 +765,53 @@ _rsp_t ${protocol}_write_rsp_i,
         .ready_i    ( w_dp_req_out_ready  )
     );
 
+    typedef struct packed {
+        logic      decouple_aw;
+        w_dp_req_t w_dp_req;
+    } w_dp_head_t;
+    w_dp_head_t w_dp_head_in, w_dp_head_out;
+
+    assign w_dp_head_in       = '{decouple_aw: w_decouple_aw_out, w_dp_req: w_dp_req_out};
+    assign w_dp_req_head      = w_dp_head_out.w_dp_req;
+    assign w_decouple_aw_head = w_dp_head_out.decouple_aw;
+
+    cc_spill_register #(
+        .data_t ( w_dp_head_t                ),
+        .Bypass ( !TimingCuts.wdp_head_spill )
+    ) i_w_dp_req_head (
+        .clk_i   ( clk_i               ),
+        .rst_ni  ( rst_ni              ),
+        .clr_i   ( 1'b0                ),
+        .valid_i ( w_dp_req_out_valid  ),
+        .ready_o ( w_dp_req_out_ready  ),
+        .data_i  ( w_dp_head_in        ),
+        .valid_o ( w_dp_req_head_valid ),
+        .ready_i ( w_dp_req_head_ready ),
+        .data_o  ( w_dp_head_out       )
+    );
+
+    // with the head register, busy comes from valid flops (a datapath pop implies valid)
+    assign busy_o.w_dp_busy = TimingCuts.wdp_head_spill ?
+                              (w_dp_req_head_valid | w_dp_req_out_valid) : w_dp_busy;
+
+    `IDMA_NONSYNTH_BLOCK(
+    always @(posedge clk_i) if (rst_ni && TimingCuts.wdp_head_spill)
+        assert (!w_dp_req_head_ready || w_dp_req_head_valid) else
+            $fatal(1, "The write datapath popped a request it did not hold!");
+    )
+
     // Add fall-through register to allow the input to be ready if the output is not. This
     // does not add a cycle of delay
 % if not one_read_port:
     always_comb begin : assign_r_meta_req
         r_meta_req_tagged.src_protocol = r_req.r_dp_req.src_protocol;
+        r_meta_req_tagged.src_head = r_req.r_dp_req.src_head;
         r_meta_req_tagged.ar_req       = r_req.ar_req;
     end
 % endif
 
-    fall_through_register #(
-        .T          (\
+    cc_fall_through_register #(
+        .data_t     (\
 % if one_read_port:
  read_meta_channel_t\
 % else:
@@ -650,7 +821,6 @@ _rsp_t ${protocol}_write_rsp_i,
     ) i_ar_fall_through_register (
         .clk_i      ( clk_i             ),
         .rst_ni     ( rst_ni            ),
-        .testmode_i ( testmode_i        ),
         .clr_i      ( 1'b0              ),
         .valid_i    ( r_valid           ),
         .ready_o    ( ar_ready          ),
@@ -670,14 +840,14 @@ _rsp_t ${protocol}_write_rsp_i,
     //--------------------------------------
     // Last flag store
     //--------------------------------------
-    stream_fifo_optimal_wrap #(
+    cc_stream_fifo_optimal_wrap #(
         .Depth        ( MetaFifoDepth ),
-        .type_t       ( logic [1:0]   ),
+        .data_t       ( logic [1:0]   ),
         .PrintInfo    ( PrintFifoInfo )
     ) i_w_last (
         .clk_i      ( clk_i                           ),
         .rst_ni     ( rst_ni                          ),
-        .testmode_i ( testmode_i                      ),
+        .clr_i      ( 1'b0                            ),
         .flush_i    ( 1'b0                            ),
         .usage_o    ( /* NOT CONNECTED */             ),
         .data_i     ( {w_req.super_last, w_req.last}  ),
@@ -692,24 +862,30 @@ _rsp_t ${protocol}_write_rsp_i,
     // Transport Layer / Datapath
     //--------------------------------------
     idma_transport_layer_${name_uniqueifier} #(
-        .NumAxInFlight               ( NumAxInFlight                 ),
-        .DataWidth                   ( DataWidth                     ),
-        .BufferDepth                 ( BufferDepth                   ),
+        .NumAxInFlight               ( NumAxInFlight               ),
+        .DataWidth                   ( DataWidth                   ),
+        .BufferDepth                 ( DfeDepth                    ),
         .NotPassthroughFifo          ( NotPassthroughDataflowElement ),
-        .MaskInvalidData             ( MaskInvalidData               ),
-        .PrintFifoInfo               ( PrintFifoInfo                 ),
-        .r_dp_req_t                  ( r_dp_req_t                    ),
-        .w_dp_req_t                  ( w_dp_req_t                    ),
-        .r_dp_rsp_t                  ( r_dp_rsp_t                    ),
-        .w_dp_rsp_t                  ( w_dp_rsp_t                    ),
-        .write_meta_channel_t        ( write_meta_channel_t          ),
-% if not one_write_port:
-        .write_meta_channel_tagged_t ( write_meta_channel_tagged_t   ),
+        .MaskInvalidData             ( MaskInvalidData             ),
+% if compute_eligible:
+        .EnableCompute               ( EnableCompute               ),
+        .ComputeOps                  ( ComputeOps                  ),
+        .ComputeTuning               ( ComputeTuning               ),
 % endif
-        .read_meta_channel_t         ( read_meta_channel_t           )\
+        .TimingCuts                  ( TimingCuts                  ),
+        .PrintFifoInfo               ( PrintFifoInfo               ),
+        .r_dp_req_t                  ( r_dp_req_t                  ),
+        .w_dp_req_t                  ( w_dp_req_t                  ),
+        .r_dp_rsp_t                  ( r_dp_rsp_t                  ),
+        .w_dp_rsp_t                  ( w_dp_rsp_t                  ),
+        .write_meta_channel_t        ( write_meta_channel_t        ),
+% if not one_write_port:
+        .write_meta_channel_tagged_t ( write_meta_channel_tagged_t ),
+% endif
+        .read_meta_channel_t         ( read_meta_channel_t         )\
 % if not one_read_port:
 ,
-        .read_meta_channel_tagged_t  ( read_meta_channel_tagged_t    )\
+        .read_meta_channel_tagged_t  ( read_meta_channel_tagged_t  )\
 % endif
 % for protocol in used_protocols:
 ,
@@ -734,8 +910,7 @@ _rsp_t ${protocol}_write_rsp_i,
 
     ) i_idma_transport_layer (
         .clk_i           ( clk_i                ),
-        .rst_ni          ( rst_ni               ),
-        .testmode_i      ( testmode_i           )\
+        .rst_ni          ( rst_ni               )\
 % for protocol in used_read_protocols:
 ,
 % if database[protocol]['passive_req'] == 'true':
@@ -758,9 +933,9 @@ _rsp_t ${protocol}_write_rsp_i,
         .r_dp_rsp_o      ( r_dp_rsp             ),
         .r_dp_valid_o    ( r_dp_rsp_valid       ),
         .r_dp_ready_i    ( r_dp_rsp_ready       ),
-        .w_dp_req_i      ( w_dp_req_out         ),
-        .w_dp_valid_i    ( w_dp_req_out_valid   ),
-        .w_dp_ready_o    ( w_dp_req_out_ready   ),
+        .w_dp_req_i      ( w_dp_req_head        ),
+        .w_dp_valid_i    ( w_dp_req_head_valid  ),
+        .w_dp_ready_o    ( w_dp_req_head_ready  ),
         .w_dp_rsp_o      ( w_dp_rsp             ),
         .w_dp_valid_o    ( w_dp_rsp_valid       ),
         .w_dp_ready_i    ( w_dp_rsp_ready       ),
@@ -772,7 +947,7 @@ _rsp_t ${protocol}_write_rsp_i,
         .aw_ready_o      ( aw_ready_dp          ),
         .dp_poison_i     ( dp_poison            ),
         .r_dp_busy_o     ( busy_o.r_dp_busy     ),
-        .w_dp_busy_o     ( busy_o.w_dp_busy     ),
+        .w_dp_busy_o     ( w_dp_busy            ),
         .buffer_busy_o   ( busy_o.buffer_busy   ),
         .w_chan_valid_o  ( w_chan_valid         ),
         .w_chan_ready_o  ( w_chan_ready         ),
@@ -785,24 +960,22 @@ _rsp_t ${protocol}_write_rsp_i,
 % if not one_write_port:
     always_comb begin : assign_tagged_w_req // need to have an always_comb block for Questa to not crap itself
         w_meta_req_tagged.dst_protocol = w_req.w_dp_req.dst_protocol;
+        w_meta_req_tagged.dst_head = w_req.w_dp_req.dst_head;
         w_meta_req_tagged.aw_req = w_req.aw_req;
     end
 % endif
 
     if (RAWCouplingAvail) begin : gen_r_aw_coupler
 % if one_read_port and one_write_port and (used_read_protocols[0] == used_write_protocols[0]):
-        // per-transfer decouple_aw tag travelling with the write datapath request
-        logic w_decouple_aw_out;
-
         // mirrors i_w_dp_req exactly: same depth, same push valid, same pop ready
-        stream_fifo_optimal_wrap #(
-            .Depth     ( NumAxInFlight ),
-            .type_t    ( logic         ),
-            .PrintInfo ( PrintFifoInfo )
+        cc_stream_fifo_optimal_wrap #(
+            .Depth     ( NumAxInFlight + ComputeFifoDepth ),
+            .data_t    ( logic                            ),
+            .PrintInfo ( PrintFifoInfo                    )
         ) i_w_decouple_aw (
             .clk_i      ( clk_i               ),
             .rst_ni     ( rst_ni              ),
-            .testmode_i ( testmode_i          ),
+            .clr_i      ( 1'b0                ),
             .flush_i    ( 1'b0                ),
             .usage_o    ( /* NOT CONNECTED */ ),
             .data_i     ( w_req.decouple_aw   ),
@@ -829,11 +1002,10 @@ _rsp_t ${protocol}_write_rsp_i,
         ) i_idma_channel_coupler (
             .clk_i            ( clk_i                       ),
             .rst_ni           ( rst_ni                      ),
-            .testmode_i       ( testmode_i                  ),
             .w_req_valid_i    ( w_chan_valid                ),
             .w_req_ready_i    ( w_chan_ready                ),
             .w_req_first_i    ( w_chan_first                ),
-            .w_decouple_aw_i  ( w_decouple_aw_out           ),
+            .w_decouple_aw_i  ( w_decouple_aw_head          ),
             .aw_decouple_aw_i ( \
 % if one_write_port:
 w_req.decouple_aw\
@@ -867,14 +1039,22 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
             $fatal(1, "Channel Coupler only implemented for AXI DMAs!");
         end
         )
+        assign w_decouple_aw_out = 1'b0;
 % endif
     end else begin : gen_r_aw_bypass
+        assign w_decouple_aw_out = 1'b0;
 % if combined_aw_and_w:
+    % if compute_eligible:
+        // combined aw+w read-meta buffer; deepened for the compute engine tile read-ahead (cf. i_w_dp_req)
+        cc_stream_fifo_optimal_wrap #(
+            .Depth        ( EnableCompute ? NumAxInFlight + ComputeFifoDepth : NumAxInFlight ),
+    % else:
         // Atleast one write protocol uses combined aw and w -> Need to buffer read meta requests
         // As a write could depend on up to two reads
-        stream_fifo_optimal_wrap #(
+        cc_stream_fifo_optimal_wrap #(
             .Depth        ( NumAxInFlight        ),
-            .type_t       (\
+    % endif
+            .data_t       (\
     % if one_write_port:
  write_meta_channel_t ),
     % else:
@@ -884,7 +1064,7 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
         ) i_aw_fifo (
             .clk_i,
             .rst_ni,
-            .testmode_i,
+            .clr_i     ( 1'b0                       ),
             .flush_i   ( 1'b0                       ),
             .usage_o   ( /* NOT CONNECTED */        ),
             .data_i    ( \
@@ -902,8 +1082,8 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
 % else:
         // Add fall-through register to allow the input to be ready if the output is not. This
         // does not add a cycle of delay
-        fall_through_register #(
-            .T          (\
+        cc_fall_through_register #(
+            .data_t     (\
     % if one_write_port:
  write_meta_channel_t        )
     % else:
@@ -912,7 +1092,6 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
         ) i_aw_fall_through_register (
             .clk_i      ( clk_i             ),
             .rst_ni     ( rst_ni            ),
-            .testmode_i ( testmode_i        ),
             .clr_i      ( 1'b0              ),
             .valid_i    ( w_valid           ),
             .ready_o    ( aw_ready          ),
@@ -955,6 +1134,15 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
             $fatal(1, "Parameter BufferDepth has to be >= 12!");
         tf_len_width_max : assert(TFLenWidth <= AddrWidth) else
             $fatal(1, "Parameter TFLenWidth has to be <= AddrWidth!");
+% if compute_eligible:
+        compute_error_handling : assert(!EnableCompute || ErrorCap == idma_pkg::NO_ERROR_HANDLING) else
+            $fatal(1, "EnableCompute requires ErrorCap == NO_ERROR_HANDLING!");
+        compute_combined_shifter : assert(!EnableCompute || !CombinedShifter) else
+            $fatal(1, "EnableCompute requires CombinedShifter == 0!");
+        compute_mxfp16_width : assert(!EnableCompute || !ComputeOps.mxfp16 ||
+                                      StrbWidth <= 32'd64) else
+            $fatal(1, "ComputeMxFp16Width: MX FP16 requires StrbWidth <= 64!");
+% endif
     end
     )
 

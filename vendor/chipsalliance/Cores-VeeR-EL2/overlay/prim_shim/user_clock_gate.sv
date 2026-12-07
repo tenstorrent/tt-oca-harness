@@ -11,8 +11,8 @@
 // initial block and was simulation-only.
 //
 // Port set must match what rvclkhdr/rvoclkhdr expect: they bind EN/CK/Q by name
-// and pick up SE through `.*`, so scan enable reaches the ICG test-enable pin -
-// which upstream's example cell, lacking an SE port, silently dropped.
+// and pick up SE through `.*`. rvclkhdr/rvoclkhdr tie SE to 0, so the ICG
+// test-enable pin is constant low and core scan_mode never reaches these gates.
 module user_clock_gate (
   input  logic SE,
   input  logic EN,

@@ -4492,7 +4492,7 @@ module sep_fcov (
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
   // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:139-141: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:141-143: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -4523,7 +4523,7 @@ module sep_fcov (
   // (sep_reset_n high, Key Manager override off) while an engine domain is out
   // of reset. It may fall only when the five Key Manager key paths and the
   // eFuse path (stages 8 to 13) report isolated
-  // (hw/sys/sep/doc/reset_controller.adoc:143, :154).
+  // (hw/sys/sep/doc/reset_controller.adoc:145, :156).
   logic kiso_km_rst_q;
   always_ff @(posedge clk_i) kiso_km_rst_q <= (ip_rst_n_i[0] !== 1'b0);
   wire kiso_km_fall = !in_reset && kiso_km_rst_q && (ip_rst_n_i[0] === 1'b0) &&
@@ -6768,7 +6768,7 @@ module sep_fcov (
     // and equals the written byte (owner
     // sep_fabric_extension_port_window_test). No term depends on a response
     // code: the SHIM response is adopter-owned
-    // (doc/integrator/src/smu-sep.adoc:204-207).
+    // (doc/integrator/src/smu-sep.adoc:218-221).
     cp_shim_byte_write: coverpoint fx_shim_byte iff (fx_shim_byte != 2'd0) {
       bins lsu_w = {2'd1}; bins si_w = {2'd2};
     }
@@ -7452,7 +7452,7 @@ module sep_fcov (
   // cp_trng_forward: a single read or write whose reply samples
   // cp_trng_port_reply, with exactly one port AR or AW, and that port address
   // carries the window offset of the LSU request in its low 12 bits
-  // (doc/integrator/src/smu-sep.adoc:130-132, no decode of offsets inside the
+  // (doc/integrator/src/smu-sep.adoc:144-146, no decode of offsets inside the
   // window). Classes: the first word, the last word, any other word.
   // ---------------------------------------------------------------------
   localparam logic [31:0] TqTrngLo = TRNG_APERTURE_MEM_BASE_ADDR;
@@ -8666,7 +8666,7 @@ module sep_fcov (
           c_filter_order = 2'd2;
       end
       // SHIM window burst with no extension-port beat. The response code is
-      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:204-207), so the
+      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:218-221), so the
       // bin does not depend on it.
       if (own_ext && (si_c.len != 8'd0) && (si_local < FXbarLimit) && in_rng(
               l, FExtBase, FShimLast
@@ -17181,8 +17181,8 @@ module sep_fcov (
   endgroup
 
   typedef struct packed {
-    logic [1:0] tc;
-    logic tc_v;  // {test_en_i, class 0 clock gater 1 AXI cell}
+    logic tc;
+    logic tc_v;  // test_en_i after the edge whose clock-gater pins all passed
     logic [1:0] li;
     logic li_v;  // {lockstep_status_o not 0, lockstep_ctrl_i bit}: see cp_lockstep_inert
   } mr_tie_t;
@@ -17191,10 +17191,7 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_static_tieoff_cg";
     cp_test_en_consumer: coverpoint s.tc iff (s.tc_v) {
-      bins te0_clock_gater = {2'b00};
-      bins te0_axi_cell = {2'b01};
-      bins te1_clock_gater = {2'b10};
-      bins te1_axi_cell = {2'b11};
+      bins te0_clock_gater = {1'b0}; bins te1_clock_gater = {1'b1};
     }
     // lockstep_status_o reads 0 on every clock of the owner window while a
     // lockstep_ctrl_i bit is 1 during retired instructions
@@ -17772,7 +17769,7 @@ module sep_fcov (
     // with the client's request live on the last released clock, no
     // acknowledge on that clock and through the reset, and a committed word is
     // not acknowledged to any client afterwards
-    // (hw/sys/sep/doc/reset_controller.adoc:149-153). No text states the bus
+    // (hw/sys/sep/doc/reset_controller.adoc:163-167). No text states the bus
     // of a cancelled endpoint, so the cell does not read it.
     cp_sw_rst_edn_cancel: coverpoint s.ec iff (s.ec_v) {
       bins aes = {3'b0_00};
@@ -17787,7 +17784,7 @@ module sep_fcov (
       bins fresh_seed = {2'd0}; bins fips_lock_restored = {2'd1}; bins pool_pop_okay = {2'd2};
     }
     // The sequenced resets are ANDed with sep_reset_n
-    // (hw/sys/sep/doc/reset_controller.adoc:53-54).
+    // (hw/sys/sep/doc/reset_controller.adoc:62-63).
     cp_srn_and_sw: coverpoint s.sa_v iff (s.sa_v) {
       bins srn0_sw1_all_low = {1'b1};
     }
@@ -18845,16 +18842,16 @@ module sep_fcov (
   logic mr_ta_clean = 1'b0;
   logic mr_ta_arm = 1'b0;
   // cp_test_en_consumer samples from te_pin_pass, the pass label of
-  // sep_test_en_pin_reach_test. Bit {test_en_i, class} (class 0 clock gater,
-  // 1 AXI cell) set means that every graded pin of the class equaled test_en_i
-  // PIN_BOUND clk_i cycles after that edge. The leaf writes the label through
-  // the u_sep_fcov handle only after its pin check passes on both edges, and
-  // 0 when it opens and before it closes its window. A rise of a bit inside
+  // sep_test_en_pin_reach_test. Bit test_en_i set means that every graded
+  // clock-gater pin equaled test_en_i PIN_BOUND clk_i cycles after the edge to
+  // that value. The leaf writes the label through the u_sep_fcov handle only
+  // after its pin and core scan_mode checks pass on both edges, and 0 when it
+  // opens and before it closes its window. A rise of a bit inside
   // the window samples its cell: the bit that rises names the cell, the one
   // pass label that is also a bin value. It is never a DUT value and drives
   // nothing.
   int unsigned te_pin_pass = 0;
-  logic [3:0] mr_te_pass_q = '0;
+  logic [1:0] mr_te_pass_q = '0;
   always @(posedge clk_i) begin
     logic tv;
     tv = (cpu_trace_valid_i === 1'b1);
@@ -18941,13 +18938,13 @@ module sep_fcov (
       mr_dbg_s(2'd2, 5'd1);
     end
     // cp_test_en_consumer: one sample per rise of a te_pin_pass bit.
-    mr_te_pass_q <= 4'(te_pin_pass);
+    mr_te_pass_q <= 2'(te_pin_pass);
     if (mr_own_tepin) begin
-      for (int k = 0; k < 4; k++) begin
+      for (int k = 0; k < 2; k++) begin
         if (te_pin_pass[k] && !mr_te_pass_q[k]) begin
           mr_tie_t e;
           e      = '0;
-          e.tc   = 2'(k);
+          e.tc   = 1'(k);
           e.tc_v = 1'b1;
           u_sep_static_tieoff_cg.sample(e);
         end
@@ -45991,7 +45988,10 @@ module sep_fcov (
   localparam int unsigned RasDmaAlert = RasDmaRegBusErr + 1;
   localparam int unsigned RasKmCorrectable = RasDmaAlert + 1;
   localparam int unsigned RasKmUncorrectable = RasKmCorrectable + 1;
-  localparam int unsigned RasDccmEccUe = RasKmUncorrectable + 1;
+  localparam int unsigned RasBootRomParityErr = RasKmUncorrectable + 1;
+  localparam int unsigned RasSramEccUe = RasBootRomParityErr + 1;
+  localparam int unsigned RasSramEccCe = RasSramEccUe + 1;
+  localparam int unsigned RasDccmEccUe = RasSramEccCe + 1;
   localparam int unsigned RasDccmEccCe = RasDccmEccUe + 1;
   localparam int unsigned RasIccmEccUe = RasDccmEccCe + 1;
   localparam int unsigned RasIccmEccCe = RasIccmEccUe + 1;
@@ -46023,6 +46023,9 @@ module sep_fcov (
       bins iccm_ecc_ue = {RasIccmEccUe};
       bins dccm_ecc_ce = {RasDccmEccCe};
       bins dccm_ecc_ue = {RasDccmEccUe};
+      bins sram_ecc_ce = {RasSramEccCe};
+      bins sram_ecc_ue = {RasSramEccUe};
+      bins boot_rom_parity_err = {RasBootRomParityErr};
       bins km_uncorrectable = {RasKmUncorrectable};
       bins km_correctable = {RasKmCorrectable};
       bins dma_alert = {RasDmaAlert};
@@ -46059,6 +46062,8 @@ module sep_fcov (
       RasWdtBark, RasWdtBite: return graded_owner == FcovOwnSepResetWdtSanityTest;
       RasIccmEccCe, RasIccmEccUe, RasDccmEccCe, RasDccmEccUe:
       return graded_owner == FcovOwnSepTcmEccCpuTrapTest;
+      RasSramEccCe, RasSramEccUe: return graded_owner == FcovOwnSepSramEccTest;
+      RasBootRomParityErr: return graded_owner == FcovOwnSepBootRomParityTest;
       RasKmUncorrectable: return graded_owner == FcovOwnSepKmCpuProtectRandTest;
       RasKmCorrectable: return graded_owner == FcovOwnSepKmCommandProtocolRandTest;
       RasDmaAlert, RasCryptoAlert: return graded_owner == FcovOwnSepPicPendingMapWalkRandTest;

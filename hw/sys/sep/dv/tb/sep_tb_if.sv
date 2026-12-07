@@ -43,6 +43,7 @@ interface sep_tb_if;
   logic fuse_sense_done;
   logic sep_reset_n;
   logic sep_cpu_reset_n;
+  logic sram_init_done;
   logic secure_tm;
   // OTP JTAG2AXIL disable bits of the DUT dbg_disable_o output.
   logic dbg_disable_smc_otp_jtag2axi;

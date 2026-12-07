@@ -63,9 +63,6 @@ module sep_crypto_abr_wrapper
   input       abr_mem_rsp_t abr_mem_rsp_i,    // Read data from the external Adams Bridge SRAM
                                               // macros, SRAM_LATENCY clocks after each re.
 
-  input  wire logic scan_mode_i,              // DFT scan mode; drives only the test input of the
-                                              // AXI-to-AXI-Lite converter.
-
   output      logic mlkem_sharedkey_irq_o,    // Level ML-KEM shared-key-ready interrupt:
                                               // IRQ_STATUS.key_valid gated by
                                               // IRQ_ENABLE.key_valid_en.
@@ -140,7 +137,6 @@ module sep_crypto_abr_wrapper
   ) u_abr_axi_to_axi_lite (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (scan_mode_i),
     .slv_req_i  (abr_axi32_req),
     .slv_resp_o (abr_axi32_resp),
     .mst_req_o  (abr_axil_req),

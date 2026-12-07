@@ -8,7 +8,8 @@
 // the sep_cpu_reset_n_o tb_top probe) and the main SEP reset output
 // (tb_vif.sep_reset_n, dbg_sep_reset_n_o). Every check compares with ===
 // against a known level, so an X or Z reset net fails both expectations.
-//   * wait for fuse sense done (cocotb bring_up_no_cpu parity);
+//   * wait for fuse sense done and the SRAM reset zeroing (cocotb
+//     bring_up_no_cpu parity);
 //   * CHK-BASELINE: with wdt_rst_ni_i released, both resets read 1;
 //   * CHK-ASSERT: wdt_rst_ni_i low drives sep_cpu_reset_n to 0;
 //   * CHK-ISOLATION: from the wdt_rst_ni_i assert edge through the release
