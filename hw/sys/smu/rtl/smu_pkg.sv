@@ -47,6 +47,11 @@ package smu_pkg;
                                    // bit, and HIGHZ decodes either way.
     bit JTAG_RUNBIST_ENABLE;       // Enables the optional RUNBIST instruction.
     bit JTAG_TMP_ENABLE;           // Enables the TMP controller and its instructions.
+    bit JTAG_TEST_RST_BYPASS_ENABLE;  // Lets test_en_i select the combined TRST for the DTP
+                                      // PTAP scan-control resets rst_n and chrst_n, so that scan
+                                      // can control and load the TAP registers in test mode. Set
+                                      // it only when the test mode and scan access are qualified
+                                      // by the life-cycle state.
     bit JTAG_IC_RESET_ENABLE;      // Enables the external slice of the IC_RESET TDR; drives the
                                    // DTP JTAG_IC_RESET_EXT_ENABLE. The SMC slice is always on,
                                    // and the SEP slice follows SEP.
@@ -174,6 +179,7 @@ package smu_pkg;
       JTAG_HIGHZ_ENABLE: 1'b1,
       JTAG_RUNBIST_ENABLE: 1'b1,
       JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,
@@ -212,6 +218,7 @@ package smu_pkg;
       JTAG_HIGHZ_ENABLE: 1'b1,
       JTAG_RUNBIST_ENABLE: 1'b1,
       JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
       JTAG_IC_RESET_ENABLE: 1'b1,
       JTAG_SMC_DBG_ENABLE: 1'b1,
       JTAG_STAP_IO_ENABLE: 1'b1,

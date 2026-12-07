@@ -383,6 +383,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_HIGHZ_ENABLE` |1 |Yes |
 |`JTAG_RUNBIST_ENABLE` |1 |Yes |
 |`JTAG_TMP_ENABLE` |1 |Yes |
+|`JTAG_TEST_RST_BYPASS_ENABLE` |0 |Yes |1 lets `test_en_i` select the combined TRST for the PTAP scan-control resets; with it set, scan can load the TAP registers in test mode; set it only when the test mode and scan access are qualified by the life-cycle state
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`

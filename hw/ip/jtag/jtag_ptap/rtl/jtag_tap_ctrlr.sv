@@ -9,6 +9,8 @@
 // Run-Test/Idle controls decode the current state.
 // With TMP_ENABLE, persistence_mode_i keeps the scan chrst_n released through
 // Test-Logic-Reset; runbist_i is forwarded to both scan controls.
+// With TEST_RST_BYPASS_ENABLE, test_en_i selects the TRST of client_tap_ctrl_i for the scan
+// rst_n and chrst_n through hazard-free reset muxes, so Test-Logic-Reset does not reset them.
 // tdo_oen_o enables TDO in Shift-IR and Shift-DR.
 
 module jtag_tap_ctrlr
@@ -32,8 +34,10 @@ module jtag_tap_ctrlr
   import jtag_tap_pkg::UPDATE_IR;
   import jtag_tap_pkg::EXIT2_IR;
 #(
-  parameter bit TMP_ENABLE = 1          // Lets persistence_mode_i hold chrst_n released through
+  parameter bit TMP_ENABLE = 1,         // Lets persistence_mode_i hold chrst_n released through
                                         // Test-Logic-Reset.
+  parameter bit TEST_RST_BYPASS_ENABLE = 0  // 1 lets test_en_i select TRST for the scan rst_n and
+                                            // chrst_n; 0 leaves test_en_i unused.
 ) (
   input  jtag_tap_ctrl_t          client_tap_ctrl_i,  // TAP control inputs (tms, trst_n, tck);
                                                       // trst_n asynchronously resets the FSM to
@@ -45,6 +49,10 @@ module jtag_tap_ctrlr
 
   input  logic                    runbist_i,  // RUNBIST instruction decoded; forwarded to the
                                               // runbist field of both scan controls.
+
+  input  logic                    test_en_i,  // Scan test mode enable, active-high; with
+                                              // TEST_RST_BYPASS_ENABLE, selects TRST for the scan
+                                              // rst_n and chrst_n.
 
   output jtag_tap_ctrl_t          host_tap_ctrl_o,  // TAP control outputs (tms, trst_n, tck),
                                                     // passed through unchanged from
@@ -286,13 +294,45 @@ module jtag_tap_ctrlr
   assign host_tap_ctrl_o = client_tap_ctrl_i;
 
   //--------------------------------------------------------------------------
+  // Scan Control Resets
+  //--------------------------------------------------------------------------
+
+  logic tlr_rst_n, tlr_chrst_n;
+  logic scan_rst_n, scan_chrst_n;
+
+  assign tlr_rst_n   = !test_logic_reset;
+  assign tlr_chrst_n = TMP_ENABLE ? !test_logic_reset || persistence_mode_i : !test_logic_reset;
+
+  if (TEST_RST_BYPASS_ENABLE) begin : gen_test_rst_bypass
+    prim_rst_mux2_hf_n u_rst_n_bypass (
+      .rst0_ni (tlr_rst_n),
+      .rst1_ni (client_tap_ctrl_i.trst_n),
+      .sel_i   (test_en_i),
+      .rst_no  (scan_rst_n)
+    );
+
+    prim_rst_mux2_hf_n u_chrst_n_bypass (
+      .rst0_ni (tlr_chrst_n),
+      .rst1_ni (client_tap_ctrl_i.trst_n),
+      .sel_i   (test_en_i),
+      .rst_no  (scan_chrst_n)
+    );
+  end else begin : gen_no_test_rst_bypass
+    logic unused_test_en;
+    assign unused_test_en = test_en_i;
+
+    assign scan_rst_n   = tlr_rst_n;
+    assign scan_chrst_n = tlr_chrst_n;
+  end
+
+  //--------------------------------------------------------------------------
   // Output Port Assignments
   //--------------------------------------------------------------------------
 
   // Data register scan interface
   assign host_dr_scan_ctrl_o.tck              = client_tap_ctrl_i.tck;
-  assign host_dr_scan_ctrl_o.rst_n            = !test_logic_reset;
-  assign host_dr_scan_ctrl_o.chrst_n          = TMP_ENABLE ? !test_logic_reset || persistence_mode_i : !test_logic_reset;
+  assign host_dr_scan_ctrl_o.rst_n            = scan_rst_n;
+  assign host_dr_scan_ctrl_o.chrst_n          = scan_chrst_n;
   assign host_dr_scan_ctrl_o.select           = current_state_q inside {EXIT2_DR, EXIT1_DR, SHIFT_DR, PAUSE_DR, SELECT_IR_SCAN, UPDATE_DR, CAPTURE_DR, SELECT_DR_SCAN};
   assign host_dr_scan_ctrl_o.capture_en       = capture_dr;
   assign host_dr_scan_ctrl_o.shift_en         = shift_dr;
@@ -303,8 +343,8 @@ module jtag_tap_ctrlr
 
   // Instruction register scan interface
   assign host_ir_scan_ctrl_o.tck              = client_tap_ctrl_i.tck;
-  assign host_ir_scan_ctrl_o.rst_n            = !test_logic_reset;
-  assign host_ir_scan_ctrl_o.chrst_n          = TMP_ENABLE ? !test_logic_reset || persistence_mode_i : !test_logic_reset;
+  assign host_ir_scan_ctrl_o.rst_n            = scan_rst_n;
+  assign host_ir_scan_ctrl_o.chrst_n          = scan_chrst_n;
   assign host_ir_scan_ctrl_o.select           = current_state_q inside {EXIT2_IR, EXIT1_IR, SHIFT_IR, PAUSE_IR, RUN_TEST_IDLE, UPDATE_IR, CAPTURE_IR, TEST_LOGIC_RESET};
   assign host_ir_scan_ctrl_o.capture_en       = capture_ir;
   assign host_ir_scan_ctrl_o.shift_en         = shift_ir;
