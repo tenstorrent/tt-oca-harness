@@ -1220,9 +1220,9 @@ SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_TYPE = 'SEP_EFUSE_MAP_RMA_CHIPLET_TOK
 SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET = 0x00000068
 SEP_EFUSE_MAP_CLASS_KEY_REG_ADDR = 0x10930068
 SEP_EFUSE_MAP_CLASS_KEY_REG_TYPE = 'SEP_EFUSE_MAP_CLASS_KEY'
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET = 0x00000088
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_ADDR = 0x10930088
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_TYPE = 'SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE'
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET = 0x00000088
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_ADDR = 0x10930088
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_TYPE = 'SEP_EFUSE_MAP_PUBK_REVOKE'
 SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET = 0x0000008C
 SEP_EFUSE_MAP_BL1_VERSION_REG_ADDR = 0x1093008C
 SEP_EFUSE_MAP_BL1_VERSION_REG_TYPE = 'SEP_EFUSE_MAP_BL1_VERSION'
@@ -1262,63 +1262,72 @@ SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_TYPE = 'SEP_EFUSE_MAP_CHIPLET_PUBK_HASH'
 SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET = 0x000001B8
 SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR = 0x109301B8
 SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_TYPE = 'SEP_EFUSE_MAP_REQUIRED_SIGNERS'
-SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET = 0x000001BC
-SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR = 0x109301BC
+SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET = 0x000001C0
+SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR = 0x109301C0
 SEP_EFUSE_MAP_REQUIRED_ALGS_REG_TYPE = 'SEP_EFUSE_MAP_REQUIRED_ALGS'
-SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET = 0x000001C0
-SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_ADDR = 0x109301C0
+SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET = 0x000001C8
+SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_ADDR = 0x109301C8
 SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_TYPE = 'SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH'
-SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET = 0x000001E0
-SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_ADDR = 0x109301E0
+SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET = 0x000001E8
+SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_ADDR = 0x109301E8
 SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_TYPE = 'SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH'
-SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET = 0x00000200
-SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_ADDR = 0x10930200
+SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET = 0x00000208
+SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_ADDR = 0x10930208
 SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_TYPE = 'SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH'
-SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET = 0x00000220
-SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_ADDR = 0x10930220
+SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET = 0x00000228
+SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_ADDR = 0x10930228
 SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_TYPE = 'SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH'
-SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET = 0x00000240
-SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_ADDR = 0x10930240
+SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET = 0x00000248
+SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_ADDR = 0x10930248
 SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_TYPE = 'SEP_EFUSE_MAP_SIP_PUBK_HASH'
-SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET = 0x00000260
-SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_ADDR = 0x10930260
+SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET = 0x00000268
+SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_ADDR = 0x10930268
 SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_TYPE = 'SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH'
-SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET = 0x00000280
-SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_ADDR = 0x10930280
+SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET = 0x00000288
+SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_ADDR = 0x10930288
 SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_TYPE = 'SEP_EFUSE_MAP_SEP_ID'
-SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET = 0x000002A0
-SEP_EFUSE_MAP_SEP_SIP_ID_REG_ADDR = 0x109302A0
+SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET = 0x000002A8
+SEP_EFUSE_MAP_SEP_SIP_ID_REG_ADDR = 0x109302A8
 SEP_EFUSE_MAP_SEP_SIP_ID_REG_TYPE = 'SEP_EFUSE_MAP_SEP_ID'
-SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET = 0x000002C0
-SEP_EFUSE_MAP_SEP_SYS_ID_REG_ADDR = 0x109302C0
+SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET = 0x000002C8
+SEP_EFUSE_MAP_SEP_SYS_ID_REG_ADDR = 0x109302C8
 SEP_EFUSE_MAP_SEP_SYS_ID_REG_TYPE = 'SEP_EFUSE_MAP_SEP_ID'
-SEP_EFUSE_MAP_SPARE0_REG_OFFSET = 0x000002E0
-SEP_EFUSE_MAP_SPARE0_REG_ADDR = 0x109302E0
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_OFFSET = 0x000002E8
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_ADDR = 0x109302E8
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_TYPE = 'SEP_EFUSE_MAP_SIGNATURE_REVOKE'
+SEP_EFUSE_MAP_SPARE0_REG_OFFSET = 0x000002F0
+SEP_EFUSE_MAP_SPARE0_REG_ADDR = 0x109302F0
 SEP_EFUSE_MAP_SPARE0_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE1_REG_OFFSET = 0x00000300
-SEP_EFUSE_MAP_SPARE1_REG_ADDR = 0x10930300
+SEP_EFUSE_MAP_SPARE1_REG_OFFSET = 0x00000310
+SEP_EFUSE_MAP_SPARE1_REG_ADDR = 0x10930310
 SEP_EFUSE_MAP_SPARE1_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE2_REG_OFFSET = 0x00000320
-SEP_EFUSE_MAP_SPARE2_REG_ADDR = 0x10930320
+SEP_EFUSE_MAP_SPARE2_REG_OFFSET = 0x00000330
+SEP_EFUSE_MAP_SPARE2_REG_ADDR = 0x10930330
 SEP_EFUSE_MAP_SPARE2_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE3_REG_OFFSET = 0x00000340
-SEP_EFUSE_MAP_SPARE3_REG_ADDR = 0x10930340
+SEP_EFUSE_MAP_SPARE3_REG_OFFSET = 0x00000350
+SEP_EFUSE_MAP_SPARE3_REG_ADDR = 0x10930350
 SEP_EFUSE_MAP_SPARE3_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE4_REG_OFFSET = 0x00000360
-SEP_EFUSE_MAP_SPARE4_REG_ADDR = 0x10930360
+SEP_EFUSE_MAP_SPARE4_REG_OFFSET = 0x00000370
+SEP_EFUSE_MAP_SPARE4_REG_ADDR = 0x10930370
 SEP_EFUSE_MAP_SPARE4_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE5_REG_OFFSET = 0x00000380
-SEP_EFUSE_MAP_SPARE5_REG_ADDR = 0x10930380
+SEP_EFUSE_MAP_SPARE5_REG_OFFSET = 0x00000390
+SEP_EFUSE_MAP_SPARE5_REG_ADDR = 0x10930390
 SEP_EFUSE_MAP_SPARE5_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE6_REG_OFFSET = 0x000003A0
-SEP_EFUSE_MAP_SPARE6_REG_ADDR = 0x109303A0
+SEP_EFUSE_MAP_SPARE6_REG_OFFSET = 0x000003B0
+SEP_EFUSE_MAP_SPARE6_REG_ADDR = 0x109303B0
 SEP_EFUSE_MAP_SPARE6_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE7_REG_OFFSET = 0x000003C0
-SEP_EFUSE_MAP_SPARE7_REG_ADDR = 0x109303C0
-SEP_EFUSE_MAP_SPARE7_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
-SEP_EFUSE_MAP_SPARE8_REG_OFFSET = 0x000003E0
-SEP_EFUSE_MAP_SPARE8_REG_ADDR = 0x109303E0
-SEP_EFUSE_MAP_SPARE8_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_256_BITS'
+SEP_EFUSE_MAP_SPARE7_REG_OFFSET = 0x000003D0
+SEP_EFUSE_MAP_SPARE7_REG_ADDR = 0x109303D0
+SEP_EFUSE_MAP_SPARE7_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_128_BITS'
+SEP_EFUSE_MAP_SPARE7_HI_REG_OFFSET = 0x000003E0
+SEP_EFUSE_MAP_SPARE7_HI_REG_ADDR = 0x109303E0
+SEP_EFUSE_MAP_SPARE7_HI_REG_TYPE = 'SEP_EFUSE_MAP_SPARE_64_BITS'
+SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET = 0x000003E8
+SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_ADDR = 0x109303E8
+SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_TYPE = 'SEP_EFUSE_MAP_VERIFIER_REVOKE'
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_OFFSET = 0x000003F8
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_ADDR = 0x109303F8
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_TYPE = 'SEP_EFUSE_MAP_VERIFIER_VERSION'
 EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR = 0x10930400
 EFUSE_INTERFACE_CTRL_REG_MAP_SIZE = 0x00000024
 EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_OFFSET = 0x00000000
@@ -15803,8 +15812,8 @@ SEP_EFUSE_MAP_LOCKS_REG_FIELD_ACCESS = (
     ('RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK', 'rw', 'woset', '', False),
     ('CLASS_KEY_WRITE_LOCK', 'rw', 'woset', '', False),
     ('CLASS_KEY_READ_LOCK', 'rw', 'woset', '', False),
-    ('CHIPLET_PUBK_REVOKE_WRITE_LOCK', 'rw', 'woset', '', False),
-    ('CHIPLET_PUBK_REVOKE_READ_LOCK', 'rw', 'woset', '', False),
+    ('PUBK_REVOKE_WRITE_LOCK', 'rw', 'woset', '', False),
+    ('PUBK_REVOKE_READ_LOCK', 'rw', 'woset', '', False),
     ('BL1_VERSION_WRITE_LOCK', 'rw', 'woset', '', False),
     ('BL1_VERSION_READ_LOCK', 'rw', 'woset', '', False),
     ('BL2_VERSION_WRITE_LOCK', 'rw', 'woset', '', False),
@@ -15871,8 +15880,8 @@ SEP_EFUSE_MAP_LOCKS_REG_FIELDS = (
     ('RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK', 13, 13, 'rw', 'r', 'woset', '', False, False, 0),
     ('CLASS_KEY_WRITE_LOCK', 14, 14, 'rw', 'r', 'woset', '', False, False, 0),
     ('CLASS_KEY_READ_LOCK', 15, 15, 'rw', 'r', 'woset', '', False, False, 0),
-    ('CHIPLET_PUBK_REVOKE_WRITE_LOCK', 16, 16, 'rw', 'r', 'woset', '', False, False, 0),
-    ('CHIPLET_PUBK_REVOKE_READ_LOCK', 17, 17, 'rw', 'r', 'woset', '', False, False, 0),
+    ('PUBK_REVOKE_WRITE_LOCK', 16, 16, 'rw', 'r', 'woset', '', False, False, 0),
+    ('PUBK_REVOKE_READ_LOCK', 17, 17, 'rw', 'r', 'woset', '', False, False, 0),
     ('BL1_VERSION_WRITE_LOCK', 18, 18, 'rw', 'r', 'woset', '', False, False, 0),
     ('BL1_VERSION_READ_LOCK', 19, 19, 'rw', 'r', 'woset', '', False, False, 0),
     ('BL2_VERSION_WRITE_LOCK', 20, 20, 'rw', 'r', 'woset', '', False, False, 0),
@@ -15939,8 +15948,8 @@ class SEP_EFUSE_MAP_LOCKS_reg_t(Structure):
         ('rma_chiplet_token_digest_read_lock', c_uint64, 1),
         ('class_key_write_lock', c_uint64, 1),
         ('class_key_read_lock', c_uint64, 1),
-        ('chiplet_pubk_revoke_write_lock', c_uint64, 1),
-        ('chiplet_pubk_revoke_read_lock', c_uint64, 1),
+        ('pubk_revoke_write_lock', c_uint64, 1),
+        ('pubk_revoke_read_lock', c_uint64, 1),
         ('bl1_version_write_lock', c_uint64, 1),
         ('bl1_version_read_lock', c_uint64, 1),
         ('bl2_version_write_lock', c_uint64, 1),
@@ -16013,6 +16022,8 @@ class SEP_EFUSE_MAP_LOCKS_reg_u(Union):
 
 SEP_EFUSE_MAP_LOCKS_SPARE_REG_DEFAULT = 0x00000000
 SEP_EFUSE_MAP_LOCKS_SPARE_REG_FIELD_ACCESS = (
+    ('SIGNATURE_REVOKE_WRITE_LOCK', 'rw', 'woset', '', False),
+    ('SIGNATURE_REVOKE_READ_LOCK', 'rw', 'woset', '', False),
     ('SPARE0_WRITE_LOCK', 'rw', 'woset', '', False),
     ('SPARE0_READ_LOCK', 'rw', 'woset', '', False),
     ('SPARE1_WRITE_LOCK', 'rw', 'woset', '', False),
@@ -16029,36 +16040,44 @@ SEP_EFUSE_MAP_LOCKS_SPARE_REG_FIELD_ACCESS = (
     ('SPARE6_READ_LOCK', 'rw', 'woset', '', False),
     ('SPARE7_WRITE_LOCK', 'rw', 'woset', '', False),
     ('SPARE7_READ_LOCK', 'rw', 'woset', '', False),
-    ('SPARE8_WRITE_LOCK', 'rw', 'woset', '', False),
-    ('SPARE8_READ_LOCK', 'rw', 'woset', '', False),
+    ('VERIFIER_REVOKE_WRITE_LOCK', 'rw', 'woset', '', False),
+    ('VERIFIER_REVOKE_READ_LOCK', 'rw', 'woset', '', False),
+    ('VERIFIER_VERSION_WRITE_LOCK', 'rw', 'woset', '', False),
+    ('VERIFIER_VERSION_READ_LOCK', 'rw', 'woset', '', False),
     ('SPARE_LOCK_RSVD', 'rw', 'woset', '', False),
 )
 
 SEP_EFUSE_MAP_LOCKS_SPARE_REG_WIDTH = 32
 SEP_EFUSE_MAP_LOCKS_SPARE_REG_FIELDS = (
-    ('SPARE0_WRITE_LOCK', 0, 0, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE0_READ_LOCK', 1, 1, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE1_WRITE_LOCK', 2, 2, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE1_READ_LOCK', 3, 3, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE2_WRITE_LOCK', 4, 4, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE2_READ_LOCK', 5, 5, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE3_WRITE_LOCK', 6, 6, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE3_READ_LOCK', 7, 7, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE4_WRITE_LOCK', 8, 8, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE4_READ_LOCK', 9, 9, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE5_WRITE_LOCK', 10, 10, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE5_READ_LOCK', 11, 11, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE6_WRITE_LOCK', 12, 12, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE6_READ_LOCK', 13, 13, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE7_WRITE_LOCK', 14, 14, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE7_READ_LOCK', 15, 15, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE8_WRITE_LOCK', 16, 16, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE8_READ_LOCK', 17, 17, 'rw', 'r', 'woset', '', False, False, 0),
-    ('SPARE_LOCK_RSVD', 18, 31, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SIGNATURE_REVOKE_WRITE_LOCK', 0, 0, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SIGNATURE_REVOKE_READ_LOCK', 1, 1, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE0_WRITE_LOCK', 2, 2, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE0_READ_LOCK', 3, 3, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE1_WRITE_LOCK', 4, 4, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE1_READ_LOCK', 5, 5, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE2_WRITE_LOCK', 6, 6, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE2_READ_LOCK', 7, 7, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE3_WRITE_LOCK', 8, 8, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE3_READ_LOCK', 9, 9, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE4_WRITE_LOCK', 10, 10, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE4_READ_LOCK', 11, 11, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE5_WRITE_LOCK', 12, 12, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE5_READ_LOCK', 13, 13, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE6_WRITE_LOCK', 14, 14, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE6_READ_LOCK', 15, 15, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE7_WRITE_LOCK', 16, 16, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE7_READ_LOCK', 17, 17, 'rw', 'r', 'woset', '', False, False, 0),
+    ('VERIFIER_REVOKE_WRITE_LOCK', 18, 18, 'rw', 'r', 'woset', '', False, False, 0),
+    ('VERIFIER_REVOKE_READ_LOCK', 19, 19, 'rw', 'r', 'woset', '', False, False, 0),
+    ('VERIFIER_VERSION_WRITE_LOCK', 20, 20, 'rw', 'r', 'woset', '', False, False, 0),
+    ('VERIFIER_VERSION_READ_LOCK', 21, 21, 'rw', 'r', 'woset', '', False, False, 0),
+    ('SPARE_LOCK_RSVD', 22, 31, 'rw', 'r', 'woset', '', False, False, 0),
 )
 
 class SEP_EFUSE_MAP_LOCKS_SPARE_reg_t(Structure):
     _fields_ = [
+        ('signature_revoke_write_lock', c_uint32, 1),
+        ('signature_revoke_read_lock', c_uint32, 1),
         ('spare0_write_lock', c_uint32, 1),
         ('spare0_read_lock', c_uint32, 1),
         ('spare1_write_lock', c_uint32, 1),
@@ -16075,9 +16094,11 @@ class SEP_EFUSE_MAP_LOCKS_SPARE_reg_t(Structure):
         ('spare6_read_lock', c_uint32, 1),
         ('spare7_write_lock', c_uint32, 1),
         ('spare7_read_lock', c_uint32, 1),
-        ('spare8_write_lock', c_uint32, 1),
-        ('spare8_read_lock', c_uint32, 1),
-        ('spare_lock_rsvd', c_uint32, 14),
+        ('verifier_revoke_write_lock', c_uint32, 1),
+        ('verifier_revoke_read_lock', c_uint32, 1),
+        ('verifier_version_write_lock', c_uint32, 1),
+        ('verifier_version_read_lock', c_uint32, 1),
+        ('spare_lock_rsvd', c_uint32, 10),
     ]
 
 SEP_EFUSE_MAP_LOCKS_SPARE_REG_DEFAULT = 0x00000000
@@ -16307,32 +16328,32 @@ SEP_EFUSE_MAP_CLASS_KEY_REG_FIELDS = (
     ('key', 0, 255, 'rw', 'rw', '', '', False, True, 0),
 )
 
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_DEFAULT = 0x00000000
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_FIELD_ACCESS = (
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_DEFAULT = 0x00000000
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_FIELD_ACCESS = (
     ('select', 'rw', 'woset', '', False),
 )
 
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_WIDTH = 32
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_FIELDS = (
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_WIDTH = 32
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_FIELDS = (
     ('select', 0, 31, 'rw', 'rw', 'woset', '', False, True, 0),
 )
 
-class SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_reg_t(Structure):
+class SEP_EFUSE_MAP_PUBK_REVOKE_reg_t(Structure):
     _fields_ = [
         ('select', c_uint32, 32),
     ]
 
-SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_DEFAULT = 0x00000000
+SEP_EFUSE_MAP_PUBK_REVOKE_REG_DEFAULT = 0x00000000
 
-class SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_reg_u(Union):
+class SEP_EFUSE_MAP_PUBK_REVOKE_reg_u(Union):
     _fields_ = [
         ('val', c_uint32),
-        ('f', SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_reg_t),
+        ('f', SEP_EFUSE_MAP_PUBK_REVOKE_reg_t),
     ]
 
     def __init__(self, *args, **kwargs):
-        super(SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_reg_u, self).__init__(*args, **kwargs)
-        self.val = SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_DEFAULT
+        super(SEP_EFUSE_MAP_PUBK_REVOKE_reg_u, self).__init__(*args, **kwargs)
+        self.val = SEP_EFUSE_MAP_PUBK_REVOKE_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8
@@ -16533,29 +16554,35 @@ SEP_EFUSE_MAP_CHIPLET_PUBK_HASH_REG_FIELDS = (
     ('key_hash', 0, 255, 'rw', 'rw', '', '', False, True, 0),
 )
 
-SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_DEFAULT = 0x00000000
+SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_DEFAULT = 0x0000000000000000
 SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_FIELD_ACCESS = (
-    ('required_signers', 'rw', '', '', False),
+    ('required_co_signers', 'rw', '', '', False),
+    ('co_signer_owner', 'rw', '', '', False),
+    ('root_owner', 'rw', '', '', False),
     ('reserved', 'rw', '', '', False),
 )
 
-SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_WIDTH = 32
+SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_WIDTH = 64
 SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_FIELDS = (
-    ('required_signers', 0, 1, 'rw', 'r', '', '', False, False, 0),
-    ('reserved', 2, 31, 'rw', 'rw', '', '', False, True, 0),
+    ('required_co_signers', 0, 7, 'rw', 'r', '', '', False, False, 0),
+    ('co_signer_owner', 8, 39, 'rw', 'r', '', '', False, False, 0),
+    ('root_owner', 40, 43, 'rw', 'r', '', '', False, False, 0),
+    ('reserved', 44, 63, 'rw', 'r', '', '', False, False, 0),
 )
 
 class SEP_EFUSE_MAP_REQUIRED_SIGNERS_reg_t(Structure):
     _fields_ = [
-        ('required_signers', c_uint32, 2),
-        ('reserved', c_uint32, 30),
+        ('required_co_signers', c_uint64, 8),
+        ('co_signer_owner', c_uint64, 32),
+        ('root_owner', c_uint64, 4),
+        ('reserved', c_uint64, 20),
     ]
 
-SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_DEFAULT = 0x00000000
+SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_DEFAULT = 0x0000000000000000
 
 class SEP_EFUSE_MAP_REQUIRED_SIGNERS_reg_u(Union):
     _fields_ = [
-        ('val', c_uint32),
+        ('val', c_uint64),
         ('f', SEP_EFUSE_MAP_REQUIRED_SIGNERS_reg_t),
     ]
 
@@ -16573,35 +16600,35 @@ class SEP_EFUSE_MAP_REQUIRED_SIGNERS_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-SEP_EFUSE_MAP_REQUIRED_ALGS_REG_DEFAULT = 0x00000000
+SEP_EFUSE_MAP_REQUIRED_ALGS_REG_DEFAULT = 0x0000000000000000
 SEP_EFUSE_MAP_REQUIRED_ALGS_REG_FIELD_ACCESS = (
-    ('chiplet_algs', 'rw', 'woset', '', False),
-    ('sip_algs', 'rw', 'woset', '', False),
-    ('sys_algs', 'rw', 'woset', '', False),
+    ('root_algs', 'rw', 'woset', '', False),
+    ('verifier_algs', 'rw', 'woset', '', False),
+    ('co_signer_algs', 'rw', 'woset', '', False),
     ('reserved', 'rw', 'woset', '', False),
 )
 
-SEP_EFUSE_MAP_REQUIRED_ALGS_REG_WIDTH = 32
+SEP_EFUSE_MAP_REQUIRED_ALGS_REG_WIDTH = 64
 SEP_EFUSE_MAP_REQUIRED_ALGS_REG_FIELDS = (
-    ('chiplet_algs', 0, 3, 'rw', 'r', 'woset', '', False, False, 0),
-    ('sip_algs', 4, 7, 'rw', 'r', 'woset', '', False, False, 0),
-    ('sys_algs', 8, 11, 'rw', 'r', 'woset', '', False, False, 0),
-    ('reserved', 12, 31, 'rw', 'rw', 'woset', '', False, True, 0),
+    ('root_algs', 0, 3, 'rw', 'r', 'woset', '', False, False, 0),
+    ('verifier_algs', 4, 7, 'rw', 'r', 'woset', '', False, False, 0),
+    ('co_signer_algs', 8, 39, 'rw', 'r', 'woset', '', False, False, 0),
+    ('reserved', 40, 63, 'rw', 'r', 'woset', '', False, False, 0),
 )
 
 class SEP_EFUSE_MAP_REQUIRED_ALGS_reg_t(Structure):
     _fields_ = [
-        ('chiplet_algs', c_uint32, 4),
-        ('sip_algs', c_uint32, 4),
-        ('sys_algs', c_uint32, 4),
-        ('reserved', c_uint32, 20),
+        ('root_algs', c_uint64, 4),
+        ('verifier_algs', c_uint64, 4),
+        ('co_signer_algs', c_uint64, 32),
+        ('reserved', c_uint64, 24),
     ]
 
-SEP_EFUSE_MAP_REQUIRED_ALGS_REG_DEFAULT = 0x00000000
+SEP_EFUSE_MAP_REQUIRED_ALGS_REG_DEFAULT = 0x0000000000000000
 
 class SEP_EFUSE_MAP_REQUIRED_ALGS_reg_u(Union):
     _fields_ = [
-        ('val', c_uint32),
+        ('val', c_uint64),
         ('f', SEP_EFUSE_MAP_REQUIRED_ALGS_reg_t),
     ]
 
@@ -16655,6 +16682,58 @@ SEP_EFUSE_MAP_SEP_ID_REG_FIELDS = (
     ('id', 0, 255, 'rw', 'rw', '', '', False, True, 0),
 )
 
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_DEFAULT = 0x0000000000000000
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_FIELD_ACCESS = (
+    ('classical_classes', 'rw', 'woset', '', False),
+    ('classical_group', 'rw', 'woset', '', False),
+    ('reserved0', 'rw', 'woset', '', False),
+    ('pqc_classes', 'rw', 'woset', '', False),
+    ('pqc_group', 'rw', 'woset', '', False),
+    ('reserved1', 'rw', 'woset', '', False),
+)
+
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_WIDTH = 64
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_FIELDS = (
+    ('classical_classes', 0, 7, 'rw', 'r', 'woset', '', False, False, 0),
+    ('classical_group', 8, 15, 'rw', 'r', 'woset', '', False, False, 0),
+    ('reserved0', 16, 23, 'rw', 'r', 'woset', '', False, False, 0),
+    ('pqc_classes', 24, 31, 'rw', 'r', 'woset', '', False, False, 0),
+    ('pqc_group', 32, 39, 'rw', 'r', 'woset', '', False, False, 0),
+    ('reserved1', 40, 63, 'rw', 'r', 'woset', '', False, False, 0),
+)
+
+class SEP_EFUSE_MAP_SIGNATURE_REVOKE_reg_t(Structure):
+    _fields_ = [
+        ('classical_classes', c_uint64, 8),
+        ('classical_group', c_uint64, 8),
+        ('reserved0', c_uint64, 8),
+        ('pqc_classes', c_uint64, 8),
+        ('pqc_group', c_uint64, 8),
+        ('reserved1', c_uint64, 24),
+    ]
+
+SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_DEFAULT = 0x0000000000000000
+
+class SEP_EFUSE_MAP_SIGNATURE_REVOKE_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint64),
+        ('f', SEP_EFUSE_MAP_SIGNATURE_REVOKE_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(SEP_EFUSE_MAP_SIGNATURE_REVOKE_reg_u, self).__init__(*args, **kwargs)
+        self.val = SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
 SEP_EFUSE_MAP_SPARE_256_BITS_REG_FIELD_ACCESS = (
     ('rsvd', 'rw', '', '', False),
 )
@@ -16663,6 +16742,98 @@ SEP_EFUSE_MAP_SPARE_256_BITS_REG_WIDTH = 256
 SEP_EFUSE_MAP_SPARE_256_BITS_REG_FIELDS = (
     ('rsvd', 0, 255, 'rw', 'rw', '', '', False, True, 0),
 )
+
+SEP_EFUSE_MAP_SPARE_128_BITS_REG_FIELD_ACCESS = (
+    ('rsvd', 'rw', '', '', False),
+)
+
+SEP_EFUSE_MAP_SPARE_128_BITS_REG_WIDTH = 128
+SEP_EFUSE_MAP_SPARE_128_BITS_REG_FIELDS = (
+    ('rsvd', 0, 127, 'rw', 'rw', '', '', False, True, 0),
+)
+
+SEP_EFUSE_MAP_SPARE_64_BITS_REG_DEFAULT = 0x0000000000000000
+SEP_EFUSE_MAP_SPARE_64_BITS_REG_FIELD_ACCESS = (
+    ('rsvd', 'rw', '', '', False),
+)
+
+SEP_EFUSE_MAP_SPARE_64_BITS_REG_WIDTH = 64
+SEP_EFUSE_MAP_SPARE_64_BITS_REG_FIELDS = (
+    ('rsvd', 0, 63, 'rw', 'rw', '', '', False, True, 0),
+)
+
+class SEP_EFUSE_MAP_SPARE_64_BITS_reg_t(Structure):
+    _fields_ = [
+        ('rsvd', c_uint64, 64),
+    ]
+
+SEP_EFUSE_MAP_SPARE_64_BITS_REG_DEFAULT = 0x0000000000000000
+
+class SEP_EFUSE_MAP_SPARE_64_BITS_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint64),
+        ('f', SEP_EFUSE_MAP_SPARE_64_BITS_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(SEP_EFUSE_MAP_SPARE_64_BITS_reg_u, self).__init__(*args, **kwargs)
+        self.val = SEP_EFUSE_MAP_SPARE_64_BITS_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_FIELD_ACCESS = (
+    ('revoke', 'rw', 'woset', '', False),
+)
+
+SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_WIDTH = 128
+SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_FIELDS = (
+    ('revoke', 0, 127, 'rw', 'r', 'woset', '', False, False, 0),
+)
+
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_DEFAULT = 0x0000000000000000
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_FIELD_ACCESS = (
+    ('version', 'rw', 'woset', '', False),
+)
+
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_WIDTH = 64
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_FIELDS = (
+    ('version', 0, 63, 'rw', 'r', 'woset', '', False, False, 0),
+)
+
+class SEP_EFUSE_MAP_VERIFIER_VERSION_reg_t(Structure):
+    _fields_ = [
+        ('version', c_uint64, 64),
+    ]
+
+SEP_EFUSE_MAP_VERIFIER_VERSION_REG_DEFAULT = 0x0000000000000000
+
+class SEP_EFUSE_MAP_VERIFIER_VERSION_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint64),
+        ('f', SEP_EFUSE_MAP_VERIFIER_VERSION_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(SEP_EFUSE_MAP_VERIFIER_VERSION_reg_u, self).__init__(*args, **kwargs)
+        self.val = SEP_EFUSE_MAP_VERIFIER_VERSION_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
 
 EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_DEFAULT = 0x00000000
 EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_FIELD_ACCESS = (

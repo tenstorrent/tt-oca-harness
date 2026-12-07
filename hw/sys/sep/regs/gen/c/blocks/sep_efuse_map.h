@@ -94,16 +94,16 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_bp 15
 #define SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_reset 0x0
-// chiplet_pubk_revoke_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_WRITE_LOCK_bm 0x10000
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_WRITE_LOCK_bp 16
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_WRITE_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_WRITE_LOCK_reset 0x0
-// chiplet_pubk_revoke_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_READ_LOCK_bm 0x20000
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_READ_LOCK_bp 17
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_REVOKE_READ_LOCK_reset 0x0
+// pubk_revoke_write_lock (slot 8): when set, PUBK_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_bm 0x10000
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_bp 16
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_reset 0x0
+// pubk_revoke_read_lock (slot 8): has no effect; PUBK_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_bm 0x20000
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_bp 17
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_reset 0x0
 // bl1_version_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 #define SEP_EFUSE_MAP__LOCKS__BL1_VERSION_WRITE_LOCK_bm 0x40000
 #define SEP_EFUSE_MAP__LOCKS__BL1_VERSION_WRITE_LOCK_bp 18
@@ -224,22 +224,22 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_bp 41
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_reset 0x0
-// required_signers_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
+// required_signers_write_lock (slot 21): when set, the REQUIRED_SIGNERS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_bm 0x40000000000
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_bp 42
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_reset 0x0
-// required_signers_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
+// required_signers_read_lock (slot 21): has no effect; REQUIRED_SIGNERS is always readable. Sensing loads it as 0 whatever the fuse holds.
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_bm 0x80000000000
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_bp 43
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_reset 0x0
-// required_algs_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
+// required_algs_write_lock (slot 22): when set, the REQUIRED_ALGS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_bm 0x100000000000
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_bp 44
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_reset 0x0
-// required_algs_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
+// required_algs_read_lock (slot 22): has no effect; REQUIRED_ALGS is always readable. Sensing loads it as 0 whatever the fuse holds.
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bm 0x200000000000
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bp 45
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bw 1
@@ -336,100 +336,120 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS__SEP_SYS_ID_READ_LOCK_reset 0x0
 
 // reg - sep_efuse_map::LOCKS_SPARE
-// spare0_write_lock (slot 32): when set, spare0 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bm 0x1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bp 0
+// signature_revoke_write_lock (slot 32): when set, SIGNATURE_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_bm 0x1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_bp 0
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_reset 0x0
+// signature_revoke_read_lock (slot 32): has no effect; SIGNATURE_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_bm 0x2
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_bp 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_reset 0x0
+// spare0_write_lock (slot 33): when set, spare0 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bm 0x4
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bp 2
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_reset 0x0
-// spare0_read_lock (slot 32): when set, spare0 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_READ_LOCK_bm 0x2
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_READ_LOCK_bp 1
+// spare0_read_lock (slot 33): when set, spare0 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_READ_LOCK_bm 0x8
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_READ_LOCK_bp 3
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_READ_LOCK_reset 0x0
-// spare1_write_lock (slot 33): when set, spare1 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_WRITE_LOCK_bm 0x4
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_WRITE_LOCK_bp 2
+// spare1_write_lock (slot 34): when set, spare1 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_WRITE_LOCK_bm 0x10
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_WRITE_LOCK_bp 4
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_WRITE_LOCK_reset 0x0
-// spare1_read_lock (slot 33): when set, spare1 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_READ_LOCK_bm 0x8
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_READ_LOCK_bp 3
+// spare1_read_lock (slot 34): when set, spare1 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_READ_LOCK_bm 0x20
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_READ_LOCK_bp 5
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE1_READ_LOCK_reset 0x0
-// spare2_write_lock (slot 34): when set, spare2 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_WRITE_LOCK_bm 0x10
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_WRITE_LOCK_bp 4
+// spare2_write_lock (slot 35): when set, spare2 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_WRITE_LOCK_bm 0x40
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_WRITE_LOCK_bp 6
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_WRITE_LOCK_reset 0x0
-// spare2_read_lock (slot 34): when set, spare2 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_READ_LOCK_bm 0x20
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_READ_LOCK_bp 5
+// spare2_read_lock (slot 35): when set, spare2 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_READ_LOCK_bm 0x80
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_READ_LOCK_bp 7
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE2_READ_LOCK_reset 0x0
-// spare3_write_lock (slot 35): when set, spare3 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_WRITE_LOCK_bm 0x40
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_WRITE_LOCK_bp 6
+// spare3_write_lock (slot 36): when set, spare3 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_WRITE_LOCK_bm 0x100
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_WRITE_LOCK_bp 8
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_WRITE_LOCK_reset 0x0
-// spare3_read_lock (slot 35): when set, spare3 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_READ_LOCK_bm 0x80
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_READ_LOCK_bp 7
+// spare3_read_lock (slot 36): when set, spare3 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_READ_LOCK_bm 0x200
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_READ_LOCK_bp 9
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE3_READ_LOCK_reset 0x0
-// spare4_write_lock (slot 36): when set, spare4 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_WRITE_LOCK_bm 0x100
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_WRITE_LOCK_bp 8
+// spare4_write_lock (slot 37): when set, spare4 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_WRITE_LOCK_bm 0x400
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_WRITE_LOCK_bp 10
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_WRITE_LOCK_reset 0x0
-// spare4_read_lock (slot 36): when set, spare4 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_READ_LOCK_bm 0x200
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_READ_LOCK_bp 9
+// spare4_read_lock (slot 37): when set, spare4 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_READ_LOCK_bm 0x800
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_READ_LOCK_bp 11
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE4_READ_LOCK_reset 0x0
-// spare5_write_lock (slot 37): when set, spare5 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_WRITE_LOCK_bm 0x400
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_WRITE_LOCK_bp 10
+// spare5_write_lock (slot 38): when set, spare5 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_WRITE_LOCK_bm 0x1000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_WRITE_LOCK_bp 12
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_WRITE_LOCK_reset 0x0
-// spare5_read_lock (slot 37): when set, spare5 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_READ_LOCK_bm 0x800
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_READ_LOCK_bp 11
+// spare5_read_lock (slot 38): when set, spare5 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_READ_LOCK_bm 0x2000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_READ_LOCK_bp 13
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE5_READ_LOCK_reset 0x0
-// spare6_write_lock (slot 38): when set, spare6 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_WRITE_LOCK_bm 0x1000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_WRITE_LOCK_bp 12
+// spare6_write_lock (slot 39): when set, spare6 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_WRITE_LOCK_bm 0x4000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_WRITE_LOCK_bp 14
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_WRITE_LOCK_reset 0x0
-// spare6_read_lock (slot 38): when set, spare6 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_READ_LOCK_bm 0x2000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_READ_LOCK_bp 13
+// spare6_read_lock (slot 39): when set, spare6 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_READ_LOCK_bm 0x8000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_READ_LOCK_bp 15
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE6_READ_LOCK_reset 0x0
-// spare7_write_lock (slot 39): when set, spare7 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_WRITE_LOCK_bm 0x4000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_WRITE_LOCK_bp 14
+// spare7_write_lock (slot 40): when set, spare7 is not write-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_WRITE_LOCK_bm 0x10000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_WRITE_LOCK_bp 16
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_WRITE_LOCK_reset 0x0
-// spare7_read_lock (slot 39): when set, spare7 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bm 0x8000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bp 15
+// spare7_read_lock (slot 40): when set, spare7 is not read-able.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bm 0x20000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bp 17
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_reset 0x0
-// spare8_write_lock (slot 40): when set, spare8 is not write-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_WRITE_LOCK_bm 0x10000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_WRITE_LOCK_bp 16
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_WRITE_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_WRITE_LOCK_reset 0x0
-// spare8_read_lock (slot 40): when set, spare8 is not read-able.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_READ_LOCK_bm 0x20000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_READ_LOCK_bp 17
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE8_READ_LOCK_reset 0x0
-// Unassigned lock slots 41-47. Reserved for future field lock assignments.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bm 0xfffc0000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bp 18
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bw 14
+// verifier_revoke_write_lock (slot 41): when set, VERIFIER_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_bm 0x40000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_bp 18
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_reset 0x0
+// verifier_revoke_read_lock (slot 41): has no effect; VERIFIER_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_bm 0x80000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_bp 19
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_reset 0x0
+// verifier_version_write_lock (slot 42): when set, VERIFIER_VERSION is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_bm 0x100000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_bp 20
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_reset 0x0
+// verifier_version_read_lock (slot 42): has no effect; VERIFIER_VERSION is always readable. Sensing loads it as 0 whatever the fuse holds.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_bm 0x200000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_bp 21
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_reset 0x0
+// Unassigned lock slots 43-47. Reserved for future field lock assignments.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bm 0xffc00000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bp 22
+#define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bw 10
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_reset 0x0
 
 // reg - sep_efuse_map::LC_STATE
@@ -532,12 +552,12 @@ extern "C" {
 #define SEP_EFUSE_MAP__CLASS_KEY__KEY_bw 256
 #define SEP_EFUSE_MAP__CLASS_KEY__KEY_reset 0x0
 
-// reg - sep_efuse_map::CHIPLET_PUBK_REVOKE
-// Global public-key revocation vector covering every boot-verification key of every owner (classical and PQC). SEP ROM embeds a set of public-key hash digests and accesses additional fused key hashes; each key entry maps to one bit here. Once set, SEP ROM rejects the corresponding key. Bit map: [7:0] ROM chiplet-creator classical keys (bits 0,1 are development keys); [15:8] ROM chiplet-creator PQC keys; [16]/[17] CHIPLET_PUBK_HASH0/1; [18]/[19] CHIPLET_PUBK_PQC_HASH0/1; [20]/[21] SIP_PUBK_HASH0 / SIP_PUBK_PQC_HASH0; [22]/[23] SYS_PUBK_HASH / SYS_PUBK_PQC_HASH; [24]/[25] SIP_PUBK_HASH1 / SIP_PUBK_PQC_HASH1; [31:26] reserved. Before the chiplet owner transfers a part to the customer, the development-key bits shall be set (revoked).
-#define SEP_EFUSE_MAP__CHIPLET_PUBK_REVOKE__SELECT_bm 0xffffffff
-#define SEP_EFUSE_MAP__CHIPLET_PUBK_REVOKE__SELECT_bp 0
-#define SEP_EFUSE_MAP__CHIPLET_PUBK_REVOKE__SELECT_bw 32
-#define SEP_EFUSE_MAP__CHIPLET_PUBK_REVOKE__SELECT_reset 0x0
+// reg - sep_efuse_map::PUBK_REVOKE
+// Global public-key revocation vector covering every boot-verification key of every owner (classical and PQC). SEP ROM embeds a set of public-key hash digests and accesses additional fused key hashes; each key entry maps to one bit here. Once set, SEP ROM rejects the corresponding key. Bit map: [5:0] ROM chiplet-creator classical keys (bits 0,1 are development keys); [7:6] reserved; [13:8] ROM chiplet-creator PQC keys; [15:14] reserved; [16]/[17] CHIPLET_PUBK_HASH0/1; [18]/[19] CHIPLET_PUBK_PQC_HASH0/1; [20]/[21] SIP_PUBK_HASH0 / SIP_PUBK_PQC_HASH0; [22]/[23] SYS_PUBK_HASH / SYS_PUBK_PQC_HASH; [24]/[25] SIP_PUBK_HASH1 / SIP_PUBK_PQC_HASH1; [31:26] reserved. Before the chiplet owner transfers a part to the customer, the development-key bits shall be set (revoked).
+#define SEP_EFUSE_MAP__PUBK_REVOKE__SELECT_bm 0xffffffff
+#define SEP_EFUSE_MAP__PUBK_REVOKE__SELECT_bp 0
+#define SEP_EFUSE_MAP__PUBK_REVOKE__SELECT_bw 32
+#define SEP_EFUSE_MAP__PUBK_REVOKE__SELECT_reset 0x0
 
 // reg - sep_efuse_map::BL1_VERSION
 // Minimum BL1 version that can be loaded by SEPROM
@@ -628,37 +648,47 @@ extern "C" {
 #define SEP_EFUSE_MAP__CHIPLET_PUBK_HASH__KEY_HASH_reset 0x0
 
 // reg - sep_efuse_map::REQUIRED_SIGNERS
-// Owners whose signature is required to authenticate any image loadable by SEP ROM. Per owner, 1 = required, 0 = not-required; the default all-zero value requires no additional owner. [0] SiP owner, [1] system owner. The chiplet creator is the root of trust and always authenticates BL1, so it has no bit here.
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_SIGNERS_bm 0x3
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_SIGNERS_bp 0
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_SIGNERS_bw 2
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_SIGNERS_reset 0x0
+// Required-co-signer mask: bit N-1 set requires co-signer N, matching co_signer_enable in the OCA Payload Manifest. Program a co-signer's owner code, and the key digests that owner needs, and read them back before programming its bit here.
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_CO_SIGNERS_bm 0xff
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_CO_SIGNERS_bp 0
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_CO_SIGNERS_bw 8
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__REQUIRED_CO_SIGNERS_reset 0x0
+// One-hot owner code of each co-signer, bits [4N+7:4N+4] for co-signer N = 1 to 8: 0b0010 chiplet-designated, 0b0100 SiP owner, 0b1000 system owner; every other value, including 0b0001, is reserved.
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__CO_SIGNER_OWNER_bm 0xffffffff00
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__CO_SIGNER_OWNER_bp 8
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__CO_SIGNER_OWNER_bw 32
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__CO_SIGNER_OWNER_reset 0x0
+// Owner code of the ROOT of a later-stage manifest, with the co-signer codes; all-zero also means the chiplet creator. SEP ROM does not use these bits.
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__ROOT_OWNER_bm 0xf0000000000
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__ROOT_OWNER_bp 40
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__ROOT_OWNER_bw 4
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__ROOT_OWNER_reset 0x0
 // Reserved
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_bm 0xfffffffc
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_bp 2
-#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_bw 30
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_bm 0xfffff00000000000
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_bp 44
+#define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_bw 20
 #define SEP_EFUSE_MAP__REQUIRED_SIGNERS__RESERVED_reset 0x0
 
 // reg - sep_efuse_map::REQUIRED_ALGS
-// Per-owner required signature algorithms for chiplet. Each nibble: bit 0 = classical (ECDSA P-384 or RSA), bit 1 = post-quantum (ML-DSA), bits 3:2 reserved.
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bm 0xf
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bp 0
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bw 4
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_reset 0x0
-// Per-owner required signature algorithms for SiP owner. bit 0 = classical, bit 1 = post-quantum (ML-DSA), bits 3:2 reserved.
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SIP_ALGS_bm 0xf0
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SIP_ALGS_bp 4
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SIP_ALGS_bw 4
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SIP_ALGS_reset 0x0
-// Per-owner required signature algorithms for system owner. bit 0 = classical, bit 1 = post-quantum (ML-DSA), bits 3:2 reserved.
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SYS_ALGS_bm 0xf00
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SYS_ALGS_bp 8
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SYS_ALGS_bw 4
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__SYS_ALGS_reset 0x0
+// Minimum signature groups the manifest's ROOT (the chiplet creator for the BL1 manifest) must declare: bit 0 classical, bit 1 post-quantum of any class, both set both, both clear no minimum; bits 3:2 reserved.
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__ROOT_ALGS_bm 0xf
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__ROOT_ALGS_bp 0
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__ROOT_ALGS_bw 4
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__ROOT_ALGS_reset 0x0
+// Minimum signature groups the verifier key entry must declare, in the root_algs encoding.
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__VERIFIER_ALGS_bm 0xf0
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__VERIFIER_ALGS_bp 4
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__VERIFIER_ALGS_bw 4
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__VERIFIER_ALGS_reset 0x0
+// Minimum signature groups of each co-signer, in the root_algs encoding, bits [4N+7:4N+4] for co-signer N = 1 to 8: the positions of its owner code in REQUIRED_SIGNERS. The layout is that of the OCA Payload Manifest's signature_cohort_enforce field.
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__CO_SIGNER_ALGS_bm 0xffffffff00
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__CO_SIGNER_ALGS_bp 8
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__CO_SIGNER_ALGS_bw 32
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__CO_SIGNER_ALGS_reset 0x0
 // Reserved
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_bm 0xfffff000
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_bp 12
-#define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_bw 20
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_bm 0xffffff0000000000
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_bp 40
+#define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_bw 24
 #define SEP_EFUSE_MAP__REQUIRED_ALGS__RESERVED_reset 0x0
 
 // reg - sep_efuse_map::CHIPLET_PUBK_PQC_HASH
@@ -689,12 +719,72 @@ extern "C" {
 #define SEP_EFUSE_MAP__SEP_ID__ID_bw 256
 #define SEP_EFUSE_MAP__SEP_ID__ID_reset 0x0
 
+// reg - sep_efuse_map::SIGNATURE_REVOKE
+// Revoked classical signature classes: 0 RSA-3072, 1 RSA-4096, 2 ECDSA P-256, 3 ECDSA P-384, 4 ECDSA P-521, 5 Ed25519, 6 Ed448, 7 adopter-defined classical. A declared signature whose class is revoked causes the manifest to be rejected. The layout is that of the OCA Payload Manifest's signature_class_revoke field.
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_CLASSES_bm 0xff
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_CLASSES_bp 0
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_CLASSES_bw 8
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_CLASSES_reset 0x0
+// Classical group code: 0x00, or exactly 0xCA to revoke the whole classical group.
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_GROUP_bm 0xff00
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_GROUP_bp 8
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_GROUP_bw 8
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__CLASSICAL_GROUP_reset 0x0
+// Reserved
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED0_bm 0xff0000
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED0_bp 16
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED0_bw 8
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED0_reset 0x0
+// Revoked post-quantum signature classes: 24 ML-DSA-44, 25 ML-DSA-65, 26 ML-DSA-87, 27 reserved for FN-DSA, 28 SLH-DSA-128, 29 SLH-DSA-192, 30 SLH-DSA-256, 31 adopter-defined post-quantum.
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_CLASSES_bm 0xff000000
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_CLASSES_bp 24
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_CLASSES_bw 8
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_CLASSES_reset 0x0
+// Post-quantum group code: 0x00, or exactly 0xAC to revoke the whole post-quantum group.
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_GROUP_bm 0xff00000000
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_GROUP_bp 32
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_GROUP_bw 8
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__PQC_GROUP_reset 0x0
+// Reserved
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED1_bm 0xffffff0000000000
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED1_bp 40
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED1_bw 24
+#define SEP_EFUSE_MAP__SIGNATURE_REVOKE__RESERVED1_reset 0x0
+
 // reg - sep_efuse_map::SPARE_256_BITS
-// Spare region for future use. Individually lockable via LOCKS_SPARE (slots 32-40).
+// Spare region for future use. Individually lockable via LOCKS_SPARE (slots 33-40).
 #define SEP_EFUSE_MAP__SPARE_256_BITS__RSVD_bm 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 #define SEP_EFUSE_MAP__SPARE_256_BITS__RSVD_bp 0
 #define SEP_EFUSE_MAP__SPARE_256_BITS__RSVD_bw 256
 #define SEP_EFUSE_MAP__SPARE_256_BITS__RSVD_reset 0x0
+
+// reg - sep_efuse_map::SPARE_128_BITS
+// Bits [127:0] of spare7, a 192-bit spare field for future use. Lockable via LOCKS_SPARE slot 40 together with spare7_hi.
+#define SEP_EFUSE_MAP__SPARE_128_BITS__RSVD_bm 0xffffffffffffffffffffffffffffffff
+#define SEP_EFUSE_MAP__SPARE_128_BITS__RSVD_bp 0
+#define SEP_EFUSE_MAP__SPARE_128_BITS__RSVD_bw 128
+#define SEP_EFUSE_MAP__SPARE_128_BITS__RSVD_reset 0x0
+
+// reg - sep_efuse_map::SPARE_64_BITS
+// Bits [191:128] of spare7, a 192-bit spare field for future use. Lockable via LOCKS_SPARE slot 40 together with spare7.
+#define SEP_EFUSE_MAP__SPARE_64_BITS__RSVD_bm 0xffffffffffffffff
+#define SEP_EFUSE_MAP__SPARE_64_BITS__RSVD_bp 0
+#define SEP_EFUSE_MAP__SPARE_64_BITS__RSVD_bw 64
+#define SEP_EFUSE_MAP__SPARE_64_BITS__RSVD_reset 0x0
+
+// reg - sep_efuse_map::VERIFIER_REVOKE
+// Verifier-key revocation, one bit per verifier key; SEP ROM rejects a verifier key entry whose bit is set. The layout is that of bits [127:0] of the OCA Payload Manifest's verifier_key_id_revoke field: bit 0 reserved, bits [63:1] keys 1 to 63 of group 1, bit 64 reserved, bits [127:65] keys 1 to 63 of group 2.
+#define SEP_EFUSE_MAP__VERIFIER_REVOKE__REVOKE_bm 0xffffffffffffffffffffffffffffffff
+#define SEP_EFUSE_MAP__VERIFIER_REVOKE__REVOKE_bp 0
+#define SEP_EFUSE_MAP__VERIFIER_REVOKE__REVOKE_bw 128
+#define SEP_EFUSE_MAP__VERIFIER_REVOKE__REVOKE_reset 0x0
+
+// reg - sep_efuse_map::VERIFIER_VERSION
+// Verifier security version: 64 independent flags, in the layout of the OCA Payload Manifest's verifier_security_version field. SEP ROM rejects a manifest that does not carry every flag set here.
+#define SEP_EFUSE_MAP__VERIFIER_VERSION__VERSION_bm 0xffffffffffffffff
+#define SEP_EFUSE_MAP__VERIFIER_VERSION__VERSION_bp 0
+#define SEP_EFUSE_MAP__VERIFIER_VERSION__VERSION_bw 64
+#define SEP_EFUSE_MAP__VERIFIER_VERSION__VERSION_reset 0x0
 
 // addrmap - sep_efuse_map
 // Shadow registers of the SEP eFuse fields and their per-field write-lock and
@@ -713,7 +803,7 @@ typedef struct __attribute__ ((__packed__)) {
     uint32_t RMA_SIP_TOKEN_DIGEST[8];
     uint32_t RMA_CHIPLET_TOKEN_DIGEST[8];
     uint32_t CLASS_KEY[8];
-    uint32_t CHIPLET_PUBK_REVOKE;
+    uint32_t PUBK_REVOKE;
     uint32_t BL1_VERSION[8];
     uint32_t BL2_VERSION[8];
     uint32_t CHIPLET_UID[8];
@@ -726,8 +816,8 @@ typedef struct __attribute__ ((__packed__)) {
     uint32_t SYSCLK_FREQ_MHZ;
     uint32_t CHIPLET_PUBK_HASH0[8];
     uint32_t CHIPLET_PUBK_HASH1[8];
-    uint32_t REQUIRED_SIGNERS;
-    uint32_t REQUIRED_ALGS;
+    uint64_t REQUIRED_SIGNERS;
+    uint64_t REQUIRED_ALGS;
     uint32_t CHIPLET_PUBK_PQC_HASH0[8];
     uint32_t CHIPLET_PUBK_PQC_HASH1[8];
     uint32_t SIP_PUBK_PQC_HASH0[8];
@@ -737,6 +827,7 @@ typedef struct __attribute__ ((__packed__)) {
     uint32_t SEP_CHIPLET_ID[8];
     uint32_t SEP_SIP_ID[8];
     uint32_t SEP_SYS_ID[8];
+    uint64_t SIGNATURE_REVOKE;
     uint32_t spare0[8];
     uint32_t spare1[8];
     uint32_t spare2[8];
@@ -744,8 +835,10 @@ typedef struct __attribute__ ((__packed__)) {
     uint32_t spare4[8];
     uint32_t spare5[8];
     uint32_t spare6[8];
-    uint32_t spare7[8];
-    uint32_t spare8[8];
+    uint32_t spare7[4];
+    uint64_t spare7_hi;
+    uint32_t VERIFIER_REVOKE[4];
+    uint64_t VERIFIER_VERSION;
 } sep_efuse_map_t;
 
 
