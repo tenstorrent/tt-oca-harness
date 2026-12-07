@@ -69,7 +69,7 @@ if {$entropy_ring_count == 0 && $entropy_feedback_count == 0} {
 # Stage n is Q of gen_div_stage n and divides the selected source by 2^(n+1).
 # The flop Q is not a clock cell, so each tap is declared here, and every stage
 # instance found must yield one. Both sampler sources are stamped: the lane mux
-# selects one of them.
+# selects one of them. Each divider must yield at least one tap.
 set entropy_shared_ro_pins [get_pins -quiet \
     [cdc_inst "u_sep_crypto/u_sep_trng/u_entropy_rosc_array/shared_clk_o"]]
 
@@ -110,6 +110,8 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     if {$entropy_tap_idx != $entropy_sampler_stage_count} {
         error "entropy sampler divider taps: $entropy_sampler_stage_count stages,\
             $entropy_tap_idx flops"
+    } elseif {$entropy_tap_idx == 0} {
+        error "entropy sampler divider taps: none found"
     }
 
     # Debug-monitor divider: observability only. Its source is a debug mux, so
@@ -130,6 +132,8 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     if {$entropy_dbg_tap_idx != $entropy_dbg_stage_count} {
         error "entropy debug divider taps: $entropy_dbg_stage_count stages,\
             $entropy_dbg_tap_idx flops"
+    } elseif {$entropy_dbg_tap_idx == 0} {
+        error "entropy debug divider taps: none found"
     }
     puts "INFO: entropy divider clocks: $entropy_tap_idx sampler taps,\
         $entropy_dbg_tap_idx debug-monitor taps"
