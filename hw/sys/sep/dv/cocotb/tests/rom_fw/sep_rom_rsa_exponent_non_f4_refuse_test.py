@@ -34,7 +34,7 @@ The plusarg ``+sep_rsa_signed_exponent`` selects the exponent the signature is m
 * CTRL-STIMULUS: offline, the primary carries exponent 5 inside ``public_key_size``, the modulus
   hashes to the selected ROM slot digest, the manifest revocation bitmap is clear, the manifest
   hash is intact, and the signature verifies under the intended exponent and not the other.
-* CTRL-EFUSE: ``BL1_VERSION`` and ``CHIPLET_PUBK_REVOKE`` are 0, so rollback and revocation
+* CTRL-EFUSE: ``BL1_VERSION`` and ``PUBK_REVOKE`` are 0, so rollback and revocation
   cannot refuse the primary.
 * CTRL-PRIMARY-SERVED: the flash device served the mutated exponent and signature to the ROM.
 * CTRL-PRIMARY-KEY-AUTHORIZED: the primary attempt prints ``PUBK_AUTHORIZED``, no ``PUBK_*``
@@ -152,7 +152,7 @@ class sep_rom_rsa_exponent_non_f4_refuse_test(_Base):
 
     def check_efuse(self, image) -> None:
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         self.chk.ctrl(
             "EFUSE",
             bl1_ver == 0 and revoke == 0,

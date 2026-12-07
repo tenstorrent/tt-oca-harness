@@ -52,12 +52,12 @@ class sep_firmware_backup_invalid_signature_test(sep_backup_manifest_fail_base):
 
     def check_efuse(self, image) -> None:
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert bl1_ver == 0, (
             f"BL1_VERSION is 0x{bl1_ver:x}, expected 0: a rollback rejection "
             f"precedes the signature check and would mask this defect"
         )
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
             f"rejection precedes the signature check"
         )

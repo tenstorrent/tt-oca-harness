@@ -288,10 +288,10 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 // that says whose, and it is the reason secure boot decides anything at all.
 //
 // Slot numbering is NOT this file's invention. public_key_select_classic and the
-// CHIPLET_PUBK_REVOKE bitmap index the same key entries -- the RDL says "each key
+// PUBK_REVOKE bitmap index the same key entries -- the RDL says "each key
 // entry maps to one bit here" -- so the two must agree bit for bit. If they did
 // not, revoking slot N and authorizing slot N would name different keys and
-// revocation would be decorative. The map, from CHIPLET_PUBK_REVOKE's own
+// revocation would be decorative. The map, from PUBK_REVOKE's own
 // description in sep_efuse_map.rdl:
 //
 //   [5:0]   ROM chiplet-creator classical keys (0,1 are the development keys)
@@ -633,10 +633,10 @@ static oca_result_t plat_get_root_key_revocation(oca_key_algorithm_t algo, uint8
         // class of key it also cannot verify.
         return OCA_OK;
     }
-    // CHIPLET_PUBK_REVOKE is a single 32-bit bank (next base is 4 bytes on), so
+    // PUBK_REVOKE is a single 32-bit bank (next base is 4 bytes on), so
     // only the low 32 of the 128 revocation bits are backed by fuses here. The
     // rest stay zero.
-    fuse_read_bytes(SEP_TOP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_BASE_ADDR, out, 4u);
+    fuse_read_bytes(SEP_TOP_SEP_EFUSE_MAP_PUBK_REVOKE_BASE_ADDR, out, 4u);
     simputshex32("PUBK_REVOKE=", oca_flags_low32(out));
     return OCA_OK;
 }

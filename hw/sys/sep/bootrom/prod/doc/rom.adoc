@@ -220,7 +220,7 @@ manifest hash, payload hashes, measurements; HMAC mode is the PRF for the payloa
 |AES |`0x10910000` |AES-256-CBC in-place payload decryption (<<sec:payload>>).
 |Secure DMA |`0x10800000` |Bulk copies: flash→SRAM manifest/payload transfer, SMC SRAM reads.
 |SEP efuse map |`0x10930000` |Shadow registers for LC_STATE, SBOOT_DIS, CLASS_KEY,
-CHIPLET_PUBK_REVOKE, BL1_VERSION, fuse-key digests, and the LOCKS read-lock register.
+PUBK_REVOKE, BL1_VERSION, fuse-key digests, and the LOCKS read-lock register.
 |Lifecycle controller |`0x10918000` |`FEAT_CTRL` (64-bit feature control, read), `DEMOTE_1` /
 `DEMOTE_2` demotion registers (write + lock).
 |OpenTitan SPI host |`0x10B00000` |Default boot-flash transport: command/FIFO reads (PIO or
@@ -1178,14 +1178,14 @@ cleared by reset. Written + verified at [S25]/[S26] (<<sec:handoff>>). The `SIP_
 reads `CHIPLET_DBG` (bit 1) of each at [S18] (<<sec:fuse_chiplet_dbg>>).
 |`CLASS_KEY` |`0x10930068` |256 b |Pre-shared secret for payload-decryption KDF
 (<<sec:payload>>). Read-locked before hand-off.
-|`CHIPLET_PUBK_REVOKE` |`0x10930088` |32 b |Device-held root-key revocation bits
+|`PUBK_REVOKE` |`0x10930088` |32 b |Device-held root-key revocation bits
 (<<sec:secure_boot>>).
 |`BL1_VERSION` |`0x1093008C` |256 b |Anti-rollback thermometer for the BL1 manifest security
 version (<<sec:secure_boot>>).
 |`CHIPLET_PUBK_HASH0` / `HASH1` |`0x10930178` / `0x10930198` |256 b each |SHA-256 digests of
 the chiplet-creator field-programmable RSA-3072 public keys; select bits 16 / 17
 (<<tbl:key_slots>>).
-|`SIP_PUBK_HASH0` / `SIP_PUBK_HASH1` |`0x109300EC` / `0x10930240` |256 b each |SiP-owner key
+|`SIP_PUBK_HASH0` / `SIP_PUBK_HASH1` |`0x109300EC` / `0x10930248` |256 b each |SiP-owner key
 digests; select bits 20 / 24 (<<tbl:key_slots>>).
 |`SYS_PUBK_HASH` |`0x1093012C` |256 b |System-owner key digest; select bit 22
 (<<tbl:key_slots>>).
@@ -1200,7 +1200,7 @@ derivation, chiplet scope. The ROM never reads it; it read-locks it before hand-
 Read-locked, never read ([SEP-ROM-HOFF-030]).
 |`SYS_UID` |`0x1093014C` |256 b |*Secret.* Per-device key-derivation seed, system scope.
 Read-locked, never read ([SEP-ROM-HOFF-030]).
-|`SEP_CHIPLET_ID` / `SEP_SIP_ID` / `SEP_SYS_ID` |`0x10930280` / `0x109302A0` / `0x109302C0`
+|`SEP_CHIPLET_ID` / `SEP_SIP_ID` / `SEP_SYS_ID` |`0x10930288` / `0x109302A8` / `0x109302C8`
 |256 b each |Device identity compared against the manifest's chiplet / package / system ID
 usage constraints ([S23], [SEP-ROM-MAN-040]). Public; the ROM does not lock them.
 |===
@@ -2110,7 +2110,7 @@ end group
 Eleven classical root-key slots are resolvable by this ROM generation -- six embedded in
 the ROM image and five held in eFuse -- addressed through the manifest's
 128-bit `public_key_select_classic` bitmap. Only the low 32 bits are assigned. The
-numbering is shared with `CHIPLET_PUBK_REVOKE`, so one bit index names one key in both the
+numbering is shared with `PUBK_REVOKE`, so one bit index names one key in both the
 manifest and the revocation fuse; the fuse contributes 32 undifferentiated bits and the
 manifest a bitmap, so this ROM's resolution code (`oca_platform.c`) is what assigns either
 of them meaning and is the definition the table below records:
@@ -2163,12 +2163,12 @@ shall be rejected.
 
 [[req-SEP-ROM-SB-060]]*[SEP-ROM-SB-060]* The effective revocation set shall be the bitwise
 OR of the manifest's `public_key_classic_revoke` bitmap and the device-stored revocation
-state (`CHIPLET_PUBK_REVOKE` fuse), and a selected key whose slot is revoked shall be
+state (`PUBK_REVOKE` fuse), and a selected key whose slot is revoked shall be
 rejected *before* signature verification is attempted (`OCA_FAIL_ROOT_KEY_REVOKED`).
 
 The device fuse is 32 bits wide and maps compactly onto the OCA bitmap positions:
 
-The two bitmaps share one numbering: `CHIPLET_PUBK_REVOKE` bit *N* and
+The two bitmaps share one numbering: `PUBK_REVOKE` bit *N* and
 `public_key_select_classic` bit *N* name the same key. There is no offset, and the
 implementation applies none -- `plat_get_root_key_revocation()` copies the 32-bit fuse
 directly into the low word of the 128-bit revocation bitmap.
@@ -2179,7 +2179,7 @@ directly into the low word of the 128-bit revocation bitmap.
 [grid=rows]
 [frame=ends]
 |===
-|*Key slot* |*`CHIPLET_PUBK_REVOKE` bit* |*OCA bitmap bit*
+|*Key slot* |*`PUBK_REVOKE` bit* |*OCA bitmap bit*
 |ROM key 0–5 |0–5 |0–5
 |`CHIPLET_PUBK_HASH0` / `HASH1` |16 / 17 |16 / 17
 |`SIP_PUBK_HASH0` |20 |20
@@ -2190,7 +2190,7 @@ directly into the low word of the 128-bit revocation bitmap.
 WARNING: A one-to-one mapping is a security property, not a convenience. If the select and
 revoke numberings were ever allowed to differ, authorization would resolve one key while
 revocation inspected the bit of another, and a key the device had revoked would boot. The
-bit map is defined once, in `CHIPLET_PUBK_REVOKE`'s field description
+bit map is defined once, in `PUBK_REVOKE`'s field description
 (`sep_efuse_map.rdl`), and both consumers read that one definition.
 
 === Anti-Rollback
@@ -3376,7 +3376,7 @@ public-key operation, and a signature check reached without it is refused.
 |<<sec:secure_boot>>
 |Fuse-key digest addresses |*closed* |The off-by-`0x10` read is gone; the callback addresses
 the banks by their generated register symbols rather than by an offset from
-`CHIPLET_PUBK_REVOKE`. |<<sec:secure_boot>>
+`PUBK_REVOKE`. |<<sec:secure_boot>>
 |Anti-rollback scheme |*closed* |128-bit flag superset, evaluated before signature
 verification and again after. |<<sec:secure_boot>>
 |Payload check order |*closed* |Payload hash over the ciphertext before decryption, hash

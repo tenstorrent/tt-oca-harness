@@ -48,7 +48,7 @@ typedef struct {
 
 // ROM key digest table.
 // Index 0..5 are ROM key slots 0..5, matching public_key_select_classic
-// bits [7:0] and the same bit numbering in CHIPLET_PUBK_REVOKE. The slot
+// bits [7:0] and the same bit numbering in PUBK_REVOKE. The slot
 // number is the whole identity: the ROM draws no trust distinction between
 // slots when resolving them.
 // Entries with digest == NULL are considered empty/unused.

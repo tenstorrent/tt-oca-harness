@@ -12,7 +12,7 @@
 # encoding and is a hard config error alongside signature_type 0x01 anyway.
 #
 # Selects an OTP anchor rather than a ROM one. public_key_select_classic and the
-# CHIPLET_PUBK_REVOKE bitmap index the same key entries (see that register's
+# PUBK_REVOKE bitmap index the same key entries (see that register's
 # description in sep_efuse_map.rdl), so bit 16 is CHIPLET_PUBK_HASH0 -- NOT the
 # sixth ROM slot. The ROM therefore reads its anchor from that fuse bank instead
 # of key_digests.c, which means this image only boots against a fuse map that

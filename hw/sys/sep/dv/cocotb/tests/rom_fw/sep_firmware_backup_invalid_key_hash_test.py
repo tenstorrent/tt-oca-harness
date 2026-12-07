@@ -75,9 +75,9 @@ class sep_firmware_backup_invalid_key_hash_test(sep_backup_manifest_fail_base):
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: revocation runs "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: revocation runs "
             f"after the hash bind, so a set bit would refuse a slot that wrongly "
             f"passed the bind with KEY_REVOKED instead of letting it reach RSA_EXEC"
         )

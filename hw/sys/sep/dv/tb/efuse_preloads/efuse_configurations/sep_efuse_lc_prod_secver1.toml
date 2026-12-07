@@ -16,7 +16,7 @@
 # are refused.
 #
 # Everything else matches sep_efuse_lc_prod.toml: PROD enforces secure boot,
-# SBOOT_DIS clear opts nothing out, and CHIPLET_PUBK_REVOKE 0 leaves no revocation
+# SBOOT_DIS clear opts nothing out, and PUBK_REVOKE 0 leaves no revocation
 # verdict to preempt the rollback one.
 
 [LC_STATE]

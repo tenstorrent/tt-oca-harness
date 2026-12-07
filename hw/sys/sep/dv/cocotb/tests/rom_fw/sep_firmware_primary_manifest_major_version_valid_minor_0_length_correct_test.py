@@ -85,7 +85,7 @@ class sep_firmware_primary_manifest_major_version_valid_minor_0_length_correct_t
             lc,
             sboot_dis,
             image.field_int("BL1_VERSION"),
-            image.field_int("CHIPLET_PUBK_REVOKE"),
+            image.field_int("PUBK_REVOKE"),
         )
         return image
 

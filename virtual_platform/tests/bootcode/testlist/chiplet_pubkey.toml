@@ -157,7 +157,7 @@ spi_reads = [
 spi_read_order = ["primary_manifest", "backup_manifest"]
 markers = [
   "PUBK_AUTHORIZED before each refusal shows the fuse anchor accepted the key, so revocation, not the bind, refused both slots.",
-  "Same image file as sep_firmware_chiplet_pubkey_0_test; only CHIPLET_PUBK_REVOKE bit 16 differs, and the verdict flips.",
+  "Same image file as sep_firmware_chiplet_pubkey_0_test; only PUBK_REVOKE bit 16 differs, and the verdict flips.",
   "Terminal because both slots select the same OTP key; RSA_EXEC forbidden shows revocation precedes the verifier.",
   "PUBK_SEL=0x00000011 forbidden keeps the two chiplet anchors from collapsing onto one revoke bit.",
 ]
@@ -315,7 +315,7 @@ spi_reads = [
 spi_read_order = ["primary_manifest", "backup_manifest"]
 markers = [
   "PUBK_AUTHORIZED before each refusal shows the fuse anchor accepted the key, so revocation, not the bind, refused both slots.",
-  "Same image file as sep_firmware_chiplet_pubkey_1_test; only CHIPLET_PUBK_REVOKE bit 17 differs, and the verdict flips.",
+  "Same image file as sep_firmware_chiplet_pubkey_1_test; only PUBK_REVOKE bit 17 differs, and the verdict flips.",
   "Terminal because both slots select the same OTP key; RSA_EXEC forbidden shows revocation precedes the verifier.",
   "PUBK_SEL=0x00000010 forbidden keeps the two chiplet anchors from collapsing onto one revoke bit.",
 ]

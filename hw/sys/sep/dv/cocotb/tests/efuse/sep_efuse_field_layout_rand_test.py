@@ -3,7 +3,7 @@
 """Used bits of eight narrow fuse registers at drawn edge values; no shadow word holds the JTAG ID.
 
 The used-bit ranges of ``LC_STATE``, ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``,
-``CHIPLET_PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
+``PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
 ``REQUIRED_ALGS`` read back as staged, at edge values that the seed draws. ``ROM_CTL``
 has no used bit and is not graded here. A drawn non-zero ``jtag_id_i[31:1]`` enters no shadow word: the JTAG ID is
 not in the fuse map and is a top-level port.
@@ -21,7 +21,7 @@ makes no program, no shadow write and no lock write.
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
 of ``regs/gen/py/sep_reg.py``, through ``SepEfuseImage``) and the widths from the
 register sizes of the RDL-generated IP-XACT (``regs/gen/ipxact/sep.xml``); a table that
-does not tile words 0 to 255 with 43 registers logs ``CTRL-MISSING TABLE-TILE`` and
+does not tile words 0 to 255 with 46 registers logs ``CTRL-MISSING TABLE-TILE`` and
 fails the leaf before any DUT access (``SETUP FAIL reason=table_tile``); a table that
 tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit masks come from the RDL field masks
 (``field_used_masks`` of ``env/sep_efuse_plan.py``).
@@ -34,7 +34,7 @@ Checkers:
                   the staged words. Hook control: the DUT port ``jtag_id_i`` equals the
                   drawn ID (``CHK-HOOK FAIL`` otherwise).
 
-Log-only: the word-by-word compare of the 43 registers (``INFO-FIELD LOG``).
+Log-only: the word-by-word compare of the 46 registers (``INFO-FIELD LOG``).
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ from sep_reg_meta import iter_ipxact_registers
 
 TEST = T_FIELD_LAYOUT
 
-_N_REGS = 43
+_N_REGS = 46
 _N_WORDS = 256
 _WORD = 0xFFFF_FFFF
 
@@ -66,7 +66,7 @@ _GRADED = (
     "LC_STATE",
     "SBOOT_DIS",
     "TRANSIENT_RMA_EN",
-    "CHIPLET_PUBK_REVOKE",
+    "PUBK_REVOKE",
     "STATUS_RPT",
     "SYSCLK_FREQ_MHZ",
     "REQUIRED_SIGNERS",
@@ -90,7 +90,7 @@ def offset_table() -> list[tuple[str, int, int]]:
 
 
 def table_tiles(table: list[tuple[str, int, int]]) -> bool:
-    """43 rows that cover words 0..255 with no gap and no overlap."""
+    """46 rows that cover words 0..255 with no gap and no overlap."""
     if len(table) != _N_REGS:
         return False
     nxt = 0

@@ -33,7 +33,7 @@ Contents:
 Field offsets, widths, lock-slot positions and disable groups come from the
 generated register header (``hw/sys/sep/regs/gen/py/sep_reg.py``), through
 ``sep_efuse_image`` and ``sep_reg_meta``. Where the contract states a narrower
-used range than the RDL field (``CHIPLET_PUBK_REVOKE`` bits 25:0, two used bits
+used range than the RDL field (``PUBK_REVOKE`` bits 25:0, two used bits
 per ``REQUIRED_ALGS`` nibble), the RDL gives the position and the contract the
 range.
 
@@ -44,6 +44,7 @@ quoted as verification-plan evidence.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -62,6 +63,7 @@ from sep_reg_meta import (
 )
 
 # isort: split
+import sep_efuse_field_map  # noqa: E402
 import sep_reg  # noqa: E402
 from sep_efuse_image import (  # noqa: E402
     LC_PROD,
@@ -113,8 +115,12 @@ _MAX_REDRAW = 4096
 # --------------------------------------------------------------------------
 
 FIELD_NAMES: tuple[str, ...] = tuple(f.name for f in SepEfuseImage.fields)
-WIDE_FIELDS: tuple[str, ...] = tuple(f.name for f in SepEfuseImage.fields if f.n_words == 8)
-SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if n.startswith("SPARE"))
+# Fields of four or more words and every spare register, staged from FIELD_VECTORS.
+WIDE_FIELDS: tuple[str, ...] = tuple(
+    f.name for f in SepEfuseImage.fields if f.n_words >= 4 or f.name.startswith("SPARE")
+)
+# The spare fields that own a lock slot; SPARE7_HI shares the slot of SPARE7.
+SPARE_FIELDS: tuple[str, ...] = tuple(n for n in WIDE_FIELDS if re.fullmatch(r"SPARE\d+", n))
 DIGEST_FIELDS = ("RMA_SIP_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST")
 SECRET_FIELDS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
 VERSION_FIELDS = ("BL1_VERSION", "BL2_VERSION")
@@ -214,22 +220,31 @@ def _rdl_lsb(reg: str, fld: str) -> int:
     return int(_EFUSE_MAP.field_lsb(reg, fld))
 
 
-# Used bits of the narrow 32-bit fields. RDL field masks where the RDL field is the
+# Used bits of the narrow 32- and 64-bit fields. RDL field masks where the RDL field is the
 # used range; the contract range (hw/sys/sep/dv/docs/SEP_VPLAN.adoc entry of
 # sep_efuse_field_layout_rand_test, used masks) at the RDL position otherwise.
 # ROM_CTL has no used bit (otp_fuse_controller.adoc: "32 (0 used)"); its one reserved
 # rw field is the storage that the staging, program and lock draws use, and no test
 # grades a function of it.
-_ALGS_NIBBLES = ("chiplet_algs", "sip_algs", "sys_algs")
+_ALGS_NIBBLES = ("root_algs", "verifier_algs", "co_signer_algs")
 NARROW_USED: dict[str, int] = {
     "SBOOT_DIS": _rdl_mask("SBOOT_DIS", "disable_secure_boot"),
     "TRANSIENT_RMA_EN": _rdl_mask("TRANSIENT_RMA_EN", "transient_rma_en"),
-    "CHIPLET_PUBK_REVOKE": _rdl_mask("CHIPLET_PUBK_REVOKE", "select") & 0x03FF_FFFF,
+    "PUBK_REVOKE": _rdl_mask("PUBK_REVOKE", "select") & 0x03FF_FFFF,
     "STATUS_RPT": _rdl_mask("STATUS_RPT", "rpt"),
     "ROM_CTL": _rdl_mask("ROM_CTL", "reserved"),
     "SYSCLK_FREQ_MHZ": _rdl_mask("SYSCLK_FREQ_MHZ", "sysclk_freq_mhz"),
-    "REQUIRED_SIGNERS": _rdl_mask("REQUIRED_SIGNERS", "required_signers"),
-    "REQUIRED_ALGS": sum(0x3 << _rdl_lsb("REQUIRED_ALGS", n) for n in _ALGS_NIBBLES),
+    "REQUIRED_SIGNERS": _rdl_mask(
+        "REQUIRED_SIGNERS", "required_co_signers", "co_signer_owner", "root_owner"
+    ),
+    "REQUIRED_ALGS": sum(
+        0x3 << lsb
+        for lsb in range(
+            _rdl_lsb("REQUIRED_ALGS", "root_algs"),
+            (_rdl_mask("REQUIRED_ALGS", *_ALGS_NIBBLES)).bit_length(),
+            4,
+        )
+    ),
 }
 NARROW_FIELDS: tuple[str, ...] = tuple(NARROW_USED)
 
@@ -238,23 +253,32 @@ NARROW_FIELDS: tuple[str, ...] = tuple(NARROW_USED)
 NARROW_BASE: dict[str, int] = {
     "SBOOT_DIS": 0x0,
     "TRANSIENT_RMA_EN": 0x0,
-    "CHIPLET_PUBK_REVOKE": 0x0155_5555,
+    "PUBK_REVOKE": 0x0155_5555,
     "STATUS_RPT": 0x1,
     "ROM_CTL": 0x15,
     "SYSCLK_FREQ_MHZ": 0x190,
-    "REQUIRED_SIGNERS": 0x2,
-    "REQUIRED_ALGS": 0x021,
+    "REQUIRED_SIGNERS": 0x0000_0020_0000_0002,
+    "REQUIRED_ALGS": 0x0000_0010_0000_0021,
+}
+
+# Two-word set-only policy fields of every image, no draw: both words non-zero, reserved
+# bits 0.
+POLICY_BASE: dict[str, int] = {
+    "SIGNATURE_REVOKE": 0x0000_0016_2A00_3344,
+    "VERIFIER_VERSION": 0x0000_00F0_0000_000F,
 }
 
 _LOCKS_ASSIGNED_SPARE = _rdl_mask(
-    "LOCKS_SPARE", *(f"spare{i}_{k}_lock" for i in range(9) for k in ("write", "read"))
+    "LOCKS_SPARE",
+    *(n for n, _t, _w in sep_reg.SEP_EFUSE_MAP_LOCKS_SPARE_reg_t._fields_ if n.endswith("_lock")),
 )
 
 
 def field_used_masks(name: str) -> list[int]:
     """Per-word used-bit mask of a field."""
     if name in NARROW_USED:
-        return [NARROW_USED[name]]
+        used = NARROW_USED[name]
+        return [(used >> (WORD_BITS * k)) & WORD_MASK for k in range(field_n_words(name))]
     if name == "LC_STATE":
         return [_rdl_mask("LC_STATE", "lc_state")]
     if name == "LOCKS_SPARE":
@@ -371,16 +395,24 @@ def _lock_slots() -> tuple[tuple[str, int, int], ...]:
 LOCK_SLOTS = _lock_slots()
 LOCK_SLOT_FIELD: tuple[str, ...] = tuple(s[0] for s in LOCK_SLOTS)
 SLOT_OF_FIELD: dict[str, int] = {n: i for i, n in enumerate(LOCK_SLOT_FIELD)}
+SLOT_OF_FIELD["SPARE7_HI"] = SLOT_OF_FIELD["SPARE7"]
 _UID_LOCK_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID"))
-_ORDER_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS", "REQUIRED_ALGS"))
-# otp_fuse_controller.adoc LOCK field: 41 slots, write lock at bit 2s, read lock at 2s+1.
+_ORDER_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS"))
+# otp_fuse_controller.adoc LOCK field: 43 slots, write lock at bit 2s, read lock at 2s+1.
 for _s, (_n, _wb, _rb) in enumerate(LOCK_SLOTS):
     if (_wb, _rb) != (2 * _s, 2 * _s + 1) or _n not in FIELD_NAMES:
         raise RuntimeError(
             f"lock slot {_s} ({_n}) sits at bits {_wb}/{_rb}, not {2 * _s}/{2 * _s + 1}"
         )
-if len(LOCK_SLOTS) != 41 or LOCK_SLOT_FIELD[0] != "LC_STATE":
-    raise RuntimeError("the lock vector does not hold 41 slots starting at LC_STATE")
+if len(LOCK_SLOTS) != 43 or LOCK_SLOT_FIELD[0] != "LC_STATE":
+    raise RuntimeError("the lock vector does not hold 43 slots starting at LC_STATE")
+# Slots whose lock pair sensing loads as 0 (otp_fuse_controller.adoc, Shadow Register and
+# JTAG Access Control).
+POLICY_SLOTS = frozenset(slot for _n, slot, _shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS)
+if {LOCK_SLOT_FIELD[s] for s in POLICY_SLOTS} != {
+    n for n, _slot, _shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS
+}:
+    raise RuntimeError("POLICY_LOCK_FIELDS slots disagree with the generated lock vector")
 
 
 def write_lock_bit(slot: int) -> int:
@@ -435,6 +467,8 @@ def _derive_field_vectors() -> tuple[tuple[int, ...], ...]:
     for tok in (TOKEN_T1, TOKEN_T2, TOKEN_OTHER):
         seen.update(token_words(tok))
     seen.update(NARROW_BASE.values())
+    for v in POLICY_BASE.values():
+        seen.update((v & WORD_MASK, v >> WORD_BITS))
     out: list[tuple[int, ...]] = []
     ctr = 0
     while len(out) < N_FIELD_VECTORS:
@@ -884,12 +918,14 @@ def build_image(
     img.set_int("SYS_DIS", sys_dis & _MASK64)
     vmap = {**DEFAULT_VECTOR, **(vectors or {})}
     for name in WIDE_FIELDS:
-        img.set_words(name, list(FIELD_VECTORS[vmap[name]]))
+        img.set_words(name, list(FIELD_VECTORS[vmap[name]][: field_n_words(name)]))
     nvals = {**NARROW_BASE, **(narrow or {})}
     for name in NARROW_FIELDS:
         if nvals[name] & ~NARROW_USED[name]:
             raise ValueError(f"{name} = {nvals[name]:#x} sets a bit outside its used range")
         img.set_int(name, nvals[name])
+    for name, value in POLICY_BASE.items():
+        img.set_int(name, value)
     for name, value in (pins or {}).items():
         img.set_int(name, value)
     return img
@@ -1190,7 +1226,7 @@ FIELD_LAYOUT_GRADED = (
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
     "SYSCLK_FREQ_MHZ",
-    "CHIPLET_PUBK_REVOKE",
+    "PUBK_REVOKE",
 )
 _FIELD_LAYOUT_N_CLASSES = {
     "SBOOT_DIS": 2,
@@ -1198,7 +1234,7 @@ _FIELD_LAYOUT_N_CLASSES = {
     "REQUIRED_SIGNERS": 4,
     "REQUIRED_ALGS": 64,
     "SYSCLK_FREQ_MHZ": 3,
-    "CHIPLET_PUBK_REVOKE": 4,
+    "PUBK_REVOKE": 4,
 }
 # A word of TRANSIENT_RMA_EN is redrawn through SBOOT_DIS, which sets it.
 _FIELD_LAYOUT_GROUP = {"TRANSIENT_RMA_EN": "SBOOT_DIS"}
@@ -1211,7 +1247,7 @@ def _revoke_multi(rng: SepSeededRng) -> int:
         v = rng.getrandbits(26)
         if bin(v).count("1") >= 2 and v != (1 << 26) - 1:
             return int(v)
-    raise RuntimeError("CHIPLET_PUBK_REVOKE multi-bit class: no value")
+    raise RuntimeError("PUBK_REVOKE multi-bit class: no value")
 
 
 def plan_field_layout(seed: int) -> SepEfusePlan:
@@ -1219,7 +1255,7 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
 
     Order: narrow fields, each class then value (``SBOOT_DIS``, with
     ``TRANSIENT_RMA_EN`` = 1 - ``SBOOT_DIS``; ``STATUS_RPT``; ``REQUIRED_SIGNERS``;
-    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``CHIPLET_PUBK_REVOKE``);
+    the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``PUBK_REVOKE``);
     the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
     ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
     ``jtag_id_i[31:1]`` (procedure step 4).
@@ -1264,7 +1300,7 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             classes["SBOOT_DIS"] = c
         elif name in ("STATUS_RPT", "REQUIRED_SIGNERS"):
             c, v = cls_value(f"{pfx}{name}", four)
-            fld = "rpt" if name == "STATUS_RPT" else "required_signers"
+            fld = "rpt" if name == "STATUS_RPT" else "required_co_signers"
             narrow[name] = v << _rdl_lsb(name, fld)
             classes[name] = c
         elif name == "REQUIRED_ALGS":
@@ -1279,8 +1315,8 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             c, v = cls_value(f"{pfx}SYSCLK_FREQ_MHZ", ((1,), (2047,), tuple(range(2, 2047))))
             narrow[name] = v
             classes[name] = c
-        elif name == "CHIPLET_PUBK_REVOKE":
-            c, v = cls_value(f"{pfx}CHIPLET_PUBK_REVOKE", revoke_classes)
+        elif name == "PUBK_REVOKE":
+            c, v = cls_value(f"{pfx}PUBK_REVOKE", revoke_classes)
             narrow[name] = v
             classes[name] = c
         else:
@@ -1290,15 +1326,16 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
         draw_field(name)
     picks = d.sample("field_vectors", range(N_FIELD_VECTORS), len(WIDE_FIELDS))
     vectors = dict(zip(WIDE_FIELDS, picks))
-    # LOCKS: non-zero set of write-lock bits of slots 1..31, the two words different.
-    locks_slots = list(range(1, 32))
+    # LOCKS: non-zero set of write-lock bits of the sensed slots of 1..31, the two words
+    # different.
+    locks_slots = [s for s in range(1, 32) if s not in POLICY_SLOTS]
 
     def _locks_draw() -> int:
         m = rng.getrandbits(len(locks_slots))
         return sum(1 << write_lock_bit(s) for i, s in enumerate(locks_slots) if (m >> i) & 1)
 
     locks = d.until("LOCKS", _locks_draw, lambda v: v != 0 and (v & WORD_MASK) != (v >> 32))
-    spare_slots = list(range(32, 41))
+    spare_slots = [SLOT_OF_FIELD[f] for f in SPARE_FIELDS]
 
     def _spare_draw() -> int:
         m = rng.getrandbits(len(spare_slots))
@@ -1507,13 +1544,14 @@ def plan_feat_ctrl_matrix(seed: int) -> SepEfusePlan:
         leg["ops"] = d.until(
             "ops", _ops, lambda ops: any(o in ("demote", "lock", "both") for o, _r in ops)
         )
-        # The control bit is a 0 bit of the first SPARE8 word.
-        b0 = d.choice("ctl_bit", [b for (w, b) in zero_bits(img, "SPARE8") if w == 0])
+        # The control bit is a 0 bit of the first word of the last spare.
+        ctl_field = SPARE_FIELDS[-1]
+        b0 = d.choice("ctl_bit", [b for (w, b) in zero_bits(img, ctl_field) if w == 0])
         leg["ctl_bit"] = {
-            "field": "SPARE8",
+            "field": ctl_field,
             "word": 0,
             "bit": b0,
-            "addr": bit_address("SPARE8", 0, b0),
+            "addr": bit_address(ctl_field, 0, b0),
         }
     elif leg_name == LEG_D_WALK:
         remaining = list(range(64))
@@ -1715,7 +1753,8 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
     """Case order, out-of-range address, the two lock slots, program and read bits.
 
     Order: case order; out-of-range address in 8193..65534; write-lock slot
-    (1..39); read-lock slot (1..39, not 11, 13, 15, not the write-lock slot); the
+    (1..39, not a policy slot); read-lock slot (1..39, not 11, 13, 15, not a policy slot,
+    not the write-lock slot); the
     six spare fields of the pre-sense program, its twin, the lock twin, the data-0
     program, the program go with ``program_enable`` 0 and the program after the
     flag reset (pairwise different, none a lock-slot field), each with a zero bit; the
@@ -1728,8 +1767,11 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
     d = SepEfuseDraws(seed)
     order = d.shuffled("case_order", IF_CASES)
     oor = d.randrange("oor_address", 8193, 65535)
-    wl = d.randrange("write_lock_slot", 1, 40)
-    rl = d.choice("read_lock_slot", [s for s in range(1, 40) if s not in (11, 13, 15, wl)])
+    wl = d.choice("write_lock_slot", [s for s in range(1, 40) if s not in POLICY_SLOTS])
+    rl = d.choice(
+        "read_lock_slot",
+        [s for s in range(1, 40) if s not in (11, 13, 15, wl) and s not in POLICY_SLOTS],
+    )
     sip, sys_ = draw_dis_pair(d)
     locks = (1 << write_lock_bit(wl)) | (1 << read_lock_bit(rl))
     img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_, lock_bits=locks)
@@ -1773,6 +1815,10 @@ _LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR = "none", "write", "r
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
 
 
+# Data slots of the lock leg whose staged fuse locks take effect.
+_FUSE_LOCK_SLOTS = tuple(s for s in range(3, len(LOCK_SLOTS)) if s not in POLICY_SLOTS)
+
+
 def _lock_bits_of(slot: int, kind: str) -> int:
     out = 0
     if kind in (_LOCK_KIND_W, _LOCK_KIND_WR):
@@ -1789,9 +1835,9 @@ def _all_words_nonzero(sip: int, sys_: int) -> bool:
 def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     """Leaf kind (lock leg 6, single bit 1, exempt 1, order 2, chain 2), pair, then per kind.
 
-    Lock leg: target slot (3..40); lock kind per other data slot of 3..40 (the
+    Lock leg: target slot (3..42, not a policy slot); lock kind per other such slot (the
     target's neighbours unlocked; read alone never on 11, 13, 15); three program
-    slots; slot order 1..40; the zero bit of each program slot; the read bit of
+    slots; slot order 1..42; the zero bit of each program slot; the read bit of
     each read-locked field and unlocked neighbour; the shadow-write bit of each
     shadow-write field. Single bit: slot, kind, twin neighbour. Exempt: the
     ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot, permutation, bits a,
@@ -1807,10 +1853,10 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     narrow: dict[str, int] = {}
     pins: dict[str, int] = {}
     if kind == "lock_leg":
-        target = d.randrange("target_slot", 3, 41)
+        target = d.choice("target_slot", _FUSE_LOCK_SLOTS)
         neighbours = {target - 1, target + 1}
         layout: dict[int, str] = {target: _LOCK_KIND_WR}
-        for s in range(3, 41):
+        for s in _FUSE_LOCK_SLOTS:
             if s == target or s in neighbours:
                 continue
             kinds = (
@@ -1819,36 +1865,33 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
                 else (_LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
             )
             layout[s] = d.choice(f"lock_kind.{s}", kinds)
-        # Trap filter (no lock on a slot that the leaf needs later in the image): the
-        # CHK-LOCK-CELL control needs an unblocked shadow write on another slot of the
-        # leaf. When every shadow-write slot is write-locked, one of them, drawn, redraws
-        # its kind with equal weight until it carries no write-lock.
+        # The CHK-LOCK-CELL control needs an unblocked shadow write on another slot of
+        # the leaf; the policy slots of REQUIRED_SIGNERS and REQUIRED_ALGS never draw a
+        # lock, so the leaf always has one.
         shadow_slots = [SLOT_OF_FIELD[f] for f in _SHADOW_WRITE_FIELDS]
-        if all(layout.get(s) in (_LOCK_KIND_W, _LOCK_KIND_WR) for s in shadow_slots):
-            s = d.choice("shadow_write_twin_slot", shadow_slots)
-            all_kinds = (_LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
-            layout[s] = d.until(
-                f"redraw.lock_kind.{s}",
-                lambda: d.rng.choice(list(all_kinds)),
-                lambda k: k not in (_LOCK_KIND_W, _LOCK_KIND_WR),
-            )
         leg["shadow_write_twin_free"] = [
             s for s in shadow_slots if layout.get(s) not in (_LOCK_KIND_W, _LOCK_KIND_WR)
         ]
         for s, k in layout.items():
             lock_bits |= _lock_bits_of(s, k)
         prog_slots = d.sample(
-            "program_slots", [s for s in range(3, 41) if s != target and s not in neighbours], 3
+            "program_slots", [s for s in _FUSE_LOCK_SLOTS if s != target and s not in neighbours], 3
         )
         leg.update(target=target, layout=layout, program_slots=prog_slots)
-        leg["slot_order"] = d.shuffled("slot_order", range(1, 41))
+        leg["slot_order"] = d.shuffled("slot_order", range(1, len(LOCK_SLOTS)))
         img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_, lock_bits=lock_bits)
-        prog_set = [target, *[n for n in sorted(neighbours) if 1 <= n <= 40], *prog_slots]
+        prog_set = [
+            target,
+            *[n for n in sorted(neighbours) if 1 <= n < len(LOCK_SLOTS)],
+            *prog_slots,
+        ]
         leg["program_bits"] = {
             s: _pick_bit(d, f"program_bit.{s}", img, LOCK_SLOT_FIELD[s]) for s in prog_set
         }
-        read_slots = [s for s in range(1, 41) if layout.get(s) in (_LOCK_KIND_R, _LOCK_KIND_WR)]
-        read_slots += [n for n in sorted(neighbours) if 1 <= n <= 40]
+        read_slots = [
+            s for s in range(1, len(LOCK_SLOTS)) if layout.get(s) in (_LOCK_KIND_R, _LOCK_KIND_WR)
+        ]
+        read_slots += [n for n in sorted(neighbours) if 1 <= n < len(LOCK_SLOTS)]
         leg["read_bits"] = {
             s: _pick_bit(d, f"read_bit.{s}", img, LOCK_SLOT_FIELD[s], zero=False)
             for s in read_slots
@@ -1901,7 +1944,9 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
         for rnd in range(rounds):
             # The drawn bit is 0 in the model image, so a field with no 0 bit left is not drawn.
             fields = [
-                LOCK_SLOT_FIELD[s] for s in range(1, 41) if LOCK_SLOT_FIELD[s] not in excluded
+                LOCK_SLOT_FIELD[s]
+                for s in range(1, len(LOCK_SLOTS))
+                if LOCK_SLOT_FIELD[s] not in excluded
             ]
             fname = d.choice(f"round.{rnd}.field", [f for f in fields if zero_bits(ref, f)])
             bit = _pick_bit(d, f"round.{rnd}.bit", ref, fname)
@@ -2010,17 +2055,17 @@ def plan_secure_tm_matrix(seed: int) -> SepEfusePlan:
     spare_field = d.choice("program.spare.field", SPARE_FIELDS)
     used_slots = {SLOT_OF_FIELD[f] for f in ("SIP_DIS", "SYS_DIS", *SECRET_FIELDS)}
     used_slots |= {SLOT_OF_FIELD[progs[c]["field"]] for c in ("wide", "narrow32", "dis")}
-    used_slots |= {SLOT_OF_FIELD[spare_field], 0}
+    used_slots |= {SLOT_OF_FIELD[spare_field], 0} | POLICY_SLOTS
     safe_locks = [
         (b // 32, b % 32)
-        for s in range(41)
+        for s in range(len(LOCK_SLOTS))
         if s not in used_slots
         for b in (write_lock_bit(s), read_lock_bit(s))
         if b < 64
     ]
     safe_spare = [
         (0, b - 64)
-        for s in range(41)
+        for s in range(len(LOCK_SLOTS))
         if s not in used_slots
         for b in (write_lock_bit(s), read_lock_bit(s))
         if b >= 64
@@ -2285,7 +2330,7 @@ _SDIS_CANDIDATES = tuple(
     if f in WIDE_FIELDS
     or f
     in (
-        "CHIPLET_PUBK_REVOKE",
+        "PUBK_REVOKE",
         "STATUS_RPT",
         "ROM_CTL",
         "SYSCLK_FREQ_MHZ",
@@ -2350,7 +2395,7 @@ SHIM_CTRL_WORDS = (*range(10), 255)
 def plan_shim_response_fault(seed: int) -> SepEfusePlan:
     """Fixed image; runtime draws: word class, inner word, spare bits a, b, c, T, m, control word.
 
-    Order: word class (10 and 254 weight 2, the ``CHIPLET_PUBK_REVOKE`` word and an
+    Order: word class (10 and 254 weight 2, the ``PUBK_REVOKE`` word and an
     inner 256-bit word weight 1); the inner word (11..253, in a 256-bit field); the
     three spare bits; T in [SHIM_T_MIN, SHIM_HOLD_BUDGET // SHIM_M_MAX]; m in
     [2, SHIM_M_MAX]; the control word (one of ``SHIM_CTRL_WORDS`` whose staged value
@@ -2364,12 +2409,12 @@ def plan_shim_response_fault(seed: int) -> SepEfusePlan:
     elif cls == "edge_254":
         w = 254
     elif cls == "revoke":
-        w = field_word("CHIPLET_PUBK_REVOKE")
+        w = field_word("PUBK_REVOKE")
     else:
         wide_words = [
             field_word(f) + k
             for f in WIDE_FIELDS
-            for k in range(8)
+            for k in range(field_n_words(f))
             if 11 <= field_word(f) + k <= 253
         ]
         w = d.choice("inner_word", wide_words)

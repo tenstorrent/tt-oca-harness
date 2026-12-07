@@ -157,7 +157,7 @@ class sep_demotion_decision_base(sep_rom_ot_dma_boot_test):
             lc,
             sboot_dis,
             image.field_int("BL1_VERSION"),
-            image.field_int("CHIPLET_PUBK_REVOKE"),
+            image.field_int("PUBK_REVOKE"),
         )
         return image
 
