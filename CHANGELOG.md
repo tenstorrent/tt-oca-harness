@@ -10,6 +10,12 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Fixed
+
+- OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
+  asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
+  was correctly 0. Simulations that reset a running SEP had to turn it off.
+
 ## [0.7.0] - 2026-12-01 (Beta)
 
 ### Added

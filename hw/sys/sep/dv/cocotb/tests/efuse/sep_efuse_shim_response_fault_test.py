@@ -91,6 +91,15 @@ Checkers:
                     Debug and Functional Feature Control and Per-LC-state Feature
                     Control Profile; an unwritten ``LC_STATE`` word decodes as INVALID,
                     which disables every feature). Word 255 is no profile input.
+  CTRL-SENSE-FEAT-ROW  after the sense of the control program (step 6), with no
+                    inject, ``lcc_feat_ctrl_probe_o`` equals the TEST_DEV profile row
+                    of the staged ``SIP_DIS`` and ``SYS_DIS``, which is not 0
+                    (``hw/sys/sep/doc/lifecycle_controller.adoc:366-367``: TEST_DEV,
+                    SEC_DIS 0, no demotion enables ``~(SIP_DIS | SYS_DIS)`` per group;
+                    the fixed filter-legal pair leaves a 0 bit in every group). It
+                    shows that the feature-control output follows a sensed row, so the
+                    INVALID row 0x0 of CHK-SENSE-STATUS-CTRLWORD-FEAT is not an output
+                    stuck at 0 or held in reset.
   CHK-PROG-TIMEOUT-WAIT  a held program with the timeout enabled at T cycles: at the
                     (T-1)-th clock after the first clock ``efuse_program_busy_o`` reads 1,
                     ``efuse_program_busy_o`` reads 1 and ``efuse_program_done_o`` reads 0.
@@ -308,6 +317,16 @@ class _SenseRec:
         }
 
 
+def _profile_row(words: list[int]):
+    """Feature-control profile row of the ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` shadows."""
+    sip_w, sys_w = field_word("SIP_DIS"), field_word("SYS_DIS")
+    return feat_ctrl_profile(
+        words[field_word("LC_STATE")] & 0xF,
+        words[sip_w] | words[sip_w + 1] << 32,
+        words[sys_w] | words[sys_w + 1] << 32,
+    )
+
+
 @pyuvm.test()
 class sep_efuse_shim_response_fault_test(sep_base_test):
     """Sense status bit on one word; program lifecycle with a withheld shim response."""
@@ -432,6 +451,24 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             close_graded_window(self.logger)
             self.graded_fail = True
         return self.chk.ctrl(name, cond, **fields)
+
+    async def _feat_row_live(self, staged: list[int]) -> None:
+        """CTRL-SENSE-FEAT-ROW: after a sense of the staged image, the feature controls
+        equal its non-zero TEST_DEV profile row, so a CHK-SENSE-STATUS-CTRLWORD-FEAT
+        pass at the all-zero INVALID row is not an output stuck at 0."""
+        dut = cocotb.top
+        await ReadOnly()
+        feat = self.rd_known(dut.lcc_feat_ctrl_probe_o)
+        await RisingEdge(dut.clk_i)
+        row = _profile_row(staged)
+        self._ctrl(
+            "SENSE-FEAT-ROW",
+            row.state == "TEST_DEV" and row.value != 0 and feat == row.value,
+            feat=f"0x{feat:016x}",
+            exp=f"0x{row.value:016x}",
+            state=row.state,
+            row=row.row,
+        )
 
     def _open_window(self) -> None:
         """Open the graded window unless a check or control of this leaf has failed."""
@@ -764,6 +801,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         pg = await self._rd(PROGRAM_CTRL_ADDR) if pg is not None else None
         await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1, enable=0, go=0))
         ctl_word_a, ctl_bit = await self._direct_bit(a)
+        await self._feat_row_live(staged)
         ctl_done = pg is not None and _b(pg, _M_PG_DONE) == 1
         ctl_clean = pg is not None and _b(pg, _M_PG_STATUS) == 0 and _b(pg, _M_PG_BUSY) == 0
         self._ctrl(
@@ -1175,12 +1213,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         want = word_reset(SHADOW_BASE + 4 * cw)
         sensed = list(staged)
         sensed[cw] = want
-        sip_w, sys_w = field_word("SIP_DIS"), field_word("SYS_DIS")
-        row = feat_ctrl_profile(
-            sensed[field_word("LC_STATE")] & 0xF,
-            sensed[sip_w] | sensed[sip_w + 1] << 32,
-            sensed[sys_w] | sensed[sys_w + 1] << 32,
-        )
+        row = _profile_row(sensed)
         self._grade(
             "SENSE-STATUS-CTRLWORD-FEAT",
             done_o == 1 and feat == row.value,

@@ -134,7 +134,8 @@ image::sep-input-fabric.svg[alt="Inbound path of sep_system_peripherals: inbound
 <<sep-input-fabric-diagram>> follows a request from the system interconnect through
 `sep_system_peripherals`. The inbound filter checks it first; while SEP-scope
 debug is enabled, `SEP_DBG` bypasses the filter. The global-to-local remap then
-rebases the `SEP_REGION_SIZE` window at `SEP_GLOBAL_BASE_ADDR` to address 0 and
+rebases the `SEP_REGION_SIZE` window at `SEP_GLOBAL_BASE_ADDR` onto SEP-local
+`0x1000_0000`, so offset _n_ of the window reaches SEP-local `0x1000_0000` + _n_, and
 passes every other address unchanged. The peripheral crossbar has a second
 initiator, the `SEP_LOCAL` port of the output fabric's route demux, so local
 masters reach the mailboxes and system CSRs through the same decode. Addresses

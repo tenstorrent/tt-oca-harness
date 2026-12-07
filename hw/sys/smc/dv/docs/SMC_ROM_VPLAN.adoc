@@ -20,7 +20,7 @@
 |Register sources |`hw/sys/smc/regs/` (SystemRDL) and the generated export `hw/sys/smc/regs/gen/`
 |Testbench architecture |<<smc-dv-testbench-architecture,SMC_TB_ARCH>>
 |How to run |`README.md` in this DV tree (`tools/dv/run_dv.py --dut smc --items occp_rom`)
-|Tests |Every entry of `testlists/smc_rom.toml`: 48 tests
+|Tests |Every entry of `testlists/smc_rom.toml`: 52 tests
 |===
 
 This plan is the technical contract for the SMC Boot ROM firmware tests. It
@@ -44,7 +44,7 @@ never the ROM itself.
 * *ROM image.* Every build stage of these tests builds `hw/sys/smc/bootrom/prod` with `I3C_CORE=chipsalliance` and `ENABLE_RELEASE_PRINTS=1` (virtual console only) into `prod_rom.bin64`, and `+rom_bin64` loads it into both instances.
 * *Controller.* `+bfm_rom_hex` replaces the controller ROM with a DV image from `hw/sys/smc/dv/fw/tests/<name>/`, linked with the OCCP controller library in `hw/sys/smc/dv/fw/common/occp/`. The image sends the OCCP sequence of the test.
 * *Straps and lifecycle.* `smc_dual_base_test` forces the per-instance straps before strap capture. `+BOOT_I3C` selects I3C and `+lc_state` sets the target lifecycle. `STATUS_RPT_DISABLE` is drawn from the seed: when it is set, every GetStatus must return error 0x07 (Unsupported_StatusID), and the status-value checks run only when it is clear. `+FORCE_STATUS_REPORTING` clears it and `+STATUS_RPT_DISABLE` sets it; `smc_occp_boot_sequence_status_test` and `smc_sep_ring_buffer_test` pass `+FORCE_STATUS_REPORTING` because they read entries back. `+MEM_REPAIR_BYPASS` and `+MEM_BIST_BYPASS` set the target bypass straps. `bring_up(dut_primary=, dut_recovery=)` sets the target `PRIMARY_CHIPLET` and `BOOT_RECOVERY` straps, and `chiplet_is_primary` follows `PRIMARY_CHIPLET`; the controller stays primary.
-* *eFuse.* `env/smc_efuse_stimulus.py` regenerates the eFuse image for the run seed before cold reset, on both targets. `+fuse_transport_timeout` pins the OCCP transport timeout, `+fuse_i2c_ids` programs I2C ID slots 6 and 7 with two distinct seeded addresses, and `+fuse_dft_ignore_error=0|1` sets `SMC_CONFIG.dft_ignore_error`. On the single-SMC target the `ej_axi` AXI-Lite manager drives the JTAG-facing eFuse port.
+* *eFuse.* `env/smc_efuse_stimulus.py` regenerates the eFuse image for the run seed before cold reset, on both targets. `+fuse_transport_timeout` pins the OCCP transport timeout, `+fuse_i2c_ids` programs I2C ID slots 6 and 7 with two distinct seeded addresses, `+fuse_i3c_static_addr` programs I3C ID slots 0, 1 and 3 with one seeded static address from 0x10 to 0x3D, and `+fuse_dft_ignore_error=0|1` sets `SMC_CONFIG.dft_ignore_error`. On the single-SMC target the `ej_axi` AXI-Lite manager drives the JTAG-facing eFuse port.
 * *DFT status.* `+dft_scenario` (terminal) or `+dft_continue_case` (continuation) drives the target memory-repair and MBIST status lines to a failure pattern. Without either, the lines are tied to passing.
 * *Cold reset.* `smc_prod_rom_mid_boot_cold_reset_test` pulls the shared `rst_cold_ni` pin low during a target boot and holds it until the primary reset asserts.
 * *Payload.* `+occp_payload_bin` and `+occp_payload_sym` supply the image that the hand-off tests transfer or stage.
@@ -70,7 +70,7 @@ never the ROM itself.
 . Regenerate the eFuse image for the run seed.
 . Force the straps, the lifecycle and the DFT status lines of both instances before strap capture.
 . Release cold reset and wait for strap capture on both instances.
-. Hold `boot_stall`, program the reset vectors over AXI, write the firmware seed to scratch 3 (and the controller I2C target IDs to scratch 4), then release the target and the controller at the ROM base.
+. Hold `boot_stall`, program the reset vectors over AXI, write the firmware seed to scratch 3 (and, on the controller, the I2C target addresses to scratch 4 bytes 0 and 1 and the eFuse I3C static address, or 0 when the I3C slots are unprogrammed, to byte 2), then release the target and the controller at the ROM base.
 . Poll the verdict words up to the budget of the test, and judge the observables.
 
 [[smc-rom-vplan-expansion]]
@@ -96,7 +96,7 @@ cells.
 |Testlist entry |`name` is the test, `module` is the cocotb module under `cocotb/tests/`
 |===
 
-These 34 entries have a `module` that differs from the test name:
+These 36 entries have a `module` that differs from the test name:
 
 * `smc_occp_sanity_test` runs `smc_occp_rom_only_test` with the controller image `occp_sanity`.
 * `smc_occp_random_command_test` runs `smc_occp_rom_only_test` with the controller image `occp_random_test`.
@@ -125,6 +125,8 @@ These 34 entries have a `module` that differs from the test name:
 * `smc_rom_mem_repair_fail_test` runs `smc_rom_dft_fail_test` with the controller image `occp_master`.
 * `smc_rom_mbist_fail_test` runs `smc_rom_dft_fail_test` with the controller image `occp_master`.
 * `smc_rom_mbist_timeout_test` runs `smc_rom_dft_fail_test` with the controller image `occp_master`.
+* `smc_rom_invalid_lc_state_0x4_test` runs `smc_rom_invalid_lc_state_test` with the controller image `occp_master`.
+* `smc_rom_invalid_lc_state_0x5_test` runs `smc_rom_invalid_lc_state_test` with the controller image `occp_master`.
 * `smc_rom_mem_repair_bypass_test` runs `smc_rom_dft_continue_test` with the controller image `occp_sanity`.
 * `smc_rom_mbist_bypass_test` runs `smc_rom_dft_continue_test` with the controller image `occp_sanity`.
 * `smc_rom_both_dft_bypasses_test` runs `smc_rom_dft_continue_test` with the controller image `occp_sanity`.
@@ -145,6 +147,7 @@ These 34 entries have a `module` that differs from the test name:
 |SEP ring buffer |`env/smc_sep_ring_buffer_driver.py` |Writes SEP entries into the target buffer
 |DFT status |`env/smc_dft_status_driver.py` |Drives the memory-repair and MBIST status lines
 |Virtual console |`env/smc_virt_console.py` |Decodes the firmware trace on scratch 2 of both instances
+|Shared I3C bus |`cocotb/tests/smc_occp_i3c_bus_decoder.py` |Records each CCC on I3C channels 0, 1 and 3 and the acknowledge of a direct CCC's address
 |===
 
 A model generates stimulus or observes passively. A test judges the ROM through
@@ -161,6 +164,7 @@ target, plus one eFuse shadow override on the single-SMC target.
 |===
 |Behaviour |Disposition
 |OCCP command service and transfer sizes |Verified by <<smc-rom-vplan-occp-command>>
+|I3C static address from the eFuse slots |Verified by <<smc-rom-vplan-i3c-static-addr>>
 |OCCP memory-access policy |Verified by <<smc-rom-vplan-memory-policy>>
 |Malformed and corrupted requests |Verified by <<smc-rom-vplan-malformed>>
 |Interface latching |Verified by <<smc-rom-vplan-latch>>
@@ -201,7 +205,7 @@ A green regression proves only the sections that the traceability matrix credits
 |===
 |Group |Role
 |`sanity` |Dual-SMC bring-up: `smc_dual_axi_sram_probe_test`, `smc_dual_elaboration_test`, `smc_occp_sanity_test` (`expected_count = 3`)
-|`occp_rom` |The ROM regression: 45 tests (`expected_count = 45`), all on the `dual` target except `smc_rom_efuse_shadow_override_test`. `smc_occp_ring_buffer_stress_test` is left out for its runtime and runs by name
+|`occp_rom` |The ROM regression: 49 tests (`expected_count = 49`), all on the `dual` target except `smc_rom_efuse_shadow_override_test`. `smc_occp_ring_buffer_stress_test` is left out for its runtime and runs by name
 |`all` |Not a member. It belongs to <<smc-vplan>>
 |===
 
@@ -228,13 +232,13 @@ the procedure groups whose tests map to the section. *Tests* counts those tests.
 |Section |Summary |Groups |Tests
 |`boot-flow.adoc`, Assembly early boot |Pre-C checks, including the DFT gate and its boot-hart restriction |<<smc-rom-vplan-dft-gate>> |11
 |`boot-flow.adoc`, Boot flow |Overall boot sequence and halt behaviour |<<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-cold-reset>> |11
-|`boot-flow.adoc`, C boot phases |Phase order and the POST phases |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-cold-reset>> |4
+|`boot-flow.adoc`, C boot phases |Phase order and the POST phases |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-cold-reset>> |6
 |`hardware-initialization.adoc`, Straps and eFuses |Bypass, role and recovery straps; `SMC_CONFIG.dft_ignore_error` |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>> |8
 |`hardware-initialization.adoc`, MBIST and memory repair |Failure and bypass codes, halt, and continuation under `dft_ignore_error` |<<smc-rom-vplan-dft-gate>> |11
-|`interfaces.adoc`, Address selection |OCCP target address selection |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-efuse-shadow>> |4
+|`interfaces.adoc`, Address selection |OCCP target address selection |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-i3c-static-addr>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-efuse-shadow>> |6
 |`interfaces.adoc`, GPIO side effects |Ready GPIO that tells the controller the ROM can serve |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>> |4
 |`memory-security.adoc`, Image and SRAM layout |SRAM windows that OCCP can reach |<<smc-rom-vplan-memory-policy>> |1
-|`memory-security.adoc`, Lifecycle handling |Lifecycle validation and the secure-state limits |<<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |3
+|`memory-security.adoc`, Lifecycle handling |Lifecycle validation and the secure-state limits |<<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |5
 |`memory-security.adoc`, OCCP memory-access policy |Permitted windows, alignment and image-address checks |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |13
 |`occp-processing.adoc`, Failed-frame cleanup |Recovery after a rejected frame |<<smc-rom-vplan-malformed>> |4
 |`occp-processing.adoc`, Polling and latching |Interface latch and unlatch rules; only a park request stops the loop |<<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-park>> |4
@@ -250,8 +254,8 @@ the procedure groups whose tests map to the section. *Tests* counts those tests.
 |`occp-protocol.adoc`, Packet format |Header layout and maximum body size |<<smc-rom-vplan-occp-command>> |1
 |`occp-protocol.adoc`, ReadData |Memory read command |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-handoff>> |11
 |`occp-protocol.adoc`, WriteData |Memory write command |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>>, <<smc-rom-vplan-cold-reset>> |24
-|`status-coordination.adoc`, Hart 0 park interlock |Park request, D-cache write-back and HART0_PARKED; SEP ring data parks nothing |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>> |5
-|`status-coordination.adoc`, POST word |POST phase and error fields |<<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-efuse-shadow>>, <<smc-rom-vplan-cold-reset>> |4
+|`status-coordination.adoc`, Hart 0 park interlock |Park request, D-cache write-back and HART0_PARKED; SEP ring data parks nothing |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>> |7
+|`status-coordination.adoc`, POST word |POST phase and error fields |<<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-efuse-shadow>>, <<smc-rom-vplan-cold-reset>> |6
 |`status-coordination.adoc`, Ring buffers |SMC and SEP ring-buffer layout and order |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-cold-reset>> |8
 |`status-coordination.adoc`, Ring-buffer status values |Status codes that the ROM records |<<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-cold-reset>> |9
 |`status-coordination.adoc`, Scratch registers |Scratch-register contract with the SEP and the host |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>>, <<smc-rom-vplan-cold-reset>> |17
@@ -290,6 +294,17 @@ Procedure: <<smc-rom-vplan-occp-command>>.
 |`smc_occp_register_access_test` |Every WriteData returns no error and every ReadData returns the written value (64-bit or 32-bit, GLOBAL_BASE masked to its BASE field); target scratch 0 = 0xACAFACA1.
 |`smc_occp_max_size_transfer_test` |Each max-size WriteData returns a no-error response; each max-size ReadData returns a no-error response whose body CRC verifies (CRC-32 for a body over 14 bytes); controller scratch 0 = 0xACAFACA1.
 |`smc_occp_min_size_transfer_test` |Each 1-byte WriteData returns a no-error response; each 1-byte ReadData returns a no-error response with a valid CRC-8 body, and a scoreboard ReadData returns the byte written to that address; controller scratch 0 = 0xACAFACA1.
+|===
+
+==== OCCP I3C static address
+
+Procedure: <<smc-rom-vplan-i3c-static-addr>>.
+
+[cols="3,4",options="header"]
+|===
+|Test |Expected outcome
+|`smc_occp_i3c_setdasa_test` |Target scratch 0 = 0xACAFACA1; eFuse I3C slots 0, 1 and 3 equal the programmed address in 0x10 to 0x3D; exactly one target I3C channel holds a valid dynamic address, equal to it; an acknowledged CCC 0x87 to it and no CCC 0x07 on the bus.
+|`smc_occp_i3c_setdasa_wrong_addr_test` |A CCC 0x87 to the eFuse address XOR 0x01 that no target acknowledges; controller scratch 0 = 0xFFFFFFFF with the SETDASA failure line on its console; no CCC 0x07 on the bus.
 |===
 
 ==== OCCP memory-access policy
@@ -357,6 +372,8 @@ Procedure: <<smc-rom-vplan-lifecycle>>.
 |Test |Expected outcome
 |`smc_occp_jump_rejection_test` |Each ExecuteImage returns an error response with code 0x00000002 (Invalid_Msgid) and no jump occurs; GET_VERSION before and after succeeds; with STATUS_RPT_DISABLE clear, the SMC ring holds a 0x0F030201 (JUMP_SECURITY) entry, and with it set, the drain GetStatus 0x8001 returns error 0x07 (Unsupported_StatusID) instead; controller scratch0 = 0xACAFACA1.
 |`smc_rom_invalid_lc_state_test` |Target POST word shows boot phase 0x7 (ERROR) and error 0x5 (INVALID_SEC_MODE) within {plus}rom_test_timeout; target scratch0 never equals 0xACAFACA1; target scratch 9 bit 4 (HART0_PARKED) sets and hart 0 then retires only inside `smc_park_hart0`.
+|`smc_rom_invalid_lc_state_0x4_test` |Target POST word shows boot phase 0x7 (ERROR) and error 0x5 (INVALID_SEC_MODE) within {plus}rom_test_timeout; target scratch0 never equals 0xACAFACA1; target scratch 9 bit 4 (HART0_PARKED) sets and hart 0 then retires only inside `smc_park_hart0`.
+|`smc_rom_invalid_lc_state_0x5_test` |Target POST word shows boot phase 0x7 (ERROR) and error 0x5 (INVALID_SEC_MODE) within {plus}rom_test_timeout; target scratch0 never equals 0xACAFACA1; target scratch 9 bit 4 (HART0_PARKED) sets and hart 0 then retires only inside `smc_park_hart0`.
 |===
 
 ==== Early DFT gate
@@ -497,7 +514,7 @@ verdict and every checker in its member row pass.
 
 . Regenerate the eFuse image for the run seed. Force the straps and the `TEST_DEV` lifecycle on both instances and tie the DFT status inputs to passing.
 . Hold `boot_stall`, program the reset vector over AXI, and release the target and then the controller at the ROM base.
-. The controller firmware waits for the target ready GPIO, runs dynamic address assignment on I3C, sends its command sequence and checks every response.
+. The controller firmware waits for the target ready GPIO, runs ENTDAA on I3C because these tests publish no I3C static address in scratch 4 byte 2, sends its command sequence and checks every response.
 . The controller firmware writes `TEST_PASS` or `TEST_FAIL` to scratch 0 (its own, or the target's through OCCP WriteData).
 . The driver polls scratch 0 of both instances. `TEST_FAIL` in either, or the end of the `+rom_test_timeout` budget, fails the test.
 
@@ -553,6 +570,59 @@ verdict and every checker in its member row pass.
 |`smc_occp_min_size_transfer_test` |`fw: response-integrity` |Each response passes header CRC-8 and body CRC when present, and its Error bit and code match the expected outcome.
 |===
 
+[[smc-rom-vplan-i3c-static-addr]]
+==== OCCP I3C static address
+
+*Tests:* 2.
+
+*Base:* `hw/sys/smc/dv/cocotb/tests/smc_occp_i3c_setdasa_test.py` and `hw/sys/smc/dv/cocotb/tests/smc_occp_i3c_setdasa_wrong_addr_test.py`, with the bus decoder `hw/sys/smc/dv/cocotb/tests/smc_occp_i3c_bus_decoder.py`.
+
+*Objective:* The target ROM takes the static address of I3C controllers 0, 1 and 3 from eFuse slots 0, 1 and 3 and answers only that address, so a controller that assigns it with SETDASA (dynamic address equal to the static address) reaches the target there, and a SETDASA to an address the target does not hold is not acknowledged.
+
+*Procedure:*
+
+. Bring up as in <<smc-rom-vplan-bringup>> with `{plus}fuse_i3c_static_addr`: the eFuse image programs one seeded static address into I3C slots 0, 1 and 3, and the harness publishes it in controller scratch 4 byte 2. With `{plus}occp_i3c_wrong_static_addr` the harness publishes that address XOR 0x01 instead.
+. Start the bus decoder on the three shared I3C channels before either CPU leaves reset.
+. The controller firmware reads scratch 4 byte 2 before the target ready GPIO wait, then sends SETDASA to that address with the same dynamic address on its randomly chosen channel. It sends no ENTDAA. When SETDASA fails it writes `TEST_FAIL` to its own scratch 0 and stops.
+. `smc_occp_i3c_setdasa_test` then runs the `occp_sanity` exchange at that address, and the driver polls scratch 0 of both instances as in <<smc-rom-vplan-occp-command>>. `smc_occp_i3c_setdasa_wrong_addr_test` polls until controller scratch 0 holds `TEST_FAIL` or either scratch 0 holds `TEST_PASS`.
+. Read the eFuse map words of slots 0, 1 and 3 and `STBY_CR_DEVICE_ADDR` of target I3C instances 0, 1 and 3 over the target AXI port, and judge every checker before the test fails.
+
+*Checkers:*
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|`CHK-I3C-SA-RANGE` |The eFuse I3C static address is in 0x10 to 0x3D, so it differs from every address the strap fallback yields with `CHIP_CONFIG.CHIP_ID` 0 (0x00 to 0x0F, which includes the ENTDAA preload 0x08) and from every reserved I3C address.
+|`CHK-I3C-NO-ENTDAA` |The bus decoder records no CCC 0x07 on any of I3C channels 0, 1 and 3 during the run.
+|===
+
+*Anti-vacuity:* The address comes from the target and the bus, never from the controller: the dynamic address is read from the target's own I3C registers, the CCCs from the resolved SCL and SDA. A ROM that ignored the eFuse slots would hold a fallback address of 0x0F or below, which the range check excludes. The controller has no ENTDAA fallback, so the exchange can reach the target only through the SETDASA address.
+
+*Observation:* The bus decoder records, the target eFuse map and `STBY_CR_DEVICE_ADDR` words, scratch 0 of both instances, and the controller console.
+
+*Members:*
+
+[cols="3,4,4,3,3",options="header"]
+|===
+|Test |Stimulus |Expected |Checkers |Specification
+|`smc_occp_i3c_setdasa_test` |Controller image `occp_sanity` over I3C ({plus}BOOT_I3C) with {plus}fuse_i3c_static_addr and {plus}fuse_transport_timeout=400; the harness publishes the eFuse address in controller scratch 4 byte 2. DV shortcut: none beyond the shared harness forces. |Target scratch 0 = 0xACAFACA1 from the controller's WriteData; eFuse slots 0, 1 and 3 read back equal to the programmed address; exactly one target I3C channel has DYNAMIC_ADDR_VALID, and its DYNAMIC_ADDR equals that address; the bus shows an acknowledged CCC 0x87 to that address and no CCC 0x07. |`CHK-OCCP-SANITY`, `CHK-I3C-SA-RANGE`, `CHK-I3C-SA-SLOTS`, `CHK-I3C-DA-ONE-VALID`, `CHK-I3C-DA-EQ-SA`, `CHK-I3C-SETDASA-SEEN`, `CHK-I3C-NO-ENTDAA` |`interfaces.adoc`, Address selection; `interfaces.adoc`, GPIO side effects; `occp-protocol.adoc`, GetVersion; `occp-protocol.adoc`, WriteData
+|`smc_occp_i3c_setdasa_wrong_addr_test` |As `smc_occp_i3c_setdasa_test`, plus {plus}occp_i3c_wrong_static_addr: the harness publishes the eFuse address XOR 0x01, which stays in 0x10 to 0x3D. DV shortcut: none beyond the shared harness forces. |The bus shows a CCC 0x87 to the published address that no target acknowledges and no acknowledged CCC 0x87; controller scratch 0 = 0xFFFFFFFF with the SETDASA failure line on the controller console, and target scratch 0 is not 0xACAFACA1; no CCC 0x07. |`CHK-I3C-SA-RANGE`, `CHK-I3C-SA-WRONG-PUBLISHED`, `CHK-I3C-SETDASA-NACK`, `CHK-I3C-SETDASA-FAIL-VERDICT`, `CHK-I3C-NO-ENTDAA` |`interfaces.adoc`, Address selection
+|===
+
+*Checker contracts:*
+
+[cols="3,2,5",options="header"]
+|===
+|Test |Checker |Contract
+|`smc_occp_i3c_setdasa_test` |`CHK-I3C-SA-SLOTS` |The target eFuse map words of I3C slots 0, 1 and 3 are equal and equal the programmed static address.
+|`smc_occp_i3c_setdasa_test` |`CHK-I3C-DA-ONE-VALID` |Of target I3C instances 0, 1 and 3, exactly one has `STBY_CR_DEVICE_ADDR.DYNAMIC_ADDR_VALID` set.
+|`smc_occp_i3c_setdasa_test` |`CHK-I3C-DA-EQ-SA` |That instance's `DYNAMIC_ADDR` equals the programmed static address and the eFuse slot readback.
+|`smc_occp_i3c_setdasa_test` |`CHK-I3C-SETDASA-SEEN` |The bus decoder records a CCC 0x87 whose address after the repeated START is the static address and is acknowledged.
+|`smc_occp_i3c_setdasa_wrong_addr_test` |`CHK-I3C-SA-WRONG-PUBLISHED` |Controller scratch 4 byte 2 as published equals the eFuse static address XOR 0x01.
+|`smc_occp_i3c_setdasa_wrong_addr_test` |`CHK-I3C-SETDASA-NACK` |The bus decoder records a CCC 0x87 to the published address that is not acknowledged, and no acknowledged CCC 0x87.
+|`smc_occp_i3c_setdasa_wrong_addr_test` |`CHK-I3C-SETDASA-FAIL-VERDICT` |Controller scratch 0 = 0xFFFFFFFF, its console carries the SETDASA failure line, and target scratch 0 is not 0xACAFACA1.
+|===
+
 [[smc-rom-vplan-memory-policy]]
 ==== OCCP memory-access policy
 
@@ -566,7 +636,7 @@ verdict and every checker in its member row pass.
 
 . Regenerate the eFuse image for the run seed. Force the straps and the `TEST_DEV` lifecycle on both instances and tie the DFT status inputs to passing.
 . Hold `boot_stall`, program the reset vector over AXI, and release the target and then the controller at the ROM base.
-. The controller firmware waits for the target ready GPIO, runs dynamic address assignment on I3C, sends its command sequence and checks every response.
+. The controller firmware waits for the target ready GPIO, runs ENTDAA on I3C because these tests publish no I3C static address in scratch 4 byte 2, sends its command sequence and checks every response.
 . The controller firmware writes `TEST_PASS` or `TEST_FAIL` to scratch 0 (its own, or the target's through OCCP WriteData).
 . The driver polls scratch 0 of both instances. `TEST_FAIL` in either, or the end of the `+rom_test_timeout` budget, fails the test.
 
@@ -637,7 +707,7 @@ verdict and every checker in its member row pass.
 
 . Regenerate the eFuse image for the run seed. Force the straps and the `TEST_DEV` lifecycle on both instances and tie the DFT status inputs to passing.
 . Hold `boot_stall`, program the reset vector over AXI, and release the target and then the controller at the ROM base.
-. The controller firmware waits for the target ready GPIO, runs dynamic address assignment on I3C, sends its command sequence and checks every response.
+. The controller firmware waits for the target ready GPIO, runs ENTDAA on I3C because these tests publish no I3C static address in scratch 4 byte 2, sends its command sequence and checks every response.
 . The controller firmware writes `TEST_PASS` or `TEST_FAIL` to scratch 0 (its own, or the target's through OCCP WriteData).
 . The driver polls scratch 0 of both instances. `TEST_FAIL` in either, or the end of the `+rom_test_timeout` budget, fails the test.
 
@@ -719,7 +789,7 @@ verdict and every checker in its member row pass.
 
 . Regenerate the eFuse image for the run seed. Force the straps and the `TEST_DEV` lifecycle on both instances and tie the DFT status inputs to passing.
 . Hold `boot_stall`, program the reset vector over AXI, and release the target and then the controller at the ROM base.
-. The controller firmware waits for the target ready GPIO, runs dynamic address assignment on I3C, sends its command sequence and checks every response.
+. The controller firmware waits for the target ready GPIO, runs ENTDAA on I3C because these tests publish no I3C static address in scratch 4 byte 2, sends its command sequence and checks every response.
 . The controller firmware writes `TEST_PASS` or `TEST_FAIL` to scratch 0 (its own, or the target's through OCCP WriteData).
 . The driver polls scratch 0 of both instances. `TEST_FAIL` in either, or the end of the `+rom_test_timeout` budget, fails the test.
 
@@ -856,11 +926,11 @@ verdict and every checker in its member row pass.
 [[smc-rom-vplan-lifecycle]]
 ==== Lifecycle policy
 
-*Tests:* 2.
+*Tests:* 4.
 
 *Base:* `hw/sys/smc/dv/cocotb/tests/smc_rom_invalid_lc_state_test.py`, `hw/sys/smc/dv/cocotb/tests/smc_occp_rom_only_test.py`.
 
-*Objective:* The ROM refuses ExecuteImage in a secure lifecycle state, and it stops with the lifecycle error POST code when the lifecycle value is 0x9 to 0xF.
+*Objective:* The ROM refuses ExecuteImage in a secure lifecycle state, and it stops with the lifecycle error POST code when the lifecycle value is 0x4, 0x5 or 0x9 to 0xF.
 
 *Procedure:*
 
@@ -889,6 +959,8 @@ verdict and every checker in its member row pass.
 |Test |Stimulus |Expected |Checkers |Specification
 |`smc_occp_jump_rejection_test` |{plus}lc_state=1 sets target lifecycle PROD (secure). Controller firmware (I3C): 10 random commands; GET_VERSION; 4 ExecuteImage to random addresses in [0xC0066400, 0xC0157000); GET_VERSION; drain GetStatus 0x8001 to 0; 5 random commands. STATUS_RPT_DISABLE random. DV shortcut: TB drives the target lc_state pins. |Each ExecuteImage returns an error response with code 0x00000002 (Invalid_Msgid) and no jump occurs; GET_VERSION before and after succeeds; with STATUS_RPT_DISABLE clear, the SMC ring holds a 0x0F030201 (JUMP_SECURITY) entry, and with it set, the drain GetStatus 0x8001 returns error 0x07 (Unsupported_StatusID) instead; controller scratch0 = 0xACAFACA1. |`fw: jump-rejected-invalid-msgid`, `fw: get-version-around-jump`, `fw: jump-security-in-ring`, `fw: random-command-result` |`occp-protocol.adoc`, ExecuteImage and AuthenticateImage; `occp-protocol.adoc`, Error responses; `memory-security.adoc`, OCCP memory-access policy; `memory-security.adoc`, Lifecycle handling; `status-coordination.adoc`, Ring-buffer status values; `occp-protocol.adoc`, GetStatus
 |`smc_rom_invalid_lc_state_test` |TB drives the target lc_state to a well-formed but undefined value (0x9 to 0xF with complementary halves; 0xA for seed 1) before cold reset. No controller command is checked. DV shortcut: TB drives the target lc_state pins to the illegal value. |Target POST word shows boot phase 0x7 (ERROR) and error 0x5 (INVALID_SEC_MODE) within {plus}rom_test_timeout; target scratch0 never equals 0xACAFACA1; target scratch 9 bit 4 (HART0_PARKED) sets and hart 0 then retires only inside `smc_park_hart0`. |`tb: post-error-invalid-sec-mode`, `tb: no-pass-on-illegal-lifecycle`, `tb: illegal-value-guard`, `CHK-ROM-PARK-ON-HALT` |`memory-security.adoc`, Lifecycle handling; `boot-flow.adoc`, C boot phases; `status-coordination.adoc`, POST word; `status-coordination.adoc`, Hart 0 park interlock
+|`smc_rom_invalid_lc_state_0x4_test` |TB drives the target lc_state to 0x4 ({plus}lc_state=0x4, complementary halves), which lies between RMA SoP and RMA chiplet, before cold reset. No controller command is checked. DV shortcut: TB drives the target lc_state pins to the illegal value. |Target POST word shows boot phase 0x7 (ERROR) and error 0x5 (INVALID_SEC_MODE) within {plus}rom_test_timeout; target scratch0 never equals 0xACAFACA1; target scratch 9 bit 4 (HART0_PARKED) sets and hart 0 then retires only inside `smc_park_hart0`. |`tb: post-error-invalid-sec-mode`, `tb: no-pass-on-illegal-lifecycle`, `tb: illegal-value-guard`, `CHK-ROM-PARK-ON-HALT` |`memory-security.adoc`, Lifecycle handling; `boot-flow.adoc`, C boot phases; `status-coordination.adoc`, POST word; `status-coordination.adoc`, Hart 0 park interlock
+|`smc_rom_invalid_lc_state_0x5_test` |TB drives the target lc_state to 0x5 ({plus}lc_state=0x5, complementary halves), which lies between RMA SoP and RMA chiplet, before cold reset. No controller command is checked. DV shortcut: TB drives the target lc_state pins to the illegal value. |Target POST word shows boot phase 0x7 (ERROR) and error 0x5 (INVALID_SEC_MODE) within {plus}rom_test_timeout; target scratch0 never equals 0xACAFACA1; target scratch 9 bit 4 (HART0_PARKED) sets and hart 0 then retires only inside `smc_park_hart0`. |`tb: post-error-invalid-sec-mode`, `tb: no-pass-on-illegal-lifecycle`, `tb: illegal-value-guard`, `CHK-ROM-PARK-ON-HALT` |`memory-security.adoc`, Lifecycle handling; `boot-flow.adoc`, C boot phases; `status-coordination.adoc`, POST word; `status-coordination.adoc`, Hart 0 park interlock
 |===
 
 *Checker contracts:*
@@ -902,7 +974,7 @@ verdict and every checker in its member row pass.
 |`smc_occp_jump_rejection_test` |`fw: random-command-result` |Every random command gets a CRC-valid response with the expected error state; GET_VERSION is 1.0.0, with STATUS_RPT_DISABLE clear GetStatus 0x0002 bits 7:0 match the command count and GetStatus 0x8000 matches the SEP ring model (with it set, each GetStatus returns error 0x07), and scoreboard reads match earlier writes.
 |`smc_rom_invalid_lc_state_test` |`tb: post-error-invalid-sec-mode` |POST boot phase == 0x7 and POST error == 0x5 within {plus}rom_test_timeout.
 |`smc_rom_invalid_lc_state_test` |`tb: no-pass-on-illegal-lifecycle` |Target scratch0 must not equal 0xACAFACA1.
-|`smc_rom_invalid_lc_state_test` |`tb: illegal-value-guard` |A named {plus}lc_state outside 0x9 to 0xF is rejected, so the test cannot run on a legal state.
+|`smc_rom_invalid_lc_state_test` |`tb: illegal-value-guard` |A named {plus}lc_state other than 0x4, 0x5 or 0x9 to 0xF is rejected, so the test cannot run on a legal state. The `_0x4` and `_0x5` entries run this module with the same checkers.
 |`smc_rom_invalid_lc_state_test` |`CHK-ROM-PARK-ON-HALT` |Target scratch 9 bit 4 sets within 50000 cycles of the halt being observed; then, after a 200-cycle settle, every hart-0 retired PC sampled every 50 cycles over 4000 cycles is one of the two park-loop addresses, `smc_park_hart0_wfi` and `smc_park_hart0_wfi` + 4, taken from `prod_rom.sym`.
 |===
 
@@ -1231,7 +1303,7 @@ verdict and every checker in its member row pass.
 |===
 |Group |Members |Use
 |`sanity` |`smc_dual_axi_sram_probe_test`, `smc_dual_elaboration_test`, `smc_occp_sanity_test` |Dual-SMC bring-up gate
-|`occp_rom` |45 tests: every entry except the two harness tests and `smc_occp_ring_buffer_stress_test`; `smc_occp_boot_sequence_status_test` runs 32 seeds |ROM regression
+|`occp_rom` |49 tests: every entry except the two harness tests and `smc_occp_ring_buffer_stress_test`; `smc_occp_boot_sequence_status_test` runs 32 seeds |ROM regression
 |By name |`smc_occp_ring_buffer_stress_test` |Long-running stress, run on demand
 |===
 
@@ -1264,7 +1336,7 @@ The SMC Boot ROM has no formal flow.
 [cols="3,1,4",options="header"]
 |===
 |Item |Status |Evidence
-|Every `smc_rom.toml` entry has a procedure group |Yes |48 entries, 11 groups
+|Every `smc_rom.toml` entry has a procedure group |Yes |52 entries, 12 groups
 |Every member names its stimulus, expected outcome and checkers |Yes |Member tables in <<smc-rom-vplan-procedures>>
 |A regression run supplies the evidence |No |This plan records no run
 |The ROM owner reviewed the section mappings |No |This plan maps the tests to sections from their behaviour

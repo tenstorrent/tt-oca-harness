@@ -28,26 +28,17 @@ filelist = "hw/ip/i3ccore_wrap/dv/build/i3ccore_wrap_dut_compile.f"
 bender_filelist = "hw/ip/i3ccore_wrap/dv/build/i3ccore_wrap_bender.f"
 work_dir = "hw/ip/i3ccore_wrap/dv/build"
 # Canonical common set, mirroring hw/sys/smc/dv/smc_wrapper_sim_cfg.toml.
-# register_interface_l1 supplies the prim packages the register-interface RAM
-# needs; without it prim_ram_1p_adv_ext.sv fails to elaborate.
 common_bender_targets = [
   "axi_rtl",
   "apb_rtl",
   "common_cells_rtl",
   "common_cell_sync_shim",
   "idma_rtl",
-  "register_interface_l1",
 ]
 bender_targets = ["smc"]
 incdirs = ["hw/ip/i3ccore_wrap/dv/tb"]
 sources = [
   "hw/ip/i3ccore_wrap/dv/tb/i3c_coverage_if.sv",
-]
-# The `smc` target supplies prim_ram_1p_scr_ext.sv but not the prim_cipher_pkg /
-# prim_prince / prim_subst_perm it instantiates, which are gated on
-# any(opentitan_smu, sep, smu, key_manager). Nothing in this TB uses a scrambled RAM.
-exclude_files = [
-  "hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv",
 ]
 
 [frameworks.cocotb]
@@ -75,9 +66,6 @@ build_dir = "hw/ip/i3ccore_wrap/dv/build/cocotb"
 [targets.default.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
-  # The shared profile defines SIMULATION, which arms prim_cdc_rand_delay's CDC
-  # instrumentation; Verilator rejects its mixed blocking/non-blocking select.
-  "-Wno-BLKANDNBLK",
   "+define+VERILATOR",
   "--timescale",
   "1ns/1ps",

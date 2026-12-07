@@ -41,6 +41,10 @@ class dtp_test_cfg extends ocah_test_cfg;
   // +DTP_J2A_VISIBLE_RESPONSE_RESET: the visible-response legs of the narrow
   // mid-transaction reset scenario.
   bit j2a_visible_response_reset;
+  // +DTP_J2A_SINGLE_FIELDS: the size, wstrb, address and write-data fields of
+  // every SINGLE_OP capture the jtag2axi_status model compares, and the
+  // SINGLE_OP field leg of the series corner scenario.
+  bit j2a_single_fields;
 
   // --- negative-validation switches (must FAIL the run when set) ----------
   bit family_checker_negative;   // +DTP_JTAG_FAMILY_CHECKER_NEGATIVE
@@ -101,6 +105,7 @@ class dtp_test_cfg extends ocah_test_cfg;
     jtag2axi_matrix_multi_hot_rows =
             ocah_knobs::get_int_min("DTP_DBG_DISABLE_MULTI_HOT_ROWS", 11, 1);
     j2a_visible_response_reset = ocah_knobs::is_set("DTP_J2A_VISIBLE_RESPONSE_RESET");
+    j2a_single_fields = ocah_knobs::is_set("DTP_J2A_SINGLE_FIELDS");
     family_checker_negative = ocah_knobs::is_set("DTP_JTAG_FAMILY_CHECKER_NEGATIVE");
     tap_checker_negative    = ocah_knobs::is_set("DTP_JTAG_TAP_CHECKER_NEGATIVE");
     axi_scoreboard_negative = ocah_knobs::is_set("DTP_AXI_SCOREBOARD_NEGATIVE");

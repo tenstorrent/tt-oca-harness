@@ -22,6 +22,8 @@
 #ifndef SMU_BL1_SEP_APERTURE
 #define SMU_BL1_SEP_APERTURE 0x50000000u
 #endif
+// SEP-local address at offset 0 of the SEP aperture.
+#define SMU_BL1_SEP_APERTURE_LOCAL_BASE 0x10000000u
 
 // SMC SRAM layout, SMC-local, half-open. The SEP zone equals the SMC ROM's published SEP-safe
 // range on the same tree; the image and writable windows are disjoint and lie inside it.

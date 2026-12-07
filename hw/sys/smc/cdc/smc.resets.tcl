@@ -69,8 +69,14 @@ set_reset_groups \
 create_reset -name COOL_RESET_FROM_FLR_N [cdc_inst "${reset_unit_hier}/u_smc_cool_reset_wrap/rst_cool_no"] -both -type reset -value low -disable_assertions_db
 
 # assign fuse_reset_stalled_n = fuse_reset_n & ~boot_stall_sticky;
-# Final efuse-released reset after boot-stall processing inside u_smc_peripherals
-create_reset -name FUSE_RESET_N [cdc_inst "u_smc_peripherals/fuse_reset_n_o"] -both -type reset -value low -disable_assertions_db
+# Efuse-released reset after boot-stall processing inside u_smc_peripherals, before the JTAG override
+create_reset -name FUSE_RESET_N [cdc_inst "u_smc_peripherals/u_fuse_reset_stall_and/out_o"] -both -type reset -value low -disable_assertions_db
+# The same reset after the JTAG override, synchronized to SMCCLK; resets the scratch RAM zero-fill
+create_reset -name FUSE_RESET_N_SMC_CLK [cdc_inst "${reset_unit_hier}/rst_fuse_smc_clk_no"] -both -type reset -value low -disable_assertions_db
+
+set_reset_groups \
+    -name FUSE_RESET_GROUP \
+    -group {FUSE_RESET_N FUSE_RESET_N_SMC_CLK}
 
 # assign rst_warm_no = wdt_reset_stretched_n && rst_primary_no && fuse_reset_ni;
 create_reset -name WARM_RESET_N [cdc_inst "${reset_unit_hier}/u_smc_reset_ctrl/rst_warm_no"] -async -type reset -value low -disable_assertions_db
@@ -202,7 +208,7 @@ set_rdc_define_assertion_sequence \
 # PRIMARY => FUSE:
 set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N PRIMARY_RESET_N_REF_CLK PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_PERIPH_CLK} \
-    -to_reset {FUSE_RESET_N}
+    -to_reset {FUSE_RESET_N FUSE_RESET_N_SMC_CLK}
 
 # PRIMARY/WDT/FUSE => WARM: when primary, wdt, or fuse asserts, warm asserts.
 set_rdc_define_assertion_sequence \
@@ -262,7 +268,7 @@ set_app_var rdc_new_asyncrst_commands true
 # WDT (WDT trigger indicates system will go into reset) and FUSE is asserted during boot,
 # so system is in reset
 asyncrst_assert_sequence \
-    -from_reset {WARM_RESET_N WARM_RESET_N_SMC_CLK FUSE_RESET_N} \
+    -from_reset {WARM_RESET_N WARM_RESET_N_SMC_CLK FUSE_RESET_N FUSE_RESET_N_SMC_CLK} \
     -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
 
 # TELEMETRY => PRIMARY: the other direction of the telemetry reset pairing above, which

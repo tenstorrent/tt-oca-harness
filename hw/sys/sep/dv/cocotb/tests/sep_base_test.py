@@ -38,6 +38,8 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import (
     ClockCycles,
+    FallingEdge,
+    First,
     NextTimeStep,
     ReadOnly,
     RisingEdge,
@@ -84,6 +86,11 @@ _RUN_IDENTITY_MAX_PATHS = 40
 # Above this the simulator binary is named and sized but not hashed, so a
 # pathological build cannot add minutes to every run's time 0.
 _SIM_BINARY_HASH_MAX_BYTES = 512 << 20
+# The SRAM interface zeroes one word per clk_i cycle after its reset releases, so
+# pr_sram_init_done_o rises 32768 cycles after it (hw/sys/sep/doc/reset_controller.adoc:50-52).
+# The margin covers the edge on which the release is seen.
+_SRAM_INIT_CLOCKS = 32_768
+_SRAM_INIT_MARGIN = 8
 
 
 class _EvidenceFilter(logging.Filter):
@@ -741,9 +748,49 @@ class sep_base_test(uvm_test):
         await ClockCycles(dut.clk_i, 2)
         self.cfg.reset_done.set()
 
-    async def wait_fuse_sense(self, *, max_cycles: int = 20_000) -> None:
-        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare."""
+    async def wait_fuse_sense(self, *, max_cycles: int = 20_000, sram_init: bool = True) -> None:
+        """Poll ``sep_fuse_sense_done_o`` and run the post-sense shadow compare.
+
+        With ``sram_init`` it then waits for the SRAM reset zeroing, which wipes a backdoor
+        SRAM write staged before it; pass False to act during the zeroing. The zeroing
+        wait raises under the bounds of ``_wait_sram_init``, with ``max_cycles`` as the
+        bound on the SRAM interface staying in reset.
+        """
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_cycles)
+
+    async def _wait_sram_init(self, hold_bound: int) -> None:
+        """Return on the falling ``clk_i`` edge after ``pr_sram_init_done_o`` reads 1.
+
+        Raises when ``pr_sram_memif_rst_n_o`` stays 0 for ``hold_bound`` ``clk_i``
+        cycles (a reset term still holds ``sep_reset_n`` low), or stays 1 for
+        ``_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN`` cycles with the zeroing not done.
+        Each bound restarts when the SRAM interface enters or leaves reset, so a reset
+        term that another coroutine releases within ``hold_bound`` cycles passes.
+        """
+        dut = cocotb.top
+        done, memif_rst_n, clk = dut.pr_sram_init_done_o, dut.pr_sram_memif_rst_n_o, dut.clk_i
+        while str(done.value) != "1":
+            in_reset = str(memif_rst_n.value) != "1"
+            bound = hold_bound if in_reset else _SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN
+            expiry = ClockCycles(clk, bound)
+            if in_reset:
+                fired = await First(RisingEdge(memif_rst_n), expiry)
+            else:
+                fired = await First(RisingEdge(done), FallingEdge(memif_rst_n), expiry)
+            if fired is expiry:
+                raise AssertionError(
+                    "SRAM-INIT-TIMEOUT: pr_sram_init_done_o=0 with "
+                    f"pr_sram_memif_rst_n_o={memif_rst_n.value} for {bound} clocks "
+                    f"(bound {hold_bound} in reset, "
+                    f"{_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN} out of reset); "
+                    f"dbg_sep_reset_n_o={dut.dbg_sep_reset_n_o.value} "
+                    f"rst_ni={dut.rst_ni.value} "
+                    f"sep_fuse_sense_done_o={dut.sep_fuse_sense_done_o.value} "
+                    f"ext_boot_seq_done_i={dut.ext_boot_seq_done_i.value}"
+                )
+        await FallingEdge(clk)
 
     async def check_pre_sense_fail_closed(self) -> None:
         """AXI-read ``FEAT_CTRL`` while sense is still running; expect fail-closed.
@@ -786,9 +833,11 @@ class sep_base_test(uvm_test):
         *,
         max_cycles: int = 20_000,
         park: tuple[str, ...] = (),
+        sram_init: bool = True,
     ) -> None:
         """Bring up the DUT (CPU held off; the stub drives the LSU AXI from the
-        cocotb master), gating on fuse-sense-done before returning.
+        cocotb master), gating on fuse-sense-done and, with ``sram_init``, on the
+        SRAM reset zeroing before returning.
 
         ``park`` names SW_RESET_N engines to JTAG-hold through ``rst_ni``
         release and fuse sense, then park in the CSR, then drop the override.
@@ -800,7 +849,7 @@ class sep_base_test(uvm_test):
         hardware reset default.
         """
         await self.release_no_cpu_reset(park=park)
-        await self.wait_fuse_sense(max_cycles=max_cycles)
+        await self.wait_fuse_sense(max_cycles=max_cycles, sram_init=sram_init)
         if park:
             from seq_lib.sep_sw_reset_seq import SepSwReset
 
@@ -822,8 +871,13 @@ class sep_base_test(uvm_test):
         """Alias for ``bring_up_no_cpu``; both gate on real fuse-sense-done."""
         await self.bring_up_no_cpu(max_cycles=max_cycles)
 
-    async def resense(self, *, hold_cycles: int = 20, max_cycles: int = 20_000) -> None:
-        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running).
+    async def resense(
+        self, *, hold_cycles: int = 20, max_cycles: int = 20_000, sram_init: bool = True
+    ) -> None:
+        """Re-pulse rst_ni to trigger a fresh fuse-sense (clocks already running), then, with
+        ``sram_init``, wait for the SRAM reset zeroing (the ``wait_fuse_sense`` rules
+        apply). Pass False when another reset term still holds
+        ``sep_reset_n`` low after sense.
 
         This re-senses whatever the OTP bank currently holds. It does NOT reload
         the image file: ``efuse_bank_model`` deposits the hex in a time-0
@@ -843,6 +897,8 @@ class sep_base_test(uvm_test):
         await RisingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await self._wait_fuse_sense(max_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_cycles)
         self.cfg.reset_done.set()
 
     def _require_sense_restart(self) -> None:
@@ -865,6 +921,7 @@ class sep_base_test(uvm_test):
         hold_cycles: int = 20,
         release_bound: int = 20_000,
         max_sense_cycles: int = 20_000,
+        sram_init: bool = True,
     ) -> dict[str, int]:
         """Cold reset with clocks running: pulse ``rst_ni``, then wait for the SEP reset release.
 
@@ -874,8 +931,10 @@ class sep_base_test(uvm_test):
         waits at most ``release_bound`` clocks for ``dbg_sep_reset_n_o`` to read
         1 (the SEP Reset Controller release of ``sep_reset_n``), and then for
         fuse-sense-done with the post-sense shadow compare (the ``resense``
-        rules apply: the OTP bank keeps its content across the reset). An
-        expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
+        rules apply: the OTP bank keeps its content across the reset), and then,
+        with ``sram_init``, for the SRAM reset zeroing
+        (bounded as in ``wait_fuse_sense``, with ``max_sense_cycles`` as the
+        in-reset bound). An expired bound raises. Returns ``sep_reset_n_at_hold_end`` (the probe
         level on the last clock of the hold) and ``release_clks`` (clocks from
         the ``rst_ni`` release to the first ``dbg_sep_reset_n_o`` = 1 sample),
         for the leaf to log or grade.
@@ -902,6 +961,8 @@ class sep_base_test(uvm_test):
                 "rst_ni release"
             )
         await self._wait_fuse_sense(max_sense_cycles)
+        if sram_init:
+            await self._wait_sram_init(max_sense_cycles)
         self.cfg.reset_done.set()
         self.logger.info(
             "rst_ni pulse: hold=%d sep_reset_n_at_hold_end=%d release_clks=%d",

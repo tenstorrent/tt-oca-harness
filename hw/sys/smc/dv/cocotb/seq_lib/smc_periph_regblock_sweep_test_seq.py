@@ -84,17 +84,13 @@ _SINGLE: tuple[tuple[str, frozenset[str]], ...] = (
     ("smc_system_timer_octs/TIMER_PRESET_LO", frozenset()),
     ("smc_system_timer_octs/TIMER_PRESET_HI", frozenset()),
     ("smc_system_timer_octs/TIMER_GPIO_ENABLE", frozenset()),
+    ("dma_ctrl/CONFIG", frozenset()),
     ("efuse_interface_ctrl/EFUSE_READ_CTRL", frozenset()),
     ("efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", frozenset()),
     ("efuse_interface_ctrl/EFUSE_PROGRAM_REQ_TIMEOUT", frozenset()),
     # The data and the arming bit of a fuse burn stay at their reset.
     ("efuse_interface_ctrl/EFUSE_PROGRAM_CTRL", frozenset({"efuse_data", "program_enable"})),
 )
-
-# The DMA controller's register block answers a sub-word write with an error
-# response, so its configuration takes the full-width cycle instead of the
-# half-register one. Its fields are still driven both ways.
-_WORD_ONLY: tuple[str, ...] = ("dma_ctrl/CONFIG",)
 
 # EFUSE_INTERFACE_CTRL_STATUS: its four state fields are `sw = r; hw = w` and
 # its three clears are `singlepulse`, so the half-register cycle has nothing to
@@ -151,7 +147,6 @@ _LOG_ENGINE_PATH = "smc_uart_wrap/uart_log_engine_wrap/log_engine"
 _LOG_ENGINE_REGS = ("LOG_REGION_SIZE", "LOG_REGION_ADDR", "LOG_WRITE_ADDR", "CTRL")
 
 _ACCESSES_PER_CYCLE = 12
-_ACCESSES_PER_WORD_CYCLE = 7
 # The telemetry interrupt leg: the idle read; the force write, its readback,
 # the release write, its readback; the pulse write, its readback, the clear
 # write, its readback.
@@ -352,7 +347,6 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         await self.wait_fuse_sense_done()
 
         singles = [(single_reg_instance(path), hold) for path, hold in _SINGLE]
-        word_only = [single_reg_instance(path) for path in _WORD_ONLY]
         timer_ctrl = single_reg_instance(_TIMER_CTRL)
         timer_words = _timer_ctrl_words(timer_ctrl)
         telemetry = {name: reg_instances(*_telemetry_spec(name)) for name in _TELEMETRY_REGS}
@@ -379,8 +373,6 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             await self.granule_cycle(inst, hold_fields=hold)
         for ones, low in timer_words:
             await self.granule_cycle(timer_ctrl, low_value=low, ones_value=ones)
-        for inst in word_only:
-            await self.word_cycle(inst)
         await self._efuse_status_leg()
         cocotb.log.info(
             "CHK-PERIPH-REGBLOCK-SINGLE-SWEEP: %d single-instance peripheral registers of the "
@@ -392,11 +384,9 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "throughout, so nothing this leg wrote could arm a fuse burn; the OCTS system "
             "timer CTRL took %d constrained cycles instead, every word of which keeps "
             "CREDIT_VAL above the effective PULSE_WIDTH its RDL requires while the four "
-            "patterns between them still drive every writable bit both ways; and %d "
-            "register(s) whose block refuses a sub-word write took the cycle at full width",
+            "patterns between them still drive every writable bit both ways",
             len(singles),
             len(_TIMER_CTRL_LEGS),
-            len(word_only),
         )
 
         for index in range(receivers):
@@ -438,11 +428,9 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
         expected = (
             cycles * _ACCESSES_PER_CYCLE
-            + len(word_only) * _ACCESSES_PER_WORD_CYCLE
             + receivers * _ACCESSES_PER_INTR_LEG
             + _ACCESSES_PER_EFUSE_STATUS_LEG
         )
-        cycles += len(word_only)
         self.assert_all_reachable(expected, "PERIPH_REGBLOCK_SWEEP")
         assert self.registers_swept == cycles, (
             f"the sweep completed {self.registers_swept} field cycles for {cycles} registers"

@@ -20,10 +20,10 @@ module idma_desc64_top #(
     parameter type         idma_req_t            = logic,
     /// burst response type. See the documentation of the idma backend for details
     parameter type         idma_rsp_t            = logic,
-    /// regbus interface types. Use the REG_BUS_TYPEDEF macros to define the types
+    /// regbus interface types. Use the APB_TYPEDEF macros to define the types
     /// or see the idma backend documentation for more details
-    parameter type         reg_rsp_t              = logic,
-    parameter type         reg_req_t              = logic,
+    parameter type         apb_rsp_t              = logic,
+    parameter type         apb_req_t              = logic,
     /// AXI interface types used for fetching descriptors.
     /// Use the AXI_TYPEDEF_ALL macros to define the types
     parameter type         axi_rsp_t              = logic,
@@ -62,9 +62,9 @@ module idma_desc64_top #(
     /// exposes whether the DMA is busy on bit 0 and whether FIFOs are full
     /// on bit 1.
     /// master request
-    input  reg_req_t              slave_req_i       ,
+    input  apb_req_t              slave_req_i       ,
     /// master response
-    output reg_rsp_t              slave_rsp_o       ,
+    output apb_rsp_t              slave_rsp_o       ,
 
     /// backend interface
     /// burst request submission
@@ -149,9 +149,10 @@ logic       next_wb_addr_ready;
 `define MAX(a, b) (a) > (b) ? a : b
 
 localparam int unsigned PendingFifoDepthBits = `MAX($clog2(PendingFifoDepth), 1);
+localparam int unsigned PendingFifoUsageWidth = `MAX($clog2(PendingFifoDepth + 1), 1);
 
-logic [PendingFifoDepthBits-1:0] idma_req_used;
-logic [PendingFifoDepthBits:0]   idma_req_available;
+logic [PendingFifoUsageWidth-1:0] idma_req_used;
+logic [PendingFifoDepthBits:0]    idma_req_available;
 
 logic [1:0]                        ws_per_writeback;
 // one bit extra for the 32 bit case
@@ -164,8 +165,8 @@ logic  input_addr_valid, input_addr_ready;
 
 logic do_irq_out;
 
-idma_desc64_reg_pkg::idma_desc64_reg2hw_t reg2hw;
-idma_desc64_reg_pkg::idma_desc64_hw2reg_t hw2reg;
+idma_desc64_reg_pkg::idma_desc64_reg__out_t reg2hw;
+idma_desc64_reg_pkg::idma_desc64_reg__in_t  hw2reg;
 
 addr_t aw_addr;
 
@@ -234,29 +235,27 @@ end else begin : gen_aw_w_chan
     end
 end
 
-assign hw2reg.status.busy.d       = queued_addr_valid     ||
-                                    next_wb_addr_valid    ||
-                                    idma_req_valid_o      ||
-                                    master_req_o.b_ready  ||
-                                    master_req_o.aw_valid ||
-                                    w_counter_q > 0       ||
-                                    idma_busy_i           ||
-                                    ar_busy;
+assign hw2reg.status.busy.next      = queued_addr_valid     ||
+                                      next_wb_addr_valid    ||
+                                      idma_req_valid_o      ||
+                                      master_req_o.b_ready  ||
+                                      master_req_o.aw_valid ||
+                                      w_counter_q > 0       ||
+                                      idma_busy_i           ||
+                                      ar_busy;
 
-assign hw2reg.status.busy.de      = 1'b1;
-assign hw2reg.status.fifo_full.d  = !input_addr_ready;
-assign hw2reg.status.fifo_full.de = 1'b1;
+assign hw2reg.status.fifo_full.next = !input_addr_ready;
 
-assign input_addr = reg2hw.desc_addr.q;
+assign input_addr = reg2hw.desc_addr.desc_addr.value;
 
 idma_desc64_reg_wrapper #(
-    .reg_req_t(reg_req_t),
-    .reg_rsp_t(reg_rsp_t)
+    .apb_req_t(apb_req_t),
+    .apb_rsp_t(apb_rsp_t)
 ) i_reg_wrapper (
     .clk_i,
     .rst_ni,
-    .reg_req_i          (slave_req_i),
-    .reg_rsp_o          (slave_rsp_o),
+    .apb_req_i          (slave_req_i),
+    .apb_rsp_o          (slave_rsp_o),
     .reg2hw_o           (reg2hw),
     .hw2reg_i           (hw2reg),
     .devmode_i          (1'b0),
@@ -368,15 +367,15 @@ idma_desc64_reader #(
     .idma_req_inflight_o         (idma_req_inflight)
 );
 
-stream_fifo #(
-    .FALL_THROUGH (1'b1),
-    .DEPTH        (InputFifoDepth),
-    .T            (addr_t)
+cc_stream_fifo #(
+    .FallThrough (1'b1),
+    .Depth       (InputFifoDepth),
+    .data_t      (addr_t)
 ) i_input_addr_fifo (
     .clk_i,
     .rst_ni,
+    .clr_i     (1'b0),
     .flush_i   (1'b0),
-    .testmode_i(1'b0),
     .usage_o   (/* unconnected */),
     .data_i    (input_addr),
     .valid_i   (input_addr_valid),
@@ -386,15 +385,15 @@ stream_fifo #(
     .ready_i   (queued_addr_ready)
 );
 
-stream_fifo #(
-    .FALL_THROUGH (1'b1),
-    .DEPTH        (PendingFifoDepth + BackendDepth),
-    .T            (addr_t)
+cc_stream_fifo #(
+    .FallThrough (1'b1),
+    .Depth       (PendingFifoDepth + BackendDepth),
+    .data_t      (addr_t)
 ) i_pending_addr_fifo (
     .clk_i,
     .rst_ni,
+    .clr_i     (1'b0),
     .flush_i   (1'b0),
-    .testmode_i(1'b0),
     .usage_o   (/* unconnected */),
     .data_i    (feedback_addr),
     .valid_i   (feedback_addr_valid),
@@ -404,15 +403,15 @@ stream_fifo #(
     .ready_i   (next_wb_addr_ready && idma_rsp_valid_i)
 );
 
-stream_fifo #(
-    .FALL_THROUGH (1'b0),
-    .DEPTH        (PendingFifoDepth),
-    .T            (idma_req_t)
+cc_stream_fifo #(
+    .FallThrough (1'b0),
+    .Depth       (PendingFifoDepth),
+    .data_t      (idma_req_t)
 ) i_idma_request_fifo (
     .clk_i,
     .rst_ni,
+    .clr_i     (1'b0),
     .flush_i   (1'b0),
-    .testmode_i(1'b0),
     .usage_o   (idma_req_used),
     .data_i    (idma_req),
     .valid_i   (idma_req_valid),
@@ -422,15 +421,15 @@ stream_fifo #(
     .ready_i   (idma_req_ready_i)
 );
 
-stream_fifo #(
-    .FALL_THROUGH (1'b0),
-    .DEPTH        (PendingFifoDepth + MaxAWWPending + BackendDepth),
-    .T            (logic)
+cc_stream_fifo #(
+    .FallThrough (1'b0),
+    .Depth       (PendingFifoDepth + MaxAWWPending + BackendDepth),
+    .data_t      (logic)
 ) i_irq_fifo (
     .clk_i,
     .rst_ni,
+    .clr_i     (1'b0),
     .flush_i   (1'b0),
-    .testmode_i(1'b0),
     .usage_o   (/* unconnected */),
     .data_i    (do_irq),
     .valid_i   (do_irq_valid),
@@ -440,15 +439,15 @@ stream_fifo #(
     .ready_i   (master_rsp_i.b_valid)
 );
 
-stream_fifo #(
-    .FALL_THROUGH (1'b0),
-    .DEPTH        (MaxAWWPending),
-    .T            (addr_t)
+cc_stream_fifo #(
+    .FallThrough (1'b0),
+    .Depth       (MaxAWWPending),
+    .data_t      (addr_t)
 ) i_aw_addrs (
     .clk_i,
     .rst_ni,
+    .clr_i     (1'b0),
     .flush_i   (1'b0),
-    .testmode_i(1'b0),
     .usage_o   (/* unconnected */),
     .data_i    (next_wb_addr),
     .valid_i   (next_wb_addr_valid && idma_rsp_valid_i),

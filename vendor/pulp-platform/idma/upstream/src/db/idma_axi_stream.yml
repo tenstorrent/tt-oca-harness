@@ -169,6 +169,8 @@ write_bridge_template: |
         // Handle writes
         while(axis_jobs.size() > 0) begin
             current_job = axis_jobs.pop_front();
+            // a zero-length transfer emits no beats; waiting for one would steal the next job's
+            if (current_job.length == 0) continue;
             address = { current_job.dst_addr[AddrWidth-1:OffsetWidth], {{OffsetWidth}{1'b0}} };
             axis_obi_write_req.a.addr = address;
 
@@ -214,7 +216,7 @@ legalizer_write_meta_channel: |
         strb: '1,
         keep: '0,
         last: w_tf_q.length == w_num_bytes,
-        id: opt_tf_q.axi_id,
+        id: opt_w_q.axi_id,
         dest: w_tf_q.base_addr[$bits(w_req_o.aw_req.axis.t_chan.dest)-1:0],
         user: w_tf_q.base_addr[$bits(w_req_o.aw_req.axis.t_chan.user)-1+:$bits(w_req_o.aw_req.axis.t_chan.dest)]
     };
@@ -228,7 +230,7 @@ read_template: |
         .read_meta_chan_t ( read_meta_channel_t ),
         .read_req_t       ( ${req_t} ),
         .read_rsp_t       ( ${rsp_t} )
-    ) i_idma_axis_read (
+    ) i_idma_axis_read${mh} (
         .r_dp_req_i        ( r_dp_req_i ),
         .r_dp_req_valid_i  ( ${r_dp_valid_i} ),
         .r_dp_req_ready_o  ( ${r_dp_ready_o} ),
@@ -242,6 +244,7 @@ read_template: |
         .read_rsp_o        ( ${read_response} ),
         .buffer_in_o       ( ${buffer_in} ),
         .buffer_in_valid_o ( ${buffer_in_valid} ),
+        .buffer_in_beat_o  ( ${buffer_in_beat} ),
         .buffer_in_ready_i ( buffer_in_ready )
     );
 write_template: |
@@ -256,7 +259,7 @@ write_template: |
         .write_meta_channel_t ( write_meta_channel_t ),
         .write_req_t          ( ${req_t} ),
         .write_rsp_t          ( ${rsp_t} )
-    ) i_idma_axis_write (
+    ) i_idma_axis_write${mh} (
         .clk_i              ( clk_i ),
         .rst_ni             ( rst_ni ),
         .w_dp_req_i         ( w_dp_req_i ),
@@ -276,7 +279,9 @@ write_template: |
         .w_chan_first_o     ( ${w_chan_first} ),
         .buffer_out_i       ( buffer_out_shifted ),
         .buffer_out_valid_i ( buffer_out_valid_shifted ),
-        .buffer_out_ready_o ( ${buffer_out_ready} )
+        .buffer_out_ready_o ( ${buffer_out_ready} ),
+        .buffer_out_offer_o ( ${buffer_out_offer} ),
+        .buffer_out_consumed_o ( ${buffer_out_consumed} )
     );
 synth_wrapper_ports_read: |
     input  data_t                  axis_read_data_i,

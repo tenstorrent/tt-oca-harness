@@ -47,7 +47,9 @@ image::sep-reset-ctrl-logic.svg[alt="Gates, muxes and synchronizers in the eFuse
   `u_sep_reset_sync` asserts the result asynchronously and releases it
   synchronously to `clk_i`. It resets the Reset Controller's own register block,
   the Key Manager cold domain, the system peripherals, the SPI host, the DMA and
-  the SRAM and boot ROM interfaces.
+  the SRAM and boot ROM interfaces. After it releases, the SRAM interface zeroes
+  the scratch SRAM, one word per clock for 32768 clocks; an SRAM access in that
+  time waits until the zeroing is done.
 * `sep_cpu_reset_no`: `sep_reset_n` ANDed with `wdt_rst_ni`
   (`u_sep_cpu_rst_and`), then the scan bypass `u_sep_cpu_rst_scan_bypass`. It
   resets the EL2 core (`rst_l`) and the warm scratch registers.

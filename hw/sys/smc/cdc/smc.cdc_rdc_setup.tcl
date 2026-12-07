@@ -62,8 +62,8 @@ configure_cdc_asyncrst_nff_sync -uds_modules [cdc_mod {
 # GRAY SIGNAL CONFIGURATION
 ################################################################################
 
-### cdc_fifo_gray boundary pointers
-# cdc_fifo_gray is IP-blocked, but async_wptr/async_rptr are visible at the
+### cc_cdc_fifo_gray boundary pointers
+# cc_cdc_fifo_gray is IP-blocked, but async_wptr/async_rptr are visible at the
 # parent boundary (axi_cdc, apb_cdc). Annotate as gray for convergence.
 # Use async_wptr* and async_rptr* specifically — NOT async* which would
 # incorrectly mark the raw data bus (async_data) as gray-coded.

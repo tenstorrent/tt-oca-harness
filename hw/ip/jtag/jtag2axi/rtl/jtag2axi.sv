@@ -73,8 +73,6 @@ module jtag2axi #(
   input  logic        aclk_i,           // AXI Clock.
   input  logic        arst_ni,          // AXI Reset (active low), for the CDC destination side and
                                         // the ACLK output stage.
-  input  logic        test_en_i,        // DFT test-mode enable, active-high, for the ACLK output
-                                        // stage fall-through registers.
 
   output logic [ID_WIDTH-1:0]     awid_o,  // Write-address ID, always zero.
   output logic [ADDR_WIDTH-1:0]   awaddr_o,  // Write address.
@@ -686,13 +684,12 @@ module jtag2axi #(
   // Each fall-through register accepts an independent CDC beat. stream_join
   // waits for the complete write pair; stream_fork lets AW and W handshake
   // independently while completing the input pair exactly once.
-  fall_through_register #(
-    .T(j2a_aw_t)
+  cc_fall_through_register #(
+    .data_t(j2a_aw_t)
   ) u_aw_ft_reg (
     .clk_i      (aclk_i),
     .rst_ni     (arst_ni),
     .clr_i       (write_pair_flush),
-    .testmode_i (test_en_i),
     .valid_i    (aw_input_valid),
     .ready_o    (aw_buf_ready),
     .data_i     (dst_req.aw),
@@ -701,13 +698,12 @@ module jtag2axi #(
     .data_o     (aw_buf)
   );
 
-  fall_through_register #(
-    .T(j2a_w_t)
+  cc_fall_through_register #(
+    .data_t(j2a_w_t)
   ) u_w_ft_reg (
     .clk_i      (aclk_i),
     .rst_ni     (arst_ni),
     .clr_i       (write_pair_flush),
-    .testmode_i (test_en_i),
     .valid_i    (w_input_valid),
     .ready_o    (w_buf_ready),
     .data_i     (dst_req.w),
@@ -716,8 +712,8 @@ module jtag2axi #(
     .data_o     (w_buf)
   );
 
-  stream_join #(
-    .N_INP(2)
+  cc_stream_join #(
+    .NumInp(2)
   ) u_write_join (
     .inp_valid_i ({aw_buf_valid, w_buf_valid}),
     .inp_ready_o (write_join_ready),
@@ -725,24 +721,24 @@ module jtag2axi #(
     .oup_ready_i (write_pair_ready)
   );
 
-  stream_fork #(
-    .N_OUP(2)
+  cc_stream_fork #(
+    .NumOup(2)
   ) u_write_fork (
     .clk_i   (aclk_i),
     .rst_ni  (arst_ni),
+    .clr_i   (1'b0),
     .valid_i (write_pair_valid),
     .ready_o (write_pair_ready),
     .valid_o (write_fork_valid),
     .ready_i ({awready_i, wready_i})
   );
 
-  fall_through_register #(
-    .T(j2a_ar_t)
+  cc_fall_through_register #(
+    .data_t(j2a_ar_t)
   ) u_ar_ft_reg (
     .clk_i      (aclk_i),
     .rst_ni     (arst_ni),
     .clr_i       (1'b0),
-    .testmode_i (test_en_i),
     .valid_i    (ar_input_valid),
     .ready_o    (ar_buf_ready),
     .data_i     (dst_req.ar),

@@ -12,7 +12,13 @@
 //                pending (then it is rejected: status BUSY_OR_FULL, sticky
 //                full). Capture-DR presents BUSY_OR_FULL while pending,
 //                else the last completion status, and the last read data
-//                after a read.
+//                after a read. Its size, wstrb and address fields hold
+//                those of the bridge's last SINGLE_OP Update-DR, a NOP or
+//                refused one included, whatever other DR scans followed;
+//                its data field after a write holds the write data. After
+//                a NOP or refused operation that shifted other data, the
+//                PTAP document does not say which of the two the data field
+//                holds, so it is not predicted.
 //   SERIES_CTRL  Update-DR with op != NOP latches op, size (limited to one
 //                full beat), pipeline depth and address and restarts the
 //                read budget; the reset bit clears the sticky status.
@@ -69,6 +75,15 @@ class dtp_jtag2axi_model;
     dtp_j2a_status_e last_single_status;
     bit              last_single_was_read;
     bit [63:0]       last_read_data;
+    // The SINGLE_OP size, wstrb and address fields and the write data a
+    // capture presents; a *_known flag is clear while a scan the model cannot
+    // decode may have changed them.
+    bit              single_fields_known;
+    bit [63:0]       single_size;
+    bit [63:0]       single_wstrb;
+    bit [63:0]       single_addr;
+    bit              single_wdata_known;
+    bit [63:0]       single_wdata;
     dtp_j2a_op_e     series_op;
     int unsigned     series_size;
     int unsigned     series_pipeline_depth;
@@ -101,6 +116,9 @@ class dtp_jtag2axi_model;
   // CDC window after a completion during which a capture carries no
   // contract (set by the holder from the TCK period).
   time settle_window = 0;
+  // A SINGLE_OP prediction carries the size, wstrb, address and write-data
+  // fields (set by the holder).
+  bit predict_single_fields = 1'b0;
 
   // TCK edges from a system reset to the edge on which its CDC clear aborts
   // the bridges' operations: two through the clear synchronizer, then the
@@ -141,6 +159,12 @@ class dtp_jtag2axi_model;
       b.last_single_status    = DTP_J2A_SUCCESS;
       b.last_single_was_read  = 1'b0;
       b.last_read_data        = '0;
+      b.single_fields_known   = 1'b1;
+      b.single_size           = '0;
+      b.single_wstrb          = '0;
+      b.single_addr           = '0;
+      b.single_wdata_known    = 1'b1;
+      b.single_wdata          = '0;
       b.series_op             = DTP_J2A_OP_NOP;
       b.series_size           = 0;
       b.series_pipeline_depth = 0;
@@ -234,6 +258,24 @@ class dtp_jtag2axi_model;
   // series read budget.
   function void gated(string target);
     m_bridge[target].series_reads_pushed = 0;
+  endfunction
+
+  // The bridges whose SINGLE_OP register a DR scan under `ir` may have
+  // shifted: the bridge whose SINGLE_OP instruction `ir` is, or every bridge
+  // while the instruction is unknown.
+  static function void single_op_reach(bit ir_known, bit [DtpIrWidth-1:0] ir, ref string names[$]);
+    dtp_j2a_target_t t;
+    names.delete();
+    if (!ir_known) names = '{"smc_otp", "sep_otp", "smc_axi"};
+    else if (dtp_j2a_classify_instr(ir, t) == DTP_J2A_SCAN_SINGLE_OP) names.push_back(t.name);
+  endfunction
+
+  // An Update-DR of a SINGLE_OP scan the model could not decode: the fields
+  // and the write data a capture presents are unknown until the next decoded
+  // one.
+  function void single_fields_unknown(string target);
+    m_bridge[target].single_fields_known = 1'b0;
+    m_bridge[target].single_wdata_known  = 1'b0;
   endfunction
 
   // Which JTAG2AXI register a DR scan under instruction `ir` addressed,
@@ -339,6 +381,13 @@ class dtp_jtag2axi_model;
                                 (m_bridge[n].last_single_status == DTP_J2A_SUCCESS);
       exp.rdata_mask = ocah_rng::bit_mask(t.data_width);
       exp.rdata      = m_bridge[n].last_read_data & exp.rdata_mask;
+      exp.compare_fields = predict_single_fields && m_bridge[n].single_fields_known;
+      exp.size           = m_bridge[n].single_size;
+      exp.wstrb          = m_bridge[n].single_wstrb;
+      exp.addr           = m_bridge[n].single_addr;
+      exp.compare_wdata  = predict_single_fields && m_bridge[n].single_wdata_known &&
+                           !m_bridge[n].last_single_was_read;
+      exp.wdata          = m_bridge[n].single_wdata;
       return;
     end
     if (m_bridge[n].series_uncertain) exp.compare = 1'b0;
@@ -357,8 +406,19 @@ class dtp_jtag2axi_model;
 
   protected function bit update_single_op(dtp_j2a_target_t t, dtp_j2a_request_t r,
                                           output ocah_axi_item exp);
-    string   n = t.name;
-    issued_t e;
+    string     n = t.name;
+    issued_t   e;
+    bit [63:0] data = r.data & ocah_rng::bit_mask(t.data_width);
+    m_bridge[n].single_fields_known = 1'b1;
+    m_bridge[n].single_size         = 64'(r.size) & ocah_rng::bit_mask(t.size_bits);
+    m_bridge[n].single_wstrb        = 64'(r.wstrb) & ocah_rng::bit_mask(t.wstrb_bits);
+    m_bridge[n].single_addr         = r.addr & ocah_rng::bit_mask(t.addr_width);
+    if (r.op == DTP_J2A_OP_WRITE && !m_bridge[n].single_pending) begin
+      m_bridge[n].single_wdata_known = 1'b1;
+      m_bridge[n].single_wdata       = data;
+    end else if (m_bridge[n].single_wdata != data) begin
+      m_bridge[n].single_wdata_known = 1'b0;
+    end
     if (r.op != DTP_J2A_OP_READ && r.op != DTP_J2A_OP_WRITE) return 1'b0;
     if (m_bridge[n].single_pending) begin
       // Rejected: the prior operation still completes and then

@@ -2,9 +2,8 @@
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 # SPDX-License-Identifier: SHL-0.51
 
-# Sources are vendored from upstream pulp-platform/obi into upstream/ via the `vendor_package`
-# entry in the root Bender.yml (bender vendor init), pinned at v0.1.7 (the rev the TT fork was
-# based on). No TT patch is carried.
+# Sources are vendored from tenstorrent/tt-obi into upstream/ via the `vendor_package` entry in
+# the root Bender.yml (bender vendor init). No local patch is applied.
 #
 # This is a slimmed manifest pruned to the strict instantiation closure OCA actually uses:
 # obi_pkg.sv plus the include/obi/typedef.svh header. idma's obi backend does
