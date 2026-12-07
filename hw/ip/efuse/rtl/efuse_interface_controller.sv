@@ -172,8 +172,9 @@ module efuse_interface_controller #(
                                                                                 // field lock blocks.
   output logic                                  is_read_locked_shadow_regs_o,  // High when the MAP window APB address falls in a
                                                                                // read-locked field.
-  output logic                                  is_program_locked_o,  // High when the program CSR bit address is write locked
-                                                                      // or is an RMA token bit without a token match.
+  output logic                                  is_program_locked_o,  // High when the program CSR bit address is write locked,
+                                                                      // is an RMA token bit without a token match, or is the
+                                                                      // chiplet token bit without sensed LC_STATE bit 1.
   output logic                                  is_read_locked_o,  // High when the read CSR bit
                                                                    // address falls in a read-locked
                                                                    // field.

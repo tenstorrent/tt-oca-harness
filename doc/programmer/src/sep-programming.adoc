@@ -1001,8 +1001,11 @@ match, program the RMA lifecycle bits (`LC_STATE[1]` for SiP RMA, `LC_STATE[2]`
 for chiplet RMA); the fuse controller gates that programming on the match.
 Chiplet RMA additionally requires SiP RMA to be established first: the
 controller refuses a program of `LC_STATE[2]` unless `LC_STATE[1]` was set in
-the fuses at the last sense, so reset the SEP after burning `LC_STATE[1]` and
-before burning `LC_STATE[2]`. For the
+the fuses at the last sense, so apply a cold reset after burning `LC_STATE[1]`
+and before burning `LC_STATE[2]`. Only a cold reset senses the fuses again; the
+JTAG `sep_reset_n` override does not. While a SEC_DIS match holds off fuse
+sensing (<<sep-sec-dis-recovery>>), a program of `LC_STATE[2]` is
+always refused, even on a part whose fuses hold `LC_STATE[1]`. For the
 shadow-state transition, either request an explicit shadow update or rely on
 `TRANSIENT_RMA_EN` for automatic updates; the
 ifdef::backend-html5[]

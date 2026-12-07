@@ -65,8 +65,9 @@ module efuse_guard #(
                                             // token bit needs it set.
 
   output logic efuse_err_o,             // Sticky error set when a program or read start is refused
-                                        // by a lock or, for a program, by a missing RMA token match;
-                                        // not set by secure test mode.
+                                        // by a lock or, for a program, by a missing RMA token match
+                                        // or, for the chiplet token bit, by LC_STATE bit 1 not
+                                        // sensed; not set by secure test mode.
   input  logic error_clear_i,           // Clears the sticky error; a same-cycle new error takes
                                         // priority.
 
