@@ -711,7 +711,8 @@ module smu #(
     .l1_dcache_data_rsp_t(smc_l1_dcache_data_rsp_t),
     .EFUSE_SHIM_SIZE(CFG.SMC_EFUSE_SHIM_SIZE),
     .CHIPLET_TYPE(CFG.SMC_CHIPLET_TYPE),
-    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE)
+    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE),
+    .DM_TEST_RST_BYPASS_ENABLE(CFG.SMC_DM_TEST_RST_BYPASS_ENABLE)
   ) u_smc (
     .clk_smc_i                           (clk_smu_i),
     .clk_ref_i                           (clk_ref_i),
