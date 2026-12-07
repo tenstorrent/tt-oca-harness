@@ -261,6 +261,15 @@ its scratch SRAM and boot ROM macros, for physical design to place along a long
 read path. The macros still return read data on the next clock; each stage adds
 one clock to every access of that memory without reducing its throughput.
 
+`CFG.SMC_DM_TEST_RST_BYPASS_ENABLE` (default 0 in every preset) lets
+`test_en_i` select `scan_rst_ni` for the reset of the SMC CPU debug module, so
+that scan controls its flops. It also releases the debug module in test mode
+without a `RESET_CTRL` write. Set it only when the test mode and the scan
+access of the chiplet are qualified by the life-cycle state; the SMC clock and
+reset chapter gives the conditions. With `CFG.SEP` = 0 the SMC STAP disable is
+constant 0, so the debug module then has no harness gate of JTAG access in
+test mode.
+
 ifdef::backend-html5[]
 The parameters of `smu` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/sys/smu/smu.adoc[smu].
 endif::backend-html5[]

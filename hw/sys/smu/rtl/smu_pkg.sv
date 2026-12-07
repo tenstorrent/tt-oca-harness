@@ -105,6 +105,14 @@ package smu_pkg;
     // see smc_efuse_pkg::supplementary_fuse_cfg_t
     // for the constraints. Forwarded to
     // the SMC SUPPLEMENTARY_FUSE.
+    bit SMC_DM_TEST_RST_BYPASS_ENABLE;  // Lets test_en_i select scan_rst_ni for the SMC CPU
+                                        // debug-module reset, which then leaves reset in test
+                                        // mode without a RESET_CTRL write. Set it only when the
+                                        // test mode and scan access are qualified by the
+                                        // life-cycle state. With SEP = 0 the SMC STAP
+                                        // disable is constant 0, so the debug module then
+                                        // has no harness gate of JTAG access in test mode.
+                                        // Forwarded to the SMC DM_TEST_RST_BYPASS_ENABLE.
 
     // SEP
     bit          SEP;                    // 1 includes the Secure Execution Processor and the
@@ -182,6 +190,7 @@ package smu_pkg;
       SMC_EFUSE_SHIM_SIZE: 32'h4,
       SMC_CHIPLET_TYPE: 32'd0,
       SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
       SEP: 1'b1,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
@@ -219,6 +228,7 @@ package smu_pkg;
       SMC_EFUSE_SHIM_SIZE: 32'h4,
       SMC_CHIPLET_TYPE: 32'd0,
       SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
       SEP: 1'b0,
       SEP_EFUSE_SHIM_SIZE: 32'h4,
       SEP_SEC_DISABLE_TOKEN: '0,
