@@ -183,7 +183,10 @@ in a second channel on the left of `u_smc_cpu`.
 * `cluster_uncore_reset_n` resets the uncore of the generated cluster: its
   buses, coherence manager, CLINT, PLIC, boot ROM interface, the bus side of
   the debug module and the four watchdogs. It also resets the delay that holds
-  the cluster AXI isolation after reset and the `cluster_ded_o` flop.
+  the cluster AXI isolation after reset and the `cluster_ded_o` flop. While
+  `test_en_i` is high, `scan_rst_ni` replaces it after `u_smc_cpu_ctrl_wrap`,
+  also as the term of the cluster boundary isolation: the boundary stays
+  isolated while `scan_rst_ni` is low.
 * `u_smc_cpu` ANDs each bit of `core_reset_n[3:0]` with scratch RAM zero-fill
   completion and the inverted hart reset request from the debug module. The
   result, `int_rst_core_n[3:0]`, resets one Rocket tile and its L1 caches and
