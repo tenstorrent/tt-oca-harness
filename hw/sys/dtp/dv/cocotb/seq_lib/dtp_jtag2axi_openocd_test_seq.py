@@ -61,7 +61,8 @@ EXIT_TIMEOUT_S = 60
 # it unavailable (later releases).
 EXAMINE_FAILURE = re.compile(r"failed to halt during examine|\bunavailable\.")
 REPORT = re.compile(r"J2A_OCD (.*)$")
-BUSY_BACKOFF = re.compile(r"dmi_busy_delay=(\d+)")
+# The new Run-Test/Idle count after each busy status, as 0.12.0 and later releases log it.
+BUSY_BACKOFF = re.compile(r"(?:dmi_busy_delay=|DM access delay is set to )(\d+)")
 BUSY_CAPTURE = re.compile(r"@[0-9a-f]{2} -> b ")
 
 
