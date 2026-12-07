@@ -16,6 +16,6 @@ create_reset -name COOL_RESET_FROM_PIN_N {"rst_cool_n_from_pin_i"} -async -type 
 create_reset -name TELEMETRY_RESET_N {"rst_telemetry_ni"} -both -type reset -value low -disable_assertions_db
 create_reset -name SCAN_RESET_N {"scan_rst_ni"} -both -type reset -value low -disable_assertions_db
 
-# No reset->clock assertion sequence from the raw POWERGOOD_RESET_N pad: DTP/SEP flops are
-# reset through the SMC powergood stretcher, so coverage is the inherited SMC sequence on
-# POWERGOOD_STABLE_N (smc.resets.tcl, clock names aliased) plus the pad->stable reset chain.
+# No reset->clock assertion sequence for power-good: TCK, the entropy pad clock and
+# REFCLK can run while it is low, so power-good assertion crossings are analysed. DTP/SEP
+# flops are reset through the SMC power-good stretcher (POWERGOOD_STABLE_N).

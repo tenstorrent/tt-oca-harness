@@ -64,11 +64,21 @@ if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
     cdc_group_extra SMUCLK {SPICLK SPICLK_OUT_GPIO}
 }
 
-# External entropy sample clock. The SEP replay ran sep.resets.tcl before this clock
-# existed, so its power-good sequence to the clock is declared here.
+# External entropy sample clock.
 create_clock -add -name ENTROPY_ROSC_CLK -period $clock_periods(ENTROPY_ROSC_PERIOD) \
     [get_ports "entropy_rosc_sample_clk_i"]
-set_rdc_define_assertion_sequence -from_reset POWERGOOD_STABLE_N -to_clock ENTROPY_ROSC_CLK
+
+################################################################################
+# GPIO PAD-ENABLE OUTPUT IGNORE
+################################################################################
+# core2pad_en_o[*] and pad2core_en_o[*] drive the pad cells' output and input
+# enables: primary outputs with no receiving flop, like core2pad_o[*]. Only the
+# crossing check is dropped. They carry live protocol output enables (I2C, I3C,
+# SPI), so glitch analysis stays.
+set_cdc_ignore_path \
+    -to [get_ports {core2pad_en_o* pad2core_en_o*}] \
+    -type cdc_crossing \
+    -comments "GPIO pad enables: register or protocol enable to async pad, no sync needed"
 
 ################################################################################
 # GPIO core2pad OUTPUT IGNORE
