@@ -70,6 +70,9 @@ dtp #(
 == Constraints
 
 * JTAG interface: 10-50 MHz TCK frequency
+* JTAG pads: hold TMS high and TRSTN low while no debugger drives them, for
+  example with pad pulls. `pwr_on_rst_ni` releases asynchronously to TCK, and
+  the TAP must still be in Test-Logic-Reset on the next TCK edge after release.
 * Cross trigger signals synchronized to system clock
 * DTP remains active during clock stop for debug access
 * External CTP signals require pad ring integration with ESD protection
