@@ -247,7 +247,9 @@ and F4.3, `dtp_jtag2axi_dm_regs_test` carries F4.1 and F4.4,
 `dtp_jtag2axi_reset_test` carries F4.1 and F4.9,
 `dtp_jtag2axi_sba_busy_test` carries F4.1 and F4.10,
 `dtp_jtag2axi_isolation_test` carries F4.1 and F4.11, and
-`dtp_jtag2axi_clock_ratio_test` carries F4.1 and F4.12. Test names written
+`dtp_jtag2axi_clock_ratio_test` carries F4.1 and F4.12.
+`dtp_jtag2axi_openocd_test`, which no group lists because it needs an
+OpenOCD executable, carries F4.13 and earns no credit. Test names written
 with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 
 [cols="2,3,1,2,3,1",options="header",]
@@ -282,6 +284,7 @@ with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |F4.10 System Bus Access while a bus access is outstanding on the SMC fabric, SMC OTP, and SEP OTP bridges: while a response is held, every `sbcs` read returns `sbbusy` 1 with `sberror` and `sbbusyerror` 0, past the bound of any wait for it, and `sbaddress` reads return the access's address; an `sbcs` write, an `sbaddress0` or `sbaddress1` write, and an `sbdata0` or `sbdata1` write or read takes the busy status, which `dmireset` and op 3 each clear, a refused read returns `0xB051B051`, and a refused access sets `sbbusyerror`, changes no other `sbcs` field and not `sbaddress`, and starts no transaction, also with `sbbusyerror` already set; released, the access completes with its data, `sbcs` keeps `sbbusyerror` until a write of 1 clears it, and the next access completes |`dtp_jtag2axi_sba_busy_test` |jtag2axi |`cg_j2a_busy` `cp_first`, `cp_under_error`, and `cp_polls` |`CHK-J2A-SBA-BUSY` (each `sbcs` poll while busy, each `sbaddress` read, `sbcs` and `sbaddress` after each refused access, and `sbbusyerror` at the release and after its clear), `CHK-J2A-FAULT-STATUS` (each refused access's status and `dmistat`), `CHK-J2A-DTM-CAPTURE` (each refused access's captured address and data), `CHK-J2A-ONE-XFER`, `CHK-J2A-BUS-REQ`, `CHK-J2A-AXI-ATTR`, `CHK-J2A-GEOMETRY`, `CHK-AXI-WMEM`, `CHK-AXI-RDATA`, `CHK-AXI-COMPLETION`, `CHK-AXI-RESP`, `CHK-AXI-STRB`, the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR`, and `CHK-AXI-NONVAC` (SV-UVM) |YES
 |F4.11 Instruction decode and the isolation between the SMC fabric, SMC OTP, and SEP OTP bridges: each of the six bridge instructions selects its own bridge's DTMCS or DMI register, 32 or 41 bits long, so a scan longer than the register returns that bridge's register, `dmistat` included, and then the bits shifted in; scans of other instructions and of the other bridges' registers, an access on another bridge, and an instruction change straight after a DMI update or while a bus access is outstanding leave a bridge's DMI cells, `dmistat`, Debug Module registers, port, and outstanding access unchanged, and each outstanding access completes on its own port with its data once released |`dtp_jtag2axi_isolation_test` |jtag2axi |`cg_j2a_isolation` `cp_length` and `cp_disturb` |`CHK-J2A-DECODE` (each capture of a scan past the register, and the bits past it), `CHK-J2A-ISOLATION` (each bridge's DMI capture, `dmistat`, port counts, and Debug Module registers after the disturbance, and each held access), `CHK-J2A-FAULT-STATUS`, `CHK-J2A-DTM-CAPTURE`, `CHK-J2A-BUS-REQ`, `CHK-J2A-AXI-ATTR`, `CHK-J2A-GEOMETRY`, `CHK-AXI-WMEM`, `CHK-AXI-RDATA`, `CHK-AXI-COMPLETION`, `CHK-AXI-RESP`, `CHK-AXI-STRB`, the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR`, and `CHK-AXI-NONVAC` (SV-UVM) |YES
 |F4.12 Run-Test/Idle cycles across TCK and system clock ratios on the SMC fabric, SMC OTP, and SEP OTP bridges: with the system clock faster than TCK, from near ratio 1 to a 10 ns system clock, the DMI capture after a read and the DMI update after a read or write find the operation in progress within 6 TCK cycles of its Update-DR, so the capture reports status 3 with the read's own address and data and the update sets status 3 and loads nothing, and find it complete from 24 TCK cycles on, fewer than the 64 TCK cycles of Run-Test/Idle the bench spends after each access; between the two either outcome holds; and at each ratio a bus write and read complete with their data |`dtp_jtag2axi_clock_ratio_test` |jtag2axi |`cg_j2a_idle` `cp_probe`; `cg_j2a_ratio` `cp_ratio` |`CHK-J2A-IDLE` (each probe within 6 or from 24 TCK cycles, the settle bound against the idle cycles, and the port transaction of each bus access), `CHK-J2A-FAULT-STATUS`, `CHK-J2A-DTM-CAPTURE` (each probe's captured address and data, and the read data the next scan captures), `CHK-J2A-GEOMETRY`, `CHK-AXI-WMEM`, `CHK-AXI-RDATA`, `CHK-AXI-COMPLETION`, `CHK-AXI-RESP`, `CHK-AXI-STRB`, the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb); `CHK-AXI-WADDR`, `CHK-AXI-WDATA`, `CHK-AXI-RADDR`, and `CHK-AXI-NONVAC` (SV-UVM) |YES
+|F4.13 OpenOCD at the DMI level on the SMC fabric, SMC OTP, and SEP OTP bridges: with the Programmer's Guide setup, OpenOCD 0.12's `riscv` target reads DTMCS during examine and then fails to examine the Debug Module, whose one hart never halts; `irscan` and `drscan` read DTMCS with version 1, a 7-bit DMI address, and the largest idle hint; OpenOCD starts with no Run-Test/Idle cycles after a DMI scan, so its first scans find operations in progress, and its `dmireset` and longer Run-Test/Idle then complete every operation; System Bus Access writes and reads through `riscv dmi_write` and `riscv dmi_read` complete with their data at every access size |`dtp_jtag2axi_openocd_test` |none; runs on demand |none credited |`CHK-J2A-OCD-SESSION` (OpenOCD's exit status, a report of every planned access, no error after examine, and `sberror` and `sbbusyerror` 0 after each access), `CHK-J2A-OCD-EXAMINE`, `CHK-J2A-OCD-DTMCS`, `CHK-J2A-OCD-BUSY`, `CHK-J2A-BUS-REQ` (every port's write and read counts after each session), `CHK-AXI-WMEM`, `CHK-AXI-RDATA`, `CHK-AXI-COMPLETION`, `CHK-AXI-RESP`, `CHK-AXI-STRB`, the `jtag2axi_req` and `jtag2axi_status` scoreboard features; `CHK-AXI-STREAM-MIN` and `CHK-AXI-CREDITS` (cocotb only) |NO
 |F5.1 CTP wire-OR mode: pulse routing, configurable stretcher, inversion, the shared open-drain wire |`dtp_xtrig_wire_or_test`, `dtp_xtrig_wire_or_bus_test`, `dtp_ctm_wire_or_cla_to_ctp_test`, `dtp_ctm_wire_or_ctp_to_cla_test`, `dtp_ctm_wire_or_cla_to_cla_test`, `dtp_ctm_wire_or_ctp_to_ctp_test`, `dtp_ctm_rand_wire_or_only_test` |xtrig; smoke also carries `dtp_xtrig_wire_or_test` |`cg_ctp` `x_direction_mode_inversion` wire-OR bins and `x_inversion_stretch`; `cg_ctp_wire_or_rx` `x_sense_listeners` and `x_sense_origin` |`CHK-XTRIG-SIGNAL`, `CHK-XTRIG-STRETCH` (width and pulse count), `CHK-XTRIG-ROUTE-MODEL` (the fired outputs and one assertion per routed output), `CHK-XTRIG-WIRE`; `xtrig_csr` scoreboard feature |YES
 |F5.2 CTP point-to-point four-phase handshake: a request held until its acknowledge and released by it, an acknowledge raised by a request and dropped after it, STATUS through each phase |`dtp_xtrig_p2p_test`, `dtp_ctm_p2p_cla_to_ctp_test`, `dtp_ctm_p2p_ctp_to_cla_test`, `dtp_ctm_p2p_ctp_to_ctp_test`, `dtp_ctm_rand_p2p_only_test` |xtrig |`cg_ctp_p2p` `x_phase_inversion`; `cg_ctp` `x_direction_mode_inversion` point-to-point bins; `cg_xtrig_csr_read` `cp_status` |`CHK-XTRIG-SIGNAL` (each handshake phase at the CTP endpoints), `CHK-XTRIG-CSR` (STATUS, `dtp_xtrig_p2p_test`), `CHK-XTRIG-ROUTE-MODEL` |YES
 |F5.3 CTM routing: every source and destination index, fanout, isolation of unrouted ports |`dtp_xtrig_rand_test`, `dtp_xtrig_rand_deterministic_dst_port_sweep_test`, `dtp_ctm_p2p_cla_to_cla_test`, `dtp_ctm_rand_all_scenarios_test`, `dtp_ctm_rand_cla_to_ctp_test`, `dtp_ctm_rand_ctp_to_cla_test`, `dtp_ctm_rand_all_source_select_coverage_test` |xtrig |`cg_ctm` `cp_source_index`, `cp_dest_index`, and `cp_dest_fanin`; `cg_ctm_route` `x_cla_to_ctp` and `x_ctp_to_cla`; `cg_ctm_fanout` `cp_unrouted`, `cp_fanout`, and `x_source_dest_fanout` |`CHK-XTRIG-ROUTE-MODEL`, `CHK-XTRIG-ISOLATION`, `CHK-XTRIG-CSR` |YES
@@ -354,6 +357,7 @@ with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |`dtp_jtag2axi_sba_busy_test` |`ocah_jtag_vip`, `ocah_axi_vip` |System Bus Access with a bus access held outstanding on every bridge: `sbbusy` past the poll bound, and every access the Debug Module refuses while busy, first and under `sbbusyerror`
 |`dtp_jtag2axi_isolation_test` |`ocah_jtag_vip`, `ocah_axi_vip` |Instruction decode and the isolation between the bridges: each bridge register's length and capture, and every bridge left unchanged by scans of other instructions and of the other bridges, by accesses on them, and by instruction changes, idle and with a bus access held
 |`dtp_jtag2axi_clock_ratio_test` |`ocah_jtag_vip`, `ocah_axi_vip` |Run-Test/Idle cycles across clock ratios on every bridge: the capture after a read and the update after a read or write at every distance up to past the settle bound, with the system clock retimed from near TCK to 10 ns, and a bus write and read at each ratio
+|`dtp_jtag2axi_openocd_test` |`DtpRemoteBitbangServer`, OpenOCD 0.12, `ocah_axi_vip` |OpenOCD's `riscv` target on every bridge at the DMI level, with the Programmer's Guide setup over a `remote_bitbang` server: the failed examine, DTMCS, busy recovery, and System Bus Access at every size through `riscv dmi_write` and `riscv dmi_read`
 |===
 
 ==== STAP, 3DCR, and iJTAG Scenarios
@@ -2347,6 +2351,59 @@ e. Make a seeded bus write and a seeded bus read on the bridge, each of which co
 |===
 
 *Pass Criteria*: Every pass retimes the system clock into its band, on every bridge every probe within 6 TCK cycles finds the operation in progress and every probe from 24 TCK cycles on finds it complete, every bus access completes with its data, and the scoreboard and reference models report zero errors.
+
+'''''
+
+[[sec-214-dtp_jtag2axi_openocd_test]]
+===== 2.14 `dtp_jtag2axi_openocd_test`
+
+*BFM / Model*: `DtpRemoteBitbangServer`, OpenOCD 0.12, `ocah_axi_vip`
+
+*Objective*: OpenOCD at the DMI level: on every bridge, OpenOCD's `riscv` target with the Programmer's Guide setup fails to examine the Debug Module, reads DTMCS, recovers from operations it finds in progress, and completes System Bus Access writes and reads at every access size through `riscv dmi_write` and `riscv dmi_read`
+
+*Test Coverage*:
+
+* One OpenOCD process per bridge, the bridges in a seeded order, each with the bridge's DTMCS and DMI instructions
+* At each access size up to the data width, in a seeded order, a write at a seeded offset in one beat, and in another beat a full-beat write and a read at a seeded offset inside it; no two beats share a responder slot
+* The TCK period and system clock period the run's seed draws
+
+*Test Procedure*:
+
+The scenario runs only where an OpenOCD executable is on `PATH` or named by `DTP_OPENOCD`, so no
+testlist group lists it. `DtpRemoteBitbangServer` serves OpenOCD's `remote_bitbang` protocol on
+the primary TAP pins: each TCK, TMS and TDI write holds half the bench's TCK period, and
+simulation time stands still while the server waits for OpenOCD. The OpenOCD scripts are in
+`openocd/`.
+
+[arabic]
+. Run the geometry gate as in 2.1 and clear every debug disable.
+. For each bridge in a seeded order:
+a. Draw the bridge's access plan, arm the write strobes of every planned write in the AXI scoreboard, and reset the TAP.
+b. Start OpenOCD on `dtp_jtag2axi.cfg`, `dtp_jtag2axi_sba.tcl`, and `dtp_jtag2axi_session.tcl` with the plan. OpenOCD scans the chain, reads DTMCS, and fails to examine the target, because the Debug Module's one hart is unavailable and never halts (`CHK-J2A-OCD-EXAMINE`).
+c. OpenOCD reads DTMCS with `irscan` and `drscan` (`CHK-J2A-OCD-DTMCS`), sets `dmactive`, and runs the plan. Each access writes `sbcs`, `sbaddress1` on a bridge with an address wider than 32 bits, and `sbaddress0`, with `sbreadonaddr` for a read, then `sbdata1` for an 8-byte write and `sbdata0` for a write, reads `sbcs` until `sbbusy` is 0, and reads `sbdata0`, and `sbdata1` for an 8-byte read, after a read.
+d. OpenOCD's DMI scans start with no Run-Test/Idle cycles after them, so a scan finds the operation before it in progress; OpenOCD then writes `dmireset`, adds Run-Test/Idle cycles, and repeats the scan (`CHK-J2A-OCD-BUSY`).
+e. OpenOCD exits 0 after reporting every planned access with `sberror` and `sbbusyerror` 0, and logs no error after examine (`CHK-J2A-OCD-SESSION`). Each access took no more than eight `sbcs` reads (`CHK-AXI-COMPLETION`), each read returns the bytes the full-beat write put there (`CHK-AXI-RDATA`), each write's bytes are in the responder memory (`CHK-AXI-WMEM`), and each port's write and read counts grew by the plan's accesses on the bridge and by none on the others (`CHK-J2A-BUS-REQ`).
+f. Reset the TAP.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`CHK-J2A-OCD-SESSION` |OpenOCD exits 0, reports every planned access and logs no error after examine, and every access ends with `sberror` and `sbbusyerror` 0
+|`CHK-J2A-OCD-EXAMINE` |OpenOCD reports the target not examined and logs the examine failure
+|`CHK-J2A-OCD-DTMCS` |The DTMCS value OpenOCD reads has version 1, a 7-bit DMI address, and idle 7
+|`CHK-J2A-OCD-BUSY` |OpenOCD captures at least one busy status and raises its Run-Test/Idle count at least once
+|`CHK-J2A-BUS-REQ` |After each session every port holds its write and read counts from before it, plus the planned accesses on the session's bridge
+|`CHK-J2A-GEOMETRY`, `CHK-J2A-FAULT-STATUS` |DTMCS and `sbcs` of every bridge publish the geometry of the bench configuration table, and each DMI capture of the geometry gate reports status 0
+|`CHK-AXI-COMPLETION` |`sbbusy` clears within eight `sbcs` reads of every bus access
+|`CHK-AXI-WMEM`, `CHK-AXI-RDATA` |Each write lands with only its bytes changed, and each read returns the bytes a full-beat write put there first
+|`CHK-AXI-RESP`, `CHK-AXI-STRB` |Every response is OKAY, and each write's strobes equal the strobes armed from the planned address and size
+|`CHK-AXI-CREDITS`, `CHK-AXI-STREAM-MIN` |Every armed strobe expectation is consumed, and each bridge stream carries at least three compared transactions per access size
+|`jtag2axi_req`, `jtag2axi_status` |Every bridge transaction is the access OpenOCD's DMI operations launched, and every DTMCS and DMI capture OpenOCD causes equals the bridge model
+|===
+
+*Pass Criteria*: On every bridge OpenOCD fails to examine the target, reads DTMCS, recovers from busy statuses, and completes every planned access with its data, and the scoreboard and reference models report zero errors.
 
 '''''
 
@@ -4586,7 +4643,7 @@ The simulation groups below come from `testlists/all.toml` and the per-area list
 |`functional` |`dtp_sanity_test`, `dtp_jtag_idcode_test`, and `dtp_jtag2axi_smc_axi_single_write_read_test` |Fast functional regression
 |`basic_jtag` |The Smoke and Basic JTAG scenarios |TAP, instruction, reset, BSR-loopback, boundary-scan-disabled, and TMP smoke coverage
 |`debug_tdr` |The TMP_STATUS, IC_RESET, DEBUG_CONTROL, and JTAG_CAPS tests |Debug TDR coverage
-|`all` |Every scenario-expanded test (`expected_count`-pinned in `testlists/all.toml`) |Full OCAH DTP regression
+|`all` |Every scenario-expanded test but `dtp_jtag2axi_openocd_test`, which needs OpenOCD (`expected_count`-pinned in `testlists/all.toml`) |Full OCAH DTP regression
 |`jtag2axi` |The System Bus Access write and read-back scenario of each bridge, and the DTMCS and DMI status, Debug Module activation, System Bus Access size, System Bus Access error, back-pressure, debug-disable, reset, busy, isolation, and clock-ratio scenarios of all three |AXI/AXI-Lite bridge, DMI status, Debug Module activation, access size, access error, port timing, bridge-disable, reset, busy, decode, isolation, and Run-Test/Idle coverage
 |`scan` |STAP, 3DCR, and iJTAG scenarios |IEEE 1838 and IEEE 1687 coverage
 |`dbg_disable` |The scan debug-disable matrix test, every scan-side directed gating test, and the JTAG2AXI debug-disable test |Per-field scan-side `dbg_disable_t` closure (16-cell coverage contract) and the three JTAG2AXI bridge disables

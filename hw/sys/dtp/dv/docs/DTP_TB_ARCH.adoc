@@ -515,6 +515,7 @@ seed.
 |JTAG2AXI back-pressure |On each bridge, give the responder's READY stalls and B and R delays seeded streams of no, short, and long stalls of up to two `sbcs` polls and a mix, every mode on every channel; write, read back, and write and read seeded lanes under each, and check that the port raised no request while one was open
 |JTAG2AXI debug disables |Make an access on each bridge under every combination of the three bridge disables; on a disabled bridge, read and write the Debug Module registers and make an alignment and a size error; set a bridge's disable while its port holds an access, change it in both directions at delays that close in on the cycle an access takes its side, and reset the system under a seeded mix of disables and under its complement
 |JTAG2AXI resets |On each bridge, reset the TAP by TRST, by five TMS-high clocks, and by power-on reset with the bridge idle, with an access held at its port, and with the sticky status set; assert the bridge reset in each phase of a read and of a write and during scans, release it with TCK stopped, and pulse `rst_n_i` and `scan_rst_ni` in test mode
+|JTAG2AXI OpenOCD |On each bridge, run OpenOCD 0.12 with the Programmer's Guide setup through a `remote_bitbang` server on the primary TAP pins, read DTMCS, and write and read at every access size through `riscv dmi_write` and `riscv dmi_read` in a seeded plan
 |===
 
 Additional stimulus categories cover STAP/3DCR, iJTAG, XTRIG CSR, CTP, CTM,
@@ -704,11 +705,12 @@ policy.
 
 === Realization differences
 
-Both realizations run the same scenarios, knobs, evidence grammar, and
-coverage modules, and in both the expected value of every check comes from
-the design collateral, the configuration, or the responder memory, never
-from the observation under check. The two realizations differ in the rows
-below; each row states what each realization does.
+Both realizations run the same scenarios, but for the OpenOCD scenario,
+and the same knobs, evidence grammar, and coverage modules, and in both the
+expected value of every check comes from the design collateral, the
+configuration, or the responder memory, never from the observation under
+check. The two realizations differ in the rows below; each row states what
+each realization does.
 
 [cols="1,3,3",options="header",]
 |===
@@ -718,6 +720,7 @@ below; each row states what each realization does.
 |Configuration |One `DtpEnvCfg` with `randomize_timing(seed)` |`dtp_test_cfg` randomized from the seed and the derived `dtp_env_cfg`
 |Cross-trigger pins |`DtpXtrigBfm` (`env/dtp_xtrig_agent.py`), reached through `DtpEnvCfg`, drives the CTP and CTM pins and samples them for the scenario |No CTP/CTM BFM or pin monitor: the cross-trigger sequences drive and sample the pins through the DUT-local `dtp_xtrig_if` (`xtrig_vif`)
 |Scoreboard |`DtpScoreboard` pairing seven `Dtp<Feature>RefModel` streams, always on; a required feature with zero comparisons fails, and a test that sets `use_axi_scoreboard` requires `jtag2axi_req` and `jtag2axi_status`. `DtpAxiScoreboard` builds the shared `ocah_axi_vip` reference models and scoreboard when a test opts in (`use_axi_scoreboard`, required IDs, stream minimums); every JTAG2AXI test does. A record from any bridge stream meets a required ID of the shared scoreboard, and the stream minimums hold each bridge to compared transactions; a test that drives the three bridges in one pass names its scenario IDs per bridge (`axi_checker_target_required_ids`), and `DtpAxiScoreboard` gives each bridge a checker that must record every one of them |`dtp_scoreboard` pairing seven `dtp_<feature>_ref_model` streams, always on; a required feature with zero comparisons fails. Each bridge's passive recorder requires the IDs the test names for that bridge
+|OpenOCD scenario |`DtpRemoteBitbangServer` (`env/dtp_remote_bitbang.py`) drives the primary TAP pins from an OpenOCD process's `remote_bitbang` commands for each session, in place of `DtpJtagDriver`; the JTAG monitor, the scan builder, and the reference models see its scans as they see the driver's |No realization of the scenario
 |Debug-disable ledger |The scan matrix test fills the 16-cell `DtpDbgDisableFcov` ledger (`env/dtp_fcov.py`), and `require_cells` fails a run with a missing cell |No ledger: every matrix pass runs each field's one-hot row and both boundary rows; `cg_dbg_disable_scan` records the cells in both realizations
 |TAP reference model |The VIP next-state and TMS-path helpers (`next_jtag_state`, `jtag_tms_path`) in the scenario layer; the `OcahJtagChecker` is attached per scenario. `CHK-TAP-STATE` covers only the TMS steps and parked states a scenario judges (`tms_expect` and the reset scenarios' state samples): the TCK cycles inside driver-executed scans are not checked, and the cross-trigger and JTAG2AXI scenarios have no TAP-state check |`dtp_tap_fsm_checker`, an env subscriber on the VIP next-state model, records each illegal transition as a `CHK-TAP-STATE` failure with the expected and observed states
 |Reset-count evidence |`CHK-RESET-COUNT` on the scenario's evidence checker: the attached `OcahJtagChecker` in the basic JTAG, debug-TDR, and scan scenarios, the cross-trigger checker in the cross-trigger scenarios, and the shared AXI scoreboard in the JTAG2AXI scenarios; an inline assertion where the scenario attaches none |`CHK-RESET-COUNT` on the cross-trigger checker in the cross-trigger scenarios, and elsewhere on the env `ocah_jtag_checker`, which judges its required IDs once per run

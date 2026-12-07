@@ -23,6 +23,7 @@ scenarios, knobs, evidence, and coverage modules.
 | Bender | the filelist stage | Must be on `PATH` |
 | VCS | `--framework uvm` | A licensed simulator, and the default tool of the DTP `uvm` view |
 | SymbiYosys (`sby`) | `--mode formal` | Yosys with the yosys-slang frontend and an SMT solver on the same `PATH` |
+| OpenOCD 0.12 | `dtp_jtag2axi_openocd_test` | On `PATH`, or named by `DTP_OPENOCD`. Neither the toolchain container nor CI carries it, so no testlist group lists the test |
 
 Once `uv` and the submodule are in place,
 `python3 tools/dv/run_dv.py --doctor --dut dtp` checks the Python environment
@@ -36,9 +37,10 @@ covers cloning, every submodule, and the toolchain container.
 ```bash
 python3 tools/dv/run_dv.py --dut dtp --build-only                    # filelist and Verilator build
 python3 tools/dv/run_dv.py --dut dtp --items smoke                   # one basic scenario per feature area
-python3 tools/dv/run_dv.py --dut dtp --items all                     # every scenario, cocotb on Verilator
+python3 tools/dv/run_dv.py --dut dtp --items all                     # every scenario but OpenOCD's, cocotb on Verilator
 python3 tools/dv/run_dv.py --dut dtp --framework uvm --items smoke    # the same scenarios, SV-UVM on VCS
 python3 tools/dv/run_dv.py --dut dtp --mode formal                   # the formal smoke group
+python3 tools/dv/run_dv.py --dut dtp --items dtp_jtag2axi_openocd_test  # OpenOCD on every bridge, on demand
 ```
 
 `--items` takes a scenario name or a testlist group (`smoke`, `basic_jtag`,
@@ -70,6 +72,7 @@ the same guide describes the workflows that run them.
 | `cov/` | Functional coverage modules (`sv/`) and the coverage configuration (`config/`): the Verilator and VCS coverage policies, the VCS compile-time coverage scope, and the URG exclusion lists |
 | `formal/` | Property modules and binds (`props/`), SymbiYosys tasks (`fpv/sby/`) |
 | `testlists/` | TOML testlists for simulation and formal |
+| `openocd/` | The OpenOCD configuration and Tcl scripts `dtp_jtag2axi_openocd_test` runs |
 | `docs/` | The documents above |
 | `dtp_sim_cfg.toml`, `dtp_formal_cfg.toml` | Simulation and formal configuration |
 
