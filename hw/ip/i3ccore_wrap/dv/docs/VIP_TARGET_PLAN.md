@@ -21,9 +21,10 @@ reporting gate (category B) or an artifact of the target-side RTL.
 
 ## Constraint that shapes the plan
 
-`cocotbext_i3c.I3CTarget` does not implement CCCs. `i3c_target.py:139` carries
-`TODO: Handle CCCs.`; the message handler special-cases only 0x20 and 0x23
-(target reset actions) and treats every other CCC as not addressed to it.
+`cocotbext_i3c.I3CTarget` implements few CCCs. Its docstring carries
+`TODO: Handle CCCs.`; the message handler decodes SETDASA and GETPID,
+special-cases 0x20 and 0x23 (HDR entry) and treats every other CCC as not
+addressed to it.
 `max_read_length` is a constructor argument with the note
 `TODO: Should be controlled with CCC`.
 
@@ -130,16 +131,17 @@ All category (A), all pre-existing except the last:
    `prim_cipher_pkg` / `prim_prince` / `prim_subst_perm` it instantiates. Only
    OTBN uses a scrambled RAM, so `Bender.yml` gives the file to the `sep` and
    `key_manager` targets alone. `i3c_write_read_sanity` passes again after that.
-2. **cocotbext-i3c does not import under the repo's cocotb.** Version 1.1.0
-   reads `cocotb.utils._get_log_time_scale` / `_get_simulator_precision` and
-   `cocotb.handle.ModifiableObject`, all moved or dropped in cocotb 2.0.
+2. **cocotbext-i3c does not import under the repo's cocotb.** The pinned
+   version reads `cocotb.utils._get_log_time_scale` /
+   `_get_simulator_precision` and `cocotb.handle.ModifiableObject`, all moved
+   or dropped in cocotb 2.0.
    `env/cocotbext_i3c_compat.py` restores them and re-exports the classes, so
    nothing under `vendor/.../upstream/` is hand-edited.
-3. **The stock target model rejects two legal sequences**, so `VipI3cTarget`
-   replaces `wait_header` rather than extending it: a directed CCC phase, whose
-   preceding header `handle_message` has already cleared, and a private transfer
-   opened directly with the dynamic address and no reserved byte. Both trip an
-   assert that encodes a sequencing assumption the spec does not require.
+3. **The stock target model must accept two legal sequences**: a directed CCC
+   phase, whose preceding header `handle_message` has already cleared, and a
+   private transfer opened directly with the dynamic address and no reserved
+   byte. The pinned version accepts both, so `VipI3cTarget` extends
+   `wait_header` only to drop a SETNEWDA directed at another device.
 
 ## Phase 2 — validate the topology
 
@@ -236,11 +238,12 @@ coverage away. They are worth a VIP variant alongside, not instead.
   disagreement identifies which side to investigate; it does not by itself
   prove the DUT wrong. Any category (B) claim still needs spec citation plus
   waveform.
-- **Undocumented library surface.** cocotbext-i3c is pinned at 1.1.0 and its
-  README and CHANGELOG document only `I3cController` SDR private / legacy-I2C /
-  CCC operations. The target model, HDR-DDR, HDR-BT and the recovery interface
-  exist in the source with no documentation and no version bump, so the source
-  is the reference and an upgrade can break silently.
+- **Undocumented library surface.** cocotbext-i3c is pinned at an untagged
+  commit after 1.1.0 and its README and CHANGELOG document only
+  `I3cController` SDR private / legacy-I2C / CCC operations. The target model,
+  HDR-DDR, HDR-BT and the recovery interface exist in the source with no
+  documentation and no version bump, so the source is the reference and an
+  upgrade can break silently.
 - **Timing fidelity.** `I3cControllerTimings` follows MIPI I3C Basic v1.1.1
   Tables 86/87 defaults, which need not match what the RTL target does. This is
   what Phase 2 measures.
