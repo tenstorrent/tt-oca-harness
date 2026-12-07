@@ -25,6 +25,12 @@ minor release it updates.
   boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
   SMC CPU ROM, and `SEP_BOOT_ROM_INIT_FILE` and `SMC_ROM_INIT_FILE` on
   `smu_wrapper`. Each defaults to `""`, which loads nothing (#2748).
+- `smu_cfg_t` fields `JTAG_TEST_RST_BYPASS_ENABLE` and
+  `SMC_DM_TEST_RST_BYPASS_ENABLE`, 0 in both presets. With 1 and
+  `test_en_i` = 1, the combined TRST replaces the PTAP scan-control resets, and
+  `scan_rst_ni` replaces the SMC CPU debug-module reset. A full `smu_cfg_t`
+  struct literal that has no `default:` needs a value for both fields; 0 keeps
+  the behaviour of earlier releases.
 
 ### Changed
 

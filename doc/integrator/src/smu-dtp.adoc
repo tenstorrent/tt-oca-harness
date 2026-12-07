@@ -66,6 +66,7 @@ dtp #(
 * *System Clock* (`clk_i`): Cross trigger logic and JTAG2AXI bridges
 * *System Reset* (`rst_n_i`): Resets cross trigger logic and the JTAG2AXI bridges; does not affect TAP controller
 * *Power-On Reset* (`pwr_on_rst_ni`): Asynchronous reset for JTAG state machine
+* *Test Mode* (`test_en_i`): Test mode of the JTAG2AXI bridges; with `JTAG_TEST_RST_BYPASS_ENABLE=1`, also selects TRST for the PTAP scan-control resets
 
 == Constraints
 

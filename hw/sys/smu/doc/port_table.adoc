@@ -167,7 +167,7 @@
 |`trace_mem_req_o` |`dfd_trace_mem_pkg::SinkMemPktIn_s` |Output |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface requests. |Trace memory |N/A
 |`trace_mem_resp_i` |`dfd_trace_mem_pkg::SinkMemPktOut_s` |Input |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface responses. |Trace memory |N/A
 
-|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives `test_en_i` of SMC and, when `CFG.SEP=1`, of SEP; their port tables state what it drives inside each. |Test controller |1'b0
+|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives `test_en_i` of SMC, of DTP and, when `CFG.SEP=1`, of SEP; their port tables state what it drives inside each. |Test controller |1'b0
 |`scan_rst_ni` |`logic` |Input |1 |Scan reset (active-low). Bypasses reset synchronizers during DFT. |Test controller |1'b1
 
 |`mem_repair_done_i` |`logic` |Input |1 |Memory repair done indicator. |DFT controller |1'b0
