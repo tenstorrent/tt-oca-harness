@@ -40,13 +40,13 @@ proc entropy_instance_count {pattern instance_re} {
 # net drives; a timer left to break a loop picks an arc of its own. The pin is
 # found through that net, so no library pin is named. Every ring instance found
 # must have its feedback net. A stub or a hard macro in place of
-# entropy_rosc_array has no ring instances.
+# entropy_rosc_array has neither, and only then are the loop breaks skipped.
 set entropy_ring_count [entropy_instance_count "*u_entropy_rosc_array*" \
     {u_entropy_rosc_array.(gen_noise_ro.[0-9]+|u_shared_ro)}]
 set entropy_feedback_nets [get_nets -quiet -hierarchical \
     -filter "full_name =~ *u_entropy_rosc_array*feedback"]
 set entropy_feedback_count [sizeof_collection $entropy_feedback_nets]
-if {$entropy_ring_count == 0} {
+if {$entropy_ring_count == 0 && $entropy_feedback_count == 0} {
     puts "INFO: entropy ring oscillators are absent; loop breaks skipped"
 } elseif {$entropy_feedback_count != $entropy_ring_count} {
     error "entropy ring oscillators: $entropy_ring_count found,\
