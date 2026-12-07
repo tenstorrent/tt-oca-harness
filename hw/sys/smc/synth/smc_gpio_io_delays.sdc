@@ -77,8 +77,11 @@ if {![info exists gpio_sys_clk]} { set gpio_sys_clk SMCCLK }
 # SPI is timed against SMC's own spi_clk_i and read back on its spi_rxd_o /
 # spi_rxds_o / spi_mem_rebar_ipad_o ports. Neither survives above SMC, so the
 # SPI sections apply only where SPICLK is defined; elsewhere those pads take
-# the sourcing file's own model.
-set gpio_spi_timed [expr {[sizeof_collection [get_clocks -quiet SPICLK]] > 0}]
+# the sourcing file's own model. A parent that defines its own SPICLK without
+# those ports sets gpio_spi_timed to 0 before sourcing this file.
+if {![info exists gpio_spi_timed]} {
+    set gpio_spi_timed [expr {[sizeof_collection [get_clocks -quiet SPICLK]] > 0}]
+}
 
 # Block-top only: these delays anchor the block's own ports. Replayed under a parent
 # they are internal nets whose launch and capture domains come from the real fabric.
