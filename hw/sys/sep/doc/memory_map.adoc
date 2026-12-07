@@ -52,8 +52,8 @@ the direct internal range `0x1000_0000` through `0x3FFF_FFFF`. Its reset
 location is `0xD000_0000` through `0xFFFF_FFFF`; `SEP_LOCAL_BASE_ADDR` can
 raise its base within that span, which shortens it, as the CPU chapter
 states. The
-chiplet-global SEP aperture configured by `SEP_GLOBAL_BASE_ADDR` /
-`SEP_REGION_SIZE` controls the SMU xbar and inbound global-to-local
+chiplet-global SEP aperture at `SEP_GLOBAL_BASE_ADDR`, sized by the
+read-only `SEP_REGION_SIZE`, controls the SMU xbar and inbound global-to-local
 remap.
 
 ifdef::backend-html5[]
