@@ -10,11 +10,152 @@ minor release it updates.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07 (Beta)
+
+### Added
+
+- SEP scratch SRAM SECDED and boot ROM parity. Each SRAM word carries 8 Hsiao
+  SECDED check bits and each boot ROM word one odd parity bit per data byte. A
+  single-bit SRAM error is corrected and written back; a double-bit SRAM error
+  or a ROM parity error answers the access with SLVERR. `sep_ras_t` reports
+  them on the new pulses `sram_ecc_ce`, `sram_ecc_ue` and
+  `boot_rom_parity_err` (#4101).
+- `memory_interface` parameters `ENABLE_ECC`, `ENABLE_PARITY` and `INIT_WORDS`,
+  off by default, and outputs `rdata_correctable_err_o`,
+  `rdata_uncorrectable_err_o` and `init_done_o` (#4101).
+- Reference SMC BL1 in `hw/sys/smc/bl1/`, the code SEP BL1 starts on SMC hart
+  0: it answers the SEP challenge over SEP mailbox 0, reports each step in the
+  POST word and the SMC ROM status ring, and parks. Its stage document is a
+  Programmer's Guide appendix (#3674).
+- SMU Boot Specification, the first Programmer's Guide appendix: the hardware
+  release order, the strap-selected boot roles, the outcome for each lifecycle
+  state and secure-boot setting, the boot phases, the waits between the SMC and
+  the SEP, and the known deviations, as requirements with
+  `SMU-BOOT-<AREA>-<NNN>` IDs (#3674).
+- Programmer's Guide section "Running Code from an Adopter Window": where the
+  SMC cores start after a cold reset, when a programmed `RESET_VECTOR[n]` takes
+  effect, the SMC Boot ROM hand-off in each lifecycle state, and the caching
+  rule for adopter windows (#4158).
+- SMC DMA registers `COMPUTE_CFG`, `MX_CFG`, `SCALE_ADDRESS` and `SCALE_STRIDE`
+  at `0x138`-`0x14C`, and the `CONFIG` fields `SRC_PROTOCOL` and
+  `DST_PROTOCOL`. They only store their values: the SMC implements no compute
+  operation and no protocol but AXI (#4123).
+
+### Changed
+
+- SEP inbound aperture: offset n of the `SEP_REGION_SIZE` window at
+  `SEP_GLOBAL_BASE_ADDR` reaches SEP-local `0x1000_0000` + n instead of n, so
+  an external initiator subtracts `0x1000_0000` from the offsets it used. The
+  ports of SEP mailbox 0 are at offsets `0x00A0_0000` (outbound) and
+  `0x00A0_0800` (inbound) of the aperture, where they were at `0x10A0_0000`
+  and `0x10A0_0800`. The 16 MiB reset window covers SEP-local `0x1000_0000`
+  through `0x10FF_FFFF`, the SRAM through the system CSRs.
+  `smu_bl1_contract.h` gives the base as `SMU_BL1_SEP_APERTURE_LOCAL_BASE`
+  (#4153).
+- SEP memory macros hold 72-bit words: `sep_sram_req_t.wdata` and `wmask`,
+  `sep_sram_rsp_t.rdata` and `sep_boot_rom_rsp_t.rdata` widen from 64 to 72
+  bits (`sep_pkg::SEP_SRAM_WORD_WIDTH`, `SEP_BOOT_ROM_WORD_WIDTH`). The SRAM
+  macro needs no ECC of its own, and every write covers the whole word. The
+  boot ROM image carries the parity in bits 71:64 of each word;
+  `elf-to-vmem.py` writes it into `boot_rom.vmem` (#4101).
+- Every SEP reset zeroes the scratch SRAM, one word per clock for 32768 clocks
+  after the reset deasserts, and an SRAM access in that time waits until the
+  zeroing is done. A CPU reset alone, such as a watchdog reset, keeps the SRAM
+  (#4101).
+- `sep_ras_t` is three bits wider: `sram_ecc_ce`, `sram_ecc_ue` and
+  `boot_rom_parity_err` follow `dccm_ecc_ue`, so logic that slices `sep_ras_o`
+  by bit position instead of by field name must follow (#4101).
+- Vendored dependencies move to common_cells v2: common_cells
+  (tt-common_cells `749395d`), axi (tt-axi `a53c7e30`, with
+  pulp-platform/axi#440) and iDMA v0.7.4 (tt-iDMA `5b97eea`) (#4123), then apb
+  (tt-apb `19f9259e`), axi_stream (tt-axi_stream `ab0cafca`), obi (tt-obi
+  `717e89c0`) and common_verification (tt-common_verification `132fb7d7`)
+  (#4143). The common_cells modules take the `cc_` prefix, and the v1 names
+  compile as deprecated wrappers. The harness changes that the axi, apb,
+  common_cells and common_verification packages carried as `patches/` are in
+  the forks. register_interface leaves the dependency graph, and the flows no
+  longer pass the Bender target `register_interface_l1`.
+- SMC DMA control interface, on the iDMA v0.7.4 register frontend; register
+  offsets do not move. `CONFIG.ENABLED_ND` is 2 bits, `[11:10]`. With it 0 a
+  command copies one row of `LENGTH` bytes whatever `NUM_REPETITIONS` holds,
+  where it retired without copying. A read of `NEXT_ID_0` completes at once
+  instead of waiting for room in the request FIFO, and a read made while the
+  previous command still waits launches nothing and returns that command's ID,
+  so read `STATUS_0[7:0]` for readiness before each launch. A sub-word write
+  is merged and answered OKAY, where it was refused with an error, and
+  unmapped words inside the block read 0 instead of `0xFFFFFFFF` (#4123).
+- CDC and RDC: the max-delay procedures, the generated DTP, SMC and SMU
+  max-delay lists and the waivers name the common_cells v2 hierarchy, and the
+  DTP SDC drops `test_en_i` (#4123). The SMC reset definitions add
+  `rst_fuse_smc_clk_no` (#4096). Integrator constraints and waivers that name
+  the v1 cell hierarchy need the same change.
+- Bender targets: the `smc` target lists `prim_cdc_rand_delay.sv`, so a
+  `SIMULATION` compile of the `smc` filelist needs no extra source. The
+  scrambled RAM primitives `prim_ram_1p_scr_ext.sv` and
+  `prim_ram_1p_adv_ext.sv` belong to the `sep` and `key_manager` targets only
+  and leave the SMC filelists. The SMC and SMU integration filelists are
+  regenerated (#4135).
+- Verilator DV builds fail on what VCS and Xcelium reject: a module, interface
+  or package declared twice, a variable with more than one driver, and a design
+  unit found only through `+incdir`. The last check runs `slang` over the
+  compile filelist and is skipped when `slang` is not on `PATH` (#4128, #4129).
+- SEP fuse and secure-boot specification for the 1.0 release, aligned with the
+  co-signer and post-quantum model of the OCA Payload Manifest. Specification
+  only: the RDL, the generated register reference, the RTL and the ROM keep the
+  0.5 map. In the 1.0 map `REQUIRED_SIGNERS` and `REQUIRED_ALGS` widen from 32
+  to 64 bits, `SIGNATURE_REVOKE`, `VERIFIER_REVOKE` and `VERIFIER_VERSION` are
+  new, `CHIPLET_PUBK_REVOKE` is renamed `PUBK_REVOKE`, and field offsets change
+  from `REQUIRED_ALGS` onward; lock slots 0-31 do not move. The Life Cycle
+  Controller chapter adds Secure-Boot Signing Model, Signature Algorithm
+  Revocation and Policy Fuse Updates (#2921).
+- Documentation: the SEP releases its own reset once its fuse sensing completes
+  and `ext_boot_seq_done_i` is set, where the Integrator Guide said the SMC
+  releases it; the SEP ROM boot flow orders the canary check and the fuse lock
+  as the ROM does; SEP-ROM-SB-010 and SB-025 state the `SBOOT_DIS` exception
+  (#3674). The SMC ROM hand-off to adopter window code uses no hook from the
+  override inventory (#4158). The SMU, SMC and SEP port tables state what
+  `test_en_i` drives (#4123).
+
+### Removed
+
+- `test_en_i` on `dtp`, `sep_ip_integration` and `smc_ip_integration`, and on
+  the blocks that only passed it to the test inputs of the vendored axi and
+  common_cells cells: `cross_trigger_network`, `jtag2axi`, `jtag_intf_unit`,
+  `jtag_ptap`, `gpio`, `gpio_shim`, `gpio_filter`, `i2c_wrap`,
+  `i3ccore_wrapper`, `pwm_wrap`, `uart_16550`, `uart_wrap`,
+  `uart_log_engine_wrap`, `axi_filter_wrap`, `axi_lite_mailbox_unit`, the iDMA
+  backend, frontend and request manager wrappers, `prim_axi_lite_err_slv`,
+  `prim_axil_access_gate` and `prim_axil_prot_filter`. The vendored cells no
+  longer have those inputs. Remove the connection wherever one of these is
+  instantiated; `smu`, `smc` and `sep` keep `test_en_i` (#4123).
+- `hw/common/sync.sv` and its module `sync`. `hw/common/tc_sync.sv` provides
+  `tc_sync`, the synchronizer the common_cells v2 CDC cells instantiate
+  (#4123).
+
 ### Fixed
 
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
-  was correctly 0. Simulations that reset a running SEP had to turn it off.
+  was correctly 0. Simulations that reset a running SEP had to turn it off
+  (#4120).
+- SMC ROM booted, non-secure, on the invalid lifecycle values `0x4` and `0x5`,
+  which it matched as RMA chiplet; it parks hart 0 on both, as the SEP ROM
+  treats them (#3674).
+- The SMC `BL0_PLLCLK` strap description was inverted: BL0 uses the PLL clock
+  when the strap is asserted and the reference clock when it is clear (#3674).
+
+### RTL bugs
+
+RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
+
+- The SEP inbound aperture rebased onto SEP-local `0x0`, where no SEP resource
+  lives, so nothing in the SEP was reachable through the 16 MiB reset window
+  (#4153).
+- The SMC JTAG fuse-reset override released only the warm reset. The scratch
+  RAM zero-fill and `smc_fuse_reset_n_delayed_o` stayed on the fuse reset, so
+  with security disabled before fuse sensing no hart ran (#4096).
+- The vendored `axi_demux` admitted one same-ID read fewer than `MaxTrans` per
+  ID bucket (#4123).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
@@ -452,7 +593,8 @@ First public release of the Open Chiplet Atlas (OCA) Harness.
 - Lint, format and DV tooling, and a Nix-based reproducible environment with a
   container for the RISC-V firmware toolchain.
 
-[Unreleased]: https://github.com/tenstorrent/tt-oca-harness/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/tenstorrent/tt-oca-harness/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.8.0
 [0.7.0]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.7.0
 [0.6.0]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.6.0
 [0.5.3]: https://github.com/tenstorrent/tt-oca-harness/releases/tag/v0.5.3
