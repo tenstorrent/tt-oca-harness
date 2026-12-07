@@ -11,7 +11,8 @@ header. The set-only, lock, and writable
 walks together cover every row except ``LC_STATE``. ``LOCK`` is walked
 only when both RDL windows (``LOCKS`` and ``LOCKS_SPARE``) are written.
 ``REQUIRED_SIGNERS`` is writable and is not on the ``SecureTmLock``
-list.
+list. ``POLICY_LOCK_FIELDS`` lists the six signing-policy fields, whose lock bits
+sense as 0 and whose read locks have no effect.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from sep_reg_meta import RegBlock
 # field this sweep still writes, so those bits stay 0 until the lock walk.
 # LC_STATE used bits are the lifecycle nibble; the LC W1S leaves own them.
 _DIS_FUNCTION_GROUP = (0xFFFF_0000, 1)
-# LOCKS_SPARE: slots 32-40 in [17:0], slots 41-47 unassigned in [31:18].
+# LOCKS_SPARE: slots 32-42 in [21:0], slots 43-47 unassigned in [31:22].
 _LOCK_UNASSIGNED = RegBlock("SEP_EFUSE_MAP").field_mask("LOCKS_SPARE", "spare_lock_rsvd")
 _LOCK_ASSIGNED = ~_LOCK_UNASSIGNED & 0xFFFF_FFFF
 _SWEEP_EXCLUDE = frozenset({"LC_STATE", "LOCK"})
@@ -60,7 +61,7 @@ _FIELD_ROWS = (
     ("RMA_SIP_TOKEN_DIGEST", "RMA_SIP_TOKEN_DIGEST", 6, 256, 256, False),
     ("RMA_CHIPLET_TOKEN_DIGEST", "RMA_CHIPLET_TOKEN_DIGEST", 7, 256, 256, False),
     ("CLASS_KEY", "CLASS_KEY", 8, 256, 256, False),
-    ("CHIPLET_PUBK_REVOKE", "CHIPLET_PUBK_REVOKE", 9, 32, 32, True),
+    ("PUBK_REVOKE", "PUBK_REVOKE", 9, 32, 32, True),
     ("BL1_VERSION", "BL1_VERSION", 10, 256, 256, True),
     ("BL2_VERSION", "BL2_VERSION", 11, 256, 256, True),
     ("CHIPLET_UID", "CHIPLET_UID", 12, 256, 256, False),
@@ -73,8 +74,8 @@ _FIELD_ROWS = (
     ("SYSCLK_FREQ_MHZ", "SYSCLK_FREQ_MHZ", 19, 32, 11, False),
     ("CHIPLET_PUBK_HASH0", "CHIPLET_PUBK_HASH0", 20, 256, 256, False),
     ("CHIPLET_PUBK_HASH1", "CHIPLET_PUBK_HASH1", 21, 256, 256, False),
-    ("REQUIRED_SIGNERS", "REQUIRED_SIGNERS", 22, 32, 2, False),
-    ("REQUIRED_ALGS", "REQUIRED_ALGS", 23, 32, 12, True),
+    ("REQUIRED_SIGNERS", "REQUIRED_SIGNERS", 22, 64, 44, False),
+    ("REQUIRED_ALGS", "REQUIRED_ALGS", 23, 64, 40, True),
     ("CHIPLET_PUBK_PQC_HASH0", "CHIPLET_PUBK_PQC_HASH0", 24, 256, 256, False),
     ("CHIPLET_PUBK_PQC_HASH1", "CHIPLET_PUBK_PQC_HASH1", 25, 256, 256, False),
     ("SIP_PUBK_PQC_HASH0", "SIP_PUBK_PQC_HASH0", 26, 256, 256, False),
@@ -84,16 +85,32 @@ _FIELD_ROWS = (
     ("SEP_CHIPLET_ID", "SEP_CHIPLET_ID", 30, 256, 256, False),
     ("SEP_SIP_ID", "SEP_SIP_ID", 31, 256, 256, False),
     ("SEP_SYS_ID", "SEP_SYS_ID", 32, 256, 256, False),
-    ("spare0", "SPARE0", 33, 256, 256, False),
-    ("spare1", "SPARE1", 34, 256, 256, False),
-    ("spare2", "SPARE2", 35, 256, 256, False),
-    ("spare3", "SPARE3", 36, 256, 256, False),
-    ("spare4", "SPARE4", 37, 256, 256, False),
-    ("spare5", "SPARE5", 38, 256, 256, False),
-    ("spare6", "SPARE6", 39, 256, 256, False),
-    ("spare7", "SPARE7", 40, 256, 256, False),
-    ("spare8", "SPARE8", 41, 256, 256, False),
+    ("SIGNATURE_REVOKE", "SIGNATURE_REVOKE", 33, 64, 40, True),
+    ("spare0", "SPARE0", 34, 256, 256, False),
+    ("spare1", "SPARE1", 35, 256, 256, False),
+    ("spare2", "SPARE2", 36, 256, 256, False),
+    ("spare3", "SPARE3", 37, 256, 256, False),
+    ("spare4", "SPARE4", 38, 256, 256, False),
+    ("spare5", "SPARE5", 39, 256, 256, False),
+    ("spare6", "SPARE6", 40, 256, 256, False),
+    ("spare7", "SPARE7", 41, 192, 192, False),
+    ("VERIFIER_REVOKE", "VERIFIER_REVOKE", 42, 128, 128, True),
+    ("VERIFIER_VERSION", "VERIFIER_VERSION", 43, 64, 64, True),
 )
+
+# The six signing-policy fields of otp_fuse_controller.adoc (Shadow Register and JTAG
+# Access Control): (reg_name, lock slot, shadow stays writable under the write lock).
+# Their lock bits sense as 0 whatever the fuse holds, their read locks have no effect,
+# and a firmware-set write lock blocks programming, and shadow writes unless marked.
+POLICY_LOCK_FIELDS = (
+    ("PUBK_REVOKE", 8, False),
+    ("REQUIRED_SIGNERS", 21, True),
+    ("REQUIRED_ALGS", 22, True),
+    ("SIGNATURE_REVOKE", 32, False),
+    ("VERIFIER_REVOKE", 41, False),
+    ("VERIFIER_VERSION", 42, False),
+)
+POLICY_LOCK_MASK = sum(0b11 << (2 * slot) for _, slot, _ in POLICY_LOCK_FIELDS)
 
 NUM_FUSE_BITS = 8192
 SECRET_REGS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
@@ -178,7 +195,7 @@ def spec_walked_rows() -> frozenset[str]:
 
 def _selftest() -> None:
     fields = spec_fields()
-    assert len(fields) == 42, f"DV-owned map has {len(fields)} rows, want 42"
+    assert len(fields) == 44, f"DV-owned map has {len(fields)} rows, want 44"
     by_reg = {f.reg_name: f for f in fields}
     assert by_reg["REQUIRED_SIGNERS"].set_only is False
     assert "REQUIRED_SIGNERS" not in SECURE_TM_BLOCKED
@@ -191,10 +208,13 @@ def _selftest() -> None:
     assert [n for n, _, _ in walk] == [
         "SIP_DIS",
         "SYS_DIS",
-        "CHIPLET_PUBK_REVOKE",
+        "PUBK_REVOKE",
         "BL1_VERSION",
         "BL2_VERSION",
         "REQUIRED_ALGS",
+        "SIGNATURE_REVOKE",
+        "VERIFIER_REVOKE",
+        "VERIFIER_VERSION",
     ]
     lock = spec_lock_walk()
     assert [n for n, *_ in lock] == ["LOCKS", "LOCKS", "LOCKS_SPARE"]
@@ -202,10 +222,11 @@ def _selftest() -> None:
     assert lock[0][2] == 0 and lock[1][2] == 1
     assert lock[2][3] == _LOCK_UNASSIGNED and lock[2][4] == _LOCK_ASSIGNED
     writable = spec_writable_shadow_walk()
-    assert len(writable) == 34
-    assert dict(writable)["REQUIRED_SIGNERS"] == 0x3
+    assert len(writable) == 33
+    assert dict(writable)["REQUIRED_SIGNERS"] == 0xFFFF_FFFF
     assert dict(writable)["SYSCLK_FREQ_MHZ"] == 0x7FF
-    assert dict(writable)["SPARE8"] == 0xFFFF_FFFF
+    assert dict(writable)["SPARE7"] == 0xFFFF_FFFF
+    assert POLICY_LOCK_MASK == (0b11 << 16) | (0b1111 << 42) | (0b11 << 64) | (0b1111 << 82)
     assert spec_walked_rows() == {f.spec_name for f in fields} - {"LC_STATE"}
 
 
