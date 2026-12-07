@@ -10,9 +10,16 @@
 # and their flattened form; the clock lookups find nothing once the hierarchy is
 # flattened, and that section is skipped.
 #
-# Sourced after sep_clocks.sdc, which stamps the ENTROPY_ROSC_CLK port clock
-# these reference.
+# Sourced after the ENTROPY_ROSC_CLK port clock these reference is stamped:
+# by sep_clocks.sdc at the SEP top, by the parent otherwise. A parent replays
+# this file under the SEP instance prefix, and its sample-clock port carries the
+# SEP port's name.
 #-----------------------------------------------------------------------------
+
+if {[info procs cdc_is_block_top] eq ""} {
+    source [file normalize [file join [file dirname [info script]] \
+        ../../../../flows/synth/constraints/hier_reuse_procs.tcl]]
+}
 
 # Number of distinct instances among the cells whose full name matches
 # `pattern`. `instance_re` matches the part of a cell name that identifies the
@@ -64,7 +71,7 @@ if {$entropy_ring_count == 0} {
 # instance found must yield one. Both sampler sources are stamped: the lane mux
 # selects one of them.
 set entropy_shared_ro_pins [get_pins -quiet \
-    "u_sep_crypto/u_sep_trng/u_entropy_rosc_array/shared_clk_o"]
+    [cdc_inst "u_sep_crypto/u_sep_trng/u_entropy_rosc_array/shared_clk_o"]]
 
 if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
     puts "INFO: entropy_source is absent; ripple-divider generated clocks skipped"
