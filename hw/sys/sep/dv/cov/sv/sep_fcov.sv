@@ -5246,6 +5246,10 @@ module sep_fcov (
   // local crossbar and answers DECERR at or above it (fabric.adoc, "Fabric
   // Topology", input fabric).
   localparam logic [55:0] FXbarLimit = 56'h4000_0000;
+  // Offset n of the inbound SEP_REGION_SIZE window at SEP_GLOBAL_BASE_ADDR
+  // reaches this SEP-local address plus n (fabric.adoc, "Fabric Topology",
+  // input fabric, and "Address Remapping").
+  localparam logic [55:0] FSepLocalTarget = 56'h1000_0000;
   localparam logic [31:0] FExtTopWord = FExtEnd - 32'd7;
   localparam logic [31:0] FDmaCsrBase = SECURE_DMA_REG_MAP_BASE_ADDR;
   localparam logic [31:0] FDmaCsrEnd = SECURE_DMA_REG_MAP_BASE_ADDR + SECURE_DMA_REG_MAP_SIZE - 1;
@@ -5535,9 +5539,10 @@ module sep_fcov (
   assign si_f = f_eval(in_f, 16, si_c.addr, si_dir_w, si_c.prot[1], si_c.user, si_c.len);
 
   // Inbound aperture: rebase of the SEP_REGION_SIZE window at
-  // SEP_GLOBAL_BASE_ADDR to 0 (hw/sys/sep/doc/fabric.adoc, Fabric Topology).
+  // SEP_GLOBAL_BASE_ADDR onto FSepLocalTarget (hw/sys/sep/doc/fabric.adoc,
+  // Fabric Topology).
   wire         si_in_win = (si_c.addr >= sep_base_i) && (si_c.addr < (sep_base_i + sep_size_i));
-  wire  [55:0] si_local  = si_in_win ? (si_c.addr - sep_base_i) : si_c.addr;
+  wire  [55:0] si_local  = si_in_win ? (FSepLocalTarget + si_c.addr - sep_base_i) : si_c.addr;
   wire  [55:0] si_off    = si_c.addr - sep_base_i;
   wire         si_in_win_ar = (in_req_i.ar.addr >= sep_base_i) &&
                               (in_req_i.ar.addr < (sep_base_i + sep_size_i));
@@ -5979,7 +5984,8 @@ module sep_fcov (
       spb_in_ok_q <= 1'b0;
       spb_past_bad_q <= 1'b0;
     end else if (si_ar_hs) begin
-      spb_start_q     <= si_in_win_ar ? 32'(in_req_i.ar.addr - sep_base_i) : in_req_i.ar.addr[31:0];
+      spb_start_q     <= si_in_win_ar ? 32'(FSepLocalTarget + in_req_i.ar.addr - sep_base_i) :
+                                        in_req_i.ar.addr[31:0];
       spb_size_q      <= in_req_i.ar.size;
       spb_beat_q      <= '0;
       spb_in_ok_q     <= 1'b1;
@@ -6021,7 +6027,7 @@ module sep_fcov (
     if ((si_c.addr == (sep_base_i + sep_size_i)) && (si_resp == FRespDecerr)) ap_out_cls = 3'd1;
     if ((si_c.addr == (sep_base_i - 56'd1)) && (si_resp == FRespDecerr)) ap_out_cls = 3'd2;
     if (si_c.xb) begin
-      if (si_in_win && (si_c.xb_addr == 32'(si_c.addr - sep_base_i))) ap_tr_cls = 3'd1;
+      if (si_in_win && (si_c.xb_addr == 32'(FSepLocalTarget + si_off))) ap_tr_cls = 3'd1;
       if (!si_in_win && (si_c.xb_addr == si_c.addr[31:0])) ap_tr_cls = 3'd2;
     end
     if ((si_local < FXbarLimit) && si_c.xb) ap_lim_cls = 3'd1;
@@ -15172,8 +15178,9 @@ module sep_fcov (
   wire  out_b_hs = (out_resp_i.b_valid === 1'b1) && (out_req_i.b_ready === 1'b1);
   wire  out_r_end = (out_resp_i.r_valid === 1'b1) && (out_req_i.r_ready === 1'b1) &&
       (out_resp_i.r.last === 1'b1);
-  wire [31:0] xs_addr = xs_rd ? si_rd_q.addr[31:0] - sep_base_i[31:0] :
-      si_wr_q.addr[31:0] - sep_base_i[31:0];
+  wire [55:0] xs_ga = xs_rd ? si_rd_q.addr : si_wr_q.addr;
+  wire [31:0] xs_addr = ((xs_ga >= sep_base_i) && (xs_ga < (sep_base_i + sep_size_i))) ?
+      32'(FSepLocalTarget + xs_ga - sep_base_i) : xs_ga[31:0];
   wire [31:0] ls_addr = ls_wait_r ? ar_addr_q : aw_addr_q;
   function automatic logic [2:0] stall_ls(input logic [31:0] a, input logic rd);
     if ((a >= MbxBase) && (a < MbxEnd)) return 3'd2;
@@ -22292,9 +22299,10 @@ module sep_fcov (
   logic [1:0] mm_in_aw_burst, mm_in_ar_burst;
   function automatic logic mm_in_sram(input logic [55:0] a);
     logic [55:0] off;
-    // The SEP-local address: an address in the SEP global window has the
-    // window base removed, as the inbound remap does.
-    off = ((a >= sep_base_i) && (a < (sep_base_i + sep_size_i))) ? (a - sep_base_i) : a;
+    // The SEP-local address: offset n of the SEP global window is
+    // FSepLocalTarget + n, as the inbound remap does.
+    off = ((a >= sep_base_i) && (a < (sep_base_i + sep_size_i))) ?
+        (FSepLocalTarget + a - sep_base_i) : a;
     return (off >= 56'(SramBase)) && (off < 56'(SramEnd));
   endfunction
   function automatic logic mm_fw(input logic [1:0] b);
