@@ -39,7 +39,7 @@
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1204-1212 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and :528 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:491,498,510 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
+ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1204-1212 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:521-523 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and :528 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:491,498,510 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
 Toggle ifu_demux_req[0].ar.size "logic ifu_demux_req[0].ar.size[2:0]"
 Toggle ifu_demux_req[0].ar.prot "logic ifu_demux_req[0].ar.prot[2:0]"
 Toggle ifu_demux_req[0].ar.cache "logic ifu_demux_req[0].ar.cache[3:0]"
@@ -123,7 +123,7 @@ Toggle ifu_axi_req_raw.r_ready "logic ifu_axi_req_raw.r_ready"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-DECERR-CONST: port [2] of the IFU demux is the axi_err_slv at sep_cpu.sv:651-663 (Resp DECERR, default RespData). axi_err_slv.sv:192-196 drive r.data to the RespData constant and r.user to 0 on every cycle; :141-144 drive b.user 0 and b.resp DECERR. The IFU never issues AW or W (el2_ifu_mem_ctl.sv:1215-1231), so the B FIFO is never pushed (b_valid 0, b.id holds the tied AW id 0), the W FIFO stays empty (w_ready 0, axi_err_slv.sv:108-113) and aw_ready = ~w_fifo_full stays 1 (:87). NOT waived: ar_ready, r_valid, r.id, r.last and r.resp, which an IFU fetch from an unmapped address moves."
+ANNOTATION: "SEP-CPU-IFU-DECERR-CONST: port [2] of the IFU demux is the axi_err_slv at sep_cpu.sv:657-669 (Resp DECERR, default RespData). axi_err_slv.sv:192-196 drive r.data to the RespData constant and r.user to 0 on every cycle; :141-144 drive b.user 0 and b.resp DECERR. The IFU never issues AW or W (el2_ifu_mem_ctl.sv:1215-1231), so the B FIFO is never pushed (b_valid 0, b.id holds the tied AW id 0), the W FIFO stays empty (w_ready 0, axi_err_slv.sv:108-113) and aw_ready = ~w_fifo_full stays 1 (:87). NOT waived: ar_ready, r_valid, r.id, r.last and r.resp, which an IFU fetch from an unmapped address moves."
 Toggle ifu_demux_resp[2].r.data "logic ifu_demux_resp[2].r.data[63:0]"
 Toggle ifu_demux_resp[2].r.user "logic ifu_demux_resp[2].r.user[11:0]"
 Toggle ifu_demux_resp[2].b.user "logic ifu_demux_resp[2].b.user[11:0]"
@@ -135,46 +135,46 @@ Toggle ifu_demux_resp[2].aw_ready "logic ifu_demux_resp[2].aw_ready"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-TCM-RESP-USER-TIED: sep_cpu.sv:533-534 drive cpu_tcm_axi_resp_o B and R USER to the sep_pkg::SepSourceId constant (sep_pkg.sv:543). NOT waived: the B/R id, resp, data and last from the VeeR DMA port."
+ANNOTATION: "SEP-CPU-TCM-RESP-USER-TIED: sep_cpu.sv:539-540 drive cpu_tcm_axi_resp_o B and R USER to the sep_pkg::SepSourceId constant (sep_pkg.sv:543). NOT waived: the B/R id, resp, data and last from the VeeR DMA port."
 Toggle cpu_tcm_axi_resp_o.r.user "logic cpu_tcm_axi_resp_o.r.user[11:0]"
 Toggle cpu_tcm_axi_resp_o.b.user "logic cpu_tcm_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IRQ38-TIED: PIC source 39 is sep_internal_interrupts[38] = entropy_pool_err (sep.sv:550, :1031). sep_entropy_fifo.sv:187-193 builds the pool FIFO with Secure=0, and prim_fifo_sync_cnt.sv:142 then ties err_o to 0. NOT waived: every other interrupt line."
+ANNOTATION: "SEP-CPU-IRQ38-TIED: PIC source 39 is sep_internal_interrupts[38] = entropy_pool_err (sep.sv:550, :1032). sep_entropy_fifo.sv:187-193 builds the pool FIFO with Secure=0, and prim_fifo_sync_cnt.sv:142 then ties err_o to 0. NOT waived: every other interrupt line."
 Toggle extintsrc_req_i [38] "logic extintsrc_req_i[254:0]"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-LOCKSTEP-OFF: this build does not define RV_LOCKSTEP_ENABLE, so sep_cpu.sv:460-462 assign lockstep_status_o to 0. NOT waived: lockstep_ctrl_i, an integrator input."
+ANNOTATION: "SEP-CPU-LOCKSTEP-OFF: this build does not define RV_LOCKSTEP_ENABLE, so sep_cpu.sv:466-468 assign lockstep_status_o to 0. NOT waived: lockstep_ctrl_i, an integrator input."
 Toggle lockstep_status_o.corruption_detected "logic lockstep_status_o.corruption_detected"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-DCCM-WR-READBACK-OFF: this build does not define RV_DCCM_WR_READBACK, so vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_dccm_ctl.sv:544 assigns dccm_wr_readback_error to 0, which el2_veer.sv:1147 drives onto the wrapper port that sep_cpu.sv:271 connects to this net. NOT waived: el2_veer_wrapper_dccm_ecc_double_error and dccm_ecc_double_error_o."
+ANNOTATION: "SEP-CPU-DCCM-WR-READBACK-OFF: this build does not define RV_DCCM_WR_READBACK, so vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_dccm_ctl.sv:544 assigns dccm_wr_readback_error to 0, which el2_veer.sv:1147 drives onto the wrapper port that sep_cpu.sv:277 connects to this net. NOT waived: el2_veer_wrapper_dccm_ecc_double_error and dccm_ecc_double_error_o."
 Toggle el2_veer_wrapper_dccm_write_readback_error "logic el2_veer_wrapper_dccm_write_readback_error"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-SB-ID-TIED: el2_dbg.sv:758 and :781 tie the system-bus AWID/ARID to 0; sep_cpu.sv:373 and :394 connect them to these nets. NOT waived: the B/R ids returned by the fabric."
+ANNOTATION: "SEP-CPU-SB-ID-TIED: el2_dbg.sv:758 and :781 tie the system-bus AWID/ARID to 0; sep_cpu.sv:379 and :400 connect them to these nets. NOT waived: the B/R ids returned by the fabric."
 Toggle sb_axi_awid_raw "logic sb_axi_awid_raw[0:0]"
 Toggle sb_axi_arid_raw "logic sb_axi_arid_raw[0:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_lsu_local_alias_remap
-ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:539-540) at the instantiation (sep_cpu.sv:551-552). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:539-540) at the instantiation (sep_cpu.sv:557-558). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
 Toggle region_size_i "logic region_size_i[31:0]"
 Toggle target_base_i "logic target_base_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:539-540) at the instantiation (sep_cpu.sv:566-567). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:539-540) at the instantiation (sep_cpu.sv:572-573). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
 Toggle region_size_i "logic region_size_i[31:0]"
 Toggle target_base_i "logic target_base_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_dbg_local_alias_remap
-ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:539-540) at the instantiation (sep_cpu.sv:581-582). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:539-540) at the instantiation (sep_cpu.sv:587-588). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
 Toggle region_size_i "logic region_size_i[31:0]"
 Toggle target_base_i "logic target_base_i[31:0]"
 
@@ -186,7 +186,7 @@ Toggle target_base_i "logic target_base_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1204-1212 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and :528 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:491,498,510 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
+ANNOTATION: "SEP-CPU-IFU-TIED: only the VeeR IFU drives these nets. el2_ifu_mem_ctl.sv:1204-1212 tie AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0, lock 0 and rready 1; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:521-523 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and :528 AWATOP to 0. axi_window_remap.sv passes every non-address field unchanged, and axi_demux_simple.sv:491,498,510 copy the AW, W and AR payload to every demux port, including the DECERR port [2]. NOT waived: AR addr, id, region and the post-remap AW addr, which SEP_LOCAL_BASE_ADDR (sw=rw, sep_cpu_ctrl.rdl:184-197) can move through the remap subtractor."
 Toggle slv_req_i.ar.size "logic slv_req_i.ar.size[2:0]"
 Toggle slv_req_i.ar.prot "logic slv_req_i.ar.prot[2:0]"
 Toggle slv_req_i.ar.cache "logic slv_req_i.ar.cache[3:0]"
@@ -245,7 +245,7 @@ Toggle slv_req_i.aw.addr "logic slv_req_i.aw.addr[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_lsu_local_alias_remap
-ANNOTATION: "SEP-CPU-LSU-TIED: slv_req_i is lsu_axi_req_raw (sep_cpu.sv:546), which only the VeeR LSU drives. el2_lsu_bus_buffer.sv:886-887 and :903-904 tie qos 0 and lock 0; sep_cpu.sv:519-521 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and :529 AWATOP to 0. NOT waived: every mst_req_o field, because mst_req_o is lsu_axi_req (sep_cpu.sv:548), which the TB forces in a no_cpu leaf (hw/sys/sep/dv/tb/tb_top.sv:1184); and the slv_req_i prot, len, burst and wlast."
+ANNOTATION: "SEP-CPU-LSU-TIED: slv_req_i is lsu_axi_req_raw (sep_cpu.sv:552), which only the VeeR LSU drives. el2_lsu_bus_buffer.sv:886-887 and :903-904 tie qos 0 and lock 0; sep_cpu.sv:525-527 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and :529 AWATOP to 0. NOT waived: every mst_req_o field, because mst_req_o is lsu_axi_req (sep_cpu.sv:554), which the TB forces in a no_cpu leaf (hw/sys/sep/dv/tb/tb_top.sv:1184); and the slv_req_i prot, len, burst and wlast."
 Toggle slv_req_i.aw.qos "logic slv_req_i.aw.qos[3:0]"
 Toggle slv_req_i.aw.lock "logic slv_req_i.aw.lock"
 Toggle slv_req_i.aw.user "logic slv_req_i.aw.user[11:0]"
@@ -257,7 +257,7 @@ Toggle slv_req_i.w.user "logic slv_req_i.w.user[11:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_dbg_local_alias_remap
-ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this remap. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:523-525 and :530 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and AWATOP to 0; axi_window_remap.sv passes them unchanged. NOT waived: addr, size, region, valid, data and strobe, which a system-bus access moves."
+ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this remap. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:529-531 and :536 drive AxUSER/WUSER to sep_pkg::SepSourceId (sep_pkg.sv:543) and AWATOP to 0; axi_window_remap.sv passes them unchanged. NOT waived: addr, size, region, valid, data and strobe, which a system-bus access moves."
 Toggle slv_req_i.aw.id "logic slv_req_i.aw.id[2:0]"
 Toggle slv_req_i.aw.prot "logic slv_req_i.aw.prot[2:0]"
 Toggle slv_req_i.aw.cache "logic slv_req_i.aw.cache[3:0]"
@@ -539,7 +539,7 @@ Toggle tl_d_o.d_opcode [2:1] "logic tl_d_o.d_opcode[2:0]"
 
 CHECKSUM: "3519459534 3972236298"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:103) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1137). host_tl_h_i comes from tlul_to_axi_lite.sv:151 and :262,264 (sep_dma_wrap.sv:300): d_param and d_sink 0, d_opcode ACCESS_ACK or ACCESS_ACK_DATA (d_opcode[2:1] 0). The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:1833-1834) drives the same fields to the same 0. NOT waived: address, data, mask, d_error, the response echo fields d_source and d_size, and the integrity fields."
+ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:103) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1138). host_tl_h_i comes from tlul_to_axi_lite.sv:151 and :262,264 (sep_dma_wrap.sv:300): d_param and d_sink 0, d_opcode ACCESS_ACK or ACCESS_ACK_DATA (d_opcode[2:1] 0). The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:1833-1834) drives the same fields to the same 0. NOT waived: address, data, mask, d_error, the response echo fields d_source and d_size, and the integrity fields."
 Toggle host_tl_h_o.a_user.instr_type "logic host_tl_h_o.a_user.instr_type[3:0]"
 Toggle host_tl_h_o.a_user.rsvd "logic host_tl_h_o.a_user.rsvd[9:0]"
 Toggle host_tl_h_o.a_address [1:0] "logic host_tl_h_o.a_address[31:0]"
@@ -554,7 +554,7 @@ Toggle host_tl_h_i.d_opcode [2:1] "logic host_tl_h_i.d_opcode[2:0]"
 
 CHECKSUM: "2470472206 1152219882"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:103) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1137); tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:299). NOT waived: address, data, mask, the integrity fields and every tl_o response field."
+ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:103) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1138); tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:299). NOT waived: address, data, mask, the integrity fields and every tl_o response field."
 Toggle tl_i.a_user.instr_type "logic tl_i.a_user.instr_type[3:0]"
 Toggle tl_i.a_user.rsvd "logic tl_i.a_user.rsvd[9:0]"
 Toggle tl_i.a_address [1:0] "logic tl_i.a_address[31:0]"
@@ -726,33 +726,33 @@ Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "1667695154 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1156), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1667695154 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1156), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1667695154 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1156), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Branch 9 "1189517418" "ENABLE_CMD_INTG_GEN" (1) "ENABLE_CMD_INTG_GEN 0"
 Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 2552128990"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1156), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Block 76 "993725118" "rsp_intg = {tlul_pkg::D2H_RSP_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "19608585 2552128990"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1156), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Block 79 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "19608585 1288181950"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1156), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
@@ -770,12 +770,12 @@ Toggle status_word [63:8] "logic status_word[63:0]"
 
 CHECKSUM: "1557237986 3866655258"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_outbound_filter
-ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1048 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:434 connects it to filter_skip_i, the only driver of that net. NOT waived: every other filter port and the isolate nets."
+ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1049 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:434 connects it to filter_skip_i, the only driver of that net. NOT waived: every other filter port and the isolate nets."
 Toggle filter_skip_i "logic filter_skip_i"
 
 CHECKSUM: "1951099644 1291595517"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals
-ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1048 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:434 connects it to filter_skip_i, the only driver of that net. NOT waived: inbound_filter_skip_i, which feature control (sep_debug) drives at hw/sys/sep/rtl/sep.sv:1047."
+ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1049 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:434 connects it to filter_skip_i, the only driver of that net. NOT waived: inbound_filter_skip_i, which feature control (sep_debug) drives at hw/sys/sep/rtl/sep.sv:1048."
 Toggle outbound_filter_skip_i "logic outbound_filter_skip_i"
 
 CHECKSUM: "4268271618 3948953717"
@@ -3218,7 +3218,7 @@ Toggle slv_req_i.ar.addr [2:0] "logic slv_req_i.ar.addr[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_lsu_local_alias_remap
-ANNOTATION: "SEP-CPU-LSU-TIED: slv_req_i is lsu_axi_req_raw (hw/sys/sep/rtl/sep_cpu.sv:546), which only the VeeR LSU drives. vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:881,884-885 and :898,901-902 tie prot 3'b001, len 0 and burst INCR; :880 and :897 drive size as {1'b0, sz[1:0]} or 3'b011, so size[2] is 0; :892 and :906-907 tie wlast, bready and rready to 1; :878 and :895 drive id from a 2-bit pointer (:519, RV_LSU_NUM_NBLOAD_WIDTH 2 at vendor/chipsalliance/Cores-VeeR-EL2/overlay/snapshots/sep/common_defines.vh:68), so id[2] is 0. NOT waived: size[1:0] and id[1:0], which LSU accesses move, and mst_req_o, which the no_cpu bench drives."
+ANNOTATION: "SEP-CPU-LSU-TIED: slv_req_i is lsu_axi_req_raw (hw/sys/sep/rtl/sep_cpu.sv:552), which only the VeeR LSU drives. vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:881,884-885 and :898,901-902 tie prot 3'b001, len 0 and burst INCR; :880 and :897 drive size as {1'b0, sz[1:0]} or 3'b011, so size[2] is 0; :892 and :906-907 tie wlast, bready and rready to 1; :878 and :895 drive id from a 2-bit pointer (:519, RV_LSU_NUM_NBLOAD_WIDTH 2 at vendor/chipsalliance/Cores-VeeR-EL2/overlay/snapshots/sep/common_defines.vh:68), so id[2] is 0. NOT waived: size[1:0] and id[1:0], which LSU accesses move, and mst_req_o, which the no_cpu bench drives."
 Toggle slv_req_i.ar.prot "logic slv_req_i.ar.prot[2:0]"
 Toggle slv_req_i.aw.prot "logic slv_req_i.aw.prot[2:0]"
 Toggle slv_req_i.ar.len "logic slv_req_i.ar.len[7:0]"
@@ -3457,7 +3457,7 @@ Toggle mailbox_from_csr_axil_resp.b.resp [0] "logic mailbox_from_csr_axil_resp.b
 
 CHECKSUM: "3432265777 778853912"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-ENTROPY-POOL-ERR-TIED: hw/sys/sep/rtl/sep_entropy_fifo.sv:187-193 builds the pool FIFO with Secure=0, and each non-secure arm of the vendored prim_fifo_sync ties err_o to 0. hw/sys/sep/rtl/sep_entropy_fifo.sv:206 and hw/sys/sep/rtl/sep.sv:1031,550,563 carry it to PIC source 39 (bit 38). NOT waived: entropy_pool_low, entropy_pool_fill_stall and every other interrupt bit."
+ANNOTATION: "SEP-ENTROPY-POOL-ERR-TIED: hw/sys/sep/rtl/sep_entropy_fifo.sv:187-193 builds the pool FIFO with Secure=0, and each non-secure arm of the vendored prim_fifo_sync ties err_o to 0. hw/sys/sep/rtl/sep_entropy_fifo.sv:206 and hw/sys/sep/rtl/sep.sv:1032,550,563 carry it to PIC source 39 (bit 38). NOT waived: entropy_pool_low, entropy_pool_fill_stall and every other interrupt bit."
 Toggle entropy_pool_err "logic entropy_pool_err"
 Toggle sep_internal_interrupts [38] "logic sep_internal_interrupts[42:0]"
 Toggle sep_interrupts [38] "logic sep_interrupts[254:0]"
@@ -3561,7 +3561,7 @@ Toggle req_opcode_d [1] "logic req_opcode_d[2:0]"
 
 CHECKSUM: "848773853 3826471955"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:837,840 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_boot_rom_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:524-530 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the ROM memory port, which move with bus traffic."
+ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:838,841 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_boot_rom_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:524-530 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the ROM memory port, which move with bus traffic."
 Toggle csr_in_axil_req_i.r_ready "logic csr_in_axil_req_i.r_ready"
 Toggle csr_in_axil_req_i.ar_valid "logic csr_in_axil_req_i.ar_valid"
 Toggle csr_in_axil_req_i.ar.prot "logic csr_in_axil_req_i.ar.prot[2:0]"
@@ -3603,7 +3603,7 @@ Toggle csr_out_axil_resp_i.aw_ready "logic csr_out_axil_resp_i.aw_ready"
 
 CHECKSUM: "848773853 452915742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:761,764 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_sram_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:524-530 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the SRAM memory port, which move with bus traffic."
+ANNOTATION: "SEP-MEMIF-CSR-TIED: hw/sys/sep/rtl/sep.sv:762,765 tie csr_in_axil_req_i and csr_out_axil_resp_i of u_sram_memory_interface to '0, and hw/ip/memory_interface/rtl/memory_interface.sv:524-530 drive csr_in_axil_resp_o and csr_out_axil_req_o only from those tied inputs, so every bit of the four CSR AXI-Lite ports holds constant. NOT waived: the mem_axi request and response ports and the SRAM memory port, which move with bus traffic."
 Toggle csr_in_axil_req_i.r_ready "logic csr_in_axil_req_i.r_ready"
 Toggle csr_in_axil_req_i.ar_valid "logic csr_in_axil_req_i.ar_valid"
 Toggle csr_in_axil_req_i.ar.prot "logic csr_in_axil_req_i.ar.prot[2:0]"
@@ -3668,18 +3668,18 @@ Toggle mem_axi_resp_o.b.user "logic mem_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-ROM-RESP-USER-TIED: the only R source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:815-847). There vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556 drives r.user to '0. ifu_demux_resp[0] is the same net (hw/sys/sep/rtl/sep_cpu.sv:645). NOT waived: r.resp, which a ROM parity error sets to SLVERR, r.last, r.data and r.id of the ROM response, and every SRAM-side and merged IFU response field."
+ANNOTATION: "SEP-CPU-IFU-ROM-RESP-USER-TIED: the only R source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:816-848). There vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556 drives r.user to '0. ifu_demux_resp[0] is the same net (hw/sys/sep/rtl/sep_cpu.sv:651). NOT waived: r.resp, which a ROM parity error sets to SLVERR, r.last, r.data and r.id of the ROM response, and every SRAM-side and merged IFU response field."
 Toggle ifu_rom_axi_resp_i.r.user "logic ifu_rom_axi_resp_i.r.user[11:0]"
 Toggle ifu_demux_resp[0].r.user "logic ifu_demux_resp[0].r.user[11:0]"
 
 CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-TRACE-PC-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec.sv:601 drives trace_rv_i_address_ip as {dec_i0_pc_wb[31:1],1'b0}, through vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_veer.sv:1637 to hw/sys/sep/rtl/sep_cpu.sv:255, so bit [0] holds 0. NOT waived: trace_rv_i_address_ip[31:1] and the other trace fields."
+ANNOTATION: "SEP-CPU-TRACE-PC-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec.sv:601 drives trace_rv_i_address_ip as {dec_i0_pc_wb[31:1],1'b0}, through vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_veer.sv:1637 to hw/sys/sep/rtl/sep_cpu.sv:261, so bit [0] holds 0. NOT waived: trace_rv_i_address_ip[31:1] and the other trace fields."
 Toggle sep_cpu_trace_o.trace_rv_i_address_ip [0] "logic sep_cpu_trace_o.trace_rv_i_address_ip[31:0]"
 
 CHECKSUM: "883981495 759020956"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap
-ANNOTATION: "SEP-WDT-DEBUG-SLEEP-TIED: hw/sys/sep/rtl/sep.sv:335 drives wdt_debug_sleep_mode to 1'b0, connected to wdt_debug_sleep_mode_i at :1188. NOT waived: the watchdog bus, bark, bite and alert signals."
+ANNOTATION: "SEP-WDT-DEBUG-SLEEP-TIED: hw/sys/sep/rtl/sep.sv:335 drives wdt_debug_sleep_mode to 1'b0, connected to wdt_debug_sleep_mode_i at :1189. NOT waived: the watchdog bus, bark, bite and alert signals."
 Toggle wdt_debug_sleep_mode_i "logic wdt_debug_sleep_mode_i"
 
 CHECKSUM: "3568733711 1558512121"

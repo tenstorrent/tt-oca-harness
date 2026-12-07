@@ -405,6 +405,7 @@ import el2_pkg::*;
    input logic                             jtag_trst_n, // JTAG Reset
    output logic                            jtag_tdo,    // JTAG TDO
    output logic                            jtag_tdoEn,  // JTAG Test Data Output enable
+   input logic                             rst_vec_tdr_disable, // 1: reset to RESET_VEC, ignore the reset-vector TDR
 
    /*pragma coverage off*/
    input logic [31:4] core_id,
@@ -895,6 +896,9 @@ import el2_pkg::*;
    logic [31:0]            dmi_reg_wdata;
    logic [31:0]            dmi_reg_rdata;
    logic [31:1]            dmi_rst_vec;
+   logic [31:1]            core_rst_vec;
+
+   assign core_rst_vec = rst_vec_tdr_disable ? RESET_VEC[31:1] : dmi_rst_vec;
 
 `ifndef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
@@ -904,7 +908,7 @@ import el2_pkg::*;
    // Instantiate the el2_veer core
    el2_veer #(.pt(pt)) veer (
                                 .clk(clk),
-                                .rst_vec(dmi_rst_vec),
+                                .rst_vec(core_rst_vec),
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
                                 .regfile(regfile.veer_rf_src),
 `endif
@@ -913,7 +917,7 @@ import el2_pkg::*;
 `ifdef RV_LOCKSTEP_ENABLE
    el2_veer_lockstep #(.pt(pt)) lockstep (
                                 .clk(clk),
-                                .rst_vec(dmi_rst_vec),
+                                .rst_vec(core_rst_vec),
 `ifdef RV_LOCKSTEP_REGFILE_ENABLE
                                 .main_core_regfile(regfile.veer_rf_sink),
 `endif // `ifdef RV_LOCKSTEP_REGFILE_ENABLE
@@ -939,7 +943,7 @@ import el2_pkg::*;
 
     el2_tmr_complex #(.pt(pt)) tmr_complex(
         .clk(clk),
-        .rst_vec(dmi_rst_vec),
+        .rst_vec(core_rst_vec),
         .mem_export(el2_mem_export),
         .icache_export(el2_icache_export),
         .*

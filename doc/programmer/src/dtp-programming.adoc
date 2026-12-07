@@ -511,6 +511,11 @@ ROM for bring-up or failure analysis:
   the alternate address. The TDR stores address bits [31:1]; bit 0 is zero.
 . Release the reset.
 
+The SEP CPU uses the TDR value only while SEP core debug is permitted (the
+lifecycle Case 3 that also enables the SEP Core Debug STAP). While SEP core
+debug is disabled, and until fuse sensing completes, the SEP CPU starts at the
+Boot ROM base whatever the TDR holds.
+
 The value persists until it is rewritten or the TAP is reset (TRST or
 Test-Logic-Reset); CPU reset alone does not restore the Boot ROM default.
 

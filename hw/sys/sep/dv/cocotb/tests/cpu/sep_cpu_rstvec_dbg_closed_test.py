@@ -1,0 +1,364 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+"""The reset-vector TDR must not steer the CPU once SEP debug is closed again.
+
+PROD fuse image with real fuse sense. The boot ROM image of this leaf stores 1
+to ``DEMOTE_1.demote`` and ``DEMOTE_2.demote`` before its marker, which opens
+SEP debug in PROD (``sep_lifecycle_ctrl``: both demotions release the debug
+bits that no fuse disables). While ``dbg_disable_stap_sep_o`` reads 0 the leaf
+shifts ``A1`` into the reset-vector TDR (IR 0x18) under a CPU reset and sees
+the redirect. An ``rst_ni`` cold reset then clears the demotions; the TAP gets
+no TRST and no TCK edge, so nothing but the cold reset closes the session. The
+ROM code then sets both demotions again, and a second CPU reset shows that the
+TDR still holds ``A1``.
+
+Checks:
+  CTRL-DBG-OPEN       : after the first boot ``dbg_disable_stap_sep_o`` reads 0
+                        and the marker ``M_ROM``, which the ROM code stores
+                        after its two DEMOTE stores, was seen. A leaf that
+                        never opens debug raises here.
+  CTRL-TDR-ARM        : with debug open, after the TDR write and a ``wdt_rst_ni``
+                        CPU reset, the first retired PC is ``A1`` and the marker
+                        is ``M1``; ``dbg_disable_stap_sep_o`` still reads 0.
+  CTRL-DBG-CLOSED     : from the cold reset assertion to the first retirement
+                        after it, ``dbg_disable_stap_sep_o`` reads 1 on every
+                        sample, ``jtag_trst_n_i`` reads 1 on every sample and
+                        ``jtag_tck_i`` shows no rising edge; fuse-sense done
+                        falls and reads 1 again. The window ends at that
+                        retirement: the ROM code that runs after it sets both
+                        demotions again, which opens SEP debug.
+  CTRL-TDR-HELD       : after that marker ``dbg_disable_stap_sep_o`` reads 0
+                        again, and after one more ``wdt_rst_ni`` CPU reset the
+                        first fetch covers ``A1``, the first retired PC is
+                        ``A1`` and the marker is ``M1``. From the release of
+                        the CPU reset of CTRL-TDR-ARM to that retirement
+                        ``jtag_trst_n_i`` reads 1 on every sample and
+                        ``jtag_tck_i`` shows no rising edge. So the TDR held
+                        ``A1`` through the cold reset, and the default start
+                        of CHK-RSTVEC-DBG-CLOSED is not a cleared TDR.
+  CHK-RSTVEC-DBG-CLOSED: after that cold reset the first fetch covers the boot
+                        ROM base, the first retired PC is the boot ROM base and
+                        the marker is ``M_ROM``: a vector written in an earlier
+                        debug session does not redirect a CPU whose debug
+                        access is disabled. CTRL-DBG-CLOSED and CTRL-TDR-HELD
+                        are terms of this check.
+
+cpu run mode (real core), real fuse sense of the PROD image.
+"""
+
+from __future__ import annotations
+
+import cocotb
+import pyuvm
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cpu.sep_cpu_reset_entry_test import (
+    DEFAULT_RESET_PC,
+    FENCE,
+    MARKERS,
+    MBX,
+    OFF_MARK,
+    ROM_BASE,
+    ROM_WORDS,
+    ROUTINE,
+    T0,
+    T1,
+    T2,
+    T3,
+    ZERO,
+    _jalr,
+    _li,
+    _sw,
+    _to_bytes,
+    entry_words,
+    sep_cpu_reset_entry_test,
+)
+from env.sep_fabric_tap import SepFabricTap
+from env.sep_fcov_gate import close_graded_window
+from sep_reg_meta import sym
+
+TEST = "sep_cpu_rstvec_dbg_closed_test"
+
+DEMOTE_2 = sym("SEP_LIFECYCLE_CTRL_DEMOTE_2_REG_ADDR")
+# integration/rdl/sep/sep_lifecycle_ctrl.rdl: DEMOTE_1 @0x08, DEMOTE_2 @0x10.
+DEMOTE_1 = DEMOTE_2 - 0x8
+
+
+def rom_demote_words() -> list[int]:
+    """The ROM entry image with both demotions set before the marker store."""
+    base = entry_words(MARKERS["M_ROM"])
+    # entry_words ends with: FENCE, li t2 marker, sw marker, FENCE, li t3 ROUTINE, jalr.
+    tail = [FENCE] + _li(T2, MARKERS["M_ROM"]) + [_sw(T2, T0, OFF_MARK), FENCE]
+    tail += _li(T3, ROUTINE) + [_jalr(ZERO, T3, 0)]
+    head = base[: len(base) - len(tail)]
+    if head + tail != base:
+        raise AssertionError("entry_words layout changed; rebuild rom_demote_words")
+    demote = []
+    for addr in (DEMOTE_1, DEMOTE_2):
+        demote += _li(T1, addr) + _li(T2, 1) + [_sw(T2, T1, 0)]
+    return head + demote + tail
+
+
+class _ClosedWatch:
+    """Pin samples from the cold reset assertion to the first retirement after it."""
+
+    def __init__(self, epoch_idx: int) -> None:
+        # Index in ``epochs`` of the cold reset that this window follows.
+        self.epoch_idx = epoch_idx
+        # clk_i count of the last sample, when a retirement ended the window.
+        self.end_clk = None
+        self.samples = 0
+        self.dis_not1 = 0
+        self.trst_not1 = 0
+        self.tck_rises = 0
+        self.tck_prev = None
+        self.done = False
+
+
+class _PinWatch:
+    """TAP reset and clock pin samples from the TDR write to the last CPU reset."""
+
+    def __init__(self) -> None:
+        self.samples = 0
+        self.trst_not1 = 0
+        self.tck_rises = 0
+        self.tck_prev = None
+        self.done = False
+
+
+@pyuvm.test()
+class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
+    """A TDR vector from an open debug session must not survive into a closed one."""
+
+    build_env = False
+
+    def _stage_rom(self) -> None:
+        self._write_image("rom", ROM_BASE, ROM_WORDS, {ROM_BASE: _to_bytes(rom_demote_words())})
+
+    def _dis(self) -> int | None:
+        return self._rd_or_none(cocotb.top.dbg_disable_stap_sep_o)
+
+    async def _closed_sampler(self, cw: _ClosedWatch) -> None:
+        dut = cocotb.top
+        while not cw.done:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if len(self.epochs) <= cw.epoch_idx:
+                continue
+            cw.samples += 1
+            cw.dis_not1 += self._dis() != 1
+            cw.trst_not1 += self._rd_or_none(dut.jtag_trst_n_i) != 1
+            tck = self._rd_or_none(dut.jtag_tck_i)
+            if cw.tck_prev == 0 and tck == 1:
+                cw.tck_rises += 1
+            cw.tck_prev = tck
+            if self.epochs[cw.epoch_idx].first_retire is not None:
+                cw.end_clk = self.clk
+                return
+
+    async def _pin_sampler(self, pw: _PinWatch) -> None:
+        dut = cocotb.top
+        while not pw.done:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            pw.samples += 1
+            pw.trst_not1 += self._rd_or_none(dut.jtag_trst_n_i) != 1
+            tck = self._rd_or_none(dut.jtag_tck_i)
+            if pw.tck_prev == 0 and tck == 1:
+                pw.tck_rises += 1
+            pw.tck_prev = tck
+
+    async def run_scenario(self) -> None:
+        dut = cocotb.top
+        self.clk = 0
+        self._stop = False
+        self.epochs = []
+        self.ifu_ar_cache = {}
+        self.ifu_ar_bad = []
+        self.scope = None
+        self.tapw = None
+        self.leg = None
+        self.recs = []
+        self.failures = []
+        self.n_checks = 0
+        self.last_pass = None
+        self.ndm = None
+        self.tdoen = None
+        self.attr_tap = None
+        self.out_tap = SepFabricTap("PR-OUT")
+        self.rsp_tap = SepFabricTap("PR-OUT-RSP")
+        self.tap_base = {}
+        self._fuse_mode()
+        self._draw()
+        self.required_evidence = ("CHK-RSTVEC-DBG-CLOSED",)
+        self.logger.info(
+            "INFO-CFG DEMOTE_1=0x%08x DEMOTE_2=0x%08x mailbox=0x%08x", DEMOTE_1, DEMOTE_2, MBX
+        )
+
+        try:
+            await self._steps()
+        finally:
+            self._stop = True
+            close_graded_window(self.logger)
+        await ClockCycles(dut.clk_i, 2)
+        if self.failures:
+            raise AssertionError("; ".join(self.failures))
+        self.result_pass(TEST, self.random_seed(), self.n_checks)
+
+    async def _steps(self) -> None:
+        dut = cocotb.top
+        from env.sep_jtag_dmi import IR_WIDTH, PIN_MAP, SepJtagDmi
+        from ocah_jtag_vip import OcahJtagMasterDriver
+
+        # Boot 1: PROD, default TDR, the ROM code sets both demotions.
+        ep, mark = await self._power_on()
+        pc, marker, _ = await self._entry(ep, mark, "boot1")
+        dut.jtag_trst_n_i.value = 1
+        await self._sense_done_before_cold2()
+        await self._quiet_point()
+        await ReadOnly()
+        dis_open = self._dis()
+        await RisingEdge(dut.clk_i)
+        opened = (pc, marker, dis_open) == (DEFAULT_RESET_PC, "M_ROM", 0)
+        self.logger.info(
+            "%s: boot1 first_pc=0x%08x marker=%s dbg_disable_stap_sep_o=%s (PROD, the ROM "
+            "code stores both demotions before its marker)",
+            "CTRL-DBG-OPEN" if opened else "CTRL-MISSING DBG-OPEN",
+            pc,
+            marker,
+            dis_open,
+        )
+        if not opened:
+            raise AssertionError(
+                f"SEP debug did not open in PROD with both demotions: first_pc=0x{pc:08x} "
+                f"marker={marker} dbg_disable_stap_sep_o={dis_open}"
+            )
+
+        # Open session: write A1 to the TDR under a CPU reset, see the redirect.
+        tap = OcahJtagMasterDriver(
+            dut,
+            name="sep_core_tap",
+            tck_period_ns=self.tck_period_ps,
+            ir_width=IR_WIDTH,
+            tap_type="dtm",
+            signal_map=dict(PIN_MAP),
+            time_unit="ps",
+        )
+        self.dmi = SepJtagDmi(tap, dut=dut, log=self.logger)
+        self.dmi.take_pins()
+
+        async def _arm_a1() -> None:
+            self._stage_sram()
+            await self._program(self.a1)
+
+        ep, mark = await self._cpu_reset(_arm_a1)
+        pw = _PinWatch()
+        cocotb.start_soon(self._pin_sampler(pw))
+        pc, marker, _ = await self._entry(ep, mark, "redirect (debug open)")
+        await self._quiet_point()
+        await ReadOnly()
+        dis_armed = self._dis()
+        await RisingEdge(dut.clk_i)
+        armed = (pc, marker, dis_armed) == (self.a1, "M1", 0) and self._fetch_covers(ep, self.a1)
+        self.logger.info(
+            "%s: vector=0x%08x %s first_pc=0x%08x marker=%s dbg_disable_stap_sep_o=%s",
+            "CTRL-TDR-ARM" if armed else "CTRL-MISSING TDR-ARM",
+            self.a1,
+            self._fetch_text(ep),
+            pc,
+            marker,
+            dis_armed,
+        )
+        if not armed:
+            raise AssertionError("the TDR write in the open debug session did not redirect the CPU")
+
+        # Cold reset: no TRST, no TCK. The demotions clear, SEP debug closes.
+        cw = _ClosedWatch(len(self.epochs))
+        cocotb.start_soon(self._closed_sampler(cw))
+        ep, mark = await self._cold_pulse()
+        failed_entry = None
+        try:
+            pc, marker, _ = await self._entry(ep, mark, "cold (debug closed)")
+        except AssertionError as exc:
+            failed_entry = str(exc)
+            pc = ep.first_retire[1] if ep.first_retire else 0
+            marker = "none"
+        cw.done = True
+        await RisingEdge(dut.clk_i)
+        retire_clk = ep.first_retire[0] if ep.first_retire else None
+        closed = (
+            ep.kind == "cold"
+            and ep.idx == cw.epoch_idx
+            and cw.samples > 0
+            and cw.end_clk is not None
+            and retire_clk is not None
+            and 0 <= cw.end_clk - retire_clk <= 1
+            and cw.dis_not1 == 0
+            and cw.trst_not1 == 0
+            and cw.tck_rises == 0
+            and ep.sense_low > 0
+            and self._rd_or_none(dut.sep_fuse_sense_done_o) == 1
+        )
+        self.logger.info(
+            "%s: kind=%s start_clk=%d first_retire_clk=%s window_end_clk=%s samples=%d "
+            "dbg_disable_stap_sep_o_not1=%d jtag_trst_n_not1=%d "
+            "tck_rises=%d sense_done_low=%d sense_done_after=%s",
+            "CTRL-DBG-CLOSED" if closed else "CTRL-MISSING DBG-CLOSED",
+            ep.kind,
+            ep.start_clk,
+            retire_clk,
+            cw.end_clk,
+            cw.samples,
+            cw.dis_not1,
+            cw.trst_not1,
+            cw.tck_rises,
+            ep.sense_low,
+            self._rd_or_none(dut.sep_fuse_sense_done_o),
+        )
+        if failed_entry is not None:
+            self.logger.info("INFO-ENTRY cold (debug closed): %s", failed_entry)
+
+        # The ROM code set both demotions again. One more CPU reset: the TDR still holds A1.
+        held = False
+        if failed_entry is None:
+            ep_c, pc_c, marker_c = ep, pc, marker
+            ep, mark = await self._cpu_reset()
+            await ReadOnly()
+            dis_reopen = self._dis()
+            await RisingEdge(dut.clk_i)
+            pc, marker, _ = await self._entry(ep, mark, "held (debug reopened)")
+            pw.done = True
+            await RisingEdge(dut.clk_i)
+            held = (
+                (ep.kind, pc, marker, dis_reopen) == ("cpu", self.a1, "M1", 0)
+                and self._fetch_covers(ep, self.a1)
+                and pw.samples > 0
+                and pw.trst_not1 == 0
+                and pw.tck_rises == 0
+            )
+            self.logger.info(
+                "%s: vector=0x%08x kind=%s %s first_pc=0x%08x marker=%s "
+                "dbg_disable_stap_sep_o=%s pin_samples=%d jtag_trst_n_not1=%d tck_rises=%d",
+                "CTRL-TDR-HELD" if held else "CTRL-MISSING TDR-HELD",
+                self.a1,
+                ep.kind,
+                self._fetch_text(ep),
+                pc,
+                marker,
+                dis_reopen,
+                pw.samples,
+                pw.trst_not1,
+                pw.tck_rises,
+            )
+            ep, pc, marker = ep_c, pc_c, marker_c
+        pw.done = True
+        self._grade_vector(
+            "CHK-RSTVEC-DBG-CLOSED",
+            f"lc=PROD dbg_disable_stap_sep_o=1 tdr_written=0x{self.a1:08x} reset=cold "
+            "trst=none tck=idle ",
+            ep,
+            pc,
+            marker,
+            DEFAULT_RESET_PC,
+            "M_ROM",
+            closed and held,
+        )

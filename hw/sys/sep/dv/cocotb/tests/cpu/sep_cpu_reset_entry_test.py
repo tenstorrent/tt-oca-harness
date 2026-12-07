@@ -27,9 +27,20 @@ Checks:
                        default TDR, the first retired PC is 0x1004_0000 and the
                        marker is ``M_ROM`` (rom.adoc Boot ROM; cpu.adoc Reset
                        Vector).
+  CTRL-DBG-OPEN      : (control) after the third cold reset
+                       ``dbg_disable_stap_sep_o`` reads 0: the sensed life-cycle
+                       state permits SEP core debug, and the CPU uses the TDR
+                       value only then (cpu.adoc Reset Vector). A leaf whose
+                       fuse image keeps SEP core debug disabled raises here.
   CHK-RSTVEC         : after the TDR (IR 0x18) is shifted with ``A1`` and then
                        ``A2`` while the CPU is in reset, the first retired PC is
                        that vector and the marker is the one planted there.
+                       Probe in the same line, here and in every check below
+                       that grades a start at or away from a programmed vector
+                       (CHK-RSTVEC-PERSIST, -PERSIST-DBG, -PERSIST-COLD and
+                       CHK-RSTVEC-TAPRST): ``dbg_disable_stap_sep_o`` reads 0 on
+                       the sample of the ``sep_cpu_reset_n`` rise, so the CPU
+                       takes its vector from the TDR in that reset.
                        ``A2`` arrives in a 64-bit scan whose low word is
                        ~``A2``; the TDO samples of that scan are logged as
                        INFO-RSTVEC-SHIFT (cpu.adoc states no TDR length).
@@ -56,7 +67,7 @@ Checks:
                        again while it is low) the same three values hold.
                        Positive probes: the reset is a cold epoch, the
                        ``sep_cpu_reset_n`` tap falls, ``jtag_trst_ni`` reads 1
-                       on every sample of the leg and, with real fuse sense,
+                       on every sample of the leg and
                        ``sep_fuse_sense_done_o`` falls and reads 1 again. The
                        two legs run in a drawn order after CHK-RSTVEC-PERSIST.
   CHK-RSTVEC-TAPRST  : after a TAP reset (``jtag_trst_ni`` or Test-Logic-Reset)
@@ -70,13 +81,12 @@ Checks:
   CHK-TRST-SCOPE     : during each TAP reset the ``sep_reset_n`` and
                        ``sep_cpu_reset_n`` taps stay high, the routine reports
                        two more passes with all four compares true and
-                       ``scratch_cold_probe_o`` word 0 does not change. With
-                       real fuse sense ``sep_fuse_sense_done_o`` also stays
-                       high on every sample. The pins show the TAP reset, as
-                       in CHK-RSTVEC-TAPRST. Control: the CPU reset that
-                       follows clears the warm scratch word, keeps the cold one
-                       and moves the ``sep_cpu_reset_n`` tap; with real fuse
-                       sense the second cold reset drops
+                       ``scratch_cold_probe_o`` word 0 does not change, and
+                       ``sep_fuse_sense_done_o`` stays high on every sample.
+                       The pins show the TAP reset, as in CHK-RSTVEC-TAPRST.
+                       Control: the CPU reset that follows clears the warm
+                       scratch word, keeps the cold one and moves the
+                       ``sep_cpu_reset_n`` tap, and the second cold reset drops
                        ``sep_fuse_sense_done_o``.
   CHK-NDMRESET-RESTART: after the last scope leg, at a quiet point, ``dmcontrol``
                        is written ``dmactive`` | ``ndmreset`` and then
@@ -236,18 +246,23 @@ values, ``enable`` 0), so the six registers are plain read-write storage
 write-only, ``WKUP_CTRL`` and ``WDOG_CTRL`` start the counters,
 ``WDOG_REGWEN``, ``INTR_STATE`` and ``WKUP_CAUSE`` clear on write.
 
-Fuse sense. The leaf reads the mode from the run: with ``+skip_fuse_sense``
-the RTL skips the sense, ``sep_fuse_sense_done_o`` carries no sensed state and
-is logged, not graded (``INFO-TRST-SCOPE-SENSE``). Without it the leaf stages
-the ``+sep_efuse_preload`` image (required), real sense runs at every cold
-reset, the leaf fails unless ``sep_fuse_sense_done_o`` reads 1 before the
-second cold reset, and CHK-TRST-SCOPE grades the port. The TAP reset reaches
+Fuse sense. The CPU uses the TDR value only while SEP core debug is permitted
+(``hw/sys/sep/doc/cpu.adoc``, Reset Vector: while ``dbg_disable_o.stap_sep``
+is 1, which includes the time before fuse sensing completes, the CPU starts at
+the Boot ROM base whatever the TDR holds). The permission is a life-cycle
+decode of the sensed fuses, so the leaf runs real fuse sense: it stages the
+``+sep_efuse_preload`` image (required), the sense runs at every cold reset,
+the leaf fails unless ``sep_fuse_sense_done_o`` reads 1 before the second cold
+reset, and CHK-TRST-SCOPE grades the port. A run with ``+skip_fuse_sense``
+fails at set-up: the life-cycle decode then stays at its reset value, which
+disables SEP core debug. The staged image must permit SEP core debug as
+sensed, with no demotion write (CTRL-DBG-OPEN). The TAP reset reaches
 only the VeeR debug TAP (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset
 Controller), and fuse-sense done is in the cold reset domain
 (``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture).
 
-cpu run mode (real core); one testlist entry with ``+skip_fuse_sense`` and one
-with real fuse sense of a PROD image; Verilator and VCS.
+cpu run mode (real core); two testlist entries with real fuse sense, one of a
+TEST_DEV image and one of an RMA_SiP image; Verilator and VCS.
 """
 
 from __future__ import annotations
@@ -385,9 +400,9 @@ DTM_DMCONTROL_WR = (1 << 8) | (1 << 7) | 0x10
 W_OBS = SRAM_WORDS + 10_000
 RST_HOLD = 20  # clk_i cycles of each rst_ni and wdt_rst_ni pulse
 PASS_BOUND = 400_000  # clk_i cycles for one routine pass record
-RISE_BOUND = 20_000  # clk_i cycles from a reset release to the sep_cpu_reset_n rise
-# The same bound when real fuse sense runs between the release and the rise.
-RISE_BOUND_SENSE = 200_000
+# clk_i cycles from a reset release to the sep_cpu_reset_n rise; real fuse sense runs
+# between the two after a cold reset.
+RISE_BOUND = 200_000
 B_BOUND = 2_000  # clk_i cycles for the write responses of the outbound stores
 QUIET = 8  # clk_i cycles after the last write response before a CPU reset
 SPIN = 400  # spin-loop iterations after each routine pass
@@ -637,6 +652,8 @@ class _Epoch:
     # Samples with sep_fuse_sense_done_o not 1 (0, X or Z).
     sense_low: int = 0
     rise_clk: int | None = None
+    # dbg_disable_stap_sep_o on the sample of the tap rise (None when not 0 or 1).
+    dis_at_rise: int | None = None
     first_retire: tuple[int, int] | None = None
     retired_in_window: int = 0
     early_retire: list = field(default_factory=list)
@@ -835,7 +852,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             W_OBS,
             RST_HOLD,
             PASS_BOUND,
-            self.rise_bound,
+            RISE_BOUND,
             QUIET,
             SPIN,
             ROUTINE,
@@ -990,6 +1007,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     ep.early_fetch.append((self.clk, rom_req, ifu_req))
             elif ep.tap_low and ep.rise_clk is None:
                 ep.rise_clk = self.clk
+                ep.dis_at_rise = self._rd_or_none(dut.dbg_disable_stap_sep_o)
             if sep_tap == 0:
                 ep.sep_low += 1
             if sense != 1:
@@ -1151,14 +1169,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         marker must fall within W_obs clk_i cycles of the tap rise.
         """
         dut = cocotb.top
-        for _ in range(self.rise_bound):
+        for _ in range(RISE_BOUND):
             if ep.rise_clk is not None:
                 break
             await RisingEdge(dut.clk_i)
         else:
-            raise AssertionError(
-                f"{what}: sep_cpu_reset_n tap did not rise in {self.rise_bound} cycles"
-            )
+            raise AssertionError(f"{what}: sep_cpu_reset_n tap did not rise in {RISE_BOUND} cycles")
         while ep.first_retire is None and self.clk - ep.rise_clk < W_OBS:
             await RisingEdge(dut.clk_i)
         marker = None
@@ -1242,13 +1258,19 @@ class sep_cpu_reset_entry_test(sep_base_test):
         exp_pc: int,
         exp_marker: str,
         probe_ok: bool = True,
+        tdr_in_use: bool = False,
     ):
         """The first fetch request reads the vector; the first retirement and marker confirm it.
 
         ``probe_ok`` carries the positive probes of the leg; their values are in
-        ``prefix``.
+        ``prefix``. ``tdr_in_use`` adds the probe that SEP core debug is
+        permitted on the sample of the tap rise, the condition under which the
+        CPU takes its vector from the TDR (cpu.adoc Reset Vector).
         """
         ok = probe_ok and self._fetch_covers(ep, exp_pc) and pc == exp_pc and marker == exp_marker
+        if tdr_in_use:
+            ok = ok and ep.dis_at_rise == 0
+            prefix += f"dbg_disable_stap_sep_o_at_release={ep.dis_at_rise} "
         text = f"{prefix}{self._fetch_text(ep)} first_pc=0x{pc:08x} marker={marker}"
         if not ok:
             text += f" expected first_fetch covering 0x{exp_pc:08x} first_pc=0x{exp_pc:08x} marker={exp_marker}"
@@ -1339,7 +1361,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         cocotb.start_soon(self._stage_sram_after_init())
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
-        for _ in range(self.rise_bound):
+        for _ in range(RISE_BOUND):
             if ep.rise_clk is not None:
                 break
             await RisingEdge(dut.clk_i)
@@ -1466,6 +1488,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             DEFAULT_RESET_PC,
             "M_ROM",
             tw.ok(via) and ir_ok and scan_ok,
+            tdr_in_use=True,
         )
 
     async def _program_wide(self, vector: int) -> None:
@@ -1567,6 +1590,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             self.a1,
             "M1",
             probe_ok,
+            tdr_in_use=True,
         )
         await self._persist_passed(ok)
 
@@ -1582,22 +1606,26 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await ReadOnly()
         sense_after = self._rd_or_none(dut.sep_fuse_sense_done_o)
         await RisingEdge(dut.clk_i)
-        probe_ok = ep.kind == "cold" and ep.tap_low > 0 and lw.trst_low == 0 and lw.dbg_low == 0
-        if self.real_sense:
-            probe_ok = probe_ok and ep.sense_low > 0 and sense_after == 1
-            sense_text = f"sense=real sense_done_low={ep.sense_low} sense_done_after={sense_after} "
-        else:
-            sense_text = "sense=skipped "
+        probe_ok = (
+            ep.kind == "cold"
+            and ep.tap_low > 0
+            and lw.trst_low == 0
+            and lw.dbg_low == 0
+            and ep.sense_low > 0
+            and sense_after == 1
+        )
         ok = self._grade_vector(
             "CHK-RSTVEC-PERSIST-COLD",
             f"kind={ep.kind} cpu_tap_low={ep.tap_low} trst_low={lw.trst_low} "
-            f"dbg_rstb_low={lw.dbg_low} samples={lw.samples} {sense_text}",
+            f"dbg_rstb_low={lw.dbg_low} samples={lw.samples} "
+            f"sense=real sense_done_low={ep.sense_low} sense_done_after={sense_after} ",
             ep,
             pc,
             marker,
             self.a1,
             "M1",
             probe_ok,
+            tdr_in_use=True,
         )
         await self._persist_passed(ok)
 
@@ -1636,26 +1664,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
             DEFAULT_RESET_PC,
             "M_ROM",
             tw.ok(via),
+            tdr_in_use=True,
         )
         warm_cleared = int(entry[1] == WARM_RESET and entry[0] == V_COLD and ep.tap_low > 0)
-        if self.real_sense:
-            sense_ok = scope.sense_low == 0 and self.control_sense_low > 0
-            sense_text = (
-                f" sense=real sep_fuse_sense_done_low={scope.sense_low} "
-                f"control_cold_sense_done_low={self.control_sense_low}"
-            )
-        else:
-            sense_ok = True
-            sense_text = " sense=skipped"
-            self.logger.info(
-                "INFO-TRST-SCOPE-SENSE LOG via=%s tdr=%s sep_fuse_sense_done_low=%d of %d "
-                "(not graded: +skip_fuse_sense skips the sense, so the port carries no "
-                "sensed state)",
-                via,
-                tdr,
-                scope.sense_low,
-                scope.samples,
-            )
+        sense_ok = scope.sense_low == 0 and self.control_sense_low > 0
+        sense_text = (
+            f" sense=real sep_fuse_sense_done_low={scope.sense_low} "
+            f"control_cold_sense_done_low={self.control_sense_low}"
+        )
         ok = (
             scope.sep_low == 0
             and scope.cpu_low == 0
@@ -1970,17 +1986,16 @@ class sep_cpu_reset_entry_test(sep_base_test):
         # A cold reset from a sensed state drops fuse-sense done (real sense).
         self.control_sense_low = ep.sense_low
         self.logger.info(
-            "%s: cold2 sep_fuse_sense_done_low=%d sep_reset_n_low=%d sense=%s",
-            "CTRL-COLD-SENSE" if self.real_sense else "INFO-COLD-SENSE",
+            "CTRL-COLD-SENSE: cold2 sep_fuse_sense_done_low=%d sep_reset_n_low=%d sense=real",
             ep.sense_low,
             ep.sep_low,
-            "real" if self.real_sense else "skipped",
         )
         ep, mark = await self._cold_pulse()
         pc, marker, _ = await self._entry(ep, mark, "cold3")
         self._grade_vector(
             "CHK-RSTVEC-DEFAULT", "reset=cold3 ", ep, pc, marker, DEFAULT_RESET_PC, "M_ROM"
         )
+        await self._debug_open_control(ep)
 
         await self._jtag_legs()
         await self._ndmreset_leg()
@@ -2002,15 +2017,13 @@ class sep_cpu_reset_entry_test(sep_base_test):
         close_graded_window(self.logger)
 
     def _fuse_mode(self) -> None:
-        """Read the fuse-sense mode of the run; stage the preload image for real sense."""
-        self.real_sense = "skip_fuse_sense" not in cocotb.plusargs
-        self.rise_bound = RISE_BOUND_SENSE if self.real_sense else RISE_BOUND
+        """Require real fuse sense and stage its preload image."""
         self.control_sense_low = 0
-        if not self.real_sense:
-            self.logger.info(
-                "INFO-CFG fuse sense skipped (+skip_fuse_sense) rise_bound=%d", RISE_BOUND
+        if "skip_fuse_sense" in cocotb.plusargs:
+            raise AssertionError(
+                "this leaf needs real fuse sense: with +skip_fuse_sense the life-cycle decode "
+                "stays at reset, SEP core debug is disabled and the CPU does not use the TDR"
             )
-            return
         if "sep_efuse_preload" not in cocotb.plusargs:
             raise AssertionError(
                 "real fuse sense needs +sep_efuse_preload; a drawn image is not a fixed run mode"
@@ -2018,21 +2031,37 @@ class sep_cpu_reset_entry_test(sep_base_test):
         image = self.select_efuse_image()
         self.write_efuse_image(image)
         self.logger.info(
-            "INFO-CFG fuse sense real lc_raw=0x%x rise_bound=%d", image.lc_raw(), RISE_BOUND_SENSE
+            "INFO-CFG fuse sense real lc_raw=0x%x rise_bound=%d", image.lc_raw(), RISE_BOUND
         )
 
+    async def _debug_open_control(self, ep: _Epoch) -> None:
+        """CTRL-DBG-OPEN: the sensed life-cycle state permits SEP core debug.
+
+        Read after the entry of the third cold reset and on the sample of its
+        tap rise. The TDR legs that follow need the permission; without it
+        every one of them would start at the boot ROM base.
+        """
+        dut = cocotb.top
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        dis = self._rd_or_none(dut.dbg_disable_stap_sep_o)
+        await RisingEdge(dut.clk_i)
+        opened = (dis, ep.dis_at_rise) == (0, 0)
+        line = (
+            f"dbg_disable_stap_sep_o={dis} at_cold3_release={ep.dis_at_rise} (expect 0 and 0: "
+            "cpu.adoc Reset Vector, the CPU uses the TDR only while SEP core debug is permitted)"
+        )
+        self.logger.info("%s: %s", "CTRL-DBG-OPEN" if opened else "CTRL-MISSING DBG-OPEN", line)
+        if not opened:
+            raise AssertionError(f"SEP core debug is not permitted with this fuse image: {line}")
+
     async def _sense_done_before_cold2(self) -> None:
-        """Real sense: fuse-sense done reads 1 after the first boot, then the shadow matches."""
+        """Fuse-sense done reads 1 after the first boot, then the shadow matches."""
         dut = cocotb.top
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         sense = self._rd_or_none(dut.sep_fuse_sense_done_o)
         await RisingEdge(dut.clk_i)
-        if not self.real_sense:
-            self.logger.info(
-                "INFO-CFG sep_fuse_sense_done_o=%s before cold2 (sense skipped)", sense
-            )
-            return
         if sense != 1:
             raise AssertionError(
                 f"real fuse sense did not complete: sep_fuse_sense_done_o={sense} after the "
@@ -2072,7 +2101,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ep, mark = await self._cpu_reset(_arm_a1)
         pc, marker, _ = await self._entry(ep, mark, "redirect")
         self._grade_vector(
-            "CHK-RSTVEC", f"leg=redirect vector=0x{self.a1:08x} ", ep, pc, marker, self.a1, "M1"
+            "CHK-RSTVEC",
+            f"leg=redirect vector=0x{self.a1:08x} ",
+            ep,
+            pc,
+            marker,
+            self.a1,
+            "M1",
+            tdr_in_use=True,
         )
 
         # Step 9: persistence across a CPU reset.
@@ -2080,7 +2116,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ep, mark = await self._cpu_reset()
         pc, marker, _ = await self._entry(ep, mark, "persist")
         ok = self._grade_vector(
-            "CHK-RSTVEC-PERSIST", "after wdt reset ", ep, pc, marker, self.a1, "M1"
+            "CHK-RSTVEC-PERSIST",
+            "after wdt reset ",
+            ep,
+            pc,
+            marker,
+            self.a1,
+            "M1",
+            tdr_in_use=True,
         )
         await self._persist_passed(ok)
 
@@ -2099,7 +2142,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ep, mark = await self._cpu_reset(_arm_a2_wide)
         pc, marker, _ = await self._entry(ep, mark, "rewrite")
         self._grade_vector(
-            "CHK-RSTVEC", f"leg=rewrite vector=0x{self.a2:08x} ", ep, pc, marker, self.a2, "M2"
+            "CHK-RSTVEC",
+            f"leg=rewrite vector=0x{self.a2:08x} ",
+            ep,
+            pc,
+            marker,
+            self.a2,
+            "M2",
+            tdr_in_use=True,
         )
 
         # Step 11: TAP reset scope, four sub-legs in the contract order.
@@ -2109,18 +2159,22 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ep, mark = await self._cpu_reset(_arm_a2)
         pc, marker, _ = await self._entry(ep, mark, "re-arm A2")
         # Precondition of the last sub-leg: the TDR holds A2 before its TAP reset.
-        armed = (pc, marker) == (self.a2, "M2") and self._fetch_covers(ep, self.a2)
+        armed = (pc, marker, ep.dis_at_rise) == (self.a2, "M2", 0) and self._fetch_covers(
+            ep, self.a2
+        )
         if not armed:
             self._fail(
-                f"re-arm precondition: {self._fetch_text(ep)} first_pc=0x{pc:08x} marker={marker}, "
-                f"expected 0x{self.a2:08x} M2"
+                f"re-arm precondition: {self._fetch_text(ep)} first_pc=0x{pc:08x} marker={marker} "
+                f"dbg_disable_stap_sep_o_at_release={ep.dis_at_rise}, "
+                f"expected 0x{self.a2:08x} M2 0"
             )
         self.logger.info(
-            "%s: vector=0x%08x first_pc=0x%08x marker=%s",
+            "%s: vector=0x%08x first_pc=0x%08x marker=%s dbg_disable_stap_sep_o_at_release=%s",
             "CTRL-TDR-ARM" if armed else "CTRL-MISSING TDR-ARM",
             self.a2,
             pc,
             marker,
+            ep.dis_at_rise,
         )
         await self._scope_leg("TLR", "programmed", mark)
 
