@@ -180,30 +180,35 @@ package smc_efuse_pkg;
 
     // HARNESS_LOCKS and SUPPLEMENTARY_LOCKS; hardware never applies lock bits to this entry.
     map[0] = '{
+        lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
         idx: LocksMetaIdx,
         lock: {WriteSetOnly, ReadUnlock},
         start_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR),
         end_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR)-1
     };
     map[1] = '{ // JTAG_PUBLIC_IDENTITY (idx 0)
+        lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
         idx: 6'd0,
         lock: {WriteUnlock, ReadUnlock},
         start_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR),
         end_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR(0))-1
     };
     map[2] = '{ // I2C_I3C_ID[9] -- all nine elements share one slot (idx 1)
+        lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
         idx: 6'd1,
         lock: {WriteUnlock, ReadUnlock},
         start_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR(0)),
         end_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR)-1
     };
     map[3] = '{ // SMC_CONFIG (idx 2)
+        lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
         idx: 6'd2,
         lock: {WriteUnlock, ReadUnlock},
         start_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR),
         end_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR)-1
     };
     map[4] = '{ // OCCP_TRANSPORT_TIMEOUT (idx 3)
+        lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
         idx: 6'd3,
         lock: {WriteUnlock, ReadUnlock},
         start_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR),
@@ -213,6 +218,7 @@ package smc_efuse_pkg;
     // SPARE[0..NumSpareRegions-1] take slots 4 onwards, one each.
     for (int unsigned k = 0; k < NumSpareRegions; k++) begin
       map[5+k] = '{
+          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: efuse_pkg::EfuseFieldMapIdxWidth'(4 + k),
           lock: {WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR(k)),
@@ -227,6 +233,7 @@ package smc_efuse_pkg;
       };
     end
     map[5+NumSpareRegions] = '{  // SPARE_TAIL[3] -- all three elements share the last slot
+        lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
         idx: efuse_pkg::EfuseFieldMapIdxWidth'(4 + NumSpareRegions),
         lock: {WriteUnlock, ReadUnlock},
         start_addr:
@@ -299,9 +306,16 @@ package smc_efuse_pkg;
 
       if (region_end[n] == '0) begin
         // Unused region: start above end so no address matches, and never locked.
-        map[n] = '{idx: LocksMetaIdx, lock: '0, start_addr: '1, end_addr: '0};
+        map[n] = '{
+            lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
+            idx: LocksMetaIdx,
+            lock: '0,
+            start_addr: '1,
+            end_addr: '0
+        };
       end else begin
         map[n] = '{
+            lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
             idx: efuse_pkg::EfuseFieldMapIdxWidth'(n),
             lock: {WriteUnlock, ReadUnlock},
             start_addr: 4 * region_start,

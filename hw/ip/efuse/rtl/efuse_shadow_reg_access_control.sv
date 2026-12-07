@@ -4,8 +4,9 @@
 // Decode the per-field read and write locks that apply to a shadow-map byte address.
 //
 // Look addr_i up in efuse_field_map_i and combine the field's software lock bits with its
-// hardware lock bits from locks_i. The module is combinational and independent of the bus
-// protocol; the caller decides which accesses the locks block.
+// hardware lock bits from locks_i, of which the field's lock_mode selects those that apply.
+// The module is combinational and independent of the bus protocol; the caller decides which
+// accesses the locks block.
 //
 // locks_i carries write-lock at 2n and read-lock at 2n+1 for lock index n. The lock
 // meta-field uses sentinel idx all-ones and is excluded from hw-lock checks, as is any
@@ -83,18 +84,24 @@ module efuse_shadow_reg_access_control #(
   // Lock Decode
   ////////////////////////////////////////////////////////////////////////////
 
+  efuse_pkg::rule_t                            field_rule;
   logic [efuse_pkg::EfuseFieldMapIdxWidth-1:0] field_index;
   logic [3:0]                                  sw_lock_bits;
   logic                                        hw_write_locked;
   logic                                        hw_read_locked;
 
-  assign field_index  = find_efuse_field_index(efuse_addr_t'(addr_i));
-  assign sw_lock_bits = find_efuse_sw_lock(efuse_addr_t'(addr_i));
+  assign field_rule   = find_efuse_field_rule(efuse_addr_t'(addr_i));
+  assign field_index  = field_rule.idx;
+  assign sw_lock_bits = field_rule.lock;
 
   // The lifecycle-state field's locks are applied by efuse_shadow_regs.
   assign lc_state_access_o = HAS_LC_STATE && (field_index == '0);
-  assign hw_write_locked   = !lc_state_access_o && field_locked(field_index, 1'b0);
-  assign hw_read_locked    = !lc_state_access_o && field_locked(field_index, 1'b1);
+  assign hw_write_locked   = !lc_state_access_o &&
+                             (field_rule.lock_mode != efuse_pkg::LOCK_PAIR_RUNTIME_PROGRAM) &&
+                             field_locked(field_index, 1'b0);
+  assign hw_read_locked    = !lc_state_access_o &&
+                             (field_rule.lock_mode == efuse_pkg::LOCK_PAIR_FUSE) &&
+                             field_locked(field_index, 1'b1);
 
   // sw_lock_bits: [0] read lock, [2:1] 2'b11 write lock / 2'b10 set-only, [3] secure-test lock.
   assign write_locked_o     = hw_write_locked || (sw_lock_bits[2:1] == 2'b11) ||
@@ -106,29 +113,17 @@ module efuse_shadow_reg_access_control #(
   // Helper Functions
   ////////////////////////////////////////////////////////////////////////////
 
-  // Find the efuse field index for a given address.
-  // Returns '1 (all-ones) for the LOCKS meta-field or any unmapped address;
-  // both cases are excluded from hardware lock checks.
-  function automatic logic [efuse_pkg::EfuseFieldMapIdxWidth-1:0] find_efuse_field_index(
-      efuse_addr_t address);
+  // Find the field-map rule for a given address.
+  // An unmapped address gets idx '1 (all-ones), like the LOCKS meta-field; both are excluded
+  // from hardware lock checks.
+  function automatic efuse_pkg::rule_t find_efuse_field_rule(efuse_addr_t address);
     for (int i = 0; i < EFUSE_FIELDS; i = i + 1) begin
       if (address >= efuse_addr_t'(efuse_field_map_i[i].start_addr) &&
                 address <= efuse_addr_t'(efuse_field_map_i[i].end_addr)) begin
-        return efuse_field_map_i[i].idx;
+        return efuse_field_map_i[i];
       end
     end
-    return '1;
-  endfunction
-
-  // Find the software lock bits for a given address
-  function automatic logic [3:0] find_efuse_sw_lock(efuse_addr_t address);
-    for (int i = 0; i < EFUSE_FIELDS; i = i + 1) begin
-      if (address >= efuse_addr_t'(efuse_field_map_i[i].start_addr) &&
-                address <= efuse_addr_t'(efuse_field_map_i[i].end_addr)) begin
-        return efuse_field_map_i[i].lock;
-      end
-    end
-    return '0;
+    return '{lock_mode: efuse_pkg::LOCK_PAIR_FUSE, idx: '1, lock: '0, start_addr: '0, end_addr: '0};
   endfunction
 
   // Hardware lock of a field: the write lock at locks_i[2*index], the read lock at [2*index+1].

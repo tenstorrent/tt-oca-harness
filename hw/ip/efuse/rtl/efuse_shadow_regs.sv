@@ -293,6 +293,39 @@ module efuse_shadow_regs
 
   assign lock_vector_o = lock_vector;
 
+  // Shadow lock bits that sensing and the simulation preload load as 0 whatever the fuse holds:
+  // the lock pair of every field whose lock_mode is not LOCK_PAIR_FUSE.
+  logic [LockWords*32-1:0] unsensed_lock_bits;
+
+  always_comb begin
+    unsensed_lock_bits = '0;
+    for (int i = 0; i < EFUSE_FIELDS; i++) begin
+      if (!EXT_LOCKS && (efuse_field_map_i[i].lock_mode != efuse_pkg::LOCK_PAIR_FUSE) &&
+          (efuse_field_map_i[i].idx != '1) &&
+          (int'(efuse_field_map_i[i].idx) < int'(FIELD_LOCK_BITS / 2))) begin
+        unsensed_lock_bits[int'(efuse_field_map_i[i].idx)*2 +: 2] = 2'b11;
+      end
+    end
+  end
+
+  // A fuse or preload word as it enters shadow word idx.
+  function automatic logic [SHADOW_REG_WORD_WIDTH-1:0] sensed_word(
+      shadow_word_idx_t idx, logic [SHADOW_REG_WORD_WIDTH-1:0] data,
+      logic [LockWords*32-1:0] unsensed);
+    if (idx < LockWords) return data & ~SHADOW_REG_WORD_WIDTH'(unsensed[idx*32 +: 32]);
+    return data;
+  endfunction
+
+  // Lock pairs from ext_locks_i are not sensed here, so none of them can load as 0.
+  function automatic logic field_map_lock_pairs_sensed();
+    for (int i = 0; i < EFUSE_FIELDS; i++) begin
+      if (efuse_field_map_i[i].lock_mode != efuse_pkg::LOCK_PAIR_FUSE) return 1'b0;
+    end
+    return 1'b1;
+  endfunction
+
+  `OCAH_OT_ASSERT_INIT_NET(ExtLocksFuseLockPairs_A, !EXT_LOCKS || field_map_lock_pairs_sensed())
+
   efuse_shadow_reg_access_control #(
       .EFUSE_ADDR_WIDTH (REG_ADDR_WIDTH),
       .EFUSE_FIELDS     (EFUSE_FIELDS),
@@ -612,12 +645,13 @@ module efuse_shadow_regs
               sensed_rma_sip_diff_n0_scan <= {lc_state_diff_d[LcStateWidth+1], lc_state_diff_d[1]};
             end else begin
               shadow_efuse_values_n0_scan[efuse_pkg::class1_shadow_storage_idx(
-                  CLASS1_SHADOW_RANGES, i)] <= shadow_reg_preload[i];
+                  CLASS1_SHADOW_RANGES, i)] <=
+                  sensed_word(i, shadow_reg_preload[i], unsensed_lock_bits);
             end
           end else begin
             shadow_efuse_values[efuse_pkg::normal_shadow_storage_idx(
                 CLASS1_SHADOW_RANGES, i)] <=
-                shadow_reg_preload[i];
+                sensed_word(i, shadow_reg_preload[i], unsensed_lock_bits);
           end
         end
       end
@@ -638,11 +672,11 @@ module efuse_shadow_regs
                   CLASS1_SHADOW_RANGES, load_word_idx)) begin
                 shadow_efuse_values_n0_scan[efuse_pkg::class1_shadow_storage_idx(
                     CLASS1_SHADOW_RANGES, load_word_idx)] <=
-                    fuse_command_resp_i.data;
+                    sensed_word(load_word_idx, fuse_command_resp_i.data, unsensed_lock_bits);
               end else begin
                 shadow_efuse_values[efuse_pkg::normal_shadow_storage_idx(
                     CLASS1_SHADOW_RANGES, load_word_idx)] <=
-                    fuse_command_resp_i.data;
+                    sensed_word(load_word_idx, fuse_command_resp_i.data, unsensed_lock_bits);
               end
             end
           end

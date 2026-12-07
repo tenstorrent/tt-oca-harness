@@ -115,6 +115,7 @@ module efuse_guard #(
   logic is_program_locked;
   logic is_read_locked;
   logic [efuse_pkg::EfuseFieldMapIdxWidth-1:0] rd_index, wr_index;
+  efuse_pkg::rule_t rd_rule, wr_rule;
   logic rd_is_supplementary, wr_is_supplementary;
   logic token_write_lock;
   logic field_write_lock;
@@ -139,10 +140,10 @@ module efuse_guard #(
     rd_is_supplementary = (SUPPLEMENTARY_FIELDS > 0) && (read_target_addr_i >= efuse_addr_t'(SUPPLEMENTARY_BIT_BASE));
     wr_is_supplementary = (SUPPLEMENTARY_FIELDS > 0) && (program_target_addr_i >= efuse_addr_t'(SUPPLEMENTARY_BIT_BASE));
 
-    rd_index = rd_is_supplementary ? find_supplementary_field_index(read_target_addr_i) :
-        find_efuse_field_index(efuse_byte_addr_t'(read_target_addr_i >> 3)); // >> 3 bit addr --> byte addr
-    wr_index = wr_is_supplementary ? find_supplementary_field_index(program_target_addr_i) :
-        find_efuse_field_index(efuse_byte_addr_t'(program_target_addr_i >> 3));
+    rd_rule = find_efuse_field_rule(efuse_byte_addr_t'(read_target_addr_i >> 3)); // >> 3 bit addr --> byte addr
+    wr_rule = find_efuse_field_rule(efuse_byte_addr_t'(program_target_addr_i >> 3));
+    rd_index = rd_is_supplementary ? find_supplementary_field_index(read_target_addr_i) : rd_rule.idx;
+    wr_index = wr_is_supplementary ? find_supplementary_field_index(program_target_addr_i) : wr_rule.idx;
 
     token_write_lock = 1'b0;
 
@@ -161,11 +162,13 @@ module efuse_guard #(
 
     // SEP's LC_STATE field (harness index 0) is exempt from its own read and write locks, so the
     // program and read interfaces can always reach it; every other target uses its lock pair.
+    // Every lock mode's write lock blocks programming; only LOCK_PAIR_FUSE has a read lock.
     field_write_lock =
         (HAS_LC_STATE && !wr_is_supplementary && (wr_index == '0)) ? 1'b0 :
         entry_locked(wr_is_supplementary, wr_index, 1'b0);
     field_read_lock =
         (HAS_LC_STATE && !rd_is_supplementary && (rd_index == '0)) ? 1'b0 :
+        (!rd_is_supplementary && (rd_rule.lock_mode != efuse_pkg::LOCK_PAIR_FUSE)) ? 1'b0 :
         entry_locked(rd_is_supplementary, rd_index, 1'b1);
 
     is_program_locked = field_write_lock || token_write_lock;
@@ -192,16 +195,15 @@ module efuse_guard #(
 
   assign efuse_err_o = err;
 
-  // Returns '1 (all-ones) for the lock meta-field or any unmapped address;
-  // both cases are excluded from hardware lock checks.
-  function automatic logic [efuse_pkg::EfuseFieldMapIdxWidth-1:0] find_efuse_field_index(
-      efuse_byte_addr_t address);
+  // An unmapped address gets idx '1 (all-ones), like the lock meta-field; both are excluded
+  // from hardware lock checks.
+  function automatic efuse_pkg::rule_t find_efuse_field_rule(efuse_byte_addr_t address);
     for (int i = 0; i < EFUSE_FIELDS; i = i + 1) begin
       if (address >= efuse_byte_addr_t'(efuse_field_map_i[i].start_addr) && address <= efuse_byte_addr_t'(efuse_field_map_i[i].end_addr)) begin
-        return efuse_field_map_i[i].idx;
+        return efuse_field_map_i[i];
       end
     end
-    return '1;
+    return '{lock_mode: efuse_pkg::LOCK_PAIR_FUSE, idx: '1, lock: '0, start_addr: '0, end_addr: '0};
   endfunction
 
   // Returns '1 for an unused entry or any address outside the supplementary regions.
