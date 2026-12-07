@@ -30,7 +30,6 @@ _smc_case 0 {scan_rst_ni}
 # reset assertions are not analysed here.
 _smc_case 0 {jtag_reset_ctrl_i.ovrd*}
 _smc_case 0 {jtag_reset_ctrl_i.val*}
-_smc_case 0 {tdr_dbg_ctrl_clock_stop_en_i}
 
 rename _smc_case {}
 
