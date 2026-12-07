@@ -1621,10 +1621,11 @@ reads the idle level of the signal, not the pad. That level is high for the
 UART RX and CTS, I2C SCL, SDA, SMBALERT# and SMBSUS#, and I3C SCL and SDA
 inputs, and low for every other input.
 
-Software should not change a pad's owner while the current owner is active, or
+Software must not change a pad's owner while the current owner is active, or
 the pad output can glitch. This applies to `interface_enable`, `lsio_select`, `lsio_disable`,
-the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE` and
-`AVS_CONFIG.AVS_GPIO_ENABLE`.
+the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE`,
+`AVS_CONFIG.AVS_GPIO_ENABLE`, the UART log engine `CTRL.UART_EN` and
+`I2C_CTRL.I2C_EN`.
 
 [[smc-gpio-access-filter]]
 ===== Configuring Access Filtering
