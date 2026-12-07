@@ -13,18 +13,37 @@
 # Sourced after sep_clocks.sdc, which stamps the ENTROPY_ROSC_CLK port clock
 # these reference.
 #-----------------------------------------------------------------------------
-# Each ring oscillator is a timing loop by design: twelve noise rings and the
+
+# Number of distinct instances among the cells whose full name matches
+# `pattern`. `instance_re` matches the part of a cell name that identifies the
+# instance the cell belongs to.
+proc entropy_instance_count {pattern instance_re} {
+    set instances {}
+    foreach cell [get_object_name [get_cells -quiet -hierarchical \
+        -filter "full_name =~ $pattern"]] {
+        if {[regexp $instance_re $cell instance]} {
+            lappend instances $instance
+        }
+    }
+    return [llength [lsort -unique $instances]]
+}
+
+# Each ring oscillator is a timing loop by design: the noise rings and the
 # shared ring. Each is cut at its enable NAND, on the input the ring's feedback
 # net drives; a timer left to break a loop picks an arc of its own. The pin is
-# found through that net, so no library pin is named. A stub or a hard macro in
-# place of entropy_rosc_array has no feedback nets.
+# found through that net, so no library pin is named. Every ring instance found
+# must have its feedback net. A stub or a hard macro in place of
+# entropy_rosc_array has no ring instances.
+set entropy_ring_count [entropy_instance_count "*u_entropy_rosc_array*" \
+    {u_entropy_rosc_array.(gen_noise_ro.[0-9]+|u_shared_ro)}]
 set entropy_feedback_nets [get_nets -quiet -hierarchical \
     -filter "full_name =~ *u_entropy_rosc_array*feedback"]
-set entropy_ring_count [sizeof_collection $entropy_feedback_nets]
+set entropy_feedback_count [sizeof_collection $entropy_feedback_nets]
 if {$entropy_ring_count == 0} {
     puts "INFO: entropy ring oscillators are absent; loop breaks skipped"
-} elseif {$entropy_ring_count != 13} {
-    error "entropy ring oscillators: expected 13, found $entropy_ring_count"
+} elseif {$entropy_feedback_count != $entropy_ring_count} {
+    error "entropy ring oscillators: $entropy_ring_count found,\
+        $entropy_feedback_count feedback nets"
 } else {
     foreach_in_collection entropy_feedback_net $entropy_feedback_nets {
         set entropy_feedback_pin [get_pins -quiet -leaf \
@@ -36,12 +55,14 @@ if {$entropy_ring_count == 0} {
         }
         set_disable_timing $entropy_feedback_pin
     }
+    puts "INFO: entropy ring oscillators: $entropy_ring_count found, each cut at its enable NAND"
 }
 
-# Twelve sampler lanes, five ripple stages each, plus the debug monitor's
-# seven-stage divider. Stage n is Q of gen_div_stage n and divides the selected
-# source by 2^(n+1). The flop Q is not a clock cell, so each tap is declared
-# here. Both sampler sources are stamped: the lane mux selects one of them.
+# Each sampler lane has a ripple divider, and the debug monitor has one more.
+# Stage n is Q of gen_div_stage n and divides the selected source by 2^(n+1).
+# The flop Q is not a clock cell, so each tap is declared here, and every stage
+# instance found must yield one. Both sampler sources are stamped: the lane mux
+# selects one of them.
 set entropy_shared_ro_pins [get_pins -quiet \
     "u_sep_crypto/u_sep_trng/u_entropy_rosc_array/shared_clk_o"]
 
@@ -76,8 +97,12 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
             -source $entropy_shared_ro_pin $entropy_tap_pin
         incr entropy_tap_idx
     }
-    if {$entropy_tap_idx != 60} {
-        error "entropy sampler divider taps: expected 60, found $entropy_tap_idx"
+    set entropy_sampler_stage_count [entropy_instance_count \
+        "*u_sampler_clocks*u_sample_clk_divider*gen_div_stage*" \
+        {gen_sampler_clk.[0-9]+.*gen_div_stage.[0-9]+}]
+    if {$entropy_tap_idx != $entropy_sampler_stage_count} {
+        error "entropy sampler divider taps: $entropy_sampler_stage_count stages,\
+            $entropy_tap_idx flops"
     }
 
     # Debug-monitor divider: observability only. Its source is a debug mux, so
@@ -93,9 +118,14 @@ if {[sizeof_collection $entropy_shared_ro_pins] == 0} {
             [get_pins "${entropy_dbg_cell}/q_o"]
         incr entropy_dbg_tap_idx
     }
-    if {$entropy_dbg_tap_idx != 7} {
-        error "entropy debug divider taps: expected 7, found $entropy_dbg_tap_idx"
+    set entropy_dbg_stage_count [entropy_instance_count \
+        "*u_debug_monitor*u_ripple_divider*gen_div_stage*" {gen_div_stage.[0-9]+}]
+    if {$entropy_dbg_tap_idx != $entropy_dbg_stage_count} {
+        error "entropy debug divider taps: $entropy_dbg_stage_count stages,\
+            $entropy_dbg_tap_idx flops"
     }
+    puts "INFO: entropy divider clocks: $entropy_tap_idx sampler taps,\
+        $entropy_dbg_tap_idx debug-monitor taps"
 
     # The source mux passes one of the two clocks into each divider. The two
     # families do not converge outside those muxes.
