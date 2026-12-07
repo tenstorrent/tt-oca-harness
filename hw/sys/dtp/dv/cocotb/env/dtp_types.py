@@ -35,6 +35,7 @@ __all__ = [
     "DTP_FEATURE_XTRIG_DECODE",
     "DTP_IR_CAPTURE_PATTERN",
     "DTP_IR_WIDTH",
+    "DTP_J2A_SINGLE_FIELDS_KNOB",
     "DTP_J2A_STATUS_POLLS",
     "DTP_J2A_STATUS_SETTLE_TCK",
     "DTP_OTP_AXIL_ADDR_WIDTH",
@@ -113,6 +114,10 @@ DTP_FEATURE_JTAG2AXI_STATUS = "jtag2axi_status"
 DTP_J2A_STATUS_SETTLE_TCK = 8
 # Status re-reads while the JTAG2AXI bridge completes the CDC + AXI round trip.
 DTP_J2A_STATUS_POLLS = 16
+# Grades the size, wstrb, address and write-data fields of SINGLE_OP captures:
+# the jtag2axi_status reference model predicts them for every capture it
+# compares, and the series corner scenario adds its SINGLE_OP field leg.
+DTP_J2A_SINGLE_FIELDS_KNOB = "DTP_J2A_SINGLE_FIELDS"
 
 
 class DtpJtagInstr(IntEnum):

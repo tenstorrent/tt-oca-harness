@@ -98,6 +98,15 @@ through the SMC external AXI-Lite master (`smc_external_req_o` and
 `drivers/include/i3c_target_driver.h`.
 |=======================================================================
 
+The hand-off to adopter code uses no hook from this inventory; the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#smc-adopter-window-exec[Running Code from an Adopter Window]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#smc-adopter-window-exec[Running Code from an Adopter Window]
+endif::backend-pdf[]
+section of the Programmer's Guide describes the hand-off.
+
 [[sep-rom-fw-integration]]
 == SEP ROM FW integration
 

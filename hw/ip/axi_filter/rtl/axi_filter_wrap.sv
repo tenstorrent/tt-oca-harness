@@ -61,7 +61,6 @@ module axi_filter_wrap #(
 ) (
   input  logic                                    clk_i,    // System clock.
   input  logic                                    rst_ni,   // Async reset, active-low.
-  input  logic                                    test_en_i, // DFT test enable.
   input  logic                                    filter_skip_i, // Bypass all filter matching and
                                                                  // route every request to
                                                                  // axi_filtered_out_req_o.
@@ -213,9 +212,9 @@ module axi_filter_wrap #(
   logic no_write_filter_matches, no_read_filter_matches;
   logic isolate_write, isolate_read;
 
-  lzc #(
-    .WIDTH (NUM_FILTERS),
-    .MODE  (1'b0)  // Count leading zeros to find the index of the first filter that contains the request address
+  cc_lzc #(
+    .Width (NUM_FILTERS),
+    .Mode  (cc_pkg::LZC_TRAILING_ZERO_CNT)  // Index of the lowest matching filter
   ) u_write_filter_hit_lzc (
     .in_i    (write_filter_hit),
     .cnt_o   (write_filter_hit_idx),
@@ -223,9 +222,9 @@ module axi_filter_wrap #(
   );
   assign isolate_write = filter_skip_i ? 1'b0 : (no_write_filter_matches ? BLOCK_BY_DEFAULT : !allow_write[write_filter_hit_idx]);
 
-  lzc #(
-    .WIDTH (NUM_FILTERS),
-    .MODE  (1'b0)  // Count leading zeros to find the index of the first filter that contains the request address
+  cc_lzc #(
+    .Width (NUM_FILTERS),
+    .Mode  (cc_pkg::LZC_TRAILING_ZERO_CNT)  // Index of the lowest matching filter
   ) u_read_filter_hit_lzc (
     .in_i    (read_filter_hit),
     .cnt_o   (read_filter_hit_idx),
@@ -270,7 +269,6 @@ module axi_filter_wrap #(
   ) u_axi_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'd0),
     .slv_req_i       (axi_in_req_i),
     .slv_aw_select_i (isolate_write),
@@ -290,7 +288,6 @@ module axi_filter_wrap #(
   ) u_axi_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (err_slv_req),
     .slv_resp_o (err_slv_resp)
   );

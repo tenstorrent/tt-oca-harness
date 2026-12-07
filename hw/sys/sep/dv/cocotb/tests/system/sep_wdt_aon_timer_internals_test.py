@@ -1341,7 +1341,7 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         resets the watchdog", ``hw/sys/sep/doc/port_table.adoc:26``). Controls:
         ``sep_cpu_reset_n_o`` reads 0 in the pulse (``clk_rst.adoc:60``),
         ``wdt_timer_rst_req_o`` reads 0 after it (``port_table.adoc:26``;
-        ``hw/sys/sep/doc/reset_controller.adoc:56-58``) and ``WDOG_REGWEN`` reads 1
+        ``hw/sys/sep/doc/reset_controller.adoc:58-60``) and ``WDOG_REGWEN`` reads 1
         after it (CTRL-MISSING otherwise). Returns the
         bite request before the pulse, the clk_i edge of the pulse where it read 0
         (None if it did not) and its level after the release.

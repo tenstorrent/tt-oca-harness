@@ -34,6 +34,9 @@ module axi_burst_splitter_gran #(
   parameter int unsigned AddrWidth     = 32'd0,
   parameter int unsigned DataWidth     = 32'd0,
   parameter int unsigned IdWidth       = 32'd0,
+  /// Number of least-significant ID bits used by the internal demux to track in-flight
+  /// transactions (0 < AxiLookBits <= IdWidth), see doc/axi_demux.md for the trade-off.
+  parameter int unsigned AxiLookBits   = IdWidth,
   parameter int unsigned UserWidth     = 32'd0,
   parameter type         axi_req_t     = logic,
   parameter type         axi_resp_t    = logic,
@@ -88,11 +91,10 @@ module axi_burst_splitter_gran #(
     .axi_resp_t   ( axi_resp_t  ),
     .NoMstPorts   ( 2           ),
     .MaxTrans     ( MaxTxns     ),
-    .AxiLookBits  ( IdWidth     )
+    .AxiLookBits  ( AxiLookBits )
   ) i_demux_supported_vs_unsupported (
     .clk_i,
     .rst_ni,
-    .test_i           ( 1'b0                          ),
     .sel_hash_i       ( '0                            ),
     .slv_req_i        ( slv_req ),
     .slv_aw_select_i  ( sel_aw_unsupported            ),
@@ -107,8 +109,9 @@ module axi_burst_splitter_gran #(
   function bit txn_supported(axi_pkg::atop_t atop, axi_pkg::burst_t burst, axi_pkg::cache_t cache,
       axi_pkg::len_t len, axi_pkg::len_t len_limit);
 
+    
     // if the splitter does not touch the transaction: allow it
-    if (len >= len_limit) begin
+    if (len <= len_limit) begin
       return 1'b1;
 
     //
@@ -150,7 +153,6 @@ module axi_burst_splitter_gran #(
   ) i_err_slv (
     .clk_i,
     .rst_ni,
-    .test_i     ( 1'b0              ),
     .slv_req_i  ( unsupported_req   ),
     .slv_resp_o ( unsupported_resp  )
   );
@@ -401,7 +403,7 @@ module axi_burst_splitter_gran #(
   // Assumptions and assertions
   // --------------------------------------------------
   `ifndef VERILATOR
-  `ifndef XSIM
+  `ifndef XILINX_SIMULATOR
   // pragma translate_off
   default disable iff (!rst_ni);
   // Inputs
@@ -417,6 +419,10 @@ module axi_burst_splitter_gran #(
     else $fatal(1, "AW burst longer than a single beat emitted!");
   assert property (@(posedge clk_i) mst_req_o.ar_valid |-> mst_req_o.ar.len <= len_limit_i)
     else $fatal(1, "AR burst longer than a single beat emitted!");
+  initial begin
+    assume (AxiLookBits > 0 && AxiLookBits <= IdWidth) else
+      $fatal(1, "AxiLookBits (%0d) must be in ]0, IdWidth (%0d)]!", AxiLookBits, IdWidth);
+  end
   // pragma translate_on
   `endif
   `endif
@@ -627,12 +633,13 @@ module axi_burst_splitter_gran_counters #(
   assign alloc_pld_in.len = alloc_len_i;
 
   if (CutPath) begin : gen_spill
-    spill_register #(
-      .T      ( alloc_pld_t ),
+    cc_spill_register #(
+      .data_t ( alloc_pld_t ),
       .Bypass ( 1'b0        )
     ) i_spill_register_alloc (
       .clk_i,
       .rst_ni,
+      .clr_i   ( 1'b0          ),
       .valid_i ( alloc_req_i   ),
       .ready_o ( alloc_gnt_o   ),
       .data_i  ( alloc_pld_in  ),
@@ -653,12 +660,12 @@ module axi_burst_splitter_gran_counters #(
   cnt_t [MaxTxns-1:0]  cnt_oup;
   cnt_idx_t            cnt_free_idx, cnt_r_idx;
   for (genvar i = 0; i < MaxTxns; i++) begin : gen_cnt
-    delta_counter #(
-      .WIDTH ( $bits(cnt_t) )
+    cc_delta_counter #(
+      .Width ( $bits(cnt_t) )
     ) i_cnt (
       .clk_i,
       .rst_ni,
-      .clear_i    ( cnt_clr[i]   ),
+      .clr_i      ( cnt_clr[i]   ),
       .en_i       ( cnt_dec[i]   ),
       .load_i     ( cnt_set[i]   ),
       .down_i     ( 1'b1         ),
@@ -671,9 +678,9 @@ module axi_burst_splitter_gran_counters #(
   end
   assign cnt_inp = {1'b0, alloc_pld_out.len} + 1'b1;
 
-  lzc #(
-    .WIDTH  ( MaxTxns ),
-    .MODE   ( 1'b0    )  // start counting at index 0
+  cc_lzc #(
+    .Width ( MaxTxns ),
+    .Mode  ( cc_pkg::LZC_TRAILING_ZERO_CNT )
   ) i_lzc (
     .in_i    ( cnt_free     ),
     .cnt_o   ( cnt_free_idx ),
@@ -682,14 +689,15 @@ module axi_burst_splitter_gran_counters #(
 
   logic idq_inp_req, idq_inp_gnt,
         idq_oup_gnt, idq_oup_valid, idq_oup_pop;
-  id_queue #(
-    .ID_WIDTH ( $bits(id_t) ),
-    .CAPACITY ( MaxTxns     ),
-    .FULL_BW  ( FullBW      ),
+  cc_id_queue #(
+    .IdWidth  ( $bits(id_t) ),
+    .Capacity ( MaxTxns     ),
+    .FullBw   ( FullBW      ),
     .data_t   ( cnt_idx_t   )
   ) i_idq (
     .clk_i,
     .rst_ni,
+    .clr_i            ( 1'b0             ),
     .inp_id_i         ( alloc_pld_out.id ),
     .inp_data_i       ( cnt_free_idx  ),
     .inp_req_i        ( idq_inp_req   ),

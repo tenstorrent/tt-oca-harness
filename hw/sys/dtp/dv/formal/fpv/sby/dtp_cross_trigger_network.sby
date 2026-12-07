@@ -10,7 +10,10 @@
 # read dtp_ctn_xtrig_sby_env.sv, the stretch bound that keeps a stretched pulse inside their depth.
 # The ctn_csr tasks, the CSR access contract, also bind the shared AXI checker on the AXI-Lite port
 # (dtp_ctn_axi_fv_bind.sv) with the manager's rules assumed and the network's asserted; the other
-# two blocks read the port's handshakes through their covers only.
+# two blocks read the port's handshakes through their covers only. The ctn_toggle tasks elaborate
+# the network with internal lanes 0 and 1 in toggle mode, at stretch_mult 0 and 3, and the other
+# lanes wire-OR at 1: INT_CT_MODE packs one 18-bit {mode, stretch_mult} entry per lane, lane i at
+# bits [18i+17:18i], with MODE_TOGGLE 2'b10 and MODE_WIRE_OR 2'b00.
 # One task triple per described block, selected by the block's tag. The cover depth of a block
 # must exceed the step at which its deepest cov_ label is reached; the bmc depth matches it.
 
@@ -24,6 +27,9 @@ ctn_xtrig_prove    ctn_xtrig prove
 ctn_csr_bmc        ctn_csr bmc
 ctn_csr_cover      ctn_csr cover
 ctn_csr_prove      ctn_csr prove
+ctn_toggle_bmc     ctn_toggle bmc
+ctn_toggle_cover   ctn_toggle cover
+ctn_toggle_prove   ctn_toggle prove
 
 [options]
 bmc:   mode bmc
@@ -35,6 +41,8 @@ ctn_xtrig_bmc:     depth 20
 ctn_xtrig_cover:   depth 20
 ctn_csr_bmc:       depth 12
 ctn_csr_cover:     depth 12
+ctn_toggle_bmc:    depth 20
+ctn_toggle_cover:  depth 20
 
 [engines]
 bmc:   smtbmc yices
@@ -46,6 +54,7 @@ plugin -i slang
 ctn_clkstop: read_slang -D FORMAL --top cross_trigger_network --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ctn_clkstop_props.sv dtp_ctn_clkstop_bind.sv dtp_cross_trigger_network_sby_env.sv
 ctn_xtrig:   read_slang -D FORMAL --top cross_trigger_network --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ctn_xtrig_props.sv dtp_ctn_xtrig_bind.sv dtp_cross_trigger_network_sby_env.sv dtp_ctn_xtrig_sby_env.sv
 ctn_csr:     read_slang -D FORMAL --top cross_trigger_network --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ctn_csr_props.sv dtp_ctn_csr_bind.sv dtp_ctn_axi_fv_bind.sv dtp_cross_trigger_network_sby_env.sv
+ctn_toggle:  read_slang -D FORMAL --top cross_trigger_network -G INT_CT_MODE=180'h0000400010000400010000400010000400018000e0000 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ctn_toggle_props.sv dtp_ctn_toggle_bind.sv dtp_cross_trigger_network_sby_env.sv
 prep -top cross_trigger_network
 
 [files]
@@ -59,3 +68,5 @@ ctn_xtrig:   dtp_ctn_xtrig_sby_env.sv
 ctn_csr:     ../../props/dtp_ctn_csr_props.sv
 ctn_csr:     ../../props/dtp_ctn_csr_bind.sv
 ctn_csr:     ../../props/dtp_ctn_axi_fv_bind.sv
+ctn_toggle:  ../../props/dtp_ctn_toggle_props.sv
+ctn_toggle:  ../../props/dtp_ctn_toggle_bind.sv

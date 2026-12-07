@@ -109,7 +109,6 @@ module zeroer #(
   ) u_ctrl_axi_to_axilite (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
     .slv_req_i(zeroer_ctrl_axi_req_i),
     .slv_resp_o(zeroer_ctrl_axi_resp_o),
     .mst_req_o(zeroer_ctrl_axil_req),

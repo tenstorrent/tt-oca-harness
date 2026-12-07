@@ -40,9 +40,10 @@ module smc_reset_unit (
 
   input  logic                                   fuse_reset_ni,  // Active-low reset that the eFuse
                                                                  // controller releases once fuse
-                                                                 // sensing completes; holds the
-                                                                 // warm reset asserted, subject to
-                                                                 // the JTAG override.
+                                                                 // sensing completes; after the
+                                                                 // JTAG override it holds the warm
+                                                                 // reset and rst_fuse_smc_clk_no
+                                                                 // asserted.
 
   output logic                                   rst_cold_stable_ref_clk_no,  // De-glitched and extended cold
                                                                               // reset, active-low, with
@@ -145,6 +146,9 @@ module smc_reset_unit (
                                                                        // synchronized to the SMC core clock; also
                                                                        // asserted by the primary, watchdog, and
                                                                        // fuse resets.
+  output logic                                   rst_fuse_smc_clk_no,  // Fuse reset after the JTAG override,
+                                                                       // active-low, with deassertion
+                                                                       // synchronized to the SMC core clock.
   output logic                                   rst_wdt_smc_clk_no,  // Watchdog reset, active-low, asserted by
                                                                       // the external watchdog reset or the SMC
                                                                       // watchdog second timeout; deassertion
@@ -335,11 +339,13 @@ module smc_reset_unit (
     .rst_cold_stable_ni             (rst_cold_stable_n),
     .rst_primary_ni                 (rst_primary_n),
     .rst_warm_ni                    (rst_warm_int_n),
+    .rst_fuse_ni                    (fuse_reset_n),
     .rst_wdt_ni                     (rst_wdt_n),
 
     .rst_cold_smc_no                (rst_cold_smc_n),
     .rst_primary_smc_clk_no         (rst_primary_smc_clk_no),
     .rst_warm_smc_clk_no            (rst_warm_smc_clk_no),
+    .rst_fuse_smc_clk_no            (rst_fuse_smc_clk_no),
     .rst_wdt_smc_clk_no             (rst_wdt_smc_clk_no),
     .rst_primary_periph_clk_no      (rst_primary_periph_clk_no),
 

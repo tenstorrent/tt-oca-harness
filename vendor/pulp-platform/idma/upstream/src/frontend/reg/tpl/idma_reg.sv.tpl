@@ -6,6 +6,27 @@
 // - Michael Rogenmoser <michaero@iis.ee.ethz.ch>
 // - Thomas Benz <tbenz@iis.ee.ethz.ch>
 
+<%
+    # Config-bus CPUIF family, derived from --cpuif (idma.mk IDMA_REG_CPUIF). The wrapper packs
+    # the PeakRDL reg_top's flat CPUIF signals into the matching req/rsp struct; the reg_top is
+    # generated with the same --cpuif so its port set matches the branch selected here.
+    if cpuif.startswith('apb'):
+        _fam = 'apb'
+    elif cpuif.startswith('obi'):
+        _fam = 'obi'
+    elif cpuif.startswith('axi4-lite'):
+        _fam = 'axil'
+    else:
+        raise Exception("idma_reg.sv.tpl: unsupported register CPUIF '%s' (add a branch)" % cpuif)
+%>\
+% if _fam == 'apb':
+`include "apb/typedef.svh"
+% elif _fam == 'obi':
+`include "obi/typedef.svh"
+% elif _fam == 'axil':
+`include "axi/typedef.svh"
+% endif
+
 /// Description: Register-based front-end for iDMA
 module idma_${identifier} #(
   /// Number of configuration register ports
@@ -15,11 +36,27 @@ module idma_${identifier} #(
   /// Width of the transfer id (max 32-bit)
   parameter int unsigned IdCounterWidth = 32'd32,
   /// Dependent parameter: Stream Idx
-  parameter int unsigned StreamWidth    = cf_math_pkg::idx_width(NumStreams),
-  /// Register_interface request type
-  parameter type         reg_req_t      = logic,
-  /// Register_interface response type
-  parameter type         reg_rsp_t      = logic,
+  parameter int unsigned StreamWidth    = cc_pkg::idx_width(NumStreams),
+  /// Backend data width; MX data planes, lengths and strides must fit its beats
+  parameter int unsigned DataWidth      = 32'd512,
+  /// Compute ops of the backend; a launch of any other op is refused
+  parameter idma_pkg::compute_enable_t ComputeOps = '1,
+% if _fam == 'apb':
+  /// APB4 request type
+  parameter type         apb_req_t      = logic,
+  /// APB4 response type
+  parameter type         apb_rsp_t      = logic,
+% elif _fam == 'obi':
+  /// OBI request type
+  parameter type         obi_req_t      = logic,
+  /// OBI response type
+  parameter type         obi_rsp_t      = logic,
+% elif _fam == 'axil':
+  /// AXI4-Lite request type
+  parameter type         axi_lite_req_t = logic,
+  /// AXI4-Lite response type
+  parameter type         axi_lite_rsp_t = logic,
+% endif
   /// DMA 1d or ND burst request type
   parameter type         dma_req_t      = logic,
   /// Dependent type for IdCounterWidth
@@ -29,9 +66,17 @@ module idma_${identifier} #(
 ) (
   input  logic clk_i,
   input  logic rst_ni,
-  /// Register interface control slave
-  input  reg_req_t [NumRegs-1:0] dma_ctrl_req_i,
-  output reg_rsp_t [NumRegs-1:0] dma_ctrl_rsp_o,
+  /// Configuration control slave (${cpuif})
+% if _fam == 'apb':
+  input  apb_req_t [NumRegs-1:0] dma_ctrl_req_i,
+  output apb_rsp_t [NumRegs-1:0] dma_ctrl_rsp_o,
+% elif _fam == 'obi':
+  input  obi_req_t [NumRegs-1:0] dma_ctrl_req_i,
+  output obi_rsp_t [NumRegs-1:0] dma_ctrl_rsp_o,
+% elif _fam == 'axil':
+  input  axi_lite_req_t [NumRegs-1:0] dma_ctrl_req_i,
+  output axi_lite_rsp_t [NumRegs-1:0] dma_ctrl_rsp_o,
+% endif
   /// Request signals
   output dma_req_t   dma_req_o,
   output logic       req_valid_o,
@@ -47,217 +92,317 @@ module idma_${identifier} #(
   /// Maximum number of streams is set to 16. It can be enlarged, but the register file
   /// needs to be adapted too.
   localparam int unsigned MaxNumStreams = 32'd16;
+  localparam int unsigned RegAddrWidth  = idma_${identifier}_reg_pkg::IDMA_${identifier.upper()}_REG_TOP_MIN_ADDR_WIDTH;
+  localparam int unsigned ScaleAlignWidth = $clog2(idma_pkg::MxScaleSlotBytes);
+  localparam int unsigned BeatAlignWidth  = $clog2(DataWidth / 8);
 
   // register connections
-  idma_${identifier}_reg_pkg::idma_${identifier}_reg2hw_t [NumRegs-1:0] dma_reg2hw;
-  idma_${identifier}_reg_pkg::idma_${identifier}_hw2reg_t [NumRegs-1:0] dma_hw2reg;
+  idma_${identifier}_reg_pkg::idma_reg__out_t dma_reg2hw [NumRegs-1:0];
+  idma_${identifier}_reg_pkg::idma_reg__in_t  dma_hw2reg [NumRegs-1:0];
 
   // arbitration output
-  dma_req_t [NumRegs-1:0] arb_dma_req;
+  dma_req_t [NumRegs-1:0] arb_dma_req_q;
   logic     [NumRegs-1:0] arb_valid;
   logic     [NumRegs-1:0] arb_ready;
+  logic [cc_pkg::idx_width(NumRegs)-1:0] arb_idx;
 
-  // register signals
-  reg_rsp_t [NumRegs-1:0] dma_ctrl_rsp;
+  // per-port launch-pending latch
+  logic    [NumRegs-1:0] launch_pending_q;
+  stream_t [NumRegs-1:0] held_stream_q;
 
-  always_comb begin
-      stream_idx_o = '0;
-      for (int r = 0; r < NumRegs; r++) begin
-          for (int c = 0; c < NumStreams; c++) begin
-          end
-      end
-  end
+  // stream of the arbitrated winner, not the last pending port
+  assign stream_idx_o = req_valid_o ? held_stream_q[arb_idx] : '0;
 
   // generate the registers
   for (genvar i = 0; i < NumRegs; i++) begin : gen_core_regs
 
+
+% if _fam == 'obi':
+    // override the reg_top ID width so s_obi_aid/s_obi_rid match the OBI bus id width
     idma_${identifier}_reg_top #(
-      .reg_req_t ( reg_req_t ),
-      .reg_rsp_t ( reg_rsp_t )
+      .ID_WIDTH ( $bits(dma_ctrl_req_i[i].a.aid) )
     ) i_idma_${identifier}_reg_top (
-      .clk_i,
-      .rst_ni,
-      .reg_req_i ( dma_ctrl_req_i   [i] ),
-      .reg_rsp_o ( dma_ctrl_rsp     [i] ),
-      .reg2hw    ( dma_reg2hw       [i] ),
-      .hw2reg    ( dma_hw2reg       [i] ),
-      .devmode_i ( 1'b0                 )
+% else:
+    idma_${identifier}_reg_top i_idma_${identifier}_reg_top (
+% endif
+      .clk    ( clk_i ),
+      .arst_n ( rst_ni ),
+
+% if _fam == 'apb':
+      .s_apb_psel    ( dma_ctrl_req_i[i].psel                    ),
+      .s_apb_penable ( dma_ctrl_req_i[i].penable                 ),
+      .s_apb_pwrite  ( dma_ctrl_req_i[i].pwrite                  ),
+      .s_apb_pprot   ( dma_ctrl_req_i[i].pprot                   ),
+      .s_apb_paddr   ( dma_ctrl_req_i[i].paddr[RegAddrWidth-1:0] ),
+      .s_apb_pwdata  ( dma_ctrl_req_i[i].pwdata                  ),
+      .s_apb_pstrb   ( dma_ctrl_req_i[i].pstrb                   ),
+      .s_apb_pready  ( dma_ctrl_rsp_o[i].pready                  ),
+      .s_apb_prdata  ( dma_ctrl_rsp_o[i].prdata                  ),
+      .s_apb_pslverr ( dma_ctrl_rsp_o[i].pslverr                 ),
+% elif _fam == 'obi':
+      .s_obi_req     ( dma_ctrl_req_i[i].req                     ),
+      .s_obi_gnt     ( dma_ctrl_rsp_o[i].gnt                     ),
+      .s_obi_addr    ( dma_ctrl_req_i[i].a.addr[RegAddrWidth-1:0] ),
+      .s_obi_we      ( dma_ctrl_req_i[i].a.we                    ),
+      .s_obi_be      ( dma_ctrl_req_i[i].a.be                    ),
+      .s_obi_wdata   ( dma_ctrl_req_i[i].a.wdata                 ),
+      .s_obi_aid     ( dma_ctrl_req_i[i].a.aid                   ),
+      .s_obi_rvalid  ( dma_ctrl_rsp_o[i].rvalid                  ),
+      .s_obi_rready  ( dma_ctrl_req_i[i].rready                  ),
+      .s_obi_rdata   ( dma_ctrl_rsp_o[i].r.rdata                 ),
+      .s_obi_err     ( dma_ctrl_rsp_o[i].r.err                   ),
+      .s_obi_rid     ( dma_ctrl_rsp_o[i].r.rid                   ),
+% elif _fam == 'axil':
+      .s_axil_awvalid ( dma_ctrl_req_i[i].aw_valid                  ),
+      .s_axil_awready ( dma_ctrl_rsp_o[i].aw_ready                  ),
+      .s_axil_awaddr  ( dma_ctrl_req_i[i].aw.addr[RegAddrWidth-1:0] ),
+      .s_axil_awprot  ( dma_ctrl_req_i[i].aw.prot                   ),
+      .s_axil_wvalid  ( dma_ctrl_req_i[i].w_valid                   ),
+      .s_axil_wready  ( dma_ctrl_rsp_o[i].w_ready                   ),
+      .s_axil_wdata   ( dma_ctrl_req_i[i].w.data                    ),
+      .s_axil_wstrb   ( dma_ctrl_req_i[i].w.strb                    ),
+      .s_axil_bvalid  ( dma_ctrl_rsp_o[i].b_valid                   ),
+      .s_axil_bready  ( dma_ctrl_req_i[i].b_ready                   ),
+      .s_axil_bresp   ( dma_ctrl_rsp_o[i].b.resp                    ),
+      .s_axil_arvalid ( dma_ctrl_req_i[i].ar_valid                  ),
+      .s_axil_arready ( dma_ctrl_rsp_o[i].ar_ready                  ),
+      .s_axil_araddr  ( dma_ctrl_req_i[i].ar.addr[RegAddrWidth-1:0] ),
+      .s_axil_arprot  ( dma_ctrl_req_i[i].ar.prot                   ),
+      .s_axil_rvalid  ( dma_ctrl_rsp_o[i].r_valid                   ),
+      .s_axil_rready  ( dma_ctrl_req_i[i].r_ready                   ),
+      .s_axil_rdata   ( dma_ctrl_rsp_o[i].r.data                    ),
+      .s_axil_rresp   ( dma_ctrl_rsp_o[i].r.resp                    ),
+% endif
+
+      .hwif_out  ( dma_reg2hw       [i] ),
+      .hwif_in   ( dma_hw2reg       [i] )
     );
 
-    logic read_happens;
-    // DMA backpressure
-    always_comb begin : proc_dma_backpressure
-      // ready signal
-      dma_ctrl_rsp_o[i]       = dma_ctrl_rsp[i];
-      //Two cases for setting ready:
-      // 1. Reading next_id: Detected by read_happens == 1 and use the backpressure from arbiter
-      //        read_happens && arb_ready[i] ()
-      // 2. Reading or writing to other registers Detected by read_happens == 0 and respond immediately on receiving a request
-      //        dma_ctrl_req_i[i].valid && ~read_happens
-      dma_ctrl_rsp_o[i].ready =  ( read_happens && arb_ready[i] || ~read_happens && dma_ctrl_req_i[i].valid ) ;
-    end
-
-    logic [MaxNumStreams-1:0] next_id_re_temp;
-    assign next_id_re_temp[0] = dma_reg2hw[i].next_id_0.re;
-    assign next_id_re_temp[1] = dma_reg2hw[i].next_id_1.re;
-    assign next_id_re_temp[2] = dma_reg2hw[i].next_id_2.re;
-    assign next_id_re_temp[3] = dma_reg2hw[i].next_id_3.re;
-    assign next_id_re_temp[4] = dma_reg2hw[i].next_id_4.re;
-    assign next_id_re_temp[5] = dma_reg2hw[i].next_id_5.re;
-    assign next_id_re_temp[6] = dma_reg2hw[i].next_id_6.re;
-    assign next_id_re_temp[7] = dma_reg2hw[i].next_id_7.re;
-    assign next_id_re_temp[8] = dma_reg2hw[i].next_id_8.re;
-    assign next_id_re_temp[9] = dma_reg2hw[i].next_id_9.re;
-    assign next_id_re_temp[10] = dma_reg2hw[i].next_id_10.re;
-    assign next_id_re_temp[11] = dma_reg2hw[i].next_id_11.re;
-    assign next_id_re_temp[12] = dma_reg2hw[i].next_id_12.re;
-    assign next_id_re_temp[13] = dma_reg2hw[i].next_id_13.re;
-    assign next_id_re_temp[14] = dma_reg2hw[i].next_id_14.re;
-    assign next_id_re_temp[15] = dma_reg2hw[i].next_id_15.re;
-
-    // valid signals
+    // a next_id rd_swacc strobe launches a transfer; latched until the arbiter accepts
+    logic     read_happens;
+    stream_t  read_stream;
+    dma_req_t nxt_dma_req;
+    logic     launch_ok;
 
     always_comb begin : proc_launch
         read_happens = 1'b0;
+        read_stream  = '0;
         for (int c = 0; c < NumStreams; c++) begin
-            read_happens |= next_id_re_temp[c];
-            if (next_id_re_temp[c]) begin
-                stream_idx_o = stream_t'(c);
+            if (dma_reg2hw[i].next_id[c].next_id.rd_swacc) begin
+                read_happens = launch_ok;
+                read_stream  = stream_t'(c);
             end
         end
-        arb_valid[i] = read_happens;
     end
 
-    // assign request struct
+    // a compute launch needs an elaborated op; MX also an elaborated format, beat-aligned planes
+    // (scale: 64 B), whole blocks and a written length that fits the length field
+    always_comb begin : proc_launch_ok
+      launch_ok = 1'b1;
+      if (nxt_dma_req${sep}opt.compute.enable &&
+          (nxt_dma_req${sep}opt.compute.op != idma_pkg::COMPUTE_NONE) &&
+          !idma_pkg::compute_op_supported(ComputeOps, nxt_dma_req${sep}opt.compute.op)) begin
+        launch_ok = 1'b0;
+      end
+      if (nxt_dma_req${sep}opt.compute.enable &&
+          idma_pkg::compute_op_is_mx(nxt_dma_req${sep}opt.compute.op)) begin
+        if (!idma_pkg::mx_elem_legal(nxt_dma_req${sep}opt.compute.params.mx.elem_fmt) ||
+            (nxt_dma_req${sep}scale_addr[ScaleAlignWidth-1:0] != '0) ||
+            (nxt_dma_req${sep}src_addr[BeatAlignWidth-1:0] != '0) ||
+            (nxt_dma_req${sep}dst_addr[BeatAlignWidth-1:0] != '0) ||
+            ((nxt_dma_req${sep}length &
+              (idma_pkg::compute_in_bytes(nxt_dma_req${sep}opt.compute.op) - 1)) != '0) ||
+            !idma_pkg::compute_out_len_fits(nxt_dma_req${sep}opt.compute.op,
+                                            64'(nxt_dma_req${sep}length),
+                                            $bits(nxt_dma_req${sep}length))) begin
+          launch_ok = 1'b0;
+        end
+% for nd in range(0, num_dim-1):
+        if (nxt_dma_req.d_req[${nd}].reps > 'd1 &&
+            ((nxt_dma_req.d_req[${nd}].scale_strides[ScaleAlignWidth-1:0] != '0) ||
+             (nxt_dma_req.d_req[${nd}].src_strides[BeatAlignWidth-1:0] != '0) ||
+             (nxt_dma_req.d_req[${nd}].dst_strides[BeatAlignWidth-1:0] != '0))) begin
+          launch_ok = 1'b0;
+        end
+% endfor
+      end
+    end
+
+    // set on the read strobe (or an accept-and-reload in the same cycle), clear on accept
+    always_ff @(posedge clk_i or negedge rst_ni) begin : proc_launch_pending
+        if (!rst_ni) begin
+            launch_pending_q[i] <= 1'b0;
+            held_stream_q   [i] <= '0;
+            arb_dma_req_q   [i] <= '0;
+        end else begin
+            if (read_happens && (!launch_pending_q[i] || arb_ready[i])) begin
+                launch_pending_q[i] <= 1'b1;
+                held_stream_q   [i] <= read_stream;
+                arb_dma_req_q   [i] <= nxt_dma_req;
+            end else if (launch_pending_q[i] && arb_ready[i]) begin
+                launch_pending_q[i] <= 1'b0;
+            end
+        end
+    end
+
+    assign arb_valid[i] = launch_pending_q[i];
+
+    // combinational request struct, captured into arb_dma_req_q at launch time
     always_comb begin : proc_hw_req_conv
       // all fields are zero per default
-      arb_dma_req[i] = '0;
+      nxt_dma_req = '0;
 
       // address and length
 % if bit_width == '32':
-      arb_dma_req[i]${sep}length   = dma_reg2hw[i].length_low.q;
-      arb_dma_req[i]${sep}src_addr = dma_reg2hw[i].src_addr_low.q;
-      arb_dma_req[i]${sep}dst_addr = dma_reg2hw[i].dst_addr_low.q;
+      nxt_dma_req${sep}length   = dma_reg2hw[i].length[0].length.value;
+      nxt_dma_req${sep}src_addr = dma_reg2hw[i].src_addr[0].src_addr.value;
+      nxt_dma_req${sep}dst_addr = dma_reg2hw[i].dst_addr[0].dst_addr.value;
+      nxt_dma_req${sep}scale_addr = dma_reg2hw[i].scale_addr[0].scale_addr.value;
 % else:
-      arb_dma_req[i]${sep}length   = $bits(arb_dma_req[i]${sep}length)'(
-          {dma_reg2hw[i].length_high.q, dma_reg2hw[i].length_low.q});
-      arb_dma_req[i]${sep}src_addr = $bits(arb_dma_req[i]${sep}src_addr)'(
-          {dma_reg2hw[i].src_addr_high.q, dma_reg2hw[i].src_addr_low.q});
-      arb_dma_req[i]${sep}dst_addr = $bits(arb_dma_req[i]${sep}dst_addr)'(
-          {dma_reg2hw[i].dst_addr_high.q, dma_reg2hw[i].dst_addr_low.q});
+      nxt_dma_req${sep}length   = $bits(nxt_dma_req${sep}length)'(
+          {dma_reg2hw[i].length[1].length.value, dma_reg2hw[i].length[0].length.value});
+      nxt_dma_req${sep}src_addr = $bits(nxt_dma_req${sep}src_addr)'(
+          {dma_reg2hw[i].src_addr[1].src_addr.value, dma_reg2hw[i].src_addr[0].src_addr.value});
+      nxt_dma_req${sep}dst_addr = $bits(nxt_dma_req${sep}dst_addr)'(
+          {dma_reg2hw[i].dst_addr[1].dst_addr.value, dma_reg2hw[i].dst_addr[0].dst_addr.value});
+      nxt_dma_req${sep}scale_addr = $bits(nxt_dma_req${sep}scale_addr)'(
+          {dma_reg2hw[i].scale_addr[1].scale_addr.value,
+           dma_reg2hw[i].scale_addr[0].scale_addr.value});
 % endif
 
       // Protocols
-      arb_dma_req[i]${sep}opt.src_protocol = idma_pkg::protocol_e'(dma_reg2hw[i].conf.src_protocol);
-      arb_dma_req[i]${sep}opt.dst_protocol = idma_pkg::protocol_e'(dma_reg2hw[i].conf.dst_protocol);
+      nxt_dma_req${sep}opt.src_protocol = idma_pkg::protocol_e'(dma_reg2hw[i].conf.src_protocol.value);
+      nxt_dma_req${sep}opt.dst_protocol = idma_pkg::protocol_e'(dma_reg2hw[i].conf.dst_protocol.value);
 
       // Current backend only supports incremental burst
-      arb_dma_req[i]${sep}opt.src.burst = axi_pkg::BURST_INCR;
-      arb_dma_req[i]${sep}opt.dst.burst = axi_pkg::BURST_INCR;
+      nxt_dma_req${sep}opt.src.burst = axi_pkg::BURST_INCR;
+      nxt_dma_req${sep}opt.dst.burst = axi_pkg::BURST_INCR;
         // this frontend currently does not support cache variations
-      arb_dma_req[i]${sep}opt.src.cache = axi_pkg::CACHE_MODIFIABLE;
-      arb_dma_req[i]${sep}opt.dst.cache = axi_pkg::CACHE_MODIFIABLE;
+      nxt_dma_req${sep}opt.src.cache = axi_pkg::CACHE_MODIFIABLE;
+      nxt_dma_req${sep}opt.dst.cache = axi_pkg::CACHE_MODIFIABLE;
 
       // Backend options
-      arb_dma_req[i]${sep}opt.beo.decouple_aw    = dma_reg2hw[i].conf.decouple_aw.q;
-      arb_dma_req[i]${sep}opt.beo.decouple_rw    = dma_reg2hw[i].conf.decouple_rw.q;
-      arb_dma_req[i]${sep}opt.beo.src_max_llen   = dma_reg2hw[i].conf.src_max_llen.q;
-      arb_dma_req[i]${sep}opt.beo.dst_max_llen   = dma_reg2hw[i].conf.dst_max_llen.q;
-      arb_dma_req[i]${sep}opt.beo.src_reduce_len = dma_reg2hw[i].conf.src_reduce_len.q;
-      arb_dma_req[i]${sep}opt.beo.dst_reduce_len = dma_reg2hw[i].conf.dst_reduce_len.q;
+      nxt_dma_req${sep}opt.beo.decouple_aw    = dma_reg2hw[i].conf.decouple_aw.value;
+      nxt_dma_req${sep}opt.beo.decouple_rw    = dma_reg2hw[i].conf.decouple_rw.value;
+      nxt_dma_req${sep}opt.beo.src_max_llen   = dma_reg2hw[i].conf.src_max_llen.value;
+      nxt_dma_req${sep}opt.beo.dst_max_llen   = dma_reg2hw[i].conf.dst_max_llen.value;
+      nxt_dma_req${sep}opt.beo.src_reduce_len = dma_reg2hw[i].conf.src_reduce_len.value;
+      nxt_dma_req${sep}opt.beo.dst_reduce_len = dma_reg2hw[i].conf.dst_reduce_len.value;
+
+      // Optional on-the-fly compute settings are part of the transfer descriptor and
+      // are captured together with the address/stride fields when next_id is read.
+      nxt_dma_req${sep}opt.compute.enable                    =
+          dma_reg2hw[i].compute_cfg.compute_enable.value;
+      nxt_dma_req${sep}opt.compute.op                        =
+          idma_pkg::compute_op_e'(dma_reg2hw[i].compute_cfg.compute_op.value);
+      nxt_dma_req${sep}opt.compute.params.transpose.mode     =
+          dma_reg2hw[i].compute_cfg.transpose_mode.value;
+      nxt_dma_req${sep}opt.compute.params.transpose.tensor_m =
+          dma_reg2hw[i].compute_cfg.transpose_tensor_m.value;
+      nxt_dma_req${sep}opt.compute.params.transpose.tensor_n =
+          dma_reg2hw[i].compute_cfg.transpose_tensor_n.value;
+      // Compact mode removes tile padding from destination rows.
+      nxt_dma_req${sep}opt.compute.params.transpose.compact  =
+          dma_reg2hw[i].compute_cfg.transpose_compact.value;
+      if (idma_pkg::compute_op_is_mx(nxt_dma_req${sep}opt.compute.op)) begin
+        nxt_dma_req${sep}opt.compute.params                = '0;
+        nxt_dma_req${sep}opt.compute.params.mx.poison_dis  =
+            dma_reg2hw[i].mx_cfg.mx_poison_dis.value;
+        nxt_dma_req${sep}opt.compute.params.mx.rceil       =
+            dma_reg2hw[i].mx_cfg.mx_rceil.value;
+        nxt_dma_req${sep}opt.compute.params.mx.elem_fmt    =
+            idma_pkg::mx_elem_e'(dma_reg2hw[i].mx_cfg.mx_elem_fmt.value);
+        nxt_dma_req${sep}opt.compute.params.mx.group       =
+            dma_reg2hw[i].mx_cfg.mx_group.value;
+      end
 
 % if num_dim != 1:
       // ND connections
 % for nd in range(0, num_dim-1):
 % if bit_width == '32':
-      arb_dma_req[i].d_req[${nd}].reps = dma_reg2hw[i].reps_${nd+2}_low.q;
-      arb_dma_req[i].d_req[${nd}].src_strides = dma_reg2hw[i].src_stride_${nd+2}_low.q;
-      arb_dma_req[i].d_req[${nd}].dst_strides = dma_reg2hw[i].dst_stride_${nd+2}_low.q;
+      nxt_dma_req.d_req[${nd}].reps = dma_reg2hw[i].dim[${nd}].reps[0].reps.value;
+      nxt_dma_req.d_req[${nd}].src_strides = dma_reg2hw[i].dim[${nd}].src_stride[0].src_stride.value;
+      nxt_dma_req.d_req[${nd}].dst_strides = dma_reg2hw[i].dim[${nd}].dst_stride[0].dst_stride.value;
+      nxt_dma_req.d_req[${nd}].scale_strides =
+          dma_reg2hw[i].mx_dim[${nd}].scale_stride[0].scale_stride.value;
 % else:
-      arb_dma_req[i].d_req[${nd}].reps =
-          $bits(arb_dma_req[i].d_req[${nd}].reps)'(
-              {dma_reg2hw[i].reps_${nd+2}_high.q, dma_reg2hw[i].reps_${nd+2}_low.q});
-      arb_dma_req[i].d_req[${nd}].src_strides =
-          $bits(arb_dma_req[i].d_req[${nd}].src_strides)'(
-              {dma_reg2hw[i].src_stride_${nd+2}_high.q,
-               dma_reg2hw[i].src_stride_${nd+2}_low.q});
-      arb_dma_req[i].d_req[${nd}].dst_strides =
-          $bits(arb_dma_req[i].d_req[${nd}].dst_strides)'(
-              {dma_reg2hw[i].dst_stride_${nd+2}_high.q,
-               dma_reg2hw[i].dst_stride_${nd+2}_low.q});
+      nxt_dma_req.d_req[${nd}].reps =
+          $bits(nxt_dma_req.d_req[${nd}].reps)'(
+              {dma_reg2hw[i].dim[${nd}].reps[1].reps.value,
+               dma_reg2hw[i].dim[${nd}].reps[0].reps.value});
+      nxt_dma_req.d_req[${nd}].src_strides =
+          $bits(nxt_dma_req.d_req[${nd}].src_strides)'(
+              {dma_reg2hw[i].dim[${nd}].src_stride[1].src_stride.value,
+               dma_reg2hw[i].dim[${nd}].src_stride[0].src_stride.value});
+      nxt_dma_req.d_req[${nd}].dst_strides =
+          $bits(nxt_dma_req.d_req[${nd}].dst_strides)'(
+              {dma_reg2hw[i].dim[${nd}].dst_stride[1].dst_stride.value,
+               dma_reg2hw[i].dim[${nd}].dst_stride[0].dst_stride.value});
+      nxt_dma_req.d_req[${nd}].scale_strides =
+          $bits(nxt_dma_req.d_req[${nd}].scale_strides)'(
+              {dma_reg2hw[i].mx_dim[${nd}].scale_stride[1].scale_stride.value,
+               dma_reg2hw[i].mx_dim[${nd}].scale_stride[0].scale_stride.value});
 % endif
 % endfor
 
       // Disable higher dimensions
-      if ( dma_reg2hw[i].conf.enable_nd.q == 0) begin
+      if ( dma_reg2hw[i].conf.enable_nd.value == 0) begin
 % for nd in range(0, num_dim-1):
-        arb_dma_req[i].d_req[${nd}].reps = ${"'0" if nd != num_dim-2 else "'d1"};
+        nxt_dma_req.d_req[${nd}].reps = ${"'0" if nd != num_dim-2 else "'d1"};
 % endfor
       end
 % for nd in range(1, num_dim-1):
-      else if ( dma_reg2hw[i].conf.enable_nd.q == ${nd}) begin
+      else if ( dma_reg2hw[i].conf.enable_nd.value == ${nd}) begin
 % for snd in range(nd, num_dim-1):
-        arb_dma_req[i].d_req[${snd}].reps = 'd1;
+        nxt_dma_req.d_req[${snd}].reps = 'd1;
 % endfor
       end
 % endfor
 % endif
     end
 
-    cnt_width_t [MaxNumStreams-1:0] next_id_temp;
-    // observational registers
+    // observational registers: drive .next (read-side launch is the rd_swacc strobe above)
     for (genvar c = 0; c < NumStreams; c++) begin : gen_hw2reg_connections
-        assign dma_hw2reg[i].status[c] =
-            $bits(dma_hw2reg[i].status[c])'({midend_busy_i[c], busy_i[c]});
-        assign next_id_temp[c] = next_id_i;
-        assign dma_hw2reg[i].done_id[c] = done_id_i[c];
+        assign dma_hw2reg[i].status[c].busy.next     =
+            $bits(dma_hw2reg[i].status[c].busy.next)'({midend_busy_i[c], busy_i[c]});
+        assign dma_hw2reg[i].next_id[c].next_id.next = launch_ok ? next_id_i : '0;
+        assign dma_hw2reg[i].done_id[c].done_id.next = done_id_i[c];
     end
 
     // tie-off unused channels
     for (genvar c = NumStreams; c < MaxNumStreams; c++) begin : gen_hw2reg_unused
-        assign dma_hw2reg[i].status[c]  = '0;
-        assign next_id_temp[c] = '0;
-        assign dma_hw2reg[i].done_id[c] = '0;
+        assign dma_hw2reg[i].status[c].busy.next     = '0;
+        assign dma_hw2reg[i].next_id[c].next_id.next = '0;
+        assign dma_hw2reg[i].done_id[c].done_id.next = '0;
     end
-
-    assign dma_hw2reg[i].next_id_0 = next_id_temp[0];
-    assign dma_hw2reg[i].next_id_1 = next_id_temp[1];
-    assign dma_hw2reg[i].next_id_2 = next_id_temp[2];
-    assign dma_hw2reg[i].next_id_3 = next_id_temp[3];
-    assign dma_hw2reg[i].next_id_4 = next_id_temp[4];
-    assign dma_hw2reg[i].next_id_5 = next_id_temp[5];
-    assign dma_hw2reg[i].next_id_6 = next_id_temp[6];
-    assign dma_hw2reg[i].next_id_7 = next_id_temp[7];
-    assign dma_hw2reg[i].next_id_8 = next_id_temp[8];
-    assign dma_hw2reg[i].next_id_9 = next_id_temp[9];
-    assign dma_hw2reg[i].next_id_10 = next_id_temp[10];
-    assign dma_hw2reg[i].next_id_11 = next_id_temp[11];
-    assign dma_hw2reg[i].next_id_12 = next_id_temp[12];
-    assign dma_hw2reg[i].next_id_13 = next_id_temp[13];
-    assign dma_hw2reg[i].next_id_14 = next_id_temp[14];
-    assign dma_hw2reg[i].next_id_15 = next_id_temp[15];
 
   end
 
+  // the RDL MX fields and idma_pkg::mx_options_t must agree
+  if ($bits(dma_reg2hw[0].mx_cfg.mx_elem_fmt.value) != $bits(idma_pkg::mx_elem_e))
+  begin : gen_mx_cfg_check
+    $fatal(1, "idma_${identifier}: mx_cfg fields do not match idma_pkg::mx_options_t");
+  end
+
   // arbitration
-  rr_arb_tree #(
+  cc_rr_arb_tree #(
     .NumIn     ( NumRegs   ),
-    .DataType  ( dma_req_t ),
+    .data_t    ( dma_req_t ),
     .ExtPrio   ( 0         ),
     .AxiVldRdy ( 1         ),
     .LockIn    ( 1         )
   ) i_rr_arb_tree (
     .clk_i,
     .rst_ni,
-    .flush_i ( 1'b0        ),
+    .clr_i   ( 1'b0        ),
     .rr_i    ( '0          ),
     .req_i   ( arb_valid   ),
     .gnt_o   ( arb_ready   ),
-    .data_i  ( arb_dma_req ),
+    .data_i  ( arb_dma_req_q ),
     .gnt_i   ( req_ready_i ),
     .req_o   ( req_valid_o ),
     .data_o  ( dma_req_o   ),
-    .idx_o   ( /* NC */    )
+    .idx_o   ( arb_idx     )
   );
 
 endmodule

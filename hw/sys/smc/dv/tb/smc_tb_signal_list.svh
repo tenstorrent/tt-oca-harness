@@ -550,6 +550,9 @@
 `SMC_TB_OUT(logic, tb_cpu_reset_applied)
 `SMC_TB_OUT(logic, tb_cpu_uncore_reset_n)
 `SMC_TB_OUT(logic [3:0], tb_cpu_core_resets_n)
+// Per-core reset inside u_smc_cpu, after the AND with scratch RAM zero-fill completion
+// and the inverted hart reset request; the reset each Rocket tile takes.
+`SMC_TB_OUT(logic [3:0], tb_cpu_tile_resets_n)
 `SMC_TB_OUT(logic, tb_cpu_l2_isolated)
 `SMC_TB_OUT(logic [3:0], tb_cpu_l2_pending_aw)
 `SMC_TB_OUT(logic [3:0], tb_cpu_l2_pending_w)

@@ -179,7 +179,6 @@ module smc_efuse_wrapper #(
   ) u_axi_lite_demux_jtag_access_ctrl (
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
-    .test_i (test_en_i),
 
     .slv_req_i      (axil_smc_otp_jtag_req_i),
     .slv_aw_select_i(is_prod_or_rma_sip || lc_sigint_err),
@@ -203,7 +202,6 @@ module smc_efuse_wrapper #(
   ) u_prim_axi_lite_err_slv_jtag_access_ctrl (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_en_i  (test_en_i),
     .axil_req_i (axil_smc_otp_jtag_req_filtered[1]),
     .axil_resp_o(axil_smc_otp_jtag_resp_filtered[1])
   );

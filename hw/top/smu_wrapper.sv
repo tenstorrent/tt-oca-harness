@@ -611,8 +611,6 @@ module smu_wrapper #(
     .smc_external_req_i  (smc_external_req),
     .smc_external_resp_o (smc_external_resp),
 
-    .test_en_i (test_en_i),
-
     .efuse_bank_ctrl_req_i     (smc_efuse_bank_ctrl_req),
     .efuse_bank_ctrl_resp_o    (smc_efuse_bank_ctrl_resp),
     .efuse_shim_command_req_i  (smc_efuse_shim_command_req),
@@ -661,8 +659,6 @@ module smu_wrapper #(
   ) u_sep_ip_integration (
     .clk_i  (clk_sys),
     .rst_ni (rst_primary_smc_clk_no),
-
-    .test_en_i (test_en_i),
 
     .sep_sram_req (sep_sram_req),
     .sep_sram_rsp (sep_sram_rsp),

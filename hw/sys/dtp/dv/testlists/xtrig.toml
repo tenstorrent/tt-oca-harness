@@ -269,3 +269,33 @@ reseed = 3
 timeout_sec = 2400
 tags = ["xtrig"]
 run_modes = ["xtrig"]
+
+[[tests]]
+name = "dtp_xtrig_toggle_test"
+module = { cocotb = "dtp_xtrig_toggle_test", uvm = "dtp_xtrig_toggle_test" }
+target = "toggle_lanes"
+seed = 1
+reseed = 2
+timeout_sec = 1800
+tags = ["xtrig"]
+run_modes = ["xtrig"]
+
+[[tests]]
+name = "dtp_xtrig_toggle_reset_test"
+module = { cocotb = "dtp_xtrig_toggle_reset_test", uvm = "dtp_xtrig_toggle_reset_test" }
+target = "toggle_lanes"
+seed = 1
+reseed = 2
+timeout_sec = 1800
+tags = ["xtrig"]
+run_modes = ["xtrig"]
+
+[[tests]]
+name = "dtp_ctm_toggle_route_test"
+module = { cocotb = "dtp_ctm_toggle_route_test", uvm = "dtp_ctm_toggle_route_test" }
+target = "toggle_lanes"
+seed = 1
+reseed = 2
+timeout_sec = 1800
+tags = ["xtrig"]
+run_modes = ["xtrig"]

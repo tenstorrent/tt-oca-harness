@@ -16,9 +16,6 @@ module smc_local_fabric (
   input logic                                         rst_ni,  // Primary reset, active-low,
                                                                // synchronized to the SMC core
                                                                // clock.
-  input logic                                         test_en_i,  // Scan test mode enable,
-                                                                  // forwarded to the test inputs of
-                                                                  // both crossbars.
 
   input smc_pkg::smc_axi_addr_t                       local_base_addr_i,  // Local base address of the SMC address
                                                                           // window; its bits above region_size_i
@@ -138,7 +135,6 @@ module smc_local_fabric (
   smc_local_xbar u_smc_local_xbar (
     .clk_i                    (clk_i),
     .rst_ni                   (rst_ni),
-    .test_i                   (test_en_i),
 
     // Input ports
     .system_req_i             (system_req_masked),
@@ -168,7 +164,6 @@ module smc_local_fabric (
   smc_internal_axi_lite_xbar u_smc_internal_axi_lite_xbar (
     .clk_i                            (clk_i),
     .rst_ni                           (rst_ni),
-    .test_i                           (test_en_i),
 
     // Input from smc_local_xbar
     .local_in_req_i                   (local_reg_req),

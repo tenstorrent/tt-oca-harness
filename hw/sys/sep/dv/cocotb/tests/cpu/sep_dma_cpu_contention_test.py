@@ -2,17 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Secure-DMA and CPU-LSU traffic overlap at SRAM and DCCM; both land bit-exact with no DMA error.
 
-The dma_cpu_contention firmware starts a long SRAM->SRAM Secure-DMA copy and, while it runs, a CPU
-store loop into a disjoint SRAM region, so both masters arbitrate at the SRAM slave on the
-SEP-local xbar with no testbench injection. The firmware checks overlap (STATUS BUSY and not DONE
-mid-flight), DONE with no error, the STATUS RW1C clear, and bit-exact DMA and CPU data;
+The dma_cpu_contention firmware starts a long SRAM->SRAM Secure-DMA copy and, while it runs, CPU
+passes that store to a disjoint SRAM region and load the DMA source in bursts of eight back-to-back
+accesses, so both masters arbitrate at the SRAM slave on the SEP-local xbar with no testbench
+injection. The firmware checks overlap (STATUS BUSY and not DONE after the first pass), DONE with no error, the STATUS RW1C clear, and bit-exact DMA and CPU data;
 fw/startup/crt0.s emits PASS/FAIL magic that the boot scoreboard gates on.
 
 The TB counts cycles where the CPU-LSU and DMA crossbar inputs both present an SRAM request on
 the same address channel; a positive count is the contention proof, which DMA BUSY alone is not.
 
 The DCCM leg copies an SRAM block into one DCCM array through the core DMA slave port while the
-CPU stores a pass-unique pattern to a second DCCM array until the DMA reports done. Each pass reads
+CPU stores a pass-unique pattern to a second DCCM array, in bursts of eight stores, until the DMA reports done. Each pass reads
 its words back and counts mismatches, and samples DMA BUSY before its stores. The firmware logs the
 mismatch total, the busy-pass count and the pass count, dumps both arrays and the DMA STATUS and
 ERROR_CODE readbacks; the host grades every word, the mismatch total and the status
@@ -42,7 +42,7 @@ _ITCM_HEX = os.path.join(_FW_DIR, "dma_cpu_contention_test.itcm.hex")
 _DTCM_HEX = os.path.join(_FW_DIR, "dma_cpu_contention_test.dtcm.hex")
 
 _ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
-# 2 KiB SRAM->SRAM copy + a 256 B CPU loop + two full-region verifies, then a 1 KiB
+# 2 KiB SRAM->SRAM copy under 256 B CPU passes + two full-region verifies, then a 1 KiB
 # SRAM->DCCM copy under CPU store passes and a console dump of both DCCM arrays; the
 # run loop early-exits on fw_done, so this is an upper bound.
 _MAX_RUN_CYCLES = 4_000_000
@@ -57,7 +57,7 @@ _VERDICT_CLAUSES = (
     (
         f"overlap STATUS=0x{_ST_BUSY:08x}",
         "CHK-IN-FLIGHT",
-        "the DMA busy and not done at store-loop exit",
+        "the DMA busy and not done after the first CPU pass",
     ),
     ("ERROR_CODE=0", "CHK-NOERR", "the DMA completing with no error"),
     (
@@ -66,7 +66,11 @@ _VERDICT_CLAUSES = (
         "the done status holding after the poll and clearing on write-one-to-clear",
     ),
     ("dst==src", "CHK-DMA-DATA", "the DMA destination matching its source"),
-    ("cont==cpu", "CHK-CPU-DATA", "the CPU region holding exactly what the CPU wrote"),
+    (
+        "cont==cpu",
+        "CHK-CPU-DATA",
+        "every CPU pass reading back exactly what it wrote, and the region holding the last pass",
+    ),
 )
 _BANNER = "SEP DMA/CPU contention test"
 

@@ -577,19 +577,19 @@ def set_sram_access_pass(point: int, cell: int = 0, log=None) -> bool:
 
 
 def set_test_en_pin_pass(cells: int, log=None) -> bool:
-    """Write ``u_sep_fcov.te_pin_pass`` (a 4-bit cell mask, or 0 for none).
+    """Write ``u_sep_fcov.te_pin_pass`` (a 2-bit cell mask, or 0 for none).
 
     The pass label of ``sep_static_tieoff_cg.cp_test_en_consumer``. Bit
-    ``2 * test_en_i + class`` (class 0 clock gater, 1 AXI cell) set means that
-    every graded pin of the class equaled ``test_en_i`` after that edge. The
-    sampler samples a cell on the rise of its bit inside the window of
-    ``sep_test_en_pin_reach_test``. The leaf writes 0 when it opens and before
-    it closes its window, and the passed cells only after ``CHK-TEST-EN-PINS``
-    passes. Same rules as ``graded_owner``: a no-op that returns False on
+    ``test_en_i`` set means that every graded clock-gater pin equaled
+    ``test_en_i`` after the edge to that value. The sampler samples a cell on
+    the rise of its bit inside the window of ``sep_test_en_pin_reach_test``.
+    The leaf writes 0 when it opens and before it closes its window, and the
+    passed cells only after ``CHK-TEST-EN-PINS`` and
+    ``CHK-TEST-EN-CORE-SCAN-MODE`` pass. Same rules as ``graded_owner``: a no-op that returns False on
     Verilator. On VCS a sampler without the variable is a testbench error.
     """
-    if not 0 <= cells <= 0xF:
-        raise ValueError(f"te_pin_pass {cells:#x} is not a 4-bit mask")
+    if not 0 <= cells <= 0x3:
+        raise ValueError(f"te_pin_pass {cells:#x} is not a 2-bit mask")
     return _set_bound("te_pin_pass", cells, "FCOV-TEST-EN-PIN-PASS", log)
 
 
