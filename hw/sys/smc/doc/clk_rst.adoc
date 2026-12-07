@@ -187,7 +187,11 @@ in a second channel on the left of `u_smc_cpu`.
 * `u_smc_cpu` ANDs each bit of `core_reset_n[3:0]` with scratch RAM zero-fill
   completion and the inverted hart reset request from the debug module. The
   result, `int_rst_core_n[3:0]`, resets one Rocket tile and its L1 caches and
-  reaches that core's watchdog on `wdt_n_corerst`.
+  reaches that core's watchdog on `wdt_n_corerst`. While `test_en_i` is high,
+  `scan_rst_ni` replaces each bit of `int_rst_core_n`, so a software hold of a
+  core through `RESET_CTRL` has no effect in test mode. The integration must
+  qualify test mode with the life-cycle state; test mode must not be available
+  in a life-cycle state in which the SMC is held.
 * `debug_reset_n` comes directly from `RESET_CTRL` and resets the debug module
   and its clock-enable logic. `RESET_CTRL` resets it to 0, so the debug module
   stays in reset until software releases it.

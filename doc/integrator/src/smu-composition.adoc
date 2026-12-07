@@ -1072,6 +1072,9 @@ the SEP-to-SMC dedicated AXI connection.
 `scan_rst_ni` is low and the functional resets are stable: the reset bypass
 multiplexers are hazard-free only when their select moves with settled inputs.
 
+The integration must qualify test mode with the life-cycle state; test mode
+must not be available in a life-cycle state in which the SMC is held.
+
 [[smc-dtp-interconnection]]
 == SMC-DTP Internal Interconnection
 
