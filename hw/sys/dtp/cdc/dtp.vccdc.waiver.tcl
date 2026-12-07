@@ -87,6 +87,17 @@ waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_SEQ_ctm_src_selector} \
     -filter [apply_modprefix {(ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ReasonInfoList:ReasonInfo:ReasonCode == "GRAY_CHECK_IGNORED_SEQ_CONV") AND (ConvergencePoint =~ "*u_ctm*u_src_selector/ct_src_comb") AND (Module == "${MODPREFIX}dtp")}] \
     -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { bmelton } -timestamp { 14-05-2026 22:30:00 }
 
+# CDC_COHERENCY_RECONV_* : per-bit dbg_disable_i synchronizers reconverging at the STAP and SIB scan muxes
+waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_SEQ_dbg_disable_scan_mux} \
+    -comment {Each dbg_disable_i bit has its own two-flop TCK synchronizer, so bits that change together can reach the STAP/SIB scan muxes a TCK cycle apart. sep_lifecycle_ctrl builds the vector from three nested terms (case_1_dis implies case_2_dis implies case_3_dis), so it only takes one of four nested levels; a mix of an old and a new value enables nothing the larger of the two does not, and the skew can only corrupt a scan shifting across the change.} \
+    -filter [apply_modprefix [apply_prefix {((ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_sep_dbg.u_stap_sep_dbg/sib_client_scan_in") OR (ConvergencePoint =~ "${PREFIX}u_jtag_intf_unit/gen_extra_staps.gen_extra_stap[*].u_stap_extra/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/ptap_stap_host_scan_in") OR (ConvergencePoint == "${PREFIX}u_jtag_intf_unit/u_dft_nonsecure_sib/client_scan_out_o")) AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
+
+waive_violation -add {ocah_dtp_CDC_COHERENCY_RECONV_COMB_dbg_disable_scan_mux} \
+    -comment {Same mechanism as ocah_dtp_CDC_COHERENCY_RECONV_SEQ_dbg_disable_scan_mux, reported combinationally at the I/O STAP scan-in mux: the disable vector takes only nested levels, so a skewed mix enables nothing beyond the larger of its old and new values.} \
+    -filter [apply_modprefix [apply_prefix {(ConvergencePoint == "${PREFIX}u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_COMB } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
+
 #=======================================================================================================================
 # CDC_UNSYNC_NOSCHEME : pwr_on_rst_ni forwarded directly to STAP TRST_N outputs
 #=======================================================================================================================
