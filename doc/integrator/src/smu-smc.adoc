@@ -677,6 +677,12 @@ scratchpad banks and the L1 instruction- and data-cache tag and data macros on
 `smc_l1_icache_*` and `smc_l1_dcache_*`. Assert `ext_boot_seq_done_i` only
 once all of them are safe to use.
 
+Drive `mem_repair_done_i`, `mem_repair_success_i`, `mem_repair_abort_i`,
+`mbist_done_i`, `mbist_pass_i` and `mbist_abort_i` to their final values before
+`ext_boot_seq_done_i` rises, and hold them until the next cold reset. They enter
+`DFX_CTRL_STATUS` without a synchronizer, and the boot ROM reads them once after
+the CPU cluster leaves reset.
+
 Note: For a standalone SEP, the adopter must synchronize `ext_boot_seq_done_i` to
 the system clock and ensure the signal is held until next cold reset.
 
