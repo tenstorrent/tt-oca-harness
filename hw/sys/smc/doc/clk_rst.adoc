@@ -244,7 +244,10 @@ per-subsystem cold and warm resets leave `ss_reset_ctrl_o` unsynchronised, and
 each subsystem synchronises them.
 In test mode, `scan_rst_ni` replaces the stretched powergood, the
 de-glitched cold reset, the stretched watchdog reset and every synchroniser
-output.
+output. It also resets the stages of each synchroniser and of the powergood
+and watchdog reset stretchers.
+`test_en_i` changes only while `scan_rst_ni` is low and the functional resets are
+stable.
 
 === Power-Good and Cold Reset
 
@@ -324,7 +327,8 @@ endif::backend-html5[]
 
 `smc_reset_sync` uses four-stage `prim_sync_reset` instances for asynchronous
 assertion and destination-clock-synchronous release. Scan mode selects the scan
-reset. A stopped destination clock cannot complete functional reset release.
+reset at the output and at the stages. A stopped destination clock cannot
+complete functional reset release.
 
 [[reset-synchronization-domains-table]]
 [cols="2,1,2",options="header"]

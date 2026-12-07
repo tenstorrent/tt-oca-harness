@@ -6,7 +6,9 @@
 // sync_rst_no asserts asynchronously with rst_ni and deasserts after WIDTH clk_i cycles of
 // rst_ni deasserted. The first min(WIDTH, 4) stages are a prim_flop_*sync cell; each stage
 // beyond 4 is a prim_metastab_hardened_dffr.
-// test_mode_i, active-high, swaps scan_rst_ni onto the hazard-free bypass mux.
+// test_mode_i, active-high, selects scan_rst_ni through hazard-free bypass muxes on the output
+// and on the reset of each synchronizer stage. test_mode_i may change only while scan_rst_ni is
+// low and rst_ni is stable.
 // sync_rst_no is the synchronized active-low reset output.
 
 module prim_sync_reset #(
@@ -27,8 +29,16 @@ module prim_sync_reset #(
   localparam int unsigned SyncStages = (WIDTH < 4) ? WIDTH : 4;
 
   logic [WIDTH-1:SyncStages-1] sync_reg;
+  logic                        stage_rst_n;
 
   `OCAH_ASSERT_STATIC(WidthCheck_A, WIDTH >= 2, "WIDTH must be at least 2")
+
+  prim_rst_mux2_hf_n u_stage_rst_n_bypass (
+    .rst0_ni(rst_ni),
+    .rst1_ni(scan_rst_ni),
+    .sel_i  (test_mode_i),
+    .rst_no (stage_rst_n)
+  );
 
   if (SyncStages == 2) begin : gen_sync
     prim_flop_2sync #(
@@ -36,7 +46,7 @@ module prim_sync_reset #(
       .EnablePrimCdcRand(0)
     ) u_sync (
       .clk_i (clk_i),
-      .rst_ni(rst_ni),
+      .rst_ni(stage_rst_n),
       .d_i   (1'b1),
       .q_o   (sync_reg[SyncStages-1])
     );
@@ -44,14 +54,14 @@ module prim_sync_reset #(
     prim_flop_3sync_r u_sync (
       .clk_i (clk_i),
       .d_i   (1'b1),
-      .rst_ni(rst_ni),
+      .rst_ni(stage_rst_n),
       .q_o   (sync_reg[SyncStages-1])
     );
   end else begin : gen_sync
     prim_flop_4sync_r u_sync (
       .clk_i (clk_i),
       .d_i   (1'b1),
-      .rst_ni(rst_ni),
+      .rst_ni(stage_rst_n),
       .q_o   (sync_reg[SyncStages-1])
     );
   end
@@ -61,7 +71,7 @@ module prim_sync_reset #(
     prim_metastab_hardened_dffr u_sync_dffr (
       .clk_i (clk_i),
       .d_i   (sync_reg[stage-1]),
-      .rst_ni(rst_ni),
+      .rst_ni(stage_rst_n),
       .q_o   (sync_reg[stage])
     );
   end
