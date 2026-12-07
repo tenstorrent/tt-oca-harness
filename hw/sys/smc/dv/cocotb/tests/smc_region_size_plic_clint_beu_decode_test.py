@@ -1,18 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""PLIC, CLINT and bus-error-unit decode from SEP_IN with a widened REGION_SIZE.
+"""REGION_SIZE is fixed at 16 MiB and the PLIC, CLINT and bus-error units answer DECERR from SEP_IN.
 
-Closes SMC-MAP-DECODE.S1 (plic-region, timer-buserror-region),
-SMC-INT-PLICID.S3, SMC-CLINT.S1, SMC-BEU.S1, SMC-PERIPH-DECODE.S2
-(beu-instance-3) and SMC-PLIC-INIT.S1 (memmap.adoc: SMC Address Space Layout,
-SMC Component Address Map; interrupts.adoc: Interrupt Controller Address Map,
-PLIC initialisation; fabric.adoc: Local and Remote Resource Access). What the
-PLIC address answers above the 16 MiB reset aperture is reported, not claimed
-(the specification leaves it undefined); REGION_SIZE is then programmed to
-256 MiB -- the smallest legal power of two that contains the whole documented
-map -- and the three windows are driven at their base, their spec top and one
-word beyond with co-resident patterns that fail on an alias. REGION_SIZE is
-restored before the test ends.
+``smc_base_config.rdl`` makes REGION_SIZE read-only at 16 MiB, and an inbound
+access at or above ``BASE + REGION_SIZE`` answers DECERR (memmap.adoc: SMC
+Address Space Layout, SMC Component Address Map; interrupts.adoc: Interrupt
+Controller Address Map; fabric.adoc: Local and Remote Resource Access). The
+sequence writes 256 MiB to REGION_SIZE, requires it to read 16 MiB afterwards,
+and then requires DECERR for reads of PLIC, CLINT and BEU registers and for
+writes to them. A local-window register is read at its
+generated reset before and after.
 
 Run:
     CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smc \\
@@ -34,7 +31,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_region_size_plic_clint_beu_decode_test(smc_base_test):
-    """PLIC / CLINT / BEU decode above the reset aperture, and the fold below it."""
+    """REGION_SIZE read-only at 16 MiB; PLIC / CLINT / BEU DECERR from SEP_IN."""
 
     required_evidence = (
         "CHK-REGION-SIZE-PLIC-CLINT-BEU",
@@ -67,7 +64,7 @@ class smc_region_size_plic_clint_beu_decode_test(smc_base_test):
             min_csr_accesses=EXPECTED_ACCESSES,
             proxy=False,
             details=(
-                f"PLIC / CLINT / BEU decode over SEP_IN AXI with REGION_SIZE widened to 256 MiB: "
+                f"REGION_SIZE write ignored and PLIC / CLINT / BEU DECERR over SEP_IN AXI: "
                 f"{seq.accesses} accesses, {value_compares} exact-value compares, "
                 f"{len(seq.cells)} cells closed"
             ),

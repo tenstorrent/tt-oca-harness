@@ -8,7 +8,7 @@
 //   * sweep sep_cpu_ctrl by access class (cpu_ctrl_sweep() below): reset
 //     compares (CHK-ADDRMAP), response-only reads of the hardware-driven
 //     registers, two reads of the REFERENCE_COUNTER low half that must
-//     advance (CHK-REFCNT-READ), write/readback/restore of the SEP base/size
+//     advance (CHK-REFCNT-READ), write/readback/restore of the SEP base
 //     registers (CHK-BASEADDR-RW) and of the pure read/write storage
 //     registers plus CLOCK_GATE_CTRL (CHK-RW-READBACK), and a write to each
 //     write-only register;
@@ -50,7 +50,7 @@ class sep_address_map_test_seq extends sep_base_test_seq;
     READ_CHECK,      // sw=r or sw=rw with a value set only by reset: compare to reset
     READ_ONLY,       // value set by hardware: response check only
     REF_COUNTER,     // free-running counter: must advance between two reads
-    BASE_ADDR_RW,    // SEP base/size register: write, readback, restore, readback
+    BASE_ADDR_RW,    // SEP base register: write, readback, restore, readback
     WRITE_READBACK,  // pure sw=rw storage: write, masked readback, restore, readback
     WRITE_ONLY       // sw=w: write only; a read is not part of the contract
   } access_class_e;
@@ -107,8 +107,7 @@ class sep_address_map_test_seq extends sep_base_test_seq;
   //                  Hardware sets the value, so the RDL reset is not what
   //                  the DUT presents.
   //   REF_COUNTER    REFERENCE_COUNTER (rc[63:0], hw=rw, counts on clk_ref_i).
-  //   BASE_ADDR_RW   SEP_GLOBAL_BASE_ADDR, SEP_LOCAL_BASE_ADDR, SEP_REGION_SIZE
-  //                  (sw=rw). The SMU registers stay reset compares only.
+  //   BASE_ADDR_RW   SEP_GLOBAL_BASE_ADDR, SEP_LOCAL_BASE_ADDR (sw=rw). The SMU registers stay reset compares only.
   //   WRITE_READBACK sw=rw, hw=r storage with no side effect: SEP_SW_DEBUG,
   //                  TIMEOUT_COUNT_DMA, TIMEOUT_COUNT_SYS_IN, TIMEOUT_ENABLE.
   //   WRITE_ONLY     sw=w: TIMEOUT_CLEAR, TIMEOUT_MODE.
@@ -206,9 +205,6 @@ class sep_address_map_test_seq extends sep_base_test_seq;
     rows.push_back('{"SEP_LOCAL_BASE_ADDR", 64'(SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_ADDR),
                    32'(SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_REG_DEFAULT),
                    32'(SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_MASK), BASE_ADDR_RW, 32'hE000_0000});
-    rows.push_back('{"SEP_REGION_SIZE", 64'(SEP_CPU_CTRL_SEP_REGION_SIZE_REG_ADDR),
-                   32'(SEP_CPU_CTRL_SEP_REGION_SIZE_REG_DEFAULT),
-                   32'(SEP_CPU_CTRL_SEP_REGION_SIZE_SIZE_MASK), BASE_ADDR_RW, 32'h2000_0000});
     // WRITE_READBACK.
     rows.push_back('{"SEP_SW_DEBUG", 64'(SEP_CPU_CTRL_SEP_SW_DEBUG_REG_ADDR),
                    32'(SEP_CPU_CTRL_SEP_SW_DEBUG_REG_DEFAULT),
