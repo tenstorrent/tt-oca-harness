@@ -27,8 +27,8 @@ eight spare fields start at `0x2F0`, in the middle of a row; the seven rows
 that hold only spare fields are drawn as one band.
 
 NOTE: <<sep-otp-fuse-bank-diagram>> shows the fuse map of the 1.0 release, the
-map of <<sep-fuse-fields-table>>. The RDL and the register reference generated
-from it implement the 0.5 map. <<fuse-fields>> lists the differences.
+map of <<sep-fuse-fields-table>>. <<fuse-fields>> lists how it differs from the
+0.5 map.
 
 <<sep-efuse-interface-diagram>> shows the controller boundary and the
 technology-specific fuse interface.
@@ -242,9 +242,9 @@ Slot numbers select lock bits; they are neither OTP word offsets nor register
 addresses. Access permissions remain subject to the lock and lifecycle rules above.
 
 NOTE: <<sep-fuse-fields-table>> and <<sep-otp-fuse-bank-diagram>> give the fuse
-map of the 1.0 release. The RDL, the register reference generated from it at
-the end of this chapter, and the released 0.5 RTL, ROM and DV implement the
-0.5 map, which differs in five places: `REQUIRED_SIGNERS` and
+map of the 1.0 release, which the RDL and the register reference generated from
+it at the end of this chapter implement. The 0.5 release implements the 0.5
+map, which differs in five places: `REQUIRED_SIGNERS` and
 `REQUIRED_ALGS` are 32 bits each, there are nine spare fields of 256 bits
 each, there is no `SIGNATURE_REVOKE`, there is no `VERIFIER_REVOKE` or
 `VERIFIER_VERSION`, and `PUBK_REVOKE` is named `CHIPLET_PUBK_REVOKE`. Slots

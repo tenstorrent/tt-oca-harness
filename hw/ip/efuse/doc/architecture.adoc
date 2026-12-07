@@ -228,6 +228,7 @@ range with a 4-bit `lock` permission field:
 [source,sourceCode,systemverilog]
 ----
 typedef struct packed {
+    lock_pair_mode_e                      lock_mode;  // Source and reach of the lock pair
     logic [EfuseFieldMapIdxWidth-1:0] idx;        // Field index
     logic [3:0]                           lock;       // Permission bits
     logic [31:0]                          start_addr; // Field start address
@@ -236,7 +237,9 @@ typedef struct packed {
 ----
 
 The `lock` field encodes read, write, and secure-test-mode permissions
-for the field (<<efuse-lock-field-encoding-table>>).
+for the field (<<efuse-lock-field-encoding-table>>). The `lock_mode` field
+selects where the field's lock pair comes from and what it blocks
+(<<efuse-lock-pair-mode-table>>).
 
 [[efuse-lock-field-encoding-table]]
 [width="100%",cols="18%,22%,60%",options="header",]
@@ -247,6 +250,18 @@ for the field (<<efuse-lock-field-encoding-table>>).
 |`lock[2:1]` |Write |`00` = unlocked, `10` = set-only (1's may be added, never cleared), `11` = write-locked
 |`lock[3]` |Secure-test write lock |`1` adds a shadow write lock while secure test mode is active; `0` adds no such lock. Other locks still apply.
 |=====================================================================================
+
+[[efuse-lock-pair-mode-table]]
+[width="100%",cols="30%,70%",options="header",]
+.eFuse lock-pair modes
+|=====================================================================================
+|`lock_mode` |Lock pair
+|`LOCK_PAIR_FUSE` |Sensed from the fuse. The write lock blocks programming and shadow writes; the read lock blocks fuse and shadow reads.
+|`LOCK_PAIR_RUNTIME` |Sensing and the simulation preload load it as 0 whatever the fuse holds, so only a runtime write sets it, until reset. The read lock has no effect. The write lock blocks programming and shadow writes.
+|`LOCK_PAIR_RUNTIME_PROGRAM` |As `LOCK_PAIR_RUNTIME`, but the write lock blocks programming only.
+|=====================================================================================
+
+A field map whose lock pairs are external (`EXT_LOCKS`) uses `LOCK_PAIR_FUSE` only.
 
 === Hardware vs. Software Locks
 
