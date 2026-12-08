@@ -21,6 +21,10 @@ CSR accesses receive SLVERR. Setting trng_sw_rst_n releases the internal blocks,
 releases their isolation, and restores normal CSR traffic; firmware must
 reconfigure ESRC, CSRNG, and EDN before using entropy.
 
+CHK-TRNG-DRAIN requires at least one drain read that its isolate stage
+accepted before the stage isolate request rose and answered after that rise,
+and each such read completes OKAY.
+
 FCOV: the graded window of this leaf opens right before the drain reads and
 closes after CHK-TRNG-FRESH; a FAIL closes it first. The cp_trng_drain answers
 sample only on the rise of the pass label that CHK-TRNG-DRAIN writes after it
@@ -43,6 +47,7 @@ from cocotb.triggers import (
 from env.sep_axi_agent import SepAxiOp
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_trng_drain_pass
 from env.sep_reg_meta import CSRNG, EDN, ENTROPY_SOURCE, SEP_CPU_CTRL, sym
+from env.sep_reset_taps import ISO_BENCH
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
@@ -96,7 +101,7 @@ _SRC_SEL_PARKED = (_SRC_SEL_RESET | _POOL_STREAM_BIT) & ~0x1
 _FIPS_LOCK_BIT = ENTROPY_SOURCE.fields("FIPS_LOCK")["LOCK"]["bm"]
 _ESRC_CTRL_RSVD0 = ENTROPY_SOURCE.fields("CTRL")["RSVD0"]["bm"]
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:139-141). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:141-143). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 
@@ -110,6 +115,11 @@ TEST = "sep_trng_reset_recovery_test"
 # whichever answer each read gets. DV-owned range: no text fixes the latency
 # from the write to the isolation request.
 _DRAIN_LATE_SLOTS = 16
+# Bench isolate stages of the ESRC, CSRNG and EDN host paths, in drain read
+# order: bit x of crypto_isolate_req_probe_o and of the iso_slv_* probes.
+_TRNG_STAGES = tuple(
+    ISO_BENCH.index(path) for path in ("trng_entropy_source", "trng_csrng", "trng_edn")
+)
 
 
 @pyuvm.test()
@@ -135,6 +145,31 @@ class sep_trng_reset_recovery_test(sep_base_test):
             val = sig.value
             if not val.is_resolvable or int(val) != 0:
                 self._seed_high += 1
+
+    async def _watch_drain_stages(self) -> None:
+        """Record per TRNG host isolate stage the clk_i cycles of its request, AR and R handshakes.
+
+        Sampled one picosecond after each rising edge, so cycle c holds the values
+        between edge c and edge c + 1, and a handshake seen at cycle c completes on
+        edge c + 1. ``req`` is the first cycle the isolate request of the stage is high.
+        """
+        top = cocotb.top
+        mask = sum(1 << bit for bit in _TRNG_STAGES)
+        cycle = 0
+        while self._stage_watch_on:
+            await RisingEdge(top.clk_i)
+            await Timer(1, units="ps")
+            cycle += 1
+            req = self.rd_known(top.crypto_isolate_req_probe_o, mask)
+            ar = self.rd_known(top.iso_slv_ar_hs_probe_o, mask)
+            r = self.rd_known(top.iso_slv_r_hs_probe_o, mask)
+            for log, bit in zip(self._stage_log, _TRNG_STAGES, strict=True):
+                if req >> bit & 1 and log["req"] is None:
+                    log["req"] = cycle
+                if ar >> bit & 1:
+                    log["ar"].append(cycle)
+                if r >> bit & 1:
+                    log["r"].append(cycle)
 
     async def _read(
         self, addr: int, *, length: int = 4, expect_error: bool = False
@@ -355,6 +390,9 @@ class sep_trng_reset_recovery_test(sep_base_test):
         axi_driver = self.env.axi_agent.driver
         drain_addrs = (ESRC_COMPONENT_ID, CSRNG_INTR_STATE, EDN_INTR_STATE)
         slots = self._drain_slots
+        self._stage_log = [{"req": None, "ar": [], "r": []} for _ in _TRNG_STAGES]
+        self._stage_watch_on = True
+        stage_watch = cocotb.start_soon(self._watch_drain_stages())
         drain_reads = [
             axi_driver.axi.init_read(address=addr, length=4, size=2)
             for addr, slot in zip(drain_addrs, slots, strict=True)
@@ -446,12 +484,40 @@ class sep_trng_reset_recovery_test(sep_base_test):
         for event in drain_reads:
             await with_timeout(event.wait(), 10_000, "ns")
             drain_responses.append(event.data)
+        self._stage_watch_on = False
+        await stage_watch
+        # Only the drain reads target the three stages in this window, so the one
+        # AR and one R handshake of each stage belong to its drain read. A read
+        # the stage accepted before its isolate request rose, and whose answer
+        # completes after that rise, is accepted traffic the isolate must drain
+        # (reset_controller.adoc:144).
+        stage_states = []
+        stage_text = []
+        for name, log in zip(("esrc", "csrng", "edn"), self._stage_log, strict=True):
+            assert log["req"] is not None and len(log["ar"]) == 1 and len(log["r"]) == 1, (
+                f"{name} isolate stage: request cycle {log['req']}, AR handshakes {log['ar']}, "
+                f"R handshakes {log['r']}; expected one request and one read"
+            )
+            req, (ar,), (r,) = log["req"], log["ar"], log["r"]
+            if r <= req:
+                state = "answered"
+            elif ar < req:
+                state = "drained"
+            else:
+                state = "new"
+            stage_states.append(state)
+            stage_text.append(f"{name}:req@{req} ar@{ar} r@{r} {state}")
         drain_codes = [worst_resp(getattr(response, "resp", None)) for response in drain_responses]
+        drained_codes = [
+            code
+            for state, code in zip(stage_states, drain_codes, strict=True)
+            if state == "drained"
+        ]
         drain_data = [
             int.from_bytes(bytes(response.data), "little") for response in drain_responses
         ]
         # An accepted read drains OKAY; a read the isolate did not accept gets
-        # the isolated answer (reset_controller.adoc:139-141, :155).
+        # the isolated answer (reset_controller.adoc:141-143, :157).
         refused_data = [
             data for code, data in zip(drain_codes, drain_data, strict=True) if code == RESP_SLVERR
         ]
@@ -469,13 +535,17 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "CHK-TRNG-DRAIN",
             len(drain_codes) == 3
             and all(code in (RESP_OKAY, RESP_SLVERR) for code in drain_codes)
-            and RESP_OKAY in drain_codes
+            and len(drained_codes) > 0
+            and all(code == RESP_OKAY for code in drained_codes)
             and all(data == ISO_DATA for data in refused_data)
             and not cid_bad,
             f"slots={list(slots)} reads={len(drain_codes)} codes={drain_codes} "
             f"data=[{','.join(f'0x{data:08x}' for data in drain_data)}] "
             f"okay={drain_codes.count(RESP_OKAY)} slverr={len(refused_data)} "
-            f"expected: 3 reads, each OKAY or SLVERR, at least one OKAY, "
+            f"stages=[{', '.join(stage_text)}] "
+            f"drained={len(drained_codes)} "
+            f"expected: 3 reads, each OKAY or SLVERR, at least one read drained "
+            f"(stage AR before its isolate request rose, R after it), each drained read OKAY, "
             f"each SLVERR with data 0x{ISO_DATA:08x}, "
             f"an OKAY ESRC COMPONENT_ID read with data 0x{cid_golden:08x}",
         )
@@ -542,8 +612,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
         self._seed_high = 0
         seed_watch = cocotb.start_soon(self._watch_seed())
         # The override bit reaches the mux through a 2-flop synchronizer
-        # (hw/sys/sep/doc/reset_controller.adoc:55-57), clocked by clk_i, the clock
-        # the Reset Controller releases its resets on (:45-47). The clear lands between
+        # (hw/sys/sep/doc/reset_controller.adoc:62-66), clocked by clk_i, the clock
+        # the Reset Controller releases its resets on (:45-48). The clear lands between
         # two rising edges, so the first flop takes it on the first edge after the
         # clear, the second flop on the second edge, and the gated reset releases
         # on that second edge and not on another.

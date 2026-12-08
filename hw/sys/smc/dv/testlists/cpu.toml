@@ -317,6 +317,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_dfd_trace_packet_decode_test"
+module = "smc_dfd_trace_packet_decode_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_dfd_sink_mmr_sweep_test"
 module = "smc_dfd_sink_mmr_sweep_test"
 seed = 1

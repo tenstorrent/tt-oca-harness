@@ -171,8 +171,12 @@ in a second channel on the left of `u_smc_cpu`.
   the GPIO outputs while it is low. `u_ext_boot_seq_done_qual` synchronises
   `ext_boot_seq_done_i` and holds it set until the next cold reset.
 * `fuse_reset_n` releases once fuse sensing completes, the qualified
-  `ext_boot_seq_done_i` is set and any boot stall ends. It holds the warm reset
-  and resets the scratch RAM zero-fill sequencer. The first boot-ROM fetch
+  `ext_boot_seq_done_i` is set and any boot stall ends. `u_smc_reset_unit`
+  applies the JTAG fuse-reset override once; the overridden reset holds the
+  warm reset and, as `rst_fuse_smc_clk_no` with its deassertion synchronised to
+  `clk_smc_i`, resets the scratch RAM zero-fill sequencer and drives
+  `smc_fuse_reset_n_delayed_o`. The override therefore releases the warm
+  domain and the zero-fill together. The first boot-ROM fetch
   after it releases already uses the L1 instruction cache, so external logic
   sets `ext_boot_seq_done_i` only once the L1 cache macros, as well as the
   scratchpad, are safe to use.
@@ -269,7 +273,9 @@ is controlled separately as described below.
 reset term, which also asserts warm reset, for at least 32 reference clock
 cycles. The first-timeout input does not enter the reset equation in
 `smc_reset_ctrl`.
-|Fuse reset |Holds warm reset until released by the fuse-control path.
+|Fuse reset |Holds the warm reset, the scratch RAM zero-fill and
+`smc_fuse_reset_n_delayed_o` until released by the fuse-control path or the
+JTAG fuse-reset override.
 |JTAG reset overrides |Select alternate fuse, cold, cool or warm reset values;
 normal functional equations below assume these overrides and scan mode are inactive.
 |===
@@ -329,6 +335,8 @@ reset. A stopped destination clock cannot complete functional reset release.
 `rst_cold_stable_smc_clk_no`.
 |`rst_primary_smc_clk_no` |SMC |Primary reset.
 |`rst_warm_smc_clk_no` |SMC |Warm reset after JTAG override selection.
+|`rst_fuse_smc_clk_no` |SMC |Fuse reset after JTAG override selection; resets
+the scratch RAM zero-fill and drives `smc_fuse_reset_n_delayed_o`.
 |`rst_wdt_smc_clk_no` |SMC |Watchdog reset term.
 |`rst_cold_ref_clk_no` |Reference |Stable cold reset; exported as
 `rst_cold_stable_ref_clk_no`.

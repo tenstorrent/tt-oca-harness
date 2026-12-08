@@ -222,6 +222,11 @@ and a reset ends on the bottom edge of the flop it resets.
   and the AXI side of the JTAG2AXI bridges.
 * `pwr_on_rst_ni` (`powergood_stable` in the SMU) sets the `dbg_disable_i`
   synchronizers to 1, disabling every debug path until the lifecycle value arrives.
+  Each bit is synchronized into TCK on its own, so the driver of `dbg_disable_i`
+  shall launch every bit from a single flop, with no logic after it, and shall only
+  produce nested values: whenever a Case 1 bit is set, every Case 2 and Case 3 bit is
+  set, and whenever a Case 2 bit is set, every Case 3 bit is set. `sep_lifecycle_ctrl` meets both in the
+  SMU; an integrator driving `dbg_disable_i` from elsewhere must too.
   `u_trst_n_and` ANDs it with the TRST pin to form the combined TRST.
 * The combined TRST resets the TAP controller, including its Test-Logic-Reset flop,
   the TMP controller and the TDO retiming flop. It also resets the hold flops of the
@@ -237,9 +242,8 @@ and a reset ends on the bottom edge of the flop it resets.
   ports.
 
 The two-flop `cla_clock_stop` synchronizer in the DEBUG_CONTROL TDR has no reset.
-`test_en_i` drives the test mode of the cross-trigger network and the JTAG2AXI
-bridges. `scan_rst_ni` is not connected inside the DTP, which has no reset
-synchronizer, so `rst_n_i` must arrive scan-controlled. A STAP whose enable
+`scan_rst_ni` is not connected inside the DTP, which has no reset synchronizer,
+so `rst_n_i` must arrive scan-controlled. A STAP whose enable
 parameter is 0 drives its host TRST low.
 
 [[dtp-reset-tree]]

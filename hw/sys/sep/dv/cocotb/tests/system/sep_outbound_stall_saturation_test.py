@@ -55,10 +55,10 @@ point of a request the filters answer themselves.
 Controls (printed as ``CTRL-<NAME> seen: <fields>``; an absent control prints
 ``CTRL-MISSING <NAME>`` and fails the leaf, because the checks after it would
 grade nothing). Each is a stimulus-reach condition, not a contract: no
-specification states the outstanding limit, so a DUT that accepts all 20
+specification states the outstanding limit, so a DUT that accepts all 40
 requests is not wrong, but this leaf cannot hold a request at its stop.
   CTRL-OUT-STOP     for writes and for reads, the LSU master stalls (AW or AR
-                    stall cycles > 0) with fewer than its 20 issued requests
+                    stall cycles > 0) with fewer than its 40 issued requests
                     accepted. The accepted count is logged (INFO-LIMIT).
   CTRL-XBAR-HELD-STOP
                     the one extra LSU write of a held session at that count
@@ -177,11 +177,8 @@ TEST = "sep_outbound_stall_saturation_test"
 
 DEPTH_PLUSARG = "sep_outbound_depth"
 WINDOW = 256
-LSU_ISSUE = 20
+LSU_ISSUE = 40
 DMA_WORDS = 16
-# One response beat per channel leaves per release, so the releases of a held
-# session are bounded by the responses it can have queued.
-ONE_RELEASE_POLLS = LSU_ISSUE + DMA_WORDS
 ONE_RELEASE_WAIT = 48
 MAX_ID = 7
 # SMN inbound accesses of the baseline, channel, all-channel and hold phases.
@@ -772,28 +769,33 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
         self._fence("SLV_LIMIT")
 
     # ---- S8 ------------------------------------------------------------------------------------
-    async def _release_until(self, ok_fn, chk: str, what: str) -> tuple[int, int]:
+    async def _release_until(self, s, ok_fn, chk: str, what: str) -> tuple[int, int]:
         """Release one beat per channel at a time until ``ok_fn`` holds.
 
-        Returns (releases used, response beats that left). Fails ``chk`` when
-        ``ok_fn`` still does not hold after ``ONE_RELEASE_POLLS`` releases.
+        One response beat per channel leaves per release, so the releases are
+        bounded by the responses session ``s`` can have queued: the requests the
+        port has accepted in it. Returns (releases used, response beats that
+        left). Fails ``chk`` when ``ok_fn`` still does not hold at that bound.
         """
+        snap = s.meter.read()["port"]
+        polls = max(1, sum(snap[i]["aw"] + snap[i]["ar"] for i in INITS))
         self._wait_bound(
-            "one_release", f"releases={ONE_RELEASE_POLLS} wait_clocks={ONE_RELEASE_WAIT} each"
+            "one_release",
+            f"releases=port_requests_of_session wait_clocks={ONE_RELEASE_WAIT} each",
         )
         beats = 0
-        for k in range(1, ONE_RELEASE_POLLS + 1):
+        for k in range(1, polls + 1):
             got = await self.ctl.release_one(self.rsp)
             beats += got
             await ClockCycles(self.dut_clk, ONE_RELEASE_WAIT)
             if ok_fn():
-                self._wait_used("one_release", k, ONE_RELEASE_POLLS)
+                self._wait_used("one_release", k, polls)
                 return k, beats
             if not got:
                 self.logger.info("INFO-RELEASE: release=%d no response beat left", k)
         self._fail(
             chk,
-            f"TIMEOUT wait=one_release {what} not admitted after {ONE_RELEASE_POLLS} releases "
+            f"TIMEOUT wait=one_release {what} not admitted after {polls} releases "
             f"released_beats={beats}",
         )
         raise AssertionError("unreachable")
@@ -844,6 +846,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
                 other,
             )
             rel = await self._release_until(
+                s,
                 lambda: s.meter.read()["mst"]["lsu"]["aw"] > before["mst"]["lsu"]["aw"],
                 rel_chk,
                 f"session={name} init=lsu held request",
@@ -860,6 +863,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
                 f"job_writes={dma_words}",
             )
             rel = await self._release_until(
+                s,
                 lambda: s.meter.read()["port"]["dma"]["aw"] > base_aw,
                 rel_chk,
                 f"session={name} init=dma next write",

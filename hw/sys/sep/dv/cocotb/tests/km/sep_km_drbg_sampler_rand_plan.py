@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import permutations
 
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import CHeaderRegBlock, ip_c_header
@@ -206,20 +207,43 @@ Beat = tuple[int, int]  # (TDATA, TSTRB)
 _BY_COUNT = {c: [s for s in range(STRB_ALL + 1) if s.bit_count() == c] for c in range(5)}
 
 
-def pack(beats: list[Beat]) -> tuple[int, int]:
-    """The word a DATA read assembles from ``beats``, and the bytes it drops.
+def pack_seq(beats: list[Beat]) -> tuple[list[int], int]:
+    """The four bytes a DATA read takes from ``beats`` in beat order, and the bytes it drops.
 
-    Each beat gives its TSTRB-selected bytes, lanes 0 to 3 in order; the
-    bytes fill the word from byte 0 upward in beat order; bytes past the
-    fourth are dropped (architecture.adoc, "Reads, prefetch and register
-    access"). A TSTRB 0x0 beat gives no byte.
+    Each beat gives its TSTRB-selected bytes, lanes 0 to 3 in order; bytes
+    past the fourth are dropped (architecture.adoc:828-831). A TSTRB 0x0 beat
+    gives no byte. The text does not state where each byte lands in the word.
     """
     got: list[int] = []
     for data, strb in beats:
         got += [(data >> (8 * j)) & 0xFF for j in range(WORD_BYTES) if strb >> j & 1]
     if len(got) < WORD_BYTES:
         raise ValueError(f"beats give {len(got)} valid bytes, a word needs {WORD_BYTES}")
-    return sum(b << (8 * i) for i, b in enumerate(got[:WORD_BYTES])), len(got) - WORD_BYTES
+    return got[:WORD_BYTES], len(got) - WORD_BYTES
+
+
+def pack(beats: list[Beat]) -> tuple[int, int]:
+    """``pack_seq`` with the first byte at bits 7:0 (the logged orientation), and the drop count."""
+    seq, dropped = pack_seq(beats)
+    return sum(b << (8 * i) for i, b in enumerate(seq)), dropped
+
+
+ALL_LANE_MAPS = frozenset(permutations(range(WORD_BYTES)))
+
+
+def lane_maps(word: int, seq: list[int]) -> frozenset[tuple[int, ...]]:
+    """Each byte placement under which ``word`` holds ``seq``.
+
+    A placement ``m`` puts the k-th byte of ``seq`` at bits ``8*m[k]+7:8*m[k]``.
+    One fixed placement for every word is the beat-order packing; an empty
+    intersection over the words of a leg is a byte that is missing, carried,
+    taken from a TSTRB 0x0 beat, or out of beat order.
+    """
+    return frozenset(
+        m
+        for m in ALL_LANE_MAPS
+        if all((word >> (8 * m[k])) & 0xFF == seq[k] for k in range(WORD_BYTES))
+    )
 
 
 @dataclass

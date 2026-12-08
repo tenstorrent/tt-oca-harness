@@ -50,7 +50,6 @@ module pwm_wrap #(
                                                    // clk_i.
   input  logic                   rst_core_ni,      // PWM counter reset, active-low,
                                                    // synchronized to clk_core_i.
-  input  logic                   test_en_i,        // DFT test mode to the AXI cells.
 
   input  axil_req_t              csr_axil_req_i,   // AXI-Lite slave for the PWM and CTRL
                                                    // registers, at system addresses.
@@ -112,7 +111,6 @@ module pwm_wrap #(
   ) u_axi_lite_demux (
     .clk_i,
     .rst_ni,
-    .test_i          (test_en_i),
     .slv_req_i       (csr_axil_req_i),
     .slv_aw_select_i (reg_map_select(csr_axil_req_i.aw.addr)),
     .slv_ar_select_i (reg_map_select(csr_axil_req_i.ar.addr)),
@@ -133,7 +131,6 @@ module pwm_wrap #(
   ) u_prim_axi_lite_err_slv (
     .clk_i,
     .rst_ni,
-    .test_en_i,
     .axil_req_i     (axil_reqs [UndefinedRegMap]),
     .axil_resp_o    (axil_resps[UndefinedRegMap])
   );

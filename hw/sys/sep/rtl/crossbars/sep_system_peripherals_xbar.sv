@@ -25,7 +25,6 @@ module sep_system_peripherals_xbar
 (
   input  logic clk_i,                         // System clock.
   input  logic rst_ni,                        // Active-low reset.
-  input  logic test_i,                        // DFT test mode to axi_xbar.
 
   input  axi64_req_t  sep_local_from_remap_req_i,  // Local-master request after the alias remap and
                                                    // SEP_LOCAL decode in sep_system_peripherals.
@@ -168,7 +167,6 @@ module sep_system_peripherals_xbar
   ) u_axi_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .sel_hash_i            (2'b0),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),
@@ -220,7 +218,6 @@ module sep_system_peripherals_xbar
   ) u_mailbox_a2l_1 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_i),
     .slv_req_i  (xbar_out_mailbox_req),
     .slv_resp_o (xbar_out_mailbox_resp),
     .mst_req_o  (mailbox_req),
@@ -262,7 +259,6 @@ module sep_system_peripherals_xbar
   ) u_system_csr_a2l_1 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_i),
     .slv_req_i  (xbar_out_system_csr_req),
     .slv_resp_o (xbar_out_system_csr_resp),
     .mst_req_o  (system_csr_req),

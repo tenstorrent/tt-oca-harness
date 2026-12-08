@@ -29,8 +29,6 @@ module smc_local_xbar
   input  logic clk_i,                   // SMC core clock.
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
-  input  logic test_i,                  // Scan test mode enable, forwarded to the test input of the
-                                        // AXI crossbar and the AXI-to-AXI-Lite converters.
 
   input  axi64_req_t  system_req_i,     // System request from the input fabric, rebased into
                                         // the local SMC aperture.
@@ -211,7 +209,6 @@ module smc_local_xbar
   ) u_axi_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .sel_hash_i            (2'b0),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),
@@ -268,7 +265,6 @@ module smc_local_xbar
   ) u_local_reg_a2l_1 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_i),
     .slv_req_i  (xbar_out_local_reg_req),
     .slv_resp_o (xbar_out_local_reg_resp),
     .mst_req_o  (local_reg_req),
@@ -339,7 +335,6 @@ module smc_local_xbar
   ) u_periph_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_i),
     .slv_req_i  (periph_reg_stage1_req),
     .slv_resp_o (periph_reg_stage1_resp),
     .mst_req_o  (periph_reg_req),
@@ -412,7 +407,6 @@ module smc_local_xbar
   ) u_smc_dfd_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_i),
     .slv_req_i  (smc_dfd_reg_stage1_req),
     .slv_resp_o (smc_dfd_reg_stage1_resp),
     .mst_req_o  (smc_dfd_reg_stage2_req),
@@ -474,7 +468,6 @@ module smc_local_xbar
   ) u_cpu_ctrl_a2l_1 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_i),
     .slv_req_i  (xbar_mst_req[5]),
     .slv_resp_o (xbar_mst_resp[5]),
     .mst_req_o  (cpu_ctrl_req_o),

@@ -417,8 +417,6 @@ module smc_wrapper #(
     .smc_external_req_i  (smc_external_req),
     .smc_external_resp_o (smc_external_resp),
 
-    .test_en_i (test_en_i),
-
     .efuse_bank_ctrl_req_i     (efuse_bank_ctrl_req),
     .efuse_bank_ctrl_resp_o    (efuse_bank_ctrl_resp),
     .efuse_shim_command_req_i  (efuse_shim_command_req),

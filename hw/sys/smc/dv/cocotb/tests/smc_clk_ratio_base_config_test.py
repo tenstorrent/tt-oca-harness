@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smc_base_config reset values, threshold round trip and the LOCAL_BASE write.
+"""smc_base_config reset values, threshold round trip and the read-only writes.
 
 Sources: hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl, hw/sys/smc/doc/memmap.adoc
 """
@@ -12,6 +12,7 @@ from seq_lib.smc_clk_ratio_base_config_test_seq import smc_clk_ratio_base_config
 from smc_base_test import smc_base_test
 
 REQUIRED = (
+    "CHK-BASECFG-REGION-SIZE-RO-IGNORED",
     "CHK-BASECFG-RESET-READ",
     "CHK-BASECFG-RO-IGNORED",
     "CHK-BASECFG-THRESHOLD-WRITE",
@@ -22,10 +23,10 @@ REQUIRED = (
 
 @pyuvm.test()
 class smc_clk_ratio_base_config_test(smc_base_test):
-    """smc_base_config reset reads, threshold round trip and LOCAL_BASE write."""
+    """smc_base_config reset reads, threshold round trip and the read-only writes."""
 
     required_evidence = REQUIRED
-    min_evidence = 5
+    min_evidence = 6
 
     auto_protocol_vip = False
 

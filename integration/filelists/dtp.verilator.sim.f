@@ -14,105 +14,186 @@
 +incdir+vendor/pulp-platform/idma/overlay/target/rtl/include
 +incdir+vendor/pulp-platform/idma/upstream/src/include
 +incdir+vendor/pulp-platform/obi/upstream/include
-+incdir+vendor/pulp-platform/register_interface/upstream/include
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/dependencies/common
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/rtl
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/rtl/cla
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/rtl/mmr
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/rtl/trace
++define+COMMON_CELLS_NO_DEPRECATED_WARNINGS
 +define+TARGET_APB_RTL
 +define+TARGET_AXI_RTL
 +define+TARGET_COMMON_CELLS_RTL
 +define+TARGET_COMMON_CELL_SYNC_SHIM
 +define+TARGET_DTP
 +define+TARGET_FLIST
-+define+TARGET_REGISTER_INTERFACE_L1
 +define+TARGET_SIMULATION
+// Package(common_verification) Target(any(simulation, verilator))
 vendor/pulp-platform/common_verification/upstream/src/clk_rst_gen.sv
+// Package(common_verification) Target(any(common_verification_simulation, simulation, verilator))
 vendor/pulp-platform/common_verification/upstream/src/sim_timeout.sv
 vendor/pulp-platform/common_verification/upstream/src/stream_watchdog.sv
 vendor/pulp-platform/common_verification/upstream/src/signal_highlighter.sv
+// Package(common_verification) Target(any(common_verification_simulation, simulation))
 vendor/pulp-platform/common_verification/upstream/src/rand_verif_pkg.sv
-vendor/pulp-platform/common_cells/upstream/src/cf_math_pkg.sv
-vendor/pulp-platform/common_cells/upstream/src/fifo_v3.sv
-vendor/pulp-platform/common_cells/upstream/src/counter.sv
-vendor/pulp-platform/common_cells/upstream/src/binary_to_gray.sv
-vendor/pulp-platform/common_cells/upstream/src/cb_filter_pkg.sv
+// Package(common_cells) Target(*)
+vendor/pulp-platform/common_cells/upstream/src/assert_rpt_pkg.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_pkg.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cf_math_pkg.sv
+// Package(common_cells) Target(any(sep_wrapper, smu_wrapper, all(common_cells_rtl, not(all(vivado_ipx, xilinx)))))
+vendor/pulp-platform/common_cells/upstream/src/cc_fifo.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/counter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/fifo_v3.sv
+// Package(common_cells) Target(common_cells_rtl)
+vendor/pulp-platform/common_cells/upstream/src/cc_binary_to_gray.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/binary_to_gray.sv
+// Package(common_cells) Target(all(common_cells_rtl, not(all(vivado_ipx, xilinx))))
 vendor/pulp-platform/common_cells/upstream/src/cc_onehot.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_reset_ctrlr_pkg.sv
-vendor/pulp-platform/common_cells/upstream/src/credit_counter.sv
-vendor/pulp-platform/common_cells/upstream/src/delta_counter.sv
-vendor/pulp-platform/common_cells/upstream/src/ecc_pkg.sv
-vendor/pulp-platform/common_cells/upstream/src/edge_propagator_tx.sv
-vendor/pulp-platform/common_cells/upstream/src/exp_backoff.sv
-vendor/pulp-platform/common_cells/upstream/src/gray_to_binary.sv
-vendor/pulp-platform/common_cells/upstream/src/heaviside.sv
-vendor/pulp-platform/common_cells/upstream/src/isochronous_4phase_handshake.sv
-vendor/pulp-platform/common_cells/upstream/src/isochronous_spill_register.sv
-vendor/pulp-platform/common_cells/upstream/src/lfsr.sv
-vendor/pulp-platform/common_cells/upstream/src/lfsr_16bit.sv
-vendor/pulp-platform/common_cells/upstream/src/lfsr_8bit.sv
-vendor/pulp-platform/common_cells/upstream/src/lossy_valid_to_stream.sv
-vendor/pulp-platform/common_cells/upstream/src/mv_filter.sv
-vendor/pulp-platform/common_cells/upstream/src/onehot_to_bin.sv
-vendor/pulp-platform/common_cells/upstream/src/plru_tree.sv
-vendor/pulp-platform/common_cells/upstream/src/passthrough_stream_fifo.sv
-vendor/pulp-platform/common_cells/upstream/src/popcount.sv
-vendor/pulp-platform/common_cells/upstream/src/ring_buffer.sv
-vendor/pulp-platform/common_cells/upstream/src/rr_arb_tree.sv
-vendor/pulp-platform/common_cells/upstream/src/serial_deglitch.sv
-vendor/pulp-platform/common_cells/upstream/src/shift_reg.sv
-vendor/pulp-platform/common_cells/upstream/src/shift_reg_gated.sv
-vendor/pulp-platform/common_cells/upstream/src/spill_register_flushable.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_demux.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_filter.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_fork.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_intf.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_join_dynamic.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_mux.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_throttle.sv
-vendor/pulp-platform/common_cells/upstream/src/sub_per_hash.sv
-vendor/pulp-platform/common_cells/upstream/src/unread.sv
-vendor/pulp-platform/common_cells/upstream/src/read.sv
-vendor/pulp-platform/common_cells/upstream/src/addr_decode_dync.sv
-vendor/pulp-platform/common_cells/upstream/src/boxcar.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_2phase.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_4phase.sv
-vendor/pulp-platform/common_cells/upstream/src/trip_counter.sv
-vendor/pulp-platform/common_cells/upstream/src/addr_decode.sv
-vendor/pulp-platform/common_cells/upstream/src/addr_decode_napot.sv
-vendor/pulp-platform/common_cells/upstream/src/multiaddr_decode.sv
-vendor/pulp-platform/common_cells/upstream/src/cb_filter.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_fifo_2phase.sv
-vendor/pulp-platform/common_cells/upstream/src/ecc_decode.sv
-vendor/pulp-platform/common_cells/upstream/src/ecc_encode.sv
-vendor/pulp-platform/common_cells/upstream/src/lzc.sv
-vendor/pulp-platform/common_cells/upstream/src/max_counter.sv
-vendor/pulp-platform/common_cells/upstream/src/spill_register.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_delay.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_fifo.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_fork_dynamic.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_join.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_reset_ctrlr.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_fifo_gray.sv
-vendor/pulp-platform/common_cells/upstream/src/fall_through_register.sv
-vendor/pulp-platform/common_cells/upstream/src/id_queue.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_to_mem.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_arbiter_flushable.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_fifo_optimal_wrap.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_register.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_xbar.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_fifo_gray_clearable.sv
-vendor/pulp-platform/common_cells/upstream/src/cdc_2phase_clearable.sv
-vendor/pulp-platform/common_cells/upstream/src/mem_to_banks_detailed.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_arbiter.sv
-vendor/pulp-platform/common_cells/upstream/src/stream_omega_net.sv
-vendor/pulp-platform/common_cells/upstream/src/mem_to_banks.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_credit_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_delta_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_edge_propagator_tx.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_exp_backoff.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_gray_to_binary.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_heaviside.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_isochronous_4phase_handshake.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_isochronous_spill_register.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_lfsr.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_lfsr_16bit.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_lfsr_8bit.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_lossy_valid_to_stream.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_onehot_to_bin.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_plru_tree.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_passthrough_stream_fifo.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_popcount.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_ring_buffer.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_rr_arb_tree.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_serial_deglitch.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_shift_register.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_shift_register_gated.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_spill_register_flushable.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_demux.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_filter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_fork.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_intf.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_join_dynamic.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_mux.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_throttle.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_sub_per_hash.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_unread.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_read.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_addr_decode_dync.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_boxcar.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_2phase.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_4phase.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_trip_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_addr_decode.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_addr_decode_napot.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_multiaddr_decode.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cb_filter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_fifo_2phase.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_ecc_decode.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_ecc_encode.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_lzc.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_majority_vote_filter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_max_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_spill_register.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_delay.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_fifo.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_fork_dynamic.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_join.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_reset_ctrlr.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_fifo_gray.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_fall_through_register.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_id_queue.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_to_mem.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_arbiter.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_fifo_optimal_wrap.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_register.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_xbar.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_fifo_gray_clearable.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_cdc_2phase_clearable.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_mem_to_banks_detailed.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_stream_omega_net.sv
+vendor/pulp-platform/common_cells/upstream/src/cc_mem_to_banks.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cb_filter_pkg.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/ecc_pkg.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_reset_ctrlr_pkg.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_intf.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/boxcar.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cb_filter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_2phase.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_4phase.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_fifo_2phase.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_fifo_gray.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/credit_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/delta_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/ecc_decode.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/ecc_encode.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/edge_propagator_tx.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/exp_backoff.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/gray_to_binary.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/heaviside.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/isochronous_4phase_handshake.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/isochronous_spill_register.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/lfsr.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/lfsr_16bit.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/lfsr_8bit.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/lossy_valid_to_stream.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/lzc.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/onehot_to_bin.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/passthrough_stream_fifo.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/plru_tree.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/popcount.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/read.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/ring_buffer.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/rr_arb_tree.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/serial_deglitch.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/shift_reg.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/shift_reg_gated.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/spill_register.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/spill_register_flushable.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/sub_per_hash.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/unread.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/fall_through_register.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/max_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/mv_filter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/trip_counter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/addr_decode.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/addr_decode_dync.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/addr_decode_napot.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/multiaddr_decode.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_reset_ctrlr.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_demux.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_mux.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_throttle.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_2phase_clearable.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/cdc_fifo_gray_clearable.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/id_queue.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_arbiter_flushable.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_delay.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_fifo.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_fifo_optimal_wrap.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_filter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_fork.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_fork_dynamic.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_join.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_join_dynamic.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_register.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_to_mem.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_xbar.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/mem_to_banks_detailed.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_arbiter.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/stream_omega_net.sv
+vendor/pulp-platform/common_cells/upstream/src/deprecated/mem_to_banks.sv
+// Package(apb) Target(*)
 vendor/pulp-platform/apb/upstream/apb_pkg.sv
+// Package(apb) Target(apb_rtl)
 vendor/pulp-platform/apb/upstream/apb_intf.sv
 vendor/pulp-platform/apb/upstream/apb_cdc.sv
 vendor/pulp-platform/apb/upstream/apb_demux.sv
+// Package(axi) Target(*)
 vendor/pulp-platform/axi/upstream/src/axi_pkg.sv
+// Package(axi) Target(axi_rtl)
 vendor/pulp-platform/axi/upstream/src/axi_demux_id_counters.sv
 vendor/pulp-platform/axi/upstream/src/axi_intf.sv
 vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv
@@ -181,27 +262,27 @@ vendor/pulp-platform/axi/upstream/src/axi5_lite_demux_brcst.sv
 vendor/pulp-platform/axi/upstream/src/axi5_lite_xbar.sv
 vendor/pulp-platform/axi/upstream/src/axi5_lite_xbar_brcst.sv
 vendor/pulp-platform/axi/upstream/src/axi_hidestrb.sv
+// Package(axi) Target(any(axi_rtl, sep_wrapper, smu_wrapper))
 vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv
+// Package(axi_stream) Target(*)
 vendor/pulp-platform/axi_stream/upstream/src/axi_stream_intf.sv
 vendor/pulp-platform/axi_stream/upstream/src/axi_stream_cut.sv
 vendor/pulp-platform/axi_stream/upstream/src/axi_stream_dw_downsizer.sv
 vendor/pulp-platform/axi_stream/upstream/src/axi_stream_dw_upsizer.sv
 vendor/pulp-platform/axi_stream/upstream/src/axi_stream_multicut.sv
+// Package(obi) Target(*)
 vendor/pulp-platform/obi/upstream/src/obi_pkg.sv
-vendor/pulp-platform/register_interface/../../../vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_subreg_pkg.sv
-vendor/pulp-platform/register_interface/../../../vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_mubi_pkg.sv
-vendor/pulp-platform/register_interface/upstream/src/reg_intf.sv
-vendor/pulp-platform/register_interface/upstream/src/reg_demux.sv
-vendor/pulp-platform/register_interface/upstream/src/reg_mux.sv
-vendor/pulp-platform/register_interface/upstream/src/periph_to_reg.sv
-vendor/pulp-platform/register_interface/upstream/src/axi_to_reg_v2.sv
+// Package(opentitan) Target(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_util_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_count_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_ram_1p_pkg.sv
+vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_mubi_pkg.sv
+vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_subreg_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_count.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_edge_detector.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv
+// Package(opentitan) Target(all(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, sep, smc, smu, system_timer_octs, uart), any(emulation, not(synth))))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_and2.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_buf.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_clock_buf.sv
@@ -215,10 +296,14 @@ vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_no_rst.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_inv.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_xnor2.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_xor2.sv
+// Package(opentitan) Target(any(cross_trigger, drbg, dtp, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv
+// Package(tt-oca-harness) Target(all(dtp, not(sep)))
 hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv
+// Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_jtag_pkg.sv
 hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext_pkg.sv
+// Package(tt-oca-harness) Target(any(cross_trigger, dtp))
 hw/ip/cross_trigger/cross_trigger_matrix/regs/gen/sv/cross_trigger_matrix_addrmap_pkg.sv
 hw/ip/cross_trigger/cross_trigger_matrix/regs/gen/sv/cross_trigger_matrix_reg_pkg.sv
 hw/ip/cross_trigger/cross_trigger_matrix/rtl/cross_trigger_matrix_pkg.sv
@@ -226,15 +311,21 @@ hw/ip/cross_trigger/cross_trigger_network/regs/gen/sv/cross_trigger_network_addr
 hw/ip/cross_trigger/cross_trigger_network/rtl/cross_trigger_network_pkg.sv
 hw/ip/cross_trigger/cross_trigger_port/regs/gen/sv/cross_trigger_port_reg_pkg.sv
 hw/ip/cross_trigger/cross_trigger_port/rtl/cross_trigger_port_pkg.sv
+// Package(tt-oca-harness) Target(any(dtp, sep, smc))
 hw/ip/efuse/rtl/efuse_pkg.sv
+// Package(tt-oca-harness) Target(dtp)
 hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg_pkg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_tap_pkg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_tmp_pkg.sv
 hw/sys/dtp/rtl/dtp_pkg.sv
+// Package(tt-oca-harness) Target(any(dtp, sep))
 hw/sys/sep/rtl/sep_lifecycle_ctrl_pkg.sv
 hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv
+// Package(tt-oca-harness) Target(any(axi_hang_detector, dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_axi_snoop.sv
+// Package(tt-oca-harness) Target(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_clkmux4.sv
+// Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
 hw/common/ocah_prim/rtl/prim_apb_arb.sv
 hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
@@ -275,7 +366,8 @@ hw/common/ocah_prim/rtl/prim_sync_data_autohs.sv
 hw/common/ocah_prim/rtl/prim_sync_reset.sv
 hw/common/ocah_prim/rtl/prim_updown_counter.sv
 hw/common/ocah_prim/rtl/prim_zero_counter.sv
-hw/common/sync.sv
+hw/common/tc_sync.sv
+// Package(tt-oca-harness) Target(all(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart), any(emulation, not(synth))))
 hw/common/ocah_prim_generic/rtl/prim_and3.sv
 hw/common/ocah_prim_generic/rtl/prim_ao222.sv
 hw/common/ocah_prim_generic/rtl/prim_clock_nand2.sv
@@ -292,6 +384,7 @@ hw/common/ocah_prim_generic/rtl/prim_nor4.sv
 hw/common/ocah_prim_generic/rtl/prim_or2.sv
 hw/common/ocah_prim_generic/rtl/prim_or4.sv
 hw/common/ocah_prim_generic/rtl/prim_stdmux2.sv
+// Package(tt-oca-harness) Target(any(cross_trigger, dtp))
 hw/ip/cross_trigger/cross_trigger_matrix/regs/gen/sv/cross_trigger_matrix_reg.sv
 hw/ip/cross_trigger/cross_trigger_matrix/rtl/cross_trigger_matrix.sv
 hw/ip/cross_trigger/cross_trigger_matrix/rtl/ctm_src_selector.sv
@@ -304,6 +397,7 @@ hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_edge_detector.sv
 hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_handshake_ctrl.sv
 hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_pulse_stretcher.sv
 hw/ip/cross_trigger/cross_trigger_port/rtl/ctp_synchronizer.sv
+// Package(tt-oca-harness) Target(dtp)
 hw/ip/jtag/jtag2axi/rtl/jtag2axi.sv
 hw/ip/jtag/jtag_intf_unit/rtl/jtag_intf_unit.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_3dcr_reg.sv

@@ -41,7 +41,6 @@ module axi5_lite_xbar_brcst #(
 ) (
   input  logic                                        clk_i,
   input  logic                                        rst_ni,
-  input  logic                                        test_i,
   input  axi_req_t  [Cfg.NoSlvPorts-1:0]              slv_ports_req_i,
   output axi_resp_t [Cfg.NoSlvPorts-1:0]              slv_ports_resp_o,
   output axi_req_t  [Cfg.NoMstPorts-1:0]              mst_ports_req_o,
@@ -93,7 +92,7 @@ module axi5_lite_xbar_brcst #(
     full_req_t  decerr_req;
     full_resp_t decerr_resp;
 
-    addr_decode #(
+    cc_addr_decode #(
       .NoIndices  ( Cfg.NoMstPorts  ),
       .NoRules    ( Cfg.NoAddrRules ),
       .addr_t     ( addr_t          ),
@@ -108,7 +107,7 @@ module axi5_lite_xbar_brcst #(
       .default_idx_i    ( default_mst_port_i[i]      )
     );
 
-    addr_decode #(
+    cc_addr_decode #(
       .NoIndices  ( Cfg.NoMstPorts  ),
       .addr_t     ( addr_t          ),
       .NoRules    ( Cfg.NoAddrRules ),
@@ -176,7 +175,6 @@ module axi5_lite_xbar_brcst #(
     ) i_axi_lite_demux (
       .clk_i,   // Clock
       .rst_ni,  // Asynchronous reset active low
-      .test_i,  // Testmode enable
       .brcst_wr_req_enable     ( ~BRCST_END & brcst_wr_req_enable[i]      ),
       .slv_req_i       ( slv_ports_req_i[i]  ),
       .slv_aw_select_i ( slv_aw_select       ),
@@ -214,7 +212,6 @@ module axi5_lite_xbar_brcst #(
     ) i_axi_err_slv (
       .clk_i      ( clk_i       ),  // Clock
       .rst_ni     ( rst_ni      ),  // Asynchronous reset active low
-      .test_i     ( test_i      ),  // Testmode enable
       // slave port
       .slv_req_i  ( decerr_req  ),
       .slv_resp_o ( decerr_resp )
@@ -235,7 +232,7 @@ module axi5_lite_xbar_brcst #(
     logic                   dec_b_error, dec_r_error;
 
 
-    addr_decode #(
+    cc_addr_decode #(
       .NoIndices  ( Cfg.NoSlvPorts  ),
       .addr_t     ( srcid_t         ),
       .NoRules    ( Cfg.NoIdRules   ),
@@ -250,7 +247,7 @@ module axi5_lite_xbar_brcst #(
       .default_idx_i    ( default_slv_port_i[i]      )
     );
 
-    addr_decode #(
+    cc_addr_decode #(
       .NoIndices  ( Cfg.NoSlvPorts  ),
       .addr_t     ( srcid_t         ),
       .NoRules    ( Cfg.NoIdRules   ),
@@ -291,7 +288,6 @@ module axi5_lite_xbar_brcst #(
     ) i_axi_lite_mux (
       .clk_i,  // Clock
       .rst_ni, // Asynchronous reset active low
-      .test_i, // Test Mode enable
       .slv_reqs_i  ( mst_reqs[i]         ),
       .slv_resps_o ( mst_resps[i]        ),
       .mst_req_o   ( mst_ports_req_o[i]  ),

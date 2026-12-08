@@ -4,8 +4,10 @@
 
 Spec sources: hw/sys/smc/doc/cpu.adoc (Debug Module Configuration: the hawindowsel,
 hawindow, setresethaltreq and clrresethaltreq sentences and the DMI register inventory
-table), RISC-V External Debug Support 0.13.2 sections 3.12.1, 3.12.4 and 3.12.5,
-hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl (RESET_CTRL core reset pulses).
+table; Reset, Boot, and Initialization: each core starts at its 56-bit `RESET_VECTOR`, reset to
+the boot ROM base 0xC004_0000), RISC-V External Debug Support 0.13.2 sections 3.12.1, 3.12.4,
+3.12.5 and 4.8.2 (`dpc` holds the address of the next instruction to execute on a halt),
+hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl (RESET_CTRL core reset pulses, RESET_VECTOR).
 """
 
 from __future__ import annotations
@@ -14,13 +16,23 @@ import cocotb
 from cocotb.triggers import ClockCycles
 from cocotb.utils import get_sim_time
 
-from .smc_addr_map import smc_addr
+from .smc_addr_map import smc_addr, smc_indexed_addr
 from .smc_cpu_vip_utils import (
     CPU_CTRL_RESET_CTRL,
     CPU_RESET_CTRL_DEBUG_RELEASE,
     cpu_ctrl_u32,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_jtag_dm_halt_progbuf_test_seq import (
+    ABSTRACTCS_CMDERR_MASK,
+    ABSTRACTCS_CMDERR_SHIFT,
+    DMI_COMMAND,
+    DMI_DATA0,
+    DMI_PROGBUF0,
+    GPR_BASE,
+    X8,
+    access_register,
+)
 from .smc_jtag_protocol_vip import SmcJtagTap
 
 DEBUG_RESET_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__DEBUG_RESET_N_N0_SCAN_bm")
@@ -33,6 +45,15 @@ PRE_BP = cpu_ctrl_u32("CPU_CTRL__CORE_RESET_PULSE_COUNT__PRE_RESET_COUNT_bp")
 POST_BP = cpu_ctrl_u32("CPU_CTRL__CORE_RESET_PULSE_COUNT__POST_RESET_COUNT_bp")
 # A hold long enough for SEP_IN polling to read core_resets_done low while the pulse runs.
 HELD_PULSE = (8 << PRE_BP) | (64 << POST_BP)
+RESET_VECTOR_HART1 = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_RESET_VECTOR_BASE_ADDR", 1)
+# cpu.adoc: RESET_VECTOR resets to the boot ROM base.
+SPEC_RESET_VECTOR = 0xC004_0000
+# A second address inside the boot ROM; the halted hart retires nothing from it.
+ALT_RESET_VECTOR = SPEC_RESET_VECTOR + 0x40
+CSR_DPC = 0x7B1
+# csrrs x8, dpc, x0 then ebreak.
+PROGBUF_READ_DPC = ((CSR_DPC << 20) | (2 << 12) | (X8 << 7) | 0x73, 0x0010_0073)
+DMI_DATA1 = DMI_DATA0 + 1
 
 NUM_HARTS = 4
 DMI_DMCONTROL = 0x10
@@ -69,10 +90,11 @@ MASK_CASES = ((0b0110, 1), (0b1001, 0))
 HALT_ON_RESET_HART = 1
 CONTROL_PULSED_HART = 2
 
-STEPS = tuple(f"S{i}" for i in range(1, 7))
+STEPS = tuple(f"S{i}" for i in range(1, 8))
 CHK_AFTER_STEP = (
     ("CHK-DM-HAWINDOW-MASK", "S4"),
     ("CHK-DM-RESETHALTREQ-HALTS", "S5"),
+    ("CHK-DM-RESETHALT-DPC", "S6"),
 )
 FENCE_TERMS = {
     "S1": "RELEASED_ACTIVE",
@@ -80,7 +102,8 @@ FENCE_TERMS = {
     "S3": "MASK_0110_HALTS_1_2",
     "S4": "MASK_1001_HALTS_0_3",
     "S5": "RESET_PULSE_HALTS_HART_1",
-    "S6": "RESUMED",
+    "S6": "DPC_READS_BOTH_RESET_VECTORS",
+    "S7": "RESUMED",
 }
 _POLL_BOUND = 16
 _CSR_POLL_BOUND = 64
@@ -247,6 +270,34 @@ class smc_jtag_dm_hawindow_resethalt_test_seq(SmcCsrSeq):
             f"after {_CSR_POLL_BOUND} reads (CORE_RESET_PULSE_COUNT=0x{word:X})"
         )
 
+    async def _command(self, label: str, command: int) -> int:
+        """Write an abstract command, read abstractcs until busy is 0, require cmderr 0."""
+        await self._dmi_write(DMI_COMMAND, command)
+        abstractcs = await self._poll(
+            f"{label}_busy", DMI_ABSTRACTCS, lambda v: not v & ABSTRACTCS_BUSY
+        )
+        cmderr = (abstractcs >> ABSTRACTCS_CMDERR_SHIFT) & ABSTRACTCS_CMDERR_MASK
+        assert cmderr == 0, (
+            f"{label}: command 0x{command:08X} left cmderr={cmderr} abstractcs=0x{abstractcs:08X}"
+        )
+        return abstractcs
+
+    async def _read_dpc(self, label: str) -> int:
+        """Copy `dpc` of the selected halted hart into x8 through the program buffer and read
+        x8 as 64 bits; x8 is not restored, the hart is fresh out of its reset."""
+        for i, word in enumerate(PROGBUF_READ_DPC):
+            await self._dmi_write(DMI_PROGBUF0 + i, word)
+        await self._command(
+            f"{label}_exec",
+            access_register(GPR_BASE + X8, write=False, transfer=False, postexec=True),
+        )
+        await self._command(
+            f"{label}_x8", access_register(GPR_BASE + X8, write=False, transfer=True)
+        )
+        low = await self._dmi_read(DMI_DATA0)
+        high = await self._dmi_read(DMI_DATA1)
+        return (high << 32) | low
+
     async def body(self) -> None:
         clk = cocotb.top.clk_smc_i
         await self.csr_write(
@@ -316,6 +367,15 @@ class smc_jtag_dm_hawindow_resethalt_test_seq(SmcCsrSeq):
 
         pulse_count_idle = await self.csr_read("PULSE_COUNT_IDLE", PULSE_COUNT, length=8)
         await self.csr_write("PULSE_COUNT_HELD", PULSE_COUNT, HELD_PULSE, length=8)
+        vector_reset = await self.csr_read("RESET_VECTOR1_RESET", RESET_VECTOR_HART1, length=8)
+        assert vector_reset == SPEC_RESET_VECTOR, (
+            f"RESET_VECTOR[{HALT_ON_RESET_HART}] reads 0x{vector_reset:X} before the test, want "
+            f"the boot ROM base 0x{SPEC_RESET_VECTOR:X}"
+        )
+        await self.csr_write("RESET_VECTOR1_ALT", RESET_VECTOR_HART1, ALT_RESET_VECTOR, length=8)
+        await self.csr_read(
+            "RESET_VECTOR1_ALT_RB", RESET_VECTOR_HART1, length=8, expected=ALT_RESET_VECTOR
+        )
         before = await self._hart_status(HALT_ON_RESET_HART)
         control_before = await self._hart_status(CONTROL_PULSED_HART)
         await self._dmi_write(
@@ -369,6 +429,46 @@ class smc_jtag_dm_hawindow_resethalt_test_seq(SmcCsrSeq):
             f"{int(bool(control_after & DMSTATUS_ANYHAVERESET))}; haltsum0=0x{haltsum:08X}",
         )
 
+        await self._dmi_write(DMI_DMCONTROL, _dmcontrol(HALT_ON_RESET_HART))
+        dpc_alt = await self._read_dpc("dpc_alt")
+        await self.csr_write("RESET_VECTOR1_RESTORE", RESET_VECTOR_HART1, vector_reset, length=8)
+        await self.csr_read(
+            "RESET_VECTOR1_RESTORE_RB", RESET_VECTOR_HART1, length=8, expected=vector_reset
+        )
+        await self.csr_write(
+            "CORE1_RESET_PULSE_AGAIN",
+            CPU_CTRL_RESET_CTRL,
+            CPU_RESET_CTRL_DEBUG_RELEASE | CORE1_PULSE,
+            length=8,
+        )
+        again = 1 << HALT_ON_RESET_HART
+        await self._poll_resets_done("pulse2_low", again, want_low=True)
+        await self._poll_resets_done("pulse2_done", again, want_low=False)
+        await self._dmi_write(DMI_DMCONTROL, _dmcontrol(HALT_ON_RESET_HART))
+        halted_again = await self._poll(
+            "reset_halt2_wait", DMI_DMSTATUS, lambda v: bool(v & DMSTATUS_ALLHALTED)
+        )
+        dpc_reset = await self._read_dpc("dpc_reset")
+        self._step_done("S6")
+        assert dpc_alt == ALT_RESET_VECTOR, (
+            f"hart {HALT_ON_RESET_HART} halted on its reset with RESET_VECTOR "
+            f"0x{ALT_RESET_VECTOR:X}: dpc reads 0x{dpc_alt:016X}"
+        )
+        assert dpc_reset == vector_reset, (
+            f"hart {HALT_ON_RESET_HART} halted on its second reset with RESET_VECTOR "
+            f"0x{vector_reset:X}: dpc reads 0x{dpc_reset:016X} (dmstatus 0x{halted_again:08X})"
+        )
+        self._chk(
+            "CHK-DM-RESETHALT-DPC",
+            f"hart {HALT_ON_RESET_HART} halted by setresethaltreq on a reset pulse with "
+            f"RESET_VECTOR[{HALT_ON_RESET_HART}]=0x{ALT_RESET_VECTOR:X}: dpc=0x{dpc_alt:016X}; "
+            f"RESET_VECTOR restored to 0x{vector_reset:X} and core {HALT_ON_RESET_HART} pulsed "
+            f"again with the request still set (core_resets_done low read "
+            f"{self._polls['pulse2_low']}, high read {self._polls['pulse2_done']}, allhalted in "
+            f"{self._polls['reset_halt2_wait']} polls): dpc=0x{dpc_reset:016X}; dpc read as "
+            f"csrrs x8, dpc, x0 in the program buffer, then x8 by Access Register, cmderr 0",
+        )
+
         await self._dmi_write(
             DMI_DMCONTROL,
             _dmcontrol(CONTROL_PULSED_HART, DMCONTROL_ACKHAVERESET),
@@ -393,17 +493,18 @@ class smc_jtag_dm_hawindow_resethalt_test_seq(SmcCsrSeq):
             "PULSE_COUNT_RESTORE_RB", PULSE_COUNT, length=8, expected=pulse_count_idle
         )
         await ClockCycles(clk, 2)
-        self._step_done("S6")
+        self._step_done("S7")
         cocotb.log.info("hart %d resume dmstatus=0x%08X", HALT_ON_RESET_HART, resumed)
 
         self._assert_fence()
         cocotb.log.info(
-            "CHK-TIMEOUT-PATHS: 5 bounded waits: dmi_busy_retry=%d enforced-by=%s "
+            "CHK-TIMEOUT-PATHS: 6 bounded waits: dmi_busy_retry=%d enforced-by=%s "
             "fail-on-expiry=SmcJtagTapError last=%s; "
             "dm_active_poll=16 enforced-by=%s fail-on-expiry=AssertionError "
             "last=dmcontrol.dmactive; haltsum_wait=%d fail-on-expiry=AssertionError "
             "last=haltsum0; dmstatus_wait=%d fail-on-expiry=AssertionError last=dmstatus; "
-            "resets_done_wait=%d fail-on-expiry=AssertionError last=CORE_RESET_PULSE_COUNT "
+            "resets_done_wait=%d fail-on-expiry=AssertionError last=CORE_RESET_PULSE_COUNT; "
+            "abstract_busy_wait=%d fail-on-expiry=AssertionError last=abstractcs "
             "(max reads used %d)",
             VIP_DMI_BUSY_RETRIES,
             VIP_FILE,
@@ -412,6 +513,7 @@ class smc_jtag_dm_hawindow_resethalt_test_seq(SmcCsrSeq):
             _POLL_BOUND,
             _POLL_BOUND,
             _CSR_POLL_BOUND,
+            _POLL_BOUND,
             max(self._polls.values()),
         )
         self.dm_ok = True

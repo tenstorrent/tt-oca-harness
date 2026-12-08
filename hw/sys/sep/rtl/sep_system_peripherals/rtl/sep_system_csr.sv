@@ -21,9 +21,8 @@ module sep_system_csr (
   input  logic rst_ni,                        // Active-low reset.
   input  logic rst_warm_ni,                   // Active-low warm reset of the warm scratch registers
                                               // only.
-  input  logic test_en_i,                     // DFT test-enable (scan-enable) to the AXI-Lite
-                                              // demuxes and the reference-counter reset
-                                              // synchronizers.
+  input  logic test_en_i,                     // DFT test-enable (scan-enable) to the
+                                              // reference-counter reset synchronizers.
   input  logic scan_rst_ni,                   // DFT scan reset, active-low, to the reference
                                               // counter.
 
@@ -268,7 +267,6 @@ module sep_system_csr (
   ) u_system_csr_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_req_i),
     .slv_aw_select_i (system_csr_demux_select_aw),
     .slv_ar_select_i (system_csr_demux_select_ar),
@@ -308,7 +306,6 @@ module sep_system_csr (
   ) u_local_master_alias_remap_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::LOCAL_MASTER_ALIAS_REMAP]),
     .slv_aw_select_i (sep_system_csr_axil_reqs[sep_pkg::LOCAL_MASTER_ALIAS_REMAP].aw.addr[AliasRemapSelEndIdx:AliasRemapSelStartIdx]),  // 0x20 spacing: bits [8:5] for 16 regions
     .slv_ar_select_i (sep_system_csr_axil_reqs[sep_pkg::LOCAL_MASTER_ALIAS_REMAP].ar.addr[AliasRemapSelEndIdx:AliasRemapSelStartIdx]),  // 0x20 spacing: bits [8:5] for 16 regions
@@ -377,7 +374,6 @@ module sep_system_csr (
   ) u_ap_output_remap_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP]),
     .slv_aw_select_i (sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP].aw.addr[ApRemapSelEndIdx:ApRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
     .slv_ar_select_i (sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP].ar.addr[ApRemapSelEndIdx:ApRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
@@ -444,7 +440,6 @@ module sep_system_csr (
   ) u_stee_output_remap_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::STEE_OUTPUT_REMAP]),
     .slv_aw_select_i (sep_system_csr_axil_reqs[sep_pkg::STEE_OUTPUT_REMAP].aw.addr[SteeRemapSelEndIdx:SteeRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
     .slv_ar_select_i (sep_system_csr_axil_reqs[sep_pkg::STEE_OUTPUT_REMAP].ar.addr[SteeRemapSelEndIdx:SteeRemapSelStartIdx]),  // 0x8 spacing: bits [6:3] for 16 regions
@@ -509,7 +504,6 @@ module sep_system_csr (
   ) u_outbound_filter_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::OUTBOUND_FILTER]),
     .slv_aw_select_i (outbound_filter_aw_select),
     .slv_ar_select_i (outbound_filter_ar_select),
@@ -547,7 +541,6 @@ module sep_system_csr (
     ) u_outbound_filter_axil_demux (
       .clk_i            (clk_i),
       .rst_ni           (rst_ni),
-      .test_i           (test_en_i),
       .slv_req_i        (outbound_filter_axil_reqs[f]),
       .slv_resp_o       (outbound_filter_axil_resps[f]),
       .slv_aw_select_i  (filter_reg_aw_select),
@@ -592,7 +585,6 @@ module sep_system_csr (
     ) u_err_slv (
       .clk_i       (clk_i),
       .rst_ni      (rst_ni),
-      .test_en_i   (test_en_i),
       .axil_req_i  (locked_reg_req),
       .axil_resp_o (locked_reg_resp)
     );
@@ -627,7 +619,6 @@ module sep_system_csr (
   ) u_inbound_filter_axil_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .slv_req_i       (sep_system_csr_axil_reqs[sep_pkg::INBOUND_FILTER]),
     .slv_aw_select_i (inbound_filter_aw_select),
     .slv_ar_select_i (inbound_filter_ar_select),
@@ -663,7 +654,6 @@ module sep_system_csr (
     ) u_inbound_filter_axil_demux (
       .clk_i            (clk_i),
       .rst_ni           (rst_ni),
-      .test_i           (test_en_i),
       .slv_req_i        (inbound_filter_axil_reqs[f]),
       .slv_resp_o       (inbound_filter_axil_resps[f]),
       .slv_aw_select_i  (filter_reg_aw_select),
@@ -708,7 +698,6 @@ module sep_system_csr (
     ) u_err_slv (
       .clk_i       (clk_i),
       .rst_ni      (rst_ni),
-      .test_en_i   (test_en_i),
       .axil_req_i  (locked_reg_req),
       .axil_resp_o (locked_reg_resp)
     );
@@ -946,7 +935,6 @@ module sep_system_csr (
   ) u_err_slv (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .axil_req_i  (sep_system_csr_axil_reqs[sep_pkg::ERR_SLV]),
     .axil_resp_o (sep_system_csr_axil_resps[sep_pkg::ERR_SLV])
   );
