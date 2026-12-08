@@ -6,12 +6,13 @@ Wraps ``hw/sys/sep/regs/gen/py/sep_reg.py`` so tests take offsets, resets and fi
 masks from the RDL instead of hardcoded literals. Per register it returns:
 
 * ``offset`` / ``addr`` -- from ``<BLOCK>_<REG>_REG_OFFSET`` / ``_REG_ADDR``
-* ``reset``  -- from ``<BLOCK>_<REG>_REG_DEFAULT``
+* ``reset``  -- assembled from the field resets of the register's RDL type
 * ``mask()``     -- software-usable field bits; RDL ``reserved`` fields excluded
-* ``mask_all()`` -- every field bit, reserved included: the storage mask
+* ``mask_all()`` -- every bit through the top field, reserved included: the storage mask
 
-Masks are probed from the generated ctypes bitfield struct, so non-contiguous fields
-are correct. The two masks differ where a ``sw=rw`` field is named ``reserved``
+Every value is read from the field records of the shared ``ocah_regwalk`` model,
+so non-contiguous fields are correct and an instance that reuses an RDL type needs
+no name table. The two masks differ where a ``sw=rw`` field is named ``reserved``
 (``TIMEOUT_COUNT``, ``TIMEOUT_ENABLE``); a write/readback check wants ``mask_all()``.
 
 Usage:
@@ -55,148 +56,159 @@ from ocah_regwalk import load_model  # noqa: E402
 
 # RDL reserved-field names as emitted by the generator: `rsvd`, `rsvd_<n>`,
 # `reserved`, `reserved_<n>`. Anchored so real fields that merely contain the
-# word (`test_reserved`) are NOT excluded.
-_RESERVED_FIELD_RE = re.compile(r"^(?:rsvd|reserved)(?:_\d+)?$")
-
-# Registers whose OFFSET is emitted per instance but whose DEFAULT/struct is
-# emitted once per RDL *type* (the generator does not duplicate a reused `reg`
-# definition). Mapped explicitly rather than by prefix-trimming so a lookup can
-# never silently resolve to a different register's reset value.
-_TYPE_ALIAS = {
-    "TIMEOUT_COUNT_DMA": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_SYS_IN": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_MAILBOX_INBOUND": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_MAILBOX_OUTBOUND": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_ENTROPY_WRITE": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_ENTROPY_READ": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_FILTER_OUT": "TIMEOUT_COUNT",
-    "TIMEOUT_COUNT_ALIAS_REMAP": "TIMEOUT_COUNT",
-    # km_mailbox_sep.rdl declares SEP_STATUS with the typedef `status_reg`, so
-    # PeakRDL emits KM_MAILBOX_SEP_STATUS_REG_* and the <block>_<reg> walk misses
-    # it. The register is in the RDL and the block is in the SEP addrmap; only the
-    # generated name differs.
-    "SEP_STATUS": "STATUS_REG",
-    "SEP_IRQ_STATUS": "IRQ_STATUS_REG",
-    "SEP_IRQ_ENABLE": "IRQ_ENABLE_REG",
-    "SEP_CTRL": "CTRL_REG",
-}
-
-# PeakRDL type name when it is not ``<block>_<reg>`` and the suffix walk is
-# ambiguous (more than one ``*_REG_DEFAULT`` ends with the register name).
-_TYPE_KEY_OVERRIDE = {
-    ("AXIL_MAILBOX_OUTBOUND_MAILBOX_0", "ERROR_FLAGS"): "AXIL_MAILBOX_ERROR",
-    ("SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0_", "REGION_REGION_ATTRS"): (
-        "REMAP_REGION_REGION_ATTRS"
-    ),
-    (
-        "SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0_",
-        "REGION_REGION_ATTRS",
-    ): "OUTPUT_REMAP_REGION_REGION_ATTRS",
-    (
-        "SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0_",
-        "REGION_REGION_ATTRS",
-    ): "OUTPUT_REMAP_REGION_REGION_ATTRS",
-}
+# word (`test_reserved`) are NOT excluded. The generated ctypes struct spells a
+# field name in lower case and the field record keeps the RDL spelling, so the
+# match ignores case.
+_RESERVED_FIELD_RE = re.compile(r"^(?:rsvd|reserved)(?:_\d+)?$", re.IGNORECASE)
 
 
-def _default_type_keys() -> list[str]:
-    """Type prefixes that have a generated ``_REG_DEFAULT`` (cached)."""
-    keys = getattr(_default_type_keys, "_cache", None)
-    if keys is None:
-        keys = [n[: -len("_REG_DEFAULT")] for n in vars(sep_reg) if n.endswith("_REG_DEFAULT")]
-        _default_type_keys._cache = keys
-    return keys
+@lru_cache(maxsize=1)
+def _model():
+    """The shared register model of the generated SEP header (built once)."""
+    return load_model(sep_reg)
 
 
-def _normalize_inst_name(name: str) -> str:
-    """Drop trailing instance indices: ``SCRATCH_0_`` → ``SCRATCH``."""
-    body = name.rstrip("_")
-    body = re.sub(r"(?:_\d+)+$", "", body)
-    return body
+def _storage_mask(fields) -> int:
+    """Every bit from bit 0 through the top field of a register.
+
+    That is the declared fields plus the gaps between and below them. A gap bit
+    is reserved: no field holds it, software cannot use it, and it reads 0. It
+    stays in the storage mask so a caller that subtracts the software-usable
+    mask from it (``RegInfo.reserved``) grades the gap bits as well as the
+    fields the RDL names ``reserved``.
+    """
+    return (1 << (max(one.msb for one in fields) + 1)) - 1
+
+
+def _usable_mask(fields) -> int:
+    """Union of the field bits that are not named ``reserved``."""
+    bits = 0
+    for one in fields:
+        if not _RESERVED_FIELD_RE.match(one.name):
+            bits |= one.mask
+    return bits
+
+
+def _unreset_mask(fields) -> int:
+    """Bits held by fields with no RDL reset."""
+    bits = 0
+    for one in fields:
+        if one.reset is None:
+            bits |= one.mask
+    return bits
+
+
+def _reset_value(fields) -> int:
+    """Field resets assembled into a register value; 0 for a field with none."""
+    value = 0
+    for one in fields:
+        value |= ((one.reset or 0) << one.lsb) & one.mask
+    return value
 
 
 class RegBlock:
-    """Metadata view of one generated register block (e.g. ``SEP_CPU_CTRL``)."""
+    """Metadata view of one generated register block (e.g. ``SEP_CPU_CTRL``).
+
+    Every value comes from the instance record of the shared register model:
+    the instance carries its own address and its RDL type, and the type carries
+    the fields, so an instance that reuses a type (``WDT_TIMER.WKUP_CTRL``,
+    ``SEP_SCRATCH_COLD.SCRATCH_0_``, every ``TIMEOUT_COUNT_*``) needs no name
+    table to find its reset value and masks.
+    """
 
     def __init__(self, block: str) -> None:
         self.block = block
 
-    def _type_key(self, name: str) -> str | None:
-        """Prefix for DEFAULT / field-struct when the instance reuses a type.
+    def _inst(self, name: str):
+        """The register instance ``<block>_<name>``; addresses come only from here."""
+        symbol = f"{self.block}_{name}"
+        try:
+            return _model().by_symbol(symbol)
+        except KeyError as exc:
+            raise KeyError(
+                f"{symbol} not found in the generated register header; regenerate "
+                "hw/sys/sep/regs/gen/py/sep_reg.py or check the register name"
+            ) from exc
 
-        PeakRDL emits OFFSET/ADDR per instance and DEFAULT/struct once per
-        RDL type. ``WDT_TIMER.WKUP_CTRL`` therefore lives at
-        ``AON_TIMER_WKUP_CTRL_*``, and ``SEP_SCRATCH_COLD.SCRATCH_0_`` at
-        ``SEP_SCRATCH_SCRATCH_*``.
+    def _fields(self, name: str) -> tuple:
+        """The field records behind ``<block>_<name>``.
+
+        ``<block>_<name>`` names an instance, whose RDL type gives the fields, or
+        names an RDL type directly: a caller that only wants the shape of a
+        register may spell it by type (``SEP_ENTROPY_POOL`` + ``STATUS``), where
+        the instance sits under a block of another name. A type that several
+        instances of the block share (``SEP_EFUSE_WRAP_EFUSE_MMR`` + ``TOKEN_MATCH``)
+        is named in the header by the RDL name of the block, which is the tail of
+        the instance path, so ``_shared_type`` finds it among the types the
+        instances of the block carry. The register name is always matched whole.
         """
-        exact = f"{self.block}_{name}"
-        if hasattr(sep_reg, f"{exact}_REG_DEFAULT"):
-            return exact
-        override = _TYPE_KEY_OVERRIDE.get((self.block, name))
-        if override is not None and hasattr(sep_reg, f"{override}_REG_DEFAULT"):
-            return override
-        if name in _TYPE_ALIAS:
-            alias = f"{self.block}_{_TYPE_ALIAS[name]}"
-            if hasattr(sep_reg, f"{alias}_REG_DEFAULT"):
-                return alias
-        # Suffix match. A hit is accepted only when it also carries one of this
-        # block's own name tokens -- a single hit included -- so an instance
-        # can never take the reset of an unrelated block's type that merely
-        # shares a register name. "SEP" is on every block and says nothing.
-        norm = _normalize_inst_name(name)
-        hits = [key for key in _default_type_keys() if key.endswith("_" + norm) or key == norm]
-        tokens = [t for t in self.block.split("_") if t and not t.isdigit() and t != "SEP"]
-        scored = [h for h in hits if any(tok in h for tok in tokens)]
-        if len(scored) == 1:
-            return scored[0]
-        return None
+        symbol = f"{self.block}_{name}"
+        model = _model()
+        try:
+            fields = model.by_symbol(symbol).fields
+        except KeyError:
+            type_name = symbol if symbol in model.types else self._shared_type(name)
+            if type_name is None:
+                raise KeyError(
+                    f"{symbol} is neither a register nor a register type in the generated "
+                    "register header; regenerate hw/sys/sep/regs/gen/py/sep_reg.py or check "
+                    "the register name"
+                ) from None
+            fields = model.types[type_name][1]
+        if not fields:
+            raise KeyError(f"{symbol} declares no field in the generated register header")
+        return fields
 
-    def _sym(self, name: str, suffix: str, *, alias_ok: bool):
-        key = f"{self.block}_{name}_{suffix}"
-        value = getattr(sep_reg, key, None)
-        if value is not None:
-            return value
-        if alias_ok:
-            type_key = self._type_key(name)
-            if type_key is not None:
-                value = getattr(sep_reg, f"{type_key}_{suffix}", None)
-                if value is not None:
-                    return value
-            if name in _TYPE_ALIAS:
-                alias = _TYPE_ALIAS[name]
-                value = getattr(sep_reg, f"{self.block}_{alias}_{suffix}", None)
-                if value is not None:
-                    return value
+    def _shared_type(self, name: str) -> str | None:
+        """The one RDL type ``<tail of the block path>_<name>`` an instance of the block has."""
+        prefix = f"{self.block}_"
+        found = {
+            reg.type_name
+            for reg in _model().registers
+            if reg.symbol.startswith(prefix)
+            and reg.type_name.endswith(f"_{name}")
+            and self.block.endswith(reg.type_name[: -len(name) - 1])
+        }
+        return found.pop() if len(found) == 1 else None
+
+    def _field(self, name: str, field_name: str):
+        """One field of a register, by the name the generated header gives it.
+
+        The ctypes struct of the header spells field names in lower case and the
+        field record keeps the RDL spelling, so the name is matched exactly first
+        and then without regard to case. A gap between fields is not a field.
+        """
+        fields = self._fields(name)
+        exact = [one for one in fields if one.name == field_name]
+        if len(exact) == 1:
+            return exact[0]
+        folded = [one for one in fields if one.name.casefold() == field_name.casefold()]
+        if len(folded) == 1:
+            return folded[0]
         raise KeyError(
-            f"{key} not found in the generated register header; regenerate "
-            f"hw/sys/sep/regs/gen/py/sep_reg.py or add a _TYPE_ALIAS entry"
+            f"{self.block}.{name}.{field_name} not found; known fields: "
+            f"{sorted(one.name for one in fields)}"
         )
 
     def offset(self, name: str) -> int:
-        # Offsets are always emitted per instance, so no type alias applies.
-        return int(self._sym(name, "REG_OFFSET", alias_ok=False))
+        return self._inst(name).offset
 
     def addr(self, name: str) -> int:
-        return int(self._sym(name, "REG_ADDR", alias_ok=False))
+        return self._inst(name).addr
 
     def reset_raw(self, name: str) -> int:
-        """The generated ``_REG_DEFAULT``, which holds 0 for every bit of a field
-        with no RDL reset. Pair it with ``unreset_mask``; it is not a reset value
-        for those bits."""
-        return int(self._sym(name, "REG_DEFAULT", alias_ok=True))
+        """The field resets assembled into a register value, which holds 0 for
+        every bit of a field with no RDL reset. Pair it with ``unreset_mask``; it
+        is not a reset value for those bits."""
+        return _reset_value(self._fields(name))
 
     def unreset_mask(self, name: str) -> int:
         """Bits of the register held by fields with no RDL reset (all its words)."""
-        addr = self.addr(name)
-        nwords = max(1, (self.mask_all(name).bit_length() + 31) // 32)
-        bits = 0
-        for k in range(nwords):
-            bits |= word_unreset_mask(addr + 4 * k) << (32 * k)
-        return bits
+        return _unreset_mask(self._fields(name))
 
     def reset(self, name: str) -> int:
         """The reset value. Raises when a field of the register has no RDL reset:
-        the generated 0 there is a placeholder (``reset_raw``, ``field_reset``)."""
+        the 0 there is a placeholder (``reset_raw``, ``field_reset``)."""
         unreset = self.unreset_mask(name)
         if unreset:
             raise ValueError(
@@ -207,20 +219,16 @@ class RegBlock:
 
     def field_reset(self, name: str, field_name: str) -> int:
         """Reset value of one field. Raises when the field has no RDL reset."""
-        fmask = self.field_mask(name, field_name)
-        if self.unreset_mask(name) & fmask:
+        one = self._field(name, field_name)
+        if one.reset is None:
             raise ValueError(f"{self.block}.{name}.{field_name} has no RDL reset")
-        return (self.reset_raw(name) & fmask) >> self.field_lsb(name, field_name)
+        return one.reset
 
     def mask(self, name: str) -> int:
         """Union of the register's IMPLEMENTED field bits.
 
-        Each non-reserved bitfield is set to all-ones on a fresh union and the raw value is
-        OR-ed in, so the result reflects the fields' real bit positions.
-
-        RDL reserved fields are excluded. They appear in the generated struct
-        like any other field, so OR-ing them in claims bits software cannot use.
-        SEP_NMI_VEC is the worked example: its bit 0 is `rsvd`, so the
+        RDL reserved fields are excluded: OR-ing them in claims bits software
+        cannot use. SEP_NMI_VEC is the worked example: its bit 0 is `rsvd`, so the
         implemented mask is 0xFFFF_FFFE, not 0xFFFF_FFFF. A register that is
         reserved end to end (TIMEOUT_COUNT -- a lone 1-bit `reserved`) then
         correctly masks to 0, which callers must treat as "nothing to prove"
@@ -228,61 +236,28 @@ class RegBlock:
 
         Matched by exact name, not substring: `test_reserved` is a real, software-visible field.
         """
-        struct = self._sym(name, "reg_t", alias_ok=True)
-        union = getattr(sep_reg, struct.__name__.replace("_reg_t", "_reg_u"))
-        bits = 0
-        for field_name, _ctype, width in struct._fields_:
-            if _RESERVED_FIELD_RE.match(field_name):
-                continue
-            view = union()
-            view.val = 0
-            setattr(view.f, field_name, (1 << width) - 1)
-            bits |= int(view.val)
-        return bits
+        return _usable_mask(self._fields(name))
 
     def field_mask(self, name: str, field_name: str) -> int:
-        """Bit mask for one named generated bitfield."""
-        struct = self._sym(name, "reg_t", alias_ok=True)
-        union = getattr(sep_reg, struct.__name__.replace("_reg_t", "_reg_u"))
-        fields = {field: width for field, _ctype, width in struct._fields_}
-        if field_name not in fields:
-            raise KeyError(
-                f"{self.block}.{name}.{field_name} not found; known fields: {sorted(fields)}"
-            )
-        view = union()
-        view.val = 0
-        setattr(view.f, field_name, (1 << fields[field_name]) - 1)
-        return int(view.val)
+        """Bit mask for one named field."""
+        return self._field(name, field_name).mask
 
     def field_lsb(self, name: str, field_name: str) -> int:
-        """Least-significant bit of one named generated bitfield."""
-        mask = self.field_mask(name, field_name)
-        if mask == 0:
-            raise KeyError(f"{self.block}.{name}.{field_name} has an empty mask")
-        return (mask & -mask).bit_length() - 1
+        """Least-significant bit of one named field."""
+        return self._field(name, field_name).lsb
 
     def field_width(self, name: str, field_name: str) -> int:
-        """Width in bits of one named generated bitfield."""
-        mask = self.field_mask(name, field_name)
-        if mask == 0:
-            raise KeyError(f"{self.block}.{name}.{field_name} has an empty mask")
-        return bin(mask).count("1")
+        """Width in bits of one named field."""
+        return self._field(name, field_name).width
 
     def mask_all(self, name: str) -> int:
-        """Union of every field bit, reserved included: the storage mask.
+        """Every bit through the top field, reserved included: the storage mask.
 
         Use it to ask "did the write reach storage"; mask() answers "what may software
-        use". They differ where a `sw=rw` field is named `reserved` (TIMEOUT_COUNT).
+        use". They differ where a `sw=rw` field is named `reserved` (TIMEOUT_COUNT)
+        and where a gap separates two fields (``_storage_mask``).
         """
-        struct = self._sym(name, "reg_t", alias_ok=True)
-        union = getattr(sep_reg, struct.__name__.replace("_reg_t", "_reg_u"))
-        bits = 0
-        for field_name, _ctype, width in struct._fields_:
-            view = union()
-            view.val = 0
-            setattr(view.f, field_name, (1 << width) - 1)
-            bits |= int(view.val)
-        return bits
+        return _storage_mask(self._fields(name))
 
     def mask32_all(self, name: str) -> int:
         """Storage mask truncated to the low 32 bits (the DV access width)."""
@@ -527,7 +502,7 @@ def _reg_fields() -> dict[int, tuple[int, tuple[FieldMeta, ...]]]:
     address, and the address is what every caller already holds.
     """
     out: dict[int, tuple[int, tuple[FieldMeta, ...]]] = {}
-    for reg in load_model(sep_reg).registers:
+    for reg in _model().registers:
         if reg.addr in out:
             raise RuntimeError(
                 f"two registers at 0x{reg.addr:08x} ({reg.symbol}); an address-keyed "
@@ -884,8 +859,8 @@ class RegisterWalk:
     export: int
     # Dropped OFFSET symbols, split by cause so a change of cause is visible
     # rather than absorbed into one figure. All three are real code paths.
-    no_default: int = 0  # no _REG_DEFAULT / field struct, even after _TYPE_ALIAS
-    unknown_block: int = 0  # the symbol stem matches no known block prefix
+    no_default: int = 0  # always 0: the walk refuses a register with no field record
+    unknown_block: int = 0  # an OFFSET symbol the register model holds no instance for
     duplicate: int = 0  # a (block, register) pair already walked
 
     @property
@@ -899,71 +874,66 @@ class RegisterWalk:
 
 
 def iter_register_walk() -> RegisterWalk:
-    """Walk every generated ``_REG_OFFSET`` and keep those with addr/reset/mask.
+    """Walk every register instance of the shared model: address, reset, masks.
 
-    ``export`` is the OFFSET-symbol count. ``inventory`` is ``export - nometa``.
-    A silent drop is a bug, so every dropped symbol is counted under the reason
-    it was dropped for:
+    ``export`` is the count of generated ``_REG_OFFSET`` symbols, taken from the
+    header itself so the model is checked against it. ``inventory`` is
+    ``export - nometa``. A silent drop is a bug, so every dropped symbol is
+    counted under the reason it was dropped for:
 
-    * ``no_default``    -- no ``_REG_DEFAULT`` or field struct, even after
-      ``_TYPE_ALIAS``, so there is no source-derived reset to check.
-    * ``unknown_block`` -- the stem matches no known block prefix: a top-level
-      RDL that is not in ``block_names()`` lands here.
+    * ``unknown_block`` -- an OFFSET symbol the model holds no instance for.
+      The two symbol sets are compared by name, so a missing instance cannot
+      cancel against an extra one.
     * ``duplicate``     -- the ``(block, register)`` pair was already walked: a
       generator that emits an instance twice lands here.
 
-    The three causes are counted apart; ``nometa`` sums them.
+    The causes are counted apart; ``nometa`` sums them. Two shapes are refused
+    with ``RuntimeError`` and never counted: a model instance with no OFFSET
+    symbol, and a register with no field record, which has no source-derived
+    reset, mask or access to walk (``no_default`` therefore stays 0). An
+    instance takes its reset and masks from its own RDL type, which the
+    instance record names, so an instance that reuses a type is walked like any
+    other.
     """
-    names = block_names()
+    model = _model()
     access = _reg_access()
+    suffix = "_REG_OFFSET"
+    exported = {name[: -len(suffix)] for name in vars(sep_reg) if name.endswith(suffix)}
+    modelled = {reg.symbol for reg in model.registers}
+    export = len(exported)
+    no_offset = sorted(modelled - exported)
+    if no_offset:
+        raise RuntimeError(
+            f"{len(no_offset)} register model instance(s) have no _REG_OFFSET symbol in the "
+            f"generated header: {no_offset[:8]}"
+        )
+    no_instance = sorted(exported - modelled)
     found: list[RegInfo] = []
-    unjoined: list[str] = []
     seen: set[tuple[str, str]] = set()
-    export = 0
-    no_default = unknown_block = duplicate = 0
-    for sym_name in vars(sep_reg):
-        if not sym_name.endswith("_REG_OFFSET"):
-            continue
-        export += 1
-        stem = sym_name[: -len("_REG_OFFSET")]
-        block = None
-        reg = None
-        for candidate in names:
-            prefix = candidate + "_"
-            if stem.startswith(prefix):
-                block = candidate
-                reg = stem[len(prefix) :]
-                break
-        if block is None:
-            unknown_block += 1
-            continue
-        if (block, reg) in seen:
+    no_default = duplicate = 0
+    for reg in model.registers:
+        if (reg.block, reg.name) in seen:
             duplicate += 1
             continue
-        seen.add((block, reg))
-        view = RegBlock(block)
-        try:
-            addr = view.addr(reg)
-            # The raw default, with its unreset mask stored beside it in RegInfo.
-            reset = view.reset_raw(reg) & 0xFFFF_FFFF
-            mask = view.mask32(reg)
-            mask_all = view.mask32_all(reg)
-        except KeyError:
-            no_default += 1
-            continue
-        shape = access.get(addr)
-        if shape is None:
-            unjoined.append(f"{block}.{reg} @{addr:#010x}")
-            continue
+        seen.add((reg.block, reg.name))
+        if not reg.fields:
+            raise RuntimeError(
+                f"{reg.symbol} has no field record in the generated register header, so the "
+                "walk has no reset, mask or access for it"
+            )
         found.append(
-            RegInfo(block, reg, addr, reset, mask, mask_all, shape, word_unreset_mask(addr))
+            RegInfo(
+                reg.block,
+                reg.name,
+                reg.addr,
+                reg.reset & 0xFFFF_FFFF,
+                _usable_mask(reg.fields) & 0xFFFF_FFFF,
+                _storage_mask(reg.fields) & 0xFFFF_FFFF,
+                access[reg.addr],
+                word_unreset_mask(reg.addr),
+            )
         )
-    if unjoined:
-        raise RuntimeError(
-            f"{len(unjoined)} inventory register(s) have no field record at their "
-            f"address: {unjoined[:5]}; the symbol walk and the register model disagree, "
-            "and an access-shaped exclusion would be decided on missing data"
-        )
+    unknown_block = len(no_instance)
     found.sort(key=lambda info: (info.addr, info.block, info.name))
     return RegisterWalk(tuple(found), export, no_default, unknown_block, duplicate)
 
@@ -1028,32 +998,18 @@ def iter_registers() -> list[RegInfo]:
 
 
 def iter_addrs() -> list[tuple[str, str, int]]:
-    """Every generated ``(block, name, addr)`` — DEFAULT is not required.
+    """Every generated ``(block, name, addr)``, whether or not it is sweepable.
 
     Used when a watch list needs the allocated addresses (dead-space
-    no-alias) even if the type default/struct is missing.
+    no-alias) even if the register has no field to grade.
     """
-    names = block_names()
     found: list[tuple[str, str, int]] = []
     seen: set[tuple[str, str]] = set()
-    for sym_name in vars(sep_reg):
-        if not sym_name.endswith("_REG_ADDR"):
+    for reg in _model().registers:
+        if (reg.block, reg.name) in seen:
             continue
-        if sym_name.endswith("_REG_MAP_BASE_ADDR"):
-            continue
-        stem = sym_name[: -len("_REG_ADDR")]
-        block = None
-        reg = None
-        for candidate in names:
-            prefix = candidate + "_"
-            if stem.startswith(prefix):
-                block = candidate
-                reg = stem[len(prefix) :]
-                break
-        if block is None or (block, reg) in seen:
-            continue
-        seen.add((block, reg))
-        found.append((block, reg, int(getattr(sep_reg, sym_name))))
+        seen.add((reg.block, reg.name))
+        found.append((reg.block, reg.name, reg.addr))
     found.sort(key=lambda item: (item[2], item[0], item[1]))
     return found
 
@@ -1115,16 +1071,21 @@ def _selftest() -> int:
             )
 
     # Every TIMEOUT_COUNT_* instance must resolve its own offset but share the
-    # type's shape via _TYPE_ALIAS. Both masks are pinned, and the pair is what
+    # shape of its RDL type, which the instance record names. Both masks are pinned, and the pair is what
     # makes this a tripwire for the reserved-field exclusion itself: the lone field
     # is declared `sw=rw; hw=r` but named
     # `reserved` (sep_cpu_ctrl.rdl, reg TIMEOUT_COUNT), so it is real STORAGE
     # (mask_all 0x1) that is NOT software-usable (mask 0x0). If the generator
     # changes the field name, or the exclusion regex stops matching it, these
     # disagree and fail.
-    # The alias table also carries entries for other blocks, so this walk takes
-    # the SEP_CPU_CTRL instances by their shared type rather than the whole table.
-    for name in (n for n, t in _TYPE_ALIAS.items() if t == "TIMEOUT_COUNT"):
+    # The instances are taken by their shared type, and their count is pinned so
+    # a type rename cannot empty the loop.
+    timeout_counts = [
+        reg.name for reg in _model().registers if reg.type_name == "SEP_CPU_CTRL_TIMEOUT_COUNT"
+    ]
+    if len(timeout_counts) != 8:
+        failures.append(f"TIMEOUT_COUNT instances {len(timeout_counts)} != 8: {timeout_counts}")
+    for name in timeout_counts:
         if cpu.mask32(name) != 0x0:
             failures.append(f"{name}: implemented mask {hex(cpu.mask32(name))} != 0x0")
         if cpu.mask32_all(name) != 0x1:
@@ -1192,18 +1153,16 @@ def _selftest() -> int:
 
     walk = iter_register_walk()
     regs = list(walk.regs)
-    # Only registers with OFFSET+ADDR+DEFAULT (and a field struct) are
-    # sweepable. Array instances without a per-index DEFAULT are skipped rather
-    # than guessed; the walk must count those drops.
+    # Every instance with a field record is sweepable: an instance takes its
+    # reset and masks from its own RDL type. The walk must still count a drop.
     if walk.export != walk.inventory + walk.nometa:
         failures.append(
             f"iter_register_walk identity failed: export={walk.export} "
             f"inventory={walk.inventory} nometa={walk.nometa}"
         )
-    if (walk.export, walk.inventory, walk.nometa) != (2128, 1954, 174):
+    if (walk.export, walk.inventory, walk.nometa) != (2128, 2128, 0):
         failures.append(
-            f"iter_register_walk counts {walk.export}/{walk.inventory}/"
-            f"{walk.nometa} != 2128/1954/174"
+            f"iter_register_walk counts {walk.export}/{walk.inventory}/{walk.nometa} != 2128/2128/0"
         )
     if walk.inventory < 100:
         failures.append(f"iter_registers returned {walk.inventory} entries; expected 100+")
@@ -1283,6 +1242,7 @@ def _selftest() -> int:
         "CSRNG.INT_STATE_VAL",
         "ENTROPY_POOL.DATA",
         "ENTROPY_POOL.IRQ_CAUSE",
+        "ENTROPY_POOL.STATUS",
     ]
     if hw_driven != expect_hw_driven:
         extra = sorted(set(hw_driven) - set(expect_hw_driven))
@@ -1294,8 +1254,8 @@ def _selftest() -> int:
             "moved and a reset sweep would skip or admit the wrong rows"
         )
     write_only = [i for i in shapes if i.access.write_only]
-    if len(write_only) != 555:
-        failures.append(f"write-only registers {len(write_only)} != 555")
+    if len(write_only) != 556:
+        failures.append(f"write-only registers {len(write_only)} != 556")
     nonzero_wo = sorted(f"{i.block}.{i.name}" for i in write_only if i.reset != 0)
     if nonzero_wo != ["ABR.MLDSA_MSG_STROBE", "AES.TRIGGER"]:
         failures.append(f"write-only registers with a non-zero DEFAULT {nonzero_wo}")
@@ -1325,7 +1285,7 @@ def _selftest() -> int:
         for line in failures:
             print(f"FAIL {line}")
         return 1
-    total = len(checks) + len(_TYPE_ALIAS) + len(block_checks) + len(sw_reset_field_masks)
+    total = len(checks) + len(timeout_counts) + len(block_checks) + len(sw_reset_field_masks)
     print(
         f"sep_reg_meta: {total} register(s) match the generated RDL header; "
         f"export={walk.export} inventory={walk.inventory} nometa={walk.nometa}"
