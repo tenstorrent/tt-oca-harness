@@ -27,6 +27,12 @@ reaches every STAP, SIB and bridge. The
 xref:jtag.adoc#dtp-jtag-scan-chain-figure[DTP JTAG scan chain] figure gives the
 serial order of the scan paths.
 
+The figure shows the default build, `JTAG_ENABLE = 1`, in which `u_jtag_intf_unit` is
+in the generate block `gen_jtag`. With `JTAG_ENABLE = 0`, the generate block
+`gen_no_jtag` replaces it: it holds only the three JTAG2AXI bridge cores and one
+`clk_i` synchronizer for the debug disable of each, and an external JTAG block drives
+their DMI TDR I/O and the DEBUG_CONTROL clock stop.
+
 The figure names each count by its `dtp` parameter. `XTRIG_NUM_CTP` external CTPs,
 `XTRIG_NUM_INT_CT` internal lanes and `XTRIG_NUM_CLK_STOP_REQ` clock-stop requests
 default to the `dtp_pkg` values 16, 10 and 9. The CTM is N × N, where N is

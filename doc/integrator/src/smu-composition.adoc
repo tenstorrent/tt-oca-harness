@@ -253,8 +253,10 @@ endif::backend-pdf[]
 The DTP JTAG features, identification, and cross trigger settings are
 fields of the `CFG` parameter, of type `smu_pkg::smu_cfg_t`. `CFG` defaults to
 the `smu_pkg::SmuConfigs` preset that the `CFG_IDX` parameter selects:
-`smu_pkg::DefaultCfg` at the default index 0, or `smu_pkg::NoSepCfg`, which
-differs only in `SEP`, at index 1. A `CFG` passed directly takes precedence over
+`smu_pkg::DefaultCfg` at the default index 0, `smu_pkg::NoSepCfg`, which
+differs only in `SEP`, at index 1, `smu_pkg::ExtJtagCfg`, which differs only in
+`JTAG_ENABLE`, at index 2, or `smu_pkg::ExtJtagNoSepCfg`, which differs in both,
+at index 3. A `CFG` passed directly takes precedence over
 `CFG_IDX`. Flows that override parameters with `elaborate -param`, which cannot
 set a struct, select the preset through `CFG_IDX`.
 
@@ -384,6 +386,7 @@ Type parameters are set internally based on SMC package types.
 |===
 |Parameter |SMU Default |Pass-through |Notes
 
+|`JTAG_ENABLE` |1 |Yes |0 moves the JTAG logic to an external JTAG block; see the external JTAG block section of the DTP integration page. With 0, the other JTAG fields except `JTAG_SMC_DBG_ENABLE`, `JTAG_NUM_EXTRA_STAPS` and `JTAG_IDCODE_*` have no effect in the SMU
 |`JTAG_BSR_ENABLE` |1 |Yes |Boundary scan enabled
 |`JTAG_EXTEST_TRAIN_ENABLE` |1 |Yes |
 |`JTAG_EXTEST_PULSE_ENABLE` |1 |Yes |

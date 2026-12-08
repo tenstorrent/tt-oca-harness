@@ -18,13 +18,22 @@ if {[info procs cdc_is_block_top] eq ""} {
         ../../../../flows/synth/constraints/hier_reuse_procs.tcl]]
 }
 
+# dtp_jtag_enable follows the DTP JTAG_ENABLE parameter. With 0 the DTP holds no TAP:
+# JTAG_TCK enters on the TCK of the three *_dmi_tdr_i ports, and the TCK passthroughs to
+# the JTAG pin outputs do not exist.
+if {![info exists dtp_jtag_enable]} { set dtp_jtag_enable 1 }
+
 # Boundary clocks: block-top only. At a parent these nets carry the parent's clocks.
 if {[cdc_is_block_top]} {
 # System clock
 create_clock -add -name DTPCLK -period $clock_periods(SYSCLK_PERIOD) [get_ports "clk_i"]
 
-# JTAG TCK (from tap_ctrl struct)
-create_clock -add -name JTAG_TCK -period $clock_periods(JTAG_TCK_PERIOD) [get_ports "jtag_ptap_client_tap_ctrl_i*tck"]
+# JTAG TCK (from tap_ctrl struct, or from the DMI TDR ports of an external JTAG block)
+if {$dtp_jtag_enable} {
+    create_clock -add -name JTAG_TCK -period $clock_periods(JTAG_TCK_PERIOD) [get_ports "jtag_ptap_client_tap_ctrl_i*tck"]
+} else {
+    create_clock -add -name JTAG_TCK -period $clock_periods(JTAG_TCK_PERIOD) [get_ports "jtag_*_dmi_tdr_i*tck"]
+}
 
 # feedthrough clock for any async input/outputs
 create_clock -add -name ck_feedthru -period $clock_periods(ck_feedthru_PERIOD)
@@ -38,7 +47,7 @@ create_clock -add -name ck_feedthru -period $clock_periods(ck_feedthru_PERIOD)
 # JTAG host. create_generated_clock tells the tool these are clock signals so
 # it does not time them as data paths from the JTAG_TCK source. Block-top only:
 # a parent names the clocks on its own ports.
-if {[cdc_is_block_top]} {
+if {[cdc_is_block_top] && $dtp_jtag_enable} {
 
 create_generated_clock -name JTAG_TCK_BSR_OUT \
     -master_clock JTAG_TCK \

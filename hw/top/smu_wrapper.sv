@@ -27,6 +27,11 @@
 // ATB telemetry, JTAG, ...) is passed straight through; see
 // hw/top/README.md.
 //
+// The TAP-side inputs of smu for an external JTAG block are tied to their closed values in each
+// configuration. With CFG.JTAG_ENABLE at 0 (CFG_IDX 2 and 3), smu has no TAP and this wrapper
+// has no external JTAG block, so that build has no JTAG access. An adopter of that build connects
+// its own external JTAG block to these smu ports.
+//
 // This is a reference integration example, provided for adopters to
 // substitute with their own vendor IP/macros.
 //
@@ -435,6 +440,28 @@ module smu_wrapper #(
     .jtag_ptap_state_o,
     .jtag_ptap_inst_decoded_o,
     .jtag_ic_reset_ext_o,
+    // TAP side of an external JTAG block: closed values, outputs open
+    .jtag_clock_stop_i              (1'b0),
+    .jtag_cla_clock_stop_en_i       (1'b0),
+    .jtag_boot_stall_ovrd_i         (1'b0),
+    .jtag_boot_stall_i              (1'b0),
+    .dtp_cla_clock_stop_o           (),
+    .jtag_ic_reset_smc_i            ('0),
+    .jtag_ic_reset_sep_i            ('0),
+    .jtag_smc_dmi_tdr_i             ('0),
+    .jtag_smc_dmi_tdr_o             (),
+    .jtag_smc_otp_dmi_tdr_i         ('0),
+    .jtag_smc_otp_dmi_tdr_o         (),
+    .jtag_sep_otp_dmi_tdr_i         ('0),
+    .jtag_sep_otp_dmi_tdr_o         (),
+    .jtag_smc_cpu_client_tap_ctrl_i ('0),
+    .jtag_smc_cpu_client_tdi_i      (1'b0),
+    .jtag_smc_cpu_client_tdo_o      (),
+    .jtag_sep_cpu_client_tap_ctrl_i ('0),
+    .jtag_sep_cpu_client_tdi_i      (1'b0),
+    .jtag_sep_cpu_client_tdo_o      (),
+    .sep_dbg_disable_o              (),
+    .powergood_stable_o             (),
     .xtrig_ctm_src_req_o,
     .xtrig_ctm_src_ack_i,
     .xtrig_ctm_dst_req_i,

@@ -280,6 +280,15 @@ set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ptap_
 # xSPI reset overrides here, so the wildcard must stay a wildcard.
 set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_reset_ext_o*}] -add_delay
 
+# TAP side of an external JTAG block (read only when CFG.JTAG_ENABLE is 0)
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_clock_stop_i jtag_cla_clock_stop_en_i jtag_boot_stall_ovrd_i jtag_boot_stall_i}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_reset_smc_i* jtag_ic_reset_sep_i*}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [filter_collection [get_ports {jtag_*_dmi_tdr_i* jtag_*_cpu_client_tap_ctrl_i*}] {name !~ "*tck*"}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] -clock_fall [get_ports {jtag_*_cpu_client_tdi_i}] -add_delay
+set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_*_dmi_tdr_o* jtag_*_cpu_client_tdo_o}] -add_delay
+# Levels and resets toward the external JTAG block: its synchronizers and reset inputs take them.
+set_false_path -to [get_ports {dtp_cla_clock_stop_o sep_dbg_disable_o* powergood_stable_o}]
+
 # DTP Clock Stop Output
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports dtp_stop_clks_o] -add_delay
 
