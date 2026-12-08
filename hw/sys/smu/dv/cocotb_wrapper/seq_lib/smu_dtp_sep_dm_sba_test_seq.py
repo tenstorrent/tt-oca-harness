@@ -26,16 +26,18 @@ S6: a SEP read outside the SMC window takes the crossbar. SEP traffic that is
     secure reads and writes, a system-bus write and read of that page each
     cross ``smu_axi_out`` once at the address given, and the read returns the
     written word from the bench responder.
-S7: every bit of the SEP aperture moves both ways. SEP_GLOBAL_BASE_ADDR.addr
-    and SEP_REGION_SIZE.size are read-write fields of the widths the
-    generated description gives, with no alignment rule, so the walk sets
-    each to its all-ones value and back, passing through a base with every bit
-    above the region-size field set so the aperture's end carries those bits
-    too, choosing every intermediate window to be non-empty and disjoint from
-    the SMC window read off
-    ``smc_global_base_o`` / ``smc_region_size_o`` (the crossbar decodes both
-    rules at once). Each step is checked on the ports and by a 64-bit
-    system-bus readback, and the walk ends at the RDL reset values.
+S7: every bit of the SEP aperture base moves both ways and the size does not
+    move. SEP_GLOBAL_BASE_ADDR.addr is a read-write field of the width the
+    generated description gives; an aligned base is recommended, not required.
+    SEP_REGION_SIZE is read-only at ``0x0100_0000`` (16 MiB,
+    ``hw/sys/sep/doc/fabric.adoc``). The walk writes two bases that together
+    set every base bit and then the reset base, and at each step first writes
+    SEP_REGION_SIZE (all-ones, 1, then 0). Every window is the fixed 16 MiB,
+    does not run past the top of the base field and is disjoint from the SMC
+    window read off ``smc_global_base_o`` / ``smc_region_size_o`` (the
+    crossbar decodes both rules at once). Each step is checked on the ports
+    and by a 64-bit system-bus readback: the base follows the write, the size
+    stays at its RDL reset value, and the walk ends at the RDL reset values.
 S8: a cold reset undoes the demotion. Firmware can only set a demote bit (the
     field is write-one-to-set, ``sep_lifecycle_ctrl`` DEMOTE_1/DEMOTE_2), and
     SEP cold reset clears all four demote registers
@@ -339,47 +341,39 @@ class smu_dtp_sep_dm_sba_test_seq(smu_dtp_sep_dm_dmi_test_seq):
         return size != 0 and (base + size <= smc_base or smc_base + smc_size <= base)
 
     async def _aperture_walk(self, jtag, sb) -> None:
-        # (base, size) windows in order. The base moves only while the size is
-        # 1 and the size is all-ones only while the base sits at 4 GiB, so no
-        # window, intermediate ones included, reaches below 4 GiB with more
-        # than a byte; every write is checked against the live SMC window.
+        # Base values in order, each paired with the word written to the read-only
+        # SEP_REGION_SIZE at that step. The two non-reset bases together set every bit
+        # of the base field, and the 16 MiB window stays above 4 GiB, below the top of
+        # the field and off the live SMC window at each of them.
+        window = SEP_REGION_SIZE_RESET
         above_4g = SEP_SIZE_ONES + 1
         steps = [
-            (SEP_GLOBAL_BASE_RESET, 1),
-            (SEP_BASE_ONES & ~SEP_SIZE_ONES, 1),
-            (SEP_BASE_ONES, 1),
-            (above_4g, 1),
-            (above_4g, SEP_SIZE_ONES),
-            (above_4g, SEP_REGION_SIZE_RESET),
-            (SEP_GLOBAL_BASE_RESET, SEP_REGION_SIZE_RESET),
+            (SEP_BASE_ONES & ~(2 * window - 1), SEP_SIZE_ONES),
+            (above_4g | (2 * window - 1), 1),
+            (SEP_GLOBAL_BASE_RESET, 0),
         ]
+        if (steps[0][0] | steps[1][0]) != SEP_BASE_ONES:
+            raise AssertionError("the walk bases do not set every SEP_GLOBAL_BASE_ADDR bit")
         observed, want = [], []
-        base, size = SEP_GLOBAL_BASE_RESET, SEP_REGION_SIZE_RESET
-        for new_base, new_size in steps:
-            for addr, value in (
-                (SEP_REGION_SIZE_ADDR, new_size) if new_size != size else (None, None),
-                (SEP_GLOBAL_BASE_ADDR, new_base) if new_base != base else (None, None),
-            ):
-                if addr is None:
-                    continue
-                if addr == SEP_REGION_SIZE_ADDR:
-                    size = value
-                else:
-                    base = value
-                if not self._disjoint_from_smc(base, size):
-                    raise AssertionError(
-                        f"walk window base=0x{base:x} size=0x{size:x} is empty or meets "
-                        "the SMC window"
-                    )
-                await self._sba_write64(jtag, addr, value)
+        for base, size_write in steps:
+            if base + window > SEP_BASE_ONES + 1 or not self._disjoint_from_smc(base, window):
+                raise AssertionError(
+                    f"walk window base=0x{base:x} size=0x{window:x} wraps or meets the SMC window"
+                )
+            await self._sba_write64(jtag, SEP_REGION_SIZE_ADDR, size_write)
+            await self._sba_write64(jtag, SEP_GLOBAL_BASE_ADDR, base)
             port_base = await self._port_settles("sep_global_base_o", base)
-            port_size = await self._port_settles("sep_region_size_o", size)
+            port_size = await self._port_settles("sep_region_size_o", window)
             rb_base = await self._sba_read64(jtag, SEP_GLOBAL_BASE_ADDR)
             rb_size = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
             observed.append((port_base, port_size, rb_base, rb_size))
-            want.append((base, size, base, size))
+            want.append((base, window, base, window))
         self._log(
-            "CHK-SEP-SBA-APERTURE-WALK " + " ".join(f"(0x{b:x},0x{z:x})" for b, z, _, _ in observed)
+            "CHK-SEP-SBA-APERTURE-WALK "
+            + " ".join(
+                f"(0x{b:x},0x{z:x},size_write=0x{w:x})"
+                for (b, z, _, _), (_, w) in zip(observed, steps, strict=True)
+            )
         )
         sb.expect_eq(
             "CHK-SEP-SBA-APERTURE-WALK",

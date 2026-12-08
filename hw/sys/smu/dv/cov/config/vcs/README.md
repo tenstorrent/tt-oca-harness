@@ -175,8 +175,10 @@ the report covers none of its first line's statements. Fields
 | `XBAR-CONNECTIVITY` | the crossbar output ID carries the input port index in bits [9:8]; `smu_axi_xbar_pkg.sv` (127-133) routes ext_in (port 2) nowhere near `ext_out` and smc_out (port 1) nowhere near `smc_in`, so bit 9 on `ext_out` and past it, and bit 8 on `smc_in` and past it, stay 0 | a connectivity matrix that adds either route |
 | `APERTURE-ALIGNMENT` | `smc_base_config.rdl` (38) requires GLOBAL_BASE and LOCAL_BASE to be aligned to REGION_SIZE; JTAG2AXI reaches BASE_CONFIG through the local window, so no size below 128 KiB can be followed by another setting, and base, rule start and rule end bits [16:0] stay 0; LOCAL_BASE is fixed at `0xC000_0000`, so REGION_SIZE[31] is never legal. Takes only those bits | a programmable LOCAL_BASE or a BASE_CONFIG path outside the local window |
 
-The SEP aperture takes no class: SEP firmware images program the region size
-and `smu_dtp_sep_dm_sba_test` walks the base and size. On the SEP's outbound
+The SEP aperture base takes no class: `smu_dtp_sep_dm_sba_test` walks every
+base bit. The SEP region size is read-only at 16 MiB
+(`hw/sys/sep/doc/fabric.adoc`), so no test moves `sep_region_size_o`; no class
+is written for its bits [31:0] yet. On the SEP's outbound
 and dedicated SMC channels only the fields `SEP-INITIATOR-FIXED` names are
 taken; `smu_sep_sba_fabric_sweep_test` and `smu_sep_lsu_fabric_test` drive the
 rest, so a bit left uncovered there is a stimulus gap.
