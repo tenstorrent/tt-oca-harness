@@ -46,8 +46,9 @@ if { [sizeof_collection $dbg_mon_select] > 0 } {
     create_static -name $dbg_mon_select
 }
 
-# EL2 JTAG reset-vector TDR, written only while the CPU is held in reset. The core uses it only
-# while SEP core debug is permitted (rst_vec_tdr_disable, from a clk_i flop, is low).
+# EL2 JTAG reset-vector TDR, written only while the CPU is held in reset. The TAP reset also
+# clears it while SEP core debug is disabled (dbg_disable_o.stap_sep); the core then ignores it,
+# because rst_vec_tdr_disable is the same clk_i flop.
 set rst_vec_tdr_pins [get_pins -quiet [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/dmi_wrapper/i_jtag_tap/rst_vec_tdr/Q*"]]
 if { [sizeof_collection $rst_vec_tdr_pins] > 0 } {
     create_static -name $rst_vec_tdr_pins

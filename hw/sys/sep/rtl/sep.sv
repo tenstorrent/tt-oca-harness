@@ -564,6 +564,40 @@ module sep #(
   // SEP CPU //
   /////////////
 
+  // The core debug TAP, which holds the reset-vector TDR, stays in reset while SEP core debug
+  // is disabled. dbg_disable_o.stap_sep is a clk_i flop that resets to 1 on rst_ni. The hold
+  // asserts asynchronously and releases after two jtag_tck_i edges. Test mode bypasses only
+  // the synchronizer, not the hold. u_sep_cpu also takes the level as dbg_disable_i and
+  // ignores the TDR while it is 1.
+  logic sep_core_tap_dbg_rst_n;
+  logic sep_core_tap_dbg_rst_sync_n;
+  logic sep_core_tap_trst_n;
+
+  prim_inv #(
+    .Width(1)
+  ) u_sep_core_tap_dbg_rst_inv (
+    .in_i  (dbg_disable_o.stap_sep),
+    .out_o (sep_core_tap_dbg_rst_n)
+  );
+
+  prim_sync_reset #(
+    .WIDTH(2)
+  ) u_sep_core_tap_dbg_rst_sync (
+    .clk_i       (jtag_tck_i),
+    .rst_ni      (sep_core_tap_dbg_rst_n),
+    .test_mode_i (test_en_i),
+    .scan_rst_ni (sep_core_tap_dbg_rst_n),
+    .sync_rst_no (sep_core_tap_dbg_rst_sync_n)
+  );
+
+  prim_and2 #(
+    .Width(1)
+  ) u_sep_core_tap_trst_and (
+    .in0_i (jtag_trst_ni),
+    .in1_i (sep_core_tap_dbg_rst_sync_n),
+    .out_o (sep_core_tap_trst_n)
+  );
+
   sep_cpu u_sep_cpu (
     .clk_i                          (clk_i),
     .rst_ni                         (sep_cpu_reset_n),
@@ -572,7 +606,7 @@ module sep #(
     .jtag_tck_i                     (jtag_tck_i),   // JTAG clk
     .jtag_tms_i                     (jtag_tms_i),   // JTAG TMS
     .jtag_tdi_i                     (jtag_tdi_i),   // JTAG tdi
-    .jtag_trst_ni                   (jtag_trst_ni), // JTAG Reset
+    .jtag_trst_ni                   (sep_core_tap_trst_n), // JTAG Reset
     .jtag_tdo_o                     (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn_o                   (jtag_tdoEn_o), // JTAG Test Data Output enable
     .dbg_disable_i                  (dbg_disable_o.stap_sep),
