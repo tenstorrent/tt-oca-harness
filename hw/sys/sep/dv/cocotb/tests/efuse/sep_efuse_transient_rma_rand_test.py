@@ -1432,6 +1432,20 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         res = await self._program(_LC_BIT2, go_by_readback=True, read_word=False)
         sd_post, done_post = await self._sd_sense()
         go = self._go_issued(2, _LC_BIT2, res, name="PROG-LC-SECDIS-GO")
+        if res["cmd"] or res["cmd_all"]:
+            # Graded here: the sense after the closing cold reset would report a
+            # landed bit through the backdoor shadow check first.
+            self._grade(
+                "PROG-LC-SECDIS",
+                False,
+                bit=2,
+                stage="program",
+                chp_code=_hex2(chp),
+                shim_cmd=res["cmd"],
+                shim_cmd_all=res["cmd_all"],
+                w_cycles=self.w,
+            )
+            self.chk.finish()
         hold = self._ctrl(
             "PROG-LC-SECDIS-HOLD",
             sd_code == CODE_MATCH
