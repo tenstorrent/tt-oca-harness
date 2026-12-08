@@ -529,7 +529,7 @@ Toggle dma_req_o.ar.user "logic dma_req_o.ar.user[11:0]"
 Toggle dma_req_o.w.user "logic dma_req_o.w.user[11:0]"
 
 
-CHECKSUM: "3579852188 1455020830"
+CHECKSUM: "3607713892 4221880233"
 ANNOTATION: "SEP-CPU-DBG-TIED: only the VeeR debug system-bus master drives this port. el2_dbg.sv:758-794 tie id 0, prot 3'b001, AW cache 4'hF, AR cache 0, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:523-525 and :530 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0; the window remap passes them unchanged. NOT waived: addr, size and region. SEP-CPU-IFU-TIED: only the VeeR IFU drives this port. el2_ifu_mem_ctl.sv:1204-1212 ties AR size 3, prot 5, cache 4'hF, len 0, burst INCR, qos 0 and lock 0; :1215-1231 hold the whole AW and W channels and bready at 0 (the IFU never writes); sep_cpu.sv:515-517 drive AxUSER/WUSER to SEP_SOURCE_ID and :528 AWATOP to 0; the window remap and IFU demux pass these fields unchanged. NOT waived: AR addr, id and region, which follow the fetch address, and rready, which a run moved. SEP-CPU-LSU-TIED: only the VeeR LSU drives lsu_axi_req_raw, the VeeR boundary net before the LSU window remap. el2_lsu_bus_buffer.sv:881-907 tie prot 3'b001, len 0, burst INCR, qos 0, lock 0, wlast 1, bready 1 and rready 1; sep_cpu.sv:519-521 and :529 drive AxUSER/WUSER to SEP_SOURCE_ID and AWATOP to 0. NOT waived: addr, id, size[1:0], cache and region of lsu_axi_req_raw, and every field of lsu_axi_req, lsu_rom_axi_req_o and lsu_xbar_axi_req_o. Those three nets are downstream of the LSU window remap, and the no_cpu TB force on the LSU path drives them. aw.addr bit 28 stays graded on the ports after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
 MODULE: sep_cpu
 Toggle ifu_axi_req_raw.ar.size "logic ifu_axi_req_raw.ar.size[2:0]"
@@ -790,12 +790,12 @@ Toggle dbg_axi_req_o.b_ready "logic dbg_axi_req_o.b_ready"
 Toggle dbg_axi_req_o.r_ready "logic dbg_axi_req_o.r_ready"
 
 
-CHECKSUM: "1185615089 1455020830"
+CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
 ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203 drives the IFU AR address as {ifu_ic_req_addr_f[31:3],3'b0}, connected to ifu_axi_req_raw.ar.addr at hw/sys/sep/rtl/sep_cpu.sv:354, so bits [2:0] of the pre-remap address hold 0. NOT waived: ifu_axi_req_raw.ar.addr[31:3] and every post-remap IFU AR address, which SEP_LOCAL_BASE_ADDR (sw=rw) moves through the remap subtractor."
 Toggle ifu_axi_req_raw.ar.addr [2:0] "logic ifu_axi_req_raw.ar.addr[31:0]"
 
-CHECKSUM: "1185615089 1455020830"
+CHECKSUM: "3607713892 4221880233"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
 ANNOTATION: "SEP-CPU-LSU-RAW-TIED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:880,897 drive AWSIZE and ARSIZE as {1'b0,obuf_sz[1:0]} or 3'b011, and :907 drives rready to 1, connected at hw/sys/sep/rtl/sep_cpu.sv:295,316,323. The pre-remap lsu_axi_req_raw is not forced by the testbench. NOT waived: lsu_axi_req_raw size[1:0], id, addr, region, cache and data, and every post-remap LSU request field, which the testbench drives."
 Toggle lsu_axi_req_raw.r_ready "logic lsu_axi_req_raw.r_ready"
