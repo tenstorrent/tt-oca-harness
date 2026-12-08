@@ -1,13 +1,17 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
-// Prints, as "NAME 0xVALUE" lines, the SEP-view addresses and layouts the virtual-platform
-// boot scenarios poke, so they come from the same headers as the firmware.
+// Prints, as "NAME 0xVALUE" lines, the addresses and layouts the virtual-platform boot scenarios
+// poke and the release console check looks for, so they come from the same headers as the
+// firmware. Addresses are SEP-view unless named _LOCAL or _CONSOLE: each console is the
+// address its own core stores to.
 
 #include <stddef.h>
 #include <stdio.h>
 
 #include "bl0_state.h"
+#include "sep_addr.h"
+#include "sep_bl1_status.h"
 #include "smu_bl1_contract.h"
 
 #define FILTER_CONFIG_HI(idx) (SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR(idx) + 4u)
@@ -40,5 +44,9 @@ int main(void) {
     put("SEP_RING", SMU_BL1_SEP_VIEW(SMU_BL1_RING_REGION_START +
                                      (SMU_BL1_RING_REGION_END - SMU_BL1_RING_REGION_START) / 2u));
     put("FILTER_ENTRY_CONFIG_HI", FILTER_CONFIG_HI(SMU_BL1_FILTER_ENTRY));
+    put("SEP_CONSOLE",
+        SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(SEP_BL1_SCRATCH_CONSOLE));
+    // SMC BL1 keeps the SMC Boot ROM's console, scratch 2.
+    put("SMC_CONSOLE", SMU_BL1_SMC_SCRATCH(2));
     return 0;
 }

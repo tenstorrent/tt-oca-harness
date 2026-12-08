@@ -23,7 +23,7 @@ VP_PYTHON   ?= $(UV) --project "$(OCAH_ROOT)" run --group vp --locked python3
 EFUSE_TOML_DIR := $(abspath $(BL1_SMU_DIR)/../../sep/dv/tb/efuse_preloads/efuse_configurations)
 VP_SMU_CONFIG  := $(OCAH_ROOT)/virtual_platform/tt-oca-harness-model/vp/platform/smu/config
 
-.PHONY: host-test fixtures toolchain-images images vp-preload-check clean
+.PHONY: host-test fixtures toolchain-images images vp-preload-check check-release-console clean
 host-test:
 	$(MAKE) -C $(BL1_SMU_DIR)/test host-test
 
@@ -105,6 +105,22 @@ images: ensure-pack-deps
 	done
 	$(MAKE) -C $(BL1_SMU_DIR)/test scenario-addrs SCENARIO_ADDRS=$(IMAGE_DIR)/scenario_addrs.txt
 endif
+
+# A release BL1 has no console: neither release disassembly may store to its core's console
+# register. Each debug build must, which shows the scan still finds such stores. Needs the
+# debug and release toolchain-images of both BL1s.
+CONSOLE_ADDRS := $(BUILD_DIR)/console_addrs.txt
+check-release-console:
+	$(MAKE) -C $(BL1_SMU_DIR)/test scenario-addrs SCENARIO_ADDRS=$(CONSOLE_ADDRS)
+	@for core in sep smc; do \
+	  addr=$$(awk -v k=$$(echo $$core | tr a-z A-Z)_CONSOLE '$$1 == k { print $$2 }' $(CONSOLE_ADDRS)); \
+	  dis=$(OCAH_ROOT)/hw/sys/$$core/bl1/build; \
+	  python3 $(BL1_SMU_DIR)/test/check_release_console.py --console $$addr --expect \
+	    --dis $$dis/debug/$${core}_bl1.dis || exit 1; \
+	  python3 $(BL1_SMU_DIR)/test/check_release_console.py --console $$addr \
+	    --dis $$dis/release/$${core}_bl1.dis || exit 1; \
+	done
+	@echo "release BL1 builds store nothing to their consoles"
 
 clean:
 	rm -rf $(BUILD_DIR)
