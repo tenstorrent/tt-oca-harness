@@ -102,20 +102,25 @@ vpath %.S $(SEP_BL1_DIR)/src
 	check-release-override-build clean
 all: toolchain-images
 
-toolchain-images:
-	@if [ -n "$(RISCV_TOOLCHAIN)" ]; then \
-	  $(MAKE) -f $(SEP_BL1_DIR)/Makefile toolchain-images-build; \
+# Runs target $(1) with RISCV_TOOLCHAIN when it is set, otherwise in the toolchain container.
+define in_toolchain
+@if [ -n "$(RISCV_TOOLCHAIN)" ]; then \
+	  $(MAKE) -f $(SEP_BL1_DIR)/Makefile $(1); \
 	elif [ -x "$(OCAH_DOCKER_RUN)" ]; then \
 	  echo "[sep_bl1] RISCV_TOOLCHAIN is unset; building in the OCAH toolchain container"; \
 	  env -u RISCV_TOOLCHAIN -u MAKEFLAGS -u MFLAGS \
 	    "$(OCAH_DOCKER_RUN)" run-here \
 	    $(MAKE) -f "$(SEP_BL1_DIR)/Makefile" \
 	    BUILD_TYPE="$(BUILD_TYPE)" NAME="$(NAME)" EXTRA_DEFINES="$(EXTRA_DEFINES)" \
-	    BUILD_DIR="$(BUILD_DIR)" OUT_DIR="$(OUT_DIR)" toolchain-images-build; \
+	    BUILD_DIR="$(BUILD_DIR)" OUT_DIR="$(OUT_DIR)" $(1); \
 	else \
 	  echo "error: scripts/docker-run.sh is required when RISCV_TOOLCHAIN is unset" >&2; \
 	  exit 1; \
 	fi
+endef
+
+toolchain-images:
+	$(call in_toolchain,toolchain-images-build)
 
 toolchain-images-build: check-consts $(ELF) $(BIN) $(DIS)
 
@@ -141,12 +146,7 @@ check-consts: $(SMC_LOCAL_BASE_H)
 # A release build of the contract header compiles, and each limit override stops it at the
 # header's own #error.
 check-release-override:
-	@if [ -n "$(RISCV_TOOLCHAIN)" ]; then \
-	  $(MAKE) -f $(SEP_BL1_DIR)/Makefile check-release-override-build; \
-	else \
-	  env -u RISCV_TOOLCHAIN -u MAKEFLAGS -u MFLAGS "$(OCAH_DOCKER_RUN)" run-here \
-	    $(MAKE) -f "$(SEP_BL1_DIR)/Makefile" check-release-override-build; \
-	fi
+	$(call in_toolchain,check-release-override-build)
 
 RELEASE_PROBE = echo '\#include "smu_bl1_contract.h"' | \
 	$(GCC) -x c -std=c11 $(ARCHFLAGS) $(INCLUDES) -DSMU_BL1_RELEASE=1 -fsyntax-only -

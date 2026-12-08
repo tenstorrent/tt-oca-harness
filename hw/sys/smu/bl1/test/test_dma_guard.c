@@ -6,6 +6,7 @@
 
 #include "bl1_dma_guard.h"
 #include "sep_bl1_status.h"
+#include "sep_dma.h"
 #include "smu_bl1_contract.h"
 #include "unit.h"
 
@@ -19,8 +20,6 @@ static struct {
     size_t len;
     uint32_t result;
 } dma;
-
-uint32_t sep_dma_copy(uint32_t dest, uint32_t src, size_t len);
 
 uint32_t sep_dma_copy(uint32_t dest, uint32_t src, size_t len) {
     dma.calls++;

@@ -92,10 +92,5 @@ bl1_result_t bl1_csrng_challenge(uint32_t challenge[2]) {
     bl1_write32(SEP_TOP_CSRNG_CTRL_BASE_ADDR, CSRNG_CTRL(MUBI4_FALSE));
 
     for (uint32_t i = 0; i < GENBITS_BLOCK_WORDS; i++) block[i] = 0;
-    if (!ok) {
-        challenge[0] = 0;
-        challenge[1] = 0;
-        return SEP_BL1_ERR_ENTROPY;
-    }
-    return BL1_OK;
+    return ok ? BL1_OK : SEP_BL1_ERR_ENTROPY;
 }
