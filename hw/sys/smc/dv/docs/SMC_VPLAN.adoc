@@ -3750,11 +3750,15 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   the interval.
 * Interval 0: the residual over 1 `clk_reg_i` cycle must be inside 0 to one AVS clock period
   within the probe tolerance, as for any interval, and a command queued afterwards must be answered.
-* Rewrite: 0x0040 is written at the drawn point of the 0x1000 interval; a next and a following
-  resync must each occur within the bounded wait, and no resync may begin before the rewrite
-  completes. The times from the previous end, from the write, and from the first resync's end, next
-  to the periods measured earlier, are printed; whether a rewrite restarts or retargets the running
-  interval is not stated by the specification.
+* Rewrite: 0x0040 is written at the drawn point of the 0x1000 interval and `AVS_CFG_0` is read
+  back and compared to the written word; a next and a following resync must each occur within the
+  bounded wait, and no resync may begin before the rewrite completes. The interval from the end of
+  the first resync after the rewrite to the start of the following one runs wholly under 0x0040, so
+  its residual over (0x0040 + 1) `clk_reg_i` cycles must be inside 0 to one AVS clock period within
+  the probe tolerance (`interface.adoc`, AVSBus Protocol Timing, Resync interval); an interval still
+  counting 0x1000 is outside it. The times from the previous end, from the write, and from the
+  first resync's end, next to the periods measured earlier, are printed; whether a rewrite restarts
+  or retargets the running interval is not stated by the specification.
 
 *Test Procedure*:
 
@@ -3785,7 +3789,9 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   period within the probe tolerance, write one read command to AVS_CMD, wait for a
   readback entry and drain the readback FIFO.
 . Restore 0x1000 and wait one episode, wait the drawn point, write 0x0040, require no resync began
-  meanwhile, wait for the next and following resync, measure and print the times and restore 0x1000.
+  meanwhile, read `AVS_CFG_0` back and compare it with the written word, wait for the next and
+  following resync, require the residual of the following interval over (0x0040 + 1) `clk_reg_i`
+  cycles inside 0 to one AVS clock period, print the times and restore 0x1000.
 . Stop the recorders, require the probe to end without an open all-zero run, report the bounded
   waits (including the reset agent and SEP_IN access bounds), require step stamps and checker lines
   in order and print the ordered fence.
@@ -3823,9 +3829,12 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
 |`CHK-AVS-RESYNC-INTERVAL-ZERO` |With `RESYNC_INTERVAL` 0 the bus kept resyncing and a command
   queued afterwards was answered with a readback entry; the residual over 1 `clk_reg_i` cycle was
   inside 0 to one AVS clock period within the probe tolerance
-|`CHK-AVS-RESYNC-REWRITE` |After 0x0040 was written at the drawn point of the 0x1000 interval a
-  next and a following resync were each observed within their bounded waits and none began before
-  the write completed; the measured times are printed without a compare
+|`CHK-AVS-RESYNC-REWRITE` |After 0x0040 was written at the drawn point of the 0x1000 interval
+  `AVS_CFG_0` read back the written word, a next and a following resync were each observed within
+  their bounded waits, none began before the write completed, and the interval before the
+  following resync had its residual over (0x0040 + 1) `clk_reg_i` cycles inside 0 to one AVS clock
+  period; the read-back word is printed, and the times of the interval the rewrite lands in are
+  printed without a compare
 |`CHK-NONVAC` |Ordered fence MONITORS_RUNNING < COLD_RESET_SEQUENCE < RESYNC_SHAPE < FLAGS_POLLED <
   ONEHOT_COUNTED < INTERVALS_MEASURED < INTERVAL_ZERO < REWRITE: step stamps S1 to S9 strictly
   increasing and the checker lines logged in order, each after its step
@@ -3835,14 +3844,14 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
 |===
 
 *Pass Criteria*: all twelve checkers hold and every sequence assert holds. The interval constancy,
-the interval 0 period, the rewrite times and the near-edge flag polls are reported only.
+the times of the interval a rewrite lands in and the near-edge flag polls are reported only.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Status-flag polls taken near a probe edge are printed only. The all-zero probe
 samples of the in-reset run are counted and printed. Whether the interval residual is constant
-across intervals, the period at `RESYNC_INTERVAL` 0, and whether a rewrite restarts or retargets the
-running interval are not stated by the specification, so those periods and times are printed and
-not compared.
+across intervals and whether a rewrite restarts or retargets the running interval are not stated
+by the specification, so that constancy and the times of the interval a rewrite lands in are
+printed and not compared.
 
 '''''
 
@@ -21728,8 +21737,10 @@ these are recorded as not closed and are not part of the claim.
 access bound, byte strobe on the AVS_CFG_1 lane-2 write) to `AVS_CFG_0`, `AVS_CFG_1` and
 `AVS_CONFIG` at AVSBus controller window offsets 0x4050, 0x4054 and 0x4058, crossing the AVSBus
 AXI-Lite CDC bridge into the `clk_periph_i` domain; AVS clock observed at the pad on
-`tb_top.tb_avs_clk_from_dut` (`core2pad_o[49]`, 100 us edge bound); `tb_top.clk_periph` for the
-64-period wait; no protocol VIP is attached
+`tb_top.tb_avs_clk_from_dut` (`core2pad_o[49]`, 100 us edge bound); the AVSBus FSM debug bus
+`tb_top.tb_avsbus_cur_state_debug` sampled on `tb_top.clk_periph_i` by the recorder of
+`smc_avsbus_resync_force_test_seq` (a state counts once it holds over two consecutive samples;
+50000-cycle bound on every probe wait); no protocol VIP is attached
 
 *Run mode*: one testlist entry in `testlists/clock.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `clock`; seed 1; tool Verilator (cocotb).
@@ -21753,11 +21764,16 @@ bridge.
   before the write.
 * A write with only the byte-lane-2 strobe (0x4) changes `CLK_DIVIDER_VALUE` to 0x10 and leaves
   bytes 0, 1 and 3 at their pre-write values although the write data differs in those lanes.
-* `FORCE_SLAVE_RESYNC_OPERATION[9]` is a single-pulse field (`avsbus_controller.rdl`): after a write
-  of 1 it reads 0 immediately and 64 `clk_periph_i` periods later.
+* `FORCE_SLAVE_RESYNC_OPERATION[9]` is a single-pulse field that requests one slave resync
+  (`avsbus_controller.rdl`; `architecture.adoc`: the resync starts from idle): with
+  `AVS_CFG_0.RESYNC_INTERVAL` at 0xFFFF, no `AVS_SLAVE_RESYNC` episode occurs in 4096 `clk_periph_i`
+  cycles without the write, and after a write of 1 exactly one episode starts within a window of the
+  same length and the FSM returns to `AVS_IDLE`; bit 9 reads 0 immediately and after the resync.
 * Bits of `AVS_CFG_1` that carry no field: their read values before and after a write of ones are
-  measured and printed, since the specification does not state the value; the defined fields and the AVS clock
-  period over eight periods at the pad are compared unchanged by that write.
+  measured and printed, since the specification does not state the value. That write also changes
+  `CLK_DIVIDER_VALUE` from 0x10 to 0x18: the readback holds the new divider with the other defined
+  fields unchanged and the span of eight AVS clock periods at the pad scales by 0x18 / 0x10, which
+  shows that the write reached the register.
 * The `AVS_CFG_1` divider value written and read back through the CDC bridge, and write-then-read
   `AVS_CFG_0` / `AVS_CFG_1` writes outstanding together on one AXI ID followed by both reads
   outstanding together, across the bridge (`clk_rst.adoc`, clock-domain responsibilities table).
@@ -21776,12 +21792,18 @@ bridge.
 . Read `AVS_CFG_1` and compare it with the held word, write data 0xA5105AC3, differing from the
   stored bytes in every lane, with strobe 0x4 only (`CLK_DIVIDER_VALUE` = 0x10), read it back and
   compare it with the pre-write word with only the divider replaced.
-. Write `FORCE_SLAVE_RESYNC_OPERATION` = 1, read `AVS_CFG_1` immediately, wait 64 `clk_periph_i`
-  periods, read again; require bit 9 = 0 and the held word on both reads.
+. Write `AVS_CFG_0` with `RESYNC_INTERVAL` = 0xFFFF and compare the readback; start the FSM
+  recorder and wait for `AVS_IDLE`; count `AVS_SLAVE_RESYNC` episodes over 4096 `clk_periph_i` cycles
+  with no write and require none; write `FORCE_SLAVE_RESYNC_OPERATION` = 1, read `AVS_CFG_1`
+  immediately, wait for one more episode and the return to `AVS_IDLE`, read again; require exactly
+  one episode, its entry after the write and within the measured length of the control window, and
+  bit 9 = 0 with the held word on both reads; write `AVS_CFG_0` back to the saved word and compare
+  the readback.
 . Read `AVS_CFG_1`, measure eight periods of the pad clock, write ones to every bit outside the
-  defined fields, read again and measure again; require the defined fields and the eight-period span
-  to be unchanged; write the defined fields back with zeros in the unallocated bits and compare the
-  defined fields.
+  defined fields together with `CLK_DIVIDER_VALUE` = 0x18, read again and measure again; require the
+  defined fields to read the written divider with the other fields held and the eight-period span to
+  scale by 0x18 / 0x10; write the pre-write defined fields back with zeros in the unallocated bits,
+  compare the defined fields and require the eight-period span to return to its first value.
 . Write `CLK_DIVIDER_VALUE` = 0x0C with the other fields preserved and compare the readback at
   0x4054.
 . Write `CLK_DIVIDER_VALUE` = 0x06 and read it back immediately; then issue `AVS_CFG_0` (one
@@ -21803,26 +21825,35 @@ written, so the written field holds its value and every other field holds what i
 stop, divider and numerator.
 |`CHK-AVS-CSR-BYTE-LANE-2` |After the lane-2-only strobed write `CLK_DIVIDER_VALUE` reads 0x10 and
 bytes 0, 1 and 3 read exactly their pre-write values.
-|`CHK-AVS-CSR-FORCE-PULSE` |After a write of 1 to bit 9 `AVS_CFG_1` reads bit 9 = 0 and the held
-word, both immediately and 64 `clk_periph_i` periods later.
-|`CHK-AVS-CSR-UNALLOCATED` |A write of ones to the bits without a field leaves the defined fields
-and the eight-period AVS clock span at the pad unchanged; the unallocated bits' own read values
-before and after are measured and printed, not compared.
+|`CHK-AVS-CSR-FORCE-CONTROL` |With `RESYNC_INTERVAL` read back at 0xFFFF and no force write, the
+FSM recorder counts no `AVS_SLAVE_RESYNC` episode in 4096 `clk_periph_i` cycles and the state stays
+`AVS_IDLE`.
+|`CHK-AVS-CSR-FORCE-PULSE` |After a write of 1 to bit 9 the recorder counts exactly one
+`AVS_SLAVE_RESYNC` episode, entered after the write and within the length of the control window,
+and the FSM returns to `AVS_IDLE`; `AVS_CFG_1` reads bit 9 = 0 and the held word, both immediately
+and after the resync. The episode length is printed, not compared.
+|`CHK-AVS-CSR-UNALLOCATED` |A write of ones to the bits without a field that also sets
+`CLK_DIVIDER_VALUE` = 0x18 reads back the new divider with every other defined field held, and the
+eight-period AVS clock span at the pad scales by 0x18 / 0x10; after the pre-write fields are written
+back they read as before and the span returns. The unallocated bits' own read values before and
+after are measured and printed, not compared.
 |`CHK-CDC-AVS-RT` |The read at 0x4054 after the write returns `CLK_DIVIDER_VALUE` = 0x0C with
 the other fields as before, through the CDC bridge with OKAY.
 |`CHK-CDC-AVS-ORDER` |The read after the immediate write returns the written word, and after the
 `AVS_CFG_0` and `AVS_CFG_1` writes issued together as one group the two reads, also issued together
 on one AXI ID, return those words in issue order.
-|`CHK-NONVAC` |The ordered step stamps S1 to S8 are strictly increasing, the seven checker lines
+|`CHK-NONVAC` |The ordered step stamps S1 to S8 are strictly increasing, the eight checker lines
 print in the listed order and each after its own step, and the restore completes after the last
 step.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits: the 50 us SEP_IN access bound and the 100 us AVS
-clock edge bound both fail the run on expiry, and the 64-period `clk_periph_i` wait is a counted
-wait whose following read is compared; the line is a record, not a compare.
+clock edge bound and the 50000-cycle FSM probe bound each fail the run on expiry, and the 4096-cycle
+force window fails the run on a resync episode without a write or on none inside it after the write;
+the line is a record, not a compare.
 |===
 
 *Pass Criteria*: `CHK-AVS-CSR-RESET`, `CHK-AVS-CSR-FIELDS`, `CHK-AVS-CSR-BYTE-LANE-2`,
-`CHK-AVS-CSR-FORCE-PULSE`, `CHK-AVS-CSR-UNALLOCATED`, `CHK-CDC-AVS-RT` and `CHK-CDC-AVS-ORDER` hold
+`CHK-AVS-CSR-FORCE-CONTROL`, `CHK-AVS-CSR-FORCE-PULSE`, `CHK-AVS-CSR-UNALLOCATED`, `CHK-CDC-AVS-RT`
+and `CHK-CDC-AVS-ORDER` hold
 after their compares, with `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` printed at the end. The values of
 the unallocated `AVS_CFG_1` bits are not claimed. Enrolled in: `all`, `hosted`.
 
@@ -49390,7 +49421,7 @@ draws nothing from the seed.
 
 * `AVS_INTERRUPT_CLEAR` is write-only and single-pulse, so writing a bit is only worth anything with the matching source already raised: a write with nothing pending clears nothing and proves nothing. The retry sources are covered by `smc_avsbus_retry_exhaust_test`; this leaf raises the FIFO sources.
 * The readback FIFO is filled first, one answered command at a time, and left full while the command FIFO is filled: a full readback FIFO stops the master launching commands (`architecture.adoc`), so nothing drains the command FIFO while it fills and the full condition does not depend on winning a race against the protocol engine. The readback FIFO is read full again after the command-side checks.
-* Both full flags follow their conditions rather than latching, so each is cleared only after its FIFO has drained; clearing while the condition holds leaves the flag set.
+* `avsbus_controller.rdl` describes an `AVS_INTERRUPT` bit as "an interrupt has occurred" and gives the write to `AVS_INTERRUPT_CLEAR` as the way to clear it. The two full sources and the has-data source are therefore cleared after their FIFO has drained: each is read set in `AVS_INTERRUPT` with its condition already gone, immediately before the clear write, and read gone after it. The read before the write is graded for all five sources and logged as `CTRL-AVS-INT-SET-BEFORE-CLEAR`; it is what ties the bit going away to the write rather than to the FIFO. No clear is written while a full or has-data condition still holds, because the documents do not state what that write does.
 * The overflowing `AVS_CMD` write is refused on the bus as well as dropped, so the access itself is an observable of the full condition.
 * FIFO depths come from the generated register header's reset values for the vacant-slot fields, not from the design.
 * `READBACK_OVERFLOW_INT` is not raised here. `architecture.adoc` lists it under Error Handling as "a response received when full is dropped", and says a full FIFO stops new launches but not the replies to commands already on the bus. `smc_avsbus_frame_sequencing_test` and `smc_avsbus_slave_reply_test` raise it, with a reply in flight meeting a full FIFO.
@@ -49406,12 +49437,12 @@ Drive `smc_avsbus_interrupt_sources_test_seq`. Each checker below is a named com
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-CMD-FIFO-FULL-INT` |A full command FIFO reported `AVS_NORMAL_STATUS.CMD_FIFO_FULL` and raised `CMD_FIFO_FULL_INT`; once the readback FIFO was read and the command FIFO drained, `AVS_INTERRUPT_CLEAR` removed the flag
+|`CHK-AVS-CMD-FIFO-FULL-INT` |A full command FIFO reported `AVS_NORMAL_STATUS.CMD_FIFO_FULL` and raised `CMD_FIFO_FULL_INT`; with the readback FIFO read and `AVS_NORMAL_STATUS.CMD_FIFO_FULL` clear again the flag still read set, and `AVS_INTERRUPT_CLEAR` then removed it
 |`CHK-AVS-CMD-FIFO-OVERFLOW-INT` |A further `AVS_CMD` write against the full FIFO was refused on the bus and dropped, leaving the occupancy unchanged, and raised `CMD_FIFO_OVERFLOW_INT`, which `AVS_INTERRUPT_CLEAR` removed
-|`CHK-AVS-READBACK-FIFO-FULL-INT` |Responses filled the readback FIFO with `AVS_NORMAL_STATUS.READBACK_FIFO_FULL` set and raised `READBACK_FIFO_FULL_INT`; once the entries were read out, `AVS_INTERRUPT_CLEAR` removed the flag
-|`CHK-AVS-READBACK-HAS-DATA-INT` |The response to the first command, waiting in the readback FIFO, raised `READBACK_HAS_DATA_INT`; once every response was read out, `AVS_INTERRUPT_CLEAR` removed the flag
+|`CHK-AVS-READBACK-FIFO-FULL-INT` |Responses filled the readback FIFO with `AVS_NORMAL_STATUS.READBACK_FIFO_FULL` set and raised `READBACK_FIFO_FULL_INT`; with the entries read out the flag still read set, and `AVS_INTERRUPT_CLEAR` then removed it
+|`CHK-AVS-READBACK-HAS-DATA-INT` |The response to the first command, waiting in the readback FIFO, raised `READBACK_HAS_DATA_INT`; with every response read out and the readback FIFO empty the flag still read set, and `AVS_INTERRUPT_CLEAR` then removed it
 |`CHK-AVS-READBACK-UNDERFLOW-INT` |Reading `AVS_READBACK` on an empty FIFO raised `READBACK_UNDERFLOW_INT`, which `AVS_INTERRUPT_CLEAR` removed
-|`CHK-AVS-INTERRUPT-CLEAR-SOURCES` |All five sources above were each read clear before their stimulus, raised, observed in `AVS_INTERRUPT`, cleared through the write-only `AVS_INTERRUPT_CLEAR` and observed gone
+|`CHK-AVS-INTERRUPT-CLEAR-SOURCES` |All five sources above were each read clear before their stimulus, raised, observed in `AVS_INTERRUPT`, read set again immediately before the clear, cleared through the write-only `AVS_INTERRUPT_CLEAR` and observed gone
 |`CHK-AVS-IRQ-UNMASKED` |The block's interrupt output was low at entry with every source cleared; for each raised source it read 0 with every mask bit closed and 1 with that source's mask bit alone open; it returned low once every source had been cleared
 |===
 
@@ -49421,6 +49452,7 @@ Drive `smc_avsbus_interrupt_sources_test_seq`. Each checker below is a named com
 `READBACK_OVERFLOW_INT` is not raised here but in `smc_avsbus_frame_sequencing_test` and
 `smc_avsbus_slave_reply_test`. `AVS_SLAVE_ISSUED_INTERRUPT` stays masked and is not among the
 sources under test, since its detector re-arms it from the idle level of the serial data line.
+A clear written while a full or has-data condition still holds is not exercised.
 
 '''''
 
@@ -51009,7 +51041,7 @@ Enrolled in: `all`, `hosted`.
 
 *Source Module*: `smc_avsbus_slave_reply_test`
 
-*BFM / Model*: an in-sequence AVSBus slave responder on the sdata pad. It watches the master subframes on mdata over the DUT's AVS clock and, in the following subframe, shifts out a chosen 32-bit reply one bit per rising edge, holding sdata high between replies. Observation on `AVS_READBACK`, `AVS_LATEST_SLAVE_SUBFRAME`, `AVS_SLAVE_STATUS`, `AVS_NORMAL_STATUS`, `AVS_INTERRUPT` and the master subframes.
+*BFM / Model*: an in-sequence AVSBus slave responder on the sdata pad. It watches the master subframes on mdata over the DUT's AVS clock and, in the following subframe, shifts out a chosen 32-bit reply one bit per rising edge, holding sdata high between replies. Observation on `AVS_READBACK`, `AVS_LATEST_SLAVE_SUBFRAME`, `AVS_SLAVE_STATUS`, `AVS_NORMAL_STATUS`, `AVS_FIFOS_STATUS`, `AVS_INTERRUPT`, the master subframes, the AVSBus interrupt line `tb_avsbus_irq`, and the FSM state probe `tb_avsbus_cur_state_debug` sampled on `clk_periph_i` by the passive recorder of `smc_avsbus_resync_force_test`.
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -51034,6 +51066,7 @@ specification states.
 ** the same shapes with each of the eight CRC codes.
 * A good reply must reach `AVS_READBACK` and `AVS_LATEST_SLAVE_SUBFRAME` unchanged, and `AVS_SLAVE_STATUS` must show its acknowledge and status.
 * Three acknowledge-1 replies against a budget of 2: the same command goes out three times, `TOTAL_RETRIES` rises by 2, and `MAX_RETRIES_ATTEMPTED_INT` is raised as the only unmasked source.
+* In each leg that leaves one source unmasked (`MAX_RETRIES_ATTEMPTED_INT`, `SLAVE_UNRESPONSIVE_INT`, `AVS_SLAVE_ISSUED_INTERRUPT`), the `AVS_INTERRUPT_MASK` write is read back as written. `tb_avsbus_irq` must be low with that source unmasked and every source cleared, high once the source is set, and low again once every source is masked while `AVS_INTERRUPT` still shows the source set. The all-sources mask and clear words are the OR of the nine generated field masks of each register.
 * An acknowledge-2 reply followed by a good one costs one retry and delivers the good reply.
 * Acknowledge 3 is not a retry code. It is delivered at once and shown in `AVS_SLAVE_STATUS`.
 * A frame-not-valid reply raises `SLAVE_UNRESPONSIVE_INT`, the only source unmasked.
@@ -51042,28 +51075,30 @@ specification states.
 ** If it is acknowledge 1 and `MAX_RETRIES` is cleared while the retry is on the wire, it is delivered as it is, without a retry.
 * The readback FIFO is filled by leaving every reply unread.
 ** The commands queued after it must wait with no subframe on the wire.
-** A forced slave resync is requested while they wait.
-** After one pop, every command must complete with its reply intact.
-* sdata held low while the bus is idle raises `AVS_SLAVE_ISSUED_INTERRUPT` as the only unmasked source, and the clear register clears it.
+** A slave resync is forced while they wait. `AVS_SLAVE_RESYNC` must appear on the FSM probe within four subframes of the write (`architecture.adoc`: the resync starts from idle after the frame in flight and its reply), and after it the readback FIFO must still be full with the commands still waiting.
+** The two waiting commands' master subframes must start only after the first pop is issued.
+** Every command must complete with its reply intact. Once the bus is idle with the command FIFO empty, the readback FIFO must be empty and exactly ten master subframes must have gone out.
+* `RESYNC_INTERVAL` is held at 0xFFFF for the whole leaf, read back, and restored at the end. `architecture.adoc` counts the interval from the end of the previous resync, so each forced resync must begin sooner after the end of the episode before it than 0xFFFF `clk_periph_i` cycles; a periodic resync cannot. One forced resync at the start gives the probe a first episode to count from.
+* sdata held low while the bus is idle raises `AVS_SLAVE_ISSUED_INTERRUPT` as the only unmasked source, the interrupt line follows that mask, and the clear register clears it.
 * sdata is held low long enough to raise the slave interrupt, and a command queued while it is still low has to launch and read back its reply intact.
-* The readback FIFO is filled to one slot short, and a pair of commands is sent with the first answered unavailable and a retry budget of 1. The retried command's good reply takes the last slot, and the second command's reply, which waited behind the retry, meets a full FIFO. `READBACK_OVERFLOW_INT` must set. The interrupt line must be low with every source masked and high with only that source unmasked. The FIFO must drain the prefill and the retried reply, with the waiting reply the one dropped.
+* The readback FIFO is filled to one slot short, and a pair of commands is sent with the first answered unavailable and a retry budget of 1. The retried command's good reply takes the last slot, and the second command's reply, which waited behind the retry, meets a full FIFO. `READBACK_OVERFLOW_INT` must set. The interrupt line must be low with every source masked and high with only that source unmasked. The eight replies popped must be the prefill and the retried reply, in order. Once the bus is idle with the command FIFO empty, the readback FIFO must be empty and exactly ten master subframes must have gone out (seven prefill, the pair, the retry), so the waiting reply was dropped and not delivered later.
 * The AVS clock duty-cycle numerator is changed on its own. With `CLK_DIVIDER_VALUE` left as it reads, the numerator alone goes to 0x40 and back to its reset value, each a single write read back as written. The clock at the pad must show the high fraction `interface.adoc` gives for each setting: the numerator's share of the period, rounded down to whole peripheral-clock cycles, and the two settings must differ at the pad. `smc_avsbus_clock_divider_test` changes the numerator at a written divisor of 32 and does not return it to its reset value on its own; this leg changes it at the divisor in use out of reset and returns it.
-* Both FIFOs are filled and one `AVS_CMD` write more is made, which is refused. `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` must all be set. The AVSBus interrupt line, `tb_avsbus_irq`, must be low with every source masked and high with each of the three unmasked on its own, and every reply must then drain intact.
-* A slave resync is forced while commands are still going out, with more queued behind it and the replies drained as they come. Every command must be answered intact. `AVS_READBACK` read with the FIFO empty must then be refused on the bus.
+* Both FIFOs are filled and one `AVS_CMD` write more is made. It must complete with an error response (`architecture.adoc`: a write to `AVS_CMD` when full is dropped and completes with an error response; SLVERR or DECERR is accepted). `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` must all be set. The AVSBus interrupt line, `tb_avsbus_irq`, must be low with every source masked and high with each of the three unmasked on its own, and every reply must then drain intact. Once the bus is idle with the command FIFO empty, the readback FIFO must be empty and exactly sixteen master subframes must have gone out, so the seventeenth command was dropped.
+* A slave resync is forced after four commands are queued, and four more are queued behind it. `AVS_SLAVE_RESYNC` must appear on the FSM probe within four subframes of the write, after at least one of the eight master subframes has started and before the last one has. Every command must be answered intact, and once the bus is idle the readback FIFO must be empty with exactly eight master subframes sent. `AVS_READBACK` read with the FIFO empty must then be refused on the bus.
 
 *Test Procedure*:
 
 [arabic]
-. Mask every interrupt, start the responder, and set `MAX_RETRIES` to 0.
+. Mask every interrupt and read the mask back, start the responder and the FSM probe recorder, set `MAX_RETRIES` to 0 and `RESYNC_INTERVAL` to 0xFFFF, and force one slave resync, waiting for it on the probe.
 . Learn the accepted CRC code for each reply shape.
-. Error injection. Point: the sdata responder's reply. Kind: acknowledge 1 against a budget of 2, acknowledge 2 followed by a good reply, acknowledge 3, a frame-not-valid reply, and a reply waiting behind a retry, with `MAX_RETRIES` and the interrupt mask set for each leg. Expected response: three identical subframes with `TOTAL_RETRIES` up by 2 and `MAX_RETRIES_ATTEMPTED_INT` for the acknowledge-1 leg; one retry then the good reply for the acknowledge-2 leg; delivery at once with `AVS_SLAVE_STATUS` showing the code for acknowledge 3; `SLAVE_UNRESPONSIVE_INT` for the frame-not-valid reply; and the buffered reply delivered after the retry's good reply. The good leg runs with them.
-. Fill the readback FIFO, queue two more commands, force a resync, and drain.
-. Hold sdata low with the bus idle, then clear the slave interrupt.
+. Error injection. Point: the sdata responder's reply. Kind: acknowledge 1 against a budget of 2, acknowledge 2 followed by a good reply, acknowledge 3, a frame-not-valid reply, and a reply waiting behind a retry, with `MAX_RETRIES` and the interrupt mask set for each leg. Expected response: three identical subframes with `TOTAL_RETRIES` up by 2 and `MAX_RETRIES_ATTEMPTED_INT` for the acknowledge-1 leg; one retry then the good reply for the acknowledge-2 leg; delivery at once with `AVS_SLAVE_STATUS` showing the code for acknowledge 3; `SLAVE_UNRESPONSIVE_INT` for the frame-not-valid reply; and the buffered reply delivered after the retry's good reply. In the acknowledge-1 and frame-not-valid legs the interrupt line is sampled before the replies, with the source set, and with the source masked again. The good leg runs with them.
+. Fill the readback FIFO, queue two more commands, force a resync and wait for the episode on the FSM probe, read the status, and drain. Then wait for an idle bus with the command FIFO empty.
+. Hold sdata low with the bus idle, sample the interrupt line with the source unmasked and masked, then clear the slave interrupt.
 . Hold sdata low again and queue a command while it is low.
-. Error injection. Point: `AVS_CMD`, with both FIFOs full. Kind: one command write more than the command FIFO holds. Expected response: the write is refused, with `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` set. Then unmask each FIFO interrupt on its own and drain.
-. Error injection. Point: the readback FIFO, prefilled to one slot short, and the sdata responder. Kind: a pair of commands with the first answered unavailable under a retry budget of 1; the second's reply waits behind the retry and meets a full FIFO. Expected response: `READBACK_OVERFLOW_INT` set, with the waiting reply the one dropped. Unmask the overflow interrupt on its own, and drain.
+. Error injection. Point: `AVS_CMD`, with both FIFOs full. Kind: one command write more than the command FIFO holds. Expected response: the write completes with an error response, with `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` set, and the command is dropped. Then unmask each FIFO interrupt on its own, drain sixteen replies, and wait for an idle bus with the command FIFO empty.
+. Error injection. Point: the readback FIFO, prefilled to one slot short, and the sdata responder. Kind: a pair of commands with the first answered unavailable under a retry budget of 1; the second's reply waits behind the retry and meets a full FIFO. Expected response: `READBACK_OVERFLOW_INT` set, with the waiting reply the one dropped. Unmask the overflow interrupt on its own, pop eight replies, and wait for an idle bus with the command FIFO empty.
 . Measure the clock at the pad, then change only the duty-cycle numerator to a quarter and back to its reset value, measuring the clock at the pad after each write.
-. Error injection. Point: `AVS_READBACK`. Kind: a read with the readback FIFO empty, after a resync forced mid-traffic. Expected response: the read is refused on the bus. Before it, queue four commands, force a slave resync, queue four more, and drain.
+. Error injection. Point: `AVS_READBACK`. Kind: a read with the readback FIFO empty, after a resync forced mid-traffic. Expected response: the read is refused on the bus. Before it, queue four commands, force a slave resync, queue four more, wait for the episode on the FSM probe, drain eight replies, and wait for an idle bus with the command FIFO empty.
 
 *Checkers*:
 
@@ -51072,16 +51107,16 @@ specification states.
 |Checker |Description
 |`CHK-AVS-SLAVE-CRC-ONE-GOOD` |For every reply shape exactly one CRC code was accepted, and the other seven were delivered without updating `AVS_LATEST_SLAVE_SUBFRAME`
 |`CHK-AVS-SLAVE-READBACK` |A good reply reached `AVS_READBACK`, `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS` unchanged
-|`CHK-AVS-SLAVE-RETRY-CODES` |Acknowledge 1 exhausted a budget of 2 with three identical subframes and `MAX_RETRIES_ATTEMPTED_INT`; acknowledge 2 then good cost one retry
-|`CHK-AVS-SLAVE-NO-RETRY` |Acknowledge 3 was delivered with no retry, and a frame-not-valid reply raised `SLAVE_UNRESPONSIVE_INT`
+|`CHK-AVS-SLAVE-RETRY-CODES` |Acknowledge 1 exhausted a budget of 2 with three identical subframes and `MAX_RETRIES_ATTEMPTED_INT`, whose mask alone was clear and read back, with the interrupt line low before, high with the source set and low once masked; acknowledge 2 then good cost one retry
+|`CHK-AVS-SLAVE-NO-RETRY` |Acknowledge 3 was delivered with no retry, and a frame-not-valid reply raised `SLAVE_UNRESPONSIVE_INT`, whose mask alone was clear and read back, with the interrupt line low before, high with the source set and low once masked
 |`CHK-AVS-SLAVE-BUFFERED` |A reply that waited behind a retry was delivered after it: as good when good, and unretried once the budget was cleared
-|`CHK-AVS-SLAVE-STALL` |A full readback FIFO held back further commands, and after a forced resync and a pop every command completed intact
-|`CHK-AVS-SLAVE-INTERRUPT` |sdata low while idle raised `AVS_SLAVE_ISSUED_INTERRUPT` as the only unmasked source, and it cleared
-|`CHK-AVS-SLAVE-RB-OVERFLOW` |A reply that waited behind a retry met a full readback FIFO and raised `READBACK_OVERFLOW_INT`; the line followed the mask for that source alone, and the waiting reply was the one dropped
+|`CHK-AVS-SLAVE-STALL` |A full readback FIFO held back further commands; the forced resync ran on the FSM probe, in time and too soon after the previous episode to be periodic, with the FIFO still full after it; the waiting commands launched only after the first pop, and every command completed intact with ten subframes sent and nothing left over
+|`CHK-AVS-SLAVE-INTERRUPT` |sdata low while idle raised `AVS_SLAVE_ISSUED_INTERRUPT` as the only unmasked source, with the mask read back and the interrupt line low before, high with the source set and low once masked, and it cleared
+|`CHK-AVS-SLAVE-RB-OVERFLOW` |A reply that waited behind a retry met a full readback FIFO and raised `READBACK_OVERFLOW_INT`; the line followed the mask for that source alone, and the waiting reply was the one dropped: the eight replies popped were the prefill and the retried one, and with the bus idle after ten subframes the FIFO was empty
 |`CHK-AVS-SLAVE-NUMERATOR` |With the divisor held and only the duty-cycle numerator changing, the AVS clock at the pad showed the documented high fraction before the change, at 0x40, and back at the reset numerator
 |`CHK-AVS-SLAVE-INTERRUPT-LAUNCH` |A command queued during a slave interrupt, with sdata still low, launched and read back its reply intact
-|`CHK-AVS-SLAVE-MASKS` |With both FIFOs full and one command refused, three FIFO interrupts were set; the interrupt line followed the mask for each alone, and every reply drained
-|`CHK-AVS-SLAVE-RESYNC-BUSY` |A resync forced mid-traffic left every command answered intact, and an empty readback read was refused
+|`CHK-AVS-SLAVE-MASKS` |With both FIFOs full one command write more completed with an error response and three FIFO interrupts were set; the interrupt line followed the mask for each alone, every reply drained, and with the bus idle after sixteen subframes the readback FIFO was empty, the refused command dropped
+|`CHK-AVS-SLAVE-RESYNC-BUSY` |A resync forced mid-traffic ran on the FSM probe, in time and too soon after the previous episode to be periodic, after the first master subframe had started and before the last; every command was answered intact with eight subframes sent and nothing left over, and an empty readback read was refused
 |===
 
 *Pass Criteria*: all twelve checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.

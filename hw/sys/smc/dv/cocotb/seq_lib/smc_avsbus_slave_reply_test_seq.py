@@ -27,14 +27,16 @@ Reply shapes and what each leg requires:
   `AVS_SLAVE_STATUS` all carry the word the responder sent.
 * **Acknowledge 1 (resource unavailable), every time**: with `MAX_RETRIES` at
   2 the controller sends the same command three times, `TOTAL_RETRIES` rises
-  by 2 and `MAX_RETRIES_ATTEMPTED_INT` is raised -- with every other source
-  masked, so it is the only interrupt contributing to the pin.
+  by 2 and `MAX_RETRIES_ATTEMPTED_INT` is raised. Its mask is the only one
+  cleared, read back as written: the interrupt line is low before the
+  replies, high once the source is set, and low again when the source is
+  masked while still set.
 * **Acknowledge 2 (bad CRC), then good**: one retry, then the good reply is
   delivered and no retry interrupt is raised.
 * **Acknowledge 3 (bad data)**: not a retry code; delivered at once, with
   `AVS_SLAVE_STATUS` showing acknowledge 3.
 * **Frame not valid**: `SLAVE_UNRESPONSIVE_INT`, again the only source
-  unmasked.
+  unmasked, with the same three samples of the interrupt line.
 * **A buffered reply**: two commands back to back, the first acknowledged 1,
   so its retry is made while the second one's reply waits. With the reply
   that waited good, the controller delivers it after the retry. With it
@@ -43,30 +45,45 @@ Reply shapes and what each leg requires:
 * **A full readback FIFO**: `architecture.adoc` says the master launches no
   further commands while the readback FIFO is full. With every reply left
   unread, the commands queued after it must wait with no subframe on the
-  wire; a forced slave resync is requested while they wait, and after one pop
-  every command must complete with its reply intact.
+  wire; a slave resync is forced while they wait and has to run on the FSM
+  probe with the FIFO still full afterwards. The waiting commands may launch
+  only after the first pop, and every command must complete with its reply
+  intact and nothing left over.
 * **A slave interrupt**: sdata held low while the bus is idle raises
-  `AVS_SLAVE_ISSUED_INTERRUPT`, the only source unmasked, and the clear
-  register clears it.
+  `AVS_SLAVE_ISSUED_INTERRUPT`, the only source unmasked, the interrupt line
+  follows that mask, and the clear register clears it.
 * **A command launched during a slave interrupt**: sdata is held low long
   enough to raise the interrupt, and a command queued while it is still low
   has to launch and read back its reply intact.
 * **A readback overflow**: with one readback slot left, a retried pair's
   good retry reply takes it and the reply that waited behind the retry meets
   a full FIFO. `READBACK_OVERFLOW_INT` has to set, the interrupt line has to
-  follow its mask alone, and the waiting reply is the one dropped.
+  follow its mask alone, and the waiting reply is the one dropped: the FIFO
+  holds exactly the prefill and the retried reply, and once the bus is idle
+  nothing more has arrived and no further subframe has gone out.
 * **The duty-cycle numerator alone**: with the divisor left as it reads, only
   the numerator changes, to a quarter and back to its reset value, each a
   single write, and the clock at the pad has to show the high fraction
   `interface.adoc` gives for each setting.
-* **A resync requested while busy**: a slave resync is forced while commands
-  are still going out and more are queued behind it, and with the replies
-  drained as they come every command must be answered intact. `AVS_READBACK` read with the FIFO empty must then be refused.
-* **Three FIFO interrupts, one at a time**: with both FIFOs full and one
-  `AVS_CMD` write more, which is refused, `READBACK_FIFO_FULL`,
-  `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` are all set. The AVSBus interrupt
-  line has to be low with every source masked and high with each of the
-  three unmasked on its own, and every reply then drains intact.
+* **A resync requested while busy**: a slave resync is forced after the first
+  commands are queued, with more queued behind it. The resync has to run on
+  the FSM probe after at least one command has launched and before the last
+  one has, and every command must be answered intact with nothing left over.
+  `AVS_READBACK` read with the FIFO empty must then be refused.
+* **Three FIFO interrupts, one at a time**: with both FIFOs full, one
+  `AVS_CMD` write more has to complete with an error response
+  (`architecture.adoc`), and `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and
+  `CMD_FIFO_OVERFLOW` are all set. The AVSBus interrupt line has to be low
+  with every source masked and high with each of the three unmasked on its
+  own. Every reply then drains intact, and the refused command is dropped:
+  one master subframe per accepted command and an empty readback FIFO once
+  the bus is idle.
+
+A forced resync is told from a periodic one by its timing. `RESYNC_INTERVAL`
+is held at its largest value for the whole leaf, and `architecture.adoc` counts
+the interval from the end of the previous resync, so an episode that begins
+sooner than that after the one before it cannot be periodic. One forced
+resync at the start gives the FSM probe a first episode to count from.
 
 The leg order is fixed and every expectation follows from the documents; the
 responder's reply queue is consumed one word per master subframe it sees.
@@ -83,6 +100,7 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import smc_addr
 from .smc_avsbus_protocol_utils import (
+    AVS_BUS_IS_IDLE_BM,
     AVS_CFG_0,
     AVS_CFG_1,
     AVS_CMD,
@@ -102,6 +120,7 @@ from .smc_avsbus_protocol_utils import (
     RB_FIFO_OCCUPIED_BP,
     READ_CMD_DATA,
     READBACK_HAS_DATA_BM,
+    RESYNC_INTERVAL_BM,
     SLAVE_UNRESPONSIVE_BM,
     TOTAL_RETRIES_BM,
     TOTAL_RETRIES_BP,
@@ -111,6 +130,8 @@ from .smc_avsbus_protocol_utils import (
     fifo_field,
 )
 from .smc_avsbus_protocol_utils import AVS_READBACK as AVS_READBACK_REG
+from .smc_avsbus_resync_force_test_seq import RESYNC
+from .smc_avsbus_resync_force_test_seq import _Probes as AvsResyncProbes
 from .smc_csr_seq_utils import SmcCsrSeq
 
 AVS_LATEST = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_LATEST_SLAVE_SUBFRAME_BASE_ADDR")
@@ -127,7 +148,23 @@ READBACK_FIELDS = (
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CMD_DATA_bm")
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CRC_bm")
 )
-MASK_ALL = 0x1FF
+#: The nine interrupt sources, as `AVS_INTERRUPT_MASK` and `AVS_INTERRUPT_CLEAR` name them.
+INTERRUPT_SOURCES = (
+    "AVS_SLAVE_ISSUED_INTERRUPT",
+    "CMD_FIFO_FULL_INT",
+    "READBACK_FIFO_FULL_INT",
+    "READBACK_HAS_DATA_INT",
+    "SLAVE_UNRESPONSIVE_INT",
+    "MAX_RETRIES_ATTEMPTED_INT",
+    "CMD_FIFO_OVERFLOW_INT",
+    "READBACK_UNDERFLOW_INT",
+    "READBACK_OVERFLOW_INT",
+)
+MASK_ALL = 0
+CLEAR_ALL = 0
+for _source in INTERRUPT_SOURCES:
+    MASK_ALL |= avs_field(f"AVSBUS_CONTROLLER__AVS_INTERRUPT_MASK__DISABLE_{_source}_bm")
+    CLEAR_ALL |= avs_field(f"AVSBUS_CONTROLLER__AVS_INTERRUPT_CLEAR__CLEAR_{_source}_bm")
 MASK_KEEP_MAX_RETRIES = MASK_ALL & ~avs_field(
     "AVSBUS_CONTROLLER__AVS_INTERRUPT_MASK__DISABLE_MAX_RETRIES_ATTEMPTED_INT_bm"
 )
@@ -140,7 +177,6 @@ MASK_KEEP_SLAVE_ISSUED = MASK_ALL & ~avs_field(
 SLAVE_ISSUED_BM = avs_field("AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bm")
 READBACK_FIFO_FULL_BM = avs_field("AVSBUS_CONTROLLER__AVS_NORMAL_STATUS__READBACK_FIFO_FULL_bm")
 FORCE_RESYNC_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bm")
-CLEAR_ALL = 0x1FF
 CMD_FIFO_DEPTH = avs_field("AVSBUS_CONTROLLER__AVS_FIFOS_STATUS__CMD_FIFO_VACANT_SLOTS_reset")
 CMD_FIFO_FULL_BM = avs_field("AVSBUS_CONTROLLER__AVS_NORMAL_STATUS__CMD_FIFO_FULL_bm")
 INT_RB_FULL = avs_field("AVSBUS_CONTROLLER__AVS_INTERRUPT__READBACK_FIFO_FULL_INT_bm")
@@ -164,9 +200,7 @@ NUMERATOR_BP = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_N
 #: High fraction in 1/256 units (`interface.adoc`): a quarter, and the reset
 #: value of the field.
 QUARTER_NUMERATOR = 0x40
-RESET_NUMERATOR = avs_field(
-    "AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_reset"
-)
+RESET_NUMERATOR = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_reset")
 #: `interface.adoc` "AVS Clock Configuration Fields": the smallest division
 #: ratio, and the unit of the numerator.
 MIN_DIVISOR = 2
@@ -184,6 +218,12 @@ STALL_WAIT_CYCLES = 3000
 BUSY_COMMANDS = 4
 #: How long sdata is held low with the bus idle to signal a slave interrupt.
 SLAVE_INT_CYCLES = 2000
+#: The largest periodic resync interval, in `clk_reg_i` cycles.
+RESYNC_INTERVAL_MAX = RESYNC_INTERVAL_BM >> avs_field(
+    "AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bp"
+)
+#: `interface.adoc` "Slave resync": AVS clock cycles spent in AVS_SLAVE_RESYNC.
+RESYNC_AVS_CYCLES = 35
 
 # --- Slave subframe, transcribed from interface.adoc ------------------------
 SUBFRAME_BITS = 32
@@ -193,6 +233,9 @@ STATUS_BP = 24
 DATA_BP = 8
 CRC_CODES = 8
 ACK_GOOD, ACK_UNAVAILABLE, ACK_BAD_CRC, ACK_BAD_DATA = 0, 1, 2, 3
+#: A forced resync starts from idle once the frame in flight and its reply are
+#: complete (`architecture.adoc`), two subframes at most; the bound is twice that.
+RESYNC_START_AVS_CYCLES = 4 * SUBFRAME_BITS
 
 
 def high_fraction(divisor: int, numerator: int) -> float:
@@ -306,6 +349,11 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         self.driver: AvsReplyDriver | None = None
         self.good_crc: dict[str, int] = {}
         self.cfg0 = 0
+        self.cfg0_saved = 0
+        self.probes = AvsResyncProbes()
+        #: clk_periph_i cycles per AVS clock cycle, and the clk_periph_i period.
+        self.avs_cycle = 0
+        self.periph_ps = 0
 
     def _word(self, shape: str) -> int:
         return SHAPES[shape] | self.good_crc[shape]
@@ -365,6 +413,121 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         await ClockCycles(cocotb.top.clk_smc_i, 400)
         await self._drain(label)
 
+    async def _await_settled(self, label: str, masters: int, sent: int) -> None:
+        """Wait for an idle bus with no command queued; nothing more may have arrived.
+
+        `masters` is the responder's master-subframe count when the leg began and
+        `sent` the number of subframes the leg's accepted commands account for.
+        """
+        assert self.driver is not None
+        status = 0
+        for _ in range(POLL_LIMIT):
+            status = await self.csr_read(f"{label}_SETTLED", AVS_NORMAL_STATUS)
+            if status & CMD_FIFO_EMPTY_BM and status & AVS_BUS_IS_IDLE_BM:
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
+        else:
+            raise AssertionError(
+                f"{label}: the bus never went idle with the command FIFO empty "
+                f"(AVS_NORMAL_STATUS=0x{status:08x})"
+            )
+        occupied = await self._occupancy(f"{label}_SETTLED")
+        launched = len(self.driver.masters) - masters
+        assert not status & READBACK_HAS_DATA_BM and occupied == 0, (
+            f"{label}: with the bus idle and every expected reply read, the readback FIFO "
+            f"still holds {occupied} (AVS_NORMAL_STATUS=0x{status:08x})"
+        )
+        assert launched == sent, (
+            f"{label}: {launched} master subframes went out; the accepted commands account "
+            f"for {sent}"
+        )
+
+    async def _mask(self, label: str, mask: int) -> None:
+        await self.csr_write(label, AVS_INTERRUPT_MASK, mask)
+        await self.csr_read(f"{label}_RB", AVS_INTERRUPT_MASK, expected=mask)
+
+    async def _irq(self, label: str) -> int:
+        await ClockCycles(cocotb.top.clk_smc_i, IRQ_SETTLE_CYCLES)
+        raw = cocotb.top.tb_avsbus_irq.value
+        assert raw.is_resolvable, f"{label}: tb_avsbus_irq is {raw}"
+        return int(raw)
+
+    async def _unmask_only(self, label: str, name: str, keep: int) -> None:
+        """Leave one source unmasked with every source cleared; the line must be low."""
+        await self._mask(f"{label}_MASK", keep)
+        await self.csr_write(f"{label}_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        assert await self._irq(f"{label}_QUIET") == 0, (
+            f"{label}: the AVSBus interrupt line is high with only {name} unmasked and "
+            f"every source cleared"
+        )
+
+    async def _line_follows(self, label: str, name: str, source: int) -> None:
+        """With `source` set and alone unmasked the line is high; masked, it is low."""
+        assert await self._irq(f"{label}_UNMASKED") == 1, (
+            f"{label}: with {name} set and alone unmasked the AVSBus interrupt line stayed low"
+        )
+        await self._mask(f"{label}_MASK_END", MASK_ALL)
+        level = await self._irq(f"{label}_MASKED")
+        intr = await self.csr_read(f"{label}_INTR_MASKED", AVS_INTERRUPT)
+        assert intr & source and level == 0, (
+            f"{label}: with {name} masked again AVS_INTERRUPT=0x{intr:08x} and the AVSBus "
+            f"interrupt line is {level}; the source stays set and the line goes low"
+        )
+
+    async def _await_probe(self, name: str, cond, cycles: int) -> None:
+        for _ in range(cycles):
+            assert self.probes.fault is None, f"{name}: {self.probes.fault}"
+            if cond():
+                return
+            await RisingEdge(cocotb.top.clk_periph_i)
+        raise AssertionError(
+            f"{name}: not seen within {cycles} clk_periph_i cycles; the FSM probe shows "
+            f"{self.probes.current} after {self.probes.resyncs} resync episodes"
+        )
+
+    async def _force_resync(self, label: str) -> tuple[int, int]:
+        """Write FORCE_SLAVE_RESYNC_OPERATION; the probe event count and time before it."""
+        cfg1 = await self.csr_read(f"{label}_CFG1", AVS_CFG_1)
+        mark = (len(self.probes.events), int(get_sim_time("ps")))
+        await self.csr_write(f"{label}_FORCE_RESYNC", AVS_CFG_1, cfg1 | FORCE_RESYNC_BM)
+        return mark
+
+    async def _resync_episode(self, label: str, mark: tuple[int, int]) -> tuple[int, int]:
+        """Entry and exit time of the resync the force write at `mark` caused.
+
+        The episode has to begin within `RESYNC_START_AVS_CYCLES` of the write, and
+        sooner after the end of the episode before it than `RESYNC_INTERVAL` allows a
+        periodic resync.
+        """
+        base, force_ps = mark
+        events = self.probes.events
+
+        def over() -> bool:
+            names = [name for _, name in events[base:]]
+            return RESYNC in names and names[-1] != RESYNC
+
+        await self._await_probe(
+            f"{label}_RESYNC",
+            over,
+            (RESYNC_START_AVS_CYCLES + 2 * RESYNC_AVS_CYCLES) * self.avs_cycle,
+        )
+        index = next(i for i in range(base, len(events)) if events[i][1] == RESYNC)
+        entry, leave = events[index][0], events[index + 1][0]
+        earlier = [i for i in range(index) if events[i][1] == RESYNC]
+        assert earlier, f"{label}: the FSM probe shows no resync episode before the forced one"
+        previous_end = events[earlier[-1] + 1][0]
+        start_ps = RESYNC_START_AVS_CYCLES * self.avs_cycle * self.periph_ps
+        assert entry - force_ps <= start_ps, (
+            f"{label}: AVS_SLAVE_RESYNC began {entry - force_ps} ps after the force write, "
+            f"more than the {start_ps} ps a frame in flight and its reply can take"
+        )
+        assert entry - previous_end < RESYNC_INTERVAL_MAX * self.periph_ps, (
+            f"{label}: AVS_SLAVE_RESYNC began {entry - previous_end} ps after the previous "
+            f"resync ended, no sooner than RESYNC_INTERVAL={RESYNC_INTERVAL_MAX} clk_periph_i "
+            f"cycles of {self.periph_ps} ps; the episode cannot be told from a periodic one"
+        )
+        return entry, leave
+
     def _send(self, *words: int) -> None:
         assert self.driver is not None
         self.driver.replies.extend(words)
@@ -421,8 +584,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         label = "EXHAUST"
         assert self.driver is not None
         await self._set_retries(label, 2)
-        await self.csr_write(f"{label}_MASK", AVS_INTERRUPT_MASK, MASK_KEEP_MAX_RETRIES)
-        await self.csr_write(f"{label}_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        await self._unmask_only(label, "MAX_RETRIES_ATTEMPTED_INT", MASK_KEEP_MAX_RETRIES)
         retries = await self._retries(f"{label}_BEFORE")
         masters = len(self.driver.masters)
         word = self._word("UNAVAILABLE")
@@ -446,8 +608,8 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             f"{label}: the master subframes were {[hex(s) for s in sent]}; the same command "
             f"has to go out three times"
         )
+        await self._line_follows(label, "MAX_RETRIES_ATTEMPTED_INT", MAX_RETRIES_ATTEMPTED_BM)
         await self.csr_write(f"{label}_CLEAR_END", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
-        await self.csr_write(f"{label}_MASK_END", AVS_INTERRUPT_MASK, MASK_ALL)
         await self._await_idle(label)
 
     async def _recover_leg(self) -> None:
@@ -493,8 +655,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
     async def _not_valid_leg(self) -> None:
         label = "NOT_VALID"
         await self._set_retries(label, 0)
-        await self.csr_write(f"{label}_MASK", AVS_INTERRUPT_MASK, MASK_KEEP_UNRESPONSIVE)
-        await self.csr_write(f"{label}_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        await self._unmask_only(label, "SLAVE_UNRESPONSIVE_INT", MASK_KEEP_UNRESPONSIVE)
         self._send(NOT_VALID)
         await self.csr_write(f"{label}_CMD", AVS_CMD, CMD_B)
         await self._await_replies(label, 1)
@@ -503,8 +664,8 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             f"{label}: a reply with the frame-valid bit set left SLAVE_UNRESPONSIVE_INT clear "
             f"(AVS_INTERRUPT=0x{intr:08x})"
         )
+        await self._line_follows(label, "SLAVE_UNRESPONSIVE_INT", SLAVE_UNRESPONSIVE_BM)
         await self.csr_write(f"{label}_CLEAR_END", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
-        await self.csr_write(f"{label}_MASK_END", AVS_INTERRUPT_MASK, MASK_ALL)
         await self._await_idle(label)
 
     async def _buffered_leg(self, label: str, second: int, clear_budget: bool) -> list[int]:
@@ -537,6 +698,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         total = RB_FIFO_DEPTH + STALL_EXTRA
         self._send(*([good] * total))
         masters = len(self.driver.masters)
+        subframes = len(self.probes.subframes)
         for index in range(RB_FIFO_DEPTH):
             await self.csr_write(f"{label}_CMD{index}", AVS_CMD, CMD_A)
         await self._await_replies(label, RB_FIFO_DEPTH)
@@ -553,8 +715,13 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             f"{label}: {launched} master subframes went out with the readback FIFO full after "
             f"{RB_FIFO_DEPTH}; the master launches no further commands while it is full"
         )
-        cfg1 = await self.csr_read(f"{label}_CFG1", AVS_CFG_1)
-        await self.csr_write(f"{label}_FORCE_RESYNC", AVS_CFG_1, cfg1 | FORCE_RESYNC_BM)
+        entry, leave = await self._resync_episode(label, await self._force_resync(label))
+        status = await self.csr_read(f"{label}_RESYNCED", AVS_NORMAL_STATUS)
+        assert status & READBACK_FIFO_FULL_BM and not status & CMD_FIFO_EMPTY_BM, (
+            f"{label}: AVS_NORMAL_STATUS=0x{status:08x} after the forced resync; the readback "
+            f"FIFO is still full and the {STALL_EXTRA} later commands still wait"
+        )
+        popped_ps = int(get_sim_time("ps"))
         got = [await self._pop(f"{label}_FIRST")]
         await self._await_replies(f"{label}_REST", RB_FIFO_DEPTH)
         for index in range(total - 1):
@@ -562,24 +729,29 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         assert all(w & READBACK_FIELDS == good & READBACK_FIELDS for w in got), (
             f"{label}: the {total} replies drained were {[hex(w) for w in got]}"
         )
-        assert len(self.driver.masters) - masters == total, (
-            f"{label}: {len(self.driver.masters) - masters} master subframes for {total} commands"
+        await self._await_settled(label, masters, total)
+        late = [start for start, _ in self.probes.subframes[subframes:]][RB_FIFO_DEPTH:]
+        assert len(late) == STALL_EXTRA and all(start >= popped_ps for start in late), (
+            f"{label}: the master subframes after the first {RB_FIFO_DEPTH} started at {late} "
+            f"ps and the first pop was issued at {popped_ps} ps; the {STALL_EXTRA} waiting "
+            f"commands launch only once the readback FIFO has room"
         )
-        await self._await_idle(label)
         cocotb.log.info(
             "CHK-AVS-SLAVE-STALL: with %d replies unread the readback FIFO filled and the %d "
-            "commands queued after it waited with no subframe launched; after a forced slave "
-            "resync and one pop all %d commands completed and every reply read back intact",
+            "commands queued after it waited with no subframe launched; the forced slave "
+            "resync ran on the FSM probe for %d ps with the FIFO still full after it, the "
+            "waiting commands launched only after the first pop, and all %d replies read back "
+            "intact with nothing left over",
             RB_FIFO_DEPTH,
             STALL_EXTRA,
+            leave - entry,
             total,
         )
 
     async def _slave_interrupt_leg(self) -> None:
         assert self.driver is not None
         label = "SLAVE_INT"
-        await self.csr_write(f"{label}_MASK", AVS_INTERRUPT_MASK, MASK_KEEP_SLAVE_ISSUED)
-        await self.csr_write(f"{label}_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        await self._unmask_only(label, "AVS_SLAVE_ISSUED_INTERRUPT", MASK_KEEP_SLAVE_ISSUED)
         intr = await self.csr_read(f"{label}_BEFORE", AVS_INTERRUPT)
         assert not intr & SLAVE_ISSUED_BM, f"{label}: set before the pull (0x{intr:08x})"
         self.driver.idle = 0
@@ -590,7 +762,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             f"{label}: sdata held low with the bus idle left AVS_SLAVE_ISSUED_INTERRUPT clear "
             f"(AVS_INTERRUPT=0x{intr:08x})"
         )
-        # The clear crosses into the AVS clock domain, so the bit falls some cycles later.
+        await self._line_follows(label, "AVS_SLAVE_ISSUED_INTERRUPT", SLAVE_ISSUED_BM)
         await self.csr_write(f"{label}_CLEAR_END", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
         for _ in range(POLL_LIMIT):
             intr = await self.csr_read(f"{label}_CLEARED", AVS_INTERRUPT)
@@ -599,11 +771,11 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
         else:
             raise AssertionError(f"{label}: the clear never took (0x{intr:08x})")
-        await self.csr_write(f"{label}_MASK_END", AVS_INTERRUPT_MASK, MASK_ALL)
         cocotb.log.info(
             "CHK-AVS-SLAVE-INTERRUPT: sdata held low while the bus was idle raised "
-            "AVS_SLAVE_ISSUED_INTERRUPT as the only unmasked source, and the clear register "
-            "cleared it"
+            "AVS_SLAVE_ISSUED_INTERRUPT as the only unmasked source; the interrupt line was "
+            "low before it, high with it set and low once it was masked, and the clear "
+            "register cleared it"
         )
 
     async def _interrupt_launch_leg(self) -> None:
@@ -646,7 +818,10 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code is not None, f"{label}: the write got no response"
+        assert item.resp_code is not None and item.resp_code > 1, (
+            f"{label}: AVS_CMD written with the command FIFO full answered "
+            f"resp={item.resp_code}; the write completes with an error response"
+        )
         return item.resp_code
 
     async def _mask_leg(self) -> None:
@@ -659,6 +834,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         good = self._word("GOOD")
         total = RB_FIFO_DEPTH + CMD_FIFO_DEPTH
         self._send(*([good] * total))
+        masters = len(self.driver.masters)
         for index in range(RB_FIFO_DEPTH):
             await self.csr_write(f"{label}_FILL{index}", AVS_CMD, CMD_A)
         await self._await_replies(label, RB_FIFO_DEPTH)
@@ -700,13 +876,16 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
                 f"{label}: reply {index} read back 0x{got:08x}"
             )
         await self.csr_write(f"{label}_CLEAR_END", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
-        await self._await_idle(label)
+        await self._await_settled(label, masters, total)
         cocotb.log.info(
-            "CHK-AVS-SLAVE-MASKS: with both FIFOs full and one AVS_CMD write refused "
-            "(response %d), READBACK_FIFO_FULL, CMD_FIFO_FULL and CMD_FIFO_OVERFLOW were all "
-            "set; the interrupt line was low with every source masked and high with each of "
-            "the three unmasked on its own, and all %d replies then drained intact",
+            "CHK-AVS-SLAVE-MASKS: with both FIFOs full one AVS_CMD write more completed with "
+            "error response %d, and READBACK_FIFO_FULL, CMD_FIFO_FULL and CMD_FIFO_OVERFLOW "
+            "were all set; the interrupt line was low with every source masked and high with "
+            "each of the three unmasked on its own; all %d replies then drained intact, and "
+            "with the bus idle %d master subframes had gone out and the readback FIFO was "
+            "empty, the refused command dropped",
             resp,
+            total,
             total,
         )
 
@@ -720,6 +899,7 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         good = self._word("GOOD")
         prefill = RB_FIFO_DEPTH - 1
         self._send(*([good] * prefill))
+        masters = len(self.driver.masters)
         for index in range(prefill):
             await self.csr_write(f"{label}_PREFILL{index}", AVS_CMD, CMD_A)
         await self._await_replies(label, prefill)
@@ -727,7 +907,8 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         # while the second one's reply waits; the retry's good reply takes the last
         # slot and the waiting reply then meets a full FIFO.
         retried = self._word("GOOD_2")
-        self._send(self._word("UNAVAILABLE"), self._word("BAD_DATA"), retried)
+        pair = (self._word("UNAVAILABLE"), self._word("BAD_DATA"), retried)
+        self._send(*pair)
         await self.csr_write(f"{label}_CMD_A", AVS_CMD, CMD_A)
         await self.csr_write(f"{label}_CMD_B", AVS_CMD, CMD_B)
         intr = 0
@@ -753,20 +934,22 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         )
         await self.csr_write(f"{label}_REMASK", AVS_INTERRUPT_MASK, MASK_ALL)
         got = [await self._pop(f"{label}_DRAIN{index}") for index in range(RB_FIFO_DEPTH)]
-        await self._await_idle(label)
         want = [good & READBACK_FIELDS] * prefill + [retried & READBACK_FIELDS]
         assert [w & READBACK_FIELDS for w in got] == want, (
             f"{label}: the FIFO drained {[hex(w) for w in got]}; the prefill and the retried "
             f"command's good reply fill it, and the waiting reply is the one dropped"
         )
+        await self._await_settled(label, masters, prefill + len(pair))
         await self.csr_write(f"{label}_CLEAR_END", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
         cocotb.log.info(
             "CHK-AVS-SLAVE-RB-OVERFLOW: with one readback slot left, a retried command's good "
             "reply took it and the reply that waited behind the retry raised "
             "READBACK_OVERFLOW_INT; the interrupt line was low masked and high with only that "
-            "source unmasked, and the FIFO drained the %d replies it held, the waiting one "
-            "dropped",
-            RB_FIFO_DEPTH,
+            "source unmasked; the FIFO held exactly the %d prefill replies and the retried "
+            "one, and with the bus idle after %d master subframes it was empty, the waiting "
+            "reply dropped and not delivered later",
+            prefill,
+            prefill + len(pair),
         )
 
     async def _numerator_leg(self) -> None:
@@ -837,19 +1020,22 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         count = 2 * BUSY_COMMANDS
         self._send(*([good] * count))
         masters = len(self.driver.masters)
+        subframes = len(self.probes.subframes)
         for index in range(BUSY_COMMANDS):
             await self.csr_write(f"{label}_CMD{index}", AVS_CMD, CMD_A)
-        cfg1 = await self.csr_read(f"{label}_CFG1", AVS_CFG_1)
-        await self.csr_write(f"{label}_FORCE", AVS_CFG_1, cfg1 | FORCE_RESYNC_BM)
+        mark = await self._force_resync(label)
         for index in range(BUSY_COMMANDS, count):
             await self.csr_write(f"{label}_MORE{index}", AVS_CMD, CMD_B)
+        entry, leave = await self._resync_episode(label, mark)
         got = [await self._pop(f"{label}_DRAIN{index}") for index in range(count)]
-        await self._await_idle(label)
         assert all(w & READBACK_FIELDS == good & READBACK_FIELDS for w in got), (
             f"{label}: the replies drained were {[hex(w) for w in got]}"
         )
-        assert len(self.driver.masters) - masters == count, (
-            f"{label}: {len(self.driver.masters) - masters} master subframes for {count} commands"
+        await self._await_settled(label, masters, count)
+        before = sum(1 for start, _ in self.probes.subframes[subframes:] if start < entry)
+        assert 0 < before < count, (
+            f"{label}: {before} of the {count} master subframes started before the forced "
+            f"resync; it has to run after the first command has launched and before the last"
         )
         empty = await self._readback_refused(f"{label}_EMPTY")
         assert empty != 0, (
@@ -857,12 +1043,15 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
             f"refuses it"
         )
         cocotb.log.info(
-            "CHK-AVS-SLAVE-RESYNC-BUSY: a slave resync forced while %d commands were still "
-            "going out, with %d more queued behind it and the replies drained as they came, "
-            "left all %d commands answered intact; AVS_READBACK read empty was then refused "
-            "(response %d)",
+            "CHK-AVS-SLAVE-RESYNC-BUSY: a slave resync forced with %d commands queued and %d "
+            "more queued behind it ran on the FSM probe for %d ps after %d of the %d master "
+            "subframes had started; all %d commands were answered intact with nothing left "
+            "over, and AVS_READBACK read empty was then refused (response %d)",
             BUSY_COMMANDS,
             BUSY_COMMANDS,
+            leave - entry,
+            before,
+            count,
             count,
             empty,
         )
@@ -880,11 +1069,26 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         return item.resp_code
 
     async def body(self) -> None:
-        self.cfg0 = await self.csr_read("AVS_CFG_0_SAVE", AVS_CFG_0)
-        await self.csr_write("MASK_ALL", AVS_INTERRUPT_MASK, MASK_ALL)
+        self.cfg0_saved = await self.csr_read("AVS_CFG_0_SAVE", AVS_CFG_0)
+        self.cfg0 = self.cfg0_saved | RESYNC_INTERVAL_BM
+        await self._mask("MASK_ALL", MASK_ALL)
+        cfg1 = await self.csr_read("AVS_CFG_1_DIVISOR", AVS_CFG_1)
+        self.avs_cycle = max((cfg1 & DIVIDER_BM) >> DIVIDER_BP, MIN_DIVISOR)
+        clk_periph = cocotb.top.clk_periph_i
+        await RisingEdge(clk_periph)
+        rose = int(get_sim_time("ps"))
+        await RisingEdge(clk_periph)
+        self.periph_ps = int(get_sim_time("ps")) - rose
         self.driver = AvsReplyDriver(default=reply(ACK_GOOD, 0, 0))
+        self.probes.start()
         await self._set_retries("LEARN", 0)
         await self._await_idle("START")
+        await self._force_resync("FIRST")
+        await self._await_probe(
+            "FIRST_RESYNC",
+            lambda: self.probes.resyncs > 0 and self.probes.current != RESYNC,
+            (RESYNC_START_AVS_CYCLES + 2 * RESYNC_AVS_CYCLES) * self.avs_cycle,
+        )
 
         for shape in SHAPES:
             await self._learn_crc(shape)
@@ -952,4 +1156,5 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
         await self._resync_busy_leg()
         await self._numerator_leg()
         self.driver.stop()
-        await self.csr_write("AVS_CFG_0_RESTORE", AVS_CFG_0, self.cfg0)
+        self.probes.stop()
+        await self.csr_write("AVS_CFG_0_RESTORE", AVS_CFG_0, self.cfg0_saved)

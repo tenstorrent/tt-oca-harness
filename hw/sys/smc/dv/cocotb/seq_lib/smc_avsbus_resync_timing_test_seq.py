@@ -14,8 +14,10 @@ between two probe events carries PROBE_TOL_AVS_PERIODS of tolerance for it, and 
 graded only PROBE_LAG_AVS_PERIODS away from a probe event. The interval after a RESYNC_INTERVAL write is
 measured from the second resync on, so the value in force over the whole measured interval is
 the written one. The interval is graded against the AVSBus Protocol Timing table of
-interface.adoc. The second-request outcome, the rule for a rewrite inside a running interval,
-the flag edge mapping and the AVS_RESET restart are not specified and are measured and printed.
+interface.adoc. A rewrite inside a running interval is read back, and the interval after the
+first resync that follows it is graded against the rewritten value. The second-request outcome,
+the length of the interval a rewrite lands in, the flag edge mapping and the AVS_RESET restart
+are not specified and are measured and printed.
 """
 
 from __future__ import annotations
@@ -768,6 +770,7 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert len(probes.episodes) == idx + 1, (
             f"S8: a resync began before the rewrite completed; {self._last()}"
         )
+        rewritten = await self.csr_read("AVS_CFG_0_S8_REWRITE_RB", AVS_CFG_0, expected=word)
         await self._wait_probe("S8_NEXT_RESYNC", lambda: len(probes.episodes) > idx + 1)
         await self._wait_probe("S8_FOLLOWING_RESYNC", lambda: len(probes.episodes) > idx + 2)
         first_ps = probes.episodes[idx + 1][0]
@@ -777,13 +780,18 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
         since_end = first_ps - t_end
         since_write = first_ps - t_write
         following = second_ps - first_end
+        # The interval after the first post-rewrite resync runs wholly under the rewritten
+        # value, so it carries the residual of that value and not of the one it replaced.
+        residual_rewrite = self._interval_residual("S8_FOLLOWING", INTERVAL_SMALL, idx + 1)
         await self._write_interval("S8_FINAL_RESTORE", cfg0, INTERVAL_RESET)
         await ClockCycles(dut.clk_smc_i, 1)
         self._stamp("S8")
         self._chk(
             "S8",
             "CHK-AVS-RESYNC-REWRITE",
-            f"0x{INTERVAL_SMALL:04x} written {(t_write - t_end) / 1000:.1f} ns after a resync "
+            f"AVS_CFG_0 read back 0x{rewritten:08x} (RESYNC_INTERVAL "
+            f"0x{rewritten & RESYNC_INTERVAL_BM:04x}) after the write "
+            f"{(t_write - t_end) / 1000:.1f} ns after a resync "
             f"ended (drawn point {point} of 0x{INTERVAL_RESET:04x} clk_reg_i cycles = "
             f"{point_ps / 1000:.1f} ns, margin {margin} cycles): next resync "
             f"{since_end / 1000:.1f} ns after that end and {since_write / 1000:.1f} ns after the "
@@ -791,8 +799,11 @@ class smc_avsbus_resync_timing_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"{following / 1000:.1f} ns after the end of the first (new interval period "
             f"{period_small / 1000:.1f} ns); since_end {since_end / 1000:.1f} ns, since_write "
             f"{since_write / 1000:.1f} ns, following {following / 1000:.1f} ns, period_default "
-            f"{period_default / 1000:.1f} ns, period_small {period_small / 1000:.1f} ns; rule "
-            "not specified, measured only",
+            f"{period_default / 1000:.1f} ns, period_small {period_small / 1000:.1f} ns; the "
+            f"following interval is {INTERVAL_SMALL} + {REQUEST_CYCLES} + L {residual_rewrite} "
+            f"clk_reg_i cycles, L inside 0 to one AVS clock period = {self.avs_cycles} cycles "
+            f"within {self.probe_tol_cycles} cycles of probe tolerance, compared; the interval "
+            "the rewrite lands in has no specified rule and is measured only",
         )
 
         # S9: timeouts and fence

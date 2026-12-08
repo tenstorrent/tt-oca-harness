@@ -23,8 +23,12 @@ raised source never reaches the block's interrupt output; with the mask
 cleared the output follows the pending sources.
 
 Each source is read clear in `AVS_INTERRUPT` before its stimulus, raised,
-observed set, cleared through `AVS_INTERRUPT_CLEAR`, and observed gone.
-Observing it gone is what gives the write-only register a measurable effect.
+observed set, read set again immediately before its clear, cleared through
+`AVS_INTERRUPT_CLEAR`, and observed gone. `avsbus_controller.rdl` describes an
+`AVS_INTERRUPT` bit as "an interrupt has occurred" and gives the write to
+`AVS_INTERRUPT_CLEAR` as the way to clear it, so a full or has-data bit is
+still set once its FIFO has drained; the read before the clear grades that,
+and it is what ties the bit going away to the write rather than to the FIFO.
 Because a later source is raised while an earlier one is still pending, the
 output's level alone cannot say which source drives it; each raised source is
 therefore witnessed through the mask: with every mask bit closed the output
@@ -106,17 +110,45 @@ DISABLE_READBACK_HAS_DATA_BM = avs_field(
     "AVSBUS_CONTROLLER__AVS_INTERRUPT_MASK__DISABLE_READBACK_HAS_DATA_INT_bm"
 )
 
+INTERRUPT_SOURCES = (
+    "AVS_SLAVE_ISSUED_INTERRUPT",
+    "CMD_FIFO_FULL_INT",
+    "READBACK_FIFO_FULL_INT",
+    "READBACK_HAS_DATA_INT",
+    "SLAVE_UNRESPONSIVE_INT",
+    "MAX_RETRIES_ATTEMPTED_INT",
+    "CMD_FIFO_OVERFLOW_INT",
+    "READBACK_UNDERFLOW_INT",
+    "READBACK_OVERFLOW_INT",
+)
+
+
+def _or_fields(register: str, prefix: str, suffix: str = "bm") -> int:
+    value = 0
+    for source in INTERRUPT_SOURCES:
+        field = f"AVSBUS_CONTROLLER__{register}__{prefix}_{source}"
+        if suffix == "reset":
+            value |= avs_field(f"{field}_reset") << avs_field(f"{field}_bp")
+        else:
+            value |= avs_field(f"{field}_bm")
+    return value
+
+
 # Every mask field, all set at reset so every source is masked out. Clearing
 # them is what lets a raised source reach the block's interrupt output.
-AVS_INTERRUPT_MASK_RESET = 0x1FF
+AVS_INTERRUPT_MASK_RESET = _or_fields("AVS_INTERRUPT_MASK", "DISABLE", "reset")
 # AVS_SLAVE_ISSUED_INTERRUPT (bit 0) is re-armed by the slave-interrupt
 # detector from the idle level of the AVS serial data line, so it returns
 # immediately after every clear and would hold the output high whatever the
 # FIFO sources do. It stays masked; the other eight are opened.
-AVS_INTERRUPT_SLAVE_ISSUED = 0x001
-AVS_INTERRUPT_MASK_FIFO_OPEN = AVS_INTERRUPT_SLAVE_ISSUED
+AVS_INTERRUPT_SLAVE_ISSUED = avs_field(
+    "AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bm"
+)
+AVS_INTERRUPT_MASK_FIFO_OPEN = avs_field(
+    "AVSBUS_CONTROLLER__AVS_INTERRUPT_MASK__DISABLE_AVS_SLAVE_ISSUED_INTERRUPT_bm"
+)
 # Every clear field, for returning the block to no-sources-pending at entry.
-AVS_INTERRUPT_CLEAR_ALL = 0x1FF
+AVS_INTERRUPT_CLEAR_ALL = _or_fields("AVS_INTERRUPT_CLEAR", "CLEAR")
 
 CMD_FIFO_EMPTY_STATUS_BM = avs_field("AVSBUS_CONTROLLER__AVS_NORMAL_STATUS__CMD_FIFO_EMPTY_bm")
 AVS_BUS_IS_IDLE_BM = avs_field("AVSBUS_CONTROLLER__AVS_NORMAL_STATUS__AVS_BUS_IS_IDLE_bm")
@@ -196,7 +228,26 @@ class smc_avsbus_interrupt_sources_test_seq(SmcCsrSeq):
         self.witnessed.append(label)
 
     async def _clear_and_check(self, label: str, clear_bm: int, source_bm: int) -> int:
-        """Write the clear bit, then require the source to read back gone."""
+        """Require the source set, write its clear bit, then require it gone.
+
+        The read before the write is graded: `avsbus_controller.rdl` gives the
+        write to `AVS_INTERRUPT_CLEAR` as what clears an `AVS_INTERRUPT` bit,
+        so a raised source is still set when the clear is written, whether or
+        not its condition still holds.
+        """
+        before = await self._interrupt(f"{label}_PRE_CLEAR")
+        assert before & source_bm, (
+            f"{label}: AVS_INTERRUPT no longer reports 0x{source_bm:03x} before "
+            f"AVS_INTERRUPT_CLEAR was written (AVS_INTERRUPT=0x{before:08x}); the register "
+            f"description gives the clear write as what clears an interrupt bit"
+        )
+        cocotb.log.info(
+            "CTRL-AVS-INT-SET-BEFORE-CLEAR: %s read set in AVS_INTERRUPT (0x%08x) immediately "
+            "before AVS_INTERRUPT_CLEAR <= 0x%03x",
+            label,
+            before,
+            clear_bm,
+        )
         await self.csr_write(f"AVS_CLR_{label}", AVS_INTERRUPT_CLEAR, clear_bm)
         after = 0
         for _ in range(POLL_LIMIT):
@@ -333,9 +384,11 @@ class smc_avsbus_interrupt_sources_test_seq(SmcCsrSeq):
     async def _drain(self) -> None:
         # Reading the readback FIFO lifts the stall: the master launches the
         # queued commands and the command FIFO leaves the full condition. Each
-        # full flag follows its condition, so it only clears once that
-        # condition has gone. AVS_READBACK is read only while the FIFO reports
-        # entries, which keeps the underflow source clear for its own leg.
+        # full and has-data source is cleared after its condition has ended:
+        # read set with the condition gone, then cleared, it shows the bit
+        # held until the write. AVS_READBACK is read only while the FIFO
+        # reports entries, which keeps the underflow source clear for its own
+        # leg.
         popped = 0
         cmd_full_cleared = False
         for _ in range(POLL_LIMIT):
@@ -375,16 +428,17 @@ class smc_avsbus_interrupt_sources_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-AVS-CMD-FIFO-FULL-INT: %d commands queued with the readback FIFO full filled "
             "the command FIFO, raising CMD_FIFO_FULL_INT with AVS_NORMAL_STATUS.CMD_FIFO_FULL "
-            "set; once the readback FIFO was read and the command FIFO drained, "
-            "AVS_INTERRUPT_CLEAR removed the flag",
+            "set; with AVS_NORMAL_STATUS.CMD_FIFO_FULL clear again the flag still read set, and "
+            "AVS_INTERRUPT_CLEAR then removed it",
             CMD_FIFO_DEPTH,
         )
 
         await self._clear_and_check("RB_FULL", CLEAR_READBACK_FIFO_FULL_BM, READBACK_FIFO_FULL_BM)
         cocotb.log.info(
             "CHK-AVS-READBACK-FIFO-FULL-INT: %d responses filled the readback FIFO with "
-            "AVS_NORMAL_STATUS.READBACK_FIFO_FULL set, raising READBACK_FIFO_FULL_INT; once "
-            "the entries were read out, AVS_INTERRUPT_CLEAR removed the flag",
+            "AVS_NORMAL_STATUS.READBACK_FIFO_FULL set, raising READBACK_FIFO_FULL_INT; with "
+            "the entries read out the flag still read set, and AVS_INTERRUPT_CLEAR then "
+            "removed it",
             self.rb_depth_seen,
         )
 
@@ -393,8 +447,8 @@ class smc_avsbus_interrupt_sources_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-AVS-READBACK-HAS-DATA-INT: the response to the first command raised "
-            "READBACK_HAS_DATA_INT; once all %d responses were read out and the readback FIFO "
-            "was empty, AVS_INTERRUPT_CLEAR removed the flag",
+            "READBACK_HAS_DATA_INT; with all %d responses read out and the readback FIFO "
+            "empty the flag still read set, and AVS_INTERRUPT_CLEAR then removed it",
             popped,
         )
 
@@ -479,8 +533,9 @@ class smc_avsbus_interrupt_sources_test_seq(SmcCsrSeq):
         set_avs_sdata(1)
         cocotb.log.info(
             "CHK-AVS-INTERRUPT-CLEAR-SOURCES: %d AVSBus FIFO interrupt sources were each "
-            "read clear in AVS_INTERRUPT before their stimulus, raised, observed set, cleared "
-            "through the write-only AVS_INTERRUPT_CLEAR and observed gone: %s",
+            "read clear in AVS_INTERRUPT before their stimulus, raised, observed set, read set "
+            "again immediately before the clear, cleared through the write-only "
+            "AVS_INTERRUPT_CLEAR and observed gone: %s",
             len(self.raised),
             ", ".join(self.raised),
         )
