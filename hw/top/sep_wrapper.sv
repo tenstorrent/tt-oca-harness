@@ -22,7 +22,7 @@ module sep_wrapper
   parameter int unsigned ABR_SRAM_LATENCY = 1,
   parameter int unsigned EXT_TRNG_NUM_AXIS = sep_crypto_pkg::SepCryptoEdnEndpointCount,
   parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,
-  parameter string BOOT_ROM_INIT_FILE = ""  // $readmemh image the boot ROM loads at time 0; "" loads none
+  parameter BOOT_ROM_INIT_FILE = ""  // $readmemh image the boot ROM loads at time 0; "" loads none
 ) (
   input  logic clk_i,
   input  logic clk_wdt_i,

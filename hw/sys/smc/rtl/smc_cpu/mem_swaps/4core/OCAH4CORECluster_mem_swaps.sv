@@ -187,7 +187,7 @@ endmodule
 
 module OCAH4CORECluster_rom_ext #(
   parameter int MEM_CFG_WIDTH = 11,  // Foundry memory config bus width.
-  parameter string ROM_INIT_FILE = ""  // $readmemh image the ROM holds from time 0; "" loads none.
+  parameter ROM_INIT_FILE = ""  // $readmemh image the ROM holds from time 0; "" loads none.
 ) (
   input  [13:0] R0_addr,                // Word address of the read access.
   input         R0_clk,                 // ROM clock, supplied by the cluster with the request.

@@ -34,7 +34,7 @@
 //-----------------------------------------------------------------------------
 
 module smc_ip_integration #(
-    parameter string ROM_INIT_FILE = ""  // $readmemh image the CPU ROM holds from time 0; "" loads none.
+    parameter ROM_INIT_FILE = ""  // $readmemh image the CPU ROM holds from time 0; "" loads none.
 ) (
     output logic clk_ref_o,
     output logic clk_sys_o,

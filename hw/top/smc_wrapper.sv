@@ -24,7 +24,7 @@ module smc_wrapper #(
       WORDS: smc_supplementary_fuse_example_pkg::FuseWords,
       LOCK_REGION_END: smc_supplementary_fuse_example_pkg::LockRegionEnd
   },
-  parameter string ROM_INIT_FILE = "",  // $readmemh image the CPU ROM holds from time 0; "" loads none.
+  parameter ROM_INIT_FILE = "",  // $readmemh image the CPU ROM holds from time 0; "" loads none.
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS)
 ) (

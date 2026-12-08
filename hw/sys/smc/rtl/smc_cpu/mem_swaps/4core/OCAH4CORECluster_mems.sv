@@ -8,7 +8,7 @@
 
 module OCAH4CORECluster_mems #(
   parameter int MEM_CFG_WIDTH = 11,  // Foundry memory config bus width.
-  parameter string ROM_INIT_FILE = ""  // $readmemh image the ROM holds from time 0; "" loads none.
+  parameter ROM_INIT_FILE = ""  // $readmemh image the ROM holds from time 0; "" loads none.
 ) (
   input  chipyard_4core_mem_pkg::scratch_ram_req_t    scratch_ram_req[chipyard_4core_mem_pkg::NumSramBanks-1:0],    // Scratch RAM requests from the cluster, one per bank;
                                                                                                                     // wmask is unused and writes cover the whole word.

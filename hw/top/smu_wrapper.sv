@@ -40,8 +40,8 @@ module smu_wrapper #(
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,
   parameter bit   SUPPLEMENTARY_FUSE_EXAMPLE = 1'b1,  // Set to replace the CFG supplementary fuse region
   // with the example map.
-  parameter string SEP_BOOT_ROM_INIT_FILE = "",  // SEP boot ROM $readmemh image; "" loads none.
-  parameter string SMC_ROM_INIT_FILE = "",  // SMC CPU ROM $readmemh image; "" loads none.
+  parameter SEP_BOOT_ROM_INIT_FILE = "",  // SEP boot ROM $readmemh image; "" loads none.
+  parameter SMC_ROM_INIT_FILE = "",  // SMC CPU ROM $readmemh image; "" loads none.
 
   localparam int unsigned  XtrigNumCtp          = CFG.XTRIG_NUM_CTP,
   localparam int unsigned  XtrigNumIntCt        = CFG.XTRIG_NUM_INT_CT,

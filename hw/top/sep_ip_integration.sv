@@ -33,7 +33,7 @@ module sep_ip_integration
 #(
   parameter int unsigned EXT_TRNG_NUM_AXIS = sep_crypto_pkg::SepCryptoEdnEndpointCount,
   parameter bit          ABR_MASKING_EN    = 1'b1,
-  parameter string       BOOT_ROM_INIT_FILE = ""  // $readmemh image u_sep_boot_rom loads at time 0; "" loads none
+  parameter              BOOT_ROM_INIT_FILE = ""  // $readmemh image u_sep_boot_rom loads at time 0; "" loads none
 ) (
   input logic clk_i,
   input logic rst_ni,
