@@ -47,7 +47,6 @@ module i2c_wrap #(
 ) (
   input  logic                clk_i,                        // System clock.
   input  logic                rst_ni,                       // Async reset, active-low.
-  input  logic                test_en_i,                    // DFT test mode to the AXI cells.
 
   input  i2c_wrap_pkg::axil_req_t           axil_req_i,     // Shared AXI-Lite request.
   output i2c_wrap_pkg::axil_resp_t          axil_resp_o,    // Shared AXI-Lite response.
@@ -102,7 +101,9 @@ module i2c_wrap #(
   output logic [NUM_I2CS-1:0] i2c_fifo_intg_err_o,          // Per-instance FIFO pointer or data
                                                             // parity integrity error; see i2c_core.
 
-  output logic [NUM_I2CS-1:0][3:0] i2c_debug_o              // Per-instance four-bit debug; see
+  output logic [NUM_I2CS-1:0][3:0] i2c_debug_o,             // Per-instance four-bit debug; see
+                                                            // i2c_core.
+  output logic [NUM_I2CS-1:0][11:0] i2c_fsm_state_debug_o   // Per-instance FSM states; see
                                                             // i2c_core.
 );
 
@@ -185,7 +186,6 @@ module i2c_wrap #(
   ) u_axi_lite_demux (
     .clk_i,
     .rst_ni,
-    .test_i          (test_en_i),
     .slv_req_i       (axil_req_i),
     .slv_aw_select_i (axil_aw_select),
     .slv_ar_select_i (axil_ar_select),
@@ -206,7 +206,6 @@ module i2c_wrap #(
   ) u_prim_axi_lite_err_slv (
     .clk_i,
     .rst_ni,
-    .test_en_i,
 
     .axil_req_i     (axil_reqs [UndefinedRegMap]),
     .axil_resp_o    (axil_resps[UndefinedRegMap])
@@ -264,7 +263,8 @@ module i2c_wrap #(
       .fifo_intg_err_o          (i2c_fifo_intg_err_o[i]),
 
       // Debug Interface
-      .debug_o                  (i2c_debug_o[i])
+      .debug_o                  (i2c_debug_o[i]),
+      .fsm_state_debug_o        (i2c_fsm_state_debug_o[i])
     );
 
   end

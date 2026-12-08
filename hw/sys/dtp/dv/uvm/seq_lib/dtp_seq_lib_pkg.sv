@@ -118,5 +118,6 @@ package dtp_seq_lib_pkg;
   `include "dtp_xtrig_csr_test_seq.svh"
   `include "dtp_xtrig_route_test_seq.svh"
   `include "dtp_ctm_route_test_seq.svh"
+  `include "dtp_xtrig_toggle_test_seq.svh"
 
 endpackage : dtp_seq_lib_pkg

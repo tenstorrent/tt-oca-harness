@@ -93,6 +93,16 @@ def _locked_field_irq_fixed(seed: int) -> dict[str, int]:
     return mod.SepLockedFieldIrqCfg(seed).image_fixed()
 
 
+def _sec_dis_locks_fixed() -> dict[str, int]:
+    """Same pins as ``sep_sec_dis_override_test``'s ``select_efuse_image(fixed=...)``."""
+    mod = _load_env_module("sep_locked_field_irq", "sep_locked_field_irq.py")
+    efuse_map = mod.RegBlock("SEP_EFUSE_MAP")
+    locks = efuse_map.field_mask("LOCKS", "sip_uid_read_lock") | efuse_map.field_mask(
+        "LOCKS", "sys_uid_write_lock"
+    )
+    return {**_SIP_SYS_DIS_PINS, "LOCKS": locks}
+
+
 def _program_lock_spares_fixed() -> dict[str, int]:
     """Same pins as ``sep_efuse_program_lock_matrix_test``: every spare field at 0."""
     mod = _load_env_module("sep_locked_field_irq", "sep_locked_field_irq.py")
@@ -219,7 +229,7 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
     "sep_sec_dis_override_test": {
         "mode": "random",
         "lc_raw": 0x1,
-        "fixed": dict(_SIP_SYS_DIS_PINS),
+        "fixed_from": "sec_dis_locks",
     },
     "sep_lcc_uvm_inbound_filter_gating_test": {
         "mode": "random",
@@ -243,6 +253,7 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
     "sep_km_abr_mldsa_kat_test": {"mode": "random", "lc_raw": 0x1},
     "sep_km_sideload_share_walk_test": {"mode": "random", "lc_raw": 0x1},
     "sep_drbg_real_sink_multi_km_aes_test": {"mode": "random", "lc_raw": 0x1},
+    "sep_km_aes_sram_cpu_rand_test": {"mode": "random", "lc_raw": 0x1},
     # Spare-field lock x program. Every spare field is pinned 0 so the
     # unlocked-then-lock walk starts from a known-zero field (lock_prob stays 0).
     "sep_efuse_program_lock_matrix_test": {
@@ -573,6 +584,8 @@ def stage(item: str, seed: int, cwd, *, sim_args=None, root=None) -> bool:
             fixed = _set_only_fixed(seed + int(spec.get("seed_offset", 0)))
         elif spec.get("fixed_from") == "lc_transition":
             fixed = _lc_transition_fixed(seed + int(spec.get("seed_offset", 0)))
+        elif spec.get("fixed_from") == "sec_dis_locks":
+            fixed = _sec_dis_locks_fixed()
         elif spec.get("fixed_from") == "program_lock_spares":
             fixed = _program_lock_spares_fixed()
         elif spec.get("fixed_from") == "locked_field_irq":

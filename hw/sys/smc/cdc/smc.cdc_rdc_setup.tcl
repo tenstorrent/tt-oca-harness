@@ -6,8 +6,7 @@
 # smc.cdc_rdc_setup.tcl - SMC-specific CDC/RDC instance constraints
 #
 # Block-specific, instance-level annotation for the SMC block in OCAH.
-# Shared type-level setup (synchronizer / IP / convergence config and the
-# collect_prim_flop_3sync_qpins helper) lives in
+# Shared type-level setup (synchronizer / IP / convergence config) lives in
 # `flows/cdc/cdc_rdc_setup.tcl`, sourced first.
 # Sourced by both vccdc and vcrdc flows (see
 # `cdc/smc.cdc_rdc.tcl`).
@@ -62,8 +61,8 @@ configure_cdc_asyncrst_nff_sync -uds_modules [cdc_mod {
 # GRAY SIGNAL CONFIGURATION
 ################################################################################
 
-### cdc_fifo_gray boundary pointers
-# cdc_fifo_gray is IP-blocked, but async_wptr/async_rptr are visible at the
+### cc_cdc_fifo_gray boundary pointers
+# cc_cdc_fifo_gray is IP-blocked, but async_wptr/async_rptr are visible at the
 # parent boundary (axi_cdc, apb_cdc). Annotate as gray for convergence.
 # Use async_wptr* and async_rptr* specifically — NOT async* which would
 # incorrectly mark the raw data bus (async_data) as gray-coded.
@@ -281,41 +280,6 @@ if { [sizeof_collection $prim_fifo_async_cells] > 0 } {
 }
 
 ################################################################################
-# GPIO core2pad OUTPUT IGNORE
-################################################################################
-# core2pad_o[*] outputs are constrained to ck_feedthru (async virtual clock).
-# These are GPIO pad outputs driven from SMCCLK register fields; the crossing
-# to ck_feedthru is expected and does not require synchronization since the
-# destination is a primary output going to pads with no clock relationship.
-set_cdc_ignore_path \
-    -to [get_ports {core2pad_o*}] \
-    -type cdc_crossing \
-    -comments "GPIO core2pad outputs: SMCCLK register to async pad, no sync needed"
-
-# Separate from the generic async-crossing ignore above: pad outputs are also
-# structurally reconvergent at the padring mux (per-pad DATA_CTRL fields such as
-# interface_enable, lsio_select, lsio_disable, core2pad vs protocol sources —
-# SPI clock, AVS clock, UART TX, etc.). There is no in-block receiving flop past
-# the primary output. Static CDC may still run glitch-stage checks on that
-# terminal reconvergence; we scope glitch suppression to the port without
-# dropping ordinary crossing analysis (the separate `-type cdc_crossing` ignore
-# stays in place). Broadening the ignore to wipe all crossing-class checks on
-# these ports would hide real unsynchronized-path issues—avoid that.
-#
-# User-path glitch APIs (`set_user_ignore_path`, `configure_userpath_glitch`)
-# target a different optional analysis family than CDC-path glitch suppression;
-# product documentation distinguishes them. Use `set_cdc_ignore_path` with
-# `-type` glitch / clock_path_glitch for pad-drive glitch noise on outputs.
-#
-# Keep `-type {glitch clock_path_glitch}` additive to `-type cdc_crossing`.
-# Include clock_path_glitch so bits that behave as exported clocks under muxing
-# remain covered if the tool classifies them that way in a future rev.
-set_cdc_ignore_path \
-    -to [get_ports {core2pad_o*}] \
-    -type {glitch clock_path_glitch} \
-    -comments "GPIO core2pad: limit glitch-stage checks on terminal outputs; padring mux reconvergence is intentional. Ordinary CDC crossing handling stays via the separate cdc_crossing ignore."
-
-################################################################################
 # INDEPENDENT FAN-IN CONVERGENCE-IGNORE
 ################################################################################
 # The DBM observation lanes and the PeakRDL readback OR-trees combine independently
@@ -342,8 +306,8 @@ unset -nocomplain _plic_readback_nets
 # Further intentional fan-in convergence points (same rationale as above):
 #   - plic/fanin/* and gateways_gateway_*/inFlight: the PLIC's OR/priority tree
 #     over independent IRQ lanes (rocket-chip generated).
-#   - u_ref_cnt_gray2bin/z_o*: gray-decode of the synced refclk counter (single-bit
-#     transition per source edge; see the global prim_gray2bin annotation).
+#   - u_ref_cnt_gray2bin/z_o*: gray-decode of the synced DFD refclk counter, which
+#     only increments, so one bit changes per source edge.
 #   - avsbus interrupt_o / AVS_INTERRUPT readback-overflow next-state: OR of
 #     independent event flags into a level interrupt / its CSR mirror.
 #   - peripheral_interrupts_o: vector of independent per-source interrupts.

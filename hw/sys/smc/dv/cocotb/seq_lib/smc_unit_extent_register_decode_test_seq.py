@@ -43,8 +43,8 @@ from smc_reg import (  # noqa: E402
     AXIL_MAILBOX_CTRL_REG_DEFAULT,
     AXIL_MAILBOX_WRITE_DATA_REG_DEFAULT,
     CHIP_CONFIG_LC_STATE_REG_DEFAULT,
-    DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT,
-    EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_DEFAULT,
+    DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT,
+    EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_DEFAULT,
     EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_DEFAULT,
     FILTER_CTRL_END_ADDR_REG_DEFAULT,
     FILTER_CTRL_FILTER_CONFIG_REG_DEFAULT,
@@ -74,9 +74,7 @@ MAILBOX_OUT0_FIRST = smc_addr("SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_WRITE_DATA
 EFUSE_MAP_FIRST = smc_addr("SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR")
 EFUSE_CTRL_FIRST = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_BASE_ADDR")
 EFUSE_READ_REQ_TIMEOUT = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
-EFUSE_PROGRAM_REQ_TIMEOUT = smc_addr(
-    "SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_BASE_ADDR"
-)
+EFUSE_READ_ADDR = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_BASE_ADDR")
 TIMER_FIRST = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_BASE_ADDR")
 TIMER_CTRL = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_CTRL_BASE_ADDR")
 TIMER_LAST = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_TIMER_GPIO_ENABLE_BASE_ADDR")
@@ -91,7 +89,7 @@ SCRATCH_COLD_WARM_7 = smc_indexed_addr(
 )
 LC_STATE = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_BASE_ADDR")
 CLUSTER_COUNT = smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_CLUSTER_COUNT_BASE_ADDR")
-DMA_LAST = smc_addr("SMC_TOP_DMA_CTRL_NUM_REPETITIONS_HI_BASE_ADDR")
+DMA_LAST = smc_addr("SMC_TOP_DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR")
 DMA_DST_ADDRESS_LO = smc_addr("SMC_TOP_DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")
 ZEROER_LAST = smc_addr("SMC_TOP_ZEROER_CTRL_CTRL_STATUS_BASE_ADDR")
 ZEROER_DEST_ADDR = smc_addr("SMC_TOP_ZEROER_CTRL_DEST_ADDR_BASE_ADDR")
@@ -117,9 +115,7 @@ _CHECKERS = (
 _CHECKER_STEPS = ("S2", "S2", "S2", "S2", "S3", "S4", "S5", "S6", "S7")
 
 # Last registers sit at the end of the declared extent of their unit.
-assert EFUSE_PROGRAM_REQ_TIMEOUT + 4 == EFUSE_CTRL_FIRST + smc_addr(
-    "SMC_TOP_EFUSE_INTERFACE_CTRL_SIZE"
-)
+assert EFUSE_READ_ADDR + 4 == EFUSE_CTRL_FIRST + smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_SIZE")
 assert TIMER_LAST + 4 == TIMER_FIRST + smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_SIZE")
 assert MAILBOX_IN31_LAST + 8 == smc_addr(
     "SMC_TOP_SMC_MAILBOX_INBOUND_MAILBOX_31_BASE_ADDR"
@@ -362,9 +358,9 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
         # S6: last registers of mailbox, eFuse interface control and system timer.
         mbox_last = await self.csr_read("MBOX_IN31_CTRL", MAILBOX_IN31_LAST)
         efuse_last = await self.csr_read(
-            "EFUSE_PROGRAM_REQ_TIMEOUT",
-            EFUSE_PROGRAM_REQ_TIMEOUT,
-            expected=EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_DEFAULT,
+            "EFUSE_READ_ADDR",
+            EFUSE_READ_ADDR,
+            expected=EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_DEFAULT,
         )
         timer_last = await self.csr_read(
             "OCTS_TIMER_GPIO_ENABLE",
@@ -376,7 +372,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             "CHK-LAST-REG-MAILBOX-EFUSE-TIMER",
             f"INBOUND_MAILBOX_31 CTRL@0x{MAILBOX_IN31_LAST:08X}=0x{mbox_last:08X} (write-only, "
             f"RDL default 0x{AXIL_MAILBOX_CTRL_REG_DEFAULT & _MASK32:X}, observe-only); "
-            f"eFuse PROGRAM_REQ_TIMEOUT@0x{EFUSE_PROGRAM_REQ_TIMEOUT:08X}="
+            f"eFuse READ_ADDR@0x{EFUSE_READ_ADDR:08X}="
             f"0x{efuse_last:08X}; OCTS "
             f"TIMER_GPIO_ENABLE@0x{TIMER_LAST:08X}=0x{timer_last:08X}; eFuse and timer OKAY "
             f"at their RDL reset, mailbox OKAY",
@@ -386,7 +382,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
         await self.csr_write_readback("DMA_DST_ADDRESS_LO", DMA_DST_ADDRESS_LO, DMA_PATTERN)
         await self.csr_write_readback("ZEROER_DEST_ADDR", ZEROER_DEST_ADDR, ZEROER_PATTERN)
         dma_last = await self.csr_read(
-            "DMA_NUM_REPETITIONS_HI", DMA_LAST, expected=DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT
+            "DMA_SCALE_STRIDE_HI", DMA_LAST, expected=DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT
         )
         dma_pat = await self.csr_read("DMA_DST_ADDRESS_LO_KEPT", DMA_DST_ADDRESS_LO, DMA_PATTERN)
         zer_last = await self.csr_read(
@@ -398,7 +394,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
         self._mark_step("S7")
         self._log_chk(
             "CHK-LAST-REG-DMA-ZEROER",
-            f"DMA NUM_REPETITIONS_HI@0x{DMA_LAST:08X}=0x{dma_last:08X} with DST_ADDRESS_LO "
+            f"DMA SCALE_STRIDE_HI@0x{DMA_LAST:08X}=0x{dma_last:08X} with DST_ADDRESS_LO "
             f"holding 0x{dma_pat:08X}; zeroer CTRL_STATUS@0x{ZEROER_LAST:08X}=0x{zer_last:08X} "
             f"with DEST_ADDR holding 0x{zer_pat:08X}; both patterns kept, no collapse",
         )

@@ -1188,7 +1188,7 @@ KEY reg must be written to before any other register in this addrmap can be writ
         <ipxact:displayName>Reset Unit Address Map</ipxact:displayName>
         <ipxact:description>Subsystem reset control, hold and isolation controls, and reset-sequencing status registers.</ipxact:description>
         <ipxact:baseAddress>'hc0002000</ipxact:baseAddress>
-        <ipxact:range>'hcc</ipxact:range>
+        <ipxact:range>'hd0</ipxact:range>
         <ipxact:width>32</ipxact:width>
         <ipxact:register>
           <ipxact:name>SS_CONFIG</ipxact:name>
@@ -1214,8 +1214,10 @@ Usage is integration-specific; see the adopter chiplet specification.</ipxact:de
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>config_lock</ipxact:name>
-            <ipxact:description>Written to lock down SS config. If bit 0 is written, then bit 0 of other SS config
-cannot be written to again</ipxact:description>
+            <ipxact:description>SS_CONFIG write lock. Writing 1 to bit i sets it, and SS_CONFIG bit i then ignores
+writes until the primary reset clears the lock. A write to SS_CONFIG that touches
+locked bits completes with OKAY: the locked bits keep their value and the unlocked
+bits of the same write apply.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1357,8 +1359,10 @@ Each bit reads the synchronized live value of its subsystem's signal; it is not 
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>cold_reset_lock</ipxact:name>
-            <ipxact:description>Written to lock down SS cold reset. If bit 0 is written, then bit 0 of other SS cold reset
-cannot be written to again</ipxact:description>
+            <ipxact:description>SS_COLD_RESET_N write lock. Writing 1 to bit i sets it, and SS_COLD_RESET_N bit i then
+ignores writes until the primary reset clears the lock. A write to SS_COLD_RESET_N
+that touches locked bits completes with OKAY: the locked bits keep their value and
+the unlocked bits of the same write apply.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1376,7 +1380,9 @@ cannot be written to again</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>force_ss_to_ref_clk_n</ipxact:name>
-            <ipxact:description>Forces clock to be ref clk. The ensures reset reaches all FFs within a subsystem in same clock cycle</ipxact:description>
+            <ipxact:description>Bit i drives ss_reset_ctrl_o[i].force_to_ref_clk_n unchanged. The reset unit does not use
+it; its effect and polarity are integration-specific, see the adopter chiplet
+specification.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1410,7 +1416,9 @@ cannot be written to again</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_reg</ipxact:name>
-            <ipxact:description>Isolate request. This prevents reset from being propagated to SS, keeping them alive in case of a cold reset</ipxact:description>
+            <ipxact:description>Isolate request. Bit i raises isolate_req_o[i]. The reset unit does not gate any
+reset with it; a subsystem that must survive a reset gates its own reset with
+its isolate_req_o bit. Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1427,7 +1435,10 @@ cannot be written to again</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_pinen_reg</ipxact:name>
-            <ipxact:description>Isolate request pin enable. This enables the external isolate request pin to have an effect on ss isolate requests</ipxact:description>
+            <ipxact:description>Isolate request pin enable. Bit i lets the isolate request pin raise isolate_req_o[i].
+A cold reset clears this register to 0 only if the isolate request pin is low.
+If the isolate request pin is high, the register keeps its value through the
+cold reset. The cool reset does not clear it.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1444,9 +1455,10 @@ cannot be written to again</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_smc_reg</ipxact:name>
-            <ipxact:description>Isolate request smc. Set by a rising edge of cfg_flr_pf_active; software writes 1
+            <ipxact:description>Isolate request smc. Set by a rising edge of isolate_sequence_trigger_i; software writes 1
 to clear. A write of 0, or a write whose byte strobes do not select this field,
-leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</ipxact:description>
+leaves it unchanged; a rising edge in the same cycle as a clearing write wins.
+Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1464,7 +1476,9 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_smcen_reg</ipxact:name>
-            <ipxact:description>Isolate request smc enable. This enables the FLR lock to have an effect on ss isolate requests</ipxact:description>
+            <ipxact:description>Isolate request smc enable. Bit i raises isolate_req_o[i] while ISOLATE_REQ_SMC_REG
+is set, and makes the isolation sequence wait for isolate_req_ack_i[i] before it
+asserts the cool reset. Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1481,7 +1495,7 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_pin</ipxact:name>
-            <ipxact:description>Visibility bit for isolate request pin</ipxact:description>
+            <ipxact:description>Isolate request pin, synchronized to the SMC clock.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1493,30 +1507,43 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>cool_reset_n_i</ipxact:name>
-            <ipxact:description>Visibility bit for cool reset input</ipxact:description>
+            <ipxact:name>cool_reset_cause</ipxact:name>
+            <ipxact:description>Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
+Held through the cool reset and overwritten by the next one; cleared only by
+the cold reset.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
-                <ipxact:value>'h1</ipxact:value>
+                <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-only</ipxact:access>
-          </ipxact:field>
-          <ipxact:field>
-            <ipxact:name>cool_reset_n_o</ipxact:name>
-            <ipxact:description>Visibility bit for cool reset output</ipxact:description>
-            <ipxact:bitOffset>8</ipxact:bitOffset>
-            <ipxact:resets>
-              <ipxact:reset>
+            <ipxact:enumeratedValues>
+              <ipxact:enumeratedValue>
+                <ipxact:name>none</ipxact:name>
+                <ipxact:description>No cool reset since the last cold reset</ipxact:description>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:enumeratedValue>
+              <ipxact:enumeratedValue>
+                <ipxact:name>pin</ipxact:name>
+                <ipxact:description>The cool reset pin</ipxact:description>
                 <ipxact:value>'h1</ipxact:value>
-              </ipxact:reset>
-            </ipxact:resets>
-            <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:volatile>true</ipxact:volatile>
-            <ipxact:access>read-only</ipxact:access>
+              </ipxact:enumeratedValue>
+              <ipxact:enumeratedValue>
+                <ipxact:name>seq_ack</ipxact:name>
+                <ipxact:description>The isolation sequence, after every subsystem enabled in
+ISOLATE_REQ_SMCEN_REG acknowledged its isolation request</ipxact:description>
+                <ipxact:value>'h2</ipxact:value>
+              </ipxact:enumeratedValue>
+              <ipxact:enumeratedValue>
+                <ipxact:name>seq_timeout</ipxact:name>
+                <ipxact:description>The isolation sequence, when ISOLATE_REQ_FLR_COUNTER_VALUE
+expired</ipxact:description>
+                <ipxact:value>'h3</ipxact:value>
+              </ipxact:enumeratedValue>
+            </ipxact:enumeratedValues>
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
@@ -1525,7 +1552,11 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_flr_counter_value</ipxact:name>
-            <ipxact:description>Number of cycles post cfg_flr_pf_active assertion is waited until cool_reset_n is asserted</ipxact:description>
+            <ipxact:description>Isolation sequence timeout N, in reference clock cycles. cool_reset_n asserts N+1
+cycles after the synchronized isolate_sequence_trigger_i rising edge, or earlier
+once every subsystem enabled in ISOLATE_REQ_SMCEN_REG acknowledges on
+isolate_req_ack_i. A trigger edge that arrives before the cool reset hold ends is
+ignored. Cleared only by the cold reset; survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1542,7 +1573,10 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>isolate_req_flr_reset_counter_value</ipxact:name>
-            <ipxact:description>Number of cycles cool_reset_n is asserted for. NOTE: The cool reset flow requires this value to be greater than 0; a value of 0 will prevent initiation, regardless of ISOLATE_REQ_FLR_COUNTER_VALUE's value</ipxact:description>
+            <ipxact:description>Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
+asserted. A value of 0 prevents the sequence from starting, whatever
+ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
+cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -1551,6 +1585,26 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
             </ipxact:resets>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>ISOLATE_REQ_ACK_CAPTURE</ipxact:name>
+          <ipxact:addressOffset>'hcc</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>isolate_req_ack_capture</ipxact:name>
+            <ipxact:description>isolate_req_ack_i, captured when the isolation sequence asserts the cool reset.
+Held through the cool reset and overwritten by the next isolation sequence;
+cleared only by the cold reset.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
         </ipxact:register>
       </ipxact:addressBlock>
@@ -1614,7 +1668,7 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
         <ipxact:registerFile>
           <ipxact:name>chip_config</ipxact:name>
           <ipxact:displayName>Chip Configuration Address Map</ipxact:displayName>
-          <ipxact:description>Chip version, identification, and lifecycle-state registers.</ipxact:description>
+          <ipxact:description>Chip version, chiplet type, and lifecycle-state registers.</ipxact:description>
           <ipxact:addressOffset>'h100</ipxact:addressOffset>
           <ipxact:range>'h10</ipxact:range>
           <ipxact:register>
@@ -1654,12 +1708,12 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
             </ipxact:field>
           </ipxact:register>
           <ipxact:register>
-            <ipxact:name>CHIP_ID</ipxact:name>
+            <ipxact:name>CHIPLET_TYPE</ipxact:name>
             <ipxact:addressOffset>'h8</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
-              <ipxact:name>chip_id</ipxact:name>
-              <ipxact:description>Chip ID, a constant fixed when the SMC is integrated, not read from fuses (e.g. 0 = Memory, 1 = CPU, 2 = AI Compute, 3 = Ethernet). The register has no storage: a read returns that constant, and the reset value is the default constant.</ipxact:description>
+              <ipxact:name>chiplet_type</ipxact:name>
+              <ipxact:description>Kind of chiplet the SMC is integrated in, a constant fixed when the SMC is integrated, not read from fuses: 0 = MEMORY, 1 = CPU, 2 = AI_COMPUTE, 3 = ETHERNET; values 4 and above are reserved. Bits 1:0 are the upper two bits of the boot ROM's fallback I2C and I3C address, so two chiplet types that share a bus must report different values. The register has no storage: a read returns that constant, and the reset value is the default constant.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -1669,6 +1723,28 @@ leaves it unchanged; a rising edge in the same cycle as a clearing write wins.</
               <ipxact:bitWidth>32</ipxact:bitWidth>
               <ipxact:volatile>true</ipxact:volatile>
               <ipxact:access>read-only</ipxact:access>
+              <ipxact:enumeratedValues>
+                <ipxact:enumeratedValue>
+                  <ipxact:name>MEMORY</ipxact:name>
+                  <ipxact:description>Memory chiplet</ipxact:description>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:enumeratedValue>
+                <ipxact:enumeratedValue>
+                  <ipxact:name>CPU</ipxact:name>
+                  <ipxact:description>CPU chiplet</ipxact:description>
+                  <ipxact:value>'h1</ipxact:value>
+                </ipxact:enumeratedValue>
+                <ipxact:enumeratedValue>
+                  <ipxact:name>AI_COMPUTE</ipxact:name>
+                  <ipxact:description>AI compute chiplet</ipxact:description>
+                  <ipxact:value>'h2</ipxact:value>
+                </ipxact:enumeratedValue>
+                <ipxact:enumeratedValue>
+                  <ipxact:name>ETHERNET</ipxact:name>
+                  <ipxact:description>Ethernet chiplet</ipxact:description>
+                  <ipxact:value>'h3</ipxact:value>
+                </ipxact:enumeratedValue>
+              </ipxact:enumeratedValues>
             </ipxact:field>
           </ipxact:register>
           <ipxact:register>
@@ -6334,10 +6410,10 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
         <ipxact:displayName>Efuse address map of physical efuse macro</ipxact:displayName>
         <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields</ipxact:description>
         <ipxact:baseAddress>'hc0007000</ipxact:baseAddress>
-        <ipxact:range>'h400</ipxact:range>
+        <ipxact:range>'h100</ipxact:range>
         <ipxact:width>256</ipxact:width>
         <ipxact:register>
-          <ipxact:name>LOCKS</ipxact:name>
+          <ipxact:name>HARNESS_LOCKS</ipxact:name>
           <ipxact:description>Lock controls for each fuse field. When write locked, the corresponding field is not
 programmable. When read locked, the shadow register is not readable.
 
@@ -6533,8 +6609,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare3_write_lock</ipxact:name>
-            <ipxact:description>Spare 3 write lock (slot 7). When set, SPARE[3] is not writable.</ipxact:description>
+            <ipxact:name>spare_tail_write_lock</ipxact:name>
+            <ipxact:description>Spare tail write lock (slot 7). When set, no SPARE_TAIL element is writable.</ipxact:description>
             <ipxact:bitOffset>14</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6546,8 +6622,224 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare3_read_lock</ipxact:name>
-            <ipxact:description>Spare 3 read lock (slot 7). When set, SPARE[3] is not readable.</ipxact:description>
+            <ipxact:name>spare_tail_read_lock</ipxact:name>
+            <ipxact:description>Spare tail read lock (slot 7). When set, no SPARE_TAIL element is readable.</ipxact:description>
+            <ipxact:bitOffset>15</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SUPPLEMENTARY_LOCKS</ipxact:name>
+          <ipxact:description>Lock controls for the supplementary fuse region. When write locked, the corresponding
+supplementary lock region is not programmable. When read locked, its shadow register is
+not readable.</ipxact:description>
+          <ipxact:addressOffset>'h8</ipxact:addressOffset>
+          <ipxact:size>64</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>region0_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 0 write lock. When set, supplementary lock region 0 is not writable.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region0_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 0 read lock. When set, supplementary lock region 0 is not readable.</ipxact:description>
+            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region1_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 1 write lock. When set, supplementary lock region 1 is not writable.</ipxact:description>
+            <ipxact:bitOffset>2</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region1_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 1 read lock. When set, supplementary lock region 1 is not readable.</ipxact:description>
+            <ipxact:bitOffset>3</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region2_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 2 write lock. When set, supplementary lock region 2 is not writable.</ipxact:description>
+            <ipxact:bitOffset>4</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region2_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 2 read lock. When set, supplementary lock region 2 is not readable.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region3_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 3 write lock. When set, supplementary lock region 3 is not writable.</ipxact:description>
+            <ipxact:bitOffset>6</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region3_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 3 read lock. When set, supplementary lock region 3 is not readable.</ipxact:description>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region4_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 4 write lock. When set, supplementary lock region 4 is not writable.</ipxact:description>
+            <ipxact:bitOffset>8</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region4_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 4 read lock. When set, supplementary lock region 4 is not readable.</ipxact:description>
+            <ipxact:bitOffset>9</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region5_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 5 write lock. When set, supplementary lock region 5 is not writable.</ipxact:description>
+            <ipxact:bitOffset>10</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region5_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 5 read lock. When set, supplementary lock region 5 is not readable.</ipxact:description>
+            <ipxact:bitOffset>11</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region6_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 6 write lock. When set, supplementary lock region 6 is not writable.</ipxact:description>
+            <ipxact:bitOffset>12</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region6_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 6 read lock. When set, supplementary lock region 6 is not readable.</ipxact:description>
+            <ipxact:bitOffset>13</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region7_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 7 write lock. When set, supplementary lock region 7 is not writable.</ipxact:description>
+            <ipxact:bitOffset>14</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>region7_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 7 read lock. When set, supplementary lock region 7 is not readable.</ipxact:description>
             <ipxact:bitOffset>15</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6559,8 +6851,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare4_write_lock</ipxact:name>
-            <ipxact:description>Spare 4 write lock (slot 8). When set, SPARE[4] is not writable.</ipxact:description>
+            <ipxact:name>region8_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 8 write lock. When set, supplementary lock region 8 is not writable.</ipxact:description>
             <ipxact:bitOffset>16</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6572,8 +6864,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare4_read_lock</ipxact:name>
-            <ipxact:description>Spare 4 read lock (slot 8). When set, SPARE[4] is not readable.</ipxact:description>
+            <ipxact:name>region8_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 8 read lock. When set, supplementary lock region 8 is not readable.</ipxact:description>
             <ipxact:bitOffset>17</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6585,8 +6877,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare5_write_lock</ipxact:name>
-            <ipxact:description>Spare 5 write lock (slot 9). When set, SPARE[5] is not writable.</ipxact:description>
+            <ipxact:name>region9_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 9 write lock. When set, supplementary lock region 9 is not writable.</ipxact:description>
             <ipxact:bitOffset>18</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6598,8 +6890,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare5_read_lock</ipxact:name>
-            <ipxact:description>Spare 5 read lock (slot 9). When set, SPARE[5] is not readable.</ipxact:description>
+            <ipxact:name>region9_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 9 read lock. When set, supplementary lock region 9 is not readable.</ipxact:description>
             <ipxact:bitOffset>19</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6611,8 +6903,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare6_write_lock</ipxact:name>
-            <ipxact:description>Spare 6 write lock (slot 10). When set, SPARE[6] is not writable.</ipxact:description>
+            <ipxact:name>region10_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 10 write lock. When set, supplementary lock region 10 is not writable.</ipxact:description>
             <ipxact:bitOffset>20</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6624,8 +6916,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare6_read_lock</ipxact:name>
-            <ipxact:description>Spare 6 read lock (slot 10). When set, SPARE[6] is not readable.</ipxact:description>
+            <ipxact:name>region10_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 10 read lock. When set, supplementary lock region 10 is not readable.</ipxact:description>
             <ipxact:bitOffset>21</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6637,8 +6929,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare7_write_lock</ipxact:name>
-            <ipxact:description>Spare 7 write lock (slot 11). When set, SPARE[7] is not writable.</ipxact:description>
+            <ipxact:name>region11_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 11 write lock. When set, supplementary lock region 11 is not writable.</ipxact:description>
             <ipxact:bitOffset>22</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6650,8 +6942,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare7_read_lock</ipxact:name>
-            <ipxact:description>Spare 7 read lock (slot 11). When set, SPARE[7] is not readable.</ipxact:description>
+            <ipxact:name>region11_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 11 read lock. When set, supplementary lock region 11 is not readable.</ipxact:description>
             <ipxact:bitOffset>23</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6663,8 +6955,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare8_write_lock</ipxact:name>
-            <ipxact:description>Spare 8 write lock (slot 12). When set, SPARE[8] is not writable.</ipxact:description>
+            <ipxact:name>region12_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 12 write lock. When set, supplementary lock region 12 is not writable.</ipxact:description>
             <ipxact:bitOffset>24</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6676,8 +6968,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare8_read_lock</ipxact:name>
-            <ipxact:description>Spare 8 read lock (slot 12). When set, SPARE[8] is not readable.</ipxact:description>
+            <ipxact:name>region12_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 12 read lock. When set, supplementary lock region 12 is not readable.</ipxact:description>
             <ipxact:bitOffset>25</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6689,8 +6981,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare9_write_lock</ipxact:name>
-            <ipxact:description>Spare 9 write lock (slot 13). When set, SPARE[9] is not writable.</ipxact:description>
+            <ipxact:name>region13_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 13 write lock. When set, supplementary lock region 13 is not writable.</ipxact:description>
             <ipxact:bitOffset>26</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6702,8 +6994,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare9_read_lock</ipxact:name>
-            <ipxact:description>Spare 9 read lock (slot 13). When set, SPARE[9] is not readable.</ipxact:description>
+            <ipxact:name>region13_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 13 read lock. When set, supplementary lock region 13 is not readable.</ipxact:description>
             <ipxact:bitOffset>27</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6715,8 +7007,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare10_write_lock</ipxact:name>
-            <ipxact:description>Spare 10 write lock (slot 14). When set, SPARE[10] is not writable.</ipxact:description>
+            <ipxact:name>region14_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 14 write lock. When set, supplementary lock region 14 is not writable.</ipxact:description>
             <ipxact:bitOffset>28</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6728,8 +7020,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare10_read_lock</ipxact:name>
-            <ipxact:description>Spare 10 read lock (slot 14). When set, SPARE[10] is not readable.</ipxact:description>
+            <ipxact:name>region14_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 14 read lock. When set, supplementary lock region 14 is not readable.</ipxact:description>
             <ipxact:bitOffset>29</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6741,8 +7033,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare11_write_lock</ipxact:name>
-            <ipxact:description>Spare 11 write lock (slot 15). When set, SPARE[11] is not writable.</ipxact:description>
+            <ipxact:name>region15_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 15 write lock. When set, supplementary lock region 15 is not writable.</ipxact:description>
             <ipxact:bitOffset>30</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6754,8 +7046,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare11_read_lock</ipxact:name>
-            <ipxact:description>Spare 11 read lock (slot 15). When set, SPARE[11] is not readable.</ipxact:description>
+            <ipxact:name>region15_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 15 read lock. When set, supplementary lock region 15 is not readable.</ipxact:description>
             <ipxact:bitOffset>31</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6767,8 +7059,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare12_write_lock</ipxact:name>
-            <ipxact:description>Spare 12 write lock (slot 16). When set, SPARE[12] is not writable.</ipxact:description>
+            <ipxact:name>region16_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 16 write lock. When set, supplementary lock region 16 is not writable.</ipxact:description>
             <ipxact:bitOffset>32</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6780,8 +7072,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare12_read_lock</ipxact:name>
-            <ipxact:description>Spare 12 read lock (slot 16). When set, SPARE[12] is not readable.</ipxact:description>
+            <ipxact:name>region16_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 16 read lock. When set, supplementary lock region 16 is not readable.</ipxact:description>
             <ipxact:bitOffset>33</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6793,8 +7085,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare13_write_lock</ipxact:name>
-            <ipxact:description>Spare 13 write lock (slot 17). When set, SPARE[13] is not writable.</ipxact:description>
+            <ipxact:name>region17_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 17 write lock. When set, supplementary lock region 17 is not writable.</ipxact:description>
             <ipxact:bitOffset>34</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6806,8 +7098,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare13_read_lock</ipxact:name>
-            <ipxact:description>Spare 13 read lock (slot 17). When set, SPARE[13] is not readable.</ipxact:description>
+            <ipxact:name>region17_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 17 read lock. When set, supplementary lock region 17 is not readable.</ipxact:description>
             <ipxact:bitOffset>35</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6819,8 +7111,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare14_write_lock</ipxact:name>
-            <ipxact:description>Spare 14 write lock (slot 18). When set, SPARE[14] is not writable.</ipxact:description>
+            <ipxact:name>region18_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 18 write lock. When set, supplementary lock region 18 is not writable.</ipxact:description>
             <ipxact:bitOffset>36</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6832,8 +7124,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare14_read_lock</ipxact:name>
-            <ipxact:description>Spare 14 read lock (slot 18). When set, SPARE[14] is not readable.</ipxact:description>
+            <ipxact:name>region18_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 18 read lock. When set, supplementary lock region 18 is not readable.</ipxact:description>
             <ipxact:bitOffset>37</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6845,8 +7137,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare15_write_lock</ipxact:name>
-            <ipxact:description>Spare 15 write lock (slot 19). When set, SPARE[15] is not writable.</ipxact:description>
+            <ipxact:name>region19_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 19 write lock. When set, supplementary lock region 19 is not writable.</ipxact:description>
             <ipxact:bitOffset>38</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6858,8 +7150,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare15_read_lock</ipxact:name>
-            <ipxact:description>Spare 15 read lock (slot 19). When set, SPARE[15] is not readable.</ipxact:description>
+            <ipxact:name>region19_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 19 read lock. When set, supplementary lock region 19 is not readable.</ipxact:description>
             <ipxact:bitOffset>39</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6871,8 +7163,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare16_write_lock</ipxact:name>
-            <ipxact:description>Spare 16 write lock (slot 20). When set, SPARE[16] is not writable.</ipxact:description>
+            <ipxact:name>region20_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 20 write lock. When set, supplementary lock region 20 is not writable.</ipxact:description>
             <ipxact:bitOffset>40</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6884,8 +7176,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare16_read_lock</ipxact:name>
-            <ipxact:description>Spare 16 read lock (slot 20). When set, SPARE[16] is not readable.</ipxact:description>
+            <ipxact:name>region20_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 20 read lock. When set, supplementary lock region 20 is not readable.</ipxact:description>
             <ipxact:bitOffset>41</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6897,8 +7189,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare17_write_lock</ipxact:name>
-            <ipxact:description>Spare 17 write lock (slot 21). When set, SPARE[17] is not writable.</ipxact:description>
+            <ipxact:name>region21_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 21 write lock. When set, supplementary lock region 21 is not writable.</ipxact:description>
             <ipxact:bitOffset>42</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6910,8 +7202,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare17_read_lock</ipxact:name>
-            <ipxact:description>Spare 17 read lock (slot 21). When set, SPARE[17] is not readable.</ipxact:description>
+            <ipxact:name>region21_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 21 read lock. When set, supplementary lock region 21 is not readable.</ipxact:description>
             <ipxact:bitOffset>43</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6923,8 +7215,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare18_write_lock</ipxact:name>
-            <ipxact:description>Spare 18 write lock (slot 22). When set, SPARE[18] is not writable.</ipxact:description>
+            <ipxact:name>region22_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 22 write lock. When set, supplementary lock region 22 is not writable.</ipxact:description>
             <ipxact:bitOffset>44</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6936,8 +7228,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare18_read_lock</ipxact:name>
-            <ipxact:description>Spare 18 read lock (slot 22). When set, SPARE[18] is not readable.</ipxact:description>
+            <ipxact:name>region22_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 22 read lock. When set, supplementary lock region 22 is not readable.</ipxact:description>
             <ipxact:bitOffset>45</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6949,8 +7241,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare19_write_lock</ipxact:name>
-            <ipxact:description>Spare 19 write lock (slot 23). When set, SPARE[19] is not writable.</ipxact:description>
+            <ipxact:name>region23_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 23 write lock. When set, supplementary lock region 23 is not writable.</ipxact:description>
             <ipxact:bitOffset>46</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6962,8 +7254,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare19_read_lock</ipxact:name>
-            <ipxact:description>Spare 19 read lock (slot 23). When set, SPARE[19] is not readable.</ipxact:description>
+            <ipxact:name>region23_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 23 read lock. When set, supplementary lock region 23 is not readable.</ipxact:description>
             <ipxact:bitOffset>47</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6975,8 +7267,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare20_write_lock</ipxact:name>
-            <ipxact:description>Spare 20 write lock (slot 24). When set, SPARE[20] is not writable.</ipxact:description>
+            <ipxact:name>region24_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 24 write lock. When set, supplementary lock region 24 is not writable.</ipxact:description>
             <ipxact:bitOffset>48</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6988,8 +7280,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare20_read_lock</ipxact:name>
-            <ipxact:description>Spare 20 read lock (slot 24). When set, SPARE[20] is not readable.</ipxact:description>
+            <ipxact:name>region24_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 24 read lock. When set, supplementary lock region 24 is not readable.</ipxact:description>
             <ipxact:bitOffset>49</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7001,8 +7293,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare21_write_lock</ipxact:name>
-            <ipxact:description>Spare 21 write lock (slot 25). When set, SPARE[21] is not writable.</ipxact:description>
+            <ipxact:name>region25_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 25 write lock. When set, supplementary lock region 25 is not writable.</ipxact:description>
             <ipxact:bitOffset>50</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7014,8 +7306,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare21_read_lock</ipxact:name>
-            <ipxact:description>Spare 21 read lock (slot 25). When set, SPARE[21] is not readable.</ipxact:description>
+            <ipxact:name>region25_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 25 read lock. When set, supplementary lock region 25 is not readable.</ipxact:description>
             <ipxact:bitOffset>51</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7027,8 +7319,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare22_write_lock</ipxact:name>
-            <ipxact:description>Spare 22 write lock (slot 26). When set, SPARE[22] is not writable.</ipxact:description>
+            <ipxact:name>region26_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 26 write lock. When set, supplementary lock region 26 is not writable.</ipxact:description>
             <ipxact:bitOffset>52</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7040,8 +7332,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare22_read_lock</ipxact:name>
-            <ipxact:description>Spare 22 read lock (slot 26). When set, SPARE[22] is not readable.</ipxact:description>
+            <ipxact:name>region26_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 26 read lock. When set, supplementary lock region 26 is not readable.</ipxact:description>
             <ipxact:bitOffset>53</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7053,8 +7345,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare23_write_lock</ipxact:name>
-            <ipxact:description>Spare 23 write lock (slot 27). When set, SPARE[23] is not writable.</ipxact:description>
+            <ipxact:name>region27_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 27 write lock. When set, supplementary lock region 27 is not writable.</ipxact:description>
             <ipxact:bitOffset>54</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7066,8 +7358,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare23_read_lock</ipxact:name>
-            <ipxact:description>Spare 23 read lock (slot 27). When set, SPARE[23] is not readable.</ipxact:description>
+            <ipxact:name>region27_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 27 read lock. When set, supplementary lock region 27 is not readable.</ipxact:description>
             <ipxact:bitOffset>55</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7079,8 +7371,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare24_write_lock</ipxact:name>
-            <ipxact:description>Spare 24 write lock (slot 28). When set, SPARE[24] is not writable.</ipxact:description>
+            <ipxact:name>region28_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 28 write lock. When set, supplementary lock region 28 is not writable.</ipxact:description>
             <ipxact:bitOffset>56</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7092,8 +7384,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare24_read_lock</ipxact:name>
-            <ipxact:description>Spare 24 read lock (slot 28). When set, SPARE[24] is not readable.</ipxact:description>
+            <ipxact:name>region28_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 28 read lock. When set, supplementary lock region 28 is not readable.</ipxact:description>
             <ipxact:bitOffset>57</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7105,8 +7397,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare25_write_lock</ipxact:name>
-            <ipxact:description>Spare 25 write lock (slot 29). When set, SPARE[25] is not writable.</ipxact:description>
+            <ipxact:name>region29_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 29 write lock. When set, supplementary lock region 29 is not writable.</ipxact:description>
             <ipxact:bitOffset>58</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7118,8 +7410,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare25_read_lock</ipxact:name>
-            <ipxact:description>Spare 25 read lock (slot 29). When set, SPARE[25] is not readable.</ipxact:description>
+            <ipxact:name>region29_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 29 read lock. When set, supplementary lock region 29 is not readable.</ipxact:description>
             <ipxact:bitOffset>59</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7131,8 +7423,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare26_write_lock</ipxact:name>
-            <ipxact:description>Spare 26 write lock (slot 30). When set, SPARE[26] is not writable.</ipxact:description>
+            <ipxact:name>region30_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 30 write lock. When set, supplementary lock region 30 is not writable.</ipxact:description>
             <ipxact:bitOffset>60</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7144,8 +7436,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare26_read_lock</ipxact:name>
-            <ipxact:description>Spare 26 read lock (slot 30). When set, SPARE[26] is not readable.</ipxact:description>
+            <ipxact:name>region30_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 30 read lock. When set, supplementary lock region 30 is not readable.</ipxact:description>
             <ipxact:bitOffset>61</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7157,8 +7449,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare27_write_lock</ipxact:name>
-            <ipxact:description>Spare 27 write lock (slot 31). When set, SPARE[27] is not writable.</ipxact:description>
+            <ipxact:name>region31_write_lock</ipxact:name>
+            <ipxact:description>Supplementary region 31 write lock. When set, supplementary lock region 31 is not writable.</ipxact:description>
             <ipxact:bitOffset>62</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7170,8 +7462,8 @@ EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:descrip
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>spare27_read_lock</ipxact:name>
-            <ipxact:description>Spare 27 read lock (slot 31). When set, SPARE[27] is not readable.</ipxact:description>
+            <ipxact:name>region31_read_lock</ipxact:name>
+            <ipxact:description>Supplementary region 31 read lock. When set, supplementary lock region 31 is not readable.</ipxact:description>
             <ipxact:bitOffset>63</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7191,7 +7483,7 @@ the lifecycle state fails its integrity check, JTAG reads of this range are
 blocked as well. Encoding
 is adopter-defined; the harness does not interpret or consume the value. The
 slot-0 read lock still hides the bits when set.</ipxact:description>
-          <ipxact:addressOffset>'h8</ipxact:addressOffset>
+          <ipxact:addressOffset>'h10</ipxact:addressOffset>
           <ipxact:size>256</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
@@ -7211,7 +7503,7 @@ it.</ipxact:description>
           <ipxact:name>I2C_I3C_ID</ipxact:name>
           <ipxact:description>I2C/I3C interface ID</ipxact:description>
           <ipxact:dim>9</ipxact:dim>
-          <ipxact:addressOffset>'h28</ipxact:addressOffset>
+          <ipxact:addressOffset>'h30</ipxact:addressOffset>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>interface_id</ipxact:name>
@@ -7232,7 +7524,7 @@ it.</ipxact:description>
           <ipxact:name>SMC_CONFIG</ipxact:name>
           <ipxact:description>SMC boot and configuration controls sourced from fuse. Only the low word carries
 assigned bits, so firmware reads it as a single 32-bit access.</ipxact:description>
-          <ipxact:addressOffset>'h70</ipxact:addressOffset>
+          <ipxact:addressOffset>'h78</ipxact:addressOffset>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>rom_flip_endianness</ipxact:name>
@@ -7310,7 +7602,7 @@ assigned bits, so firmware reads it as a single 32-bit access.</ipxact:descripti
         <ipxact:register>
           <ipxact:name>OCCP_TRANSPORT_TIMEOUT</ipxact:name>
           <ipxact:description>OCCP transport timeout in the low word; upper word reserved.</ipxact:description>
-          <ipxact:addressOffset>'h78</ipxact:addressOffset>
+          <ipxact:addressOffset>'h80</ipxact:addressOffset>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>timeout</ipxact:name>
@@ -7340,9 +7632,9 @@ assigned bits, so firmware reads it as a single 32-bit access.</ipxact:descripti
         <ipxact:register>
           <ipxact:name>SPARE</ipxact:name>
           <ipxact:description>Individually lockable 256-bit spare region, reserved for fields assigned after the
-RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:description>
-          <ipxact:dim>28</ipxact:dim>
-          <ipxact:addressOffset>'h80</ipxact:addressOffset>
+RTL is frozen. Each element has its own write/read lock pair in HARNESS_LOCKS.</ipxact:description>
+          <ipxact:dim>3</ipxact:dim>
+          <ipxact:addressOffset>'h88</ipxact:addressOffset>
           <ipxact:size>256</ipxact:size>
           <ipxact:field>
             <ipxact:name>rsvd</ipxact:name>
@@ -7357,13 +7649,34 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
         </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SPARE_TAIL</ipxact:name>
+          <ipxact:description>64-bit spare region at the end of the map, reserved for fields assigned after the
+RTL is frozen. All elements share the slot-7 write/read lock pair in
+HARNESS_LOCKS.</ipxact:description>
+          <ipxact:dim>3</ipxact:dim>
+          <ipxact:addressOffset>'he8</ipxact:addressOffset>
+          <ipxact:size>64</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>rsvd</ipxact:name>
+            <ipxact:description>Spare fuse bits for future use.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>64</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
       </ipxact:addressBlock>
       <ipxact:addressBlock>
         <ipxact:name>efuse_interface_ctrl</ipxact:name>
         <ipxact:displayName>eFuse Interface Control Address Map</ipxact:displayName>
         <ipxact:description>Program and read command, address, data, status, and timeout registers for the eFuse interface.</ipxact:description>
         <ipxact:baseAddress>'hc0008000</ipxact:baseAddress>
-        <ipxact:range>'h1c</ipxact:range>
+        <ipxact:range>'h24</ipxact:range>
         <ipxact:width>32</ipxact:width>
         <ipxact:register>
           <ipxact:name>EFUSE_INTERFACE_CTRL_STATUS</ipxact:name>
@@ -7459,24 +7772,12 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>EFUSE_PROGRAM_CTRL</ipxact:name>
-          <ipxact:description>eFuse program control and status. Configures the program address and data, triggers a program, and reports program progress and completion status.</ipxact:description>
+          <ipxact:description>eFuse program control and status. Configures the program data, triggers a program of the bit at EFUSE_PROGRAM_ADDR, and reports program progress and completion status.</ipxact:description>
           <ipxact:addressOffset>'h4</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
-            <ipxact:name>efuse_addr</ipxact:name>
-            <ipxact:description>Bit address to program</ipxact:description>
-            <ipxact:bitOffset>0</ipxact:bitOffset>
-            <ipxact:resets>
-              <ipxact:reset>
-                <ipxact:value>'h0</ipxact:value>
-              </ipxact:reset>
-            </ipxact:resets>
-            <ipxact:bitWidth>16</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-          </ipxact:field>
-          <ipxact:field>
             <ipxact:name>efuse_data</ipxact:name>
-            <ipxact:description>Data to program to eFuse.  If this bit is 0, the program request will be ignored</ipxact:description>
+            <ipxact:description>Data to program to eFuse.  If this bit is 0, a program request is refused: it issues no command and completes at once with program_done 1 and program_status 1</ipxact:description>
             <ipxact:bitOffset>16</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7488,7 +7789,7 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>efuse_program_go</ipxact:name>
-            <ipxact:description>When set, triggers a program to the eFuse.  This will be ignored if the lock bit is set</ipxact:description>
+            <ipxact:description>When set, triggers a program to the eFuse.  A request made while program_enable is clear, efuse_data is 0, the address is out of bounds, or the bit is locked or blocked is refused: it issues no command and completes at once with program_done 1 and program_status 1</ipxact:description>
             <ipxact:bitOffset>17</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7514,7 +7815,7 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>program_done</ipxact:name>
-            <ipxact:description>When set, the program has completed, the status of which is in program_status</ipxact:description>
+            <ipxact:description>When set, the program has completed, the status of which is in program_status.  Cleared when the next efuse_program_go is accepted; a refused request leaves it set and updates program_status</ipxact:description>
             <ipxact:bitOffset>25</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7527,7 +7828,7 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>program_status</ipxact:name>
-            <ipxact:description>0: No Error.  1: Error</ipxact:description>
+            <ipxact:description>0: No Error.  1: Error. Set when efuse_program_go is refused, or the program request fails or times out.</ipxact:description>
             <ipxact:bitOffset>26</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7553,24 +7854,12 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>EFUSE_READ_CTRL</ipxact:name>
-          <ipxact:description>eFuse read control and status. Configures the read address, triggers a read, and reports read progress and completion status.</ipxact:description>
+          <ipxact:description>eFuse read control and status. Triggers a read of the word at EFUSE_READ_ADDR and reports read progress and completion status.</ipxact:description>
           <ipxact:addressOffset>'h8</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
-            <ipxact:name>efuse_addr</ipxact:name>
-            <ipxact:description>Bit address to read</ipxact:description>
-            <ipxact:bitOffset>0</ipxact:bitOffset>
-            <ipxact:resets>
-              <ipxact:reset>
-                <ipxact:value>'h0</ipxact:value>
-              </ipxact:reset>
-            </ipxact:resets>
-            <ipxact:bitWidth>16</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-          </ipxact:field>
-          <ipxact:field>
             <ipxact:name>efuse_read_go</ipxact:name>
-            <ipxact:description>When set, triggers a read to efuse.</ipxact:description>
+            <ipxact:description>When set, triggers a read to efuse.  A request made while read_enable is clear, the address is out of bounds, or the word is locked or blocked is refused: it issues no command and completes at once with read_done 1 and read_status 1</ipxact:description>
             <ipxact:bitOffset>16</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7596,7 +7885,7 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>read_done</ipxact:name>
-            <ipxact:description>When set, the read has completed, the status of which is in read_status</ipxact:description>
+            <ipxact:description>When set, the read has completed, the status of which is in read_status.  Cleared when the next efuse_read_go is accepted; a refused request leaves it set and updates read_status</ipxact:description>
             <ipxact:bitOffset>25</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7728,6 +8017,42 @@ RTL is frozen. Each element has its own write/read lock pair in LOCKS.</ipxact:d
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>EFUSE_PROGRAM_ADDR</ipxact:name>
+          <ipxact:description>Bit address for the next program. Set it before EFUSE_PROGRAM_CTRL.efuse_program_go.</ipxact:description>
+          <ipxact:addressOffset>'h1c</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>efuse_addr</ipxact:name>
+            <ipxact:description>Bit address to program. Writing this register does not check the address; a program started with an address at or beyond the implemented eFuse size is not issued and sets efuse_program_addr_error.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>EFUSE_READ_ADDR</ipxact:name>
+          <ipxact:description>Bit address for the next read. Set it before EFUSE_READ_CTRL.efuse_read_go.</ipxact:description>
+          <ipxact:addressOffset>'h20</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>efuse_addr</ipxact:name>
+            <ipxact:description>Bit address of the word to read. Writing this register does not check the address; a read started with an address at or beyond the implemented eFuse size is not issued and sets efuse_read_addr_error.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
         </ipxact:register>
@@ -8929,7 +9254,7 @@ every time it is incremented (or decremented).</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>base</ipxact:name>
-            <ipxact:description>Global base address for the CPU</ipxact:description>
+            <ipxact:description>Global base address for the CPU. Must be aligned to REGION_SIZE (16MB).</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8963,7 +9288,7 @@ every time it is incremented (or decremented).</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>size</ipxact:name>
-            <ipxact:description>Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.</ipxact:description>
+            <ipxact:description>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8971,7 +9296,7 @@ every time it is incremented (or decremented).</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>32</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
@@ -9088,7 +9413,7 @@ every time it is incremented (or decremented).</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>i3c_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for I3C. While set, the I3C peripheral clock is stopped and every access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E.</ipxact:description>
+            <ipxact:description>Clock gate enable for I3C. While set, every new access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I3C peripheral clock stops once every access already handed to the peripheral has completed.</ipxact:description>
             <ipxact:bitOffset>9</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9100,7 +9425,7 @@ every time it is incremented (or decremented).</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>avs_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for AVSBus. While set, the AVSBus controller clocks are stopped and every access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E.</ipxact:description>
+            <ipxact:description>Clock gate enable for AVSBus. While set, every new access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E, and the AVSBus controller clocks stop once every access already handed to the peripheral has completed.</ipxact:description>
             <ipxact:bitOffset>10</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9112,7 +9437,7 @@ every time it is incremented (or decremented).</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>i2c_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for I2C. While set, the I2C peripheral clock is stopped and every access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E.</ipxact:description>
+            <ipxact:description>Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.</ipxact:description>
             <ipxact:bitOffset>11</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9124,7 +9449,7 @@ every time it is incremented (or decremented).</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>uart_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for UART. While set, the UART peripheral clock is stopped and every access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E.</ipxact:description>
+            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.</ipxact:description>
             <ipxact:bitOffset>12</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9136,7 +9461,7 @@ every time it is incremented (or decremented).</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>telemetry_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for telemetry. While set, the telemetry receiver clocks are stopped and every access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E.</ipxact:description>
+            <ipxact:description>Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.</ipxact:description>
             <ipxact:bitOffset>13</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33274,7 +33599,7 @@ is discarded.</ipxact:description>
         <ipxact:displayName>iDMA Controller Address Map</ipxact:displayName>
         <ipxact:description>Source, destination, length, and control registers for the iDMA data-mover engine.</ipxact:description>
         <ipxact:baseAddress>'hc0038000</ipxact:baseAddress>
-        <ipxact:range>'h138</ipxact:range>
+        <ipxact:range>'h150</ipxact:range>
         <ipxact:width>32</ipxact:width>
         <ipxact:register>
           <ipxact:name>CONFIG</ipxact:name>
@@ -33354,14 +33679,38 @@ is discarded.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>ENABLED_ND</ipxact:name>
-            <ipxact:description>Repetition enable. 1: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps; set it for every transfer, including a linear copy with NUM_REPETITIONS = 1. 0: the repetition count is forced to zero, so the command completes with an error response, moves no data, and still retires its transfer ID.</ipxact:description>
+            <ipxact:description>Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.</ipxact:description>
             <ipxact:bitOffset>10</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
-            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>SRC_PROTOCOL</ipxact:name>
+            <ipxact:description>Source protocol. This configuration implements AXI (0) only; program 0.</ipxact:description>
+            <ipxact:bitOffset>12</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>3</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>DST_PROTOCOL</ipxact:name>
+            <ipxact:description>Destination protocol. This configuration implements AXI (0) only; program 0.</ipxact:description>
+            <ipxact:bitOffset>15</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>3</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
           </ipxact:field>
         </ipxact:register>
@@ -33659,7 +34008,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33677,7 +34026,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33695,7 +34044,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33713,7 +34062,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33731,7 +34080,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33749,7 +34098,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33767,7 +34116,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33785,7 +34134,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33803,7 +34152,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33821,7 +34170,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33839,7 +34188,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33857,7 +34206,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33875,7 +34224,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33893,7 +34242,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33911,7 +34260,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -33929,7 +34278,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. The descriptor is not validated: a command with zero repetitions, including one with CONFIG.ENABLED_ND clear, or with a length of 0 still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
+            <ipxact:description>Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34405,7 +34754,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
-            <ipxact:description>Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is 1.</ipxact:description>
+            <ipxact:description>Number of rows to copy, including the first, lower 32 bits. SRC_STRIDE and DST_STRIDE are added to the addresses between rows. Takes effect only when CONFIG.ENABLED_ND is non-zero.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -34423,6 +34772,204 @@ is discarded.</ipxact:description>
           <ipxact:field>
             <ipxact:name>DATA</ipxact:name>
             <ipxact:description>Number of rows to copy, upper 32 bits. The DMA uses only the low 32 bits of the row count, so this register is discarded, not checked; program it as zero.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>COMPUTE_CFG</ipxact:name>
+          <ipxact:addressOffset>'h138</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>COMPUTE_ENABLE</ipxact:name>
+            <ipxact:description>On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>COMPUTE_OP</ipxact:name>
+            <ipxact:description>Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.</ipxact:description>
+            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>4</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_MODE</ipxact:name>
+            <ipxact:description>Transpose element-size mode. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>5</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_TENSOR_M</ipxact:name>
+            <ipxact:description>Transpose tensor M dimension in elements. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>7</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>12</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_TENSOR_N</ipxact:name>
+            <ipxact:description>Transpose tensor N dimension in elements. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>19</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>12</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>TRANSPOSE_COMPACT</ipxact:name>
+            <ipxact:description>Compact row-major transpose output. Stored only; transpose is not implemented.</ipxact:description>
+            <ipxact:bitOffset>31</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>MX_CFG</ipxact:name>
+          <ipxact:addressOffset>'h13c</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>MX_POISON_DIS</ipxact:name>
+            <ipxact:description>MX option: keep Inf/NaN blocks finite. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>MX_RCEIL</ipxact:name>
+            <ipxact:description>MX option: round the block scale up. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>1</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>MX_ELEM_FMT</ipxact:name>
+            <ipxact:description>MX element format. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>2</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>2</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>MX_GROUP</ipxact:name>
+            <ipxact:description>MX blocks per scale group. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>4</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_ADDRESS_LO</ipxact:name>
+          <ipxact:addressOffset>'h140</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane address, lower 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_ADDRESS_HI</ipxact:name>
+          <ipxact:addressOffset>'h144</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane address, upper 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_STRIDE_LO</ipxact:name>
+          <ipxact:addressOffset>'h148</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane stride, lower 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
+          <ipxact:name>SCALE_STRIDE_HI</ipxact:name>
+          <ipxact:addressOffset>'h14c</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>DATA</ipxact:name>
+            <ipxact:description>MX scale plane stride, upper 32 bits. Stored only; MX operations are not implemented.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -43553,7 +44100,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramrplow</ipxact:name>
-              <ipxact:description>Read pointer, in 32-bit words; bits [31:2] of the byte address of the word the next trDstRamData read returns. Each trDstRamData read that returns unread data advances it by one word, and from trDstRamLimitLow it wraps to trDstRamStartLow.</ipxact:description>
+              <ipxact:description>Read pointer, in 32-bit words; bits [31:2] of the byte address of the word the next trDstRamData read returns. Every trDstRamData read advances it by one word, including a read while the RAM holds no unread data, and from trDstRamLimitLow it wraps to trDstRamStartLow.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -43588,7 +44135,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramdata</ipxact:name>
-              <ipxact:description>Reading launches a trace-RAM read at trDstRamRPLow. When the RAM holds unread data, the read returns that 32-bit word and advances trDstRamRPLow; otherwise the pointer does not move.</ipxact:description>
+              <ipxact:description>Reading returns the 32-bit word at trDstRamRPLow and advances trDstRamRPLow by one word. A read while the RAM holds no unread data returns 0 and still advances the pointer, so software that polls this register while the sink is empty skips words it has not yet received. Read only while trDstRamWPLow differs from trDstRamRPLow or trDstRamWrap is set.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44096,7 +44643,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44108,7 +44655,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44228,7 +44775,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44240,7 +44787,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44270,7 +44817,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44282,7 +44829,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44402,7 +44949,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44414,7 +44961,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44444,7 +44991,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44456,7 +45003,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44576,7 +45123,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44588,7 +45135,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44618,7 +45165,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44630,7 +45177,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44750,7 +45297,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44762,7 +45309,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44792,7 +45339,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44804,7 +45351,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44924,7 +45471,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44936,7 +45483,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44966,7 +45513,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44978,7 +45525,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45098,7 +45645,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45110,7 +45657,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45140,7 +45687,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45152,7 +45699,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45272,7 +45819,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45284,7 +45831,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45314,7 +45861,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45326,7 +45873,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45446,7 +45993,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45458,7 +46005,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -45597,7 +46144,7 @@ reaches termination value.</ipxact:description>
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>CDbgEapStatus</ipxact:name>
-            <ipxact:description>Register to indicate if an EAP was activated. There is one status bit per EAP in bits [15:0] (Node0Eap0..Node3Eap3, 4 EAPs per Node across 4 Nodes) and one write-to-clear bit per EAP in bits [47:32] (Node0Eap0W2C..Node3Eap3W2C); write the matching w2c bit to reset a status bit. The register is used by SW to know if an action was taken (ex: NMI ISR needs to know which of the EAP triggered the NMI). A w2c write does not release a debug interrupt while EnableEap is set: the EAP holds the interrupt and the write clears only the status bit. To release it, clear EnableEap, then write the w2c bit.</ipxact:description>
+            <ipxact:description>Register to indicate if an EAP was activated. There is one status bit per EAP in bits [15:0] (Node0Eap0..Node3Eap3, 4 EAPs per Node across 4 Nodes) and one write-to-clear bit per EAP in bits [47:32] (Node0Eap0W2C..Node3Eap3W2C); write the matching w2c bit to reset a status bit. The register is used by SW to know if an action was taken (ex: NMI ISR needs to know which of the EAP triggered the NMI). A w2c write does not release a debug interrupt while EnableEap is set: the EAP holds the interrupt and the write clears only the status bit. To release it, clear EnableEap, then write the w2c bit. A status bit sets in every cycle in which its EAP relation holds while its node is current and EnableEap is set, and that set takes priority over a w2c write in the same cycle, which then leaves the bit at 1. Write the w2c bit once the relation is false, the node is no longer current or EnableEap is clear.</ipxact:description>
             <ipxact:addressOffset>'h188</ipxact:addressOffset>
             <ipxact:size>64</ipxact:size>
             <ipxact:field>
@@ -46655,7 +47202,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46667,7 +47214,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46787,7 +47334,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46799,7 +47346,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46829,7 +47376,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46841,7 +47388,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46961,7 +47508,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -46973,7 +47520,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47003,7 +47550,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47015,7 +47562,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47135,7 +47682,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47147,7 +47694,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47177,7 +47724,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47189,7 +47736,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47309,7 +47856,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47321,7 +47868,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47351,7 +47898,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47363,7 +47910,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47483,7 +48030,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47495,7 +48042,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47525,7 +48072,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47537,7 +48084,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47657,7 +48204,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47669,7 +48216,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47699,7 +48246,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47711,7 +48258,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47831,7 +48378,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47843,7 +48390,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47873,7 +48420,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action0</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -47885,7 +48432,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action1</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>8</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -48005,7 +48552,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action2</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>52</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -48017,7 +48564,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Action3</ipxact:name>
-              <ipxact:description>Select an Action</ipxact:description>
+              <ipxact:description>Action code: 0 none; 1 clock halt; 2 debug interrupt; 3 GPIO output, held while the action is active; 4 trace start; 5 trace stop; 6 trace pulse; 7 cross-trigger 0 out; 8 cross-trigger 1 out; 16+4n, 17+4n, 18+4n and 19+4n increment, clear, start auto-increment and stop auto-increment of counter n, for n from 0 to 3. Codes 9 to 15 and 32 to 63 select no action.</ipxact:description>
               <ipxact:bitOffset>58</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -50016,7 +50563,7 @@ reaches termination value.</ipxact:description>
         <ipxact:displayName>SMC External Window Address Map</ipxact:displayName>
         <ipxact:description>Adopter-provided external register window, split into mandatory and supplementary regions.</ipxact:description>
         <ipxact:baseAddress>'hc0400000</ipxact:baseAddress>
-        <ipxact:range>'h6548</ipxact:range>
+        <ipxact:range>'hb000</ipxact:range>
         <ipxact:width>32</ipxact:width>
         <ipxact:registerFile>
           <ipxact:name>mandatory</ipxact:name>
@@ -50065,17 +50612,17 @@ reaches termination value.</ipxact:description>
 Bits 0 - 10, 16, 17, 24 and 27 - 31 have no strap assigned; no strap function
 consumes them.
 Strap assignments in this range:
-* bit 11: CHIP_ID[3] - CHIP_ID is the I2C/I3C static address strap
-* bit 12: CHIP_ID[2] - CHIP_ID is the I2C/I3C static address strap
+* bit 11: ADDR_SEL[3], strap pin CHIP_ID[3] - Selects the I2C/I3C fallback static address of identical chiplets
+* bit 12: ADDR_SEL[2], strap pin CHIP_ID[2] - Selects the I2C/I3C fallback static address of identical chiplets
 * bit 13: BYPASS_SRAM_REPAIR - Bypass the memory repair process
 * bit 14: TEST_EN - Enable DFT test mode
-* bit 15: CHIP_ID[1] - CHIP_ID is the I2C/I3C static address strap
+* bit 15: ADDR_SEL[1], strap pin CHIP_ID[1] - Selects the I2C/I3C fallback static address of identical chiplets
 * bit 18: BOOT_I2C - Default alternate boot channel is I3C0 and can be reconfigured to use I2C0
 * bit 19: BOOT_RECOVERY - Use I3C0 for BL1 boot image loading instead of the SPI channel
-* bit 20: BL0_PLLCLK - Use the PLL generated clock by default in BL0, and override to use the reference clock when this strap is asserted
+* bit 20: BL0_PLLCLK - Use the PLL generated clock in BL0 when this strap is asserted; BL0 runs on the reference clock when it is clear
 * bit 21: STATUS_RPT_DISABLE - Disable BL0 status reporting. It is on by default
 * bit 22: SPI_USE_FUSED_CONFIG - Use the SPI configuration values stored in the fuse field
-* bit 23: CHIP_ID[0] - CHIP_ID is the I2C/I3C static address strap
+* bit 23: ADDR_SEL[0], strap pin CHIP_ID[0] - Selects the I2C/I3C fallback static address of identical chiplets
 * bit 25: PRIMARY_CHIPLET - Identifies the primary chiplet, the boot master
 * bit 26: SRAM_AUTO_ZERO_DISABLE - Disable auto zero of the SMC SRAM when asserted</ipxact:description>
                 <ipxact:bitOffset>0</ipxact:bitOffset>
@@ -50119,7 +50666,7 @@ Strap assignments in this range:
           <ipxact:displayName>SMC External Supplementary Region Address Map</ipxact:displayName>
           <ipxact:description>Supplementary adopter blocks in the external window: extra controllers, extra GPIO registers, and PVT.</ipxact:description>
           <ipxact:addressOffset>'h4000</ipxact:addressOffset>
-          <ipxact:range>'h2548</ipxact:range>
+          <ipxact:range>'h7000</ipxact:range>
         </ipxact:registerFile>
       </ipxact:addressBlock>
       <ipxact:addressBlock>

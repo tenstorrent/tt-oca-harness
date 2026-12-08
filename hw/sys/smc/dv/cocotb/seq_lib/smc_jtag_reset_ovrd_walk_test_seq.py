@@ -13,6 +13,11 @@ SMC, so the leaf waits for the cold chain and the fuse sense to come back and
 reads the cold scratch register cleared. The cold mux is never asked to
 release a cold reset the pin asserts, since that would reset the bench models
 clocked from `rst_cold_ni` while the SMC keeps running.
+
+The fuse override is applied once for every fuse-reset consumer: the warm reset
+and `smc_fuse_reset_n_delayed_o` (`tb_fuse_reset_n`) both follow it, the delayed
+output at least 16 `clk_smc_i` edges behind. The warm override acts downstream
+of it and leaves the delayed output released.
 """
 
 from __future__ import annotations
@@ -41,6 +46,22 @@ _COLD_PAT = 0xC01DC01D
 _WARM_PAT = 0xA5A55A5A
 _PIN_BOUND = 64
 _SYNC_BOUND = 256
+# Stages of the smc_fuse_reset_n_delayed_o pipeline (port_table.adoc).
+_FUSE_PIPE_STAGES = 16
+# The overridden fuse reset deasserts synchronised to clk_smc_i (clk_rst.adoc) ahead of
+# the pipeline; a synchroniser has at least two stages. Assertion is asynchronous.
+_FUSE_RISE_MIN = _FUSE_PIPE_STAGES + 2
+# Reset synchronizer plus the pipeline, with margin; expiry fails the leg.
+_FUSE_DELAY_BOUND = 64
+# Longer than the pipeline, so a delayed-output move the warm override caused
+# would land inside the hold.
+_FUSE_HOLD = 2 * _FUSE_PIPE_STAGES
+# Edges from fuse sense done by which the fuse-control path has released its own
+# reset. No top-level probe shows that release while the override holds the
+# consumers released, so the leaf waits this long before dropping the override
+# and the hold after the drop fails if the release came later. A bench bound:
+# no document gives the count.
+_FUSE_SETTLE = 64
 _COLD_ASSERT_BOUND = 2048
 _RECOVERY = 50_000
 
@@ -88,12 +109,29 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             got = self._val(sig, name)
             assert got == want, f"{label}: {name} read 0x{got:x} at cycle {cycle} want 0x{want:x}"
 
+    async def _await_count(self, sig, name: str, want: int, bound: int, label: str) -> int:
+        """Number of `clk_smc_i` edges until `sig` reads `want`; raises at the bound."""
+        for edge in range(1, bound + 1):
+            await RisingEdge(cocotb.top.clk_smc_i)
+            if self._val(sig, name) == want:
+                return edge
+        raise AssertionError(f"{label}: {name} stuck 0x{self._val(sig, name):x} want 0x{want:x}")
+
+    async def _hold_all(self, dut, names: tuple[str, ...], want: int, cycles: int, label: str):
+        for cycle in range(cycles):
+            await RisingEdge(cocotb.top.clk_smc_i)
+            for name in names:
+                got = self._val(getattr(dut, name), name)
+                assert got == want, (
+                    f"{label}: {name} read 0x{got:x} at cycle {cycle} want 0x{want:x}"
+                )
+
     def _sources_idle(self, dut) -> None:
         assert self._bit(dut.rst_cold_ni, "rst_cold_ni") == 1, "rst_cold_ni dropped"
         assert self._bit(dut.rst_cool_ni, "rst_cool_ni") == 1, "rst_cool_ni dropped"
         assert self._bit(dut.powergood_i, "powergood_i") == 1, "powergood_i dropped"
-        assert self._bit(dut.tb_cfg_flr_pf_active, "tb_cfg_flr_pf_active") == 0, (
-            "cfg_flr_pf_active_i high"
+        assert self._bit(dut.tb_isolate_sequence_trigger, "tb_isolate_sequence_trigger") == 0, (
+            "isolate_sequence_trigger_i high"
         )
         assert self._bit(dut.tb_sep_wdt_reset_n, "tb_sep_wdt_reset_n") == 1, "sep_wdt_reset_n_i low"
 
@@ -137,8 +175,13 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             dut.tb_rst_warm_smc_clk_n, "tb_rst_warm_smc_clk_n", 0, _SYNC_BOUND, f"{label}_ASSERT"
         )
         self._sources_idle(dut)
-        for name in ("rst_primary_smc_clk_no", "tb_rst_cool_from_flr", "tb_fuse_reset_n"):
-            await self._hold_val(getattr(dut, name), name, 1, 4, f"{label}_ASSERT")
+        await self._hold_all(
+            dut,
+            ("rst_primary_smc_clk_no", "tb_rst_cool_from_flr", "tb_fuse_reset_n"),
+            1,
+            _FUSE_HOLD,
+            f"{label}_ASSERT",
+        )
         dut.tb_jtag_reset_ctrl.value = _pack(leaf, 0, ovrd=1, val=1)
         await self._await_val(
             dut.tb_rst_warm_smc_clk_n, "tb_rst_warm_smc_clk_n", 1, _SYNC_BOUND, f"{label}_VAL1"
@@ -153,6 +196,42 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         )
         await self.csr_read(f"SCRATCH_WARM_POST_{label}", SCRATCH_COLD_WARM_0, expected=0)
         await self.csr_read(f"SCRATCH_COLD_POST_{label}", SCRATCH_COLD_0, expected=_COLD_PAT)
+
+    async def _fuse_leg(self, dut) -> tuple[int, int]:
+        """Fuse override: the warm reset and the delayed fuse reset both follow it.
+
+        Returns the edges the delayed output took to fall and to rise.
+        """
+        fuse, fuse_name = dut.tb_fuse_reset_n, "tb_fuse_reset_n"
+        warm, warm_name = dut.tb_rst_warm_smc_clk_n, "tb_rst_warm_smc_clk_n"
+        dut.tb_jtag_reset_ctrl.value = _pack("fuse_reset_n", 0, ovrd=1, val=0)
+        fall = await self._await_count(fuse, fuse_name, 0, _FUSE_DELAY_BOUND, "FUSE_ASSERT")
+        assert fall >= _FUSE_PIPE_STAGES, (
+            f"FUSE_ASSERT: {fuse_name} fell {fall} edges after the override, "
+            f"under the {_FUSE_PIPE_STAGES} pipeline stages"
+        )
+        self._sources_idle(dut)
+        assert self._bit(warm, warm_name) == 0, f"FUSE_ASSERT: {warm_name} read 1"
+        await self._hold_all(
+            dut, ("rst_primary_smc_clk_no", "tb_rst_cool_from_flr"), 1, 4, "FUSE_ASSERT"
+        )
+        await self._hold_all(dut, (fuse_name, warm_name), 0, _FUSE_HOLD, "FUSE_ASSERT")
+        dut.tb_jtag_reset_ctrl.value = _pack("fuse_reset_n", 0, ovrd=1, val=1)
+        rise = await self._await_count(fuse, fuse_name, 1, _FUSE_DELAY_BOUND, "FUSE_VAL1")
+        assert rise >= _FUSE_RISE_MIN, (
+            f"FUSE_VAL1: {fuse_name} rose {rise} edges after the override, under the "
+            f"{_FUSE_PIPE_STAGES} pipeline stages behind a synchroniser of at least two stages"
+        )
+        assert self._bit(warm, warm_name) == 1, (
+            f"FUSE_VAL1: {warm_name} still 0 when {fuse_name} rose"
+        )
+        dut.tb_jtag_reset_ctrl.value = _pack("fuse_reset_n", 0, ovrd=0, val=1)
+        await self._hold_all(dut, (fuse_name, warm_name), 1, _SYNC_BOUND, "FUSE_OVRD0")
+        dut.tb_jtag_reset_ctrl.value = 0
+        await self._hold_all(dut, (fuse_name, warm_name), 1, _SYNC_BOUND, "FUSE_IDLE")
+        await self.csr_read("SCRATCH_WARM_POST_FUSE", SCRATCH_COLD_WARM_0, expected=0)
+        await self.csr_read("SCRATCH_COLD_POST_FUSE", SCRATCH_COLD_0, expected=_COLD_PAT)
+        return fall, rise
 
     async def body(self) -> None:
         dut = cocotb.top
@@ -264,19 +343,25 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         self.warm_ok = True
         cocotb.log.info(
             "CHK-JTAG-OVRD-WALK-WARM: warm override 1→0→1 asserted only the warm reset "
-            "(primary, cool and the delayed fuse_reset_n stayed 1); SCRATCH_COLD_WARM_0 "
-            "0x%x→0 and SCRATCH_COLD_0 kept 0x%x",
+            "(primary, cool and the delayed fuse_reset_n stayed 1 over %d edges); "
+            "SCRATCH_COLD_WARM_0 0x%x→0 and SCRATCH_COLD_0 kept 0x%x",
+            _FUSE_HOLD,
             _WARM_PAT,
             _COLD_PAT,
         )
 
         await self.csr_write_readback("SCRATCH_WARM_PRE_FUSE", SCRATCH_COLD_WARM_0, _WARM_PAT)
-        await self._warm_only(dut, "fuse_reset_n", "FUSE")
+        fuse_fall, fuse_rise = await self._fuse_leg(dut)
         self.fuse_ok = True
         cocotb.log.info(
-            "CHK-JTAG-OVRD-WALK-FUSE: fuse override 1→0→1 asserted only the warm reset "
-            "(primary, cool and the delayed fuse_reset_n stayed 1); SCRATCH_COLD_WARM_0 "
-            "0x%x→0 and SCRATCH_COLD_0 kept 0x%x",
+            "CHK-JTAG-OVRD-WALK-FUSE: fuse override 1→0→1 took the warm reset and the delayed "
+            "fuse_reset_n 1→0→1 (delayed output fell %d and rose %d edges after the override, "
+            "at least %d and %d) with primary and cool held 1; SCRATCH_COLD_WARM_0 0x%x→0 and "
+            "SCRATCH_COLD_0 kept 0x%x",
+            fuse_fall,
+            fuse_rise,
+            _FUSE_PIPE_STAGES,
+            _FUSE_RISE_MIN,
             _WARM_PAT,
             _COLD_PAT,
         )
@@ -311,23 +396,32 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             dut.rst_primary_smc_clk_no, "rst_primary_smc_clk_no", 1, _RECOVERY, "COLD_PRIMARY"
         )
         # The eFuse controller re-senses after the primary reset and holds the
-        # warm reset until it finishes; the fuse override releases it first.
-        assert self._bit(dut.tb_fuse_sense_done, "tb_fuse_sense_done") == 0, (
-            "fuse sense already done when the primary reset released"
-        )
-        dut.tb_jtag_reset_ctrl.value = _pack("fuse_reset_n", 0, ovrd=1, val=1)
-        await self._await_val(
-            dut.tb_rst_warm_smc_clk_n, "tb_rst_warm_smc_clk_n", 1, _SYNC_BOUND, "FUSE_EARLY"
-        )
-        for name in ("tb_fuse_sense_done", "tb_fuse_reset_n"):
+        # warm reset and the delayed fuse reset until it finishes; the fuse
+        # override releases both first.
+        for name in ("tb_fuse_sense_done", "tb_fuse_reset_n", "tb_rst_warm_smc_clk_n"):
             assert self._bit(getattr(dut, name), name) == 0, (
-                f"FUSE_EARLY: {name} already 1 when the warm reset released"
+                f"FUSE_EARLY: {name} already 1 when the primary reset released"
             )
-        await self.wait_fuse_sense_done()
-        dut.tb_jtag_reset_ctrl.value = 0
-        await self._hold_val(
-            dut.tb_rst_warm_smc_clk_n, "tb_rst_warm_smc_clk_n", 1, _SYNC_BOUND, "FUSE_EARLY_IDLE"
+        dut.tb_jtag_reset_ctrl.value = _pack("fuse_reset_n", 0, ovrd=1, val=1)
+        early_rise = await self._await_count(
+            dut.tb_fuse_reset_n, "tb_fuse_reset_n", 1, _FUSE_DELAY_BOUND, "FUSE_EARLY"
         )
+        assert early_rise >= _FUSE_RISE_MIN, (
+            f"FUSE_EARLY: tb_fuse_reset_n rose {early_rise} edges after the override, under "
+            f"the {_FUSE_PIPE_STAGES} pipeline stages behind a synchroniser of at least two stages"
+        )
+        assert self._bit(dut.tb_rst_warm_smc_clk_n, "tb_rst_warm_smc_clk_n") == 1, (
+            "FUSE_EARLY: tb_rst_warm_smc_clk_n still 0 when tb_fuse_reset_n rose"
+        )
+        assert self._bit(dut.tb_fuse_sense_done, "tb_fuse_sense_done") == 0, (
+            "FUSE_EARLY: tb_fuse_sense_done already 1 when tb_fuse_reset_n rose, so the "
+            "override was not what released it"
+        )
+        await self.wait_fuse_sense_done()
+        early = ("tb_fuse_reset_n", "tb_rst_warm_smc_clk_n")
+        await self._hold_all(dut, early, 1, _FUSE_SETTLE, "FUSE_EARLY_SETTLE")
+        dut.tb_jtag_reset_ctrl.value = 0
+        await self._hold_all(dut, early, 1, _SYNC_BOUND, "FUSE_EARLY_IDLE")
         await self._await_val(cold_vec, cold_name, SS_COLD_RESET, _PIN_BOUND, "COLD_SS")
         await self.csr_read("SCRATCH_COLD_POST_COLD", SCRATCH_COLD_0, expected=0)
         await self.csr_read("SCRATCH_WARM_POST_COLD", SCRATCH_COLD_WARM_0, expected=0)
@@ -337,8 +431,12 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-JTAG-OVRD-WALK-COLD: cold override 1→0→1 took rst_cold_stable_ref_clk_no, "
             "primary and warm low with powergood_stable_o held 1 and every source idle; after "
-            "release the fuse override val=1 released the warm reset before the fuse sense "
-            "finished, the chain and sense came back and SCRATCH_COLD_0 read 0 then took 0x%x",
+            "release the fuse override val=1 released the warm reset and, %d edges after the override, the "
+            "delayed fuse_reset_n before the fuse sense finished; dropped %d edges after sense "
+            "done (bench bound, no documented count), both stayed 1; the chain and sense came back and SCRATCH_COLD_0 read 0 then "
+            "took 0x%x",
+            early_rise,
+            _FUSE_SETTLE,
             _COLD_PAT,
         )
 

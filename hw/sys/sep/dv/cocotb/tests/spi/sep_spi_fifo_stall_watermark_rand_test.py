@@ -16,7 +16,7 @@ and size the stimulus.
 
 Depth sources: the SEP SPI host is the unmodified OpenTitan IP
 (``doc/trm/src/revision.adoc:191``; "The SEP SPI host is the unmodified
-OpenTitan SPI Host.", ``doc/programmer/src/sep-programming.adoc:811``). The
+OpenTitan SPI Host.", ``doc/programmer/src/sep-programming.adoc:820``). The
 OpenTitan SPI_HOST features give the FIFO sizes: "288 bytes for TX data, 256
 bytes for RX data"
 (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/README.md:26``), that is
@@ -34,12 +34,12 @@ segment; Tx words are seeded. The shared SPI monitor
 (``env/sep_spi_wire_monitor.py``) decodes every frame from the pad taps, and
 the scoreboard (``env/sep_spi_scoreboard.py``) grades each frame of each leg
 at its width: Tx bytes queued against the wire decode; Rx bytes driven against
-the wire decode and the RXDATA words the DUT delivered. No SEP text states the
-in-word byte order of TXDATA and RXDATA (``theory_of_operation.md:415-419``
-names two), so one ``SepSpiByteOrder`` (``env/sep_spi_lane_responder.py``)
-grades every Tx and Rx data word of the leaf in one order, the same order for
-every word; the order seen is logged once on OBS-SPI-BYTEORDER with
-STATUS.BYTEORDER, not graded. Each width also runs one Tx and one Rx data
+the wire decode and the RXDATA words the DUT delivered. SEP sets
+``ByteOrder = 1`` (``spi_controller.rdl:124-127``), so the first wire byte is
+bits 7:0 of a TXDATA or RXDATA word (``theory_of_operation.md:415-419``); one
+``SepSpiByteOrder`` (``env/sep_spi_lane_responder.py``) grades every Tx and Rx
+data word of the leaf in that order, and CHK-SPI-BYTEORDER grades it once per
+leaf with STATUS.BYTEORDER = 1. Each width also runs one Tx and one Rx data
 frame of seeded length.
 
 Monitor sessions. The monitor runs from the first segment to the end, except
@@ -61,7 +61,7 @@ Checkers:
                    RXFULL.
   CHK-SPI-WM       TXWM reads 0 at TX_WATERMARK 0 and 1 at the TX depth plus 1,
                    at each occupancy up to the full FIFO. RXWM equals
-                   (RXQD > RX_WATERMARK) one below and one above RX_WATERMARK
+                   (RXQD >= RX_WATERMARK) one below and one above RX_WATERMARK
                    0, 1 and a drawn mid value, and reads 0 when a drain takes
                    RXQD to RX_WATERMARK minus 1. Control: TX_WATERMARK 1 with
                    TXQD 0 gives TXWM=1. Control: CONTROL reads back each
@@ -71,6 +71,17 @@ Checkers:
                    occupancy q: TXWM "If high, the amount of data in the TX
                    FIFO has fallen below the level of CONTROL.TX_WATERMARK
                    words" (spi_host.hjson:282).
+  CHK-SPI-WM-EQ    RXWM reads 1 when the drain after the RX_WATERMARK plus 1
+                   segment takes RXQD to RX_WATERMARK (0, 1 and the mid value,
+                   per width): the RX watermark is reached at a depth of
+                   RX_WATERMARK words
+                   (``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl:60-62``),
+                   and STATUS.RXWM is high when the RX FIFO holds "greater
+                   than or equal to" RX_WATERMARK words
+                   (``spi_controller.rdl:118-119``), so RXWM sets at RXQD >=
+                   RX_WATERMARK. One PASS line per
+                   watermark; a drain that never reaches RXQD = RX_WATERMARK
+                   fails. INFO-SPI-WM logs the same read.
   CHK-SPI-QD       With ACTIVE=0 each RXDATA read lowers RXQD by 1. TXFULL is
                    set with ACTIVE=1 during a Tx segment of twice the TX depth
                    in words, and that segment ends with every sck cycle. An Rx
@@ -93,7 +104,7 @@ Checkers:
                    segment ended with ACTIVE=0; INFO-SPI-QD-EXTRA logs per
                    width whether it was graded. RXQD/TXQD give "how many unread/unsent 32-bit
                    words are currently in the RX/TX FIFO"; only "When active"
-                   may they under- or overestimate (spi_host.hjson:322-333).
+                   may they under- or overestimate (spi_host.hjson:324-335).
                    A read with ACTIVE=1 is logged as INFO-SPI-QD. At least one
                    graded read per run (required evidence).
   CHK-SPI-QD-ACTIVE At each STATUS read of the RX stall drain with ACTIVE=1,
@@ -124,7 +135,7 @@ Checkers:
                    is logged as INFO-SPI-CMDQD-STEP, not graded: the texts
                    conflict. CMDQD "Indicates how many unread 32-bit words
                    are currently in the command segment queue."
-                   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:318-319``)
+                   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:320-321``)
                    and counts "unprocessed segments [...] in the FIFO"
                    (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/theory_of_operation.md:394``),
                    but a descriptor can wait "in the Command Clock Domain
@@ -160,7 +171,7 @@ Checkers:
                    buffers for the sck, csb, and sd lines."
                    (spi_host.hjson:222). Control: one pad sample before the
                    first CONTROL write that sets OUTPUT_EN reads cs_oe =
-                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:291-292``:
+                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:372-373``:
                    the host "drives no pad until software sets its
                    ``CONTROL.OUTPUT_EN``"), else CTRL-MISSING. One clean
                    frame (Tx then Rx, CSAAT) at the same width follows and is
@@ -176,7 +187,7 @@ Checkers:
                    STATUS.RXFULL = 1 ("When high, indicates that the receive
                    fifo is full.", spi_host.hjson:288) and RXQD = 64 ("how
                    many unread 32-bit words are currently in the RX FIFO",
-                   spi_host.hjson:324-325), RxDepth = 64 ("256 bytes for RX
+                   spi_host.hjson:326-327), RxDepth = 64 ("256 bytes for RX
                    data",
                    ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/README.md:26``).
                    Control: the 63-word
@@ -188,7 +199,7 @@ Checkers:
                    clocks. CMDQD reads 4 or less in every STATUS read of the
                    leg: CMDQD "Indicates how many unread 32-bit words are
                    currently in the command segment queue."
-                   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:318-319``),
+                   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:320-321``),
                    and CmdDepth "The size of the Cmd FIFO (one segment
                    descriptor per entry)" is 4 (spi_host.hjson:103-106; the
                    SEP host is the unmodified IP, ``doc/trm/src/revision.adoc:191``).
@@ -229,9 +240,8 @@ watermark leg has no segment and no width.
 Not graded: TXQD while ACTIVE=1 (logged with INFO-SPI-QD and INFO-SPI-TXQD-ACTIVE),
 RXQD while ACTIVE=1 outside the RX stall drain (INFO-SPI-QD), the CMDQD at which
 READY stays 0 and the head-segment count of CMDQD (logged with
-INFO-SPI-CMDQD-FULL), RXWM at RXQD equal to RX_WATERMARK, RX_WATERMARK 0x7F
-against the reset value, the in-word byte order (OBS-SPI-BYTEORDER), overflow
-and underflow.
+INFO-SPI-CMDQD-FULL), RX_WATERMARK 0x7F
+against the reset value, overflow and underflow.
 
 Run mode: no_cpu (target ``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+sep_spi_four_lane``, no ``rst_ni`` pulse. Every draw comes from
@@ -377,6 +387,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         "CHK-SPI-TXSTALL",
         "CHK-SPI-RXSTALL",
         "CHK-SPI-WM",
+        "CHK-SPI-WM-EQ",
         "CHK-SPI-QD",
         "CHK-SPI-QD-IDLE",
         "CHK-SPI-QD-ACTIVE",
@@ -389,6 +400,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         "CHK-SPI-SB-FRAME",
         "CHK-SPI-LANE-DATA",
         "CHK-SPI-SESSION-FRAMES",
+        "CHK-SPI-BYTEORDER",
     )
 
     # ------------------------------------------------------------------
@@ -798,7 +810,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         await self._session_end()
         await self.wire.finish(self.logger, seed=self.seed)
         self._gate(False)
-        self.order.log_obs(
+        self.order.log_info(
             self.logger, self.seed, status_byteorder=self.ops.status_log[-1].byteorder
         )
         self.result_pass(TEST, self.seed, 10)
@@ -1266,6 +1278,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             # Step 11: drain after the Wr+1 run; each read lowers RXQD by 1.
             prev = rs[-1]
             crossed = False
+            at_wm = False
             words: list[int] = []
             while True:
                 st = await self.ops.read_status()
@@ -1283,8 +1296,22 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                 steps_ok += 1
                 prev = st2.rxqd
                 if st2.rxqd == wr:
+                    if st2.rxwm != 1:
+                        self._fail("CHK-SPI-WM-EQ", f"side=rx wm={wr} q={wr} flag=0 expect=1")
+                    at_wm = True
                     self.logger.info(
-                        "OBS-SPI-WM seed=%d side=rx wm=%d q=%d flag=%d (not graded)",
+                        "CHK-SPI-WM-EQ PASS seed=%d width=%s side=rx wm=%d q=%d flag=%d "
+                        "expect=1 status_masked=0x%x mask=0x%x",
+                        self.seed,
+                        self._w,
+                        wr,
+                        wr,
+                        st2.rxwm,
+                        st2.raw & ST_RXWM,
+                        ST_RXWM,
+                    )
+                    self.logger.info(
+                        "INFO-SPI-WM seed=%d side=rx wm=%d q=%d flag=%d chk=CHK-SPI-WM-EQ",
                         self.seed,
                         wr,
                         wr,
@@ -1305,6 +1332,8 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                         st2.raw & ST_RXWM,
                         ST_RXWM,
                     )
+            if not at_wm:
+                self._fail("CHK-SPI-WM-EQ", f"side=rx wm={wr}: the drain never reached RXQD={wr}")
             if wr >= 1 and not crossed:
                 self._fail(
                     chk, f"side=rx crossing=out wm={wr}: the drain never reached RXQD={wr - 1}"
@@ -1353,7 +1382,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             accepted += 1
             # The CMDQD change per accepted COMMAND is logged, not graded. The
             # texts conflict: CMDQD counts "unread 32-bit words [...] in the
-            # command segment queue" (spi_host.hjson:318-319) and "unprocessed
+            # command segment queue" (spi_host.hjson:320-321) and "unprocessed
             # segments [...] in the FIFO" (theory_of_operation.md:394), but a
             # descriptor can wait "in the Command Clock Domain Crossing"
             # (programmers_guide.md:143), where CMDQD need not count it. The

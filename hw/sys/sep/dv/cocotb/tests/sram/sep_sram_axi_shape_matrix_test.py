@@ -33,8 +33,9 @@ Checkers:
                         beats. Control: an INCR burst and a single-beat FIXED
                         burst with the same ID write and read back first.
   CHK-SRAM-SINGLE       a single-beat FIXED burst and a single-beat WRAP burst
-                        (AxLEN = 0, error injection) on both masters answer OKAY
-                        and the data lands.
+                        (AxLEN = 0, error injection) on both masters answer OKAY,
+                        the data lands, and the AW and AR handshakes carry the
+                        drawn AxBURST and AxLEN = 0.
   CHK-SRAM-OTF          a CPU-LSU read and write each take ``rst_ni`` at a drawn
                         offset inside the response window; after the release a
                         write reads back with OKAY and no beat with the
@@ -44,6 +45,24 @@ Checkers:
                         write; the post-reset write shows on the tap, and a
                         response after the readback request carries the
                         post-reset value as read data.
+  CHK-SRAM-OTF-REFUSE   per path (read, write) a refused 16-beat FIXED or WRAP
+                        inbound burst takes ``rst_ni`` after ``m_axi`` data beat
+                        k, drawn from 1 to 3 for the read and from 13 to 15 for
+                        the write, while the burst error slave holds the burst
+                        (CTRL-SRAM-OTF-REFUSE); after the release
+                        and a new filter programming, a refused write and a
+                        refused read of the same type and length N with another
+                        ID answer as CHK-SRAM-REFUSE grades them: one B beat with
+                        SLVERR and the words read back unchanged, then N R beats,
+                        each SLVERR, RLAST on beat N only. The master drops the
+                        abandoned burst, and no R or B beat with an ID the bench
+                        did not issue after the reset appears on ``m_axi``
+                        (``hw/sys/sep/doc/fabric.adoc``,
+                        lines 62-65). With ``rst_ni`` still low and the SRAM
+                        interface in reset, before the SRAM reset zeroing
+                        (``hw/sys/sep/doc/reset_controller.adoc``), every word
+                        the burst covers holds its background codeword in the
+                        macro array, so the abandoned write landed no byte.
   CHK-SRAM-STRB         over a word written in full, one single-beat 8-byte
                         inbound write for each WSTRB 0x00 to 0x0F in a seeded
                         order, and one with a drawn 8-bit sparse strobe: the
@@ -81,9 +100,27 @@ Checkers:
                         write. Each written word then reads back on both masters
                         (AMBA AXI, IHI 0022, transaction identifiers and ordering;
                         ``hw/sys/sep/doc/fabric.adoc``, SRAM target).
+  CHK-SRAM-FLIP         one drawn data bit of a written word flipped in the SRAM
+                        macro array: an 8-byte inbound read of the word answers
+                        OKAY and returns the written word, ``sram_ecc_ce`` of
+                        ``sep_ras_probe_o`` rises once and ``sram_ecc_ue`` does
+                        not, and after the read the macro array holds the
+                        written word with its check bits again (SECDED with
+                        write-back: ``doc/integrator/src/smu-sep.adoc``, lines
+                        101-106; ``hw/ip/memory_interface/README.adoc``, ECC).
+                        The read data of the PR-SRAM tap and the PR-SRAM-MACRO
+                        requests of the read are logged.
 Controls (not counted): CTRL-SRAM-FILTER (inbound filter entry readback),
 CTRL-SRAM-REACH (both masters write and read back the first and last word, each
-of the 15 word-address bits and 128 drawn words), CTRL-SRAM-STRB-PRE (the
+of the 15 word-address bits and 128 drawn words), CTRL-SRAM-OTF-REFUSE (before
+the ``rst_ni`` fall the ``m_axi`` monitor shows the request handshake, at least
+one and fewer than N data beats of the abandoned burst, and no RLAST or B beat
+of it, and the burst error slave ``u_dut.u_sep.u_sram_burst_err_slv`` holds the
+burst: for the write an accepted AW waits for its WLAST (``w_fifo_empty`` = 0),
+for the read an accepted AR waits or its R burst has beats left to send
+(``r_fifo_empty`` = 0 or ``r_busy_q`` = 1); a monitor-only read on the falling
+edge of the fall, logged with ``r_current_beat``; else the leaf fails),
+CTRL-SRAM-STRB-PRE (the
 CPU-LSU master reads back the full write of a strobe leg) and CTRL-SRAM-STRB
 (the W handshake on ``m_axi`` carries the strobe of the leg and the written
 data, and one B beat with the ID of the write follows). CTRL-SRAM-XOUT: on at
@@ -91,13 +128,11 @@ least one ``clk_i`` cycle a request of each master is outstanding (from its
 request handshake to its last R or B beat, on the ``s_axi`` and ``m_axi``
 channel monitors), and on each port two requests with one ID are outstanding
 together, so the same-ID order grade compares requests in flight at once.
+CTRL-SRAM-FLIP: the macro array holds the written word with its check bits
+(``sram_ecc_word``) before the flip and that 72-bit word with the drawn bit
+flipped after it.
 
-Open-value leg (logged, not graded): no specification or RDL states the result.
-  OBS-SRAM-FLIP  one drawn bit of a written word flipped in the SRAM macro array:
-                 the response and data of an 8-byte inbound read of the word and
-                 the read data of the PR-SRAM tap. Control CTRL-SRAM-FLIP: the
-                 macro array holds the written word before the flip and the word
-                 with the drawn bit flipped after it.
+Logged, not graded: no specification or RDL states the result.
   INFO-SRAM-XOUT-DEPTH  the peak count of outstanding requests on each port and on
                  both ports together during CHK-SRAM-XOUT, the overlap clocks and
                  the IDs seen per port; no SEP document states an outstanding
@@ -105,7 +140,7 @@ Open-value leg (logged, not graded): no specification or RDL states the result.
 ``ocah_axi_vip`` places a full strobe on an aligned 8-byte beat and does not
 issue a sparse or zero strobe. The leaf drives ``m_axi_wstrb`` from the falling
 edge after the VIP raises WVALID, so the DUT samples the drawn strobe on every
-edge of that beat. The flip is a backdoor write of the macro array
+edge of that beat. The flip is a backdoor write of the 72-bit macro array word
 (``u_sep_sram.gen_ram_inst[0].u_mem.mem``, public under Verilator).
 
 Environment choices (logged): the per-access completion bound, the bound of the
@@ -131,10 +166,10 @@ PR-SRAM entry); the leaf compares it at 8-byte word granularity.
 
 The graded window (owner code of this test) is open around the outstanding
 bursts, the refused bursts, the single-beat bursts, the strobe legs of the first
-loop and each reset in flight. The filter setup, the reach control, the refusal
-controls, the stream, the two-master outstanding step, the strobe legs of the
-second loop, the open-value leg and the W measurement run with the window
-closed. After
+loop and each reset in flight on the CPU-LSU master. The filter setup, the reach
+control, the refusal controls, the stream, the two-master outstanding step, the
+strobe legs of the second loop, the open-value leg, the W measurement and each
+reset in flight on a refused inbound burst run with the window closed. After
 CHK-SRAM-STRB passes for a WSTRB 0x00 to 0x0F leg, the leaf writes that value
 to the pass label of ``sep_sram_access_cg.cp_sram_wstrb``
 (``set_sram_access_pass``).
@@ -150,6 +185,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, with_timeout
 from env.sep_axi_chan_mon import SepAxiChanMon
+from env.sep_bit_watch import SepBitWatch
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     close_graded_window,
@@ -158,6 +194,8 @@ from env.sep_fcov_gate import (
     set_sram_access_pass,
 )
 from env.sep_field_compare import field_compare
+from env.sep_mem_backdoor import sram_array, sram_ecc_word
+from env.sep_ras_map import check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
@@ -231,6 +269,15 @@ XOUT_REQS = (3, 5)
 XOUT_BEATS = (2, 16)
 # Inbound IDs of the step lie above the 3-bit s_axi ID range.
 XOUT_M_IDS = range(8, 64)
+# Reset in flight on a refused inbound burst: the burst length and, per path,
+# the range of the m_axi data beat k after which rst_ni falls. The burst error
+# slave sends R beats back to back, and the R path back to m_axi takes several
+# clocks, so the reset lands early in the R stream to find beats not yet sent.
+# The error slave takes W beats only after their AW, so the reset lands late in
+# the W stream, before WLAST leaves m_axi. CTRL-SRAM-OTF-REFUSE reads the error
+# slave state at the fall and fails when it does not hold the burst.
+OTF_REFUSE_BEATS = 16
+OTF_REFUSE_K = {"RD": (1, 3), "WR": (OTF_REFUSE_BEATS - 3, OTF_REFUSE_BEATS - 1)}
 
 PROG_FIELDS = (
     F_ENTRY_ENABLED
@@ -381,9 +428,9 @@ class _Cfg:
         cases = [(FIXED, n) for n in FIXED_LENS] + [(WRAP, n) for n in WRAP_LENS]
         rng.shuffle(cases)
         r_ids = rng.sample(list(M_IDS), len(cases))
-        self.refuse: list[dict] = []
-        for i, (burst, beats) in enumerate(cases):
-            slot = self.page_r + i * SLOT
+
+        def refused_shape(slot: int, burst: int, beats: int) -> tuple[int, int, int]:
+            """Start address, write size and read size of a refused burst in ``slot``."""
             if burst == FIXED:
                 wsize = 8
                 start = slot + rng.randrange(0, 256 // WORD) * WORD
@@ -394,6 +441,12 @@ class _Cfg:
                 lo = slot + rng.randrange(0, (256 - 2 * span) // span + 1) * span
                 start = lo + rng.randrange(beats) * wsize
             rsize = rng.choice(SIZES) if burst == FIXED else wsize
+            return start, wsize, rsize
+
+        self.refuse: list[dict] = []
+        for i, (burst, beats) in enumerate(cases):
+            slot = self.page_r + i * SLOT
+            start, wsize, rsize = refused_shape(slot, burst, beats)
             b = _Burst(f"X{i}", "W", burst, start, beats, wsize, r_ids[i])
             words = words_of(beat_addrs(burst, start, beats, wsize), wsize)
             self.refuse.append(
@@ -442,7 +495,7 @@ class _Cfg:
         # Strobe legs on the inbound master, each over a word written in full: every
         # WSTRB 0x00-0x0F in a seeded order, then the drawn 8-bit sparse strobe.
         # Each new value differs from the stored one in every byte, so each lane
-        # shows which value it holds. The stored-bit flip is an open-value leg.
+        # shows which value it holds.
         leg = SepSeededRng(seed ^ LEG_SALT)
         a_sparse, a_flip = (SRAM_BASE + w * WORD for w in leg.sample(range(N_WORDS), 2))
         sparse = [s for s in range(1, 0xFF) if not contiguous(s)]
@@ -561,6 +614,46 @@ class _Cfg:
         for _m, b, _p in self.xout:
             self.stream_avoid.update(words_of(beat_addrs(b.burst, b.addr, b.beats, b.size), WORD))
 
+        # Reset in flight on a refused inbound burst, in the free slot of page_r:
+        # per path the burst type, size and start, the beat k after which rst_ni
+        # falls (OTF_REFUSE_K), the abandoned ID and the ID of the post-reset
+        # refused bursts.
+        slot = self.page_r + len(cases) * SLOT
+        beats = OTF_REFUSE_BEATS
+        self.otf_refuse_paths = ["RD", "WR"]
+        rng.shuffle(self.otf_refuse_paths)
+        self.otf_refuse: dict[str, dict] = {}
+        for p in ("RD", "WR"):
+            burst = rng.choice((FIXED, WRAP))
+            start, wsize, rsize = refused_shape(slot, burst, beats)
+            abandon, post_id = rng.sample(list(M_IDS), 2)
+            size = rsize if p == "RD" else wsize
+            words = words_of(beat_addrs(burst, start, beats, wsize), wsize)
+            k_lo, k_hi = OTF_REFUSE_K[p]
+            k = rng.randrange(k_lo, k_hi + 1)
+            bg = [uniq64() for _ in words]
+            data = b""
+            if p == "WR":
+                # Each byte of the abandoned write differs from its background
+                # byte and from 0x00 and 0xFF, so a byte it lands shows.
+                held = {
+                    w + i: (v >> (8 * i)) & 0xFF for w, v in zip(words, bg) for i in range(WORD)
+                }
+                data = bytes(
+                    0x5A if held[a + i] in (0x00, 0xFF) else ~held[a + i] & 0xFF
+                    for a in beat_addrs(burst, start, beats, size)
+                    for i in range(size)
+                )
+            self.otf_refuse[p] = {
+                "b": _Burst(f"Z{p}", p[0], burst, start, beats, size, abandon),
+                "k": k,
+                "data": data,
+                "post": _Burst(f"Z{p}post", "W", burst, start, beats, wsize, post_id),
+                "rsize": rsize,
+                "bg": bg,
+                "words": words,
+            }
+
     def draw_lines(self) -> list[str]:
         out = []
         for m in MASTERS:
@@ -615,6 +708,15 @@ class _Cfg:
             f"avoid_words={len(self.stream_avoid)}"
         )
         out.append("xout=" + " ".join(f"{m}/{b.fmt()}" for m, b, _ in self.xout))
+        out.append(
+            "otf_refuse_order="
+            + ",".join(self.otf_refuse_paths)
+            + " "
+            + " ".join(
+                f"{p}:{v['b'].fmt()}/k={v['k']}/post_id={v['post'].axi_id}/rsize={v['rsize']}"
+                for p, v in self.otf_refuse.items()
+            )
+        )
         return out
 
 
@@ -628,9 +730,11 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         "CHK-SRAM-SINGLE",
         "CHK-SRAM-OTF",
         "CHK-SRAM-OTF-REPLAY",
+        "CHK-SRAM-OTF-REFUSE",
         "CHK-SRAM-STRB",
         "CHK-SRAM-STREAM",
         "CHK-SRAM-XOUT",
+        "CHK-SRAM-FLIP",
     )
 
     # ---- access primitives ---------------------------------------------------
@@ -915,7 +1019,6 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
 
     # ---- step 5: refused FIXED and WRAP bursts --------------------------------
     async def _refuse_case(self, r: dict) -> None:
-        mon = self.mon_m
         b, rsize, ctrl, value, incr_data = r["b"], r["rsize"], r["ctrl"], r["fixed"], r["incr"]
         addrs = beat_addrs(b.burst, b.addr, b.beats, b.size)
         words = words_of(addrs, b.size)
@@ -955,41 +1058,9 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
             ctrl,
             words[0],
         )
-        # Pre-read.
-        pre = {w: await self._read_word("inbound", w, b.axi_id) for w in words}
-        for w in words:
-            if pre[w] != self.model.word(w):
-                raise AssertionError(
-                    f"CHK-SRAM-REFUSE FAIL: {b.fmt()} pre-read @0x{w:08x} {_w(pre[w])} differs "
-                    f"from the byte model {_w(self.model.word(w))}"
-                )
-        pre_bytes = {}
-        for w, v in pre.items():
-            for i, byte in enumerate(v.to_bytes(WORD, "little")):
-                pre_bytes[w + i] = byte
-        data = b"".join(bytes((~pre_bytes[a + i]) & 0xFF for i in range(b.size)) for a in addrs)
-        # Refused write.
-        open_graded_window(TEST, self.logger)
-        mark = mon.mark()
-        ev = self._issue(
-            "inbound", "W", b.burst, b.addr, beats=b.beats, size=b.size, axi_id=b.axi_id, data=data
+        bs, rs, changed, pre, post = await self._refused_pair(
+            b, rsize, "CHK-SRAM-REFUSE", graded=True
         )
-        raw = await self._wait(ev, f"CHK-SRAM-REFUSE {b.fmt()} write")
-        await ClockCycles(cocotb.top.clk_i, 2)
-        bs = self._beats(mon, mark, "b", b.axi_id)
-        close_graded_window(self.logger)
-        post = {w: await self._read_word("inbound", w, b.axi_id) for w in words}
-        changed = [w for w in words if post[w] != pre[w]]
-        # Refused read of the same shape.
-        open_graded_window(TEST, self.logger)
-        mark = mon.mark()
-        ev = self._issue(
-            "inbound", "R", b.burst, b.addr, beats=b.beats, size=rsize, axi_id=b.axi_id
-        )
-        await self._wait(ev, f"CHK-SRAM-REFUSE {b.fmt()} read")
-        await ClockCycles(cocotb.top.clk_i, 2)
-        rs = self._beats(mon, mark, "r", b.axi_id)
-        close_graded_window(self.logger)
         bresp = [x.resp for x in bs]
         rresp = [x.resp for x in rs]
         ok = (
@@ -1014,24 +1085,101 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.logger.info("CHK-SRAM-REFUSE PASS: %s", line)
         self.n_checks += 1
 
+    async def _refused_pair(self, b: _Burst, rsize: int, chk: str, *, graded: bool):
+        """Refused write of ``b`` with data unlike the stored bytes, then the read.
+
+        Every word the write touches must hold its byte-model value. Returns the
+        B beats and R beats with the ID of ``b`` on ``m_axi``, the words the write
+        changed, and the word values before and after the write. With ``graded``
+        set, the FCOV graded window is open around each burst.
+        """
+        mon = self.mon_m
+        addrs = beat_addrs(b.burst, b.addr, b.beats, b.size)
+        words = words_of(addrs, b.size)
+        pre = {w: await self._read_word("inbound", w, b.axi_id) for w in words}
+        for w in words:
+            if pre[w] != self.model.word(w):
+                raise AssertionError(
+                    f"{chk} FAIL: {b.fmt()} pre-read @0x{w:08x} {_w(pre[w])} differs "
+                    f"from the byte model {_w(self.model.word(w))}"
+                )
+        pre_bytes = {}
+        for w, v in pre.items():
+            for i, byte in enumerate(v.to_bytes(WORD, "little")):
+                pre_bytes[w + i] = byte
+        data = b"".join(bytes((~pre_bytes[a + i]) & 0xFF for i in range(b.size)) for a in addrs)
+        beats = {}
+        for op, size in (("W", b.size), ("R", rsize)):
+            if graded:
+                open_graded_window(TEST, self.logger)
+            mark = mon.mark()
+            ev = self._issue(
+                "inbound",
+                op,
+                b.burst,
+                b.addr,
+                beats=b.beats,
+                size=size,
+                axi_id=b.axi_id,
+                data=data if op == "W" else b"",
+            )
+            await self._wait(ev, f"{chk} {b.fmt()} {'write' if op == 'W' else 'read'}")
+            await ClockCycles(cocotb.top.clk_i, 2)
+            beats[op] = self._beats(mon, mark, "b" if op == "W" else "r", b.axi_id)
+            if graded:
+                close_graded_window(self.logger)
+            if op == "W":
+                post = {w: await self._read_word("inbound", w, b.axi_id) for w in words}
+        changed = [w for w in words if post[w] != pre[w]]
+        return beats["W"], beats["R"], changed, pre, post
+
     # ---- steps 6 and 7: single-beat FIXED and WRAP ------------------------------
+    async def _ax_shapes(self, prefix: str, axi_id: int, out: list) -> None:
+        """Record (channel, AxBURST, AxLEN) of every AW and AR handshake of ``axi_id``."""
+        top = cocotb.top
+        sig = {
+            ch: [
+                getattr(top, f"{prefix}_{ch}{f}") for f in ("valid", "ready", "id", "burst", "len")
+            ]
+            for ch in ("aw", "ar")
+        }
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            for ch, (v, r, i, burst, ln) in sig.items():
+                if int(v.value) and int(r.value) and int(i.value) == axi_id:
+                    out.append((ch, int(burst.value), int(ln.value)))
+
     async def _single_case(self, master: str, burst: int, addr: int, value: int, axi_id: int):
         mon = self._mon(master)
         raw = value.to_bytes(WORD, "little")
+        ax: list = []
         open_graded_window(TEST, self.logger)
+        sampler = cocotb.start_soon(self._ax_shapes(mon.prefix, axi_id, ax))
         mark = mon.mark()
         wcode, _ = await self._single(master, "W", addr, WORD, axi_id=axi_id, data=raw, burst=burst)
         rcode, rd = await self._single(master, "R", addr, WORD, axi_id=axi_id, burst=burst)
         await ClockCycles(cocotb.top.clk_i, 2)
+        sampler.cancel()
         bs = [x.resp for x in self._beats(mon, mark, "b", axi_id)]
         rs = [x.resp for x in self._beats(mon, mark, "r", axi_id)]
         close_graded_window(self.logger)
         landed = int(rd == raw)
-        ok = wcode == OKAY and rcode == OKAY and bs == [OKAY] and rs == [OKAY] and landed
+        bus_ax = [(ch, BURST_NAME.get(ax_burst, ax_burst), ln) for ch, ax_burst, ln in ax]
+        want_ax = [("aw", BURST_NAME[burst], 0), ("ar", BURST_NAME[burst], 0)]
+        ok = (
+            wcode == OKAY
+            and rcode == OKAY
+            and bs == [OKAY]
+            and rs == [OKAY]
+            and landed
+            and bus_ax == want_ax
+        )
         line = (
             f"type={BURST_NAME[burst]} master={master} "
             f"resp={'OKAY' if wcode == rcode == OKAY else f'{RESP_NAME.get(wcode)}/{RESP_NAME.get(rcode)}'} "
             f"landed={landed} axlen=0 id={axi_id} @0x{addr:08x} data={_w(value)} "
+            f"bus_ax={bus_ax} want_ax={want_ax} "
             f"bus_b={bs} bus_r={rs} control_incr_landed={int(self.reach_ok)}"
         )
         if not ok:
@@ -1278,15 +1426,199 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.logger.info("CHK-SRAM-OTF-REPLAY PASS: %s", line)
         self.n_checks += 1
 
-    # ---- strobe legs and the stored-bit flip ------------------------------------
-    def _sram_mem(self):
-        sram = cocotb.top.u_dut.u_sep_ip_integration.u_sep_sram
-        try:
-            return sram.gen_ram_inst[0].u_mem.mem
-        except (IndexError, AttributeError):
-            # VCS lists the instance as the child ``gen_ram_inst[0].u_mem``.
-            return sram._id("gen_ram_inst[0].u_mem", extended=False).mem
+    # ---- reset in flight on a refused inbound burst ------------------------------
+    async def _follow_beats(self, op: str, axi_id: int, k: int) -> int:
+        """Sample the m_axi pins each clock (read-only phase) until data beat ``k``.
 
+        Counts R beats with ``axi_id`` (``op`` "R") or W beats (``op`` "W") and
+        returns the count at the sample that shows beat ``k``. Returns earlier
+        when the burst ends (RLAST, or a B beat with ``axi_id``) before beat
+        ``k``; the caller's reach control then fails.
+        """
+        top = cocotb.top
+
+        def hi(name: str) -> bool:
+            v = getattr(top, f"m_axi_{name}").value
+            return v.is_resolvable and int(v) == 1
+
+        def idv(name: str) -> int | None:
+            v = getattr(top, f"m_axi_{name}").value
+            return int(v) if v.is_resolvable else None
+
+        n = 0
+        for _ in range(FOLLOW_BOUND):
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if op == "R":
+                if hi("rvalid") and hi("rready") and idv("rid") == axi_id:
+                    n += 1
+                    if hi("rlast"):
+                        return n
+            else:
+                if hi("wvalid") and hi("wready"):
+                    n += 1
+                if hi("bvalid") and hi("bready") and idv("bid") == axi_id:
+                    return n
+            if n >= k:
+                return n
+        raise AssertionError(
+            f"{op} id={axi_id}: {n} of {k} data beats on m_axi within {FOLLOW_BOUND} clocks"
+        )
+
+    @staticmethod
+    def _err_slv_state() -> dict[str, int | None]:
+        """Monitor-only read of the SRAM burst error slave state; None for X or Z.
+
+        ``w_fifo_empty`` is 0 while an accepted AW waits for its WLAST;
+        ``r_fifo_empty`` is 0 while an accepted AR waits to start; ``r_busy_q``
+        is 1 while an R burst is in progress, with ``r_current_beat`` + 1 beats
+        left to send.
+        """
+        es = cocotb.top.u_dut.u_sep.u_sram_burst_err_slv
+        out: dict[str, int | None] = {}
+        for name in ("w_fifo_empty", "r_fifo_empty", "r_busy_q", "r_current_beat"):
+            val = getattr(es, name).value
+            out[name] = int(val) if val.is_resolvable else None
+        return out
+
+    async def _otf_refuse(self, path: str) -> None:
+        """Land rst_ni inside a refused burst, then grade the next refused burst."""
+        v = self.plan.otf_refuse[path]
+        b, post_b, k = v["b"], v["post"], v["k"]
+        top = cocotb.top
+        mon = self.mon_m
+        rch, dch = ("ar", "r") if path == "RD" else ("aw", "w")
+        for w, bg in zip(v["words"], v["bg"]):
+            await self._write_word("inbound", w, bg, WORD, post_b.axi_id)
+        mark = mon.mark()
+        ev = self._issue(
+            "inbound",
+            b.op,
+            b.burst,
+            b.addr,
+            beats=b.beats,
+            size=b.size,
+            axi_id=b.axi_id,
+            data=v["data"],
+        )
+        seen = await self._follow_beats(b.op, b.axi_id, k)
+        await FallingEdge(top.clk_i)
+        held = self._err_slv_state()
+        top.rst_ni.value = 0
+        fall_clk = mon.clk
+        low = await self._wait_level(top.dbg_sep_reset_n_o, 0, RESET_BOUND, "reset assert")
+        await FallingEdge(top.clk_i)
+        # The SRAM reset zeroing after the release overwrites every word, so the
+        # words the abandoned write covered are read from the macro array while
+        # the SRAM interface is still in reset.
+        memif_rst_n = self.rd(top.pr_sram_memif_rst_n_o)
+        held_words = {w: self.rd(sram_array()[(w - SRAM_BASE) // WORD]) for w in v["words"]}
+        top.rst_ni.value = 1
+        rel = await self._wait_level(top.dbg_sep_reset_n_o, 1, RESET_BOUND, "reset release")
+        await self.wait_fuse_sense()
+        dropped = ev.is_set() and ev.data is None
+        # Reach control from the channel monitor record.
+        req = [x for x in self._beats(mon, mark, rch, b.axi_id) if x.clk <= fall_clk]
+        if path == "RD":
+            data_before = [x for x in self._beats(mon, mark, "r", b.axi_id) if x.clk <= fall_clk]
+            ended = any(x.last == 1 for x in data_before)
+        else:
+            data_before = [x for x in mon.since(mark, "w") if x.clk <= fall_clk]
+            ended = any(x.clk <= fall_clk for x in self._beats(mon, mark, "b", b.axi_id))
+        n_before = len(data_before)
+        if path == "RD":
+            # An AR waiting in the R FIFO, or an R burst with beats left to send.
+            in_slave = held["r_busy_q"] == 1 or held["r_fifo_empty"] == 0
+        else:
+            # The AW ID waits in the W FIFO until the WLAST handshake pops it.
+            in_slave = held["w_fifo_empty"] == 0
+        ctrl = (
+            f"path={path} {b.fmt()} k={k} follower_beats={seen} req_handshakes={len(req)} "
+            f"{dch}_beats_before_fall={n_before} ended_before_fall={int(ended)} "
+            f"fall_after_clk={fall_clk} err_slv_at_fall: "
+            + " ".join(f"{n}={'X' if x is None else x}" for n, x in held.items())
+            + f" held_in_err_slv={int(in_slave)}"
+        )
+        # A reach failure is raised after the CHK grade below, so a refused write
+        # that lands in the SRAM still shows in the abandoned-word read-back.
+        fails: list[str] = []
+        if req and 1 <= n_before < b.beats and not ended and in_slave:
+            self.logger.info("CTRL-SRAM-OTF-REFUSE: %s", ctrl)
+        else:
+            fails.append(
+                f"CTRL-SRAM-OTF-REFUSE FAIL: {ctrl}; rst_ni did not land while the burst "
+                "error slave held the burst"
+            )
+            self.logger.error(fails[-1])
+        await self._filter()
+        # A byte the abandoned write landed reads its write data; a refused burst
+        # changes no word, so each word must still hold its background codeword.
+        landed: list[int] = []
+        bg_words = sum(held_words[w] == sram_ecc_word(bg) for w, bg in zip(v["words"], v["bg"]))
+        if path == "WR":
+            addrs = beat_addrs(b.burst, b.addr, b.beats, b.size)
+            for j, a in enumerate(addrs):
+                for i in range(b.size):
+                    x = a + i
+                    got = (held_words[x - x % WORD] >> (8 * (x % WORD))) & 0xFF
+                    if got == v["data"][j * b.size + i] and x not in landed:
+                        landed.append(x)
+        for w, bg in zip(v["words"], v["bg"]):
+            await self._write_word("inbound", w, bg, WORD, post_b.axi_id)
+        bs, rs, changed, pre, post = await self._refused_pair(
+            post_b, v["rsize"], "CHK-SRAM-OTF-REFUSE", graded=False
+        )
+        await ClockCycles(top.clk_i, QUIET_CYCLES)
+        # After the fall the bench issues on m_axi only post_b.axi_id (background
+        # writes, reads and the refused pair), so an R or B beat with any other
+        # ID answers no request.
+        issued = {post_b.axi_id}
+        stale = [
+            (x.ch, x.axi_id, x.clk)
+            for x in mon.since(mark)
+            if x.ch in ("r", "b") and x.clk > fall_clk and x.axi_id not in issued
+        ]
+        bresp = [x.resp for x in bs]
+        rresp = [x.resp for x in rs]
+        n = post_b.beats
+        ok = (
+            dropped
+            and bresp == [SLVERR]
+            and not changed
+            and len(rs) == n
+            and all(r == SLVERR for r in rresp)
+            and [x.last for x in rs] == [0] * (n - 1) + [1]
+            and not stale
+            and not landed
+            and memif_rst_n == 0
+            and bg_words == len(v["words"])
+        )
+        line = (
+            f"path={path} type={BURST_NAME[b.burst]} len={n} landed_after_beat={n_before} "
+            f"in_reset_memif_rst_n={memif_rst_n} abandoned_words={len(v['words'])} "
+            f"abandoned_landed_bytes={len(landed)} "
+            f"abandoned_bg_codeword={bg_words}/{len(v['words'])} "
+            f"bresp={'/'.join(RESP_NAME.get(r, str(r)) for r in bresp) or 'none'} "
+            f"unchanged={int(not changed)} rbeats={len(rs)} "
+            f"{'all_SLVERR' if rresp and all(r == SLVERR for r in rresp) else 'rresp=' + str(rresp)} "
+            f"rlast={[x.last for x in rs]} stale_beats={len(stale)} issued_ids={sorted(issued)} abandoned_id={b.axi_id} "
+            f"post_id={post_b.axi_id} wsize={post_b.size} rsize={v['rsize']} "
+            f"start=0x{post_b.addr:08x} dropped_in_master={int(dropped)} reset_low_clks={low} "
+            f"release_clks={rel} quiet={QUIET_CYCLES}"
+        )
+        if not ok:
+            detail = "; ".join(f"@0x{w:08x} pre={_w(pre[w])} post={_w(post[w])}" for w in changed)
+            landed_at = ",".join(f"0x{x:08x}" for x in landed[:8])
+            fails.append(
+                f"CHK-SRAM-OTF-REFUSE FAIL: {line} stale={stale} landed=[{landed_at}] {detail}"
+            )
+            self.logger.error(fails[-1])
+        if fails:
+            raise AssertionError(" | ".join(fails))
+        self.logger.info("CHK-SRAM-OTF-REFUSE PASS: %s", line)
+        self.n_checks += 1
+
+    # ---- strobe legs and the stored-bit flip ------------------------------------
     async def _leg_pass(self, leg: str) -> None:
         clk = cocotb.top.clk_i
         await RisingEdge(clk)
@@ -1445,8 +1777,10 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         seed, addr, value, axi_id = self.plan.seed, f["addr"], f["value"], f["id"]
         mask = 1 << f["bit"]
         clk = cocotb.top.clk_i
+        widx = (addr - SRAM_BASE) // WORD
+        clean = sram_ecc_word(value)
         await self._write_word("inbound", addr, value, WORD, axi_id)
-        word = self._sram_mem()[(addr - SRAM_BASE) // WORD]
+        word = sram_array()[widx]
         await RisingEdge(clk)
         await ReadOnly()
         before = self.rd(word)
@@ -1456,37 +1790,53 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         await ReadOnly()
         after = self.rd(word)
         fields = (
-            f"seed={seed} @0x{addr:08x} bit={f['bit']} before={_w(before)} "
-            f"backdoor={_w(after)} expect={_w(value ^ mask)}"
+            f"seed={seed} @0x{addr:08x} bit={f['bit']} before=0x{before:018x} "
+            f"backdoor=0x{after:018x} expect=0x{clean ^ mask:018x}"
         )
-        if before != value or after != value ^ mask:
+        if before != clean or after != clean ^ mask:
             msg = f"CTRL-MISSING SRAM-FLIP: {fields}"
             self.logger.error(msg)
             raise AssertionError(msg)
         self.logger.info("CTRL-SRAM-FLIP seen: %s", fields)
-        await self._leg_pass("sram_macro_bit_flip")
+        check_tap_width(cocotb.top.sep_ras_probe_o)
+        ras = SepBitWatch(
+            cocotb.top.sep_ras_probe_o,
+            {b: ras_bit(b) for b in ("sram_ecc_ce", "sram_ecc_ue")},
+            name="sep_ras_probe_o",
+        ).start()
+        await RisingEdge(clk)
+        ras_mark = ras.mark()
         tap_mark = self.sram_tap.mark()
+        macro_mark = self.macro_tap.mark()
         code, rd = await self._single("inbound", "R", addr, WORD, axi_id=axi_id)
-        await ClockCycles(clk, 2)
+        await ClockCycles(clk, SETTLE_CYCLES)
+        await ReadOnly()
+        healed = self.rd(word)
+        ce_rises = ras.rises_since(ras_mark, "sram_ecc_ce")
+        ue_rises = ras.rises_since(ras_mark, "sram_ecc_ue")
+        await RisingEdge(clk)
+        await ras.stop()
         rdata = int.from_bytes(rd, "little") if len(rd) == WORD else None
         memif = [
             "X" if b.rdata is None else _w(b.rdata) for b in self.sram_tap.since(tap_mark, "rsp")
         ]
-        self.logger.info(
-            "OBS-SRAM-FLIP seed=%d @0x%08x bit=%d written=%s stored=%s resp=%s rdata=%s "
-            "rdata_flipped=%d rdata_written=%d memif_rdata=[%s]",
-            seed,
-            addr,
-            f["bit"],
-            _w(value),
-            _w(after),
-            RESP_NAME.get(code, code),
-            "none" if rdata is None else _w(rdata),
-            int(rdata == value ^ mask),
-            int(rdata == value),
-            ",".join(memif),
+        macro = [b.fmt() for b in self.macro_tap.since(macro_mark, "req")]
+        line = (
+            f"seed={seed} @0x{addr:08x} bit={f['bit']} written={_w(value)} "
+            f"stored=0x{after:018x} resp={RESP_NAME.get(code, code)} "
+            f"rdata={'none' if rdata is None else _w(rdata)} expect={_w(value)} "
+            f"sram_ecc_ce_rises={ce_rises} sram_ecc_ue_rises={ue_rises} after_read=0x{healed:018x} "
+            f"expect_after=0x{clean:018x} memif_rdata=[{','.join(memif)}] "
+            f"macro_reqs=[{', '.join(macro)}]"
         )
         await self._write_word("inbound", addr, value, WORD, axi_id)
+        if code != OKAY or rdata != value or ce_rises != 1 or ue_rises != 0 or healed != clean:
+            msg = f"CHK-SRAM-FLIP FAIL: {line}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CHK-SRAM-FLIP PASS: %s", line)
+        self.n_checks += 1
+        await self._leg_pass("sram_macro_bit_flip")
 
     # ---- long mixed stream ------------------------------------------------------------
     async def _stream(self) -> None:
@@ -1855,6 +2205,11 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         for path in plan.paths:
             await self._otf(path, windows[path])
         close_graded_window(self.logger)
+        # The inbound filter entry is in the sep_reset_n domain, which rst_ni
+        # resets (hw/sys/sep/doc/clk_rst.adoc), so each reset leg programs it again.
+        await self._filter()
+        for path in plan.otf_refuse_paths:
+            await self._otf_refuse(path)
         await self.sram_tap.stop()
         await self.mon_s.stop()
         await self.mon_m.stop()

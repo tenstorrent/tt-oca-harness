@@ -2,11 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Boot ROM aperture sweep: read sizes, store absorption, no ECC and a reset in flight.
 
-The bench builds a ROM image of 8192 seeded 64-bit words (words 0 to 15 hold a
+The bench builds a ROM image of 8192 seeded 64-bit data words, each stored with its
+byte parity bits (words 0 to 15 hold a
 fixed boot stub with distinct words) and writes it into the ROM macro through
 the backdoor before reset release. The stub jumps to code in the SEP SRAM,
 which the bench generates (``env/sep_rv32_asm``) and stages through the same
-backdoor together with its probe table. The code runs from the SRAM, so only
+backdoor together with its probe table half a clock after the SRAM reset zeroing
+is done; the stub's first SRAM fetch waits for the zeroing, so it reads the
+staged code. The code runs from the SRAM, so only
 its data loads use the LSU ROM path. It stores every logged value as a 32-bit
 word to the outbound mailbox; the PR-OUT tap decodes the records
 (``env/sep_mbx_words``). The probe plan (addresses, sizes, stores, flips) is
@@ -15,9 +18,8 @@ drawn from the run seed and is part of the generated code and table.
 Checks:
   CHK-ROM-SWEEP    : every logged 1, 2 and 4-byte load equals the image bytes at
                      word index (addr - 0x1004_0000) >> 3 and byte offset
-                     addr & 7, little-endian; the ``ROM_CTL`` read is 0x0 on its
-                     RDL field bits (rom.adoc ROM Architecture;
-                     sep_efuse_map.adoc ``ROM_CTL``). Boundary words: word 0,
+                     addr & 7, little-endian (rom.adoc ROM Architecture).
+                     Boundary words: word 0,
                      the 13 walking-one words and the top word 8191, each at
                      every aligned offset of every size.
   CHK-ROM-PORT     : each load of steps 7 to 11 appears once on PR-LSU-ROM and
@@ -62,14 +64,26 @@ Checks:
                      0x1004_FFFF). Control: the sweep loads of CHK-ROM-PORT
                      are on PR-LSU-ROM. The leg runs with the graded window
                      closed, after the bench sets its release flag.
-  CHK-ROM-NOECC    : a 1-bit or 2-bit flip in a stored word reads back as the
+                     Store leg, after the loads: a 32-bit LSU store at the
+                     same two addresses each makes exactly one AW at its
+                     address on PR-LSU-XBAR; from the store to the next store
+                     (or the store leg end marker) PR-LSU-ROM carries no AW and
+                     PR-ROM and PR-ROM-MACRO carry no request. Control: the
+                     byte and halfword stores of CHK-ROM-STORE are AWs on
+                     PR-LSU-ROM.
+  CHK-ROM-NOECC    : a 1-bit or 2-bit data flip in a stored word, applied with
+                     the parity bit of each byte it flips an odd number of bits
+                     in, so the word keeps valid parity, reads back as the
                      whole flipped 64-bit word with no trap and no NMI; the
-                     neighbour words read exact (rom.adoc:59-60, no ECC or
-                     integrity-error sideband). The PR-LSU-ROM R beats are
+                     neighbour words read exact. The boot ROM checks byte
+                     parity and corrects nothing, so a word with valid parity
+                     returns as stored (``hw/ip/memory_interface/README.adoc``,
+                     Parity). The PR-LSU-ROM R beats are
                      counted and their OKAY count is logged in the same line
                      (no TT text states the code). Positive probes in the same
-                     line: every flipped word holds image ^ mask in the macro
-                     before the loads (CTRL-FLIP-STORED), and PR-ROM carries a
+                     line: every flipped word holds the flipped data with valid
+                     parity in the macro before the loads (CTRL-FLIP-STORED),
+                     and PR-ROM carries a
                      request at exactly the planned flip-leg words. Control:
                      one ``ecall`` raises the trap count by one. After that
                      instance passes, a repeat instance reads each flipped
@@ -77,9 +91,9 @@ Checks:
                      word, no trap and no NMI, PR-ROM requests at exactly the
                      flipped words, each flipped word labelled).
   CTRL-FLIP-STORED : after the flip pulses and again before the repeat
-                     instance, each flipped macro word reads back through the
-                     backdoor as image ^ mask and each neighbour as the image
-                     word. A FAIL stops the leaf before the repeat instance
+                     instance, each flipped 72-bit macro word reads back through
+                     the backdoor as image ^ mask with valid parity and each
+                     neighbour as the image word with its parity. A FAIL stops the leaf before the repeat instance
                      opens its window, so no flip label is written.
   CHK-ROM-OTF      : ``rst_ni`` falls after the PR-ROM handshake of the stub
                      fetch at word address 1 and before its response beat,
@@ -95,14 +109,17 @@ Checks:
 
 Logged only (INFO-ROM-PAST-EXTENT-RESP): for each past-extent load, the
 PR-LSU-XBAR R response code, the loaded value, the NMI count between the load
-and the next one, and the NMI ``mcause`` and ``mdseac``. No TT text states the
-response of that range to the SEP CPU.
+and the next one, and the NMI ``mcause`` and ``mdseac``; for each past-extent
+store (``dir=store``), the PR-LSU-XBAR B response code and the same NMI
+fields. No TT text states the response of that range to the SEP CPU. A store
+bus error raises an imprecise NMI, so its record can follow the address record
+of the next store; the line logs the records as they fall and grades none.
 
 Logged only (INFO-ROM-WDT-OTF): after CHK-ROM-OTF, with the graded window
 closed, a set-up ``rst_ni`` pulse and the same anchor, ``wdt_rst_ni`` falls at
 the same offset o and is released after RST_HOLD cycles. The ``wdt_rst_ni``
 reset lowers the CPU reset and not the reset of the boot ROM interface
-(reset_controller.adoc:44-52), and no line states whether the accepted fetch
+(reset_controller.adoc:44-55), and no line states whether the accepted fetch
 reaches the ROM request or response channels while the CPU reset is low. The
 line logs the PR-ROM requests and responses and the PR-ROM-MACRO requests
 from the first ``clk_i`` edge with ``sep_cpu_reset_n_o`` at 0 to the release,
@@ -146,40 +163,9 @@ request, so in a back-to-back pair the load AR and the store AW are adjacent
 LSU address handshakes; the fence after a store waits for its response, so the
 load after it is a bus read.
 
-Fuse image: the run mode needs a staged image with ``ROM_CTL`` = 0. The default
-preload holds a non-zero ``ROM_CTL``, so the testlist entry stages the PROD
-configuration ``sep_efuse_lc_prod.toml`` (every field other than the life cycle
-state is 0) with real fuse sense; the leaf checks that the golden image holds
-``ROM_CTL`` = 0 before it boots.
-
-ROM_CTL big-endian entry (``+sep_rom_ctl_be``): the testlist entry stages
-``sep_efuse_lc_prod_rom_ctl_be.toml``, the PROD configuration with ``ROM_CTL``
-= 0x1 (``rom_endianness_ctrl`` = 1, ``rom_swap_ctrl`` = 0), with real fuse
-sense; the leaf checks that the golden image holds that value before it boots.
-After the draws of the plan, the bench draws 16 distinct words in 16 to 8191
-and writes 8 distinct bytes into each image word, so the little-endian read
-and every byte reversal of a word differ at every load. The routine reads
-``ROM_CTL`` and then makes, for each probed word, the 4-byte loads at offsets
-0 and 4 and the 1-byte loads at offsets 0 to 7. The entry runs no other leg and
-opens no graded window. The boot stub runs from the same image, and the entry
-assumes that ``ROM_CTL`` leaves the stub fetch path unchanged.
-
-  CTRL-ROM-CTL-BE  : the ``ROM_CTL`` read holds ``rom_endianness_ctrl`` = 1 and
-                     ``rom_swap_ctrl`` = 0 on its RDL field bits, else the leaf
-                     fails before any load is graded (set-up failure).
-  CHK-ROM-CTL-BE   : the ten probe loads of each probed word match one
-                     big-endian byte order of the image word, a byte reversal
-                     in each 32-bit half or a byte reversal of the 64-bit word
-                     (sep_efuse_map.rdl ``ROM_CTL.rom_endianness_ctrl``: 1
-                     selects big-endian ROM data out). The RDL does not state
-                     the granularity, so either order passes; the word bytes
-                     are distinct, so the little-endian read and any other
-                     value fail. Records out of the planned order fail.
-
-Logged only (OBS-ROM-CTL-BE-ORDER): for each probed word, the image bytes, the
-bytes and words the loads returned, and whether they match the little-endian
-order, a byte reversal in each 32-bit half or a byte reversal of the 64-bit
-word. The RDL does not state the granularity of the big-endian order.
+Fuse image: the testlist entry stages the PROD configuration
+``sep_efuse_lc_prod.toml`` (every field other than the life cycle state is 0)
+with real fuse sense.
 
 Every expected value comes from the test-owned image and the drawn plan; no
 expected value is read from the DUT. Bounds are environment choices and are
@@ -207,9 +193,15 @@ from env.sep_fcov_gate import (
     set_rom_flip_bits,
     set_rom_noecc_pass,
 )
-from env.sep_field_compare import field_compare
 from env.sep_mbx_words import SepMbxWords
-from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip
+from env.sep_mem_backdoor import sram_ecc_word, wait_sram_init_done
+from env.sep_rom_image import (
+    ROM_WORDS,
+    SepRomImage,
+    rom_flip,
+    rom_parity_keeping_mask,
+    rom_word_with_parity,
+)
 from env.sep_rv32_asm import (
     A0,
     A1,
@@ -239,7 +231,6 @@ from env.sep_rv32_asm import (
     ZERO,
     Asm,
     addi,
-    andi,
     csrr,
     csrw,
     jalr,
@@ -268,12 +259,7 @@ TOP_WORD = ROM_WORDS - 1
 WORD_BITS = (ROM_WORDS - 1).bit_length()  # 13 word-index bits
 
 _CPU_CTRL = RegBlock("SEP_CPU_CTRL")
-_EFUSE = RegBlock("SEP_EFUSE_MAP")
 _OUTF = RegBlock("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_")
-ROM_CTL_ADDR = _EFUSE.addr("ROM_CTL")
-ROM_CTL_MASK = _EFUSE.mask32("ROM_CTL")
-# Staged ROM_CTL of the big-endian entry: rom_endianness_ctrl = 1, rom_swap_ctrl = 0.
-ROM_CTL_BE = _EFUSE.field_mask("ROM_CTL", "rom_endianness_ctrl")
 NMI_VEC_ADDR = _CPU_CTRL.addr("SEP_NMI_VEC")
 
 # Outbound mailbox (tb/sep_outbound_mbx.sv, the SMU_GLOBAL_BASE_ADDR reset value).
@@ -290,7 +276,6 @@ FILTER_CFG_OPEN = (
 
 # Mailbox record offsets. Each marker has its own 8-byte slot, so its store is
 # found by address on the LSU taps.
-OFF_ROMCTL = 0x10
 OFF_FAIL = 0x18
 OFF_CTL_B = 0x20
 OFF_CTL_V = 0x28
@@ -325,7 +310,10 @@ OFF_PX_B = 0x108
 OFF_PXA = 0x110  # past-extent load address
 OFF_PXV = 0x118  # past-extent loaded value
 OFF_PX_E = 0x120
-FAIL_ROMCTL, FAIL_FLAG = 1, 2
+OFF_PS_B = 0x128
+OFF_PSA = 0x130  # past-extent store address
+OFF_PS_E = 0x138
+FAIL_FLAG = 1
 
 # SRAM layout of the generated image.
 FW_BASE = SRAM_BASE
@@ -348,15 +336,6 @@ N_FLIP1 = N_FLIP2 = 8
 SIZES = (1, 2, 4)
 BLOCK_REGS = tuple(range(5, 21))  # x5..x20
 TAG_REG = 21
-N_BE = 16  # probed words of the big-endian entry
-BE_LOADS = ((4, 0), (4, 4)) + tuple((1, off) for off in range(8))  # (size, byte offset)
-# Byte order of a word: load byte i is image byte perm[i].
-BYTE_ORDERS = {
-    "le": (0, 1, 2, 3, 4, 5, 6, 7),
-    "swap32": (3, 2, 1, 0, 7, 6, 5, 4),
-    "swap64": (7, 6, 5, 4, 3, 2, 1, 0),
-}
-BE_ORDERS = ("swap32", "swap64")
 
 CRT0 = Path(__file__).resolve().parents[3] / "fw" / "startup" / "crt0.s"
 
@@ -383,7 +362,7 @@ CSR_MRAC, MRAC_SEP = _crt0_mrac(CRT0)
 
 # Environment choices (logged).
 RST_HOLD = 20  # clk_i cycles of each rst_ni pulse
-ROMCTL_BOUND = 200_000  # clk_i cycles from the boot to the ROM_CTL record
+MRAC_BOUND = 200_000  # clk_i cycles from the boot to the mrac record
 SWEEP_BOUND = 2_000_000  # clk_i cycles for steps 6 to 11
 STORE_BOUND = 20_000  # clk_i cycles from one store completion marker to the next
 FLIP_POLL = 100_000  # firmware poll iterations for the release flag
@@ -408,7 +387,7 @@ def _tag(addr: int, size: int) -> int:
 class _Plan:
     """The seed-drawn stimulus, in the contract draw order."""
 
-    def __init__(self, rng: SepSeededRng, rom_be: bool = False) -> None:
+    def __init__(self, rng: SepSeededRng) -> None:
         # Image.
         self.img = SepRomImage(stub=self._stub())
         self.img.randomize(rng, first=16, last=TOP_WORD)
@@ -470,16 +449,6 @@ class _Plan:
         self.order = [(ORDERS[k // N_ORDER], *self.stores[k]) for k in range(len(ORDERS) * N_ORDER)]
         # Past-extent loads; the drawn word is the last draw of the plan.
         self.past = [PAST_BASE, PAST_BASE + 4 * (1 + rng.randrange(PAST_SPAN // 4 - 1))]
-        # Big-endian entry: words outside the boot stub, each rewritten to 8
-        # distinct bytes, drawn after every other draw.
-        self.be_words: list[int] = []
-        if rom_be:
-            while len(self.be_words) < N_BE:
-                w = 16 + rng.randrange(ROM_WORDS - 16)
-                if w not in self.be_words:
-                    self.be_words.append(w)
-            for w in self.be_words:
-                self.img.set_word(w, int.from_bytes(bytes(rng.sample(range(256), 8)), "little"))
 
     @staticmethod
     def _stub() -> list[int]:
@@ -501,10 +470,6 @@ class _Plan:
         """Table-driven loads (steps 7 to 10)."""
         return self.top + self.walk + self.seeded + self.seq
 
-    def be_loads(self) -> list[tuple[int, int]]:
-        """(addr, size) of the big-endian entry loads, in program order."""
-        return [(ROM_BASE + 8 * w + off, s) for w in self.be_words for s, off in BE_LOADS]
-
 
 def _mark(a: Asm, off: int) -> None:
     a.op(FENCE, sw(ZERO, GP, off), FENCE)
@@ -515,7 +480,7 @@ def _fail(a: Asm, code: int) -> None:
 
 
 def _preamble(a: Asm) -> None:
-    """mrac, the mailbox filter entry, the vectors, the mrac record and the ROM_CTL record."""
+    """mrac, the mailbox filter entry, the vectors and the mrac record."""
     a.li(T0, MRAC_SEP).op(csrw(CSR_MRAC, T0))
     a.li(GP, MBX)
     for reg, val in (
@@ -529,7 +494,6 @@ def _preamble(a: Asm) -> None:
     a.la(T0, "trap").op(csrw(CSR_MTVEC, T0), addi(S11, ZERO, 0), FENCE)
     # The mailbox store comes after the outbound filter entry that admits it.
     a.op(csrr(T0, CSR_MRAC), sw(T0, GP, OFF_MRAC), FENCE)
-    a.li(T0, ROM_CTL_ADDR).op(lw(A0, T0, 0), sw(A0, GP, OFF_ROMCTL), FENCE)
 
 
 def _handlers(a: Asm) -> None:
@@ -547,27 +511,10 @@ def _handlers(a: Asm) -> None:
         raise RuntimeError(f"the generated code ({a.nbytes} bytes) overlaps the probe table")
 
 
-def build_code_be(p: _Plan) -> Asm:
-    """The SRAM routine of the big-endian entry: ROM_CTL, then the probe loads."""
-    a = Asm(FW_BASE)
-    _preamble(a)
-    _mark(a, OFF_SWEEP_B)
-    for addr, s in p.be_loads():
-        a.li(S0, addr).op(load(s, A0, S0, 0))
-        a.li(T3, _tag(addr, s)).op(sw(T3, GP, OFF_LA), sw(A0, GP, OFF_LV), FENCE)
-    _mark(a, OFF_SWEEP_E)
-    _handlers(a)
-    return a
-
-
 def build_code(p: _Plan) -> Asm:
     """The SRAM routine of steps 4 to 13."""
     a = Asm(FW_BASE)
     _preamble(a)
-    # Step 4: ROM_CTL; any field bit set stops the routine.
-    a.op(andi(A1, A0, ROM_CTL_MASK)).br("beq", A1, ZERO, "ctl_ok")
-    _fail(a, FAIL_ROMCTL)
-    a.label("ctl_ok")
     # Step 6: SRAM control load.
     _mark(a, OFF_CTL_B)
     a.li(T0, p.sram_ctl).op(lw(A0, T0, 0), sw(A0, GP, OFF_CTL_V))
@@ -627,6 +574,10 @@ def build_code(p: _Plan) -> Asm:
         a.li(S0, addr).op(sw(S0, GP, OFF_PXA), FENCE, lw(A0, S0, 0), FENCE)
         a.op(sw(A0, GP, OFF_PXV), FENCE)
     _mark(a, OFF_PX_E)
+    _mark(a, OFF_PS_B)
+    for addr in p.past:
+        a.li(S0, addr).op(sw(S0, GP, OFF_PSA), FENCE, store(4, S0, S0, 0), FENCE)
+    _mark(a, OFF_PS_E)
     # Step 13: wait for the flips, one ecall, then read each flipped word and
     # its neighbours.
     a.op(sw(S11, GP, OFF_TCNT))
@@ -710,13 +661,13 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
                 img.setdefault(widx, bytearray(8))[lane] = b
         mem = self._sram_mem()
         for widx, word in sorted(img.items()):
-            mem[widx].value = int.from_bytes(bytes(word), "little")
+            mem[widx].value = sram_ecc_word(int.from_bytes(bytes(word), "little"))
         self.logger.info("INFO-STAGE sram words=%d", len(img))
 
     def _stage_rom(self) -> None:
         mem = self._rom_mem()
-        for i, w in enumerate(self.plan.img.words):
-            mem[i].value = w
+        for i in range(ROM_WORDS):
+            mem[i].value = self.plan.img.stored(i)
         self.logger.info("INFO-STAGE rom words=%d", ROM_WORDS)
 
     def _period_ps(self) -> int:
@@ -747,7 +698,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
     def _draw(self) -> None:
         seed = self.random_seed()
         self.logger.info("INFO-SEED seed=%d", seed)
-        p = self.plan = _Plan(SepSeededRng(seed), rom_be=self.rom_be)
+        p = self.plan = _Plan(SepSeededRng(seed))
         digest = hashlib.sha256(b"".join(w.to_bytes(8, "little") for w in p.img.words))
         self.logger.info(
             "INFO-DRAW image sha256=%s word16=0x%016x word%d=0x%016x",
@@ -773,17 +724,12 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         )
         self.logger.info("INFO-DRAW flips=%s", " ".join(f"{w}/0x{m:x}" for w, m in p.flips))
         self.logger.info("INFO-DRAW u_o=%d/65536", p.u)
-        if self.rom_be:
-            self.logger.info(
-                "INFO-DRAW rom_be_words=%s",
-                " ".join(f"{w}/0x{p.img.word(w):016x}" for w in p.be_words),
-            )
         self.logger.info(
-            "INFO-ENV rst_hold=%d romctl_bound=%d sweep_bound=%d store_bound=%d flip_poll=%d "
+            "INFO-ENV rst_hold=%d mrac_bound=%d sweep_bound=%d store_bound=%d flip_poll=%d "
             "leg_bound=%d cpu_low_bound=%d release_bound=%d anchor_bound=%d "
             "first_req_bound=%d rsp_bound=%d",
             RST_HOLD,
-            ROMCTL_BOUND,
+            MRAC_BOUND,
             SWEEP_BOUND,
             STORE_BOUND,
             FLIP_POLL,
@@ -797,17 +743,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
 
     def _fuse_image(self) -> None:
         image = self.select_efuse_image()
-        rom_ctl = image.field_int("ROM_CTL")
-        need = ROM_CTL_BE if self.rom_be else 0
-        if rom_ctl != need:
-            raise AssertionError(
-                f"the staged fuse image holds ROM_CTL=0x{rom_ctl:x}; the run mode needs 0x{need:x}"
-            )
-        self.logger.info(
-            "INFO-CFG fuse image ROM_CTL=0x%x lc_raw=0x%x (real fuse sense)",
-            rom_ctl,
-            image.lc_raw(),
-        )
+        self.logger.info("INFO-CFG fuse image lc_raw=0x%x (real fuse sense)", image.lc_raw())
         self.write_efuse_image(image)
 
     async def _tap_default(self) -> None:
@@ -834,22 +770,18 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
     async def run_scenario(self) -> None:
         self.failures: list[str] = []
         self.n_checks = 0
-        self.rom_be = "sep_rom_ctl_be" in cocotb.plusargs
-        if self.rom_be:
-            self.required_evidence = ("CHK-ROM-CTL-BE",)
         self._draw()
         self._fuse_image()
         p = self.plan
-        code = build_code_be(p) if self.rom_be else build_code(p)
+        code = build_code(p)
         table = b"".join(a.to_bytes(4, "little") + s.to_bytes(4, "little") for a, s in p.table())
         self.logger.info(
-            "INFO-CFG mode=%s code=0x%08x+%d table=0x%08x+%d loads=%d",
-            "rom_ctl_be" if self.rom_be else "rom_ctl_0",
+            "INFO-CFG code=0x%08x+%d table=0x%08x+%d loads=%d",
             FW_BASE,
             code.nbytes,
             TABLE,
             len(table),
-            len(p.be_loads()) if self.rom_be else len(p.sweep()),
+            len(p.sweep()),
         )
         self.out = SepFabricTap("PR-OUT")
         self.rom = SepFabricTap("PR-ROM")
@@ -862,21 +794,22 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         async def _stage() -> None:
             await self._tap_default()
             self._stage_rom()
-            self._stage_sram(
-                {
-                    FW_BASE: code.to_bytes(),
-                    TABLE: table,
-                    FLAG: bytes(24),
-                    p.sram_ctl: p.sram_ctl_val.to_bytes(4, "little"),
-                }
-            )
             for t in self.taps:
                 t.start()
 
         # Steps 1 to 3: stage, release, calibration boot.
         await self.bring_up_cpu_boot(0, pre_reset_hook=_stage)
+        await wait_sram_init_done()
+        self._stage_sram(
+            {
+                FW_BASE: code.to_bytes(),
+                TABLE: table,
+                FLAG: bytes(24),
+                p.sram_ctl: p.sram_ctl_val.to_bytes(4, "little"),
+            }
+        )
         try:
-            await (self._legs_be() if self.rom_be else self._legs())
+            await self._legs()
         finally:
             close_graded_window(self.logger)
             for t in self.taps:
@@ -887,46 +820,24 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
             raise AssertionError("; ".join(self.failures))
         self.result_pass(TEST, self.random_seed(), self.n_checks)
 
-    async def _check_mrac(self, what: str = "mrac record") -> None:
-        mrac = await self.mbx.wait(OFF_MRAC, ROMCTL_BOUND, what=what)
+    async def _check_mrac(self) -> None:
+        mrac = await self.mbx.wait(OFF_MRAC, MRAC_BOUND, what="mrac record")
         line = f"csr=0x{CSR_MRAC:03x} readback=0x{mrac.val:08x} crt0=0x{MRAC_SEP:08x}"
         if mrac.val != MRAC_SEP:
             self.logger.error("CTRL-ROM-MRAC FAIL: %s", line)
             raise AssertionError(f"CTRL-ROM-MRAC FAIL: {line}")
         self.logger.info("CTRL-ROM-MRAC: %s", line)
 
-    async def _legs_be(self) -> None:
-        """Big-endian entry: CTRL-ROM-CTL-BE, then the probe loads; no graded window."""
-        await self._calibrate()
-        await self._check_mrac(
-            what="mrac record (the boot stub executes from the ROM with ROM_CTL = 0x1; "
-            "the entry assumes that ROM_CTL leaves the instruction fetch unchanged)"
-        )
-        ctl = await self.mbx.wait(OFF_ROMCTL, ROMCTL_BOUND, what="ROM_CTL record")
-        fc = field_compare(ctl.val, ROM_CTL_BE, ROM_CTL_MASK)
-        line = f"rom_ctl_{fc.fields().replace(' ', ' rom_ctl_')}"
-        if not fc.ok:
-            self.logger.error("CTRL-ROM-CTL-BE FAIL: %s", line)
-            self.failures.append(f"CTRL-ROM-CTL-BE: {line}")
-            raise AssertionError(f"CTRL-ROM-CTL-BE FAIL: {line}")
-        self.logger.info("CTRL-ROM-CTL-BE PASS: %s", line)
-        await self.mbx.wait(OFF_SWEEP_E, SWEEP_BOUND, what="big-endian probe end")
-        await self._check_fail()
-        self._grade_be()
-
     async def _legs(self) -> None:
         p = self.plan
         mbx = self.mbx
         await self._calibrate()
         await self._check_mrac()
-        # Step 4.
-        ctl = await mbx.wait(OFF_ROMCTL, ROMCTL_BOUND, what="ROM_CTL record")
-        await self._check_fail()
         # Steps 6 to 11.
         await mbx.wait(OFF_SWEEP_B, SWEEP_BOUND, what="sweep begin")
         self._open_window()
         await mbx.wait(OFF_SWEEP_E, SWEEP_BOUND, what="sweep end")
-        self._grade_sweep(ctl.val)
+        self._grade_sweep()
         self._grade_port()
         # Step 12.
         await mbx.wait(OFF_ST_B, LEG_BOUND, what="store begin")
@@ -944,17 +855,20 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         await self._ap_passed()
         close_graded_window(self.logger)
         # Past-extent loads, with the graded window closed.
-        self._sram_mem()[(FLAG3 - SRAM_BASE) // 8].value = 1
+        self._sram_mem()[(FLAG3 - SRAM_BASE) // 8].value = sram_ecc_word(1)
         await mbx.wait(OFF_PX_E, LEG_BOUND, what="past-extent end")
         await self._check_fail()
         self._grade_past()
+        await mbx.wait(OFF_PS_E, LEG_BOUND, what="past-extent store end")
+        await self._check_fail()
+        self._grade_past_store()
         # Step 13: the flips are set-up outside the window.
         await mbx.wait(OFF_FLIP_READY, LEG_BOUND, what="FLIP_READY")
         for w, m in p.flips:
-            await rom_flip(cocotb.top, w, m)
+            await rom_flip(cocotb.top, w, rom_parity_keeping_mask(m))
         self._flip_stored()
         # First instance, graded with the window closed.
-        self._sram_mem()[(FLAG - SRAM_BASE) // 8].value = 1
+        self._sram_mem()[(FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
         self.logger.info("INFO-FLIP: %d flips applied, release flag set", len(p.flips))
         await mbx.wait(OFF_DONE, LEG_BOUND, what="done record")
         await self._check_fail()
@@ -972,7 +886,8 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         await self._otf_wdt()
 
     def _flip_stored(self) -> None:
-        """CTRL-FLIP-STORED: each flipped macro word holds image ^ mask, each neighbour the image."""
+        """CTRL-FLIP-STORED: each flipped macro word holds image ^ mask with valid parity, each
+        neighbour the image word."""
         p = self.plan
         mem = self._rom_mem()
         bad = []
@@ -980,17 +895,17 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         neigh = sorted({x for w, _m in p.flips for x in (w - 1, w + 1)})
         for w, m in p.flips:
             got = self.rd(mem[w])
-            exp = p.img.flipped(w, m)
+            exp = rom_word_with_parity(p.img.flipped(w, m))
             if got == exp:
                 n_flip += 1
             else:
-                bad.append(f"word={w} got=0x{got:016x} exp=0x{exp:016x}")
+                bad.append(f"word={w} got=0x{got:018x} exp=0x{exp:018x}")
         for x in neigh:
             got = self.rd(mem[x])
-            if got == p.img.word(x):
+            if got == p.img.stored(x):
                 n_neigh += 1
             else:
-                bad.append(f"neighbour={x} got=0x{got:016x} exp=0x{p.img.word(x):016x}")
+                bad.append(f"neighbour={x} got=0x{got:018x} exp=0x{p.img.stored(x):018x}")
         self.flip_stored = n_flip
         text = f"flipped_words={n_flip}/{len(p.flips)} neighbours_image={n_neigh}/{len(neigh)}" + (
             "" if not bad else " " + "; ".join(bad[:4])
@@ -1008,7 +923,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         label = cocotb.start_soon(self._flip_label())
         try:
             self._open_window()
-            self._sram_mem()[(FLAG2 - SRAM_BASE) // 8].value = 1
+            self._sram_mem()[(FLAG2 - SRAM_BASE) // 8].value = sram_ecc_word(1)
             self.logger.info("INFO-FLIP: repeat instance, release flag set")
             await self.mbx.wait(OFF_DONE2, LEG_BOUND, what="repeat done record")
             await self._check_fail()
@@ -1084,7 +999,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
     async def _check_fail(self) -> None:
         f = self.mbx.find(OFF_FAIL)
         if f is not None:
-            what = {FAIL_ROMCTL: "ROM_CTL not 0x0", FAIL_FLAG: "release flag timeout"}
+            what = {FAIL_FLAG: "release flag timeout"}
             raise AssertionError(f"routine fail marker: {what.get(f.val, hex(f.val))}")
 
     # ---------------------------------------------------------------- step 3
@@ -1133,11 +1048,10 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
             out.append((ROM_BASE + (la.val & 0xFFFF), la.val >> 16, lv.val))
         return out
 
-    def _grade_sweep(self, rom_ctl: int) -> None:
+    def _grade_sweep(self) -> None:
         p = self.plan
         plan = p.sweep()
         got = self._sweep_records()
-        fc = field_compare(rom_ctl, 0, ROM_CTL_MASK)
         mismatches = []
         ok_cells: Counter = Counter()
         if len(got) != len(plan):
@@ -1158,71 +1072,15 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         boundary_ok = sum(1 for w in boundary if ok_cells[w] >= 14)
         drawn = {(a - ROM_BASE) >> 3 for a, _s, st in plan if st in ("seeded", "seq", "block")}
         by_size = [sum(1 for _a, s, _st in plan if s == z) for z in SIZES]
-        ok = fc.ok and not mismatches and boundary_ok == len(boundary)
+        ok = not mismatches and boundary_ok == len(boundary)
         self._grade(
             "CHK-ROM-SWEEP",
             ok,
-            f"rom_ctl=0x{rom_ctl & ROM_CTL_MASK:x} probes={len(got)} sizes=1,2,4 "
+            f"probes={len(got)} sizes=1,2,4 "
             f"probes_by_size={by_size[0]}/{by_size[1]}/{by_size[2]} "
             f"boundary_words={boundary_ok}/{len(boundary)} drawn_words={len(drawn)} "
-            f"mismatches={len(mismatches)} rom_ctl_{fc.fields().replace(' ', ' rom_ctl_')}"
+            f"mismatches={len(mismatches)}"
             + ("" if not mismatches else " first=" + "; ".join(m for m in mismatches if m)),
-        )
-
-    def _grade_be(self) -> None:
-        """CHK-ROM-CTL-BE over every probe load, and OBS-ROM-CTL-BE-ORDER per probed word."""
-        p = self.plan
-        plan = p.be_loads()
-        got = self._sweep_records()
-        bad = []
-        if [(a, s) for a, s, _v in got] != plan:
-            bad.append(f"records={len(got)} expected={len(plan)} in the planned address order")
-        le_equal = []
-        for a, s, v in got:
-            le = p.img.read(a, s)
-            if v == le:
-                le_equal.append(f"0x{a:08x}/{s} value=0x{v:x} le=0x{le:x}")
-        not_be = []
-        orders: Counter = Counter()
-        n = len(BE_LOADS)
-        for k, w in enumerate(p.be_words):
-            base = ROM_BASE + 8 * w
-            obs = {(a - base, s): v for a, s, v in got[n * k : n * (k + 1)]}
-            img = p.img.word(w).to_bytes(8, "little")
-            match = [
-                name
-                for name, perm in BYTE_ORDERS.items()
-                if all(
-                    obs.get((off, s))
-                    == int.from_bytes(bytes(img[perm[off + i]] for i in range(s)), "little")
-                    for s, off in BE_LOADS
-                )
-            ]
-            order = match[0] if match else "none"
-            orders[order] += 1
-            if order not in BE_ORDERS:
-                not_be.append(f"word={w} order={order}")
-            self.logger.info(
-                "OBS-ROM-CTL-BE-ORDER word=%d image_bytes=%s load_bytes=%s load_w0=%s load_w4=%s "
-                "order=%s",
-                w,
-                ",".join(f"{b:02x}" for b in img),
-                ",".join(
-                    "x" if obs.get((i, 1)) is None else f"{obs[(i, 1)]:02x}" for i in range(8)
-                ),
-                "x" if obs.get((0, 4)) is None else f"0x{obs[(0, 4)]:08x}",
-                "x" if obs.get((4, 4)) is None else f"0x{obs[(4, 4)]:08x}",
-                order,
-            )
-        self._grade(
-            "CHK-ROM-CTL-BE",
-            not bad and not not_be,
-            f"words={len(p.be_words)} be_words={len(p.be_words) - len(not_be)}/{len(p.be_words)} "
-            f"loads={len(got)}/{len(plan)} sizes=4,1 le_equal_loads={len(le_equal)} "
-            f"orders={','.join(f'{o}:{orders[o]}' for o in (*BYTE_ORDERS, 'none'))}"
-            + ("" if not bad else " " + "; ".join(bad))
-            + ("" if not not_be else " not_be=" + "; ".join(not_be[:4]))
-            + ("" if not le_equal else " first_le=" + "; ".join(le_equal[:4])),
         )
 
     def _grade_port(self) -> None:
@@ -1525,6 +1383,72 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
                 addr,
                 "X" if rresp is None else str(rresp),
                 "X" if val is None else f"0x{val:08x}",
+                len(nmi),
+                ",".join(f"0x{v:08x}" for v in nmi) or "none",
+                ",".join(f"0x{v:08x}" for v in mdseac) or "none",
+                sum(1 for r in rl if r.off == OFF_TRAP),
+            )
+
+    def _grade_past_store(self) -> None:
+        """CHK-ROM-PAST-EXTENT per store, and INFO-ROM-PAST-EXTENT-RESP dir=store."""
+        p = self.plan
+        t_end = self._marker_t(OFF_PS_E)
+        recs = self.mbx.records()
+        seg = recs[self.mbx.find(OFF_PS_B).seq : self.mbx.find(OFF_PS_E).seq + 1]
+        psa_t = self._aw_times(OFF_PSA)
+        per_store: list[list] = []
+        for r in seg:
+            if r.off == OFF_PSA:
+                per_store.append([r])
+            elif per_store:
+                per_store[-1].append(r)
+        if not (len(psa_t) == len(per_store) == len(p.past)):
+            self._grade(
+                "CHK-ROM-PAST-EXTENT",
+                False,
+                f"dir=store records={len(per_store)} psa={len(psa_t)} expected={len(p.past)}",
+            )
+            return
+        ctl_aw = len(
+            self._in(self.lsu_rom.beats, self._marker_t(OFF_ST_B), self._marker_t(OFF_ST_E), "aw")
+        )
+        exp_xbar_aw, exp_lsu_rom_aw = 1, 0
+        for i, addr in enumerate(p.past):
+            lo = psa_t[i]
+            end = psa_t[i + 1] if i + 1 < len(p.past) else t_end
+            aw = [b for b in self._in(self.lsu_xbar.beats, lo, end, "aw") if b.addr == addr]
+            lsu_rom_aw = len(self._in(self.lsu_rom.beats, lo, end, "aw"))
+            rom_req = len(self._in(self.rom.beats, lo, end, "req"))
+            macro_req = len(self._in(self.macro.beats, lo, end, "req"))
+            self._grade(
+                "CHK-ROM-PAST-EXTENT",
+                len(aw) == exp_xbar_aw
+                and lsu_rom_aw == exp_lsu_rom_aw
+                and rom_req == 0
+                and macro_req == 0
+                and ctl_aw > 0,
+                f"dir=store addr=0x{addr:08x} lsu_xbar_aw={len(aw)} lsu_rom_aw={lsu_rom_aw} "
+                f"rom_req={rom_req} macro_req={macro_req} expect_lsu_xbar_aw={exp_xbar_aw} "
+                f"expect_lsu_rom_aw={exp_lsu_rom_aw} control_store_lsu_rom_aw={ctl_aw}",
+            )
+            bresp = None
+            if len(aw) == 1:
+                bresp = next(
+                    (
+                        b.resp
+                        for b in self._in(self.lsu_xbar.beats, aw[0].t_ps, end, "b")
+                        if b.id == aw[0].id
+                    ),
+                    None,
+                )
+            rl = per_store[i]
+            nmi = [r.val for r in rl if r.off == OFF_NMI]
+            mdseac = [r.val for r in rl if r.off == OFF_NMI_ADDR]
+            self.logger.info(
+                "INFO-ROM-PAST-EXTENT-RESP dir=store addr=0x%08x bresp=%s nmi=%d mcause=%s "
+                "mdseac=%s traps=%d",
+                addr,
+                "X" if bresp is None else str(bresp),
                 len(nmi),
                 ",".join(f"0x{v:08x}" for v in nmi) or "none",
                 ",".join(f"0x{v:08x}" for v in mdseac) or "none",
@@ -1855,7 +1779,7 @@ class sep_boot_rom_aperture_sweep_test(sep_base_test):
         """A ``wdt_rst_ni`` pulse with the stub fetch at word 1 in flight; logged, not graded.
 
         ``sep_reset_n`` resets the boot ROM interface and ``wdt_rst_ni`` does
-        not (reset_controller.adoc:44-52), and no line states whether the
+        not (reset_controller.adoc:44-55), and no line states whether the
         accepted fetch reaches the ROM request or response channels while the
         CPU reset is low. The leg runs with the graded window closed, after
         CHK-ROM-OTF, at the same offset o. CTRL-ROM-WDT-OTF fails the leaf

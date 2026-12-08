@@ -51,19 +51,13 @@ WRITE_READBACK = [
         0x0000_0007,
         SEP_CPU_CTRL.mask32("PKA_CTRL"),
     ),
-    (
-        "SEP_REGION_SIZE",
-        SEP_CPU_CTRL.addr("SEP_REGION_SIZE"),
-        0x0200_0000,
-        SEP_CPU_CTRL.mask32("SEP_REGION_SIZE"),
-    ),
 ]
 
 
 class sep_axi_smoke_seq(uvm_sequence):
     def __init__(self, name: str = "sep_axi_smoke_seq") -> None:
         super().__init__(name)
-        # (op, addr, response code) of every access, for OBS-RESP in the test.
+        # (op, addr, response code) of every access, for INFO-RESP in the test.
         self.responses: list[tuple[str, int, int]] = []
 
     async def _read(self, addr: int, expected: int) -> SepAxiItem:

@@ -228,7 +228,7 @@ bank-control and SHIM paths, and the per-field lock contract.
 |Points |Records
 |`c_fuse_sense_done_asserted`, `c_fuse_reset_delayed_16_stages`, `c_repair_triggered_by_fuse_sense_done`, `c_shadow_regs_reflect_sensed_values`, `c_lc_state_test_dev_tie` |Sense completion and what follows it
 |`c_bank_ctrl_write`, `c_bank_ctrl_read`, `c_bank_ctrl_response_returned`, `c_shim_command_issued`, `c_shim_response_consumed`, `c_jtag_otp_write`, `c_jtag_otp_read` |Bank-control AXI-Lite (write address and data may arrive on separate cycles), SHIM command and response, and the JTAG OTP window
-|`c_locks_cleared_access_permitted`, `c_locks_set_access_refused`, `c_write_locked_field_unchanged`, `c_write_unlocked_field_updated`, `c_read_locked_field_masked`, `c_read_unlocked_field_returned` |The lock pair of the field an access targets (`smc_efuse_map.rdl` `LOCKS`: write lock at bit 2n and read lock at bit 2n+1 of slot n). An access to an open field completes; a program to an open field reads back set, and one to a write-locked field reads back clear; a read of a read-locked field returns zero
+|`c_locks_cleared_access_permitted`, `c_locks_set_access_refused`, `c_write_locked_field_unchanged`, `c_write_unlocked_field_updated`, `c_read_locked_field_masked`, `c_read_unlocked_field_returned` |The lock pair of the field an access targets (`smc_efuse_map.rdl` `HARNESS_LOCKS`: write lock at bit 2n and read lock at bit 2n+1 of slot n). An access to an open field completes; a program to an open field reads back set, and one to a write-locked field reads back clear; a read of a read-locked field returns zero
 |===
 
 ==== `smc_dma_fcov`
@@ -394,12 +394,12 @@ clears `CLOCK_GATE_CONTROL.ZEROER_CG_EN`, which sets `disable_cg`
 |`smc_dma_fcov::cg_dma_gates` |Frontend clock held, backend clock running
 |The frontend clock runs whenever the backend clock does, with the same
 hysteresis (`dma.adoc`, SMC DMA Clock Gating Configuration)
-|`smc_dma_fcov::smc_dma_geometry_cg` |`LENGTH` 0 in the copy rows; a no-data
-launch in `cp_length_reps`, `cp_start`, `cp_start_x_length_reps` and
-`cp_burst_cfg` |The owner issues one zero-length launch with one configuration
-(`dma.adoc`, a length-0 command moves no data), and both no-data launches
-reuse a drawn transfer's geometry and `CONFIG`; they are the two cells of
-`cp_no_data`
+|`smc_dma_fcov::smc_dma_geometry_cg` |`LENGTH` 0 in the copy rows; a
+zero-length or `ENABLED_ND` 0 launch in `cp_length_reps`, `cp_start`,
+`cp_start_x_length_reps` and `cp_burst_cfg` |The owner issues one zero-length
+launch with one configuration (`dma.adoc`, a length-0 command moves no data),
+and the zero-length and `ENABLED_ND` 0 launches reuse a drawn transfer's
+geometry and `CONFIG`; they are the two cells of `cp_special_launch`
 |`smc_reset_fcov::smc_reset_kind_inflight_cg` |`cp_kind_op_phase` watchdog x
 SPM write and SPM read, 6 cells |A watchdog warm reset with an SPM access in
 flight leaves the cluster boundary unanswering until a primary reset (#3510),
@@ -482,8 +482,8 @@ eFuse interface takes one encoding idle and the other inside its request window 
 101); the row counts them (its bins exist and read 0 on every run) and the proposed plan
 change, a draw of the injection phase in entry 101 or a recount of the row to its 12
 reached cells, is not applied
-|`smc_efuse_ctrl_fcov::smc_efuse_lock_cg` |`cp_refusal` SPARE[27] write kept, 1 cell |Not
-reached by construction: the image the owner renders presets the SPARE[27] write lock, so
+|`smc_efuse_ctrl_fcov::smc_efuse_lock_cg` |`cp_refusal` SPARE_TAIL write kept, 1 cell |Not
+reached by construction: the image the owner renders presets the SPARE_TAIL write lock, so
 no write to that field is kept (entry 458); the row counts it (its bin reads 0 on every
 run) and the proposed plan change, naming the cell in the Ignore-bins line without a bin
 or an image with every lock clear, is not applied
@@ -1118,7 +1118,7 @@ segments inside the FLR hold".
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_width` |pulse width on `rst_cool_ni` in reference cycles (1, 2 to 30, 31, 32, 33 to 64, above 64: 6); 6 cells; the outcome is the assertion function of the width: below 32 consecutive low samples no primary reset falls from the run's first low sample until the next run begins or the bench bound of 128 reference cycles expires, whichever comes first, at 32 and above both fall within it (`clk_rst.adoc`, Reset Architecture and Power-Good and Cold Reset); the release and restart legs are the owner's compares |`rst_cool_n_from_pin_i` low width counted on `clk_ref_i`; `rst_primary_smc_clk_no`, `rst_primary_ref_clk_no` |`smc_cool_reset_deglitch_window_test` |live
-|`cp_flr_overlap` |pin segments placed inside the FLR hold, by width class (segments below 32 reference cycles: no released sample from the first primary-reset assertion inside the hold to the cool-reset rise plus the FLR-alone control's release offset, and each primary reset's release exactly at that offset from that rise, within the bench bound of 256 reference cycles, the control being the last FLR hold of the window with no pin fall inside it, so the hold is neither shortened nor extended; a segment of 32 and above released and re-asserted inside the hold: no released sample from the first primary-reset assertion inside the hold to the later source's end plus that source's control offset, the pin control's (the owner's step 2 low run) when the pin is the later source and the FLR-alone control's when the hold is, and each primary reset's release exactly there, within that bound: 2); 2 cells (`clk_rst.adoc`, Reset Architecture, the primary reset as the AND of the stable cold reset, the de-glitched pin and the FLR cool reset) |`rst_cool_n_from_pin_i`, `tb_rst_cool_from_flr`, `tb_cfg_flr_pf_active`, `rst_primary_smc_clk_no` |`smc_cool_reset_deglitch_window_test` |live
+|`cp_flr_overlap` |pin segments placed inside the FLR hold, by width class (segments below 32 reference cycles: no released sample from the first primary-reset assertion inside the hold to the cool-reset rise plus the FLR-alone control's release offset, and each primary reset's release exactly at that offset from that rise, within the bench bound of 256 reference cycles, the control being the last FLR hold of the window with no pin fall inside it, so the hold is neither shortened nor extended; a segment of 32 and above released and re-asserted inside the hold: no released sample from the first primary-reset assertion inside the hold to the later source's end plus that source's control offset, the pin control's (the owner's step 2 low run) when the pin is the later source and the FLR-alone control's when the hold is, and each primary reset's release exactly there, within that bound: 2); 2 cells (`clk_rst.adoc`, Reset Architecture, the primary reset as the AND of the stable cold reset, the de-glitched pin and the FLR cool reset) |`rst_cool_n_from_pin_i`, `tb_rst_cool_from_flr`, `tb_isolate_sequence_trigger`, `rst_primary_smc_clk_no` |`smc_cool_reset_deglitch_window_test` |live
 |===
 
 *Ignore bins*: the pin pulse beginning before the FLR cool reset falls (not drawn; the owner's walk
@@ -1218,13 +1218,13 @@ counted in the row; the plan change is proposed in the left-out table and not ap
 
 *Tool*: Verilator and VCS. *Class*: live (sampler `smc_efuse_ctrl_fcov::smc_efuse_lock_cg`, handle
 `u_cg_efuse_lock`, sampled while the owner `smc_efuse_map_locks_register_test`, an existing Phase 2
-entry, holds `tb_fcov_gate` high from before its S2 sensed-`LOCKS` read to the end of its S6 sweep,
+entry, holds `tb_fcov_gate` high from before its S2 sensed-`HARNESS_LOCKS` read to the end of its S6 sweep,
 with the gate low over its S5R cold reset and over S7 and S8; a slot-kind cell at a SEP_IN write to
-`LOCKS`, the 64-bit word or a 32-bit half, that sets the slot's bit, once `tb_efuse_locks` carries
-it, so the S3 to S5 writes of bits 0, 4, 32 and 33 count their cells as the S6 sweep then counts
+`HARNESS_LOCKS`, the 64-bit word or a 32-bit half, that sets the slot's bit, once `tb_efuse_locks` carries
+it, so the S3 to S5 writes of bits 0, 2, 4 and 11 count their cells as the S6 sweep then counts
 every bit, and the bit the image presets counts at the no-op write that leaves it set; a refusal
 cell at the owner's 4-byte read-back of a field word, against the shadow output; its seeded walk
-reaches every slot-kind cell and 127 of the 128 refusal cells, the kept write of SPARE[27] being
+reaches every slot-kind cell and 31 of the 32 refusal cells, the kept write of SPARE_TAIL being
 one the image's preset write lock never lets the walk produce: a cell not reached by construction,
 counted in the row, the plan change proposed and not applied, the left-out table). Owner's draw:
 "the seed draws
@@ -1234,17 +1234,17 @@ write lock and later its read lock.
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_slot_kind` |slot (32: four named fields, SPARE[0] to SPARE[27]) x lock kind (write lock at bit 2n, read lock at bit 2n+1: 2); 64 cells (`smc_efuse_map.rdl`, `LOCKS`) |`sep_axi_in_req_i` writes to `LOCKS` (`s_axi_awaddr`, `s_axi_awsize`; `s_axi_wdata`, `s_axi_wstrb` at the W-last handshake; OKAY on `s_axi_bresp` at the B handshake), the bits the write sets decoded to slot and kind by the generated `LOCKS` field positions, each counted once `tb_efuse_locks` (`shadow_regs_o`) carries the bit |`smc_efuse_map_locks_register_test` |live
-|`cp_refusal` |lock kind and state with its one stated outcome (write lock not yet set: the write is kept; write lock set: the write is refused and the field keeps its value; read lock not yet set: the read returns the field; read lock set: the read returns neither the value nor its complement: 4), crossed with slot (32); 128 cells; the response code is not a bin (`smc_efuse_map.rdl`, `LOCKS`: when write locked the field is not programmable, when read locked the shadow register is not readable; "neither the value nor its complement" is the owner's compare, entry 458 step 8) |the 4-byte SEP_IN writes to the field words (`s_axi_awaddr`, `s_axi_wdata`, `s_axi_wstrb`; the write lock in `tb_efuse_locks` at the write) and the owner's 4-byte read-backs of the same words (`s_axi_araddr`, `s_axi_rdata`, `s_axi_rresp`), the word's slot from the generated map addresses; `efuse_shadow_probe_o` word `w` at bits `32w+31:32w`: a kept write returns the written value, a refused write the value the probe holds, a read-unlocked read the probe word with OKAY, a read-locked read neither the probe word nor its complement |`smc_efuse_map_locks_register_test` |live
+|`cp_slot_kind` |slot (8: four named fields, SPARE[0] to SPARE[2] and SPARE_TAIL) x lock kind (write lock at bit 2n, read lock at bit 2n+1: 2); 16 cells (`smc_efuse_map.rdl`, `HARNESS_LOCKS`) |`sep_axi_in_req_i` writes to `HARNESS_LOCKS` (`s_axi_awaddr`, `s_axi_awsize`; `s_axi_wdata`, `s_axi_wstrb` at the W-last handshake; OKAY on `s_axi_bresp` at the B handshake), the bits the write sets decoded to slot and kind by the generated `HARNESS_LOCKS` field positions, each counted once `tb_efuse_locks` (`shadow_regs_o`) carries the bit |`smc_efuse_map_locks_register_test` |live
+|`cp_refusal` |lock kind and state with its one stated outcome (write lock not yet set: the write is kept; write lock set: the write is refused and the field keeps its value; read lock not yet set: the read returns the field; read lock set: the read returns neither the value nor its complement: 4), crossed with slot (8); 32 cells; the response code is not a bin (`smc_efuse_map.rdl`, `HARNESS_LOCKS`: when write locked the field is not programmable, when read locked the shadow register is not readable; "neither the value nor its complement" is the owner's compare, entry 458 step 8) |the 4-byte SEP_IN writes to the field words (`s_axi_awaddr`, `s_axi_wdata`, `s_axi_wstrb`; the write lock in `tb_efuse_locks` at the write) and the owner's 4-byte read-backs of the same words (`s_axi_araddr`, `s_axi_rdata`, `s_axi_rresp`), the word's slot from the generated map addresses; `efuse_shadow_probe_o` word `w` at bits `32w+31:32w`: a kept write returns the written value, a refused write the value the probe holds, a read-unlocked read the probe word with OKAY, a read-locked read neither the probe word nor its complement |`smc_efuse_map_locks_register_test` |live
 |===
 
 *Ignore bins*: the four contrary outcomes (a kept write under the write lock, a refused write before
 it, a hidden read before the read lock, a returned read under it: the failing outcomes of the
 owner's step 8 compares); the response codes of rejected writes and hidden reads (the owner's Scope
 limit: not asserted); the `JTAG_PUBLIC_IDENTITY` write under every lock (a directed step, not a slot
-draw); a `LOCKS` write or field access outside the owner's window (the S7 write, the S8 reset and
-the slot 8 and 31 locks of the timeout owner after its window); a read-back disagreeing with the
-shadow output (a sampler fault; counts in no cell). The kept write of SPARE[27] is not reached by
+draw); a `HARNESS_LOCKS` write or field access outside the owner's window (the S7 write, the S8 reset and
+the slot 5 and 6 locks of the timeout owner after its window); a read-back disagreeing with the
+shadow output (a sampler fault; counts in no cell). The kept write of SPARE_TAIL is not reached by
 construction (the image presets its write lock, entry 458) and stays counted in the row; the plan
 change is proposed in the left-out table and not applied.
 
@@ -1341,8 +1341,8 @@ offsets within a 64-bit word (0 to 7), `DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_length_reps` |`LENGTH` (1, 2 to 7, 8, 9 to 255, 256 and above: 5) x `NUM_REPETITIONS` (1, 2,
 3 to 15, 16 and above: 4); 20 cells, one tuple coverpoint with one bin per cell; copy launches
-only (`ENABLED_ND` set and `LENGTH` non-zero): the `ENABLED_ND` clear and zero-length launches
-reuse a drawn transfer's geometry and count in `cp_no_data` only; a byte-exact copy and the
+only (`ENABLED_ND` non-zero and `LENGTH` non-zero): the `ENABLED_ND` 0 and zero-length launches
+reuse a drawn transfer's geometry and count in `cp_special_launch` only; a byte-exact copy and the
 retired ID are the stated outcome (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, repetition
 enable) |`tb_dma_length`, `tb_dma_reps`; the decoded `CONFIG` `ENABLED_ND` (copy flag)
 |`smc_dma_transfer_matrix_rand_test` |live
@@ -1363,11 +1363,13 @@ write data on `sep_axi_in_req_i` decoded to the DMA `CONFIG` register (the last 
 completed OKAY at its address; the decode assumes one SEP_IN write outstanding at a time, all four
 strobes of the low 32-bit lane set and no DMA reset inside the window, which the owner's writes
 meet) |`smc_dma_transfer_matrix_rand_test` |live
-|`cp_no_data` |`LENGTH` 0 launch (1 bin: a non-zero ID and no destination byte changes, `DONE_0`
-after it `NUM_REPETITIONS` ahead of its pre-launch value, the owner's `CHK-DXM-ZERO-LENGTH-DONE`);
-`ENABLED_ND` clear launch (1 bin: a non-zero ID, no destination byte changes and `DONE_0` reaches
-the ID); 2 cells, one launch each with one drawn configuration (`dma.adoc`, Transfer
-Configuration, the two commands that move no data; `dma_ctrl.rdl`, `NEXT_ID`, `ENABLED_ND`)
+|`cp_special_launch` |`zero_length`: `ENABLED_ND` non-zero, `LENGTH` 0 launch (1 bin: no data; a
+non-zero ID and no destination byte changes, `DONE_0` after it `NUM_REPETITIONS` ahead of its
+pre-launch value, the owner's `CHK-DXM-ZERO-LENGTH-DONE`); `nd_clear_one_row`: `ENABLED_ND` 0,
+`LENGTH` non-zero launch on a drawn transfer of two or more rows (1 bin: a non-zero ID, one row
+copied, the remaining rows keep the sentinel and `DONE_0` reaches the returned ID); 2 cells, one
+launch each with one drawn configuration (`dma.adoc`, Linear and Two-Dimensional Copies;
+`dma_ctrl.rdl`, `NEXT_ID`, `ENABLED_ND`)
 |`tb_dma_length`, the decoded `CONFIG`
 `ENABLED_ND` and the `NEXT_ID_0` read strobe `tb_dma_next_id_re`; `DONE_0` as the owner reads it
 (graded by the owner) |`smc_dma_transfer_matrix_rand_test` |live
@@ -1377,7 +1379,8 @@ Configuration, the two commands that move no data; `dma_ctrl.rdl`, `NEXT_ID`, `E
 drawn starts belong to `smc_dma_fcov::cg_dma_burst`); `LENGTH` 0 crossed with any other axis (the
 owner issues one zero-length launch with one configuration); `DECOUPLE_RW` 1, zero or overlapping
 strides, addresses near 2^56, the backpressure and abort cells (the owner's filters and Scope
-limit); `STATUS_0` after either no-data launch and the place its error response is reported
+limit); `STATUS_0` after either `cp_special_launch` launch and the place the zero-length launch's
+error response is reported
 (printed; the Blocked legs row of SMC_VPLAN); the `*_MAX_LLEN` values (the bounds the sampled
 bursts are checked against, not bins).
 
@@ -1889,7 +1892,7 @@ cocotb bench instantiates it:
 
 * every input the bench ties to a constant holds that value: the DTP CSR
   response idle, the eFuse security-disable input low (except under
-  `+smc_sep_security_disable`, which one leaf carries), the SRAM auto-init
+  `+smc_sep_security_disable`, which two leaves carry), the SRAM auto-init
   bypass high, the BISR and MBIST status inputs done, successful and passed,
   the scan reset released, the cross-trigger, TDR clock-stop and external debug inputs at
   zero, the external interrupts above the bench's seventeen pins low, AW.ATOP

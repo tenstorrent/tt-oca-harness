@@ -46,6 +46,7 @@ from .dtp_xtrig_csr_ref_model import DtpXtrigCsrRefModel
 from .dtp_xtrig_ctm_model import DtpXtrigCtmModel
 from .dtp_xtrig_ctp_shadow import DtpXtrigCtpShadow
 from .dtp_xtrig_decode_ref_model import DtpXtrigDecodeRefModel
+from .dtp_xtrig_toggle_model import DtpXtrigToggleModel
 
 __all__ = [
     "DtpEnv",
@@ -68,6 +69,7 @@ __all__ = [
     "DtpStapDsState",
     "DtpXtrigCsrRefModel",
     "DtpXtrigDecodeRefModel",
+    "DtpXtrigToggleModel",
     "DtpJtag2AxiModel",
     "DtpJtag2AxiStatusItem",
     "DtpJtag2AxiReqRefModel",

@@ -154,7 +154,7 @@ def _a(symbol: str) -> int:
     return c_header_u32(_SEP_ADDR_H, symbol)
 
 
-# hw/sys/sep/doc/reset_controller.adoc:139-141: the isolation response word.
+# hw/sys/sep/doc/reset_controller.adoc:141-143: the isolation response word.
 ISO_WORD = 0x1501A7ED
 # hw/sys/sep/regs/gen/adoc/memory_map.adoc:41, :94: the DECERR read word.
 DECERR_WORD = 0xBADCAB1E

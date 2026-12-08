@@ -382,6 +382,7 @@ module sep_fcov (
   input wire                 sep_wdt_reset_n_i, // sep_wdt_reset_n (watchdog timer reset)
   input wire [1:0]           km_cond_rst_n_i,   // {rst_cold_aasd_n, rst_warm_sync_n}
   input wire [1:0]           refcnt_rst_n_i,    // reference counter {clk_ref_i, clk_i} reset
+  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.q_o
   input sep_pkg::jtag_sep_reset_ctrl_t jtag_rst_ctrl_i,  // after the pin-or-TDR mux
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.
@@ -618,8 +619,8 @@ module sep_fcov (
   input sep_efuse_pkg::efuse_axil_req_t     jtag_req_i,      // axil_sep_otp_jtag_req_i
   input sep_efuse_pkg::efuse_axil_resp_t    jtag_resp_i,     // axil_sep_otp_jtag_resp_o
   input wire                                irq_token_fault_i,  // PIC source 40 request line
-  input wire [5:0]                          tok_sip_i,       // ext_debug_bus_o[229:224]
-  input wire [5:0]                          tok_chp_i,       // ext_debug_bus_o[213:208]
+  input wire [5:0]                          tok_sip_i,       // RMA_SIP_TOKEN_MATCH status code
+  input wire [5:0]                          tok_chp_i,       // RMA_CHIPLET_TOKEN_MATCH status code
   input wire [5:0]                          tok_sdis_i,      // TOKEN_PROC sec_disable_token_match_q
   input wire [2:0]                          tok_fault_i,     // TOKEN_PROC token_match_fault_sticky_q
   input wire [2:0]                          token_go_i,      // TOKEN_PROC hash start pulses
@@ -786,6 +787,7 @@ module sep_fcov (
   input wire                                esrc_stream_gated_i,   // esrc_stream_valid_gated_o
   input wire [19:0]                         esrc_div0_i,           // esrc_decor_div_lane0_o
   input wire                                esrc_cntr_inj_i,       // esrc_cntr_inject_i
+  input wire [2:0]                          esrc_cntr_tgt_i,       // esrc_cntr_inject_bit_i[7:5]
   input wire [31:0]                         esrc_compress_data_i,  // esrc_compress_data_o
   input wire                                seed_word_ready_i,     // seed packer csrng_word_ready_o
   input wire                                drbg_es_ack_i,         // drbg_es_ack_o
@@ -1583,7 +1585,7 @@ module sep_fcov (
   wire [3:0] dma_opcode_w = (wr_data & SECURE_DMA_CONTROL_OPCODE_MASK) >>
       SECURE_DMA_CONTROL_OPCODE_SHIFT;
   // The engine takes OPCODE at the first start of a transfer and keeps it for
-  // its later chunks (hw/sys/sep/doc/dma.adoc:81-82). A GO with
+  // its later chunks (hw/sys/sep/doc/dma.adoc:83-84). A GO with
   // INITIAL_TRANSFER 0 carries the opcode of the last GO with INITIAL_TRANSFER
   // 1 since reset (its own opcode when there was none).
   wire dma_go_init = dma_go && ((wr_data & SECURE_DMA_CONTROL_INITIAL_TRANSFER_MASK) != 32'h0);
@@ -3116,10 +3118,12 @@ module sep_fcov (
   // so the whole cross is filled by ONE seed; only the bit offset inside a
   // spare is seeded.
   //
-  // Every operation is frontdoor on EFUSE_PROGRAM_CTRL: the write carries the
-  // OTP bit index in EFUSE_ADDR plus PROGRAM_GO, and the outcome reads back as
-  // PROGRAM_DONE or PROGRAM_STATUS (the refusal).
+  // Every operation is frontdoor: EFUSE_PROGRAM_ADDR takes the OTP bit index,
+  // the EFUSE_PROGRAM_CTRL write with PROGRAM_GO starts the program of that
+  // bit, and the outcome reads back as PROGRAM_DONE or PROGRAM_STATUS (the
+  // refusal).
   localparam logic [31:0] EfuseProgCtrl = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
+  localparam logic [31:0] EfuseProgAddr = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
   // Two lock bits per spare, and the assigned spare locks end where the RDL
   // reserved field of LOCKS_SPARE starts: 9 spares, slots 32-40
   // (otp_fuse_controller.adoc).
@@ -3141,9 +3145,11 @@ module sep_fcov (
 
   wire        efuse_prog_go = wr_ev && (aw_addr_q == EfuseProgCtrl) &&
       ((wr_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK) != 32'h0);
-  wire [15:0] efuse_prog_bit = (wr_data &
-      EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_MASK) >>
-      EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_SHIFT;
+  // Mirror of EFUSE_PROGRAM_ADDR: the bit a GO programs is the last address
+  // written before it.
+  logic [31:0] efuse_prog_addr_q;
+  wire        efuse_prog_addr_wr = wr_ev && (aw_addr_q == EfuseProgAddr);
+  wire [31:0] efuse_prog_bit = efuse_prog_addr_q;
   wire        efuse_prog_rd = rd_ev && (ar_addr_q == EfuseProgCtrl);
   wire        efuse_prog_done = efuse_prog_rd &&
       ((rd_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_DONE_MASK) != 32'h0);
@@ -3486,6 +3492,7 @@ module sep_fcov (
       feat_lo_valid_q   <= 1'b0;
       prog_pending_q    <= 1'b0;
       lock_pending_q    <= 1'b0;
+      efuse_prog_addr_q <= 32'(EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_DEFAULT);
       wdt_bark_irq_q    <= 1'b0;
       wdt_thold_q       <= 1'b0;
       cold_valid_q      <= 1'b0;
@@ -3739,6 +3746,10 @@ module sep_fcov (
       if (m_aw_hs) m_aw_addr_q <= m_axi_awaddr_i;
       if (m_ar_hs) m_ar_addr_q <= m_axi_araddr_i;
 
+      if (efuse_prog_addr_wr) begin
+        efuse_prog_addr_q <= (wr_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK) >>
+            EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT;
+      end
       if (efuse_prog_go && prog_is_spare) begin
         prog_spare_q   <= prog_spare_idx;
         prog_locked_q  <= spare_locked_q[prog_spare_idx];
@@ -4481,7 +4492,7 @@ module sep_fcov (
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
   // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:127-128: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:141-143: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -4512,7 +4523,7 @@ module sep_fcov (
   // (sep_reset_n high, Key Manager override off) while an engine domain is out
   // of reset. It may fall only when the five Key Manager key paths and the
   // eFuse path (stages 8 to 13) report isolated
-  // (hw/sys/sep/doc/reset_controller.adoc:131, :142).
+  // (hw/sys/sep/doc/reset_controller.adoc:145, :156).
   logic kiso_km_rst_q;
   always_ff @(posedge clk_i) kiso_km_rst_q <= (ip_rst_n_i[0] !== 1'b0);
   wire kiso_km_fall = !in_reset && kiso_km_rst_q && (ip_rst_n_i[0] === 1'b0) &&
@@ -5203,8 +5214,8 @@ module sep_fcov (
   localparam logic [2:0] SelStee = 3'(sep_pkg::SEP_EXT_STEE_REMAP);
   localparam logic [2:0] SelLocal = 3'(sep_pkg::SEP_LOCAL);
 
-  // Address classes (hw/sys/sep/regs/gen/adoc/memory_map.adoc;
-  // hw/sys/sep/doc/memory_map.adoc).
+  // Address classes (hw/sys/sep/regs/sep.rdl:57-183;
+  // hw/sys/sep/regs/include/sep_cpu_logical.rdl:22-35; hw/sys/sep/doc/memory_map.adoc).
   localparam logic [31:0] FSramBase = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR);
   localparam logic [31:0] FSramEnd = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR + SEP_TOP_SEP_SRAM_SIZE - 1);
   localparam logic [31:0] FRomBase = 32'(SEP_TOP_SEP_BOOT_ROM_BASE_ADDR);
@@ -5235,6 +5246,10 @@ module sep_fcov (
   // local crossbar and answers DECERR at or above it (fabric.adoc, "Fabric
   // Topology", input fabric).
   localparam logic [55:0] FXbarLimit = 56'h4000_0000;
+  // Offset n of the inbound SEP_REGION_SIZE window at SEP_GLOBAL_BASE_ADDR
+  // reaches this SEP-local address plus n (fabric.adoc, "Fabric Topology",
+  // input fabric, and "Address Remapping").
+  localparam logic [55:0] FSepLocalTarget = 56'h1000_0000;
   localparam logic [31:0] FExtTopWord = FExtEnd - 32'd7;
   localparam logic [31:0] FDmaCsrBase = SECURE_DMA_REG_MAP_BASE_ADDR;
   localparam logic [31:0] FDmaCsrEnd = SECURE_DMA_REG_MAP_BASE_ADDR + SECURE_DMA_REG_MAP_SIZE - 1;
@@ -5524,9 +5539,10 @@ module sep_fcov (
   assign si_f = f_eval(in_f, 16, si_c.addr, si_dir_w, si_c.prot[1], si_c.user, si_c.len);
 
   // Inbound aperture: rebase of the SEP_REGION_SIZE window at
-  // SEP_GLOBAL_BASE_ADDR to 0 (hw/sys/sep/doc/fabric.adoc, Fabric Topology).
+  // SEP_GLOBAL_BASE_ADDR onto FSepLocalTarget (hw/sys/sep/doc/fabric.adoc,
+  // Fabric Topology).
   wire         si_in_win = (si_c.addr >= sep_base_i) && (si_c.addr < (sep_base_i + sep_size_i));
-  wire  [55:0] si_local  = si_in_win ? (si_c.addr - sep_base_i) : si_c.addr;
+  wire  [55:0] si_local  = si_in_win ? (FSepLocalTarget + si_c.addr - sep_base_i) : si_c.addr;
   wire  [55:0] si_off    = si_c.addr - sep_base_i;
   wire         si_in_win_ar = (in_req_i.ar.addr >= sep_base_i) &&
                               (in_req_i.ar.addr < (sep_base_i + sep_size_i));
@@ -5968,7 +5984,8 @@ module sep_fcov (
       spb_in_ok_q <= 1'b0;
       spb_past_bad_q <= 1'b0;
     end else if (si_ar_hs) begin
-      spb_start_q     <= si_in_win_ar ? 32'(in_req_i.ar.addr - sep_base_i) : in_req_i.ar.addr[31:0];
+      spb_start_q     <= si_in_win_ar ? 32'(FSepLocalTarget + in_req_i.ar.addr - sep_base_i) :
+                                        in_req_i.ar.addr[31:0];
       spb_size_q      <= in_req_i.ar.size;
       spb_beat_q      <= '0;
       spb_in_ok_q     <= 1'b1;
@@ -6010,7 +6027,7 @@ module sep_fcov (
     if ((si_c.addr == (sep_base_i + sep_size_i)) && (si_resp == FRespDecerr)) ap_out_cls = 3'd1;
     if ((si_c.addr == (sep_base_i - 56'd1)) && (si_resp == FRespDecerr)) ap_out_cls = 3'd2;
     if (si_c.xb) begin
-      if (si_in_win && (si_c.xb_addr == 32'(si_c.addr - sep_base_i))) ap_tr_cls = 3'd1;
+      if (si_in_win && (si_c.xb_addr == 32'(FSepLocalTarget + si_off))) ap_tr_cls = 3'd1;
       if (!si_in_win && (si_c.xb_addr == si_c.addr[31:0])) ap_tr_cls = 3'd2;
     end
     if ((si_local < FXbarLimit) && si_c.xb) ap_lim_cls = 3'd1;
@@ -6240,8 +6257,8 @@ module sep_fcov (
   // (NS 1 for ap, the inverse of address bit 55 for smu and stee); 7 ap and
   // 8 stee with AxUSER[3:0] 0 while the LSU drove non-zero; 9 smu with a
   // source ID that is not OTHERS (0) and not the one the LSU drove; 10 DMA on
-  // smu with a source ID that is not OTHERS. SEP's ID has no stated number,
-  // so bins 9 and 10 sample its class, not a value.
+  // smu with a source ID that is not OTHERS. Bins 9 and 10 sample the class of
+  // SEP's ID, not its value 0xF; CHK-OUT-SRC-ID and CHK-CPU-SRC-ID grade it.
   covergroup sep_fabric_outbound_route_cg with function sample (
       logic [3:0] cls_dir,
       logic own_cls,
@@ -6757,7 +6774,7 @@ module sep_fcov (
     // and equals the written byte (owner
     // sep_fabric_extension_port_window_test). No term depends on a response
     // code: the SHIM response is adopter-owned
-    // (doc/integrator/src/smu-sep.adoc:142-145).
+    // (doc/integrator/src/smu-sep.adoc:218-221).
     cp_shim_byte_write: coverpoint fx_shim_byte iff (fx_shim_byte != 2'd0) {
       bins lsu_w = {2'd1}; bins si_w = {2'd2};
     }
@@ -6877,12 +6894,13 @@ module sep_fcov (
   // sep_aperture_reserved_access_cg: the address-map row cells. The memory
   // coverage area extends this group with its own coverpoints.
   //
-  // Rows and cells are the generated table
-  // (hw/sys/sep/regs/gen/adoc/memory_map.adoc): {base, end, decoded extent}.
+  // Rows and cells are the SEP memory map (hw/sys/sep/regs/sep.rdl:57-183 and the
+  // aperture sizes of hw/sys/sep/regs/include/sep_memory_map.rdl):
+  // {base, end, decoded extent}.
   // The base and the decoded extent of a unit row come from
   // sep_top_addrmap_pkg, sep_reg.svh or sep_fcov_crypto_reg_addrs.svh; the aperture end of each row and the
   // Reserved rows (13..20, 21..27) have no generated symbol and are copied
-  // from that table. Row 36 is a placeholder that matches no address.
+  // from those RDL lines. Row 36 is a placeholder that matches no address.
   // ---------------------------------------------------------------------
   localparam int unsigned NRows = 38;
   localparam logic [31:0] RowBase[NRows] = '{
@@ -7440,7 +7458,7 @@ module sep_fcov (
   // cp_trng_forward: a single read or write whose reply samples
   // cp_trng_port_reply, with exactly one port AR or AW, and that port address
   // carries the window offset of the LSU request in its low 12 bits
-  // (doc/integrator/src/smu-sep.adoc:117-119, no decode of offsets inside the
+  // (doc/integrator/src/smu-sep.adoc:144-146, no decode of offsets inside the
   // window). Classes: the first word, the last word, any other word.
   // ---------------------------------------------------------------------
   localparam logic [31:0] TqTrngLo = TRNG_APERTURE_MEM_BASE_ADDR;
@@ -8654,7 +8672,7 @@ module sep_fcov (
           c_filter_order = 2'd2;
       end
       // SHIM window burst with no extension-port beat. The response code is
-      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:142-145), so the
+      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:218-221), so the
       // bin does not depend on it.
       if (own_ext && (si_c.len != 8'd0) && (si_local < FXbarLimit) && in_rng(
               l, FExtBase, FShimLast
@@ -13695,7 +13713,7 @@ module sep_fcov (
       bins mitie_clear_no_trap = {2'd2};
       bins mtie_msie_only_no_trap = {2'd3};
     }
-    // soft_int pin (hw/sys/sep/doc/interrupts.adoc:291-292: the pin drives
+    // soft_int pin (hw/sys/sep/doc/interrupts.adoc:304-305: the pin drives
     // mip.MSIP; :261: the pin bypasses the PIC).
     cp_soft_pin: coverpoint s.sp iff (s.sp_v) {
       bins pin1_msip1 = {2'd0};
@@ -14146,7 +14164,7 @@ module sep_fcov (
       bins kmac = {3'd2};
       bins otbn = {3'd3};
       bins wdt = {3'd6};
-      ignore_bins no_access_reaches_bridge = {3'd4, 3'd5};
+      ignore_bins no_stated_bridge_error = {3'd4, 3'd5};
     }
     cp_set_size: coverpoint s.ss iff (s.ss_v) {
       bins one = {3'd1}; bins two = {3'd2}; bins three = {3'd3};
@@ -15160,8 +15178,9 @@ module sep_fcov (
   wire  out_b_hs = (out_resp_i.b_valid === 1'b1) && (out_req_i.b_ready === 1'b1);
   wire  out_r_end = (out_resp_i.r_valid === 1'b1) && (out_req_i.r_ready === 1'b1) &&
       (out_resp_i.r.last === 1'b1);
-  wire [31:0] xs_addr = xs_rd ? si_rd_q.addr[31:0] - sep_base_i[31:0] :
-      si_wr_q.addr[31:0] - sep_base_i[31:0];
+  wire [55:0] xs_ga = xs_rd ? si_rd_q.addr : si_wr_q.addr;
+  wire [31:0] xs_addr = ((xs_ga >= sep_base_i) && (xs_ga < (sep_base_i + sep_size_i))) ?
+      32'(FSepLocalTarget + xs_ga - sep_base_i) : xs_ga[31:0];
   wire [31:0] ls_addr = ls_wait_r ? ar_addr_q : aw_addr_q;
   function automatic logic [2:0] stall_ls(input logic [31:0] a, input logic rd);
     if ((a >= MbxBase) && (a < MbxEnd)) return 3'd2;
@@ -17088,12 +17107,12 @@ module sep_fcov (
     // Net: 0 sep_reset_n, 1 sep_cpu_reset_n, 2..7 ip_rst_n[1..6],
     // 8 aon_rst_n, 9 Key Manager cold, 10 Key Manager warm, 11 ip_rst_n[0],
     // 12 reference counter clk_ref_i reset, 13 reference counter clk_i reset,
-    // 14 sep_wdt_reset_n.
+    // 14 sep_wdt_reset_n, 15 eFuse interface reset synchronizer output.
     // Case 0 keeps its value (test_en_i 0), 1 low before the rise
     // (test_en_i 1), 2 the release of net 0 or 8 off the clock edge.
     cp_scan_net_effect: coverpoint s.sn iff (s.sn_v) {
-      bins te0_keeps[] = {[6'd0 : 6'd14]};
-      bins te1_low[] = {[6'd16 : 6'd30]};
+      bins te0_keeps[] = {[6'd0 : 6'd15]};
+      bins te1_low[] = {[6'd16 : 6'd31]};
       bins sep_reset_n_release_bypassed = {6'd32};
       bins aon_rst_n_release_bypassed = {6'd40};
     }
@@ -17169,8 +17188,8 @@ module sep_fcov (
   endgroup
 
   typedef struct packed {
-    logic [1:0] tc;
-    logic tc_v;  // {test_en_i, class 0 clock gater 1 AXI cell}
+    logic tc;
+    logic tc_v;  // test_en_i after the edge whose clock-gater pins all passed
     logic [1:0] li;
     logic li_v;  // {lockstep_status_o not 0, lockstep_ctrl_i bit}: see cp_lockstep_inert
   } mr_tie_t;
@@ -17179,10 +17198,7 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_static_tieoff_cg";
     cp_test_en_consumer: coverpoint s.tc iff (s.tc_v) {
-      bins te0_clock_gater = {2'b00};
-      bins te0_axi_cell = {2'b01};
-      bins te1_clock_gater = {2'b10};
-      bins te1_axi_cell = {2'b11};
+      bins te0_clock_gater = {1'b0}; bins te1_clock_gater = {1'b1};
     }
     // lockstep_status_o reads 0 on every clock of the owner window while a
     // lockstep_ctrl_i bit is 1 during retired instructions
@@ -17760,7 +17776,7 @@ module sep_fcov (
     // with the client's request live on the last released clock, no
     // acknowledge on that clock and through the reset, and a committed word is
     // not acknowledged to any client afterwards
-    // (hw/sys/sep/doc/reset_controller.adoc:149-153). No text states the bus
+    // (hw/sys/sep/doc/reset_controller.adoc:163-167). No text states the bus
     // of a cancelled endpoint, so the cell does not read it.
     cp_sw_rst_edn_cancel: coverpoint s.ec iff (s.ec_v) {
       bins aes = {3'b0_00};
@@ -17770,12 +17786,12 @@ module sep_fcov (
       wildcard illegal_bins held_word_acked_to_other = {3'b1_??};
     }
     // After a TRNG reset the chain produces fresh data only after
-    // reinitialization (hw/sys/sep/doc/trng.adoc:197-199).
+    // reinitialization (hw/sys/sep/doc/trng.adoc:200-203).
     cp_trng_reinit: coverpoint s.tr iff (s.tr_v) {
       bins fresh_seed = {2'd0}; bins fips_lock_restored = {2'd1}; bins pool_pop_okay = {2'd2};
     }
     // The sequenced resets are ANDed with sep_reset_n
-    // (hw/sys/sep/doc/reset_controller.adoc:53-54).
+    // (hw/sys/sep/doc/reset_controller.adoc:62-63).
     cp_srn_and_sw: coverpoint s.sa_v iff (s.sa_v) {
       bins srn0_sw1_all_low = {1'b1};
     }
@@ -18203,10 +18219,11 @@ module sep_fcov (
   logic mr_sn_arm = 1'b0;
   // Scan net samples on clk_i, in the bit order of mr_sn_now: the value and an
   // X flag per net. A net with X in the window fills no cp_scan_net_effect cell.
-  logic [14:0] mr_sn_now_q = '0;
-  logic [14:0] mr_sn_xv;
-  logic [14:0] mr_sn_xv_q = '0;
+  logic [15:0] mr_sn_now_q = '0;
+  logic [15:0] mr_sn_xv;
+  logic [15:0] mr_sn_xv_q = '0;
   always_comb begin
+    mr_sn_xv[15] = $isunknown(efuse_rst_n_i);
     mr_sn_xv[14] = $isunknown(sep_wdt_reset_n_i);
     mr_sn_xv[13] = $isunknown(refcnt_rst_n_i[0]);
     mr_sn_xv[12] = $isunknown(refcnt_rst_n_i[1]);
@@ -18557,9 +18574,9 @@ module sep_fcov (
   logic mr_ro_arm = 1'b0;
   logic mr_ro_low = 1'b0;
   logic mr_ro_bad_q = 1'b0;
-  logic [14:0] mr_sn_snap = '0;
-  logic [14:0] mr_sn_keep = '0;
-  logic [14:0] mr_sn_kn = '0;  // the net had no X from the edge before the fall
+  logic [15:0] mr_sn_snap = '0;
+  logic [15:0] mr_sn_keep = '0;
+  logic [15:0] mr_sn_kn = '0;  // the net had no X from the edge before the fall
   logic mr_sn_on = 1'b0;
   logic mr_sn_te = 1'b0;
   logic mr_sn_te_ok = 1'b0;
@@ -18570,7 +18587,8 @@ module sep_fcov (
   int unsigned mr_mp_tog = 0;
   logic mr_mp_rel = 1'b0;
   int unsigned mr_mp_cnt = 0;
-  wire [14:0] mr_sn_now = {
+  wire [15:0] mr_sn_now = {
+    efuse_rst_n_i === 1'b1,
     sep_wdt_reset_n_i === 1'b1,
     refcnt_rst_n_i[0] === 1'b1,
     refcnt_rst_n_i[1] === 1'b1,
@@ -18660,7 +18678,7 @@ module sep_fcov (
       u_sep_reset_source_cg.sample(e);
     end
 
-    // cp_scan_net_effect, the 30 net cells. A cell needs the net high on the
+    // cp_scan_net_effect, the 32 net cells. A cell needs the net high on the
     // last clk_i edge before the scan_rst_ni fall.
     if (mr_scan_q && !mr_scan) begin
       mr_sn_on    <= mr_own_scan;
@@ -18678,7 +18696,7 @@ module sep_fcov (
     end else if (mr_sn_on && !mr_scan_q && mr_scan) begin
       mr_sn_on <= 1'b0;
       if (mr_own_scan && mr_sn_te_ok && (mr_sn_w >= MrScanMinW)) begin
-        for (int n = 0; n < 15; n++) begin
+        for (int n = 0; n < 16; n++) begin
           if (mr_sn_kn[n] && mr_sn_snap[n] && (mr_sn_te ? !mr_sn_now_q[n] : mr_sn_keep[n])) begin
             mr_src_t e;
             e      = '0;
@@ -18831,16 +18849,16 @@ module sep_fcov (
   logic mr_ta_clean = 1'b0;
   logic mr_ta_arm = 1'b0;
   // cp_test_en_consumer samples from te_pin_pass, the pass label of
-  // sep_test_en_pin_reach_test. Bit {test_en_i, class} (class 0 clock gater,
-  // 1 AXI cell) set means that every graded pin of the class equaled test_en_i
-  // PIN_BOUND clk_i cycles after that edge. The leaf writes the label through
-  // the u_sep_fcov handle only after its pin check passes on both edges, and
-  // 0 when it opens and before it closes its window. A rise of a bit inside
+  // sep_test_en_pin_reach_test. Bit test_en_i set means that every graded
+  // clock-gater pin equaled test_en_i PIN_BOUND clk_i cycles after the edge to
+  // that value. The leaf writes the label through the u_sep_fcov handle only
+  // after its pin and core scan_mode checks pass on both edges, and 0 when it
+  // opens and before it closes its window. A rise of a bit inside
   // the window samples its cell: the bit that rises names the cell, the one
   // pass label that is also a bin value. It is never a DUT value and drives
   // nothing.
   int unsigned te_pin_pass = 0;
-  logic [3:0] mr_te_pass_q = '0;
+  logic [1:0] mr_te_pass_q = '0;
   always @(posedge clk_i) begin
     logic tv;
     tv = (cpu_trace_valid_i === 1'b1);
@@ -18927,13 +18945,13 @@ module sep_fcov (
       mr_dbg_s(2'd2, 5'd1);
     end
     // cp_test_en_consumer: one sample per rise of a te_pin_pass bit.
-    mr_te_pass_q <= 4'(te_pin_pass);
+    mr_te_pass_q <= 2'(te_pin_pass);
     if (mr_own_tepin) begin
-      for (int k = 0; k < 4; k++) begin
+      for (int k = 0; k < 2; k++) begin
         if (te_pin_pass[k] && !mr_te_pass_q[k]) begin
           mr_tie_t e;
           e      = '0;
-          e.tc   = 2'(k);
+          e.tc   = 1'(k);
           e.tc_v = 1'b1;
           u_sep_static_tieoff_cg.sample(e);
         end
@@ -21419,12 +21437,13 @@ module sep_fcov (
     option.name = "sep_cpu_ecc_irq_cg";
     cp_ce_counter: coverpoint s.cc iff (s.cc_v) {
       bins iccm_below_mie0 = {4'b0_0_0_0};
+      bins iccm_below_mie1 = {4'b0_0_0_1};
       bins iccm_above_mie0 = {4'b0_0_1_0};
+      bins iccm_above_mie1 = {4'b0_0_1_1};
       bins dccm_below_mie0 = {4'b0_1_0_0};
       bins dccm_below_mie1 = {4'b0_1_0_1};
       bins dccm_above_mie0 = {4'b0_1_1_0};
       bins dccm_above_mie1 = {4'b0_1_1_1};
-      ignore_bins iccm_mie1 = {4'b0_0_0_1, 4'b0_0_1_1};
       illegal_bins request_mismatch = {[4'b1_000 : 4'b1_111]};
     }
     cp_ce_clamp: coverpoint s.cl iff (s.cl_v) {
@@ -22280,9 +22299,10 @@ module sep_fcov (
   logic [1:0] mm_in_aw_burst, mm_in_ar_burst;
   function automatic logic mm_in_sram(input logic [55:0] a);
     logic [55:0] off;
-    // The SEP-local address: an address in the SEP global window has the
-    // window base removed, as the inbound remap does.
-    off = ((a >= sep_base_i) && (a < (sep_base_i + sep_size_i))) ? (a - sep_base_i) : a;
+    // The SEP-local address: offset n of the SEP global window is
+    // FSepLocalTarget + n, as the inbound remap does.
+    off = ((a >= sep_base_i) && (a < (sep_base_i + sep_size_i))) ?
+        (FSepLocalTarget + a - sep_base_i) : a;
     return (off >= 56'(SramBase)) && (off < 56'(SramEnd));
   endfunction
   function automatic logic mm_fw(input logic [1:0] b);
@@ -24856,7 +24876,7 @@ module sep_fcov (
       bins mldsa_ignored = {1'b0}; bins mlkem_ignored = {1'b1};
     }
     // PIC sources 35 (error) and 36 (notification) of ABR, vector bits 34 and
-    // 35 (hw/sys/sep/doc/interrupts.adoc:194-200).
+    // 35 (hw/sys/sep/doc/interrupts.adoc:206-212).
     cp_abr_pic: coverpoint s.ap iff (s.ap_v) {
       bins error_rise_on_trig = {2'd0};
       bins error_fall_on_w1c = {2'd1};
@@ -28904,7 +28924,7 @@ module sep_fcov (
       cxt_gen   <= 1'b0;
     end else if (cxt_arm && mr_ip[5]) begin
       // fresh_seed: a seed after the generators are enabled again; a seed
-      // before that write is not reinitialized data (hw/sys/sep/doc/trng.adoc:198-199).
+      // before that write is not reinitialized data (hw/sys/sep/doc/trng.adoc:201-203).
       if (wr_ev && (aw_addr_q == ENTROPY_SOURCE_RING_OSC_ENABLE_REG_ADDR) &&
           ((wr_data & ENTROPY_SOURCE_RING_OSC_ENABLE_ENABLE_MASK) != 32'h0)) begin
         cxt_gen <= 1'b1;
@@ -29147,6 +29167,8 @@ module sep_fcov (
     logic fi_v;  // 0 parity, 1 pointer copy, 2 write-one clear, 3 rise with no inject
     logic [1:0] se;
     logic se_v;  // MAIN_SM_STATUS.ERR: 0 set, 1 kept by a write of 0, 2 cleared by a write of 1, 3 cleared by the TRNG reset
+    logic [2:0] st;
+    logic st_v;  // counter-copy inject target of a set cell (esrc_cntr_inject_bit_i[7:5])
   } cz_falt_t;
 
   covergroup sep_esrc_fault_alert_cg with function sample (cz_falt_t s);
@@ -29200,13 +29222,24 @@ module sep_fcov (
     }
     cp_sm_err: coverpoint s.se iff (s.se_v) {
       bins set = {2'd0};
-      // While the integrity error persists ERR latches again whatever a write
-      // does, so a write of 0 cannot fail; the owner logs it as OBS-SM-ERR-W0.
+      // A write of 0 cannot fail while the integrity error persists (INFO-SM-ERR-CAUSE-W0);
+      // a write of 0 with no cause left is in this cell too, graded by CHK-SM-ERR-W0.
       ignore_bins w0_keeps = {2'd1};
       // A write of 1 clears ERR once the state machine error output that set it
       // is gone (CHK-SM-ERR-W1C).
       bins w1c_clears = {2'd2};
       bins reset_clears = {2'd3};
+    }
+    // The counter whose copy the inject of a set cell forced. Target 0, the
+    // REPCNT_TOTAL_FAILS counter, is the set cell of cp_sm_err.
+    cp_sm_err_target: coverpoint s.st iff (s.st_v) {
+      ignore_bins repcnt = {3'd0};
+      bins window = {3'd1};
+      bins lane_rep = {3'd2};
+      bins lane_apt = {3'd3};
+      bins lane_markov = {3'd4};
+      bins total = {3'd5};
+      bins alert = {3'd6};
     }
   endgroup
 
@@ -29840,6 +29873,10 @@ module sep_fcov (
         e.se   = v[1:0];
         e.se_v = 1'b1;
       end
+      9: begin
+        e.st   = v[2:0];
+        e.st_v = 1'b1;
+      end
       default: begin
         e.fi   = v[1:0];
         e.fi_v = 1'b1;
@@ -30282,9 +30319,9 @@ module sep_fcov (
   always @(posedge clk_i) cz_pa_q <= 9'(esrc_pa_pass);
   // Pass label of the checks of sep_esrc_conditioning_matrix_rand_test (bits
   // CzCnt*). cp_sample_clk_div, cp_first_strobe, cp_ds_first_push,
-  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop and cp_ds_interval
-  // sample the stored value only when the bit of the check that grades it
-  // rises. The leaf writes the bit through the u_sep_fcov handle after that
+  // x_path_fifo_off, x_decor_mask_class, the no_lane bin of cp_lane_pop and
+  // cp_ds_interval sample the stored value only when the bit of the check that
+  // grades it rises. The leaf writes the bit through the u_sep_fcov handle after that
   // check passes, while the graded value is still stored, holds it two clocks
   // and writes 0. It gates a sample; it is never a DUT value and drives nothing.
   int unsigned esrc_cnt_pass = 0;
@@ -30297,7 +30334,6 @@ module sep_fcov (
   localparam int unsigned CzCntCtrlCell = 3;
   localparam int unsigned CzCntDecorMask = 7;  // CHK-COND-DECOR-MASK
   localparam int unsigned CzCntLanesOff = 8;  // CHK-COND-LANES-OFF
-  localparam int unsigned CzCntOneLane = 9;  // CHK-COND-ONE-LANE
   localparam int unsigned CzCntDsInterval = 10;  // CHK-COND-DS-INTERVAL
   logic [10:0] cz_cnt_q = '0;
   wire  [10:0] cz_cnt_rel = 11'(esrc_cnt_pass) & ~cz_cnt_q;
@@ -32032,12 +32068,15 @@ module sep_fcov (
     end
   end
 
-  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop, cp_ds_interval (1.45):
-  // the stored value at the rise of the esrc_cnt_pass bit of the check that
-  // grades it. A stored value other than the graded one samples nothing.
+  // x_path_fifo_off, x_decor_mask_class, cp_lane_pop no_lane, cp_ds_interval
+  // (1.45): the stored value at the rise of the esrc_cnt_pass bit of the check
+  // that grades it. A stored value other than the graded one samples nothing.
   // x_decor_mask_class needs the feedback on for every lane
   // (DECORRELATOR_CTRL.BYPASS 0); its class is few (1 to 3 mask bits set),
-  // half (4) or all (0xFF).
+  // half (4) or all (0xFF). cp_lane_pop no_lane is RING_OSC_ENABLE.ENABLE 0 at
+  // the rise of the CHK-COND-LANES-OFF bit. cp_lane_pop one_lane (logged only
+  // by the owner) is a change of the stored RING_OSC_ENABLE.ENABLE to one bit
+  // with the feedback bypassed on every lane; no pass label.
   localparam logic [1:0] CzCtrlCells[4] = '{2'b11, 2'b10, 2'b01, 2'b00};
   wire [11:0] cz_dbyp = esrc_reg_out_i.DECORRELATOR_CTRL.BYPASS.value;
   wire [1:0] cz_path = {
@@ -32046,8 +32085,10 @@ module sep_fcov (
   };
   wire cz_path_known = !$isunknown(cz_path);
   wire cz_fen0 = (esrc_reg_out_i.FIFO_CTRL.ENABLE.value === 1'b0);
+  logic [11:0] cz_roen_q = '0;
 
   always @(posedge clk_i) begin
+    cz_roen_q <= cz_roen;
     if (cy_own_escond && cz_es_on) begin
       for (int c = 0; c < 4; c++) begin
         if (cz_cnt_rel[CzCntCtrlCell+c] && cz_fen0 && cz_path_known && (cz_path == CzCtrlCells[c]))
@@ -32062,8 +32103,10 @@ module sep_fcov (
         end
       end
       if (cz_cnt_rel[CzCntLanesOff] && (cz_roen === 12'h000)) cz_cond(25, 4'd0);
-      if (cz_cnt_rel[CzCntOneLane] && !$isunknown(cz_roen) && ($countones(cz_roen) == 1)) begin
-        cz_cond(25, 4'd1);
+      if ((cz_dbyp === 12'hFFF) && !$isunknown(
+              {cz_roen, cz_roen_q}
+          ) && (cz_roen != cz_roen_q)) begin
+        if ($countones(cz_roen) == 1) cz_cond(25, 4'd1);
       end
       if (cz_cnt_rel[CzCntDsInterval] && cz_bypass && !$isunknown(cz_drate)) begin
         if (cz_drate == 10'd1) cz_cond(26, 4'd0);
@@ -32733,8 +32776,9 @@ module sep_fcov (
       if (cz_dd(edn_hw2reg_i.recov_alert_sts.csrng_ack_err)) cz_edn(7, 2'd0);
       if (cs_ack) begin
         // Code 3 samples only at a Generate acknowledge
-        // (CHK-CSRNG-UNINST-REFUSE); the owner logs the CMD_STS of its
-        // repeated Instantiate.
+        // (CHK-CSRNG-UNINST-REFUSE). The owner grades the CMD_STS of a repeated
+        // Instantiate (CHK-CSRNG-INVSEQ-STS) and of an Uninstantiate of an
+        // instantiated instance (CHK-CSRNG-UNINST-STS) outside these bins.
         case (csrng_hw2reg_i.sw_cmd_sts.cmd_sts.d)
           3'd1: cz_ccmd(3, 3'd1);
           3'd3: if (cz_cs_acmd == 4'h3) cz_ccmd(3, 3'd3);
@@ -33791,22 +33835,31 @@ module sep_fcov (
   logic       cz_se_live = 1'b0; // esrc_sm_err_i 1 at that read or since
   logic       cz_se_inj_q = 1'b0;
   logic [2:0] cz_se_pend = '0;   // pending {w1c_clears, reset_clears, set}
+  logic [2:0] cz_se_tgt = '0;    // esrc_cntr_tgt_i at the last counter-copy inject rise
+  logic       cz_st_pend = 1'b0; // cp_sm_err_target cell pending with the set cell
+  logic [2:0] cz_st_tgt = '0;    // its target
   always @(posedge clk_i) begin
     cz_se_inj_q <= esrc_cntr_inj_i;
     if (cz_pa_rel[CzPaSmErr]) begin
       if (cz_se_pend[0]) cz_falt(8, 6'd0);
       if (cz_se_pend[1]) cz_falt(8, 6'd3);
       if (cz_se_pend[2]) cz_falt(8, 6'd2);
+      if (cz_st_pend) cz_falt(9, 6'(cz_st_tgt));
       cz_se_pend <= '0;
+      cz_st_pend <= 1'b0;
     end
     if (cz_win_open || in_reset) begin
       cz_se_pend <= '0;
+      cz_st_pend <= 1'b0;
       cz_se_gone <= 1'b0;
     end
     if (!cy_own_espa || in_reset) begin
       cz_se_v <= 1'b0;
     end else begin
-      if (esrc_cntr_inj_i && !cz_se_inj_q) cz_se_inj <= 1'b1;
+      if (esrc_cntr_inj_i && !cz_se_inj_q) begin
+        cz_se_inj <= 1'b1;
+        cz_se_tgt <= esrc_cntr_tgt_i;
+      end
       if (cz_trng_rise) cz_se_rst <= 1'b1;
       if (esrc_sm_err_i) cz_se_live <= 1'b1;
       if (wr_ev && (aw_addr_q == ENTROPY_SOURCE_MAIN_SM_STATUS_REG_ADDR)) begin
@@ -33816,7 +33869,11 @@ module sep_fcov (
         logic e;
         e = ((rd_data & CzErrMask) != 32'h0);
         if (cz_se_v) begin
-          if (!cz_se_rd && e && cz_se_inj && !cz_se_rst) cz_se_pend[0] <= 1'b1;
+          if (!cz_se_rd && e && cz_se_inj && !cz_se_rst) begin
+            cz_se_pend[0] <= 1'b1;
+            cz_st_pend    <= 1'b1;
+            cz_st_tgt     <= cz_se_tgt;
+          end
           if (cz_se_rd && !e && (cz_se_w == 2'd0) && cz_se_rst) cz_se_pend[1] <= 1'b1;
           if (cz_se_rd && !e && (cz_se_w == 2'd2) && !cz_se_inj && !cz_se_rst && !cz_se_live &&
               !esrc_sm_err_i)
@@ -34782,6 +34839,8 @@ module sep_fcov (
   localparam logic [31:0] EfStatus = EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR;
   localparam logic [31:0] EfPgCtrl = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
   localparam logic [31:0] EfRdCtrl = EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_ADDR;
+  localparam logic [31:0] EfPgAddr = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
+  localparam logic [31:0] EfRdAddr = EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR;
   localparam logic [31:0] EfPgData = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_ADDR;
   localparam logic [31:0] EfRdData = EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_ADDR;
   localparam logic [31:0] EfRdTmo = EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR;
@@ -34798,11 +34857,11 @@ module sep_fcov (
   localparam logic [31:0] EfDemote2 = SEP_LIFECYCLE_CTRL_DEMOTE_2_REG_ADDR;
 
   // Field masks of the interface control registers (efuse_interface_ctrl.adoc).
-  localparam logic [31:0] EfPgAddrMask = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_MASK;
+  localparam logic [31:0] EfPgAddrMask = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK;
   localparam logic [31:0] EfPgDataMask = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_DATA_MASK;
   localparam logic [31:0] EfPgGoMask = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK;
   localparam logic [31:0] EfPgEnMask = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_PROGRAM_ENABLE_MASK;
-  localparam logic [31:0] EfRdAddrMask = EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_ADDR_MASK;
+  localparam logic [31:0] EfRdAddrMask = EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_EFUSE_ADDR_MASK;
   localparam logic [31:0] EfRdGoMask = EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_EFUSE_READ_GO_MASK;
   localparam logic [31:0] EfRdEnMask = EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_READ_ENABLE_MASK;
   localparam logic [31:0] EfReqErrMask =
@@ -34834,7 +34893,6 @@ module sep_fcov (
   localparam int unsigned EfWBl1 = SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET / 4;
   localparam int unsigned EfWBl2 = SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET / 4;
   localparam int unsigned EfWStatusRpt = SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET / 4;
-  localparam int unsigned EfWRomCtl = SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET / 4;
   localparam int unsigned EfWSysclk = SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET / 4;
   localparam int unsigned EfWSigners = SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET / 4;
   localparam int unsigned EfWAlgs = SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET / 4;
@@ -35092,7 +35150,6 @@ module sep_fcov (
       bins transient_rma_en = {4'd2};
       bins chiplet_pubk_revoke = {4'd3};
       bins status_rpt = {4'd4};
-      bins rom_ctl = {4'd5};
       bins sysclk_freq_mhz = {4'd6};
       bins required_signers = {4'd7};
       bins required_algs = {4'd8};
@@ -35115,6 +35172,10 @@ module sep_fcov (
       bins program_req_timeout_rd = {4'd7};
       bins program_if_read_data_rd = {4'd8};
       bins read_if_read_data_rd = {4'd9};
+      bins program_addr_rd = {4'd10};
+      bins program_addr_wr = {4'd11};
+      bins read_addr_rd = {4'd12};
+      bins read_addr_wr = {4'd13};
     }
     // The TOKEN_MATCH_FAULT read is not declared.
     x_token_blk_op: coverpoint s.tb iff (s.tb_v) {
@@ -35144,8 +35205,6 @@ module sep_fcov (
     logic al_v;  // x_algs_owner_value: owner * 4 + value
     logic [1:0] sr;
     logic sr_v;  // cp_status_rpt
-    logic [3:0] rc;
-    logic rc_v;  // cp_rom_ctl: {0, endianness} or {1, swap class}
     logic [1:0] sc;
     logic sc_v;  // cp_sysclk_class: 0 one, 1 middle, 2 max
     logic [1:0] rv;
@@ -35166,15 +35225,6 @@ module sep_fcov (
       bins system[] = {[4'd8 : 4'd11]};
     }
     cp_status_rpt: coverpoint s.sr iff (s.sr_v) {bins value[] = {[2'd0 : 2'd3]};}
-    // Swap class: 0 zero, 1 to 5 the single bit 1 to 5, 6 all five, 7 other.
-    cp_rom_ctl: coverpoint s.rc iff (s.rc_v) {
-      bins endian_0 = {4'b0_000};
-      bins endian_1 = {4'b0_001};
-      bins swap_zero = {4'b1_000};
-      bins swap_single[] = {[4'b1_001 : 4'b1_101]};
-      bins swap_all = {4'b1_110};
-      bins swap_other = {4'b1_111};
-    }
     // Value 0 is "ignored" and is not drawn, so it has no bin.
     cp_sysclk_class: coverpoint s.sc iff (s.sc_v) {
       bins one = {2'd0}; bins middle = {2'd1}; bins max = {2'd2};
@@ -37004,6 +37054,8 @@ module sep_fcov (
         EfPgTmo: if (!wr) ef_geo(5, 6'd7);
         EfPgData: if (!wr) ef_geo(5, 6'd8);
         EfRdData: if (!wr) ef_geo(5, 6'd9);
+        EfPgAddr: ef_geo(5, wr ? 6'd11 : 6'd10);
+        EfRdAddr: ef_geo(5, wr ? 6'd13 : 6'd12);
         default: ;
       endcase
       if (in_win(a, EfTokSip, EfTokChip)) ef_geo(6, wr ? 6'd1 : 6'd0);
@@ -37024,7 +37076,6 @@ module sep_fcov (
         SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_ADDR: ef_geo(3, 6'd2);
         SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_ADDR: ef_geo(3, 6'd3);
         SEP_EFUSE_MAP_STATUS_RPT_REG_ADDR: ef_geo(3, 6'd4);
-        SEP_EFUSE_MAP_ROM_CTL_REG_ADDR: ef_geo(3, 6'd5);
         SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_ADDR: ef_geo(3, 6'd6);
         SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR: ef_geo(3, 6'd7);
         SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR: ef_geo(3, 6'd8);
@@ -37063,7 +37114,6 @@ module sep_fcov (
   always @(posedge clk_i) begin
     ef_fld_t e;
     logic [31:0] w;
-    logic [4:0] sw;
     logic [10:0] clk;
     logic [511:0] cur, gain;
     if (ef_cmd_pg) ef_vb_prog <= 1'b1;
@@ -37082,17 +37132,6 @@ module sep_fcov (
         clk = efuse_shadow_i[32*EfWSysclk+:11];
         e.sc = (clk == 11'd1) ? 2'd0 : (clk == 11'h7FF) ? 2'd2 : 2'd1;
         e.sc_v = (clk != 11'd0);
-        w = efuse_shadow_i[32*EfWRomCtl+:32];
-        e.rc = {1'b0, 2'b00, w[0]};
-        e.rc_v = 1'b1;
-        ef_put_fld(e);
-        sw = w[5:1];
-        e = '0;
-        e.rc = (sw == 5'd0) ? 4'b1_000 : (sw == 5'h1F) ? 4'b1_110 : 4'b1_111;
-        for (int i = 0; i < 5; i++) begin
-          if (sw == (5'd1 << i)) e.rc = {1'b1, 3'(i + 1)};
-        end
-        e.rc_v = 1'b1;
         ef_put_fld(e);
         w = efuse_shadow_i[32*EfWAlgs+:32];
         for (int o = 0; o < 3; o++) begin
@@ -37485,6 +37524,13 @@ module sep_fcov (
   endfunction
   logic [3:0] ef_pg_cs = 4'd15, ef_rg_cs = 4'd15;
 
+  // Mirrors of EFUSE_PROGRAM_ADDR and EFUSE_READ_ADDR: a go acts on the last
+  // address written before it. An address above 16 bits is out of range, so it
+  // saturates to 16'hFFFF and keeps its out-of-range case.
+  logic [31:0] ef_pg_addr_q = '0, ef_rg_addr_q = '0;
+  wire [15:0] ef_pg_addr16 = (ef_pg_addr_q > 32'h0000_FFFF) ? 16'hFFFF : 16'(ef_pg_addr_q);
+  wire [15:0] ef_rg_addr16 = (ef_rg_addr_q > 32'h0000_FFFF) ? 16'hFFFF : 16'(ef_rg_addr_q);
+
   // Window of x_case_cmd for pre_sense_prog: reset release to sense done.
   logic ef_ps_go = 1'b0, ef_ps_prog = 1'b0;
   // both_enables: from the go to the write that clears program_enable or the
@@ -37595,11 +37641,15 @@ module sep_fcov (
       ef_rg_lock_open <= 1'b0;
       ef_rg_idle_open <= 1'b0;
       ef_rg_win_open <= 1'b0;
+      ef_pg_addr_q <= 32'(EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_DEFAULT);
+      ef_rg_addr_q <= 32'(EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_DEFAULT);
     end else begin
+      if (wr_okay && (aw_addr_q == EfPgAddr)) ef_pg_addr_q <= wr_data & EfPgAddrMask;
+      if (wr_okay && (aw_addr_q == EfRdAddr)) ef_rg_addr_q <= wr_data & EfRdAddrMask;
       // Program go.
       if (ef_pg_go) begin
         ef_pg_v <= 1'b1;
-        ef_pg_addr <= 16'(wr_data & EfPgAddrMask);
+        ef_pg_addr <= ef_pg_addr16;
         ef_pg_data <= |(wr_data & EfPgDataMask);
         ef_pg_en <= |(wr_data & EfPgEnMask);
         ef_pg_sensed <= (fuse_sense_done_i === 1'b1);
@@ -37608,13 +37658,13 @@ module sep_fcov (
         ef_pg_rqe <= ef_aw_flags[0] || ef_aw_flx;
         ef_pg_clean <= !ef_aw_flx && !ef_aw_rderr && (ef_aw_flags == 3'b000);
         ef_pg_tok <= {tok_chp_i == EfCodeMatch, tok_sip_i == EfCodeMatch};
-        ef_pg_seen <= ef_aw_pcmd_v && (13'(wr_data & EfPgAddrMask) == ef_aw_pcmd_addr) &&
-            ((wr_data & EfPgAddrMask) < 32'(EfFuseBits));
-        ef_pg_pre <= ef_aw_shadow[32*(wr_data[12:5])+:32];
+        ef_pg_seen <= ef_aw_pcmd_v && (13'(ef_pg_addr_q) == ef_aw_pcmd_addr) &&
+            (ef_pg_addr_q < 32'(EfFuseBits));
+        ef_pg_pre <= ef_aw_shadow[32*(ef_pg_addr_q[12:5])+:32];
         ef_pg_lock_open <= 1'b1;
         ef_pg_idle_open <= 1'b1;
         ef_pg_cnt <= 0;
-        ef_pg_cs <= ef_pg_case(16'(wr_data & EfPgAddrMask), |(wr_data & EfPgDataMask),
+        ef_pg_cs <= ef_pg_case(ef_pg_addr16, |(wr_data & EfPgDataMask),
                                |(wr_data & EfPgEnMask), fuse_sense_done_i === 1'b1);
         if (fuse_sense_done_i !== 1'b1) ef_ps_go <= 1'b1;
       end else if (ef_pg_v) begin
@@ -37684,7 +37734,7 @@ module sep_fcov (
       // Read go.
       if (ef_rg_go) begin
         ef_rg_v <= 1'b1;
-        ef_rg_addr <= 16'(wr_data & EfRdAddrMask);
+        ef_rg_addr <= ef_rg_addr16;
         ef_rg_en <= |(wr_data & EfRdEnMask);
         ef_rg_pen <= ef_pen_q;
         ef_rg_rqe <= ef_aw_flags[0] || ef_aw_flx;
@@ -37694,10 +37744,8 @@ module sep_fcov (
         ef_rg_idle_open <= 1'b1;
         ef_rg_win_open <= 1'b0;
         ef_rg_cnt <= 0;
-        ef_rg_cs <= ef_rg_case(16'(wr_data & EfRdAddrMask), |(wr_data & EfRdEnMask), ef_pen_q);
-        if (ef_rg_case(
-                16'(wr_data & EfRdAddrMask), |(wr_data & EfRdEnMask), ef_pen_q
-            ) == 4'd6) begin
+        ef_rg_cs <= ef_rg_case(ef_rg_addr16, |(wr_data & EfRdEnMask), ef_pen_q);
+        if (ef_rg_case(ef_rg_addr16, |(wr_data & EfRdEnMask), ef_pen_q) == 4'd6) begin
           ef_be_arm <= 1'b1;
           ef_be_rcmd <= ef_aw_rcmd_v;
         end
@@ -40018,7 +40066,7 @@ module sep_fcov (
   localparam logic [1:0] KmSlverr = 2'b10;
   localparam logic [1:0] KmDecerr = 2'b11;
 
-  // --- KM memory map (hw/ip/key_manager/regs/gen/adoc/memory_map.adoc) ---
+  // --- KM memory map (hw/ip/key_manager/regs/key_manager.rdl:57-203) ---
   localparam logic [31:0] KmRomBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_BASE_ADDR);
   localparam logic [31:0] KmRomEnd = KmRomBase + 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_SIZE);
   localparam logic [31:0] KmSramBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_SRAM_BASE_ADDR);
@@ -40133,6 +40181,7 @@ module sep_fcov (
   // eFuse program control (efuse_interface_ctrl.adoc), at its SEP address.
   localparam logic [31:0] KmEfPgCtrl = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
   localparam logic [31:0] KmEfPgGo = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK;
+  localparam logic [31:0] KmEfPgAddr = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
   // DRBG sampler DATA-read states (architecture.adoc, table "Key Manager
   // DRBG sampler states"): idle, request, byte assembly, respond, timeout,
   // stream error.
@@ -40862,12 +40911,13 @@ module sep_fcov (
     // with 0xBADCAB1E)}.
     cp_efw_read_class: coverpoint v[3:0] iff (pt == 5'd7) {
       bins shadow_okay = {4'b000_0};
+      bins shadow_slverr = {4'b000_1};
       bins ctrl_okay = {4'b001_0};
       bins token_okay = {4'b010_0};
       bins gap_1141c_slverr = {4'b011_1};
       bins gap_11574_slverr = {4'b100_1};
       bins reserved_11600_slverr = {4'b101_1};
-      ignore_bins no_such_response = {4'b000_1, 4'b001_1, 4'b010_1, 4'b011_0, 4'b100_0, 4'b101_0};
+      ignore_bins no_such_response = {4'b001_1, 4'b010_1, 4'b011_0, 4'b100_0, 4'b101_0};
     }
     // {path (0 KM, 1 host), class (0 unlocked spare, 1 write-locked field, 2
     // secure test strap set)}.
@@ -43576,6 +43626,11 @@ module sep_fcov (
   logic [13:0] km_pg_cnt = '0;
   logic km_pg_host = 1'b0, km_pg_tm = 1'b0, km_pg_busy_seen = 1'b0;
   logic [2:0] km_pg_tgt = '0;
+  // Mirror of EFUSE_PROGRAM_ADDR, written by an OKAY write of the KM path or
+  // the host: a go programs the last address written before it. An address
+  // above 16 bits saturates to 16'hFFFF, which is in no field.
+  logic [31:0] km_pg_addr_q = '0;
+  wire [15:0] km_pg_addr16 = (km_pg_addr_q > 32'h0000_FFFF) ? 16'hFFFF : 16'(km_pg_addr_q);
   logic km_pg_err_seen = 1'b0;
   logic km_pg_err_aw = 1'b0;  // efuse_req_err at the start of the last KM write
   logic km_pg_err0 = 1'b0;  // efuse_req_err at the start of the go write
@@ -43619,6 +43674,13 @@ module sep_fcov (
         end
       end else km_pg_cnt <= km_pg_cnt + 14'd1;
     end
+    if (kw_ev && (kw_resp == KmOkay) &&
+        (kw_addr == KmEfCtrlBase + (KmEfPgAddr - EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR)))
+      km_pg_addr_q <= (kw_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK) >>
+          EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT;
+    else if (wr_ev && (aw_addr_q == KmEfPgAddr))
+      km_pg_addr_q <= (wr_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK) >>
+          EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT;
     if (kw_ev && (kw_addr == KmEfCtrlBase + (KmEfPgCtrl - EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR)) &&
         |(kw_data & KmEfPgGo)) begin
       km_pg_cnt <= 14'd1;
@@ -43629,9 +43691,7 @@ module sep_fcov (
       km_pg_busy_seen <= 1'b0;
       km_pg_err_seen <= 1'b0;
       km_pg_err0 <= km_pg_err_aw;
-      km_pg_tgt <= km_ef_target(16'((kw_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_MASK) >>
-                                    EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_ADDR_SHIFT),
-                                {ef_locks_sp, ef_locks});
+      km_pg_tgt <= km_ef_target(km_pg_addr16, {ef_locks_sp, ef_locks});
     end else if (wr_ev && (aw_addr_q == KmEfPgCtrl) && |(wr_data & KmEfPgGo)) begin
       km_pg_cnt <= 14'd1;
       km_pg_host <= 1'b1;
@@ -45936,7 +45996,10 @@ module sep_fcov (
   localparam int unsigned RasDmaAlert = RasDmaRegBusErr + 1;
   localparam int unsigned RasKmCorrectable = RasDmaAlert + 1;
   localparam int unsigned RasKmUncorrectable = RasKmCorrectable + 1;
-  localparam int unsigned RasDccmEccUe = RasKmUncorrectable + 1;
+  localparam int unsigned RasBootRomParityErr = RasKmUncorrectable + 1;
+  localparam int unsigned RasSramEccUe = RasBootRomParityErr + 1;
+  localparam int unsigned RasSramEccCe = RasSramEccUe + 1;
+  localparam int unsigned RasDccmEccUe = RasSramEccCe + 1;
   localparam int unsigned RasDccmEccCe = RasDccmEccUe + 1;
   localparam int unsigned RasIccmEccUe = RasDccmEccCe + 1;
   localparam int unsigned RasIccmEccCe = RasIccmEccUe + 1;
@@ -45952,6 +46015,7 @@ module sep_fcov (
   localparam int unsigned RasPbeCsrng = RasPeriphBusErr + sep_pkg::PERIPH_BUS_ERR_CSRNG;
   localparam int unsigned RasPbeEdn = RasPeriphBusErr + sep_pkg::PERIPH_BUS_ERR_EDN;
   localparam int unsigned RasPbeWdt = RasPeriphBusErr + sep_pkg::PERIPH_BUS_ERR_WDT;
+  localparam int unsigned RasPbeSpi = RasPeriphBusErr + sep_pkg::PERIPH_BUS_ERR_SPI;
   if (RasW != RasLcSigintErr + 1) begin : g_ras_width_check
     $fatal(1, "sep_ras_t is %0d bits, the sep_ras_cg map has %0d", RasW, RasLcSigintErr + 1);
   end
@@ -45967,6 +46031,9 @@ module sep_fcov (
       bins iccm_ecc_ue = {RasIccmEccUe};
       bins dccm_ecc_ce = {RasDccmEccCe};
       bins dccm_ecc_ue = {RasDccmEccUe};
+      bins sram_ecc_ce = {RasSramEccCe};
+      bins sram_ecc_ue = {RasSramEccUe};
+      bins boot_rom_parity_err = {RasBootRomParityErr};
       bins km_uncorrectable = {RasKmUncorrectable};
       bins km_correctable = {RasKmCorrectable};
       bins dma_alert = {RasDmaAlert};
@@ -45977,6 +46044,7 @@ module sep_fcov (
       bins periph_bus_err_kmac = {RasPbeKmac};
       bins periph_bus_err_otbn = {RasPbeOtbn};
       bins periph_bus_err_wdt = {RasPbeWdt};
+      bins periph_bus_err_spi = {RasPbeSpi};
       bins csrng_fatal = {RasCsrngFatal};
       bins edn_fatal = {RasEdnFatal};
       bins crypto_alert = {RasCryptoAlert};
@@ -46002,12 +46070,15 @@ module sep_fcov (
       RasWdtBark, RasWdtBite: return graded_owner == FcovOwnSepResetWdtSanityTest;
       RasIccmEccCe, RasIccmEccUe, RasDccmEccCe, RasDccmEccUe:
       return graded_owner == FcovOwnSepTcmEccCpuTrapTest;
+      RasSramEccCe, RasSramEccUe: return graded_owner == FcovOwnSepSramEccTest;
+      RasBootRomParityErr: return graded_owner == FcovOwnSepBootRomParityTest;
       RasKmUncorrectable: return graded_owner == FcovOwnSepKmCpuProtectRandTest;
       RasKmCorrectable: return graded_owner == FcovOwnSepKmCommandProtocolRandTest;
       RasDmaAlert, RasCryptoAlert: return graded_owner == FcovOwnSepPicPendingMapWalkRandTest;
       RasDmaRegBusErr, RasPbeAes, RasPbeHmac, RasPbeKmac, RasPbeOtbn, RasPbeWdt:
       return graded_owner == FcovOwnSepCpuBridgeFaultMatrixRandTest;
       RasDmaHostIntgErr: return graded_owner == FcovOwnSepDmaBasicTest;
+      RasPbeSpi: return graded_owner == FcovOwnSepSpiOtHostCsrIrqRandTest;
       RasCsrngFatal, RasEdnFatal:
       return (graded_owner == FcovOwnSepDrbgFatalErrInjectRandTest) ||
           (graded_owner == FcovOwnSepPicPendingMapWalkRandTest);

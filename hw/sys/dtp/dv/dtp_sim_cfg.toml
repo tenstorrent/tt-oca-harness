@@ -32,7 +32,6 @@ common_bender_targets = [
   "apb_rtl",
   "common_cells_rtl",
   "common_cell_sync_shim",
-  "register_interface_l1",
 ]
 bender_targets = ["dtp", "simulation"]
 incdirs = ["hw/common/assert"]
@@ -141,6 +140,24 @@ defines = ["DTP_BSR_DISABLED"]
 pinned_only = true
 
 [targets.bsr_disabled.tools.verilator]
+flags = [
+  "-Wno-BLKLOOPINIT",
+  "-Werror-COVERIGN",
+  "+define+VERILATOR",
+  "+define+ASSERTS_OFF",
+  "--assert",
+  "--no-assert-case",
+]
+
+# DTP_TOGGLE_LANES elaborates the DUT with four internal cross-trigger lanes in
+# toggle mode (tb/dtp_dv_cfg_pkg.sv).
+[targets.toggle_lanes]
+description = "DTP cocotb target with internal cross-trigger lanes in toggle mode"
+build_dir = "hw/sys/dtp/dv/build/toggle_lanes/cocotb"
+defines = ["DTP_TOGGLE_LANES"]
+pinned_only = true
+
+[targets.toggle_lanes.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
   "-Werror-COVERIGN",
@@ -270,3 +287,8 @@ build_dir = "hw/sys/dtp/dv/build/uvm"
 description = "DTP SV-UVM target with the boundary-scan instructions disabled"
 build_dir = "hw/sys/dtp/dv/build/bsr_disabled/uvm"
 work_dir = "hw/sys/dtp/dv/build/bsr_disabled/uvm"
+
+[frameworks.uvm.targets.toggle_lanes]
+description = "DTP SV-UVM target with internal cross-trigger lanes in toggle mode"
+build_dir = "hw/sys/dtp/dv/build/toggle_lanes/uvm"
+work_dir = "hw/sys/dtp/dv/build/toggle_lanes/uvm"

@@ -4,7 +4,7 @@
 
 The tap carries the packed ``sep_pkg::sep_ras_t`` (``hw/sys/sep/rtl/sep_pkg.sv``,
 "RAS" section). ``periph_bus_err`` bit ``k`` belongs to the block at index ``k``
-of ``periph_bus_err_e`` in the same package: ``hw/sys/sep/doc/port_table.adoc:130``
+of ``periph_bus_err_e`` in the same package: ``hw/sys/sep/doc/port_table.adoc:131``
 (row ``sep_ras_o``) indexes ``periph_bus_err`` "by ``periph_bus_err_e``" and states
 "The ``sep_pkg::sep_ras_t`` field comments state how each one is held and cleared".
 
@@ -20,7 +20,16 @@ from typing import Any
 
 from env.sep_chk_log import _fmt
 
-PERIPH_BUS_ERR_BLOCKS: tuple[str, ...] = ("aes", "hmac", "kmac", "otbn", "csrng", "edn", "wdt")
+PERIPH_BUS_ERR_BLOCKS: tuple[str, ...] = (
+    "aes",
+    "hmac",
+    "kmac",
+    "otbn",
+    "csrng",
+    "edn",
+    "wdt",
+    "spi",
+)
 
 RAS_FIELDS: tuple[tuple[str, int], ...] = (
     ("lc_sigint_err", 1),
@@ -31,6 +40,9 @@ RAS_FIELDS: tuple[tuple[str, int], ...] = (
     ("iccm_ecc_ue", 1),
     ("dccm_ecc_ce", 1),
     ("dccm_ecc_ue", 1),
+    ("sram_ecc_ce", 1),
+    ("sram_ecc_ue", 1),
+    ("boot_rom_parity_err", 1),
     ("km_uncorrectable", 1),
     ("km_correctable", 1),
     ("dma_alert", 1),
@@ -47,7 +59,7 @@ RAS_FIELDS: tuple[tuple[str, int], ...] = (
 
 # A packed struct puts its first declared field at the MSB, so each field's LSB
 # is the sum of the widths declared after it, and the total is $bits(sep_ras_t).
-RAS_WIDTH = 26
+RAS_WIDTH = 30
 RAS_LSB: dict[str, int] = {}
 RAS_FIELD_WIDTH: dict[str, int] = dict(RAS_FIELDS)
 _lsb = sum(w for _, w in RAS_FIELDS)

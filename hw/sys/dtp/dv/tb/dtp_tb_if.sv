@@ -67,9 +67,9 @@ interface dtp_tb_if;
   logic rst_n;
 
   // DFT controls of the DUT (driven by the sequences): test_en_i, the
-  // test-mode enable of the JTAG2AXI bridges and the CTN CSR crossbar, and
-  // scan_rst_ni, which resets the bridges while test_en_i is 1. test_en
-  // changes only while scan_rst_n and rst_n are both 1.
+  // test-mode enable of the JTAG2AXI bridges, and scan_rst_ni, which resets
+  // the bridges while test_en_i is 1. test_en changes only while scan_rst_n
+  // and rst_n are both 1.
   logic test_en    = 1'b0;
   logic scan_rst_n = 1'b1;
 
@@ -274,7 +274,6 @@ interface dtp_tb_if;
   logic [7:0]  cfg_num_ctp          = 8'(dtp_dv_cfg_pkg::NumCtp);
   logic [7:0]  cfg_num_int_ct       = 8'(dtp_dv_cfg_pkg::NumIntCt);
   logic [7:0]  cfg_num_clk_stop_req = 8'(dtp_dv_cfg_pkg::NumClkStopReq);
-  logic [31:0] cfg_int_ct_mode      = 32'(dtp_dv_cfg_pkg::IntCtMode);
   logic [7:0]  cfg_num_extra_staps  = 8'(dtp_dv_cfg_pkg::NumExtraStaps);
   logic [7:0]  cfg_num_smc_ic_reset = 8'(dtp_dv_cfg_pkg::NumSmcIcReset);
   logic [7:0]  cfg_num_sep_ic_reset = 8'(dtp_dv_cfg_pkg::NumSepIcReset);
@@ -295,5 +294,10 @@ interface dtp_tb_if;
   logic cfg_extest_train_enable = dtp_dv_cfg_pkg::ExtestTrainEnable;
   logic cfg_extest_pulse_enable = dtp_dv_cfg_pkg::ExtestPulseEnable;
   logic cfg_intest_enable       = dtp_dv_cfg_pkg::IntestEnable;
+
+  // The build target's internal cross-trigger lanes, which the cocotb
+  // realization reads: element i is lane i, its mode in the two high bits and
+  // its stretch_mult in the sixteen low bits.
+  dtp_dv_cfg_pkg::int_ct_cfg_t cfg_int_ct_mode = dtp_dv_cfg_pkg::IntCtMode;
 
 endinterface : dtp_tb_if

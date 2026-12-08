@@ -318,7 +318,7 @@ them from the generated SMC map; the values shown are those of the open map.
 |*Resource* |*Offset* |*ROM usage*
 |Captured straps `STRAPS_LO` / `STRAPS_HI` |`0x40_3000` / `0x40_3004` |Latched hardware straps
 (<<sec:straps>>).
-|`CHIP_CONFIG_CHIP_ID` |`0x2908` |Chip identification, diagnostic only ([S12]).
+|`CHIP_CONFIG_CHIPLET_TYPE` |`0x2908` |Chiplet type, diagnostic only ([S12]).
 |`CHIP_CONFIG_LC_STATE` |`0x290C` |SMC-side lifecycle mirror (low 4 bits); informational.
 |SMC CPU_CTRL scratch registers |`0x39080 + 8·index` |Coordination protocol
 (<<tbl:smc_scratch>>).
@@ -533,7 +533,7 @@ read in the flow |<<sec:fuses>>
 |<<sec:handoff>>
 |[S11] |Lifecycle policy |LC_STATE read + validated; invalid state bricks the SMU
 |<<sec:fuses>>
-|[S12] |Chip ID |`CHIP_CONFIG_CHIP_ID` read and reported |<<sec:smc_sync>>
+|[S12] |Chip ID |`CHIP_CONFIG_CHIPLET_TYPE` read and reported |<<sec:smc_sync>>
 |[S13] |Peripheral/bus reset |OCAH-specific peripheral reset sequencing |<<sec:cpu_init>>
 |[S14] |Crypto init |SHA-256 self-test against NIST vector |<<sec:cpu_init>>
 |[S15] |SEP SRAM clear |The first `SRAM_SCRUB_BYTES` of SRAM zeroed (default 0: skipped)
@@ -615,7 +615,8 @@ The following actions occur strictly in order, before any other memory or MMIO a
 On the cold-boot path (`cold_scratch[7]` = 0), the stub then establishes the C execution
 environment:
 
-1. `cold_scratch[7]` is defensively cleared.
+1. `cold_scratch[7]` is poisoned with `0xFFFFFFFF`, so a later warm reset with no handler
+   armed fails the range check and hangs instead of cold booting.
 2. [[req-SEP-ROM-CPU-150]]*[SEP-ROM-CPU-150]* The stack and the C globals shall live in DCCM.
    The stub sets the stack pointer to `__stack_top` and the global pointer to
    `__global_pointer$`, both placed in DCCM by the linker script `link/rom.ld`. SEP SRAM is
@@ -654,7 +655,7 @@ start
 :mtvec -> trap_vector;
 :MRAC CSR 0x7C0 = 0xAAAAAAA8;
 :warm-reset check (see Warm-Reset chapter);
-:clear cold_scratch[7];
+:poison cold_scratch[7] (write 0xFFFFFFFF);
 :sp = __stack_top, gp;
 :status 'entered _start' -> cold_scratch[1];
 :disable interrupts (mie, mstatus.MIE);
@@ -756,7 +757,7 @@ touches no hardware, reports `REF_CLK_SELECTED` and returns the 100 MHz referenc
 with a PLL driver overrides it through `OCAH_FW_OVERLAY_SOURCES_sep`.
 |[S10] `bl0_state` |Hand-off block initialized at the top of DCCM (<<sec:handoff>>).
 |[S11] lifecycle |LC_STATE read + policy (<<sec:fuses>>).
-|[S12] chip ID |`CHIP_CONFIG_CHIP_ID` read and reported.
+|[S12] chip ID |`CHIP_CONFIG_CHIPLET_TYPE` read and reported.
 |[S13] peripheral reset |OCAH-specific peripheral/bus reset sequencing.
 |[S14] crypto self-test |SHA-256 of `"abc"` computed on the HMAC block and compared against
 the NIST reference digest. See requirement below.
@@ -832,8 +833,8 @@ it enters the handler; a value of zero means "no warm handler — treat any rese
 1. [[req-SEP-ROM-CPU-110]]*[SEP-ROM-CPU-110]* The ROM shall read `cold_scratch[7]` before any
    DCCM access (no stack, no scrub, no `.data`/`.bss` writes), so that a warm reset preserves
    BL1's runtime state in DCCM intact.
-2. If the value is zero, the boot is a cold boot; the ROM defensively clears
-   `cold_scratch[7]` and proceeds (<<sec:cpu_init>>).
+2. If the value is zero, the boot is a cold boot; the ROM poisons `cold_scratch[7]` with
+   `0xFFFFFFFF` and proceeds (<<sec:cpu_init>>).
 3. [[req-SEP-ROM-CPU-120]]*[SEP-ROM-CPU-120]* A non-zero value shall be accepted only if it
    lies within a permitted BL1 execution region — ICCM
    (`[SEP_ICCM_MEM_BASE, SEP_ICCM_MEM_BASE + SEP_ICCM_SIZE)`) or SEP SRAM
@@ -861,7 +862,7 @@ start
 :set mtvec, configure MRAC;
 :read cold_scratch[7];
 if (value == 0 ?) then (yes — cold boot)
-  :clear cold_scratch[7];
+  :poison cold_scratch[7] (write 0xFFFFFFFF);
   :cold boot init
   (stack, filter, PMP, scrub,
   .data/.bss, rom_main);
@@ -1313,9 +1314,9 @@ the SMC's `SRAM_INIT`/`BUFFER_READY` indications.
 
 === Chip Identification ([S12])
 
-`CHIP_CONFIG_CHIP_ID` (SMC window offset `0x2908`) is read once and reported on the status
+`CHIP_CONFIG_CHIPLET_TYPE` (SMC window offset `0x2908`) is read once and reported on the status
 channel (low 16 bits as an `INFO_EXT` status word). The read is diagnostic: it gives DV and a
-debugger the part's identity, and exercises the SMC `chip_config` path while a failure there is
+debugger the kind of chiplet, and exercises the SMC `chip_config` path while a failure there is
 still attributable.
 
 No boot decision is taken from it. The identity a manifest binds to comes from the SEP eFuse
@@ -1927,7 +1928,8 @@ once per manifest attempt, recorded in `bl0_state.secure_boot`, and feeds the va
 gating, the boot measurement, and the hand-off self-check.
 
 1. [[req-SEP-ROM-SB-010]]*[SEP-ROM-SB-010]* In `PROD` and `PROD_END`, secure boot shall be
-   enforced. No manifest content shall be able to disable it.
+   enforced unless `SBOOT_DIS` is set (SEP-ROM-SB-040). No manifest content shall be able to
+   disable it.
 2. [[req-SEP-ROM-SB-020]]*[SEP-ROM-SB-020]* In `TEST_DEV` and `RMA_SiP` with chiplet debug
    enabled, and in `RMA_CHIPLET` whatever the debug lock, secure boot shall be enabled when
    *either* trigger is set, and disabled otherwise:
@@ -1938,8 +1940,8 @@ gating, the boot measurement, and the hand-off self-check.
      it.
 3. [[req-SEP-ROM-SB-025]]*[SEP-ROM-SB-025]* In `TEST_DEV` and `RMA_SiP`, secure boot shall be
    enforced when chiplet-scope debug is disabled: `CHIPLET_DBG` set in `SIP_DIS` or `SYS_DIS`,
-   or either vector read-locked. No manifest content shall be able to disable it. The lock
-   does not apply in `RMA_CHIPLET`.
+   or either vector read-locked, unless `SBOOT_DIS` is set (SEP-ROM-SB-040). No manifest
+   content shall be able to disable it. The lock does not apply in `RMA_CHIPLET`.
 +
 A locked debug posture is only a guarantee if unsigned code cannot be loaded in its place, so
 a debug-locked `TEST_DEV` or `RMA_SiP` part is treated as `PROD` is. The ROM reads the raw fuse
@@ -3590,13 +3592,14 @@ validation only |<<sec:manifest>>
 |<<req-SEP-ROM-MAN-070,SEP-ROM-MAN-070>> |Manifest and resolved payload storage sources are
 8-byte aligned before their first reads; fixed SPI geometry is checked at compile time
 |<<sec:manifest>>
-|<<req-SEP-ROM-SB-010,SEP-ROM-SB-010>> |PROD/PROD_END enforce secure boot
+|<<req-SEP-ROM-SB-010,SEP-ROM-SB-010>> |PROD/PROD_END enforce secure boot unless `SBOOT_DIS`
+is set
 |<<sec:secure_boot>>
 |<<req-SEP-ROM-SB-020,SEP-ROM-SB-020>> |TEST_DEV/RMA_SiP (debug open), RMA_CHIPLET: either
 trigger enables
 |<<sec:secure_boot>>
 |<<req-SEP-ROM-SB-025,SEP-ROM-SB-025>> |TEST_DEV or RMA_SiP with CHIPLET_DBG disabled or its
-vector read-locked enforces secure boot
+vector read-locked enforces secure boot unless `SBOOT_DIS` is set
 |<<sec:secure_boot>>
 |<<req-SEP-ROM-SB-030,SEP-ROM-SB-030>> |Escalation flag is escalation-only
 |<<sec:secure_boot>>

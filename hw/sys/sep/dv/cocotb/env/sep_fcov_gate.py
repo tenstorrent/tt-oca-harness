@@ -577,19 +577,19 @@ def set_sram_access_pass(point: int, cell: int = 0, log=None) -> bool:
 
 
 def set_test_en_pin_pass(cells: int, log=None) -> bool:
-    """Write ``u_sep_fcov.te_pin_pass`` (a 4-bit cell mask, or 0 for none).
+    """Write ``u_sep_fcov.te_pin_pass`` (a 2-bit cell mask, or 0 for none).
 
     The pass label of ``sep_static_tieoff_cg.cp_test_en_consumer``. Bit
-    ``2 * test_en_i + class`` (class 0 clock gater, 1 AXI cell) set means that
-    every graded pin of the class equaled ``test_en_i`` after that edge. The
-    sampler samples a cell on the rise of its bit inside the window of
-    ``sep_test_en_pin_reach_test``. The leaf writes 0 when it opens and before
-    it closes its window, and the passed cells only after ``CHK-TEST-EN-PINS``
-    passes. Same rules as ``graded_owner``: a no-op that returns False on
+    ``test_en_i`` set means that every graded clock-gater pin equaled
+    ``test_en_i`` after the edge to that value. The sampler samples a cell on
+    the rise of its bit inside the window of ``sep_test_en_pin_reach_test``.
+    The leaf writes 0 when it opens and before it closes its window, and the
+    passed cells only after ``CHK-TEST-EN-PINS`` and
+    ``CHK-TEST-EN-CORE-SCAN-MODE`` pass. Same rules as ``graded_owner``: a no-op that returns False on
     Verilator. On VCS a sampler without the variable is a testbench error.
     """
-    if not 0 <= cells <= 0xF:
-        raise ValueError(f"te_pin_pass {cells:#x} is not a 4-bit mask")
+    if not 0 <= cells <= 0x3:
+        raise ValueError(f"te_pin_pass {cells:#x} is not a 2-bit mask")
     return _set_bound("te_pin_pass", cells, "FCOV-TEST-EN-PIN-PASS", log)
 
 
@@ -1197,7 +1197,6 @@ ESRC_CNT_PASS_FIRST_PUSH = 1 << 2  # CHK-COND-FIRST-PUSH (cp_ds_first_push)
 ESRC_CNT_PASS_CTRL_CELL = {(1, 1): 1 << 3, (1, 0): 1 << 4, (0, 1): 1 << 5, (0, 0): 1 << 6}
 ESRC_CNT_PASS_DECOR_MASK = 1 << 7  # CHK-COND-DECOR-MASK (x_decor_mask_class)
 ESRC_CNT_PASS_LANES_OFF = 1 << 8  # CHK-COND-LANES-OFF (cp_lane_pop no_lane)
-ESRC_CNT_PASS_ONE_LANE = 1 << 9  # CHK-COND-ONE-LANE (cp_lane_pop one_lane)
 ESRC_CNT_PASS_DS_INTERVAL = 1 << 10  # CHK-COND-DS-INTERVAL (cp_ds_interval)
 ESRC_CNT_PASS_BITS = 11
 
@@ -1206,8 +1205,9 @@ def set_esrc_cnt_pass(bits: int, log=None) -> bool:
     """Write ``u_sep_fcov.esrc_cnt_pass`` (the passed check bits ``ESRC_CNT_PASS_*``, or 0).
 
     The pass label of ``cp_sample_clk_div``, ``cp_first_strobe``,
-    ``cp_ds_first_push``, ``x_path_fifo_off``, ``x_decor_mask_class``,
-    ``cp_lane_pop`` and ``cp_ds_interval`` of ``sep_esrc_conditioning_cg``,
+    ``cp_ds_first_push``, ``x_path_fifo_off``, ``x_decor_mask_class``, the
+    ``no_lane`` bin of ``cp_lane_pop`` and ``cp_ds_interval`` of
+    ``sep_esrc_conditioning_cg``,
     which ``sep_esrc_conditioning_matrix_rand_test`` owns. The sampler reads
     the class of the stored value that the check graded (``SAMPLE_CLK_DIV``,
     ``DOWNSAMPLE_RATE``, the ``CTRL`` path with ``FIFO_CTRL.ENABLE``, the

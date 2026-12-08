@@ -64,6 +64,20 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
+# A stored SRAM single-bit error is corrected and written back, a double-bit error
+# answers SLVERR, and a partial-strobe write is a read-modify-write
+# (hw/ip/memory_interface/README.adoc, ECC).
+name = "sep_sram_ecc_test"
+module = "sram.sep_sram_ecc_test"
+seed = 1
+reseed = 2
+timeout_sec = 900
+tags = ["sram", "memory", "ecc", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
 name = "sep_rom_sanity_test"
 module = "cpu.sep_rom_sanity_test"
 firmware = "rom_sanity_test"
@@ -282,7 +296,7 @@ args = ["+skip_fuse_sense", "+sep_require_full_cpu"]
 # read, a load above the aperture does not reach the ROM port, a stored-bit flip returns the
 # stored data, and a cold reset during an access leaves the interface usable. A wdt_rst_ni
 # reset during an access and the response to a load above the aperture are logged only.
-# Real fuse sense of a PROD image whose ROM_CTL is 0.
+# Real fuse sense of a PROD image.
 name = "sep_boot_rom_aperture_sweep_test"
 module = "cpu.sep_boot_rom_aperture_sweep_test"
 seed = 1
@@ -295,20 +309,17 @@ args = [
 ]
 
 [[tests]]
-# Same module with ROM_CTL = 0x1 (rom_endianness_ctrl = 1): every 4-byte and 1-byte load of
-# 16 drawn words with distinct bytes differs from the little-endian image value, and the byte
-# order of each word is logged. Real fuse sense of a PROD image with that ROM_CTL.
-name = "sep_boot_rom_aperture_sweep_test_rom_be"
-module = "cpu.sep_boot_rom_aperture_sweep_test"
+# A boot ROM word with a flipped data or parity bit answers a CPU load with SLVERR (a
+# load bus-error NMI) and an instruction fetch with an instruction access fault, and
+# pulses boot_rom_parity_err (hw/ip/memory_interface/README.adoc, Parity).
+name = "sep_boot_rom_parity_test"
+module = "cpu.sep_boot_rom_parity_test"
 seed = 1
-# No reseed: every leaf runs the whole load set; the seed selects only the words and bytes.
-timeout_sec = 900
-tags = ["boot", "rom", "cpu", "memory", "subsystem", "sep_spec_log"]
+reseed = 2
+timeout_sec = 1200
+tags = ["boot", "rom", "cpu", "memory", "parity", "subsystem"]
 run_modes = ["cpu"]
-args = [
-  "+sep_rom_ctl_be",
-  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_rom_ctl_be.toml",
-]
+args = ["+skip_fuse_sense"]
 
 [[tests]]
 # The IFU demux sends ROM and SRAM fetches to their ports and every other fetch to a

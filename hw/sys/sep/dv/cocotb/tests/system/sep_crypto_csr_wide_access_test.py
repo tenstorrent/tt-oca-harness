@@ -33,9 +33,13 @@ accelerator. A single 64-bit beat is legal and is what software issues for a
 Golden. The 64-bit read is compared against the two 32-bit reads of the same
 two words, taken from the DUT's own single-beat path -- the path the rest of
 the suite already exercises -- so the comparison is wide-vs-single-beat and
-never a re-computation. Each word is read twice first; a word that does not
-read the same twice is live state rather than a stable comparand and its
-aperture is reported instead of compared.
+never a re-computation. Each word is read twice first, and both passes must
+agree: a pair that changes between them fails CHK-WIDE-NONVAC, because its
+path would otherwise go uncompared. Every chosen pair is stable in this run:
+six change only on a software write or an operation software starts, and
+OTBN `STATUS` holds `BUSY_SEC_WIPE_INT` because the internal secure wipe after
+reset needs randomness (OTBN theory of operation, "Secure Wipe") and this leaf
+writes no register, so EDN stays disabled.
 
 Addresses come from the generated register map by symbol, and only one 8-byte
 aligned register pair of each block is touched: an address past a block's
@@ -70,8 +74,10 @@ in-flight one behind that one; equal ids would serialise the traffic and undo
 the concurrency.
 
 The depth is DV-owned (`CRYPTO_CONCURRENT_READS`), not read from the RTL: the
-claim is data integrity under concurrency, which holds at any depth. Nothing
-here scores how many reads a host path can hold in flight.
+claim is data integrity under concurrency, which holds at any depth. The
+concurrency itself is measured on the `s_axi` port: each phase counts the AR
+handshakes accepted before the first R handshake and requires all of its reads
+among them, so a path that accepts one read at a time fails the phase.
 
 Checkers:
   CHK-WIDE-SPLIT   the 64-bit read equals the two 32-bit reads, at OTBN, HMAC,
@@ -80,24 +86,24 @@ Checkers:
                    its address}, at CSRNG and EDN
   CTRL-WIDE-LANE-NEIGHBOUR  the register in the other lane of the granule reads
                    non-zero, so a leak into bits [63:32] is visible
-  CHK-WIDE-NONVAC  every aperture in the table was presented and compared
+  CHK-WIDE-NONVAC  every aperture in the table read the same twice and was
+                   compared
   CHK-WIDE-OUTSTANDING  eight concurrent 64-bit reads at the entropy source,
-                   distinct ids and distinct addresses, each returning its own
-                   data -- the shape that catches one slot answering with
-                   another's
+                   distinct ids and distinct addresses, all eight ARs accepted
+                   before the first R, each returning its own data -- the
+                   shape that catches one slot answering with another's
   CHK-WIDE-SLOTS   concurrent 64-bit reads at every aperture, distinct ids,
-                   each returning the whole-beat golden of that aperture's
-                   contract --
-                   the same integrity claim as CHK-WIDE-OUTSTANDING, carried
-                   to every host path in the table rather than only the
-                   entropy source
+                   all ARs accepted before the first R, each returning the
+                   whole-beat golden of that aperture's contract -- the same
+                   integrity claim as CHK-WIDE-OUTSTANDING, carried to every
+                   host path in the table rather than only the entropy source
 """
 
 from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import RisingEdge, with_timeout
+from cocotb.triggers import ReadOnly, RisingEdge, with_timeout
 from env.sep_axi_agent import SepAxiOp
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_spec_tables import CRYPTO_CONCURRENT_READS
@@ -180,6 +186,27 @@ OUTSTANDING_DEPTH = CRYPTO_CONCURRENT_READS
 OUTSTANDING_TIMEOUT_NS = 20_000
 
 
+async def _ar_accepted_before_r() -> int:
+    """AR handshakes on ``s_axi`` before its first R handshake.
+
+    Sampled in ReadOnly after each clock edge. An AR on the same edge as the
+    first R is not counted, so the count holds only reads accepted while no
+    response had yet been returned.
+    """
+    dut = cocotb.top
+    arvalid, arready, rvalid, rready = (
+        getattr(dut, f"s_axi_{s}") for s in ("arvalid", "arready", "rvalid", "rready")
+    )
+    accepted = 0
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        if rvalid.value == 1 and rready.value == 1:
+            return accepted
+        if arvalid.value == 1 and arready.value == 1:
+            accepted += 1
+
+
 @pyuvm.test()
 class sep_crypto_csr_wide_access_test(sep_base_test):
     """64-bit CSR reads across every crypto host path the spec names."""
@@ -189,7 +216,6 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         self.compared: dict[str, int] = {}
         self.nonzero: list[str] = []
         self.full_sensitive: list[str] = []
-        self.unstable: list[str] = []
         self.slots_spread: list[str] = []
 
         for name, symbol in APERTURES:
@@ -207,11 +233,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         for name, symbol in APERTURES:
             await self._spread_slots(name, sym(symbol))
 
-        assert self.compared, "CHK-WIDE-NONVAC FAIL: no aperture was compared"
         total = len(APERTURES)
-        assert len(self.compared) + len(self.unstable) == total, (
-            f"CHK-WIDE-NONVAC FAIL: {len(self.compared)} compared + "
-            f"{len(self.unstable)} unstable != {total} apertures in the table"
+        assert len(self.compared) == total, (
+            f"CHK-WIDE-NONVAC FAIL: {len(self.compared)} of {total} apertures "
+            f"compared ({', '.join(self.compared) or 'none'})"
         )
         assert len(self.nonzero) >= MIN_NONZERO_APERTURES, (
             "CHK-WIDE-NONVAC FAIL: only "
@@ -233,17 +258,14 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             f"{len(self.slots_spread)} aperture(s), not all {total}, so the "
             "concurrency is ungraded at the rest"
         )
-        for note in self.unstable:
-            self.logger.info("CHK-WIDE-NONVAC note: %s", note)
         self.logger.info(
             "CHK-WIDE-NONVAC PASS: %d of %d apertures compared a 64-bit read "
             "against its single-beat golden, %d of them against a non-zero value; "
-            "%d with distinct non-zero halves; %d held live state and were reported",
+            "%d with distinct non-zero halves",
             len(self.compared),
             total,
             len(self.nonzero),
             len(self.full_sensitive),
-            len(self.unstable),
         )
 
     async def _check_outstanding(self) -> None:
@@ -269,6 +291,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         # all eight reads are in flight together. Awaiting each read in turn would retire
         # it before the next is issued, leaving nothing concurrent.
         axi = self.env.axi_agent.driver.axi
+        inflight = cocotb.start_soon(_ar_accepted_before_r())
         events = [
             axi.init_read(address=a, length=8, size=SIZE_8B, arid=i) for i, a in enumerate(addrs)
         ]
@@ -295,10 +318,18 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 f"32 bits at a time are 0x{exp:016x}. With eight reads in flight "
                 "the path returned data that is not this transaction's."
             )
+        accepted = take_handshake(inflight)
+        assert accepted is not None and accepted >= len(addrs), (
+            f"CHK-WIDE-OUTSTANDING FAIL: s_axi accepted {accepted} AR(s) before the "
+            f"first R, not all {len(addrs)}; the reads were not in flight together"
+        )
 
         self.logger.info(
-            "CHK-WIDE-OUTSTANDING PASS: 8 concurrent 64-bit reads, distinct ids, "
-            "each returned its own data (%d distinct values across the set)",
+            "CHK-WIDE-OUTSTANDING PASS: %d concurrent 64-bit reads (%d ARs accepted "
+            "before the first R), distinct ids, each returned its own data (%d "
+            "distinct values across the set)",
+            len(addrs),
+            accepted,
             distinct,
         )
 
@@ -310,8 +341,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         (both words, or ``{32'h0, low}`` at CSRNG and EDN), so an aperture answering a
         concurrent read with zeros or stale data fails. A cross-wire between
         concurrent reads is not visible here, because every id reads the same
-        word -- the entropy-source phase owns that case with distinct addresses. Nothing
-        here scores how many reads the path can hold in flight.
+        word -- the entropy-source phase owns that case with distinct addresses.
         """
         lo = await self._rd(addr, SIZE_4B) & WORD_MASK
         hi = await self._rd(addr + 4, SIZE_4B) & WORD_MASK
@@ -319,6 +349,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         want = lo if lane else (hi << 32) | lo
 
         axi = self.env.axi_agent.driver.axi
+        inflight = cocotb.start_soon(_ar_accepted_before_r())
         events = [
             axi.init_read(address=addr, length=8, size=SIZE_8B, arid=i)
             for i in range(OUTSTANDING_DEPTH)
@@ -344,12 +375,20 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 f"@0x{addr:08x} returned 0x{got:016x}, expected 0x{want:016x} "
                 f"from the single-beat golden (low=0x{lo:08x} high=0x{hi:08x})"
             )
+        accepted = take_handshake(inflight)
+        assert accepted is not None and accepted >= OUTSTANDING_DEPTH, (
+            f"CHK-WIDE-SLOTS FAIL [{name}]: s_axi accepted {accepted} AR(s) before "
+            f"the first R, not all {OUTSTANDING_DEPTH}; the reads were not in "
+            "flight together"
+        )
         self.slots_spread.append(name)
         self.logger.info(
-            "CHK-WIDE-SLOTS PASS [%s]: %d concurrent 64-bit reads, distinct ids, "
-            "each returned the whole beat 0x%016x (low=0x%08x high=0x%08x)",
+            "CHK-WIDE-SLOTS PASS [%s]: %d concurrent 64-bit reads (%d ARs accepted "
+            "before the first R), distinct ids, each returned the whole beat "
+            "0x%016x (low=0x%08x high=0x%08x)",
             name,
             OUTSTANDING_DEPTH,
+            accepted,
             want,
             lo,
             hi,
@@ -401,12 +440,12 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         lo_b = await self._rd(base, SIZE_4B) & WORD_MASK
         hi_b = await self._rd(base + 4, SIZE_4B) & WORD_MASK
 
-        if lo_a != lo_b or hi_a != hi_b:
-            self.unstable.append(
-                f"{name}: words at 0x{base:08x} changed between two single-beat "
-                "reads, so they are live state and cannot serve as a comparand"
-            )
-            return
+        assert lo_a == lo_b and hi_a == hi_b, (
+            f"CHK-WIDE-NONVAC FAIL [{name}] @0x{base:08x}: the words changed between "
+            f"two single-beat reads (low 0x{lo_a:08x}->0x{lo_b:08x}, high "
+            f"0x{hi_a:08x}->0x{hi_b:08x}), so this path has no stable comparand "
+            "and would go uncompared"
+        )
 
         lane = name in LANE_SELECT
         if lane:

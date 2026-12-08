@@ -125,7 +125,8 @@ instantiate an OBI bus
 |Register Interface
 |PULP Platform
 |https://github.com/tenstorrent/tt-register_interface[tenstorrent/tt-register_interface]
-|AXI-to-register bridge (`axi_to_reg_v2`) used by the iDMA control interface
+|AXI-to-register bridge (`axi_to_reg_v2`) and register-bus types; OCA Harness
+does not instantiate them
 
 |RISC-V Debug
 |PULP Platform

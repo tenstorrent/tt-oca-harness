@@ -311,7 +311,6 @@ module smc_fabric #(
   smc_local_fabric u_smc_local_fabric (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_en_i                          (test_en_i),
     .local_base_addr_i                  (local_base_addr_i),
     .region_size_i                      (region_size_i),
     .input_axi_req_i                    (filtered_sys_axi_out_req),

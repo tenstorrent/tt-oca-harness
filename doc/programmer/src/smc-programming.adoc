@@ -18,19 +18,16 @@ and hookable functions.
 [[smc-address-map]]
 ==== Address Map
 
-The SMC accesses its resources and peripherals through its fixed local-alias
-aperture, at the RTL-fixed base address `LOCAL_BASE` (`0xC000_0000`), and with
-programmable size `REGION_SIZE`, which defaults to 16 MiB.
-
-External masters can access the SMC's resources through the SMC's global system
-address, which is assigned by the integrator. This must be matched by firmware
-in the `GLOBAL_BASE` register. The global aperture is also of size
-`REGION_SIZE`.
+The SMC accesses its resources and peripherals through its local-alias
+aperture at `LOCAL_BASE` (`0xC000_0000`). External masters reach the same
+resources through the global aperture at the system address the integrator
+assigns, which firmware programs into `GLOBAL_BASE`. Both apertures are 16 MiB
+(`REGION_SIZE`, read-only), so `GLOBAL_BASE` must be 16 MiB aligned.
 
 Assigning global system addresses to SMCs is platform policy. A policy that
 keys on the chiplet can use the values the boot ROM forms for the I2C/I3C bus
 addresses: the eFuse `I2C_I3C_ID` slots or, where a slot is unprogrammed, the
-`CHIP_ID` strap in `STRAPS_LO` combined with the `CHIP_CONFIG.CHIP_ID`
+`ADDR_SEL` straps in `STRAPS_LO` combined with the `CHIP_CONFIG.CHIPLET_TYPE`
 integration constant.
 It is the integrator's responsibility to assign subsystems to global address
 ranges that do not overlap with each other, or with the SMC's local-alias
@@ -38,8 +35,9 @@ aperture.
 
 Addresses throughout this chapter are expressed as `BASE + offset`, where
 `BASE` is either the local-alias base address `LOCAL_BASE`, or the global
-system base `GLOBAL_BASE`. `offset` is bounded by `REGION_SIZE`. The
-`GLOBAL_BASE` and `REGION_SIZE` registers are part of the CPU Control block.
+system base `GLOBAL_BASE`, and `offset` is below `REGION_SIZE`. The
+`GLOBAL_BASE`, `LOCAL_BASE` and `REGION_SIZE` registers are in the
+`smc_base_config` block at `0xC001_0000`.
 
 ifdef::backend-html5[]
 See the
@@ -55,16 +53,10 @@ endif::backend-pdf[]
 The `ext_out` port is a catch-all for outbound memory requests from the SEP and
 SMC that do not match any programmed aperture. Unmatched inbound memory requests
 from external masters on `ext_in` are not passed-through to `ext_out` -- only
-the SMC window exposed by `GLOBAL_BASE` and `REGION_SIZE` is accessible
-externally, otherwise a decode error is returned. Firmware *must* program
-`GLOBAL_BASE` and `REGION_SIZE` *before any cross-subsystem AXI traffic is
-issued*.
+the SMC aperture at `GLOBAL_BASE` is accessible externally, otherwise a decode error is returned. Firmware *must* program
+`GLOBAL_BASE` *before any cross-subsystem AXI traffic is issued*.
 
-Never program `REGION_SIZE` to zero. The same register sizes the SMC input
-fabric's local/global split, SMU-level routing and the SEP-to-SMC decode, so
-zero collapses both windows and routes SMC CPU accesses to its own resources
-out through the output fabric. After reconfiguring the global aperture, derive
-global addresses for accesses that leave the local SMC view from the
+After reconfiguring the global aperture, derive global addresses for accesses that leave the local SMC view from the
 `GLOBAL_BASE` value.
 
 [[smc-cpu]]
@@ -105,6 +97,110 @@ the ROM image, but have runtime addresses within SRAM at `0xC006_0000`. This
 data must be copied into SRAM (by the single initializing core) before it can be
 referenced or modified. `.tbss`, `.bss`, the stack and the heap reside only in
 SRAM.
+
+The cores cache only the boot ROM and the scratchpad reached through the local
+alias. Every other range, including the same memories through `GLOBAL_BASE`, is
+uncached for data. The attributes are fixed in hardware, so caching any other
+range needs an RTL change. The L1 I-cache still holds lines fetched from
+uncached executable ranges and does not observe stores, so a hart runs
+`fence.i` before executing code that has changed in any range. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-pdf[]
+in the Technical Reference Manual give the attributes of every range.
+
+[[smc-adopter-window-exec]]
+==== Running Code from an Adopter Window
+
+This section describes how control can reach code in an executable window
+behind the SMC output fabric, and what caching that code gets.
+
+After a cold reset, hardware releases all four cores at the SMC Boot ROM base
+`0xC004_0000`, and no SEP software releases a core for the ROM
+(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). That address is the reset value of
+every `RESET_VECTOR` register, a constant of the register definition that no
+strap or fuse changes (see the
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-per-core-reset[SMC CPU reset description]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-per-core-reset[SMC CPU reset description]
+endif::backend-pdf[]
+in the Technical Reference Manual). A different cold-reset vector therefore
+needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
+`RESET_CTRL` next releases core `n`, after a held core reset or a reset pulse.
+Code started at a programmed vector does not run the ROM's start-up code. It
+must not rely on the ROM's early initialization, such as the conditional SRAM
+zeroing and the memory-health checks.
+
+The SMC Boot ROM's hand-off policy depends on the lifecycle state alone, so it
+also accepts `ExecuteImage` in debug-locked TEST_DEV and RMA_SiP
+(<<req-SMU-BOOT-SB-040,SMU-BOOT-SB-040>>):
+
+* In a non-secure lifecycle state, the ROM accepts `ExecuteImage` from an OCCP
+  host for an address that passes its
+  <<memory-access-policy,memory-access policy>>, which allows addresses outside
+  SMC SRAM. It sends the success response and jumps hart 0 to the address.
+  Harts 1 to 3 stay in the ROM's `wfi` loop. OCCP can also write `CPU_CTRL` in
+  these states, so an OCCP agent can redirect and restart the cores
+  (<<req-SMU-BOOT-LC-050,SMU-BOOT-LC-050>>).
+* In a secure lifecycle state (PROD, PROD_END), the ROM refuses `ExecuteImage`.
+  OCCP memory access stays inside SMC SRAM, so an OCCP agent cannot reach
+  `CPU_CTRL`.
+
+In a non-secure lifecycle state, `ExecuteImage` is the hand-off to adopter code
+for a standalone SMC.
+
+In the SMU, SEP BL1 starts SMC BL1 on hart 0 in every valid lifecycle state
+(<<smu-bl1-sequence,SMU First-Stage Boot Contract>>). It parks hart 0 through
+the park interlock, and forces the park with a core reset pulse if the parked
+bit does not appear within 10 ms. It stages SMC BL1 in SMC SRAM, verifies its
+hash and measures it. It then sets `RESET_VECTOR[0]` to the SMC BL1 entry and
+pulses hart 0 alone. SMC BL1 answers the challenge from SEP BL1 and parks. After
+the confirmation, SEP BL1 re-hashes the image and restores `RESET_VECTOR[0]` to
+`0xC004_0000`. Neither the confirmation nor the re-hash gates what the SMC
+executes. If a step after the release fails, such as the confirmation or the
+re-hash, SEP BL1 holds hart 0 in reset, records and reports the failure, and
+stops. Otherwise the boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in
+the ROM's `wfi` loop.
+
+In the SMU, code in an adopter window then starts when the SEP, or another
+manager outside the SMC cluster, restarts a parked core at the window through
+`RESET_VECTOR[n]` and a reset pulse (see
+<<smc-hart0-park,parking and restarting a hart>> and <<smc-core-reset-pulse>>).
+Quiesce a core before its reset, and avoid this restart flow where possible. The
+<<smu-boot-spec,SMU Boot Specification>> excludes everything after SMC BL1
+confirms, so it does not define this restart.
+
+An adopter window is uncached, like every range other than the boot ROM and the
+local scratchpad alias: loads and stores bypass the L1 D-cache, non-speculative
+fetches still fill 64-byte L1 I-cache lines, and each hart runs `fence.i` before
+it executes code that has changed in the window. No software or integration
+setting, the AxCACHE of an alias remap region included, makes the window
+cacheable. That needs the cluster regenerated from
+`OCAH4COREClusterConfig.scala` with the range marked cacheable, which is an RTL
+change. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-pdf[]
+in the Technical Reference Manual give the caching rules.
+
+One option is a second alias of the window, which the adopter decodes to the
+same target, in a range that the regenerated cluster marks cacheable. Firmware
+moves between the two aliases by jumping. Through the cacheable alias, loads and
+stores use the L1 D-cache, and once M-mode software clears bit 3 of CSR `0x7C1`
+the I-cache also takes speculative refills. The L1 caches do not keep the two
+aliases coherent: the D-cache is write-back, so a store through the cacheable
+alias can stay in it while an access through the uncached alias reaches memory,
+and the I-cache does not observe stores. Firmware must not access the same data
+through both aliases. When it switches aliases, it first writes back what it
+stored through the cacheable alias and then runs `fence.i`.
 
 ==== SRAM Initialization using Memory Zeroer
 
@@ -149,7 +245,8 @@ The programmer may check the status of the SRAM memory built-in self-test
 (MBIST) and SRAM Memory Repair before usage by reading the `STATUS_SMU` register.
 
 In the Production SMC ROM, this is performed by the \`__metal_mbist_early_check`
-and `__metal_memory_repair_check` respectively. It is recommended to use these
+and `__metal_memory_repair_check` respectively, on the boot hart only; the other
+harts skip both checks. It is recommended to use these
 implementations as reference, as these functions are implemented directly in
 assembly, without using any SRAM for storage, as that is what is being tested.
 Their operation is as follows:
@@ -1524,10 +1621,11 @@ reads the idle level of the signal, not the pad. That level is high for the
 UART RX and CTS, I2C SCL, SDA, SMBALERT# and SMBSUS#, and I3C SCL and SDA
 inputs, and low for every other input.
 
-Software should not change a pad's owner while the current owner is active, or
+Software must not change a pad's owner while the current owner is active, or
 the pad output can glitch. This applies to `interface_enable`, `lsio_select`, `lsio_disable`,
-the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE` and
-`AVS_CONFIG.AVS_GPIO_ENABLE`.
+the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE`,
+`AVS_CONFIG.AVS_GPIO_ENABLE`, the UART log engine `CTRL.UART_EN` and
+`I2C_CTRL.I2C_EN`.
 
 [[smc-gpio-access-filter]]
 ===== Configuring Access Filtering
@@ -1548,7 +1646,8 @@ Thus `0x0` is secure unprivileged data, `0x1` secure privileged data, `0x2`
 non-secure unprivileged data, and `0x3` non-secure privileged data.
 
 . Choose `ACCESS_FILTER.awprot_requirement` and `arprot_requirement` for the
-  intended writers and readers. Both reset to `0x1`.
+  intended writers and readers. Both reset to `0x1`, the value every SMC
+  initiator issues, the CPU cores in every privilege mode included.
 . Set `write_filter_enable` and/or `read_filter_enable` to enforce those
   requirements. The current transaction must satisfy any filter already
   enabled.
@@ -1583,9 +1682,10 @@ constraints of the underlying eFuse implementation.
 
 Direct read and program operations are performed using the eFuse control
 interface, which can program arbitrary data bits and read whole data words
-(32 bits at a time). Programming operations are not reflected in the shadow
-registers until the next primary reset; a CPU or warm reset does not re-sense
-the fuses.
+(32 bits at a time). The eFuse control registers are 32-bit registers; access
+them with 32-bit reads and writes. Programming operations are not reflected in
+the shadow registers until the next primary reset; a CPU or warm reset does not
+re-sense the fuses.
 
 [WARNING]
 ====
@@ -1593,22 +1693,34 @@ Bits of eFuse data are *One-Time Programmable* -- A bit that is set using the
 control interface can *never* be cleared.
 ====
 
-The `LOCKS` register can be used to lock read and/or write access to fields
-containing eFuse data words. Bits of the `LOCKS` register cannot be cleared
-once they are set by software. A primary reset reloads `LOCKS` from the eFuse
+The `HARNESS_LOCKS` register can be used to lock read and/or write access to fields
+containing eFuse data words. Bits of the `HARNESS_LOCKS` register cannot be cleared
+once they are set by software. A primary reset reloads `HARNESS_LOCKS` from the eFuse
 array, so it clears bits that software set only in the register, but not bits
 programmed into the fuses; a CPU or warm reset keeps them.
 
 Locks cover whole fields of eFuse data, not necessarily individual 32-bit words.
 For example, all 18 `I2C_I3C_ID` data words (nine 64-bit entries) are controlled
-by a single lock in the `LOCKS` register. Accesses through both the shadow
+by a single lock in the `HARNESS_LOCKS` register. Accesses through both the shadow
 registers and direct word-read/bit-write accesses through the control interface
-are affected by the setting of the `LOCKS` register.
+are affected by the setting of the `HARNESS_LOCKS` register.
 
 Some fields in the shadow registers may be locked by the hardware integrator.
 In that case, access through the shadow registers is forbidden, regardless of
-the setting of `LOCKS` by software. This locking does not affect
+the setting of `HARNESS_LOCKS` by software. This locking does not affect
 word-read/bit-write accesses through the control interface.
+
+An integration may add a supplementary fuse region after the harness fuses. Its
+shadow registers sit in a window of the SMC external region that the
+integrator chooses, and its fuses start at bit 2048 for the control interface.
+`SUPPLEMENTARY_LOCKS` locks the region in the same way, with one write/read pair per
+lock region: bit 2__n__ write-locks region _n_ and bit 2__n__+1 read-locks it.
+The integration defines the regions and their contents.
+
+The control interface accepts bit addresses below 2048 + 32 × `WORDS`, where
+`WORDS` is the size of the supplementary region in 32-bit words. With no
+supplementary region it accepts addresses below 2048. A command at a higher
+address is out of bounds (<<smc-efuse-errors>>).
 
 The assignment of data fields and words within the eFuse data region can be
 found in the
@@ -1629,9 +1741,10 @@ the OTP bank, and `EFUSE_PROGRAM_CTRL.program_enable` owns it whenever it is set
 a read issued while `program_enable` is high does not reach the bank. Firmware
 must therefore assert `program_enable` and `EFUSE_READ_CTRL.read_enable`
 exclusively, never together. Treat each enable as a mode-ownership bit rather
-than sticky configuration: after `PROGRAM_DONE`, deassert `program_enable`
+than sticky configuration: after `program_done` is set, deassert `program_enable`
 before any later read, and deassert `read_enable` before starting a program.
-Address, data and the other program fields can be left as they are.
+The address registers, data and the other program fields can be left as they
+are.
 
 .eFuse command-path ownership.
 [plantuml,ocah-smc-efuse-command-path,svg,width=60%,align="center"]
@@ -1648,19 +1761,52 @@ Read --> Idle : clear read_enable
 @enduml
 ----
 
+[[smc-efuse-errors]]
+===== Errors
+
+A program or read that fails completes with its `done` bit and its status bit
+(`program_status` or `read_status`) set. A command that the controller refuses
+before it reaches the OTP bank also latches an error bit in
+`EFUSE_INTERFACE_CTRL_STATUS`:
+
+[cols="2,3,2",options="header"]
+|===
+|Status bit |Cause |Clear by writing 1 to
+|`efuse_req_error` (bit 4) |A program or read lock on the target field refused
+the command |`efuse_req_error_clear` (bit 8)
+|`efuse_program_addr_error` (bit 5) |A program address is out of bounds
+|`efuse_program_addr_error_clear` (bit 9)
+|`efuse_read_addr_error` (bit 6) |A read address is out of bounds
+|`efuse_read_addr_error_clear` (bit 10)
+|===
+
+These bits stay set until firmware clears them. While `efuse_req_error` is set,
+the controller treats `program_enable` and `read_enable` as 0, so every later
+program or read completes at once with its status bit set and does not reach
+the bank. After a failed command, read `EFUSE_INTERFACE_CTRL_STATUS` to find
+the cause and clear the bit before the next command.
+
+A failure that reaches the bank, such as an error from the eFuse macro or, when
+`EFUSE_PROGRAM_REQ_TIMEOUT` or `EFUSE_READ_REQ_TIMEOUT` is enabled, a command
+that exceeds its timeout, sets only the command's status bit. A program or read
+issued while its enable is 0, or a program with `efuse_data` 0, also sets only
+the status bit.
+
 [[smc-efuse-program-sequence]]
 ===== Program Sequence
 
 . Confirm `EFUSE_READ_CTRL.read_enable` is 0.
-. In `EFUSE_PROGRAM_CTRL`, set `program_enable`, write the target bit address
-  to `efuse_addr`, and set `efuse_data` to 1; only ones can be programmed.
-  If the platform's macro flow does not verify the bit automatically, issue a
-  follow-up read through `EFUSE_READ_CTRL` before setting any read lock on the
-  field. Setting the read lock first blocks that read through the guard.
+. Write the target bit address to `EFUSE_PROGRAM_ADDR`.
+. In `EFUSE_PROGRAM_CTRL`, set `program_enable` and set `efuse_data` to 1;
+  only ones can be programmed. If the platform's macro flow does not verify the
+  bit automatically, issue a follow-up read through `EFUSE_READ_CTRL` before
+  setting any read lock on the field. Setting the read lock first blocks that
+  read through the guard.
 . Set `efuse_program_go`.
 . Poll until `program_busy` clears and `program_done` is set.
 . Read `program_status`: 0 is success and 1 is an error. The one-bit field does
-  not distinguish failure causes.
+  not distinguish failure causes; on an error, read `EFUSE_INTERFACE_CTRL_STATUS`
+  and clear any latched error bit (<<smc-efuse-errors>>).
 . Clear `program_enable`, returning the command path so a later read can
   proceed.
 
@@ -1672,13 +1818,13 @@ There is no read-length field: to read several words, issue one command per
 word and advance the bit address by 32 each time.
 
 . Confirm `EFUSE_PROGRAM_CTRL.program_enable` is 0.
-. In `EFUSE_READ_CTRL`, set `read_enable` and write the word's bit address to
-  `efuse_addr`.
+. Write the word's bit address to `EFUSE_READ_ADDR`.
+. In `EFUSE_READ_CTRL`, set `read_enable`.
 . Set `efuse_read_go`.
 . Poll until `read_busy` clears and `read_done` is set.
-. Check `read_status` before consuming data. A read that reaches the
-  `EFUSE_READ_REQ_TIMEOUT` bound completes with `read_done` and `read_status`
-  both set.
+. Check `read_status` before consuming data: 0 is success and 1 is an error.
+  On an error, read `EFUSE_INTERFACE_CTRL_STATUS` and clear any latched error
+  bit (<<smc-efuse-errors>>).
 . Read the word from `EFUSE_READ_INTERFACE_READ_DATA`.
 . After the last word, clear `read_enable` so a later program can own the
   command path.
@@ -1692,6 +1838,8 @@ word and advance the bit address by 32 each time.
 #define EFUSE_CTRL_REG_PROGRAM_CTRL (EFUSE_CTRL_BASE + 0x4)
 #define EFUSE_CTRL_REG_READ_CTRL    (EFUSE_CTRL_BASE + 0x8)
 #define EFUSE_CTRL_REG_READ_DATA    (EFUSE_CTRL_BASE + 0x10)
+#define EFUSE_CTRL_REG_PROGRAM_ADDR (EFUSE_CTRL_BASE + 0x1C)
+#define EFUSE_CTRL_REG_READ_ADDR    (EFUSE_CTRL_BASE + 0x20)
 
 // Register constants.
 #define EFUSE_PROGRAM_CTRL_DATA_ONE 0x10000
@@ -1712,14 +1860,14 @@ word and advance the bit address by 32 each time.
 // Program bit `bit_index` of the OTP bank to a 1.
 // Returns whether or not the write succeeded.
 // Note that this operation is irreversible.
-bool efuse_program_bit(uint16_t bit_index) {
+bool efuse_program_bit(uint32_t bit_index) {
 
     uint32_t ctrl = EFUSE_PROGRAM_CTRL_ENABLE
                       | EFUSE_PROGRAM_CTRL_DATA_ONE
-                      | EFUSE_PROGRAM_CTRL_GO
-                      | bit_index;
+                      | EFUSE_PROGRAM_CTRL_GO;
 
     // Perform the operation.
+    write32(EFUSE_CTRL_REG_PROGRAM_ADDR, bit_index);
     write32(EFUSE_CTRL_REG_PROGRAM_CTRL, ctrl);
 
     // Poll for completion.
@@ -1737,19 +1885,19 @@ bool efuse_program_bit(uint16_t bit_index) {
 // Read the value of bit `bit_index` of the OTP bank into
 // `*bit_value`. Returns whether or not the read succeeded.
 // If the operation fails, `*bit_value` remains unmodified.
-bool efuse_read_bit(uint16_t bit_index, bool *bit_value) {
+bool efuse_read_bit(uint32_t bit_index, bool *bit_value) {
 
     // eFuse reads read a whole word (32-bits) at a time.
     // Get the address of the containing word and bit offset
     // within it for the requested bit.
-    uint16_t word = bit_index & ~0x1F;
-    uint16_t word_bit = bit_index & 0x1F;
+    uint32_t word = bit_index & ~0x1Fu;
+    uint32_t word_bit = bit_index & 0x1F;
 
     uint32_t ctrl = EFUSE_READ_CTRL_ENABLE
-                      | EFUSE_READ_CTRL_GO
-                      | word;
+                      | EFUSE_READ_CTRL_GO;
 
     // Perform the operation.
+    write32(EFUSE_CTRL_REG_READ_ADDR, word);
     write32(EFUSE_CTRL_REG_READ_CTRL, ctrl);
 
     // Poll for completion.
@@ -1778,25 +1926,31 @@ stream bank 0 is functional: treat `NEXT_ID_1..15` and their `STATUS` and `DONE`
 registers as reserved.
 
 A read of `NEXT_ID_0` submits a transfer. Exclude it from diagnostic register
-dumps, and note that any read whose bytes include it, such as a 64-bit read at
-`0x48`, also submits. The source, destination, length, stride, repetition and
-`CONFIG` registers are shared and have no lock, so serialize their writes and
-the submission read between software contexts. Do not assume the low and high
+dumps. Each `NEXT_ID_n` occupies its own 64-bit word at `0x48 + 8n`, whose
+upper half is unmapped and reads 0, so a 64-bit read of `NEXT_ID_0` submits one
+transfer and a 64-bit read of any `STATUS` or `DONE` register submits nothing.
+The source, destination, length, stride, repetition and `CONFIG` registers are
+shared and have no lock, so serialize their writes and the submission read
+between software contexts. Do not assume the low and high
 32-bit halves of a 64-bit field update atomically. Program unused upper bits
 as zero: the engine truncates each field to its effective width rather than
 rejecting an out-of-range value. Row addresses step modulo 2^56^ with no error
 on wrap, so keep every row inside the permitted range.
 
-For a linear copy, set `CONFIG.ENABLED_ND`, `NUM_REPETITIONS_LO = 1` and
-`NUM_REPETITIONS_HI = 0`. For a 2D copy, also program the source and destination
-strides and the row count. The length must be nonzero. A command with zero
-repetitions, including one with `ENABLED_ND` clear, retires without copying any
-data, so a retirement alone does not prove the copy happened.
+For a linear copy, leave `CONFIG.ENABLED_ND` 0: the engine then copies one
+row of the programmed length whatever `NUM_REPETITIONS` holds. For a 2D copy,
+set `ENABLED_ND` non-zero and also program the source and destination strides
+and the row count. The length must be nonzero. A command with `ENABLED_ND`
+non-zero and zero repetitions, or with a length of 0, retires without copying
+any data, so a retirement alone does not prove the copy happened. A command
+that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set and
+`COMPUTE_CFG.COMPUTE_OP` non-zero) is refused and its submission read returns
+0; SMC implements no compute operation.
 
 `DONE_0` counts retirements: it resets to 1 and adds 1 for each one. Every
-command retires once, except that a command with `ENABLED_ND` set, a length of
-0 and N repetitions (N of 1 or more) retires N times, still without copying
-any data. The counter never reads 0; it reads 1 from the cycle after it reaches
+command retires once, except that a command with `ENABLED_ND` non-zero, a
+length of 0 and N repetitions (N of 1 or more) retires N times, still without
+copying any data. The counter never reads 0; it reads 1 from the cycle after it reaches
 `0xFFFFFFFF`, so it cycles through 2^32^ - 2 counts. To confirm that a set of
 commands has retired, sum their retirements R and wait for `DONE_0` to read
 ((D - 1 + R) mod (2^32^ - 2)) + 1, where D is its value before the first
@@ -1809,9 +1963,11 @@ To run a transfer:
   cache-maintenance rules.
 . Program `CONFIG`, both halves of each address, the length, the strides and
   the repetition count, checking effective widths and address bounds.
-. Make the configuration writes visible, then read `NEXT_ID_0` exactly once and
-  record the returned transfer ID. The read can be backpressured until the
-  frontend accepts the request.
+. Make the configuration writes visible. Read `STATUS_0` and continue only
+  while bits [7:0] report readiness, then read `NEXT_ID_0` exactly once and
+  record the returned transfer ID. The read completes at once; the command then
+  waits for room in the request FIFO. A read made while the previous command is
+  still waiting submits nothing and returns that command's ID.
 . Track retirement with `DONE_0`. While every command submitted since reset
   has retired once, the returned ID is the value `DONE_0` reaches when that
   command retires. With a single outstanding command, wait for its ID; with
@@ -1838,6 +1994,7 @@ poll `DONE_0`.
 // In SMC-local address space.
 #define DMA_BASE                   0xC0038000
 #define DMA_REG_CONFIG             (DMA_BASE + 0x0)
+#define DMA_REG_STATUS_0           (DMA_BASE + 0x4)
 #define DMA_REG_NEXT_ID_0          (DMA_BASE + 0x48)
 #define DMA_REG_DONE_0             (DMA_BASE + 0xC8)
 #define DMA_REG_DST_ADDRESS_LO     (DMA_BASE + 0x108)
@@ -1846,11 +2003,9 @@ poll `DONE_0`.
 #define DMA_REG_SRC_ADDRESS_HI     (DMA_BASE + 0x114)
 #define DMA_REG_LENGTH_LO          (DMA_BASE + 0x118)
 #define DMA_REG_LENGTH_HI          (DMA_BASE + 0x11C)
-#define DMA_REG_NUM_REPETITIONS_LO (DMA_BASE + 0x130)
-#define DMA_REG_NUM_REPETITIONS_HI (DMA_BASE + 0x134)
 
 // Register constants.
-#define DMA_CONFIG_ENABLED_ND 0x400
+#define DMA_STATUS_READY_MASK 0xFF
 ----
 
 .DMA example C usage.
@@ -1859,18 +2014,20 @@ poll `DONE_0`.
 // Copy `len` bytes from `src` to `dst` as one linear transfer, with no
 // other transfer outstanding. Returns once the transfer has retired.
 void dma_copy(uint64_t dst, uint64_t src, uint32_t len) {
-    write32(DMA_REG_CONFIG, DMA_CONFIG_ENABLED_ND);
+    // ENABLED_ND 0: one row of `len` bytes.
+    write32(DMA_REG_CONFIG, 0);
     write32(DMA_REG_SRC_ADDRESS_LO, (uint32_t)src);
     write32(DMA_REG_SRC_ADDRESS_HI, (uint32_t)(src >> 32));
     write32(DMA_REG_DST_ADDRESS_LO, (uint32_t)dst);
     write32(DMA_REG_DST_ADDRESS_HI, (uint32_t)(dst >> 32));
     write32(DMA_REG_LENGTH_LO, len);
     write32(DMA_REG_LENGTH_HI, 0);
-    write32(DMA_REG_NUM_REPETITIONS_LO, 1);
-    write32(DMA_REG_NUM_REPETITIONS_HI, 0);
 
     // Make the configuration visible before submitting.
     __asm__ volatile("fence" ::: "memory");
+
+    // A launch made while an earlier one still waits for queue space is dropped.
+    while ((read32(DMA_REG_STATUS_0) & DMA_STATUS_READY_MASK) == 0);
 
     // Reading NEXT_ID_0 submits the transfer and returns its ID.
     uint32_t id = read32(DMA_REG_NEXT_ID_0);
@@ -1921,9 +2078,9 @@ ports through <<dtp-ic-reset-overrides>>.
 |SMC firmware
 |<<smc-subsystem-resets>>
 
-|Function-level cool reset and isolation
+|Isolation sequence and cool reset
 |Reset unit `ISOLATE_REQ_*` registers
-|SMC firmware prepares and recovers; a PCIe FLR triggers it
+|SMC firmware prepares and recovers; `isolate_sequence_trigger_i` triggers it, for example on a PCIe FLR
 |<<smc-flr-isolation>>
 
 |External CPU cluster non-debug-module reset
@@ -2015,41 +2172,100 @@ void ss_cold_release(unsigned i) {
 ----
 
 [[smc-flr-isolation]]
-==== Function-Level Reset and Isolation
+==== Isolation Sequence and Cool Reset
 
 The hardware behavior is described in the
 ifdef::backend-html5[]
-xref:ocah-docs:smc:clk_rst.adoc#smc-function-level-reset[Function Level Reset and Isolation]
+xref:ocah-docs:smc:clk_rst.adoc#smc-function-level-reset[Isolation Sequence and Cool Reset]
 endif::backend-html5[]
 ifdef::backend-pdf[]
-https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/clk_rst.html#smc-function-level-reset[Function Level Reset and Isolation]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/clk_rst.html#smc-function-level-reset[Isolation Sequence and Cool Reset]
 endif::backend-pdf[]
-section of the Technical Reference Manual. To prepare and recover from an FLR:
+section of the Technical Reference Manual. To prepare for an isolation sequence and recover from
+its cool reset:
 
 . Program the isolation masks (`ISOLATE_REQ_PINEN_REG`, `ISOLATE_REQ_SMCEN_REG`)
-  and both FLR timing registers before enabling requests. The counts cross to
-  the reference clock domain through handshaked synchronizers, and reading them
-  back in the SMC domain does not confirm their arrival.
-. Choose `ISOLATE_REQ_FLR_COUNTER_VALUE` for the pre-reset countdown, or zero
+  and both reset timeout registers before enabling requests. The masks and counts
+  cross to the reference clock domain through handshaked synchronizers, and
+  reading them back in the SMC domain does not confirm their arrival.
+. Choose `ISOLATE_REQ_FLR_COUNTER_VALUE` as the pre-reset timeout, or zero
   for none, and a nonzero `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` for the
-  cool-reset hold. A zero hold count disables the timed reset, but an FLR edge
-  still sets the isolation latch.
-. Coordinate FLR requests in the integration: the sequencer does not queue
+  cool-reset hold. A zero hold count disables the timed reset, but a trigger edge
+  still sets the isolation latch. The cool reset asserts before the timeout once
+  every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` raises its isolation
+  acknowledge, `isolate_req_ack_i`. With no bit enabled, or with the
+  acknowledges tied low, the full timeout runs. A subsystem enabled in
+  `ISOLATE_REQ_SMCEN_REG` without an acknowledge holds every isolation
+  sequence to the timeout.
+. Coordinate `isolate_sequence_trigger_i` sources in the integration: the sequencer does not queue
   overlapping requests.
-. After the cool reset, `SS_COLD_RESET_N` again holds every managed subsystem
-  in cold reset. Release the subsystems as <<smc-subsystem-resets>> describes,
+. After the cool reset, read the cause of the reset as <<smc-reset-cause>>
+  describes. `SS_COLD_RESET_N` again holds every managed subsystem in cold
+  reset. Release the subsystems as <<smc-subsystem-resets>> describes,
   re-establish the affected subsystem's state and satisfy its isolation-release
   requirements.
-. Write 1 to `ISOLATE_REQ_SMC_REG` bit 0 to clear the FLR isolation latch. A
+. Write 1 to `ISOLATE_REQ_SMC_REG` bit 0 to clear the isolation sequence latch. A
   write of 0, or one that does not strobe byte 0, leaves it set. The end of the
   cool reset does not clear it, and clearing it does not cancel a request held
-  by `ISOLATE_REQ_REG` or by the isolation pin.
+  by `ISOLATE_REQ_REG` or by the isolation pin. Each subsystem lowers its
+  acknowledge before its isolation request falls.
 
 To isolate subsystems without a cool reset, set their bits in `ISOLATE_REQ_REG`
-and clear them to release. Software cannot start the FLR counters, and this
-request does not assert the memory-repair skip. `ISOLATE_REQ_VIS` reports the
-synchronized pin and cool-reset levels; it does not confirm that isolation has
-completed.
+and clear them to release. Software cannot start the reset timeout counters, and this
+request does not assert the memory-repair skip. No register confirms that
+isolation has completed outside an isolation sequence.
+
+[[smc-reset-cause]]
+===== Identifying the Reset at Boot
+
+`ISOLATE_REQ_VIS.cool_reset_cause` records the cause of the most recent cool
+reset, and `ISOLATE_REQ_ACK_CAPTURE` the acknowledges an isolation sequence saw when
+it asserted the cool reset. Both are reset only by the cold reset, so they
+survive the cool reset that the SMC boots from. Read them with
+`ISOLATE_REQ_VIS.isolate_req_pin` before clearing any isolation request:
+
+[cols="2,1,1,3",options="header"]
+|===
+|Reset |`cool_reset_cause` |`isolate_req_pin` |Firmware action
+
+|Power-on or cold reset
+|`none`
+|0
+|Cold boot.
+
+|Cold reset with board isolation: the board raises `ISOLATE_REQ` and then
+asserts `BP_RESET_N`
+|`none`
+|1
+|The subsystems enabled in `ISOLATE_REQ_PINEN_REG` stayed isolated through
+the reset. Skip their bring-up until the board releases the pin.
+
+|Isolation sequence, every enabled subsystem acknowledged
+|`seq_ack`
+|—
+|Release the isolated subsystems as the steps above describe.
+
+|Isolation sequence, timeout expired
+|`seq_timeout`
+|—
+|Each subsystem set in `ISOLATE_REQ_SMCEN_REG` and clear in
+`ISOLATE_REQ_ACK_CAPTURE` had not acknowledged and may have had a transaction
+cut. Reset it before use. With `ISOLATE_REQ_SMCEN_REG` zero no subsystem is
+affected.
+
+|Cool reset on `BP_COOL_RESET_N_I`, driven by the primary chiplet's isolation
+sequence
+|`pin`
+|—
+|Secondary chiplet only: the primary chiplet's isolation sequence cool-reset
+this chiplet.
+|===
+
+`cool_reset_cause` reads 0 for `none`, 1 for `pin`, 2 for `seq_ack` and 3 for
+`seq_timeout`. A dash means the pin level does not change the action. A cold reset returns
+`cool_reset_cause` to `none` and clears `ISOLATE_REQ_ACK_CAPTURE`; the next
+cool reset overwrites both. A JTAG cool-reset override is not recorded and leaves both unchanged. On a secondary chiplet, the isolation sequence rows do not occur
+and `ISOLATE_REQ_ACK_CAPTURE` stays zero.
 
 Before reset, isolation or a clock change, quiesce the affected block following
 its own requirements. A clock gate does not drain outstanding bus traffic. The

@@ -135,7 +135,7 @@ check that reads the tap:
                 bank written exactly once: "Form one full-width key share from
                 the supplied key, padding short keys with DRBG words. ... The
                 helper writes the destination's share width."
-                (``hw/ip/key_manager/doc/firmware.adoc:1805-1808``;
+                (``hw/ip/key_manager/doc/firmware.adoc:1807-1810``;
                 ``KEY_SHARE0[12]``, ``KEY_SHARE1[12] @ 0x030``,
                 ``hw/ip/key_manager/regs/otbn_wrapper_key.rdl:51``, ``:57``).
                 The offsets come from the generated Key Manager register
@@ -1119,7 +1119,7 @@ class sep_km_sideload_share_walk_test(sep_base_test):
         repeated = sorted({o for o in shares if shares.count(o) > 1})
         missing = sorted(OTBN_SHARE_OFFSETS - set(shares))
         line = (
-            f"contract=key_manager/doc/firmware.adoc:1805-1808 n={n} "
+            f"contract=key_manager/doc/firmware.adoc:1807-1810 n={n} "
             f"key_match={n - len(bad)}/{n} bad_words={bad} err_bits=0x{errbits:x} "
             f"share_writes={len(shares)} expect_share_writes={len(OTBN_SHARE_OFFSETS)} "
             f"repeated={[hex(o) for o in repeated]} missing={[hex(o) for o in missing]} "

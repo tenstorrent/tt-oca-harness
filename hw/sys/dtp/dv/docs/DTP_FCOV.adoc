@@ -125,6 +125,7 @@ checkers. Toggle and FSM coverage are not collected.
 |JTAG2AXI Run-Test/Idle across clock ratios |`cg_j2a_idle` |`dtp_j2a_fcov`
 |JTAG2AXI TCK to `clk_i` ratio |`cg_j2a_ratio` |`dtp_j2a_fcov`
 |Cross-trigger CTP |`cg_ctp`, `cg_ctp_p2p`, `cg_ctp_reset`, `cg_ctp_wire_or_rx` |`dtp_xtrig_fcov`
+|Cross-trigger internal lanes |`cg_int_lane`, `cg_int_toggle` |`dtp_xtrig_fcov`
 |Cross-trigger CTM |`cg_ctm`, `cg_ctm_route`, `cg_ctm_fanout` |`dtp_xtrig_fcov`
 |XTRIG CSR map and port |`cg_xtrig_csr_write`, `cg_xtrig_csr_read`, `cg_xtrig_axil_flow` |`dtp_xtrig_fcov`
 |Debug-disable gating |`DtpDbgDisableFcov`, `cg_dbg_disable_scan` |Checker-gated 16-cell Python ledger in the scan `dbg_disable` matrix test; `dtp_scan_fcov` for the signal-level cells
@@ -855,6 +856,50 @@ wire: two synchronizer stages and the registered `ct_dst`. Which pads share a
 wire is the board's, so `cp_listeners` reads it from the `tb_top` open-drain
 wire model.
 
+==== `cg_int_lane`
+
+*Description*: Covers every internal-lane trigger with the mode the lane runs
+in.
+
+[cols=",",options="header",]
+|===
+|Coverpoint |Bins
+|`cp_mode` |`wire_or`, `toggle`
+|`cp_direction` |`receive`, `transmit`
+|`x_mode_direction` |both directions in both modes
+|`cp_toggle_edge` |`fall`, `rise`, on a toggle lane
+|`x_toggle_direction_edge` |both edges in both directions on a toggle lane
+|`cp_toggle_hold` |`min` (`stretch_mult` 0, the two-clock hold), `three` (`stretch_mult` 1), `longer` (2 and up), on toggle transmissions
+|===
+
+A transmission is the lane's trigger on `xtrig_ctm_src_req_o`: its rise on a
+wire-OR lane and either level change on a toggle lane. A reception is the
+lane's port delivering a trigger on `ct_dst`; on a toggle lane its edge is the
+level `xtrig_ctm_dst_req_i` held three clocks earlier, the change the pulse
+came from. Each samples the mode and `stretch_mult` the lane's port core is
+elaborated with. The bench elaborates every wire-OR lane at the default
+`stretch_mult`, so the hold classes sample toggle lanes alone, where
+`stretch_mult` sets the hold.
+
+==== `cg_int_toggle`
+
+*Description*: Covers the hold and the reset of the toggle lanes.
+
+[cols=",",options="header",]
+|===
+|Coverpoint |Bins
+|`cp_discard` |`min`, `three`, `longer`: a `ct_src` pulse the hold discards, by the lane's `stretch_mult` class
+|`cp_reset_level` |`low`, `high`: the lane's input level when the system reset releases
+|`cp_first_edge` |`fall`, `rise`: the edge of the first trigger the lane delivers after the system reset
+|===
+
+A toggle lane accepts a `ct_src` pulse only while no hold is active; an
+accepted pulse holds the next `stretch_mult + 1` clocks, and a pulse inside
+them is discarded without restarting the hold. The level the lane's input
+holds when the system reset releases is its reference and gives no `ct_dst`,
+so `cp_reset_level` `high` is a lane whose peer held its level high through
+the reset, and `cp_first_edge` the first change after either level.
+
 ==== `cg_ctm`
 
 *Description*: Covers the CTM source and destination ports.
@@ -866,17 +911,19 @@ wire model.
 |`cp_dest_type` |`internal`, `ctp`
 |`cp_source_index` |`ctp[16]`, `internal[10]`: every source port of the bench configuration
 |`cp_dest_index` |`ctp[16]`, `internal[10]`: every destination port
-|`cp_dest_fanin` |`single`, `merged` (two or more selected sources rose within the route window)
+|`cp_dest_fanin` |`single`, `merged` (two or more selected sources had an event within the route window)
 |===
 
 A source event is a CTP delivering a trigger into the matrix (`ct_dst`, either
 mode) or a CLA request; a destination event is a CTP starting to assert
 CT_Req_out or the matrix requesting a CLA. A CTP asserts by driving its wire
 in wire-OR mode and by driving the request level, high unless `CONFIG.INVERT`
-is set, in point-to-point mode. A destination event's sources are those its
-`CT_SRC` `CONFIG_0` `CT_DST_SELECT` mask, shadowed from the CSR writes to its
-word under their byte strobes, selects among the sources that rose within the
-preceding 32 system clocks.
+is set, in point-to-point mode. An internal lane requests by raising its
+request in wire-OR mode and by changing its level, either way, in toggle mode.
+A destination event's sources are those its `CT_SRC` `CONFIG_0`
+`CT_DST_SELECT` mask, shadowed from the CSR writes to its word under their
+byte strobes, selects among the sources with an event within the preceding 32
+system clocks.
 
 ==== `cg_ctm_route`
 
@@ -1169,23 +1216,26 @@ the Coverage Goals section.
 
 `cov/config/vcs/dtp_unreachable.el` is the URG exclusion list of the
 code-coverage points that a formal unreachability analysis proves no stimulus
-reaches in the bench's environment: the DTP at the bench configuration, the
-DFT ports at their functional values, the boundary-scan chain looped back,
-and every other input free, the extended STAP host scan-in and the resets
-included. The DFT ports reach no listed point other than their own toggles,
-which `dtp_jtag2axi_reset_test` covers and the list leaves out: `scan_rst_ni`
-reaches only the reset multiplexers of the JTAG2AXI bridges, where the list
-holds only a row that no input combination reaches, and `test_en_i` also the
-`testmode_i` of the bridges' and the CSR crossbar's FIFOs, which no logic
-reads. The analysis starts from the merged database of the
+reaches in the bench's environment: the DTP at the configuration of each bench
+build, the DFT ports at their functional values, the boundary-scan chain
+looped back, and every other input free, the extended STAP host scan-in and
+the resets included. The DFT ports reach no listed point other than their own
+toggles, which `dtp_jtag2axi_reset_test` covers and the list leaves out: they
+reach only the reset multiplexers of the JTAG2AXI bridges, where the list holds
+only a row that no input combination reaches. The analysis starts from the
+merged database of the
 commercial-path `all` regression (<<dtp-fcov-evidence-paths>>), so it targets
-the points that regression left uncovered, and the list holds for the RTL
-that produced that database. No analysis in this repository writes the list:
-it is regenerated by an unreachability tool run over that database in the
-same environment, written in the URG exclusion format. A run may assume
-invariants of the design that an assertion run in the same environment
-proves at every formal step; a check of the list that leaves those
-invariants out reports the entries that rest on them inconclusive.
+the points that regression left uncovered, and the list holds for the RTL that
+produced that database. That regression runs the `bsr_disabled` and
+`toggle_lanes` builds beside the default one and merges all three into the
+database, and the one list applies to it, so an entry stays only where the
+analysis proves it unreachable in the configuration of every build. No
+analysis in this repository writes the list: it is regenerated by an
+unreachability tool run over that database in the same environment, written in
+the URG exclusion format. A run may assume invariants of the design that an
+assertion run in the same environment proves at every formal step; a check of
+the list that leaves those invariants out reports the entries that rest on
+them inconclusive.
 
 The `pass:[[[native_files]]]` entry of `cov/config/vcs/coverage_policy.toml`
 that names the list pins the file's SHA-256. The runner refuses the policy
@@ -1202,14 +1252,15 @@ report time without re-checking it, so until the list is regenerated for a
 changed RTL, the effective figures rest on a list proven against the RTL
 before the change.
 
-Regeneration rule: after any change to the DTP RTL file set, the list is
-regenerated from the merged database of a fresh `all` regression, and an
-accepted entry that stimulus reaches or that does not map onto the changed
-design is removed. A regenerated list takes design review before its entry
-changes, and the review accepts no entry that stimulus can reach. A condition
-or line that holds only inside one simulation time step, while an
-`always_comb` block evaluates before its inputs settle, is not reached:
-coverage credits that evaluation, but no settled state of the design holds it.
+Regeneration rule: after any change to the DTP RTL file set or to the
+configuration of a build, the list is regenerated from the merged database of
+a fresh `all` regression, and an accepted entry that stimulus reaches in any
+build, or that does not map onto the changed design, is removed. A regenerated
+list takes design review before its entry changes, and the review accepts no
+entry that stimulus can reach. A condition or line that holds only inside one
+simulation time step, while an `always_comb` block evaluates before its inputs
+settle, is not reached: coverage credits that evaluation, but no settled state
+of the design holds it.
 
 [[dtp-fcov-waiver-list]]
 ==== Waiver list
@@ -1283,7 +1334,8 @@ review.
 |iJTAG scenarios |`cg_ijtag_sib`, `cg_dbg_disable_scan`, `cg_instruction_gate` SELECT_IJTAG bins
 |`dtp_scan_dbg_disable_matrix_test` |`DtpDbgDisableFcov` scan-side cells (8 fields); `cg_dbg_disable_scan`, `cg_instruction_gate` SELECT_IJTAG bins
 |`dbg_disable` group |Complete 16-cell `DtpDbgDisableFcov` closure and `cg_j2a_dbg_disable`
-|CTP / CTM scenarios |`cg_ctp`, `cg_ctp_p2p`, `cg_ctp_reset`, `cg_ctp_wire_or_rx`, `cg_ctm`, `cg_ctm_route`, `cg_ctm_fanout`
+|CTP / CTM scenarios |`cg_ctp`, `cg_ctp_p2p`, `cg_ctp_reset`, `cg_ctp_wire_or_rx`, `cg_int_lane` wire-OR bins, `cg_ctm`, `cg_ctm_route`, `cg_ctm_fanout`
+|Toggle-lane scenarios, on the `toggle_lanes` build |`cg_int_lane`, `cg_int_toggle`, and `cg_ctm` and `cg_ctm_route` on the toggle lanes
 |XTRIG CSR and AXI-Lite scenarios |`cg_xtrig_csr_write`, `cg_xtrig_csr_read`, `cg_xtrig_axil_flow`
 |===
 
@@ -1315,10 +1367,10 @@ configuration change.
 |Item |Reason
 |JTAG_CAPS field values |Elaboration-time constants with one reachable value each; `CHK-CAPS` compares every field on every read, and `cg_caps_tdr` covers their stability and read-only behavior
 |Illegal bins: a TAP state or instruction decode that is not one-hot, a TAP transition off the IEEE 1149.1 state graph, a Capture-IR update that is not IDCODE, an invalid IDCODE marker, a contradictory debug-disable outcome, an open SIB under its disable, a 3DCR reset result CONFIG_HOLD does not call for, an XTRIG CSR response the memory map does not give, a DMI status of 1 or 2, and the other illegal bins each definition names |Only a design or checker failure reaches them; VCS reports a hit as a runtime error, Verilator stops the simulation on one, and the ledger records a contradictory outcome as a checker failure, never a cell
-|Internal cross-trigger lanes in point-to-point mode |The bench elaborates `XTRIG_INT_CT_MODE` = 0, so every internal CT runs pulse mode
+|Internal cross-trigger lanes in point-to-point mode |The bench elaborates every internal lane in wire-OR mode, and its `toggle_lanes` build four of them in toggle mode; neither elaborates a point-to-point lane, so `cg_int_lane` has no bin for one
 |Static parameter toggles |Compile-time constants; not meaningful runtime coverage
 |`prim_cdc_rand_delay` under every synchronizer primitive (`prim_flop_2sync`, `prim_sync3r` and their siblings) |Simulation-only CDC jitter model with no counterpart in a synthesized DTP; the VCS scope file removes the module from code coverage
 |Reachable code-coverage points of the vendored `tdr2axi` in each JTAG2AXI bridge |The `tdr2axi` IP bench closes them; the DTP report leaves them open, and the unreachability list holds only the `tdr2axi` points the DTP's bridge configuration fixes
-|DFT mode outside the JTAG2AXI bridge reset |`dtp_jtag2axi_reset_test` drives `test_en_i` and `scan_rst_ni` for the bridges' reset selection, and every other scenario holds them at their functional values; outside the bridges `test_en_i` reaches only the `testmode_i` of the CSR crossbar's FIFOs, which no logic reads, and scan behaviour is a scan-insertion level concern
+|DFT mode outside the JTAG2AXI bridge reset |`dtp_jtag2axi_reset_test` drives `test_en_i` and `scan_rst_ni` for the bridges' reset selection, and every other scenario holds them at their functional values; neither reaches DTP logic outside the bridges, and scan behaviour is a scan-insertion level concern
 |Protocol-specific behavior without shared VIP support |Covered by OCAH-local DTP BFMs
 |===

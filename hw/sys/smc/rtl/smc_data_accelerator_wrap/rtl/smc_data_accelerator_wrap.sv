@@ -15,8 +15,7 @@ module smc_data_accelerator_wrap #(
   input  logic                                             rst_ni,  // Primary reset, active-low, synchronized to
                                                                     // the SMC core clock.
   input  logic                                             test_en_i,  // Scan test mode enable, active-high;
-                                                                       // forwarded to the DMA, the zeroer, and the
-                                                                       // AXI demux and mux.
+                                                                       // forwarded to the DMA and the zeroer.
 
   input  logic                                             dma_cg_en_i,  // Enables idle clock gating of the
                                                                          // DMA front end when high; while low
@@ -42,6 +41,10 @@ module smc_data_accelerator_wrap #(
 
   output logic                                             dma_busy_o,  // High while the DMA front end or back end
                                                                         // has a transfer in flight.
+  output logic                                             dma_frontend_busy_o,  // Front-end half of
+                                                                                 // dma_busy_o.
+  output logic                                             dma_backend_busy_o,  // Back-end half of
+                                                                                // dma_busy_o.
   output logic                                             dma_intp_o,  // DMA completion interrupt, a one-cycle
                                                                         // pulse when dma_busy_o falls.
   output logic                                             zeroer_busy_o,  // High while the zeroer has work in flight.
@@ -60,8 +63,9 @@ module smc_data_accelerator_wrap #(
   output logic                                             zeroer_clk_active_o,  // High while the zeroer
                                                                                  // datapath gated clock is
                                                                                  // running.
-  output logic                                             zeroer_bus_active_o  // High while the zeroer
-                                                                                // control bus has traffic.
+  output logic                                             zeroer_bus_active_o,  // High while the zeroer
+                                                                                 // control bus has traffic.
+  output logic [2:0]                                       zeroer_state_debug_o  // Zeroer clear FSM state.
 );
 
   localparam int unsigned NumAccelerators = 2;
@@ -120,7 +124,6 @@ module smc_data_accelerator_wrap #(
   ) u_axi_demux (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
     .sel_hash_i                         (2'b00),
     .slv_req_i                          (ctrl_axi_req_i),
     .slv_aw_select_i                    (aw_select_dma_zeroer),
@@ -169,6 +172,8 @@ module smc_data_accelerator_wrap #(
     .test_en_i                          (test_en_i),
 
     .dma_busy_o                         (dma_busy_o),
+    .dma_frontend_busy_o                (dma_frontend_busy_o),
+    .dma_backend_busy_o                 (dma_backend_busy_o),
     .dma_intp_o                         (dma_intp_o),
 
     .cg_enable_i                        (dma_cg_en_i),
@@ -226,7 +231,8 @@ module smc_data_accelerator_wrap #(
 
     // Clock gater activity indicators
     .zeroer_clk_active_o                (zeroer_clk_active_o),
-    .zeroer_bus_active_o                (zeroer_bus_active_o)
+    .zeroer_bus_active_o                (zeroer_bus_active_o),
+    .state_debug_o                      (zeroer_state_debug_o)
   );
 
   // AXI Mux to combine DMA and Zeroer master outputs
@@ -257,7 +263,6 @@ module smc_data_accelerator_wrap #(
   ) u_axi_mux (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
     .slv_reqs_i                         (axi_mst_mux_req),
     .slv_resps_o                        (axi_mst_mux_resp),
     .mst_req_o                          (mst_axi_req_o),

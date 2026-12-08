@@ -202,7 +202,6 @@ module jtag_dmi2axi
     ) u_security_demux (
       .clk_i          (clk_i),
       .rst_ni         (rst_ni),
-      .test_i         (test_en_i),
       .slv_req_i      (bridge_req),
       .slv_aw_select_i(security_select_q),
       .slv_ar_select_i(security_select_q),
@@ -222,7 +221,6 @@ module jtag_dmi2axi
     ) u_security_err_slv (
       .clk_i      (clk_i),
       .rst_ni     (rst_ni),
-      .test_en_i  (test_en_i),
       .axil_req_i (demux_req[DemuxErrSlv]),
       .axil_resp_o(demux_resp[DemuxErrSlv])
     );
@@ -284,7 +282,6 @@ module jtag_dmi2axi
     ) u_security_demux (
       .clk_i          (clk_i),
       .rst_ni         (rst_ni),
-      .test_i         (test_en_i),
       .sel_hash_i     (2'd0),
       .slv_req_i      (bridge_req),
       .slv_aw_select_i(security_select_q),
@@ -306,7 +303,6 @@ module jtag_dmi2axi
     ) u_security_err_slv (
       .clk_i     (clk_i),
       .rst_ni    (rst_ni),
-      .test_i    (test_en_i),
       .slv_req_i (demux_req[DemuxErrSlv]),
       .slv_resp_o(demux_resp[DemuxErrSlv])
     );

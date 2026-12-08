@@ -312,6 +312,8 @@
 // SEP STAP host TCK/TMS as the DTP drives them.
 `SMU_TB_OUT(logic, tb_stap_sep_tck)
 `SMU_TB_OUT(logic, tb_stap_sep_tms)
+// SEP debug STAP host TDO output enable, the DTP's jtag_stap_sep_host_tdo_oen_o.
+`SMU_TB_OUT(logic, tb_stap_sep_host_tdo_oen)
 `SMU_TB_OUT(logic, ext_in_rvalid)
 `SMU_TB_IN(logic, ext_in_rready)
 `SMU_TB_OUT(logic [7:0], ext_in_rid)
@@ -418,7 +420,7 @@
 // SEP boundary input: one external interrupt lane per external PIC source.
 `SMU_TB_IN(logic [sep_pkg::NUM_EXTERNAL_IRQS-1:0], tb_sep_ext_interrupts)
 `SMU_TB_IN(logic [3:0], tb_smc_ndmreset_request)
-`SMU_TB_IN(logic, tb_cfg_flr_pf_active)
+`SMU_TB_IN(logic, tb_isolate_sequence_trigger)
 `SMU_TB_IN(logic, tb_mem_repair_abort)
 `SMU_TB_IN(logic, tb_mbist_abort)
 // Active-high holds on the boundary straps the wrapper otherwise sees
@@ -466,6 +468,8 @@
 // samples only inside a graded window holds it 1 over that window. Idle 0.
 `SMU_TB_IN(logic, tb_fcov_gate)
 `SMU_TB_OUT(logic, tb_secure_tm)
+// Fuse-command response valid of the SEP eFuse SHIM at the wrapper.
+`SMU_TB_OUT(logic, tb_efuse_shim_resp_valid)
 // Cross-trigger port pads. The DTP is the pad controller on all four
 // groups. CT_Req_out sits on an ocah_open_drain_bus shared wire, a private
 // wire per pad or the group wire the pads in tb_xtrig_ctp_wire_group

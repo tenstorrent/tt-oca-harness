@@ -10,3 +10,6 @@ waive --rule=interface-name-style --regex="interface axi4lite_intf " --location=
 
 # Stand-in for the PULP common_cells module of the same name: vendored code names the parameter.
 waive --rule=parameter-name-style --regex="parameter int unsigned NumRegs" --location=".*hw/common/rstgen_bypass\.sv$"
+
+# The common_cells CDC cells bind tc_sync's parameters by these tech_cells_generic names.
+waive --rule=parameter-name-style --regex="parameter (int unsigned|bit) +(Stages|ResetValue) " --location=".*hw/common/tc_sync\.sv$"

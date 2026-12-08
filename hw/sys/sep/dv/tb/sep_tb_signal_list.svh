@@ -124,10 +124,19 @@
 // The LC_STATE shadow and the lifecycle controller decoder are not forced.
 `SEP_TB_IN(logic, jtag_filter_lc_sigint_inject_i)
 // eFuse sense status inject. Default 0. While 1, during fuse sense only, the
-// bank model APB response to the READ of word efuse_sense_status_word_i
-// carries pslverr = 1. Data and ready are not forced.
+// shim's read-path copy of the bank model APB response to the READ of word
+// efuse_sense_status_word_i carries pslverr = 1. Data and ready are not forced.
 `SEP_TB_IN(logic, efuse_sense_status_inject_i)
 `SEP_TB_IN(logic [7:0], efuse_sense_status_word_i)
+// eFuse status inject, post-sense modes. Default 0. Each acts only after
+// fuse sense done, on the bank access to word efuse_sense_status_word_i, and
+// forces pslverr = 1 on one shim copy of the bank response:
+// _read_i on a frontdoor READ (apb_fuse_bank_resp_r), _write_i on the bank
+// write of a PROGRAM (apb_fuse_bank_resp_w), _readback_i on the bank
+// read-back of a PROGRAM (apb_fuse_bank_resp_w_readback).
+`SEP_TB_IN(logic, efuse_status_inject_read_i)
+`SEP_TB_IN(logic, efuse_status_inject_write_i)
+`SEP_TB_IN(logic, efuse_status_inject_readback_i)
 // eFuse shim response hold. Default 0. While 1 and a PROGRAM command is at
 // the post-guard port, the valid of the shim response at the sep input efuse_shim_command_resp_i is forced to 0.
 `SEP_TB_IN(logic, efuse_shim_resp_hold_i)
@@ -137,6 +146,12 @@
 // still gates on a_valid, so a DMA-issued command is required. See the
 // force block in tb_top.sv.
 `SEP_TB_IN(logic, dma_host_intg_inject_i)
+// SPI host register-bus command-integrity inject. Default 0. When 1, tb forces
+// a broken codeword onto the command-integrity decoder input of the SPI host
+// register block (software cannot emit a bad TL-UL user code). The checker
+// gates on a_valid, so an SPI register access is required. See the force
+// block in tb_top.sv.
+`SEP_TB_IN(logic, spi_host_intg_inject_i)
 // Mailbox WRITE_DATA unstrobed-lane inject. Default 0. While the arm is 1, a
 // W beat with WSTRB 0x0F or 0xF0 to the outbound WRITE_DATA of a mailbox
 // selected in mbox_lane_inject_mbx_i carries mbox_lane_inject_data_i on its
@@ -144,6 +159,20 @@
 `SEP_TB_IN(logic, mbox_lane_inject_arm_i)
 `SEP_TB_IN(logic [sep_pkg::NumMailboxes-1:0], mbox_lane_inject_mbx_i)
 `SEP_TB_IN(logic [63:0], mbox_lane_inject_data_i)
+// DMA host-path response error inject. Default 0. While 1 and CONTROL.OPCODE is not the zero
+// fill, the host adapter's AXI-lite read and write resp is forced to SLVERR. A release can keep
+// SLVERR until the response driver changes, so a DMA transfer after the drop can still fail.
+// See tb_top.sv.
+`SEP_TB_IN(logic, dma_host_rsp_err_inject_i)
+// Response beats of each secure-DMA host transfer that complete normally before the inject above
+// forces SLVERR. Default 0: SLVERR from the first beat. See tb_top.sv.
+`SEP_TB_IN(logic [7:0], dma_host_rsp_err_pass_beats_i)
+// AES software-reset readback inject. Default 0. While 1, reads of sep_reset_ctrl return bit 2
+// (SW_RESET_N.aes_sw_rst_n) as 0; the register and the AES reset are not forced. See tb_top.sv.
+`SEP_TB_IN(logic, aes_sw_rst_readback_inject_i)
+// AES CTRL update error inject. Default 0. While 1, the AES core's shadowed-register update error
+// input is 1, so STATUS.ALERT_RECOV_CTRL_UPDATE_ERR sets and a recoverable alert is sent.
+`SEP_TB_IN(logic, aes_ctrl_update_err_inject_i)
 // HMAC message-FIFO drain stall. Default 0. When 1, tb holds the FIFO's read
 // side idle and the core's message valid toward the SHA-2 engine low, so the
 // hash engine takes no word and the FIFO fills. A port rather
@@ -198,12 +227,25 @@
 `SEP_TB_IN(logic [1:0], esrc_fifo_ptr_sel_i)
 `SEP_TB_IN(logic [2:0], esrc_fifo_ptr_bit_i)
 // ESRC health-test counter-copy inject. Default 0. At the rise of
-// esrc_cntr_inject_i the bench takes the secondary copy of the REPCNT_TOTAL_FAILS
-// counter with bit esrc_cntr_inject_bit_i (0 to 31) inverted, and holds that copy
-// at that value while the input stays 1, so the two copies disagree. Error
-// inject, docs/SEP_TB_ARCH.adoc. See the force block in tb_top.sv.
+// esrc_cntr_inject_i the bench takes the secondary copy of one prim_count
+// counter with bit esrc_cntr_inject_bit_i[4:0] inverted, and holds that copy at
+// that value while the input stays 1, so the two copies disagree.
+// esrc_cntr_inject_bit_i[7:5] selects the counter: 0 REPCNT_TOTAL_FAILS,
+// 1 the window counter, 2/3/4 the repetition-count/adaptive-proportion/Markov
+// counter of one lane, 5 a total-fails counter, 6 an alert-fails counter, 7 none.
+// The lane and the counter within a target come from the bench variables
+// esrc_cntr_inj_lane and esrc_cntr_inj_slot (tb_top.sv). A bit index at or above
+// the counter width flips no bit. Error inject, docs/SEP_TB_ARCH.adoc. See the
+// force block in tb_top.sv.
 `SEP_TB_IN(logic, esrc_cntr_inject_i)
-`SEP_TB_IN(logic [4:0], esrc_cntr_inject_bit_i)
+`SEP_TB_IN(logic [7:0], esrc_cntr_inject_bit_i)
+// Readback of the counter that esrc_cntr_inject_bit_i[7:5], esrc_cntr_inj_lane
+// and esrc_cntr_inj_slot select, zero-extended to 32 bits: the primary copy, the
+// secondary copy and the counter's registered copy-mismatch flag (prim_count
+// err_o). All 0 when the selection names no counter. Read-only.
+`SEP_TB_OUT(logic [31:0], esrc_cntr_copy_pri_o)
+`SEP_TB_OUT(logic [31:0], esrc_cntr_copy_sec_o)
+`SEP_TB_OUT(logic, esrc_cntr_copy_err_o)
 // ESRC noise-source stuck-at inject. Default 0. While bit i of
 // esrc_noise_stuck_en_i is 1, the ring-oscillator output of lane i is forced to
 // bit i of esrc_noise_stuck_val_i, upstream of the sampling flop, and the
@@ -383,10 +425,17 @@
 `SEP_TB_IN(logic [31:0], tcm_flip_addr_i)
 `SEP_TB_IN(logic [38:0], tcm_flip_mask_i)
 // Boot ROM bit-flip (error inject). A rising edge of rom_flip_i XORs
-// rom_flip_mask_i into the stored 64-bit boot ROM word rom_flip_index_i.
+// rom_flip_mask_i into the stored 72-bit boot ROM word (data and parity) rom_flip_index_i.
 `SEP_TB_IN(logic, rom_flip_i)
 `SEP_TB_IN(logic [12:0], rom_flip_index_i)
-`SEP_TB_IN(logic [63:0], rom_flip_mask_i)
+`SEP_TB_IN(logic [sep_pkg::SEP_BOOT_ROM_WORD_WIDTH-1:0], rom_flip_mask_i)
+// Runtime warm-handler deposit (docs/SEP_TB_ARCH.adoc). A rising edge of
+// runtime_cold_scratch7_we_i writes runtime_cold_scratch7_wdata_i into COLD
+// Scratch 7; runtime_cold_scratch7_ack_o rises after the write and falls when
+// the request drops. Default 0: the slot is not written.
+`SEP_TB_IN(logic, runtime_cold_scratch7_we_i)
+`SEP_TB_IN(logic [31:0], runtime_cold_scratch7_wdata_i)
+`SEP_TB_OUT(logic, runtime_cold_scratch7_ack_o)
 
 // ------------------------------------------------------------------
 // Flat CPU-LSU AXI manager (cocotbext-axi AxiMaster, prefix s_axi)
@@ -574,6 +623,9 @@
 // (u_sram_memory_interface, u_boot_rom_memory_interface). Monitor only.
 `SEP_TB_OUT(logic, pr_sram_memif_rst_n_o)
 `SEP_TB_OUT(logic, pr_rom_memif_rst_n_o)
+// SEP SRAM reset zeroing done (u_sram_memory_interface init_done_o): low from the
+// SEP reset until every SRAM word holds the zero codeword. Monitor only.
+`SEP_TB_OUT(logic, pr_sram_init_done_o)
 `SEP_TB_OUT(logic, dbg_cpu_trace_exc_o)  // retired-instruction exception flag
 `SEP_TB_OUT(logic, sep_fuse_sense_done_o)  // SEP fuse sense completed
 // Sensed eFuse shadow-register array, flattened to a top-level OUTPUT PORT
@@ -610,6 +662,15 @@
 // value STATUS.READY reports. Zero in a build without
 // Adams Bridge. Owner: sep_abr_zeroize_latency_test.
 `SEP_TB_OUT(logic [1:0], abr_zeroize_ready_probe_o)
+// Adams Bridge ML-DSA VERIFY inputs that software cannot read back
+// (MLDSA_EXTERNAL_MU, MLDSA_CTX_CONFIG and MLDSA_CTX are sw = w): the stored
+// external mu (word i at bits [32*i +: 32]), the context size in bytes, and the
+// context words (word i at bits [32*i +: 32]). Read-only XMRs of the register
+// storage the engine reads. Zero in a build without Adams Bridge. Owner:
+// sep_abr_mldsa_hint_reject_kat_test.
+`SEP_TB_OUT(logic [511:0], abr_mldsa_mu_probe_o)
+`SEP_TB_OUT(logic [7:0], abr_mldsa_ctx_size_probe_o)
+`SEP_TB_OUT(logic [2047:0], abr_mldsa_ctx_probe_o)
 // Adams Bridge AHB-lite counters on the wrapper bus into abr_top, reset with
 // the bench reset: abr_ahb_xfer_count_o the accepted address phases (HTRANS
 // bit 1 with HREADYOUT high), abr_ahb_wait_count_o the clocks with HREADYOUT
@@ -856,6 +917,9 @@
 `SEP_TB_OUT(logic [11:0], esrc_detune_o)
 // Lane i: u_decorrelator.noise_i, the decorrelator input bit of the lane.
 `SEP_TB_OUT(logic [11:0], esrc_decor_noise_o)
+// entropy_source window_wrap_pulse: 1 for the clk_i cycle that ends a
+// health-test window.
+`SEP_TB_OUT(logic, esrc_window_wrap_o)
 // Next value of the SHA256_STATUS fields: [0] BUSY, [4:1] INPUT_COUNT,
 // [8:5] OUTPUT_COUNT.
 `SEP_TB_OUT(logic [8:0], esrc_sha256_status_o)
@@ -885,6 +949,10 @@
 // acknowledge into drbg_edn_axis_adapter (u_drbg edn_axis_endpoint_rsp[i].edn_ack)
 // that pushes one word. Read-only; no force.
 `SEP_TB_OUT(logic [2:0], drbg_adapter_push_o)
+// Level of the two EDN command FIFOs (u_edn.u_edn_core): [3:0] the RESEED_CMD
+// FIFO (sfifo_rescmd_depth), [7:4] the GENERATE_CMD FIFO (sfifo_gencmd_depth).
+// Read-only; no force.
+`SEP_TB_OUT(logic [7:0], edn_cmd_fifo_depth_o)
 // Sample clock of ESRC lane 0 after the source mux and the ripple divider
 // (u_generator_complex.u_sampler_clocks.sample_clk_o[0]). Read-only; no force.
 `SEP_TB_OUT(logic, esrc_sample_clk_lane0_o)
@@ -967,6 +1035,13 @@
 // output is accepted.
 `SEP_TB_OUT(logic [sep_crypto_pkg::SepCryptoAxisEdnClientCount-1:0], edn_crypto_arb_req_o)
 `SEP_TB_OUT(logic [sep_crypto_pkg::SepCryptoAxisEdnClientCount-1:0], edn_crypto_arb_gnt_o)
+// EDN adapter ack state machines (gen_ep[i].u_edn_ack_sm.state_q), 9 bits per
+// endpoint: [9*i +: 9] endpoint i of the crypto adapter (u_axis_edn_crypto_s3c_scan,
+// i 0 to 3), [44:36] endpoint 0 of the pool adapter (u_axis_edn_pool_s3c_scan);
+// and err_o of the two adapters, [0] crypto, [1] pool. Readback of the
+// +sep_edn_ack_sm_inject hook in tb_top.sv. Read-only.
+`SEP_TB_OUT(logic [44:0], edn_ack_sm_state_o)
+`SEP_TB_OUT(logic [1:0], edn_adapter_err_o)
 // Client side of the EDN synchronizer (prim_sync_reqack_data, data from DST to
 // SRC) inside each native crypto client, same client index as crypto_edn_*_o.
 // The client takes data_o on the clock with src_req_i && src_ack_o.
@@ -999,6 +1074,11 @@
 // Observation-only depth of the fabric pool's 32->64 packer. Used to
 // trigger a TRNG reset with exactly one pre-reset 32-bit half-word cached.
 `SEP_TB_OUT(logic [1:0], entropy_pool_packer_depth_o)
+// Entropy-pool AXI slave handshake: the valid and ready nets of
+// u_entropy_fifo.entropy_fifo_axi_req_i/_resp_o, sampled on clk_i. Read-only.
+// [0] aw_valid [1] aw_ready [2] w_valid [3] w_ready [4] b_valid [5] b_ready
+// [6] ar_valid [7] ar_ready [8] r_valid [9] r_ready.
+`SEP_TB_OUT(logic [9:0], entropy_pool_axi_hs_o)
 // Coordinated-reset observation: shared reset plus ESRC/CSRNG/EDN isolate
 // completion bits, used to prove reset cannot precede the slowest drain.
 `SEP_TB_OUT(logic, trng_gated_rst_n_probe_o)
@@ -1048,11 +1128,13 @@
 // stage in the same order as crypto_isolated_probe_o: the AW, AR, B and R handshakes
 // (valid and ready on the same clock) and the B and R response codes (two bits per
 // stage, stage i at [2i+1:2i]). Read-only taps of the isolate units' slv_req_i and
-// slv_resp_o ports. iso_slv_ar_valid_probe_o is the AR valid alone, so a read can be
-// seen pending at a stage before its handshake.
+// slv_resp_o ports. iso_slv_ar_valid_probe_o and iso_slv_aw_valid_probe_o are the AR
+// and AW valid alone, so a read or write can be seen pending at a stage before its
+// handshake.
 `SEP_TB_OUT(logic [13:0], iso_slv_aw_hs_probe_o)
 `SEP_TB_OUT(logic [13:0], iso_slv_ar_hs_probe_o)
 `SEP_TB_OUT(logic [13:0], iso_slv_ar_valid_probe_o)
+`SEP_TB_OUT(logic [13:0], iso_slv_aw_valid_probe_o)
 `SEP_TB_OUT(logic [13:0], iso_slv_b_hs_probe_o)
 `SEP_TB_OUT(logic [13:0], iso_slv_r_hs_probe_o)
 `SEP_TB_OUT(logic [27:0], iso_slv_bresp_probe_o)
@@ -1097,10 +1179,17 @@
 // The two Key Manager reset conditioner outputs: bit 1 rst_cold_aasd_n, bit 0
 // rst_warm_sync_n (u_key_manager_s3c_scan).
 `SEP_TB_OUT(logic [1:0], km_cond_rst_probe_o)
+// ML-KEM shared-key interrupt input of the Key Manager
+// (u_key_manager_s3c_scan.abr_mlkem_sharedkey_irq_i), in every build. Read-only.
+`SEP_TB_OUT(logic, km_abr_sk_irq_in_probe_o)
 // The two synchronized resets of the reference counter: bit 1 the clk_ref_i
 // side, bit 0 the clk_i side
 // (u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd/_write).
 `SEP_TB_OUT(logic [1:0], refcnt_rst_n_probe_o)
+// Output of the eFuse interface reset synchronizer
+// (u_efuse_interface_controller.u_reset_n_sync.q_o), the source of
+// sep_intermediate_reset_n. Read-only.
+`SEP_TB_OUT(logic, efuse_rst_sync_probe_o)
 // IP-interrupt aggregator: observation-only mirror of the NUM_INTERNAL_IRQS-bit
 // sep_internal_interrupts vector that sep.sv assembles and feeds to the VeeR
 // PIC. The IP->aggregator test injects each CSRNG/EDN INTR_TEST and watches the
@@ -1122,8 +1211,8 @@
 `SEP_TB_OUT(logic, spi_lsio_trigger_probe_o)
 `SEP_TB_OUT(logic, dma_busy_probe_o)
 // OpenTitan SPI host fatal_fault alert sender output, observation-only:
-// [1] alert_p, [0] alert_n of u_spi_host.alert_tx_o[0]. sep_ot_spi_wrap leaves
-// the port open, so no CSR or port shows the alert that ALERT_TEST raises
+// [1] alert_p, [0] alert_n of u_spi_host.alert_tx_o[0]. The leaf reads the
+// handshake here and grades its effect at PERIPH_BUS_ERR_STATUS.spi
 // (owner `sep_spi_ot_host_csr_irq_rand_test`).
 `SEP_TB_OUT(logic [1:0], spi_alert_tx_probe_o)
 // SEP_TEST_CTRL read strobe of the CPU control register block,
@@ -1207,6 +1296,20 @@
 `SEP_TB_OUT(logic, sys_csr_axil_awvalid_o)
 `SEP_TB_OUT(logic, sys_csr_axil_awready_o)
 `SEP_TB_OUT(logic [31:0], sys_csr_axil_awaddr_o)
+// Warm scratch bank AXI4-Lite port valids and readies, and the bank's
+// reset (arst_n of u_sep_scratch_reg_warm). Observation-only, outside the tb
+// s_axi / m_axi ready/valid cones.
+`SEP_TB_OUT(logic, scratch_warm_arst_n_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_arvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_arready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_rvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_awvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_awready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_wvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_wready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_bvalid_o)
+// SCRATCH_WARM[0] storage of the warm scratch bank. Observation-only.
+`SEP_TB_OUT(logic [31:0], scratch_warm0_probe_o)
 // AR/AW handshakes at the local crossbar's `ext` initiator: the requests
 // sep_system_peripherals forwards into the local crossbar (SMN inbound traffic,
 // and local-master traffic that the peripheral crossbar does not decode).
@@ -1376,6 +1479,24 @@
 `SEP_TB_OUT(logic, pr_cpu_ifu_arvalid_o)
 `SEP_TB_OUT(logic, pr_cpu_ifu_arready_o)
 `SEP_TB_OUT(logic [2:0], pr_cpu_ifu_arprot_o)
+// PR-CPU-LSU-ATTR: address, AxBURST, AxLOCK, AxCACHE, AxQOS and AxREGION of the
+// same raw LSU AW and AR, and ID, AxLEN and AxSIZE of the raw LSU AR
+// (lsu_axi_req_raw); tied to 0 on the CPU stub build.
+`SEP_TB_OUT(logic [31:0], pr_cpu_lsu_awaddr_o)
+`SEP_TB_OUT(logic [1:0], pr_cpu_lsu_awburst_o)
+`SEP_TB_OUT(logic, pr_cpu_lsu_awlock_o)
+`SEP_TB_OUT(logic [3:0], pr_cpu_lsu_awcache_o)
+`SEP_TB_OUT(logic [3:0], pr_cpu_lsu_awqos_o)
+`SEP_TB_OUT(logic [3:0], pr_cpu_lsu_awregion_o)
+`SEP_TB_OUT(logic [31:0], pr_cpu_lsu_araddr_o)
+`SEP_TB_OUT(logic [1:0], pr_cpu_lsu_arburst_o)
+`SEP_TB_OUT(logic, pr_cpu_lsu_arlock_o)
+`SEP_TB_OUT(logic [3:0], pr_cpu_lsu_arcache_o)
+`SEP_TB_OUT(logic [3:0], pr_cpu_lsu_arqos_o)
+`SEP_TB_OUT(logic [3:0], pr_cpu_lsu_arregion_o)
+`SEP_TB_OUT(logic [2:0], pr_cpu_lsu_arid_o)
+`SEP_TB_OUT(logic [7:0], pr_cpu_lsu_arlen_o)
+`SEP_TB_OUT(logic [2:0], pr_cpu_lsu_arsize_o)
 // PR-DMA-RAW: AxPROT of the raw secure DMA master request, before its window
 // remap (u_sep_dma_wrap dma_axi_req_raw).
 `SEP_TB_OUT(logic, pr_dma_raw_awvalid_o)
@@ -1454,7 +1575,8 @@
 `SEP_TB_OUT(logic [63:0], pr_tcm_dccm_rdata_o)
 `SEP_TB_OUT(logic [13:0], pr_tcm_dccm_recc_o)
 // PR-IFU: the IFU request after the local alias remap and before the IFU
-// demux (u_sep_cpu.ifu_axi_req), and the response the demux returns to it,
+// demux (u_sep_cpu.ifu_axi_req: AR address, ID, AxLEN, AxSIZE, AxBURST, AxLOCK,
+// AxCACHE, AxQOS, AxREGION), and the response the demux returns to it,
 // DECERR of the error responder included. Tied to 0 on the CPU stub build.
 `SEP_TB_OUT(logic, pr_ifu_arvalid_o)
 `SEP_TB_OUT(logic, pr_ifu_arready_o)
@@ -1462,6 +1584,11 @@
 `SEP_TB_OUT(logic [2:0], pr_ifu_arid_o)
 `SEP_TB_OUT(logic [7:0], pr_ifu_arlen_o)
 `SEP_TB_OUT(logic [2:0], pr_ifu_arsize_o)
+`SEP_TB_OUT(logic [1:0], pr_ifu_arburst_o)
+`SEP_TB_OUT(logic, pr_ifu_arlock_o)
+`SEP_TB_OUT(logic [3:0], pr_ifu_arcache_o)
+`SEP_TB_OUT(logic [3:0], pr_ifu_arqos_o)
+`SEP_TB_OUT(logic [3:0], pr_ifu_arregion_o)
 `SEP_TB_OUT(logic, pr_ifu_rvalid_o)
 `SEP_TB_OUT(logic, pr_ifu_rready_o)
 `SEP_TB_OUT(logic [1:0], pr_ifu_rresp_o)
@@ -1611,9 +1738,22 @@
 `SEP_TB_OUT(logic, pr_dbg_out_arvalid_o)
 `SEP_TB_OUT(logic, pr_dbg_out_arready_o)
 `SEP_TB_OUT(logic [31:0], pr_dbg_out_araddr_o)
+// PR-DBG-IN-ATTR: AxBURST, AxLOCK, AxCACHE and AxQOS of the debug-module
+// system-bus request at the remap input (dbg_axi_req_raw), AW and AR. Tied to 0
+// on the CPU stub build.
+`SEP_TB_OUT(logic [1:0], pr_dbg_in_awburst_o)
+`SEP_TB_OUT(logic, pr_dbg_in_awlock_o)
+`SEP_TB_OUT(logic [3:0], pr_dbg_in_awcache_o)
+`SEP_TB_OUT(logic [3:0], pr_dbg_in_awqos_o)
+`SEP_TB_OUT(logic [1:0], pr_dbg_in_arburst_o)
+`SEP_TB_OUT(logic, pr_dbg_in_arlock_o)
+`SEP_TB_OUT(logic [3:0], pr_dbg_in_arcache_o)
+`SEP_TB_OUT(logic [3:0], pr_dbg_in_arqos_o)
 // Core JTAG and DMI outputs of sep that the DUT instance leaves open
-// otherwise: the TAP TDO and the uncore DMI enable and write enable.
+// otherwise: the TAP TDO and its output enable, and the uncore DMI enable and
+// write enable.
 `SEP_TB_OUT(logic, jtag_tdo_o)
+`SEP_TB_OUT(logic, jtag_tdoEn_o)
 `SEP_TB_OUT(logic, dmi_uncore_en_o)
 `SEP_TB_OUT(logic, dmi_uncore_wr_en_o)
 // BH-SMC (docs/SEP_TB_ARCH.adoc, HDL Top port table). A leaf drives these
@@ -1625,6 +1765,10 @@
 // observation-only. Outside every tb ready/valid cone.
 `SEP_TB_OUT(logic [55:0], smc_base_probe_o)
 `SEP_TB_OUT(logic [55:0], smc_size_probe_o)
+// SEP aperture outputs of the DUT (sep_global_base_addr_o, sep_region_size_o),
+// observation-only.
+`SEP_TB_OUT(logic [55:0], sep_global_base_addr_probe_o)
+`SEP_TB_OUT(logic [55:0], sep_region_size_probe_o)
 // Lifecycle status observability. security_disable and lc_sigint_err are DUT
 // outputs (frontdoor). secure_tm_o is also a real DUT output -- the latched
 // TEST_EN strap -- so a strap test can observe the latch rather than assume it.
@@ -1680,6 +1824,14 @@
 // sensing FSM (efuse_shadow_regs). Read-only taps.
 `SEP_TB_OUT(logic, efuse_shadow_resp_valid_o)
 `SEP_TB_OUT(logic, efuse_shadow_sense_done_o)
+// Registered APB response of the shadow map (efuse_shadow_regs apb_resp_q):
+// pready and pslverr. Read-only taps.
+`SEP_TB_OUT(logic, efuse_shadow_apb_pready_o)
+`SEP_TB_OUT(logic, efuse_shadow_apb_pslverr_o)
+// Program-fail drop of the OTP bank model (prog_fail_act, one clock per
+// dropped bank write) and the APB paddr of that write. Read-only taps.
+`SEP_TB_OUT(logic, efuse_bank_prog_drop_o)
+`SEP_TB_OUT(sep_efuse_pkg::addr_t, efuse_bank_prog_drop_paddr_o)
 // APB select of the shim request to the OTP bank model. Read-only tap.
 `SEP_TB_OUT(logic, efuse_bank_psel_o)
 // The 256 OTP bank words that SEP reaches (words 0..255 of the bank model).

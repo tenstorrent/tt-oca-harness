@@ -179,7 +179,7 @@ with `cla_clock_stop_en_o`; it also raises an SMC CPU interrupt. The remaining l
 `xtrig_clk_stop_req_i` ports. The same mask gates the CLA cross-trigger outputs,
 which reach the cross-trigger matrix through internal lanes 1 and 0
 (`xtrig_ctm_dst_req_i[1:0]`); `xtrig_ctm_src_req_o[1:0]` returns to the CLA. The
-SMU runs both SMC lanes in pulse-synchronization mode and ties their
+SMU runs both SMC lanes in wire-OR mode and ties their
 acknowledges low, and exports internal lanes 9 to 2.
 
 For the CTN clock-stop controller implementation and the `xtrig_clk_stop_req_i`
@@ -224,6 +224,11 @@ and a reset ends on the bottom edge of the flop it resets.
   `clk_i` for its AXI side and into TCK for its TCK side.
 * `pwr_on_rst_ni` (`powergood_stable` in the SMU) sets the `dbg_disable_i`
   synchronizers to 1, disabling every debug path until the lifecycle value arrives.
+  Each bit is synchronized into TCK on its own, so the driver of `dbg_disable_i`
+  shall launch every bit from a single flop, with no logic after it, and shall only
+  produce nested values: whenever a Case 1 bit is set, every Case 2 and Case 3 bit is
+  set, and whenever a Case 2 bit is set, every Case 3 bit is set. `sep_lifecycle_ctrl` meets both in the
+  SMU; an integrator driving `dbg_disable_i` from elsewhere must too.
   `u_trst_n_and` ANDs it with the TRST pin to form the combined TRST.
 * The combined TRST resets the TAP controller, including its Test-Logic-Reset flop,
   the TMP controller and the TDO retiming flop. It also resets the hold flops of the
@@ -240,11 +245,10 @@ and a reset ends on the bottom edge of the flop it resets.
   ports.
 
 The two-flop `cla_clock_stop` synchronizer in the DEBUG_CONTROL TDR has no reset.
-`test_en_i` drives the test mode of the cross-trigger network and the JTAG2AXI
-bridges. While `test_en_i` is 1, `scan_rst_ni` replaces the synchronized resets of
-the JTAG2AXI bridges. No other DTP logic has a reset synchronizer, so `rst_n_i`
-must arrive scan-controlled. A STAP whose enable
-parameter is 0 drives its host TRST low.
+`test_en_i` drives the test mode of the JTAG2AXI bridges. While `test_en_i` is 1,
+`scan_rst_ni` replaces the synchronized resets of the bridges. No other DTP logic
+has a reset synchronizer, so `rst_n_i` must arrive scan-controlled. A STAP whose
+enable parameter is 0 drives its host TRST low.
 
 [[dtp-reset-tree]]
 .DTP system and JTAG reset distribution

@@ -129,17 +129,17 @@ rule. The apertures are driven as follows:
   exposed at the `sep.sv` boundary as `sep_global_base_addr_o` /
   `sep_region_size_o`, and at the `smu.sv` boundary as
   `sep_global_base_o` / `sep_region_size_o` (both 56-bit).
-  `SEP_REGION_SIZE` is a 32-bit CSR field, zero-extended to 56-bit at
+  `SEP_REGION_SIZE` is a read-only 32-bit CSR field, zero-extended to 56-bit at
   the SEP system CSR; the xbar input takes only the lower 32 bits.
   `SEP_REGION_SIZE` defines the SEP global/chiplet aperture for SMU
   routing and SEP inbound global-to-local remap. It is distinct from the
-  SEP CPU's architectural local-alias span. `SEP_REGION_SIZE` currently
-  resets to `0x0100_0000` (16 MiB). Tied to `'0` at the `smu.sv`
+  SEP CPU's architectural local-alias span. `SEP_REGION_SIZE` is fixed
+  at `0x0100_0000` (16 MiB). Tied to `'0` at the `smu.sv`
   boundary when `CFG.SEP` is `0`.
 * `smc_global_base_addr_i` / `smc_region_size_i` come from the `smc_base_config`
   CSRs `GLOBAL_BASE` / `REGION_SIZE`, exposed at both the `smc.sv` and `smu.sv`
   boundaries as `smc_global_base_o` (56-bit) / `smc_region_size_o` (32-bit).
-  `REGION_SIZE` resets to `0x0100_0000` (16 MiB).
+  `REGION_SIZE` is read-only, so `smc_region_size_o` is constant.
 
 A region size of 0 disables that aperture: no address hits it, so its requests
 route as if it had no rule (`ext_out` for `sep_out` and `smc_out`, `DECERR` for
@@ -194,9 +194,9 @@ outbound path drives on `smu_axi_out`.
 [cols="2,3,1,1,2",options="header"]
 |===
 |Subsystem |Path |Source ID (AxUSER[3:0]) |Value |NS (AxPROT[1])
-|SMC |Direct path |`SMC_ID` |0x3 |Initiator's
-|SMC |M-mode remap window, for another processor's machine-mode firmware |`MMODE_ID` |0xC |Initiator's
-|SMC |Xvisor remap window, for another processor's hypervisor and guests |`OTHER_ID` |0x0 |Initiator's
+|SMC |Direct path |`SMC_ID` |0x3 |Inverse of address bit 55
+|SMC |M-mode remap window, for another processor's machine-mode firmware |`MMODE_ID` |0xC |Inverse of bit 55 of the remapped address
+|SMC |Xvisor remap window, for another processor's hypervisor and guests |`OTHER_ID` |0x0 |1
 |SEP |SMU aperture, or an address at or above `0x1_0000_0000`, from any SEP master |SEP |0xF |Inverse of address bit 55
 |SEP |AP region, through the AP-controlled remapper |`OTHERS` |0x0 |1
 |SEP |STEE region, through the STEE-controlled remapper |`OTHERS` |0x0 |Inverse of bit 55 of the remapped address
@@ -228,8 +228,8 @@ integrator and must be recorded.
 [[smu-firmware-programming-order]]
 === Firmware programming order
 
-Firmware must program `SEP_GLOBAL_BASE_ADDR` / `SEP_REGION_SIZE` and
-SMC `GLOBAL_BASE` / `REGION_SIZE` during early boot, *before any
+Firmware must program `SEP_GLOBAL_BASE_ADDR` and
+SMC `GLOBAL_BASE` during early boot, *before any
 cross-subsystem AXI traffic is issued*, and must ensure the two
 apertures do not overlap and both fall within the chiplet-visible SMU
 envelope assigned by the integrator. The SMU crossbar does not itself
@@ -254,6 +254,12 @@ the `smu_pkg::SmuConfigs` preset that the `CFG_IDX` parameter selects:
 differs only in `SEP`, at index 1. A `CFG` passed directly takes precedence over
 `CFG_IDX`. Flows that override parameters with `elaborate -param`, which cannot
 set a struct, select the preset through `CFG_IDX`.
+
+`CFG.SEP_SRAM_READ_FLOP_STAGES` and `CFG.SEP_BOOT_ROM_READ_FLOP_STAGES` (default
+0) add that many flop stages on the read data and its valid between the SEP and
+its scratch SRAM and boot ROM macros, for physical design to place along a long
+read path. The macros still return read data on the next clock; each stage adds
+one clock to every access of that memory without reducing its throughput.
 
 ifdef::backend-html5[]
 The parameters of `smu` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/sys/smu/smu.adoc[smu].
@@ -396,7 +402,7 @@ Type parameters are set internally based on SMC package types.
 |`XTRIG_NUM_CTP` |16 |CFG |Yes |External CTP count
 |`XTRIG_NUM_INT_CT` |8 |CFG + `XtrigSmcIntCtLanes` |Yes |SMU-exposed count; DTP adds the SMC-reserved lanes
 |`XTRIG_NUM_CLK_STOP_REQ` |8 |CFG + `XtrigSmcClkStopLanes` |Yes |SMU-exposed count; DTP adds the SMC-reserved lane
-|`XTRIG_INT_CT_MODE` |32 bits, low 8 consumed |DTP width |Yes |SMC-reserved DTP mode bits are 0 (pulse-sync)
+|`XTRIG_INT_CT_MODE` |32 lanes of `ctp_int_cfg_t`, low 8 consumed, all `CtpIntCfgDefault` |DTP width |Yes |Per lane, the mode (wire-OR, point-to-point, or toggle) and `stretch_mult`; the SMC-reserved DTP lanes are wire-OR with the default stretch
 |===
 
 The SMU remaps DTP internal-CT lanes above the SMC reservation onto the
@@ -651,12 +657,36 @@ with DECERR to all transactions.
 The low `smu_pkg::XtrigSmcIntCtLanes` DTP internal-CT lanes are reserved for
 SMC (both bits of `xtrigger_ss_o`). The SMU exposes the remaining DTP lanes, so
 the SMU `XTRIG_NUM_INT_CT` field is that many less than DTP's. The SMC uses
-pulse-synchronization mode, so ack signals for the reserved lanes are unused:
-the DTP `xtrig_ctm_src_ack_i` reserved slice is tied to `'0` and
-`xtrig_ctm_dst_ack_o` reserved bits are left unconnected. The usage of ack
-signals depends on the `XTRIG_INT_CT_MODE` parameter: when a mode bit is 0
-(pulse synchronization), the corresponding ack is unused; when 1 (req/ack
-handshaking), the ack must be connected to the cross trigger endpoint.
+wire-OR mode, so ack signals for the reserved lanes are unused: the DTP
+`xtrig_ctm_src_ack_i` reserved slice is tied to `'0` and `xtrig_ctm_dst_ack_o`
+reserved bits are left unconnected.
+
+Each exposed lane _i_ takes its configuration from `CFG.XTRIG_INT_CT_MODE[i]`, a
+`cross_trigger_port_pkg::ctp_int_cfg_t`. Its `mode` field selects the protocol
+on the lane, and its `stretch_mult` field sets the pulse stretch in wire-OR mode
+and the hold in toggle mode:
+
+* `MODE_WIRE_OR`: `xtrig_ctm_src_req_o[i]` carries a pulse of `stretch_mult + 1`
+  cycles per trigger, and the rising edge of `xtrig_ctm_dst_req_i[i]` is a
+  trigger. The acks are unused.
+* `MODE_POINT_TO_POINT`: a four-phase request/acknowledge handshake. The acks
+  must be connected to the cross trigger endpoint.
+* `MODE_TOGGLE`: each trigger is one level change of `xtrig_ctm_src_req_o[i]`,
+  and each level change of `xtrig_ctm_dst_req_i[i]` is one trigger. The acks are
+  unused.
+
+A toggle lane has no back-pressure, so the endpoint must obey these rules:
+
+* The endpoint holds each level on `xtrig_ctm_dst_req_i[i]` for a minimum of two
+  `clk_smu_i` cycles.
+* The DTP holds each level on `xtrig_ctm_src_req_o[i]` for a minimum of
+  `stretch_mult + 2` `clk_smu_i` cycles, and discards a trigger that arrives
+  during that hold. Set `stretch_mult` so that the hold is at least two cycles
+  of the endpoint's clock.
+* A reset of only one end of the lane while its output is high changes the
+  level that the other end sees, and the other end receives one trigger. Reset
+  the SMU and the endpoint together, or keep every cross trigger matrix route
+  through the lane closed until both ends are out of reset.
 
 === Clock Stop Request Interface
 
@@ -814,6 +844,7 @@ the SEP-to-SMC dedicated AXI connection.
 |`efuse_shim_command_req_o` |output |`fuse_command_req_t` |SMU external port
 |`efuse_shim_command_resp_i` |input |`fuse_command_resp_t` |SMU external port
 |`shadow_regs_o` |output |`efuse_map_t` |SMU external port
+|`supplementary_shadow_regs_o` |output |`logic [W-1:0][31:0]`, where _W_ is `CFG.SMC_SUPPLEMENTARY_FUSE.WORDS`, or 1 when it is 0 |SMU external port (`smc_supplementary_shadow_regs_o`)
 |===
 
 === GPIO Data Signals
@@ -930,7 +961,8 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`cfg_flr_pf_active_i` |input |1 |SMU external port
+|`isolate_sequence_trigger_i` |input |1 |SMU external port
+|`isolate_req_ack_i` |input |[31:0] |SMU external port
 |`isolate_req_o` |output |[31:0] |SMU external port
 |`ss_reset_complete_i` |input |[31:0] |SMU external port
 |`ss_config_o` |output |[31:0] |SMU external port
@@ -1084,14 +1116,13 @@ depends on `CFG.SEP`.
 |===
 |Module |Port |Tie-off Value |Reason
 
-|DTP |`xtrig_ctm_src_ack_i[XtrigSmcIntCtLanes-1:0]` |`'0` |SMC uses pulse-sync mode
+|DTP |`xtrig_ctm_src_ack_i[XtrigSmcIntCtLanes-1:0]` |`'0` |SMC lanes use wire-OR mode
 |===
 
 The remaining DTP `xtrig_ctm_src_ack_i` lanes (exposed as SMU
 `xtrig_ctm_src_ack_i[XTRIG_NUM_INT_CT-1:0]`) are ported out through the SMU.
-The integrator should tie off to `'0` when using pulse-sync mode
-(`XTRIG_INT_CT_MODE` bit = 0), or connect to actual ack signals when using
-req/ack mode (bit = 1).
+The integrator should tie off to `'0` on a wire-OR or toggle lane, or connect
+to actual ack signals on a point-to-point lane.
 
 == SMU Port Interface
 

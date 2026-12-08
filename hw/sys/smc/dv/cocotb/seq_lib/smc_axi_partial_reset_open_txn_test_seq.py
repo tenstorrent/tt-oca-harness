@@ -16,10 +16,12 @@ SCRATCH_COLD and SYS_OUT writes stay open across the warm edge on cold-domain
 targets; no SCRATCH_COLD_WARM access is open across it. Their outcome and the
 post-release response codes are measured, never compared (ruling #3341).
 
-The bench's own-domain checkers (u_cpu_mmio_uncore_rst_axi_sva on the cluster
-uncore reset, u_misc_warm_axil_sva on the misc wrapper's warm reset) grade the
-reset rules and flush their tracking on those resets; the ten primary-reset
-checkers keep the open transactions tracked across both. Leg A leaves both
+The bench's own-domain checkers grade the reset rules on those resets:
+u_cpu_mmio_uncore_rst_axi_sva (the cluster uncore reset) grades the master
+rules and keeps its tracking, since the fabric is outside that reset;
+u_misc_warm_axil_sva (the misc wrapper's warm reset) grades both sides and
+flushes its tracking. The ten primary-reset checkers keep the open
+transactions tracked across both. Leg A leaves both
 own-domain resets high: the MMIO port stays connected and its uncore-domain
 checker keeps grading it while core 0 is held. Leg B takes both low. Rule fires
 are $error lines in the simulator log. The bench's shadow of the own-domain
@@ -48,8 +50,9 @@ from .smc_output_fabric_vip_utils import OUTPUT_FABRIC_ADDR, output_fabric_pass_
 RESET_CTRL = smc_addr("SMC_TOP_SMC_CPU_CTRL_RESET_CTRL_BASE_ADDR")
 CORE0_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__CORE0_RESET_N_N0_SCAN_bm")
 BASE_CONFIG_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
-# The CLINT lies outside the inbound aperture at the reset REGION_SIZE; 256 MiB covers it,
-# as smc_clint_register_test widens it.
+# The CLINT lies outside the inbound aperture at the reset REGION_SIZE. This leaf still writes
+# 256 MiB to reach it; REGION_SIZE is read-only now, so that leg fails until the CLINT writes
+# move to the Debug Module system bus.
 REGION_SIZE_256M = 0x1000_0000
 SPM_BASE = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR")
 SCRATCH_COLD_0 = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", 0)

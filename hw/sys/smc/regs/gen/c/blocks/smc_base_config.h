@@ -14,14 +14,14 @@ extern "C" {
 #include <assert.h>
 
 // reg - smc_base_config::GLOBAL_BASE
-// Global base address for the CPU
+// Global base address for the CPU. Must be aligned to REGION_SIZE (16MB).
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_bm 0xffffffffffffff
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_bp 0
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_bw 56
 #define SMC_BASE_CONFIG__GLOBAL_BASE__BASE_reset 0x40000000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Global base address for the CPU
+        // Global base address for the CPU. Must be aligned to REGION_SIZE (16MB).
         uint64_t base :56;
         uint64_t :8;
     } f;
@@ -44,14 +44,14 @@ typedef union {
 } smc_base_config__LOCAL_BASE_t;
 
 // reg - smc_base_config::REGION_SIZE
-// Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.
+// Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bm 0xffffffff
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bp 0
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bw 32
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset 0x1000000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.
+        // Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
         uint64_t size :32;
         uint64_t :32;
     } f;
@@ -104,27 +104,27 @@ typedef union {
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__ZEROER_CG_EN_bp 8
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__ZEROER_CG_EN_bw 1
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__ZEROER_CG_EN_reset 0x0
-// Clock gate enable for I3C. While set, the I3C peripheral clock is stopped and every access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E.
+// Clock gate enable for I3C. While set, every new access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I3C peripheral clock stops once every access already handed to the peripheral has completed.
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I3C_CG_EN_bm 0x200
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I3C_CG_EN_bp 9
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I3C_CG_EN_bw 1
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I3C_CG_EN_reset 0x0
-// Clock gate enable for AVSBus. While set, the AVSBus controller clocks are stopped and every access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E.
+// Clock gate enable for AVSBus. While set, every new access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E, and the AVSBus controller clocks stop once every access already handed to the peripheral has completed.
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__AVS_CG_EN_bm 0x400
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__AVS_CG_EN_bp 10
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__AVS_CG_EN_bw 1
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__AVS_CG_EN_reset 0x0
-// Clock gate enable for I2C. While set, the I2C peripheral clock is stopped and every access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E.
+// Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_bm 0x800
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_bp 11
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_bw 1
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_reset 0x0
-// Clock gate enable for UART. While set, the UART peripheral clock is stopped and every access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E.
+// Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bm 0x1000
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bp 12
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bw 1
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_reset 0x0
-// Clock gate enable for telemetry. While set, the telemetry receiver clocks are stopped and every access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E.
+// Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__TELEMETRY_CG_EN_bm 0x2000
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__TELEMETRY_CG_EN_bp 13
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__TELEMETRY_CG_EN_bw 1
@@ -154,15 +154,15 @@ typedef union {
         uint64_t output_fabric_cg_en :1;
         // Clock gate enable for axi zeroer
         uint64_t zeroer_cg_en :1;
-        // Clock gate enable for I3C. While set, the I3C peripheral clock is stopped and every access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E.
+        // Clock gate enable for I3C. While set, every new access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I3C peripheral clock stops once every access already handed to the peripheral has completed.
         uint64_t i3c_cg_en :1;
-        // Clock gate enable for AVSBus. While set, the AVSBus controller clocks are stopped and every access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E.
+        // Clock gate enable for AVSBus. While set, every new access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E, and the AVSBus controller clocks stop once every access already handed to the peripheral has completed.
         uint64_t avs_cg_en :1;
-        // Clock gate enable for I2C. While set, the I2C peripheral clock is stopped and every access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E.
+        // Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.
         uint64_t i2c_cg_en :1;
-        // Clock gate enable for UART. While set, the UART peripheral clock is stopped and every access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E.
+        // Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.
         uint64_t uart_cg_en :1;
-        // Clock gate enable for telemetry. While set, the telemetry receiver clocks are stopped and every access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E.
+        // Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.
         uint64_t telemetry_cg_en :1;
         uint64_t :10;
         // Clockgate cg_hysteresis

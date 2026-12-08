@@ -1,5 +1,5 @@
 diff --git a/src/midend/idma_mp_dist_midend.sv b/src/midend/idma_mp_dist_midend.sv
-index 362d93742..5100d4505 100644
+index 99b34c0..e0f02fa 100644
 --- a/src/midend/idma_mp_dist_midend.sv
 +++ b/src/midend/idma_mp_dist_midend.sv
 @@ -90,9 +90,27 @@ module idma_mp_dist_midend #(
@@ -34,7 +34,7 @@ index 362d93742..5100d4505 100644
    // Fork
    logic [NumBEs-1:0] valid, ready;
 diff --git a/src/midend/idma_mp_split_midend.sv b/src/midend/idma_mp_split_midend.sv
-index 6d21612ce..8815af56d 100644
+index e2cbb58..8815af5 100644
 --- a/src/midend/idma_mp_split_midend.sv
 +++ b/src/midend/idma_mp_split_midend.sv
 @@ -89,7 +89,13 @@ module idma_mp_split_midend #(
@@ -56,8 +56,8 @@ index 6d21612ce..8815af56d 100644
    state_t state_d, state_q;
    idma_req_t req_d, req_q;
  
--  `FFARN(state_q, state_d, Idle, clk_i, rst_ni)
--  `FFARN(req_q, req_d, '0, clk_i, rst_ni)
+-  `FF(state_q, state_d, Idle, clk_i, rst_ni)
+-  `FF(req_q, req_d, '0, clk_i, rst_ni)
 +  always_ff @(posedge clk_i or negedge rst_ni) begin
 +    if (!rst_ni) begin
 +      state_q <= Idle;
@@ -77,13 +77,13 @@ index 6d21612ce..8815af56d 100644
    always_comb begin : proc_splitting
      // defaults
 diff --git a/src/midend/idma_nd_midend.sv b/src/midend/idma_nd_midend.sv
-index 07267c97d..3d07fd58c 100644
+index 11f4429..cc58af4 100644
 --- a/src/midend/idma_nd_midend.sv
 +++ b/src/midend/idma_nd_midend.sv
-@@ -233,7 +233,14 @@ module idma_nd_midend #(
-     `FFL(stride_sel_q, stride_sel_d, nd_req_valid_i, NumDim - 'd1, clk_i, rst_ni)
+@@ -259,7 +259,14 @@ module idma_nd_midend #(
      `FFL(src_addr_q,   src_addr_d,   nd_req_valid_i, '0,           clk_i, rst_ni)
      `FFL(dst_addr_q,   dst_addr_d,   nd_req_valid_i, '0,           clk_i, rst_ni)
+     `FFL(scale_addr_q, scale_addr_d, nd_req_valid_i, '0,           clk_i, rst_ni)
 -    `FF (burst_sent_q, burst_sent_d,                 '0,           clk_i, rst_ni)
 +
 +    always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -96,7 +96,7 @@ index 07267c97d..3d07fd58c 100644
  
      //--------------------------------------
      // Assertions
-@@ -281,6 +288,13 @@ module idma_nd_counter #(
+@@ -307,6 +314,13 @@ module idma_nd_counter #(
      assign done_o = counter_q == limit_i;
  
      // state

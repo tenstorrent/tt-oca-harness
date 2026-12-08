@@ -164,7 +164,7 @@ args = [
     "+axi_sva_need_cpu_mmio",
 ]
 
-# BFM: product cfg_flr_pf_active_i (not rst_cool_ni / smc_flr_sanity proxy).
+# BFM: product isolate_sequence_trigger_i (not rst_cool_ni / smc_flr_sanity proxy).
 [[tests]]
 name = "smc_cool_reset_from_pcie_test"
 module = "smc_cool_reset_from_pcie_test"
@@ -200,6 +200,18 @@ seed = 1
 timeout_sec = 1800
 tags = ["ci", "reset", "jtag_reset_ctrl"]
 run_modes = ["smoke"]
+
+# BFM: the fuse jtag_reset_ctrl_i override with sep_security_disable_i held 1
+# from time 0 (+smc_sep_security_disable), so fuse sensing never releases the
+# fuse reset.
+[[tests]]
+name = "smc_sec_dis_fuse_reset_ovrd_test"
+module = "smc_sec_dis_fuse_reset_ovrd_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "jtag_reset_ctrl"]
+run_modes = ["smoke"]
+args = ["+smc_sep_security_disable"]
 
 # BFM: FLR cool × rst_cold_ni (cold wins). Not rst_cool_ni / BMC Force.
 [[tests]]
@@ -361,6 +373,7 @@ tests = [
     "smc_ss_reset_complete_test",
     "smc_jtag_reset_ctrl_test",
     "smc_jtag_reset_ovrd_walk_test",
+    "smc_sec_dis_fuse_reset_ovrd_test",
     "smc_cool_reset_x_cold_reset_test",
     "smc_reset_mid_transaction_rand_test",
     "smc_uncore_warm_reset_clears_timers_test",
