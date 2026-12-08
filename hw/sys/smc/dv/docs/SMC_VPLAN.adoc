@@ -825,6 +825,7 @@ has no canonical scenario
 |`dfd.adoc` Debug Bus, Core Logic Analyzer, Actions and Cross-Triggering, Trace
 |`smc_ecc_dfd_dbs_sanity_test`, `smc_dfd_cla_event_type_sweep_test`,
 `smc_dfd_cla_snapshot_capture_test`, `smc_dfd_trace_sink_readout_test`,
+`smc_dfd_trace_packet_decode_test`,
 `smc_dfd_trace_writeout_phase_test`, `smc_remap_cla_test`, `smc_dfd_clock_gate_access_test`,
 `smc_dfd_cla_match_event_rules_test`, `smc_dfd_cla_irq_plic_source_test`,
 `smc_dfd_cla_irq_w2c_release_test`
@@ -1513,6 +1514,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_trace_sink_window_test` |3 |The trace stream blocked at the funnel, released, and taken into two sink window sizes.
 |`smc_dfd_cla_event_type_sweep_test` |3 |Every event index driven into all three event selectors of every event-action pair of every node, with the node walk reaching all four nodes.
 |`smc_dfd_trace_sink_readout_test` |3 |The captured trace read back out of the sink RAM, with both sink modes and the deactivation edge.
+|`smc_dfd_trace_packet_decode_test` |3 |A predicted debug bus traced through the CLA and DST, and the sink RAM frame decoded packet by packet against `dfd.adoc` Trace RAM Format.
 |`smc_dfd_sink_mmr_sweep_test` |3 |Every register of the DST, sink and funnel MMR sub-blocks written against its generated RDL contract and restored.
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
 |`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
@@ -27969,6 +27971,62 @@ Drive `smc_dfd_trace_sink_readout_test_seq`. Each checker below is a named compa
 *Scope limit*: The empty-buffer reads are taken before any trace has written the RAM, so the 0 they return does not separate an empty read from a read of the RAM's reset content; an empty read after a capture is not driven, since the wrap flag stays set once the window has filled. `CHK-DST-TOGGLE-RP-ADVANCE` samples the read pointer after the first 16 reads of a segment and after the last, so a read between them that left the pointer in place, offset by a double advance in the same span, is not seen.
 '''''
 
+[[sec-614-smc_dfd_trace_packet_decode_test]]
+===== 614 `smc_dfd_trace_packet_decode_test`
+
+*Phase*: 3
+
+*Area*: JTAG
+
+*Source Module*: `smc_dfd_trace_packet_decode_test`
+
+*BFM / Model*: ocah_axi_vip (AXI)
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: A predicted debug bus traced through the CLA and DST, and the sink RAM frame decoded packet by packet against `dfd.adoc` Trace RAM Format.
+
+*Test Coverage*:
+
+* The content of the trace RAM, which the other trace leaves read back and log without decoding: one completed frame decoded as the packet stream of `dfd.adoc` Trace RAM Format, with every packet compared against a prediction.
+* A traced bus a reader of `dfd.adoc` can predict. `dfd.adoc` Lane Map states that no lane carries the SMC CPU program counter, so the bus is built from the mux tree instead: the four level-2 debug-bus muxes (IDs 3 to 6) in mode 2 each drive their ID on their first output lane (`dfd.adoc` Mux Programming), and the CLA mux, programmed through `CDbgMuxSelLo` with `Dbmid` 0 and the selects 0, 1, 5 and 9, passes CLA input lanes 0, 4, 8 and 12 (`dfd.adoc` Debug Bus), so the 64-bit bus is 0x0006_0005_0004_0003.
+* The trace started with CLA action code 4 (`dfd.adoc` Action Codes) from a pair whose relation is the NOR of two events that never fire, in `Trdstformat` 3, which carries only the bytes that changed. Between the DST enable and that action, mux 4 is moved to mode 1 and back to mode 2, a bus move that belongs to no trace.
+* Three `DEBUG_BUS_MUX` mode writes, each moving one byte of the bus: mux 3 to mode 1, mux 6 to mode 1, mux 3 back to mode 2. A level-2 mux in mode 1 with its selects at 0 passes its input lanes, which the level-3 muxes, left at their reset, hold at 0 (`dfd.adoc` Mux Programming).
+* The trace stopped by clearing `Trdstenable`, which completes the frame and sends the stop flag in a trace-information packet.
+* The source ID field of every packet, with `Trdstinstfeatures.Trdstsrcid` programmed to 0xA, away from its reset value of 0, and the frame fill byte.
+
+*Test Procedure*:
+
+Drive `smc_dfd_trace_packet_decode_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-DST-DECODE-BASELINE` |The sink data port reads 0 at the window start with the write pointer on the read pointer, the sink armed and no trace started (`dfd_dst_sink.rdl`: a read while the RAM holds no unread data returns 0); a non-zero word fails it
+|`CHK-DST-DECODE-BUS` |The node 0 pair 0 debug-signal snapshot reads 0x0006_0005_0004_0003 before the trace starts, the value `dfd.adoc` gives for the programmed mux modes and selects; any other value fails it
+|`CHK-DST-DECODE-FRAME` |After `Trdstenable` is cleared, `Trdstramwplow` reads one frame (64 x `Trdstvendorframelength` bytes) within the poll bound, and the frame read back decodes end to end as data, null, timestamp and trace-information packets with no byte left over; a write pointer at any other value, a packet that runs past the frame or a first byte that is no packet type fails it
+|`CHK-DST-DECODE-START` |The frame holds four data packets, so the mux 4 move made before the trace-start action left none, and the first one has the start flag set, the stop and packet-lost flags clear, byte enables 0xFF and the payload 0x0006_0005_0004_0003, with only null packets before it; any other count, flag, enable or payload fails it
+|`CHK-DST-DECODE-DELTA` |Each of the three later data packets has no flag set, the byte enables of exactly the byte the mux write moved (0x01, 0x40, 0x01) and that byte's new value (0x00, 0x00, 0x03), and the bus rebuilt from the packets equals the bus after each write; a full-width packet, a wrong enable or a wrong byte fails it
+|`CHK-DST-DECODE-STOP` |The frame holds exactly one trace-information packet and no timestamp packet; the trace-information packet follows the last data packet and has the stop and packet-lost flags set and the start flag clear; a missing, repeated or differently flagged packet fails it
+|`CHK-DST-DECODE-SRCID` |Every data and trace-information packet carries source ID 0xA, the low four bits of the programmed `Trdstsrcid`, and the last byte of the frame is `TraceFrameFillByte`; a packet with another source ID or a frame ending in another byte fails it
+|`CHK-TIMEOUT-PATHS` |The bounded wait for the completed frame, in `Trdstramwplow` polls, logs its bound and last state; an expiry fails the test
+|`CHK-NONVAC` |The ordered fence set-up, baseline, capture, read-out, decode and restore, each register-access term with its own sim-time span and a non-zero access count; a term missing, empty or out of order fails it
+|===
+
+
+
+*Pass Criteria*: `CHK-DST-DECODE-BASELINE`, `CHK-DST-DECODE-BUS`, `CHK-DST-DECODE-FRAME`, `CHK-DST-DECODE-START`, `CHK-DST-DECODE-DELTA`, `CHK-DST-DECODE-STOP`, `CHK-DST-DECODE-SRCID`, `CHK-TIMEOUT-PATHS`, `CHK-NONVAC` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: The traced bus is the mux identifier pattern, not a functional lane, and it moves only through register writes, so the leaf decodes one start packet, three one-byte packets and one stop. The debug-signal snapshot is compared once, before the trace starts; the bus after each mux write is taken from the decoded packets alone. A mux returned to mode 0 after another mode is not driven as stimulus: `dfd.adoc` states the mode 0 output only from reset. `Trdstformat` 0 and 1, a trace stopped by CLA action code 5, timestamp packets (`Trdstsyncmode` 2), a packet that moves to the next frame and a frame length other than the reset value are not decoded. The null packets' source ID is logged, not compared. The trace RAM is not initialised, so the frame is not read before the trace; only one empty read of the data port is taken beforehand, and its 0 does not separate an empty read from a RAM word that holds 0. Of the frame fill only the last byte is compared. The SMC CPU program counter is not traced: `dfd.adoc` Lane Map states that no lane carries it.
+'''''
+
 [[sec-218-smc_dfd_sink_mmr_sweep_test]]
 ===== 218 `smc_dfd_sink_mmr_sweep_test`
 
@@ -53596,6 +53654,10 @@ entry's `*Randomization*` field.
 |RAND-NONE
 |none; directed, the leaf walks the whole cell set in one run.
 |`smc_dfd_trace_sink_readout_test`
+|<<smc-vplan-area-jtag,JTAG>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_dfd_trace_packet_decode_test`
 |<<smc-vplan-area-jtag,JTAG>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
