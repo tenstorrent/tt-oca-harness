@@ -1184,7 +1184,8 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         self._bound("wdt.hold", f"{WARM_HOLD_EDGES}clk_smc_i", mon.state_text)
         self._stamp("WDT_ENTRY", sum(rec.outstanding.values()), mon.assert_ps)
 
-        # RELEASE
+        # RELEASE, on a reference-clock edge: the hold is counted in that clock.
+        await RisingEdge(dut.clk_ref_i)
         dut.tb_sep_wdt_reset_n.value = 1
         rec.pin_rise_ref = self.ref_n
         await self._wait_release("wdt", mon)

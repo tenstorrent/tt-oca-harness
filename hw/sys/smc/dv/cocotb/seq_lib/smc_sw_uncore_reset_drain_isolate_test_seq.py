@@ -7,26 +7,29 @@
 
 ``CPU_CTRL.RESET_CTRL`` is driven over SEP_IN in four ways. Core 3 is held and then pulsed
 without any drain while SEP_IN and SYS_IN keep reaching the scratchpad and the core-3 watchdog
-compare register keeps its value. The uncore bit is cleared with four L2 frontend reads parked
-by ``tb_sep_axi_r_hold`` in timer-off mode (the reset is withheld for 1024 edges), in give-up
+compare register keeps its value. The uncore bit is cleared with four L2 frontend reads issued
+under ``tb_sep_axi_r_hold`` in timer-off mode (the reset is withheld for 1024 edges), in give-up
 mode (``reset_timeout`` is reported and the reset is still withheld until the drain completes)
 and with nothing pending, where a scratchpad read presented on SEP_IN, SYS_IN and JTAG_IN while
 the boundary is isolated is blocked, not terminated, and completes after the reconnect. The
-force-mode episode is not driven: its flush presents a stale R beat with ID 0 on SYS_IN, the
-behaviour ruling #2449 accepts, every inbound protocol checker stays on, and the pinned wedge
-leaves cover the episode. The CPU MMIO episodes are not driven. A cold reset replayed through the reset agent ends the leaf and records the isolation release.
+force-mode episode is not driven: its flush withdraws the R beat the CPU front port presents
+without ``ready``, the behaviour ruling #2449 accepts, every inbound and CPU-port protocol
+checker stays on, and the pinned wedge leaves cover the episode. The CPU MMIO episodes are not driven. A cold reset replayed through the reset agent ends the leaf and records the isolation release.
 
 Graded: the compares named by the ``CHK-*`` lines the sequence prints. ``OBS-*`` content is
 printed inside the matching ``CHK-OBS-*`` line and on its own ``EVIDENCE:`` line, never
-compared, and names its ruling where one applies. The drain claims count the parked reads the
-isolate counted as pending (the first ``tb_cpu_l2_pending_ar`` peak reads in front-port AR
-order) and time their RLAST at the front port, the isolate boundary; a read the front port
-accepted that the isolate never counted is an observation that must complete after the
-reconnect. A status read is graded only when no request of any manager is stalled at the front
-port and no bench hold is active; any other status read is an observation whose bounded
-wait is counted apart, and the fact it would have carried comes from the probes. The S6
-applied point and both reconnect points must be graded: a request still stalled at one of
-them fails the status checker.
+compared, and names its ruling where one applies. The front port is the slave port of the L2
+frontend isolate, and with R held the cluster accepts fewer than four reads, so each episode
+arms once every read is accepted at the front port or waits behind an AR it does not accept.
+The drain claims count the reads that deliver their front-port RLAST before ``drained``, which
+must equal the ``tb_cpu_l2_pending_ar`` peak; a read the front port accepted before
+``drained`` that is not among them fails, and a read it did not accept must complete after the
+reconnect. ``CPU_CTRL`` is its own target of the local crossbar, so a request held at the L2
+frontend stalls only the manager that sent it: a status read is graded when the reading
+manager has no request stalled at the front port and no bench hold on its port, and the two
+S5 points read over SYS_IN and JTAG_IN while SEP_IN reads are held. A status read of a manager
+with its own request stalled is an observation whose bounded wait is counted apart. All five
+status points must be graded.
 
 Probes: ``tb_cpu_core_resets_n`` (core 3 is bit 3), ``tb_cpu_uncore_reset_n``,
 ``tb_cpu_isolate_req``, ``tb_cpu_drained``, ``tb_cpu_reset_timeout``, ``tb_cpu_reset_applied``,
@@ -139,8 +142,10 @@ PEND_ID = 0x30
 FIFTH_ID = 0x34
 STALL_ID_BASE = 0x01
 TOKEN_STATUS = "CHK-STATUS-READABLE-FROM-SEP"
-# Status points CHK-STATUS-READABLE-FROM-SEP must grade; a stall at any of them fails it.
-STATUS_POINTS = ("s5_reconnected", "s6_applied", "s6_reconnected")
+# Status points CHK-STATUS-READABLE-FROM-SEP must grade; an own-manager stall at any fails it.
+STATUS_POINTS = ("s5_expired", "s5_applied", "s5_reconnected", "s6_applied", "s6_reconnected")
+# Status points read by another manager that must find a SEP_IN request held at the front port.
+HELD_POINTS = ("s5_expired",)
 BLOCK_ID = (0x3A, 0x3B, 1)
 WB_ID = 0x08
 
@@ -421,17 +426,22 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         """(sample, front-port ARID) of every front-port AR handshake in [a, b)."""
         return [(i, self._c("farid", i)) for i in self._hs("ar", a, b)]
 
+    def _front_ar_presented(self, i: int, fid: int | None) -> bool:
+        """The front port holds ARVALID with ARID fid at sample i."""
+        v = self._c("fv", i)
+        return v >= 0 and bool((v >> FRONT_BIT["ar"]) & 1) and self._c("farid", i) == fid
+
     def _calibrate_front_ids(self, since: int, until: int) -> None:
-        """Bind the front-port ARID of a SEP_IN read from the first parked set: the four
-        parked reads are the only front-port reads in [since, until), so their front IDs must
-        carry the SEP_IN IDs PEND_ID + k in the low SEP_ID_BITS under one common upper field;
-        otherwise no front-port ID is attributed."""
+        """Bind the front-port ARID of a SEP_IN read from the first parked set: the parked
+        reads are the only front-port reads in [since, until), so the front IDs seen must carry
+        the SEP_IN IDs PEND_ID, PEND_ID + 1, ... in that order in the low SEP_ID_BITS under one
+        common upper field; otherwise no front-port ID is attributed."""
         seen = self._front_ar(since, until)
         self.front_ids = [x for _i, x in seen]
-        want = {PEND_ID + k for k in range(4)}
-        lows = {x & SEP_ID_MASK for x in self.front_ids if x >= 0}
-        highs = {x >> SEP_ID_BITS for x in self.front_ids if x >= 0}
-        if len(seen) == 4 and lows == want and len(highs) == 1:
+        lows = [x & SEP_ID_MASK for x in self.front_ids]
+        highs = {x >> SEP_ID_BITS for x in self.front_ids}
+        want = [PEND_ID + k for k in range(len(seen))]
+        if 1 <= len(seen) <= 4 and min(self.front_ids) >= 0 and lows == want and len(highs) == 1:
             self.front_prefix = highs.pop()
 
     def _front_id(self, sep_id: int) -> int | None:
@@ -463,11 +473,8 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         """(requests stalled at the front port since `since`, active bench holds).
         A graded status read is issued only when both are empty."""
         reads = [self._read_name(x) for x in sorted(self._front_open(since))]
-        last = self.n - 1
-        if last >= 0:
-            v, r = self._c("fv", last), self._c("fr", last)
-            if v < 0 or r < 0 or ((v >> FRONT_BIT["ar"]) & 1 and not (r >> FRONT_BIT["ar"]) & 1):
-                reads.append("front_ar_waiting")
+        if self._front_ar_waiting() is not None:
+            reads.append("front_ar_waiting")
         holds = [
             tag
             for name, tag in (
@@ -478,13 +485,46 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         ]
         return reads, holds
 
+    def _front_ar_waiting(self) -> int | None:
+        """The ARID the front port holds VALID without READY at the last sample, else None;
+        -1 when the sample does not resolve."""
+        last = self.n - 1
+        if last < 0:
+            return None
+        v, r = self._c("fv", last), self._c("fr", last)
+        if v < 0 or r < 0:
+            return -1
+        bit = FRONT_BIT["ar"]
+        return self._c("farid", last) if (v >> bit) & 1 and not (r >> bit) & 1 else None
+
+    def _stalled_only_sep(self, since: int) -> bool:
+        """Every request stalled at the front port since `since` carries the SEP_IN field of
+        the front-port ID."""
+        ids = list(self._front_open(since))
+        waiting = self._front_ar_waiting()
+        if waiting is not None:
+            ids.append(waiting)
+        return self.front_prefix is not None and all(
+            x >= 0 and x >> SEP_ID_BITS == self.front_prefix for x in ids
+        )
+
+    def _parked_front_ar(self, since: int, count: int = 4) -> list[tuple[int, int]]:
+        """(sample, front-port ARID) of the front-port AR handshakes of the parked reads."""
+        ids = {self._front_id(PEND_ID + k) for k in range(count)}
+        return [(i, x) for i, x in self._front_ar(since, self.n) if x in ids]
+
     def _armed(self, since: int, count: int) -> bool:
-        ar = self._front_ar(since, self.n)
-        if self.front_prefix is not None:
-            ids = {x for _i, x in ar}
-            if any(self._front_id(PEND_ID + k) not in ids for k in range(count)):
-                return False
-        elif len(ar) < count:
+        """Every one of the `count` reads is accepted at the front port or waits behind an AR
+        the front port does not accept, at least one is accepted, and R is held."""
+        ar = [x for _i, x in self._front_ar(since, self.n)]
+        if not ar or len(ar) > count:
+            return False
+        if self.front_prefix is not None and ar != [
+            self._front_id(PEND_ID + k) for k in range(len(ar))
+        ]:
+            return False
+        waiting = self._front_ar_waiting()
+        if len(ar) < count and (waiting is None or waiting < 0):
             return False
         return self._g("tb_cpu_l2_pending_ar") > 0 and self._g("tb_sep_axi_r_raw_valid") == 1
 
@@ -694,13 +734,21 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         await self._wr(label, addr, value, token, length=4)
 
     async def _status_point(self, label: str, since: int, want: dict, port: str = "SEP"):
-        """RESET_TIMEOUT and CORE_RESET_PULSE_COUNT read at one point of an episode: graded
-        when no request of any manager is stalled at the front port since `since` and no bench
-        hold is active, else one RESET_TIMEOUT read recorded as
+        """RESET_TIMEOUT and CORE_RESET_PULSE_COUNT read at one point of an episode. Over
+        SEP_IN it is graded when no request is stalled at the front port since `since` and no
+        bench hold is active. Over SYS_IN or JTAG_IN it is graded when every stalled request
+        is a SEP_IN one and the reading port has no bench hold: a request held at the L2
+        frontend stalls only its own manager. Otherwise one RESET_TIMEOUT read is recorded as
         OBS-STATUS-READ-UNDER-STALL with a bounded observation wait. Returns the graded
         RESET_TIMEOUT fields, or None for an observation."""
         stalled, holds = self._stalled(since)
-        if stalled or holds:
+        if port == "SEP":
+            own = bool(stalled or holds)
+        else:
+            own = (bool(stalled) and not self._stalled_only_sep(since)) or (
+                port == "SYS" and "sys_hold" in holds
+            )
+        if own:
             axi_id = None if port == "JTAG" else STALL_ID_BASE + len(self.stall_reads)
             raw = self._raw(
                 port, SmcSysAxiOp.READ, f"{label}_status_under_stall", RESET_TIMEOUT, axi_id=axi_id
@@ -710,7 +758,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             return None
         fields = await self._rt(label, TOKEN_STATUS, port=port)
         pc = await self._rd(f"PULSE_COUNT_{label}", PULSE_COUNT, TOKEN_STATUS, port=port)
-        self.graded_status.append((label, port, fields, pc, want))
+        self.graded_status.append((label, port, fields, pc, want, stalled))
         return fields
 
     async def _drain_stall_reads(self) -> None:
@@ -1174,7 +1222,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
 
     # S4 -------------------------------------------------------------------------------------------
     async def _arm_four(self, tag: str, token: str):
-        """Hold R on SEP_IN and park four single-beat reads in the L2 frontend."""
+        """Hold R on SEP_IN and issue four reads to the L2 frontend; armed per `_armed`."""
         await FallingEdge(cocotb.top.clk_smc_i)
         cocotb.top.tb_sep_axi_r_hold.value = 1
         since = self.n
@@ -1326,7 +1374,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             f"release",
         )
         self._grade(T2, bad2, text2)
-        self._stamp("TIMER_OFF", len(self._hs("ar", since, since + 400)))
+        self._stamp("TIMER_OFF", len(self._parked_front_ar(since)))
         self.ep_s4 = SimpleNamespace(since=since, iss=iss, res=released, reads=reads)
 
         # second timer-off episode with a core 3 pulse started just before the uncore bit clears
@@ -1383,9 +1431,9 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             self._state,
         )
         rise = self._first("rto", 1, iss)
-        # The withheld point comes from the probes; a status read issued now is under the hold.
+        # The parked SEP_IN reads are held; SYS_IN reads the reported, withheld state.
         want_s5 = {"value": TIMEOUT_CYCLES, "mode": 0}
-        await self._status_point("s5_expired", since, want_s5, port="SYS")
+        await self._status_point("s5_expired", since, dict(want_s5, applied=0, flag=1), port="SYS")
         probe_end = self.n
         if rise is None:
             bg.append("tb_cpu_reset_timeout never rose with timeout_value 64")
@@ -1411,7 +1459,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         app = self._first("rap", 1, iss)
         cc = self._first("core", 0, iss)
         # per parked read: front-port AR and RLAST by ID, SEP_IN RLAST
-        front_ar = self._front_ar(since, a if a is not None else iss)
+        front_ar = self._front_ar(since, b if b is not None else self.n)
         front_rl = self._front_rlast(since, self.n)
         per = []
         for k in range(4):
@@ -1430,13 +1478,35 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         pend_drained = None if b is None else self._c("l2par", b)
         accepted = sorted((p for p in per if p.far is not None), key=lambda p: p.far)
         rel0 = self._first("sh", 0, hrel)
+        # The isolate blocks new transactions: an AR it accepts after isolate_req is one the
+        # front port already presented at isolate_req, which AXI does not let it withdraw.
+        new_after = [
+            p
+            for p in accepted
+            if a is not None
+            and p.far > a
+            and not self._front_ar_presented(a, self._front_id(PEND_ID + p.k))
+        ]
+        if new_after:
+            bp.append(
+                f"reads {[p.k for p in new_after]} were accepted at the front port (AR "
+                f"{[p.far for p in new_after]}) after isolate_req@{a} without being presented "
+                f"at it"
+            )
         # The reads that delivered their front-port RLAST before drained are the ones the
         # isolate drained; the pending tap grades that set (zero at drained, peak = its size).
         counted = [p for p in accepted if b is not None and p.frl is not None and p.frl < b]
         rest = [p for p in accepted if p not in counted]
         held = [] if b is None or rel0 is None else self._held(rel0, b)
         bench_held = rest if held else []
-        not_pending = [p for p in rest if p not in bench_held]
+        undrained = [p for p in rest if p not in bench_held]
+        not_accepted = [p for p in per if p.far is None]
+        if undrained:
+            bp.append(
+                f"reads {[p.k for p in undrained]} were accepted at the front port (AR "
+                f"{[p.far for p in undrained]}) before drained@{b} and did not deliver their "
+                f"front-port RLAST before it (RLAST {[p.frl for p in undrained]})"
+            )
         if pend_drained != 0:
             bp.append(f"tb_cpu_l2_pending_ar reads {pend_drained} at drained@{b}, want 0")
         if pend_peak != len(counted):
@@ -1451,11 +1521,8 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         )
         if self.front_prefix is None:
             bp.append("the front-port IDs of the parked reads are not bound; no read attributed")
-        elif len(accepted) != 4:
-            bp.append(
-                f"{len(accepted)} front-port AR handshakes of the four parked reads before "
-                f"isolate_req@{a}"
-            )
+        elif not counted:
+            bp.append(f"no parked read delivered its front-port RLAST before drained@{b}")
         if any(v < 0 for v in pend_vals) or pend_peak < 1:
             bp.append(f"tb_cpu_l2_pending_ar peaks at {pend_peak} (X/Z or no pending read)")
         # handshake order
@@ -1473,11 +1540,11 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         r_n = sum(1 for p in counted if p.frl is not None and res is not None and p.frl < res)
         cocotb.log.info(
             "S5: parked reads (read, front AR, front RLAST, SEP_IN RLAST) %s; isolate-pending "
-            "%s, front-port-accepted-not-pending %s; isolate_req@%s drained@%s applied@%s "
+            "%s, not accepted before drained %s; isolate_req@%s drained@%s applied@%s "
             "uncore@%s; hold release@%s (holds 0 from %s); pending peak %s, at drained %s",
             [(p.k, p.far, p.frl, p.srl) for p in per],
             [p.k for p in counted],
-            [p.k for p in not_pending],
+            [p.k for p in not_accepted],
             a,
             b,
             app,
@@ -1518,22 +1585,30 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
                 bh.append(f"isolate_req falls at sample {first_bad} before the bit is set")
         if recon is None:
             bh.append("no reconnect after the uncore bit was set")
-        # the reads the isolate never counted complete only after the reconnect
-        for p in not_pending:
+        # the reads the front port did not accept before drained complete after the reconnect
+        for p in not_accepted:
             code, value = await self._join(reads[p.k], TP)
             want = self._burst_ref(SCRATCH_REF_BASE + 8 * p.k, BURST_BEATS)
             done = reads[p.k].done_at
-            after = recon is not None and done is not None and done >= recon
+            fid = self._front_id(PEND_ID + p.k)
+            late = next((i for i, x in self._front_ar(since, self.n) if x == fid), None)
+            after = (
+                recon is not None
+                and done is not None
+                and done >= recon
+                and late is not None
+                and late >= recon
+            )
             ok = code == 0 and value == want and after
             if not ok:
                 bp.append(
-                    f"front-port-accepted-not-pending read {p.k} answered at sample {done} "
-                    f"(reconnect@{recon}) resp={code} "
+                    f"read {p.k}, not accepted before drained@{b}, front AR at sample {late}, "
+                    f"answered at sample {done} (reconnect@{recon}) resp={code} "
                     f"data={None if value is None else hex(value)}, want 0x{want:x}"
                 )
             self.obs_lines.append(
-                f"OBS-DRAIN-FRONTPORT-ACCEPTED-NOT-PENDING: read={p.k} front_ar_sample={p.far} "
-                f"isolate_req={a} pending_peak={pend_peak} rlast={self._opt(p.frl)} "
+                f"OBS-DRAIN-NOT-ACCEPTED-BEFORE-DRAINED: read={p.k} front_ar_sample={late} "
+                f"isolate_req={a} drained={b} reconnect={recon} pending_peak={pend_peak} "
                 f"completed_after_reconnect={'yes' if ok else 'no'}"
             )
         for r in reads:
@@ -1564,7 +1639,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             f"RLAST {[p.frl for p in counted]}, SEP_IN RLAST {[p.srl for p in counted]}, uncore "
             f"reset@{res}, holds 0 from sample {rel0}); tb_cpu_l2_pending_ar {pend_drained} at "
             f"drained@{b}, peak {pend_peak} = reads with front-port RLAST before drained; "
-            f"front-port-accepted-not-pending {len(not_pending)} completed after reconnect",
+            f"{len(not_accepted)} not accepted before drained completed after reconnect",
         )
         if rise is not None:
             self.obs["expiry"].append(
@@ -1575,7 +1650,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             self._fail(TE, "no expiry edge observed")
         self.notes["pend_peak"] = pend_peak
         self._window("S5", iss, (recon or self.n) + 1)
-        self._stamp("GIVE_UP", len(front_ar))
+        self._stamp("GIVE_UP", len(self._parked_front_ar(since)))
 
     @staticmethod
     def _opt(value) -> str:
@@ -1877,8 +1952,14 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         want_pc = PRE_COUNT_RESET | (POST_COUNT_RESET << POST_COUNT_BP)
         bad = []
         labels = []
-        for label, port, fields, pc, want in self.graded_status:
-            labels.append(f"{label}/{names[port]}")
+        for label, port, fields, pc, want, stalled in self.graded_status:
+            held = f"[held {'+'.join(stalled)}]" if stalled else ""
+            labels.append(f"{label}/{names[port]}{held}")
+            if label in HELD_POINTS and not stalled:
+                bad.append(
+                    f"{label} over {names[port]}: no SEP_IN request was stalled at the front "
+                    f"port when the status was read"
+                )
             if not fields:
                 bad.append(f"{label} over {names[port]}: RESET_TIMEOUT without an OKAY response")
                 continue
@@ -1907,9 +1988,9 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             T,
             bad,
             f"{len(self.graded_status)} inbound-manager reads of RESET_TIMEOUT with no stalled "
-            f"front-port request, all OKAY; reset_applied=1 while applied ({' '.join(labels)}; "
-            f"CORE_RESET_PULSE_COUNT with each) | OBS-STATUS-READ-UNDER-STALL: "
-            f"{len(self.stall_reads)} reads recorded apart",
+            f"front-port request of the reading manager, all OKAY; reset_applied=1 while applied "
+            f"({' '.join(labels)}; CORE_RESET_PULSE_COUNT with each) | "
+            f"OBS-STATUS-READ-UNDER-STALL: {len(self.stall_reads)} reads recorded apart",
         )
 
     def _fence_check(self) -> str:
