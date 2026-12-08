@@ -174,3 +174,22 @@ waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_debug_ctrl_clk_stop_sync} \
     -comment {dtp: JTAG debug_ctrl scan register update_flop (TCK domain, JTAG reset) drives DTPCLK clock-stop synchronizer (u_clk_stop_sync, 2-stage SYNC_BY_NFF). When TRST asserts the update_flop is cleared, deasserting clock-stop in the DTPCLK domain -- intentional safe behavior so JTAG reset does not leave the chip clock-stopped. u_sync_1 is the CDC synchronizer first stage (SYNC_BY_NFF); the RDC tool flags this as corruption but the synchronizer correctly captures the async change within one DTPCLK cycle. No missing blocking scheme -- the synchronizer is the scheme.} \
     -filter [apply_modprefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (Module == "${MODPREFIX}dtp") AND (DestObject =~ "*clk_stop_sync*")}] \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 15-05-2026 12:00:00 }
+
+#=======================================================================================================================
+# RDC_CORRUPT_OBSERVED : JTAG2AXI bridges (tdr2axi)
+#=======================================================================================================================
+
+waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_tap_reset_to_dmi_tdr_bridge} \
+    -comment {TAP-side state (TAP controller state, DTMCS and DMI update registers; reset by trst_n_combined or tlr_reset) reaches the TCK-domain registers of dmi_tdr_bridge (state_q, address_q, data_q, error_q; reset by rst_n_i). These registers load only on a DMI or DTMCS Update-DR or Capture-DR, which the TAP state qualifies. tlr_reset comes from a TCK flop, so its assertion is one TCK cycle before the next sample. For TRST, the integration constraint of the PTAP architecture (JTAG2AXI reset section) applies: TRST does not assert or deassert at the rising TCK edge that leaves Update-DR of a DTMCS or DMI register.} \
+    -filter [apply_prefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/*u_tdr2axi/u_dmi_tdr_bridge/*") AND ((DestObject =~ "*u_dmi_tdr_bridge/state_q*") OR (DestObject =~ "*u_dmi_tdr_bridge/address_q*") OR (DestObject =~ "*u_dmi_tdr_bridge/data_q*") OR (DestObject =~ "*u_dmi_tdr_bridge/error_q*"))}] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 20:00:00 }
+
+waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_dbg_disable_sync_to_bridge_select} \
+    -comment {The clk_i synchronizer of a bridge debug-disable bit (reset by pwr_on_rst_ni to 1) reaches the select register of the bridge demultiplexer (reset by rst_n_i to 1). The assertion of pwr_on_rst_ni moves the synchronizer only to 1, the reset value of the select register, and the select register loads only while the bridge has no AW or AR request. In the SMU, a pwr_on_rst_ni assertion (power-good loss) also asserts rst_n_i through the cold and primary resets.} \
+    -filter [apply_prefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (SrcObject =~ "${PREFIX}u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan*") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/security_select_q*")}] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 20:00:00 }
+
+waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_bridge_reset_to_dmi_capture} \
+    -comment {The TCK-side response state of tdr2axi (reset by the rst_n_i synchronizer of the bridge) reaches the capture of the DMI and DTMCS scan registers (reset by trst_n_combined and tlr_reset). While the bridge reset is active, the DMI register captures 0 in every field (PTAP architecture, JTAG2AXI reset section). An rst_n_i assertion during a scan can change only the value that this one Capture-DR loads; the next Capture-DR loads a stable value, and after rst_n_i the debugger sets dmcontrol.dmactive again before the next access.} \
+    -filter [apply_prefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (SrcObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*u_tdr2axi/u_dmi_tdr_bridge/*") AND ((DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/u_dmi_scan_reg/u_scan_flop*") OR (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/u_dtmcs_scan_reg/u_scan_flop*"))}] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 20:00:00 }

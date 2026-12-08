@@ -896,6 +896,10 @@ The DTMCS register, the DMI register and the Debug Module registers stay
 accessible while a bridge is disabled, so `sbcs` still gives the geometry of the
 bridge.
 
+A disable does not clear the system-bus registers of a bridge (`sbcs`,
+`sbaddress0`, `sbaddress1`, `sbdata0`, `sbdata1`). A write of `dmactive` = 0
+resets them when no system-bus access is in progress, and `rst_n_i` resets them.
+
 The demultiplexer changes its selection only while the bridge presents no AW
 and no AR request. A transfer that a port accepted before the change completes
 on that port. Out of reset the demultiplexer selects the error slave until the
