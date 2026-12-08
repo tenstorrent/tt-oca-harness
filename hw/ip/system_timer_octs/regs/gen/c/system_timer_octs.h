@@ -148,7 +148,7 @@ typedef union {
 // reg - system_timer_octs::TIMER_PRESET_HI
 // System Timer Preset Value [63:32]
 // Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-// A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.
+// A running primary pulses the sync-load output when its count reaches the committed preset.
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bw 32
@@ -156,7 +156,7 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-        // A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.
+        // A running primary pulses the sync-load output when its count reaches the committed preset.
         uint32_t PRESET_HI :32;
     } f;
     uint32_t w;

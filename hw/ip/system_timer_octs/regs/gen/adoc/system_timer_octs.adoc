@@ -88,7 +88,7 @@ In PRIMARY mode, this field is always 0.
 |===
 | Bits | Field | Access | Reset | Description
 | 31:0 | `PRESET_HI` | RW | 0x0 a| Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.
+A running primary pulses the sync-load output when its count reaches the committed preset.
 |===
 
 [#reg-{regmap-instance}-system_timer_octs-TIMER_COUNT_LO]

@@ -8514,7 +8514,7 @@ In PRIMARY mode, this field is always 0.</ipxact:description>
           <ipxact:field>
             <ipxact:name>PRESET_HI</ipxact:name>
             <ipxact:description>Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.</ipxact:description>
+A running primary pulses the sync-load output when its count reaches the committed preset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
