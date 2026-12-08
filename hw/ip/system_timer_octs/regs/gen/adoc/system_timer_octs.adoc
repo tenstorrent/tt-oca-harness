@@ -31,8 +31,8 @@ Open Chiplet Time Synchronization (OCTS) System Timer Registers
 | 31:2 | `Reserved` | - | - a| Reserved
 | 1 | `RESYNC` | RW 1P | 0x0 a| In SECONDARY mode, a write of 1 clears STATUS.SYNCED so that the next sync-load pulse loads the preset again. Until that pulse, the timer keeps counting and following credit pulses.
 In PRIMARY mode, the write has no effect.
-| 0 | `START` | RW 1P | 0x0 a| Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
-Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
+| 0 | `START` | RW 1P | 0x0 a| Start the system timer. In PRIMARY mode, the first write of 1 after reset loads the preset, starts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+Later writes have no effect. Only a reset restarts the timer.
 In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
 Ensure both primary and secondary are out of reset.
 |===
@@ -46,9 +46,12 @@ Ensure both primary and secondary are out of reset.
 | 31:24 | `LOAD_GUARD` | RW | 0x5 a| In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
 A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
 WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+The reset value is half the reset CREDIT_VAL, for a secondary on the primary's clock.
 In PRIMARY mode, this field has no effect.
 | 23:16 | `STEP` | RW | 0x1 a| Step amount for secondary timer
-| 15:8 | `PULSE_WIDTH` | RW | 0x2 a| Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+| 15:8 | `PULSE_WIDTH` | RW | 0x2 a| Pulse width for sync load and credit signals, in primary clock cycles. A value of 0 will be rounded up to 1.
+Keep the pulse, and the CREDIT_VAL - PULSE_WIDTH cycles between pulses, at least two of the receiving timer's clock periods long.
+WARNING: This value must be less than CREDIT_VAL
 | 7:0 | `CREDIT_VAL` | RW | 0xA a| Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
 Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
 WARNING: This value must be greater than PULSE_WIDTH
@@ -85,7 +88,7 @@ In PRIMARY mode, this field is always 0.
 |===
 | Bits | Field | Access | Reset | Description
 | 31:0 | `PRESET_HI` | RW | 0x0 a| Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-A running primary pulses the sync-load output when its count reaches the committed preset.
+A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.
 |===
 
 [#reg-{regmap-instance}-system_timer_octs-TIMER_COUNT_LO]

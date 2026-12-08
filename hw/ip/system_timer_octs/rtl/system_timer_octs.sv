@@ -49,10 +49,11 @@ module system_timer_octs
                                                             // mode.
   output logic                         timer_sync_load_o,   // Outbound sync-load pulse.
                                                             // Active high. The PRIMARY timer pulses
-                                                            // it for CTRL.PULSE_WIDTH cycles on a
-                                                            // write to START and when its count
-                                                            // reaches the preset. Held low in
-                                                            // SECONDARY mode.
+                                                            // it for CTRL.PULSE_WIDTH cycles on the
+                                                            // first write to START after reset,
+                                                            // and once per TIMER_PRESET_HI write
+                                                            // when its count reaches the preset.
+                                                            // Held low in SECONDARY mode.
   output logic                         timer_cnt_credit_o,  // Outbound credit pulse.
                                                             // Active high. The PRIMARY timer pulses
                                                             // it every CTRL.CREDIT_VAL cycles, for

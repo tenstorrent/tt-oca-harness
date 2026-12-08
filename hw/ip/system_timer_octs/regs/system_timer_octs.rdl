@@ -7,7 +7,7 @@
 addrmap system_timer_octs {
     name = "OCTS System Timer Address Map";
     desc = "Open Chiplet Time Synchronization (OCTS) System Timer Registers";
-    
+
     //////////////////////////
     // Register Definitions //
     //////////////////////////
@@ -19,8 +19,8 @@ addrmap system_timer_octs {
             sw = rw;
             hw = r;
             singlepulse;
-            desc = "Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
-                    Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
+            desc = "Start the system timer. In PRIMARY mode, the first write of 1 after reset loads the preset, starts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+                    Later writes have no effect. Only a reset restarts the timer.
                     In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
                     Ensure both primary and secondary are out of reset.";
         } START[0:0] = 0x0;
@@ -48,7 +48,9 @@ addrmap system_timer_octs {
         field {
             sw = rw;
             hw = r;
-            desc = "Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL";
+            desc = "Pulse width for sync load and credit signals, in primary clock cycles. A value of 0 will be rounded up to 1.
+                    Keep the pulse, and the CREDIT_VAL - PULSE_WIDTH cycles between pulses, at least two of the receiving timer's clock periods long.
+                    WARNING: This value must be less than CREDIT_VAL";
         } PULSE_WIDTH[15:8] = 0x2;
 
         field {
@@ -63,6 +65,7 @@ addrmap system_timer_octs {
             desc = "In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
                     A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
                     WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+                    The reset value is half the reset CREDIT_VAL, for a secondary on the primary's clock.
                     In PRIMARY mode, this field has no effect.";
         } LOAD_GUARD[31:24] = 0x5;
     };

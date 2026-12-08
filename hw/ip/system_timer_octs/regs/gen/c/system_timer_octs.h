@@ -15,8 +15,8 @@ extern "C" {
 
 // reg - system_timer_octs::TIMER_START
 // System Timer Start Register
-// Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
-// Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
+// Start the system timer. In PRIMARY mode, the first write of 1 after reset loads the preset, starts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+// Later writes have no effect. Only a reset restarts the timer.
 // In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
 // Ensure both primary and secondary are out of reset.
 #define SYSTEM_TIMER_OCTS__TIMER_START__START_bm 0x1
@@ -31,8 +31,8 @@ extern "C" {
 #define SYSTEM_TIMER_OCTS__TIMER_START__RESYNC_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Start the system timer. In PRIMARY mode, a write of 1 loads the preset, restarts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
-        // Write it once after reset. A later write moves the primary's count, and secondaries that are already synchronized ignore its pulse.
+        // Start the system timer. In PRIMARY mode, the first write of 1 after reset loads the preset, starts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+        // Later writes have no effect. Only a reset restarts the timer.
         // In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
         // Ensure both primary and secondary are out of reset.
         uint32_t START :1;
@@ -53,7 +53,9 @@ typedef union {
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bp 0
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_bw 8
 #define SYSTEM_TIMER_OCTS__CTRL__CREDIT_VAL_reset 0xa
-// Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+// Pulse width for sync load and credit signals, in primary clock cycles. A value of 0 will be rounded up to 1.
+// Keep the pulse, and the CREDIT_VAL - PULSE_WIDTH cycles between pulses, at least two of the receiving timer's clock periods long.
+// WARNING: This value must be less than CREDIT_VAL
 #define SYSTEM_TIMER_OCTS__CTRL__PULSE_WIDTH_bm 0xff00
 #define SYSTEM_TIMER_OCTS__CTRL__PULSE_WIDTH_bp 8
 #define SYSTEM_TIMER_OCTS__CTRL__PULSE_WIDTH_bw 8
@@ -66,6 +68,7 @@ typedef union {
 // In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
 // A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
 // WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+// The reset value is half the reset CREDIT_VAL, for a secondary on the primary's clock.
 // In PRIMARY mode, this field has no effect.
 #define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bm 0xff000000
 #define SYSTEM_TIMER_OCTS__CTRL__LOAD_GUARD_bp 24
@@ -77,13 +80,16 @@ typedef union {
         // Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
         // WARNING: This value must be greater than PULSE_WIDTH
         uint32_t CREDIT_VAL :8;
-        // Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL
+        // Pulse width for sync load and credit signals, in primary clock cycles. A value of 0 will be rounded up to 1.
+        // Keep the pulse, and the CREDIT_VAL - PULSE_WIDTH cycles between pulses, at least two of the receiving timer's clock periods long.
+        // WARNING: This value must be less than CREDIT_VAL
         uint32_t PULSE_WIDTH :8;
         // Step amount for secondary timer
         uint32_t STEP :8;
         // In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
         // A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
         // WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+        // The reset value is half the reset CREDIT_VAL, for a secondary on the primary's clock.
         // In PRIMARY mode, this field has no effect.
         uint32_t LOAD_GUARD :8;
     } f;
@@ -142,7 +148,7 @@ typedef union {
 // reg - system_timer_octs::TIMER_PRESET_HI
 // System Timer Preset Value [63:32]
 // Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-// A running primary pulses the sync-load output when its count reaches the committed preset.
+// A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bm 0xffffffff
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bp 0
 #define SYSTEM_TIMER_OCTS__TIMER_PRESET_HI__PRESET_HI_bw 32
@@ -150,7 +156,7 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
-        // A running primary pulses the sync-load output when its count reaches the committed preset.
+        // A running primary pulses the sync-load output when its count reaches the committed preset, at most once for each write to this register.
         uint32_t PRESET_HI :32;
     } f;
     uint32_t w;

@@ -5,10 +5,11 @@
 //
 // Primary emits sync and credit; secondary consumes them and may step by
 // timer_cnt_step_i.
-// A primary loads the preset on reg_start_i and counts up by one per cycle. It pulses
-// timer_cnt_credit_o every reg_credit_val_i cycles. It pulses timer_sync_load_o on
-// reg_start_i, and when its count reaches the preset captured on reg_preset_commit_i; a
-// match does not reload the count. The two pulses are independent and can overlap.
+// A primary loads the preset on its first reg_start_i after reset, ignores later ones, and
+// counts up by one per cycle. It pulses timer_cnt_credit_o every reg_credit_val_i cycles. It
+// pulses timer_sync_load_o on that start, and when its count reaches the preset captured on
+// reg_preset_commit_i, once per capture; a match does not reload the count. The two pulses are
+// independent and can overlap.
 // A secondary ignores reg_start_i and loads the preset on a sync pulse. It then adds
 // timer_cnt_step_i each cycle until the steps since the last pulse reach reg_credit_val_i.
 // On each credit pulse it jumps to the expected count, which grows by reg_credit_val_i per
@@ -37,7 +38,8 @@ module system_timer_octs_core
 
     input  logic                  reg_start_i,              // Software start pulse; loads the preset
                                                             // and emits timer_sync_load_o. Ignored
-                                                            // in secondary mode.
+                                                            // in secondary mode and once the timer
+                                                            // has started.
     input  logic                  reg_resync_i,             // Software resync pulse; clears
                                                             // reg_synced_o so the next sync pulse
                                                             // loads the preset. Ignored in primary
@@ -50,7 +52,8 @@ module system_timer_octs_core
     input  logic [DataWidth-1:0]  reg_preset_hi_i,          // Preset count high half.
     input  logic                  reg_preset_commit_i,      // Capture the preset that a running
                                                             // primary compares its count against
-                                                            // to pulse timer_sync_load_o.
+                                                            // to pulse timer_sync_load_o, once per
+                                                            // capture.
     input  logic [7:0]            reg_pulse_width_i,        // Sync/credit pulse width in clk_i
                                                             // cycles; zero acts as one.
     input  logic [7:0]            reg_load_guard_i,         // clk_i cycles after a secondary loads
@@ -107,6 +110,8 @@ module system_timer_octs_core
     // Timer preset signals
     logic [63:0]               timer_preset;
     logic [63:0]               match_preset_q;
+    logic                      match_armed_q;
+    logic                      preset_match;
 
     // Internal signals
     logic [63:0]               timer_count_q, timer_count_d;
@@ -155,8 +160,9 @@ module system_timer_octs_core
     `OCAH_FF(timer_cnt_credit_flopped, timer_cnt_credit_i, 1'b0, clk_i, rst_ni)
 
     // A secondary has no path to the preset other than a sync-load pulse, so enabling it any
-    // other way leaves it counting from zero.
-    assign primary_start = is_primary_i & reg_start_i;
+    // other way leaves it counting from zero. A primary takes only its first START after reset:
+    // a later one would move its count, and synchronized secondaries ignore the pulse.
+    assign primary_start = is_primary_i & reg_start_i & ~enable;
 
     `OCAH_FF(enable, enable | primary_start | sync_load_accept, 1'b0, clk_i, rst_ni)
 
@@ -261,7 +267,7 @@ module system_timer_octs_core
         if (~enable && ~primary_start && ~sync_load_accept) begin
             timer_count_d = 64'b0;
         end else if (is_primary_i) begin
-            if (reg_start_i) begin
+            if (primary_start) begin
                 timer_count_d = timer_preset;
             end else begin
                 timer_count_d = timer_count_plus_one;
@@ -288,7 +294,7 @@ module system_timer_octs_core
 
         if (is_primary_i) begin
             // PRIMARY logic
-            if (~enable || reg_start_i) begin
+            if (~enable) begin
                 credit_counter_d = 8'h0;
             end else begin
                 if (credit_counter_q >= (reg_credit_val_i - 1)) begin
@@ -368,8 +374,15 @@ module system_timer_octs_core
 
     // Compare count + 1 so the pulse rises in the cycle the count equals the preset, the same
     // timing as after a START.
-    assign sync_load_trigger = primary_start |
-                               (is_primary_i & enable & (timer_count_plus_one == match_preset_q));
+    assign preset_match = is_primary_i & enable & match_armed_q &
+                          (timer_count_plus_one == match_preset_q);
+
+    // Each preset commit allows one match pulse. The preset written before START is the start
+    // value, not a match target, so START disarms the match.
+    `OCAH_FF(match_armed_q, reg_preset_commit_i | (match_armed_q & ~preset_match & ~primary_start),
+             1'b0, clk_i, rst_ni)
+
+    assign sync_load_trigger = primary_start | preset_match;
 
     // Each generator drops, rather than queues, a trigger that arrives while its pulse is high.
     always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -405,6 +418,7 @@ module system_timer_octs_core
     `OCAH_OT_ASSERT(SyncPulseCounterValid_A, sync_pulse_counter < pulse_width) // Sync-load pulse counter should never exceed pulse width
     `OCAH_OT_ASSERT(CreditPulseCounterValid_A, credit_pulse_counter < pulse_width) // Credit pulse counter should never exceed pulse width
     `OCAH_OT_ASSERT(CreditValGreaterThanPulseWidth_A, reg_credit_val_i > pulse_width) // Credit value must be greater than pulse width, otherwise pulses will be missed
+    `OCAH_OT_ASSERT(StartPulsesSyncLoad_A, primary_start |=> sync_pulse_q) // The START that starts a primary always sends a sync-load pulse
 
     ////////////////////////
     // Output Assignments //

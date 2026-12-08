@@ -26,8 +26,8 @@ pulse; and the `credit_expired_o` counter of cycles spent without credits. Both 
 reset `cur_credits` and `credit_expired_o`.
 
 In PRIMARY mode, the count advances by one. The credit counter triggers the credit pulse
-generator, and `TIMER_START.START` or the count reaching the preset triggers the sync-load
-pulse generator.
+generator, and the first `TIMER_START.START` or the count reaching a newly written preset
+triggers the sync-load pulse generator.
 
 The wrapper keeps the longest credit-starved run reported by the core in a flop that loads
 the larger of its own value and `credit_expired_o`, and reads it back as
@@ -54,18 +54,20 @@ endif::backend-html5[]
 [[octs-counting]]
 === Counting and Synchronization
 
-A write of 1 to `TIMER_START.START` starts the primary and loads
-`TIMER_PRESET_HI:LO`. The primary then increments by one on each `clk_i`
-cycle. It ignores synchronization inputs and generates load and credit
-pulses for the secondaries.
+The first write of 1 to `TIMER_START.START` after reset starts the primary
+and loads `TIMER_PRESET_HI:LO`. The primary ignores later START writes. It
+increments by one on each `clk_i` cycle, ignores synchronization inputs and
+generates load and credit pulses for the secondaries.
 
-The primary generates a load pulse on START, and again whenever its running
-count reaches the preset. On a match, the pulse rises in the cycle the count
-equals the preset; the count is not reloaded and the credit interval does not
-restart. A preset that the count has already passed generates no pulse.
-The primary compares against a new preset from the `TIMER_PRESET_HI` write,
-so software writes `TIMER_PRESET_LO` first and the primary never matches a
-half-written preset.
+The primary generates a load pulse on START, and again when its running
+count reaches a newly written preset. On a match, the pulse rises in the
+cycle the count equals the preset; the count is not reloaded and the credit
+interval does not restart. A preset that the count has already passed
+generates no pulse. The primary compares against a new preset from the
+`TIMER_PRESET_HI` write, so software writes `TIMER_PRESET_LO` first and the
+primary never matches a half-written preset. Each `TIMER_PRESET_HI` write
+allows one match: the match, or a START, ends the comparison until the next
+`TIMER_PRESET_HI` write.
 
 A secondary loads its own preset on a rising edge of `timer_sync_load_i`,
 and the load sets `STATUS.SYNCED`. While `STATUS.SYNCED` is set, the
@@ -124,6 +126,24 @@ primary's preset, and writes the secondary's preset as <<octs-load-guard>>
 describes. When the primary's count reaches M, the primary generates a load
 pulse and the secondary loads its own preset. The primary keeps counting
 undisturbed, and secondaries with `STATUS.SYNCED` set ignore the pulse.
+
+Software writes the secondary's preset before the secondary can take a load
+pulse: before it connects the primary's pulses to a reset secondary, for
+example with `TIMER_GPIO_ENABLE`, or before it writes RESYNC. A load pulse
+that arrives between the two halves of the preset write loads a half-written
+preset.
+
+Several secondaries can join on one load pulse: software writes each one's
+preset and connects it or writes RESYNC, then writes M to the primary once.
+The primary holds one preset, and a new M replaces the previous one, so
+software writes a new M only after the primary has reached the previous one.
+
+The primary compares its count with M for equality, so M must be far enough
+ahead of the count for the remaining register writes to finish before the
+primary reaches it. If the primary has already passed M, it generates no load
+pulse and nothing reports the miss; the secondary's `STATUS.SYNCED` stays
+clear. Software waits for `STATUS.SYNCED` with a bounded wait, and writes a
+later M if it stays clear.
 
 The primary raises a credit pulse every `CREDIT_VAL` cycles, counted from
 START, and a preset match does not restart this interval. Software sets M to
@@ -239,7 +259,8 @@ endif::backend-html5[]
 [cols="1,3",options="header"]
 |===
 |Output |Trigger
-|`timer_sync_load_o` |START, or the running count reaching the preset.
+|`timer_sync_load_o` |The first START after reset, or the running count
+reaching a newly written preset.
 <<octs-counting>> describes the comparison.
 |`timer_cnt_credit_o` |The interval counter reaching `CREDIT_VAL` - 1 while
 enabled.
@@ -249,16 +270,33 @@ enabled.
 cycles; zero is treated as one. `CREDIT_VAL` must exceed this effective
 width. The two generators are independent, so a load pulse on a credit
 boundary is high together with a credit pulse. Each generator drops, rather
-than queues, a trigger that arrives while its own pulse is high. A START
-written during a load pulse therefore reloads the primary count without a
-second load pulse.
+than queues, a trigger that arrives while its own pulse is high. No load
+pulse is high when START starts the primary, so START always sends one. A
+dropped match leaves the primary's count unchanged, and the secondaries'
+`STATUS.SYNCED` stays clear.
 
 Each synchronization input passes through an input flop, a two-flop
-synchronizer and an edge detector in the receiving clock domain. Pulses
-must stay high long enough to be sampled and low long enough to distinguish
-successive events. Determine those intervals from the destination clock,
-routing delay and CDC analysis; the RTL defines no universal frequency
-ratio, nanosecond timing guarantee or fixed system-wide alignment bound.
+synchronizer and an edge detector in the receiving clock domain. The input
+flop samples once per receiving-clock period, so a pulse is captured for
+certain only if it stays high longer than one receiving-clock period plus the
+input flop's setup and hold time and the pad and route skew. The low time
+between two pulses on the same input needs the same margin, or the edge
+detector sees one long pulse.
+
+Keep `+CTRL.PULSE_WIDTH * T_primary >= 2 * T_receiver+`, where `T_primary`
+and `T_receiver` are the two clock periods. Credit pulses are `CREDIT_VAL`
+primary cycles apart. Load pulses are a multiple of `CREDIT_VAL` apart when
+the primary's preset is on a credit boundary, as <<octs-resync>> requires.
+Each input is therefore low for at least `CREDIT_VAL - PULSE_WIDTH` primary
+cycles between pulses, so keep `CREDIT_VAL` above `PULSE_WIDTH` by the same
+margin.
+
+The edge detector's pulse comes straight from the second synchronizer flop,
+so a secondary loads or credits its count on the third receiving-clock edge
+after the input flop first samples the pin high: three to four of its own
+clock periods after the edge reaches its pin, plus the pad and route delay
+from the primary. The RTL defines no universal frequency ratio, nanosecond
+timing guarantee or system-wide alignment bound.
 
 [[octs-status]]
 === Status and Credit Expiration
@@ -301,8 +339,7 @@ the integration's timing requirements; this block does not synchronize
 reset deassertion internally.
 
 Enable is sticky after a PRIMARY-mode START or a received load edge. There is no stop CSR;
-writing START=0 does not stop counting. Write START once after reset: a
-later START moves the primary's count and credit interval, and secondaries
-with `STATUS.SYNCED` set ignore its load pulse. Configure role and timing
-before starting, and use system reset when a coordinated reconfiguration is
+writing START=0 does not stop counting. A primary ignores every START after
+the first, so only a reset restarts it. Configure role and timing before
+starting, and use system reset when a coordinated reconfiguration is
 needed.
