@@ -339,6 +339,30 @@ tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 
 [[tests]]
+# isolate_req_ack_i ends the pre-reset wait once every lane enabled in
+# ISOLATE_REQ_SMCEN_REG is high; otherwise the wait runs the full
+# ISOLATE_REQ_FLR_COUNTER_VALUE and ISOLATE_REQ_ACK_CAPTURE names the missing
+# lanes. An acknowledge walked across the expiry cycle finds the boundary
+# between the two exits.
+name = "smc_isolate_ack_exit_test"
+module = "smc_isolate_ack_exit_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
+# ISOLATE_REQ_VIS.cool_reset_cause and ISOLATE_REQ_ACK_CAPTURE after a pin
+# cool reset, isolation sequences, a pin fall and a second trigger edge inside
+# the hold, a warm reset, a JTAG cool-reset override and three cold resets.
+name = "smc_cool_reset_cause_record_test"
+module = "smc_cool_reset_cause_record_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
 # BP_COOL_RESET_N_O (GPIO 64) is driven low while the FLR cool reset is
 # asserted and released otherwise, on every sample of a short and a long
 # FLR leg; ISOLATE_REQ_VIS follows the isolation pin with no isolation
@@ -380,6 +404,8 @@ tests = [
     "smc_reset_ctrl_survives_warm_test",
     "smc_reset_timing_bounds_test",
     "smc_isolate_pinen_cold_test",
+    "smc_isolate_ack_exit_test",
+    "smc_cool_reset_cause_record_test",
     "smc_flr_sequencer_single_pulse_test",
 ]
 

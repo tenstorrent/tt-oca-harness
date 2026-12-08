@@ -337,6 +337,7 @@ window's engine operation has finished counts no twin; the twins of
 `smc_reset_kind_inflight_cg`
 |`c_powergood_rise_stretched`, `c_cold_reset_*`, `c_async_assert_observed`, `c_sync_deassert_observed`, `c_multi_stage_sync_present`, `c_release_primary_periph`, `c_*_held_in_primary_reset`, `c_warm_cascaded_from_primary`, `c_region_size_reset_16mib`, `c_config_registers_at_reset_value`, `c_ss_config_driven`, `c_reset_*_boot_seq_done`, `c_telemetry_reset_*` |Power-on ordering, what the primary reset holds, the boot-sequence gate
 |`c_sw_isolate_per_subsystem`, `c_flr_isolate_*`, `c_single_sequence_per_rising_edge`, `c_no_sequence_on_level_hold`, `c_warm_from_*_wdt`, `c_cool_reset_from_gpio_pin_61` |Isolation terms, FLR sequencing, warm and cool reset sources
+|`c_seq_exit_on_ack`, `c_seq_exit_on_timeout`, `c_ack_high_at_trigger_edge`, `c_ack_dropped_mid_wait` |How the isolation sequence's pre-reset wait ended, in the cycle it asserts the cool reset: on the acknowledges of every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` or on the timeout; every enabled acknowledge already high at a trigger edge that starts a sequence (the sequencer idle, its cool reset released and the hold count not 0; an edge inside the hold or with a hold count of 0 is not counted); an enabled acknowledge falling while the wait counts. `cg_seq_exit` bins the exit against a zero or nonzero enable mask and the enabled lanes still missing at the assertion (none, one, several, all); `cg_cool_reset_cause` bins the four values of `ISOLATE_REQ_VIS.cool_reset_cause`
 |`c_awprot_*`, `c_arprot_*`, `c_jtag2axi_remapped`, `c_jtag2axi_filtered`, `c_inbound_filter_*` |Protection filter exact and nearest-miss matches, the JTAG2AXI path, the inbound filter
 |`c_infilt_deny_range`, `c_infilt_deny_ns`, `c_infilt_deny_src_id`, `c_infilt_deny_burst` |Each
 match term that alone keeps a lower inbound entry, whose permission bit answers the other way,
@@ -375,6 +376,9 @@ serve the DMA, JTAG2AXI, log engine and CPU external-path managers
 (`fabric.adoc`, SMC Fabric Traffic Managers); the group samples SEP_IN
 |`smc_map_fcov::cg_map_access` |Local memories, read, error |In
 <<smc-fcov-phase2>>
+|`smc_iso_fcov::cg_seq_exit` |Acknowledge exit with a zero enable mask |The wait ends on
+the acknowledges only when a subsystem is enabled; with none enabled the delay is the full
+count (`clk_rst.adoc`, Isolation Sequence and Cool Reset)
 |`smc_iso_fcov::cg_isolate_terms` |Software term set, nothing isolated |Each
 subsystem's isolation is the OR of the software, pin and FLR terms
 (`clk_rst.adoc`, Isolation Control Architecture)
