@@ -81,8 +81,8 @@ dtp #(
 * The recommended pad pulls are in the Recommended Pull column of the
   xref:smu-smc.adoc#smc-gpio-pin-requirements[GPIO Pin Requirements] table.
 * The TAPs behind the STAP host ports take TMS from the 3DCR `tms_hold` bit, not
-  from the TMS pin, and `tms_hold` resets to 0. For those TAPs only TRST_n low or
-  a quiet TCK holds them in Test-Logic-Reset across the release.
+  from the TMS pin. `tms_hold` resets to 1, so these TAPs also stay in
+  Test-Logic-Reset across the release.
 * TRST_n is optional. A design that does not bond it ties it to 1 and relies on
   TCK staying low across the release.
 * A design that bonds no JTAG pins ties TRST_n to 0, TMS to 1, TCK to 0 and TDI
