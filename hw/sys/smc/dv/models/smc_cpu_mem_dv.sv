@@ -17,10 +17,15 @@
 //     corrupt the macro response -- there is no force anywhere in this bench --
 //     so nothing downstream observes DUT SECDED behaviour. Treat the counter as
 //     evidence that the hook is reached and gated, never as ECC coverage.
+//   * the codeword poke: an XOR of one or two bits into a stored word of a
+//     scratch bank, an L1 cache tag or data array, or the ROM. The poke is
+//     stimulus only; what the CPU's ECC or parity logic does with the word is
+//     read from the DUT (cluster_ded_o, the bus error units).
 //   * the +smc_rom_hex / +smc_scratch_ram_hex time-zero image backdoors
 //
-// The SMU testbenches do not bind it. They load their SMC ROM through
-// +rom_hex, which OCAH4CORECluster_rom_ext handles on its own.
+// The SMU wrapper testbench binds it too (hw/sys/smu/dv/tb/tb_wrapper_top.sv)
+// for the image backdoors and the counters, with the inject inputs tied off
+// and the poke inputs left open, so no poke fires there.
 //
 // The testbench drives ecc_inject_* and reads the counters through the bound
 // instance; see hw/sys/smc/dv/tb/tb_top.sv.
@@ -47,9 +52,17 @@ module smc_cpu_mem_dv
   // bits into the array is a real corruption the CPU's ECC logic sees on the
   // next read -- one bit is correctable, two are not. Same posture as the
   // SEP testbench, which writes codewords into the macro arrays directly.
+  //
+  // ecc_poke_target_i selects the array (EccPoke* below), ecc_poke_bank_i the
+  // bank of that array (all ones: every bank), ecc_poke_entry_i the word (all
+  // ones: every word) and ecc_poke_bit_i the position of mask bit 0 in the
+  // word. Target 0, bank 0 and bit 0 are scratch bank 0, bits [1:0].
   input logic        ecc_poke_en_i,
   input logic [31:0] ecc_poke_entry_i,
-  input logic [1:0]  ecc_poke_mask_i
+  input logic [1:0]  ecc_poke_mask_i,
+  input logic [2:0]  ecc_poke_target_i,
+  input logic [5:0]  ecc_poke_bank_i,
+  input logic [7:0]  ecc_poke_bit_i
 );
 
   localparam logic [31:0] FwMagic = 32'hACAF_ACA1;
@@ -105,17 +118,121 @@ module smc_cpu_mem_dv
   // ------------------------------------------------------------------
   // Codeword poke (rising edge of ecc_poke_en_i)
   // ------------------------------------------------------------------
+  localparam logic [2:0] EccPokeScratch = 3'd0;
+  localparam logic [2:0] EccPokeDcacheData = 3'd1;
+  localparam logic [2:0] EccPokeDcacheTag = 3'd2;
+  localparam logic [2:0] EccPokeIcacheData = 3'd3;
+  localparam logic [2:0] EccPokeIcacheTag = 3'd4;
+  localparam logic [2:0] EccPokeRom = 3'd5;
+  localparam logic [31:0] EccPokeAllEntries = '1;
+  localparam logic [5:0] EccPokeAllBanks = '1;
+
   logic ecc_poke_en_q;
+  logic ecc_poke_fire;
+  // The selection the bank 0 codeword leaves use: one word of scratch bank 0,
+  // bits [1:0]. It keeps the single statement it always had; every other
+  // selection goes through the per-bank blocks below.
+  logic ecc_poke_bank0_word;
+  assign ecc_poke_fire = ecc_poke_en_i && !ecc_poke_en_q;
+  assign ecc_poke_bank0_word = ecc_poke_target_i == EccPokeScratch && ecc_poke_bank_i == '0 &&
+      ecc_poke_bit_i == '0 && ecc_poke_entry_i != EccPokeAllEntries;
   always @(posedge clk_i) begin
     ecc_poke_en_q <= ecc_poke_en_i;
-    if (ecc_poke_en_i && !ecc_poke_en_q) begin
+    if (ecc_poke_en_i && !ecc_poke_en_q && ecc_poke_bank0_word) begin
       u_mems.gen_scratch_rams[0].u_mem.u_mem.mem[ecc_poke_entry_i][1:0] <=
                 u_mems.gen_scratch_rams[0].u_mem.u_mem.mem[ecc_poke_entry_i][1:0]
                 ^ ecc_poke_mask_i;
-      $display("[smc_cpu_mem_dv] ECC poke: bank0 entry %0d ^= 2'b%b", ecc_poke_entry_i,
+    end
+    if (ecc_poke_fire) begin
+      $display("[smc_cpu_mem_dv] ECC poke: target %0d bank %0d entry %0d bits [%0d+:2] ^= 2'b%b",
+               ecc_poke_target_i, ecc_poke_bank_i, ecc_poke_entry_i, ecc_poke_bit_i,
                ecc_poke_mask_i);
     end
   end
+
+  // Codeword width of the selected array, for a caller that has to place a
+  // flip in each codeword of a row: the data width of the memory interface
+  // type of chipyard_4core_mem_pkg over its write-mask width (one mask bit per
+  // codeword). Bench stimulus placement, not a documented value.
+  localparam scratch_ram_req_t ScratchReqShape = '0;
+  localparam l1_dcache_data_req_t DcacheDataReqShape = '0;
+  localparam l1_dcache_tag_req_t DcacheTagReqShape = '0;
+  localparam l1_icache_data_req_t IcacheDataReqShape = '0;
+  localparam l1_icache_tag_req_t IcacheTagReqShape = '0;
+  localparam rom_req_t RomReqShape = '0;
+  logic [7:0] ecc_poke_codeword_bits;
+  always_comb begin
+    unique case (ecc_poke_target_i)
+      EccPokeScratch: begin
+        ecc_poke_codeword_bits = 8'($bits(ScratchReqShape.wdata) / $bits(ScratchReqShape.wmask));
+      end
+      EccPokeDcacheData: begin
+        ecc_poke_codeword_bits =
+            8'($bits(DcacheDataReqShape.wdata) / $bits(DcacheDataReqShape.wmask));
+      end
+      EccPokeDcacheTag: begin
+        ecc_poke_codeword_bits =
+            8'($bits(DcacheTagReqShape.wdata) / $bits(DcacheTagReqShape.wmask));
+      end
+      EccPokeIcacheData: begin
+        ecc_poke_codeword_bits =
+            8'($bits(IcacheDataReqShape.wdata) / $bits(IcacheDataReqShape.wmask));
+      end
+      EccPokeIcacheTag: begin
+        ecc_poke_codeword_bits =
+            8'($bits(IcacheTagReqShape.wdata) / $bits(IcacheTagReqShape.wmask));
+      end
+      EccPokeRom: begin
+        ecc_poke_codeword_bits = 8'($bits(RomReqShape.wdata) / $bits(RomReqShape.wmask));
+      end
+      default: ecc_poke_codeword_bits = '0;
+    endcase
+  end
+
+  // One block per bank of each array: a generate index in a hierarchical
+  // name has to be a constant. MEM is the macro's storage array. The XOR is a
+  // non-blocking assignment, as the macro's own write to the array is; each
+  // pass of the loop names a different word. The bank 0 single-word selection
+  // above is excluded, so it never reaches this loop.
+  // Not compiled under Verilator, which rejects a second clocked block that
+  // writes a macro's storage array (MULTIDRIVEN): there only the bank 0
+  // single-word selection above pokes, and the leaves that use any other
+  // selection are VCS only.
+`ifndef VERILATOR
+  `define SMC_ECC_POKE_BANK(TARGET, BANK, MEM)                                             \
+    always @(posedge clk_i) begin                                                         \
+      if (ecc_poke_fire && !ecc_poke_bank0_word && ecc_poke_target_i == (TARGET) &&       \
+          (ecc_poke_bank_i == 6'(BANK) || ecc_poke_bank_i == EccPokeAllBanks)) begin      \
+        for (int unsigned e = 0; e < $size(MEM); e++) begin                               \
+          if (ecc_poke_entry_i == EccPokeAllEntries || ecc_poke_entry_i == e) begin       \
+            MEM[e][ecc_poke_bit_i+:2] <= MEM[e][ecc_poke_bit_i+:2] ^ ecc_poke_mask_i;     \
+          end                                                                             \
+        end                                                                               \
+      end                                                                                 \
+    end
+
+  for (genvar bank = 0; bank < NumSramBanks; bank++) begin : gen_scratch_poke
+    `SMC_ECC_POKE_BANK(EccPokeScratch, bank, u_mems.gen_scratch_rams[bank].u_mem.u_mem.mem)
+  end
+  for (genvar bank = 0; bank < NumDcacheDataBanks; bank++) begin : gen_dcache_data_poke
+    `SMC_ECC_POKE_BANK(EccPokeDcacheData, bank,
+                       u_mems.gen_dcache_data_rams[bank].u_dcache_data_arrays.u_mem.mem)
+  end
+  for (genvar bank = 0; bank < NumDcacheTagBanks; bank++) begin : gen_dcache_tag_poke
+    `SMC_ECC_POKE_BANK(EccPokeDcacheTag, bank,
+                       u_mems.gen_dcache_tag_rams[bank].u_dcache_tag_array.u_mem.mem)
+  end
+  for (genvar bank = 0; bank < NumIcacheDataBanks; bank++) begin : gen_icache_data_poke
+    `SMC_ECC_POKE_BANK(EccPokeIcacheData, bank,
+                       u_mems.gen_icache_data_rams[bank].u_icache_data_arrays.u_mem.mem)
+  end
+  for (genvar bank = 0; bank < NumIcacheTagBanks; bank++) begin : gen_icache_tag_poke
+    `SMC_ECC_POKE_BANK(EccPokeIcacheTag, bank,
+                       u_mems.gen_icache_tag_rams[bank].u_icache_tag_array.u_mem.mem)
+  end
+  `SMC_ECC_POKE_BANK(EccPokeRom, 0, u_mems.u_rom_mem.u_mem.mem)
+  `undef SMC_ECC_POKE_BANK
+`endif
 
   // ------------------------------------------------------------------
   // Observability counters / FW mailbox
