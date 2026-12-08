@@ -6,15 +6,15 @@
 """L2-frontend requests from SYS_IN, SEP_IN and JTAG_IN while a software uncore reset holds the cluster.
 
 A drained RESET_CTRL uncore reset from SEP_IN, CPU_CTRL accesses while running and held,
-scratchpad and boot-ROM reads presented during the hold (no response for a counted window,
-completion after the release), scratchpad writes presented during the last hold (no response
-for a counted window; the release attempted under them is an observation, followed by a cold
-recovery when it does not complete), the cluster-side VALIDs of both isolation blocks on every
-edge of the hold, and fresh INCR bursts afterwards. Graded from a passive per-port handshake
-sampler; the open values (whether the isolation block holds READY low while isolated, the
-release timing and completion bound of a blocked request, whether scratchpad contents survive a
-software uncore reset, whether the isolation block drives VALID low while isolated, and whether a
-blocked L2-frontend request stalls CPU-control accesses) are OBS lines.
+scratchpad and boot-ROM reads and scratchpad writes presented during a hold (no response for a
+counted window, completion after the release), the RESET_TIMEOUT read and the RESET_CTRL
+release write of the manager that holds no request (both complete with the other managers'
+requests held), the cluster-side VALIDs of both isolation blocks on every edge of the hold,
+and fresh INCR bursts afterwards. Graded from a passive per-port handshake sampler; the open
+values (whether the isolation block holds READY low while isolated, the release timing and
+completion bound of a blocked request, whether scratchpad contents survive a software uncore
+reset, whether the isolation block drives VALID low while isolated, and whether a manager's
+own held request stalls its CPU-control accesses) are OBS lines.
 
 Run (VCS: the X-hygiene and data-known rules of the AXI checkers grade on VCS only):
     python3 tools/dv/run_dv.py --dut smc --items smc_l2_frontend_access_uncore_held_test --tool vcs
@@ -34,6 +34,7 @@ class smc_l2_frontend_access_uncore_held_test(smc_base_test):
     """Grade the L2-frontend boundary and the CPU-control path across a drained uncore reset."""
 
     required_evidence = (
+        "CHK-CPU-CTRL-FREE-MANAGER",
         "CHK-FRONTPORT-CTRL",
         "CHK-ISO-BLOCK-NO-RESPONSE",
         "CHK-ISO-DRAIN-APPLIED",
@@ -45,7 +46,7 @@ class smc_l2_frontend_access_uncore_held_test(smc_base_test):
         "CHK-OBS-ISO-VALIDS-ISOLATE",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 10
+    min_evidence = 11
 
     async def run_scenario(self) -> None:
         seq = smc_l2_frontend_access_uncore_held_test_seq("l2_frontend_access_uncore_held_seq")

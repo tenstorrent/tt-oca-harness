@@ -87,6 +87,8 @@ from seq_lib.smu_lc_export_seq import (
     LAUNCHED_AR_AW_B,
     NOT_LAUNCHED,
     OTP_POLL_BOUND,
+    STAP_TMS_HOLD_WRITTEN,
+    STAP_TMS_PARKED,
     ExportSpec,
     _ReadCounter,
     smu_lc_export_seq,
@@ -237,7 +239,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         )
         await self._scan_dr(sib_word, sib_width, f"open {name} SIB")
         stap_word, stap_width = stap_3dcr_scan_word(
-            name, config_hold=0, stap_sel=1, tms_hold=1, sib_en=0
+            name, config_hold=0, stap_sel=1, tms_hold=STAP_TMS_HOLD_WRITTEN, sib_en=0
         )
         value, width = ptap_prefixed(stap_word, stap_width, config_hold=0)
         await self._scan_dr(value, width, f"write {name} 3DCR select")
@@ -442,7 +444,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
                 *self._follows(sep_obs),
                 sep_obs["sep_edges"] > stap_edges,
             ),
-            ([0], 0, 0, True, True, True, True, True, True),
+            ([STAP_TMS_PARKED], 0, 0, True, True, True, True, True, True),
         )
 
         await self._mark("I/O, SMC and extra STAPs selected over the PTAP")
