@@ -10,7 +10,7 @@ minor release it updates.
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-07 (Beta)
+## [0.8.0] - 2026-12-08 (Beta)
 
 ### Added
 
@@ -52,6 +52,22 @@ minor release it updates.
   through `0x10FF_FFFF`, the SRAM through the system CSRs.
   `smu_bl1_contract.h` gives the base as `SMU_BL1_SEP_APERTURE_LOCAL_BASE`
   (#4153).
+- SMC `REGION_SIZE` (`smc_base_config`) and SEP `SEP_REGION_SIZE`
+  (`sep_cpu_ctrl`) are read-only at 16 MiB, `0x0100_0000`, their reset value,
+  and a write changes nothing. No other size works: a larger SMC window covers
+  the M-mode and Xvisor remap windows at its base + 16 MiB, a larger SEP
+  aperture covers the AP and STEE remap regions at SEP-local `0x1100_0000`,
+  and a smaller one cuts units off. `GLOBAL_BASE` must be 16 MiB aligned.
+  Firmware can no longer widen the SMC window over the PLIC, CLINT and
+  bus-error units, so an access to them from the SMU or the SEP answers DECERR
+  and only the SMC harts reach them (#3916).
+- SEP eFuse lifecycle programming: the controller refuses a program of
+  `LC_STATE[2]` (chiplet RMA) unless `LC_STATE[1]` (SiP RMA) was set in the
+  fuses at the last sense, with the sticky error of the other refused
+  programs. Burn `LC_STATE[1]`, apply a cold reset, then burn `LC_STATE[2]`. A
+  shadow write or a program of `LC_STATE[1]` in the same boot does not count,
+  the JTAG `sep_reset_n` override does not sense the fuses again, and while a
+  SEC_DIS match holds off fuse sensing the program is always refused (#4074).
 - SEP memory macros hold 72-bit words: `sep_sram_req_t.wdata` and `wmask`,
   `sep_sram_rsp_t.rdata` and `sep_boot_rom_rsp_t.rdata` widen from 64 to 72
   bits (`sep_pkg::SEP_SRAM_WORD_WIDTH`, `SEP_BOOT_ROM_WORD_WIDTH`). The SRAM
@@ -75,6 +91,8 @@ minor release it updates.
   common_cells and common_verification packages carried as `patches/` are in
   the forks. register_interface leaves the dependency graph, and the flows no
   longer pass the Bender target `register_interface_l1`.
+- Vendored picorv32 pins tt-picorv32 `194e7084`, the fork's merge of the final
+  upstream main. The vendored sources are unchanged (#4181).
 - SMC DMA control interface, on the iDMA v0.7.4 register frontend; register
   offsets do not move. `CONFIG.ENABLED_ND` is 2 bits, `[11:10]`. With it 0 a
   command copies one row of `LENGTH` bytes whatever `NUM_REPETITIONS` holds,
@@ -89,6 +107,31 @@ minor release it updates.
   DTP SDC drops `test_en_i` (#4123). The SMC reset definitions add
   `rst_fuse_smc_clk_no` (#4096). Integrator constraints and waivers that name
   the v1 cell hierarchy need the same change.
+- CDC and RDC sign-off constraints state only what the hardware guarantees, so
+  the crossings they hid are analysed. They no longer declare static
+  `dbg_disable_i` (`dtp.static_signals.tcl` is removed), the SMC boot-stall
+  JTAG overrides, the pad enables `core2pad_en_o` and `pad2core_en_o`, or the
+  GPIO `DATA_CTRL` direction and interrupt fields. They no longer pin
+  `ext_boot_seq_done_i` or `tdr_dbg_ctrl_clock_stop_en_i` by case analysis.
+  They no longer declare that the SMC warm and telemetry resets assert only
+  with the primary reset, that every clock stops while power-good is low, or
+  that the reference-counter readback is gray-coded. SPICLK is a clock on
+  `spi_clk_i` at the SMC top only and derives from SMUCLK at the SMU; the DTP
+  TCK pass-through generated clocks apply at the DTP top only; the SMC top
+  reports RDC on CDC paths; and the VeeR debug-module `ndmreset` is a
+  declared reset. Waivers that covered more than their mechanism are narrowed
+  to the block's own hierarchy and to exact sources, or removed. The crossings
+  this exposes that no mechanism covers stay reported, so the unwaived counts
+  rise at the SMC, SEP and SMU tops (#4102).
+- Requirements the CDC and RDC constraints rely on, now stated in the guides.
+  Drive `mem_repair_done_i`, `mem_repair_success_i`, `mem_repair_abort_i`,
+  `mbist_done_i`, `mbist_pass_i` and `mbist_abort_i` to their final values
+  before `ext_boot_seq_done_i` rises, and hold them until the next cold reset.
+  The driver of the DTP `dbg_disable_i` launches each bit from a single flop
+  and produces only nested values: a set Case 1 bit means every Case 2 and
+  Case 3 bit is set, and a set Case 2 bit every Case 3 bit. Software must not
+  change a pad's owner while the current owner is active, and the UART log
+  engine `CTRL.UART_EN` and `I2C_CTRL.I2C_EN` count as owner selects (#4102).
 - Bender targets: the `smc` target lists `prim_cdc_rand_delay.sv`, so a
   `SIMULATION` compile of the `smc` filelist needs no extra source. The
   scrambled RAM primitives `prim_ram_1p_scr_ext.sv` and
@@ -114,7 +157,9 @@ minor release it updates.
   as the ROM does; SEP-ROM-SB-010 and SB-025 state the `SBOOT_DIS` exception
   (#3674). The SMC ROM hand-off to adopter window code uses no hook from the
   override inventory (#4158). The SMU, SMC and SEP port tables state what
-  `test_en_i` drives (#4123).
+  `test_en_i` drives (#4123). The SMC `GLOBAL_BASE`, `LOCAL_BASE` and
+  `REGION_SIZE` registers are in `smc_base_config` at `0xC001_0000`, where the
+  guides put them in the CPU Control block (#3916).
 
 ### Removed
 
@@ -131,6 +176,8 @@ minor release it updates.
 - `hw/common/sync.sv` and its module `sync`. `hw/common/tc_sync.sv` provides
   `tc_sync`, the synchronizer the common_cells v2 CDC cells instantiate
   (#4123).
+- `SMU_BL1_SEP_REGION_SIZE` in `smu_bl1_contract.h`. The SMU BL1 contract no
+  longer gives a `SEP_REGION_SIZE`, which it set to `0x2000_0000` (#3916).
 
 ### Fixed
 
@@ -156,6 +203,16 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   with security disabled before fuse sensing no hart ran (#4096).
 - The vendored `axi_demux` admitted one same-ID read fewer than `MaxTrans` per
   ID bucket (#4123).
+- SEP `dbg_disable_o` was a combinational decode of the lifecycle state, the
+  shadow fuses, the DEMOTE bits and security disable. A clock edge that
+  changed several of them together, as the release of the shadow map does
+  after every cold reset, could glitch a DTP debug gate open for long enough
+  for its TCK synchronizer to capture it. Each bit leaves `sep_lifecycle_ctrl`
+  from a flop that resets to disabled (#4118).
+- The eFuse controller let a program of `LC_STATE[2]` through on a chiplet RMA
+  token match alone, so a PROD part could be burned from `4'b0001` to
+  `4'b0101`, which senses as an invalid lifecycle state on the next reset
+  (#4074).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
