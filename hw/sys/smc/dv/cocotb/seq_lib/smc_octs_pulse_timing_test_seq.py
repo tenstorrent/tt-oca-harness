@@ -566,7 +566,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             f"at {inside}, {inside - rise} cycles into that pulse, and pad {SYNC_PAD} showed no "
             f"second pulse over the {end - rise} clk_smc_i watched; all count steps == 1; pad "
             f"{CREDIT_PAD} was high on {credit_high} samples under the load pulse; "
-            f"{self.matches - 1} matches outside a load pulse each gave one load pulse",
+            f"{self.matches - 1} matches outside a load pulse each raised the load output",
         )
 
     async def _primary_ignores_inputs(self, trace: _OctsTrace) -> None:
