@@ -543,7 +543,7 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
     stop_scan_window(edges, counts);
     check_window_counts(edges, counts, quiet, none, "hold.window");
     for (int unsigned s = 0; s < DtpStapCount; s++)
-    check_stap_forwarding(edges, counts, s, 1'b0, {"hold.window.", stap_name(s)});
+      check_stap_forwarding(edges, counts, s, 1'b0, {"hold.window.", stap_name(s)});
     log_step("3", "Set the PTAP select alone, then read the chain back");
     load_ir(6'(TAP_3DCR_INSTR));
     stap_chain_write('0, 1, 0, no_sib, no_pl, "hold.select", unused);
