@@ -122,6 +122,29 @@ def _write_word64_hex(binary: Path, output: Path) -> None:
     output.write_text("".join(f"{word:016x}\n" for word in words), encoding="ascii")
 
 
+def _odd_byte_parity(word: int) -> int:
+    """One odd parity bit per byte of a 64-bit word, byte 0 in bit 0."""
+    return sum(
+        ((bin((word >> (8 * index)) & 0xFF).count("1") & 1) ^ 1) << index for index in range(8)
+    )
+
+
+def _write_word72_parity_hex(binary: Path, output: Path) -> None:
+    """72-bit words for the SEP boot ROM: the 64 data bits with the odd parity bit of each data
+    byte in bits 71:64 (hw/sys/sep/doc/rom.adoc, "Hardware Configuration and Integrity")."""
+    data = binary.read_bytes()
+    data += bytes((-len(data)) % 8)
+    words = [
+        int.from_bytes(data[offset : offset + 8], byteorder="little")
+        for offset in range(0, len(data), 8)
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        "".join(f"{(_odd_byte_parity(word) << 64) | word:018x}\n" for word in words),
+        encoding="ascii",
+    )
+
+
 def _compile(
     toolchain: Toolchain,
     *,
@@ -223,7 +246,7 @@ def build_sep_boot_rom(toolchain: Toolchain) -> Path:
         output=elf,
     )
     _run([toolchain.tool("objcopy"), "-O", "binary", str(elf), str(binary)])
-    _write_word64_hex(binary, rom_hex)
+    _write_word72_parity_hex(binary, rom_hex)
     return rom_hex
 
 
