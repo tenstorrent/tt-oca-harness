@@ -5,10 +5,11 @@
 //
 // Define smu_cfg_t, the configuration smu takes as CFG, its presets, and the functions that
 // derive the DTP cross-trigger and extra-STAP parameters from it. SmuConfigs lists DefaultCfg
-// at index 0 and NoSepCfg at index 1. CFG defaults to SmuConfigs[CFG_IDX], and a CFG set
-// directly takes precedence over CFG_IDX. NoSepCfg differs from DefaultCfg only in SEP. The
-// JTAG and cross-trigger fields configure the DTP instance in smu, each forwarded to
-// the DTP parameter of the same name unless its clause says otherwise.
+// at index 0, NoSepCfg at index 1, ExtJtagCfg at index 2 and ExtJtagNoSepCfg at index 3. CFG
+// defaults to SmuConfigs[CFG_IDX], and a CFG set directly takes precedence over CFG_IDX.
+// NoSepCfg differs from DefaultCfg only in SEP, ExtJtagCfg only in JTAG_ENABLE, and
+// ExtJtagNoSepCfg in both. The JTAG and cross-trigger fields configure the DTP instance in
+// smu, each forwarded to the DTP parameter of the same name unless its clause says otherwise.
 // XTRIG_NUM_INT_CT and XTRIG_NUM_CLK_STOP_REQ are the SMU-exposed counts; smu adds the
 // SMC-reserved lanes (XtrigSmcIntCtLanes, XtrigSmcClkStopLanes) before passing them to DTP.
 //
@@ -34,6 +35,13 @@ package smu_pkg;
                                   // it to the 256 SMC external interrupt inputs.
 
     // JTAG enables
+    bit JTAG_ENABLE;               // 1 keeps the JTAG logic (primary TAP, STAPs, iJTAG SIBs and
+                                   // TDRs) in the DTP. 0 removes it for an external JTAG block,
+                                   // which then drives the TAP-side inputs of smu, and the
+                                   // JTAG pin ports carry constant values. With 0, the JTAG
+                                   // fields other than JTAG_SMC_DBG_ENABLE,
+                                   // JTAG_NUM_EXTRA_STAPS and JTAG_IDCODE_* have no effect.
+                                   // Forwarded to the DTP JTAG_ENABLE.
     bit JTAG_BSR_ENABLE;           // Enables the mandatory boundary-scan instructions.
     bit JTAG_EXTEST_TRAIN_ENABLE;  // Enables the optional EXTEST_TRAIN instruction; needs
                                    // JTAG_BSR_ENABLE.
@@ -171,6 +179,7 @@ package smu_pkg;
 
   localparam smu_cfg_t DefaultCfg = '{
       NUM_INT_TO_SMC: 32'd256,  // smc_4core_cpu_pkg::NumExtInterrupts.
+      JTAG_ENABLE: 1'b1,
       JTAG_BSR_ENABLE: 1'b1,
       JTAG_EXTEST_TRAIN_ENABLE: 1'b1,
       JTAG_EXTEST_PULSE_ENABLE: 1'b1,
@@ -210,6 +219,7 @@ package smu_pkg;
 
   localparam smu_cfg_t NoSepCfg = '{
       NUM_INT_TO_SMC: 32'd256,  // smc_4core_cpu_pkg::NumExtInterrupts.
+      JTAG_ENABLE: 1'b1,
       JTAG_BSR_ENABLE: 1'b1,
       JTAG_EXTEST_TRAIN_ENABLE: 1'b1,
       JTAG_EXTEST_PULSE_ENABLE: 1'b1,
@@ -247,8 +257,90 @@ package smu_pkg;
       SEP_BOOT_ROM_READ_FLOP_STAGES: 32'd0
   };
 
-  localparam int unsigned NumSmuConfigs = 2;
+  localparam smu_cfg_t ExtJtagCfg = '{
+      NUM_INT_TO_SMC: 32'd256,  // smc_4core_cpu_pkg::NumExtInterrupts.
+      JTAG_ENABLE: 1'b0,
+      JTAG_BSR_ENABLE: 1'b1,
+      JTAG_EXTEST_TRAIN_ENABLE: 1'b1,
+      JTAG_EXTEST_PULSE_ENABLE: 1'b1,
+      JTAG_INTEST_ENABLE: 1'b1,
+      JTAG_CLAMP_ENABLE: 1'b1,
+      JTAG_HIGHZ_ENABLE: 1'b1,
+      JTAG_RUNBIST_ENABLE: 1'b1,
+      JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
+      JTAG_IC_RESET_ENABLE: 1'b1,
+      JTAG_SMC_DBG_ENABLE: 1'b1,
+      JTAG_STAP_IO_ENABLE: 1'b1,
+      JTAG_NUM_EXTRA_STAPS: 32'd1,
+      JTAG_IDCODE_MFR_ID: 11'h000,
+      JTAG_IDCODE_PART_NUM: 16'h0000,
+      JTAG_IDCODE_SI_REV: 4'h0,
+      JTAG_OCH_VER: 8'h01,
+      XTRIG_NUM_CTP: dtp_pkg::DefaultNumCtp,
+      XTRIG_NUM_INT_CT: dtp_pkg::DefaultNumIntCt - XtrigSmcIntCtLanes,
+      XTRIG_NUM_CLK_STOP_REQ: dtp_pkg::DefaultNumClkStopReq - XtrigSmcClkStopLanes,
+      XTRIG_INT_CT_MODE: {XtrigIntCtModeWidth{cross_trigger_port_pkg::CtpIntCfgDefault}},
+      MAX_TRANS: 32'd2,
+      SMC_EFUSE_SHIM_SIZE: 32'h4,
+      SMC_CHIPLET_TYPE: 32'd0,
+      SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
+      SEP: 1'b1,
+      SEP_EFUSE_SHIM_SIZE: 32'h4,
+      SEP_SEC_DISABLE_TOKEN: '0,
+      EXT_TRNG_NUM_AXIS: 32'd3,
+      SEP_KM_LATCHED_MEM_RDATA: 1'b1,
+      SEP_ABR_MASKING_EN: 1'b1,
+      SEP_ABR_SRAM_LATENCY: 32'd1,
+      SEP_SRAM_READ_FLOP_STAGES: 32'd0,
+      SEP_BOOT_ROM_READ_FLOP_STAGES: 32'd0
+  };
+
+  localparam smu_cfg_t ExtJtagNoSepCfg = '{
+      NUM_INT_TO_SMC: 32'd256,  // smc_4core_cpu_pkg::NumExtInterrupts.
+      JTAG_ENABLE: 1'b0,
+      JTAG_BSR_ENABLE: 1'b1,
+      JTAG_EXTEST_TRAIN_ENABLE: 1'b1,
+      JTAG_EXTEST_PULSE_ENABLE: 1'b1,
+      JTAG_INTEST_ENABLE: 1'b1,
+      JTAG_CLAMP_ENABLE: 1'b1,
+      JTAG_HIGHZ_ENABLE: 1'b1,
+      JTAG_RUNBIST_ENABLE: 1'b1,
+      JTAG_TMP_ENABLE: 1'b1,
+      JTAG_TEST_RST_BYPASS_ENABLE: 1'b0,
+      JTAG_IC_RESET_ENABLE: 1'b1,
+      JTAG_SMC_DBG_ENABLE: 1'b1,
+      JTAG_STAP_IO_ENABLE: 1'b1,
+      JTAG_NUM_EXTRA_STAPS: 32'd1,
+      JTAG_IDCODE_MFR_ID: 11'h000,
+      JTAG_IDCODE_PART_NUM: 16'h0000,
+      JTAG_IDCODE_SI_REV: 4'h0,
+      JTAG_OCH_VER: 8'h01,
+      XTRIG_NUM_CTP: dtp_pkg::DefaultNumCtp,
+      XTRIG_NUM_INT_CT: dtp_pkg::DefaultNumIntCt - XtrigSmcIntCtLanes,
+      XTRIG_NUM_CLK_STOP_REQ: dtp_pkg::DefaultNumClkStopReq - XtrigSmcClkStopLanes,
+      XTRIG_INT_CT_MODE: {XtrigIntCtModeWidth{cross_trigger_port_pkg::CtpIntCfgDefault}},
+      MAX_TRANS: 32'd2,
+      SMC_EFUSE_SHIM_SIZE: 32'h4,
+      SMC_CHIPLET_TYPE: 32'd0,
+      SMC_SUPPLEMENTARY_FUSE: '0,
+      SMC_DM_TEST_RST_BYPASS_ENABLE: 1'b0,
+      SEP: 1'b0,
+      SEP_EFUSE_SHIM_SIZE: 32'h4,
+      SEP_SEC_DISABLE_TOKEN: '0,
+      EXT_TRNG_NUM_AXIS: 32'd3,
+      SEP_KM_LATCHED_MEM_RDATA: 1'b1,
+      SEP_ABR_MASKING_EN: 1'b1,
+      SEP_ABR_SRAM_LATENCY: 32'd1,
+      SEP_SRAM_READ_FLOP_STAGES: 32'd0,
+      SEP_BOOT_ROM_READ_FLOP_STAGES: 32'd0
+  };
+
+  localparam int unsigned NumSmuConfigs = 4;
   localparam smu_cfg_t [NumSmuConfigs-1:0] SmuConfigs = {
+    ExtJtagNoSepCfg,  // [3] SMC + DTP only, JTAG logic in an external JTAG block.
+    ExtJtagCfg,  // [2] Full SMU, JTAG logic in an external JTAG block.
     NoSepCfg,  // [1] SMC + DTP only.
     DefaultCfg  // [0] Full SMU (SMC + SEP + DTP).
   };

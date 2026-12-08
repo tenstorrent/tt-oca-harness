@@ -35,6 +35,10 @@ endif::backend-pdf[]
 
 == Configuration Parameters
 
+`JTAG_ENABLE` (default 1) is a parameter of `dtp` itself. With 0, `dtp` has no
+`jtag_intf_unit`: the generate block `gen_no_jtag` holds the three JTAG2AXI bridge
+cores, which take their DMI TDR I/O from an external JTAG block on the
+`jtag_*_dmi_tdr_i` ports, and gives constant values on the JTAG outputs. The other
 DTP instantiation parameters are defined on their owning IP pages:
 
 * *JTAG Interface Unit* parameters (STAP count, I/O/SMC/SEP/extra STAP enables) —
