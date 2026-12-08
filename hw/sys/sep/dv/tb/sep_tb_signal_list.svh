@@ -659,6 +659,15 @@
 // value STATUS.READY reports. Zero in a build without
 // Adams Bridge. Owner: sep_abr_zeroize_latency_test.
 `SEP_TB_OUT(logic [1:0], abr_zeroize_ready_probe_o)
+// Adams Bridge ML-DSA VERIFY inputs that software cannot read back
+// (MLDSA_EXTERNAL_MU, MLDSA_CTX_CONFIG and MLDSA_CTX are sw = w): the stored
+// external mu (word i at bits [32*i +: 32]), the context size in bytes, and the
+// context words (word i at bits [32*i +: 32]). Read-only XMRs of the register
+// storage the engine reads. Zero in a build without Adams Bridge. Owner:
+// sep_abr_mldsa_hint_reject_kat_test.
+`SEP_TB_OUT(logic [511:0], abr_mldsa_mu_probe_o)
+`SEP_TB_OUT(logic [7:0], abr_mldsa_ctx_size_probe_o)
+`SEP_TB_OUT(logic [2047:0], abr_mldsa_ctx_probe_o)
 // Adams Bridge AHB-lite counters on the wrapper bus into abr_top, reset with
 // the bench reset: abr_ahb_xfer_count_o the accepted address phases (HTRANS
 // bit 1 with HREADYOUT high), abr_ahb_wait_count_o the clocks with HREADYOUT

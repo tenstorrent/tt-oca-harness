@@ -649,7 +649,8 @@ Observation probe groups:
   sender output of the OpenTitan SPI host (`u_spi_host.alert_tx_o[0]`), bit 1
   `alert_p` and bit 0 `alert_n`. `sep_ot_spi_wrap` terminates the alert in a
   `prim_alert_receiver` that sets `PERIPH_BUS_ERR_STATUS.spi`. Monitor only: it drives nothing and adds
-  no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH).
+  no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH). User:
+  `sep_cpu_bridge_fault_matrix_rand_test` (CTRL-SPI-ALERT-TX).
 * `SEP_TEST_CTRL` read decode tap (`sep_test_ctrl_rd_probe_o`): the read
   strobe of `SEP_TEST_CTRL` in the CPU control register block
   (`u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL`). It is 1 while a read
@@ -764,14 +765,17 @@ Observation probe groups:
   nets: it drives nothing and adds no force. Users: `SepDrbgScoreboard`, which
   seeds its decorrelator golden from this state once shifting is live, and the
   ESRC conditioning entry of the crypto and entropy area (CHK-COND-DECOR-MASK
-  takes the state before one start strobe; CHK-COND-LANES-OFF and
-  CHK-COND-ONE-LANE grade the hold and the change of each slice).
+  takes the state before one start strobe; CHK-COND-LANES-OFF grades the hold
+  of each slice with every lane disabled, and OBS-COND-ONE-LANE logs the change
+  of each slice with one lane enabled).
 * ESRC generator enable probe (`esrc_ro_enable_o`): bit i is the enable of
   generator lane i at the generator complex
   (`u_generator_complex.jitter_ro_enable_i`, the stored
   `RING_OSC_ENABLE.ENABLE`). Read-only. A check that anchors on it assumes only
-  a fixed delay from this tap to the lane's oscillator; the decorrelator of
-  lane i takes bit i as its `enable_i`. Users: the ESRC conditioning entry
+  a fixed delay from this tap to the lane's oscillator. The lanes are enabled
+  together through `RING_OSC_ENABLE`; which bit drives the `enable_i` of which
+  decorrelator is not stated, so a graded check switches all twelve bits at
+  once. Users: the ESRC conditioning entry
   of the crypto and entropy area (the lane enable clock of the period walk, and
   the clock of the held state in CHK-COND-LANES-OFF: the first clock the tap
   reads 0), and
@@ -800,6 +804,8 @@ Observation probe groups:
   `sep_cpu_bridge_fault_matrix_rand_test` (CHK-RACE).
 * Adams Bridge ML-KEM seed Z words (`abr_mlkem_seed_z_probe_o`).
 * Adams Bridge zeroize request and ready state (`abr_zeroize_ready_probe_o`).
+* Adams Bridge ML-DSA stored mu, context size and context words
+  (`abr_mldsa_mu_probe_o`, `abr_mldsa_ctx_size_probe_o`, `abr_mldsa_ctx_probe_o`).
 * Fabric-slot register-block W-channel counters (`fabric_slot_w_*`).
 * Fabric port taps, each a read-only copy of a DUT net with the AW and AR
   VALID, READY and request fields and, where named, the W beat
@@ -1709,6 +1715,14 @@ Exceptions (a closed set):
   value `STATUS.READY` reports (bit 1). A STATUS read is a bus round trip, so it can only bound when the
   sweep starts and ends; the probe times it to the cycle. Observation only; it
   drives nothing. Owner: `sep_abr_zeroize_latency_test`.
+* *Adams Bridge ML-DSA input probes* — `abr_mldsa_mu_probe_o` (16 words),
+  `abr_mldsa_ctx_size_probe_o` and `abr_mldsa_ctx_probe_o` (64 words) are
+  read-only XMRs of the `MLDSA_EXTERNAL_MU`, `MLDSA_CTX_CONFIG.CTX_SIZE` and
+  `MLDSA_CTX` register storage that the engine reads
+  (`abr_ctrl_inst.external_mu_reg`, `ctx_size`, `ctx_reg`), word i at bits
+  [32*i +: 32]. The registers are `sw = w` (`abr_reg.rdl`), so a VERIFY reject
+  cannot otherwise show that its own mu or context landed. Observation only; it
+  drives nothing. Owner: `sep_abr_mldsa_hint_reject_kat_test`.
 * *Key Manager internal AXI-Lite SVA bind* — observation-only `bind` of
   `ocah_axi_sva` on `cpu_axil_*` / `rst_warm_sync_n`, with
   `MASTER_SYNC_RESET` = 1: the AR, AW and W valids may be high on the first

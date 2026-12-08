@@ -255,6 +255,12 @@ differs only in `SEP`, at index 1. A `CFG` passed directly takes precedence over
 `CFG_IDX`. Flows that override parameters with `elaborate -param`, which cannot
 set a struct, select the preset through `CFG_IDX`.
 
+`CFG.SEP_SRAM_READ_FLOP_STAGES` and `CFG.SEP_BOOT_ROM_READ_FLOP_STAGES` (default
+0) add that many flop stages on the read data and its valid between the SEP and
+its scratch SRAM and boot ROM macros, for physical design to place along a long
+read path. The macros still return read data on the next clock; each stage adds
+one clock to every access of that memory without reducing its throughput.
+
 ifdef::backend-html5[]
 The parameters of `smu` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/sys/smu/smu.adoc[smu].
 endif::backend-html5[]
@@ -969,7 +975,8 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`cfg_flr_pf_active_i` |input |1 |SMU external port
+|`isolate_sequence_trigger_i` |input |1 |SMU external port
+|`isolate_req_ack_i` |input |[31:0] |SMU external port
 |`isolate_req_o` |output |[31:0] |SMU external port
 |`ss_reset_complete_i` |input |[31:0] |SMU external port
 |`ss_config_o` |output |[31:0] |SMU external port

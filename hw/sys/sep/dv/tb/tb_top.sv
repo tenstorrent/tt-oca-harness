@@ -668,6 +668,7 @@ module sep_uvm_top
         // Wrapper status/debug outputs. Unconnected ports have no consumer
         // in this TB; the rest are real DUT outputs brought to tb ports.
         .lc_state_o                   (lc_state_probe_o),
+        .feat_ctrl_o                  (),
         .dbg_disable_o                (dbg_disable_w),
         .sep_fuse_dft_disable_o       (sep_fuse_dft_disable_o),
         .smc_fuse_dft_disable_o       (smc_fuse_dft_disable_o),
@@ -772,7 +773,7 @@ module sep_uvm_top
     // {base, size} pairs, SEP-side addresses.
     localparam logic [55:0] SmcWinBase [SmcNumWindows] = '{
         56'(smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_BASE_ADDR - SmcLocalBase + SmcSepViewBase),
-        // SMC_MISC_WRAP_CHIP_CONFIG: CHIP_ID, LC_STATE
+        // SMC_MISC_WRAP_CHIP_CONFIG: CHIPLET_TYPE, LC_STATE
         56'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_BASE_ADDR - SmcLocalBase +
             SmcSepViewBase),
         // SMC_EFUSE_MAP: chiplet/package ID
@@ -2638,8 +2639,8 @@ module sep_uvm_top
     `SRAM_PL(3); `SRAM_PL(4); `SRAM_PL(5);
 `undef SRAM_PL
 
-    // Read-only XMR of the ML-KEM seed Z the Adams Bridge engine holds. See the
-    // port comment in sep_tb_signal_list.svh.
+    // Read-only XMRs of Adams Bridge engine state. See the port comments in
+    // sep_tb_signal_list.svh.
 `ifdef SEP_ABR_EN
     assign abr_mlkem_seed_z_probe_o =
         `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.abr_scratch_reg.mlkem_enc.seed_z;
@@ -2647,9 +2648,18 @@ module sep_uvm_top
         `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.abr_ready,
         `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.zeroize
     };
+    assign abr_mldsa_mu_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.external_mu_reg;
+    assign abr_mldsa_ctx_size_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.ctx_size;
+    assign abr_mldsa_ctx_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_top.abr_ctrl_inst.ctx_reg;
 `else
     assign abr_mlkem_seed_z_probe_o = '0;
     assign abr_zeroize_ready_probe_o = '0;
+    assign abr_mldsa_mu_probe_o = '0;
+    assign abr_mldsa_ctx_size_probe_o = '0;
+    assign abr_mldsa_ctx_probe_o = '0;
 `endif
 
     // Adams Bridge AHB-lite counters on the wrapper bus into abr_top

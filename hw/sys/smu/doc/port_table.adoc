@@ -136,7 +136,8 @@
 
 |`smc_ext_mailbox_interrupts_o` |`logic` |Output |`[NumMailboxes-1:0]` |External mailbox interrupt outputs. |External targets |N/A
 
-|`cfg_flr_pf_active_i` |`logic` |Input |1 |Function Level Reset (FLR) PF active signal. |PCIe / system |Tie to '0 if unused
+|`isolate_sequence_trigger_i` |`logic` |Input |1 |Rising edge raises the isolate flag to the subsystems enabled in `ISOLATE_REQ_SMCEN_REG` and starts the isolation sequence. |System |Tie to '0 if unused
+|`isolate_req_ack_i` |`logic` |Input |`[31:0]` |Isolation acknowledge from 32 subsystems; bit i high ends the isolation sequence's wait for subsystem i. Lower it before `isolate_req_o[i]` falls. |Subsystems |Tie to '0 if unused
 |`isolate_req_o` |`logic` |Output |`[31:0]` |Isolation request output for 32 subsystems. |Subsystems |N/A
 |`ss_reset_complete_i` |`logic` |Input |`[31:0]` |Subsystem reset completion status. |Subsystems |32'hFFFFFFFF
 |`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output. |Subsystems |N/A
@@ -206,6 +207,7 @@
 |`sep_cpu_trace_o` |`sep_pkg::sep_cpu_trace_t` |Output |- |SEP CPU trace output. |Trace infrastructure |N/A
 |`sep_lockstep_ctrl_i` |`sep_pkg::sep_lockstep_ctrl_t` |Input |- |SEP CPU lockstep controls, passed through to the SEP. Inert unless the SEP core is built with `RV_LOCKSTEP_ENABLE`. |Chip-level RAS control |Tie to '0 if unused
 |`sep_lockstep_status_o` |`sep_pkg::sep_lockstep_status_t` |Output |- |SEP CPU lockstep status. Reads 0 when the SEP is absent (`CFG.SEP=0`) or the core is built without `RV_LOCKSTEP_ENABLE`. |Chip-level RAS aggregation |N/A
+|`feat_ctrl_o` |`sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t` |Output |- |SEP lifecycle feature-control vector (1 = enabled); its reserved bits gate adopter features. All ones when `CFG.SEP=0`. |External lifecycle logic |N/A
 |`lcc_demote_state_1_o` |`logic` |Output |`[1:0]` |SEP lifecycle demote state 1. |External lifecycle logic |N/A
 |`lcc_demote_state_2_o` |`logic` |Output |`[1:0]` |SEP lifecycle demote state 2. |External lifecycle logic |N/A
 |`sep_fuse_sense_done_o` |`logic` |Output |1 |SEP fuse sense done output. |System integration |N/A

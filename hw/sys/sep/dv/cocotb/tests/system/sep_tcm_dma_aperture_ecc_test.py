@@ -4,7 +4,7 @@
 
 ICCM (256 KiB at 0xC000_0000) and DCCM (128 KiB at 0xC004_0000) hold 32-bit
 words with 7 ECC bits and do not alias (``hw/sys/sep/doc/cpu.adoc``, Local
-Memory; ``hw/sys/sep/regs/gen/adoc/memory_map.adoc``, ICCM and DCCM rows). On an
+Memory; ``hw/sys/sep/regs/sep.rdl:177,180``, ICCM and DCCM bases). On an
 externally initiated (DMA-path) read, a single-bit error returns the corrected
 data and a two-bit error returns an error response; the error is not a CPU trap
 (``hw/sys/sep/doc/interrupts.adoc``, Memory ECC Errors). A non-OKAY response to a

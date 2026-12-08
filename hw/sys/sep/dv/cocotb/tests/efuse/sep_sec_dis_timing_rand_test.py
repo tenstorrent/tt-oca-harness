@@ -37,8 +37,9 @@ same read the port ``lc_state_o`` (``{~raw, raw}``,
 ``doc/integrator/src/smu-sep.adoc``) equals that ``LC_STATE`` reset value
 (CHK-LC-STATE-PORT). The compare
 takes each word's field bits and reset value from the generated IP-XACT, so the
-``rsvd`` and ``reserved`` fields (access R, reset 0x0) are compared too; only a bit
-with no field or no declared reset is masked and logged as ``rsvd=0x<v>``. A mismatch,
+``rsvd`` and ``reserved`` fields (``sw = rw``, reset 0x0 in ``sep_efuse_map.rdl``) are
+compared too; only a bit with no field or no declared reset is masked and logged as
+``rsvd=0x<v>``. A mismatch,
 a cold reset and a full sense recover the staged image; that recovery, the sense
 stop, the OKAY map read and the feature override are logged controls here.
 ``secure_tm_req_i`` stays 0 for the whole leaf.
@@ -142,7 +143,7 @@ def _reset_compare(name: str, k: int) -> tuple[int, int]:
     IP-XACT of ``sep_efuse_map``.
 
     The compared bits are every bit of a field that declares a reset, ``rsvd`` and
-    ``reserved`` fields included (access R, reset 0x0 in the map). Only a bit outside
+    ``reserved`` fields included (``sw = rw``, reset 0x0 in the map). Only a bit outside
     every field, or of a field with no declared reset, is left out.
     """
     addr = shadow_addr(name, 0)

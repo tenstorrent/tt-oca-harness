@@ -139,7 +139,7 @@ role = "unreachable"
 path = "smc_unreachable.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
-sha256 = "bff94f61e2092a6e4d88618bd7ae9d381cacca7015363aead78c30e12f16b410"
+sha256 = "f9d788cd6a4fa9dfc60f85afb8895b96ad5c39f2cd99fcd156ec6b92615d9ab1"
 
 # urg reports the cov/sv cover properties under `user`; the runner grades the
 # family by the tool's own figure. This file carries no `[[holes]]` row for

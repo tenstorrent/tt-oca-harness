@@ -48,7 +48,7 @@ AWADDR to 8 bytes outside side-effect regions). This test grades, from the firmw
 
 RAS port. ``sep_ras_probe_o`` (the DUT ``sep_ras_o``, bit map ``env/sep_ras_map.py``) is
 watched on every ``clk_i`` edge from the CPU release (``env/sep_bit_watch.py``). The golden:
-``hw/sys/sep/doc/port_table.adoc:130`` (row ``sep_ras_o``: the watchdog bark and the bite
+``hw/sys/sep/doc/port_table.adoc:131`` (row ``sep_ras_o``: the watchdog bark and the bite
 synchronized from ``clk_wdt_i``, both levels); the bark is a level interrupt cleared by a
 write of 1 to ``INTR_STATE.wdog_timer_bark``
 (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:77``), so ``wdt_bark`` is

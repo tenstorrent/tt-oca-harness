@@ -267,7 +267,7 @@ VIEWS = {
                 "base": 0xC0002000,
                 "end": 0xC0002FFF,
                 "aperture_size": 0x1000,
-                "occupied_size": 0xCC,
+                "occupied_size": 0xD0,
                 "count": 1,
                 "stride": 0x0,
                 "hole_responses": (("", {"rresp": "OKAY", "rdata": 0x0, "bresp": "OKAY", "text": "OKAY, 0x0 / OKAY"}),),

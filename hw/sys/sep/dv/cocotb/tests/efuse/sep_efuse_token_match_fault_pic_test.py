@@ -17,7 +17,7 @@ compare is not fuse-gated.
 
 ``sep_ras_o.token_match_fault`` is "the token comparator redundancy fault on
 any token, a level sticky until reset" (``hw/sys/sep/rtl/sep_pkg.sv``,
-``sep_ras_t``, the field comments that ``hw/sys/sep/doc/port_table.adoc:130``, row
+``sep_ras_t``, the field comments that ``hw/sys/sep/doc/port_table.adoc:131``, row
 ``sep_ras_o``, names: "The ``sep_pkg::sep_ras_t`` field comments state how each one is
 held and cleared"). The
 host watches it on every clock on the bench tap ``sep_ras_probe_o``

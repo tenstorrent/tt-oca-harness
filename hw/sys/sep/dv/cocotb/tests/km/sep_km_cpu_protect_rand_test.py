@@ -24,7 +24,7 @@ control of CHK-TRAP-WIPE) and ``KM-CSR`` (``km_csr_irq_status_o``). No inject.
 
 Port golden: ``hw/sys/sep/doc/interrupts.adoc:177-179`` (source 31, "KM
 unrecoverable error", "also exported as a SEP output port") and
-``hw/sys/sep/doc/port_table.adoc:130`` (``sep_ras_o.km_uncorrectable``, output field, 1 bit).
+``hw/sys/sep/doc/port_table.adoc:131`` (``sep_ras_o.km_uncorrectable``, output field, 1 bit).
 So the port equals PIC-IRQ bit 30 on every clock. A watcher compares the two on
 every clock of the run; a clock with a difference, or with X or Z on either, is
 a mismatch.
