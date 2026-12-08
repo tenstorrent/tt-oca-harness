@@ -85,6 +85,8 @@ from seq_lib.smu_lc_export_seq import (
     IJTAG_SCAN_BITS,
     LANE_DISABLED,
     LANE_ENABLED,
+    STAP_TMS_HOLD_WRITTEN,
+    STAP_TMS_PARKED,
     ExportSpec,
 )
 from seq_lib.smu_lc_sec_dis_over_sigint_prod_test_seq import (
@@ -303,7 +305,7 @@ class smu_lc_disable_vector_matrix_test_seq(smu_lc_dis_sys_chiplet_dbg_test_dev_
         parked = (
             obs["sep_edges"] == 0
             and obs["oen_highs"] == 0
-            and sorted(obs["levels"]) == [0]
+            and sorted(obs["levels"]) == [STAP_TMS_PARKED]
             and obs["ptap_edges"] >= MIN_PTAP_TMS_EDGES
         )
         return (SHUT if parked else "neither"), detail
@@ -435,7 +437,7 @@ class smu_lc_disable_vector_matrix_test_seq(smu_lc_dis_sys_chiplet_dbg_test_dev_
         await self._tlr()
         sba = smu_dtp_sep_dm_sba_test_seq(self.test)
         jtag = self.jtag
-        await sba._select_sep_stap(jtag)
+        await sba._select_sep_stap(jtag, tms_hold=STAP_TMS_HOLD_WRITTEN)
         win = {"scan_done": False}
         monitor = cocotb.start_soon(
             self._tms_monitor(
@@ -615,7 +617,7 @@ class smu_lc_disable_vector_matrix_test_seq(smu_lc_dis_sys_chiplet_dbg_test_dev_
                         obs["oen_highs"],
                         obs["ptap_edges"] >= MIN_PTAP_TMS_EDGES,
                     ),
-                    (0, [0], 0, True),
+                    (0, [STAP_TMS_PARKED], 0, True),
                     evidence="CHK-LCVEC-READBACK",
                 )
                 self._log_grade("CHK-LCVEC-READBACK")
