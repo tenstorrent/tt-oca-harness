@@ -108,3 +108,12 @@ seed = 1
 timeout_sec = 10800
 tags = ["jtag2axi"]
 run_modes = ["jtag2axi"]
+
+# Needs an OpenOCD executable on PATH or in DTP_OPENOCD, so no group lists it.
+[[tests]]
+name = "dtp_jtag2axi_openocd_test"
+module = { cocotb = "dtp_jtag2axi_openocd_test" }
+seed = 1
+timeout_sec = 14400
+tags = ["jtag2axi", "openocd"]
+run_modes = ["jtag2axi"]
