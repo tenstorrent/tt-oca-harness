@@ -3688,9 +3688,11 @@ probe; `tb_avs_sdata_ext` held low by the bench; bench clocks `clk_smc_i` and `c
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RANDCFG; the seed draws the divider value (`AVS_CFG_1.CLK_DIVIDER_VALUE` of
-`avsbus_controller.rdl`: 0 to 255, a value below 2 dividing by 2, and never a value that divides
-by the reset ratio 8, so the drawn period differs from the default and a written divider that
-never reaches `avs_clock_o` fails the compare) and writes it between step 5 and step 6 with one
+`avsbus_controller.rdl`: 9 to 255, above the reset value 8, so the drawn period differs from the
+default and a written divider that never reaches `avs_clock_o` fails the compare; a shorter period
+is not drawn because with `RESYNC_INTERVAL` 0 the FSM is in `AVS_IDLE` for as little as one AVS
+clock period between two resyncs and the probe shows a state only when it lasts a handshake
+round) and writes it between step 5 and step 6 with one
 write to the field, so steps 3 to 5 run on the reset divider, `clk_reg_i` divided by 8
 (`hw/ip/avsbus_controller/doc/interface.adoc`, Clock Architecture), and steps 6 to 8 under the
 drawn divider; the value is in force from the start of the next AVS clock period, so the
@@ -3722,13 +3724,18 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   `STOP_AVS_CLOCK_ON_IDLE` reads clear and `RESYNC_INTERVAL` reads its reset value 0x1000
   (`avsbus_controller.rdl`).
 * Resync shape: `AVS_SLAVE_RESYNC` lasts 35 `avs_clock_o` cycles with `avs_mdata_o` high throughout
-  (`architecture.adoc`; `interface.adoc`, Timing). The probe span must hold exactly 35 `avs_clock_o`
-  rising edges and equal 34 to 36 `avs_clock_o` periods, `avs_mdata` must read 1 at every probe sample inside it, and the `avs_mdata` high run on
-  the pin must be longer than the state span.
+  (`architecture.adoc`; `interface.adoc`, Timing). The probe is a copy of the FSM state
+  register taken once per handshake round between the peripheral and SMC clock domains, so the
+  probe span must equal 35 `avs_clock_o` periods within the probe tolerance, one `avs_clock_o`
+  period at the reset divider; the same compare is made on one resync under the drawn divider for
+  each interval of step 6, where 34 or 36 periods are outside the tolerance once the drawn period
+  is more than the tolerance. `avs_mdata` must read 1 at every probe sample inside the first span,
+  and the `avs_mdata` high run on the pin must be longer than the state span.
 * Status flags: `AVS_NORMAL_STATUS.AVS_SLAVE_IS_IN_RESYNC` (bit 22) and `AVS_BUS_IS_IDLE` (bit 21)
-  are polled across one episode. Polls with one probe state from one `clk_periph_i` sample before
-  the read to one after it must read the flag 1 in the span and 0 in idle (in-resync), and 1 in idle and 0 in the
-  span (bus-idle). Polls near an edge are printed.
+  are polled across one episode. Polls with one probe state from three `avs_clock_o` periods before
+  the read to as long after it (the probe trails the state register) must read the flag 1 in the
+  span and 0 in idle (in-resync), and 1 in idle and 0 in the span (bus-idle). Polls near an edge are
+  printed.
 * One-hot: every probe sample out of reset has exactly one of 17 bits set (`architecture.adoc`,
   Protocol State Machine), over at least 1000 out-of-reset samples; the all-zero samples of the
   in-reset run ending in `AVS_RESET` are counted and printed.
@@ -3739,9 +3746,10 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   `RESYNC_INTERVAL` 0x1000, 0x0040 and 0x0400 the `clk_reg_i` cycles from the end of one resync to
   the start of the next, with no frame in flight, are counted. The residual over (interval + 1)
   `clk_reg_i` cycles must be inside 0 to one AVS clock period (`interface.adoc`, AVSBus Protocol
-  Timing, Resync interval) and the period must grow with the interval.
-* Interval 0: the residual over 1 `clk_reg_i` cycle must be inside 0 to one AVS clock period, as for
-  any interval, and a command queued afterwards must be answered.
+  Timing, Resync interval), within the probe tolerance at either end, and the period must grow with
+  the interval.
+* Interval 0: the residual over 1 `clk_reg_i` cycle must be inside 0 to one AVS clock period
+  within the probe tolerance, as for any interval, and a command queued afterwards must be answered.
 * Rewrite: 0x0040 is written at the drawn point of the 0x1000 interval; a next and a following
   resync must each occur within the bounded wait, and no resync may begin before the rewrite
   completes. The times from the previous end, from the write, and from the first resync's end, next
@@ -3771,9 +3779,10 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   to be the division ratio times the `clk_periph_i` period within the same half period; measure the
   period after the default interval, write 0x0040 and measure, write 0x0400 and measure (discarding
   one episode after each write), compute the residuals and require each inside 0 to one AVS clock
-  period and the periods ordered 0x0040 < 0x0400 < 0x1000.
+  period within the probe tolerance, the span of each measured-from resync at 35 `avs_clock_o`
+  periods within the probe tolerance, and the periods ordered 0x0040 < 0x0400 < 0x1000.
 . Write `RESYNC_INTERVAL` 0, measure the period and require its residual inside 0 to one AVS clock
-  period, write one read command to AVS_CMD, wait for a
+  period within the probe tolerance, write one read command to AVS_CMD, wait for a
   readback entry and drain the readback FIFO.
 . Restore 0x1000 and wait one episode, wait the drawn point, write 0x0040, require no resync began
   meanwhile, wait for the next and following resync, measure and print the times and restore 0x1000.
@@ -3791,8 +3800,8 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
 |`CHK-AVS-FSM-RESET-SEQUENCE` |The probe held `AVS_RESET`, then `AVS_SLAVE_RESYNC`, then `AVS_IDLE`
   in that order after `rst_cold_ni` was released, with nothing queued; `AVS_RESET` never being seen
   fails the run
-|`CHK-AVS-RESYNC-LEN35` |`avs_mdata` read 1 at every probe sample inside the first resync span, the
-  span held exactly 35 `avs_clock_o` rising edges and was 34 to 36 `avs_clock_o` periods
+|`CHK-AVS-RESYNC-LEN35` |`avs_mdata` read 1 at every probe sample inside the first resync span and
+  the span was 35 `avs_clock_o` periods within the probe tolerance
 |`CHK-AVS-RESYNC-PIN-HIGH` |The `avs_mdata` high run on the pin around the same episode lasted more
   `avs_clock_o` periods than the `AVS_SLAVE_RESYNC` span
 |`CHK-AVS-RESYNC-FLAG` |`AVS_SLAVE_IS_IN_RESYNC` read 1 at every poll deep inside the span and 0 at
@@ -3808,10 +3817,12 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   Clock Architecture), the period on the reset divider equals the reset value of `CLK_DIVIDER_VALUE`
   times the `clk_periph_i` period within the same half period, and for intervals 0x1000, 0x0040 and
   0x0400 the residual over (interval + 1) `clk_reg_i` cycles was inside 0 to one AVS clock period
-  and the period grew with the interval; the periods and residuals are printed
+  within the probe tolerance, the span of each measured-from resync was 35 `avs_clock_o` periods
+  within the probe tolerance, and the period grew with the interval; the periods and residuals are
+  printed
 |`CHK-AVS-RESYNC-INTERVAL-ZERO` |With `RESYNC_INTERVAL` 0 the bus kept resyncing and a command
   queued afterwards was answered with a readback entry; the residual over 1 `clk_reg_i` cycle was
-  inside 0 to one AVS clock period
+  inside 0 to one AVS clock period within the probe tolerance
 |`CHK-AVS-RESYNC-REWRITE` |After 0x0040 was written at the drawn point of the 0x1000 interval a
   next and a following resync were each observed within their bounded waits and none began before
   the write completed; the measured times are printed without a compare
