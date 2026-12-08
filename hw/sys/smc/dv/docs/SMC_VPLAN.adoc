@@ -1359,8 +1359,6 @@ with the latency of the combinational `isolate_req_o` path and the JTAG override
 |`smc_avs_cfg_csr_cdc_test` |3 |AVS_CFG_1 and AVS_CONFIG hold their reset words, field values, byte
 strobes, force-bit pulse and write-read order across the AVSBus CDC
 bridge.
-|`smc_avs_clock_select_test` |3 |Each AVS_CLOCK_SELECT setting and each change between settings puts
-its table period on the AVS clock pad.
 |`smc_cg_ctrl_reg_access_test` |2 |CLOCK_GATE_CONTROL resets to the documented value and holds its
 enables and hysteresis over SEP_IN accesses.
 |`smc_clk_ratio_base_config_test` |3 |The smc_base_config base, size and hang-detector threshold
@@ -3690,25 +3688,19 @@ probe; `tb_avs_sdata_ext` held low by the bench; bench clocks `clk_smc_i` and `c
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RANDCFG; the seed draws the divider value (`AVS_CFG_1.CLK_DIVIDER_VALUE` of
-`avsbus_controller.rdl`: even, 2 to 254 and never the reset value 4, so the drawn period differs
-from the default and a written divider that never reaches `avs_clock_o` fails the compare; even
-because the field takes a lower value as 2 and 0 as the hardware default and a 50 % duty cycle is
-possible only on even values; the duty cycle enters no
-compare, the interval compares being in `avs_clock_o` periods, so the parity is a convention of the
-draw and not a graded property) and writes it between step 5 and step 6, so steps 3 to 5 run on the
-reset divider, `clk_ref_i` divided by 4 (`hw/ip/avsbus_controller/doc/architecture.adoc`, Clock
-Generation and Management), and steps 6 to 8 under the drawn divider; the write follows the order
-that section requires: `AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS` set first, the drawn divider written
-under the gate and `TURN_OFF_ALL_PREMUX_CLOCKS` cleared afterwards; the restart of the gated AVS
-clock begins with a slave resync, the episode step 6 discards before it measures, and the
-`avs_clock_o` period is measured again under the divider for the residuals, which
-`CHK-AVS-RESYNC-INTERVAL` grades, and compared to the divider times the `clk_ref_i` period, measured
-once before step 1, within half a `clk_ref_i` period (`CLK_DIVIDER_VALUE` is the divisor of the
-selected source, `clk_ref_i` out of reset: `avsbus_controller.rdl`, and Clock Generation and
-Management; the `avs_clock_o` edges are `clk_ref_i`-synchronous, so a divider off by one is outside
-that), the period on the reset divider, measured in step 3, being four times the `clk_ref_i`
-period within the same half period (architecture.adoc: "Out of reset the controller runs on
-`clk_ref_i` divided by 4"), the control for the drawn ratio; the register-poll bounds of the reply
+`avsbus_controller.rdl`: 0 to 255, a value below 2 dividing by 2, and never a value that divides
+by the reset ratio 8, so the drawn period differs from the default and a written divider that
+never reaches `avs_clock_o` fails the compare) and writes it between step 5 and step 6 with one
+write to the field, so steps 3 to 5 run on the reset divider, `clk_reg_i` divided by 8
+(`hw/ip/avsbus_controller/doc/interface.adoc`, Clock Architecture), and steps 6 to 8 under the
+drawn divider; the value is in force from the start of the next AVS clock period, so the
+`avs_clock_o` period is measured again on the edges after the read-back and compared to the
+division ratio times the `clk_periph_i` period, measured once before step 1, within half a
+`clk_periph_i` period (the AVS clock is `clk_reg_i` divided by `CLK_DIVIDER_VALUE`: Clock
+Architecture; the `avs_clock_o` edges are `clk_periph_i`-synchronous, so a ratio off by one is
+outside that), the period on the reset divider, measured in step 3, being the reset value of
+`CLK_DIVIDER_VALUE` times the `clk_periph_i` period within the same half period, the control for
+the drawn ratio; the register-poll bounds of the reply
 and drain waits grow with the measured period, a frame taking a fixed number of `avs_clock_o`
 periods; the seed also draws the resync point, the number of
 `clk_reg_i` cycles after a resync ends at which step 8 writes 0x0040, in place of the half (filter:
@@ -3730,27 +3722,26 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   `STOP_AVS_CLOCK_ON_IDLE` reads clear and `RESYNC_INTERVAL` reads its reset value 0x1000
   (`avsbus_controller.rdl`).
 * Resync shape: `AVS_SLAVE_RESYNC` lasts 35 `avs_clock_o` cycles with `avs_mdata_o` high throughout
-  (`architecture.adoc`; `interface.adoc`, Timing). The probe span must equal 34 to 36 `avs_clock_o`
-  periods, `avs_mdata` must read 1 at every probe sample inside it, and the `avs_mdata` high run on
+  (`architecture.adoc`; `interface.adoc`, Timing). The probe span must hold exactly 35 `avs_clock_o`
+  rising edges and equal 34 to 36 `avs_clock_o` periods, `avs_mdata` must read 1 at every probe sample inside it, and the `avs_mdata` high run on
   the pin must be longer than the state span.
 * Status flags: `AVS_NORMAL_STATUS.AVS_SLAVE_IS_IN_RESYNC` (bit 22) and `AVS_BUS_IS_IDLE` (bit 21)
-  are polled across one episode. Polls taken at least three `avs_clock_o` periods away from any
-  probe edge must read the flag 1 in the span and 0 in idle (in-resync), and 1 in idle and 0 in the
+  are polled across one episode. Polls with one probe state from one `clk_periph_i` sample before
+  the read to one after it must read the flag 1 in the span and 0 in idle (in-resync), and 1 in idle and 0 in the
   span (bus-idle). Polls near an edge are printed.
 * One-hot: every probe sample out of reset has exactly one of 17 bits set (`architecture.adoc`,
   Protocol State Machine), over at least 1000 out-of-reset samples; the all-zero samples of the
   in-reset run ending in `AVS_RESET` are counted and printed.
 * Interval: under the drawn divider, written between steps 5 and 6, the `avs_clock_o` period is the
-  divider times the `clk_ref_i` period within half a `clk_ref_i` period, the period measured on the
-  reset divider in step 3 being four times the `clk_ref_i` period within the same half period
-  (`architecture.adoc`, Clock Generation and Management: "Out of reset the controller runs on
-  `clk_ref_i` divided by 4"), and for `RESYNC_INTERVAL`
-  0x1000, 0x0040 and 0x0400 the time from the end of one resync to the start of the next, with no
-  frame in flight, is measured. The residual over (interval + 1) `clk_reg_i` cycles plus three
-  `avs_clock_o` periods must be at least 0 and the period must grow with the interval. Whether that
-  residual is constant across intervals is not stated by the specification; it is printed.
-* Interval 0: the period is measured and printed (the specification gives no behaviour for it) and a
-  command queued afterwards must be answered.
+  division ratio times the `clk_periph_i` period within half a `clk_periph_i` period, the period
+  measured on the reset divider in step 3 being the reset value of `CLK_DIVIDER_VALUE` times the
+  `clk_periph_i` period within the same half period (`interface.adoc`, Clock Architecture), and for
+  `RESYNC_INTERVAL` 0x1000, 0x0040 and 0x0400 the `clk_reg_i` cycles from the end of one resync to
+  the start of the next, with no frame in flight, are counted. The residual over (interval + 1)
+  `clk_reg_i` cycles must be inside 0 to one AVS clock period (`interface.adoc`, AVSBus Protocol
+  Timing, Resync interval) and the period must grow with the interval.
+* Interval 0: the residual over 1 `clk_reg_i` cycle must be inside 0 to one AVS clock period, as for
+  any interval, and a command queued afterwards must be answered.
 * Rewrite: 0x0040 is written at the drawn point of the 0x1000 interval; a next and a following
   resync must each occur within the bounded wait, and no resync may begin before the rewrite
   completes. The times from the previous end, from the write, and from the first resync's end, next
@@ -3774,14 +3765,15 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
   inside the span and deep inside idle.
 . Require the probe to have shown no sample other than one-hot, and at least 1000 out-of-reset
   samples.
-. Write the drawn divider under `TURN_OFF_ALL_PREMUX_CLOCKS`, require the period of step 3 to be
-  four times the `clk_ref_i` period measured before step 1 within half a `clk_ref_i` period,
-  discard the restart episode, measure the `avs_clock_o` period again and require it to be the
-  divider times the `clk_ref_i` period within the same half period; measure the period after the
-  default interval, write 0x0040 and measure, write 0x0400 and measure (discarding one episode
-  after each write), compute the residuals and require them non-negative and the periods ordered
-  0x0040 < 0x0400 < 0x1000.
-. Write `RESYNC_INTERVAL` 0, measure the period, write one read command to AVS_CMD, wait for a
+. Write the drawn divider to `CLK_DIVIDER_VALUE` and read it back, require the period of step 3 to
+  be the reset divider times the `clk_periph_i` period measured before step 1 within half a
+  `clk_periph_i` period, discard one episode, measure the `avs_clock_o` period again and require it
+  to be the division ratio times the `clk_periph_i` period within the same half period; measure the
+  period after the default interval, write 0x0040 and measure, write 0x0400 and measure (discarding
+  one episode after each write), compute the residuals and require each inside 0 to one AVS clock
+  period and the periods ordered 0x0040 < 0x0400 < 0x1000.
+. Write `RESYNC_INTERVAL` 0, measure the period and require its residual inside 0 to one AVS clock
+  period, write one read command to AVS_CMD, wait for a
   readback entry and drain the readback FIFO.
 . Restore 0x1000 and wait one episode, wait the drawn point, write 0x0040, require no resync began
   meanwhile, wait for the next and following resync, measure and print the times and restore 0x1000.
@@ -3799,8 +3791,8 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
 |`CHK-AVS-FSM-RESET-SEQUENCE` |The probe held `AVS_RESET`, then `AVS_SLAVE_RESYNC`, then `AVS_IDLE`
   in that order after `rst_cold_ni` was released, with nothing queued; `AVS_RESET` never being seen
   fails the run
-|`CHK-AVS-RESYNC-LEN35` |`avs_mdata` read 1 at every probe sample inside the first resync span and
-  the span was 34 to 36 `avs_clock_o` periods
+|`CHK-AVS-RESYNC-LEN35` |`avs_mdata` read 1 at every probe sample inside the first resync span, the
+  span held exactly 35 `avs_clock_o` rising edges and was 34 to 36 `avs_clock_o` periods
 |`CHK-AVS-RESYNC-PIN-HIGH` |The `avs_mdata` high run on the pin around the same episode lasted more
   `avs_clock_o` periods than the `AVS_SLAVE_RESYNC` span
 |`CHK-AVS-RESYNC-FLAG` |`AVS_SLAVE_IS_IN_RESYNC` read 1 at every poll deep inside the span and 0 at
@@ -3811,16 +3803,15 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
 |`CHK-AVS-FSM-ONEHOT` |Every resolvable probe sample out of reset had exactly one of 17 bits set,
   over at least 1000 out-of-reset samples; the all-zero samples of the in-reset run are counted and
   printed
-|`CHK-AVS-RESYNC-INTERVAL` |Under the drawn divider the `avs_clock_o` period equals the divider
-  times the `clk_ref_i` period within half a `clk_ref_i` period (`CLK_DIVIDER_VALUE`; Clock
-  Generation and Management), the period on the reset divider equals four times the `clk_ref_i`
-  period within the same half period (Clock Generation and Management: out of reset the controller
-  runs on `clk_ref_i` divided by 4), and for intervals 0x1000, 0x0040 and 0x0400 the residual
-  period was at least 0 and the period grew with the interval; the periods and residuals are
-  printed, and their constancy across intervals is printed and not compared
+|`CHK-AVS-RESYNC-INTERVAL` |Under the drawn divider the `avs_clock_o` period equals the division
+  ratio times the `clk_periph_i` period within half a `clk_periph_i` period (`CLK_DIVIDER_VALUE`;
+  Clock Architecture), the period on the reset divider equals the reset value of `CLK_DIVIDER_VALUE`
+  times the `clk_periph_i` period within the same half period, and for intervals 0x1000, 0x0040 and
+  0x0400 the residual over (interval + 1) `clk_reg_i` cycles was inside 0 to one AVS clock period
+  and the period grew with the interval; the periods and residuals are printed
 |`CHK-AVS-RESYNC-INTERVAL-ZERO` |With `RESYNC_INTERVAL` 0 the bus kept resyncing and a command
-  queued afterwards was answered with a readback entry; the measured period is printed without a
-  compare
+  queued afterwards was answered with a readback entry; the residual over 1 `clk_reg_i` cycle was
+  inside 0 to one AVS clock period
 |`CHK-AVS-RESYNC-REWRITE` |After 0x0040 was written at the drawn point of the 0x1000 interval a
   next and a following resync were each observed within their bounded waits and none began before
   the write completed; the measured times are printed without a compare
@@ -21741,14 +21732,14 @@ bridge.
 
 *Test Coverage*:
 
-* `AVS_CFG_1` reads 0x00000003 after reset (`AVS_CLOCK_SELECT[1:0]` reset 3, every other field reset
-  0), `AVS_CONFIG` reads 0x00000001 (`AVS_GPIO_ENABLE[0]` reset 1) and `AVS_CFG_0` reads 0x00051000
-  (`MAX_RETRIES[23:16]` reset 5, `RESYNC_INTERVAL[15:0]` reset 0x1000), per `avsbus_controller.rdl`.
-* Each `AVS_CFG_1` field written alone through the programmer's gated order (set
-  `TURN_OFF_ALL_PREMUX_CLOCKS[10]`, write the fields, clear it; `interface.adoc` of the AVSBus
-  controller) reads back as written with every other field unchanged: `AVS_CLOCK_SELECT` 2'b10 then
-  2'b11, `STOP_AVS_CLOCK_ON_IDLE[8]` 1 then 0, `TURN_OFF_ALL_PREMUX_CLOCKS[10]` 1 then 0,
-  `CLK_DIVIDER_VALUE[23:16]` 0x08, `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24]` 0x40.
+* `AVS_CFG_1` reads 0x80080000 after reset (`CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24]` reset 0x80,
+  `CLK_DIVIDER_VALUE[23:16]` reset 8, every other field reset 0), `AVS_CONFIG` reads 0x00000001
+  (`AVS_GPIO_ENABLE[0]` reset 1) and `AVS_CFG_0` reads 0x00051000 (`MAX_RETRIES[23:16]` reset 5,
+  `RESYNC_INTERVAL[15:0]` reset 0x1000), per `avsbus_controller.rdl`.
+* Each `AVS_CFG_1` field written alone, one write per change, reads back as written with every
+  other field unchanged: `STOP_AVS_CLOCK_ON_IDLE[8]` 1 then 0, `CLK_DIVIDER_VALUE[23:16]` 0x0C,
+  `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24]` 0x40. Each written word differs from the word held
+  before the write.
 * A write with only the byte-lane-2 strobe (0x4) changes `CLK_DIVIDER_VALUE` to 0x10 and leaves
   bytes 0, 1 and 3 at their pre-write values although the write data differs in those lanes.
 * `FORCE_SLAVE_RESYNC_OPERATION[9]` is a single-pulse field (`avsbus_controller.rdl`): after a write
@@ -21765,31 +21756,28 @@ bridge.
 [arabic]
 . Read `AVS_CFG_0` and compare it with the reset word 0x00051000; read `AVS_CFG_1`; keep both words
   for restoring; stamp step S1.
-. Read `AVS_CFG_1` and compare it with the reset word 0x00000003; read `AVS_CONFIG` and compare it
+. Read `AVS_CFG_1` and compare it with the reset word 0x80080000; read `AVS_CONFIG` and compare it
   with 0x00000001; require the saved `AVS_CFG_1` to equal the reset read. Log the words and the
   `MAX_RETRIES` / `RESYNC_INTERVAL` fields of the saved `AVS_CFG_0`.
-. Through the gated sequence write `AVS_CLOCK_SELECT` = 2'b10 then back to 2'b11 and
-  `STOP_AVS_CLOCK_ON_IDLE` = 1 then 0, reading `AVS_CFG_1` back after each and comparing it with the
-  full word written; write `TURN_OFF_ALL_PREMUX_CLOCKS` = 1 then 0 directly and compare each
-  readback; then through the gated sequence write `CLK_DIVIDER_VALUE` = 0x08 and
-  `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` = 0x40 with the same readback compare.
-. Read `AVS_CFG_1`, set `TURN_OFF_ALL_PREMUX_CLOCKS`, write the word with data 0xA5105AC3 differing
-  from the stored bytes in lanes 0, 1 and 3 and strobe 0x4 only (`CLK_DIVIDER_VALUE` = 0x10), read
-  it back and compare it with the gated pre-write word with only the divider replaced; clear the
-  gate and compare the readback.
+. Write `STOP_AVS_CLOCK_ON_IDLE` = 1 then 0, then `CLK_DIVIDER_VALUE` = 0x0C, then
+  `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` = 0x40, reading `AVS_CFG_1` back after each and comparing it
+  with the full word written.
+. Read `AVS_CFG_1` and compare it with the held word, write data 0xA5105AC3, differing from the
+  stored bytes in every lane, with strobe 0x4 only (`CLK_DIVIDER_VALUE` = 0x10), read it back and
+  compare it with the pre-write word with only the divider replaced.
 . Write `FORCE_SLAVE_RESYNC_OPERATION` = 1, read `AVS_CFG_1` immediately, wait 64 `clk_periph_i`
   periods, read again; require bit 9 = 0 and the held word on both reads.
 . Read `AVS_CFG_1`, measure eight periods of the pad clock, write ones to every bit outside the
   defined fields, read again and measure again; require the defined fields and the eight-period span
   to be unchanged; write the defined fields back with zeros in the unallocated bits and compare the
   defined fields.
-. Write `CLK_DIVIDER_VALUE` = 0x08 through the gated sequence with the other fields preserved and
-  compare the readback at 0x4054.
-. Write `CLK_DIVIDER_VALUE` = 0x06 gated and read it back immediately; then, with the gate set,
-  issue `AVS_CFG_0` (one `MAX_RETRIES` bit and one `RESYNC_INTERVAL` bit toggled) and `AVS_CFG_1`
-  as one group of two writes on one AXI ID, then `AVS_CFG_0` and `AVS_CFG_1` as one group of two
-  reads on that ID, and compare each read with the word written; clear the gate.
-. Restore `AVS_CFG_0` and, through the gated sequence, `AVS_CFG_1` to the saved words; log the
+. Write `CLK_DIVIDER_VALUE` = 0x0C with the other fields preserved and compare the readback at
+  0x4054.
+. Write `CLK_DIVIDER_VALUE` = 0x06 and read it back immediately; then issue `AVS_CFG_0` (one
+  `MAX_RETRIES` bit and one `RESYNC_INTERVAL` bit toggled) and `AVS_CFG_1` (`CLK_DIVIDER_VALUE` =
+  0x0C) as one group of two writes on one AXI ID, then `AVS_CFG_0` and `AVS_CFG_1` as one group of
+  two reads on that ID, and compare each read with the word written.
+. Restore `AVS_CFG_0` and `AVS_CFG_1` to the saved words; log the
   bounded waits and the ordered step fence.
 
 *Checkers*:
@@ -21797,11 +21785,11 @@ bridge.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-CSR-RESET` |`AVS_CFG_1` reads 0x00000003, `AVS_CONFIG` reads 0x00000001 and `AVS_CFG_0`
+|`CHK-AVS-CSR-RESET` |`AVS_CFG_1` reads 0x80080000, `AVS_CONFIG` reads 0x00000001 and `AVS_CFG_0`
 reads 0x00051000, all with OKAY responses.
-|`CHK-AVS-CSR-FIELDS` |After each single-field gated write `AVS_CFG_1` reads back the full word
+|`CHK-AVS-CSR-FIELDS` |After each single-field write `AVS_CFG_1` reads back the full word
 written, so the written field holds its value and every other field holds what it held before, for
-select, stop, turn-off, divider and numerator.
+stop, divider and numerator.
 |`CHK-AVS-CSR-BYTE-LANE-2` |After the lane-2-only strobed write `CLK_DIVIDER_VALUE` reads 0x10 and
 bytes 0, 1 and 3 read exactly their pre-write values.
 |`CHK-AVS-CSR-FORCE-PULSE` |After a write of 1 to bit 9 `AVS_CFG_1` reads bit 9 = 0 and the held
@@ -21809,7 +21797,7 @@ word, both immediately and 64 `clk_periph_i` periods later.
 |`CHK-AVS-CSR-UNALLOCATED` |A write of ones to the bits without a field leaves the defined fields
 and the eight-period AVS clock span at the pad unchanged; the unallocated bits' own read values
 before and after are measured and printed, not compared.
-|`CHK-CDC-AVS-RT` |The read at 0x4054 after the gated write returns `CLK_DIVIDER_VALUE` = 0x08 with
+|`CHK-CDC-AVS-RT` |The read at 0x4054 after the write returns `CLK_DIVIDER_VALUE` = 0x0C with
 the other fields as before, through the CDC bridge with OKAY.
 |`CHK-CDC-AVS-ORDER` |The read after the immediate write returns the written word, and after the
 `AVS_CFG_0` and `AVS_CFG_1` writes issued together as one group the two reads, also issued together
@@ -21830,101 +21818,6 @@ the unallocated `AVS_CFG_1` bits are not claimed. Enrolled in: `all`, `hosted`.
 *Scope limit*: The read values of the `AVS_CFG_1` bits that carry no field, before and after the
 write of ones, are measured and printed and not compared, because the specification does not state
 them. The bounded waits are recorded, not compared.
-
-'''''
-
-[[sec-404-smc_avs_clock_select_test]]
-===== 404 `smc_avs_clock_select_test`
-
-*Phase*: 3
-
-*Area*: CLOCK
-
-*Source Module*: `smc_avs_clock_select_test`
-
-*BFM / Model*: SEP_IN AXI driver (`SmcCsrSeq` reads and writes of `AVS_CFG_1`, with the driver's
-access bound from the bench configuration); AVS clock observed at the pad on
-`tb_top.tb_avs_clk_from_dut` (`core2pad_o[49]`, 100 us edge-wait bound, rising and falling edges
-timestamped in ps); clock sources `clk_ref_i` (10 ns) and `clk_periph_i` (5 ns) at the default
-period triple, the expected table periods formed from the configured clock periods; run seed from `RANDOM_SEED` for the order of the transitions; no protocol VIP
-
-*Run mode*: one testlist entry in `testlists/clock.toml`; groups `all`, `hosted`; `run_modes`
-`smoke`; `timeout_sec` 1800; tags `clock`; seed 1; tool Verilator (cocotb).
-
-*Randomization*: RAND-NONE: directed, the seed selects only the order in which the walk visits the
-`AVS_CLOCK_SELECT` settings; every setting is visited and has its table period as the stated
-outcome.
-
-*Objective*: Each AVS_CLOCK_SELECT setting and each change between settings puts
-its table period on the AVS clock pad.
-
-*Test Coverage*:
-
-* `AVS_CLOCK_SELECT[1:0]` of `AVS_CFG_1` selects the AVS clock: 2'b00 the peripheral clock directly,
-  2'b01 the peripheral clock divided, 2'b10 the reference clock directly, 2'b11 the reference clock
-  divided by `CLK_DIVIDER_VALUE` (`avsbus_controller.rdl`, `interface.adoc` clock architecture
-  table). At the default 10 ns reference and 5 ns peripheral periods with the divider at its
-  effective default of 4 (`CLK_DIVIDER_VALUE` resets to 0, which keeps the hardware-default
-  divisor of 4) the periods are 5 ns, 20 ns, 10 ns and 40 ns.
-* Every select value is programmed through the programmer's gated order (set
-  `TURN_OFF_ALL_PREMUX_CLOCKS[10]`, write the select, clear it) and `AVS_CFG_1` reads back the word
-  written.
-* All 12 ordered pairs of distinct select values are exercised in a seed-drawn order; each pair
-  programs the first value, requires its table period, then programs the second and requires its
-  table period.
-* A select change written without the gate is measured and printed, since the specification
-  does not state the value for that interval; the gated reprogram of the same value afterwards must end at its table
-  period.
-* The measured high fraction of the pad clock is printed for each window and is not compared.
-
-*Test Procedure*:
-
-[arabic]
-. Read `AVS_CFG_1`, require `STOP_AVS_CLOCK_ON_IDLE[8]` clear, and take the word (gate bit cleared)
-  as the starting configuration.
-. For select 0, 1, 2 and 3 in turn write the gated sequence, read `AVS_CFG_1` back against the word
-  written, align to a low level on the pad clock and measure eight rising-edge periods, repeating
-  the window until one has every rise-to-rise gap at the table value; require the mean period to
-  equal the table value (5, 20, 10, 40 ns).
-. Draw the 12 ordered pairs of distinct select values in the order of the run seed; for each pair
-  program and measure the first value against its table period, then program and measure the second
-  value and require its table period.
-. Write the next select value with `TURN_OFF_ALL_PREMUX_CLOCKS` clear, read `AVS_CFG_1` back against
-  the word written, measure one window on the pad and print its period and high fraction, or print
-  that no edge arrived within the bound; then program the same select through the gated sequence and
-  require its table period.
-. Log the bounded waits, then require the step stamps strictly increasing, the fence terms in order
-  and the three checker lines in order.
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-AVS-SELECT-TABLE` |For each select value the gated write reads back as written and the settled
-eight-period mean at the pad equals 5 ns, 20 ns, 10 ns and 40 ns for 2'b00, 2'b01, 2'b10 and 2'b11,
-exact at picosecond resolution.
-|`CHK-AVS-SELECT-TRANSITIONS` |After each of the 12 gated ordered transitions, in the seed's order,
-the pad period equals the new select's table value, and the value before the transition equalled the
-old select's table value.
-|`CHK-AVS-SELECT-UNGATED-RECOVERY` |The behaviour of the ungated select change is measured and
-printed with no value asserted for it, and the gated reprogram of the same select afterwards ends at
-that select's table period.
-|`CHK-NONVAC` |The step stamps are strictly increasing, the fence terms SELECT_TABLE_MEASURED,
-TRANSITIONS_12_DONE, UNGATED_WRITE and GATED_RECOVERY_MEASURED occur in that order, and the three
-checker lines print in the listed order.
-|`CHK-TIMEOUT-PATHS` |Records the bounded waits: the 100 us AVS edge wait and the SEP_IN access
-bound, each failing the run on expiry with the last pad level; the line is a record, not a compare.
-|===
-
-*Pass Criteria*: `CHK-AVS-SELECT-TABLE`, `CHK-AVS-SELECT-TRANSITIONS` and
-`CHK-AVS-SELECT-UNGATED-RECOVERY` hold after their compares, with `CHK-NONVAC` and
-`CHK-TIMEOUT-PATHS` printed at the end. The pad behaviour in the ungated interval and the high
-fraction are not claimed. `AVS_CFG_1` is not restored at the end of the test. Enrolled in: `all`, `hosted`.
-
-*Scope limit*: The pad period in the interval after a select change written without the gate is
-measured and printed and not compared, because the specification does not state the value for that
-interval. The measured high fraction of the pad clock is printed for each window and not compared.
 
 '''''
 
@@ -47209,7 +47102,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * `CLOCK_GATE_CONTROL` is saved and written with `UART_CG_EN` and `TELEMETRY_CG_EN` cleared before the legs and restored after them; both writes are read back.
-* The legs, in order: reset unit `ISOLATE_REQ_FLR_COUNTER_VALUE` (preload 0x04030201, neighbour `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`); GPIO interface 5 `DATA_CTRL` (`core2pad`, `enable_rx_tx` 0x3, `interface_enable`, `lsio_disable`, `interrupt_type` 0x2 with `interrupt_enable` and `lsio_select` 0 through every write; neighbour `DATA_CTRL_ENABLE`); AVSBus `AVS_CFG_1` (`AVS_CLOCK_SELECT` 0x3, `STOP_AVS_CLOCK_ON_IDLE`, `CLK_DIVIDER_VALUE` 0x5A, `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` 0xA5, `FORCE_SLAVE_RESYNC_OPERATION` and `TURN_OFF_ALL_PREMUX_CLOCKS` 0 through every write; neighbour `AVS_CFG_0`) and `AVS_INTERRUPT_CLEAR` (every clear bit, written back to 0; neighbour `AVS_INTERRUPT`); `I2C_CTRL[0]` (`I2C_EN`, `I2C_CONTROLLER_MODE_EN`, `SMBUS_EN`; neighbour `I2C_CTRL[1]`); I2C0 `INTR_TEST` (the read-write test bits 0x1C17; neighbour `INTR_ENABLE`) and `FIFO_CTRL` (every FIFO reset, written back to 0; neighbour `CTRL`); eFuse `EFUSE_PROGRAM_CTRL` (`efuse_addr` 0x5A5A, `efuse_data`, `efuse_program_go` and `program_enable` 0 through every write; neighbour `EFUSE_READ_CTRL`) and `EFUSE_INTERFACE_CTRL_STATUS` (the three clear bits, written back to 0; neighbour `EFUSE_READ_REQ_TIMEOUT`); UART0 `SCR` 0xA5 (neighbour `MCR`) and `LCR` 0x1F with `DLAB` and `SET_BREAK` 0 through every write (neighbour `SCR`), then one byte write of 0 each to `LSR` and `MSR`; UART0 `FCR` (`FIFO_ENABLE` with `RCVR_TRIGGER` 3, `FIFO_ENABLE` complemented by every write that enables lane 0) through the write-only map, written back to 0, with `IIR.FIFOS_ENABLED` read after every write (neighbour `MCR`); UART wrapper `CTRL.UART_EN` (neighbour log engine `CTRL`); log engine `INTR_TEST` (both test bits on lane 0 of the preload and of every later write's data, written back to 0; `INTR_STATUS` read, cleared with both bits and read 0 after every write; neighbour `INTR_ENABLE`); telemetry receiver 1 `CTRL` (`TELEMETRY_RX_FLUSH`, `TELEMETRY_TX_FLUSH`, `BUFFER_THRESHOLD` 0xABC; neighbour `INTR_ENABLE`) and `INTR_TEST` (`BUFFER_THRESHOLD`; neighbour `INTR_ENABLE`); system timer `TIMER_PRESET_LO` (`PRESET_LO` 0x8421C3A5, the timer never started; neighbour `TIMER_PRESET_HI`).
+* The legs, in order: reset unit `ISOLATE_REQ_FLR_COUNTER_VALUE` (preload 0x04030201, neighbour `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`); GPIO interface 5 `DATA_CTRL` (`core2pad`, `enable_rx_tx` 0x3, `interface_enable`, `lsio_disable`, `interrupt_type` 0x2 with `interrupt_enable` and `lsio_select` 0 through every write; neighbour `DATA_CTRL_ENABLE`); AVSBus `AVS_CFG_1` (`STOP_AVS_CLOCK_ON_IDLE`, `CLK_DIVIDER_VALUE` 0x5A, `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` 0xA5, `FORCE_SLAVE_RESYNC_OPERATION` 0 through every write; neighbour `AVS_CFG_0`) and `AVS_INTERRUPT_CLEAR` (every clear bit, written back to 0; neighbour `AVS_INTERRUPT`); `I2C_CTRL[0]` (`I2C_EN`, `I2C_CONTROLLER_MODE_EN`, `SMBUS_EN`; neighbour `I2C_CTRL[1]`); I2C0 `INTR_TEST` (the read-write test bits 0x1C17; neighbour `INTR_ENABLE`) and `FIFO_CTRL` (every FIFO reset, written back to 0; neighbour `CTRL`); eFuse `EFUSE_PROGRAM_CTRL` (`efuse_addr` 0x5A5A, `efuse_data`, `efuse_program_go` and `program_enable` 0 through every write; neighbour `EFUSE_READ_CTRL`) and `EFUSE_INTERFACE_CTRL_STATUS` (the three clear bits, written back to 0; neighbour `EFUSE_READ_REQ_TIMEOUT`); UART0 `SCR` 0xA5 (neighbour `MCR`) and `LCR` 0x1F with `DLAB` and `SET_BREAK` 0 through every write (neighbour `SCR`), then one byte write of 0 each to `LSR` and `MSR`; UART0 `FCR` (`FIFO_ENABLE` with `RCVR_TRIGGER` 3, `FIFO_ENABLE` complemented by every write that enables lane 0) through the write-only map, written back to 0, with `IIR.FIFOS_ENABLED` read after every write (neighbour `MCR`); UART wrapper `CTRL.UART_EN` (neighbour log engine `CTRL`); log engine `INTR_TEST` (both test bits on lane 0 of the preload and of every later write's data, written back to 0; `INTR_STATUS` read, cleared with both bits and read 0 after every write; neighbour `INTR_ENABLE`); telemetry receiver 1 `CTRL` (`TELEMETRY_RX_FLUSH`, `TELEMETRY_TX_FLUSH`, `BUFFER_THRESHOLD` 0xABC; neighbour `INTR_ENABLE`) and `INTR_TEST` (`BUFFER_THRESHOLD`; neighbour `INTR_ENABLE`); system timer `TIMER_PRESET_LO` (`PRESET_LO` 0x8421C3A5, the timer never started; neighbour `TIMER_PRESET_HI`).
 * Each leg reads the neighbour and the target's saved word, writes the preload and reads it back, then complements the plain read-write bits of lane 0, 1, 2 and 3 in turn with 1-byte writes, of lanes 0-1 and 2-3 with 2-byte writes, and of the enabled lanes with 4-byte writes whose WSTRB is 0xE, 0xD, 0xB and 0x7 while every lane of the beat carries the complemented bits; the target is read back after each write and must equal the lane image; the saved word (or 0 for a write-only register) is written back and read back; the neighbour is read again.
 * The plain read-write fields of a target are the fields the generated map declares read-write, non-volatile, without a modified-write value or read action (`seq_lib/smc_rdl_regmap.py`), and every preload is composed from those field names; a target with no plain field must read the same word after every write that it read before the leg, a compare that cannot see a dropped or misplaced write; `FCR` and the log engine `INTR_TEST` are graded instead on the field they drive, after every write.
 
@@ -47224,7 +47117,7 @@ Drive `smc_regblock_byte_lane_write_sweep_test_seq`. Each checker below is a nam
 |Checker |Description
 |`CHK-LANE-RESET-UNIT` |Every lane, half-word and strobed write to `ISOLATE_REQ_FLR_COUNTER_VALUE` complements the lanes it enables only and reads back the lane image; the restore reads back the saved word
 |`CHK-LANE-GPIO` |Every write to GPIO interface 5 `DATA_CTRL` reads back the lane image over `core2pad`, `enable_rx_tx`, `interface_enable`, `lsio_disable` and `interrupt_type` with `interrupt_enable` and `lsio_select` at 0; the restore reads back the saved word
-|`CHK-LANE-AVSBUS` |Every write to `AVS_CFG_1` reads back the lane image over its plain fields with `TURN_OFF_ALL_PREMUX_CLOCKS` at 0 and the restore reads back the saved word; every `AVS_INTERRUPT_CLEAR` write answers OKAY and the register reads back the word it read before the leg
+|`CHK-LANE-AVSBUS` |Every write to `AVS_CFG_1` reads back the lane image over its plain fields and the restore reads back the saved word; every `AVS_INTERRUPT_CLEAR` write answers OKAY and the register reads back the word it read before the leg
 |`CHK-LANE-I2C-CTRL` |Every write to `I2C_CTRL[0]` reads back the lane image over `I2C_EN`, `I2C_CONTROLLER_MODE_EN` and `SMBUS_EN`; the restore reads back the saved word
 |`CHK-LANE-I2C` |Every write to I2C0 `INTR_TEST` reads back the lane image over its read-write bits and the restore reads back the saved word; every `FIFO_CTRL` write answers OKAY and the register reads back the word it read before the leg
 |`CHK-LANE-EFUSE-CTRL` |Every write to `EFUSE_PROGRAM_CTRL` reads back the lane image over `efuse_addr` and `efuse_data` with `program_enable` at 0 and the restore reads back the saved word; every `EFUSE_INTERFACE_CTRL_STATUS` write answers OKAY and the register reads back the word it read before the leg
@@ -49485,7 +49378,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * `AVS_INTERRUPT_CLEAR` is write-only and single-pulse, so writing a bit is only worth anything with the matching source already raised: a write with nothing pending clears nothing and proves nothing. The retry sources are covered by `smc_avsbus_retry_exhaust_test`; this leaf raises the FIFO sources.
-* The command FIFO is filled with the AVS clock gated off, so nothing drains it while it fills and the full condition does not depend on winning a race against the protocol engine.
+* The readback FIFO is filled first, one answered command at a time, and left full while the command FIFO is filled: a full readback FIFO stops the master launching commands (`architecture.adoc`), so nothing drains the command FIFO while it fills and the full condition does not depend on winning a race against the protocol engine. The readback FIFO is read full again after the command-side checks.
 * Both full flags follow their conditions rather than latching, so each is cleared only after its FIFO has drained; clearing while the condition holds leaves the flag set.
 * The overflowing `AVS_CMD` write is refused on the bus as well as dropped, so the access itself is an observable of the full condition.
 * FIFO depths come from the generated register header's reset values for the vacant-slot fields, not from the design.
@@ -49502,10 +49395,10 @@ Drive `smc_avsbus_interrupt_sources_test_seq`. Each checker below is a named com
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-CMD-FIFO-FULL-INT` |A full command FIFO reported `AVS_NORMAL_STATUS.CMD_FIFO_FULL` and raised `CMD_FIFO_FULL_INT`; once the clock was restored and the FIFO drained, `AVS_INTERRUPT_CLEAR` removed the flag
+|`CHK-AVS-CMD-FIFO-FULL-INT` |A full command FIFO reported `AVS_NORMAL_STATUS.CMD_FIFO_FULL` and raised `CMD_FIFO_FULL_INT`; once the readback FIFO was read and the command FIFO drained, `AVS_INTERRUPT_CLEAR` removed the flag
 |`CHK-AVS-CMD-FIFO-OVERFLOW-INT` |A further `AVS_CMD` write against the full FIFO was refused on the bus and dropped, leaving the occupancy unchanged, and raised `CMD_FIFO_OVERFLOW_INT`, which `AVS_INTERRUPT_CLEAR` removed
 |`CHK-AVS-READBACK-FIFO-FULL-INT` |Responses filled the readback FIFO with `AVS_NORMAL_STATUS.READBACK_FIFO_FULL` set and raised `READBACK_FIFO_FULL_INT`; once the entries were read out, `AVS_INTERRUPT_CLEAR` removed the flag
-|`CHK-AVS-READBACK-HAS-DATA-INT` |Responses waiting in the readback FIFO raised `READBACK_HAS_DATA_INT`; once it was emptied, `AVS_INTERRUPT_CLEAR` removed the flag
+|`CHK-AVS-READBACK-HAS-DATA-INT` |The response to the first command, waiting in the readback FIFO, raised `READBACK_HAS_DATA_INT`; once every response was read out, `AVS_INTERRUPT_CLEAR` removed the flag
 |`CHK-AVS-READBACK-UNDERFLOW-INT` |Reading `AVS_READBACK` on an empty FIFO raised `READBACK_UNDERFLOW_INT`, which `AVS_INTERRUPT_CLEAR` removed
 |`CHK-AVS-INTERRUPT-CLEAR-SOURCES` |All five sources above were each read clear before their stimulus, raised, observed in `AVS_INTERRUPT`, cleared through the write-only `AVS_INTERRUPT_CLEAR` and observed gone
 |`CHK-AVS-IRQ-UNMASKED` |The block's interrupt output was low at entry with every source cleared; for each raised source it read 0 with every mask bit closed and 1 with that source's mask bit alone open; it returned low once every source had been cleared
@@ -49542,34 +49435,38 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `AVS_CFG_1.AVS_CLOCK_SELECT` resets to a divided source, so the divider is already in the AVS clock path. Every other leaf leaves `CLK_DIVIDER_VALUE` and `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` at their reset, and the divider only reloads when a written setting differs from the one it holds, so nothing shows that a written setting reaches the clock at all.
-* The divisor and the numerator are compared separately, so each is changed on its own: two divisors, each double the last, then a numerator change at a held divisor.
-* The minimum the RDL states for the divisor. Both fields reset to 0, which is below it, and the RDL explains the reset as a value chosen to match the divider's own reset copy so that no reload happens. Writing 0 deliberately is therefore not the same as leaving it: the divider takes the minimum of 2. The leaf measures that, and restores the clock by writing the hardware defaults the RDL names rather than the register's reset value.
-* Expected periods come from the reset measurement scaled by the programmed divisors, and the expected high fraction from the numerator over 256 as the RDL defines it; no rate is taken from the design.
+* The AVS clock is the peripheral clock divided by `CLK_DIVIDER_VALUE`. Every other leaf leaves the divider fields at their reset, so nothing else shows that a written setting reaches the clock.
+* The divisor and the numerator are separate fields, so each is changed on its own: two divisors, each double the last and neither the reset divisor, then a numerator change at a held divisor.
+* The floors `interface.adoc` states: a divisor below 2 is treated as 2, a numerator of 0 as 1, and the high time is at least one peripheral clock cycle. The fields reset to 8 and 0x80, the settings in use out of reset, so writing the reset values back restores the reset clock.
+* Expected periods are the divisor times the bench's peripheral clock period, and expected high times the numerator/256 of the period rounded down to a whole cycle; no rate is taken from the design.
 
 *Test Procedure*:
 
 [arabic]
-. Require `AVS_CLOCK_SELECT` to be a divided source and `STOP_AVS_CLOCK_ON_IDLE` to be clear, then measure the period and high fraction at the reset setting.
-. Write each divisor with the premux clocks gated around the change, as the register documentation prescribes, and measure again.
-. Change only the numerator and measure the high fraction and the period.
-. Error injection. Point: `CLK_DIVIDER_VALUE`. Kind: a written divisor of 0, below the minimum the RDL states. Expected response: the divider takes the minimum of 2, measured at the pad.
-. Write the hardware defaults back and measure the reset rate again.
+. Require the divider fields to read their RDL reset values and `STOP_AVS_CLOCK_ON_IDLE` to be clear, then measure the reset setting: 8 peripheral clock cycles per period, 4 high.
+. Write each divisor with one register write, the numerator left at its reset value, and measure again.
+. Change only the numerator to 0x40 and measure the high time and the period.
+. Write a numerator of 0 and require a one-cycle high pulse.
+. Write divisor 5 with the 50% numerator and measure the period and the high time.
+. Error injection. Point: `CLK_DIVIDER_VALUE`. Kind: a written divisor of 0, below the minimum `interface.adoc` states. Expected response: the divider takes the minimum of 2, measured at the pad.
+. Write the register reset values back and measure the reset rate again.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-CLKDIV-PERIOD` |Each written divisor scaled the measured AVS clock period against the reset measurement
-|`CHK-AVS-CLKDIV-DUTY` |A numerator change on its own moved the high fraction to what the numerator asks for, at an unchanged period
-|`CHK-AVS-DIVIDER-ALONE-PULSE` |Each divisor written with the numerator field left at its reset 0 gave an AVS clock high for one source-clock cycle per period (`architecture.adoc` "Clock Generation and Management": a numerator of 0 is treated as 1 and gives a high pulse of one source-clock cycle)
-|`CHK-AVS-ODD-DIVIDER-DUTY` |Divisor 5 with the 50% numerator gave a period of five source cycles high for a whole 2 or 3 of them, not the half period an even divisor reaches (`interface.adoc`: a 50% duty cycle is only reachable with an even divider)
-|`CHK-AVS-CLKDIV-MINIMUM` |A written divisor of 0 was taken as the minimum of 2, not as the reset behaviour
-|`CHK-AVS-CLKDIV-RESTORE` |The hardware-default divisor and numerator returned the clock to its reset period and high fraction
+|`CHK-AVS-CLKDIV-RESET` |Before any write the divider fields read their RDL reset values and the AVS clock at the pad had a period of 8 peripheral clock cycles, high for 4 (`interface.adoc`: out of reset the AVS clock is `clk_reg_i` divided by 8 at a 50% duty cycle)
+|`CHK-AVS-CLKDIV-PERIOD` |Each written divisor set the measured AVS clock period to the divisor in peripheral clock cycles
+|`CHK-AVS-DIVIDER-ALONE-PULSE` |Each divisor written with the numerator left at its reset 0x80 gave a high time of half the divisor
+|`CHK-AVS-CLKDIV-DUTY` |A numerator change on its own moved the high time to numerator/256 of the period at an unchanged period
+|`CHK-AVS-CLKDIV-NUMERATOR-MINIMUM` |A written numerator of 0 gave an AVS clock high for one peripheral clock cycle per period (`interface.adoc`: a value of 0 is treated as 1 and the high time is at least one cycle)
+|`CHK-AVS-ODD-DIVIDER-DUTY` |Divisor 5 with the 50% numerator gave a period of five peripheral clock cycles, high for 2 (rounded down), not the half period an even divisor reaches (`interface.adoc`: a 50% duty cycle is only reachable with an even divider)
+|`CHK-AVS-CLKDIV-MINIMUM` |A written divisor of 0 was taken as the minimum of 2
+|`CHK-AVS-CLKDIV-RESTORE` |The reset divisor and numerator written back returned the clock to its reset period and high time
 |===
 
-*Pass Criteria*: all six checkers hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all eight checkers hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 
@@ -51139,7 +51036,7 @@ specification states.
 * sdata held low while the bus is idle raises `AVS_SLAVE_ISSUED_INTERRUPT` as the only unmasked source, and the clear register clears it.
 * sdata is held low long enough to raise the slave interrupt, and a command queued while it is still low has to launch and read back its reply intact.
 * The readback FIFO is filled to one slot short, and a pair of commands is sent with the first answered unavailable and a retry budget of 1. The retried command's good reply takes the last slot, and the second command's reply, which waited behind the retry, meets a full FIFO. `READBACK_OVERFLOW_INT` must set. The interrupt line must be low with every source masked and high with only that source unmasked. The FIFO must drain the prefill and the retried reply, with the waiting reply the one dropped.
-* The AVS clock duty-cycle numerator is changed on its own. Both divider fields reset to 0, a sentinel that leaves the divider on its hardware defaults (`interface.adoc`), so the defaults (divisor 4, numerator 0x80) are first written as real values. The numerator alone then goes to 0x40 and back. The clock at the pad must read 25% high and then 50% again. `smc_avsbus_clock_divider_test` changes the numerator with the divisor held, but its programming helper first writes back the saved reset `AVS_CFG_1`, divisor 0, under `TURN_OFF_ALL_PREMUX_CLOCKS`, so the divider sees the divisor drop to 0 and return together with the new numerator.
+* The AVS clock duty-cycle numerator is changed on its own. With `CLK_DIVIDER_VALUE` left as it reads, the numerator alone goes to 0x40 and back to its reset value, each a single write read back as written. The clock at the pad must show the high fraction `interface.adoc` gives for each setting: the numerator's share of the period, rounded down to whole peripheral-clock cycles, and the two settings must differ at the pad. `smc_avsbus_clock_divider_test` changes the numerator at a written divisor of 32 and does not return it to its reset value on its own; this leg changes it at the divisor in use out of reset and returns it.
 * Both FIFOs are filled and one `AVS_CMD` write more is made, which is refused. `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` must all be set. The AVSBus interrupt line, `tb_avsbus_irq`, must be low with every source masked and high with each of the three unmasked on its own, and every reply must then drain intact.
 * A slave resync is forced while commands are still going out, with more queued behind it and the replies drained as they come. Every command must be answered intact. `AVS_READBACK` read with the FIFO empty must then be refused on the bus.
 
@@ -51154,7 +51051,7 @@ specification states.
 . Hold sdata low again and queue a command while it is low.
 . Error injection. Point: `AVS_CMD`, with both FIFOs full. Kind: one command write more than the command FIFO holds. Expected response: the write is refused, with `READBACK_FIFO_FULL`, `CMD_FIFO_FULL` and `CMD_FIFO_OVERFLOW` set. Then unmask each FIFO interrupt on its own and drain.
 . Error injection. Point: the readback FIFO, prefilled to one slot short, and the sdata responder. Kind: a pair of commands with the first answered unavailable under a retry budget of 1; the second's reply waits behind the retry and meets a full FIFO. Expected response: `READBACK_OVERFLOW_INT` set, with the waiting reply the one dropped. Unmask the overflow interrupt on its own, and drain.
-. Write the divider defaults as real values, then change only the duty-cycle numerator to a quarter and back, measuring the clock at the pad.
+. Measure the clock at the pad, then change only the duty-cycle numerator to a quarter and back to its reset value, measuring the clock at the pad after each write.
 . Error injection. Point: `AVS_READBACK`. Kind: a read with the readback FIFO empty, after a resync forced mid-traffic. Expected response: the read is refused on the bus. Before it, queue four commands, force a slave resync, queue four more, and drain.
 
 *Checkers*:
@@ -51170,7 +51067,7 @@ specification states.
 |`CHK-AVS-SLAVE-STALL` |A full readback FIFO held back further commands, and after a forced resync and a pop every command completed intact
 |`CHK-AVS-SLAVE-INTERRUPT` |sdata low while idle raised `AVS_SLAVE_ISSUED_INTERRUPT` as the only unmasked source, and it cleared
 |`CHK-AVS-SLAVE-RB-OVERFLOW` |A reply that waited behind a retry met a full readback FIFO and raised `READBACK_OVERFLOW_INT`; the line followed the mask for that source alone, and the waiting reply was the one dropped
-|`CHK-AVS-SLAVE-NUMERATOR` |With only the duty-cycle numerator changing, the AVS clock went to 25% high and back to 50%
+|`CHK-AVS-SLAVE-NUMERATOR` |With the divisor held and only the duty-cycle numerator changing, the AVS clock at the pad showed the documented high fraction before the change, at 0x40, and back at the reset numerator
 |`CHK-AVS-SLAVE-INTERRUPT-LAUNCH` |A command queued during a slave interrupt, with sdata still low, launched and read back its reply intact
 |`CHK-AVS-SLAVE-MASKS` |With both FIFOs full and one command refused, three FIFO interrupts were set; the interrupt line followed the mask for each alone, and every reply drained
 |`CHK-AVS-SLAVE-RESYNC-BUSY` |A resync forced mid-traffic left every command answered intact, and an empty readback read was refused
@@ -52885,7 +52782,7 @@ entry's `*Randomization*` field.
 |`smc_avsbus_resync_timing_test`
 |<<smc-vplan-area-power,POWER>>
 |RANDCFG
-|the seed draws the divider (`AVS_CFG_1.CLK_DIVIDER_VALUE`, even, 2 to 254, never the reset value 4) written under the premux gate between steps 5 and 6, and the resync point at which step 8 rewrites the interval; 3 seeds per regression.
+|the seed draws the divider (`AVS_CFG_1.CLK_DIVIDER_VALUE`, 0 to 255, never a value that divides by the reset ratio 8) written with one write between steps 5 and 6, and the resync point at which step 8 rewrites the interval; 3 seeds per regression.
 |`smc_octs_csr_access_test`
 |<<smc-vplan-area-power,POWER>>
 |RAND-NONE
@@ -53366,10 +53263,6 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-clock,CLOCK>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
-|`smc_avs_clock_select_test`
-|<<smc-vplan-area-clock,CLOCK>>
-|RAND-NONE
-|none; directed, the seed selects only the order in which the walk visits the `AVS_CLOCK_SELECT` settings; every setting is visited and has its table period as the stated outcome.
 |`smc_clk_ratio_base_config_test`
 |<<smc-vplan-area-clock,CLOCK>>
 |RAND-NONE
@@ -58571,8 +58464,7 @@ its crossings are `prim_sync3`. Under `smc_wrapper` the stand-ins replace:
 |`smc_peripherals.u_rst_ext_wdt_irq_sync` |`sep_wdt_reset_n_i` as an interrupt, `peripheral_interrupts[26]` |IRQ aggregates only; the reset effect of the same pin enters the reset unit directly
 |`smc_peripherals_cdc.u_ndmreset_request_sync` |`ndmreset_request_i` into `clk_smc`; NDM handshake and `peripheral_interrupts[11]` |`tb_ndmreset_irq`, `tb_ndmreset_process`, `NDMRESET_*` CSRs
 |`smc_peripherals_cdc.u_i2c_enable_sync`, `u_i2c_irq_sync`, `u_i2c_debug_sync`, `u_uart_enable_sync`, `u_uart_combined_irq_sync`, `u_i3c_irq_sync`, `u_avsbus_irq_sync` |peripheral enables and interrupts from the peripheral clock into `clk_smc` |`tb_i2c0_enable`, `tb_i2c_irq`, `tb_avsbus_irq`, `peripheral_interrupts`. `tb_uart_irq_any` reads `uart_interrupt_o`, the peripheral-clock side, not the crossing.
-|`smc_peripherals_cdc.u_i2c_cg_en_sync`, `u_uart_cg_en_sync`, `u_avs_cg_en_periph_sync`, `u_i3c_cg_en_sync`, `u_avs_cg_en_ref_sync`, `u_tel_cg_en_sync` |clock-gate enables out of `clk_smc` |not read: every `tb_*_cg_en` tap is the `clk_smc` side
-|`avsbus_controller.u_gate_refclk_en_sync`, `u_idle_clk_reg_resync`, `u_slave_resync_pending_resync`, `u_readback_fifo_full_resync`, `u_slave_unresponsive_resync`, `u_slave_interrupt_resync`, `u_avs_readback_en_resync`, `u_max_retries_attempted_resync`; the gray-pointer `prim_sync3` arrays of `cmd_async_fifo_inst` and `readasync_back_fifo_inst` (`avsbus_async_fifo`) |AVSBus internal resynchronisation and the command / read-back FIFO pointers |AVSBus state and CSRs
+|`smc_peripherals_cdc.u_i2c_cg_en_sync`, `u_uart_cg_en_sync`, `u_avs_cg_en_periph_sync`, `u_i3c_cg_en_sync`, `u_tel_cg_en_sync` |clock-gate enables out of `clk_smc` |not read: every `tb_*_cg_en` tap is the `clk_smc` side
 |`smc_cpu_ctrl_wrap` `prim_refclk_count_w_cdc` (two `prim_sync3`) |`REFERENCE_COUNTER` handshake across `clk_ref_i` / `clk_smc` |`REFERENCE_COUNTER` CSR
 |===
 
@@ -58620,7 +58512,7 @@ member defined in `combined.toml`.
 [cols="3,3,4",options="header"]
 |===
 |Leaf |Crossing on the proof path |Verdict reads
-|`smc_clk_running_test` |`u_i2c_cg_en_sync`, `u_uart_cg_en_sync`, `u_avs_cg_en_periph_sync`, `u_avs_cg_en_ref_sync`, `u_i3c_cg_en_sync`, `u_tel_cg_en_sync` carry the enables away |upstream: `CLOCK_GATE_CONTROL` readback and the `clk_smc`-side taps; the DMA gate is `clk_smc` only
+|`smc_clk_running_test` |`u_i2c_cg_en_sync`, `u_uart_cg_en_sync`, `u_avs_cg_en_periph_sync`, `u_i3c_cg_en_sync`, `u_tel_cg_en_sync` carry the enables away |upstream: `CLOCK_GATE_CONTROL` readback and the `clk_smc`-side taps; the DMA gate is `clk_smc` only
 |`smc_clk_multi_window_test` |none |hysteresis window in `clk_smc`
 |`smc_dma_cg_activity_test` |none |DMA gate in `clk_smc`
 |`smc_static_cg_sanity_test` |the six `*_cg_en_sync` carry the enables away |upstream: module-gate and threshold CSRs, `clk_smc`-side taps
@@ -58667,7 +58559,7 @@ member defined in `combined.toml`.
 |`smc_fw_i2c_sanity_test`, `smc_fw_i2c_target_sanity_test`, `smc_fw_i2c_acq_fifo_stretch_reset_test`, `smc_fw_i2c_p1_fifo_depth_xfer_test`, `smc_fw_i2c_tx_stretch_timeout_recovery_test`, `smc_fw_i2c_fifo_full_test` |`u_i2c_enable_sync`, `u_i2c_cg_en_sync`: the image writes `I2C_EN` itself instead of the bench doing it |downstream: the pad-bus traffic the bench decodes passes through the enabled mux
 |every leaf of `uart.toml` |`u_uart_enable_sync`, `u_uart_combined_irq_sync`, `u_uart_cg_en_sync` |downstream: UART protocol traffic and `peripheral_interrupts[21:18]`
 |`smc_fw_uart_log_engine_single_entry_test`, `smc_fw_uart_log_engine_boundary_backpressure_test`, `smc_fw_uart_log_engine_disable_during_xfer_test`, `smc_fw_uart_log_engine_fetch_err_test` |`u_uart_combined_irq_sync` |upstream: the only IRQ read is `tb_uart_irq_any` in `smc_fw_uart_log_engine_single_entry_test`, and `uart_interrupt_o` is `uart_irq_periph_clk`, the near side the crossing carries away; the other three read no IRQ, and no verdict reads `peripheral_interrupts[21:18]`
-|`smc_sideband_protocol_smoke_test`, `smc_avsbus_sanity_test`, `smc_avsbus_status_depth_test`, `smc_avsbus_clock_config_proxy_test`, `smc_octs_dual_sync_test` |`u_avsbus_irq_sync`, `u_avs_cg_en_periph_sync`, `u_avs_cg_en_ref_sync`, the `avsbus_controller` and `avsbus_async_fifo` `prim_sync3` |`tb_avsbus_irq` reads the crossing; the AVS state and CSR compares are downstream
+|`smc_sideband_protocol_smoke_test`, `smc_avsbus_sanity_test`, `smc_avsbus_status_depth_test`, `smc_avsbus_clock_config_proxy_test`, `smc_octs_dual_sync_test` |`u_avsbus_irq_sync`, `u_avs_cg_en_periph_sync` |`tb_avsbus_irq` reads the crossing; the AVS state and CSR compares are downstream
 |`smc_i3c_to_fabric_test` |`u_i3c_irq_sync`, `u_i3c_cg_en_sync` |neither is read: the leaf is decode only
 |===
 

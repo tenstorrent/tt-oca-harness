@@ -4,9 +4,8 @@
 
 Sources: hw/ip/avsbus_controller/regs/avsbus_controller.rdl, hw/sys/smc/doc/clk_rst.adoc.
 
-Every AVS_CFG_1 clock-configuration change follows the programmer's order: set
-TURN_OFF_ALL_PREMUX_CLOCKS, write the fields, clear it. AVS_CFG_1 and AVS_CFG_0 are
-returned to the words read at the start.
+Every AVS_CFG_1 field change is one write, read back as written. AVS_CFG_1 and
+AVS_CFG_0 are returned to the words read at the start.
 """
 
 from __future__ import annotations
@@ -23,15 +22,14 @@ from .smc_csr_seq_utils import SmcCsrSeq
 AVS_CONFIG = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CONFIG_BASE_ADDR")
 
 _F = "AVSBUS_CONTROLLER__AVS_CFG_1__"
-SELECT_BM = avs_field(_F + "AVS_CLOCK_SELECT_bm")
-SELECT_RESET = avs_field(_F + "AVS_CLOCK_SELECT_reset")
 STOP_BM = avs_field(_F + "STOP_AVS_CLOCK_ON_IDLE_bm")
 FORCE_BM = avs_field(_F + "FORCE_SLAVE_RESYNC_OPERATION_bm")
-TURN_OFF_BM = avs_field(_F + "TURN_OFF_ALL_PREMUX_CLOCKS_bm")
 DIVIDER_BM = avs_field(_F + "CLK_DIVIDER_VALUE_bm")
 DIVIDER_BP = avs_field(_F + "CLK_DIVIDER_VALUE_bp")
+DIVIDER_RESET = avs_field(_F + "CLK_DIVIDER_VALUE_reset")
 NUMERATOR_BM = avs_field(_F + "CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bm")
 NUMERATOR_BP = avs_field(_F + "CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bp")
+NUMERATOR_RESET = avs_field(_F + "CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_reset")
 GPIO_ENABLE_RESET = avs_field("AVSBUS_CONTROLLER__AVS_CONFIG__AVS_GPIO_ENABLE_reset")
 GPIO_ENABLE_BM = avs_field("AVSBUS_CONTROLLER__AVS_CONFIG__AVS_GPIO_ENABLE_bm")
 MAX_RETRIES_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__MAX_RETRIES_bm")
@@ -40,12 +38,11 @@ MAX_RETRIES_RESET = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__MAX_RETRIES_reset")
 RESYNC_INTERVAL_RESET = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_reset")
 RESYNC_INTERVAL_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bm")
 
-DEFINED_BM = SELECT_BM | STOP_BM | FORCE_BM | TURN_OFF_BM | DIVIDER_BM | NUMERATOR_BM
+DEFINED_BM = STOP_BM | FORCE_BM | DIVIDER_BM | NUMERATOR_BM
 WORD_MASK = 0xFFFF_FFFF
 UNALLOCATED_BM = WORD_MASK & ~DEFINED_BM
 
-SELECT_REFCLK = 0b10
-DIVIDER_S3 = 0x08
+DIVIDER_S3 = 0x0C
 NUMERATOR_S3 = 0x40
 DIVIDER_LANE2 = 0x10
 LANE2_STROBE = 0x4
@@ -147,12 +144,10 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
                 f"expected OKAY ({OKAY})"
             )
 
-    async def _gated_write(self, label: str, current: int, new: int) -> int:
-        """Change clock-configuration fields in the programmer's gated order."""
-        assert not (current | new) & TURN_OFF_BM, f"{label}: gated change needs TURN_OFF clear"
-        await self._wr(f"{label}_GATE_ON", AVS_CFG_1, current | TURN_OFF_BM)
-        await self._wr(f"{label}_FIELDS", AVS_CFG_1, new | TURN_OFF_BM)
-        await self._wr(f"{label}_GATE_OFF", AVS_CFG_1, new)
+    async def _field_write(self, label: str, current: int, new: int) -> int:
+        """Write a word that differs from the held one and read it back."""
+        assert new != current, f"{label}: write 0x{new:08x} equals the held word"
+        await self._wr(f"{label}_FIELDS", AVS_CFG_1, new)
         return await self._rd(f"{label}_RB", AVS_CFG_1, expected=new)
 
     @staticmethod
@@ -221,7 +216,7 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
         self._stamp("S1")
 
         # S2: reset words.
-        reset1 = SELECT_RESET
+        reset1 = (DIVIDER_RESET << DIVIDER_BP) | (NUMERATOR_RESET << NUMERATOR_BP)
         reset_cfg = await self._rd("AVS_CFG_1_RESET", AVS_CFG_1, expected=reset1)
         reset_config = await self._rd("AVS_CONFIG_RESET", AVS_CONFIG, expected=GPIO_ENABLE_RESET)
         assert saved1 == reset_cfg, (
@@ -236,31 +231,20 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
             f"fields 0x{saved0 & (MAX_RETRIES_BM | RESYNC_INTERVAL_BM):08x})",
         )
 
-        # S3: each field alone through the gated sequence.
+        # S3: each field alone.
         cur = saved1
         notes: list[str] = []
-        new = (cur & ~SELECT_BM) | SELECT_REFCLK
-        cur = await self._gated_write("SELECT_10", cur, new)
-        notes.append(f"select=0x{_field(cur, SELECT_BM, 0):x}")
-        new = (cur & ~SELECT_BM) | SELECT_RESET
-        cur = await self._gated_write("SELECT_11", cur, new)
         new = cur | STOP_BM
-        cur = await self._gated_write("STOP_1", cur, new)
+        cur = await self._field_write("STOP_1", cur, new)
         notes.append(f"stop={_field(cur, STOP_BM, 8)}")
         new = cur & ~STOP_BM
-        cur = await self._gated_write("STOP_0", cur, new)
+        cur = await self._field_write("STOP_0", cur, new)
         notes.append(f"stop={_field(cur, STOP_BM, 8)}")
-        await self._wr("TURN_OFF_1", AVS_CFG_1, cur | TURN_OFF_BM)
-        got = await self._rd("TURN_OFF_1_RB", AVS_CFG_1, expected=cur | TURN_OFF_BM)
-        notes.append(f"turn_off={_field(got, TURN_OFF_BM, 10)}")
-        await self._wr("TURN_OFF_0", AVS_CFG_1, cur)
-        got = await self._rd("TURN_OFF_0_RB", AVS_CFG_1, expected=cur)
-        notes.append(f"turn_off={_field(got, TURN_OFF_BM, 10)}")
         new = (cur & ~DIVIDER_BM) | (DIVIDER_S3 << DIVIDER_BP)
-        cur = await self._gated_write("DIVIDER", cur, new)
+        cur = await self._field_write("DIVIDER", cur, new)
         notes.append(f"divider=0x{_field(cur, DIVIDER_BM, DIVIDER_BP):02x}")
         new = (cur & ~NUMERATOR_BM) | (NUMERATOR_S3 << NUMERATOR_BP)
-        cur = await self._gated_write("NUMERATOR", cur, new)
+        cur = await self._field_write("NUMERATOR", cur, new)
         notes.append(f"numerator=0x{_field(cur, NUMERATOR_BM, NUMERATOR_BP):02x}")
         self._stamp("S3")
         self._chk(
@@ -270,30 +254,28 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
         )
 
         # S4: byte-lane-2-only write.
-        pre = await self._rd("BYTE_LANE_PRE", AVS_CFG_1)
-        await self._wr("BYTE_LANE_GATE_ON", AVS_CFG_1, pre | TURN_OFF_BM)
-        gated_pre = await self._rd("BYTE_LANE_GATED_PRE", AVS_CFG_1, expected=pre | TURN_OFF_BM)
+        pre = await self._rd("BYTE_LANE_PRE", AVS_CFG_1, expected=cur)
         data = 0xA5 << 24 | DIVIDER_LANE2 << 16 | 0x5A << 8 | 0xC3
-        assert (data >> 24) & 0xFF != (gated_pre >> 24) & 0xFF
-        assert (data >> 8) & 0xFF != (gated_pre >> 8) & 0xFF
-        assert data & 0xFF != gated_pre & 0xFF
+        assert (data >> 24) & 0xFF != (pre >> 24) & 0xFF
+        assert (data >> 16) & 0xFF != (pre >> 16) & 0xFF
+        assert (data >> 8) & 0xFF != (pre >> 8) & 0xFF
+        assert data & 0xFF != pre & 0xFF
         await self._wr("BYTE_LANE_2", AVS_CFG_1, data, wstrb=LANE2_STROBE)
         post = await self._rd("BYTE_LANE_POST", AVS_CFG_1)
-        want = (gated_pre & ~DIVIDER_BM) | (DIVIDER_LANE2 << DIVIDER_BP)
+        want = (pre & ~DIVIDER_BM) | (DIVIDER_LANE2 << DIVIDER_BP)
         assert post == want, (
             f"byte-lane-2 write of data 0x{data:08x}: read 0x{post:08x}, expected 0x{want:08x} "
-            f"(pre-write 0x{gated_pre:08x})"
+            f"(pre-write 0x{pre:08x})"
         )
-        await self._wr("BYTE_LANE_GATE_OFF", AVS_CFG_1, want & ~TURN_OFF_BM)
-        cur = await self._rd("BYTE_LANE_RB", AVS_CFG_1, expected=want & ~TURN_OFF_BM)
+        cur = post
         self._stamp("S4")
         self._chk(
             "CHK-AVS-CSR-BYTE-LANE-2",
             f"strobe 0x{LANE2_STROBE:x} data 0x{data:08x}: CLK_DIVIDER_VALUE="
             f"0x{_field(post, DIVIDER_BM, DIVIDER_BP):02x}, bytes 0,1,3 read "
             f"0x{post & 0xFF:02x},0x{(post >> 8) & 0xFF:02x},0x{(post >> 24) & 0xFF:02x} "
-            f"= pre-write 0x{gated_pre & 0xFF:02x},0x{(gated_pre >> 8) & 0xFF:02x},"
-            f"0x{(gated_pre >> 24) & 0xFF:02x}",
+            f"= pre-write 0x{pre & 0xFF:02x},0x{(pre >> 8) & 0xFF:02x},"
+            f"0x{(pre >> 24) & 0xFF:02x}",
         )
 
         # S5: single-pulse force bit.
@@ -347,7 +329,7 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
 
         # S7: divider round trip.
         new = (cur & ~DIVIDER_BM) | (DIVIDER_S3 << DIVIDER_BP)
-        rt = await self._gated_write("RT", cur, new)
+        rt = await self._field_write("RT", cur, new)
         self._stamp("S7")
         self._chk(
             "CHK-CDC-AVS-RT",
@@ -359,11 +341,11 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
 
         # S8: write then read, then two outstanding writes and two outstanding reads.
         imm = (cur & ~DIVIDER_BM) | (0x06 << DIVIDER_BP)
-        got_imm = await self._gated_write("IMM", cur, imm)
+        got_imm = await self._field_write("IMM", cur, imm)
         new0 = saved0 ^ (MAX_RETRIES_BM & (1 << 16)) ^ (RESYNC_INTERVAL_BM & 1)
         assert new0 != saved0
-        pair1 = (imm & ~DIVIDER_BM) | (DIVIDER_S3 << DIVIDER_BP) | TURN_OFF_BM
-        await self._wr("PAIR_GATE_ON", AVS_CFG_1, imm | TURN_OFF_BM)
+        pair1 = (imm & ~DIVIDER_BM) | (DIVIDER_S3 << DIVIDER_BP)
+        assert pair1 != imm
         writes = [
             self._member("PAIR_CFG_0", SmcSysAxiOp.WRITE, AVS_CFG_0, new0),
             self._member("PAIR_CFG_1", SmcSysAxiOp.WRITE, AVS_CFG_1, pair1),
@@ -377,8 +359,7 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
         read0, read1 = reads[0].rdata, reads[1].rdata
         assert read0 == new0, f"PAIR_RD_CFG_0: read 0x{read0:08x}, expected 0x{new0:08x}"
         assert read1 == pair1, f"PAIR_RD_CFG_1: read 0x{read1:08x}, expected 0x{pair1:08x}"
-        await self._wr("PAIR_GATE_OFF", AVS_CFG_1, pair1 & ~TURN_OFF_BM)
-        cur = await self._rd("PAIR_GATE_OFF_RB", AVS_CFG_1, expected=pair1 & ~TURN_OFF_BM)
+        cur = read1
         self._stamp("S8")
         self._chk(
             "CHK-CDC-AVS-ORDER",
@@ -390,7 +371,7 @@ class smc_avs_cfg_csr_cdc_test_seq(SmcCsrSeq):
         # Restore.
         await self._wr("AVS_CFG_0_RESTORE", AVS_CFG_0, saved0)
         await self._rd("AVS_CFG_0_RESTORE_RB", AVS_CFG_0, expected=saved0)
-        restored = await self._gated_write("AVS_CFG_1_RESTORE", cur, saved1)
+        restored = await self._field_write("AVS_CFG_1_RESTORE", cur, saved1)
         assert restored == saved1
         self.restored_stamp = int(get_sim_time("ps"))
 

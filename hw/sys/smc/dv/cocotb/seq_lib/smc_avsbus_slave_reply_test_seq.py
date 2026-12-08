@@ -55,9 +55,10 @@ Reply shapes and what each leg requires:
   good retry reply takes it and the reply that waited behind the retry meets
   a full FIFO. `READBACK_OVERFLOW_INT` has to set, the interrupt line has to
   follow its mask alone, and the waiting reply is the one dropped.
-* **The duty-cycle numerator alone**: the divider defaults are written as real
-  values, then only the numerator changes, to a quarter and back, and the
-  clock at the pad has to follow.
+* **The duty-cycle numerator alone**: with the divisor left as it reads, only
+  the numerator changes, to a quarter and back to its reset value, each a
+  single write, and the clock at the pad has to show the high fraction
+  `interface.adoc` gives for each setting.
 * **A resync requested while busy**: a slave resync is forced while commands
   are still going out and more are queued behind it, and with the replies
   drained as they come every command must be answered intact. `AVS_READBACK` read with the FIFO empty must then be refused.
@@ -159,15 +160,21 @@ DISABLE_RB_OVERFLOW = avs_field(
 NUMERATOR_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bm")
 DIVIDER_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bm")
 DIVIDER_BP = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bp")
-#: The hardware-default divisor `interface.adoc` names for the reset sentinel.
-DEFAULT_DIVISOR = 4
 NUMERATOR_BP = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_bp")
-PREMUX_OFF_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__TURN_OFF_ALL_PREMUX_CLOCKS_bm")
-#: High fraction in 1/256 units (`interface.adoc`): a quarter, and the 50% the
-#: RDL names as the hardware default.
+#: High fraction in 1/256 units (`interface.adoc`): a quarter, and the reset
+#: value of the field.
 QUARTER_NUMERATOR = 0x40
-HALF_NUMERATOR = 0x80
+RESET_NUMERATOR = avs_field(
+    "AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_DUTY_CYCLE_NUMERATOR_reset"
+)
+#: `interface.adoc` "AVS Clock Configuration Fields": the smallest division
+#: ratio, and the unit of the numerator.
+MIN_DIVISOR = 2
+NUMERATOR_UNITS = 256
 DUTY_PERIODS = 8
+#: Half of one peripheral-clock step of the smallest high time, as a fraction of
+#: the longest period the divisor field can give.
+DUTY_TOLERANCE = 0.5 / 255
 #: The AVSBus interrupt line crosses into the SMC clock domain before the pin.
 IRQ_SETTLE_CYCLES = 40
 #: Commands queued behind a full readback FIFO.
@@ -186,6 +193,17 @@ STATUS_BP = 24
 DATA_BP = 8
 CRC_CODES = 8
 ACK_GOOD, ACK_UNAVAILABLE, ACK_BAD_CRC, ACK_BAD_DATA = 0, 1, 2, 3
+
+
+def high_fraction(divisor: int, numerator: int) -> float:
+    """The high fraction of the AVS clock that `interface.adoc` gives for a setting.
+
+    A division ratio below 2 is treated as 2 and a numerator of 0 as 1; the high
+    time is the numerator's share of the period rounded down to whole
+    peripheral-clock cycles, and at least one.
+    """
+    period = max(divisor, MIN_DIVISOR)
+    return max(period * max(numerator, 1) // NUMERATOR_UNITS, 1) / period
 
 
 def reply(ack: int, status: int, data: int, crc: int = 0, invalid: bool = False) -> int:
@@ -754,51 +772,44 @@ class smc_avsbus_slave_reply_test_seq(SmcCsrSeq):
     async def _numerator_leg(self) -> None:
         """Change the AVS clock duty-cycle numerator and nothing else."""
         label = "NUMERATOR"
-        reset_cfg1 = await self.csr_read(f"{label}_CFG1", AVS_CFG_1)
-        # Both divider fields reset to 0, a sentinel that leaves the divider on its
-        # hardware defaults (`interface.adoc`), so those defaults are first written as
-        # real values; after that only the numerator field differs between the
-        # settings written, so the divider sees a numerator change with the divisor
-        # unchanged.
-        cfg1 = (
-            reset_cfg1 & ~(NUMERATOR_BM | DIVIDER_BM)
-            | ((HALF_NUMERATOR << NUMERATOR_BP) & NUMERATOR_BM)
-            | ((DEFAULT_DIVISOR << DIVIDER_BP) & DIVIDER_BM)
-        )
-        await self.csr_write(f"{label}_BASE_OFF", AVS_CFG_1, reset_cfg1 | PREMUX_OFF_BM)
-        await self.csr_write(f"{label}_BASE_SET_OFF", AVS_CFG_1, cfg1 | PREMUX_OFF_BM)
-        await self.csr_write(f"{label}_BASE", AVS_CFG_1, cfg1)
-        await ClockCycles(cocotb.top.clk_smc_i, 200)
-        before = await self._duty(f"{label}_BEFORE")
-        changed = (cfg1 & ~NUMERATOR_BM) | ((QUARTER_NUMERATOR << NUMERATOR_BP) & NUMERATOR_BM)
-        await self.csr_write(f"{label}_OFF", AVS_CFG_1, cfg1 | PREMUX_OFF_BM)
-        await self.csr_write(f"{label}_SET_OFF", AVS_CFG_1, changed | PREMUX_OFF_BM)
-        await self.csr_write(f"{label}_SET", AVS_CFG_1, changed)
-        await self.csr_read(f"{label}_SET_RB", AVS_CFG_1, expected=changed)
-        await ClockCycles(cocotb.top.clk_smc_i, 200)
-        after = await self._duty(f"{label}_AFTER")
-        assert abs(after - QUARTER_NUMERATOR / 256) <= 0.05 and abs(before - 0.5) <= 0.05, (
-            f"{label}: the AVS clock was {100 * before:.1f}% high before and "
-            f"{100 * after:.1f}% after a numerator of 0x{QUARTER_NUMERATOR:02x}"
-        )
-        restored = (changed & ~NUMERATOR_BM) | ((HALF_NUMERATOR << NUMERATOR_BP) & NUMERATOR_BM)
-        await self.csr_write(f"{label}_BACK_OFF", AVS_CFG_1, changed | PREMUX_OFF_BM)
-        await self.csr_write(f"{label}_BACK_SET_OFF", AVS_CFG_1, restored | PREMUX_OFF_BM)
-        await self.csr_write(f"{label}_BACK", AVS_CFG_1, restored)
-        await ClockCycles(cocotb.top.clk_smc_i, 200)
-        back = await self._duty(f"{label}_RESTORED")
-        assert abs(back - 0.5) <= 0.05, (
-            f"{label}: the AVS clock was {100 * back:.1f}% high after the numerator went back "
-            f"to 0x{HALF_NUMERATOR:02x}"
+        cfg1 = await self.csr_read(f"{label}_CFG1", AVS_CFG_1)
+        divisor = (cfg1 & DIVIDER_BM) >> DIVIDER_BP
+        fractions = []
+        # Only the numerator field differs between the settings written, and each
+        # is one write: a new value takes effect at the start of the next AVS clock
+        # period (`interface.adoc`), and `_duty` starts measuring four periods on.
+        for step, numerator in (
+            ("BEFORE", (cfg1 & NUMERATOR_BM) >> NUMERATOR_BP),
+            ("SET", QUARTER_NUMERATOR),
+            ("BACK", RESET_NUMERATOR),
+        ):
+            want = (cfg1 & ~NUMERATOR_BM) | ((numerator << NUMERATOR_BP) & NUMERATOR_BM)
+            if step != "BEFORE":
+                await self.csr_write(f"{label}_{step}", AVS_CFG_1, want)
+                await self.csr_read(f"{label}_{step}_RB", AVS_CFG_1, expected=want)
+            expected = high_fraction(divisor, numerator)
+            measured = await self._duty(f"{label}_{step}")
+            assert abs(measured - expected) <= DUTY_TOLERANCE, (
+                f"{label}_{step}: with CLK_DIVIDER_VALUE {divisor} and "
+                f"CLK_DIVIDER_DUTY_CYCLE_NUMERATOR 0x{numerator:02x} the AVS clock at the pad "
+                f"was {100 * measured:.2f}% high, not {100 * expected:.2f}%"
+            )
+            fractions.append((numerator, measured))
+        assert abs(fractions[1][1] - fractions[2][1]) > DUTY_TOLERANCE, (
+            f"{label}: the quarter and the reset numerator gave the same high fraction at "
+            f"the pad, so the divisor {divisor} cannot show a numerator change: {fractions}"
         )
         cocotb.log.info(
-            "CHK-AVS-SLAVE-NUMERATOR: with only AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR "
-            "changing, the AVS clock at the pad went from %.1f%% to %.1f%% high and back to "
-            "%.1f%% at 0x%02x",
-            100 * before,
-            100 * after,
-            100 * back,
-            HALF_NUMERATOR,
+            "CHK-AVS-SLAVE-NUMERATOR: with CLK_DIVIDER_VALUE held at %d and only "
+            "AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR changing, the AVS clock at the pad "
+            "was %.2f%% high at 0x%02x, %.2f%% at 0x%02x and %.2f%% back at 0x%02x",
+            divisor,
+            100 * fractions[0][1],
+            fractions[0][0],
+            100 * fractions[1][1],
+            fractions[1][0],
+            100 * fractions[2][1],
+            fractions[2][0],
         )
 
     async def _duty(self, label: str) -> float:
