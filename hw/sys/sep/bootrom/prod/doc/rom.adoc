@@ -491,16 +491,26 @@ partition "One-shot state ([S25]-[S27])" {
   (soft PCR slot 1) -> bl0_state;
 }
 partition "Hand-off ([S28]-[S29])" {
-  :[S28] gate-ledger self-check
-  (+ canary, stack top);
-  if (self-check passes ?) then (no)
+  :[S28] stack canary check;
+  if (canary intact ?) then (no)
+    :halt 0xF001;<<#ffe0e0>>
+    detach
+  else (yes)
+  endif
+  :[S29] ICCM ECC pad (default build);
+  :copy BL1 image to TOC load_addr;
+  :pre-hand-off self-check
+  (gate ledger, manifest locus, fuse locks:
+  per-check compares and tally; returns token);
+  if (self-check passes and\ncaller token compare passes ?) then (no)
     :halt 0xF004;<<#ffe0e0>>
     detach
   else (yes)
+    :report EXEC_IMAGE, STARTING_BL1;
     :release: rewrite BL1-region
     rule to executable (under RLB);
-    :copy BL1 image to TOC load_addr;
-    :mepc; fence.i; fence; mret;
+    :mepc (entry, token folded in)
+    fence.i; fence; mret;
     :BL1 executing;<<#e6f0f8>>
     stop
   endif
@@ -562,8 +572,8 @@ anti-rollback, decrypt |<<sec:secure_boot>>
 in `bl0_state` |<<sec:boot_measurement>>
 |[S28] |Stack canary check |Canary re-verified, before the hand-off that does not return
 |<<sec:handoff>>
-|[S29] |BL1 hand-off |Pre-hand-off self-check, ICCM ECC pad past an ICCM-resident BL1
-(default build), PMP release, jump to BL1 |<<sec:handoff>>
+|[S29] |BL1 hand-off |ICCM ECC pad past an ICCM-resident BL1 (default build), BL1 copy,
+pre-hand-off self-check, `EXEC_IMAGE`/`STARTING_BL1`, PMP release, jump to BL1 |<<sec:handoff>>
 |[S30] |Error convergence |All failures funnel into `rom_err_fail()` |<<sec:status>>,
 <<sec:retry>>
 |===
@@ -1049,9 +1059,7 @@ The locked cold values are `pmpcfg0 = 0x9B009B9D` and
 *IMPLEMENTATION GAP* — the default OpenTitan-SPI build has a complete cold allowlist and
 releases only the selected BL1 destination. The XIP build still requires entries for the
 `0x3000_0000` flash window and its integrator-defined controller registers before it can run
-under `MMWP`. The full pre-hand-off gate ledger is also not yet wired into `main`; the release
-currently follows the checks implemented by the boot flow, including the final stack-canary
-check.
+under `MMWP`.
 ====
 
 [[sec:fuses]]
@@ -1781,8 +1789,8 @@ type as follows:
   `[load_addr, load_addr + length)` shall lie entirely within *one permitted execution
   region*, `entry_point < length`, and the
   copy shall not be permitted to corrupt the staged manifest before validation completes (the
-  copy happens strictly after all checks pass, at hand-off). This validation runs *per slot*,
-  within the retry unit (<<req-SEP-ROM-RETRY-030,SEP-ROM-RETRY-030>>), so a slot whose BL1 is
+  copy happens after manifest and payload validation pass, at hand-off). This validation
+  runs *per slot*, within the retry unit (<<req-SEP-ROM-RETRY-030,SEP-ROM-RETRY-030>>), so a slot whose BL1 is
   absent or unplaceable falls back to the other slot rather than ending the boot.
 +
 The permitted regions are:
@@ -1926,7 +1934,9 @@ root key — is decided from five inputs: the lifecycle state, the chiplet debug
 (`CHIPLET_DBG` in `SIP_DIS` / `SYS_DIS`), the `SBOOT_DIS` fuse, the signed
 `secure_boot_control` field, and the unauthenticated escalation flag. The decision is made
 once per manifest attempt, recorded in `bl0_state.secure_boot`, and feeds the validation
-gating, the boot measurement, and the hand-off self-check.
+gating and the boot measurement. It reaches the hand-off self-check only through the
+`BOOT_GATE_CRYPTO` stamp (<<sec:handoff>>); the self-check does not read
+`bl0_state.secure_boot`.
 
 1. [[req-SEP-ROM-SB-010]]*[SEP-ROM-SB-010]* In `PROD` and `PROD_END`, secure boot shall be
    enforced unless `SBOOT_DIS` is set (SEP-ROM-SB-040). No manifest content shall be able to
@@ -2769,13 +2779,16 @@ unprofitable for a fault-injection attacker.
 [[req-SEP-ROM-HOFF-010]]*[SEP-ROM-HOFF-010]* Early in the boot ([S19], immediately after
 `bl0_state` initialization) the ROM shall write the stack canary `0xDEAD5741` at
 `__stack_bottom` — the lowest usable stack address, directly above `.bss` — and shall
-re-verify it as part of the pre-hand-off self-check. A corrupted canary means the stack
-overflowed into `.bss` during boot and is fatal (`ROM_ERR_STACK_OVERFLOW`, `0xF001`).
+re-verify it at [S28], immediately before the [S29] hand-off. A corrupted canary means the
+stack overflowed into `.bss` during boot and is fatal (`ROM_ERR_STACK_OVERFLOW`, `0xF001`).
+The [S28] canary check is separate from the pre-hand-off self-check below.
 
 [[req-SEP-ROM-HOFF-020]]*[SEP-ROM-HOFF-020]* At the hand-off point the call stack shall have
 unwound to where execution effectively started: the current frame shall be at the initial
 top-of-stack established at cold boot (legacy-ROM precedent: frame address equals the linker
-stack top). A mismatch is fatal.
+stack top). A mismatch is fatal. This stack-top check is separate from both the [S28] canary
+check and the pre-hand-off self-check, and is not implemented (see the gap note at the end of
+this chapter).
 
 === Fuse-Secret Locking ([S25]/[S26])
 
@@ -2801,26 +2814,77 @@ within the boot that set it — it is not a permanent device state.
 === Pre-Hand-off Self-Check (Gate Ledger)
 
 The accept-then-hand-off decision is hardened against single-glitch fault injection with a
-lockstep gate ledger (specified here; not yet implemented):
+lockstep gate ledger. The ledger words, and the validated manifest length the self-check
+bounds, are ROM-private DCCM state: they are not part of `bl0_state` and BL1 does not read
+them.
 
 * Four acceptance gates each record a bit in a `gate_ok` word *and* clear the same bit in a
-  complement word `gate_inv` (initialized to all-ones) as they pass:
-  `BOOT_GATE_MANIFEST` (manifest loaded + structurally validated), `BOOT_GATE_CRYPTO`
-  (secure-boot crypto verified, or affirmatively not required), `BOOT_GATE_HASH` (payload
-  hashes verified), `BOOT_GATE_FUSELOCK` (fuse-secret locks confirmed).
-* [[req-SEP-ROM-HOFF-040]]*[SEP-ROM-HOFF-040]* Immediately before the jump, the ROM shall
-  require `gate_ok == BOOT_GATE_EXPECT` *and* `gate_inv == ~BOOT_GATE_EXPECT`. A skipped gate
-  leaves both words wrong; a glitch would have to corrupt two complementary values
-  consistently.
-* [[req-SEP-ROM-HOFF-050]]*[SEP-ROM-HOFF-050]* The self-check shall additionally re-verify,
-  twice each over independently evaluated (optimizer-opaque) operands: the manifest locus
-  (the validated manifest sits at the SEP SRAM base, within range) and the fuse-secret lock
-  state. The checks are evaluated fail-fast (halt on the first false entry), an independent
-  iteration counter is confirmed to equal `i+1` on every iteration, and a final tally
-  re-confirms both counters equal the number of checks. Any shortfall or disagreement is
-  fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`).
-* The construction is strictly additive: a fault can only cause a false *halt*, never a
-  false accept.
+  complement word `gate_inv` as they pass: `BOOT_GATE_MANIFEST` (bit 0, `0x1`: manifest
+  loaded + structurally validated), `BOOT_GATE_CRYPTO` (bit 1, `0x2`: secure-boot crypto
+  verified, or affirmatively not required), `BOOT_GATE_HASH` (bit 2, `0x4`: payload hashes
+  verified), `BOOT_GATE_FUSELOCK` (bit 3, `0x8`: fuse-secret locks confirmed).
+  `BOOT_GATE_EXPECT` is `0xF`, all four bits, in every boot mode.
+* Every manifest slot attempt ([S23]) starts the ledger again: `gate_ok = 0`,
+  `gate_inv = 0xFFFF_FFFF` and the recorded manifest length 0, so a stamp from a failed
+  attempt never carries into a later one. MANIFEST, CRYPTO and HASH are stamped inside the
+  attempt; FUSELOCK is stamped after the slot loop, when [S26] has confirmed the locks.
+* The ROM, not the validation library, decides each of the MANIFEST, CRYPTO and HASH stamps.
+  It evaluates the decision twice, the second time over optimizer-opaque (laundered) operands,
+  keeps each evaluation as its own branch, and stamps only when both evaluations pass:
+  ** MANIFEST: the `oca_validate_manifest()` result is `OCA_OK` (0). The stamp rests on the
+     library's return code alone.
+  ** CRYPTO: where the secure-boot decision is recorded in `bl0_state.secure_boot`, the
+     library reports the determination settled and either secure boot enforced with a
+     signature authenticated, or secure boot not enforced. A boot that does not enforce
+     secure boot therefore stamps CRYPTO at that point too.
+  ** HASH: the `oca_check_payload_at()` result is `OCA_OK` (0). The stamp rests on the
+     library's return code alone.
+* FUSELOCK is stamped once [S26] has confirmed every lock bit set. The self-check re-reads
+  the lock state itself (SEP-ROM-HOFF-050).
+* [[req-SEP-ROM-HOFF-040]]*[SEP-ROM-HOFF-040]* At [S29], after the BL1 copy and before the
+  `EXEC_IMAGE` and `STARTING_BL1` reports and the PMP release, the ROM shall require
+  `gate_ok == BOOT_GATE_EXPECT` *and* `gate_inv == ~BOOT_GATE_EXPECT` (`0xFFFF_FFF0`). A
+  skipped gate leaves both words wrong; a glitch would have to corrupt two complementary
+  values consistently.
+* [[req-SEP-ROM-HOFF-050]]*[SEP-ROM-HOFF-050]* The self-check shall evaluate the ledger
+  compare of SEP-ROM-HOFF-040 twice and shall additionally re-verify, twice each, the manifest
+  locus (the validated manifest sits at the SEP SRAM base, within range) and the fuse-secret
+  lock state; every second evaluation runs over independently evaluated (optimizer-opaque)
+  operands. Each evaluation returns its own build-time pass constant when its invariant holds,
+  never a boolean, and the six constants are distinct. The checks are evaluated fail-fast:
+  each return is compared with that check's pass constant as soon as it returns, the first
+  mismatch halts, and each return is added to an accumulator. An iteration counter is
+  confirmed to equal `i+1` on every iteration; it counts loop iterations and does not witness
+  which check ran. A final tally re-confirms that the loop index and the counter both equal the
+  number of checks and that the accumulator equals the sum, modulo 2^32^, of the six pass
+  constants. Any shortfall or disagreement is fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`,
+  `0xF004`).
+  ** The manifest locus holds when `bl0_state.sep_sram_manifest_addr` equals the SEP SRAM
+     base and that base plus the validated manifest length does not pass the end of SEP
+     SRAM.
+  ** The fuse-secret lock state holds when a fresh read of `SEP_EFUSE_MAP_LOCKS` has all
+     six read-lock bits of SEP-ROM-HOFF-030 set.
+  ** The checks run in this order: the ledger pair of SEP-ROM-HOFF-040 twice, the manifest
+     locus twice, the lock state twice — six checks.
+  ** The self-check returns the accumulator as a token, and only from its completed pass exit
+     after the tally. The token's build-time expected value, the sum of the six pass constants,
+     is not 0 and differs from every single pass constant. The caller compares the token with
+     that value; any other value halts with `0xF004` before the `EXEC_IMAGE` and
+     `STARTING_BL1` reports, the PMP release and any BL1 fetch.
+  ** Two backstops cover a fault on the self-check's own path. Every call of the self-check
+     failure routine, and the halt call of the caller's token compare, is directly followed by
+     an illegal instruction, so a skipped failure call ends in an illegal-instruction trap. The
+     token also enters the BL1 jump address (item 4 of <<sec:handoff_jump>>), so a skipped
+     self-check call together with a forced caller compare ends in an instruction-access fault
+     at the first fetch. Both backstops halt through the trap handler under SEP-ROM-CPU-070,
+     not with `0xF004`.
+* The secure-boot decision reaches the self-check only through the CRYPTO stamp; the
+  self-check neither reads nor branches on `bl0_state.secure_boot`.
+* The ledger adds no accept path of its own: a fault in the ledger or the self-check alone
+  can only cause a false halt. It detects a single fault that skips or bypasses a gate. A
+  second fault on the self-check is outside what it covers.
+* The [S28] canary check (SEP-ROM-HOFF-010) and the stack-top check (SEP-ROM-HOFF-020) are
+  not part of this self-check.
 
 === `bl0_state` Hand-off Block
 
@@ -2852,17 +2916,33 @@ boot state (<<sec:boot_measurement>>). Legacy once the PCRV exists.
 integrity-checks the block via these.
 |===
 
+[[sec:handoff_jump]]
 === Release and Jump ([S29])
 
-1. [[req-SEP-ROM-HOFF-060]]*[SEP-ROM-HOFF-060]* Only after the self-check passes shall the
+1. The BL1 image is copied from its staged payload location to its TOC entry's `load_addr`
+   (SEP-ROM-MAN-050/-060), after the ICCM ECC pad of the default build.
+2. The pre-hand-off self-check runs and returns its token. A failed per-check compare,
+   iteration-counter compare or tally (SEP-ROM-HOFF-050), or a token that differs from its
+   expected value at the caller's compare, halts with `0xF004`. Only when the self-check and
+   the token compare pass does the ROM report `EXEC_IMAGE` and then `STARTING_BL1` with the
+   entry address, so under a single fault `STARTING_BL1` on the status stream means the
+   self-check passed. A second fault that skips the self-check call and forces the caller's
+   compare still reports `STARTING_BL1`; the jump of item 4 then faults.
+3. [[req-SEP-ROM-HOFF-060]]*[SEP-ROM-HOFF-060]* Only after the self-check passes shall the
    ROM release the PMP execution fence for the region BL1 was loaded into — a single rewrite of the
    locked BL1-region rule under `mseccfg.RLB=1` (SEP-ROM-PMP-080, <<sec:pmp_mechanism>>).
-   The release shall be the last write before the jump sequence.
-2. The BL1 image is copied from its staged payload location to its TOC entry's `load_addr`,
-   and control transfers to `load_addr + entry_point` (SEP-ROM-MAN-050/-060).
-3. [[req-SEP-ROM-HOFF-070]]*[SEP-ROM-HOFF-070]* The jump shall order memory correctly for
-   freshly written code: `mepc ← entry`, `fence.i` (IFU sees the new SRAM contents),
-   `fence` (stores complete), then `mret`. The ROM never expects control back; the only
+   The release shall be the last write before the jump sequence. A release that does not
+   read back is fatal with `ROM_ERR_HANDOFF_SELFCHECK_FAILED`.
+4. Control transfers to `load_addr + entry_point` (SEP-ROM-MAN-050/-060) with the self-check
+   token folded in: `mepc` receives `(load_addr + entry_point) XOR s`, where `s` is 0 for the
+   expected token and `0x8000_0000` for every other token. Every other token therefore places
+   `mepc` 2 GiB away from the entry, outside the released BL1 region and the Boot ROM, the
+   only regions executable after the release, for both the SEP SRAM and the ICCM destination
+   (<<tbl:pmp_regions>>); in the default `PMP_ENABLE=1` build the first fetch takes an
+   instruction-access fault.
+   [[req-SEP-ROM-HOFF-070]]*[SEP-ROM-HOFF-070]* The jump shall order memory correctly for
+   freshly written code: `mepc ← entry` (with the token folded in), `fence.i` (IFU sees the
+   new SRAM contents), `fence` (stores complete), then `mret`. The ROM never expects control back; the only
    re-entry paths are cold reset and the warm-reset protocol (<<sec:warm_reset>>).
 
 [[fig:handoff_selfcheck]]
@@ -2876,15 +2956,17 @@ start
 :gates marked during boot:
 MANIFEST, CRYPTO, HASH, FUSELOCK
 (gate_ok bit set, gate_inv bit cleared);
-:build volatile checks list:
-1. gate_ok/gate_inv match expected pair
-2. manifest locus (a)
-3. manifest locus (b) - independent
-4. fuse locks (a)
-5. fuse locks (b) - independent
-plus stack canary / stack-top;
+:copy BL1 image to TOC load_addr;
+:checks list, each with its own pass constant:
+1. gate_ok/gate_inv match expected pair (a)
+2. gate_ok/gate_inv match expected pair (b) - independent
+3. manifest locus (a)
+4. manifest locus (b) - independent
+5. fuse locks (a)
+6. fuse locks (b) - independent;
 while (for each check, fail-fast)
-  if (check true ?) then (yes)
+  if (return == its pass constant ?) then (yes)
+    :token += return;
     :seen++;
     if (seen == i+1 ?) then (yes)
     else (no)
@@ -2896,13 +2978,20 @@ while (for each check, fail-fast)
     detach
   endif
 endwhile (all iterated)
-if (i == seen == n_checks ?) then (no)
+if (i == seen == n_checks\nand token == expected ?) then (no)
   :halt 0xF004;<<#ffe0e0>>
   detach
 else (yes)
+  :return token;
+endif
+if (caller: token == expected ?) then (no)
+  :halt 0xF004;<<#ffe0e0>>
+  detach
+else (yes)
+  :report EXEC_IMAGE, STARTING_BL1;
   :release PMP fence for BL1 region;
-  :copy BL1 image to TOC load_addr;
-  :mepc <- load_addr + entry_point,
+  :mepc <- (load_addr + entry_point)
+  XOR token skew (0 for the expected token),
   fence.i, fence, mret;
   :BL1 executing;<<#e6f0f8>>
   detach
@@ -2912,14 +3001,9 @@ endif
 
 [WARNING]
 ====
-*IMPLEMENTATION GAP* — three items:
-
-* The gate-ledger self-check is implemented (commit `3de14630f`) but not yet on `main`.
-* The stack-top verification (SEP-ROM-HOFF-020) is not implemented: nothing compares the
-  frame address at hand-off against the linker stack top. The canary half of this item is
-  now closed — the re-check runs inside `rom_manifest_validate_handoff()` immediately
-  before `rom_handoff_bl1()`, which satisfies SEP-ROM-HOFF-010.
-* The PMP release step (SEP-ROM-HOFF-060) is not implemented (see <<sec:pmp>>).
+*IMPLEMENTATION GAP* — the stack-top verification (SEP-ROM-HOFF-020) is not implemented:
+nothing compares the frame address at hand-off against the linker stack top. It is a separate
+check, outside both the [S28] canary check and the pre-hand-off self-check.
 ====
 
 [[sec:retry]]
@@ -3002,7 +3086,9 @@ a single failure routine (`rom_err_fail`) that (a) records the error code in
 `bl0_state.error_code`, (b) writes the encoded `ERROR` status to `cold_scratch[1]`,
 (c) writes the FAIL verdict (`0xDEADBEEF`) to `cold_scratch[0]`, and (d) parks in `wfi`. The
 ROM never silently resets or falls through on failure; recovery from a fully failed boot is
-the platform's job (recovery strap, <<sec:straps>>).
+the platform's job (recovery strap, <<sec:straps>>). The trap backstops of the pre-hand-off
+self-check (SEP-ROM-HOFF-050) do not pass through `rom_err_fail`: they halt through the trap
+handler under SEP-ROM-CPU-070, not with `0xF004`.
 
 The whole per-slot sequence runs inside the retry loop: `try_manifest_slot()` performs the
 load, header checks, `oca_validate_manifest()` (including signature verification) and
@@ -3143,8 +3229,10 @@ itself, SEP-ROM-STRAP-020).
 (<<sec:cpu_init>>).
 |`ROM_ERR_FUSE_SECRETS_NOT_LOCKED` |`0xF003` |Fuse-secret lock verification failed
 (<<sec:handoff>>).
-|`ROM_ERR_HANDOFF_SELFCHECK_FAILED` |`0xF004` |Reserved for a pre-hand-off self-check this ROM
-does not implement.
+|`ROM_ERR_HANDOFF_SELFCHECK_FAILED` |`0xF004` |Pre-hand-off self-check failed: a per-check
+compare of the gate ledger, manifest locus or fuse-lock re-verification, the iteration
+counter, or the final tally of the counters and the accumulated token; or the caller's token
+compare failed; or the PMP release did not read back (<<sec:handoff>>).
 |`ROM_ERR_ROM_HASH_MISMATCH` |`0xF005` |ROM self-hash recompute mismatch (or unparsable
 embedded hash) (<<sec:boot_measurement>>).
 |`ROM_ERR_MEASUREMENT_FAILED` |`0xF006` |Measurement enrollment failed (hash engine)
@@ -3260,7 +3348,9 @@ never completed), then the caller's error
 |[S27] slot 1 (post-demotion) |`RECORD_MEASUREMENT` → `INFO_EXT` (slot 1) |`0xF006`
 (enrollment failure)
 |[S29] hand-off |`HANDOFF_CHECK` (DEBUG); `COPY_AND_EXEC_IMAGE`; `BL1_FOUND`; `BL1_COPY`;
-`EXEC_IMAGE`; `STARTING_BL1` → `INFO_EXT` ×2 (entry address)
+then, only after the pre-hand-off self-check and its token compare pass, `EXEC_IMAGE`;
+`STARTING_BL1` →
+`INFO_EXT` ×2 (entry address)
 |`ROM_ERR_HANDOFF_SELFCHECK_FAILED`; `OCA_BOOT_ERR_NO_BL1` / `_BL1_TOO_LARGE` /
 `_BL1_BAD_ADDR`
 |[S28] canary |— |`ROM_ERR_STACK_OVERFLOW`
@@ -3341,10 +3431,15 @@ DEM-010..050
 |Fuse-secret locks |`LOCKS` register |set, then independently re-read as set |`0xF003`
 |[S25] set → [S26] verify → re-checked in self-check. HOFF-030
 |Stack integrity |canary @ `__stack_bottom`; frame addr |canary intact; stack at initial
-top |`0xF001` |In pre-hand-off self-check. HOFF-010/-020
-|Gate ledger |`gate_ok`/`gate_inv`, doubled invariants, counters |full expected set,
-complements agree, tally exact |`0xF004` |Last decision before PMP release + jump.
-HOFF-040/-050
+top |`0xF001` |Canary at [S28], before [S29] and outside the pre-hand-off self-check.
+Stack-top check separate and not implemented. HOFF-010/-020
+|Gate ledger |`gate_ok`/`gate_inv` twice, doubled invariants, per-check pass constants,
+iteration counter, accumulated token |full expected set, complements agree, each return equal
+to its pass constant, tally exact, token equal to its expected value at the caller |`0xF004`;
+trap handler for the backstops |[S29], after the BL1 copy, before `EXEC_IMAGE`,
+`STARTING_BL1` and the PMP release + jump. Backstops: an illegal instruction after every
+failure call and the token folded into the jump address halt through the trap handler under
+SEP-ROM-CPU-070. HOFF-040/-050
 |===
 
 [appendix]
@@ -3408,7 +3503,7 @@ The integrator-defined XIP-controller aperture remains open.
 |PMP binding/release mechanism |*partial* |The ROM programs RLB → locked rules → MMWP at
 cold boot and adds execute permission to one BL1 rule at hand-off
 (SEP-ROM-PMP-060/-070/-080). RLB disposition at the jump is a deferred sub-decision
-(BL1 spec); `MML` and the full hand-off gate ledger remain deferred. |<<sec:pmp_mechanism>>
+(BL1 spec); `MML` remains deferred. |<<sec:pmp_mechanism>>
 |Exponent constraint |*by design* |Ratified: SEP secure boot accepts F4 (e = 65537) RSA keys
 only. A permanent constraint, not a consequence of the OTBN program build; any other
 exponent is rejected (SEP-ROM-SB-100). |<<sec:secure_boot>>
@@ -3421,12 +3516,14 @@ ESRC → CSRNG → EDN chain lazily from the crypto callbacks that need it, lock
 source-selection configuration, and fails the boot with an attributable status if any stage
 does not come up. The whole-chain testbench grant it replaces is unused; simulation now
 forces only the ESRC noise source. |<<sec:entropy>>
-|Handoff self-check ledger |*unmerged* |Implemented (commit `3de14630f`); not on `main`.
-|<<sec:handoff>>
-|Stack canary / stack-top at hand-off |*partial* |Canary re-check **closed**: it now runs
-immediately before `rom_handoff_bl1()`, after the crypto stages where the stack actually
-peaks, and the comparison is present in the binary (it was previously dead-stripped, sitting
-after the non-returning hand-off call). Stack-top check still absent (SEP-ROM-HOFF-020).
+|Handoff self-check ledger |*closed* |The doubled gate-ledger compare and the doubled
+manifest-locus and fuse-lock re-verification run at [S29] after the BL1 copy and before
+`EXEC_IMAGE`, `STARTING_BL1` and the PMP release, and the jump consumes their token
+(SEP-ROM-HOFF-040/-050). |<<sec:handoff>>
+|Stack canary / stack-top at hand-off |*partial* |Canary re-check **closed**: it is the
+separate [S28] check (`0xF001`), run immediately before `rom_handoff_bl1()`, after the crypto
+stages where the stack actually peaks. The stack-top check (SEP-ROM-HOFF-020) is a separate
+check outside the pre-hand-off self-check and is not implemented.
 |<<sec:handoff>>
 |Secure-boot escalation flag |*gap* |`unauthenticated_flags` bit 0 not implemented; the
 field is unread by the ROM and the validation library. |<<sec:secure_boot>>
@@ -3684,7 +3781,8 @@ PCRV; legacy after |<<sec:boot_measurement>>
 re-verified |<<sec:handoff>>
 |<<req-SEP-ROM-HOFF-040,SEP-ROM-HOFF-040>> |Gate ledger: full set + complement agree
 |<<sec:handoff>>
-|<<req-SEP-ROM-HOFF-050,SEP-ROM-HOFF-050>> |Doubled invariants, fail-fast, counter + tally
+|<<req-SEP-ROM-HOFF-050,SEP-ROM-HOFF-050>> |Doubled invariants, per-check pass constants,
+fail-fast, counter + token tally, token consumed by the jump
 |<<sec:handoff>>
 |<<req-SEP-ROM-HOFF-060,SEP-ROM-HOFF-060>> |PMP release only after self-check, last write
 |<<sec:handoff>>
