@@ -17,6 +17,7 @@ from env.dtp_types import (
     ABORT_RECOVERY_CHECK_ID,
     CDC_CLEAR_CHECK_ID,
     CDC_PHASE_CHECK_ID,
+    DTP_J2A_SINGLE_FIELDS_KNOB,
     ORPHAN_DISCARD_CHECK_ID,
     ORPHAN_DRAIN_CHECK_ID,
     ORPHAN_ORDER_CHECK_ID,
@@ -31,6 +32,7 @@ from env.dtp_types import (
     pack_single_op,
     unpack_series_ctrl,
     unpack_single_op,
+    unpack_single_op_fields,
 )
 from ocah_axi_vip import RESP_DECERR, RESP_SLVERR
 from ocah_jtag_vip import OcahJtagState
@@ -39,6 +41,7 @@ from ocah_lib import OcahKnobs
 from .dtp_jtag2axi_base_test_seq import (
     QUEUE_DROP_TCK,
     RDATA_CHECK_ID,
+    SINGLE_OP_FIELDS,
     STATUS_BIT_CHECK_ID,
     TAP_STATE_CHECK_ID,
     dtp_jtag2axi_base_test_seq,
@@ -156,6 +159,11 @@ UPDATE_EDGE_NEGATIVE_KNOB = "DTP_J2A_UPDATE_EDGE_NEGATIVE"
 # and the bridge refuses it (CHK-J2A-UPDATE-EDGE fails).
 REFUSED_NO_STALL_KNOB = "DTP_J2A_REFUSED_NO_STALL"
 UPDATE_EDGE_EARLY_KNOB = "DTP_J2A_UPDATE_EDGE_EARLY"
+# A bridge's SINGLE_OP capture after DR scans of other registers: SUCCESS and
+# the size, wstrb, data and address of the bridge's own last SINGLE_OP.
+SINGLE_FIELDS_CHECK_ID = "CHK-J2A-SINGLE-FIELDS"
+# Draws of a field leg write before its fields differ from the other bridges'.
+SINGLE_FIELDS_DRAWS = 64
 
 
 @dataclass
@@ -3583,6 +3591,125 @@ class dtp_jtag2axi_robustness_test_seq(dtp_jtag2axi_base_test_seq):
                 )
             self.status = status
 
+    def _single_fields_image(
+        self, target: str, rng: random.Random, others: list[dict[str, int]]
+    ) -> int:
+        """A seeded SINGLE_OP NOP image of ``target`` whose size, wstrb, data and address
+        fields each differ from those fields in every one of ``others``.
+
+        A seeded address and size as the CDC FIFO entry sweep draws them, seeded data
+        and strobes; the data and strobes sit on the lanes the address selects.
+        """
+        cfg = self.target_cfg(target)
+        for _ in range(SINGLE_FIELDS_DRAWS):
+            addr, size = self._sweep_addr(target, rng)
+            lane = addr % cfg.beat_bytes
+            data = rng.getrandbits(cfg.data_width) & self.target_data_mask(target, size)
+            wstrb = rng.randint(1, self.target_full_wstrb(target, size))
+            image = pack_single_op(
+                DtpJtag2AxiOp.NOP,
+                addr,
+                data << (8 * lane),
+                wstrb=wstrb << lane,
+                size=size,
+                target=cfg,
+            )
+            fields = self.single_op_fields(target, image)
+            if all(
+                fields[name] != other[name]
+                for other in others
+                for name in ("size", "wstrb", "data", "addr")
+            ):
+                return image
+        raise RuntimeError(f"{target}: no field leg write differs from {others}")
+
+    async def _single_fields_scan(
+        self, kind: str, target: str | None, images: dict[str, int], rng: random.Random
+    ) -> None:
+        """One DR scan of the field leg: a bridge's SINGLE_OP shifting its own image as a
+        NOP, a bridge's SERIES_CTRL NOP with the reset bit and a seeded address, IDCODE,
+        BYPASS, or DEBUG_CONTROL captured and written back."""
+        self.log.info("single_fields: %s scan%s", kind, f" of {target}" if target else "")
+        if kind == "single_op" and target:
+            await self.read_tdr(self.target_cfg(target).single_op_reg, images[target])
+        elif kind == "series_ctrl" and target:
+            await self.jtag2axi_series_ctrl(
+                DtpJtag2AxiOp.NOP,
+                self._sweep_beat(target, rng),
+                reset=1,
+                size=self.target_cfg(target).default_size,
+                target=target,
+            )
+        elif kind == "idcode":
+            await self.read_idcode()
+        elif kind == "bypass":
+            await self.read_tdr("BYPASS_3F", rng.getrandbits(1))
+        else:
+            await self.write_tdr("DEBUG_CONTROL", await self.read_tdr("DEBUG_CONTROL"))
+
+    async def _single_fields_interleaved(self) -> None:
+        """Every bridge's SINGLE_OP capture keeps the fields of its own last SINGLE_OP
+        across DR scans of the other registers (CHK-J2A-SINGLE-FIELDS).
+
+        Each bridge takes a checked SINGLE_OP write whose fields differ from the
+        other bridges', then a NOP scan of the same image, so its SINGLE_OP holds
+        the write's fields whichever way the data field after a NOP is read. The
+        SINGLE_OP NOP and a SERIES_CTRL scan of every bridge, IDCODE, BYPASS and
+        DEBUG_CONTROL then run in seeded order, and each bridge's capture, in
+        seeded order, must hold SUCCESS and its own write's size, wstrb, data and
+        address. Every capture shifts its own bridge's image back.
+        """
+        rng = self.rng("series_corner_single_fields")
+        images: dict[str, int] = {}
+        for target in ROBUST_TARGETS:
+            cfg = self.target_cfg(target)
+            images[target] = self._single_fields_image(
+                target, rng, [self.single_op_fields(t, i) for t, i in images.items()]
+            )
+            _, size, wstrb, data, addr = unpack_single_op_fields(images[target], target=cfg)
+            lane = addr % cfg.beat_bytes
+            await self.write_target_single_and_check(
+                target,
+                addr,
+                data >> (8 * lane),
+                size=size,
+                wstrb=wstrb >> lane,
+                context=f"series_corner.single_fields.{target}",
+            )
+            self.operation_count += 1
+            await self.read_tdr(cfg.single_op_reg, images[target])
+        scans: list[tuple[str, str | None]] = [
+            (kind, target) for target in ROBUST_TARGETS for kind in ("single_op", "series_ctrl")
+        ]
+        scans += [("idcode", None), ("bypass", None), ("debug_control", None)]
+        rng.shuffle(scans)
+        for kind, target in scans:
+            await self._single_fields_scan(kind, target, images, rng)
+        order = list(ROBUST_TARGETS)
+        rng.shuffle(order)
+        failed = []
+        for target in order:
+            captured = await self.read_tdr(self.target_cfg(target).single_op_reg, images[target])
+            seen = self.single_op_fields(target, captured)
+            want = self.single_op_fields(target, images[target])
+            want["op"] = int(DtpJtag2AxiStatus.SUCCESS)
+            recorder = self.target_evidence(target)
+            failed += [
+                f"{target}.{name}"
+                for name in SINGLE_OP_FIELDS
+                if not recorder.expect_equal(
+                    SINGLE_FIELDS_CHECK_ID,
+                    seen[name],
+                    want[name],
+                    context=(
+                        f"series_corner.single_fields target={target} field={name} "
+                        f"captured=0x{captured:x} image=0x{images[target]:x}"
+                    ),
+                )
+            ]
+        if failed:
+            raise AssertionError(f"{SINGLE_FIELDS_CHECK_ID} FAIL: {' '.join(failed)}")
+
     async def run_series_corner_all_bridges(self) -> None:
         self.log_banner("JTAG2AXI series corner coverage across all bridges")
         await self.reset_tap()
@@ -3604,6 +3731,8 @@ class dtp_jtag2axi_robustness_test_seq(dtp_jtag2axi_base_test_seq):
             await self._series_corner_sticky_status(target, target_idx, beats, rng)
         self.log_step(3, "Interleaved beats across the three bridges")
         await self._series_corner_interleaved(beats, rng)
+        if OcahKnobs.is_set(DTP_J2A_SINGLE_FIELDS_KNOB):
+            await self._single_fields_interleaved()
         for target_idx, target in enumerate(ROBUST_TARGETS, start=1):
             await self._series_flush_fill(target, target_idx, rng)
         for target_idx, target in enumerate(ROBUST_TARGETS, start=1):

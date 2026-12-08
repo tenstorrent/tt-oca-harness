@@ -16,8 +16,7 @@
 // - CTRL_OUTSTANDING_TX covers all in-flight transactions the ctrl port admits for the
 //   frontend clock-gate snoop and must cover what the upstream fabric can present on
 //   dma_ctrl_axi_req_i[0].
-// - F2M_FIFO_DEPTH has a minimum depth of 1; otherwise the dma ctrl read bus stalls on
-//   command start.
+// - F2M_FIFO_DEPTH must be >= 1.
 // - BUFFER_DEPTH is the realignment buffer depth in beats and must be >= 2.
 // - MST_ID_WIDTH must equal BACKEND_INT_ID_WIDTH + 1.
 // - AXI_DATA_WIDTH must be >= 32, the width of the DMA register interface.
@@ -50,9 +49,7 @@ module idma_wrapper #(
 
   parameter  int unsigned F2M_FIFO_DEPTH = 4,               // Depth of the command FIFO between
                                                             // each register frontend and its 2D
-                                                            // midend. Minimum depth of 1; otherwise
-                                                            // the dma ctrl read bus stalls on
-                                                            // command start.
+                                                            // midend; must be >= 1.
   parameter  int unsigned M2B_FIFO_DEPTH = 0,               // Depth of the request FIFO between the
                                                             // request manager and each backend; 0
                                                             // connects them directly.
@@ -114,8 +111,7 @@ module idma_wrapper #(
                                                             // synchronously to clk_i.
 
   input  logic test_en_i,                                   // Scan test enable, active-high; forces
-                                                            // both clock gates open and is
-                                                            // forwarded to every submodule.
+                                                            // both clock gates open.
   output logic dma_busy_o,                                  // High while a command is queued or in
                                                             // a 2D midend, or a backend has a
                                                             // request pending, a transfer active or
@@ -279,7 +275,6 @@ module idma_wrapper #(
   ) u_idma_frontend_wrapper (
     .clk_i(frontend_clock),
     .rst_ni(rst_ni),
-    .test_en_i(test_en_i),
 
     .dma_frontend_wakeup_o(dma_frontend_wakeup),
     .dma_frontend_busy_o(dma_frontend_busy),
@@ -308,7 +303,6 @@ module idma_wrapper #(
   ) u_idma_request_manager_wrapper (
     .clk_i(local_clock),
     .rst_ni(rst_ni),
-    .test_en_i(test_en_i),
 
     .ctrl_req_i(f2r_req),
     .ctrl_req_valid_i(f2r_req_valid),
@@ -351,7 +345,6 @@ module idma_wrapper #(
   ) u_idma_backend_wrapper (
     .clk_i(local_clock),
     .rst_ni(rst_ni),
-    .test_en_i(test_en_i),
 
     .dma_backend_busy_o(dma_backend_busy),
 

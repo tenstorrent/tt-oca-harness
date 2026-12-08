@@ -78,8 +78,10 @@ Checks:
                        Control: the DMA copy of an SRAM word to another ICCM
                        word shows the ICCM write enable.
   CHK-LSU-GAP-FAULT  : at each gap address G (the first and the last word of
-                       each Reserved row of the SEP EL2 CPU Resources table,
-                       ``hw/sys/sep/regs/gen/adoc/memory_map.adoc:28,30``:
+                       each Reserved gap of the SEP EL2 CPU Resources region,
+                       ``hw/sys/sep/regs/sep.rdl:177-183``,
+                       ``hw/sys/sep/regs/include/sep_memory_map.rdl:80`` and
+                       ``hw/sys/sep/regs/include/sep_cpu_logical.rdl:32-33``:
                        0xC006_0000, 0xC007_FFFC, 0xC008_8000, 0xCFFF_FFFC)
                        the LSU load traps once with mcause 0x5 (load access
                        fault) and then the LSU store traps once with mcause 0x7
@@ -683,8 +685,9 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
         with open(os.path.join(cwd, "sep_dtcm.hex"), "w") as f:
             f.write(_hex_bytes(dtcm))
         mem = cocotb.top.u_dut.u_sep_ip_integration.u_sep_boot_rom.mem
-        for i, w in enumerate(build_rom().words):
-            mem[i].value = w
+        rom = build_rom()
+        for i in range(ROM_WORDS):
+            mem[i].value = rom.stored(i)
         self.logger.info(
             "STAGE rom words=%d iccm routine=0x%08x+%d marker=0x%08x+%d W@0x%08x dccm K@0x%08x",
             ROM_WORDS,

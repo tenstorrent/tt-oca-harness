@@ -295,8 +295,7 @@ module smu #(
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_resp_i,  // Trace-memory sink responses.
 
   input  logic  test_en_i,                      // Scan test mode enable, active-high; forwarded to
-                                                // the DTP, the SMC, the SEP and the SMU AXI
-                                                // crossbar.
+                                                // the SMC and the SEP.
   input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC and the SEP
                                                 // use it in place of functional resets while
                                                 // test_en_i is high. The DTP does not use it.
@@ -694,7 +693,6 @@ module smu #(
     .xtrig_ctp_ack_out_din_en_o     (xtrig_ctp_ack_out_din_en_o),
 
     // DFT
-    .test_en_i                      (test_en_i),
     .scan_rst_ni                    (scan_rst_ni)
   );
 
@@ -904,6 +902,8 @@ module smu #(
       .KM_LATCHED_MEM_RDATA  (CFG.SEP_KM_LATCHED_MEM_RDATA),
       .ABR_MASKING_EN         (CFG.SEP_ABR_MASKING_EN),
       .ABR_SRAM_LATENCY       (CFG.SEP_ABR_SRAM_LATENCY),
+      .SRAM_READ_FLOP_STAGES     (CFG.SEP_SRAM_READ_FLOP_STAGES),
+      .BOOT_ROM_READ_FLOP_STAGES (CFG.SEP_BOOT_ROM_READ_FLOP_STAGES),
       .SEP_SEC_DISABLE_TOKEN  (CFG.SEP_SEC_DISABLE_TOKEN),
       .EXT_TRNG_NUM_AXIS      (CFG.EXT_TRNG_NUM_AXIS),
       .EFUSE_SHIM_SIZE        (CFG.SEP_EFUSE_SHIM_SIZE)
@@ -1062,7 +1062,6 @@ module smu #(
     smu_axi_xbar u_smu_axi_xbar (
       .clk_i                  (clk_smu_i),
       .rst_ni                 (rst_primary_smc_clk_no),
-      .test_i                 (test_en_i),
       // Programmable apertures (CSR-driven; all on clk_smu_i).
       .sep_global_base_addr_i (sep_global_base_o),
       .sep_region_size_i      (sep_region_size_o[31:0]),
@@ -1191,7 +1190,6 @@ module smu #(
     ) u_sep_otp_axil_err_slv (
       .clk_i       (clk_ref_i),
       .rst_ni      (rst_primary_ref_clk_no),
-      .test_en_i   (test_en_i),
       .axil_req_i  (dtp_axil_sep_otp_jtag_req),
       .axil_resp_o (dtp_axil_sep_otp_jtag_resp)
     );

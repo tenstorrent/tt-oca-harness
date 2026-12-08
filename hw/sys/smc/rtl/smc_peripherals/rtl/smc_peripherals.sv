@@ -210,7 +210,9 @@ module smc_peripherals #(
                                         // sensing and releases the shadow registers
                                         // without it.
 
-  output logic fuse_reset_n_o,          // Efuse Released Reset.
+  output logic fuse_reset_n_o,          // Efuse Released Reset, after the JTAG fuse-reset
+                                        // override, with deassertion synchronized to
+                                        // clk_smc_i.
                                         // Fuse sensing done && external boot sequence
                                         // done (includes memory repair and shadow reg
                                         // override being complete) - the rest of SMC can
@@ -573,7 +575,6 @@ module smc_peripherals #(
   ) u_smc_periph_axi_lite_xbar (
     .clk_i                            (clk_smc_i),
     .rst_ni                           (rst_primary_smc_clk_no),
-    .test_i                           (test_en_i),
 
     // Input from smc_local_xbar
     .periph_in_req_i                  (axil_peripherals_req_i),
@@ -642,7 +643,6 @@ module smc_peripherals #(
   ) u_avsbus_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (avs_cg_en_i),
     .axil_req_i  (axil_avsbus_controller_req_xbar),
     .axil_resp_o (axil_avsbus_controller_resp_xbar),
@@ -668,7 +668,6 @@ module smc_peripherals #(
   ) u_i2c_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (i2c_cg_en_i),
     .axil_req_i  (axil_i2c_req_xbar),
     .axil_resp_o (axil_i2c_resp_xbar),
@@ -694,7 +693,6 @@ module smc_peripherals #(
   ) u_uart_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (uart_cg_en_i),
     .axil_req_i  (axil_uart_req_xbar),
     .axil_resp_o (axil_uart_resp_xbar),
@@ -720,7 +718,6 @@ module smc_peripherals #(
   ) u_telemetry_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (tel_cg_en_i),
     .axil_req_i  (axil_telemetry_req_xbar),
     .axil_resp_o (axil_telemetry_resp_xbar),
@@ -746,7 +743,6 @@ module smc_peripherals #(
   ) u_i3c_access_gate (
     .clk_i       (clk_smc_i),
     .rst_ni      (rst_primary_smc_clk_no),
-    .test_en_i   (test_en_i),
     .block_i     (i3c_cg_en_i),
     .axil_req_i  (axil_i3c_req_xbar),
     .axil_resp_o (axil_i3c_resp_xbar),
@@ -945,7 +941,6 @@ module smc_peripherals #(
     .rst_primary_ni             (rst_primary_smc_clk_no),
     .rst_cold_stable_smc_clk_ni (rst_cold_stable_smc_clk_n),
 
-    .test_en_i                  (test_en_i),
     .scan_rst_ni                (scan_rst_ni),
 
     // AXI-Lite Register Interface
@@ -1129,7 +1124,6 @@ module smc_peripherals #(
   ) u_i2c_wrap (
     .clk_i                    (gated_clk_periph_i2c),
     .rst_ni                   (rst_primary_periph_clk_n),
-    .test_en_i                (test_en_i),
 
     .axil_req_i               (axil_i2c_req_periph_clk),
     .axil_resp_o              (axil_i2c_resp_periph_clk),
@@ -1219,7 +1213,6 @@ module smc_peripherals #(
   ) u_uart_wrap (
     .clk_i                  (gated_clk_periph_uart),
     .rst_ni                 (rst_primary_periph_clk_n),
-    .test_en_i              (test_en_i),
     .csr_axil_req_i         (axil_uart_req_periph_clk),
     .csr_axil_resp_o        (axil_uart_resp_periph_clk),
     .log_fetch_axil_req_o   (axil_log_engine_req_periph_clk),
@@ -1279,7 +1272,6 @@ module smc_peripherals #(
     .rst_ni          (rst_primary_smc_clk_no),
     .clk_core_i      (clk_smc_i),
     .rst_core_ni     (rst_primary_smc_clk_no),
-    .test_en_i       (test_en_i),
     .csr_axil_req_i  (axil_pwm_req),
     .csr_axil_resp_o (axil_pwm_resp),
     .pad_en_o        (pwm_pad_en),
@@ -1425,7 +1417,6 @@ module smc_peripherals #(
     .locked_field_access_interrupt_o (locked_field_access_interrupt)
   );
 
-  // In the reference integration, fuse_reset_n goes through jtag override first and second rstbypass, and then pipe stages
   prim_pipe_stages #(
     .WIDTH(1),
     .NUM_STAGES(16)
@@ -1433,7 +1424,7 @@ module smc_peripherals #(
     .clk_i(clk_smc_i),
     .rst_ni(rst_primary_smc_clk_no),
     .en_i(1'b1),
-    .d_i(fuse_reset_stalled_n),
+    .d_i(fuse_reset_n_o),
     .q_o(fuse_reset_n_delayed_o)
   );
 
@@ -1475,8 +1466,6 @@ module smc_peripherals #(
     .in1_i (boot_stall_sticky_n),
     .out_o (fuse_reset_stalled_n)
   );
-
-  assign fuse_reset_n_o = fuse_reset_stalled_n;
 
 
   ///////////////////////
@@ -1542,7 +1531,6 @@ module smc_peripherals #(
   ) u_i3ccore_wrapper (
     .clk_i              (gated_clk_periph_i3c),
     .rst_ni             (rst_primary_periph_clk_n),
-    .test_en_i          (test_en_i),
 
     // AXI4-Lite Write Address Channel
     .awvalid_i          (axil_i3c_req_periph_clk.aw_valid),
@@ -1612,7 +1600,6 @@ module smc_peripherals #(
     .clk_i                      (clk_smc_i),
     .rst_ni                     (rst_primary_smc_clk_no),
     .rst_warm_ni                (rst_warm_smc_clk_no),
-    .test_en_i                  (test_en_i),
     .reg_axi_lite_req_i         (axil_misc_req),
     .reg_axi_lite_resp_o        (axil_misc_resp),
 
@@ -1636,7 +1623,7 @@ module smc_peripherals #(
 
     .rst_cold_ni                (rst_cold_ni),
 
-    .fuse_reset_ni              (fuse_reset_n_o),
+    .fuse_reset_ni              (fuse_reset_stalled_n),
 
     .rst_cold_stable_ref_clk_no (rst_cold_stable_ref_clk_no),
     .rst_cold_stable_smc_clk_no (rst_cold_stable_smc_clk_n),
@@ -1664,6 +1651,7 @@ module smc_peripherals #(
     .rst_primary_ref_clk_no     (rst_primary_ref_clk_no),
     .rst_primary_smc_clk_no     (rst_primary_smc_clk_no),
     .rst_warm_smc_clk_no        (rst_warm_smc_clk_no),
+    .rst_fuse_smc_clk_no        (fuse_reset_n_o),
     .rst_wdt_smc_clk_no         (rst_wdt_smc_clk_no),
     .rst_primary_periph_clk_no  (rst_primary_periph_clk_n),
 

@@ -299,6 +299,7 @@ module smc_uvm_top
     output logic [31:0] dut_rom_read_count /*verilator public_flat_rw*/,
     output logic [31:0] bfm_rom_read_count /*verilator public_flat_rw*/,
     output logic [31:0] dut_scratch_write_count /*verilator public_flat_rw*/,
+    output logic        dut_external_gpio_ctrl_access_seen /*verilator public_flat_rw*/,
     // Scratch RAM reads are the instruction-fetch signal for an SRAM-resident
     // image: it separates "the core never started" from "the core fetched and
     // then died", which the retired-PC value alone cannot.
@@ -1449,7 +1450,8 @@ module smc_uvm_top
         .skip_mem_repair_o          (tb_skip_mem_repair_o),
         .ext_boot_seq_done_i        (ext_boot_seq_done),
         // 0 unless +smc_sep_security_disable (eFuse sense bypass: sense FSM never
-        // routed to the bank, shadow regs exposed unsensed, warm domain held in reset).
+        // routed to the bank, shadow regs exposed unsensed, warm domain held in reset
+        // unless the JTAG fuse-reset override releases it).
         .sep_security_disable_i     (tb_sep_security_disable),
         .lc_state_i                 (lc_state_drv),
         .smc_ndmreset_request_i     (tb_ndmreset_request),
@@ -1805,6 +1807,7 @@ module smc_uvm_top
     assign tb_cpu_ref_count_update = `SMC_CPU_CTRL.u_refclk_counter.cnt_update_i;
     assign tb_cpu_uncore_reset_n   = `SMC_CPU_WRAP.cluster_uncore_reset_n;
     assign tb_cpu_core_resets_n    = `SMC_CPU_WRAP.core_reset_n;
+    assign tb_cpu_tile_resets_n    = `SMC_CPU.int_rst_core_n;
     assign tb_cpu_l2_isolated      = `SMC_CPU.l2_frontend_isolated;
     assign tb_cpu_l2_pending_aw    = `SMC_L2_ISO.i_axi_isolate.pending_aw_q;
     assign tb_cpu_l2_pending_w     = `SMC_L2_ISO.i_axi_isolate.pending_w_q;
@@ -1937,15 +1940,19 @@ module smc_uvm_top
     `define SMC_DMA u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap
     `define SMC_DMA_FE `SMC_DMA.u_idma_frontend_wrapper
     `define SMC_DMA_REG `SMC_DMA_FE.gen_axi_to_iDMA_fe[0].u_iDMA_frontend.gen_core_regs[0].i_idma_reg64_2d_reg_top
-    assign tb_dma_next_id_re = `SMC_DMA_REG.next_id_0_re;
-    assign tb_dma_next_id    = `SMC_DMA_REG.next_id_0_qs;
-    assign tb_dma_status0    = `SMC_DMA_REG.status_0_qs;
-    assign tb_dma_done_id    = `SMC_DMA_REG.done_id_0_qs;
-    assign tb_dma_done_id_re = `SMC_DMA_REG.done_id_0_re;
-    assign tb_dma_src_addr   = {`SMC_DMA_REG.src_addr_high_qs, `SMC_DMA_REG.src_addr_low_qs};
-    assign tb_dma_dst_addr   = {`SMC_DMA_REG.dst_addr_high_qs, `SMC_DMA_REG.dst_addr_low_qs};
-    assign tb_dma_length     = {`SMC_DMA_REG.length_high_qs, `SMC_DMA_REG.length_low_qs};
-    assign tb_dma_reps       = {`SMC_DMA_REG.reps_2_high_qs, `SMC_DMA_REG.reps_2_low_qs};
+    assign tb_dma_next_id_re = `SMC_DMA_REG.hwif_out.next_id[0].next_id.rd_swacc;
+    assign tb_dma_next_id    = `SMC_DMA_REG.hwif_in.next_id[0].next_id.next;
+    assign tb_dma_status0    = `SMC_DMA_REG.hwif_in.status[0].busy.next;
+    assign tb_dma_done_id    = `SMC_DMA_REG.hwif_in.done_id[0].done_id.next;
+    assign tb_dma_done_id_re = `SMC_DMA_REG.decoded_reg_strb.done_id[0];
+    assign tb_dma_src_addr   = {`SMC_DMA_REG.hwif_out.src_addr[1].src_addr.value,
+                                `SMC_DMA_REG.hwif_out.src_addr[0].src_addr.value};
+    assign tb_dma_dst_addr   = {`SMC_DMA_REG.hwif_out.dst_addr[1].dst_addr.value,
+                                `SMC_DMA_REG.hwif_out.dst_addr[0].dst_addr.value};
+    assign tb_dma_length     = {`SMC_DMA_REG.hwif_out.length[1].length.value,
+                                `SMC_DMA_REG.hwif_out.length[0].length.value};
+    assign tb_dma_reps       = {`SMC_DMA_REG.hwif_out.dim[0].reps[1].reps.value,
+                                `SMC_DMA_REG.hwif_out.dim[0].reps[0].reps.value};
     assign tb_dma_fe_req_valid   = `SMC_DMA_FE.fe_req_valid[0];
     assign tb_dma_fe_req_ready   = `SMC_DMA_FE.fe_req_ready[0];
     assign tb_dma_trans_complete = `SMC_DMA_FE.trans_complete[0];
@@ -2359,6 +2366,7 @@ module smc_uvm_top
         .sep_wready_i          (s_axi_wready),
         .sep_wlast_i           (s_axi_wlast),
         .sep_wdata_i           (s_axi_wdata),
+        .sep_wstrb_i           (s_axi_wstrb),
         .sep_bvalid_i          (s_axi_bvalid),
         .sep_bready_i          (s_axi_bready),
         .sep_bresp_i           (s_axi_bresp),
@@ -5600,7 +5608,8 @@ module smc_uvm_top
         .smc_wdt_second_timeout_seen_o (dut_wdt_second_timeout_seen_o),
         .rom_read_count_o     (dut_rom_read_count),
         .scratch_write_count_o(dut_scratch_write_count),
-        .scratch_read_count_o (dut_scratch_read_count)
+        .scratch_read_count_o (dut_scratch_read_count),
+        .external_gpio_ctrl_access_seen_o(dut_external_gpio_ctrl_access_seen)
     );
 
     smc_dual_inst u_bfm (
@@ -5628,7 +5637,8 @@ module smc_uvm_top
         .smc_cluster_ded_seen_o        (bfm_cluster_ded_seen_o),
         .smc_wdt_first_timeout_seen_o  (bfm_wdt_first_timeout_seen_o),
         .smc_wdt_second_timeout_seen_o (bfm_wdt_second_timeout_seen_o),
-        .rom_read_count_o     (bfm_rom_read_count)
+        .rom_read_count_o     (bfm_rom_read_count),
+        .external_gpio_ctrl_access_seen_o()
     );
 
     assign clk_smc    = u_dut.u_smc_wrapper.clk_sys;
@@ -6315,7 +6325,8 @@ module smc_dual_inst
     output logic        smc_wdt_second_timeout_seen_o,
     output logic [31:0] rom_read_count_o,
     output logic [31:0] scratch_write_count_o,
-    output logic [31:0] scratch_read_count_o
+    output logic [31:0] scratch_read_count_o,
+    output logic        external_gpio_ctrl_access_seen_o
 );
 
     logic clk_smc;
@@ -6370,8 +6381,8 @@ module smc_dual_inst
 
     // The I3C DAT/DCT/RLT table memories live inside smc_ip_integration, so
     // each of u_dut and u_bfm carries its own set. The OCCP flow depends on
-    // that: the controller's ENTDAA writes its own DAT and the target's core
-    // reads a different one.
+    // that: the controller's ENTDAA or SETDASA writes its own DAT and the
+    // target's core reads a different one.
 
     smc_wrapper u_smc_wrapper (
         .powergood_i                (powergood_i),
@@ -6489,6 +6500,27 @@ module smc_dual_inst
     assign clk_smc    = u_smc_wrapper.clk_sys;
     assign clk_ref    = u_smc_wrapper.clk_ref;
     assign clk_periph = u_smc_wrapper.clk_periph;
+
+    localparam logic [smc_pkg::SmcLocalAddrWidth-1:0] ExternalGpioCtrlBase =
+        smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_BASE_ADDR(0);
+    localparam logic [smc_pkg::SmcLocalAddrWidth-1:0] ExternalGpioCtrlEnd =
+        ExternalGpioCtrlBase +
+        smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_TOTAL_SIZE;
+
+    always_ff @(posedge clk_smc or negedge rst_cold_ni) begin
+        if (!rst_cold_ni) begin
+            external_gpio_ctrl_access_seen_o <= 1'b0;
+        end else if (
+            (u_smc_wrapper.u_smc.smc_external_req_o.aw_valid &&
+             u_smc_wrapper.u_smc.smc_external_req_o.aw.addr >= ExternalGpioCtrlBase &&
+             u_smc_wrapper.u_smc.smc_external_req_o.aw.addr < ExternalGpioCtrlEnd) ||
+            (u_smc_wrapper.u_smc.smc_external_req_o.ar_valid &&
+             u_smc_wrapper.u_smc.smc_external_req_o.ar.addr >= ExternalGpioCtrlBase &&
+             u_smc_wrapper.u_smc.smc_external_req_o.ar.addr < ExternalGpioCtrlEnd)
+        ) begin
+            external_gpio_ctrl_access_seen_o <= 1'b1;
+        end
+    end
 
     // The CPU memory macros sit inside smc_ip_integration, so the counters come
     // from the DV collateral bound into it rather than from wrapper ports.

@@ -119,17 +119,25 @@ with ``efuse_req_error``, ``efuse_program_addr_error`` and
 status bits, as the refused program leaves them W clocks after the go and
 before ``efuse_req_error_clear``. No check reads the record.
 
-Last step, starts PROD and TEST_DEV without leg B: a program of bit 2 with RMA_CHIPLET
-matched (CTRL-PROG-LC-ORDER-MATCH) and bit 1 clear is logged as OBS-PROG-LC-ORDER
-(the OTP word after the full W, the program commands within W and the status bits),
-not graded: the specification texts disagree on whether that program needs bit 1 in
-the pre-write state. ``otp_fuse_controller.adoc`` (row ``LC_STATE``) and
-``lifecycle_controller.adoc`` (Lifecycle States) require bit 1 first;
-``token_processing.adoc`` (Post Token Matching Handling) and ``otp_fuse_controller.adoc``
-(Fuse Programming and RMA Authorization) gate the program on the token match alone.
-CTRL-PROG-LC-ORDER-GO: the request fields of ``EFUSE_PROGRAM_CTRL`` read back as the
-go wrote them, so the go reached the DUT. It runs with the graded coverage window
-closed. After each resense the shadow byte is ``{~r, r}`` with r the raw
+Leg B, before the resense of bit 1: a program of bit 2 with RMA_CHIPLET matched
+while bit 1 is in the OTP but not yet sensed is refused (CHK-PROG-LC-RESENSE: no
+program command within W, OTP word unchanged). The controller takes bit 1 from the
+fuses at the last sense, so bit 2 needs a cold reset after bit 1 lands
+(``doc/programmer/src/sep-programming.adoc``, RMA token matching). It runs with the
+graded coverage window closed.
+
+Last step, starts PROD and TEST_DEV without leg B: a program of bit 2 with
+RMA_CHIPLET matched (CTRL-PROG-LC-ORDER-MATCH) and bit 1 clear is refused
+(CHK-PROG-LC-ORDER ``step=clear``): ``otp_fuse_controller.adoc`` (row ``LC_STATE``)
+requires bit 1 in the pre-write state. The CHIPLET match then ends, a shadow write
+with RMA_SIP matched sets bit 1 in the ``LC_STATE`` shadow, the SIP match ends and
+the CHIPLET match is presented again (CTRL-PROG-LC-ORDER-SHADOW grades the codes and
+the whole shadow word), and the same program is still refused (CHK-PROG-LC-ORDER ``step=shadow``): the controller reads
+bit 1 from the fuses as sensed, not from the shadow
+(``doc/programmer/src/sep-programming.adoc``). A refusal is no program command within
+W and the OTP word equal to the staged word. CTRL-PROG-LC-ORDER-GO: the request fields
+of ``EFUSE_PROGRAM_CTRL`` read back as each go wrote them, so the go reached the DUT.
+The step runs with the graded coverage window closed. After each resense the shadow byte is ``{~r, r}`` with r the raw
 nibble OR the programmed bit (``otp_fuse_controller.adoc``, sections Fuse Programming
 and RMA Authorization, Shadow Register Updates and Test-Mode Protection). Every match
 and mismatch go of leg B must reach its code (``0x15`` or ``0x2a``) inside the bounded
@@ -145,11 +153,13 @@ a later SIP step; leg S and the held-SIP step hold it on purpose.
 
 Checkers: CHK-TRANSIENT, CHK-TRANSIENT-NOBURN, CHK-TRANSIENT-RESET (every
 leaf); CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-AFTER-BLOCK and
-CHK-TRANSIENT-AFTER-BLOCK-CHP (leg S); CHK-PROG-LC (leg B). Controls: CTRL-WINDOW-CTL,
+CHK-TRANSIENT-AFTER-BLOCK-CHP (leg S); CHK-PROG-LC and CHK-PROG-LC-RESENSE (leg B);
+CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
 CTRL-TRMA-SIP-HELD, CTRL-TRMA-SIP-HELD-END, CTRL-TRMA-EN-ZERO, CTRL-TRMA-EN-RISE,
 CTRL-TRMA-EN-RISE-END,
 CTRL-TRANSIENT-EN (the sensed ``TRANSIENT_RMA_EN`` shadow equals the staged
 enable, every leaf), CTRL-PROG-LC-ORDER-MATCH, CTRL-PROG-LC-ORDER-GO,
+CTRL-PROG-LC-ORDER-SHADOW, CTRL-PROG-LC-RESENSE-GO,
 CTRL-PROG-LC-GO (leg B: after each refused program, ``efuse_data`` and
 ``program_enable`` of ``EFUSE_PROGRAM_CTRL`` read back as the go wrote them), CTRL-RMA-LEGB (with
 ``+sep_rma_require_legb`` only: the plan drew leg B and both refused programs
@@ -162,7 +172,8 @@ leaf verdict.
 FCOV (owner ``sep_efuse_transient_rma_rand_test``): the graded window opens
 after the window control and stays open to the end of the leaf, except for the
 lone SIP and CHIPLET matches of leg S and their cold reset, the held-SIP and
-enable-rise steps, and the bit-2 control program of leg B. The sampler holds each legal outcome of ``x_transient``,
+enable-rise steps, and the bit-2 control program and the unsensed bit-2 program of
+leg B.The sampler holds each legal outcome of ``x_transient``,
 ``cp_simultaneous_match``, ``cp_reset_restore`` and ``x_lc_prog_gate`` as
 pending, and samples it only on the rise of its bit of the pass label
 ``tr_pass``, which the leaf writes after the check that grades that outcome
@@ -715,7 +726,13 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         if p.setup_fail:
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
         if leg_b:
-            self.required_evidence = (*type(self).required_evidence, "CHK-PROG-LC")
+            self.required_evidence = (
+                *type(self).required_evidence,
+                "CHK-PROG-LC",
+                "CHK-PROG-LC-RESENSE",
+            )
+        elif start in (ST_PROD, ST_TEST_DEV):
+            self.required_evidence = (*type(self).required_evidence, "CHK-PROG-LC-ORDER")
         if leg_s:
             self.required_evidence = (
                 *self.required_evidence,
@@ -893,18 +910,18 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             await self._label(TR_PASS_RESET)
 
     async def _prog_order(self, raw0: int, staged_word: int, leg_b: bool) -> None:
-        """OBS-PROG-LC-ORDER: logs a bit-2 program with RMA_CHIPLET matched and bit 1 clear.
+        """CHK-PROG-LC-ORDER: a bit-2 program with RMA_CHIPLET matched and bit 1 not sensed.
 
-        Logged, not graded: the specification texts disagree on whether the OTP
-        program needs bit 1 in the pre-write state. ``otp_fuse_controller.adoc`` (row
-        ``LC_STATE``) and ``lifecycle_controller.adoc`` (Lifecycle States) require
-        bit 1 first. ``token_processing.adoc`` (Post Token Matching Handling) and
-        ``otp_fuse_controller.adoc`` (Fuse Programming and RMA Authorization) gate the
-        program on the token match alone and put the bit-1 order on the shadow
-        transition. The line logs the OTP ``LC_STATE`` word after the full W, the
-        staged word, the program commands within W, the status bits and the go
-        response. CTRL-PROG-LC-ORDER-MATCH shows the RMA_CHIPLET match, and
-        CTRL-PROG-LC-ORDER-GO shows the go write reached ``EFUSE_PROGRAM_CTRL``. The
+        ``otp_fuse_controller.adoc`` (row ``LC_STATE``) requires bit 1 in the
+        pre-write state, and ``doc/programmer/src/sep-programming.adoc`` (RMA token
+        matching) takes bit 1 from the fuses at the last sense. ``step=clear``: bit 1
+        is clear in the fuses and in the shadow, and the program is refused.
+        ``step=shadow``: with the CHIPLET match ended, a shadow write with RMA_SIP
+        matched sets bit 1 in the ``LC_STATE`` shadow only; after the SIP match ends
+        and the CHIPLET match is presented again (CTRL-PROG-LC-ORDER-SHADOW), the
+        program is still refused. A refusal is no program command within W and the OTP word equal to
+        the staged word. CTRL-PROG-LC-ORDER-MATCH shows the RMA_CHIPLET match, and
+        CTRL-PROG-LC-ORDER-GO shows each go write reached ``EFUSE_PROGRAM_CTRL``. The
         step runs last, with the graded window closed, because a landed bit changes
         every later state. A leaf that does not run it logs
         ``INFO-PROG-LC-ORDER-SKIP``.
@@ -914,26 +931,61 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             return
         code = await self._match(CH_CHIPLET, "o.chp")
         self._ctrl("PROG-LC-ORDER-MATCH", code == CODE_MATCH, chp_code=_hex2(code))
-        r = await self._program(_LC_BIT2, go_by_readback=True)
-        self._go_issued(2, _LC_BIT2, r, name="PROG-LC-ORDER-GO")
-        end = await self._mismatch(CH_CHIPLET, "o.chp_end")
-        self.chk.obs(
+        clear = await self._program(_LC_BIT2, go_by_readback=True)
+        go_clear = self._go_issued(2, _LC_BIT2, clear, name="PROG-LC-ORDER-GO")
+        self._grade_order_refused("clear", go_clear, clear, staged_word, code)
+
+        # The CHIPLET match ends before bit 1 reaches the shadow, so no held match
+        # acts on the shadow word that the control grades.
+        chp_mid = await self._mismatch(CH_CHIPLET, "o.chp_mid")
+        sip = await self._match(CH_SIP, "o.sip")
+        exp_shadow = _lc_word(raw0 | (1 << _LC_SIP_BIT))
+        wr_resp = await self.fd.wr_graded_by_readback(shadow_addr("LC_STATE"), exp_shadow)
+        shadow = await self.fd.rd(shadow_addr("LC_STATE"))
+        sip_end = await self._mismatch(CH_SIP, "o.sip_end")
+        chp_code = await self._match(CH_CHIPLET, "o.chp2")
+        self._ctrl(
+            "PROG-LC-ORDER-SHADOW",
+            chp_mid == CODE_MISMATCH
+            and sip == CODE_MATCH
+            and shadow == exp_shadow
+            and sip_end == CODE_MISMATCH
+            and chp_code == CODE_MATCH,
+            chp_mid=_hex2(chp_mid),
+            sip_code=_hex2(sip),
+            shadow=f"0x{shadow:08x}",
+            exp_shadow=f"0x{exp_shadow:08x}",
+            wr_resp=wr_resp,
+            sip_end=_hex2(sip_end),
+            chp_code=_hex2(chp_code),
+        )
+        sh = await self._program(_LC_BIT2, go_by_readback=True)
+        go_sh = self._go_issued(2, _LC_BIT2, sh, name="PROG-LC-ORDER-GO")
+        self._grade_order_refused("shadow", go_sh, sh, staged_word, chp_code)
+        await self._mismatch(CH_CHIPLET, "o.chp_end")
+
+    def _grade_order_refused(
+        self, step: str, go: bool, res: dict, staged_word: int, chp_code: int | None
+    ) -> None:
+        """CHK-PROG-LC-ORDER: the bit-2 program issued no command and left the OTP word."""
+        self._grade(
             "PROG-LC-ORDER",
+            go and res["cmd"] == 0 and res["cmd_all"] == 0 and res["word"] == staged_word,
+            step=step,
             start=self.start,
             bit=2,
-            chp_code=_hex2(code),
-            shim_cmd=r["cmd"],
-            shim_cmd_all=r["cmd_all"],
+            chp_code=_hex2(chp_code),
+            shim_cmd=res["cmd"],
+            shim_cmd_all=res["cmd_all"],
             w_cycles=self.w,
-            lc_otp_word=f"0x{r['word']:08x}",
-            staged_otp_word=f"0x{staged_word:08x}",
-            landed=r["bit"],
-            busy=r["busy"],
-            done=r["done"],
-            req_err=r["req_err"],
-            program_status=r["pstatus"],
-            go_resp=r["go_resp"],
-            chp_end=_hex2(end),
+            lc_otp_word=f"0x{res['word']:08x}",
+            exp_otp_word=f"0x{staged_word:08x}",
+            landed=res["bit"],
+            busy=res["busy"],
+            done=res["done"],
+            req_err=res["req_err"],
+            program_status=res["pstatus"],
+            go_resp=res["go_resp"],
         )
 
     async def _simul(self, raw0: int) -> None:
@@ -1290,6 +1342,37 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         sip_end = await self._mismatch(CH_SIP, "b1.sip_end")
         chp_code = await self.fd.match(CH_CHIPLET)
         otp1 = staged_word | (1 << _LC_SIP_BIT)
+
+        # Bit 2 with RMA_CHIPLET matched while bit 1 is in the OTP but not yet
+        # sensed: refused.
+        self._leg_b_code("b2.unsensed", await self._match(CH_CHIPLET, "b2.unsensed"), CODE_MATCH)
+        close_graded_window(self.logger)
+        uns = await self._program(_LC_BIT2, go_by_readback=True)
+        self._reopen_window()
+        go_uns = self._go_issued(2, _LC_BIT2, uns, name="PROG-LC-RESENSE-GO")
+        uns_end = await self._mismatch(CH_CHIPLET, "b2.unsensed_end")
+        self._grade(
+            "PROG-LC-RESENSE",
+            go_uns
+            and uns["cmd"] == 0
+            and uns["cmd_all"] == 0
+            and uns["word"] == otp1
+            and own1["word"] == otp1
+            and uns_end == CODE_MISMATCH,
+            bit=2,
+            shim_cmd=uns["cmd"],
+            shim_cmd_all=uns["cmd_all"],
+            w_cycles=self.w,
+            lc_otp_word=f"0x{uns['word']:08x}",
+            exp_otp_word=f"0x{otp1:08x}",
+            landed=uns["bit"],
+            busy=uns["busy"],
+            done=uns["done"],
+            req_err=uns["req_err"],
+            program_status=uns["pstatus"],
+            go_resp=uns["go_resp"],
+            chp_end=_hex2(uns_end),
+        )
         if own1["bit"] == 1:
             self._golden_with(own1["word"])
         await self.pulse_rst_ni()

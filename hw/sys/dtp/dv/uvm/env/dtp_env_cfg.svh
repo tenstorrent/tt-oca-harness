@@ -28,6 +28,9 @@ class dtp_env_cfg extends ocah_env_cfg;
   // pairing must fail.
   bit xtrig_csr_ref_model_negative;
   bit xtrig_decode_ref_model_negative;
+  // The jtag2axi_status reference model predicts the SINGLE_OP size, wstrb,
+  // address and write-data fields.
+  bit j2a_single_fields;
   // Evidence policy of the aggregate JTAG recorder and of the passive AXI
   // recorders keyed by bridge name.
   dtp_evidence_policy_t jtag_policy;
@@ -46,6 +49,7 @@ class dtp_env_cfg extends ocah_env_cfg;
     c.jtag2axi_ref_model_negative = t.jtag2axi_ref_model_negative;
     c.xtrig_csr_ref_model_negative = t.xtrig_csr_ref_model_negative;
     c.xtrig_decode_ref_model_negative = t.xtrig_decode_ref_model_negative;
+    c.j2a_single_fields      = t.j2a_single_fields;
     c.jtag_policy            = t.jtag_policy;
     c.axi_policy             = t.axi_policy;
     c.required_features      = t.required_features;

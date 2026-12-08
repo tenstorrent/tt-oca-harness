@@ -23,8 +23,9 @@ The image holds three ROM-resident hash routines and one data block:
 Outputs (both committed):
 
 * ``hw/sys/sep/dv/cocotb/tests/rom_ar_contention_rom.hex``: ``$readmemh``
-  image of the 64-bit boot-ROM words. Each line is one word; its low 32 bits
-  are the lower address. ``@<word index>`` places the data block.
+  image of the 72-bit boot-ROM words: the parity byte of the 64 data bits,
+  then the data bits, whose low 32 bits are the lower address. ``@<word index>``
+  places the data block.
 * ``rom_ar_contention_rom.h`` beside this script: the routine entry offsets,
   the data offset, the group size and the data words, for the firmware.
 
@@ -45,6 +46,7 @@ _DV_ROOT = _HERE.parents[2]
 sys.path.insert(0, str(_DV_ROOT / "cocotb" / "env"))
 
 import sep_rv32_asm as rv  # noqa: E402
+from sep_rom_image import rom_word_with_parity  # noqa: E402
 
 ROUTINES = 3
 ROUTINE_STRIDE = 0x100
@@ -112,7 +114,7 @@ def hex_text() -> str:
         for off in range(start, end, ROM_WORD_BYTES):
             lo = image.get(off, rv.addi(rv.ZERO, rv.ZERO, 0))
             hi = image.get(off + 4, rv.addi(rv.ZERO, rv.ZERO, 0))
-            lines.append(f"{hi:08x}{lo:08x}")
+            lines.append(f"{rom_word_with_parity((hi << 32) | lo):018x}")
     return "\n".join(lines) + "\n"
 
 

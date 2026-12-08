@@ -425,10 +425,10 @@
 `SEP_TB_IN(logic [31:0], tcm_flip_addr_i)
 `SEP_TB_IN(logic [38:0], tcm_flip_mask_i)
 // Boot ROM bit-flip (error inject). A rising edge of rom_flip_i XORs
-// rom_flip_mask_i into the stored 64-bit boot ROM word rom_flip_index_i.
+// rom_flip_mask_i into the stored 72-bit boot ROM word (data and parity) rom_flip_index_i.
 `SEP_TB_IN(logic, rom_flip_i)
 `SEP_TB_IN(logic [12:0], rom_flip_index_i)
-`SEP_TB_IN(logic [63:0], rom_flip_mask_i)
+`SEP_TB_IN(logic [sep_pkg::SEP_BOOT_ROM_WORD_WIDTH-1:0], rom_flip_mask_i)
 // Runtime warm-handler deposit (docs/SEP_TB_ARCH.adoc). A rising edge of
 // runtime_cold_scratch7_we_i writes runtime_cold_scratch7_wdata_i into COLD
 // Scratch 7; runtime_cold_scratch7_ack_o rises after the write and falls when
@@ -623,6 +623,9 @@
 // (u_sram_memory_interface, u_boot_rom_memory_interface). Monitor only.
 `SEP_TB_OUT(logic, pr_sram_memif_rst_n_o)
 `SEP_TB_OUT(logic, pr_rom_memif_rst_n_o)
+// SEP SRAM reset zeroing done (u_sram_memory_interface init_done_o): low from the
+// SEP reset until every SRAM word holds the zero codeword. Monitor only.
+`SEP_TB_OUT(logic, pr_sram_init_done_o)
 `SEP_TB_OUT(logic, dbg_cpu_trace_exc_o)  // retired-instruction exception flag
 `SEP_TB_OUT(logic, sep_fuse_sense_done_o)  // SEP fuse sense completed
 // Sensed eFuse shadow-register array, flattened to a top-level OUTPUT PORT
@@ -1293,6 +1296,20 @@
 `SEP_TB_OUT(logic, sys_csr_axil_awvalid_o)
 `SEP_TB_OUT(logic, sys_csr_axil_awready_o)
 `SEP_TB_OUT(logic [31:0], sys_csr_axil_awaddr_o)
+// Warm scratch bank AXI4-Lite port valids and readies, and the bank's
+// reset (arst_n of u_sep_scratch_reg_warm). Observation-only, outside the tb
+// s_axi / m_axi ready/valid cones.
+`SEP_TB_OUT(logic, scratch_warm_arst_n_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_arvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_arready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_rvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_awvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_awready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_wvalid_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_wready_o)
+`SEP_TB_OUT(logic, scratch_warm_axil_bvalid_o)
+// SCRATCH_WARM[0] storage of the warm scratch bank. Observation-only.
+`SEP_TB_OUT(logic [31:0], scratch_warm0_probe_o)
 // AR/AW handshakes at the local crossbar's `ext` initiator: the requests
 // sep_system_peripherals forwards into the local crossbar (SMN inbound traffic,
 // and local-master traffic that the peripheral crossbar does not decode).

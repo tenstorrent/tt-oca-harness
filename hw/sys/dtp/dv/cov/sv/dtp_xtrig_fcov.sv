@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
-// Cross-trigger functional coverage: the CTPs, the CTM, and the XTRIG CSR
-// port.
+// Cross-trigger functional coverage: the CTPs, the internal lanes, the CTM,
+// and the XTRIG CSR port.
 //
 // One instance in the shared tb_top serves both flows. Every bin derives
 // from the flattened cross-trigger pins, the configuration register fields
-// of each CTP, the XTRIG CSR AXI-Lite port, and the tb_top models behind
+// of each CTP, the mode and stretch_mult each internal lane is elaborated
+// with, the XTRIG CSR AXI-Lite port, and the tb_top models behind
 // them (the spill registers and crossbar demux of that port, the CT_Req_out
 // wires), all in the system-clock domain. A CTP bin samples the
 // configuration the port runs with when it acts; the CTM route bins follow
@@ -64,13 +65,21 @@ module dtp_xtrig_fcov (
   input wire [15:0]       ctp_mode_p2p_i,   // CONFIG.MODE
   input wire [15:0]       ctp_invert_i,     // CONFIG.INVERT
   input wire [15:0]       ctp_cfg_reset_i,  // CONFIG.RESET
-  input wire [15:0][15:0] ctp_stretch_i     // STRETCH_MULT
+  input wire [15:0][15:0] ctp_stretch_i,    // STRETCH_MULT
+
+  // Internal lanes: the ct_src pulse each lane's port transmits, its ct_dst,
+  // and the configuration its port is elaborated with
+  input wire [9:0]        int_ct_src_i,
+  input wire [9:0]        int_ct_dst_i,
+  input wire [9:0]        int_toggle_i,     // the lane runs in toggle mode
+  input wire [9:0][15:0]  int_stretch_i     // the lane's stretch_mult
 );
 
   import cross_trigger_network_addrmap_pkg::*;
 
   localparam int unsigned NumCtp = int'(CROSS_TRIGGER_NETWORK_CTP_NUM);
   localparam int unsigned CtmPorts = int'(CROSS_TRIGGER_NETWORK_CTM_CT_SRC_NUM);
+  localparam int unsigned NumIntCt = CtmPorts - NumCtp;
   // One port index space for the CTM: CTP ports occupy 0-15 and internal CTs
   // 16-25.
   localparam int unsigned IntPortBase = NumCtp;
@@ -452,9 +461,10 @@ module dtp_xtrig_fcov (
   // ------------------------------------------------------------------
   // cg_ctm: source and destination types and the per-port index bins.
   // Source events: a CTP delivering a trigger into the matrix (ct_dst rise,
-  // either mode) or an internal CT request (ctm_dst_req rise). Destination
-  // events: a CTP starting to assert its CT_Req_out or an internal CT
-  // request from the matrix (ctm_src_req rise).
+  // either mode) or an internal lane's trigger on ctm_dst_req. Destination
+  // events: a CTP starting to assert its CT_Req_out or an internal lane's
+  // trigger on ctm_src_req. An internal lane carries a trigger on its
+  // request rise in wire-OR mode and on each level change in toggle mode.
   // ------------------------------------------------------------------
   logic [9:0] ctm_dst_req_q, ctm_src_req_q;
   always_ff @(posedge clk_i) begin
@@ -463,12 +473,52 @@ module dtp_xtrig_fcov (
   end
   wire [15:0] ctp_src_rise = ctp_rx_rise;
   wire [15:0] ctp_dst_rise = ctp_tx_rise;
-  wire [9:0] int_src_rise = ctm_dst_req_i & ~ctm_dst_req_q;
-  wire [9:0] int_dst_rise = ctm_src_req_i & ~ctm_src_req_q;
+  wire [9:0] int_src_trig = (ctm_dst_req_i & ~ctm_dst_req_q)
+      | ((ctm_dst_req_i ^ ctm_dst_req_q) & int_toggle_i);
+  wire [9:0] int_dst_trig = (ctm_src_req_i & ~ctm_src_req_q)
+      | ((ctm_src_req_i ^ ctm_src_req_q) & int_toggle_i);
+
+  // ------------------------------------------------------------------
+  // cg_int_lane, cg_int_toggle: the internal lanes by mode. A lane
+  // transmits a trigger on ctm_src_req and delivers a received one on
+  // ct_dst, RxLatency clocks after the ctm_dst_req change that carried it,
+  // so a toggle lane's input level RxLatency clocks before its ct_dst is
+  // the edge it received. A toggle lane takes a ct_src pulse only while no
+  // hold is active and discards the others; an accepted pulse holds the
+  // next stretch_mult + 1 clocks. The input level when the system reset
+  // releases is the lane's reference and gives no ct_dst.
+  // ------------------------------------------------------------------
+  logic [NumIntCt-1:0] int_ct_dst_q;
+  logic [NumIntCt-1:0] int_dst_level_q[RxLatency];
+  logic [NumIntCt-1:0][16:0] int_hold_q;  // clocks of the toggle hold left
+  logic [NumIntCt-1:0] int_first_q;  // no ct_dst since the system reset
+  logic [NumIntCt-1:0] int_hold_active;
+  always_comb begin
+    for (int i = 0; i < NumIntCt; i++) int_hold_active[i] = (int_hold_q[i] != '0);
+  end
+  wire [NumIntCt-1:0] int_rx_rise = int_ct_dst_i & ~int_ct_dst_q;
+  wire [NumIntCt-1:0] int_rx_level = int_dst_level_q[RxLatency-1];
+  wire [NumIntCt-1:0] int_toggle_accept = int_toggle_i & int_ct_src_i & ~int_hold_active;
+  wire [NumIntCt-1:0] int_toggle_discard = int_toggle_i & int_ct_src_i & int_hold_active;
+  always_ff @(posedge clk_i) begin
+    int_ct_dst_q <= int_ct_dst_i;
+    int_dst_level_q[0] <= ctm_dst_req_i;
+    for (int k = 1; k < RxLatency; k++) int_dst_level_q[k] <= int_dst_level_q[k-1];
+    for (int i = 0; i < NumIntCt; i++) begin
+      if (in_reset) begin
+        int_hold_q[i] <= '0;
+        int_first_q[i] <= 1'b1;
+      end else begin
+        if (int_toggle_accept[i]) int_hold_q[i] <= 17'(int_stretch_i[i]) + 17'd1;
+        else if (int_hold_active[i]) int_hold_q[i] <= int_hold_q[i] - 17'd1;
+        if (int_rx_rise[i]) int_first_q[i] <= 1'b0;
+      end
+    end
+  end
 
   // ------------------------------------------------------------------
   // Route attribution (cg_ctm fan-in, cg_ctm_route, cg_ctm_fanout). A
-  // destination rise is credited to the one source that rose within
+  // destination event is credited to the one source with an event within
   // RouteWindowCycles and that the destination's CT_SRC CONFIG_0
   // CT_DST_SELECT mask, shadowed from the CSR writes under their byte
   // strobes, selects; two or more such sources merge into it and credit no
@@ -481,8 +531,8 @@ module dtp_xtrig_fcov (
   wire ctm_select_write = wr_pair && (ctm_csr_off < 32'(CtmPorts * CtmStride))
       && ((ctm_csr_off % CtmStride) == 0);
   wire [31:0] wr_biten = {{8{wr_strb[3]}}, {8{wr_strb[2]}}, {8{wr_strb[1]}}, {8{wr_strb[0]}}};
-  wire [CtmPorts-1:0] route_src_rise = {int_src_rise, ctp_src_rise};
-  wire [CtmPorts-1:0] route_dst_rise = {int_dst_rise, ctp_dst_rise};
+  wire [CtmPorts-1:0] route_src_trig = {int_src_trig, ctp_src_rise};
+  wire [CtmPorts-1:0] route_dst_trig = {int_dst_trig, ctp_dst_rise};
   logic [CtmPorts-1:0] ctm_select_q[CtmPorts];
   logic [5:0] route_age_q[CtmPorts];
   logic [5:0] route_ctp_dst_q[CtmPorts];
@@ -506,7 +556,7 @@ module dtp_xtrig_fcov (
     for (int d = 0; d < CtmPorts; d++) begin
       route_src_of[d] = 5'd0;
       route_sources[d] = 5'($countones(route_live & ctm_select_q[d]));
-      if (route_dst_rise[d] && (route_sources[d] == 5'd1)) begin
+      if (route_dst_trig[d] && (route_sources[d] == 5'd1)) begin
         route_fanin_single[d] = 1'b1;
         for (int s = 0; s < CtmPorts; s++) begin
           if (route_live[s] && ctm_select_q[d][s]) begin
@@ -515,7 +565,7 @@ module dtp_xtrig_fcov (
             else route_int_inc[s] = route_int_inc[s] + 6'd1;
           end
         end
-      end else if (route_dst_rise[d] && (route_sources[d] > 5'd1)) begin
+      end else if (route_dst_trig[d] && (route_sources[d] > 5'd1)) begin
         route_merged_now = route_merged_now | (route_live & ctm_select_q[d]);
       end
     end
@@ -527,7 +577,7 @@ module dtp_xtrig_fcov (
   logic [CtmPorts-1:0] route_fanout_none, route_fanout_single, route_fanout_multicast;
   always_comb begin
     for (int s = 0; s < CtmPorts; s++) begin
-      route_close[s] = (route_age_q[s] == 6'd1) && !route_src_rise[s]
+      route_close[s] = (route_age_q[s] == 6'd1) && !route_src_trig[s]
           && !route_merged_q[s] && !route_merged_now[s];
       route_ctp_total[s] = route_ctp_dst_q[s] + route_ctp_inc[s];
       route_int_total[s] = route_int_dst_q[s] + route_int_inc[s];
@@ -553,7 +603,7 @@ module dtp_xtrig_fcov (
           ctm_select_q[s] <= (ctm_select_q[s] & ~wr_biten[CtmPorts-1:0])
               | (wr_data[CtmPorts-1:0] & wr_biten[CtmPorts-1:0]);
         end
-        if (route_src_rise[s]) begin
+        if (route_src_trig[s]) begin
           route_age_q[s] <= 6'(RouteWindowCycles);
           route_ctp_dst_q[s] <= '0;
           route_int_dst_q[s] <= '0;
@@ -591,6 +641,16 @@ module dtp_xtrig_fcov (
   localparam logic [1:0] RecoveryConfig = 2'd0;
   localparam logic [1:0] RecoverySystemWireOr = 2'd1;
   localparam logic [1:0] RecoverySystemP2p = 2'd2;
+
+  // stretch_mult of a toggle lane: the two-clock minimum hold, three clocks,
+  // and longer.
+  localparam logic [1:0] HoldMin = 2'd0;
+  localparam logic [1:0] HoldThree = 2'd1;
+  localparam logic [1:0] HoldLonger = 2'd2;
+
+  localparam logic [1:0] ToggleDiscard = 2'd0;
+  localparam logic [1:0] ToggleResetLevel = 2'd1;
+  localparam logic [1:0] ToggleFirstEdge = 2'd2;
 
   // Every CTP transmission and reception with the configuration the port
   // runs with.
@@ -654,6 +714,44 @@ module dtp_xtrig_fcov (
     cp_origin: coverpoint own {bins other_pull = {1'b0}; bins own_pull = {1'b1};}
     x_sense_listeners: cross cp_sense, cp_listeners;
     x_sense_origin: cross cp_sense, cp_origin;
+  endgroup
+
+  // Every internal-lane trigger with the mode the lane runs in: a transmitted
+  // one on ctm_src_req and a received one on ct_dst.
+  covergroup cg_int_lane with function sample (
+      logic toggle, logic transmit, logic rise, logic [1:0] hold_class
+  );
+    option.per_instance = 1;
+    cp_mode: coverpoint toggle {bins wire_or = {1'b0}; bins toggle = {1'b1};}
+    cp_direction: coverpoint transmit {bins receive = {1'b0}; bins transmit = {1'b1};}
+    x_mode_direction: cross cp_mode, cp_direction;
+    // A wire-OR lane carries a trigger on its request rise alone.
+    cp_toggle_edge: coverpoint rise iff (toggle) {
+      bins fall = {1'b0}; bins rise = {1'b1};
+    }
+    x_toggle_direction_edge: cross cp_direction, cp_toggle_edge;
+    // The bench elaborates every wire-OR lane at the default stretch_mult.
+    cp_toggle_hold: coverpoint hold_class iff (toggle && transmit) {
+      bins min = {HoldMin}; bins three = {HoldThree}; bins longer = {HoldLonger};
+    }
+  endgroup
+
+  // Toggle-lane hold and reset events: a ct_src pulse the hold discards, the
+  // input level when the system reset releases, and the edge of the first
+  // trigger the lane receives after it.
+  covergroup cg_int_toggle with function sample (
+      logic [1:0] kind, logic level, logic [1:0] hold_class
+  );
+    option.per_instance = 1;
+    cp_discard: coverpoint hold_class iff (kind == ToggleDiscard) {
+      bins min = {HoldMin}; bins three = {HoldThree}; bins longer = {HoldLonger};
+    }
+    cp_reset_level: coverpoint level iff (kind == ToggleResetLevel) {
+      bins low = {1'b0}; bins high = {1'b1};
+    }
+    cp_first_edge: coverpoint level iff (kind == ToggleFirstEdge) {
+      bins fall = {1'b0}; bins rise = {1'b1};
+    }
   endgroup
 
   covergroup cg_ctm with function sample (
@@ -866,6 +964,8 @@ module dtp_xtrig_fcov (
   cg_ctp_p2p u_cg_ctp_p2p = new();
   cg_ctp_reset u_cg_ctp_reset = new();
   cg_ctp_wire_or_rx u_cg_ctp_wire_or_rx = new();
+  cg_int_lane u_cg_int_lane = new();
+  cg_int_toggle u_cg_int_toggle = new();
   cg_ctm u_cg_ctm = new();
   cg_ctm_route u_cg_ctm_route = new();
   cg_ctm_fanout u_cg_ctm_fanout = new();
@@ -877,6 +977,12 @@ module dtp_xtrig_fcov (
     if (ctp_stretch_min[ctp]) return StretchMin;
     if (ctp_stretch_max[ctp]) return StretchMax;
     return StretchMid;
+  endfunction
+
+  function automatic logic [1:0] int_hold_class(int unsigned lane);
+    if (int_stretch_i[lane] == 16'd0) return HoldMin;
+    if (int_stretch_i[lane] == 16'd1) return HoldThree;
+    return HoldLonger;
   endfunction
 
   always_ff @(posedge clk_i) begin
@@ -914,14 +1020,33 @@ module dtp_xtrig_fcov (
         u_cg_ctp_reset.sample(ResetRecovery, RecoverySystemWireOr);
       end
       if (ctp_recovery_system_p2p_e) u_cg_ctp_reset.sample(ResetRecovery, RecoverySystemP2p);
+      for (int i = 0; i < NumIntCt; i++) begin
+        if (int_dst_trig[i]) begin
+          u_cg_int_lane.sample(int_toggle_i[i], 1'b1, ctm_src_req_i[i], int_hold_class(i));
+        end
+        if (int_rx_rise[i]) begin
+          u_cg_int_lane.sample(int_toggle_i[i], 1'b0, int_rx_level[i], int_hold_class(i));
+        end
+        if (int_toggle_i[i]) begin
+          if (int_toggle_discard[i]) begin
+            u_cg_int_toggle.sample(ToggleDiscard, 1'b0, int_hold_class(i));
+          end
+          if (sys_reset_release) begin
+            u_cg_int_toggle.sample(ToggleResetLevel, ctm_dst_req_i[i], int_hold_class(i));
+          end
+          if (int_rx_rise[i] && int_first_q[i]) begin
+            u_cg_int_toggle.sample(ToggleFirstEdge, int_rx_level[i], int_hold_class(i));
+          end
+        end
+      end
       // A destination rises one or more clocks after its source: the matrix
       // registers its output and the CTP core adds synchroniser and handshake
       // stages, so no single edge carries both ends of a route.
       for (int p = 0; p < CtmPorts; p++) begin
-        if (route_src_rise[p]) begin
+        if (route_src_trig[p]) begin
           u_cg_ctm.sample(1'b1, (p < NumCtp), 5'(p), 1'b0, 1'b0, 5'd0, 5'd0);
         end
-        if (route_dst_rise[p]) begin
+        if (route_dst_trig[p]) begin
           u_cg_ctm.sample(1'b0, 1'b0, 5'd0, 1'b1, (p < NumCtp), 5'(p), route_sources[p]);
         end
         if (route_fanin_single[p]) u_cg_ctm_route.sample(route_src_of[p], 5'(p));

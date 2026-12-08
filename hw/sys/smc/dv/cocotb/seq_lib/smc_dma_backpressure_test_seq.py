@@ -14,10 +14,17 @@ the DMA runs out of write credit, its realignment buffer fills from the
 scratchpad reads, and the descriptors launched after that wait in the
 frontend's queue. `dma_ctrl.rdl` gives `STATUS.BUSY[7:0]` as "readiness to
 accept another command", so the leaf launches descriptors until that reads
-clear, then launches one more, and releases the hold once that launch's read
-has been accepted on SEP_IN. Every descriptor must then finish, `DONE` must
-reach the last id handed out, and every destination must hold exactly its
-source bytes with the bytes around it untouched.
+clear, then launches one more with the hold still applied. `dma_ctrl.rdl`
+`NEXT_ID` says the read "completes without waiting for the command to be
+queued", and that a read "made while the previous command is still waiting for
+space in the command queue starts no transfer and returns the ID of that
+waiting command". The extra launch's read must therefore complete under the
+hold with the next id, and a further launch of a fresh descriptor, still under
+the hold, must return that same id and copy nothing. The hold is then released.
+Every launched descriptor must finish, `DONE` must reach the last id handed
+out and no further, every destination must hold exactly its source bytes with
+the bytes around it untouched, and the dropped descriptor's destination must
+keep its poison.
 
 The queue holds, in order:
 
@@ -48,7 +55,7 @@ six further reads, and the next launch must return that id plus one.
 from __future__ import annotations
 
 import cocotb
-from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from ._one_shot import _OneShot
@@ -109,6 +116,10 @@ ERR_BEAT = 2
 ERR_LEN = 64
 RESP_SLVERR = 2
 RESP_DECERR = 3
+#: The launch made while the refused one waits; it must copy nothing.
+DROPPED_SRC = SRC_BASE + 0x1800
+DROPPED_DST = DST_BASE + 0x1800
+DROPPED_LEN = 64
 
 
 class _Desc:
@@ -141,8 +152,9 @@ class smc_dma_backpressure_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_dma_backpressure_test_seq") -> None:
         super().__init__(name)
         self.launched: list[_Desc] = []
-        self.refused_ready = -1
+        self.latched_ready = -1
         self.held_done = -1
+        self.dropped_id = -1
         self.checked_bytes = 0
         self.err_beat_bytes = b""
         self.retire_once: list[str] = []
@@ -217,17 +229,6 @@ class smc_dma_backpressure_test_seq(SmcCsrSeq):
     async def _ready(self, label: str) -> int:
         return (await self.csr_read(f"{label}_STATUS", DMA_CTRL_STATUS_0)) & READY_BM
 
-    async def _release_on_ar(self) -> None:
-        """Release the responder hold once the refused launch's read is on SEP_IN."""
-        dut = cocotb.top
-        while True:
-            await RisingEdge(dut.clk_smc_i)
-            await ReadOnly()
-            if int(dut.s_axi_arvalid.value) and int(dut.s_axi_arready.value):
-                break
-        await FallingEdge(dut.clk_smc_i)
-        dut.tb_output_axi_resp_hold.value = 0
-
     async def _await_done(self, want: int) -> int:
         done = 0
         for _ in range(POLL_LIMIT):
@@ -263,7 +264,9 @@ class smc_dma_backpressure_test_seq(SmcCsrSeq):
                     await self._fill(src, length, _pattern)
         if DST_REGION not in self.memory_model.regions:
             self.memory_model.add_region(DST_REGION, DST_BASE, DST_REGION_SIZE)
-        for d in queue:
+        dropped = _Desc("DROPPED", DROPPED_SRC, DROPPED_DST, DROPPED_LEN)
+        await self._fill(dropped.src, dropped.length, _pattern)
+        for d in [*queue, dropped]:
             total = d.length * d.reps
             if total:
                 await self._fill(d.dst - WORD, total + 2 * WORD, lambda _a: DST_POISON)
@@ -288,10 +291,18 @@ class smc_dma_backpressure_test_seq(SmcCsrSeq):
                 f"named case was launched ({[d.name for d in self.launched]})"
             )
             self.held_done = await self.csr_read("HELD_DONE", DMA_CTRL_DONE_0)
-            self.refused_ready = 0
-            releaser = cocotb.start_soon(self._release_on_ar())
             await self._launch(refused)
-            await releaser
+            self.latched_ready = await self._ready("LATCHED")
+            assert self.latched_ready == 0, (
+                f"CHK-DMA-BACKPRESSURE FAIL: STATUS readiness 0x{self.latched_ready:x} after "
+                f"{refused.name} was launched into a full queue with the responses still held"
+            )
+            await self._program(dropped)
+            self.dropped_id = await self.csr_read("DROPPED_NEXT_ID", DMA_CTRL_NEXT_ID_0)
+            assert self.dropped_id == refused.id, (
+                f"CHK-DMA-BACKPRESSURE FAIL: a launch while {refused.name} (id {refused.id}) "
+                f"waits for queue space returned {self.dropped_id}, not the waiting command's id"
+            )
         finally:
             dut.tb_output_axi_resp_hold.value = 0
 
@@ -299,7 +310,19 @@ class smc_dma_backpressure_test_seq(SmcCsrSeq):
         ids = [d.id for d in self.launched]
         assert ids == list(range(ids[0], ids[0] + len(ids))), f"NEXT_ID handed out {ids}"
         assert ids[0] == base_done + 1, f"first id {ids[0]} after DONE {base_done}"
-        await self._await_done(last)
+        done = [await self._await_done(last)]
+        for n in range(FURTHER_READS):
+            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
+            done.append(await self.csr_read(f"QUEUE_DONE_MORE{n}", DMA_CTRL_DONE_0))
+        assert done == [last] * (FURTHER_READS + 1), (
+            f"CHK-DMA-BACKPRESSURE FAIL: DONE_0 read {done} after the queue drained, want the "
+            f"last launched id {last} on every read"
+        )
+        dropped_bytes = await self._bytes(dropped.dst - WORD, dropped.length + 2 * WORD)
+        assert dropped_bytes == bytes([DST_POISON]) * len(dropped_bytes), (
+            f"CHK-DMA-BACKPRESSURE FAIL: the dropped launch wrote its destination "
+            f"0x{dropped.dst:08x}: {dropped_bytes.hex()}"
+        )
         for d in self.launched:
             total = d.length * d.reps
             if not total:
@@ -373,11 +396,17 @@ class smc_dma_backpressure_test_seq(SmcCsrSeq):
         await self._backpressure_leg()
         cocotb.log.info(
             "CHK-DMA-BACKPRESSURE: with the output responder's responses held, %d descriptors "
-            "were launched before STATUS.BUSY reported no readiness; one more was launched and "
-            "the hold released once its read reached SEP_IN; every descriptor completed, DONE "
-            "reached id %d, and %d destination bytes matched their sources; launched %s; DONE_0 "
-            "read %d against the baseline %d with the responses held (measured, not compared)",
+            "were launched before STATUS.BUSY reported no readiness; one more launch read "
+            "completed under the hold with id %d and readiness then read 0x%x; a further launch "
+            "under the hold returned the waiting command's id %d and its %d-byte destination "
+            "kept its poison; every launched descriptor completed, DONE reached id %d and no "
+            "further, and %d destination bytes matched their sources; launched %s; DONE_0 read "
+            "%d against the baseline %d with the responses held (measured, not compared)",
             len(self.launched) - 1,
+            self.launched[-1].id,
+            self.latched_ready,
+            self.dropped_id,
+            DROPPED_LEN,
             self.launched[-1].id,
             self.checked_bytes,
             [d.name for d in self.launched],
