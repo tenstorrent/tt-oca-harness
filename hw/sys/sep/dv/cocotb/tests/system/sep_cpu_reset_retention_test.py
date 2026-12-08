@@ -139,8 +139,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-RST-CPUCTRL-KEEP    after each pulse sequence: ``SEP_NMI_VEC``,
                           ``SEP_NMI_VEC_LOCK``, ``EXT_TRNG_SRC_SEL_LOCK``,
                           ``SEP_GLOBAL_BASE_ADDR``, ``SEP_LOCAL_BASE_ADDR``,
-                          ``SEP_REGION_SIZE``, ``SMU_GLOBAL_BASE_ADDR`` and
-                          ``SMU_REGION_SIZE`` read their armed values, and
+                          ``SMU_GLOBAL_BASE_ADDR`` and ``SMU_REGION_SIZE``
+                          read their armed values, and
                           ``REFERENCE_COUNTER`` reads at or above its last
                           readback, so it did not restart from the armed count.
                           Every ``sep_cpu_ctrl`` register takes the
@@ -155,11 +155,13 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           Control CTRL-CPUCTRL-ARMED: before each sequence,
                           after the fault latch, each register reads its armed
                           value, which differs from its RDL reset value. The
-                          four window registers (``SEP_GLOBAL_BASE_ADDR``,
-                          ``SEP_REGION_SIZE``, ``SMU_GLOBAL_BASE_ADDR``,
-                          ``SMU_REGION_SIZE``) are armed only from there to the
-                          check line, and then written back to their RDL reset
-                          values (CTRL-CPUCTRL-WINDOWS-RESTORED).
+                          three window registers (``SEP_GLOBAL_BASE_ADDR``,
+                          ``SMU_GLOBAL_BASE_ADDR``, ``SMU_REGION_SIZE``) are
+                          armed only from there to the check line, and then
+                          written back to their RDL reset values
+                          (CTRL-CPUCTRL-WINDOWS-RESTORED). ``SEP_REGION_SIZE``
+                          is a read-only 16 MiB constant (``sep_cpu_ctrl.rdl``)
+                          with no reset flop, so it is not armed or graded.
   CHK-BANK                after each reset event: a ``wdt_rst_ni`` pulse clears
                           the warm scratch bank and the cold bank retains its
                           data; ``sep_reset_n`` clears both; a ``dbg_rstb_i``
@@ -318,18 +320,17 @@ CPUCTRL_KEEP = (
     "EXT_TRNG_SRC_SEL_LOCK",
     "SEP_GLOBAL_BASE_ADDR",
     "SEP_LOCAL_BASE_ADDR",
-    "SEP_REGION_SIZE",
     "SMU_GLOBAL_BASE_ADDR",
     "SMU_REGION_SIZE",
 )
-# The SEP inbound and SMU outbound windows. They hold their armed values (drawn bits
-# [55:32], a drawn power-of-two size, so each window lies above the 32-bit space) only
-# from after the fault latch of a pulse sequence to its CHK-RST-CPUCTRL-KEEP line;
-# that span carries CPU-LSU accesses to local SEP registers only, and the SMU window
-# holds the bench stdout mailbox. The leaf then writes their RDL reset values back.
+# The writable registers of the SEP inbound and SMU outbound windows. They hold their
+# armed values (drawn base bits [55:32], so each window lies above the 32-bit space,
+# and a drawn power-of-two SMU size) only from after the fault latch of a pulse
+# sequence to its CHK-RST-CPUCTRL-KEEP line; SEP_REGION_SIZE is a read-only 16 MiB
+# constant (sep_cpu_ctrl.rdl) and is not armed. That span carries CPU-LSU accesses to
+# local SEP registers only, and the SMU window holds the bench stdout mailbox. The leaf then writes their RDL reset values back.
 CPUCTRL_WINDOWS = (
     "SEP_GLOBAL_BASE_ADDR",
-    "SEP_REGION_SIZE",
     "SMU_GLOBAL_BASE_ADDR",
     "SMU_REGION_SIZE",
 )
@@ -981,9 +982,6 @@ class sep_cpu_reset_retention_test(sep_base_test):
             "EXT_TRNG_SRC_SEL_LOCK": 1,
             "SEP_GLOBAL_BASE_ADDR": xr.randrange(1, 0xFF_0000) << 32,
             "SEP_LOCAL_BASE_ADDR": xr.randrange(1, 0xFF_0000) << 32 | local,
-            "SEP_REGION_SIZE": xr.choice(
-                [v for v in sizes if v != SEP_CPU_CTRL.reset("SEP_REGION_SIZE")]
-            ),
             "SMU_GLOBAL_BASE_ADDR": xr.randrange(1, 0xFF_0000) << 32,
             "SMU_REGION_SIZE": xr.choice(
                 [v for v in sizes if v != SEP_CPU_CTRL.reset("SMU_REGION_SIZE")]

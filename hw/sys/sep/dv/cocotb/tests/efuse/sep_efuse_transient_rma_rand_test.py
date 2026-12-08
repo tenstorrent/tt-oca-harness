@@ -123,8 +123,25 @@ Leg B, before the resense of bit 1: a program of bit 2 with RMA_CHIPLET matched
 while bit 1 is in the OTP but not yet sensed is refused (CHK-PROG-LC-RESENSE: no
 program command within W, OTP word unchanged). The controller takes bit 1 from the
 fuses at the last sense, so bit 2 needs a cold reset after bit 1 lands
-(``doc/programmer/src/sep-programming.adoc``, RMA token matching). It runs with the
-graded coverage window closed.
+(``doc/programmer/src/sep-programming.adoc``, RMA token matching).
+
+Leg B, after the resense of bit 1 and before the bit-2 programs: a SEC_DIS match and a
+cold reset with the token kept hold off the sense (``hw/sys/sep/doc/security_disable.adoc``,
+Reset Persistence). With the SEP reset released by the IC_RESET override, the CHIPLET
+token is presented and a program of bit 2 is refused (CHK-PROG-LC-SECDIS: no program
+command within W, OTP word unchanged): ``otp_fuse_controller.adoc`` (Fuse Programming and
+RMA Authorization) refuses a program of ``LC_STATE[2]`` while security disable holds off
+fuse sensing, even with bit 1 in the fuses. The RMA comparators also wait for sense done
+(``token_processing.adoc``), so the CHIPLET channel holds no match there and the check
+does not tell the token gate from the sensed-bit-1 gate. Its control is the bit-2 program
+of leg B that lands after a sense with the CHIPLET channel matched (CHK-PROG-LC
+``bit=2 match=own``). CTRL-PROG-LC-SECDIS-HOLD shows the SEC_DIS match, the release, and
+SEC_DIS 1 with sense not done before the token and after the program;
+CTRL-PROG-LC-SECDIS-GO shows the go reached ``EFUSE_PROGRAM_CTRL``.
+OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status. Mismatch gos on
+CHIPLET and SEC_DIS and a cold reset end the step (CTRL-PROG-LC-SECDIS-END: SEC_DIS 0, the
+resensed ``LC_STATE`` shadow word equal to the one before the step, CHIPLET not at
+Match). The step runs with the graded coverage window closed.
 
 Last step, starts PROD and TEST_DEV without leg B: a program of bit 2 with
 RMA_CHIPLET matched (CTRL-PROG-LC-ORDER-MATCH) and bit 1 clear is refused
@@ -154,12 +171,15 @@ a later SIP step; leg S and the held-SIP step hold it on purpose.
 Checkers: CHK-TRANSIENT, CHK-TRANSIENT-NOBURN, CHK-TRANSIENT-RESET (every
 leaf); CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-AFTER-BLOCK and
 CHK-TRANSIENT-AFTER-BLOCK-CHP (leg S); CHK-PROG-LC and CHK-PROG-LC-RESENSE (leg B);
-CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
+CHK-PROG-LC-SECDIS (leg B); CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
 CTRL-TRMA-SIP-HELD, CTRL-TRMA-SIP-HELD-END, CTRL-TRMA-EN-ZERO, CTRL-TRMA-EN-RISE,
 CTRL-TRMA-EN-RISE-END,
 CTRL-TRANSIENT-EN (the sensed ``TRANSIENT_RMA_EN`` shadow equals the staged
 enable, every leaf), CTRL-PROG-LC-ORDER-MATCH, CTRL-PROG-LC-ORDER-GO,
-CTRL-PROG-LC-ORDER-SHADOW, CTRL-PROG-LC-RESENSE-GO,
+CTRL-PROG-LC-ORDER-SHADOW, CTRL-PROG-LC-RESENSE-GO, CTRL-PROG-LC-SECDIS-HOLD,
+CTRL-PROG-LC-SECDIS-GO, CTRL-PROG-LC-SECDIS-END, CTRL-PROG-PRE-REQ-ERR (before each
+program go, ``efuse_req_error`` reads 0, so no error left by an earlier request
+refuses the program),
 CTRL-PROG-LC-GO (leg B: after each refused program, ``efuse_data`` and
 ``program_enable`` of ``EFUSE_PROGRAM_CTRL`` read back as the go wrote them), CTRL-RMA-LEGB (with
 ``+sep_rma_require_legb`` only: the plan drew leg B and both refused programs
@@ -172,13 +192,13 @@ leaf verdict.
 FCOV (owner ``sep_efuse_transient_rma_rand_test``): the graded window opens
 after the window control and stays open to the end of the leaf, except for the
 lone SIP and CHIPLET matches of leg S and their cold reset, the held-SIP and
-enable-rise steps, and the bit-2 control program and the unsensed bit-2 program of
-leg B.The sampler holds each legal outcome of ``x_transient``,
+enable-rise steps, and the SEC_DIS step and the bit-2 control program of leg B. The
+sampler holds each legal outcome of ``x_transient``,
 ``cp_simultaneous_match``, ``cp_reset_restore`` and ``x_lc_prog_gate`` as
 pending, and samples it only on the rise of its bit of the pass label
 ``tr_pass``, which the leaf writes after the check that grades that outcome
-passes (CHK-TRANSIENT, CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-RESET, CHK-PROG-LC).
-The first failed check or control closes the window for the rest of the leaf,
+passes (CHK-TRANSIENT, CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-RESET, and CHK-PROG-LC with
+CHK-PROG-LC-RESENSE for ``x_lc_prog_gate``). The first failed check or control closes the window for the rest of the leaf,
 which drops every pending outcome.
 """
 
@@ -205,6 +225,7 @@ from env.sep_efuse_plan import (
     STATUS_ADDR,
     T_TRANSIENT,
     TOKEN_OTHER,
+    TOKEN_ZERO,
     bit_address,
     feat_ctrl_profile,
     field_word,
@@ -225,6 +246,8 @@ from env.sep_efuse_test_lib import (
     hook_fail,
     log_line,
     probe_word,
+    rst_pulse,
+    sec_dis_go,
     set_shadow_golden,
     shadow_word,
     sig_bits,
@@ -249,6 +272,8 @@ _W_MULT = 2
 _W_MIN = 256
 _SENSE_BOUND = 100_000
 _POLL_READS = 400
+# Clocks for both SEP reset probes to follow the IC_RESET override.
+_RESET_SYNC = 32
 _LC_WORD = field_word("LC_STATE")
 _EN_MASK = NARROW_USED["TRANSIENT_RMA_EN"]
 _EN_WORD = field_word("TRANSIENT_RMA_EN")
@@ -576,15 +601,19 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
     async def _mismatch(self, ch: str, label: str) -> int | None:
         return await self._present(ch, TOKEN_OTHER, CODE_MISMATCH, label)
 
-    async def _program(self, bit_addr: int, *, go_by_readback: bool = False) -> dict[str, int]:
+    async def _program(
+        self, bit_addr: int, *, go_by_readback: bool = False, read_word: bool = True
+    ) -> dict[str, int | None]:
         """Program one bit with the full W wait, then read status and the OTP word.
 
         Three writes: the address, which is read back and must equal the written value,
         then enable with data 0 and no go, then the same with data 1 and the go bit. The
         data bit differs between the two control writes, so the request fields read back
         show the go write landed; the first control write has no go and starts no
-        program (``efuse_interface_ctrl.rdl``). The command record runs from the go
-        write to the end of W. ``program_enable`` is
+        program (``efuse_interface_ctrl.rdl``). A status read between the second write
+        and the go must show ``efuse_req_error`` at 0 (CTRL-PROG-PRE-REQ-ERR), so no
+        error left by an earlier request can refuse the program. The command record
+        runs from the go write to the end of W. ``program_enable`` is
         dropped before the direct read, so the read interface reaches the bank. A
         refused program sets the sticky ``efuse_req_error``, which holds off every
         later read and program request until software writes
@@ -594,12 +623,21 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         With ``go_by_readback`` the go write does not grade its response, and
         ``go_resp`` returns its code; otherwise a go write that is not OKAY fails
         the leaf and ``go_resp`` is None. A go write that gets no B response
-        fails the leaf at the bus timeout of the access.
+        fails the leaf at the bus timeout of the access. Without ``read_word`` no
+        direct read runs, and ``word`` and ``bit`` are None.
         """
         addr = program_addr_word(bit_addr)
         await self.fd.wr(PROGRAM_ADDR_ADDR, addr)
         addr_rb = await require_addr_readback(self.fd.rd, PROGRAM_ADDR_ADDR, addr)
         await self.fd.wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=0, go=0))
+        pre = await self.fd.rd(STATUS_ADDR)
+        self._ctrl(
+            "PROG-PRE-REQ-ERR",
+            not pre & _REQ_ERR,
+            bit_addr=bit_addr,
+            status=f"0x{pre:08x}",
+            req_error=int(bool(pre & _REQ_ERR)),
+        )
         mark = self.shim.mark()
         go_word = program_ctrl_word(go=1)
         if go_by_readback:
@@ -616,7 +654,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         req_err = int(bool(status & _REQ_ERR))
         if req_err:
             await self.fd.wr(STATUS_ADDR, _REQ_ERR_CLR)
-        word = await direct_word(self, bit_addr // 32)
+        word = await direct_word(self, bit_addr // 32) if read_word else None
         return {
             "cmd": own,
             "cmd_all": every,
@@ -627,7 +665,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             "pctl": pctl,
             "req_err": req_err,
             "word": word,
-            "bit": (word >> (bit_addr % 32)) & 1,
+            "bit": None if word is None else (word >> (bit_addr % 32)) & 1,
             "go_resp": go_resp,
             "addr_rb": addr_rb,
         }
@@ -730,6 +768,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
                 *type(self).required_evidence,
                 "CHK-PROG-LC",
                 "CHK-PROG-LC-RESENSE",
+                "CHK-PROG-LC-SECDIS",
             )
         elif start in (ST_PROD, ST_TEST_DEV):
             self.required_evidence = (*type(self).required_evidence, "CHK-PROG-LC-ORDER")
@@ -1319,6 +1358,163 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             )
             self.chk.finish()
 
+    async def _release_sep_reset(self) -> bool:
+        """Release the SEP reset with the IC_RESET override; True when both probes read 1.
+
+        Under a SEC_DIS match that holds off the sense, the SEP reset stays held, and
+        the override is the release of a part whose sense does not complete
+        (``hw/sys/sep/doc/security_disable.adoc``). The frontdoor master needs it.
+        """
+        dut = cocotb.top
+        dut.jtag_sep_reset_n_ovrd_i.value = 1
+        dut.jtag_sep_reset_n_val_i.value = 1
+        released = False
+        for _ in range(_RESET_SYNC):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if self.rd(dut.sep_cpu_reset_n_o, allow_unknown=True) and self.rd(
+                dut.dbg_sep_reset_n_o, allow_unknown=True
+            ):
+                released = True
+                break
+        await RisingEdge(dut.clk_i)
+        return released
+
+    async def _sd_sense(self) -> tuple[int, int]:
+        """``lcc_security_disable_probe_o`` and ``sep_fuse_sense_done_o``.
+
+        An unknown SEC_DIS reads 0 and an unknown sense done reads 1, so neither
+        passes the held SEC_DIS state.
+        """
+        dut = cocotb.top
+        await ReadOnly()
+        sd = sig_bits(dut.lcc_security_disable_probe_o)
+        done = sig_bits(dut.sep_fuse_sense_done_o)
+        await RisingEdge(dut.clk_i)
+        return int(sd == "1"), int(done != "0")
+
+    async def _secdis_bit2(self, sense1: int) -> dict:
+        """A bit-2 program under a SEC_DIS match that holds off the sense.
+
+        Bit 1 is in the fuses and was sensed (``sense1``). A SEC_DIS match and a cold
+        reset with the token kept hold off the sense (``security_disable.adoc``,
+        Reset Persistence). With the SEP reset released by the IC_RESET override,
+        ``TOKEN_T2`` is presented on the CHIPLET channel and, after W, bit 2 is
+        programmed. ``otp_fuse_controller.adoc`` (Fuse Programming and RMA
+        Authorization): while security disable holds off fuse sensing, a program of
+        LC_STATE[2] is always refused. No text defines a direct OTP read before sense
+        done, so the step reads no OTP word under SEC_DIS: the refusal is the shim
+        command count of the program, and the OTP word is read after the cold reset
+        that ends the step. CTRL-PROG-LC-SECDIS-HOLD: the SEC_DIS go read
+        Match before the reset, the override released both reset probes, and SEC_DIS
+        reads 1 with sense not done before the token and after the program.
+        CTRL-PROG-LC-SECDIS-GO: the go reached ``EFUSE_PROGRAM_CTRL``.
+        OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status: no
+        text states the code of an RMA channel before sense done or the status of a
+        refused program. The CHIPLET and SEC_DIS channels then get ``TOKEN_OTHER``,
+        the override is cleared and a cold reset senses the fuses again
+        (CTRL-PROG-LC-SECDIS-END: SEC_DIS dropped, the ``LC_STATE`` shadow word equals
+        ``sense1`` and the CHIPLET channel does not read Match). The step runs with
+        the graded window closed. Every token uses word order 0 to 7 and the step
+        takes no draw from the plan.
+        """
+        dut = cocotb.top
+        order = range(8)
+        close_graded_window(self.logger)
+        sd_code, _n = await sec_dis_go(self.fd, TOKEN_ZERO, CODE_MATCH, max_reads=_POLL_READS)
+        await rst_pulse(self)
+        released = await self._release_sep_reset()
+        sd_pre, done_pre = await self._sd_sense()
+        await write_token(self.fd.wr, CH_CHIPLET, RIGHT_TOKEN[CH_CHIPLET], order)
+        await token_go(self.fd.wr, CH_CHIPLET)
+        await ClockCycles(dut.clk_i, self.w)
+        chp = await self.fd.match(CH_CHIPLET)
+        res = await self._program(_LC_BIT2, go_by_readback=True, read_word=False)
+        sd_post, done_post = await self._sd_sense()
+        go = self._go_issued(2, _LC_BIT2, res, name="PROG-LC-SECDIS-GO")
+        hold = self._ctrl(
+            "PROG-LC-SECDIS-HOLD",
+            sd_code == CODE_MATCH
+            and released
+            and (sd_pre, done_pre, sd_post, done_post) == (1, 0, 1, 0),
+            sd_code=_hex2(sd_code),
+            released=int(released),
+            sec_dis_pre=sd_pre,
+            sense_done_pre=done_pre,
+            sec_dis_post=sd_post,
+            sense_done_post=done_post,
+        )
+        st = res["status"]
+        self.chk.obs(
+            "PROG-LC-SECDIS-STATUS",
+            plan_seed=self.plan_seed,
+            chp_code=_hex2(chp),
+            status=f"0x{st:08x}",
+            req_error=int(bool(st & _REQ_ERR)),
+            prog_addr_err=int(bool(st & _PROG_ADDR_ERR)),
+            pctl=f"0x{res['pctl']:08x}",
+            busy=res["busy"],
+            done=res["done"],
+            program_status=res["pstatus"],
+            go_resp=res["go_resp"],
+        )
+        await write_token(self.fd.wr, CH_CHIPLET, TOKEN_OTHER, order)
+        await token_go(self.fd.wr, CH_CHIPLET)
+        drop, _n = await sec_dis_go(self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=_POLL_READS)
+        sd_drop, _done = await self._sd_sense()
+        dut.jtag_sep_reset_n_ovrd_i.value = 0
+        dut.jtag_sep_reset_n_val_i.value = 0
+        await self.pulse_rst_ni()
+        resense = await self.fd.rd(shadow_addr("LC_STATE"))
+        chp_end = await self.fd.match(CH_CHIPLET)
+        res["word"] = await direct_word(self, _LC_WORD)
+        res["bit"] = (res["word"] >> _LC_CHP_BIT) & 1
+        end = self._ctrl(
+            "PROG-LC-SECDIS-END",
+            drop == CODE_MISMATCH
+            and sd_drop == 0
+            and resense == sense1
+            and chp_end is not None
+            and chp_end != CODE_MATCH,
+            sd_drop_code=_hex2(drop),
+            sec_dis=sd_drop,
+            lc_shadow=f"0x{resense:08x}",
+            exp_lc_shadow=f"0x{sense1:08x}",
+            chp_end=_hex2(chp_end),
+        )
+        if not end:
+            self.chk.finish()
+        self._reopen_window()
+        return {"res": res, "go": go, "hold": hold, "chp": chp}
+
+    def _grade_secdis(self, sd: dict, otp1: int, own2_ok: bool) -> bool:
+        """CHK-PROG-LC-SECDIS: the bit-2 program under SEC_DIS issued no command.
+
+        The OTP word stays ``otp1`` (bit 1 only). The control is the same CHIPLET
+        match and bit-2 program after a sense with no SEC_DIS match, which lands
+        (CHK-PROG-LC ``bit=2 match=own``, ``ctl_own_landed``).
+        """
+        res = sd["res"]
+        return self._grade(
+            "PROG-LC-SECDIS",
+            sd["go"]
+            and sd["hold"]
+            and res["cmd"] == 0
+            and res["cmd_all"] == 0
+            and res["word"] == otp1
+            and own2_ok,
+            bit=2,
+            chp_code=_hex2(sd["chp"]),
+            shim_cmd=res["cmd"],
+            shim_cmd_all=res["cmd_all"],
+            w_cycles=self.w,
+            lc_otp_word=f"0x{res['word']:08x}",
+            exp_otp_word=f"0x{otp1:08x}",
+            landed=res["bit"],
+            req_err=res["req_err"],
+            ctl_own_landed=int(own2_ok),
+        )
+
     async def _leg_b(self, seed: int, staged_word: int) -> None:
         """Program authorization of LC_STATE bits 1 and 2 (TEST_DEV, enable 0)."""
         self.leg_b_codes: list[str] = []
@@ -1346,12 +1542,10 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         # Bit 2 with RMA_CHIPLET matched while bit 1 is in the OTP but not yet
         # sensed: refused.
         self._leg_b_code("b2.unsensed", await self._match(CH_CHIPLET, "b2.unsensed"), CODE_MATCH)
-        close_graded_window(self.logger)
         uns = await self._program(_LC_BIT2, go_by_readback=True)
-        self._reopen_window()
         go_uns = self._go_issued(2, _LC_BIT2, uns, name="PROG-LC-RESENSE-GO")
         uns_end = await self._mismatch(CH_CHIPLET, "b2.unsensed_end")
-        self._grade(
+        resense_graded = self._grade(
             "PROG-LC-RESENSE",
             go_uns
             and uns["cmd"] == 0
@@ -1433,10 +1627,13 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             chp_code=f"0x{chp_code:02x}",
             go_codes=",".join(self.leg_b_codes),
         )
-        # Both bit-1 programs (other channel refused, own channel landed) are
-        # graded above; the label releases their x_lc_prog_gate cells.
-        if ref1_graded and own1_graded:
+        # Both bit-1 programs (other channel refused, own channel landed) and the
+        # unsensed bit-2 program are graded above; the label releases their
+        # x_lc_prog_gate cells.
+        if ref1_graded and own1_graded and resense_graded:
             await self._label(TR_PASS_PROG_LC)
+
+        secdis = await self._secdis_bit2(sense1)
 
         # Bit 2 with only RMA_SIP matched: refused (control of the open refusal).
         self._leg_b_code("b2.sip", await self._match(CH_SIP, "b2.sip"), CODE_MATCH)
@@ -1519,6 +1716,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             chp_end=f"0x{chp_end2:02x}" if chp_end2 is not None else "none",
             go_codes=",".join(self.leg_b_codes),
         )
+        self._grade_secdis(secdis, otp1, own2_ok)
         # The bit-2 control and the own-channel program are graded above; the
         # label releases the bit-2 own-landed x_lc_prog_gate cell.
         if ref2_graded and own2_graded:

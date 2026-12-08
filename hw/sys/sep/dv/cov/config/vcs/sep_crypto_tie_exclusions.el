@@ -1563,25 +1563,25 @@ Toggle token_expected_i "logic token_expected_i[255:0]"
 
 CHECKSUM: "2359978137 4237387935"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:264-265 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
+ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:286-287 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 after the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 
 CHECKSUM: "2345007664 1400203680"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:168-196, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle sep_efuse_axi_resp_o.b.user "logic sep_efuse_axi_resp_o.b.user[11:0]"
 Toggle sep_efuse_axi_resp_o.r.user "logic sep_efuse_axi_resp_o.r.user[11:0]"
 
 CHECKSUM: "2359978137 4237387935"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:168-196, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle lifecycle_axi_resp_o.b.user "logic lifecycle_axi_resp_o.b.user[11:0]"
 Toggle lifecycle_axi_resp_o.r.user "logic lifecycle_axi_resp_o.r.user[11:0]"
 
 CHECKSUM: "1196780505 2936465847"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_efuse_shim_id_conv
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:168-196, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle axi_out_resp_i.b.user "logic axi_out_resp_i.b.user[11:0]"
 Toggle axi_out_resp_i.r.user "logic axi_out_resp_i.r.user[11:0]"
 Toggle axi_in_resp_o.b.user "logic axi_in_resp_o.b.user[11:0]"
