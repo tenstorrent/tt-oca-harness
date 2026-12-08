@@ -202,33 +202,11 @@ NumEndPointsReg
     FUSE_COMMAND_PROGRAM = 1'b1
   } fuse_command_e;
 
-  // Source and reach of a field's lock pair.
-  typedef enum logic [1:0] {
-    // Sensed from the fuse; the write lock blocks programming and shadow writes, the read lock
-    // blocks fuse and shadow reads.
-    LOCK_PAIR_FUSE = 2'b00,
-    // Sensed as 0 whatever the fuse holds, so only a firmware write sets it; the read lock has
-    // no effect; the write lock blocks programming and shadow writes.
-    LOCK_PAIR_RUNTIME = 2'b01,
-    // As LOCK_PAIR_RUNTIME, but the write lock blocks programming only.
-    LOCK_PAIR_RUNTIME_PROGRAM = 2'b10
-  } lock_pair_mode_e;
-
   typedef struct packed {
-    lock_pair_mode_e lock_mode;
     logic [EfuseFieldMapIdxWidth - 1:0] idx;
     logic [3:0] lock;
     logic [31:0] start_addr;
     logic [31:0] end_addr;
   } rule_t;
-
-  // The rule of an address no field covers; idx '1 keeps it out of hardware lock checks.
-  localparam rule_t UnmappedRule = '{
-      lock_mode: LOCK_PAIR_FUSE,
-      idx: '1,
-      lock: '0,
-      start_addr: '0,
-      end_addr: '0
-  };
 
 endpackage

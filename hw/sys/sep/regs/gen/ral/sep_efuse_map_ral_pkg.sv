@@ -26,7 +26,7 @@
         rand uvm_reg_field CLASS_KEY_WRITE_LOCK;
         rand uvm_reg_field CLASS_KEY_READ_LOCK;
         rand uvm_reg_field PUBK_REVOKE_WRITE_LOCK;
-        rand uvm_reg_field PUBK_REVOKE_READ_LOCK;
+        rand uvm_reg_field RESERVED_17;
         rand uvm_reg_field BL1_VERSION_WRITE_LOCK;
         rand uvm_reg_field BL1_VERSION_READ_LOCK;
         rand uvm_reg_field BL2_VERSION_WRITE_LOCK;
@@ -52,9 +52,9 @@
         rand uvm_reg_field CHIPLET_PUBK_HASH1_WRITE_LOCK;
         rand uvm_reg_field CHIPLET_PUBK_HASH1_READ_LOCK;
         rand uvm_reg_field REQUIRED_SIGNERS_WRITE_LOCK;
-        rand uvm_reg_field REQUIRED_SIGNERS_READ_LOCK;
+        rand uvm_reg_field RESERVED_43;
         rand uvm_reg_field REQUIRED_ALGS_WRITE_LOCK;
-        rand uvm_reg_field REQUIRED_ALGS_READ_LOCK;
+        rand uvm_reg_field RESERVED_45;
         rand uvm_reg_field CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK;
         rand uvm_reg_field CHIPLET_PUBK_PQC_HASH0_READ_LOCK;
         rand uvm_reg_field CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK;
@@ -113,8 +113,8 @@
             this.CLASS_KEY_READ_LOCK.configure(this, 1, 15, "W1S", 0, 'h0, 1, 1, 0);
             this.PUBK_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("PUBK_REVOKE_WRITE_LOCK");
             this.PUBK_REVOKE_WRITE_LOCK.configure(this, 1, 16, "W1S", 0, 'h0, 1, 1, 0);
-            this.PUBK_REVOKE_READ_LOCK = uvm_reg_field::type_id::create("PUBK_REVOKE_READ_LOCK");
-            this.PUBK_REVOKE_READ_LOCK.configure(this, 1, 17, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_17 = uvm_reg_field::type_id::create("RESERVED_17");
+            this.RESERVED_17.configure(this, 1, 17, "RO", 0, 'h0, 1, 1, 0);
             this.BL1_VERSION_WRITE_LOCK = uvm_reg_field::type_id::create("BL1_VERSION_WRITE_LOCK");
             this.BL1_VERSION_WRITE_LOCK.configure(this, 1, 18, "W1S", 0, 'h0, 1, 1, 0);
             this.BL1_VERSION_READ_LOCK = uvm_reg_field::type_id::create("BL1_VERSION_READ_LOCK");
@@ -165,12 +165,12 @@
             this.CHIPLET_PUBK_HASH1_READ_LOCK.configure(this, 1, 41, "W1S", 0, 'h0, 1, 1, 0);
             this.REQUIRED_SIGNERS_WRITE_LOCK = uvm_reg_field::type_id::create("REQUIRED_SIGNERS_WRITE_LOCK");
             this.REQUIRED_SIGNERS_WRITE_LOCK.configure(this, 1, 42, "W1S", 0, 'h0, 1, 1, 0);
-            this.REQUIRED_SIGNERS_READ_LOCK = uvm_reg_field::type_id::create("REQUIRED_SIGNERS_READ_LOCK");
-            this.REQUIRED_SIGNERS_READ_LOCK.configure(this, 1, 43, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_43 = uvm_reg_field::type_id::create("RESERVED_43");
+            this.RESERVED_43.configure(this, 1, 43, "RO", 0, 'h0, 1, 1, 0);
             this.REQUIRED_ALGS_WRITE_LOCK = uvm_reg_field::type_id::create("REQUIRED_ALGS_WRITE_LOCK");
             this.REQUIRED_ALGS_WRITE_LOCK.configure(this, 1, 44, "W1S", 0, 'h0, 1, 1, 0);
-            this.REQUIRED_ALGS_READ_LOCK = uvm_reg_field::type_id::create("REQUIRED_ALGS_READ_LOCK");
-            this.REQUIRED_ALGS_READ_LOCK.configure(this, 1, 45, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_45 = uvm_reg_field::type_id::create("RESERVED_45");
+            this.RESERVED_45.configure(this, 1, 45, "RO", 0, 'h0, 1, 1, 0);
             this.CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK = uvm_reg_field::type_id::create("CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK");
             this.CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK.configure(this, 1, 46, "W1S", 0, 'h0, 1, 1, 0);
             this.CHIPLET_PUBK_PQC_HASH0_READ_LOCK = uvm_reg_field::type_id::create("CHIPLET_PUBK_PQC_HASH0_READ_LOCK");
@@ -214,7 +214,7 @@
     class sep_efuse_map__LOCKS_SPARE extends uvm_reg;
         `uvm_object_utils(sep_efuse_map__LOCKS_SPARE)
         rand uvm_reg_field SIGNATURE_REVOKE_WRITE_LOCK;
-        rand uvm_reg_field SIGNATURE_REVOKE_READ_LOCK;
+        rand uvm_reg_field RESERVED_1;
         rand uvm_reg_field SPARE0_WRITE_LOCK;
         rand uvm_reg_field SPARE0_READ_LOCK;
         rand uvm_reg_field SPARE1_WRITE_LOCK;
@@ -232,9 +232,9 @@
         rand uvm_reg_field SPARE7_WRITE_LOCK;
         rand uvm_reg_field SPARE7_READ_LOCK;
         rand uvm_reg_field VERIFIER_REVOKE_WRITE_LOCK;
-        rand uvm_reg_field VERIFIER_REVOKE_READ_LOCK;
+        rand uvm_reg_field RESERVED_19;
         rand uvm_reg_field VERIFIER_VERSION_WRITE_LOCK;
-        rand uvm_reg_field VERIFIER_VERSION_READ_LOCK;
+        rand uvm_reg_field RESERVED_21;
         rand uvm_reg_field SPARE_LOCK_RSVD;
 
         function new(string name = "sep_efuse_map__LOCKS_SPARE");
@@ -244,8 +244,8 @@
         virtual function void build();
             this.SIGNATURE_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("SIGNATURE_REVOKE_WRITE_LOCK");
             this.SIGNATURE_REVOKE_WRITE_LOCK.configure(this, 1, 0, "W1S", 0, 'h0, 1, 1, 0);
-            this.SIGNATURE_REVOKE_READ_LOCK = uvm_reg_field::type_id::create("SIGNATURE_REVOKE_READ_LOCK");
-            this.SIGNATURE_REVOKE_READ_LOCK.configure(this, 1, 1, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_1 = uvm_reg_field::type_id::create("RESERVED_1");
+            this.RESERVED_1.configure(this, 1, 1, "RO", 0, 'h0, 1, 1, 0);
             this.SPARE0_WRITE_LOCK = uvm_reg_field::type_id::create("SPARE0_WRITE_LOCK");
             this.SPARE0_WRITE_LOCK.configure(this, 1, 2, "W1S", 0, 'h0, 1, 1, 0);
             this.SPARE0_READ_LOCK = uvm_reg_field::type_id::create("SPARE0_READ_LOCK");
@@ -280,12 +280,12 @@
             this.SPARE7_READ_LOCK.configure(this, 1, 17, "W1S", 0, 'h0, 1, 1, 0);
             this.VERIFIER_REVOKE_WRITE_LOCK = uvm_reg_field::type_id::create("VERIFIER_REVOKE_WRITE_LOCK");
             this.VERIFIER_REVOKE_WRITE_LOCK.configure(this, 1, 18, "W1S", 0, 'h0, 1, 1, 0);
-            this.VERIFIER_REVOKE_READ_LOCK = uvm_reg_field::type_id::create("VERIFIER_REVOKE_READ_LOCK");
-            this.VERIFIER_REVOKE_READ_LOCK.configure(this, 1, 19, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_19 = uvm_reg_field::type_id::create("RESERVED_19");
+            this.RESERVED_19.configure(this, 1, 19, "RO", 0, 'h0, 1, 1, 0);
             this.VERIFIER_VERSION_WRITE_LOCK = uvm_reg_field::type_id::create("VERIFIER_VERSION_WRITE_LOCK");
             this.VERIFIER_VERSION_WRITE_LOCK.configure(this, 1, 20, "W1S", 0, 'h0, 1, 1, 0);
-            this.VERIFIER_VERSION_READ_LOCK = uvm_reg_field::type_id::create("VERIFIER_VERSION_READ_LOCK");
-            this.VERIFIER_VERSION_READ_LOCK.configure(this, 1, 21, "W1S", 0, 'h0, 1, 1, 0);
+            this.RESERVED_21 = uvm_reg_field::type_id::create("RESERVED_21");
+            this.RESERVED_21.configure(this, 1, 21, "RO", 0, 'h0, 1, 1, 0);
             this.SPARE_LOCK_RSVD = uvm_reg_field::type_id::create("SPARE_LOCK_RSVD");
             this.SPARE_LOCK_RSVD.configure(this, 10, 22, "W1S", 0, 'h0, 1, 1, 0);
         endfunction : build

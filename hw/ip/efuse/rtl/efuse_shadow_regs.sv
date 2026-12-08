@@ -53,6 +53,15 @@ module efuse_shadow_regs
                                                                 // indices address; at most LOCK_VECTOR_BITS.
     parameter bit EXT_LOCKS = 1'b0,  // Set to take the hardware lock bits from ext_locks_i; clear to
                                      // take them from the leading shadow words.
+    parameter logic [LOCK_VECTOR_BITS-1:0] TIED_ZERO_LOCKS = '0,  // Lock bits that always read 0:
+                                                                  // never loaded, and shadow writes
+                                                                  // leave them clear.
+    parameter logic [LOCK_VECTOR_BITS-1:0] SENSE_ZERO_LOCKS = '0,  // Lock bits that sense and preload
+                                                                   // load as 0; a shadow write can
+                                                                   // still set them.
+    parameter logic [LOCK_VECTOR_BITS-1:0] SHADOW_WRITE_EXEMPT_LOCKS = '0,  // Write-lock bits that
+                                                                            // do not block shadow
+                                                                            // writes to their field.
     parameter string PRELOAD_PLUSARG =  // Plusarg naming the simulation preload file.
         HAS_LC_STATE ? "sep_shadow_reg_preload" : "smc_shadow_reg_preload",
 
@@ -293,45 +302,26 @@ module efuse_shadow_regs
 
   assign lock_vector_o = lock_vector;
 
-  // Shadow lock bits that sensing and the simulation preload load as 0 whatever the fuse holds:
-  // the lock pair of every field whose lock_mode is not LOCK_PAIR_FUSE.
-  logic [LockWords*32-1:0] unsensed_lock_bits;
+  localparam logic [LockWords*32-1:0] TiedZeroWords = (LockWords * 32)'(TIED_ZERO_LOCKS);
+  localparam logic [LockWords*32-1:0] SenseZeroWords =
+      (LockWords * 32)'(TIED_ZERO_LOCKS | SENSE_ZERO_LOCKS);
 
-  always_comb begin
-    unsensed_lock_bits = '0;
-    for (int i = 0; i < EFUSE_FIELDS; i++) begin
-      if (!EXT_LOCKS && (efuse_field_map_i[i].lock_mode != efuse_pkg::LOCK_PAIR_FUSE) &&
-          (efuse_field_map_i[i].idx != '1) &&
-          (int'(efuse_field_map_i[i].idx) < int'(FIELD_LOCK_BITS / 2))) begin
-        unsensed_lock_bits[int'(efuse_field_map_i[i].idx)*2 +: 2] = 2'b11;
-      end
-    end
-  end
-
-  // A fuse or preload word as it enters shadow word idx.
-  function automatic logic [SHADOW_REG_WORD_WIDTH-1:0] sensed_word(
-      shadow_word_idx_t idx, logic [SHADOW_REG_WORD_WIDTH-1:0] data,
-      logic [LockWords*32-1:0] unsensed);
-    if (idx < LockWords) return data & ~SHADOW_REG_WORD_WIDTH'(unsensed[idx*32 +: 32]);
+  function automatic logic [SHADOW_REG_WORD_WIDTH-1:0] clear_lock_bits(
+      int unsigned idx, logic [SHADOW_REG_WORD_WIDTH-1:0] data, logic [LockWords*32-1:0] zero_words);
+    if (idx < LockWords) return data & ~SHADOW_REG_WORD_WIDTH'(zero_words[idx*32+:32]);
     return data;
   endfunction
 
-  // Lock pairs from ext_locks_i are not sensed here, so none of them can load as 0.
-  function automatic logic field_map_lock_pairs_sensed();
-    for (int i = 0; i < EFUSE_FIELDS; i++) begin
-      if (efuse_field_map_i[i].lock_mode != efuse_pkg::LOCK_PAIR_FUSE) return 1'b0;
-    end
-    return 1'b1;
-  endfunction
-
-  `OCAH_OT_ASSERT_INIT_NET(ExtLocksFuseLockPairs_A, !EXT_LOCKS || field_map_lock_pairs_sensed())
+  `OCAH_ASSERT_STATIC(ExtLocksHaveNoLockMasks_A,
+      !EXT_LOCKS || ((TIED_ZERO_LOCKS | SENSE_ZERO_LOCKS | SHADOW_WRITE_EXEMPT_LOCKS) == '0))
 
   efuse_shadow_reg_access_control #(
       .EFUSE_ADDR_WIDTH (REG_ADDR_WIDTH),
       .EFUSE_FIELDS     (EFUSE_FIELDS),
       .HAS_LC_STATE     (HAS_LC_STATE),
       .efuse_addr_t     (efuse_addr_t),
-      .LOCK_VECTOR_BITS (FIELD_LOCK_BITS)
+      .LOCK_VECTOR_BITS (FIELD_LOCK_BITS),
+      .SHADOW_WRITE_EXEMPT_LOCKS (SHADOW_WRITE_EXEMPT_LOCKS[FIELD_LOCK_BITS-1:0])
   ) u_efuse_shadow_reg_access_control (
       .secure_tm_i        (secure_tm_i),
       .efuse_field_map_i  (efuse_field_map_i),
@@ -645,13 +635,12 @@ module efuse_shadow_regs
               sensed_rma_sip_diff_n0_scan <= {lc_state_diff_d[LcStateWidth+1], lc_state_diff_d[1]};
             end else begin
               shadow_efuse_values_n0_scan[efuse_pkg::class1_shadow_storage_idx(
-                  CLASS1_SHADOW_RANGES, i)] <=
-                  sensed_word(i, shadow_reg_preload[i], unsensed_lock_bits);
+                  CLASS1_SHADOW_RANGES, i)] <= clear_lock_bits(i, shadow_reg_preload[i], SenseZeroWords);
             end
           end else begin
             shadow_efuse_values[efuse_pkg::normal_shadow_storage_idx(
                 CLASS1_SHADOW_RANGES, i)] <=
-                sensed_word(i, shadow_reg_preload[i], unsensed_lock_bits);
+                clear_lock_bits(i, shadow_reg_preload[i], SenseZeroWords);
           end
         end
       end
@@ -672,11 +661,11 @@ module efuse_shadow_regs
                   CLASS1_SHADOW_RANGES, load_word_idx)) begin
                 shadow_efuse_values_n0_scan[efuse_pkg::class1_shadow_storage_idx(
                     CLASS1_SHADOW_RANGES, load_word_idx)] <=
-                    sensed_word(load_word_idx, fuse_command_resp_i.data, unsensed_lock_bits);
+                    clear_lock_bits(load_word_idx, fuse_command_resp_i.data, SenseZeroWords);
               end else begin
                 shadow_efuse_values[efuse_pkg::normal_shadow_storage_idx(
                     CLASS1_SHADOW_RANGES, load_word_idx)] <=
-                    sensed_word(load_word_idx, fuse_command_resp_i.data, unsensed_lock_bits);
+                    clear_lock_bits(load_word_idx, fuse_command_resp_i.data, SenseZeroWords);
               end
             end
           end
@@ -689,10 +678,12 @@ module efuse_shadow_regs
       else if (wr_commit) begin : apb_write
         if (word_is_class1) begin
           shadow_efuse_values_n0_scan[efuse_pkg::class1_shadow_storage_idx(
-              CLASS1_SHADOW_RANGES, shadow_word_idx_t'(word_sel))] <= wr_word;
+              CLASS1_SHADOW_RANGES, shadow_word_idx_t'(word_sel))] <=
+              clear_lock_bits(int'(word_sel), wr_word, TiedZeroWords);
         end else begin
           shadow_efuse_values[efuse_pkg::normal_shadow_storage_idx(
-              CLASS1_SHADOW_RANGES, shadow_word_idx_t'(word_sel))] <= wr_word;
+              CLASS1_SHADOW_RANGES, shadow_word_idx_t'(word_sel))] <=
+              clear_lock_bits(int'(word_sel), wr_word, TiedZeroWords);
         end
       end else if (!shadow_reg_access) begin : transient_rma_en
         if (HAS_LC_STATE) begin

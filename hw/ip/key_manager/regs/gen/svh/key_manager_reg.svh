@@ -4022,8 +4022,8 @@ localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_READ_LOCK_SHIFT       
 localparam longint unsigned SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_WRITE_LOCK_MASK                                       = 64'h10000;
 localparam     int unsigned SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_WRITE_LOCK_SHIFT                                      = 16;
 
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_READ_LOCK_MASK                                        = 64'h20000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_READ_LOCK_SHIFT                                       = 17;
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_17_MASK                                                  = 64'h20000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_17_SHIFT                                                 = 17;
 
 localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_MASK                                       = 64'h40000;
 localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_SHIFT                                      = 18;
@@ -4100,14 +4100,14 @@ localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_READ_LOCK_SHI
 localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_WRITE_LOCK_MASK                                  = 64'h40000000000;
 localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_WRITE_LOCK_SHIFT                                 = 42;
 
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_READ_LOCK_MASK                                   = 64'h80000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_READ_LOCK_SHIFT                                  = 43;
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_43_MASK                                                  = 64'h80000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_43_SHIFT                                                 = 43;
 
 localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_WRITE_LOCK_MASK                                     = 64'h100000000000;
 localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_WRITE_LOCK_SHIFT                                    = 44;
 
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_READ_LOCK_MASK                                      = 64'h200000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_READ_LOCK_SHIFT                                     = 45;
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_45_MASK                                                  = 64'h200000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_45_SHIFT                                                 = 45;
 
 localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_MASK                            = 64'h400000000000;
 localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_SHIFT                           = 46;
@@ -4166,8 +4166,8 @@ localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_SHIFT      
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_WRITE_LOCK_MASK                                = 32'h1;
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_WRITE_LOCK_SHIFT                               = 0;
 
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_READ_LOCK_MASK                                 = 32'h2;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_READ_LOCK_SHIFT                                = 1;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_1_MASK                                                 = 32'h2;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_1_SHIFT                                                = 1;
 
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_MASK                                          = 32'h4;
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT                                         = 2;
@@ -4220,14 +4220,14 @@ localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_READ_LOCK_SHIFT        
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_WRITE_LOCK_MASK                                 = 32'h40000;
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_WRITE_LOCK_SHIFT                                = 18;
 
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_READ_LOCK_MASK                                  = 32'h80000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_READ_LOCK_SHIFT                                 = 19;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_19_MASK                                                = 32'h80000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_19_SHIFT                                               = 19;
 
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_WRITE_LOCK_MASK                                = 32'h100000;
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_WRITE_LOCK_SHIFT                               = 20;
 
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_READ_LOCK_MASK                                 = 32'h200000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_READ_LOCK_SHIFT                                = 21;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_21_MASK                                                = 32'h200000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_21_SHIFT                                               = 21;
 
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_MASK                                            = 32'hFFC00000;
 localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_SHIFT                                           = 22;
@@ -5103,9 +5103,9 @@ typedef struct packed {
     logic [0:0]   chiplet_pubk_pqc_hash1_write_lock ;
     logic [0:0]   chiplet_pubk_pqc_hash0_read_lock ;
     logic [0:0]   chiplet_pubk_pqc_hash0_write_lock ;
-    logic [0:0]   required_algs_read_lock ;
+    logic [0:0]   reserved_45 ;
     logic [0:0]   required_algs_write_lock ;
-    logic [0:0]   required_signers_read_lock ;
+    logic [0:0]   reserved_43 ;
     logic [0:0]   required_signers_write_lock ;
     logic [0:0]   chiplet_pubk_hash1_read_lock ;
     logic [0:0]   chiplet_pubk_hash1_write_lock ;
@@ -5131,7 +5131,7 @@ typedef struct packed {
     logic [0:0]   bl2_version_write_lock ;
     logic [0:0]   bl1_version_read_lock ;
     logic [0:0]   bl1_version_write_lock ;
-    logic [0:0]   pubk_revoke_read_lock ;
+    logic [0:0]   reserved_17 ;
     logic [0:0]   pubk_revoke_write_lock ;
     logic [0:0]   class_key_read_lock ;
     logic [0:0]   class_key_write_lock ;
@@ -5155,9 +5155,9 @@ typedef struct packed {
 
 typedef struct packed {
     logic [9:0]   spare_lock_rsvd ;
-    logic [0:0]   verifier_version_read_lock ;
+    logic [0:0]   reserved_21 ;
     logic [0:0]   verifier_version_write_lock ;
-    logic [0:0]   verifier_revoke_read_lock ;
+    logic [0:0]   reserved_19 ;
     logic [0:0]   verifier_revoke_write_lock ;
     logic [0:0]   spare7_read_lock ;
     logic [0:0]   spare7_write_lock ;
@@ -5175,7 +5175,7 @@ typedef struct packed {
     logic [0:0]   spare1_write_lock ;
     logic [0:0]   spare0_read_lock ;
     logic [0:0]   spare0_write_lock ;
-    logic [0:0]   signature_revoke_read_lock ;
+    logic [0:0]   reserved_1 ;
     logic [0:0]   signature_revoke_write_lock ;
 } sep_efuse_map_locks_spare_reg_t;
 

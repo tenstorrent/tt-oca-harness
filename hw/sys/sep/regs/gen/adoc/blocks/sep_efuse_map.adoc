@@ -87,10 +87,10 @@ it as the LOCKS register describes.
 | 48 | `CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK` | RW1S | 0x0 a| chiplet_pubk_pqc_hash1_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 | 47 | `CHIPLET_PUBK_PQC_HASH0_READ_LOCK` | RW1S | 0x0 a| chiplet_pubk_pqc_hash0_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
 | 46 | `CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK` | RW1S | 0x0 a| chiplet_pubk_pqc_hash0_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
-| 45 | `REQUIRED_ALGS_READ_LOCK` | RW1S | 0x0 a| required_algs_read_lock (slot 22): has no effect; REQUIRED_ALGS is always readable. Sensing loads it as 0 whatever the fuse holds.
-| 44 | `REQUIRED_ALGS_WRITE_LOCK` | RW1S | 0x0 a| required_algs_write_lock (slot 22): when set, the REQUIRED_ALGS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
-| 43 | `REQUIRED_SIGNERS_READ_LOCK` | RW1S | 0x0 a| required_signers_read_lock (slot 21): has no effect; REQUIRED_SIGNERS is always readable. Sensing loads it as 0 whatever the fuse holds.
-| 42 | `REQUIRED_SIGNERS_WRITE_LOCK` | RW1S | 0x0 a| required_signers_write_lock (slot 21): when set, the REQUIRED_SIGNERS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+| 45 | `RESERVED_45` | R | 0x0 a| Reserved; reads as 0.
+| 44 | `REQUIRED_ALGS_WRITE_LOCK` | RW1S | 0x0 a| required_algs_write_lock (slot 22): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_ALGS cannot be programmed; its shadow register stays writable.
+| 43 | `RESERVED_43` | R | 0x0 a| Reserved; reads as 0.
+| 42 | `REQUIRED_SIGNERS_WRITE_LOCK` | RW1S | 0x0 a| required_signers_write_lock (slot 21): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_SIGNERS cannot be programmed; its shadow register stays writable.
 | 41 | `CHIPLET_PUBK_HASH1_READ_LOCK` | RW1S | 0x0 a| chiplet_pubk_hash1_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
 | 40 | `CHIPLET_PUBK_HASH1_WRITE_LOCK` | RW1S | 0x0 a| chiplet_pubk_hash1_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 | 39 | `CHIPLET_PUBK_HASH0_READ_LOCK` | RW1S | 0x0 a| chiplet_pubk_hash0_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
@@ -115,8 +115,8 @@ it as the LOCKS register describes.
 | 20 | `BL2_VERSION_WRITE_LOCK` | RW1S | 0x0 a| bl2_version_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 | 19 | `BL1_VERSION_READ_LOCK` | RW1S | 0x0 a| bl1_version_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
 | 18 | `BL1_VERSION_WRITE_LOCK` | RW1S | 0x0 a| bl1_version_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
-| 17 | `PUBK_REVOKE_READ_LOCK` | RW1S | 0x0 a| pubk_revoke_read_lock (slot 8): has no effect; PUBK_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
-| 16 | `PUBK_REVOKE_WRITE_LOCK` | RW1S | 0x0 a| pubk_revoke_write_lock (slot 8): when set, PUBK_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+| 17 | `RESERVED_17` | R | 0x0 a| Reserved; reads as 0.
+| 16 | `PUBK_REVOKE_WRITE_LOCK` | RW1S | 0x0 a| pubk_revoke_write_lock (slot 8): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, PUBK_REVOKE can be neither programmed nor written through its shadow register.
 | 15 | `CLASS_KEY_READ_LOCK` | RW1S | 0x0 a| class_key_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
 | 14 | `CLASS_KEY_WRITE_LOCK` | RW1S | 0x0 a| class_key_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 | 13 | `RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK` | RW1S | 0x0 a| rma_chiplet_token_digest_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
@@ -142,10 +142,10 @@ it as the LOCKS register describes.
 |===
 | Bits | Field | Access | Reset | Description
 | 31:22 | `SPARE_LOCK_RSVD` | RW1S | 0x0 a| Unassigned lock slots 43-47. Reserved for future field lock assignments.
-| 21 | `VERIFIER_VERSION_READ_LOCK` | RW1S | 0x0 a| verifier_version_read_lock (slot 42): has no effect; VERIFIER_VERSION is always readable. Sensing loads it as 0 whatever the fuse holds.
-| 20 | `VERIFIER_VERSION_WRITE_LOCK` | RW1S | 0x0 a| verifier_version_write_lock (slot 42): when set, VERIFIER_VERSION is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
-| 19 | `VERIFIER_REVOKE_READ_LOCK` | RW1S | 0x0 a| verifier_revoke_read_lock (slot 41): has no effect; VERIFIER_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
-| 18 | `VERIFIER_REVOKE_WRITE_LOCK` | RW1S | 0x0 a| verifier_revoke_write_lock (slot 41): when set, VERIFIER_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+| 21 | `RESERVED_21` | R | 0x0 a| Reserved; reads as 0.
+| 20 | `VERIFIER_VERSION_WRITE_LOCK` | RW1S | 0x0 a| verifier_version_write_lock (slot 42): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_VERSION can be neither programmed nor written through its shadow register.
+| 19 | `RESERVED_19` | R | 0x0 a| Reserved; reads as 0.
+| 18 | `VERIFIER_REVOKE_WRITE_LOCK` | RW1S | 0x0 a| verifier_revoke_write_lock (slot 41): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_REVOKE can be neither programmed nor written through its shadow register.
 | 17 | `SPARE7_READ_LOCK` | RW1S | 0x0 a| spare7_read_lock (slot 40): when set, spare7 is not read-able.
 | 16 | `SPARE7_WRITE_LOCK` | RW1S | 0x0 a| spare7_write_lock (slot 40): when set, spare7 is not write-able.
 | 15 | `SPARE6_READ_LOCK` | RW1S | 0x0 a| spare6_read_lock (slot 39): when set, spare6 is not read-able.
@@ -162,8 +162,8 @@ it as the LOCKS register describes.
 | 4 | `SPARE1_WRITE_LOCK` | RW1S | 0x0 a| spare1_write_lock (slot 34): when set, spare1 is not write-able.
 | 3 | `SPARE0_READ_LOCK` | RW1S | 0x0 a| spare0_read_lock (slot 33): when set, spare0 is not read-able.
 | 2 | `SPARE0_WRITE_LOCK` | RW1S | 0x0 a| spare0_write_lock (slot 33): when set, spare0 is not write-able.
-| 1 | `SIGNATURE_REVOKE_READ_LOCK` | RW1S | 0x0 a| signature_revoke_read_lock (slot 32): has no effect; SIGNATURE_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
-| 0 | `SIGNATURE_REVOKE_WRITE_LOCK` | RW1S | 0x0 a| signature_revoke_write_lock (slot 32): when set, SIGNATURE_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+| 1 | `RESERVED_1` | R | 0x0 a| Reserved; reads as 0.
+| 0 | `SIGNATURE_REVOKE_WRITE_LOCK` | RW1S | 0x0 a| signature_revoke_write_lock (slot 32): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, SIGNATURE_REVOKE can be neither programmed nor written through its shadow register.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_map-LC_STATE]

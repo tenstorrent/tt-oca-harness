@@ -8303,7 +8303,7 @@ it as the LOCKS register describes.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>PUBK_REVOKE_WRITE_LOCK</ipxact:name>
-            <ipxact:description>pubk_revoke_write_lock (slot 8): when set, PUBK_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.</ipxact:description>
+            <ipxact:description>pubk_revoke_write_lock (slot 8): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, PUBK_REVOKE can be neither programmed nor written through its shadow register.</ipxact:description>
             <ipxact:bitOffset>16</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8315,8 +8315,8 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>PUBK_REVOKE_READ_LOCK</ipxact:name>
-            <ipxact:description>pubk_revoke_read_lock (slot 8): has no effect; PUBK_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.</ipxact:description>
+            <ipxact:name>RESERVED_17</ipxact:name>
+            <ipxact:description>Reserved; reads as 0.</ipxact:description>
             <ipxact:bitOffset>17</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8324,8 +8324,7 @@ it as the LOCKS register describes.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>BL1_VERSION_WRITE_LOCK</ipxact:name>
@@ -8641,7 +8640,7 @@ it as the LOCKS register describes.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>REQUIRED_SIGNERS_WRITE_LOCK</ipxact:name>
-            <ipxact:description>required_signers_write_lock (slot 21): when set, the REQUIRED_SIGNERS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.</ipxact:description>
+            <ipxact:description>required_signers_write_lock (slot 21): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_SIGNERS cannot be programmed; its shadow register stays writable.</ipxact:description>
             <ipxact:bitOffset>42</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8653,8 +8652,8 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>REQUIRED_SIGNERS_READ_LOCK</ipxact:name>
-            <ipxact:description>required_signers_read_lock (slot 21): has no effect; REQUIRED_SIGNERS is always readable. Sensing loads it as 0 whatever the fuse holds.</ipxact:description>
+            <ipxact:name>RESERVED_43</ipxact:name>
+            <ipxact:description>Reserved; reads as 0.</ipxact:description>
             <ipxact:bitOffset>43</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8662,12 +8661,11 @@ it as the LOCKS register describes.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>REQUIRED_ALGS_WRITE_LOCK</ipxact:name>
-            <ipxact:description>required_algs_write_lock (slot 22): when set, the REQUIRED_ALGS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.</ipxact:description>
+            <ipxact:description>required_algs_write_lock (slot 22): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_ALGS cannot be programmed; its shadow register stays writable.</ipxact:description>
             <ipxact:bitOffset>44</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8679,8 +8677,8 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>REQUIRED_ALGS_READ_LOCK</ipxact:name>
-            <ipxact:description>required_algs_read_lock (slot 22): has no effect; REQUIRED_ALGS is always readable. Sensing loads it as 0 whatever the fuse holds.</ipxact:description>
+            <ipxact:name>RESERVED_45</ipxact:name>
+            <ipxact:description>Reserved; reads as 0.</ipxact:description>
             <ipxact:bitOffset>45</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8688,8 +8686,7 @@ it as the LOCKS register describes.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK</ipxact:name>
@@ -8932,7 +8929,7 @@ it as the LOCKS register describes.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>SIGNATURE_REVOKE_WRITE_LOCK</ipxact:name>
-            <ipxact:description>signature_revoke_write_lock (slot 32): when set, SIGNATURE_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.</ipxact:description>
+            <ipxact:description>signature_revoke_write_lock (slot 32): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, SIGNATURE_REVOKE can be neither programmed nor written through its shadow register.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8944,8 +8941,8 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>SIGNATURE_REVOKE_READ_LOCK</ipxact:name>
-            <ipxact:description>signature_revoke_read_lock (slot 32): has no effect; SIGNATURE_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.</ipxact:description>
+            <ipxact:name>RESERVED_1</ipxact:name>
+            <ipxact:description>Reserved; reads as 0.</ipxact:description>
             <ipxact:bitOffset>1</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8953,8 +8950,7 @@ it as the LOCKS register describes.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>SPARE0_WRITE_LOCK</ipxact:name>
@@ -9166,7 +9162,7 @@ it as the LOCKS register describes.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>VERIFIER_REVOKE_WRITE_LOCK</ipxact:name>
-            <ipxact:description>verifier_revoke_write_lock (slot 41): when set, VERIFIER_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.</ipxact:description>
+            <ipxact:description>verifier_revoke_write_lock (slot 41): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_REVOKE can be neither programmed nor written through its shadow register.</ipxact:description>
             <ipxact:bitOffset>18</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9178,8 +9174,8 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>VERIFIER_REVOKE_READ_LOCK</ipxact:name>
-            <ipxact:description>verifier_revoke_read_lock (slot 41): has no effect; VERIFIER_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.</ipxact:description>
+            <ipxact:name>RESERVED_19</ipxact:name>
+            <ipxact:description>Reserved; reads as 0.</ipxact:description>
             <ipxact:bitOffset>19</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9187,12 +9183,11 @@ it as the LOCKS register describes.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>VERIFIER_VERSION_WRITE_LOCK</ipxact:name>
-            <ipxact:description>verifier_version_write_lock (slot 42): when set, VERIFIER_VERSION is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.</ipxact:description>
+            <ipxact:description>verifier_version_write_lock (slot 42): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_VERSION can be neither programmed nor written through its shadow register.</ipxact:description>
             <ipxact:bitOffset>20</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9204,8 +9199,8 @@ it as the LOCKS register describes.</ipxact:description>
             <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
           </ipxact:field>
           <ipxact:field>
-            <ipxact:name>VERIFIER_VERSION_READ_LOCK</ipxact:name>
-            <ipxact:description>verifier_version_read_lock (slot 42): has no effect; VERIFIER_VERSION is always readable. Sensing loads it as 0 whatever the fuse holds.</ipxact:description>
+            <ipxact:name>RESERVED_21</ipxact:name>
+            <ipxact:description>Reserved; reads as 0.</ipxact:description>
             <ipxact:bitOffset>21</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9213,8 +9208,7 @@ it as the LOCKS register describes.</ipxact:description>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>1</ipxact:bitWidth>
-            <ipxact:access>read-write</ipxact:access>
-            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+            <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>SPARE_LOCK_RSVD</ipxact:name>

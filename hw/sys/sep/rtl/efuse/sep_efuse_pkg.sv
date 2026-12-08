@@ -49,9 +49,9 @@ package sep_efuse_pkg;
     logic [0:0]   chiplet_pubk_pqc_hash1_write_lock ;  // [48]     slot 24.
     logic [0:0]   chiplet_pubk_pqc_hash0_read_lock ;   // [47]     slot 23.
     logic [0:0]   chiplet_pubk_pqc_hash0_write_lock ;  // [46]     slot 23.
-    logic [0:0]   required_algs_read_lock ;             // [45]     slot 22.
+    logic [0:0]   reserved_45 ;                         // [45]     reads as 0.
     logic [0:0]   required_algs_write_lock ;            // [44]     slot 22.
-    logic [0:0]   required_signers_read_lock ;          // [43]     slot 21.
+    logic [0:0]   reserved_43 ;                         // [43]     reads as 0.
     logic [0:0]   required_signers_write_lock ;         // [42]     slot 21.
     logic [0:0]   chiplet_pubk_hash1_read_lock ;        // [41]     slot 20.
     logic [0:0]   chiplet_pubk_hash1_write_lock ;       // [40]     slot 20.
@@ -77,7 +77,7 @@ package sep_efuse_pkg;
     logic [0:0]   bl2_version_write_lock ;              // [20]     slot 10.
     logic [0:0]   bl1_version_read_lock ;               // [19]     slot  9.
     logic [0:0]   bl1_version_write_lock ;              // [18]     slot  9.
-    logic [0:0]   pubk_revoke_read_lock ;               // [17]     slot  8.
+    logic [0:0]   reserved_17 ;                         // [17]     reads as 0.
     logic [0:0]   pubk_revoke_write_lock ;              // [16]     slot  8.
     logic [0:0]   class_key_read_lock ;                 // [15]     slot  7.
     logic [0:0]   class_key_write_lock ;                // [14]     slot  7.
@@ -100,9 +100,9 @@ package sep_efuse_pkg;
   // LOCKS_SPARE — 32-bit register, slots 32-47.
   typedef struct packed {
     logic [9:0]   spare_lock_rsvd ;               // [31:22] slots 43-47, unassigned.
-    logic [0:0]   verifier_version_read_lock ;    // [21]    slot 42.
+    logic [0:0]   reserved_21 ;                   // [21]    reads as 0.
     logic [0:0]   verifier_version_write_lock ;   // [20]    slot 42.
-    logic [0:0]   verifier_revoke_read_lock ;     // [19]    slot 41.
+    logic [0:0]   reserved_19 ;                   // [19]    reads as 0.
     logic [0:0]   verifier_revoke_write_lock ;    // [18]    slot 41.
     logic [0:0]   spare7_read_lock ;              // [17]    slot 40.
     logic [0:0]   spare7_write_lock ;             // [16]    slot 40.
@@ -120,7 +120,7 @@ package sep_efuse_pkg;
     logic [0:0]   spare1_write_lock ;             // [4]     slot 34.
     logic [0:0]   spare0_read_lock ;              // [3]     slot 33.
     logic [0:0]   spare0_write_lock ;             // [2]     slot 33.
-    logic [0:0]   signature_revoke_read_lock ;    // [1]     slot 32.
+    logic [0:0]   reserved_1 ;                    // [1]     reads as 0.
     logic [0:0]   signature_revoke_write_lock ;   // [0]     slot 32.
   } sep_efuse_map_locks_spare_reg_t;
 
@@ -556,7 +556,6 @@ package sep_efuse_pkg;
   localparam efuse_pkg::rule_t [NumEfuseFields-1:0] EfuseFieldMap = '{
       // idx 42: VERIFIER_VERSION — lock slot 42 (LOCKS_SPARE[20:21])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd42,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr: VerifierVersionOffset,
@@ -564,7 +563,6 @@ package sep_efuse_pkg;
       },
       // idx 41: VERIFIER_REVOKE — lock slot 41 (LOCKS_SPARE[18:19])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd41,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr: VerifierRevokeOffset,
@@ -572,7 +570,6 @@ package sep_efuse_pkg;
       },
       // idx 40: spare7, the spare7 and spare7_hi registers — lock slot 40 (LOCKS_SPARE[16:17])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd40,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE7_BASE_ADDR),
@@ -580,7 +577,6 @@ package sep_efuse_pkg;
       },
       // idx 39: spare6 — lock slot 39 (LOCKS_SPARE[14:15])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd39,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE6_BASE_ADDR),
@@ -588,7 +584,6 @@ package sep_efuse_pkg;
       },
       // idx 38: spare5 — lock slot 38 (LOCKS_SPARE[12:13])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd38,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE5_BASE_ADDR),
@@ -596,7 +591,6 @@ package sep_efuse_pkg;
       },
       // idx 37: spare4 — lock slot 37 (LOCKS_SPARE[10:11])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd37,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE4_BASE_ADDR),
@@ -604,7 +598,6 @@ package sep_efuse_pkg;
       },
       // idx 36: spare3 — lock slot 36 (LOCKS_SPARE[8:9])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd36,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE3_BASE_ADDR),
@@ -612,7 +605,6 @@ package sep_efuse_pkg;
       },
       // idx 35: spare2 — lock slot 35 (LOCKS_SPARE[6:7])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd35,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE2_BASE_ADDR),
@@ -620,7 +612,6 @@ package sep_efuse_pkg;
       },
       // idx 34: spare1 — lock slot 34 (LOCKS_SPARE[4:5])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd34,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE1_BASE_ADDR),
@@ -628,7 +619,6 @@ package sep_efuse_pkg;
       },
       // idx 33: spare0 — lock slot 33 (LOCKS_SPARE[2:3])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd33,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE0_BASE_ADDR),
@@ -636,7 +626,6 @@ package sep_efuse_pkg;
       },
       // idx 32: SIGNATURE_REVOKE — lock slot 32 (LOCKS_SPARE[0:1])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd32,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr: SignatureRevokeOffset,
@@ -644,7 +633,6 @@ package sep_efuse_pkg;
       },
       // idx 31: SEP_SYS_ID — lock slot 31 (LOCKS[62:63])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd31,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -656,7 +644,6 @@ package sep_efuse_pkg;
       },
       // idx 30: SEP_SIP_ID — lock slot 30 (LOCKS[60:61])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd30,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -672,7 +659,6 @@ package sep_efuse_pkg;
       },
       // idx 29: SEP_CHIPLET_ID — lock slot 29 (LOCKS[58:59])
       '{
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd29,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -687,7 +673,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SIP_PUBK_PQC_HASH1 (idx 28)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd28,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -702,7 +687,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SIP_PUBK_HASH1 (idx 27)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd27,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -717,7 +701,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SYS_PUBK_PQC_HASH (idx 26)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd26,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -732,7 +715,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SIP_PUBK_PQC_HASH0 (idx 25)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd25,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -747,7 +729,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // CHIPLET_PUBK_PQC_HASH1 (idx 24)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd24,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -762,7 +743,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // CHIPLET_PUBK_PQC_HASH0 (idx 23)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd23,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -777,7 +757,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // REQUIRED_ALGS (idx 22)
-          lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME_PROGRAM,
           idx: 6'd22,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr:
@@ -792,7 +771,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // REQUIRED_SIGNERS (idx 21)
-          lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME_PROGRAM,
           idx: 6'd21,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -807,7 +785,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // CHIPLET_PUBK_HASH1 (idx 20)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd20,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -822,7 +799,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // CHIPLET_PUBK_HASH0 (idx 19)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd19,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -837,7 +813,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SYSCLK_FREQ_MHZ (idx 18)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd18,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -852,7 +827,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // ROM_CTL (idx 17)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd17,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_ROM_CTL_BASE_ADDR),
@@ -863,7 +837,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // STATUS_RPT (idx 16)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd16,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -874,7 +847,6 @@ package sep_efuse_pkg;
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_ROM_CTL_BASE_ADDR) - 1
       },
       '{  // SYS_UID (idx 15)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd15,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SYS_UID_BASE_ADDR),
@@ -885,7 +857,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SYS_PUBK_HASH (idx 14)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd14,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -896,7 +867,6 @@ package sep_efuse_pkg;
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SYS_UID_BASE_ADDR) - 1
       },
       '{  // SIP_UID (idx 13)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd13,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIP_UID_BASE_ADDR),
@@ -907,7 +877,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SIP_PUBK_HASH0 (idx 12)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd12,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -918,7 +887,6 @@ package sep_efuse_pkg;
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIP_UID_BASE_ADDR) - 1
       },
       '{  // CHIPLET_UID (idx 11)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd11,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -933,7 +901,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // BL2_VERSION (idx 10)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd10,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr:
@@ -948,7 +915,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // BL1_VERSION (idx 9)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd9,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr:
@@ -963,7 +929,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // PUBK_REVOKE (idx 8)
-          lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd08,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
           start_addr:
@@ -978,7 +943,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // CLASS_KEY (idx 7)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd07,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_CLASS_KEY_BASE_ADDR),
@@ -989,7 +953,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // RMA_CHIPLET_TOKEN_DIGEST (idx 6)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd06,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -1004,7 +967,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // RMA_SIP_TOKEN_DIGEST (idx 5)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd05,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -1019,7 +981,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SYS_DIS (idx 4)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd04,
           lock: {SecureTmLock, WriteSetOnly, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR),
@@ -1030,14 +991,12 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // SIP_DIS (idx 3)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd03,
           lock: {SecureTmLock, WriteSetOnly, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIP_DIS_BASE_ADDR),
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SYS_DIS_BASE_ADDR) - 1
       },
       '{  // TRANSIENT_RMA_EN (idx 2)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd02,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr:
@@ -1048,7 +1007,6 @@ package sep_efuse_pkg;
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIP_DIS_BASE_ADDR) - 1
       },
       '{  // SBOOT_DIS (idx 1)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd01,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SBOOT_DIS_BASE_ADDR),
@@ -1059,7 +1017,6 @@ package sep_efuse_pkg;
           ) - 1
       },
       '{  // LC_STATE (idx 0)
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
           idx: 6'd00,
           lock: {SecureTmLock, WriteSetOnly, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR),
@@ -1071,13 +1028,39 @@ package sep_efuse_pkg;
       },
       '{  // LOCKS meta-field (idx LocksMetaIdx = 6'h3F); hardware never applies lock
           // bits to this entry. Covers both LOCKS (64-bit) and LOCKS_SPARE (32-bit).
-          lock_mode:
-          efuse_pkg::LOCK_PAIR_FUSE,
-          idx: LocksMetaIdx,
+          idx:
+          LocksMetaIdx,
           lock: {SecureTmLock, WriteSetOnly, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR),
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR) - 1
       }
   };
+
+  // Lock slots of the signing-policy fields: PUBK_REVOKE, REQUIRED_SIGNERS, REQUIRED_ALGS,
+  // SIGNATURE_REVOKE, VERIFIER_REVOKE and VERIFIER_VERSION. Their fuse lock bits are not loaded:
+  // the read locks never apply, and the write locks hold only what firmware sets this boot.
+  localparam int unsigned PolicyLockSlots[6] = '{8, 21, 22, 32, 41, 42};
+  // Policy slots whose shadow stays writable while the write lock is set.
+  localparam int unsigned ShadowWritableLockSlots[2] = '{21, 22};
+
+  localparam int unsigned FieldLockBits = 2 * (NumEfuseFields - 1);
+
+  function automatic logic [FieldLockBits-1:0] policy_lock_bits(input bit read);
+    logic [FieldLockBits-1:0] bits = '0;
+    for (int i = 0; i < $size(PolicyLockSlots); i++) bits[2*PolicyLockSlots[i]+int'(read)] = 1'b1;
+    return bits;
+  endfunction
+
+  function automatic logic [FieldLockBits-1:0] shadow_writable_lock_bits();
+    logic [FieldLockBits-1:0] bits = '0;
+    for (int i = 0; i < $size(ShadowWritableLockSlots); i++) begin
+      bits[2*ShadowWritableLockSlots[i]] = 1'b1;
+    end
+    return bits;
+  endfunction
+
+  localparam logic [FieldLockBits-1:0] TiedZeroLocks = policy_lock_bits(1'b1);
+  localparam logic [FieldLockBits-1:0] SenseZeroLocks = policy_lock_bits(1'b0);
+  localparam logic [FieldLockBits-1:0] ShadowWriteExemptLocks = shadow_writable_lock_bits();
 
 endpackage

@@ -94,16 +94,16 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_bp 15
 #define SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_reset 0x0
-// pubk_revoke_write_lock (slot 8): when set, PUBK_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+// pubk_revoke_write_lock (slot 8): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, PUBK_REVOKE can be neither programmed nor written through its shadow register.
 #define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_bm 0x10000
 #define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_bp 16
 #define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_WRITE_LOCK_reset 0x0
-// pubk_revoke_read_lock (slot 8): has no effect; PUBK_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
-#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_bm 0x20000
-#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_bp 17
-#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS__PUBK_REVOKE_READ_LOCK_reset 0x0
+// Reserved; reads as 0.
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_17_bm 0x20000
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_17_bp 17
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_17_bw 1
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_17_reset 0x0
 // bl1_version_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 #define SEP_EFUSE_MAP__LOCKS__BL1_VERSION_WRITE_LOCK_bm 0x40000
 #define SEP_EFUSE_MAP__LOCKS__BL1_VERSION_WRITE_LOCK_bp 18
@@ -224,26 +224,26 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_bp 41
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_reset 0x0
-// required_signers_write_lock (slot 21): when set, the REQUIRED_SIGNERS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+// required_signers_write_lock (slot 21): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_SIGNERS cannot be programmed; its shadow register stays writable.
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_bm 0x40000000000
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_bp 42
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_WRITE_LOCK_reset 0x0
-// required_signers_read_lock (slot 21): has no effect; REQUIRED_SIGNERS is always readable. Sensing loads it as 0 whatever the fuse holds.
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_bm 0x80000000000
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_bp 43
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_SIGNERS_READ_LOCK_reset 0x0
-// required_algs_write_lock (slot 22): when set, the REQUIRED_ALGS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+// Reserved; reads as 0.
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_43_bm 0x80000000000
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_43_bp 43
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_43_bw 1
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_43_reset 0x0
+// required_algs_write_lock (slot 22): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_ALGS cannot be programmed; its shadow register stays writable.
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_bm 0x100000000000
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_bp 44
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_WRITE_LOCK_reset 0x0
-// required_algs_read_lock (slot 22): has no effect; REQUIRED_ALGS is always readable. Sensing loads it as 0 whatever the fuse holds.
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bm 0x200000000000
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bp 45
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_reset 0x0
+// Reserved; reads as 0.
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_45_bm 0x200000000000
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_45_bp 45
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_45_bw 1
+#define SEP_EFUSE_MAP__LOCKS__RESERVED_45_reset 0x0
 // chiplet_pubk_pqc_hash0_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_bm 0x400000000000
 #define SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_bp 46
@@ -336,16 +336,16 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS__SEP_SYS_ID_READ_LOCK_reset 0x0
 
 // reg - sep_efuse_map::LOCKS_SPARE
-// signature_revoke_write_lock (slot 32): when set, SIGNATURE_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+// signature_revoke_write_lock (slot 32): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, SIGNATURE_REVOKE can be neither programmed nor written through its shadow register.
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_bm 0x1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_bp 0
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_WRITE_LOCK_reset 0x0
-// signature_revoke_read_lock (slot 32): has no effect; SIGNATURE_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_bm 0x2
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_bp 1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__SIGNATURE_REVOKE_READ_LOCK_reset 0x0
+// Reserved; reads as 0.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_1_bm 0x2
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_1_bp 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_1_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_1_reset 0x0
 // spare0_write_lock (slot 33): when set, spare0 is not write-able.
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bm 0x4
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE0_WRITE_LOCK_bp 2
@@ -426,26 +426,26 @@ extern "C" {
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bp 17
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE7_READ_LOCK_reset 0x0
-// verifier_revoke_write_lock (slot 41): when set, VERIFIER_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+// verifier_revoke_write_lock (slot 41): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_REVOKE can be neither programmed nor written through its shadow register.
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_bm 0x40000
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_bp 18
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_WRITE_LOCK_reset 0x0
-// verifier_revoke_read_lock (slot 41): has no effect; VERIFIER_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_bm 0x80000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_bp 19
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_REVOKE_READ_LOCK_reset 0x0
-// verifier_version_write_lock (slot 42): when set, VERIFIER_VERSION is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.
+// Reserved; reads as 0.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_19_bm 0x80000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_19_bp 19
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_19_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_19_reset 0x0
+// verifier_version_write_lock (slot 42): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_VERSION can be neither programmed nor written through its shadow register.
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_bm 0x100000
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_bp 20
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_WRITE_LOCK_reset 0x0
-// verifier_version_read_lock (slot 42): has no effect; VERIFIER_VERSION is always readable. Sensing loads it as 0 whatever the fuse holds.
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_bm 0x200000
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_bp 21
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_bw 1
-#define SEP_EFUSE_MAP__LOCKS_SPARE__VERIFIER_VERSION_READ_LOCK_reset 0x0
+// Reserved; reads as 0.
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_21_bm 0x200000
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_21_bp 21
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_21_bw 1
+#define SEP_EFUSE_MAP__LOCKS_SPARE__RESERVED_21_reset 0x0
 // Unassigned lock slots 43-47. Reserved for future field lock assignments.
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bm 0xffc00000
 #define SEP_EFUSE_MAP__LOCKS_SPARE__SPARE_LOCK_RSVD_bp 22

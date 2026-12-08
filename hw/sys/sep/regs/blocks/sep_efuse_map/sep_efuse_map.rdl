@@ -153,15 +153,14 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = r;
-            desc = "pubk_revoke_write_lock (slot 8): when set, PUBK_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.";
+            desc = "pubk_revoke_write_lock (slot 8): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, PUBK_REVOKE can be neither programmed nor written through its shadow register.";
         } PUBK_REVOKE_WRITE_LOCK[16:16] = 0x0;
 
         field {
-            sw = rw;
-            onwrite = woset;
+            sw = r;
             hw = r;
-            desc = "pubk_revoke_read_lock (slot 8): has no effect; PUBK_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.";
-        } PUBK_REVOKE_READ_LOCK[17:17] = 0x0;
+            desc = "Reserved; reads as 0.";
+        } RESERVED_17[17:17] = 0x0;
 
         field {
             sw = rw;
@@ -335,29 +334,27 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = r;
-            desc = "required_signers_write_lock (slot 21): when set, the REQUIRED_SIGNERS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.";
+            desc = "required_signers_write_lock (slot 21): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_SIGNERS cannot be programmed; its shadow register stays writable.";
         } REQUIRED_SIGNERS_WRITE_LOCK[42:42] = 0x0;
 
         field {
-            sw = rw;
-            onwrite = woset;
+            sw = r;
             hw = r;
-            desc = "required_signers_read_lock (slot 21): has no effect; REQUIRED_SIGNERS is always readable. Sensing loads it as 0 whatever the fuse holds.";
-        } REQUIRED_SIGNERS_READ_LOCK[43:43] = 0x0;
+            desc = "Reserved; reads as 0.";
+        } RESERVED_43[43:43] = 0x0;
 
         field {
             sw = rw;
             onwrite = woset;
             hw = r;
-            desc = "required_algs_write_lock (slot 22): when set, the REQUIRED_ALGS eFuse is not programmable; the shadow register stays writable. Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.";
+            desc = "required_algs_write_lock (slot 22): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, REQUIRED_ALGS cannot be programmed; its shadow register stays writable.";
         } REQUIRED_ALGS_WRITE_LOCK[44:44] = 0x0;
 
         field {
-            sw = rw;
-            onwrite = woset;
+            sw = r;
             hw = r;
-            desc = "required_algs_read_lock (slot 22): has no effect; REQUIRED_ALGS is always readable. Sensing loads it as 0 whatever the fuse holds.";
-        } REQUIRED_ALGS_READ_LOCK[45:45] = 0x0;
+            desc = "Reserved; reads as 0.";
+        } RESERVED_45[45:45] = 0x0;
 
         field {
             sw = rw;
@@ -486,13 +483,13 @@ addrmap sep_efuse_map {
 
         field {
             sw = rw; onwrite = woset; hw = r;
-            desc = "signature_revoke_write_lock (slot 32): when set, SIGNATURE_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.";
+            desc = "signature_revoke_write_lock (slot 32): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, SIGNATURE_REVOKE can be neither programmed nor written through its shadow register.";
         } SIGNATURE_REVOKE_WRITE_LOCK[0:0] = 0x0;
 
         field {
-            sw = rw; onwrite = woset; hw = r;
-            desc = "signature_revoke_read_lock (slot 32): has no effect; SIGNATURE_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.";
-        } SIGNATURE_REVOKE_READ_LOCK[1:1] = 0x0;
+            sw = r; hw = r;
+            desc = "Reserved; reads as 0.";
+        } RESERVED_1[1:1] = 0x0;
 
         field {
             sw = rw; onwrite = woset; hw = r;
@@ -576,23 +573,23 @@ addrmap sep_efuse_map {
 
         field {
             sw = rw; onwrite = woset; hw = r;
-            desc = "verifier_revoke_write_lock (slot 41): when set, VERIFIER_REVOKE is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.";
+            desc = "verifier_revoke_write_lock (slot 41): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_REVOKE can be neither programmed nor written through its shadow register.";
         } VERIFIER_REVOKE_WRITE_LOCK[18:18] = 0x0;
 
         field {
-            sw = rw; onwrite = woset; hw = r;
-            desc = "verifier_revoke_read_lock (slot 41): has no effect; VERIFIER_REVOKE is always readable. Sensing loads it as 0 whatever the fuse holds.";
-        } VERIFIER_REVOKE_READ_LOCK[19:19] = 0x0;
+            sw = r; hw = r;
+            desc = "Reserved; reads as 0.";
+        } RESERVED_19[19:19] = 0x0;
 
         field {
             sw = rw; onwrite = woset; hw = r;
-            desc = "verifier_version_write_lock (slot 42): when set, VERIFIER_VERSION is not write-able (neither the eFuse nor the shadow register). Sensing loads it as 0 whatever the fuse holds, so only a firmware write sets it, until the next cold reset.";
+            desc = "verifier_version_write_lock (slot 42): set by firmware and cleared at cold reset; the fuse bit is not sensed. When set, VERIFIER_VERSION can be neither programmed nor written through its shadow register.";
         } VERIFIER_VERSION_WRITE_LOCK[20:20] = 0x0;
 
         field {
-            sw = rw; onwrite = woset; hw = r;
-            desc = "verifier_version_read_lock (slot 42): has no effect; VERIFIER_VERSION is always readable. Sensing loads it as 0 whatever the fuse holds.";
-        } VERIFIER_VERSION_READ_LOCK[21:21] = 0x0;
+            sw = r; hw = r;
+            desc = "Reserved; reads as 0.";
+        } RESERVED_21[21:21] = 0x0;
 
         field {
             sw = rw; onwrite = woset; hw = r;
