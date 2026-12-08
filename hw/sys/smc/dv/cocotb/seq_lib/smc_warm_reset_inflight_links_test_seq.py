@@ -162,6 +162,9 @@ SEP_WRITE_DATA = 0x5EC0_FFFF_0000_0001
 FRESH_SEP_DATA = 0x5EC0_0001_0000_0001
 FRESH_SYS_DATA = 0x5EC0_0002_0000_0002
 FRESH_JTAG_DATA = 0x5EC0_0003_0000_0003
+# The wedge-phase writes go to the same words as the fresh accesses with other data, so a
+# fresh write that does not store reads back a different word.
+WEDGE_DATA_FLIP = 0xFFFF_FFFF
 FRESH_EXT_DATA = 0x5EC0_0004
 
 TAIL_EDGES = 64
@@ -172,6 +175,8 @@ FUSE_RISE_BOUND_SMC = 200_000
 WDT_FIRST_BOUND_SMC = 200_000
 WDT_SECOND_BOUND_SMC = 200_000
 WDT_QUIET_EDGES = 200_000
+WDT_RESTART_DELAY_EDGES = 192
+WDT_RESTART_MARGIN_EDGES = 64
 VECTOR_WINDOW_EDGES = 20_000
 UNCORE_BOUND_SMC = 300
 ARM_BOUND_SMC = 2_000
@@ -1186,7 +1191,8 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         self._bound("wdt.hold", f"{WARM_HOLD_EDGES}clk_smc_i", mon.state_text)
         self._stamp("WDT_ENTRY", sum(rec.outstanding.values()), mon.assert_ps)
 
-        # RELEASE
+        # RELEASE, on a reference-clock edge: the hold is counted in that clock.
+        await RisingEdge(dut.clk_ref_i)
         dut.tb_sep_wdt_reset_n.value = 1
         rec.pin_rise_ref = self.ref_n
         await self._wait_release("wdt", mon)
@@ -1391,9 +1397,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         """One bounded fresh write and read per steerable link after the watchdog-input release."""
         rd, wr = SmcSysAxiOp.READ, SmcSysAxiOp.WRITE
         for link, port, addr, data in (
-            ("SEP_IN", "SEP", FRESH_SEP, FRESH_SEP_DATA),
-            ("SYS_IN", "SYS", FRESH_SYS, FRESH_SYS_DATA),
-            ("JTAG_IN", "JTAG", FRESH_JTAG, FRESH_JTAG_DATA),
+            ("SEP_IN", "SEP", FRESH_SEP, FRESH_SEP_DATA ^ WEDGE_DATA_FLIP),
+            ("SYS_IN", "SYS", FRESH_SYS, FRESH_SYS_DATA ^ WEDGE_DATA_FLIP),
+            ("JTAG_IN", "JTAG", FRESH_JTAG, FRESH_JTAG_DATA ^ WEDGE_DATA_FLIP),
             ("SYS_OUT", "JTAG", EXT_FRESH, FRESH_EXT_DATA),
         ):
             tag = link.lower()
@@ -1612,7 +1618,34 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
             WDT_FIRST_BOUND_SMC,
             lambda: f"tb_wdt_first_timeout={self._v('tb_wdt_first_timeout')}",
         )
+        # The cycle-count reset restarts the second stage. It is written late, and the FEED
+        # waits until the second stage of the first run, which had no restart, had already
+        # asserted the warm reset: a reset that did not land asserts it inside this window.
+        past = SimpleNamespace(n=0, low=None, target=rec.b - rec.a + WDT_RESTART_MARGIN_EDGES)
+
+        async def _count_past() -> None:
+            while past.n < past.target:
+                await RisingEdge(dut.clk_smc_i)
+                past.n += 1
+                if past.low is None and self._v("tb_rst_warm_smc_clk_n") == 0:
+                    past.low = past.n
+
+        counting = cocotb.start_soon(_count_past())
+        await ClockCycles(dut.clk_smc_i, WDT_RESTART_DELAY_EDGES)
         await self.csr_write("chain2_CYCLE_COUNT_RESET", WDT_TIMEOUT_RESET, RESET_CYCLE_COUNT_3)
+        rec.restart_at = past.n
+        await counting
+        rec.restart_window, rec.warm_low_in_window = past.target, past.low
+        self._bound(
+            "S7.second_run_past_first_run_expiry",
+            f"{past.target}clk_smc_i",
+            f"cycle-count reset written by edge {rec.restart_at}, warm low at {past.low}",
+        )
+        assert past.low is None, (
+            f"S7: the warm reset asserted at edge {past.low} of the {past.target}-edge window "
+            f"after the first timeout, with the cycle-count reset written by edge "
+            f"{rec.restart_at}; the second-stage count did not restart"
+        )
         await self.csr_write("chain2_KEY_FEED", WDT3_KEY, WDT_MAGIC_KEY)
         rec.first_before_feed = self._v("tb_wdt_first_timeout")
         feed_fall = cocotb.start_soon(self._first_timeout_fall())
@@ -2015,6 +2048,8 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         )
         if (
             c.first_before_feed != 1
+            or c.warm_low_in_window is not None
+            or not c.restart_at < c.b - c.a
             or c.feed_fall is None
             or c.warm_at_feed != 1
             or c.reasserted
@@ -2022,6 +2057,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         ):
             self._fail(
                 "CHK-WDT-LATCH-NOT-WITHDRAWN",
+                f"cycle-count reset written by edge {c.restart_at} of {c.restart_window} after the "
+                f"first timeout (first run asserted at {c.b - c.a} with no restart), warm low at "
+                f"edge {c.warm_low_in_window} of that window; "
                 f"tb_wdt_first_timeout {c.first_before_feed} before the FEED, fall after the FEED "
                 f"write at edge {c.feed_fall}, warm at the FEED {c.warm_at_feed}, re-assertions "
                 f"{c.reasserted}, primary high {c.mon2.primary_high}/{c.mon2.window_samples} "
@@ -2030,6 +2068,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         lines.append(
             (
                 "CHK-WDT-LATCH-NOT-WITHDRAWN",
+                f"cycle-count reset landed: written by edge {c.restart_at} after the first "
+                f"timeout, warm high through edge {c.restart_window}, past the first run's "
+                f"assertion at {c.b - c.a} with no restart; "
                 f"feed landed: tb_wdt_first_timeout {c.first_before_feed} before the FEED, fell "
                 f"{c.feed_fall} edges after the FEED write started with warm high; warm asserted "
                 f"at edge {c.b2} after the FEED; no re-assertion in {WDT_QUIET_EDGES} edges",

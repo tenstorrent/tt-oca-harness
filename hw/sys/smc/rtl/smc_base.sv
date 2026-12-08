@@ -5,7 +5,7 @@
 //
 // Hosts smc_fabric, smc_internal_regs, smc_data_accelerator_wrap and three AXI hang detectors.
 // Builds the CPU interrupt vector and the 1024-bit debug bus, and exchanges the front-port and
-// MMIO AXI ports with smc_cpu_wrapper at the SMC top.
+// MMIO AXI ports and the cpu_ctrl AXI-Lite port with smc_cpu_wrapper at the SMC top.
 // Exports peripheral AXI-Lite, interrupts, and clock-gate enables to the SMC top.
 // NO_ADDR_REMAP removes the M-mode and Xvisor output remap from the output fabric.
 
@@ -101,10 +101,15 @@ module smc_base #(
   output smc_pkg::smc_local_32_64_8_12_axi_req_t       cpu_axi_front_port_req_o,  // Local-fabric AXI request
                                                                                   // to smc_cpu_wrapper for
                                                                                   // the cluster L2 frontend
-                                                                                  // and cpu_ctrl windows.
+                                                                                  // windows.
   input  wire smc_pkg::smc_local_32_64_8_12_axi_resp_t cpu_axi_front_port_resp_i,  // AXI response from
                                                                                    // smc_cpu_wrapper to the
                                                                                    // local fabric.
+  output smc_pkg::smc_axil_32_64_req_t       cpu_axil_cpu_ctrl_req_o,  // Local-fabric AXI-Lite request to
+                                                                       // smc_cpu_wrapper for the cpu_ctrl
+                                                                       // window.
+  input  wire smc_pkg::smc_axil_32_64_resp_t cpu_axil_cpu_ctrl_resp_i,  // AXI-Lite response from cpu_ctrl
+                                                                        // in smc_cpu_wrapper.
   output logic [NumCpuInterrupts-1:0]                cpu_interrupts_o,    // Interrupt vector to the CPU
                                                                           // cluster: synchronized
                                                                           // external, 32 peripheral, 32
@@ -546,6 +551,8 @@ module smc_base #(
     // Local Fabric interfaces to peripherals
     .axi_front_port_req_o                   (cpu_axi_front_port_req_o),
     .axi_front_port_rsp_i                   (cpu_axi_front_port_resp_i),
+    .axil_cpu_ctrl_req_o                    (cpu_axil_cpu_ctrl_req_o),
+    .axil_cpu_ctrl_resp_i                   (cpu_axil_cpu_ctrl_resp_i),
     .apb_smc_dfd_reg_req_o                  (apb_smc_dfd_reg_req),
     .apb_smc_dfd_reg_resp_i                 (apb_smc_dfd_reg_resp),
     .axi_data_accel_ctrl_req_o              (axi_data_accel_ctrl_req),

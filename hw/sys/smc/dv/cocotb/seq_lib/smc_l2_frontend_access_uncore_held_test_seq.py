@@ -2,25 +2,34 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """L2-frontend accesses from SYS_IN, SEP_IN and JTAG_IN across a drained software uncore reset.
 
-Spec sources: cpu.adoc (front-port demultiplexer, AXI isolation, Drain Handshake, Timeout
-Recovery), cpu_ctrl.adoc (RESET_CTRL, RESET_TIMEOUT, SCRATCH), clk_rst.adoc, and the AXI
-rules transcribed in the ocah_axi_sva header (a master in reset drives VALID low).
+Spec sources: cpu.adoc (AXI isolation, Drain Handshake, Timeout Recovery), fabric.adoc (the
+CPU control registers are a local-crossbar target of their own), cpu_ctrl.adoc (RESET_CTRL,
+RESET_TIMEOUT, SCRATCH), clk_rst.adoc, and the AXI rules transcribed in the ocah_axi_sva
+header (a master in reset drives VALID low).
 
 With RESET_TIMEOUT at its reset value (drain mode, timer disabled) and no L2-frontend
 traffic outstanding, a SEP_IN RESET_CTRL write clears uncore_reset_n and reset_applied has
-to set. While it is set, scratchpad and boot-ROM requests presented on the three ports get
-no response for a counted window; the blocked reads of episodes A and B complete after the
-release. Episode C presents blocked writes; on one AXI4 interface W beats follow AW order, so
-a blocked write can hold the SEP_IN RESET_CTRL write that releases the uncore. Whether that
-release completes is an observation; when it does not, the reset agent's cold reset
-recovers the bench and the setup runs again before the fresh bursts. The VALIDs at the
-cluster side of the two isolation blocks are sampled on every clk_smc_i edge of the hold and
-recorded. Every graded request is checked from a passive per-port handshake sampler; the
-values the specification leaves open (whether the isolation block holds READY low while
-isolated, the release timing and completion bound of a blocked request, whether scratchpad
-contents survive a software uncore reset, whether the isolation block drives VALID low while
-isolated, and whether a blocked L2-frontend request stalls CPU-control accesses) are OBS lines,
-each printed inside its ``CHK-OBS-*`` line where the contract names one and on its own
+to set; the reset agent then samples the primary, cold and watchdog resets released on every
+clk_ref_i edge of a window of the hold. While reset_applied is set, scratchpad and boot-ROM
+requests presented on the ports get no response for a counted window and complete after the
+release: cpu.adoc, Drain Handshake, "The isolation holds such a request until the boundary
+reconnects".
+
+Each of the five episodes leaves one manager with no request at the L2 frontend. The same
+section limits what a held request blocks to "that manager's own later accesses, including
+the RESET_CTRL write that releases the reset", so the manager with no held request reads
+RESET_TIMEOUT inside the window and writes the RESET_CTRL release, and both have to complete
+while the other managers' requests are held. Episodes A, B and C hold reads and episodes D
+and E hold writes; SEP_IN, SYS_IN and JTAG_IN each take the free role. A CPU-control read
+SEP_IN issues while it holds a request of its own is an observation: the section says the
+held request can block it, not that it does.
+
+Every graded request is checked from a passive per-port handshake sampler; the values the
+specification leaves open (whether the isolation block holds READY low while isolated, the
+release timing and completion bound of a blocked request, whether scratchpad contents survive
+a software uncore reset, whether the isolation block drives VALID low while isolated, and
+whether a manager's own held request stalls its CPU-control accesses) are OBS lines, each
+printed inside its ``CHK-OBS-*`` line where the contract names one and on its own
 ``EVIDENCE:`` line, never compared.
 """
 
@@ -32,7 +41,7 @@ from pathlib import Path
 import cocotb
 from cocotb.triggers import ClockCycles, First, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
-from env.smc_reset_item import SmcResetItem, SmcResetOp
+from env.smc_reset_item import SmcResetItem
 
 from ._one_shot import _OneShot
 from .smc_addr_map import (
@@ -58,7 +67,8 @@ PORTS = ("SYS_IN", "SEP_IN", "JTAG_IN")
 PREFIX = {"SEP_IN": "s_axi", "SYS_IN": "sys_axi", "JTAG_IN": "jtag_axi"}
 AGENT = {"SEP_IN": "sep_in_axi_agent", "SYS_IN": "sys_in_axi_agent", "JTAG_IN": "jtag_axi_agent"}
 # Data-path ID per port; JTAG_IN carries a 2-bit ID, SEP_IN and SYS_IN 6 bits. SEP_IN uses
-# two more IDs so its CPU-control accesses never share an ID with a blocked request.
+# two more IDs so its CPU-control accesses never share an ID with a blocked request; SYS_IN and
+# JTAG_IN reach the CPU-control registers only while they hold no request, on their data ID.
 DATA_ID = {"SEP_IN": 0x15, "SYS_IN": 0x2A, "JTAG_IN": 0x2}
 SEP_CTRL_ID = 0x16
 SEP_RESET_ID = 0x17
@@ -82,7 +92,7 @@ RESET_TIMEOUT_RESET = 0
 BEAT = 8
 W_ADDR = tuple(SPM_MEMORY_BASE + 0x2_8000 + BEAT * i for i in range(4))
 W_REF = (0x5EED_0000_A11C_0000, 0x5EED_0001_A11C_0001, 0x5EED_0002_A11C_0002, 0x5EED_0003_A11C_0003)
-# Episode C writes W1', W2', W3' at W1..W3 from SYS_IN, SEP_IN and JTAG_IN.
+# Episodes D and E write W1', W2', W3' at W1..W3 from SYS_IN, SEP_IN and JTAG_IN.
 W_PRIME = {
     "SYS_IN": (W_ADDR[1], 0xC0DE_0001_B10C_0001),
     "SEP_IN": (W_ADDR[2], 0xC0DE_0002_B10C_0002),
@@ -112,8 +122,8 @@ WINDOW_N = 2048
 CTRL_ISSUE_EDGE = 512
 CTRL_WINDOW = 1024
 RELEASE_BOUND = 400_000
-# Episode C observation waits: the release write and, if it completes, each blocked write's B.
-OBS_RELEASE_BOUND = ACCESS_BOUND
+# clk_ref_i samples of the reset tree taken in each hold.
+HOLD_RESET_SAMPLES = 32
 
 FENCE = (
     "ADMIT",
@@ -124,26 +134,38 @@ FENCE = (
     "RELEASE_A",
     "EPISODE_B",
     "EPISODE_C",
-    "RECOVERY",
+    "EPISODE_D",
+    "EPISODE_E",
     "FRESH",
     "VALIDS",
 )
-FENCE_STEP = dict(zip(FENCE, ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S8", "S10", "S9")))
+FENCE_STEP = {term: f"S{i}" for i, term in enumerate(FENCE, 1)}
 PLANNED = {
     "ADMIT": 1,
     "RUNNING_CTRL": 9,
     "HOLD": 1,
     "HELD_CTRL": 9,
-    "BLOCKED_A": 3,
-    "RELEASE_A": 3,
-    "EPISODE_B": 3,
-    "EPISODE_C": 3,
-    "RECOVERY": 1,
+    "BLOCKED_A": 2,
+    "RELEASE_A": 2,
+    "EPISODE_B": 2,
+    "EPISODE_C": 2,
+    "EPISODE_D": 2,
+    "EPISODE_E": 1,
     "FRESH": 6,
     "VALIDS": 1,
 }
-# Episode-C completion cells; each prints INFO-CELL-NOT-DRIVABLE when the release stalls.
-C_CELLS = tuple(f"C_{p}_WRITE_B" for p in PORTS) + tuple(f"C_{p}_READBACK" for p in PORTS)
+HOLDS = 5
+#: (episode, manager with no held request, (port, address) of each held read).
+READ_EPISODES = (
+    ("A", "SEP_IN", (("SYS_IN", W_ADDR[0]), ("JTAG_IN", W_ADDR[0]))),
+    ("B", "SYS_IN", (("SEP_IN", ROM_A), ("JTAG_IN", ROM_B))),
+    ("C", "JTAG_IN", (("SEP_IN", W_ADDR[0]), ("SYS_IN", ROM_B))),
+)
+#: (episode, manager with no held request, ports of the held writes).
+WRITE_EPISODES = (
+    ("D", "SEP_IN", ("SYS_IN", "JTAG_IN")),
+    ("E", "SYS_IN", ("SEP_IN",)),
+)
 
 
 # Cluster side of the two isolation blocks: tb_top taps, each bit order [4:0] =
@@ -449,7 +471,7 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
 
         self.fence: list[tuple[str, int, int, int]] = []
         self.findings: dict[str, list[str]] = {
-            k: [] for k in ("DRAIN", "BLOCK", "RECONNECT", "VALIDS", "CTRL", "OTHER")
+            k: [] for k in ("DRAIN", "BLOCK", "RECONNECT", "VALIDS", "CTRL", "FREE", "OTHER")
         }
         self.min_release_latency = 1 << 30
         self.counts = {
@@ -457,18 +479,17 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "cleared": 0,
             "blocked": 0,
             "blocked_rd": 0,
+            "blocked_wr": 0,
             "reconnect": 0,
             "fresh": 0,
             "ctrl": 0,
-            "c_held": 0,
+            "free_rd": 0,
+            "free_release": 0,
+            "hold_samples": 0,
         }
-        self.c_reqs: list[_Req] = []
         self.waits = 0
         self.expired = 0
         self.wait_log: list[str] = []
-        self.obs_waits = 0
-        self.obs_expired = 0
-        self.obs_wait_log: list[str] = []
         self.evidence: list[str] = []
         self.chk_obs: dict[str, list[str]] = {
             "CHK-OBS-ISO-RECONNECT": [],
@@ -476,7 +497,6 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "CHK-OBS-ISO-VALIDS-ISOLATE": [],
             "CHK-OBS-ISO-VALIDS-CLUSTER": [],
         }
-        self.recovery = "none"
         self.max_wait = {"access": 0, "release": 0, "poll": 0}
         self.ctrl_word: int | None = None
         self.idle_ctrl: int | None = None
@@ -496,24 +516,6 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self.evidence.append(text)
         if chk is not None:
             self.chk_obs[chk].append(text)
-
-    async def _obs_wait(self, req: _Req, bound: int, what: str) -> bool:
-        """Bounded observation wait: expiry is recorded and counted apart, never a failure."""
-        self.obs_waits += 1
-        if not req.event.is_set():
-            await First(req.event.wait(), ClockCycles(cocotb.top.clk_smc_i, bound))
-        if not req.event.is_set():
-            self.obs_expired += 1
-            self.obs_wait_log.append(f"{what}: bound {bound} edges, last=expired")
-            return False
-        await ReadOnly()
-        await RisingEdge(cocotb.top.clk_smc_i)
-        req.done_ps = int(get_sim_time("ps"))
-        self.obs_wait_log.append(
-            f"{what}: bound {bound} edges, completed after "
-            f"{(req.done_ps - req.t0) // self.period_ps}"
-        )
-        return True
 
     def _vip(self, port: str):
         axi = getattr(self.env, AGENT[port]).driver.axi
@@ -737,23 +739,54 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             _hx(rb),
             _hx(word),
         )
+        # clk_rst.adoc: the RESET_CTRL uncore bit asserts cluster_uncore_reset_n only.
+        last = await self._hold_raw(
+            f"{tag} software uncore hold",
+            hold=HOLD_RESET_SAMPLES,
+            expect_powergood_stable=1,
+            expect_rst_cold_stable_ref_clk_n=1,
+            expect_rst_primary_ref_clk_n=1,
+            expect_rst_primary_smc_clk_n=1,
+            expect_rst_wdt_smc_clk_n=1,
+        )
+        self.counts["hold_samples"] += last.hold_samples
         self.counts["drain"] += 1
         if self.valids is not None:
             self.valids.armed = True
 
-    async def _release(self, tag: str) -> int:
+    @staticmethod
+    def _ctrl_id(port: str) -> int:
+        """The ID a manager with no held request uses for its CPU-control accesses."""
+        return SEP_RESET_ID if port == "SEP_IN" else DATA_ID[port]
+
+    async def _release(self, tag: str, free: str, held: int) -> int:
+        """The manager with no held request writes the release; it has to complete with every
+        held request still unanswered (cpu.adoc, Drain Handshake: a held request can block
+        only its own manager's later accesses)."""
         assert self.idle_ctrl is not None
         req = self._start(
-            "SEP_IN",
+            free,
             f"{tag}_RESET_CTRL_RELEASE",
             RESET_CTRL,
             write=True,
             data=self.idle_ctrl,
-            ident=SEP_RESET_ID,
+            ident=self._ctrl_id(free),
         )
         await self._wait(req, ACCESS_BOUND)
-        b = self._grade(req, "RECONNECT")
-        return b[0].time_ps if b else int(get_sim_time("ps"))
+        b = self._grade(req, "FREE")
+        release_ps = b[0].time_ps if b else int(get_sim_time("ps"))
+        cocotb.log.info(
+            "CTRL-FREE-MANAGER-RELEASE: episode=%s port=%s RESET_CTRL write %s answered %s "
+            "%d clk_smc_i edges after it was issued, with %d requests held at the L2 frontend",
+            tag,
+            free,
+            _hx(self.idle_ctrl),
+            _rname(b[0].resp) if b else "none",
+            (release_ps - req.t0) // self.period_ps,
+            held,
+        )
+        self.counts["free_release"] += 1
+        return release_ps
 
     async def _released(self, tag: str) -> None:
         word = await self._poll_applied(f"{tag}_CLEARED", 0)
@@ -763,10 +796,15 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
         if self.valids is not None:
             self.valids.armed = False
 
-    async def _window(self, reqs: list[_Req], tag: str, ctrl_read: bool = False) -> _Req | None:
-        """Count N edges with every request outstanding; R or B for a blocked ID is a finding."""
+    async def _window(self, reqs: list[_Req], tag: str, free: str, own: str | None) -> _Req | None:
+        """Count N edges with every request outstanding; R or B for a blocked ID is a finding.
+
+        At CTRL_ISSUE_EDGE the manager with no held request reads RESET_TIMEOUT, which has to
+        complete inside CTRL_WINDOW edges, and `own`, a manager that holds a request, reads
+        SCRATCH[0]; that read is returned and its completion edge recorded, not compared."""
         assert self.sampler is not None
         dut = cocotb.top
+        status = None
         ctrl = None
         applied_low = 0
         presented: dict[int, dict[str, int]] = {id(req): {} for req in reqs}
@@ -779,15 +817,27 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             else:
                 for req in reqs:
                     self._sample_presented(req, presented[id(req)], edge)
-            if ctrl_read and edge == CTRL_ISSUE_EDGE:
-                ctrl = self._start(
-                    "SEP_IN", f"{tag}_SCRATCH0_IN_WINDOW", SCRATCH0, write=False, ident=SEP_CTRL_ID
+            if edge == CTRL_ISSUE_EDGE:
+                status = self._start(
+                    free,
+                    f"{tag}_RESET_TIMEOUT_IN_WINDOW",
+                    RESET_TIMEOUT,
+                    write=False,
+                    ident=self._ctrl_id(free),
                 )
-            if ctrl is not None and ctrl.done_ps is None and ctrl.event.is_set():
-                ctrl.done_ps = int(get_sim_time("ps"))
-                cocotb.log.info(
-                    "INFO-WINDOW: %s CPU-control read completed at window edge %d", tag, edge
-                )
+                if own is not None:
+                    ctrl = self._start(
+                        own, f"{tag}_SCRATCH0_IN_WINDOW", SCRATCH0, write=False, ident=SEP_CTRL_ID
+                    )
+            for req, what in ((status, "status read of the free manager"), (ctrl, "own read")):
+                if req is not None and req.done_ps is None and req.event.is_set():
+                    req.done_ps = int(get_sim_time("ps"))
+                    cocotb.log.info(
+                        "INFO-WINDOW: %s CPU-control %s completed at window edge %d",
+                        tag,
+                        what,
+                        edge,
+                    )
         if applied_low:
             self.findings["BLOCK"].append(f"{tag}: reset_applied low on {applied_low} window edges")
         for req in reqs:
@@ -830,8 +880,9 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 f"{f' wready={edge_of(w)}' if req.write else ''}"
             )
             self.counts["blocked"] += 1
-        if ctrl_read:
-            assert ctrl is not None
+        assert status is not None
+        self._grade_free_status(status, tag, len(reqs))
+        if ctrl is not None:
             done = (
                 ctrl.done_ps is not None and ctrl.done_ps - ctrl.t0 <= CTRL_WINDOW * self.period_ps
             )
@@ -839,11 +890,41 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 "none" if ctrl.done_ps is None else str((ctrl.done_ps - t_start) // self.period_ps)
             )
             self._obs(
-                f"OBS-FRONTPORT-WHILE-BLOCKED: completed={'y' if done else 'n'} edge={edge} "
-                f"issued_edge={CTRL_ISSUE_EDGE} window={CTRL_WINDOW}",
+                f"OBS-FRONTPORT-WHILE-BLOCKED: episode={tag} port={own} completed="
+                f"{'y' if done else 'n'} edge={edge} issued_edge={CTRL_ISSUE_EDGE} "
+                f"window={CTRL_WINDOW}",
                 "CHK-OBS-FRONTPORT-WHILE-BLOCKED",
             )
         return ctrl
+
+    def _grade_free_status(self, status: _Req, tag: str, held: int) -> None:
+        """The RESET_TIMEOUT read of the manager with no held request: one OKAY beat inside
+        CTRL_WINDOW edges, reset_applied 1 (cpu_ctrl.adoc: high while a requested software
+        uncore reset is applied) and reset_timeout 0 (the timer is disabled)."""
+        out = self.findings["FREE"]
+        ctx = f"{tag} {status.port} RESET_TIMEOUT read with {held} requests held"
+        took = None if status.done_ps is None else (status.done_ps - status.t0) // self.period_ps
+        if took is None or took > CTRL_WINDOW:
+            out.append(
+                f"{ctx}: not answered within {CTRL_WINDOW} clk_smc_i edges "
+                f"({'unanswered at the window end' if took is None else f'{took} edges'}); "
+                f"last {self.sampler.describe(status.port) if self.sampler else ''}"
+            )
+            return
+        hs = self._grade(status, "FREE")
+        word = hs[0].data if hs else None
+        if word is None or not word & APPLIED or word & TIMED_OUT:
+            out.append(f"{ctx}: read {_hx(word)}, want reset_applied 1 and reset_timeout 0")
+        cocotb.log.info(
+            "CTRL-FREE-MANAGER-STATUS: episode=%s port=%s RESET_TIMEOUT read %s after %d "
+            "clk_smc_i edges with %d requests held at the L2 frontend",
+            tag,
+            status.port,
+            _hx(word),
+            took,
+            held,
+        )
+        self.counts["free_rd"] += 1
 
     def _sample_presented(self, req: _Req, seen: dict[str, int], edge: int) -> None:
         """Record the first edge the bench drives the request's AW/AR (address and ID) and W."""
@@ -862,8 +943,8 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             seen["w"] = edge
 
     async def _complete_blocked(self, reqs: list[_Req], tag: str, release_ps: int) -> None:
-        """Episodes A and B: each blocked read completes with one R beat, OKAY, after the release
-        B; a boot-ROM read returns the word the S1 read of the same address returned. The
+        """Episodes A, B and C: each blocked read completes with one R beat, OKAY, after the
+        release B; a boot-ROM read returns the word the S1 read of the same address returned. The
         scratchpad word W0 a blocked read returns is recorded only; whether scratchpad contents
         survive a software uncore reset is open."""
         period_ps = self.period_ps
@@ -893,6 +974,61 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             )
             self.counts["reconnect"] += 1
             self.counts["blocked_rd"] += 1
+
+    async def _complete_blocked_writes(self, reqs: list[_Req], tag: str, release_ps: int) -> None:
+        """Episodes D and E: each blocked write completes with one B, OKAY, after the release B,
+        and a read of the same address from the same port returns the data it carried."""
+        assert self.sampler is not None
+        for req in reqs:
+            await self._wait(req, RELEASE_BOUND, "release")
+            b = self._grade(req, "RECONNECT")
+            latency = "none" if not b else str((b[0].time_ps - release_ps) // self.period_ps)
+            if b and b[0].time_ps <= release_ps:
+                self.findings["BLOCK"].append(
+                    f"{tag} {req.port} {req.label}: B at {b[0].time_ps} ps, not after the "
+                    f"release B at {release_ps} ps"
+                )
+            elif b:
+                self.min_release_latency = min(self.min_release_latency, int(latency))
+            self._obs(
+                f"OBS-ISO-RECONNECT: port={req.port} latency={latency} rdata=n/a "
+                f"bresp={'none' if not b else _rname(b[0].resp)} request={req.label}",
+                "CHK-OBS-ISO-RECONNECT",
+            )
+            self.counts["reconnect"] += 1
+            self.counts["blocked_wr"] += 1
+        for req in reqs:
+            got = await self._do(req.port, f"{tag}_W_READBACK", req.addr, bucket="RECONNECT")
+            if got != req.data:
+                self.findings["RECONNECT"].append(
+                    f"{tag} {req.port} 0x{req.addr:x}: read {_hx(got)} after the blocked write "
+                    f"completed, the write carried {_hx(req.data)}"
+                )
+            cocotb.log.info(
+                "CTRL-ISO-WRITE-READBACK: episode=%s port=%s addr=0x%x read %s, the blocked "
+                "write carried %s",
+                tag,
+                req.port,
+                req.addr,
+                _hx(got),
+                _hx(req.data),
+            )
+
+    async def _own_read_done(self, ctrl: _Req | None, tag: str) -> None:
+        """The CPU-control read a manager issued under its own held request is answered OKAY
+        once the boundary has reconnected."""
+        if ctrl is None:
+            return
+        await self._wait(ctrl, RELEASE_BOUND, "release")
+        hs = self._grade(ctrl, "RECONNECT")
+        cocotb.log.info(
+            "INFO-WINDOW: %s %s CPU-control read answered %s %s (last SCRATCH[0] write %s)",
+            tag,
+            ctrl.port,
+            _rname(hs[0].resp) if hs else "none",
+            _hx(hs[0].data) if hs else "X",
+            _hx(self.ctrl_word),
+        )
 
     async def _admit(self) -> None:
         dut = cocotb.top
@@ -997,7 +1133,13 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 f"decoded L2 VALID bits never rose under running traffic: {seen}"
             )
 
-    async def _episode_reads(self, tag: str, plan: tuple[tuple[str, int], ...], ctrl_read: bool):
+    @staticmethod
+    def _own(free: str) -> str | None:
+        """SEP_IN reads SCRATCH[0] under its own held request; it has the spare ID for it."""
+        return None if free == "SEP_IN" else "SEP_IN"
+
+    async def _episode_reads(self, tag: str, free: str, plan: tuple[tuple[str, int], ...]) -> int:
+        """Held reads from two managers; the third reads the status and writes the release."""
         reqs = [
             self._start(
                 port,
@@ -1008,8 +1150,36 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             )
             for port, addr in plan
         ]
-        ctrl = await self._window(reqs, tag, ctrl_read)
-        return reqs, ctrl
+        ctrl = await self._window(reqs, tag, free, self._own(free))
+        if tag == "A":
+            self._mark("BLOCKED_A", len(reqs))
+        release = await self._release(tag, free, len(reqs))
+        await self._complete_blocked(reqs, tag, release)
+        await self._own_read_done(ctrl, tag)
+        await self._released(tag)
+        return len(reqs)
+
+    async def _episode_writes(self, tag: str, free: str, ports: tuple[str, ...]) -> int:
+        """Held writes; the manager with no held request reads the status and writes the
+        release, which has to complete under them."""
+        await self._hold(tag)
+        reqs = [
+            self._start(
+                port,
+                f"{tag}_W_BLOCKED",
+                W_PRIME[port][0],
+                write=True,
+                data=W_PRIME[port][1],
+                ident=DATA_ID[port],
+            )
+            for port in ports
+        ]
+        ctrl = await self._window(reqs, tag, free, self._own(free))
+        release = await self._release(tag, free, len(reqs))
+        await self._complete_blocked_writes(reqs, tag, release)
+        await self._own_read_done(ctrl, tag)
+        await self._released(tag)
+        return len(reqs)
 
     async def body(self) -> None:
         try:
@@ -1019,35 +1189,15 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             self._mark("HOLD", 1)
             self._mark("HELD_CTRL", await self._ctrl_round(SCRATCH_HELD, "HELD"))
 
-            reqs, ctrl = await self._episode_reads(
-                "A", (("SYS_IN", W_ADDR[0]), ("JTAG_IN", W_ADDR[0]), ("SEP_IN", ROM_A)), True
-            )
-            self._mark("BLOCKED_A", len(reqs))
-            release = await self._release("A")
-            await self._complete_blocked(reqs, "A", release)
-            assert ctrl is not None
-            await self._wait(ctrl, RELEASE_BOUND, "release")
-            hs = self._grade(ctrl, "RECONNECT")
-            cocotb.log.info(
-                "INFO-WINDOW: A SEP_IN CPU-control read answered %s %s (last SCRATCH[0] write %s)",
-                _rname(hs[0].resp) if hs else "none",
-                _hx(hs[0].data) if hs else "X",
-                _hx(self.ctrl_word),
-            )
-            await self._released("A")
-            self._mark("RELEASE_A", len(reqs))
-
-            await self._hold("B")
-            reqs, _ = await self._episode_reads(
-                "B", (("SEP_IN", W_ADDR[0]), ("SYS_IN", ROM_B), ("JTAG_IN", ROM_B)), False
-            )
-            release = await self._release("B")
-            await self._complete_blocked(reqs, "B", release)
-            await self._released("B")
-            await self._read_w("after_sw_uncore_reset")
-            self._mark("EPISODE_B", len(reqs))
-
-            await self._episode_c()
+            for tag, free, plan in READ_EPISODES:
+                if tag != "A":
+                    await self._hold(tag)
+                n = await self._episode_reads(tag, free, plan)
+                if tag == "C":
+                    await self._read_w("after_sw_uncore_reset")
+                self._mark("RELEASE_A" if tag == "A" else f"EPISODE_{tag}", n)
+            for tag, free, ports in WRITE_EPISODES:
+                self._mark(f"EPISODE_{tag}", await self._episode_writes(tag, free, ports))
             await self._fresh()
 
             assert self.valids is not None and self.valids_task is not None
@@ -1073,134 +1223,6 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 self._probe_state(),
             )
         self._report()
-
-    async def _episode_c(self) -> None:
-        """S8: blocked writes, then the release attempt under them, observed; whether a blocked
-        L2-frontend request stalls CPU-control accesses is open."""
-        assert self.sampler is not None and self.idle_ctrl is not None
-        await self._hold("C")
-        reqs = [
-            self._start(port, "C_W_BLOCKED", addr, write=True, data=data, ident=DATA_ID[port])
-            for port, (addr, data) in W_PRIME.items()
-        ]
-        await self._window(reqs, "C")
-        rel = self._start(
-            "SEP_IN",
-            "C_RESET_CTRL_RELEASE",
-            RESET_CTRL,
-            write=True,
-            data=self.idle_ctrl,
-            ident=SEP_RESET_ID,
-        )
-        done = await self._obs_wait(rel, OBS_RELEASE_BOUND, "C release SEP_IN RESET_CTRL write")
-        b_rel = self.sampler.since("SEP_IN", rel.t0, "b", SEP_RESET_ID)
-        edge = (
-            "none" if not (done and b_rel) else str((b_rel[0].time_ps - rel.t0) // self.period_ps)
-        )
-        bresp = "none" if not b_rel else _rname(b_rel[0].resp)
-        if not done:
-            self._classify(
-                "observation-wait-expired (whether a blocked L2-frontend request stalls "
-                "CPU-control accesses is open; recorded, not graded)",
-                rel,
-                "SEP_IN",
-                OBS_RELEASE_BOUND,
-                "C_RESET_CTRL_RELEASE write not answered while three scratchpad writes are "
-                "blocked at the isolated L2 frontend",
-            )
-        else:
-            release_ps = b_rel[0].time_ps if b_rel else (rel.done_ps or rel.t0)
-            for req in reqs:
-                await self._obs_wait(req, OBS_RELEASE_BOUND, f"C {req.port} blocked write B")
-                b = self.sampler.since(req.port, req.t0, "b", req.ident)
-                latency = "none" if not b else str((b[0].time_ps - release_ps) // self.period_ps)
-                self._obs(
-                    f"OBS-ISO-RECONNECT: port={req.port} latency={latency} rdata=n/a "
-                    f"bresp={'none' if not b else _rname(b[0].resp)} request={req.label}",
-                    "CHK-OBS-ISO-RECONNECT",
-                )
-        written = [r for r in reqs if self.sampler.since(r.port, r.t0, "b", r.ident)]
-        cold = not done or len(written) < len(reqs)
-        self.c_reqs = reqs
-        self.recovery = "cold" if cold else "none"
-        self._obs(
-            f"OBS-ISO-RELEASE-UNDER-BLOCKED-WRITE: release_completed={'y' if done else 'n'} "
-            f"edge={edge} bresp={bresp} blocked_writes_completed={len(written)}/{len(reqs)} "
-            f"recovery={self.recovery} bound={OBS_RELEASE_BOUND}"
-        )
-        if self.valids is not None:
-            self.valids.armed = False
-        self._mark("EPISODE_C", len(reqs))
-        if not cold:
-            for port, (addr, data) in W_PRIME.items():
-                req = self._start(port, "C_W_READBACK", addr, write=False, ident=DATA_ID[port])
-                ok = await self._obs_wait(req, OBS_RELEASE_BOUND, f"C {port} readback")
-                r = self.sampler.since(port, req.t0, "r", req.ident) if ok else []
-                cocotb.log.info(
-                    "INFO-C-READBACK: %s 0x%x read %s, the blocked write carried %s "
-                    "(recorded, not graded; whether a blocked L2-frontend request stalls "
-                    "CPU-control accesses is open)",
-                    port,
-                    addr,
-                    _hx(r[0].data) if r else "none",
-                    _hx(data),
-                )
-            self._mark("RECOVERY", 1)
-            return
-        done_ports = {r.port for r in written}
-        for cell in C_CELLS:
-            port = cell.split("_")[1] + "_IN"
-            if cell.endswith("_WRITE_B") and port in done_ports:
-                continue
-            cocotb.log.info(
-                "INFO-CELL-NOT-DRIVABLE: %s (episode-C completion; the uncore release did not "
-                "complete under the blocked writes, cold recovery follows; whether a blocked "
-                "L2-frontend request stalls CPU-control accesses is open)",
-                cell,
-            )
-        self._mark("RECOVERY", await self._cold_recovery())
-
-    def _grade_c_held(self) -> None:
-        """Each episode-C write stays without a B from its AW until the cold reset asserts."""
-        assert self.sampler is not None
-        t_cold = int(get_sim_time("ps"))
-        for req in self.c_reqs:
-            since = self.sampler.since(req.port, req.t0, "b", req.ident)
-            b = [e for e in since if e.time_ps < t_cold]
-            if b:
-                self.findings["BLOCK"].append(
-                    f"C {req.port} {req.label}: {len(b)} B before the cold reset "
-                    f"({[_rname(e.resp) for e in b]}) with the release unanswered"
-                )
-            cocotb.log.info(
-                "CTRL-ISO-C-WRITE-HELD: port=%s addr=0x%x id=%d B before the cold reset %d "
-                "(%d edges from the request)",
-                req.port,
-                req.addr,
-                req.ident,
-                len(b),
-                (t_cold - req.t0) // self.period_ps,
-            )
-            self.counts["c_held"] += 1
-
-    async def _cold_recovery(self) -> int:
-        """The reset agent's cold reset and the bring-up, then the S1 setup again."""
-        self._grade_c_held()
-        await self._send(SmcResetOp.COLD_RST_LO)
-        await self._wait_state(
-            "C recovery cold assert",
-            expect_powergood_stable=1,
-            expect_rst_cold_stable_ref_clk_n=0,
-            expect_rst_primary_ref_clk_n=0,
-            expect_rst_primary_smc_clk_n=0,
-            expect_left_stable=True,
-        )
-        await self._send(SmcResetOp.COLD_RST_HI)
-        await self._wait_released("C recovery cold release")
-        self.waits += 2
-        await self._boot_wait()
-        await self._setup("RECOVERY")
-        return 4
 
     async def _read_w(self, when: str) -> None:
         """OBS-ISO-RECONNECT: W0..W3 as SEP_IN reads them now (whether scratchpad contents
@@ -1247,7 +1269,7 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 self.findings["RECONNECT"].append(f"{port} fresh burst read data differs")
             n += 2
             self.counts["fresh"] += 2
-        await self._read_w(f"fresh_after_recovery_{self.recovery}")
+        await self._read_w("after_fresh_bursts")
         self._mark("FRESH", n)
 
     def _report_valids(self) -> None:
@@ -1281,10 +1303,15 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
         if self.sampler is not None and self.sampler.unresolved:
             f["OTHER"].append(f"X on inbound handshake lines: {self.sampler.unresolved}")
         if not self.aborted:
-            if self.counts["drain"] != 3 or self.counts["cleared"] != 2:
+            if self.counts["drain"] != HOLDS or self.counts["cleared"] != HOLDS:
                 f["DRAIN"].append(
-                    f"{self.counts['drain']} holds applied (want 3), {self.counts['cleared']} "
-                    "graded releases cleared (want 2: episodes A and B)"
+                    f"{self.counts['drain']} holds applied and {self.counts['cleared']} releases "
+                    f"cleared, want {HOLDS} of each"
+                )
+            if self.counts["free_rd"] != HOLDS or self.counts["free_release"] != HOLDS:
+                f["FREE"].append(
+                    f"{self.counts['free_rd']} status reads and {self.counts['free_release']} "
+                    f"release writes of a manager with no held request, want {HOLDS} of each"
                 )
             for chk, lines in self.chk_obs.items():
                 if not lines:
@@ -1302,10 +1329,12 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             cocotb.log.info(
                 "CHK-ISO-DRAIN-APPLIED: %d episodes, set after drain, timeout 0, readback bit8=0, "
                 "cleared after release (RESET_CTRL OKAY, reset_applied 1 within %d reads, "
-                "reset_timeout 0 in every episode; reset_applied 0 after the %d graded releases "
-                "of episodes A and B; the episode-C release is OBS-ISO-RELEASE-UNDER-BLOCKED-WRITE)",
+                "reset_timeout 0 in every episode; the primary, cold and watchdog resets sampled "
+                "released on %d clk_ref_i edges of the holds; reset_applied 0 after each of the "
+                "%d releases)",
                 self.counts["drain"],
                 POLL_BOUND,
+                self.counts["hold_samples"],
                 self.counts["cleared"],
             )
         if not f["BLOCK"] and not f["RECONNECT"]:
@@ -1313,28 +1342,38 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 "CHK-ISO-BLOCK-NO-RESPONSE: %d requests presented while reset_applied is 1 "
                 "(AR/AW VALID with the request's address and ID, and W VALID for writes, sampled "
                 "high in the window; CTRL-ISO-BLOCK-PRESENTED), 0 responses during %d-edge "
-                "windows; the %d blocked reads of episodes A and B answered after the release B "
-                "(R latency > 0, shortest %d clk_smc_i edges); %d "
-                "episode-C writes without a B until the cold reset (CTRL-ISO-C-WRITE-HELD), "
-                "their completion is OBS-ISO-RELEASE-UNDER-BLOCKED-WRITE (recovery=%s)",
+                "windows; the %d blocked reads of episodes A, B and C and the %d blocked writes "
+                "of episodes D and E answered after the release B (latency > 0, shortest %d "
+                "clk_smc_i edges)",
                 self.counts["blocked"],
                 WINDOW_N,
                 self.counts["blocked_rd"],
+                self.counts["blocked_wr"],
                 self.min_release_latency,
-                self.counts["c_held"],
-                self.recovery,
             )
         if not f["RECONNECT"]:
             cocotb.log.info(
-                "CHK-ISO-RECONNECT: %d blocked reads completed OKAY (episodes A, B; one R beat "
+                "CHK-ISO-RECONNECT: %d blocked reads completed OKAY (episodes A, B, C; one R beat "
                 "each, RLAST, boot-ROM words equal to their S1 reads and to the non-zero "
-                "+smc_rom_hex image words), fresh bursts OKAY with "
-                "data (%d AxLEN=%d accesses after recovery=%s, every W beat accepted, one B, "
-                "AxLEN+1 R beats, RLAST last only), reset_applied 0 after each graded release",
+                "+smc_rom_hex image words), %d blocked writes completed with one OKAY B and read "
+                "back the data they carried (episodes D, E), fresh bursts OKAY with "
+                "data (%d AxLEN=%d accesses, every W beat accepted, one B, "
+                "AxLEN+1 R beats, RLAST last only), reset_applied 0 after each release",
                 self.counts["blocked_rd"],
+                self.counts["blocked_wr"],
                 self.counts["fresh"],
                 FRESH_BEATS - 1,
-                self.recovery,
+            )
+        if not f["FREE"]:
+            cocotb.log.info(
+                "CHK-CPU-CTRL-FREE-MANAGER: in each of %d episodes the manager with no request "
+                "at the L2 frontend (SEP_IN, SYS_IN and JTAG_IN in turn) read RESET_TIMEOUT OKAY "
+                "with reset_applied 1 and reset_timeout 0 inside %d clk_smc_i edges, and its "
+                "RESET_CTRL release write answered OKAY inside %d edges, with the other "
+                "managers' requests held (CTRL-FREE-MANAGER-STATUS, CTRL-FREE-MANAGER-RELEASE)",
+                self.counts["free_release"],
+                CTRL_WINDOW,
+                ACCESS_BOUND,
             )
         if not f["CTRL"]:
             cocotb.log.info(
@@ -1361,14 +1400,10 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"{self.max_wait['poll']}; blocked-read completion after a graded release bounded "
             f"{RELEASE_BOUND} edges, longest {self.max_wait['release']}; counted windows "
             f"{WINDOW_N} edges (silence is the stated behaviour); in-window CPU-control read "
-            f"window {CTRL_WINDOW} edges; cold-recovery reset waits "
-            f"{'; '.join(self._timeout_paths) or 'not needed'}; expiry prints INFO-CLASSIFY "
+            f"window {CTRL_WINDOW} edges; reset-tree samples of the holds "
+            f"{'; '.join(self._timeout_paths) or 'none'}; expiry prints INFO-CLASSIFY "
             f"(last AR/AW/W/R/B, rst_primary_smc_clk_no, isolate and drain probes) and fails "
-            f"the leaf; {'; '.join(self.wait_log) or 'no expiry'}; observation waits "
-            f"{self.obs_waits} counted apart, {self.obs_expired} expired (episode-C release "
-            f"under blocked writes, whether a blocked L2-frontend request stalls CPU-control "
-            f"accesses: recorded on OBS-ISO-RELEASE-UNDER-BLOCKED-WRITE, not graded): "
-            f"{'; '.join(self.obs_wait_log) or 'none'}"
+            f"the leaf; {'; '.join(self.wait_log) or 'no expiry'}"
         )
         if self.expired:
             cocotb.log.info("INFO-TIMEOUT-PATHS: %s", text)
@@ -1389,8 +1424,7 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             cocotb.log.info("INFO-NONVAC-BROKEN: %s (%s)", "; ".join(problems), detail)
             return
         cocotb.log.info(
-            "CHK-NONVAC: %s (counts and times per term: %s; RECOVERY counts the cold-reset items, "
-            "1 when none was needed)",
+            "CHK-NONVAC: %s (counts and times per term: %s)",
             " < ".join(FENCE),
             detail,
         )
