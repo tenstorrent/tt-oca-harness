@@ -813,6 +813,7 @@ ifdef::backend-pdf[]
 include::../../../hw/sys/smc/doc/port_table.adoc[]
 endif::backend-pdf[]
 
+[[smc-gpio-pin-requirements]]
 == GPIO Pin Requirements
 
 The SMC provides GPIO functionality with multiplexed peripheral functions and
