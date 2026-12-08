@@ -20,7 +20,7 @@ makes no program, no shadow write and no lock write.
 
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
 of ``regs/gen/py/sep_reg.py``, through ``SepEfuseImage``) and the widths from the
-register sizes of the RDL-generated IP-XACT (``regs/gen/ipxact/sep.xml``); a table that
+register sizes of the same generated header (``regs/gen/py/sep_reg.py``); a table that
 does not tile words 0 to 255 with 43 registers logs ``CTRL-MISSING TABLE-TILE`` and
 fails the leaf before any DUT access (``SETUP FAIL reason=table_tile``); a table that
 tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit masks come from the RDL field masks
@@ -54,7 +54,7 @@ from env.sep_efuse_plan import (
 from env.sep_efuse_test_lib import SepEfuseFd, hook_fail, log_line, probe_words
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from sep_base_test import sep_base_test
-from sep_reg_meta import iter_ipxact_registers
+from sep_reg_meta import iter_register_fields
 
 TEST = T_FIELD_LAYOUT
 
@@ -79,10 +79,10 @@ _USED_MASK = {n: field_used_masks(n)[0] for n in ("LOCKS_SPARE", *_GRADED)}
 def offset_table() -> list[tuple[str, int, int]]:
     """(name, byte offset, words) of every register of the eFuse map, in map order.
 
-    Offsets come from the generated register header; widths from the register size of
-    the generated IP-XACT at the same address (0 words when the IP-XACT has none).
+    Offsets and widths both come from the generated register header: the width is the
+    register size at the same address (0 words when the header has no register there).
     """
-    size_bits = {a: w for a, w, _f in iter_ipxact_registers()}
+    size_bits = {a: w for a, w, _f in iter_register_fields()}
     return [
         (f.name, f.offset, size_bits.get(SHADOW_BASE + f.offset, 0) // 32)
         for f in SepEfuseImage.fields

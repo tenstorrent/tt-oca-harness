@@ -23,7 +23,7 @@ again for W clocks after the IC_RESET TDR releases the SEP reset; sense done sta
 low (``hw/sys/sep/doc/security_disable.adoc``, section Fuse Sensing and the Shadow
 Map). Class C: a match held over a cold reset is present from reset release; for W
 clocks every probe bit of a field that declares a reset reads its RDL reset
-value (the same generated IP-XACT values as
+value (the same generated register header values as
 CHK-SDIS-RESET-VALUES; the other probe bits are logged as ``probe_unreset``) and no
 read command reaches the post-guard fuse port (``security_disable.adoc``, section
 Reset Persistence).
@@ -36,7 +36,7 @@ gives before sensing completes
 same read the port ``lc_state_o`` (``{~raw, raw}``,
 ``doc/integrator/src/smu-sep.adoc``) equals that ``LC_STATE`` reset value
 (CHK-LC-STATE-PORT). The compare
-takes each word's field bits and reset value from the generated IP-XACT, so the
+takes each word's field bits and reset value from the generated register header, so the
 ``rsvd`` and ``reserved`` fields (``sw = rw``, reset 0x0 in ``sep_efuse_map.rdl``) are
 compared too; only a bit with no field or no declared reset is masked and logged as
 ``rsvd=0x<v>``. A mismatch,
@@ -140,7 +140,7 @@ def _word(value: int, w: int) -> int:
 
 def _reset_compare(name: str, k: int) -> tuple[int, int]:
     """(compared bits, reset value) of shadow word k of ``name``, from the generated
-    IP-XACT of ``sep_efuse_map``.
+    register header of ``sep_efuse_map``.
 
     The compared bits are every bit of a field that declares a reset, ``rsvd`` and
     ``reserved`` fields included (``sw = rw``, reset 0x0 in the map). Only a bit outside
