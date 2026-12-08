@@ -116,16 +116,20 @@ endif::backend-html5[]
 |60-bit capabilities readback register
 |Always instantiated
 
+|`jtag_dmi_tdr` (SMC OTP, SEP OTP, SMC fabric)
+|DTMCS and DMI registers of one JTAG2AXI bridge
+|When `SMC_DBG_ENABLE=1` (SMC OTP, SMC fabric) or `SEP_DBG_ENABLE=1` (SEP OTP)
+
 |`jtag_dmi2axi` (SMC OTP)
-|JTAG2AXI bridge to the AXI4-Lite port of the SMC OTP controller: DTMCS and DMI registers, `tdr2axi`, debug-disable demultiplexer and error slave
+|JTAG2AXI bridge core to the AXI4-Lite port of the SMC OTP controller: `tdr2axi`, debug-disable demultiplexer and error slave
 |When `SMC_DBG_ENABLE=1`
 
 |`jtag_dmi2axi` (SEP OTP)
-|JTAG2AXI bridge to the AXI4-Lite port of the SEP OTP controller
+|JTAG2AXI bridge core to the AXI4-Lite port of the SEP OTP controller
 |When `SEP_DBG_ENABLE=1`
 
 |`jtag_dmi2axi` (SMC fabric)
-|JTAG2AXI bridge to the AXI4 port of the SMC system fabric
+|JTAG2AXI bridge core to the AXI4 port of the SMC system fabric
 |When `SMC_DBG_ENABLE=1`
 |===
 
@@ -631,14 +635,19 @@ manager ports.
 |`axi_smc_dbg_req_o`, `axi_smc_dbg_resp_i` (AXI4)
 |===
 
-Each bridge is one instance of `jtag_dmi2axi` (<<ptap-jtag2axi-bridge-figure>>).
-The module holds the DTMCS register and the DMI register, the `tdr2axi` bridge
-of the vendored `riscv-dbg` package, and a demultiplexer with an error slave
-that applies the debug disable (<<ptap-debug-disable>>). `tdr2axi` contains the
-Debug Module registers, the SBA engine and the AXI manager. Its Debug Module has
-one hart, which always reports unavailable, so only the SBA registers have a
-function. The bridge with an AXI4 manager port also has a register slice on
-every channel of that port, after the demultiplexer.
+Each bridge is an instance of `jtag_dmi_tdr` (`u_<bridge>_jtag2axi_tdr`) and an
+instance of `jtag_dmi2axi` (`u_<bridge>_jtag2axi`), in one generate block
+(<<ptap-jtag2axi-bridge-figure>>). `jtag_dmi_tdr` holds the DTMCS register and
+the DMI register. `jtag_dmi2axi`, the core, holds the `tdr2axi` bridge of the
+vendored `riscv-dbg` package and a demultiplexer with an error slave that
+applies the debug disable (<<ptap-debug-disable>>). The two modules connect
+through the DMI TDR I/O: `jtag_tap_pkg::dmi_tdr_req_t` (TCK, the capture and
+update strobes, and the 41-bit update value) toward the core, and
+`jtag_tap_pkg::dmi_tdr_rsp_t` (the 41-bit capture value) back. `tdr2axi`
+contains the Debug Module registers, the SBA engine and the AXI manager. Its
+Debug Module has one hart, which always reports unavailable, so only the SBA
+registers have a function. The bridge with an AXI4 manager port also has a
+register slice on every channel of that port, after the demultiplexer.
 
 [[ptap-jtag2axi-bridge-figure]]
 .JTAG2AXI bridge structure
