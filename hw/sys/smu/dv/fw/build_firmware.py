@@ -111,15 +111,29 @@ def _write_byte_hex(binary: Path, output: Path) -> None:
     output.write_text("".join(f"{byte:02x}\n" for byte in data), encoding="ascii")
 
 
-def _write_word64_hex(binary: Path, output: Path) -> None:
+def _sep_rom_word(data: int) -> int:
+    """72-bit SEP boot ROM word: ``data`` and, in bit ``64 + k``, the odd parity of byte ``k``.
+
+    The SEP checks that parity on every boot ROM read and answers a mismatch with SLVERR.
+    """
+    parity = sum(((bin((data >> (8 * k)) & 0xFF).count("1") + 1) % 2) << k for k in range(8))
+    return (parity << 64) | data
+
+
+def _write_word64_hex(binary: Path, output: Path, *, sep_rom: bool = False) -> None:
+    """One 64-bit little-endian word per line, or with ``sep_rom`` one 72-bit SEP boot ROM word."""
     data = binary.read_bytes()
     data += bytes((-len(data)) % 8)
     words = [
         int.from_bytes(data[offset : offset + 8], byteorder="little")
         for offset in range(0, len(data), 8)
     ]
+    if sep_rom:
+        lines = [f"{_sep_rom_word(word):018x}\n" for word in words]
+    else:
+        lines = [f"{word:016x}\n" for word in words]
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("".join(f"{word:016x}\n" for word in words), encoding="ascii")
+    output.write_text("".join(lines), encoding="ascii")
 
 
 def _compile(
@@ -223,7 +237,7 @@ def build_sep_boot_rom(toolchain: Toolchain) -> Path:
         output=elf,
     )
     _run([toolchain.tool("objcopy"), "-O", "binary", str(elf), str(binary)])
-    _write_word64_hex(binary, rom_hex)
+    _write_word64_hex(binary, rom_hex, sep_rom=True)
     return rom_hex
 
 
@@ -252,18 +266,18 @@ def build_engine_test(toolchain: Toolchain, engine: str, test_name: str) -> None
 def gen_preloads() -> None:
     """Generate the deterministic default preload images.
 
-    These are blank (all-zero) memory contents in the formats the SV loaders
-    expect: word64 lines for the SEP boot-ROM model, byte lines
+    These are blank (all-zero data) memory contents in the formats the SV loaders
+    expect: 72-bit words with valid parity for the SEP boot ROM, byte lines
     for the SEP ICCM/DCCM shim, and word lines for the eFuse OTP responder.
     No RISC-V toolchain is required, so the elaboration tests stay runnable
     on a source-only setup.
     """
     PRELOAD_DIR.mkdir(parents=True, exist_ok=True)
-    word64_zeros = ("0" * 16 + "\n") * 16
+    sep_rom_zeros = f"{_sep_rom_word(0):018x}\n" * 16
     word32_zeros = ("0" * 8 + "\n") * 16
     byte_zeros = ("00\n") * 16
     images = {
-        "sep_boot_rom_default.hex": word64_zeros,
+        "sep_boot_rom_default.hex": sep_rom_zeros,
         "smc_efuse_default.hex": word32_zeros,
         "sep_efuse_default.hex": word32_zeros,
         "sep_itcm_default.hex": byte_zeros,
