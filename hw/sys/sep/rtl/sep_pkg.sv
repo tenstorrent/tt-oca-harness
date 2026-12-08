@@ -499,7 +499,7 @@ SEP_ROM_MUX_NUM_PORTS
     logic iccm_ecc_ce;         // Pulse per ICCM single-bit ECC error.
     logic iccm_ecc_ue;         // Pulse per ICCM double-bit ECC error.
     logic dccm_ecc_ce;         // Pulse per DCCM single-bit ECC error.
-    logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error.
+    logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error or write read-back mismatch.
     logic sram_ecc_ce;         // Pulse per scratch SRAM single-bit ECC error.
     logic sram_ecc_ue;         // Pulse per scratch SRAM double-bit ECC error.
     logic boot_rom_parity_err; // Pulse per boot ROM read with a parity error.
