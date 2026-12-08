@@ -379,6 +379,9 @@ way.
 
 For a block write, also set `sbautoincrement` (bit 16) in `sbcs`. Each write of
 `sbdata0` then writes one element and advances the address by the access size.
+The address advances only after an access that completes without an error.
+After an access that sets `sberror` 2, the address is still the address of that
+access.
 
 For a block read, set `sbreadonaddr`, `sbreadondata` (bit 15) and
 `sbautoincrement` in `sbcs`, then write the address. Each read of `sbdata0`
@@ -392,9 +395,11 @@ Give each element enough Run-Test/Idle cycles for its AXI transfer, or read
 
 *Errors and recovery*
 
-* `sberror` 2: the AXI subordinate answered with an error, or the lifecycle
-  state disables the bridge. A disabled bridge answers every access with this
-  error and sends no request to its target; `sbcs` still reads the geometry.
+* `sberror` 2: the AXI subordinate answered with an error, or the bridge is
+  disabled. A disabled bridge answers every access with this error and sends no
+  request to its target; `sbcs` still reads the geometry. The lifecycle state
+  disables only the SMC fabric bridge. The two OTP bridges stay enabled in each
+  lifecycle state.
 * `sberror` 3: the address is not aligned to the access size. `sberror` 4: the
   access size is larger than the data width.
 * Clear `sberror` with a write of `sbcs` that has all three `sberror` bits set.
@@ -404,14 +409,17 @@ Give each element enough Run-Test/Idle cycles for its AXI transfer, or read
   complete the transfer, and only a system reset recovers the bridge.
 * A system reset clears `dmactive` and the SBA registers; do the bring-up again.
   TRST and Test-Logic-Reset do not reset the Debug Module. A write of 0 and
-  then 1 to `dmactive` resets its registers.
+  then 1 to `dmactive` resets its registers. While `dmactive` is 0, a write or
+  a read of an SBA register starts no AXI access. An access that is in progress
+  when `dmactive` goes to 0 completes first: read `sbcs` until `sbbusy` is 0
+  before the write of 1, or the registers do not reset.
 * Assert and release TRST only while TCK is stopped.
 
 *OpenOCD*
 
 The bridges have the DTMCS and DMI registers that the OpenOCD `riscv` target
-uses, but operation with OpenOCD is not validated. The setup for one bridge,
-here the SMC fabric bridge, is:
+uses, but operation with OpenOCD is not validated. OpenOCD reaches a bridge at
+the DMI level only. The setup for one bridge, here the SMC fabric bridge, is:
 
 [source,tcl]
 ----
@@ -419,13 +427,18 @@ jtag newtap chiplet ptap -irlen 6 -expected-id <idcode>
 target create chiplet.smc_bridge riscv -chain-position chiplet.ptap
 riscv set_ir dtmcs 0x1f
 riscv set_ir dmi 0x20
-riscv set_mem_access sysbus
 ----
 
 `riscv set_ir` applies to the whole OpenOCD process, so one process addresses
-one bridge. The one hart of the Debug Module is always unavailable: halt, resume
-and register access have no function, and memory access goes through the system
-bus only.
+one bridge. When OpenOCD examines the target, it reads `abits` and `idle` from
+DTMCS and then halts the hart to read its XLEN and `misa`. The one hart of the
+Debug Module is always unavailable, so examine fails. The OpenOCD memory
+commands (`mdw`, `mww`, `read_memory`, `write_memory`, `load_image`) need an
+examined target and are not available.
+
+Access memory with `riscv dmi_write` and `riscv dmi_read` on `sbcs`,
+`sbaddress0`/`sbaddress1` and `sbdata0`/`sbdata1`, with the SBA sequences of
+this section. OpenOCD handles the busy status of these commands.
 
 The `irscan`, `drscan` and `runtest` commands give direct access to the two TDRs
 with the sequences of this section, for example `irscan chiplet.ptap 0x20`,
