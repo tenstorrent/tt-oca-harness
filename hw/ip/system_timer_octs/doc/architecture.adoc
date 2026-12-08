@@ -57,7 +57,9 @@ endif::backend-html5[]
 The first write of 1 to `TIMER_START.START` after reset starts the primary
 and loads `TIMER_PRESET_HI:LO`. The primary ignores later START writes. It
 increments by one on each `clk_i` cycle, ignores synchronization inputs and
-generates load and credit pulses for the secondaries.
+generates load and credit pulses for the secondaries. A timer that has
+loaded in SECONDARY mode stays enabled, so it ignores START even after
+`is_primary_i` selects PRIMARY.
 
 The primary generates a load pulse on START, and again when its running
 count reaches a newly written preset. On a match, the pulse rises in the
@@ -340,6 +342,9 @@ reset deassertion internally.
 
 Enable is sticky after a PRIMARY-mode START or a received load edge. There is no stop CSR;
 writing START=0 does not stop counting. A primary ignores every START after
-the first, so only a reset restarts it. Configure role and timing before
-starting, and use system reset when a coordinated reconfiguration is
-needed.
+the first, so only a reset restarts it.
+
+Every timer uses the same `CTRL.CREDIT_VAL`, and <<octs-resync>> counts the
+primary's credit boundaries from START. Set the role, `CTRL.CREDIT_VAL` and
+`CTRL.PULSE_WIDTH` before the timer starts, and change them only across a
+reset.

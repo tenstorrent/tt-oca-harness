@@ -21,6 +21,9 @@ endif::backend-html5[]
 
 `system_timer_octs` has no parameters. Its AXI4-Lite request and response
 types, with 32-bit address and data, are defined in `system_timer_octs_pkg`.
+Every access to a register in the map completes with OKAY in either mode,
+including a write that has no effect, such as `TIMER_START.START` in
+SECONDARY mode.
 
 === OCTS Synchronization Interface
 
