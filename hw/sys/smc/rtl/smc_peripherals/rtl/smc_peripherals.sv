@@ -1428,10 +1428,7 @@ module smc_peripherals #(
     .q_o(fuse_reset_n_delayed_o)
   );
 
-  // The sticky flop below latches the first synchronized 0, so a dip while the override
-  // select moves with both inputs at 1 would release boot stall for good. The hazard-free
-  // mux holds its output while the select moves alone; the debugger changes the select
-  // and the value in separate Update-DRs.
+  // Glitch-free while both inputs are 1, so a select change cannot release the sticky stall.
   prim_rst_mux2_hf_n u_boot_stall_ovrd_mux (
     .rst0_ni (boot_stall_from_bp),
     .rst1_ni (boot_stall_jtag_val_i),
