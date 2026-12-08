@@ -551,7 +551,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "an SMC fabric SINGLE_OP read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
             "write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with "
-            "op 0 and the read returns 0x5A3CA5C3",
+            "op 0 and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
+            "another word",
         ),
         (
             "CHK-LC-STAP-SEP-PARKED-PROD",
@@ -2269,6 +2270,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DTP-SMC-STAP-TRST-DESEL",
             "after TRST and before any re-select, an IDCODE scan leaves SMC STAP TMS and "
             "tdo_oen quiet",
+        ),
+        (
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            "after TRST and before any re-select, a marker shifted through the TAP_3DCR DR "
+            "returns two TCKs late: the DR is the 2-bit PTAP 3DCR alone, its select bit clear",
         ),
         (
             "CHK-DTP-SMC-STAP-IDCODE-BFM",
