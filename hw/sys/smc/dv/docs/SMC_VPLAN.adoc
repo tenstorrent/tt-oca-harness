@@ -755,7 +755,7 @@ sources)
 |`periphs.adoc` SMC Peripheral Summary, Telemetry Receiver; `clk_rst.adoc` Clock Architecture
 |`smc_telemetry_receiver_csr_test`, `smc_telemetry_atb_capture_test`,
 `smc_telemetry_buffer_overflow_test`, `smc_telemetry_irq_aggregate_test`,
-`smc_telemetry_receiver_isolation_test`
+`smc_telemetry_receiver_isolation_test`, `smc_telemetry_reset_hold_test`
 |`smc_periph_fcov` (`c_atb_transfer_accepted`, `c_distinct_atid_values`, `c_receiver_0_decode`,
 `c_receiver_2_decode`, `c_irq_telemetry`); `smc_clk_fcov` (`c_atb_capture_on_clk_telemetry`);
 `smc_rst_seq_fcov` (`c_telemetry_reset_released`)
@@ -828,7 +828,7 @@ has no canonical scenario
 `smc_dfd_trace_packet_decode_test`,
 `smc_dfd_trace_writeout_phase_test`, `smc_remap_cla_test`, `smc_dfd_clock_gate_access_test`,
 `smc_dfd_cla_match_event_rules_test`, `smc_dfd_cla_irq_plic_source_test`,
-`smc_dfd_cla_irq_w2c_release_test`
+`smc_dfd_cla_irq_w2c_release_test`, `smc_dfd_ext_debug_bus_transport_test`
 |`smc_map_fcov` (`c_cla_decode`, `c_cla_region`, `c_cla_base_decodes`, `c_dfx_status_decode`);
 `smc_cpu_fcov` (`c_custom_action_output_driven`); no trace, trigger or debug-bus point
 |`YES`: `smc_ecc_dfd_dbs_sanity_test`; trace, trigger and debug bus are `DECODE-ONLY`
@@ -994,6 +994,9 @@ registers change nothing.
 each source working alone and masked sources staying quiet.
 |`smc_telemetry_receiver_isolation_test` |3 |Traffic and register operations on one telemetry receiver,
 alone or while the other two receive beats, leave the registers of the other receivers unchanged.
+|`smc_telemetry_reset_hold_test` |3 |With `rst_telemetry_ni` held low on its own and the SMC resets
+released, a complete ATB message offered to each receiver is not captured, the receiver core keeps
+its register state, and the next message after the release is captured exactly.
 |`smc_telemetry_rx_flush_test` |3 |`CTRL.TELEMETRY_RX_FLUSH` on receiver 0 empties a populated queue
 and clears its threshold interrupt, acts once, restarts message assembly, and leaves a pending
 MISSING_LAST interrupt untouched.
@@ -1522,6 +1525,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
 |`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
+|`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
 |`smc_dfd_trace_reset_test` |3 |A cool reset taken while the DST is tracing, with the DFD required back at its RDL reset state.
 |`smc_dfd_trace_writeout_phase_test` |3 |Sink-mode and stop writes walked a cycle at a time across the memory-arm flush and the single memory write-out, after a stream parked under each supported frame length with the DST and sink lengths equal.
@@ -4565,6 +4569,108 @@ values and the transmitter flush pin presence are reported only. Enrolled in: `a
 *Scope limit*: The transmitter-flush pin presence on receivers 1 and 2 and `tb_telemetry_irq_any`
 before and after each operation are printed, not compared; whether those receivers expose the
 transmitter flush pins is not stated by the specification.
+
+'''''
+
+[[sec-615-smc_telemetry_reset_hold_test]]
+===== 615 `smc_telemetry_reset_hold_test`
+
+*Phase*: 3
+
+*Area*: POWER
+
+*Source Module*: `smc_telemetry_reset_hold_test`
+
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN; telemetry receivers 0, 1 and 2 registers `CTRL`,
+`STATUS`, `INTR_ENABLE`, `TELEMETRY_PROBE_ID`, `TELEMETRY_COUNTER_VLDS` and
+`TELEMETRY_COUNTER[0..3]`; the bench ATB beat drivers on `tb_telemetry0_*`, `tb_telemetry1_*` and
+`tb_telemetry2_*` (`atdata`, `atid` 0x31, 0x32 and 0x33, `atvalid`, `atready`) on `clk_smc_i`; the
+bench knob `tb_rst_telemetry_hold`, which holds `rst_telemetry_ni` low while the cold reset stays
+released, and `tb_rst_telemetry_n`, the level on the DUT port; `rst_cold_ni` and
+`rst_primary_smc_clk_no` sampled; `CLOCK_GATE_CONTROL.TELEMETRY_CG_EN`
+
+*Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: With `rst_telemetry_ni` held low on its own and the SMC resets
+released, a complete ATB message offered to each receiver is not captured, the receiver core keeps
+its register state, and the next message after the release is captured exactly.
+
+*Test Coverage*:
+
+* Reset scope (`hw/sys/smc/doc/port_table.adoc`, `rst_telemetry_ni`; `clk_rst.adoc`, Clock
+  Architecture and the reset notes: "`rst_telemetry_ni` resets the telemetry-clock side of
+  `u_telemetry_receiver_wrap`", "the receiver core and its CSRs operate in the SMC domain";
+  `hw/ip/telemetry_receiver/doc/interface.adoc`, Subsystem Wrapper: ATB traffic crosses "through
+  an eight-entry asynchronous FIFO per receiver"). With the telemetry-clock side in reset no beat
+  may cross into a receiver, and the core is not reset.
+* Control: with the reset released, a three-packet message (probe ids 0x11, 0x12, 0x13) is sent
+  to the receiver, read back exactly and popped. The number of `STATUS` polls it needed sets the
+  length of the empty windows below: four times that count, and at least 16 polls.
+* Hold: `INTR_ENABLE` is written 0x11 and read back. `tb_rst_telemetry_hold` is driven to 1;
+  `tb_rst_telemetry_n` must read 0 with `rst_cold_ni` and `rst_primary_smc_clk_no` at 1. All 24
+  beats of a second complete message (probe ids 0x05, 0x06, 0x07) are offered, each for up to
+  four cycles. `STATUS.BUFFER_EMPTY` must read 1 at every poll of the window, `INTR_ENABLE` must
+  still read 0x11, and the three reset levels are sampled again.
+* Release: the knob is driven to 0 and `tb_rst_telemetry_n` must read 1; `STATUS.BUFFER_EMPTY`
+  must read 1 at every poll of a second window. A third message (probe ids 0x19, 0x1A, 0x1B) is
+  then sent with every beat required to be accepted, read back exactly (probe id,
+  `TELEMETRY_COUNTER_VLDS` and the four counters, which differ from the held message's in every
+  value), and one `CTRL.BUFFER_POP` must empty the buffer, which is polled 16 more times.
+* The three receivers are taken in turn, each with its own hold.
+
+*Test Procedure*:
+
+[arabic]
+. Save `CLOCK_GATE_CONTROL`, clear `TELEMETRY_CG_EN` and read it back exactly.
+. For each receiver: read `STATUS` (empty), send the control message, poll `BUFFER_EMPTY` to 0,
+  compare the message, pop and poll `BUFFER_EMPTY` to 1.
+. Write and read back `INTR_ENABLE`, require `tb_rst_telemetry_n` at 1, drive
+  `tb_rst_telemetry_hold` to 1, require `tb_rst_telemetry_n` at 0 and the cold and primary resets
+  at 1.
+. Offer the held message, poll `STATUS` over the window requiring `BUFFER_EMPTY` at every poll,
+  read `INTR_ENABLE`, sample the resets again.
+. Drive the knob to 0, require `tb_rst_telemetry_n` at 1, poll `STATUS` over the window.
+. Send the third message, compare it, pop, poll `BUFFER_EMPTY` to 1 and 16 more times, clear
+  `INTR_ENABLE` and read it back.
+. Read `CLOCK_GATE_CONTROL` (still ungated), print the checker lines, restore it and read it back.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-TELEMETRY-RESET-HOLD-REJECT` |With `rst_telemetry_ni` low and `rst_cold_ni` and
+  `rst_primary_smc_clk_no` high, a complete message offered to each receiver leaves
+  `STATUS.BUFFER_EMPTY` at 1 at every poll of the window during the hold and of the window after
+  the release; a cleared `BUFFER_EMPTY` at any poll, a reset pin at the wrong level or a control
+  message that is not captured fails it
+|`CHK-TELEMETRY-RESET-HOLD-CORE-ALIVE` |`INTR_ENABLE` of each receiver reads the 0x11 written
+  before the hold while the reset is held, and `CLOCK_GATE_CONTROL` still reads its ungated value
+  after the three holds; a register back at its reset value fails it
+|`CHK-TELEMETRY-RESET-RELEASE-CAPTURE` |After the release each receiver accepts every beat of the
+  next message, reads back its probe id, `TELEMETRY_COUNTER_VLDS` and four counters exactly, and
+  is empty after one pop and for 16 more polls; a value of the held message, a shifted frame, a
+  second queued message or a beat not accepted within 64 cycles fails it
+|===
+
+*Pass Criteria*: all three checkers hold and every sequence assert holds. The `telemetry_atready_o`
+levels seen while the reset is held are counted and reported only. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: The level of `telemetry_atready_o` while `rst_telemetry_ni` is low is not stated by
+the specification, so the beats offered during the hold are not required to be accepted or
+refused at the pins; the claim is that none of them reaches a message buffer. A hold that begins
+in the middle of a message is not driven: what the receiver core does with a packet it has partly
+assembled is not stated. Both ATB sides run on `clk_smc_i` in this bench.
+
+*Specification conflict*: `port_table.adoc` gives `rst_telemetry_ni` as "Resets telemetry receiver
+logic" with no scope, while `clk_rst.adoc` limits it to the telemetry-clock side of
+`u_telemetry_receiver_wrap` and places the receiver core and its CSRs in the SMC domain. This card
+follows `clk_rst.adoc`: read literally, the port table would have the receiver core reset and
+`CHK-TELEMETRY-RESET-HOLD-CORE-ALIVE` fail. The two documents need to agree.
 
 '''''
 
@@ -21849,7 +21955,7 @@ draws nothing from the seed.
 * Before the measurement the sequence requires the run's `clk_periph_i` and `clk_smc_i` periods to differ, and requires the same frame clocked from `clk_smc_i` to fall outside the tolerance. Without that, the compare could not tell the two domains apart on this seed.
 * TX is required idle-high after the divisor programming and before `THR` is written; the start of the frame is bounded at three bit times of `THR`, and the low pulse is bounded at twice the expected width. Both bounds raise rather than being absorbed.
 * The expected pulse is computed from the programmed divisor and the run's configured peripheral-clock period, not read back from the DUT.
-* Only the UART cell of the peripheral-clock scenario is closed. The AVSBus, I2C and I3C cells need their bus protocols in flight, the PLL wrapper is a behavioural model here with no reference-clock consumer to observe, and `rst_telemetry_ni` is tied to the cold reset in `tb_top`.
+* Only the UART cell of the peripheral-clock scenario is closed. The AVSBus, I2C and I3C cells need their bus protocols in flight, the PLL wrapper is a behavioural model here with no reference-clock consumer to observe, and this leaf does not drive the telemetry reset, which `smc_telemetry_reset_hold_test` holds on its own.
 
 *Test Procedure*:
 
@@ -21861,7 +21967,7 @@ Drive `smc_clock_domain_connectivity_test_seq` on the SEP_IN AXI sequencer: unga
 |===
 |Checker |Description
 |`CHK-UART-ON-CLK-PERIPH` |The measured low pulse equals nine bit times of the run's `clk_periph_i` period within two peripheral clocks. Logged only after that compare holds; the line also prints what the same frame would have measured on `clk_smc_i`, which the sequence proved lies outside the tolerance
-|`CHK-CLOCK-DOMAIN-NOT-CLOSED` |A recorded gap, not a compare. Names the cells of this scenario the bench cannot drive -- avsbus/i2c/i3c-on-clk-periph, clk-ref-reaches-pll-wrapper, telemetry-reset-asserted/released -- each with its reason. Logged unconditionally
+|`CHK-CLOCK-DOMAIN-NOT-CLOSED` |A recorded gap, not a compare. Names the cells of this scenario this leaf does not drive -- avsbus/i2c/i3c-on-clk-periph, clk-ref-reaches-pll-wrapper, telemetry-reset-asserted/released -- each with its reason. Logged unconditionally
 |`CHK-CLOCK-DOMAIN-CONNECTIVITY` |Ledger line in the leaf: the measured pulse, the expected pulse and the tolerance, logged after the leaf requires the sequence to have produced a measurement at all. The compare itself is the sequence's; this line carries none of its own
 |===
 
@@ -21869,8 +21975,9 @@ Drive `smc_clock_domain_connectivity_test_seq` on the SEP_IN AXI sequencer: unga
 
 *Scope limit*: Only the UART cell of the peripheral-clock scenario is closed. The AVSBus, I2C and
 I3C cells need their bus protocols in flight, the PLL wrapper is a behavioural model with no
-reference-clock consumer to observe, and `rst_telemetry_ni` is tied to the cold reset in `tb_top`;
-these are recorded as not closed and are not part of the claim.
+reference-clock consumer to observe, and this leaf does not drive the telemetry reset, which
+`smc_telemetry_reset_hold_test` holds on its own; these are recorded as not closed here and are
+not part of the claim.
 
 '''''
 
@@ -28618,6 +28725,74 @@ Drive `smc_dfd_trace_flush_corner_test_seq`. Each checker below is a named compa
 *Pass Criteria*: `CHK-DST-FLUSH-ACTIONS`, `CHK-DST-FLUSH-LOOP`, `CHK-DST-FLUSH-MEMARMS`, `CHK-DST-FLUSH-PHASES`, `CHK-DST-FLUSH-REGS`, `CHK-DST-FLUSH-STREAMS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The sink's memory write-out is accepted once and never again in this bench, so memory mode is only armed, never drained, and no claim is made about `Trdstempty` after a memory-mode flush.
+'''''
+
+[[sec-616-smc_dfd_ext_debug_bus_transport_test]]
+===== 616 `smc_dfd_ext_debug_bus_transport_test`
+
+*Phase*: 3
+
+*Area*: JTAG
+
+*Source Module*: `smc_dfd_ext_debug_bus_transport_test`
+
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN; `DFX_CTRL.DEBUG_CTRL` and `DFX_CTRL.DEBUG_BUS_MUX`;
+the CLA registers `CDbgClaCtrlStatus`, `CDbgNode0Eap0`, `CDbgEapStatus`, `CDbgMuxSelLo` and
+`CDbgSignalSnapshotNode0Eap0Lo` / `Hi`; the bench knob `tb_ext_debug_bus`, which drives the 512
+bits of `ext_debug_bus_i`
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
+
+*Test Coverage*:
+
+* Lane placement (`hw/sys/smc/doc/dfd.adoc`, External and SEP Lanes): "Lanes 32 to 63 carry the
+  512-bit `ext_debug_bus_i`: lane 32+k is bits [16k+15:16k]", behind a three-stage synchronizer to
+  `clk_smc_i` that synchronizes each bit on its own.
+* Route (`dfd.adoc`, the mux tree paragraphs): level-3 mux 7+m takes debug-bus lanes 8m to 8m+7,
+  level-2 mux 3+j takes level-3 muxes 7+2j and 8+2j and drives CLA input lanes 4j to 4j+3; a lane
+  select of 0 passes input lane n to output lane n and 1 to 4 select input lanes 4 to 7; the CLA
+  stage, under `CDbgMuxSelLo` with `Dbmid` 0, selects CLA input lanes 4 to 15 with 1 to 12. The
+  external lanes are therefore reached through level-3 muxes 11 to 14 and level-2 muxes 5 and 6,
+  on CLA input lanes 8 to 15.
+* The CLA bus is four lanes wide, so the 32 external lanes are read in eight windows of four
+  consecutive lanes; for window w the expected bus is bits [64w+63:64w] of `ext_debug_bus_i`. The
+  bus is read through the node 0 pair 0 debug-signal snapshot, with the pair held activating by a
+  relation value found by measurement and the DFD clock forced on.
+* Per window, each value followed by 16 `clk_smc_i` cycles and one snapshot: the bus at 0 (reads
+  0); 1 in every bit outside the window and 0 inside (reads 0); a pattern with a different,
+  non-zero 16-bit value in each of the 32 lanes and then its complement (each reads the four lanes
+  of the window, and the two reads are complements); each of the 64 bits of the window driven
+  alone with the other 511 bits at 0 (reads exactly that bit).
+* The muxes, the CLA mux, the pair, the CLA control and `DEBUG_CTRL` are written back to their
+  reset values and the bus is driven back to 0.
+
+*Test Procedure*:
+
+Drive `smc_dfd_ext_debug_bus_transport_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-DFD-EXT-BUS-LANE-MAP` |In each of the eight windows the CLA bus equals bits [64w+63:64w] of the driven lane pattern and then of its complement; a lane taken from another lane, lanes in another order or a stuck bit fails it
+|`CHK-DFD-EXT-BUS-BIT-WALK` |Each of the 512 bits of `ext_debug_bus_i`, driven alone, reads as exactly that bit of the CLA bus in its window, 512 reads; a bit that reads at another position, at no position or with a second bit set fails it
+|`CHK-DFD-EXT-BUS-WINDOW-ZERO` |With the path of a window open, the bus at 0 and then 1 in every bit outside the window both read 0; a bit of another lane reaching the window fails it. The lane and bit reads of the same window are its non-zero control
+|===
+
+*Pass Criteria*: all three checkers hold, every `CDbgMuxSelLo` select write reads back exactly and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: The three-cycle delay behind lanes 0 to 31 is not measured: each value is held for
+16 cycles before it is read. A value that changes while it is sampled is not driven; `dfd.adoc`
+states the bits of such a value are synchronized separately. The route is the one `dfd.adoc`
+gives; other select values that reach the same lanes are not walked.
+
 '''''
 
 [[sec-302-smc_dfd_trace_reset_test]]
@@ -53175,6 +53350,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-power,POWER>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_telemetry_reset_hold_test`
+|<<smc-vplan-area-power,POWER>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
 |`smc_telemetry_rx_flush_test`
 |<<smc-vplan-area-power,POWER>>
 |RAND-NONE
@@ -53880,6 +54059,10 @@ entry's `*Randomization*` field.
 |RAND-NONE
 |none; directed, the cells are the stated reset values and access classes of the register description.
 |`smc_dfd_mmr_lane_test`
+|<<smc-vplan-area-jtag,JTAG>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_dfd_ext_debug_bus_transport_test`
 |<<smc-vplan-area-jtag,JTAG>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
@@ -55122,11 +55305,6 @@ net or the register that the observation would need.
 |Verilator is a 2-state simulator: an unreset flop reads 0, so a compare of an all-zero reset value also passes on a flop that was never reset (Known Limitations).
 |`PERMANENT-HOLE`
 |Every all-zero reset compare of the plan carries this caveat; the entries that prove a clear from a programmed state (a non-zero write followed by the reset) are the ones that grade the reset.
-|<<smc-vplan-area-clock,CLOCK>>
-|A telemetry reset separate from the cold reset.
-|`rst_telemetry_ni` is driven from the cold reset at both DUT instances in `hw/sys/smc/dv/tb/tb_top.sv`.
-|`ADD-PORT`
-|`smc_clock_domain_connectivity_test` records the telemetry reset cell as not closed (`CHK-CLOCK-DOMAIN-NOT-CLOSED`).
 |<<smc-vplan-area-cpu,CPU>>
 |The DFX done and pass inputs (`mem_repair_done_i`, `mem_repair_success_i`, `mbist_done_i`, `mbist_pass_i`).
 |The four inputs are tied to 1 at the DUT instance in `hw/sys/smc/dv/tb/tb_top.sv`; only the two abort pins (`tb_mem_repair_abort`, `tb_mbist_abort`) are bench nets.
@@ -58844,7 +59022,7 @@ its crossings are `prim_sync3`. Under `smc_wrapper` the stand-ins replace:
 |===
 |Instance |Carries |Read by the bench through
 |`u_smc_base.u_ext_interrupts_sync3` |`ext_interrupts_i` into `clk_smc`, then `cpu_interrupts_o` |`tb_ext_interrupt_0_sync` and `tb_temp_interrupt_irq` (both wired to the synchroniser output); the cluster PLIC
-|`u_smc_base.u_ext_debug_bus_sync3` |`ext_debug_bus_i` |nothing: `tb_top` ties the input to `'0`
+|`u_smc_base.u_ext_debug_bus_sync3` |`ext_debug_bus_i` |the node 0 pair 0 debug-signal snapshot, through the debug-bus mux tree; `tb_ext_debug_bus` drives the input (`smc_dfd_ext_debug_bus_transport_test`)
 |`smc_subsystem_resets.u_reset_complete_sync` |`ss_reset_complete_i` (32 bits) |`SS_RESET_COMPLETE` CSR
 |`smc_cool_reset_wrap.u_isolate_req_pin_sync`, `u_rst_cool_ni_sync_smc`, `u_rst_cool_no_sync_smc` |pin and reset visibility |`ISOLATE_REQ_VIS` CSR. The reset tree itself takes `rst_cool_ni` through the `clk_ref_i` de-glitch in `smc_reset_ctrl`, not through these.
 |`smc_cool_reset_wrap.u_isolate_sequence_trigger_sync_smc`, `u_isolate_sequence_trigger_sync_ref` |`isolate_sequence_trigger_i` into both domains; the FLR edge detect behind them drives `rst_cool_no`, `isolate_req_o` and skip-mem-repair |`tb_isolate_req_o`, `tb_rst_cool_from_flr`, reset observables
