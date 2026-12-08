@@ -47175,7 +47175,7 @@ Drive `smc_regblock_byte_lane_write_sweep_test_seq`. Each checker below is a nam
 
 *Pass Criteria*: all fourteen checkers hold after their compares and every sequence assert holds; the sequence issues exactly the planned 518 SEP_IN accesses. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Write-only and volatile fields (`AVS_INTERRUPT_CLEAR`, `FIFO_CTRL`, `EFUSE_INTERFACE_CTRL_STATUS` clears, the telemetry flush bits) are driven once per write with the preload value and graded only on the unchanged readback of their register; `IIR.FIFOS_ENABLED` after the `FCR` writes and the log engine `INTR_STATUS` bits are the only effects of a write-only field this leaf grades. `TIMER_START`, `efuse_program_go`, `read_go`, `program_enable`, `FORCE_SLAVE_RESYNC_OPERATION`, `TURN_OFF_ALL_PREMUX_CLOCKS`, GPIO `interrupt_enable` and `lsio_select`, UART `DLAB`, `SET_BREAK` and `IER` are never set.
+*Scope limit*: Write-only and volatile fields (`AVS_INTERRUPT_CLEAR`, `FIFO_CTRL`, `EFUSE_INTERFACE_CTRL_STATUS` clears, the telemetry flush bits) are driven once per write with the preload value and graded only on the unchanged readback of their register; `IIR.FIFOS_ENABLED` after the `FCR` writes and the log engine `INTR_STATUS` bits are the only effects of a write-only field this leaf grades. `TIMER_START`, `efuse_program_go`, `read_go`, `program_enable`, `FORCE_SLAVE_RESYNC_OPERATION`, GPIO `interrupt_enable` and `lsio_select`, UART `DLAB`, `SET_BREAK` and `IER` are never set.
 '''''
 
 [[sec-548-smc_regblock_subword_strobe_sweep_test]]
