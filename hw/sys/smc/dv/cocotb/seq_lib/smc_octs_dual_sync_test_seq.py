@@ -59,6 +59,8 @@ _OCTS_CTRL_VAL = reg_field_encode(
     step=_OCTS_STEP,
 )
 _OCTS_PRESET_VAL = 0x1000
+#: clk_smc_i cycles for an injected credit to cross the pad and the synchronizer.
+_OCTS_SETTLE_CYCLES = 16
 _OCTS_STATUS_MODE = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__STATUS__MODE_bm")
 _OCTS_STATUS_RUNNING = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__STATUS__RUNNING_bm")
 _OCTS_START = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__TIMER_START__START_bm")
@@ -291,6 +293,10 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         await ClockCycles(clk, 8)
 
         await self.csr_write("OCTS_CTRL", _OCTS_CTRL, _OCTS_CTRL_VAL)
+        ctrl = await self.csr_read("OCTS_CTRL_READBACK", _OCTS_CTRL)
+        assert ctrl == _OCTS_CTRL_VAL, (
+            f"OCTS CTRL read back 0x{ctrl:08x} after the write of 0x{_OCTS_CTRL_VAL:08x}"
+        )
         await self.csr_write("OCTS_TIMER_GPIO_ENABLE", _OCTS_TIMER_GPIO_ENABLE, _OCTS_GPIO_ENABLE)
         await self.csr_write("OCTS_PRESET_LO", _OCTS_PRESET_LO, _OCTS_PRESET_VAL)
         await self.csr_write("OCTS_PRESET_HI", _OCTS_PRESET_HI, 0)
@@ -317,18 +323,16 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
             credit_gap_cycles=_OCTS_CREDIT_VAL + 4,
         )
 
-        await ClockCycles(clk, 4)
+        await ClockCycles(clk, _OCTS_CREDIT_VAL + _OCTS_SETTLE_CYCLES)
         count_after = await self._read_count()
         status = await self.csr_read("OCTS_STATUS_RUNNING", _OCTS_STATUS)
         assert status & _OCTS_STATUS_RUNNING, (
             f"OCTS STATUS.RUNNING not set after secondary sync (STATUS=0x{status:08x})"
         )
-        # After sync+credits: COUNT near PRESET + N*CREDIT_VAL (N=2).
-        expected_lo = _OCTS_PRESET_VAL + _OCTS_CREDIT_VAL
-        expected_hi = _OCTS_PRESET_VAL + 2 * _OCTS_CREDIT_VAL + 16
-        assert expected_lo <= count_after <= expected_hi, (
-            f"OCTS secondary COUNT out of range: got 0x{count_after:x}, "
-            f"expected [{expected_lo:#x}, {expected_hi:#x}]"
+        expected = _OCTS_PRESET_VAL + 3 * _OCTS_CREDIT_VAL
+        assert count_after == expected, (
+            f"OCTS secondary COUNT 0x{count_after:x} after the sync load and two credits, "
+            f"expected PRESET + 3 * CREDIT_VAL = 0x{expected:x}"
         )
         cocotb.log.info(
             "OCTS secondary inject PASS: STATUS=0x%x COUNT=0x%x (preset=0x%x credit=0x%x)",
@@ -351,6 +355,10 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         )
 
         await self.csr_write("OCTS_CTRL", _OCTS_CTRL, _OCTS_CTRL_VAL)
+        ctrl = await self.csr_read("OCTS_CTRL_READBACK", _OCTS_CTRL)
+        assert ctrl == _OCTS_CTRL_VAL, (
+            f"OCTS CTRL read back 0x{ctrl:08x} after the write of 0x{_OCTS_CTRL_VAL:08x}"
+        )
         await self.csr_write("OCTS_TIMER_GPIO_ENABLE", _OCTS_TIMER_GPIO_ENABLE, _OCTS_GPIO_ENABLE)
         # COUNT is already running here, left there by the secondary phase, so
         # the load pulse comes from a preset match: the preset is written ahead
@@ -394,14 +402,12 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-OCTS-DUAL-SYNC: SECONDARY strap: STATUS.MODE set, pad2core sync then "
-            "%d credits gave STATUS.RUNNING and COUNT=0x%x within [0x%x, 0x%x]; PRIMARY "
+            "%d credits gave STATUS.RUNNING and COUNT=0x%x = PRESET + 3 * CREDIT_VAL; PRIMARY "
             "strap: STATUS.MODE clear, %d sync_load and %d cnt_credit rising edges on "
             "the DUT pads over %d clk_smc_i, COUNT 0x%x -> 0x%x past the preset 0x%x "
             "(advance %d)",
             2,
             count_after,
-            expected_lo,
-            expected_hi,
             sync_edges,
             credit_edges,
             _OCTS_PRIMARY_WAIT,

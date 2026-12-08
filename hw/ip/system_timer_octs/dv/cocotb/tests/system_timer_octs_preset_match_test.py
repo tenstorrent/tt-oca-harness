@@ -28,10 +28,8 @@ from __future__ import annotations
 import cocotb
 from cocotb.triggers import ClockCycles
 from system_timer_octs_base_test import (
-    CREDIT_VAL,
     PRESET_PRIMARY,
     PRIMARY,
-    PULSE_WIDTH,
     REG,
     SystemTimerOctsTb,
     random_seed,
@@ -39,6 +37,12 @@ from system_timer_octs_base_test import (
 
 # Primary clocks between reading the count and the count reaching a preset written after it:
 # room for the two register writes that commit the preset.
+# CTRL fields off their reset values, so a CTRL write that does not land shows in the pulse
+# width and the credit interval.
+CREDIT_VAL = 12
+PULSE_WIDTH = 3
+LOAD_GUARD = 6
+
 PRESET_LEAD = 40 * CREDIT_VAL
 # Clocks watched after an event for a pulse that must not come.
 QUIET = 6 * CREDIT_VAL
@@ -72,7 +76,13 @@ async def system_timer_octs_preset_match_test(dut) -> None:
 
     await tb.start()
     tb.set_link(enable=False)
-    await tb.configure(PRIMARY, preset=PRESET_PRIMARY)
+    await tb.configure(
+        PRIMARY,
+        preset=PRESET_PRIMARY,
+        credit_val=CREDIT_VAL,
+        pulse_width=PULSE_WIDTH,
+        load_guard=LOAD_GUARD,
+    )
     trace = tb.watch()
 
     # ------------------------------------------------------------------
@@ -112,7 +122,7 @@ async def system_timer_octs_preset_match_test(dut) -> None:
     tb.log.info("=" * 70)
     tb.log.info("TEST 3: the count reaching a committed preset raises one sync_load pulse")
     tb.log.info("=" * 70)
-    match = tb.credit_boundary(PRESET_PRIMARY, PRESET_LEAD)
+    match = tb.credit_boundary(PRESET_PRIMARY, PRESET_LEAD, CREDIT_VAL)
     await tb.write_preset(PRIMARY, match)
     assert tb.count(PRIMARY) < match, f"preset 0x{match:x} was committed after the count passed it"
     await tb.run_until(trace, match + QUIET, PRESET_LEAD + 2 * QUIET)
@@ -132,8 +142,12 @@ async def system_timer_octs_preset_match_test(dut) -> None:
     tb.log.info("=" * 70)
     tb.log.info("TEST 4: a preset low half without the high half is not compared")
     tb.log.info("=" * 70)
-    uncommitted = tb.credit_boundary(PRESET_PRIMARY, PRESET_LEAD)
+    uncommitted = tb.credit_boundary(PRESET_PRIMARY, PRESET_LEAD, CREDIT_VAL)
     await tb.write(PRIMARY, REG.TIMER_PRESET_LO_REG_ADDR, uncommitted & 0xFFFF_FFFF)
+    low = await tb.read(PRIMARY, REG.TIMER_PRESET_LO_REG_ADDR)
+    assert low == uncommitted & 0xFFFF_FFFF, (
+        f"TIMER_PRESET_LO read back 0x{low:x} after the write of 0x{uncommitted & 0xFFFF_FFFF:x}"
+    )
     assert tb.count(PRIMARY) < uncommitted, "the low half was written after the count passed it"
     await tb.run_until(trace, uncommitted + QUIET, PRESET_LEAD + 2 * QUIET)
     loads = trace.rises("sync_load")
@@ -147,7 +161,7 @@ async def system_timer_octs_preset_match_test(dut) -> None:
     tb.log.info("=" * 70)
     tb.log.info("TEST 5: each TIMER_PRESET_HI write allows one match")
     tb.log.info("=" * 70)
-    match = tb.credit_boundary(PRESET_PRIMARY, PRESET_LEAD) + OFF_BOUNDARY
+    match = tb.credit_boundary(PRESET_PRIMARY, PRESET_LEAD, CREDIT_VAL) + OFF_BOUNDARY
     await tb.write_preset(PRIMARY, match)
     assert tb.count(PRIMARY) < match, f"preset 0x{match:x} was committed after the count passed it"
     await tb.run_until(trace, match + 3 * QUIET, PRESET_LEAD + 5 * QUIET)

@@ -235,9 +235,10 @@ class SystemTimerOctsTb:
     ) -> None:
         await self.write(port, REG.TIMER_PRESET_LO_REG_ADDR, preset & 0xFFFF_FFFF)
         await self.write(port, REG.TIMER_PRESET_HI_REG_ADDR, preset >> 32)
-        await self.write(
-            port, REG.CTRL_REG_ADDR, ctrl_word(credit_val, pulse_width, step, load_guard)
-        )
+        ctrl = ctrl_word(credit_val, pulse_width, step, load_guard)
+        await self.write(port, REG.CTRL_REG_ADDR, ctrl)
+        back = await self.read(port, REG.CTRL_REG_ADDR)
+        assert back == ctrl, f"{port}: CTRL read back 0x{back:08x} after the write of 0x{ctrl:08x}"
         self.log.info(
             "%s: preset 0x%x, credit %d, pulse width %d, step %d, load guard %d",
             port,

@@ -89,6 +89,8 @@ PULSE_SETTINGS = (
 WIDE_PULSE = 0xF0
 INJECT_PULSES = 3
 INJECT_WIDTH = 4
+#: clk_smc_i cycles for an injected credit to cross the pad and the synchronizer.
+CREDIT_SETTLE_CYCLES = 16
 INJECT_GAP = 20
 #: Counts a preset is written ahead of the live count, above the two AXI writes that carry it.
 MATCH_AHEAD = 0x100
@@ -317,14 +319,16 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         await drive_secondary_sync_then_credits(
             dut, clk, pulse_width=INJECT_WIDTH, num_credits=2, credit_gap_cycles=SHORT_CREDIT + 4
         )
+        await ClockCycles(clk, SHORT_CREDIT + CREDIT_SETTLE_CYCLES)
         count = await self._read_count("COUNT_SECONDARY")
         status = await self.csr_read("STATUS_SECONDARY_RUN", _OCTS_STATUS)
         assert status & _OCTS_STATUS_RUNNING, (
             f"STATUS=0x{status:08x}: the injected sync did not start the SECONDARY"
         )
-        lo, hi = PRESET + SHORT_CREDIT, PRESET + 2 * SHORT_CREDIT + 16
-        assert lo <= count <= hi, (
-            f"SECONDARY COUNT 0x{count:x} after a sync and 2 credits, expected [0x{lo:x}, 0x{hi:x}]"
+        want = PRESET + 3 * SHORT_CREDIT
+        assert count == want, (
+            f"SECONDARY COUNT 0x{count:x} after a sync and 2 credits, expected PRESET + 3 * "
+            f"CREDIT_VAL = 0x{want:x}"
         )
         await ClockCycles(clk, QUIET_INTERVALS * SHORT_CREDIT)
         end = trace.cycle
@@ -347,7 +351,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-OCTS-SECONDARY-OUTPUTS-QUIET",
             f"SECONDARY strap, sync then 2 credits injected on pads {SYNC_PAD}/{CREDIT_PAD}: "
-            f"RUNNING=1, COUNT=0x{count:x} in [0x{lo:x}, 0x{hi:x}]; over the {end - mark} clk_smc_i "
+            f"RUNNING=1, COUNT=0x{count:x} = PRESET + 3 * CREDIT_VAL; over the {end - mark} clk_smc_i "
             f"from the inject to {QUIET_INTERVALS} x CREDIT_VAL 0x{SHORT_CREDIT:x} past it, the "
             f"timer's sync_load/credit outputs high on {core_high} samples and pad data high on "
             f"{high} samples, {rises} rises; core2pad_en[{SYNC_PAD}]="
@@ -535,6 +539,8 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         await self.csr_read("CTRL_WIDE_RB", _OCTS_CTRL, expected=ctrl)
         first, rise = await self._match("MATCH_WIDE", trace)
         second, inside = await self._match("MATCH_IN_PULSE", trace, first + IN_PULSE_AHEAD)
+        await self.csr_read("MATCH_IN_PULSE_LO_RB", _OCTS_PRESET_LO, expected=second & 0xFFFF_FFFF)
+        await self.csr_read("MATCH_IN_PULSE_HI_RB", _OCTS_PRESET_HI, expected=second >> 32)
         assert trace.sync[inside - 1] and inside - rise < pulse, (
             f"the second preset 0x{second:x} matched at {inside}, outside the load pulse that "
             f"rose at {rise} (width {pulse}); the no-queue rule needs a match inside a pulse"
