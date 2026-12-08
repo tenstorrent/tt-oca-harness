@@ -418,8 +418,10 @@ Give each element enough Run-Test/Idle cycles for its AXI transfer, or read
 *OpenOCD*
 
 The bridges have the DTMCS and DMI registers that the OpenOCD `riscv` target
-uses, but operation with OpenOCD is not validated. OpenOCD reaches a bridge at
-the DMI level only. The setup for one bridge, here the SMC fabric bridge, is:
+uses. OpenOCD reaches a bridge at the DMI level only. The OpenOCD setup of the
+bridges that follows is validated at the DMI level in DTP simulation with
+OpenOCD 0.12.0 (test `dtp_jtag2axi_openocd_test`); it is not validated on
+hardware. The setup for one bridge, here the SMC fabric bridge, is:
 
 [source,tcl]
 ----
