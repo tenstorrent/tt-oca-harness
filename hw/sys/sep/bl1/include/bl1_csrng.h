@@ -20,3 +20,6 @@
 // interface again. Any failure returns SEP_BL1_ERR_ENTROPY with the challenge zeroed; there is
 // no fallback source.
 bl1_result_t bl1_csrng_challenge(uint32_t challenge[2]);
+
+// The entropy source, CSRNG and EDN are enabled and CSRNG's REGWEN is open.
+int bl1_entropy_chain_up(void);

@@ -32,7 +32,7 @@ static uint32_t field(uint32_t addr, uint32_t bm, uint32_t bp) {
     return (bl1_read32(addr) & bm) >> bp;
 }
 
-static int chain_up(void) {
+int bl1_entropy_chain_up(void) {
     return (bl1_read32(SEP_TOP_ENTROPY_SOURCE_CTRL_BASE_ADDR) &
             ENTROPY_SOURCE__CTRL__MODULE_ENABLE_bm) != 0u &&
            field(SEP_TOP_EDN_CTRL_BASE_ADDR, EDN__CTRL__EDN_ENABLE_bm, EDN__CTRL__EDN_ENABLE_bp) ==
@@ -79,7 +79,7 @@ bl1_result_t bl1_csrng_challenge(uint32_t challenge[2]) {
 
     challenge[0] = 0;
     challenge[1] = 0;
-    if (!chain_up()) return SEP_BL1_ERR_ENTROPY;
+    if (!bl1_entropy_chain_up()) return SEP_BL1_ERR_ENTROPY;
 
     bl1_write32(SEP_TOP_CSRNG_CTRL_BASE_ADDR, CSRNG_CTRL(MUBI4_TRUE));
     if (issue(CMD_INSTANTIATE) && acknowledged_ok() && generate((uint32_t *)block)) {
