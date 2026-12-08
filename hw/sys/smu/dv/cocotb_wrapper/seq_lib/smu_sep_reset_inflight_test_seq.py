@@ -6,9 +6,11 @@
 """SEP-side resets with crossbar traffic in flight, on the SEP=1 wrapper.
 
 Bring-up is ``smu_dtp_sep_dm_dmi_test`` (TEST_DEV posture, SEP STAP, dmactive); the SEP debug
-module's system bus then programs the SEP aperture (SEP_GLOBAL_BASE_ADDR 0x0400_0000,
-SEP_REGION_SIZE 0x1100_0000, so global = 0x0400_0000 + SEP-local) and SEP outbound filter entry 1
-over the egress page, as ``smu_axi_in_sep_aperture_test`` and ``smu_dtp_sep_dm_sba_test`` do.
+module's system bus then programs the SEP aperture base (SEP_GLOBAL_BASE_ADDR 0x0400_0000; the
+size is read-only at 16 MiB and offset n of the aperture reaches SEP-local 0x1000_0000 + n,
+``hw/sys/sep/doc/fabric.adoc``, so global = 0x0400_0000 + SEP-local - 0x1000_0000) and SEP
+outbound filter entry 1 over the egress page, as ``smu_dtp_sep_dm_sba_test`` does. Every ext_in
+target of this leaf lies in SEP-local 0x1000_0000 through 0x10FF_FFFF.
 
 The SEP fabric connects the Reset Controller register block to the lsu, dbg and dma initiators
 only (``hw/sys/sep/doc/fabric.adoc``), so every SW_RESET_N access is a debug-module system-bus
@@ -34,7 +36,13 @@ A resume request and the system-bus write it must overlap travel in consecutive 
 the write lands inside the responder's bounded hold of the CPU's load.
 
 S1  SETUP: aperture, egress filter, system-bus SW_RESET_N precondition read.
-S2  DRAIN: five domains x two cells: four held reads, the system-bus 0 write, RREADY released
+S2  DRAIN: entered 32768 ``clk_smu_i`` plus a margin after S1 with ``sep_reset_n_o`` high, so the
+    scratch-SRAM zeroing that follows a ``sep_reset_n`` release is over
+    (``hw/sys/sep/doc/reset_controller.adoc``, sep_reset_no) and no cell is measured inside it:
+    no cell reads the SRAM, but in this bench the SMC harts fetch through the reset aperture,
+    whose offset 0 is the SRAM, and inbound reads issued while those fetches wait for the
+    zeroing were seen to return only after it ended;
+    five domains x two cells: four held reads, the system-bus 0 write, RREADY released
     before (cell a) or after (cell b) the write reports complete; SW_RESET_N is read back after
     the 0 write and after the 1 write.
 S3  ISOLATED: new 64/32-bit reads and a write during the drain and with the reset held.
@@ -81,11 +89,7 @@ from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name, worst_r
 
 from seq_lib.smu_addr_map import SMC_CHIP_CONFIG_VERSION_LO, c_header_u32
 from seq_lib.smu_axi_helpers import make_smu_axi_master
-from seq_lib.smu_axi_in_sep_aperture_test_seq import (
-    WIN_BASE,
-    WIN_SIZE,
-    smu_axi_in_sep_aperture_test_seq,
-)
+from seq_lib.smu_axi_in_sep_aperture_test_seq import smu_axi_in_sep_aperture_test_seq
 from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_dtp_sep_dm_dmi_test_seq import (
     DMI_DR_WIDTH,
@@ -176,6 +180,13 @@ APERTURE_RESET = (
     c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_reset"),
     c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_reset"),
 )
+
+# hw/sys/sep/doc/fabric.adoc: SEP_REGION_SIZE is read-only at 16 MiB and offset n of the
+# aperture at SEP_GLOBAL_BASE_ADDR reaches SEP-local 0x1000_0000 + n. The base is this leaf's
+# stimulus; the window is the register's reset size.
+WIN_BASE = 0x0400_0000
+WIN_SIZE = APERTURE_RESET[1]
+SEP_LOCAL_ALIAS_BASE = 0x1000_0000
 
 SWRST_LOCAL = _a("SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR")
 SRAM_LOCAL = _a("SEP_TOP_SEP_SRAM_BASE_ADDR")
@@ -295,6 +306,11 @@ STORE_BYTE = 0xA5
 
 # Bounds, in clk_smu_i cycles unless named otherwise.
 EXT_IN_BOUND = 4000
+# After sep_reset_n releases, the SRAM interface zeroes the scratch SRAM, one word per clock for
+# 32768 clocks (hw/sys/sep/doc/reset_controller.adoc, sep_reset_no); the margin covers the
+# 2-flop release synchronizer and the first write.
+SRAM_ZERO_WORDS = 32768
+SRAM_ZERO_MARGIN = 1024
 HS_BOUND = 400
 RESPONDER_HOLD = 4000
 # The responder's own repeating stall guard; the graded hold is RESPONDER_HOLD from the AR edge.
@@ -554,7 +570,10 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             self.failures.append(str(exc))
 
     def _g(self, local: int) -> int:
-        return WIN_BASE + local
+        offset = local - SEP_LOCAL_ALIAS_BASE
+        if not 0 <= offset < WIN_SIZE:
+            raise AssertionError(f"SEP-local 0x{local:08x} is outside the 16 MiB aperture")
+        return WIN_BASE + offset
 
     async def _tap(self) -> None:
         """Every ext_in handshake and the outbound AR/R activity, stamped with a cycle count."""
@@ -1276,6 +1295,15 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     async def _domains(self, jtag) -> None:
         cells = {}
         self._enter("DRAIN", "S2", "drain cells, five domains x two cells")
+        if sample(self.dut.sep_reset_n_o, "sep_reset_n_o") != 1:
+            raise AssertionError("S2 needs sep_reset_n_o released before the SRAM zeroing wait")
+        wait = SRAM_ZERO_WORDS + SRAM_ZERO_MARGIN
+        await ClockCycles(self.dut.clk_smu_i, wait)
+        self._log(
+            f"OBSERVATION S2 SRAM zeroing wait: {wait} clk_smu_i cycles with sep_reset_n_o high "
+            f"(sep_reset_n_o={sample(self.dut.sep_reset_n_o, 'sep_reset_n_o')}) before the first "
+            "ext_in access"
+        )
         for dom, bit, local in DOMAINS:
             cells[dom] = await self._cells(jtag, dom, bit, local)
         self.r["drain_cells"] = sum(c["cells"] for c in cells.values())
