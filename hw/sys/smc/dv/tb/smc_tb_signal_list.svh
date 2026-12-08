@@ -104,6 +104,10 @@
 `SMC_TB_OUT(logic, tb_i3c0_sda_pp_sel)
 `SMC_TB_OUT(logic, tb_i3c0_sda_oe)
 `SMC_TB_OUT(logic, tb_i3c0_sda_out)
+// Every I3C instance's open-drain pull at the pad boundary, one bit per instance:
+// output enable asserted with the output level low.
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_scl_dut_low_all)
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_sda_dut_low_all)
 // Completed CSR accesses at each I3C core's AXI-Lite port, after the wrapper's
 // instance decode: R handshakes and B handshakes, 32 bits per instance.
 `SMC_TB_OUT(logic [smc_config_pkg::NumI3c*32-1:0], tb_i3c_csr_read_count)
