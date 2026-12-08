@@ -30,8 +30,9 @@ Checkers:
   CHK-FIELD-USED  the used bits of each graded narrow register equal the staged value
                   in a 32-bit read at its table offset; reserved bits are logged.
   CHK-JTAGID      no sensed shadow word (probe and frontdoor) equals a 32-bit form of
-                  the drawn ID; the same compare finds all 256 sensed words equal to
-                  the staged words. Hook control: the DUT port ``jtag_id_i`` equals the
+                  the drawn ID; the same compare finds all 256 probe words equal to
+                  the staged words, and all 256 frontdoor reads answer OKAY with the
+                  staged word. Hook control: the DUT port ``jtag_id_i`` equals the
                   drawn ID (``CHK-HOOK FAIL`` otherwise).
 
 Log-only: the word-by-word compare of the 43 registers (``INFO-FIELD LOG``).
@@ -164,12 +165,14 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
 
         # Step 6: every register word by word at its table offset (control, logged).
         fd_words = [0] * _N_WORDS
+        fd_ok = [False] * _N_WORDS
         for name, off, nw in table:
             got = []
             for k in range(nw):
-                v, _ok = await self._rd(SHADOW_BASE + off + 4 * k)
+                v, ok = await self._rd(SHADOW_BASE + off + 4 * k)
                 got.append(v)
                 fd_words[off // 4 + k] = v
+                fd_ok[off // 4 + k] = ok
             exp = staged[off // 4 : off // 4 + nw]
             mask = _USED_MASK.get(name, _WORD) if nw == 1 else (1 << (32 * nw)) - 1
             if name in SECRET_FIELDS or name in DIGEST_FIELDS:
@@ -226,10 +229,16 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
         equal = sum(int(w in forms) for w in sensed)
         equal_fd = sum(int(w in forms) for w in fd_words)
         staged_equal = sum(int(s == g) for s, g in zip(sensed, staged))
+        fd_staged_equal = sum(int(ok and w == g) for ok, w, g in zip(fd_ok, fd_words, staged))
         trap_ok = not any(w in forms for w in staged) and self.jtag_id != 0
         self.chk.ok(
             "JTAGID",
-            hook and trap_ok and equal == 0 and equal_fd == 0 and staged_equal == _N_WORDS,
+            hook
+            and trap_ok
+            and equal == 0
+            and equal_fd == 0
+            and staged_equal == _N_WORDS
+            and fd_staged_equal == _N_WORDS,
             id=f"0x{self.jtag_id:08x}",
             port=f"0x{self._port():08x}",
             f0=f"0x{f0:08x}",
@@ -239,5 +248,7 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
             equal=equal,
             equal_frontdoor=equal_fd,
             staged_equal=staged_equal,
+            frontdoor_okay=sum(fd_ok),
+            frontdoor_staged_equal=fd_staged_equal,
         )
         self.chk.finish()

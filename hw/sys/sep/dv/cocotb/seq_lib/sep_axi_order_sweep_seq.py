@@ -725,11 +725,18 @@ class SepAxiOrderSweep:
                 f"(awvalid cycle {cyc[0]}, wvalid cycle {cyc[1]}); the "
                 f"ordering under test never reached the bus"
             )
-        allowed_hs = (
-            (cell.order,)
-            if self.bus == "m_axi" and cell.order == "w-first"
-            else (cell.order, "same-cycle")
-        )
+        # AXI lets a slave hold WREADY until AWVALID (IHI 0022 A3.3.1), and no
+        # SEP document states which the inbound path does, so its W-first
+        # handshake is logged, not graded.
+        if self.bus == "m_axi" and cell.order == "w-first":
+            self.test.logger.info(
+                "OBS-ORDER-WFIRST-HS: bus=%s handshake=%s %s.%s",
+                self.bus,
+                hs,
+                info.block,
+                info.name,
+            )
+        allowed_hs = (cell.order, "same-cycle")
         if hs not in allowed_hs:
             return (
                 f"{tag} presented {stim} and the slave answered {hs}; a "

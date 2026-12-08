@@ -88,7 +88,10 @@ blocks of this aperture at the same 4 KB pitch (DMA CSR 0x1080_0000, WDT
 hand access to a neighbouring block. The boundary at 0x1080_2000 is proven
 from both sides: a WDT register one page below is DECERR under the
 scratch-page grant, then the WDT page becomes the granted one, which answers
-that WDT probe and turns the scratch register DECERR. Each probe is therefore
+that WDT probe and turns the scratch register DECERR. That second grant is an
+8-byte allow_burst=1 window too, so its START/END read back as the WDT page
+and a WDT register outside the 8 bytes answers OKAY: the scratch DECERR is
+then the page edge of a widened grant. Each probe is therefore
 proven reachable, so neither DECERR can be an address-decode hole.
 CHK-CONFIG-LOCK sets FILTER_CONFIG.locked (bit 63) and proves allow_burst
 cannot move. The lock is write-once, and every later write to the entry's
@@ -148,6 +151,7 @@ from seq_lib.sep_inbound_filter_rule_seq import (
     RESP_DECERR,
     RESP_OKAY,
     RESP_SLVERR,
+    WIDEN_ADJ_BELOW,
     SepInboundFilter,
     SepInboundFilterCfg,
     SepInboundFilterMatrixCfg,
@@ -691,6 +695,37 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         assert resp == RESP_OKAY, (
             f"CHK-PAGE-BOUND: 0x{adj:08x} resp={resp} with its own page granted, "
             f"expected OKAY (so the DECERR above is the filter, not a decode hole)"
+        )
+        # The WDT page is granted, not only the programmed granule: START/END
+        # read back as that page, and a WDT register outside the programmed
+        # granule answers OKAY. Without this, the scratch DECERR below holds
+        # whether or not the WDT grant widened.
+        adj_page_base = adj & ~(PAGE_SIZE - 1)
+        adj_page_end = adj_page_base + PAGE_SIZE - 1
+        adj_start_rb = await self.filt.read_cpu(adj_cell.start_addr_reg)
+        adj_end_rb = await self.filt.read_cpu(adj_cell.end_addr_reg)
+        assert (adj_start_rb, adj_end_rb) == (adj_page_base, adj_page_end), (
+            f"CHK-PAGE-BOUND FAIL: WDT-page grant START/END read back "
+            f"0x{adj_start_rb:08x}..0x{adj_end_rb:08x}, expected the page "
+            f"0x{adj_page_base:08x}..0x{adj_page_end:08x}"
+        )
+        adj_lo = adj & ~(GRANULE_BYTES - 1)
+        adj_hi = (adj + GRANULE_BYTES - 1) | (GRANULE_BYTES - 1)
+        adj_out = next(a for a in WIDEN_ADJ_BELOW if not adj_lo <= a <= adj_hi)
+        resp, _ = await self._ext_read(adj_out)
+        assert resp == RESP_OKAY, (
+            f"CHK-PAGE-BOUND FAIL: 0x{adj_out:08x} is in the granted WDT page but "
+            f"outside the programmed 0x{adj:08x}..0x{adj + GRANULE_BYTES - 1:08x}, "
+            f"resp={resp}, expected OKAY (the grant must widen to the page)"
+        )
+        self.logger.info(
+            "CHK-PAGE-BOUND PASS: WDT-page grant programmed 0x%08x..0x%08x reads "
+            "back 0x%08x..0x%08x; 0x%08x outside the programmed range answers OKAY",
+            adj,
+            adj + GRANULE_BYTES - 1,
+            adj_start_rb,
+            adj_end_rb,
+            adj_out,
         )
         await self._assert_ext_deny_read(
             rev,
