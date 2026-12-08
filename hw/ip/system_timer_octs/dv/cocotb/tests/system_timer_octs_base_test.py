@@ -9,6 +9,8 @@ secondary timer on separate clocks:
   master (``OcahAxiLiteMasterAgent`` on the flattened ``primary_axil_*`` and
   ``secondary_axil_*`` pins, consumed through ``agent.sequence`` only);
 * the two ``*_is_primary`` mode inputs;
+* ``link_enable`` and the ``sync_load_delay`` / ``cnt_credit_delay`` inputs,
+  which gate and delay the two wires on their way to the secondary;
 * the ``sync_load`` and ``cnt_credit`` wires between the instances, both
   64-bit counters, the GPIO enables and the credit debug outputs, all
   observed on pins.
@@ -26,7 +28,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cocotb
 import system_timer_octs_reg as REG
@@ -91,6 +93,38 @@ class ClockPair:
     secondary_ns: int = DEFAULT_CLK_PERIOD_NS
 
 
+@dataclass
+class PinSample:
+    """The bench pins in one primary clock cycle, sampled on its falling edge."""
+
+    primary: int
+    secondary: int
+    sync_load: int
+    cnt_credit: int
+    sync_load_secondary: int
+    secondary_cur_credits: int
+
+
+@dataclass
+class PinTrace:
+    samples: list[PinSample] = field(default_factory=list)
+
+    def rises(self, pin: str, start: int = 0) -> list[int]:
+        """Indices from ``start`` of the samples in which ``pin`` is high after a low sample."""
+        return [
+            i
+            for i in range(max(start, 1), len(self.samples))
+            if getattr(self.samples[i], pin) and not getattr(self.samples[i - 1], pin)
+        ]
+
+    def width(self, pin: str, index: int) -> int:
+        """Consecutive samples from ``index`` in which ``pin`` is high."""
+        width = 0
+        while index + width < len(self.samples) and getattr(self.samples[index + width], pin):
+            width += 1
+        return width
+
+
 class SystemTimerOctsTb:
     """Clocks, reset, one AXI master per instance, and pin-level observers."""
 
@@ -114,6 +148,7 @@ class SystemTimerOctsTb:
         self.clocks = clocks or ClockPair()
         dut.primary_is_primary.value = 1
         dut.secondary_is_primary.value = 0
+        self.set_link()
         dut.rst_n.value = 0
         self.start_clocks()
 
@@ -135,6 +170,15 @@ class SystemTimerOctsTb:
             self.clocks.primary_ns,
             self.clocks.secondary_ns,
         )
+
+    def set_link(self, *, enable: bool = True, load_delay: int = 0, credit_delay: int = 0) -> None:
+        """Connect the primary's pulses to the secondary, each after its own delay.
+
+        The delays are in primary clock cycles; zero is a direct wire.
+        """
+        self.dut.link_enable.value = int(enable)
+        self.dut.sync_load_delay.value = load_delay
+        self.dut.cnt_credit_delay.value = credit_delay
 
     def start_clocks(self) -> None:
         dut = self.dut
@@ -204,8 +248,30 @@ class SystemTimerOctsTb:
             load_guard,
         )
 
+    async def write_preset(self, port: str, preset: int) -> None:
+        """Write a 64-bit preset, low half first; the high half commits it."""
+        await self.write(port, REG.TIMER_PRESET_LO_REG_ADDR, preset & 0xFFFF_FFFF)
+        await self.write(port, REG.TIMER_PRESET_HI_REG_ADDR, preset >> 32)
+
+    async def status(self, port: str):
+        return await self.read_u(port, REG.SYSTEM_TIMER_OCTS_STATUS_reg_u, REG.STATUS_REG_ADDR)
+
     async def start_primary(self) -> None:
-        await self.write(PRIMARY, REG.TIMER_START_REG_ADDR, 1)
+        start = REG.SYSTEM_TIMER_OCTS_TIMER_START_reg_u()
+        start.f.start = 1
+        await self.write(PRIMARY, REG.TIMER_START_REG_ADDR, start.val)
+
+    async def resync_secondary(self) -> None:
+        start = REG.SYSTEM_TIMER_OCTS_TIMER_START_reg_u()
+        start.f.resync = 1
+        await self.write(SECONDARY, REG.TIMER_START_REG_ADDR, start.val)
+
+    def credit_boundary(self, start_preset: int, ahead: int, credit_val: int = CREDIT_VAL) -> int:
+        """First count at least ``ahead`` past the primary's count that is a whole number of
+        credit intervals from ``start_preset``, where the primary raises a credit pulse."""
+        target = self.count(PRIMARY) + ahead
+        intervals = -(-(target - start_preset) // credit_val)
+        return start_preset + intervals * credit_val
 
     # ------------------------------------------------------------------
     # Pin-level observation
@@ -242,6 +308,37 @@ class SystemTimerOctsTb:
                 return cycles
             assert cycles <= timeout_cycles, "cnt_credit: no second pulse"
 
+    def watch(self) -> PinTrace:
+        """Start sampling the pins on every primary clock; return the growing trace."""
+        trace = PinTrace()
+        cocotb.start_soon(self._sample_pins(trace))
+        return trace
+
+    async def _sample_pins(self, trace: PinTrace) -> None:
+        dut = self.dut
+        while True:
+            await FallingEdge(dut.clk_primary)
+            trace.samples.append(
+                PinSample(
+                    primary=self.count(PRIMARY),
+                    secondary=self.count(SECONDARY),
+                    sync_load=int(dut.sync_load.value),
+                    cnt_credit=int(dut.cnt_credit.value),
+                    sync_load_secondary=int(dut.sync_load_secondary.value),
+                    secondary_cur_credits=int(dut.secondary_cur_credits.value),
+                )
+            )
+
+    async def run_until(self, trace: PinTrace, primary_count: int, timeout_cycles: int) -> None:
+        """Wait until the trace holds a sample at or past ``primary_count``."""
+        for _ in range(timeout_cycles):
+            if trace.samples and trace.samples[-1].primary >= primary_count:
+                return
+            await FallingEdge(self.dut.clk_primary)
+        raise AssertionError(
+            f"primary count did not reach 0x{primary_count:x} in {timeout_cycles} clocks"
+        )
+
     async def sample_counts(
         self, samples: int, min_gap: int, max_gap: int, rng
     ) -> list[tuple[int, int]]:
@@ -268,6 +365,8 @@ __all__ = [
     "STEP",
     "SYNC_LATENCY_CYCLES",
     "ClockPair",
+    "PinSample",
+    "PinTrace",
     "SystemTimerOctsTb",
     "ctrl_word",
     "random_seed",
