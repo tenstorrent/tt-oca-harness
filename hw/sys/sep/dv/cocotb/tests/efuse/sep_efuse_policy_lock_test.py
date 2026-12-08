@@ -17,9 +17,10 @@ write and read lock fuses of the six policy slots and of ``ROM_CTL`` and ``SPARE
                         policy locks, and each policy field reads through the shadow
                         and the direct read. Control: ``ROM_CTL`` and ``SPARE0``
                         refuse both reads.
-  CHK-POLICY-READ-LOCK  firmware sets the read locks of the policy slots and of
-                        ``SPARE1``; the policy fields still read through both paths.
-                        Control: ``SPARE1`` refuses both reads.
+  CHK-POLICY-READ-LOCK  firmware writes 1 to the read locks of the policy slots and of
+                        ``SPARE1``; the policy read locks read back 0 and the policy
+                        fields still read through both paths. Control: ``SPARE1``
+                        reads back its read lock and refuses both reads.
   CHK-POLICY-UNLOCKED   with no write lock set, a 0 bit of each policy field programs
                         and a shadow write of each sets a bit.
   CHK-POLICY-WRITE-LOCK firmware sets the write locks of the policy slots and of
@@ -117,16 +118,11 @@ class sep_efuse_policy_lock_test(sep_base_test):
         return await self.fd.wr_graded_by_readback(shadow_addr(name, word), data)
 
     async def _set_locks(self, vector: int) -> None:
-        """Write-1-to-set ``vector`` into the shadow lock registers; check they hold it."""
+        """Write-1-to-set ``vector`` into the shadow lock registers."""
         for name, w in _LOCK_WORDS:
             bits = (vector >> (32 * (w + (2 if name == "LOCKS_SPARE" else 0)))) & _WORD
-            if not bits:
-                continue
-            assert await self._shadow_write(name, bits, w) == RESP_OKAY, f"{name}[{w}] write"
-            resp, got = await self._shadow_read(name, w)
-            assert resp == RESP_OKAY and got & bits == bits, (
-                f"{name}[{w}] = 0x{got:08x} after setting 0x{bits:08x} (resp {resp})"
-            )
+            if bits:
+                assert await self._shadow_write(name, bits, w) == RESP_OKAY, f"{name}[{w}] write"
 
     def _expect_readable(self, chk: str, name: str, resp: int, got: int, want: int) -> None:
         assert resp == RESP_OKAY and got == want, (
@@ -185,8 +181,11 @@ class sep_efuse_policy_lock_test(sep_base_test):
             "/".join(FUSE_LOCKED_CONTROLS),
         )
 
-        read_locks = lock_vector((*POLICY_FIELDS, RUNTIME_CONTROL), write=False, read=True)
-        await self._set_locks(read_locks)
+        control_read_lock = lock_vector((RUNTIME_CONTROL,), write=False, read=True)
+        await self._set_locks(
+            lock_vector(POLICY_FIELDS, write=False, read=True) | control_read_lock
+        )
+        await self._check_lock_words("CHK-POLICY-READ-LOCK", golden, control_read_lock)
         await self._check_reads("CHK-POLICY-READ-LOCK", golden)
         await self._check_refused_reads("CHK-POLICY-READ-LOCK", RUNTIME_CONTROL)
         self.logger.info("CHK-POLICY-READ-LOCK PASS: policy read locks have no effect")
@@ -211,6 +210,9 @@ class sep_efuse_policy_lock_test(sep_base_test):
 
         write_locks = lock_vector((*POLICY_FIELDS, RUNTIME_CONTROL), write=True, read=False)
         await self._set_locks(write_locks)
+        await self._check_lock_words(
+            "CHK-POLICY-WRITE-LOCK", golden, control_read_lock | write_locks
+        )
         for f in POLICY_FIELDS:
             refused = sep_efuse_otp_program_seq(
                 bit_address(f, 0, _PROGRAM_BIT + 3), expect_err=True

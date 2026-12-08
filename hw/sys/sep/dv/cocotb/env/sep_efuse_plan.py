@@ -378,7 +378,10 @@ if not vector_filter_legal(FIXED_SIP_DIS, FIXED_SYS_DIS):
 
 
 def _lock_slots() -> tuple[tuple[str, int, int], ...]:
-    """(field, write-lock bit, read-lock bit) per slot, bits of the 96-bit lock vector."""
+    """(field, write-lock bit, read-lock bit) per slot, bits of the 96-bit lock vector.
+
+    The read-lock bit of a policy slot is a reserved field that reads as 0."""
+    policy = {n for n, _slot, _shadow in sep_efuse_field_map.POLICY_LOCK_FIELDS}
     out = []
     for reg, base in (("LOCKS", 0), ("LOCKS_SPARE", 64)):
         struct = getattr(sep_reg, f"SEP_EFUSE_MAP_{reg}_reg_t")
@@ -386,9 +389,10 @@ def _lock_slots() -> tuple[tuple[str, int, int], ...]:
             if not fname.endswith("_write_lock"):
                 continue
             stem = fname[: -len("_write_lock")]
-            wmask = _EFUSE_MAP.field_mask(reg, f"{stem}_write_lock")
-            rmask = _EFUSE_MAP.field_mask(reg, f"{stem}_read_lock")
-            out.append((stem.upper(), base + wmask.bit_length() - 1, base + rmask.bit_length() - 1))
+            wbit = _EFUSE_MAP.field_mask(reg, fname).bit_length() - 1
+            rname = f"reserved_{wbit + 1}" if stem.upper() in policy else f"{stem}_read_lock"
+            rmask = _EFUSE_MAP.field_mask(reg, rname)
+            out.append((stem.upper(), base + wbit, base + rmask.bit_length() - 1))
     return tuple(out)
 
 
