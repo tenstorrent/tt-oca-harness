@@ -288,7 +288,9 @@ which reaches `CPU_CTRL` at `0x4003_9000` in its view of the SMC.
 Do not access the L2 frontend from any manager while the uncore is held in
 reset. The request waits until the reset is released, and it can block that
 manager's own later accesses, including the `RESET_CTRL` write that releases
-the reset.
+the reset. Accesses to `CPU_CTRL` from other managers complete while the
+request waits, so another manager can read `RESET_TIMEOUT` and write the
+release.
 
 To hold a core in reset, clear its reset bit in `RESET_CTRL`, and set the bit
 again to release it. `RESET_TIMEOUT` does not apply to core resets, and

@@ -319,14 +319,16 @@ AXI port is wrapped in an `axi_isolate` block that drains the outstanding
 transactions and holds the boundary at safe values before the reset is allowed
 to take effect.
 
-Two instances wrap the AXI ports listed above, each sized for up to four
-outstanding transactions:
+Two instances wrap the AXI ports listed above:
 
 * the *L2 frontend* slave port, which blocks new transactions rather than
   terminating them, and
 * the *MMIO* master port, which terminates new transactions presented while
   isolated with SLVERR responses to keep reset-time X values from propagating
   into the fabric.
+
+Each instance tracks up to four outstanding reads and four outstanding writes.
+The L2 frontend can stop accepting new requests before it reaches that limit.
 
 The non-AXI status crossings (`wb_pc_valid`, `wb_reg_pc`, and the per-core
 `wdt_reset`) are clamped to constants over the same window so they cannot leak
@@ -366,7 +368,9 @@ A manager outside the cluster must not send requests to the L2 frontend
 between clearing the uncore reset bit and setting it again. The isolation holds
 such a request until the boundary reconnects, and the held request can block
 that manager's own later accesses, including the `RESET_CTRL` write that
-releases the reset.
+releases the reset. Accesses to `CPU_CTRL` from other managers complete while
+the request waits, so another manager can read `RESET_TIMEOUT` and write the
+release.
 
 === Timeout Recovery
 
