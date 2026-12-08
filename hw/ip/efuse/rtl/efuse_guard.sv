@@ -195,15 +195,14 @@ module efuse_guard #(
 
   assign efuse_err_o = err;
 
-  // An unmapped address gets idx '1 (all-ones), like the lock meta-field; both are excluded
-  // from hardware lock checks.
+  // An unmapped address gets efuse_pkg::UnmappedRule.
   function automatic efuse_pkg::rule_t find_efuse_field_rule(efuse_byte_addr_t address);
     for (int i = 0; i < EFUSE_FIELDS; i = i + 1) begin
       if (address >= efuse_byte_addr_t'(efuse_field_map_i[i].start_addr) && address <= efuse_byte_addr_t'(efuse_field_map_i[i].end_addr)) begin
         return efuse_field_map_i[i];
       end
     end
-    return '{lock_mode: efuse_pkg::LOCK_PAIR_FUSE, idx: '1, lock: '0, start_addr: '0, end_addr: '0};
+    return efuse_pkg::UnmappedRule;
   endfunction
 
   // Returns '1 for an unused entry or any address outside the supplementary regions.

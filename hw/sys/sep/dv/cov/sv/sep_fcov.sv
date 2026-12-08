@@ -43630,8 +43630,9 @@ module sep_fcov (
   function automatic logic [2:0] km_ef_target(logic [15:0] b, logic [95:0] locks);
     for (int unsigned f = 1; f < KmEfFields; f++)
     if ((32'(b) >= KmEfFieldOff[f] * 8) && (32'(b) < KmEfFieldOff[f+1] * 8))
-      return {1'b1, (f >= KmEfFirstSpare) && (f <= KmEfLastSpare),
-              (locks[KmEfFieldWlock[f]] === 1'b1)};
+      return {
+        1'b1, (f >= KmEfFirstSpare) && (f <= KmEfLastSpare), (locks[KmEfFieldWlock[f]] === 1'b1)
+      };
     return 3'b000;
   endfunction
   logic [13:0] km_pg_cnt = '0;

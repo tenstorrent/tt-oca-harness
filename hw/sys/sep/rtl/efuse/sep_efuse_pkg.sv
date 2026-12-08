@@ -13,6 +13,16 @@ package sep_efuse_pkg;
     return int'(addr - sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_BASE_ADDR);
   endfunction
 
+  localparam int unsigned SignatureRevokeOffset = efuse_offset(
+      sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_BASE_ADDR
+  );
+  localparam int unsigned VerifierRevokeOffset = efuse_offset(
+      sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_VERIFIER_REVOKE_BASE_ADDR
+  );
+  localparam int unsigned VerifierVersionOffset = efuse_offset(
+      sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_VERIFIER_VERSION_BASE_ADDR
+  );
+
   // -------------------------------------------------------------------------
   // Per-register shadow typedefs.
   // Field order: MSB first.
@@ -549,7 +559,7 @@ package sep_efuse_pkg;
           lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd42,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
-          start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_VERIFIER_VERSION_BASE_ADDR),
+          start_addr: VerifierVersionOffset,
           end_addr: sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIZE - 1
       },
       // idx 41: VERIFIER_REVOKE — lock slot 41 (LOCKS_SPARE[18:19])
@@ -557,8 +567,8 @@ package sep_efuse_pkg;
           lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd41,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
-          start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_VERIFIER_REVOKE_BASE_ADDR),
-          end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_VERIFIER_VERSION_BASE_ADDR) - 1
+          start_addr: VerifierRevokeOffset,
+          end_addr: VerifierVersionOffset - 1
       },
       // idx 40: spare7, the spare7 and spare7_hi registers — lock slot 40 (LOCKS_SPARE[16:17])
       '{
@@ -566,7 +576,7 @@ package sep_efuse_pkg;
           idx: 6'd40,
           lock: {SecureTmUnlock, WriteUnlock, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE7_BASE_ADDR),
-          end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_VERIFIER_REVOKE_BASE_ADDR) - 1
+          end_addr: VerifierRevokeOffset - 1
       },
       // idx 39: spare6 — lock slot 39 (LOCKS_SPARE[14:15])
       '{
@@ -629,7 +639,7 @@ package sep_efuse_pkg;
           lock_mode: efuse_pkg::LOCK_PAIR_RUNTIME,
           idx: 6'd32,
           lock: {SecureTmUnlock, WriteSetOnly, ReadUnlock},
-          start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_BASE_ADDR),
+          start_addr: SignatureRevokeOffset,
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SPARE0_BASE_ADDR) - 1
       },
       // idx 31: SEP_SYS_ID — lock slot 31 (LOCKS[62:63])
@@ -642,7 +652,7 @@ package sep_efuse_pkg;
           (
               sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SEP_SYS_ID_BASE_ADDR
           ),
-          end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_BASE_ADDR) - 1
+          end_addr: SignatureRevokeOffset - 1
       },
       // idx 30: SEP_SIP_ID — lock slot 30 (LOCKS[60:61])
       '{
@@ -1061,9 +1071,9 @@ package sep_efuse_pkg;
       },
       '{  // LOCKS meta-field (idx LocksMetaIdx = 6'h3F); hardware never applies lock
           // bits to this entry. Covers both LOCKS (64-bit) and LOCKS_SPARE (32-bit).
-          lock_mode: efuse_pkg::LOCK_PAIR_FUSE,
-          idx:
-          LocksMetaIdx,
+          lock_mode:
+          efuse_pkg::LOCK_PAIR_FUSE,
+          idx: LocksMetaIdx,
           lock: {SecureTmLock, WriteSetOnly, ReadUnlock},
           start_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR),
           end_addr: efuse_offset(sep_top_addrmap_pkg::SEP_TOP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR) - 1

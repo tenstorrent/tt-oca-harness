@@ -222,4 +222,13 @@ NumEndPointsReg
     logic [31:0] end_addr;
   } rule_t;
 
+  // The rule of an address no field covers; idx '1 keeps it out of hardware lock checks.
+  localparam rule_t UnmappedRule = '{
+      lock_mode: LOCK_PAIR_FUSE,
+      idx: '1,
+      lock: '0,
+      start_addr: '0,
+      end_addr: '0
+  };
+
 endpackage
