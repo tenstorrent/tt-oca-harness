@@ -2161,7 +2161,7 @@ subsystem requires; the reset unit does not time the warm reset.
 . Clear the hold bits.
 
 A JTAG IC_RESET override can replace any subsystem's cold or warm reset, as
-<<dtp-ic-reset-overrides>> describes.
+<<dtp-ic-reset-overrides>> describes. The SMC debug level gates these overrides.
 
 .Subsystem reset example C definitions.
 [source,sourceCode,c]

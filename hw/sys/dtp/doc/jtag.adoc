@@ -137,6 +137,8 @@ debug/test disable vector. Each field is active-high (1 = path disabled). The
 JTAG interface unit synchronizes the STAP and iJTAG fields into the TCK domain
 and the three JTAG2AXI fields into the `clk_i` domain, and each field applies
 to the named path.
+The IC_RESET override gate is the exception: it uses the raw `stap_smc` and
+`stap_sep` fields, not their TCK synchronizers.
 
 <<dtp-debug-disable-paths-table>> maps each debug path to its active-high disable field.
 
@@ -178,6 +180,13 @@ to the named path.
 
 |SEP OTP JTAG2AXI path
 |`dbg_disable_i.sep_otp_jtag2axi`
+
+|IC_RESET overrides that `JTAG_IC_RESET_SMC_GATE_MASK` selects, and the
+external slice when `JTAG_IC_RESET_EXT_GATE` is 1
+|`dbg_disable_i.stap_smc` (raw)
+
+|IC_RESET SEP slice when `JTAG_IC_RESET_SEP_GATE` is 1
+|`dbg_disable_i.stap_sep` (raw)
 |===
 
 A disabled path remains observable only where required for control and
@@ -188,5 +197,10 @@ Module registers stay accessible. A transfer that the manager port accepted
 before the disable completes there. For a STAP, the host-visible scan
 access is clamped so the disabled path cannot reach downstream secure logic.
 
-The STAP and iJTAG fields are applied in `jtag_intf_unit`; the three JTAG2AXI
-fields are applied in `jtag_ptap`.
+For a gated IC_RESET override, disabling forces its `.ovrd` output to 0. The
+consumer then selects its functional reset, at once or after its synchronizer.
+The TDR keeps the written value. The
+xref:clk_rst.adoc#dtp-ic-reset-gate[IC_RESET override gate] gives the timing.
+
+The STAP, iJTAG and IC_RESET fields are applied in `jtag_intf_unit`; the three
+JTAG2AXI fields are applied in `jtag_ptap`.
