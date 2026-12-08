@@ -1248,8 +1248,9 @@ MBIST check fails at [S03].
 |13 |`SEP_SAFE_SRAM_START` |SMC |Offset of the SMC-SRAM region the SEP may write (payload
 staging).
 |14 |`SEP_SAFE_SRAM_SIZE` |SMC |Size of that region.
-|15 |`MEM_REPAIR_STATUS` |SMC |`0x600DCAFE` passed / `0xBADC0FFE` failed / `0x12340001`
-bypassed.
+|15 |`MEM_REPAIR_STATUS` |SMC |MBIST, memory-repair or ROM-padding-trap status; the values and
+the order in which they replace one another are in
+xref:smc-bootrom-prod:index.adoc#hardware-initialization[SMC Boot ROM hardware initialization].
 |===
 
 [[fig:smc_sep_sync]]
