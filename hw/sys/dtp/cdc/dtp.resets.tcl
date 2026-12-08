@@ -115,6 +115,9 @@ if { [llength $jtag2axi_resets] > 0 } {
         set_reset_groups -name JTAG2AXI_RESET_GROUP -group [concat rst_n_i $jtag2axi_resets]
     } else {
         set_reset_groups -name JTAG2AXI_RESET_GROUP -group $jtag2axi_resets
+        # Every synchronizer stage resets asynchronously on rst_n_i, so rst_n_i asserts no
+        # later than the synchronizer outputs.
+        set_rdc_define_assertion_sequence -from_reset $jtag2axi_resets -to_reset [cdc_rst rst_n_i]
     }
 }
 unset -nocomplain obj jtag2axi_resets
