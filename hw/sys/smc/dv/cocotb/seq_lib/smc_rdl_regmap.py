@@ -1,22 +1,32 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Register and field metadata read from the generated IP-XACT map.
+"""Register and field metadata of the SMC register space, by RDL hierarchy path.
 
-``hw/sys/smc/regs/gen/ipxact/smc.xml`` is PeakRDL's IP-XACT export of the same
-``smc.rdl`` sources the C, Python and SystemVerilog outputs are generated from.
-It is the only generated artefact that carries the RDL *software access type*
-of every field -- ``read-only`` / ``read-write`` / ``write-only``, the
-``oneToSet`` / ``oneToClear`` write modifier, the read side effect and the
-``volatile`` flag PeakRDL sets when hardware can change the field. The C block
-headers and ``smc_reg.py`` carry addresses, bit positions and reset values but
-no access type, so a test that wants an expectation derived from the register
-contract rather than from an observed read has to read it here.
+Two generated views of the same ``smc.rdl`` sources are read, each for what
+only it carries:
 
-Both maps are used together, not one instead of the other: every address this
-module hands out is compared against the matching ``*_REG_ADDR`` symbol in
-``hw/sys/smc/regs/gen/py/smc_reg.py`` (the map the other SMC CSR sequences
-address through) before a sequence sees it, so the two generated views of the
-same RDL have to agree or the lookup raises.
+* ``hw/sys/smc/regs/gen/py/smc_reg.py``, through the shared ``ocah_regwalk``
+  model, gives every field property: position, width, software access, the
+  write and read side effects, ``volatile`` and the constant reset. This is
+  the one representation the SMC and SEP register walks share.
+* ``hw/sys/smc/regs/gen/ipxact/smc.xml`` gives the names: the hierarchy path
+  of every register with the case the RDL spells it in, the order the RDL
+  declares them in, and the unindexed path of a register inside an arrayed
+  block. The Python header upper-cases every instance name and has no symbol
+  for the declaration of an arrayed block, so those cannot be read from it.
+  No field element of the IP-XACT is read.
+
+The two are joined by address (``ocah_regwalk.join_paths``), and the join is
+total: an IP-XACT register with no model register at its address, a model
+register no path reaches, or a width that differs raises before a sequence
+sees any register. ``RdlField`` keeps the IP-XACT vocabulary for ``access``,
+``modified_write`` and ``read_action`` (``read-write``, ``oneToClear``,
+``clear``), translated from the RDL properties of the model field.
+
+Every address this module hands out through :func:`rdl_register` is also
+compared against the matching ``*_REG_ADDR`` symbol in ``smc_reg.py`` (the map
+the other SMC CSR sequences address through), by the symbol name rebuilt from
+the path, so a path and the symbol a test would use for it cannot drift apart.
 """
 
 from __future__ import annotations
@@ -25,7 +35,19 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 from functools import lru_cache
+
+from ocah_regwalk import (
+    FieldSpec,
+    PathEntry,
+    ipxact_access,
+    ipxact_modified_write,
+    ipxact_read_action,
+    is_plain_rw,
+    join_paths,
+    load_model,
+)
 
 from .smc_addr_map import _REPO
 
@@ -68,7 +90,11 @@ def _symbol(parts: list[str]) -> str:
 
 @dataclass(frozen=True)
 class RdlField:
-    """One RDL field of one register, as the generated IP-XACT declares it."""
+    """One RDL field of one register, in IP-XACT vocabulary.
+
+    Every value comes from the ``ocah_regwalk`` model field ``spec``
+    (:func:`_field_of`). A record built by hand carries no ``spec``.
+    """
 
     name: str
     offset: int
@@ -78,6 +104,7 @@ class RdlField:
     volatile: bool
     modified_write: str | None
     read_action: str | None
+    spec: FieldSpec | None = dc_field(default=None, repr=False, compare=False)
 
     @property
     def mask(self) -> int:
@@ -94,7 +121,12 @@ class RdlField:
         what lands in the storage. For any of those the written value is not the
         value the next read must return, so a generic write/readback sweep has
         no expectation to compare against and must leave the field alone.
+
+        The decision is ``ocah_regwalk.is_plain_rw`` on the model field, the
+        classifier the SEP walks use; it also refuses ``singlepulse`` by name.
         """
+        if self.spec is not None:
+            return is_plain_rw(self.spec)
         return (
             self.access == "read-write"
             and not self.volatile
@@ -104,7 +136,12 @@ class RdlField:
 
     @property
     def static(self) -> bool:
-        """Reset value survives until software writes the field."""
+        """Reset value survives until software writes the field.
+
+        Wider than ``ocah_regwalk.has_static_reset``, which also requires the
+        field to be readable: a write-only field with a constant reset counts
+        here.
+        """
         return not self.volatile and self.reset is not None
 
 
@@ -157,21 +194,17 @@ class RdlReg:
         return mask
 
 
-def _field_of(node: ET.Element) -> RdlField:
-    def text(tag: str) -> str | None:
-        found = node.find(f"i:{tag}", _NS)
-        return found.text if found is not None else None
-
-    reset = node.find("i:resets/i:reset/i:value", _NS)
+def _field_of(spec: FieldSpec) -> RdlField:
     return RdlField(
-        name=text("name") or "",
-        offset=int(text("bitOffset") or 0),
-        width=int(text("bitWidth") or 0),
-        reset=_num(reset.text) if reset is not None and reset.text else None,
-        access=text("access") or "",
-        volatile=(text("volatile") or "false").lower() == "true",
-        modified_write=text("modifiedWriteValue"),
-        read_action=text("readAction"),
+        name=spec.name,
+        offset=spec.lsb,
+        width=spec.width,
+        reset=spec.reset,
+        access=ipxact_access(spec),
+        volatile=spec.volatile,
+        modified_write=ipxact_modified_write(spec),
+        read_action=ipxact_read_action(spec),
+        spec=spec,
     )
 
 
@@ -185,7 +218,13 @@ def _smc_reg_module():
 
 
 @lru_cache(maxsize=1)
-def _registers() -> dict[str, RdlReg]:
+def _ipxact_paths() -> tuple[tuple[str, tuple[str, ...], int, int, int | None], ...]:
+    """Every register instance of the IP-XACT export, in its order.
+
+    One row per instance: path, path components, address, width in bytes, and
+    the array index of a register-array element. Only names, offsets, sizes and
+    dimensions are read; the field elements are not.
+    """
     root = ET.parse(_IPXACT).getroot()
     blocks = root.findall(".//i:memoryMap/i:addressBlock", _NS)
     if not blocks:
@@ -195,7 +234,7 @@ def _registers() -> dict[str, RdlReg]:
     top = root.find("i:name", _NS).text
     wrapped = len(blocks) == 1 and blocks[0].find("i:name", _NS).text == top
 
-    out: dict[str, RdlReg] = {}
+    out: dict[str, tuple[str, tuple[str, ...], int, int, int | None]] = {}
 
     def walk(node: ET.Element, prefix: list[str], base: int) -> None:
         for sub in node.findall("i:registerFile", _NS):
@@ -219,29 +258,46 @@ def _registers() -> dict[str, RdlReg]:
             addr = base + _num(reg.find("i:addressOffset", _NS).text)
             width_bytes = _num(reg.find("i:size", _NS).text) // 8
             dim = reg.find("i:dim", _NS)
-            fields = tuple(_field_of(f) for f in reg.findall("i:field", _NS))
             if dim is None:
                 parts = prefix + [name]
                 path = "/".join(parts)
-                out[path] = RdlReg(path, _symbol(parts), addr, width_bytes, None, fields)
+                out[path] = (path, tuple(parts), addr, width_bytes, None)
             else:
                 for i in range(int(dim.text)):
                     parts = prefix + [f"{name}[{i}]"]
                     path = "/".join(parts)
-                    out[path] = RdlReg(
-                        path,
-                        _symbol(parts),
-                        addr + i * width_bytes,
-                        width_bytes,
-                        i,
-                        fields,
-                    )
+                    out[path] = (path, tuple(parts), addr + i * width_bytes, width_bytes, i)
 
     for block in blocks:
         if block.findtext("i:usage", namespaces=_NS) == "memory":
             continue
         prefix = [] if wrapped else [block.find("i:name", _NS).text]
         walk(block, prefix, _num(block.find("i:baseAddress", _NS).text))
+    return tuple(out.values())
+
+
+@lru_cache(maxsize=1)
+def _registers() -> dict[str, RdlReg]:
+    """Every IP-XACT path joined to its model register, in IP-XACT order.
+
+    The join names no exception: every path has one model register at its
+    address and every model register is reached. Where two registers share an
+    address (the I3C PIO ``TX_DATA_PORT`` and ``RX_DATA_PORT`` of each
+    controller, a write port and a read port), the last path component selects
+    the model register whose symbol ends in it.
+    """
+    rows = _ipxact_paths()
+    model = load_model(_smc_reg_module())
+    joined = join_paths(model, (PathEntry(path, addr, 8 * size) for path, _, addr, size, _ in rows))
+    fields: dict[str, tuple[RdlField, ...]] = {}
+    out: dict[str, RdlReg] = {}
+    for path, parts, addr, width_bytes, index in rows:
+        inst = joined[path]
+        if inst.type_name not in fields:
+            fields[inst.type_name] = tuple(_field_of(spec) for spec in inst.fields)
+        out[path] = RdlReg(
+            path, _symbol(list(parts)), addr, width_bytes, index, fields[inst.type_name]
+        )
     return out
 
 
