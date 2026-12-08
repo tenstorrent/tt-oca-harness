@@ -38,9 +38,6 @@ module sep_ip_integration
   input logic clk_i,
   input logic rst_ni,
 
-  // Test/DFT passthrough (used by the AXI extension error slave's test_i)
-  input logic test_en_i,
-
   // SRAM interface (from sep.sv)
   input  sep_sram_req_t sep_sram_req,
   output sep_sram_rsp_t sep_sram_rsp,
@@ -717,7 +714,6 @@ module sep_ip_integration
   ) u_ext_trng_axil_err_slv (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .axil_req_i  (ext_trng_axil_req_i),
     .axil_resp_o (ext_trng_axil_resp_o)
   );
@@ -742,7 +738,6 @@ module sep_ip_integration
   ) u_axi_extension_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (axi_extension_axi_req_i),
     .slv_resp_o (axi_extension_axi_resp_o)
   );

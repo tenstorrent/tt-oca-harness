@@ -2183,7 +2183,7 @@ config     merge_order=simulator-defaults < profile(native) < dut(hw/sys/dtp/dv/
 config     effective_defaults=simulators.toml[verilator.build_defaults], simulators.toml[verilator.coverage_defaults], profile/DUT [defaults], profile/DUT [target_defaults], profile/DUT [build.options]
 stage      start name=flist item=- log=<run>/stages/flist/logs/flist.log
 CMD  : bender checkout
-CMD  : bender script flist-plus -t axi_rtl -t apb_rtl -t common_cells_rtl -t common_cell_sync_shim -t register_interface_l1 -t dtp -t simulation > <repo>/hw/sys/dtp/dv/build/dtp_bender.f
+CMD  : bender script flist-plus -t axi_rtl -t apb_rtl -t common_cells_rtl -t common_cell_sync_shim -t dtp -t simulation > <repo>/hw/sys/dtp/dv/build/dtp_bender.f
 WRITE: <run>/stages/flist/scripts/flist.sh
 WRITE: <run>/stages/flist/env/flist.env
 WRITE: <repo>/hw/sys/dtp/dv/build/dtp_dut_compile.f

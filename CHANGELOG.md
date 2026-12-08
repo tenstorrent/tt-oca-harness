@@ -26,6 +26,12 @@ minor release it updates.
   `smu_wrapper`) to a `$readmemh` image instead. With the default `""` nothing
   writes the ROM, so a four-state simulator reads X from it (#2748).
 
+### Fixed
+
+- OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
+  asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
+  was correctly 0. Simulations that reset a running SEP had to turn it off.
+
 ## [0.7.0] - 2026-12-01 (Beta)
 
 ### Added

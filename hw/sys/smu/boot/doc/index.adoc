@@ -583,8 +583,10 @@ help diagnose a failure, but a check never passes on console output alone.
 |SMC MBIST abort, MBIST failure or memory-repair failure
 |The SMC boot hart stops in `wfi` without parking, and the SEP waits at SMU-BOOT-WAIT-010, unless eFuse
 `SMC_CONFIG.dft_ignore_error` is set. Then the boot continues as if the check had passed.
-|SMC scratch 15 abort or failure code, kept for the rest of the boot whether or not the boot
-continues; with the eFuse unset, no `BUFFER_READY`
+|With the eFuse unset, SMC scratch 15 holds the code of the check that stopped the boot hart;
+no `BUFFER_READY`. With the eFuse set, scratch 15 holds one code, which a later check or a ROM
+padding trap can replace. The complete result is read from `DFX_CTRL_STATUS_SMU`, the
+`MEM_BIST_BYPASS` and `MEM_REPAIR_BYPASS` straps and `SMC_CONFIG.dft_ignore_error`
 
 |SEP memory health
 |SEP stops in `wfi`.

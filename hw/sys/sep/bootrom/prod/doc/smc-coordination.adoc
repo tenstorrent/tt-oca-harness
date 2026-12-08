@@ -71,9 +71,10 @@ keep its own state here.
 |SMC-published range available to SEP.
 
 |15
-|Memory-repair status
+|Memory-health status
 |None
-|SMC memory-repair result.
+|SMC ROM MBIST, memory-repair or ROM-padding-trap status. The Hardware
+initialization section of the SMC Boot ROM appendix gives the values.
 |===
 
 Scratch register 9 defines five flags: SRAM initialized, manifest ready, status

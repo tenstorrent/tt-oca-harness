@@ -19820,12 +19820,12 @@ class SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_reg_u(Union):
 
 SEP_CPU_CTRL_SEP_REGION_SIZE_REG_DEFAULT = 0x0000000001000000
 SEP_CPU_CTRL_SEP_REGION_SIZE_REG_FIELD_ACCESS = (
-    ('size', 'rw', '', '', False),
+    ('size', 'r', '', '', False),
 )
 
 SEP_CPU_CTRL_SEP_REGION_SIZE_REG_WIDTH = 64
 SEP_CPU_CTRL_SEP_REGION_SIZE_REG_FIELDS = (
-    ('size', 0, 31, 'rw', 'r', '', '', False, False, 16777216),
+    ('size', 0, 31, 'r', 'r', '', '', False, False, 16777216),
 )
 
 class SEP_CPU_CTRL_SEP_REGION_SIZE_reg_t(Structure):

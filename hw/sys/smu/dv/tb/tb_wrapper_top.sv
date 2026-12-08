@@ -3710,10 +3710,10 @@ module smu_wrapper_uvm_top
   // the cocotb flow ignores through [pass_fail] in smu_sim_cfg.toml are held
   // off here by the same names: the key manager, the secure DMA and its alert
   // receivers (blocks the wrapper leaves never program), the SPI host for the
-  // first microsecond of X before its reset completes, the
+  // first microsecond of X before its reset completes, and the
   // ValidDigestModeFlag_A of the SHA-256-only prim_sha2_32 instances of the
-  // entropy source's whitener and the eFuse token processing, and otbn_rnd's
-  // UrndNoReseedOnReset_A. Every other SEP assertion fails the run.
+  // entropy source's whitener and the eFuse token processing. Every other SEP
+  // assertion fails the run.
   `define SMU_TB_SEP u_dut.u_smu.gen_sep.u_sep
   `define SMU_TB_SEP_TOKEN_SHA(inst) \
     `SMU_TB_SEP.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller \
@@ -3732,8 +3732,6 @@ module smu_wrapper_uvm_top
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_rma_chiplet_token).u_pad.ValidDigestModeFlag_A);
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_sec_disable_token).ValidDigestModeFlag_A);
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_sec_disable_token).u_pad.ValidDigestModeFlag_A);
-    $assertoff(0, `SMU_TB_SEP.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_otbn_core
-                  .u_otbn_rnd.UrndNoReseedOnReset_A);
     $assertoff(0, `SMU_TB_SEP.u_sep_io.u_sep_ot_spi_wrap.u_spi_host);
     #1us;
     $asserton(0, `SMU_TB_SEP.u_sep_io.u_sep_ot_spi_wrap.u_spi_host);

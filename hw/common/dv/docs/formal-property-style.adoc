@@ -414,7 +414,7 @@ mkdir -p hw/sys/dtp/dv/formal/build
   echo "+incdir+$PWD/hw/common/assert/yosys"
   echo "+incdir+$PWD/hw/common/assert"
   bender script flist-plus -D SYNTHESIS=1 -t axi_rtl -t apb_rtl -t common_cells_rtl \
-    -t common_cell_sync_shim -t register_interface_l1 -t dtp
+    -t common_cell_sync_shim -t dtp
   echo "$PWD/hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_fv.sv"
   echo "$PWD/hw/common/dv/vip/ocah_jtag_vip/sva/ocah_jtag_fv.sv"
 } > hw/sys/dtp/dv/formal/build/dtp.f

@@ -84,8 +84,8 @@ args = [
 ]
 
 [[tests]]
-name = "smc_dma_reg_byte_enable_error_test"
-module = "smc_dma_reg_byte_enable_error_test"
+name = "smc_dma_reg_byte_lane_merge_test"
+module = "smc_dma_reg_byte_lane_merge_test"
 seed = 1
 timeout_sec = 1800
 tags = ["ci", "dma"]

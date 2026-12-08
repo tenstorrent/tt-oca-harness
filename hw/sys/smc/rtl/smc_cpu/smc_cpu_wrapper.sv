@@ -151,9 +151,8 @@ module smc_cpu_wrapper #(
   input  wire logic rom_flip_endianness_i,  // High byte-reverses each ROM word returned to the
                                             // cluster.
 
-  input  wire logic test_en_i,          // Scan test mode enable for the front-port demux, AXI-Lite
-                                        // converter, cluster debug clock gate and cluster reset
-                                        // synchronizer bypass.
+  input  wire logic test_en_i,          // Scan test mode enable for the cluster debug clock gate
+                                        // and cluster reset synchronizer bypass.
 
   input  wire logic        smc_cpu_jtag_TCK_i,  // JTAG test clock for the cluster debug transport
                                                 // module.
@@ -243,7 +242,6 @@ module smc_cpu_wrapper #(
   ) u_front_port_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_primary_smc_clk_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'b00),
     .slv_req_i       (axi_front_port_req_i),
     .slv_aw_select_i (front_port_aw_select),
@@ -267,7 +265,6 @@ module smc_cpu_wrapper #(
   ) u_cpu_ctrl_axi_to_axi_lite (
     .clk_i      (clk_i),
     .rst_ni     (rst_primary_smc_clk_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (front_port_demux_req[FrontPortCpuCtrl]),
     .slv_resp_o (front_port_demux_resp[FrontPortCpuCtrl]),
     .mst_req_o  (axil_cpu_ctrl_req),

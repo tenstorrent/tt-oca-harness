@@ -734,7 +734,7 @@ stale, and the entry -- not the run -- is what needs the edit.
 
 |SEP assertion-ignore patterns
 |`grep -n 'gen_sep' hw/sys/smu/dv/smu_sim_cfg.toml`
-|Nine entries: six under `extra_ignore_patterns` -- the entropy source whitener's and the eFuse token processing's `ValidDigestModeFlag_A`, the OTBN wrapper's `UrndNoReseedOnReset_A`, the SPI host at a time of at most nine digits of femtoseconds, `u_key_manager_s3c_scan` and the DMA wrapper's `u_secure_dma` and `gen_alert_receivers` -- and three under `extra_hard_fail_patterns`: the SPI host, `u_key_manager_s3c_scan` and the DMA wrapper at ten or more digits of femtoseconds. No entry takes `u_sep` whole.
+|Eight entries: five under `extra_ignore_patterns` -- the entropy source whitener's and the eFuse token processing's `ValidDigestModeFlag_A`, the SPI host at a time of at most nine digits of femtoseconds, `u_key_manager_s3c_scan` and the DMA wrapper's `u_secure_dma` and `gen_alert_receivers` -- and three under `extra_hard_fail_patterns`: the SPI host, `u_key_manager_s3c_scan` and the DMA wrapper at ten or more digits of femtoseconds. No entry takes `u_sep` whole.
 
 |`+define+ASSERTS_OFF`
 |`grep -n 'ASSERTS_OFF' hw/sys/smu/dv/smu_sim_cfg.toml hw/common/dv/configs/profiles/native.toml`
@@ -818,7 +818,7 @@ stale, and the entry -- not the run -- is what needs the edit.
 [cols="1,4"]
 |===
 |Claim accepted
-|A failure of an assertion in one of the SEP scopes the patterns name is not a verdict on any enrolled SMU claim: `ValidDigestModeFlag_A` on the SHA-256-only `prim_sha2_32` instances of the eFuse token processing and the entropy source's whitener; `otbn_rnd`'s `UrndNoReseedOnReset_A`; the SPI host's checks inside the first microsecond, before its reset completes; and the known-value checks of the key manager, the secure DMA and its alert receivers, blocks no wrapper leaf programs, which fire on their quiescent X. What is not proven is whatever those assertions would have caught in the named scopes. Every other SEP assertion, the SEP SRAM interface's included, fails the run; so does an SPI host, key manager or secure DMA check after the first microsecond.
+|A failure of an assertion in one of the SEP scopes the patterns name is not a verdict on any enrolled SMU claim: `ValidDigestModeFlag_A` on the SHA-256-only `prim_sha2_32` instances of the eFuse token processing and the entropy source's whitener; the SPI host's checks inside the first microsecond, before its reset completes; and the known-value checks of the key manager, the secure DMA and its alert receivers, blocks no wrapper leaf programs, which fire on their quiescent X. What is not proven is whatever those assertions would have caught in the named scopes. Every other SEP assertion, the SEP SRAM interface's included, fails the run; so does an SPI host, key manager or secure DMA check after the first microsecond.
 |Why the real path cannot be used
 |The SEP bench turns the same classes off as outside its contract (`hw/sys/sep/dv/tb/tb_top.sv`). Under the wrapper the SEP core is elaborated but most leaves never bring it up, so the key manager, the secure DMA and their alert paths stay at X, and the alert checks have no OpenTitan alert to see; making them hold is SEP work outside this package.
 |Scope

@@ -35,10 +35,10 @@ This project incorporates code from the following third-party sources:
    register_interface, unbent
    Vendored under vendor/pulp-platform/
    Individual files outside vendor/:
-   hw/common/sync.sv (Copyright 2018 ETH Zurich and University of Bologna;
+   hw/common/tc_sync.sv (Copyright 2018 ETH Zurich and University of Bologna;
    Antonio Pullini; Solderpad Hardware License v0.51)
    Individual files inside vendor/:
-   vendor/pulp-platform/common_cells/upstream/src/read.sv (Copyright 2022 EPFL;
+   vendor/pulp-platform/common_cells/upstream/src/cc_read.sv (Copyright 2022 EPFL;
    Solderpad Hardware License v2.1, tagged "Apache-2.0 WITH SHL-2.1")
 
 3. VeeR-EL2 (CHIPS Alliance)

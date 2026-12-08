@@ -5,7 +5,8 @@
 Specs hw/sys/smc/doc/{memmap,dma,zeroer}.adoc, vendor idma overlay dma_ctrl.rdl, zeroer_ctrl.rdl.
 
 Hole and past-extent responses are compared with the generated memory map; the effect of
-writes to read-only registers is measured and printed, not asserted.
+writes to the read-only DMA and zeroer status registers is measured and printed, not asserted.
+`REGION_SIZE`, read-only as well, has to keep its reset value after a write.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from .smc_addr_map import (
     REGION_SIZE_RESET,
     ZEROER_CG_EN,
     _component_row,
+    dma_ctrl_holes,
     generated_decoded_extent,
     generated_past_extent_resp,
     generated_window,
@@ -43,7 +45,7 @@ DMA_STATUS_0 = smc_addr("SMC_TOP_DMA_CTRL_STATUS_0_BASE_ADDR")
 DMA_NEXT_ID_0 = smc_addr("SMC_TOP_DMA_CTRL_NEXT_ID_0_BASE_ADDR")
 DMA_DONE_0 = smc_addr("SMC_TOP_DMA_CTRL_DONE_0_BASE_ADDR")
 DMA_DST_LO = smc_addr("SMC_TOP_DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")
-DMA_REPS_HI = smc_addr("SMC_TOP_DMA_CTRL_NUM_REPETITIONS_HI_BASE_ADDR")
+DMA_SCALE_STRIDE_HI = smc_addr("SMC_TOP_DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR")
 ZER_DEST = smc_addr("SMC_TOP_ZEROER_CTRL_DEST_ADDR_BASE_ADDR")
 ZER_SIZE = smc_addr("SMC_TOP_ZEROER_CTRL_SIZE_BASE_ADDR")
 ZER_CTRL_STATUS = smc_addr("SMC_TOP_ZEROER_CTRL_CTRL_STATUS_BASE_ADDR")
@@ -55,7 +57,7 @@ assert LOCAL_BASE_RESET + generated_window("zeroer_ctrl")[0] == ZEROER_BASE
 DMA_APERTURE_LAST_WORD = DMA_APERTURE_END - 3
 BELOW_DMA = DMA_BASE - 4
 ABOVE_ZEROER = ZEROER_APERTURE_END + 1
-REDUCED_REGION_SIZE = 0x2_0000
+WRITTEN_REGION_SIZE = 0x2_0000
 
 (_DMA_HOLE_ROW,) = (resp for _, resp in _DMA_ROW["hole_responses"])
 DMA_HOLE_RRESP = AXI_RESP_CODE[_DMA_HOLE_ROW["rresp"]]
@@ -68,7 +70,7 @@ ZEROER_PAST_RRESP, ZEROER_PAST_BRESP = (
     AXI_RESP_CODE[name] for name in generated_past_extent_resp("zeroer_ctrl")
 )
 
-DMA_HOLES = [DMA_BASE + 0x44] + [DMA_BASE + 0x4C + 8 * n for n in range(16)]
+DMA_HOLES = [DMA_BASE + off for off in dma_ctrl_holes()]
 DMA_PAST = list(range(DMA_BASE + generated_decoded_extent("dma_ctrl"), DMA_APERTURE_END + 1, 4))
 ZEROER_PAST = list(
     range(ZEROER_BASE + generated_decoded_extent("zeroer_ctrl"), ZEROER_APERTURE_END + 1, 8)
@@ -185,7 +187,9 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         self.saved = {
             "REGION_SIZE": region,
             "DMA_CONFIG": await self.csr_read("DMA_CONFIG_RD", DMA_CONFIG),
-            "DMA_REPS_HI": await self.csr_read("DMA_REPS_HI_RD", DMA_REPS_HI),
+            "DMA_SCALE_STRIDE_HI": await self.csr_read(
+                "DMA_SCALE_STRIDE_HI_RD", DMA_SCALE_STRIDE_HI
+            ),
             "DMA_DST_LO": await self.csr_read("DMA_DST_LO_RD", DMA_DST_LO),
             "ZER_DEST": await self.csr_read("ZER_DEST_RD", ZER_DEST, length=8),
             "ZER_SIZE": await self.csr_read("ZER_SIZE_RD", ZER_SIZE, length=8),
@@ -219,9 +223,9 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
     async def _s3(self) -> str:
         dma_pat, zer_pat = self.patterns
         await self.csr_write("DMA_CONFIG_WR", DMA_CONFIG, 0x5A5)
-        await self.csr_write("DMA_REPS_HI_WR", DMA_REPS_HI, 0x0012_3456)
+        await self.csr_write("DMA_SCALE_STRIDE_HI_WR", DMA_SCALE_STRIDE_HI, 0x0012_3456)
         first_dma = await self.csr_read("DMA_FIRST_RD", DMA_CONFIG, expected=0x5A5)
-        last_dma = await self.csr_read("DMA_LAST_RD", DMA_REPS_HI, expected=0x0012_3456)
+        last_dma = await self.csr_read("DMA_LAST_RD", DMA_SCALE_STRIDE_HI, expected=0x0012_3456)
         first_zer = await self.csr_read("ZER_FIRST_RD", ZER_DEST, expected=zer_pat, length=8)
         last_zer = await self.csr_read("ZER_LAST_RD", ZER_CTRL_STATUS, expected=0, length=8)
         dma_dst = await self.csr_read("DMA_DST_LO_RD", DMA_DST_LO, expected=dma_pat)
@@ -230,12 +234,14 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         above = await self.csr_read("ZER_BOUNDARY_RD", ZEROER_BASE, expected=zer_pat, length=8)
         assert below == ERR_DATA, f"DMA word past its extent reads 0x{below:x}, not 0x{ERR_DATA:x}"
         await self.csr_write("DMA_CONFIG_RESTORE", DMA_CONFIG, self.saved["DMA_CONFIG"])
-        await self.csr_write("DMA_REPS_HI_RESTORE", DMA_REPS_HI, self.saved["DMA_REPS_HI"])
+        await self.csr_write(
+            "DMA_SCALE_STRIDE_HI_RESTORE", DMA_SCALE_STRIDE_HI, self.saved["DMA_SCALE_STRIDE_HI"]
+        )
         await self.csr_write("DMA_DST_LO_RESTORE", DMA_DST_LO, self.saved["DMA_DST_LO"])
         await self.csr_write("ZER_DEST_RESTORE", ZER_DEST, self.saved["ZER_DEST"], length=8)
         self._mark("S3")
         return (
-            f"DMA first CONFIG=0x{first_dma:x} and last NUM_REPETITIONS_HI=0x{last_dma:x} and "
+            f"DMA first CONFIG=0x{first_dma:x} and last SCALE_STRIDE_HI=0x{last_dma:x} and "
             f"zeroer first DEST_ADDR=0x{first_zer:x} and last CTRL_STATUS=0x{last_zer:x} "
             f"answered OKAY with their own content; DST_ADDRESS_LO=0x{dma_dst:x}; "
             f"DMA word past its extent (0x{DMA_APERTURE_LAST_WORD:08x}) answered "
@@ -295,36 +301,29 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
 
     async def _s6(self) -> str:
         dma_pat, zer_pat = 0x0BAD_F00D, 0x5555_AAAA_3333_CCCC
+        dma_pat2, zer_pat2 = 0x600D_CAFE, 0xAAAA_5555_CCCC_3333
         await self.csr_write("PRE_DMA_WR", DMA_DST_LO, dma_pat)
         await self.csr_write("PRE_ZER_WR", ZER_DEST, zer_pat, length=8)
-        self._expect_decerr_at([DMA_DST_LO, ZER_DEST])
-        await self.csr_write("REGION_SIZE_REDUCE", REGION_SIZE, REDUCED_REGION_SIZE, length=8)
-        try:
-            await self.csr_read(
-                "REGION_SIZE_REDUCED_RB", REGION_SIZE, expected=REDUCED_REGION_SIZE, length=8
-            )
-            dma_red = await self._read_decerr("REDUCED_DMA_RD", DMA_DST_LO)
-            zer_red = await self._read_decerr("REDUCED_ZER_RD", ZER_DEST, length=8)
-            await self._write_decerr("REDUCED_DMA_WR", DMA_DST_LO, 0xDEAD_0001)
-            await self._write_decerr("REDUCED_ZER_WR", ZER_DEST, 0xDEAD_0002, length=8)
-        finally:
-            await self.csr_write(
-                "REGION_SIZE_RESTORE", REGION_SIZE, self.saved["REGION_SIZE"], length=8
-            )
-        await self.csr_read(
-            "REGION_SIZE_RESTORED_RB", REGION_SIZE, expected=self.saved["REGION_SIZE"], length=8
+        await self.csr_write("REGION_SIZE_WRITE", REGION_SIZE, WRITTEN_REGION_SIZE, length=8)
+        region = await self.csr_read("REGION_SIZE_AFTER_WRITE_RB", REGION_SIZE, length=8)
+        assert region == REGION_SIZE_RESET, (
+            f"REGION_SIZE reads 0x{region:x} after a write of 0x{WRITTEN_REGION_SIZE:x}; it is "
+            f"read-only and has to stay at 0x{REGION_SIZE_RESET:x}"
         )
-        dma = await self.csr_read("RESTORED_DMA_RD", DMA_DST_LO, expected=dma_pat)
-        zer = await self.csr_read("RESTORED_ZER_RD", ZER_DEST, expected=zer_pat, length=8)
+        dma = await self.csr_read("AFTER_WRITE_DMA_RD", DMA_DST_LO, expected=dma_pat)
+        zer = await self.csr_read("AFTER_WRITE_ZER_RD", ZER_DEST, expected=zer_pat, length=8)
+        await self.csr_write("AFTER_WRITE_DMA_WR", DMA_DST_LO, dma_pat2)
+        await self.csr_write("AFTER_WRITE_ZER_WR", ZER_DEST, zer_pat2, length=8)
+        dma2 = await self.csr_read("AFTER_WRITE_DMA_RB", DMA_DST_LO, expected=dma_pat2)
+        zer2 = await self.csr_read("AFTER_WRITE_ZER_RB", ZER_DEST, expected=zer_pat2, length=8)
         await self.csr_write("DMA_DST_LO_RESTORE", DMA_DST_LO, self.saved["DMA_DST_LO"])
         await self.csr_write("ZER_DEST_RESTORE", ZER_DEST, self.saved["ZER_DEST"], length=8)
         self._mark("S6")
         return (
-            f"REGION_SIZE 0x{self.saved['REGION_SIZE']:x} reduced to 0x{REDUCED_REGION_SIZE:x}: "
-            f"DMA read DECERR/0x{dma_red:x}, zeroer read DECERR/0x{zer_red:x}, both writes "
-            f"DECERR; restored to 0x{self.saved['REGION_SIZE']:x}: DMA OKAY/0x{dma:x}, "
-            f"zeroer OKAY/0x{zer:x} (patterns written before the reduction, writes during it "
-            f"did not land)"
+            f"REGION_SIZE reads 0x{region:x} after a write of 0x{WRITTEN_REGION_SIZE:x} (write "
+            f"ignored); both windows, which lie above 0x{WRITTEN_REGION_SIZE:x}, still decode: "
+            f"DMA read OKAY/0x{dma:x}, zeroer read OKAY/0x{zer:x}, then writes landed as "
+            f"0x{dma2:x} and 0x{zer2:x}"
         )
 
     async def _s7(self) -> str:

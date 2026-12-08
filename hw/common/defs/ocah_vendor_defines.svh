@@ -167,8 +167,6 @@
     SIMULATION. Leave unset.
   - TARGET_XILINX: xpm_fifo in axi_fifo_delay_dyn.sv. No OCAH FPGA view.
     Leave unset.
-  - TARGET_GENUS: skips axi_xbar_unmuxed_intf (Genus cannot take an array of
-    interfaces). Nested under `ifndef VCS. Leave unset.
   - TARGET_VIVADO: Vivado unused-pin workaround in common_cells unread.sv,
     not AXI. Leave unset.
 
