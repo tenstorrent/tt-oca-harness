@@ -416,7 +416,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-REFUSED",
             "CHK-OTP-PROD-SMC-REFUSED",
             "under PROD an SMC OTP read and write of MAP SPARE[0] are refused, the read "
-            "with 0xBADCAB1E, and a JTAG_PUBLIC_IDENTITY read returns SUCCESS",
+            "with 0xBADCAB1E, and a JTAG_PUBLIC_IDENTITY read returns SUCCESS with the word the "
+            "SMC shadow image holds there",
         ),
         (
             "CHK-OTP-PROD-SEP-REFUSED",
@@ -428,7 +429,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-RESET",
             "CHK-OTP-PROD-SMC-RESET",
             "the SMC is in reset while the cool reset pin is held, and after it a "
-            "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS",
+            "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS with the word the "
+            "SMC shadow image holds there",
         ),
         (
             "CHK-OTP-PROD-SMC-SERIES",
@@ -816,9 +818,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             "with the match held, an SMC OTP bridge read of JTAG_PUBLIC_IDENTITY word 0 "
-            "returns SUCCESS before the inject, is refused while lc_sigint_inject_i is high "
+            "returns SUCCESS with the word the SMC shadow image holds there before the inject, "
+            "is refused while lc_sigint_inject_i is high "
             "with lc_sigint_err_o at 1 and the security-disable net at 1'b1 at the SMU and the "
-            "SMC, and returns SUCCESS again after the release",
+            "SMC, and returns SUCCESS with that word again after the release",
         ),
         (
             "CHK-NONVAC",
@@ -1232,7 +1235,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-LEGAL-PAIR",
             "CHK-LC-SIGINT-LEGAL-PAIR",
             "with the legal TEST_DEV pair lc_sigint_err_o is 0, an SMC OTP write and "
-            "readback of MAP SPARE[0] and a JTAG_PUBLIC_IDENTITY read return SUCCESS, and a "
+            "readback of MAP SPARE[0] and a JTAG_PUBLIC_IDENTITY read return SUCCESS, the last "
+            "with the word the SMC shadow image holds there, and a "
             "SEP OTP write of a non-zero pattern to SPARE0 reads back that pattern",
         ),
         (
@@ -1266,7 +1270,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-RELEASED",
             "with the legal pair restored after the pinned window (hold 0) and after the "
             "seed-drawn hold, lc_sigint_err_o is 0, SPARE[0] reads back the pattern written before "
-            "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS, and SEP SPARE0 still reads the S1 "
+            "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS with the word the SMC shadow image "
+            "holds there, and SEP SPARE0 still reads the S1 "
             "pattern",
         ),
     ],

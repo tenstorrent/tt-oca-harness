@@ -3486,7 +3486,7 @@ args = [
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
   # stimulus, and it is also the OTP content the JTAG OTP path reads back.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
@@ -3513,7 +3513,7 @@ args = [
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
   # stimulus, the legal TEST_DEV pair the fault is applied to.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
@@ -3688,7 +3688,7 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
