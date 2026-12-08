@@ -349,8 +349,10 @@ releases boot stall on the first 0 it sees; only a primary reset stalls again.
 Change one of the two bits per DR scan, and keep the other DEBUG_CONTROL bits at
 their current values:
 
-. To take over the strap, write `boot_stall` to the value the strap drives, then
-  set `boot_stall_ovrd` in a second DR scan.
+. To take over the strap, write `boot_stall` = 1, then set `boot_stall_ovrd` in a
+  second DR scan. This needs no knowledge of the strap: if the strap requests a
+  stall, both inputs are 1 while the select moves, and if it does not, boot stall
+  is already released.
 . To release the stall, clear `boot_stall` alone.
 . To hand back to the strap, clear `boot_stall_ovrd` alone.
 
