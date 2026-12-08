@@ -573,7 +573,7 @@ module sep #(
   // is disabled. dbg_disable_o.stap_sep is a clk_i flop that resets to 1 on rst_ni. The hold
   // asserts asynchronously and releases after two jtag_tck_i edges. Test mode bypasses only
   // the synchronizer, not the hold. u_sep_cpu also takes the level as dbg_disable_i and
-  // ignores the TDR while it is 1.
+  // ignores the TDR while it is 1, and as dm_rst_hold_i, which holds its debug module in reset.
   logic sep_core_tap_dbg_rst_n;
   logic sep_core_tap_dbg_rst_sync_n;
   logic sep_core_tap_trst_n;
@@ -621,6 +621,7 @@ module sep #(
     .jtag_tdo_o                     (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn_o                   (jtag_tdoEn_o), // JTAG Test Data Output enable
     .dbg_disable_i                  (dbg_disable_o.stap_sep),
+    .dm_rst_hold_i                  (dbg_disable_o.stap_sep),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req_i           (mpc_debug_halt_req_i), // Async halt request

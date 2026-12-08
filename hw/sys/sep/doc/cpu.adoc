@@ -300,6 +300,46 @@ lifecycle gate of the STAP and the TAP hold of <<cpu-reset-vector>>. The DMI
 uncore aperture is unused: the debug module's AXI master already reaches the
 rest of the SEP fabric.
 
+The SEP also holds the debug module in reset while `dbg_disable_o.stap_sep` is
+1 (input `dm_rst_hold_i` of `sep_cpu`). This reset also clears the
+synchronizer that brings DMI requests from TCK to `clk_i`. Each period in which
+SEP core debug is permitted thus starts with the debug module at its reset
+values. This also applies after a SEP cold reset, because the level is 1 until
+fuse sensing completes. A DMI access in progress when the level goes to 1 ends.
+A system-bus access of the debugger in progress at that time can be lost or
+corrupt, and it can hang the debug-module port of the SEP crossbar; the recovery
+is a SEP reset.
+The reset clears a stored `dmcontrol.haltreq` and `dmcontrol.ndmreset`. If
+`ndmreset` is 1 when the level goes to 1, the core complex thus leaves reset.
+A hart that is in debug halt when the level goes to 1 stays halted until the
+next CPU reset, because only the debug module can resume it.
+Debug state in the core, such as the trigger registers, is not in the debug
+module and stays until a CPU reset. The hold does not reset
+`u_mpc_reset_run_req_sync`, so the run-after-reset selection
+`mpc_reset_run_req_i` operates as before.
+
+A halt request in `dmcontrol` does not stay through a SEP cold reset. To halt
+the SEP CPU before its first instruction after a SEP cold reset, in a lifecycle
+state that permits SEP core debug:
+
+. Before the cold reset, hold the SEP CPU in reset with the SEP main-reset
+ifdef::backend-html5[]
+  xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-overrides[IC_RESET override].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+  https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-ic-reset-overrides[IC_RESET override].
+endif::backend-pdf[]
+  A SEP cold reset does not clear the override, and the override does not
+  change the level.
+. Wait until fuse sensing completes.
+. Write `dmcontrol` with `dmactive` = 1.
+. Write `dmcontrol` with `dmactive` = 1 and `haltreq` = 1.
+. Release the override. The CPU leaves reset and halts in debug mode.
+
+While SEP core debug is permitted, a halt request together with
+`dmcontrol.ndmreset` operates as before, because `ndmreset` does not reset the
+debug module.
+
 A debugger write of `dmcontrol.ndmreset` = 1 resets the VeeR EL2 core complex
 only: the hart and its CSRs, the PIC, the PMP, the core DMA slave port and the
 ICCM and DCCM controllers. In the debug module it only sets the have-reset
