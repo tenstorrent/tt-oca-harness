@@ -3,8 +3,9 @@
 """SEP STAP deselected TMS parking, scan-path exclusion and 3DCR reset rules.
 
 Spec: jtag_stap architecture.adoc (a STAP adds its SIB bit while deselected; a deselected STAP
-ties its host TMS to the TMS-Hold bit; 3DCR bit 2 TMS-Hold, bit 1 Select, bit 0 Config-Hold, all
-reset 0; the register resets on TRST, and on Test-Logic-Reset unless Config-Hold is set).
+ties its host TMS to the TMS-Hold bit; 3DCR bit 2 TMS-Hold, bit 1 Select, bit 0 Config-Hold;
+TMS-Hold resets to 1, Select and Config-Hold to 0; the register resets on TRST, and on
+Test-Logic-Reset unless Config-Hold is set).
 
 The 3DCR is written and captured through the SEP SIB of the secondary scan string. The SEP STAP
 host TMS is observed on the bench tap tb_stap_sep_tms.
@@ -36,6 +37,7 @@ from seq_lib.smu_dtp_sep_dm_dmi_test_seq import (
     network_scan,
 )
 from seq_lib.smu_jtag_helpers import (
+    DTP_DEFAULT_IDCODE,
     DTP_IR_TAP_3DCR,
     DTP_IR_WIDTH,
     PTAP_3DCR_WIDTH,
@@ -66,11 +68,15 @@ TMS_WINDOW_CYCLES = 2000
 TRST_MAX_TCKS = 16
 TRST_TCKS = 4
 
-# 3DCR payloads, bit 2 TMS-Hold, bit 1 Select, bit 0 Config-Hold.
-PAYLOAD_RESET = 0b000
-PAYLOAD_ALL_SET = 0b111
-PAYLOAD_HOLD_CH = 0b101
-PAYLOAD_HOLD_NOCH = 0b100
+# 3DCR payloads, bit 2 TMS-Hold, bit 1 Select, bit 0 Config-Hold. The reset image is the
+# "3DCR Register" table of the jtag_stap architecture page: TMS-Hold 1, Select 0, Config-Hold 0.
+# Each payload written ahead of a reset carries TMS-Hold 0, the value a reset does not leave, so
+# a capture after the reset tells a register that reset from one that held in that bit too.
+PAYLOAD_RESET = 0b100
+PAYLOAD_SEL_CH = 0b011
+PAYLOAD_HOLD_CH = 0b001
+PAYLOAD_NOHOLD_NOCH = 0b000
+TMS_HOLD_RESET = (PAYLOAD_RESET >> 2) & 1
 
 # Flush marker: shifted behind the IDCODE register and the SIBs, it reappears on TDO after the
 # chain length in TCKs.
@@ -83,8 +89,8 @@ EXPECTED_CHAIN_LEN = IDCODE_DR_WIDTH + SIB_COUNT
 SCANS_S1 = 2
 SCANS_S2 = 9
 SCANS_S3 = 10
-SCANS_S4 = 5
-SCANS_S5 = 5
+SCANS_S4 = 6
+SCANS_S5 = 6
 EXPECTED_SCANS = SCANS_S1 + SCANS_S2 + SCANS_S3 + SCANS_S4 + SCANS_S5
 
 # Bounded waits: the posture wait, a TMS window per TMS-Hold value and one TRST
@@ -411,18 +417,18 @@ class smu_sep_stap_hold_reset_test_seq:
             evidence="DBG_STAP_TMS_HOLD",
         )
 
-        self._mark("S3", "TRST with Config-Hold set clears the 3DCR")
+        self._mark("S3", "TRST with Config-Hold set resets the 3DCR")
         value, width = self._deselected_ir(DTP_IR_TAP_3DCR)
         await self._ir(value, width, "IR TAP_3DCR")
         value, width = self._open_sib()
         await self._dr(value, width, "open SEP SIB")
-        await self._write_3dcr(PAYLOAD_ALL_SET, 0, "write 3DCR 111 select")
+        await self._write_3dcr(PAYLOAD_SEL_CH, 0, f"write 3DCR {PAYLOAD_SEL_CH:03b} select")
         await self._idle(IDLE_TCKS)
         value, width = network_ir_scan(DTP_IR_TAP_3DCR, SEP_TAP_IR_BYPASS)
         await self._ir(value, width, "network IR TAP_3DCR, SEP IR BYPASS")
         value, width = self._selected_open_sib()
         await self._dr(value, width, "open SEP SIB, SEP selected")
-        value, width = self._selected_3dcr(PAYLOAD_ALL_SET)
+        value, width = self._selected_3dcr(PAYLOAD_SEL_CH)
         before_trst = self._payload(await self._dr(value, width, "capture 3DCR, SEP selected"))
         tms_before = self._tms_level()
         await self._trst_pulse()
@@ -434,21 +440,31 @@ class smu_sep_stap_hold_reset_test_seq:
         value, width = self._open_sib()
         await self._dr(value, width, "open SEP SIB after TRST")
         after_trst = await self._capture_3dcr(PAYLOAD_RESET, "capture 3DCR after TRST")
-        self._cell("trst_clears_3dcr", f"before=0x{before_trst:x} after=0x{after_trst:x}")
-        self._log(
-            f"CELL tms_level_around_trst tb_stap_sep_tms before={tms_before} after={tms_after} "
-            "(measured, not compared)"
+        self._cell("trst_resets_3dcr", f"before=0x{before_trst:x} after=0x{after_trst:x}")
+        self._cell(
+            "tms_level_around_trst",
+            f"tb_stap_sep_tms before={tms_before} after={tms_after} "
+            f"want_after={TMS_HOLD_RESET} (the reset TMS-Hold, STAP deselected by the TRST)",
         )
 
         results = {}
+        tlr_idcodes: list[int] = []
         for step, payload, label in (
             ("S4", PAYLOAD_HOLD_CH, "tlr_with_config_hold_1"),
-            ("S5", PAYLOAD_HOLD_NOCH, "tlr_with_config_hold_0"),
+            ("S5", PAYLOAD_NOHOLD_NOCH, "tlr_with_config_hold_0"),
         ):
             self._mark(step, f"{label}: write {payload:03b}, capture, Test-Logic-Reset, capture")
             await self._write_3dcr(payload, 1, f"write 3DCR {payload:03b}")
             before = await self._capture_3dcr(payload, f"capture 3DCR {payload:03b}")
             await self._tlr()
+            # Test-Logic-Reset selects IDCODE: a DR scan with no IR load reads it only when the
+            # TMS walk reached that state (the instruction before the walk is TAP_3DCR).
+            flushed = await self._dr(MARKER, FLUSH_WIDTH, f"DR with no IR load after TLR {label}")
+            tlr_idcodes.append((flushed >> SIB_COUNT) & ((1 << IDCODE_DR_WIDTH) - 1))
+            self._log(
+                f"CTRL-TLR-REACHED {label}: DR scan with no IR load reads "
+                f"0x{tlr_idcodes[-1]:08x} want 0x{DTP_DEFAULT_IDCODE:08x}"
+            )
             value, width = self._deselected_ir(DTP_IR_TAP_3DCR)
             await self._ir(value, width, f"IR TAP_3DCR after TLR {payload:03b}")
             value, width = self._open_sib()
@@ -460,10 +476,17 @@ class smu_sep_stap_hold_reset_test_seq:
             "CHK-DBG-STAP-3DCR-RESET TRST and Test-Logic-Reset legs, (before, after)",
             ((before_trst, after_trst), *results.values()),
             (
-                (PAYLOAD_ALL_SET, PAYLOAD_RESET),
+                (PAYLOAD_SEL_CH, PAYLOAD_RESET),
                 (PAYLOAD_HOLD_CH, PAYLOAD_HOLD_CH),
-                (PAYLOAD_HOLD_NOCH, PAYLOAD_RESET),
+                (PAYLOAD_NOHOLD_NOCH, PAYLOAD_RESET),
             ),
+            evidence="DBG_STAP_3DCR_RESET",
+        )
+        sb.expect_eq(
+            "CHK-DBG-STAP-3DCR-RESET each TMS walk reached Test-Logic-Reset (IDCODE selected) "
+            "and the SEP STAP host TMS parks at the reset TMS-Hold after the TRST",
+            (tuple(tlr_idcodes), tms_after),
+            ((DTP_DEFAULT_IDCODE, DTP_DEFAULT_IDCODE), TMS_HOLD_RESET),
             evidence="DBG_STAP_3DCR_RESET",
         )
 
