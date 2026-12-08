@@ -18,7 +18,7 @@ evidence only.
 ``config_hold`` and ``tms_hold`` drive STAP 3DCRs through composed TAP_3DCR
 chain scans and judge the chain readback against the model: ``config_hold``
 proves which fields survive Test-Logic-Reset per CONFIG_HOLD polarity (and
-that TRST clears them at either polarity), ``tms_hold`` proves the parked
+that TRST resets them at either polarity), ``tms_hold`` proves the parked
 host TMS polarity of a deselected STAP through the host-port window, then
 writes every 3DCR payload to all four STAPs and proves each port forwards
 while its select is set and parks at its TMS_HOLD otherwise, and parks at
@@ -412,14 +412,16 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
     # --- CONFIG_HOLD across Test-Logic-Reset and TRST --------------------------
     async def _config_hold_case(self, stap: str, hold: int, reset: str) -> None:
         """Program the PTAP 3DCR (select=1, config_hold=hold) and one STAP's
-        3DCR (config_hold=hold, seeded select, tms_hold=1), apply ``reset``,
-        and read every field back through composed chain scans against the
+        3DCR (config_hold=hold, seeded select, tms_hold=0, the value a reset
+        does not leave), read the written fields back, apply ``reset``, and
+        read every field back through composed chain scans against the
         model: with hold=1 a Test-Logic-Reset keeps the PTAP select and the
-        STAP select/tms_hold, with hold=0 it clears them, and TRST clears
-        them all."""
+        STAP select/tms_hold, with hold=0 it restores the reset image
+        (select 0, tms_hold 1; jtag_stap architecture.adoc, 3DCR Register
+        table), and TRST restores it at either hold."""
         ctx = f"config_hold.{stap}.hold{hold}.{reset}"
         rng = self.rng(ctx)
-        payload = {"config_hold": hold, "stap_sel": rng.randrange(2), "tms_hold": 1}
+        payload = {"config_hold": hold, "stap_sel": rng.randrange(2), "tms_hold": 0}
         marker = rng.getrandbits(SCAN_MARKER_WIDTH) | (1 << (SCAN_MARKER_WIDTH - 1))
         self.log.info("%s STAP payload=%s", ctx, payload)
         await self.stap_chain_flush(context=f"{ctx}.flush")
@@ -427,6 +429,9 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
             ptap_select=1, ptap_config_hold=hold, sib_en={stap: 1}, context=f"{ctx}.open_sib"
         )
         await self.stap_chain_write(payloads={stap: payload}, context=f"{ctx}.write_3dcr")
+        # The reset result is judged against what the 3DCRs held before it.
+        captured = await self.stap_chain_maintain(context=f"{ctx}.written_readback")
+        self.check_stap_chain_readback(captured, context=f"{ctx}.written_readback")
         if reset == "tlr":
             await self.apply_tlr()
         else:
@@ -584,15 +589,15 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
         """Scan under IDCODE and BYPASS with the PTAP 3DCR select clear and
         all-ones data, which would open every SIB and select every STAP were
         the chain clocked. No host scan control pulses, no STAP forwards
-        (tdo_oen quiet, tms parked at the reset tms_hold of 0), and once the
-        select is set on its own the chain reads back with every SIB closed."""
+        (tdo_oen quiet, tms parked high at the reset tms_hold of 1; jtag_stap
+        architecture.adoc, 3DCR Register table), and once the select is set
+        on its own the chain reads back with every SIB closed."""
         self.log_banner("STAP chain holds while the PTAP 3DCR select is clear")
         rng = self.rng("stap_chain_hold")
         widths = (*self.CHAIN_HOLD_DR_WIDTHS, rng.randrange(9, 33))
         watch = list(self.HOST_SCAN_CONTROLS)
         for name in STAP_ORDER:
-            prefix = self.stap_signal_prefix(name)
-            watch += [f"{prefix}_tdo_oen", f"{prefix}_tms"]
+            watch += self.stap_forwarding_watch(name)
         await self.stap_chain_flush(context="hold.flush")
         window = self.start_scan_window(tuple(watch))
         self.log_step(1, "IDCODE DR scans of %s bits", widths)
@@ -603,7 +608,13 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
         await self.shift_ir(self.bit_mask(DTP_IR_WIDTH), DTP_IR_WIDTH)
         for width in widths:
             await self.shift_dr(self.bit_mask(width), width)
-        self.check_scan_window(window, quiet=tuple(watch), context="hold.window")
+        edges, counts = self.check_scan_window(
+            window, quiet=self.HOST_SCAN_CONTROLS, context="hold.window"
+        )
+        for name in STAP_ORDER:
+            self.check_stap_forwarding(
+                edges, counts, stap=name, forwarding=False, context=f"hold.window.{name}"
+            )
         self.log_step(3, "Set the PTAP select alone, then read the chain back")
         await self.load_ir(DtpJtagInstr.TAP_3DCR)
         await self.stap_chain_write(ptap_select=1, ptap_config_hold=0, context="hold.select")

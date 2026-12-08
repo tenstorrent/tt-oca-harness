@@ -15,9 +15,6 @@
 //     condition vectors that need a stall, and the stall-else arms of the
 //     AXI4-Lite request dispatch. Blocks whose stall follows external_pending
 //     (efuse_mmr_reg, entropy_source_reg, km_kpv_reg) are NOT listed.
-//   - Regblocks whose error response cannot occur because the upstream decode
-//     bounds the address: the pslverr vectors with a 1 operand (APB), and the
-//     error-response line and branch of sep_cpu_ctrl_reg (AXI-Lite).
 //   - Regblock load_next nets that the generator assigns '1 in both arms: the
 //     implicit else of the load_next branch (sep_cpu_ctrl_reg,
 //     filter_ctrl_reg).
@@ -377,18 +374,6 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "539155446 3071637562"
-MODULE: efuse_interface_ctrl_reg
-ANNOTATION: "SEP-REGBLOCK-A2-APB-NOERR: hw/ip/efuse/regs/gen/sv/efuse_interface_ctrl_reg.sv:78 drives s_apb_pslverr = cpuif_rd_err | cpuif_wr_err, and both are decoded_err (:625, :683, :688), which :134-135 sets only for cpuif_addr >= 6'h24. The only SEP instance is selected by hw/ip/efuse/rtl/efuse_interface_controller.sv:417 for paddr in the EFUSE_INTERFACE_CTRL window, base 0x10930400 and size 0x24 (hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:83-84, passed at hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:366-367); any other paddr goes to ERR_DECODE (:422). The register block port takes paddr[5:0] (hw/ip/efuse/regs/gen/sv/efuse_interface_ctrl_reg.sv:15) and :60 keeps bits [5:2], so cpuif_addr is at most 6'h20 and the vectors with a 1 operand cannot occur. NOT waived: the (0 0) vector."
-Condition 94 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (2 "01")
-Condition 94 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (3 "10")
-
-CHECKSUM: "3586493184 2587121267"
-MODULE: efuse_mmr_reg
-ANNOTATION: "SEP-REGBLOCK-A2-APB-NOERR: hw/ip/efuse/regs/gen/sv/efuse_mmr_reg.sv:78 drives s_apb_pslverr = cpuif_rd_err | cpuif_wr_err, and both are decoded_err (:329, :403, :409), which :146-147 sets only for cpuif_addr >= 7'h74. The only SEP instance (hw/ip/efuse/rtl/efuse_token_processing.sv:123) receives paddr[6:0] (:131) only when hw/ip/efuse/rtl/efuse_interface_controller.sv:419 selects the EFUSE_MMR window, base 0x10930500 and size 0x74 (hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:86-87); :60 keeps bits [6:2], so cpuif_addr is at most 7'h70 and the vectors with a 1 operand cannot occur. NOT waived: the (0 0) vector."
-Condition 43 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (2 "01")
-Condition 43 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (3 "10")
-
 CHECKSUM: "2137400323 2929689567"
 MODULE: picorv32_wrapper
 ANNOTATION: "KM-VROM-NOT-DECODED: without the simulation-only OCAH_KM_VROM define (not set by SEP DV, and rejected with $error under SYNTHESIS/EMULATION, hw/ip/key_manager/rtl/picorv32_wrapper.sv:323-339) hw/ip/key_manager/rtl/picorv32_wrapper.sv:344-345 tie is_vrom_addr and is_la_vrom_addr to 1'b0 and hw/ip/key_manager/rtl/picorv32_wrapper.sv:597 ties vrom_mem_ready to 1'b0. A term that needs one of these to be 1 (or !is_vrom_addr to be 0) cannot occur. NOT waived: the ROM, SRAM and peripheral decode terms."
@@ -442,25 +427,25 @@ Branch 1 "844865755" "idx" (12) "idx default"
 
 CHECKSUM: "1667695154 3047409790"
 MODULE: axi_lite_to_tlul
-ANNOTATION: "AXI2TLUL-INTG-GEN-PARAM: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN default to 1 (hw/common/axi/axi_lite_to_tlul.sv:29-30); every SEP instance keeps the default or passes 1 (hw/sys/sep/rtl/sep_dma_wrap.sv:238-239 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1222), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 are elaboration-dead. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "AXI2TLUL-INTG-GEN-PARAM: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN default to 1 (hw/common/axi/axi_lite_to_tlul.sv:29-30); every SEP instance keeps the default or passes 1 (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 are elaboration-dead. NOT waived: the generate-on arms at :245/:261."
 Branch 9 "1189517418" "ENABLE_CMD_INTG_GEN" (1) "ENABLE_CMD_INTG_GEN 0"
 Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 1288181950"
 MODULE: tlul_to_axi_lite
-ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_dma_wrap.sv:263-264) passes ENABLE_DATA_INTG_GEN, set to 1 at hw/sys/sep/rtl/sep.sv:1222, to ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN, so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 are elaboration-dead. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_dma_wrap.sv:298-299) passes ENABLE_DATA_INTG_GEN, set to 1 at hw/sys/sep/rtl/sep.sv:1155, to ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN, so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 are elaboration-dead. NOT waived: the generate-on arms at :265/:280."
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "486751003 1618864423"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:378 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:747), efuse_guard (efuse_interface_controller.sv:949) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:296). The HAS_LC_STATE=0 arms of efuse_guard at lines 102, 110 belong to the SMC elaboration and are dead here."
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_guard at lines 102, 110 belong to the SMC elaboration and are dead here."
 Branch 0 "4169860434" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,-"
 Branch 1 "4285556711" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-"
 
 CHECKSUM: "3937190293 4074944007"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:378 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:747), efuse_guard (efuse_interface_controller.sv:949) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:296). The HAS_LC_STATE=0 arms of efuse_interface_controller at lines 273, 291, 403 belong to the SMC elaboration and are dead here."
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_interface_controller at lines 273, 291, 403 belong to the SMC elaboration and are dead here."
 Branch 0 "3458527583" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
 Branch 0 "3458527583" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,0"
 Branch 1 "221850953" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
@@ -471,24 +456,24 @@ Branch 2 "1075115012" "HAS_LC_STATE" (6) "HAS_LC_STATE 0,-,-,-,0,0"
 
 CHECKSUM: "3804881079 3321935136"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:378 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:747), efuse_guard (efuse_interface_controller.sv:949) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:296). The HAS_LC_STATE=0 arms of efuse_shadow_reg_access_control at lines 146 belong to the SMC elaboration and are dead here."
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_shadow_reg_access_control at lines 146 belong to the SMC elaboration and are dead here."
 Branch 1 "465878905" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-"
 
 CHECKSUM: "1922851758 222844965"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:378 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:747), efuse_guard (efuse_interface_controller.sv:949) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:296). The HAS_LC_STATE=0 arms of efuse_shadow_regs at lines 218, 336 belong to the SMC elaboration and are dead here."
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_shadow_regs at lines 218, 336 belong to the SMC elaboration and are dead here."
 Branch 2 "3908413232" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
 Branch 2 "3908413232" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,0"
 Branch 4 "379866125" "HAS_LC_STATE" (14) "HAS_LC_STATE 0,-,-,-,-,-,-,-,-,-,-,-,-"
 
 CHECKSUM: "1667695154 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:63-70), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
+ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
 CHECKSUM: "1667695154 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:63-70), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
+ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
 CHECKSUM: "1667695154 3774724742"
@@ -543,7 +528,7 @@ Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
 CHECKSUM: "1667695154 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/aes_wrapper.sv:63-70), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
@@ -643,18 +628,18 @@ Condition 4 "1666963403" "(pop_i & empty_prim & ((~clr_i))) 1 -1" (3 "110")
 
 CHECKSUM: "3497888529 4220762321"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
-ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so the cancel input and the flush row with clear_i=0, endpoint_cancel_i=1 cannot occur. hw/sys/sep/rtl/sep_crypto.sv:1024; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i and its flush row, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:999)."
+ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so the cancel input and the flush row with clear_i=0, endpoint_cancel_i=1 cannot occur. hw/sys/sep/rtl/sep_crypto.sv:953; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i and its flush row, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:928)."
 Condition 6 "4163802455" "(clear_i || endpoint_cancel_i[0]) 1 -1" (2 "01")
 
 CHECKSUM: "1557237986 1319700504"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_outbound_filter
-ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1115 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:433 connects it to filter_skip_i, the only driver of that net. So filter_skip_i is 0 and the skip arm of the isolate_write/isolate_read ternaries (hw/ip/axi_filter/rtl/axi_filter_wrap.sv:224,234) cannot occur. NOT waived: the filter_skip_i = 0 vectors and the nested no-match/allow conditions, which filter traffic moves."
+ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1048 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:434 connects it to filter_skip_i, the only driver of that net. So filter_skip_i is 0 and the skip arm of the isolate_write/isolate_read ternaries (hw/ip/axi_filter/rtl/axi_filter_wrap.sv:223,233) cannot occur. NOT waived: the filter_skip_i = 0 vectors and the nested no-match/allow conditions, which filter traffic moves."
 Condition 65 "1848364127" "(filter_skip_i ? 1'b0 : (no_write_filter_matches ? BLOCK_BY_DEFAULT : ((!allow_write[write_filter_hit_idx])))) 1 -1" (2 "1")
 Condition 67 "2709885922" "(filter_skip_i ? 1'b0 : (no_read_filter_matches ? BLOCK_BY_DEFAULT : ((!allow_read[read_filter_hit_idx])))) 1 -1" (2 "1")
 
 CHECKSUM: "1557237986 4093739576"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_outbound_filter
-ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1115 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:433 connects it to filter_skip_i, the only driver of that net. So the filter_skip_i = 1 arm of hw/ip/axi_filter/rtl/axi_filter_wrap.sv:224 and :234 is unreachable. NOT waived: the two filter_skip_i = 0 arms (no-match and hit), which filter traffic reaches."
+ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1048 ties outbound_filter_skip_i to 1'b0 and hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:434 connects it to filter_skip_i, the only driver of that net. So the filter_skip_i = 1 arm of hw/ip/axi_filter/rtl/axi_filter_wrap.sv:223 and :233 is unreachable. NOT waived: the two filter_skip_i = 0 arms (no-match and hit), which filter traffic reaches."
 Branch 0 "572651959" "filter_skip_i" (0) "filter_skip_i 1,-"
 Branch 1 "2652501629" "filter_skip_i" (0) "filter_skip_i 1,-"
 
@@ -666,31 +651,21 @@ Branch 24 "3372078797" "(~arst_n)" (2) "(~arst_n) 0,0"
 
 CHECKSUM: "2368045406 2525155830"
 MODULE: output_remap_reg
-ANNOTATION: "SEP-OUTREMAP-ADDR3-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:395,406,464,475 drive s_axil_awaddr/araddr of every output_remap_reg instance as {1'b0, addr[2:0]}, so address bit 3 is 0; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:137,142,147 build cpuif_addr as {addr[3], 3'b0}, so cpuif_addr, decoded_addr and rd_mux_addr are 0 on every access. The (cpuif_addr == 0) term at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:247 is never 0. NOT waived: the cpuif_req_masked = 0 vector and the (1 1) vector, which every access moves."
+ANNOTATION: "SEP-OUTREMAP-ADDR3-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:359,370,427,438 drive s_axil_awaddr/araddr of every output_remap_reg instance as {1'b0, addr[2:0]}, so address bit 3 is 0; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:137,142,147 build cpuif_addr as {addr[3], 3'b0}, so cpuif_addr, decoded_addr and rd_mux_addr are 0 on every access. The (cpuif_addr == 0) term at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:247 is never 0. NOT waived: the cpuif_req_masked = 0 vector and the (1 1) vector, which every access moves."
 Condition 16 "4082264844" "(cpuif_req_masked & (cpuif_addr == 4'b0)) 1 -1" (2 "10")
 Condition 17 "610652891" "(cpuif_addr == 4'b0) 1 -1" (1 "0")
 
 CHECKSUM: "2368045406 1795492639"
 MODULE: output_remap_reg
-ANNOTATION: "SEP-OUTREMAP-ADDR3-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:395,406,464,475 drive s_axil_awaddr/araddr of every output_remap_reg instance as {1'b0, addr[2:0]}, so address bit 3 is 0; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:137,142,147 build cpuif_addr as {addr[3], 3'b0}, so cpuif_addr, decoded_addr and rd_mux_addr are 0 on every access. The rd_mux_addr != 0 arm at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:358 is unreachable. NOT waived: the rd_mux_addr == 0 arm."
+ANNOTATION: "SEP-OUTREMAP-ADDR3-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:359,370,427,438 drive s_axil_awaddr/araddr of every output_remap_reg instance as {1'b0, addr[2:0]}, so address bit 3 is 0; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:137,142,147 build cpuif_addr as {addr[3], 3'b0}, so cpuif_addr, decoded_addr and rd_mux_addr are 0 on every access. The rd_mux_addr != 0 arm at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:358 is unreachable. NOT waived: the rd_mux_addr == 0 arm."
 Branch 9 "598101187" "(rd_mux_addr == 4'b0)" (1) "(rd_mux_addr == 4'b0) 0"
 
 CHECKSUM: "2196427632 1402944094"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-AW-ZERO: the VeeR IFU drives awaddr = '0 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1087), and region_size_i is the literal 0x3000_0000 (hw/sys/sep/rtl/sep_cpu.sv:544, hw/sys/sep/rtl/sep_pkg.sv:541). With addr 0, addr >= base holds only for base 0, and then 0 < base + size holds (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37,42-43), so the (1 0) vector cannot occur. NOT waived: the (0 1) and (1 1) vectors, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-CPU-IFU-AW-ZERO: the VeeR IFU drives awaddr = '0 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1087), and region_size_i is the literal 0x3000_0000 (hw/sys/sep/rtl/sep_cpu.sv:544, hw/sys/sep/rtl/sep_pkg.sv:539). With addr 0, addr >= base holds only for base 0, and then 0 < base + size holds (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37,42-43), so the (1 0) vector cannot occur. NOT waived: the (0 1) and (1 1) vectors, which SEP_LOCAL_BASE_ADDR moves."
 Condition 1 "1033715818" "((slv_req_i.aw.addr >= local_alias_base_i) && ({1'b0, slv_req_i.aw.addr} < local_alias_end)) 1 -1" (2 "10")
 
-CHECKSUM: "2905179362 847969879"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
-ANNOTATION: "SEP-REGBLOCK-A2-NOERROR-LINE: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:347-348 set decoded_err only for cpuif_addr >= 13'h1008, and cpuif_wr_err (:1565), readback_err (:1688) and cpuif_rd_err (:1693) copy it. hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:194 and :240 route each AXI-Lite beat to this instance only for addresses in [SEP_CPU_CTRL_BASE_ADDR, +SEP_CPU_CTRL_SIZE) = [0x10A30000, 0x10A31008) (hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:246-247), and :716, :727 pass addr[12:0]; the base is 0x2000-aligned, so cpuif_addr stays below 13'h1008. axil_resp_buffer_err resets to 0 (:167) and loads only cpuif_rd_err/cpuif_wr_err (:177, :182), so the SLVERR statements at :210-211 never execute. NOT waived: the OKAY statements at :213-214 and all other response-path lines."
-Block 66 "3040295231" "s_axil_bresp = 2'b10;"
-
 CHECKSUM: "2905179362 3747101343"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
-ANNOTATION: "SEP-REGBLOCK-A2-NOERROR-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:347-348 set decoded_err only for cpuif_addr >= 13'h1008, and the write and read error terms copy it (:1565, :1688, :1693). hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:194 and :240 route each AXI-Lite beat here only for [0x10A30000, 0x10A31008) (hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:246-247) and :716, :727 pass addr[12:0] of a 0x2000-aligned base, so decoded_err stays 0. axil_resp_buffer_err loads only these terms (:167, :177, :182), so the true arm of 'if(axil_resp_buffer_err[...])' at :209 never executes. NOT waived: the false (OKAY) arm."
-Branch 4 "2022485169" "axil_resp_buffer_err[axil_resp_rptr[0]]" (0) "axil_resp_buffer_err[axil_resp_rptr[0]] 1"
-
-CHECKSUM: "1043053348 3341721594"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-LOADNEXT-CONST-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1052/1055, :1359/1362, :1385/1388, :1411/1414, :1437/1440, :1463/1466, :1489/1492, :1515/1518 and :1541/1544 assign load_next_c = '1 in both arms of the SW-write test, so load_next is constant 1 for TIMEOUT_CLEAR and the eight PERIPH_BUS_ERR_CLEAR fields, and the implicit else of 'if(load_next)' at :1064, :1371, :1397, :1423, :1449, :1475, :1501, :1527 and :1553 never executes. NOT waived: the reset arm, the load arm, and both arms of the SW-write test."
 Branch 34 "4266396544" "(~arst_n)" (2) "(~arst_n) 0,0"
@@ -724,13 +699,7 @@ Branch 74 "430094635" "(~arst_n)" (2) "(~arst_n) 0,0"
 
 CHECKSUM: "3937190293 1840328202"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:378 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:747), efuse_guard (:949) and on to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:296). The statements in the HAS_LC_STATE=0 arms at hw/ip/efuse/rtl/efuse_interface_controller.sv:280-284, :298-302 and :435-441 belong to the SMC elaboration and do not execute here. NOT waived: the HAS_LC_STATE=1 address-decode statements at :274-278, :292-296 and :416-424."
-Block 5 "1977898423" "if ((axil_mux_req.aw.addr inside {[EFUSE_MAP_REG_MAP_BASE_ADDR:EfuseCtrlRegMapEndAddr]}))"
-Block 6 "1893830314" "efuse_req_decode_select_aw = INTERFACE_SEL;"
-Block 7 "1835296389" "efuse_req_decode_select_aw = SHIM_SEL;"
-Block 12 "2676881816" "if ((axil_mux_req.ar.addr inside {[EFUSE_MAP_REG_MAP_BASE_ADDR:EfuseCtrlRegMapEndAddr]}))"
-Block 13 "3347644321" "efuse_req_decode_select_ar = INTERFACE_SEL;"
-Block 14 "1855215342" "efuse_req_decode_select_ar = SHIM_SEL;"
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:366 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:666), efuse_guard (:760) and on to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:289). The statements in the HAS_LC_STATE=0 arms at hw/ip/efuse/rtl/efuse_interface_controller.sv:282-286, :300-304 and :413-419 belong to the SMC elaboration and do not execute here. NOT waived: the HAS_LC_STATE=1 address-decode statements at :276-280, :294-298 and :404-412."
 Block 23 "1518193479" "if ((apb_mux_req.paddr inside {[EFUSE_MAP_REG_MAP_BASE_ADDR:EfuseMapRegMapEndAddr]}))"
 Block 24 "3333382630" "efuse_reg_select = SHADOW_REG_MAP;"
 Block 25 "2891404597" "if ((apb_mux_req.paddr inside {[EFUSE_CTRL_REG_MAP_BASE_ADDR:EfuseCtrlRegMapEndAddr]}))"
@@ -739,7 +708,7 @@ Block 27 "3360606802" "efuse_reg_select = ERR_DECODE;"
 
 CHECKSUM: "1800326492 906278174"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.gen_mmr_reg.u_efuse_token_processing
-ANNOTATION: "SEP-SEC-DIS-REV-CELL-HIGH: hw/ip/efuse/rtl/efuse_token_processing.sv:322-329 feed in_i[0] from high[0] with src_high_i tied to 1'b1. prim_rev_cell drives hi_o from src_high_i and out_o from in_i (hw/common/ocah_prim/rtl/prim_rev_cell.sv), so tt_rev_d_out[0] is always 1 and the vector with tt_rev_d_out[0]=0 at :331 cannot occur. NOT waived: the vectors where sec_disable_token_match moves."
+ANNOTATION: "SEP-SEC-DIS-REV-CELL-HIGH: hw/ip/efuse/rtl/efuse_token_processing.sv:323-330 feed in_i[0] from high[0] with src_high_i tied to 1'b1. prim_rev_cell drives hi_o from src_high_i and out_o from in_i (hw/common/ocah_prim/rtl/prim_rev_cell.sv), so tt_rev_d_out[0] is always 1 and the vector with tt_rev_d_out[0]=0 at :331 cannot occur. NOT waived: the vectors where sec_disable_token_match moves."
 Condition 28 "3040491567" "(tt_rev_d_out[0] && (sec_disable_token_match == TOKEN_MATCH_CODE)) 1 -1" (1 "01")
 
 CHECKSUM: "2110255361 1037641077"
@@ -751,13 +720,13 @@ Block 30 "2685447353" "mem_rdata = vrom_mem_rdata;"
 
 CHECKSUM: "2110255361 4240846735"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
-ANNOTATION: "SEP-KM-ROMBASE-ZERO: RomBase is km_intf_pkg::RomBaseAddr = 32'h0 (hw/ip/key_manager/rtl/picorv32_wrapper.sv:145; hw/ip/key_manager/rtl/km_intf_pkg.sv:136), so the unsigned compares mem_addr >= RomBase (:312) and mem_la_addr >= RomBase (:318) are always true and row 01 cannot occur. NOT waived: the <= RomEnd term."
+ANNOTATION: "SEP-KM-ROMBASE-ZERO: RomBase is km_intf_pkg::RomBaseAddr = 32'h0 (hw/ip/key_manager/rtl/picorv32_wrapper.sv:145; hw/ip/key_manager/rtl/km_intf_pkg.sv:136), so the unsigned compares mem_addr >= RomBase (:316) and mem_la_addr >= RomBase (:322) are always true and row 01 cannot occur. NOT waived: the <= RomEnd term."
 Condition 6 "2153538183" "((mem_addr >= RomBase) && (mem_addr <= RomEnd)) 1 -1" (1 "01")
 Condition 9 "2824659452" "((mem_la_addr >= RomBase) && (mem_la_addr <= RomEnd)) 1 -1" (1 "01")
 
 CHECKSUM: "483690867 2268580589"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-XBAR-ELAB-ONLY-FUNC: km_addr_map_aligned and km_addr_map_disjoint read only the elaborated localparams XbarCfg and AddrMap (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:111-171) and run only in the init assertions at :210-211, so the return 1'b0 statements at :190-192 and :203 never execute while those assertions pass. NOT waived: the loop, compare and return 1'b1 statements."
+ANNOTATION: "SEP-KM-XBAR-ELAB-ONLY-FUNC: km_addr_map_aligned and km_addr_map_disjoint read only the elaborated localparams XbarCfg and AddrMap (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:109-169) and run only in the init assertions at :208-209, so the return 1'b0 statements at :188-190 and :201 never execute while those assertions pass. NOT waived: the loop, compare and return 1'b1 statements."
 Block 3 "697137630" "return 1'b0;"
 Block 6 "3483238939" "return 1'b0;"
 Block 9 "2621016357" "return 1'b0;"

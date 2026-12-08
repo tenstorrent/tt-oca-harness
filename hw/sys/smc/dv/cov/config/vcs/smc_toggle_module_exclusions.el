@@ -72,15 +72,15 @@
 // predecessor bench's exclusion list. Retired by design engineering withdrawing the review of the
 // unit.
 //
-// EFUSE-FIELD-MAP-CONST (design, whole signal): smc_efuse_wrapper.sv:268 connects
-// efuse_field_map_i to the localparam smc_efuse_pkg::EfuseFieldMap (smc_efuse_pkg.sv:246), and the
-// controller passes it on unchanged (efuse_interface_controller.sv:757, :838); -cm_noconst does
+// EFUSE-FIELD-MAP-CONST (design, whole signal): smc_efuse_wrapper.sv:363 connects
+// efuse_field_map_i to the localparam smc_efuse_pkg::EfuseFieldMap (smc_efuse_pkg.sv:258), and the
+// controller passes it on unchanged (efuse_interface_controller.sv:702, :783); -cm_noconst does
 // not prune a struct constant passed through ports, so the field map is listed while it never
 // changes. Retired by a field map that is programmable or loaded from fuses.
 //
 // VERSION-ID-CONST (design, whole signal): smc_version_id_wrap.sv builds the version identifier
 // from prim_rev_cell instances whose src_low_i and src_high_i are tied to 1'b0 and 1'b1
-// (prim_rev_cell.sv:13-17 copies them to lo_o and hi_o), and smc_misc_wrap.sv:180-219 copies it
+// (prim_rev_cell.sv:13-17 copies them to lo_o and hi_o), and smc_misc_wrap.sv:154-193 copies it
 // into the chip_config register block's hardware inputs; the scope drops prim_rev_cell, so the
 // constant is not pruned. Retired by a version identifier driven from anything other than tied
 // revision cells.
@@ -88,15 +88,15 @@
 // ATOP-ZERO (bench, whole signal): bench scope for the inbound ports: no AXI initiator in this
 // bench issues an atomic. hw/sys/smc/dv/tb/tb_top.sv ties AWATOP to zero on the SEP, system and
 // JTAG ports (:858, :911, :964), the CPU MMIO port ties it (smc_4core_cpu.sv:517), the iDMA
-// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:454) and the log engine's
+// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:420) and the log engine's
 // axi_lite_to_axi (axi_lite_to_axi.sv:40-47, default zero) issue none, and every SMC fabric is
-// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:179, smc_input_fabric.sv:317,
+// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:171, smc_input_fabric.sv:317,
 // smc_output_fabric.sv:233). Retired by an initiator that issues atomics, or a bench port that
 // drives AWATOP.
 //
 // EXT-IRQ-TIED (bench, bit window): bench scope: hw/sys/smc/dv/tb/tb_top.sv:1294 drives
 // smc_ext_interrupts_i[255:17] with {(NumExtInterrupts-17){1'b0}}, so external interrupt sources
-// 17 to 255 are zero; smc_base.sv:351-364 synchronizes them through u_ext_interrupts_sync3 into
+// 17 to 255 are zero; smc_base.sv:353-366 synchronizes them through u_ext_interrupts_sync3 into
 // cpu_interrupts_o[255:0], which reaches the CPU unchanged. Bits [255:17] of those nets and the
 // data nets of the synchronizer cells for those bits are left out; their clocks and resets, and
 // sources 2 to 16, which have a bench pin, stay graded. Retired by bench pins on external

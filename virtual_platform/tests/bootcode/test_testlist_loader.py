@@ -1009,7 +1009,7 @@ def test_init_writes_outside_the_allowed_windows_are_refused(tmp_path, address):
         load_testlist(path, known_images={"signed"})
 
 
-@pytest.mark.parametrize("address", [0x10802004, 0x10802038, 0x40039080, 0x400390FC, 0x4000B800])
+@pytest.mark.parametrize("address", [0x10802004, 0x10802038, 0x40039080, 0x400390FC, 0x40017000])
 def test_init_writes_inside_the_allowed_windows_load(tmp_path, address):
     path = _write(tmp_path, "warm_reset", "a")
     path.write_text(path.read_text() + f"init_writes = [{{ address = {address}, value = 1 }}]\n")
