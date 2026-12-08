@@ -41,7 +41,8 @@ The boot passes through four software stages on two processors:
 
 |SEP BL1
 |SEP
-|<<smu-bl1-contract,SMU First-Stage Boot Contract>> appendix
+|<<smu-bl1-contract,SMU First-Stage Boot Contract>> and <<sep-bl1,SEP BL1 Reference
+Bootloader>> appendices
 
 |SMC BL1
 |SMC hart 0
@@ -532,7 +533,7 @@ the document that defines the values.
 
 |SEP status ring and SEP `cold_scratch[1]`
 |Every SEP BL0 (firmware ID 1) and SEP BL1 (firmware ID 2) status word
-|`status_values.h`; <<sep-prod-rom-status-errors>>; contract status tables
+|`status_values.h`; <<sep-prod-rom-status-errors>>; <<sep-bl1-status>>
 
 |SEP `cold_scratch[0]`
 |Verdict: FAIL from SEP BL0, PASS only from SEP BL1
@@ -544,8 +545,7 @@ the document that defines the values.
 
 |Soft-PCR slots 0 to 2
 |ROM hash; boot state; SMC BL1 image or SEP BL1 failure record
-|`measurement.h`; contract (<<smu-bl1-exit-state>>). SEP BL1 keeps the slots in its DCCM
-state; the SEP BL1 stage document is to give its address and layout.
+|`measurement.h`; <<sep-bl1-measurement>>; <<sep-bl1-state>>, which holds all three
 
 |SMC `CPU_CTRL.RESET_CTRL`, `RESET_VECTOR[0]`
 |Which harts run, and where hart 0 starts

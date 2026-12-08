@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+[[sep-bl1]]
+= SEP BL1 Reference Bootloader
+:toc: left
+:toclevels: 3
+:sectnums:
+
+[WARNING]
+====
+The reference first-stage bootloaders are works in progress and are not ready for production
+use.
+====
+
+[[sep-bl1-overview]]
+== Overview
+
+SEP BL1 is the first mutable code the SEP runs. The SEP Boot ROM verifies the boot image,
+copies SEP BL1 into ICCM and jumps to it. SEP BL1 then stages SMC BL1 into SMC SRAM, measures
+it, releases SMC hart 0 into it, and confirms that SMC BL1 is running before it reports
+success.
+
+The reference implementation is in `hw/sys/sep/bl1/`. The interface it shares with SMC BL1
+(addresses, interlock values, messages and time limits) is the
+<<smu-bl1-contract,SMU First-Stage Boot Contract>>; this document describes how SEP BL1 meets
+it. The <<smu-boot-spec,SMU Boot Specification>> places both stages in the boot of the whole
+SMU.
+
+[[sep-bl1-memory]]
+== Memory
+
+[[sep-bl1-memory-table]]
+.SEP BL1 memory
+[cols="2,2,4",options="header"]
+|===
+|Region |Range |Contents
+
+|ICCM
+|`0xC000_0000`–`0xC003_FFFF`
+|Code, followed by the load image of `.data`. The SEP Boot ROM copies the image here.
+
+|DCCM
+|`0xC004_0000`–`0xC005_FDFF`
+|`.data` (which also holds the read-only data, since the load-store unit cannot read ICCM),
+`.bss`, and the stack, which starts at `0xC005_FE00` and grows down.
+
+|`bl1_state`
+|`0xC005_FE00`–`0xC005_FEFF`
+|SEP BL1's state for later stages and for test platforms: <<sep-bl1-state>>.
+
+|`bl0_state`
+|`0xC005_FF00`–`0xC005_FFFF`
+|The SEP Boot ROM's handoff record, read-only to SEP BL1.
+|===
+
+At entry SEP BL1 copies `.data` from the SEP Boot ROM's SRAM copy of the image, whose address
+`bl0_state` records, and clears `.bss`. It sets its own stack: the ROM's stack starts at the
+top of `bl1_state`'s reserve and would grow through it.
+
+[[sep-bl1-flow]]
+== Boot flow
+
+SEP BL1 runs the steps below in order. Each step that completes posts one status value; the
+first failure posts its error and stops. The status values are in <<sep-bl1-status>>.
+
+[[sep-bl1-flow-table]]
+.SEP BL1 steps
+[cols="1,5,2",options="header"]
+|===
+|Posts |Step |Fails with
+
+|`STARTED`
+|Initialise `bl1_state`.
+|—
+
+|`WARM_HANDLER_ARMED`
+|Report the warm-reset handler (<<sep-bl1-warm-reset>>), which SEP BL1 arms before anything
+else.
+|—
+
+|`HANDOFF_OK`
+|Check `bl0_state`: its magic numbers and size, no BL0 error, a boot mode of SPI, recovery or
+secondary, the manifest at the base of SEP SRAM, and SEP BL1's own source inside the verified
+payload.
+|`ERR_HANDOFF`
+
+|`SECURE_STATE_OK`
+|The secure-state check (<<sep-bl1-secure-state>>).
+|`ERR_SECURE_STATE_MISMATCH`
+
+|`ZONES_OK`
+|Wait for the SMC Boot ROM's `SRAM_INIT` (SMC scratch 9 bit 0), then check the SMC SRAM zone
+it publishes in scratch 13 and 14 against SEP BL1's own zone. Then attach to the SEP status
+ring (<<sep-bl1-status-ring>>).
+|`ERR_SMC_ZONE_*`
+
+|`IMAGE_LOCATED`
+|Find the single `"OCAHSMC BLSTAGE1"` entry in the verified payload, and check its range,
+entry point and placement in the image window.
+|`ERR_SMC_IMAGE_*`
+
+|`SMC_PARKED`
+|Park SMC hart 0 (<<sep-bl1-park>>). From here until `REHASH_OK`, status goes to
+`cold_scratch` only.
+|`ERR_PARK`
+
+|`STAGED_VERIFIED`
+|Copy the image from the verified payload into the image window with the secure DMA, read it
+back through the SEP's view of SMC SRAM, and compare its SHA-256 with the verified hash.
+|`ERR_STAGE_COPY`, `ERR_STAGE_VERIFY`
+
+|`MEASURED`
+|Extend the staged record into soft-PCR slot 2 (<<sep-bl1-measurement>>).
+|`ERR_STAGE_VERIFY`
+
+|`SECURE_STATE_RECHECKED`
+|Repeat the secure-state check.
+|`ERR_SECURE_STATE_MISMATCH`
+
+|`FILTER_OPEN`
+|Drain SEP mailbox 0 and open the SMC's path to it (<<sep-bl1-mailbox>>).
+|`ERR_FILTER`
+
+|`RELEASED`
+|Draw the challenge (<<sep-bl1-mailbox>>). Check that the last step was `FILTER_OPEN`, then
+release hart 0 into SMC BL1 (<<sep-bl1-release>>).
+|`ERR_ENTROPY`, `ERR_RELEASE`
+
+|`CHALLENGE_SENT`
+|Push the challenge to mailbox 0's outbound port.
+|—
+
+|`CONFIRMED`
+|Wait for SMC BL1's confirmation and check it.
+|`ERR_CONFIRM_TIMEOUT`, `ERR_CONFIRM_BAD`
+
+|`REHASH_OK`
+|Hash the image window again and compare it with the measured digest. Write the held status
+entries to the SEP status ring.
+|`ERR_REHASH`
+
+|`VECTOR_RESTORED`
+|Point `RESET_VECTOR[0]` back at the SMC Boot ROM, `0xC004_0000`.
+|`ERR_RELEASE`
+
+|`DONE`
+|Write the PASS verdict.
+|—
+|===
+
+A failure before `RELEASED` leaves the SMC as it was after the park. A failure from
+`RELEASED` on is contained (<<sep-bl1-containment>>). Either way SEP BL1 writes the FAIL
+verdict.
+
+SEP BL1 ends every boot the same way: it writes any held status entries to the ring, prints
+the debug report in debug builds (<<sep-bl1-report>>), writes the verdict to `cold_scratch[0]`
+(`0xACAF_ACA1` PASS, `0xDEAD_BEEF` FAIL), disables interrupts, and loops on `wfi`.
+
+[[sep-bl1-secure-state]]
+== Secure-state check
+
+The check re-derives the secure-boot state from live inputs and compares it with what the SEP
+Boot ROM recorded in `bl0_state`. It runs at entry and again after the measurement, as the
+last check before the SMC is released.
+
+[[sep-bl1-secure-state-table]]
+.Secure-state inputs
+[cols="2,3,3,1",options="header"]
+|===
+|Input |Recorded by the ROM |Read by SEP BL1 |Detail
+
+|Secure-boot verdict
+|`bl0_state.secure_boot`
+|The manifest validator's precedence (`oca_secure_boot_active()`) on the verified manifest,
+with SEP BL1's own reporters
+|1
+
+|`SBOOT_DIS`
+|`bl0_state.sboot_dis`
+|The `SBOOT_DIS` fuse shadow, bit 0
+|2
+
+|SEP lifecycle
+|`bl0_state.lc_state`
+|The `LC_STATE` fuse shadow
+|3
+
+|SMC lifecycle
+|—
+|SMC `CHIP_CONFIG.LC_STATE`, which must hold the SEP lifecycle in its `{~lc, lc}` encoding
+|4
+
+|`SBOOT_DIS` reserved bits
+|—
+|The `SBOOT_DIS` fuse shadow, bits 31:1, which must read 0
+|5
+|===
+
+SEP BL1's reporters follow the SEP Boot ROM's semantics but read the fuse shadows again rather
+than the values the ROM latched:
+
+* secure boot is active in PROD and PROD_END, and in TEST_DEV and RMA_SiP when chiplet debug
+  is disabled (`CHIPLET_DBG` set in `SIP_DIS` or `SYS_DIS`, or either vector read-locked);
+* secure boot is disabled when `SBOOT_DIS` bit 0 is set.
+
+Each comparison is made twice, the second time on laundered values. Any disagreement fails
+the boot with `ERR_SECURE_STATE_MISMATCH` and the detail above, and the SMC is not released.
+
+A consistent state can still raise warnings, which do not stop the boot:
+
+* `WARN_NOT_SECURE`: secure boot is not in force;
+* `WARN_LIFECYCLE`: the lifecycle is neither PROD nor PROD_END;
+* `WARN_DEMOTED`: in PROD or PROD_END, `FEAT_CTRL` shows the SMC JTAG-to-AXI bridge open
+  (`CHIPLET_DBG` and `SIP_DEBUG` both set).
+
+[[sep-bl1-cpu-ctrl]]
+== SMC CPU control access
+
+SEP BL1 reaches the SMC's `CPU_CTRL` registers through its SMC window. Its rules:
+
+* It posts `CPU_CTRL_ACCESS`, with the register's SEP-view address as detail, before each
+  access, and once before each polling loop. An access that never completes is attributed to
+  that register.
+* It writes `RESET_CTRL` only as whole constants: `0x10F` (idle), `0x11F` (pulse core 0) and
+  `0x10E` (hold core 0). Before the park and the release it requires `RESET_CTRL` to read
+  `0x10F`; an uncore reset, bit 8 clear, would isolate the cluster and stall SEP accesses.
+* It never writes `RESET_TIMEOUT`, which governs only uncore resets.
+* It programs `CORE_RESET_PULSE_COUNT` with its reset values before each pulse.
+* It writes `RESET_VECTOR[0]` high half first, then low, and reads both halves back twice.
+* A pulse is complete when `RESET_CTRL` reads `0x10F` again and `core_resets_done[0]` is set,
+  within the park time limit.
+
+[[sep-bl1-park]]
+=== Park
+
+The park stops SMC hart 0 before SEP BL1 writes SMC SRAM, so that nothing on the SMC side can
+change the image while it is staged:
+
+. If scratch 9 `HART0_PARKED` is set, the SMC Boot ROM has already parked hart 0: SEP BL1 posts
+  `SMC_ALREADY_PARKED`.
+. Otherwise it writes the park request to scratch 3 and posts `SMC_PARK_REQUESTED`, then waits
+  up to `SMU_BL1_PARK_TIMEOUT_US` for `HART0_PARKED`.
+. If the bit does not appear, it forces the park: it points `RESET_VECTOR[0]` at the SMC Boot
+  ROM's park loop, pulses hart 0, and raises `WARN_PARK_FORCED`. A forced park does not set
+  `HART0_PARKED`, so the completed pulse is the evidence.
+. Finally it waits, within the same limit, for every channel of the SMC data accelerator to
+  report idle.
+
+A park failure is `ERR_PARK`, with the detail naming the sub-step: 1 `RESET_CTRL` not idle,
+2 the forced pulse did not complete, 3 the data accelerator stayed busy.
+
+[[sep-bl1-release]]
+=== Release
+
+The release:
+
+. requires `RESET_CTRL` to read `0x10F`;
+. clears the park request and reads it back as 0;
+. compares the staged digest with the verified hash;
+. writes `RESET_VECTOR[0]` = `load_addr` + `entry_point`;
+. compares the digests again;
+. pulses hart 0.
+
+A release failure is `ERR_RELEASE`, with the detail naming the sub-step in
+`bl1_detail.h`. After the release SEP BL1 treats any failure as reachable by SMC BL1 and
+contains it.
+
+[[sep-bl1-measurement]]
+== Measurement
+
+Slot 2 of `bl1_state.soft_pcr` measures SMC BL1. It starts at zero and is extended as
+`slot = SHA256(slot || SHA256(record))`, the SEP Boot ROM's construction, with a 76-byte
+little-endian record:
+
+[[sep-bl1-record-table]]
+.Slot 2 record
+[cols="1,1,5",options="header"]
+|===
+|Offset |Size |Field
+
+|`0x00` |16 |TOC image type, `"OCAHSMC BLSTAGE1"`
+|`0x10` |8 |`load_addr`
+|`0x18` |8 |`entry_point`, an offset from `load_addr`
+|`0x20` |4 |Image length
+|`0x24` |4 |Kind: 1 for the staged image, 2 for a failure after the release
+|`0x28` |32 |Kind 1: SHA-256 of the image as read back from SMC SRAM. Kind 2: zero
+|`0x48` |4 |Kind 2: the error value. Kind 1: zero
+|===
+
+A completed boot extends one kind 1 record. A failure after the release extends a kind 2
+record after it, so slot 2 attests both the image that ran and that the boot failed.
+
+[[sep-bl1-mailbox]]
+== Challenge and confirmation
+
+Before the release SEP BL1 opens the SMC's path to SEP mailbox 0:
+
+. It flushes the outbound port and empties the inbound direction.
+. It requires `SEP_GLOBAL_BASE_ADDR` to equal `SMU_BL1_SEP_APERTURE`, the aperture SMC BL1 is
+  built to use.
+. It programs SEP inbound-filter entry 15 over the inbound port as the SMC addresses it, the
+  aperture base plus `0x00A0_0800` to `0x00A0_0FFF`: the filter checks the global address, before
+  the SEP rebases offset _n_ of the aperture to SEP-local `0x1000_0000` + _n_. The entry allows
+  reads and writes of single beats from source ID 3 with the secure attribute. SEP BL1 writes the
+  range, then enables the entry, then locks it, then reads all of it back. An entry already locked
+  with exactly these settings is accepted.
+
+A filter failure is `ERR_FILTER`, with the detail naming the sub-step: 1 locked with other
+settings, 2 readback, 3 aperture.
+
+The challenge is 64 bits from CSRNG's software interface. SEP BL1 turns the interface on,
+instantiates from the entropy source, generates one 128-bit block and keeps 64 bits of it,
+then uninstantiates and turns the interface off again. The SEP Boot ROM brings the entropy
+chain up only for its own cryptography, which a boot without secure boot does not run. If the
+chain is down, SEP BL1 brings it up with the ROM's own driver first; it never does so when the
+chain is up, since that would pulse its reset under the ROM's locks. There is no other source:
+a failure is `ERR_ENTROPY`.
+
+After the release SEP BL1 pushes `SEP1`, then the challenge's low and high words, to mailbox
+0's outbound port. It accepts the confirmation only if exactly three entries arrive on the
+inbound direction within `SMU_BL1_CONFIRM_TIMEOUT_US`, measured on `mcycle`, and they are
+`SMC1` followed by the same challenge. A missing entry is `ERR_CONFIRM_TIMEOUT`; anything else
+is `ERR_CONFIRM_BAD`. SEP BL1 clears its copies of the challenge once it has checked the
+confirmation, and never writes the challenge to SMC SRAM.
+
+[[sep-bl1-containment]]
+== Failure after the release
+
+Once hart 0 may be running SMC BL1, a failure:
+
+. holds hart 0 in reset (`RESET_CTRL` = `0x10E`);
+. extends a kind 2 record into slot 2;
+. reports the error, and stops with the FAIL verdict.
+
+[[sep-bl1-warm-reset]]
+== Warm reset
+
+The first action of SEP BL1 is to write its warm-reset entry to `cold_scratch[7]`. A SEP warm
+reset restarts the SEP at the SEP Boot ROM, which clears the slot and jumps to that entry. DCCM
+survives the reset, so `bl1_state` still names the last completed step.
+
+The warm-reset entry sets the stack and a trap vector that stops the hart, then:
+
+* reports `ERR_WARM_RESET` with the interrupted step's status value as detail;
+* holds hart 0 in reset;
+* if the step was `RELEASED` or later, extends a kind 2 record into slot 2;
+* stops with the FAIL verdict.
+
+[[sep-bl1-status]]
+== Status reporting
+
+SEP BL1 reports under firmware ID 2. `hw/sys/sep/bl1/include/sep_bl1_status.h` defines each
+value, and is the table the virtual platform's status decoder loads; `bl1_detail.h` defines
+the detail words.
+
+[[sep-bl1-status-table]]
+.SEP BL1 status values
+[cols="1,3,4",options="header"]
+|===
+|Value |Name |Meaning
+
+|`0x0101`–`0x011F` |`STARTED` … `DONE` |The steps of <<sep-bl1-flow-table>>
+|`0x0120` |`CPU_CTRL_ACCESS` |An SMC `CPU_CTRL` access follows; detail = register
+|`0x0121` |`SMC_ALREADY_PARKED` |`HART0_PARKED` was set at the park
+|`0x0122` |`SMC_PARK_REQUESTED` |The park request is written
+|`0x0140` |`WARN_ZONE_MISMATCH` |The SMC zone contains SEP BL1's zone but differs from it
+|`0x0141` |`WARN_NOT_SECURE` |Secure boot is not in force
+|`0x0142` |`WARN_LIFECYCLE` |The lifecycle is neither PROD nor PROD_END
+|`0x0143` |`WARN_DEMOTED` |The SMC JTAG-to-AXI bridge is open
+|`0x0144` |`WARN_STATUS_RING` |The SEP status ring is not usable
+|`0x0145` |`WARN_PARK_FORCED` |Hart 0 was parked by a reset pulse
+|`0x0180`–`0x0193` |`ERR_*` |The failures named in <<sep-bl1-flow-table>>
+|===
+
+Status goes to three places:
+
+* **`cold_scratch[1]`**: every status word, in the ring format (type in bits 31:24, firmware
+  ID in 23:16, value in 15:0). `cold_scratch[3]` holds the detail word of an error.
+* **SEP status ring**: the same words, see <<sep-bl1-status-ring>>.
+* **Console**: `cold_scratch[2]`, debug builds only.
+
+[[sep-bl1-status-ring]]
+=== SEP status ring
+
+The SMC Boot ROM publishes the SEP status ring in SMC SRAM through scratch 11. SEP BL1 uses it
+only if `BUFFER_READY` is set and the header and every entry lie inside the ROM's ring
+region; otherwise it raises `WARN_STATUS_RING` and reports through `cold_scratch` only. It
+reads the entry count and write index once and keeps them, so a header changed later cannot
+redirect a store. From `SMC_PARKED` until `REHASH_OK` it writes nothing to SMC SRAM beyond the
+image: it holds status entries and writes them, in order, after the re-hash.
+
+[[sep-bl1-report]]
+=== Debug report
+
+Just before the verdict a debug build prints one `BL1_<KEY>=<value>` console line per item, so
+that a platform without a memory view can read SEP BL1's state:
+
+* `BL1_ERROR`, `BL1_DETAIL`, `BL1_WARNINGS`: those fields of `bl1_state`;
+* `BL1_RESET_CTRL`: the last `RESET_CTRL` value read or written;
+* `BL1_RECORD_KIND`: the kind of the last slot 2 record, 0 if none;
+* `BL1_BL0_PCR0`, `BL1_BL0_PCR1`: `bl0_state`'s soft-PCR slots;
+* `BL1_PCR0` to `BL1_PCR2`: `bl1_state`'s soft-PCR slots.
+
+Release builds have no console.
+
+[[sep-bl1-state]]
+== SEP BL1 state
+
+`bl1_state` is SEP BL1's record for the stages after it and for test platforms. It occupies the
+256 bytes at `0xC005_FE00`, directly below `bl0_state`. SEP BL1 writes it, and initialises it
+on every entry; nothing in it is trusted across a reset. A warm reset re-enters SEP BL1 without
+initialising it again, which is how the warm-reset entry finds the interrupted step.
+
+[[sep-bl1-state-table]]
+.`bl1_state` layout
+[cols="1,1,2,5",options="header"]
+|===
+|Offset |Size |Field |Contents
+
+|`0x00` |4 |`start_magic` |`0x5331_4C42` ("BL1S")
+|`0x04` |4 |`size` |`sizeof(struct bl1_state)`, 200
+|`0x08` |96 |`soft_pcr[3]` |Slots 0 and 1: copies of `bl0_state`'s slots at entry. Slot 2:
+SMC BL1 (<<sep-bl1-measurement>>)
+|`0x68` |76 |`smc_bl1_record` |The record last extended into slot 2
+|`0xB4` |4 |`step` |The last completed step: its status value in bits 31:16, the value's
+complement in bits 15:0
+|`0xB8` |4 |`error` |The error value, or 0
+|`0xBC` |4 |`detail` |The error's detail word
+|`0xC0` |4 |`warnings` |Bitmask of the warnings raised, in the order of `bl1_result.h`
+|`0xC4` |4 |`end_magic` |`0x5331_4C42`
+|===
+
+`hw/sys/sep/bl1/include/bl1_state.h` defines the structure; its static assertions fix the
+address and the reserve.
+
+[[sep-bl1-build]]
+== Building
+
+`make -C hw/sys/sep/bl1` builds the debug image at `build/debug/sep_bl1.{elf,bin,dis}`;
+`BUILD_TYPE=release` builds the release image, which defines `SMU_BL1_RELEASE` and has no
+console. The build runs in the OCAH toolchain container unless `RISCV_TOOLCHAIN` names a
+toolchain `bin` directory.
+
+The forced park restarts hart 0 at the SMC Boot ROM's park loop, whose address the build reads
+from that ROM's disassembly (`SMC_ROM_DIS`, by default the debug SMC Boot ROM that the virtual
+platform runs). Build the SMC Boot ROM first, and point `SMC_ROM_DIS` at the ROM the part
+runs.
+
+SEP BL1 reuses three SEP Boot ROM drivers unchanged: SHA-256, the secure DMA and the entropy
+bring-up.
+
+`make -C hw/sys/smu/bl1 toolchain-images` builds both BL1s, the SMC BL1 test fixtures, and two
+SEP BL1 variants with one time limit shortened for the timeout scenarios. Two checks guard the
+release build:
+
+* `make -C hw/sys/sep/bl1 check-release-override` passes only if a release build refuses a
+  shortened time limit;
+* `make -C hw/sys/smu/bl1 check-release-console` fails if a release BL1 stores to its console
+  register.
