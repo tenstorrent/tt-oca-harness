@@ -27,7 +27,6 @@ int main(void) {
     put("BL0_SECURE_BOOT_SHIFT", secure_boot % 4u * 8u);
     put("BL0_SBOOT_DIS_SHIFT", sboot_dis % 4u * 8u);
     put("BL0_LC_STATE", BL0_STATE_ADDR + offsetof(struct bl0_state, lc_state));
-    put("SMC_LC_STATE", SMU_BL1_SEP_VIEW(SMU_BL1_SMC_LC_STATE));
     put("SMC_RESET_CTRL", SMU_BL1_SEP_VIEW(SMU_BL1_SMC_RESET_CTRL));
     put("SMC_SCRATCH_STATUS_BUFFER",
         SMU_BL1_SEP_VIEW(SMU_BL1_SMC_SCRATCH(SMU_BL1_SCRATCH_STATUS_BUFFER)));

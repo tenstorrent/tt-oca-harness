@@ -4,6 +4,8 @@
 
 SMC SRAM writes made while SEP BL1 has the status ring suspended are not visible on the VP,
 which has no memory peek; the ring scenarios grade the warning, the boot and the measurement.
+The SMC's LC_STATE is read-only on the bus, as in RTL, so no scenario here corrupts it; the
+host tests cover that input of the secure-state check.
 """
 
 import pytest
@@ -29,12 +31,11 @@ def secure_state_corruption(smu, field):
         "SECURE_BOOT": (a["BL0_SECURE_WORD"], 0),
         "SBOOT_DIS": (a["BL0_SECURE_WORD"], secure_boot | sboot_dis),
         "LC_STATE": (a["BL0_LC_STATE"], OTHER_LC_STATE),
-        "SMC_LC_STATE": (a["SMC_LC_STATE"], OTHER_LC_STATE),
     }[field]
 
 
 @pytest.mark.parametrize("at", ["STARTED", "MEASURED"])
-@pytest.mark.parametrize("field", ["SECURE_BOOT", "SBOOT_DIS", "LC_STATE", "SMC_LC_STATE"])
+@pytest.mark.parametrize("field", ["SECURE_BOOT", "SBOOT_DIS", "LC_STATE"])
 def test_secure_state_mismatch(smu, field, at):
     addr, data = secure_state_corruption(smu, field)
     result = smu.run(

@@ -12,7 +12,7 @@ scenario sees ``bl1_state``, the detail word and ``RESET_CTRL``:
 * ``BL1_ERROR``, ``BL1_DETAIL``, ``BL1_WARNINGS``: ``bl1_state.error``, ``.detail`` and
   ``.warnings``;
 * ``BL1_RESET_CTRL``: the SMC ``RESET_CTRL`` as read last;
-* ``BL1_BL0_PCR0``, ``BL1_BL0_PCR1``: ``bl0_state``'s measurement slots as read at entry;
+* ``BL1_BL0_PCR0``, ``BL1_BL0_PCR1``: ``bl0_state``'s measurement slots as BL1 stops;
 * ``BL1_PCR0`` to ``BL1_PCR2``: ``bl1_state.soft_pcr``, 64 hex digits each;
 * ``BL1_RECORD_KIND``: the kind of the record last extended into slot 2.
 
