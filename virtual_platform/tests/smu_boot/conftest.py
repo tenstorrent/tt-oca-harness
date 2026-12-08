@@ -74,6 +74,12 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip)
 
 
+def _bl1_defines(header: str, prefix: str) -> dict[str, int]:
+    """A SEP BL1 header's ``<prefix>*`` values, keyed without the prefix."""
+    names = header_defines(SEP_BL1_INCLUDE / header, prefix)
+    return {name[len(prefix) :]: value for name, value in names.items()}
+
+
 def _require(path: Path, hint: str) -> Path:
     if not path.is_file():
         pytest.fail(f"{path} is missing; build it with `{hint}`")
@@ -90,13 +96,11 @@ class SmuBoot:
     @cached_property
     def status(self) -> dict[str, int]:
         """SEP BL1 status values, keyed without the ``SEP_BL1_`` prefix."""
-        names = header_defines(SEP_BL1_INCLUDE / "sep_bl1_status.h", "SEP_BL1_")
-        return {name[len("SEP_BL1_") :]: value for name, value in names.items()}
+        return _bl1_defines("sep_bl1_status.h", "SEP_BL1_")
 
     @cached_property
     def detail(self) -> dict[str, int]:
-        names = header_defines(SEP_BL1_INCLUDE / "bl1_detail.h", "BL1_DETAIL_")
-        return {name[len("BL1_DETAIL_") :]: value for name, value in names.items()}
+        return _bl1_defines("bl1_detail.h", "BL1_DETAIL_")
 
     @cached_property
     def addr(self) -> dict[str, int]:
@@ -121,22 +125,16 @@ class SmuBoot:
         assert at >= 0 and image.count(smc) == 1, "SMC BL1 is not in the image exactly once"
         return self.addr["SMC_SRAM"] + offset + at
 
+    def _on_status(self, at_status: str) -> str:
+        return f"0x{BL1_FW_ID:02x}:0x{self.status[at_status]:04x}"
+
     def poke(self, at_status: str, addr: int, data: int) -> tuple:
         """One SEP bus write when SEP BL1 posts ``at_status``."""
-        value = self.status[at_status]
-        return (
-            "string",
-            "och_sep_ss1.test.poke_on_status",
-            f"0x{BL1_FW_ID:02x}:0x{value:04x},0x{addr:08x},0x{data:08x}",
-        )
+        on = self._on_status(at_status)
+        return ("string", "och_sep_ss1.test.poke_on_status", f"{on},0x{addr:08x},0x{data:08x}")
 
     def warm_reset(self, at_status: str) -> tuple:
-        value = self.status[at_status]
-        return (
-            "string",
-            "och_sep_ss1.test.warm_reset_on_status",
-            f"0x{BL1_FW_ID:02x}:0x{value:04x}",
-        )
+        return ("string", "och_sep_ss1.test.warm_reset_on_status", self._on_status(at_status))
 
     def judge_completed(
         self,

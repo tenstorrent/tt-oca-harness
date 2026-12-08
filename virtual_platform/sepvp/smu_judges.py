@@ -111,7 +111,9 @@ class SmcImage:
 
 def smc_record(image: SmcImage, kind: int, error: int = 0) -> bytes:
     """The 76-byte slot-2 record: a staged image, or a post-release failure."""
-    digest = hashlib.sha256(image.data).digest() if kind == RECORD_KIND_STAGED else bytes(32)
+    digest = (
+        hashlib.sha256(image.data).digest() if kind == RECORD_KIND_STAGED else bytes(DIGEST_BYTES)
+    )
     return struct.pack(
         "<16sQQII32sI",
         image.type,

@@ -17,18 +17,15 @@ smu-vp changes to the SEP overlay's directory, so the run directory is its worki
 from __future__ import annotations
 
 import shutil
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
-import pexpect
-
 from sepvp import paths
 from sepvp.config import FUSE_PRELOAD_KEY, SMC_SRAM_SIZE_BYTES
-from sepvp.harness import Harness, HarnessError
+from sepvp.harness import HarnessError
 from sepvp.inifile import Override, render_overlay, stage_base_config
-from sepvp.sepvp_harness import _Tee
+from sepvp.sepvp_harness import VpProcessHarness
 
 LIFECYCLES = ("prod", "test_dev")
 SMC_BASE_INI = "smc_smu_vp.ini"
@@ -63,7 +60,7 @@ class SmuBootConfig:
             raise ValueError(f"lifecycle must be one of {LIFECYCLES}, not {self.lifecycle!r}")
 
 
-class SmuVpHarness(Harness):
+class SmuVpHarness(VpProcessHarness):
     """Launch one :class:`SmuBootConfig` on smu-vp."""
 
     def __init__(
@@ -74,15 +71,10 @@ class SmuVpHarness(Harness):
         smu_vp_bin: Path | None = None,
         stream: bool = False,
     ):
-        super().__init__(config)
+        super().__init__(config, run_root=run_root, stream=stream, log_name="smu-vp.log")
         self.smu_vp_bin = Path(smu_vp_bin) if smu_vp_bin else paths.smu_vp_bin()
-        self.run_root = Path(run_root) if run_root else paths.LOGS_DIR
-        self.run_dir = self.run_root / config.name
-        self.stream = stream
-        self.log_path = self.run_dir / "smu-vp.log"
         self.sep_overlay_path = self.run_dir / "sep.ini"
         self.smc_overlay_path = self.run_dir / "smc.ini"
-        self._log_file = None
 
     # -- overlays -------------------------------------------------------------
     def _sep_overrides(self) -> List[Override]:
@@ -169,24 +161,4 @@ class SmuVpHarness(Harness):
     def spawn(self):
         self._check_inputs()
         self.prepare_run_dir()
-        self._log_file = open(self.log_path, "w")
-        self.child = pexpect.spawn(
-            str(self.smu_vp_bin),
-            self.argv(),
-            cwd=str(self.run_dir),
-            env=paths.vp_env(),
-            encoding="utf-8",
-            codec_errors="replace",
-            timeout=self.config.boot_timeout,
-            dimensions=(200, 400),
-        )
-        self.child.logfile_read = _Tee(self._log_file, sys.stdout if self.stream else None)
-        return self
-
-    def _close_log(self):
-        if self._log_file is not None:
-            try:
-                self._log_file.flush()
-                self._log_file.close()
-            finally:
-                self._log_file = None
+        return self._launch(self.smu_vp_bin, self.argv())
