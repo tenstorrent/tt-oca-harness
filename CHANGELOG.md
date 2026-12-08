@@ -45,6 +45,7 @@ minor release it updates.
   `jtag_intf_unit` and `dtp`, and the `SMC_OTP_RD_PL_DEPTH`,
   `SMC_OTP_WR_PL_DEPTH`, `SMC_RD_PL_DEPTH` and `SMC_WR_PL_DEPTH` fields of
   `smu_pkg::smu_cfg_t`.
+
 ### Fixed
 
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
