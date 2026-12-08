@@ -1985,7 +1985,12 @@ the inbound and outbound source-ID cells (CHK-FILTER-SRC) of
 `sep_fabric_filter_match_priority_rand_test`, through the filter reference
 model `cocotb/env/sep_filter_model.py`; the source-ID driver of
 `sep_mailbox_filter_type_matrix_test`, which sets AxUSER[3:0] of the external
-master to the admitted or refused source ID; and the SMU-path source-ID grade
+master to the admitted or refused source ID; the source-ID match and mismatch
+cells (CHK-SRC-ID) and their control CTRL-SRC-ID-CFG of
+`sep_fabric_inbound_filter_rule_matrix_test`, with the source-ID driver of
+`cocotb/seq_lib/sep_inbound_filter_rule_seq.py` that sets AxUSER[3:0] of the
+external master to the programmed or mismatched source ID; and the SMU-path
+source-ID grade
 `SepSrcIdGrade` (`cocotb/env/sep_fabric_common.py`) in
 `sep_fabric_filter_match_priority_rand_test`,
 `sep_fabric_outbound_route_attr_test`, `sep_fabric_dma_endpoint_matrix_test`,

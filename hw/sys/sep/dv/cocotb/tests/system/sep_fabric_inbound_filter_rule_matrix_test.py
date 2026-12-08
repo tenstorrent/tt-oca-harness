@@ -48,7 +48,13 @@ CHK-BURST-TO-SINGLE watches the system-CSR AXI-Lite AR/AW after
 ``u_system_csr_a2l_1``: a denied AxLEN=1 produces zero Lite handshakes
 (filter before the converter); an allowed AxLEN=1 produces two Lite
 singles (fabric.adoc: axi_to_axi_lite splits bursts into individual
-transactions). CTRL-BURST-LITE-LIVE: the single-beat access of each deny cell
+transactions). The scratch window is a register region, which takes single
+beats only; later beats of a burst may be answered with errors
+(``hw/sys/sep/doc/memory_map.adoc``, "Single-Beat Register Access"). So an
+allowed burst is graded as not DECERR (the filter passed it), with the first
+beat's data (read) or landed value (write) and the Lite split; its response
+code is logged as OBS-BURST-REG-RESP and not graded.
+CTRL-BURST-LITE-LIVE: the single-beat access of each deny cell
 reaches the Lite port as one single at its address, so the watch is live
 when the denied burst shows none. WRAP/FIXED/AxLEN>1 are
 not walked. The denied 2-beat read also grades its R beats on the m_axi
@@ -100,7 +106,9 @@ hw/ip/axi_filter/doc/index.adoc "Locking a Filter Entry"), so both refused
 writes must answer SLVERR. Each refused write is graded against a read of
 the same register just before it: the low word reads back unchanged, and
 locked stays 1. A 2-beat INCR
-inside the widened page still passes OKAY as two Lite singles. A single beat
+inside the widened page still passes the filter (not DECERR, first-beat data
+equal to the staged value, OBS-BURST-REG-RESP logs the response) as two Lite
+singles. A single beat
 would not do: START/END already hold the page, so a single beat inside it passes
 with allow_burst 0 or 1. The response codes are logged at once and graded after
 the 2-beat INCR, so the burst is checked whatever code the writes answered. The
@@ -133,6 +141,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_fabric_common import resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_lite_split_pass
 from env.sep_lcc_golden import LC_PROD, feat_ctrl_expected, lc_state_name
 from env.sep_seeded_rng import SepSeededRng
@@ -352,6 +361,18 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         """Write the ``cp_lite_split`` pass label after the burst check passed."""
         set_lite_split_pass(True, self.logger)
 
+    def _log_burst_reg_resp(self, leg: str, addr: int, resp: int) -> None:
+        """Log the response of an allowed 2-beat INCR to a register region; not graded.
+
+        Register regions take single beats only, and later beats of a burst may be
+        answered with errors (``hw/sys/sep/doc/memory_map.adoc``, "Single-Beat
+        Register Access"), so no response code other than the filter's DECERR is
+        specified for these bursts.
+        """
+        self.logger.info(
+            "OBS-BURST-REG-RESP: leg=%s addr=0x%08x resp=%s", leg, addr, resp_name(resp)
+        )
+
     async def _check_burst_dimension(self, mcfg: SepInboundFilterMatrixCfg) -> None:
         """Walk allow_burst deny then allow on the scratch window.
 
@@ -443,12 +464,14 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         )
         async with self._graded_window():
             resp, data, lite_ar = await self._ext_burst_read_watch(burst_addr)
-            assert resp == RESP_OKAY, (
+            self._log_burst_reg_resp("read", burst_addr, resp)
+            assert resp != RESP_DECERR, (
                 f"CHK-BURST-ALLOW FAIL: allow_burst=1 2-beat INCR read of "
-                f"0x{burst_addr:08x} resp={resp}, expected OKAY"
+                f"0x{burst_addr:08x} resp={resp_name(resp)}; the filter refused the burst"
             )
             assert data == burst_val, (
-                f"CHK-BURST-ALLOW FAIL: burst rdata 0x{data:08x} != staged 0x{burst_val:08x}"
+                f"CHK-BURST-ALLOW FAIL: burst first-beat rdata 0x{data:08x} "
+                f"!= staged 0x{burst_val:08x}"
             )
             self._expect_lite_split(
                 lite_ar, start=burst_addr, nbeats=2, tag="CHK-BURST-TO-SINGLE allow AR"
@@ -456,9 +479,10 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             self._release_lite_split()
         self.logger.info(
             "CHK-BURST-ALLOW PASS: allow_burst=1 START=0x%08x END=0x%08x "
-            "(two pages); 2-beat INCR OKAY rdata=0x%08x",
+            "(two pages); 2-beat INCR not DECERR (resp=%s), first-beat rdata=0x%08x",
             start_rb,
             end_rb,
+            resp_name(resp),
             data,
         )
         self.logger.info(
@@ -535,13 +559,14 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         )
         async with self._graded_window():
             resp, lite_aw = await self._ext_burst_write_watch(burst_addr, poke_burst)
-            assert resp == RESP_OKAY, (
+            self._log_burst_reg_resp("write", burst_addr, resp)
+            assert resp != RESP_DECERR, (
                 f"CHK-BURST-WRITE-ALLOW FAIL: allow_burst=1 2-beat INCR write of "
-                f"0x{burst_addr:08x} resp={resp}, expected OKAY"
+                f"0x{burst_addr:08x} resp={resp_name(resp)}; the filter refused the burst"
             )
             landed = await self.filt.read_cpu(burst_addr)
             assert landed == poke_burst, (
-                f"CHK-BURST-WRITE-ALLOW FAIL: burst write did not land "
+                f"CHK-BURST-WRITE-ALLOW FAIL: burst first beat did not land "
                 f"(0x{landed:08x} != 0x{poke_burst:08x})"
             )
             self._expect_lite_split(
@@ -551,9 +576,10 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         await self.filt.stage_target(burst_addr, burst_val)
         self.logger.info(
             "CHK-BURST-WRITE-ALLOW PASS: allow_burst=1 START=0x%08x END=0x%08x "
-            "(two pages); 2-beat INCR write OKAY and landed 0x%08x",
+            "(two pages); 2-beat INCR write not DECERR (resp=%s), first beat landed 0x%08x",
             start_rb,
             end_rb,
+            resp_name(resp),
             poke_burst,
         )
         self.logger.info(
@@ -816,11 +842,12 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         # reaches the target as two Lite singles.
         probe_addr, probe_val = wcfg.staged[1]
         probe_resp, data, lite_ar = await self._ext_burst_read_watch(probe_addr)
-        assert probe_resp == RESP_OKAY and data == probe_val, (
+        self._log_burst_reg_resp("lock", probe_addr, probe_resp)
+        assert probe_resp != RESP_DECERR and data == probe_val, (
             f"CHK-CONFIG-LOCK FAIL: 2-beat INCR read of 0x{probe_addr:08x} under the "
-            f"lock resp={probe_resp} rdata=0x{data:08x} (staged 0x{probe_val:08x}); "
-            "the filter refuses the burst, so the lock froze only the CSR "
-            "readback of allow_burst"
+            f"lock resp={resp_name(probe_resp)} first-beat rdata=0x{data:08x} "
+            f"(staged 0x{probe_val:08x}); expected not DECERR and the staged value. "
+            "A refused burst means the lock froze only the CSR readback of allow_burst"
         )
         self._expect_lite_split(lite_ar, start=probe_addr, nbeats=2, tag="CHK-CONFIG-LOCK burst AR")
         self.logger.info(
@@ -841,13 +868,15 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             "CHK-CONFIG-LOCK PASS: entry %d locked -- clearing allow_burst (resp=%d, SLVERR) "
             "leaves FILTER_CONFIG lo 0x%08x (allow_burst=%d), clearing locked "
             "(resp=%d, SLVERR) leaves the bit set, and a 2-beat INCR at 0x%08x still "
-            "passes OKAY rdata=0x%08x as Lite AR %s",
+            "passes the filter (resp=%s, not DECERR) with first-beat rdata=0x%08x "
+            "as Lite AR %s",
             wcfg.entry,
             resp_lo,
             after,
             bool(after & F_ALLOW_BURST),
             resp_hi,
             probe_addr,
+            resp_name(probe_resp),
             data,
             [hex(a) for a in lite_ar],
         )
@@ -1040,6 +1069,8 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         proves the source-ID mismatch only once the FILTER_CONFIG read-back
         equals the programmed word and a read with ``user`` equal to the
         programmed ``src_id`` returns the staged value through the same entry.
+        CHK-SRC-ID and this control read the source ID as AxUSER[3:0] (stand-in
+        record ``sep-standin-src-id-carrier`` in ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``).
         """
         expected = cell.config_word(read_allowed=read_ok, write_allowed=write_ok)
         cfg_rb = await self.filt.read_cpu(cell.cfg_addr)
