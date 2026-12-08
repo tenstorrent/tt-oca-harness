@@ -65,7 +65,7 @@ Reset scope determines which state survives a restart. In normal operation
 |===
 
 `SEP_NMI_VEC`, `SEP_NMI_VEC_LOCK`, `EXT_TRNG_SRC_SEL`, `EXT_TRNG_SRC_SEL_LOCK`,
-`SEP_GLOBAL_BASE_ADDR`, `SEP_LOCAL_BASE_ADDR`, `SEP_REGION_SIZE`,
+`SEP_GLOBAL_BASE_ADDR`, `SEP_LOCAL_BASE_ADDR`,
 `SMU_GLOBAL_BASE_ADDR` and `SMU_REGION_SIZE` therefore keep their values and
 locks across a watchdog restart. The boot ROM does not program `SEP_NMI_VEC`, so
 restarted firmware runs with the vector, and its lock if set, from before the

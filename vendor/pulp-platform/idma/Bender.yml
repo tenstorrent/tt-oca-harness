@@ -29,12 +29,12 @@ package:
 # vendored path packages for every consumer via the Bender.local overrides. The declarations below
 # are inert and point at the commits actually vendored (root Bender.yml vendor_package revs).
 dependencies:
-  apb:                 { git: "https://github.com/tenstorrent/tt-apb.git",                 rev: "77ddf073f194d44b9119949d2421be59789e69ae" }
+  apb:                 { git: "https://github.com/tenstorrent/tt-apb.git",                 rev: "19f9259eb7c228e059e58f8f5790e43224cd2bb8" }
   axi:                 { git: "https://github.com/tenstorrent/tt-axi.git",                 rev: "a53c7e30dd9f5d7ae8e7363ade81e25f0b95a3d2" }
-  axi_stream:          { git: "https://github.com/tenstorrent/tt-axi_stream.git",          rev: "54891ff40455ca94a37641b9da4604647878cc07" }
+  axi_stream:          { git: "https://github.com/tenstorrent/tt-axi_stream.git",          rev: "ab0cafca92dd77d3b111efd80f128325c109d7cb" }
   common_cells:        { git: "https://github.com/tenstorrent/tt-common_cells.git",        rev: "749395d582e61dff4762f7503c2f5aebb46db74b" }
-  common_verification: { git: "https://github.com/tenstorrent/tt-common_verification.git", rev: "c5d97a1fae01d2d8e8e311dee341b6b8849dcf38" }
-  obi:                 { git: "https://github.com/tenstorrent/tt-obi.git",                 rev: "b3f47e00e3a60ee3346253e3e7be7d1f732f05fd" }
+  common_verification: { git: "https://github.com/tenstorrent/tt-common_verification.git", rev: "132fb7d78734d8105a997869bdcf9041e65990fc" }
+  obi:                 { git: "https://github.com/tenstorrent/tt-obi.git",                 rev: "717e89c00f56426c7f3b9eb402c79ec9e8012d17" }
 
 export_include_dirs:
   - upstream/src/include

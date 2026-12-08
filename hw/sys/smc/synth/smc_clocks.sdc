@@ -100,14 +100,12 @@ foreach mem {dat dct rlt} {
 }
 
 # SPI
-# SPICLK has no parent-level equivalent (at SMU, spi_clk_i is driven internally by SEP),
-# so it is created at both levels: on the port at block top, on the instance pin above.
-create_clock -add -name SPICLK            -period $clock_periods(SPICLK_PERIOD)                [cdc_port_or_pin "spi_clk_i"]
-
-# SPI.CLK on the GPIO pads. Block-top only: a parent stamps these on its own pads.
+# SPI.CLK and its GPIO pad copies. Block-top only: a parent defines the clock its SPI
+# host drives onto spi_clk_i and stamps the pads itself.
 if {[cdc_is_block_top]} {
-    create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO  -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
-    create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [cdc_port_or_pin "spi_clk_i"]
+    create_clock -add -name SPICLK -period $clock_periods(SPICLK_PERIOD) [get_ports "spi_clk_i"]
+    create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO  -master_clock SPICLK -divide_by 1 -source [get_ports "spi_clk_i"]
+    create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [get_ports "spi_clk_i"]
 }
 
 # I2C

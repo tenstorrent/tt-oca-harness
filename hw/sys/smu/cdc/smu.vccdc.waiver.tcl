@@ -41,9 +41,9 @@ if { [info procs apply_modprefix] eq "" } {
 # =====================================================================================================================
 
 waive_violation -add {SMU_CDC_GLITCH_UNSYNC_smc_gpio_core2pad} \
-    -comment {core2pad_o primary-output glitch from reconvergence of quasi-static GPIO/UART mode-control CSRs (interface_enable / uart_enable_sync / MCR.LINE_LOOPBACK) through the padring mux. Off-chip pad, no on-chip receiver; brief glitch during a mode/loopback change is tolerable. create_static does not clear it (proven in SMC). Mirrors SMC_CDC_GLITCH_UNSYNC_10758 / SMC_CDC_GLITCH_UNSYNC_13868.} \
-    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}core2pad_o*") AND (GlitchDestInfo:DestObjectType == "primary output") AND (ReasonInfoList:ReasonInfo:ReasonCode == "GLITCH_SOURCE_RECONVERGES") AND (ContainerInstance == "${BLOCKINST}")}]] \
-    -app { cdc } -tag { CDC_GLITCH_UNSYNC } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
+    -comment {core2pad_o primary-output reconvergence in which every source (-exact_match) is a pad-function select: GPIO DATA_CTRL.interface_enable / lsio_disable, DATA_CTRL_ENABLE.use_reg_core2pad, the synchronized UART enable, or the chiplet_is_primary_i strap. The selects change only while software moves a pad to another function, when that pad output is changing owner anyway, and the strap is held for as long as the SMC is out of cold reset; no on-chip logic receives these outputs.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}core2pad_o*") AND (GlitchDestInfo:DestObjectType == "primary output") AND (ReasonInfoList:ReasonInfo:ReasonCode == "GLITCH_SOURCE_RECONVERGES") AND ((GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_padring/gen_gpio_intf[*].u_gpio_interface/u_gpio_intf_reg/field_storage.DATA_CTRL.interface_enable.value/Q") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_padring/gen_gpio_intf[*].u_gpio_interface/u_gpio_intf_reg/field_storage.DATA_CTRL.lsio_disable.value/Q") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_padring/gen_gpio_intf[*].u_gpio_interface/u_gpio_intf_reg/field_storage.DATA_CTRL_ENABLE.use_reg_core2pad.value/Q") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_peripherals_cdc/gen_sync3.u_uart_enable_sync/*") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}chiplet_is_primary_i")) AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {GlitchSrcInfoList:GlitchSrcInfo:SrcObject} -app { cdc } -tag { CDC_GLITCH_UNSYNC } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 # DTP STAP trst_n outputs. jtag_stap_*_host_tap_ctrl_o.trst_n is driven from
 # the SMC power-on reset out to external-STAP TAP reset outputs. Primary output +
@@ -55,73 +55,89 @@ waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_stap_trst_out} \
 
 # The SMC powergood/primary reset (REFCLK, powergood_stretcher) async-deasserts
 # into DTP JTAG-TAP flops (JTAG_TCK domain) inside u_jtag_intf_unit. This is the
-# exact pattern the DTP block signed off (ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst
-# _to_jtag_flops): per IEEE 1149.1 Rule 4.6.1, TRST* assertion is async to TCK and
-# at power-on TCK is quiescent, so the deassertion is safe by construction.
+# same pattern as ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops.
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag} \
-    -comment {SMC power-on reset async deassertion into DTP JTAG-TCK flops (u_jtag_intf_unit); IEEE 1149.1: TRST async to TCK, TCK static at power-on -> safe. Mirrors DTP block ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops signoff.} \
+    -comment {SMC power-on reset async deassertion into DTP JTAG-TCK flops (u_jtag_intf_unit). The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state. tdo_retimed is the exception, and TDO is not driven in Test-Logic-Reset.} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
-# External cross-trigger inputs (xtrig_ctp_*_din_i, ck_feedthru) are synchronized
-# into SMUCLK and reconverge at the DTP cross-trigger handshake (busy_d). Gray-coded
-# handshake (GRAY_CHECK_IGNORED_SEQ_CONV); the reconvergence is internal to the DTP
-# cross-trigger network and was signed off in the DTP block run (20 RECONV_SEQ).
+# The DTP dbg_disable synchronizers reconverging at the STAP and SIB scan muxes, reported at
+# the SMU top because their source is the SEP dbg_disable flop. The DTP-level waivers
+# ocah_dtp_CDC_COHERENCY_RECONV_*_dbg_disable_scan_mux cover the same convergence but match
+# only when DTP is the container.
+waive_violation -add {SMU_CDC_COHERENCY_RECONV_SEQ_dtp_dbg_disable_scan_mux} \
+    -comment {Each sep_lifecycle_ctrl dbg_disable_q_n0_scan bit has its own two-flop TCK synchronizer in the DTP, so bits that change on one SMU clock edge can reach the STAP/SIB scan muxes a TCK cycle apart. The vector is built from three nested terms (case_1_dis implies case_2_dis implies case_3_dis), so a mix of old and new values enables nothing the larger of the two does not; the skew can only corrupt a scan shifting across the change. Same disposition as ocah_dtp_CDC_COHERENCY_RECONV_SEQ_dbg_disable_scan_mux.} \
+    -filter [apply_modprefix [apply_prefix {(((ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_sep_dbg.u_stap_sep_dbg/sib_client_scan_in") OR (ConvergencePoint =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_extra_staps.gen_extra_stap[*].u_stap_extra/sib_client_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/ptap_stap_host_scan_in") OR (ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/u_dft_nonsecure_sib/client_scan_out_o"))) AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { nboettcher } -timestamp { 01-12-2026 12:00:00 }
+
+waive_violation -add {SMU_CDC_COHERENCY_RECONV_COMB_dtp_dbg_disable_scan_mux} \
+    -comment {Same mechanism as SMU_CDC_COHERENCY_RECONV_SEQ_dtp_dbg_disable_scan_mux, reported combinationally at the I/O STAP scan-in mux.} \
+    -filter [apply_modprefix [apply_prefix {(ConvergencePoint == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_stap_io.u_stap_io/sib_client_scan_in") AND (ReasonInfoList:ReasonInfo:ReasonCode == "SYNC_SRC_CONV") AND (ConvControlPathList:ConvergingControlPath:SyncOutput =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/u_sync_1/q_o/Q*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {ConvControlPathList:ConvergingControlPath:SyncOutput} -app { cdc } -tag { CDC_COHERENCY_RECONV_COMB } -user { nboettcher } -timestamp { 01-12-2026 12:00:00 }
+
+# External cross-trigger inputs (xtrig_ctp_*_din_i, ck_feedthru) are synchronized into
+# SMUCLK and reconverge at each port's four-phase handshake busy flag (busy_d) and at the
+# matrix source selectors (ct_src_comb).
 waive_violation -add {SMU_CDC_COHERENCY_RECONV_SEQ_dtp_xtrig} \
-    -comment {DTP cross-trigger handshake reconvergence (u_cross_trigger_network, gray-coded sync); signed off in DTP block CDC run (RECONV_SEQ).} \
-    -filter [apply_modprefix [apply_prefix {(ConvergencePoint =~ "${PREFIX}u_dtp/u_cross_trigger_network/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -comment {busy_d is the OR of a port's sender and receiver handshake FSM states, each advanced by its own synchronized req/ack input; a cycle of skew between the two only shifts when busy reads high. ct_src_comb is the OR of the selected, separately synchronized trigger pulses from independent ports, which ct_src_o registers; the pulses carry no coherency requirement.} \
+    -filter [apply_modprefix [apply_prefix {((ConvergencePoint =~ "${PREFIX}u_dtp/u_cross_trigger_network/gen_ext_ctp[*].u_ctp/u_core/u_handshake_ctrl/busy_d") OR (ConvergencePoint =~ "${PREFIX}u_dtp/u_cross_trigger_network/u_ctm/gen_src_selectors[*].u_src_selector/ct_src_comb")) AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_COHERENCY_RECONV_SEQ } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 waive_violation -add {SMU_CDC_GLITCH_CTRL_smc_cpu_dm} \
-    -comment {SMC CPU Chipyard Rocket tlDM async DM/JTAG boundary (3sync chains); signed off in SMC block run (SMC_CPU_CDC_GLITCH_CTRL_*).} \
-    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/*") AND ((ContainerInstance == "${BLOCKINST}") OR (ContainerInstance =~ "${PREFIX}u_smc*"))}]] \
-    -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
+    -comment {SMC CPU tlDM flops whose every glitch source (-exact_match) is a debug-domain reset input (the powergood stretcher, the RESET_CTRL debug_reset_n CSR, the PTAP TRST pad input jtag_ptap_client_tap_ctrl_i.trst_n) or the far side's synchronized AsyncQueue valid bit. Rocket's AsyncQueue resets each side's valid synchronizers with its own reset OR'd with the far side's reset, and the JTAG-side registers take powergood through the TRST AND, so these inputs reach the crossing as asynchronous resets by design; a glitch on one can only reset the crossing or the debug domain, never raise a valid. Reported only in the flat SMU run.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/*") AND ((GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/reset_ctrl_reg_value_n0_scan.debug_reset_n*") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}jtag_ptap_client_tap_ctrl_i.trst_n") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/*/io_out_source_valid_0/output_chain/u_prim_flop_3sync_r/q_ddd/Q"))}]] \
+    -exact_match {GlitchSrcInfoList:GlitchSrcInfo:SrcObject} -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 waive_violation -add {SMU_CDC_GLITCH_CTRL_dtp} \
-    -comment {DTP-internal glitch control (u_jtag_ptap / u_clock_stop_ctrl); signed off in DTP block CDC run (CDC_GLITCH_CTRL).} \
-    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_dtp/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -comment {DTP JTAG status capture of the cross-trigger clock-stop OR (u_cla_clock_stop_sync): its only consumer is the read-only DEBUG_CONTROL status bit, so a glitch can at worst return one wrong status read. Same disposition as ocah_dtp_CDC_GLITCH_CTRL_cla_clock_stop_sync.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_cla_clock_stop_sync/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
+
+waive_violation -add {SMU_CDC_GLITCH_CTRL_dtp_clk_stop_or} \
+    -comment {u_clk_stop_sync samples the OR of the SMU clock-stop lanes, lane 0 (the SMC AND of DEBUG_CONTROL cla_clock_stop_en with the CLA halt) and DEBUG_CONTROL jtag_clock_stop. The OR of clean levels cannot pulse high and only dips when one request falls as another rises; the AND only pulses high when one input rises as the other falls. Either is the same as the two events arriving in the other order, so the synchronizer sees no value the requests could not produce by their timing alone. The -exact_match list names only the xtrig requests and the DEBUG_CONTROL bits, so a crossing from the CLA halt itself stays reported.} \
+    -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject == "${PREFIX}u_dtp/u_cross_trigger_network/u_clock_stop_ctrl/u_clk_stop_sync/u_sync_1/q_o/Q[0]") AND ((GlitchSrcInfoList:GlitchSrcInfo:SrcObject =~ "${PREFIX}xtrig_clk_stop_req_i*") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_debug_ctrl_scan_reg/u_update_flop/q_o/Q[3:2]") OR (GlitchSrcInfoList:GlitchSrcInfo:SrcObject == "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_debug_ctrl_scan_reg/u_update_flop/q_o/Q[3]")) AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {GlitchSrcInfoList:GlitchSrcInfo:SrcObject} -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
 
 # DTP clock-stop syncs: xtrig_clk_stop_req / SMC CLA halt -> DTP clock-stop
 # and CLA-clock-stop 2-flop syncs (u_clk_stop_sync, u_cla_clock_stop_sync). Sync
 # present; DTP cross-trigger / debug clock-stop control, signed off in DTP block.
 waive_violation -add {SMU_CDC_UNSYNC_CTRL_dtp_clock_stop} \
-    -comment {DTP clock-stop / CLA-clock-stop control syncs (u_clk_stop_sync, u_cla_clock_stop_sync) from xtrig_clk_stop_req / SMC CLA halt; recognized sync, DTP debug clock-stop path signed off in DTP block.} \
-    -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/*clock_stop*") AND (ContainerInstance == "${BLOCKINST}")}]] \
-    -app { cdc } -tag { CDC_UNSYNC_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
+    -comment {The DTP clock-stop synchronizers (u_clk_stop_sync, u_cla_clock_stop_sync) take levels from the external cross-trigger clock-stop requests, the SMC CLA global halt detect flop and the SMC DEBUG_CTRL xtrig_clk_halt_mask bit. Each is a level that only gates when the clock-stop request is honoured, and the synchronizer resolves it; the OR/AND shape in front of the synchronizers is covered by SMU_CDC_GLITCH_CTRL_dtp_clk_stop_or. -exact_match on the sources keeps any other source, such as the TCK cla_clock_stop_en into SMCCLK, reported.} \
+    -filter [apply_modprefix [apply_prefix {((DestObject == "${PREFIX}u_dtp/u_cross_trigger_network/u_clock_stop_ctrl/u_clk_stop_sync/u_sync_1/q_o/Q[0]") OR (DestObject == "${PREFIX}u_dtp/u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_cla_clock_stop_sync/u_sync_1/q_o/Q[0]")) AND ((SrcObject =~ "${PREFIX}xtrig_clk_stop_req_i*") OR (SrcObject == "${PREFIX}u_smc/u_smc_base/u_internal_regs/u_smc_dfd_wrap/u_dfd_top/cla_wrapper/cla_gen_inst_blk[0].cla_inst/ClaActionGen/u_dff_clk_hlt_det_global/out/Q[0]") OR (SrcObject == "${PREFIX}u_smc/u_smc_base/u_internal_regs/u_smc_dfx_ctrl_status_wrap/u_dfx_ctrl_status_reg/field_storage.DEBUG_CTRL.xtrig_clk_halt_mask.value[0]")) AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {SrcObject} -app { cdc } -tag { CDC_UNSYNC_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_cpu_sep_jtag} \
-    -comment {SMC power-on reset (REFCLK powergood stretcher) async assertion/deassertion into SMC CPU tlDM/dtm and SEP EL2 DMI JTAG-TCK flops via the DTP PTAP trst AND-gate; IEEE 1149.1: TRST async to TCK, TCK static at power-on -> safe. Extends SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag to the CPU/SEP TCK domains that only connect flat.} \
+    -comment {SMC power-on reset (REFCLK powergood stretcher) async assertion/deassertion into SMC CPU tlDM/dtm and SEP EL2 DMI JTAG-TCK flops via the DTP PTAP trst AND-gate. The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state. Extends SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag to the CPU/SEP TCK domains that only connect flat.} \
     -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND (DestClockInfoList:DestClockInfo:ClockName =~ "JTAG*") AND ((DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/*"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_smc_porst_to_jtag_tck} \
-    -comment {SMC power-on reset (REFCLK powergood stretcher) used-as-data into JTAG-TCK-domain debug logic through the DTP PTAP trst AND-gate / Chipyard dmiReset reset-bypass network (trace-verified: no functional datapath). IEEE 1149.1: TRST async to TCK, TCK static at power-on -> safe. Same family as SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag.} \
-    -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND (DestClockInfoList:DestClockInfo:ClockName =~ "JTAG*")}]] \
+    -comment {SMC power-on reset (REFCLK powergood stretcher) used-as-data into JTAG-TCK-domain debug logic through the DTP PTAP trst AND-gate / Chipyard dmiReset reset-bypass network (trace-verified: no functional datapath). The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state.} \
+    -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND (DestClockInfoList:DestClockInfo:ClockName =~ "JTAG*") AND ((DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/dtm/*") OR (DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/dmi_wrapper/*") OR (DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_CTRL_smc_cpu_dm} \
-    -comment {SMC CPU Chipyard Rocket tlDM async DM/JTAG boundary (AsyncQueue 3sync chains, reset-bypass structures); control sources are the JTAG/debug reset network (PTAP trst, powergood stretcher, debug_reset_n CSR). Signed off in SMC block run (SMC_CPU_* DM family); IEEE 1149.1 for the TCK-domain legs.} \
-    -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/*u_digital_top/tlDM/*") AND ((SrcClockInfoList:SrcClockInfo:ClockName == "JTAG_TCK") OR (DestClockInfoList:DestClockInfo:ClockName == "JTAG_TCK") OR (SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") OR (SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/reset_ctrl_reg_value_n0_scan.debug_reset_n*"))}]] \
+    -comment {SMC CPU tlDM AsyncQueue safe-reset handshake. Each source is either a debug-domain reset input (powergood stretcher, RESET_CTRL debug_reset_n CSR, PTAP TRST pad input jtag_ptap_client_tap_ctrl_i.trst_n), which Rocket's AsyncQueue ORs with the local reset to reset each side's valid synchronizers, or one side's synchronized valid bit captured by the far side's 3-flop extend chain. A reset input can only reset the crossing, never raise a valid. Reported only in the flat SMU run.} \
+    -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/*") AND ((SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") OR (SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/reset_ctrl_reg_value_n0_scan.debug_reset_n*") OR (SrcObject == "${PREFIX}jtag_ptap_client_tap_ctrl_i.trst_n") OR ((SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/*/io_out_source_valid_0/output_chain/u_prim_flop_3sync_r/q_ddd/Q") AND (DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/*_extend/io_out_source_valid_0/output_chain/u_prim_flop_3sync_r/*")))}]] \
     -app { cdc } -tag { CDC_UNSYNC_CTRL } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_smc_cpu_dm} \
-    -comment {SMC CPU Chipyard Rocket tlDM async DM/JTAG boundary: dmInner->dmOuter AsyncQueue legs whose qualifier check is defeated by the reset-network fan-in (see SMU_CDC_UNSYNC_CTRL_smc_cpu_dm); recognized 3sync structure, signed off in SMC block run.} \
-    -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/*u_digital_top/tlDM/*") AND ((SrcClockInfoList:SrcClockInfo:ClockName == "JTAG_TCK") OR (DestClockInfoList:DestClockInfo:ClockName == "JTAG_TCK") OR (SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") OR (SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/reset_ctrl_reg_value_n0_scan.debug_reset_n*"))}]] \
+    -comment {SMC CPU tlDM DMI response AsyncQueue payload (dmiXing nodeIn_d_source mem_0_*) into the dmOuter sink's deq register: the sink reads the payload only after the write-index gray pointer has crossed its 3-flop synchronizer, so the payload is stable when captured. Reported only in the flat SMU run, where the reset fan-in of the pointer chains hides that qualification from the tool.} \
+    -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmInner/dmiXing/nodeIn_d_source/mem_0_*") AND (DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/asource/nodeIn_d_sink/io_deq_bits_deq_bits_reg/cdc_reg/*")}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_sep_dbg} \
-    -comment {SMC power-on reset (REFCLK powergood stretcher = DBG_RSTB_I at SMU) async deassertion into the SEP VeeR debug-reset-domain registers and the DMI jtag-to-core synchronizers; powergood low => all clocks absent (signed-off SMC sequence), release precedes clock start and RST_NI still holds all functional sources -> no edge to race.} \
+    -comment {SMC power-on reset (REFCLK powergood stretcher = DBG_RSTB_I at SMU) async deassertion into the SEP VeeR debug-reset-domain registers and the DMI jtag-to-core synchronizers; when it releases, PRIMARY (RST_NI) still holds every functional source in reset and the debug transport is idle, so each destination's next state equals its reset value on the edges around release and the race cannot change state.} \
     -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND ((DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/veer/dbg/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_mpc_reset_run_req_sync/*") OR (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/dmi_wrapper/i_dmi_jtag_to_core_sync/*"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_sep_spi_miso} \
-    -comment {SEP SPI-host MISO readback: external slave launches pad2core_i data from the SEP-generated SCK (SPICLK/SPICLK_OUT_GPIO derive from the controller's own SMUCLK bit timing); the SMUCLK shift-register capture is source-synchronous and closed by IO timing, not an async crossing. Flat-only (SEP block sees the SEPCLK-timed rsp port).} \
+    -comment {SEP SPI-host MISO readback: external slave launches pad2core_i data from the SEP-generated SCK (SPICLK/SPICLK_OUT_GPIO derive from the controller's own SMUCLK bit timing); the SMUCLK shift-register capture is source-synchronous to the controller's own clock, not an async crossing. Its round-trip timing is an IO-timing requirement the SMU constraints do not apply (SPI stays untimed at SMU and the pads fall back to ck_feedthru). Flat-only (SEP block sees the SEPCLK-timed rsp port).} \
     -filter [apply_modprefix [apply_prefix {(SrcObject =~ "${PREFIX}pad2core_i*") AND (DestObject =~ "${PREFIX}gen_sep.u_sep/u_sep_io/u_sep_ot_spi_wrap/*") AND ((SrcClockInfoList:SrcClockInfo:ClockName =~ "SPICLK*") OR (SrcClockInfoList:SrcClockInfo:ClockName == "ck_feedthru"))}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_CDC_COHERENCY_MULTI_SYNC_debug_observation} \
-    -comment {ext_trng_irq_i / the SEP WDT reset request synced on its functional path and again by the SMC external debug-bus observation sync (u_ext_debug_bus_sync3, DFD capture-only); single-bit independent lanes with no coherency requirement.} \
+    -comment {The SEP watchdog bite is synchronised on its two functional paths (gen_sep.u_sep/u_wdt_bite_sync and u_smc/u_smc_peripherals/u_rst_ext_wdt_irq_sync) and again by the SMC external debug-bus observation sync (u_ext_debug_bus_sync3, DFD capture-only); the debug-bus copy is only captured by the DFD, so its skew against the functional copies reaches no logic that compares them.} \
     -filter [apply_modprefix [apply_prefix {(NoConvNoSrcControlPathList:NoConvControlPathInfo:SyncOutput =~ "${PREFIX}u_smc/u_smc_base/u_ext_debug_bus_sync3/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_COHERENCY_MULTI_SYNC } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
@@ -139,9 +155,15 @@ waive_violation -add {SMU_CDC_COHERENCY_ASYNCSRCS_RECONV_SEQ_sep_dmi_pic} \
 # =============================================================================
 
 waive_violation -add {SMU_SETUP_CLOCK_UNUSED_BOUNDARY_CLKS} \
-    -comment {Output-port memory-interface clocks (SMUCLK_ROM / SMUCLK_RAM* / SMUCLK_{I,D}CACHE_* / SEPCLK_PKA_* / PERIPHERALCLK_I3C_*) and the SPICLK base of the GPIO SPI clocks clock no internal sequentials by construction. SEP_WDT_CLK clocks only the SEP watchdog, which the no-SEP configuration does not elaborate.} \
+    -comment {Output-port memory-interface clocks (SMUCLK_ROM / SMUCLK_RAM* / SMUCLK_{I,D}CACHE_* / PERIPHERALCLK_I3C_* and the SEP memory clocks SEPCLK_* for the PKA, CPU TCM, SRAM, boot ROM, ABR and KM ROM/SRAM) and the SPICLK base of the GPIO SPI clocks clock no internal sequentials by construction. SEP_WDT_CLK clocks only the SEP watchdog, which the no-SEP configuration does not elaborate.} \
     -filter [apply_modprefix [apply_prefix {(Clock:ClkName =~ "SMUCLK_*") OR (Clock:ClkName =~ "SEPCLK_*") OR (Clock:ClkName =~ "PERIPHERALCLK_I3C_*") OR (Clock:ClkName == "SPICLK") OR (Clock:ClkName == "SEP_WDT_CLK")}]] \
     -app { cdc } -tag { SETUP_CLOCK_UNUSED } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
+
+# SMU's JTAG output-port clocks are combinational TCK copies for the hosts outside SMU.
+waive_violation -add {SMU_SETUP_CLOCK_UNUSED_JTAG_OUTPUT_TCK} \
+    -comment {The JTAG output-port clocks (JTAG_BSR_TCK, JTAG_STAP_IO_TCK, JTAG_STAP_EXTRA_TCK, JTAG_STAP_SCAN_TCK, JTAG_DFD_TCK, JTAG_DFT_SECURE_TCK, JTAG_DFT_TCK) are combinational TCK copies on SMU output ports for hosts outside SMU, so they clock no SMU sequential.} \
+    -filter [apply_prefix {(Clock:ClkName == "JTAG_BSR_TCK") OR (Clock:ClkName == "JTAG_STAP_IO_TCK") OR (Clock:ClkName == "JTAG_STAP_EXTRA_TCK") OR (Clock:ClkName == "JTAG_STAP_SCAN_TCK") OR (Clock:ClkName == "JTAG_DFD_TCK") OR (Clock:ClkName == "JTAG_DFT_SECURE_TCK") OR (Clock:ClkName == "JTAG_DFT_TCK")}] \
+    -app { cdc } -tag { SETUP_CLOCK_UNUSED } -user { nboettcher } -timestamp { 23-11-2026 21:00:00 }
 
 # Reset-tree edges that cross a block boundary, so neither block's RESET_OVERLAP class waiver owns them.
 waive_violation -add {SMU_SETUP_RESET_OVERLAP_CROSS_BLOCK_TREE} \
