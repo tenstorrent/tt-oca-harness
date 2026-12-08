@@ -2756,6 +2756,30 @@ args = [
 ]
 
 [[tests]]
+name = "smu_dtp_jtag_chain_length_test"
+module = "smu_dtp_jtag_chain_length_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["depth", "dtp", "smc", "sep", "jtag", "stap"]
+run_modes = ["sep_rtl"]
+args = [
+  "+rom_hex=smc_rom_default.hex",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  # TEST_DEV: the lifecycle posture that leaves every debug path open, so no
+  # STAP of the chain is gated by dbg_disable.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+]
+
+[[tests]]
 name = "smu_sep_stap_hold_reset_test"
 module = "smu_sep_stap_hold_reset_test"
 target = "compile_smu_chiplet"
@@ -4451,6 +4475,7 @@ tests = [
   "smu_dtp_otp_smc_map_rw_test",
   "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
+  "smu_dtp_jtag_chain_length_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
   "smu_sep_sba_peripheral_test",
@@ -4766,6 +4791,7 @@ tests = [
   "smu_dtp_otp_smc_map_rw_test",
   "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
+  "smu_dtp_jtag_chain_length_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
   "smu_sep_sba_peripheral_test",
@@ -4935,7 +4961,7 @@ tests = [
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 226
+expected_count = 227
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.
