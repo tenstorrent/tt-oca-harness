@@ -73,8 +73,9 @@ dtp #(
 * JTAG pads: `pwr_on_rst_ni` (`powergood_stable` at the SMU) releases
   asynchronously to TCK, and every TAP must still be in Test-Logic-Reset on the
   next TCK edge after release. While no debugger drives the PTAP pins, hold:
-** TRST_n low, with a board pull-down. A debugger must drive TRST_n high to use
-   the TAP.
+** TRST_n low, with a board pull-down that is stronger than the TRST pad
+   pull-up, so that TRST_n is low at power-up. A debugger must drive TRST_n
+   high to use the TAP.
 ** TMS high, which keeps the PTAP in Test-Logic-Reset.
 ** TCK low, so that no TCK edge lands near the release.
 ** TDI high, so that an unintended IR shift loads BYPASS.
@@ -83,8 +84,9 @@ dtp #(
 * The TAPs behind the STAP host ports take TMS from the 3DCR `tms_hold` bit, not
   from the TMS pin. `tms_hold` resets to 1, so these TAPs also stay in
   Test-Logic-Reset across the release.
-* TRST_n is optional. A design that does not bond it ties it to 1 and relies on
-  TCK staying low across the release.
+* TRST_n is optional only where the TCK pad cannot float: a pull-down or a
+  driver holds TCK low. A design that does not bond TRST_n ties it to 1 and
+  relies on no TCK edge across the release.
 * A design that bonds no JTAG pins ties TRST_n to 0, TMS to 1, TCK to 0 and TDI
   to 1.
 * JTAG TDO pad: drive the output enable from `jtag_ptap_client_tdo_oen_o`. The
