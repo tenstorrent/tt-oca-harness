@@ -4,8 +4,8 @@
 
 Per port, a write and a read of each of three shapes the AXI4 specification
 does not allow: AxBURST WRAP with AxLEN 0, the reserved AxBURST 2'b11, and an
-INCR burst of full-width beats that starts in the misc_wrap scratch_cold
-island and crosses one 4 KiB boundary. The bench master cannot emit the
+INCR burst of full-width beats that starts in the reset unit's page, past its
+registers, and crosses the 4 KiB boundary into the GPIO interface page. The bench master cannot emit the
 reserved encoding or an unsplit crossing burst through its backend, so every
 illegal request is issued as a raw AW/W or AR on the VIP's own channels with
 its response registered in the VIP's tag context, the way
@@ -26,7 +26,7 @@ response codes themselves are observations. The crossing
 write's BRESP is graded against the write-split rule of memmap.adoc:64-67 over
 the single-beat reference codes of its beats. After each request the reference set (scratch_cold SCRATCH[0..7] and one
 SMC_BASE_CONFIG register) is read back, and only registers inside the
-request's footprint may differ (memmap.adoc:63-67, 155-176); a fresh legal
+request's footprint may differ (memmap.adoc:63-67, 153-174); a fresh legal
 64-bit read of the SMC_BASE_CONFIG register on the same port must answer OKAY
 with its seeded value.
 
@@ -45,7 +45,14 @@ from cocotb.utils import get_sim_time
 from cocotbext.axi.axi_master import AxiWriteRespCmd
 from cocotbext.axi.constants import AxiBurstType
 
-from .smc_addr_map import smc_addr, smc_indexed_addr
+from .smc_addr_map import (
+    LOCAL_BASE_RESET,
+    generated_decoded_extent,
+    generated_past_extent_resp,
+    generated_window,
+    smc_addr,
+    smc_indexed_addr,
+)
 from .smc_output_fabric_vip_utils import output_fabric_pass_all_cfg_seq
 
 SCRATCH = tuple(
@@ -69,24 +76,38 @@ AXI_DECERR = 3
 
 FULL_SIZE = 3
 BEAT_BYTES = 8
-# An INCR of full-width beats starting at SCRATCH[6] whose last beat starts on the
-# next 4 KiB boundary: the footprint crosses exactly one boundary.
-CROSS_START = SCRATCH[6]
-CROSS_BOUNDARY = (CROSS_START | 0xFFF) + 1
-CROSS_BEATS = (CROSS_BOUNDARY - CROSS_START) // BEAT_BYTES + 1
-CROSS_BEAT0 = 0x4C4C_0000_0000_0001
-# misc_wrap sub-blocks: a 32-bit word inside one answers OKAY; a word between them or past
-# the unit's decoded extent answers DECERR (the generated map's hole and past-extent rows);
-# the word at the 4 KiB boundary is the first GPIO interface register.
-_MISC_SUBBLOCKS = tuple(
-    (
-        smc_addr(f"SMC_TOP_SMC_MISC_WRAP_{name}_BASE_ADDR"),
-        smc_addr(f"SMC_TOP_SMC_MISC_WRAP_{name}_SIZE"),
-    )
-    for name in ("SCRATCH_COLD", "SCRATCH_COLD_WARM", "CHIP_CONFIG", "NDM_RESET")
-)
+# An INCR of full-width beats whose last beat starts on the 4 KiB boundary between the
+# reset unit's page and the GPIO interface page: the footprint crosses exactly one
+# boundary, between two crossbar targets, and holds none of the reference registers.
+_RESET_UNIT_BASE = smc_addr("SMC_TOP_SMC_RESET_UNIT_BASE_ADDR")
+_RESET_UNIT_REGS_END = _RESET_UNIT_BASE + generated_decoded_extent("smc_reset_unit")
 _GPIO_INTF_BASE = smc_addr("SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR")
-# misc_wrap is a generated register block (memmap.adoc, Generated Register Blocks),
+_GPIO_INTF_REG0_END = _GPIO_INTF_BASE + smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_SIZE")
+CROSS_BOUNDARY = LOCAL_BASE_RESET + generated_window("smc_reset_unit")[1] + 1
+CROSS_BEATS = 254
+CROSS_START = CROSS_BOUNDARY - (CROSS_BEATS - 1) * BEAT_BYTES
+CROSS_BEAT0 = 0x4C4C_0000_0000_0001
+assert CROSS_BOUNDARY == _GPIO_INTF_BASE and CROSS_BOUNDARY & 0xFFF == 0, (
+    f"the reset unit's page ends at {CROSS_BOUNDARY:#x}, the GPIO interface page starts at "
+    f"{_GPIO_INTF_BASE:#x}"
+)
+assert _RESET_UNIT_REGS_END <= CROSS_START and CROSS_BEATS <= 256, (
+    f"crossing start {CROSS_START:#x} lies inside the reset unit's registers "
+    f"(end {_RESET_UNIT_REGS_END:#x})"
+)
+assert CROSS_BOUNDARY + BEAT_BYTES <= _GPIO_INTF_REG0_END, (
+    f"the boundary beat [{CROSS_BOUNDARY:#x}, +{BEAT_BYTES}) leaves GPIO interface 0's registers"
+)
+# The reset unit owns its whole 4 KiB page and answers a word past its registers with the
+# response the generated memory map gives the unit; the two words of the boundary beat are
+# registers of GPIO interface 0.
+_RESP_CODES = {"OKAY": 0, "SLVERR": 2, "DECERR": 3}
+_RESET_UNIT_PAST_BRESP = _RESP_CODES[generated_past_extent_resp("smc_reset_unit")[1]]
+# memory_map.adoc: a register block alone in its page answers SLVERR past its last register.
+assert _RESET_UNIT_PAST_BRESP == AXI_SLVERR, (
+    "smc_reset_unit does not declare SLVERR past its registers"
+)
+# The reset unit is a generated register block (memmap.adoc, Generated Register Blocks),
 # so the crossing write's start address selects a register unit.
 CROSS_UNIT_IS_REGISTER = True
 
@@ -170,11 +191,10 @@ def declared_cross_codes() -> list[int]:
     """Declared single-beat write code of every crossing-burst beat: the split rule over its two words."""
 
     def word(addr: int) -> int:
-        if addr >= _GPIO_INTF_BASE:
+        if _GPIO_INTF_BASE <= addr < _GPIO_INTF_REG0_END:
             return 0
-        if any(base <= addr < base + size for base, size in _MISC_SUBBLOCKS):
-            return 0
-        return AXI_DECERR
+        assert _RESET_UNIT_REGS_END <= addr < CROSS_BOUNDARY, f"{addr:#x} is outside the cell"
+        return _RESET_UNIT_PAST_BRESP
 
     return [
         split_bresp([word(CROSS_START + k * BEAT_BYTES), word(CROSS_START + k * BEAT_BYTES + 4)])
@@ -882,8 +902,8 @@ class smc_axi_illegal_encoding_inject_test_seq(output_fabric_pass_all_cfg_seq):
             assert codes == declared, (
                 f"CHK-G11-CROSS-BEAT-CODES FAIL: {port} single-beat codes "
                 f"{''.join(str(c) for c in codes)} differ from the declared "
-                f"{''.join(str(c) for c in declared)} (0 OKAY inside a misc_wrap sub-block or "
-                f"GPIO, 3 DECERR between sub-blocks and past the extent)"
+                f"{''.join(str(c) for c in declared)} (the reset unit's past-register "
+                f"code {_RESET_UNIT_PAST_BRESP} up to the boundary, 0 OKAY in GPIO interface 0)"
             )
             expected = split_bresp(codes)
             assert CROSS_UNIT_IS_REGISTER
@@ -918,17 +938,19 @@ class smc_axi_illegal_encoding_inject_test_seq(output_fabric_pass_all_cfg_seq):
             got, want = split[port]
             cocotb.log.info(
                 "CHK-G11-CROSS-BEAT-CODES: port=%s single_beat_codes=%s equal the declared "
-                "codes of their words (0 OKAY inside a misc_wrap sub-block or GPIO, 3 DECERR "
-                "between sub-blocks and past the extent; %d beat addresses from 0x%x)",
+                "codes of their words (%d %s past the reset unit's registers up to the "
+                "boundary, 0 OKAY in GPIO interface 0; %d beat addresses from 0x%x)",
                 port,
                 "".join(str(c) for c in self.ref_codes[port]),
+                _RESET_UNIT_PAST_BRESP,
+                RESP_NAMES[_RESET_UNIT_PAST_BRESP],
                 CROSS_BEATS,
                 CROSS_START,
             )
             cocotb.log.info(
                 "OBS-G11-SPLIT-BRESP: port=%s bresp=%s split_rule_over_single_beat_codes=%s "
                 "(observation, never compared: memmap.adoc routes the crossing burst by its "
-                "start address 0x%x, misc_wrap, and does not state the codes of the beats past "
+                "start address 0x%x, the reset unit, and does not state the codes of the beats past "
                 "that unit, so the merged BRESP is recorded beside the rule's value until the "
                 "document states them)",
                 port,

@@ -8,7 +8,10 @@ against the generated reset (``hw/sys/smc/regs/gen/py/smc_reg.py``) or, for
 zero-reset blocks, proven by a co-resident write/readback pattern. Three
 addresses that no block declares and that the local crossbar leaves without a
 rule are read and must be answered DECERR by the fabric error slave
-(``fabric.adoc``, Traffic Subordinates). The adopter external window is
+(``fabric.adoc``, Traffic Subordinates). The DMA and zeroer control blocks each
+own a 4 KiB page, so the first word past the registers of either is answered
+SLVERR by the block's own page (generated memory map, ``past_response``). The
+adopter external window is
 proven at its consumer: ``tb_axil_external_active`` must pulse while the
 access is in flight.
 
@@ -34,6 +37,8 @@ from .smc_addr_map import (
     LOCAL_BASE_RESET,
     SPM_MEMORY_BASE,
     SPM_MEMORY_SIZE,
+    _component_row,
+    generated_aperture_at,
     generated_decoded_extent,
     generated_past_extent_resp,
     generated_unit_at,
@@ -41,7 +46,7 @@ from .smc_addr_map import (
     smc_addr,
     smc_indexed_addr,
 )
-from .smc_decode_probe_utils import AXI_RESP_DECERR, SmcDecodeProbeSeq
+from .smc_decode_probe_utils import AXI_RESP_SLVERR, SmcDecodeProbeSeq
 from .smc_efuse_vip_utils import EFUSE_BANK_INIT_TIME_RESET, EFUSE_SHIM_CTRL_WINDOW
 from .smc_i3c_to_fabric_test_seq import HCI_VERSION_OFFSET, I3C_HCI_VERSION_RESET
 
@@ -72,15 +77,15 @@ from smc_reg import (  # noqa: E402
 _ROM_IMAGE = _REPO / "hw" / "sys" / "smc" / "dv" / "assets" / "smc_rom_default.hex"
 
 # --- WDT region: four 1 KiB instances, CMP is the last register of each ---------
-WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR")
-WDT3_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_CORE3_WDT_CMP_BASE_ADDR")
-_WDT_STRIDE = smc_addr("SMC_TOP_SMC_CLUSTER_CORE1_WDT_BASE_ADDR") - smc_addr(
-    "SMC_TOP_SMC_CLUSTER_CORE0_WDT_BASE_ADDR"
+WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR")
+WDT3_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_CMP_BASE_ADDR")
+_WDT_STRIDE = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_BASE_ADDR") - smc_addr(
+    "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR"
 )
 # First address past the last WDT instance. No block in the generated map
 # starts there (the next one is the reset unit at +0x2000), so the error slave
 # must answer.
-WDT_REGION_BEYOND = smc_addr("SMC_TOP_SMC_CLUSTER_CORE3_WDT_BASE_ADDR") + _WDT_STRIDE
+WDT_REGION_BEYOND = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR") + _WDT_STRIDE
 
 # --- system control: reset unit + misc wrap ----------------------------------------
 RESET_UNIT_SS_WARM = smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_WARM_RESET_N_BASE_ADDR")
@@ -101,10 +106,10 @@ GPIO_LAST_ACCESS_FILTER = smc_indexed_addr(
 )
 
 # --- Words past a generated block's extent -------------------------------------------------
-# The crossbars decode each block to its generated SIZE / TOTAL_SIZE, so these
-# go to the error slave: past the GPIO_INTF instances (TOTAL_SIZE), past
-# misc_wrap (SIZE), and, in the data-accelerator range, past the DMA block
-# (the gap below the zeroer) and past the zeroer block.
+# Past the GPIO_INTF instances (TOTAL_SIZE) and past misc_wrap (SIZE) the
+# wrapper's page refuses the access. The DMA and zeroer control blocks each own
+# a 4 KiB page: the first word past the registers of either lies inside that
+# page and is answered by the block's own page, not by the fabric.
 GPIO_PAST_LAST = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR", 0) + smc_addr(
     "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_TOTAL_SIZE"
 )
@@ -114,14 +119,22 @@ DMA_DESC_WORDS = 12
 DMA_PAST_LAST = smc_addr("SMC_TOP_DMA_CTRL_BASE_ADDR") + smc_addr("SMC_TOP_DMA_CTRL_SIZE")
 ZEROER_BASE = smc_addr("SMC_TOP_ZEROER_CTRL_BASE_ADDR")
 ZEROER_PAST_LAST = ZEROER_BASE + smc_addr("SMC_TOP_ZEROER_CTRL_SIZE")
-assert DMA_PAST_LAST < ZEROER_BASE, "the DMA and zeroer blocks abut; no gap left to probe"
 assert generated_decoded_extent("dma_ctrl") == smc_addr("SMC_TOP_DMA_CTRL_SIZE")
 assert generated_decoded_extent("zeroer_ctrl") == smc_addr("SMC_TOP_ZEROER_CTRL_SIZE")
 assert generated_unit_at(DMA_PAST_LAST - LOCAL_BASE_RESET) is None
 assert generated_unit_at(ZEROER_PAST_LAST - LOCAL_BASE_RESET) is None
-# The RDL answers a read and a write past either block's extent with DECERR.
-assert generated_past_extent_resp("dma_ctrl") == ("DECERR", "DECERR")
-assert generated_past_extent_resp("zeroer_ctrl") == ("DECERR", "DECERR")
+# Each past-registers word is still inside its own block's page.
+assert generated_window("dma_ctrl")[0] < DMA_PAST_LAST - LOCAL_BASE_RESET
+assert DMA_PAST_LAST - LOCAL_BASE_RESET <= generated_window("dma_ctrl")[1]
+assert generated_window("zeroer_ctrl")[0] < ZEROER_PAST_LAST - LOCAL_BASE_RESET
+assert ZEROER_PAST_LAST - LOCAL_BASE_RESET <= generated_window("zeroer_ctrl")[1]
+# memory_map.adoc, Decode Response Codes: a block alone in its 4 KiB page
+# answers SLVERR past its last register, to a read and to a write. The
+# generated map states the same response and the read data that comes with it.
+assert generated_past_extent_resp("dma_ctrl") == ("SLVERR", "SLVERR")
+assert generated_past_extent_resp("zeroer_ctrl") == ("SLVERR", "SLVERR")
+DMA_PAST_RDATA = _component_row("dma_ctrl")["past_response"]["rdata"]
+ZEROER_PAST_RDATA = _component_row("zeroer_ctrl")["past_response"]["rdata"]
 
 # --- I3C: six CSR windows -----------------------------------------------------------------
 I3C_NUM = smc_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM")
@@ -142,7 +155,9 @@ UART_LAST_LSR = smc_indexed_addr(
 )
 
 # --- security / timing / DFT ------------------------------------------------------------------
-EFUSE_READ_REQ_TIMEOUT = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
+EFUSE_READ_REQ_TIMEOUT = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR"
+)
 TELEMETRY0_STATUS = smc_indexed_addr(
     "SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_TELEMETRY_RECEIVER_STATUS_BASE_ADDR", 0
 )
@@ -157,12 +172,13 @@ PWM_BLINK_PARAM_LAST = smc_indexed_addr("SMC_TOP_SMC_PWM_PWM_BLINK_PARAM_BASE_AD
 # CTRL.PAD_EN has one bit per channel; every other CTRL bit reads 0.
 PWM_CTRL = smc_addr("SMC_TOP_SMC_PWM_PWM_CTRL_CTRL_BASE_ADDR")
 PWM_PAD_EN_ALL = (1 << PWM_NUM) - 1
-# The PWM block is the last one the generated map declares below the fabric
-# control registers at 0xC001_0000. The first address past the aperture the
-# RDL reserves for it (ocah_aperture_size, 4 KiB) belongs to no block.
-SECDFT_REGION_BEYOND = LOCAL_BASE_RESET + generated_window("smc_pwm")[1] + 1
-assert generated_unit_at(SECDFT_REGION_BEYOND - LOCAL_BASE_RESET) is None
-assert SECDFT_REGION_BEYOND < smc_addr("SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR")
+# The 4 KiB page after the eFuse wrapper's, below the telemetry receivers. The
+# generated map reserves it for no unit, so no crossbar rule reaches it.
+SECDFT_REGION_BEYOND = LOCAL_BASE_RESET + generated_window("smc_efuse_wrap")[1] + 1
+assert generated_aperture_at(SECDFT_REGION_BEYOND - LOCAL_BASE_RESET) is None
+assert SECDFT_REGION_BEYOND < smc_indexed_addr(
+    "SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_TELEMETRY_RECEIVER_STATUS_BASE_ADDR", 0
+)
 
 # --- fabric control ----------------------------------------------------------------------------
 GLOBAL_BASE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
@@ -170,12 +186,12 @@ OUTBOUND_NUM = smc_addr("SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM")
 OUTBOUND_LAST_END = smc_indexed_addr(
     "SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_BASE_ADDR", OUTBOUND_NUM - 1
 )
-# First 4 KiB page after the outbound filter array; the mailbox array starts one
-# page later, so nothing in the generated map claims this address.
-FABRIC_CTRL_BEYOND = (
-    smc_indexed_addr("SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_BASE_ADDR", 0) + 0x1000
-)
-assert FABRIC_CTRL_BEYOND < smc_addr("SMC_TOP_SMC_MAILBOX_BASE_ADDR")
+# The 4 KiB page below the fabric control registers. The generated map reserves
+# it for no unit (the last block below it is the miscellaneous wrapper), so no
+# crossbar rule reaches it.
+FABRIC_CTRL_BEYOND = smc_addr("SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR") - 0x1000
+assert generated_aperture_at(FABRIC_CTRL_BEYOND - LOCAL_BASE_RESET) is None
+assert FABRIC_CTRL_BEYOND > LOCAL_BASE_RESET + generated_window("smc_misc_wrap")[1]
 
 # --- mailbox: 32 outbound + 32 inbound -------------------------------------------------------
 MBX_OUT0_IRQEN = smc_addr("SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_IRQEN_BASE_ADDR")
@@ -227,6 +243,9 @@ _SPM_PATTERN_HI = 0x5A5A_A5A5_FFFF_FFF8
 # rather than shrinking the floor with it.
 EXPECTED_VALUE_CHECKS = 64
 EXPECTED_DECERR_CHECKS = 4
+# The first word past the DMA registers and past the zeroer registers, each
+# read and written.
+EXPECTED_SLVERR_CHECKS = 4
 
 
 def _rom_word0() -> int:
@@ -491,16 +510,23 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         ]
         assert not any(snapshot), f"DMA descriptor registers not idle: {snapshot}"
         await self.csr_read("ZEROER_DEST_BEFORE", ZEROER_DEST_ADDR, expected=0)
-        for label, addr in (
-            ("DMA_PAST_LAST", DMA_PAST_LAST),
-            ("ZEROER_PAST_LAST", ZEROER_PAST_LAST),
+        slverr_checks = 0
+        for label, addr, past_rdata in (
+            ("DMA_PAST_LAST", DMA_PAST_LAST, DMA_PAST_RDATA),
+            ("ZEROER_PAST_LAST", ZEROER_PAST_LAST, ZEROER_PAST_RDATA),
         ):
-            await self.read_decerr(f"{label}_RD", addr)
-            resp = await self.csr_write_expect_error(f"{label}_WR", addr, 0xFFFF_FFFF)
-            assert resp == AXI_RESP_DECERR, (
-                f"{label} @ 0x{addr:08x}: write answered resp={resp}, expected DECERR from the "
-                f"error slave"
+            rdata = await self.read_slverr(f"{label}_RD", addr) & 0xFFFF_FFFF
+            assert rdata == past_rdata, (
+                f"{label} @ 0x{addr:08x}: the refused read returned 0x{rdata:08x}, the generated "
+                f"memory map states 0x{past_rdata:08x}"
             )
+            resp = await self.csr_write_expect_error(f"{label}_WR", addr, 0xFFFF_FFFF)
+            assert resp == AXI_RESP_SLVERR, (
+                f"{label} @ 0x{addr:08x}: write answered resp={resp}, expected SLVERR from the "
+                f"block's own page"
+            )
+            slverr_checks += 2
+        assert slverr_checks == EXPECTED_SLVERR_CHECKS
         for i in range(DMA_DESC_WORDS):
             await self.csr_read(f"DMA_DESC_AFTER_{i}", DMA_DESC_FIRST + 4 * i, expected=0)
         await self.csr_read("ZEROER_DEST_AFTER", ZEROER_DEST_ADDR, expected=0)
@@ -509,8 +535,9 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
             f"0x{GPIO_PAST_LAST:08x} (past GPIO_INTF[{GPIO_NUM - 1}], read and write) and "
             f"0x{MISC_PAST_LAST:08x} (past misc_wrap) were refused with an error response, "
             f"the last register before each unchanged; 0x{DMA_PAST_LAST:08x} (past dma_ctrl) and "
-            f"0x{ZEROER_PAST_LAST:08x} (past zeroer_ctrl) answered DECERR to a read and an "
-            f"all-ones write, the DMA descriptor and zeroer registers still 0",
+            f"0x{ZEROER_PAST_LAST:08x} (past zeroer_ctrl) answered SLVERR to a read (data "
+            f"0x{DMA_PAST_RDATA:08x} and 0x{ZEROER_PAST_RDATA:08x}) and to an all-ones write, "
+            f"the DMA descriptor and zeroer registers still 0",
         )
 
     async def _region_external(self) -> None:
@@ -569,12 +596,13 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         sb = self.env.scoreboard
         value_checks_before = sb.sys_axi_value_checks_seen
         # The SEP_IN monitor flags any DECERR it was not told to expect; these
-        # nine are the intended error-slave probes: three past the WDT, PWM and
-        # fabric-control windows; two in the adopter window, answered by its
-        # terminator (the supplementary base, since this bench attaches no
-        # supplementary device, and the first word past the straps block); and
-        # four past the generated extents of the GPIO, misc-wrap, DMA and
-        # zeroer blocks.
+        # seven are the intended error-slave probes: three in pages no block
+        # owns (past the WDT instances, after the eFuse wrapper's page and
+        # below the fabric control registers); two in the adopter window,
+        # answered by its terminator (the supplementary base, since this bench
+        # attaches no supplementary device, and the first word past the straps
+        # block); and two past the generated extents of the GPIO and misc-wrap
+        # blocks.
         self.env.axi_monitor.expected_decerr_addrs.update(
             {
                 WDT_REGION_BEYOND,
@@ -584,8 +612,6 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
                 STRAPS_BEYOND,
                 GPIO_PAST_LAST,
                 MISC_PAST_LAST,
-                DMA_PAST_LAST,
-                ZEROER_PAST_LAST,
             }
         )
 
@@ -664,13 +690,14 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         cocotb.log.info(
             "CHK-ADDRESS-MAP-REGION-DECODE: %d regions probed at base and top with %d "
             "scoreboard exact-value compares (floor %d), %d beyond-region DECERR probes, "
-            "external port active %d cycle(s) on the supplementary base and %d past the "
+            "%d past-registers SLVERR probes, external port active %d cycle(s) on the supplementary base and %d past the "
             "straps block; %d cells left open "
             "as unreachable from SEP_IN",
             len(self.cells),
             self.value_checks_measured,
             EXPECTED_VALUE_CHECKS,
             EXPECTED_DECERR_CHECKS,
+            EXPECTED_SLVERR_CHECKS,
             self.external_hits.get("supplementary_base", 0),
             self.external_hits.get("straps_beyond", 0),
             len(self.unreachable),

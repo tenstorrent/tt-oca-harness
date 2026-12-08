@@ -23,7 +23,7 @@ Expected behaviour comes from the JTAG specification pages:
 * ``hw/ip/jtag/jtag_stap/doc/architecture.adoc`` "STAP Module", "3DCR
   Register" and "Lockup Latches": ``host_tdo_oen_o`` and ``host_tap_ctrl_o``
   derive from ``stap_sel`` and the TAP controls; an unselected STAP parks its
-  host TMS at TMS-Hold (reset value 0) and a selected one follows the PTAP
+  host TMS at TMS-Hold (reset value 1) and a selected one follows the PTAP
   TMS; the TDO lockup captures the client scan data on every falling edge of
   TCK and drives it on ``host_tdo_o``, and the TDI lockup "adds one
   additional cycle of latency".
@@ -61,7 +61,7 @@ S3  SIB round trip. Each SIB is opened alone, then all three, then none; the
     asserts while that scan runs.
 
 S4  I/O STAP select. Unselected, it drives no host TDO enable and holds its
-    host TMS at TMS-Hold 0 on every TCK of an IDCODE scan. Selected over
+    host TMS at TMS-Hold 1 on every TCK of an IDCODE scan. Selected over
     TAP_3DCR, an IDCODE scan through the network is the PTAP register, the
     TDO and TDI lockup pair of the I/O STAP across the bench's bare return
     (two falling-edge stages in series, one TCK), and the four STAP SIBs: 37
@@ -149,7 +149,7 @@ SHIFT_STATES = (int(OcahJtagState.SHIFT_IR), int(OcahJtagState.SHIFT_DR))
 
 # The STAP 3DCR TMS-Hold reset value (jtag_stap architecture page, "3DCR
 # Register"): the host TMS of an unselected STAP after Test-Logic-Reset.
-TMS_HOLD_RESET = 0
+TMS_HOLD_RESET = 1
 
 # Network IDCODE DR with one STAP selected: PTAP register, the SIBs of the
 # STAPs ahead of it, the cells of its host return, its SIB and the SIBs behind
