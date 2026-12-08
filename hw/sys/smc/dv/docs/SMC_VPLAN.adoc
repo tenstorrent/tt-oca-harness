@@ -988,7 +988,7 @@ with recorded responses and disturb no receiver.
 |`smc_telemetry_ctrl_access_test` |3 |Telemetry receiver 0 CTRL, INTR_ENABLE and INTR_TEST fields read
 back as written, a full-word CTRL write overwrites the threshold, and writes to the read-only
 registers change nothing.
-|`smc_telemetry_irq_aggregate_test` |2 |Each telemetry receiver interrupt raises its own bit of
+|`smc_telemetry_irq_aggregate_test` |2 |Receiver n alone raises raw interrupt source 264 + n and no other; each telemetry receiver interrupt raises its own bit of
 `tb_telemetry_irq` and the aggregate `tb_telemetry_irq_any` holds until the last source clears, with
 each source working alone and masked sources staying quiet.
 |`smc_telemetry_receiver_isolation_test` |3 |Traffic and register operations on one telemetry receiver,
@@ -1134,9 +1134,9 @@ completes alongside a denial, and an entry reprogrammed under load never reverse
 |`smc_outfilt_priority_perm_test` |3 |The outbound filter passes unmatched traffic, an allow entry is
 not an allowlist, the lowest-numbered matching entry decides, and each channel follows its own
 permission bit and entry.
-|`smc_outremap_prot_srcid_test` |2 |AxPROT passes unchanged through the M-mode remap, the Xvisor remap,
-the direct path and an alias remap hit, and the AxUSER source ID of each path is observed and
-printed.
+|`smc_outremap_prot_srcid_test` |2 |AxPROT leaves as 0x3 (initiator 0x1 with NS set) whatever the JTAG bridge drives, through the M-mode remap, the Xvisor remap,
+the direct path and an alias remap hit, and the AxUSER source ID of each path is compared over all
+12 bits on every request (0x3 direct, 0xC M-mode, 0x0 Xvisor).
 |`smc_outremap_window_translate_test` |2 |Each programmed region of the M-mode and Xvisor output remaps
 replaces the upper address bits of its 1 MiB slot and keeps the low 20 bits, regions stay
 independent, an unmapped or invalid region passes addresses through, and clearing valid under load
@@ -1642,7 +1642,7 @@ completes without waiting for sense completion.
 |`smc_gpio_filter_reg_fields_test` |3 |ACCESS_FILTER requirement fields and enable bits read back.
 |`smc_gpio_intf_decode_map_test` |3 |GPIO interface instances decode without aliasing.
 |`smc_gpio_intf_reset_writeback_test` |3 |Reset words written back read as reset on all instances.
-|`smc_gpio_irq_or_test` |2 |GPIO interrupt OR halves drive PLIC sources 284 and 285.
+|`smc_gpio_irq_or_test` |2 |GPIO interrupt OR halves drive PLIC sources 284 and 285; wraps 61 to 64 each raise the upper half at raw source 285.
 |`smc_gpio_rst_primary_test` |3 |Primary reset clears GPIO interrupt state; an in-flight access is
 recorded.
 |`smc_gpio_irq_mask_deassert_test` |3 |Clearing DATA_CTRL.interrupt_enable must de-assert interrupt_o.
@@ -4345,7 +4345,9 @@ response is not specified.
 
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN; telemetry receivers 0, 1 and 2 `CTRL`, `STATUS`,
 `INTR_STATUS`, `INTR_ENABLE` and `INTR_TEST`; interrupt outputs `tb_telemetry_irq` (3 bits, bit i
-for receiver i) and `tb_telemetry_irq_any` sampled on `clk_smc_i`; the bench ATB beat driver on
+for receiver i) and `tb_telemetry_irq_any` sampled on `clk_smc_i`; the raw CPU interrupt vector
+`tb_cpu_interrupts` (all bits, raw sources 264 to 266 for receivers 0 to 2) sampled on
+`clk_smc_i`; the bench ATB beat driver on
 `tb_telemetry1_atdata`, `tb_telemetry1_atid` (0x11), `tb_telemetry1_atvalid` and
 `tb_telemetry1_atready` (and the matching pins of receivers 0 and 2 for the ATB IDs 0x00 and 0x22);
 `CLOCK_GATE_CONTROL.TELEMETRY_CG_EN`; `tb_fuse_sense_done`
@@ -4358,7 +4360,8 @@ draws nothing from the seed.
 
 *Objective*: Each telemetry receiver interrupt raises its own bit of
 `tb_telemetry_irq` and the aggregate `tb_telemetry_irq_any` holds until the last source clears, with
-each source working alone and masked sources staying quiet.
+each source working alone and masked sources staying quiet; receiver n alone raises raw interrupt
+source 264 + n of the CPU interrupt vector and no other bit of it.
 
 *Test Coverage*:
 
@@ -4366,8 +4369,8 @@ each source working alone and masked sources staying quiet.
   receiver i drive `tb_telemetry_irq` to the one-hot value with bit i set and `tb_telemetry_irq_any`
   to 1 within a 64-cycle bound, and clearing `INTR_TEST` returns both to 0
   (`hw/sys/smc/doc/interrupts.adoc`, telemetry interrupt 0; `hw/sys/smc/doc/periphs.adoc`, Telemetry
-  Receiver; `hw/ip/telemetry_receiver/doc/architecture.adoc`, Interrupts). Platform interrupt
-  identifiers and PLIC delivery are not observable here and are not stated by the specification.
+  Receiver; `hw/ip/telemetry_receiver/doc/architecture.adoc`, Interrupts). The raw source
+  identifiers are graded in the last leg; PLIC delivery is not observed here.
 * Two receivers: with the source raised on receivers 0 and 2 the vector is 0b101; clearing receiver
   0 leaves 0b100 with the aggregate at 1; clearing receiver 2 returns both to 0.
 * Each source alone on receiver 1: with only `INTR_ENABLE.MISSING_LAST` set, unflagged packets
@@ -4380,6 +4383,12 @@ each source working alone and masked sources staying quiet.
   receivers and `MISSING_LAST` set on receiver 1 must show those sources in each `INTR_STATUS` while
   the vector and the aggregate stay 0 for 64 `clk_smc_i` cycles (masking does not acknowledge a
   source).
+* Raw source identifiers: telemetry receiver n is raw interrupt source 264 + n
+  (`hw/sys/smc/doc/interrupts.adoc`, SMC indexed interrupt map, rows 264 to 266). With the vector
+  sampled as the baseline, `INTR_ENABLE.BUFFER_THRESHOLD` and `INTR_TEST.BUFFER_THRESHOLD` on
+  receiver n alone must make `tb_cpu_interrupts` equal the baseline with bit 264 + n set within the
+  64-cycle bound and on each of 16 further `clk_smc_i` rises, every other bit of the vector
+  included in the compare, and clearing `INTR_TEST` must return the whole vector to the baseline.
 
 *Test Procedure*:
 
@@ -4403,6 +4412,10 @@ each source working alone and masked sources staying quiet.
   packets sent to receiver 1 until `MISSING_LAST` is set. Expected response: each `INTR_STATUS`
   shows its sources set while the vector and aggregate stay 0 on each of 64 consecutive `clk_smc_i`
   rises. Then clear every source and require both at 0.
+. Sample `tb_cpu_interrupts` as the baseline and require raw bits 266 to 264 at 0. For receivers 0,
+  1 and 2 in turn write `INTR_ENABLE.BUFFER_THRESHOLD` and `INTR_TEST.BUFFER_THRESHOLD`, wait up to
+  64 cycles for the vector to equal the baseline with bit 264 + n set, require that value on each of
+  16 further rises, write `INTR_TEST` 0, wait for the vector to equal the baseline, and disable.
 . Restore `CLOCK_GATE_CONTROL`, report the bounded waits, require the step stamps and checker lines
   in order and print the ordered fence.
 
@@ -4421,20 +4434,24 @@ each source working alone and masked sources staying quiet.
   clear; the unflagged packet count is measured and printed
 |`CHK-TELEMETRY-IRQ-MASKED-QUIET` |With every `INTR_ENABLE` 0 and sources set on all receivers
   (shown in `INTR_STATUS`), the vector and aggregate stay 0 for 64 cycles
+|`CHK-TELEMETRY-IRQ-RAW-SOURCE-ID` |A source on receiver n alone makes `tb_cpu_interrupts` equal
+  its baseline with exactly bit 264 + n added, for n = 0, 1 and 2, within the 64-cycle bound and on
+  each of 16 further rises, and the vector returns to the baseline after release; a receiver on
+  another raw bit, a second raw bit moving with it, or a bit left set fails it
 |`CHK-NONVAC` |Ordered fence SETUP_DONE < ONE_RECEIVER_DONE < TWO_RECEIVERS_DONE < EACH_SOURCE_DONE
-  < MASKED_QUIET_DONE: step stamps S1 to S5 strictly increasing and the checker lines printed in
-  step order, each after its step
-|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense, interrupt polls of 64 cycles,
-  buffer polls, ATB beat acceptance and the SEP_IN access bound) with the last state of each; expiry
-  raises
+  < MASKED_QUIET_DONE < RAW_SOURCE_IDS_DONE: step stamps S1 to S6 strictly increasing and the
+  checker lines printed in step order, each after its step
+|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense, interrupt and raw-vector polls of
+  64 cycles, buffer polls, ATB beat acceptance and the SEP_IN access bound) with the last state of
+  each; expiry raises
 |===
 
-*Pass Criteria*: all six checkers hold and every sequence assert holds. The cycle counts to each
+*Pass Criteria*: all seven checkers hold and every sequence assert holds. The cycle counts to each
 vector change and the packet count to `MISSING_LAST` are reported only. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Platform interrupt identifiers and PLIC delivery are not observable here and are not
-stated by the specification. The packet count to `MISSING_LAST` and the cycle counts to each vector
-change are measured and reported only.
+*Scope limit*: PLIC delivery (claim and complete of sources 264 to 266) is not observed here. The
+packet count to `MISSING_LAST` and the cycle counts to each vector change are measured and reported
+only.
 
 '''''
 
@@ -11227,24 +11244,31 @@ on `clk_smc_i`, and `jtag_axi_awvalid`/`awready`/`awaddr`/`awuser` and
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: AxPROT passes unchanged through the M-mode remap, the Xvisor remap,
+*Objective*: A request from the JTAG-to-AXI bridge leaves with AxPROT 0x3, the SMC initiator
+value 0x1 with the NS bit its output path sets, whatever AxPROT the bridge drives, through the
+M-mode remap, the Xvisor remap,
 the direct path and an alias remap hit, and each path leaves with its own AxUSER source ID
 (`SMC_ID` 0x3, `MMODE_ID` 0xC, `OTHER_ID` 0x0) in the whole 12-bit AWUSER and ARUSER.
 
 *Test Coverage*:
 
-* `fabric.adoc` (Protection Bit Pass-Through): all protection bits are passed through the fabric
-without modification. A JTAG write with each prot value 0 to 7 through the M-mode window
+* `fabric.adoc` (Initiator Protection Bits): every SMC initiator, the JTAG-to-AXI bridge
+included, issues AxPROT 0x1, set in the input fabric. (Output Remapping): each output path sets the
+NS bit, AxPROT[1], and passes the other bits: NS is 1 through the Xvisor remap and the inverse of
+bit 55 of the outgoing address through the M-mode remap and on the direct path. Every landing
+address here has bit 55 clear, so the expected output value is 0x3 on all three paths. A JTAG write
+with each prot value 0 to 7 through the M-mode window
 (0xC110_0000, region 1 programmed with `REGION_ATTRS` 0x8000_0000_0250_0000) lands at 0x0250_0040 +
-8p and presents `awprot` equal to p at the SYS_OUT AW handshake; the same sweep through the Xvisor
-window (0xC190_0000, region 1 with 0x8000_0000_02A0_0000) lands at 0x02A0_0040 + 8p.
+8p and presents `awprot` 0x3 at the SYS_OUT AW handshake; the same sweep through the Xvisor
+window (0xC190_0000, region 1 with 0x8000_0000_02A0_0000) lands at 0x02A0_0040 + 8p with `awprot`
+0x3.
 * The direct path (`fabric.adoc` Outbound Traffic Flow, `output_remap.rdl` `REGION_ATTRS.valid`):
 addresses outside the remap windows (0x0200_0040 and 0x0200_0140 + 8p) are not remapped; eight
-writes and eight reads with prot 0 to 7 land at their own addresses with `awprot` and `arprot` equal
-to p and the seeded read words returned.
+writes and eight reads with prot 0 to 7 land at their own addresses with `awprot` and `arprot` 0x3
+and the seeded read words returned.
 * After an alias remap hit (`fabric.adoc` Alias Remapping, `alias_remap.rdl`): region 6 over
 0x0203_0000..0x0203_1000 with `REGION_ATTRS` 0x8000_0000_0010_0000 moves a prot 0b101 write at
-0x0203_0040 to 0x0213_0040 with `awprot` still 0b101.
+0x0203_0040 to 0x0213_0040 with `awprot` 0x3.
 * `fabric.adoc` (Output Remapping, Outbound Traffic Flow; table "SMC Source ID by Traffic
 Path"): the source ID occupies AxUSER[3:0], each path replaces the whole AWUSER and ARUSER with its
 source ID so bits [11:4] leave as zero, and the table gives `SMC_ID` 0x3 for the direct path,
@@ -11269,11 +11293,11 @@ words; write the six programmed words (M-mode 1 0x8000_0000_0250_0000, M-mode 4
 ATTRS 0x8000_0000_0010_0000) and read each back; take the SYS_OUT write and read counts.
 . JTAG-write 0xC110_0040 + 8p with prot p for p = 0 to 7; each must be OKAY, raise the write count
 by one with the remapped address and data, land at 0x0250_0040 + 8p, not land at the window address,
-present exactly one AW handshake at the remapped address and carry `awprot` equal to p.
+present exactly one AW handshake at the remapped address and carry `awprot` 0x3.
 . Repeat the sweep through the Xvisor window 0xC190_0040 + 8p into 0x02A0_0040 + 8p.
 . JTAG-write 0x0200_0040 + 8p and JTAG-read 0x0200_0140 + 8p with prot p for p = 0 to 7; each must
-land or return its seed at its own address with `awprot` or `arprot` equal to p.
-. JTAG-write 0x0203_0040 with prot 0b101 and require it at 0x0213_0040 with `awprot` 0b101.
+land or return its seed at its own address with `awprot` or `arprot` 0x3.
+. JTAG-write 0x0203_0040 with prot 0b101 and require it at 0x0213_0040 with `awprot` 0x3.
 . On the direct path at 0x0200_0100, the M-mode path at 0xC110_0100 and the Xvisor path at
 0xC190_0100, issue three prot 0 writes and three prot 0 reads each with AxUSER 0xFFF; require
 AxUSER 0xFFF at the JTAG ingress handshake of each, and `awuser` and `aruser` equal to 0x003, 0x00C
@@ -11289,13 +11313,14 @@ JTAG accesses in total, then print the wait record and the ordered-fence line.
 |===
 |Checker |Description
 |`CHK-PROT-MMODE` |The eight JTAG writes with prot 0 to 7 through the M-mode window land at the
-remapped addresses 0x0250_0040 + 8p and present `awprot` equal to p at the SYS_OUT AW handshake
+remapped addresses 0x0250_0040 + 8p and present `awprot` 0x3 at the SYS_OUT AW handshake for every
+driven value: the initiator value 0x1 with NS set for an address with bit 55 clear
 |`CHK-PROT-XVISOR` |The eight JTAG writes with prot 0 to 7 through the Xvisor window land at
-0x02A0_0040 + 8p and present `awprot` equal to p
+0x02A0_0040 + 8p and present `awprot` 0x3 for every driven value
 |`CHK-PROT-DIRECT` |Eight writes and eight reads with prot 0 to 7 outside the remap windows land or
-return at their own addresses and present `awprot` and `arprot` equal to p
+return at their own addresses and present `awprot` and `arprot` 0x3 for every driven value
 |`CHK-PROT-AFTER-REMAPS` |The prot 0b101 write that hits alias region 6 lands at 0x0213_0040 and
-presents `awprot` 0b101, so the alias remap leaves AxPROT unchanged
+presents `awprot` 0x3, so the alias remap leaves the initiator AxPROT and the direct path sets NS
 |`CHK-SRCID-DIRECT-0X3` |The `awuser` and `aruser` of three writes and three reads on the direct
 path with AxUSER 0xFFF driven, and seen at the JTAG ingress handshake, equal `SMC_ID` 0x003 on every
 request, bits [11:4] zero
@@ -11315,13 +11340,15 @@ are the bounded accesses themselves, so an expired bound raises before this line
 
 *Pass Criteria*: `CHK-PROT-MMODE`, `CHK-PROT-XVISOR`, `CHK-PROT-DIRECT` and `CHK-PROT-AFTER-REMAPS`
 hold: every access lands at its remapped or direct address, returns or lands its word and presents
-the driven AxPROT. `CHK-SRCID-DIRECT-0X3`, `CHK-SRCID-MMODE-0XC`, `CHK-SRCID-XVISOR-0X0` and
+AxPROT 0x3 whatever value was driven. `CHK-SRCID-DIRECT-0X3`, `CHK-SRCID-MMODE-0XC`, `CHK-SRCID-XVISOR-0X0` and
 `CHK-VALID0-SRCID-MMODE-0XC` hold: every captured `awuser` and `aruser` equals the path's source ID
 over all 12 bits. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access floor of 81.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Only the JTAG initiator drives the three paths; the SMC CPU and the DMA engine share
-the output fabric but run under firmware. WUSER is compared by `smc_output_remap_window_test`
+the output fabric but run under firmware. Every landing address has bit 55 clear, so NS is 1 on
+all three paths; the secure case, NS 0 for an M-mode or direct address with bit 55 set, is not
+driven here. WUSER is compared by `smc_output_remap_window_test`
 (`CHK-AXUSER-WHOLE-REPLACED`).
 
 '''''
@@ -29778,10 +29805,12 @@ addresses `dmcontrol` 0x10 (`dmactive` bit 0, `clrresethaltreq` bit 2, `setreset
 `hartsello` bits 17:16, `hasel` bit 26, `ackhavereset` bit 28, `resumereq` bit 30, `haltreq`
 bit 31), `dmstatus` 0x11 (`allhalted` bit 9, `anyrunning` bit 10, `allrunning` bit 11,
 `allresumeack` bit 17, `anyhavereset` bit 18, `allhavereset` bit 19), `hawindowsel` 0x14,
-`hawindow` 0x15, `abstractcs` 0x16 and `haltsum0` 0x40, with `dtmcs` giving `abits` and the idle
-count; ocah_axi_vip (AXI) on SEP_IN writing and reading `CPU_CTRL.RESET_CTRL` (8 bytes,
-`debug_reset_n` at bit 24, `core1_reset_pulse_start` and `core2_reset_pulse_start` from the
-generated field masks) and reading `CPU_CTRL.CORE_RESET_PULSE_COUNT.core_resets_done`; `clk_smc_i`
+`hawindow` 0x15, `abstractcs` 0x16 (`busy` bit 12, `cmderr` bits 10:8), `command` 0x17, `data0`
+0x04, `data1` 0x05, `progbuf0` 0x20, `progbuf1` 0x21 and `haltsum0` 0x40, with `dtmcs` giving
+`abits` and the idle count; ocah_axi_vip (AXI) on SEP_IN writing and reading `CPU_CTRL.RESET_CTRL`
+(8 bytes, `debug_reset_n` at bit 24, `core1_reset_pulse_start` and `core2_reset_pulse_start` from
+the generated field masks), reading `CPU_CTRL.CORE_RESET_PULSE_COUNT.core_resets_done` and writing
+and reading `CPU_CTRL.RESET_VECTOR[1]` (8 bytes); `clk_smc_i`
 
 *Run mode*: one testlist entry in `testlists/jtag.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -29791,7 +29820,8 @@ draws nothing from the seed.
 
 *Objective*: `hawindowsel` reads 0 and ignores writes, `hawindow` bits 3:0 hold the hart array mask
 that a `hasel` halt or resume request reaches, and `setresethaltreq` halts the selected hart when
-`CPU_CTRL.RESET_CTRL` pulses its reset while a hart without the request runs on after its own pulse.
+`CPU_CTRL.RESET_CTRL` pulses its reset while a hart without the request runs on after its own pulse;
+the hart halted on its reset reads `dpc` equal to its `CPU_CTRL.RESET_VECTOR`.
 
 *Test Coverage*:
 
@@ -29806,6 +29836,17 @@ that a `hasel` halt or resume request reaches, and `setresethaltreq` halts the s
   run and high after, then leaves hart 1 `allhalted` and hart 2 `allrunning`; `haltsum0` reads
   0b0010; the `havereset` bits are printed and not compared; `clrresethaltreq`, `ackhavereset`
   and `resumereq` return hart 1 to running and `CORE_RESET_PULSE_COUNT` is restored.
+* Each core starts at its 56-bit `RESET_VECTOR`, reset to the boot ROM base 0xC004_0000
+  (`hw/sys/smc/doc/cpu.adoc`, Reset, Boot, and Initialization), and `dpc` of a halted hart holds
+  the address of the next instruction to execute (RISC-V External Debug Support 0.13.2, 4.8.2), so
+  a hart halted on its reset before it retires anything reads `dpc` equal to its `RESET_VECTOR`.
+  `RESET_VECTOR[1]` reads 0xC004_0000 and is written to 0xC004_0040 before the pulse of the
+  previous item; hart 1 halted on that pulse reads `dpc` 0xC004_0040. With `RESET_VECTOR[1]`
+  restored and `setresethaltreq` still set, a second pulse of core 1 alone halts hart 1 again and
+  `dpc` reads 0xC004_0000. `dpc` is read by `csrrs x8, dpc, x0` and `ebreak` in `progbuf0` and
+  `progbuf1`, executed with a `postexec` command, then x8 by Access Register (64 bits) through
+  `data0` and `data1`, every command ending with `cmderr` 0; x8 of the freshly reset hart is not
+  restored.
 
 *Test Procedure*:
 
@@ -29825,20 +29866,28 @@ that a `hasel` halt or resume request reaches, and `setresethaltreq` halts the s
   until 0, drop `resumereq` and `hasel`.
 . Repeat step 3 with `hawindow` 0b1001 and `hartsel` 0, requiring harts 0 and 3 halted and harts 1
   and 2 running.
-. Read `CORE_RESET_PULSE_COUNT` and write it with `post_reset_count` 64. Select hart 1 and then
+. Read `CORE_RESET_PULSE_COUNT` and write it with `post_reset_count` 64. Read `RESET_VECTOR[1]`
+  and require 0xC004_0000, write 0xC004_0040 and read it back. Select hart 1 and then
   hart 2 without `hasel`, requiring each `allrunning`. Write `dmcontrol` with `hartsel` 1 and
   `setresethaltreq`. Write `RESET_CTRL` with `core1_reset_pulse_start` and
   `core2_reset_pulse_start` set, read `CORE_RESET_PULSE_COUNT` until `core_resets_done` bits 1
   and 2 read 0 and then until they read 1 (sixty-four reads each at most). Select hart 1 and read
   `dmstatus` until `allhalted`; select hart 2 and read `dmstatus` until `allrunning`; read
   `haltsum0` and require 0b0010.
+. Select hart 1; write `progbuf0` and `progbuf1`, write the `postexec` command and then the x8
+  Access Register read, each followed by reads of `abstractcs` until `busy` is 0 (sixteen at most)
+  with `cmderr` 0 required, and read `data0` and `data1`. Write `RESET_VECTOR[1]` back to
+  0xC004_0000 and read it back, write `RESET_CTRL` with `core1_reset_pulse_start` only, read
+  `CORE_RESET_PULSE_COUNT` until `core_resets_done` bit 1 reads 0 and then 1, read `dmstatus` until
+  `allhalted`, and read `dpc` the same way. Require the first `dpc` 0xC004_0040 and the second
+  0xC004_0000.
 . Write `dmcontrol` with `hartsel` 2 and `ackhavereset`; write `dmcontrol` with `hartsel` 1,
   `ackhavereset`, `clrresethaltreq` and `resumereq`; read `dmstatus` until `allresumeack` and
   `allrunning`; select hart 0; restore `CORE_RESET_PULSE_COUNT` and read it back. Require the
   steps in order with increasing stamps and each checker line after its step, print the
   ordered-fence line and the bounded waits (DMI busy retries, four at most; `dmactive`,
-  `haltsum0` and `dmstatus` waits, sixteen reads each; `core_resets_done` waits, sixty-four
-  reads each).
+  `haltsum0`, `dmstatus` and `abstractcs` busy waits, sixteen reads each; `core_resets_done`
+  waits, sixty-four reads each).
 
 *Checkers*:
 
@@ -29854,16 +29903,21 @@ mask bit above 3, an unmasked hart halted or a masked hart left running fails it
 1 and 2 whose `core_resets_done` bits read low while the pulses run and high after, hart 1 reads
 `allhalted`, hart 2 reads `allrunning`, and `haltsum0` reads 0b0010; a pulse never seen low, hart
 1 running on or hart 2 halted fails it
+|`CHK-DM-RESETHALT-DPC` |Hart 1 halted by `setresethaltreq` on a reset pulse taken with
+`RESET_VECTOR[1]` 0xC004_0040 reads `dpc` 0xC004_0040, and halted again on a second pulse taken
+with `RESET_VECTOR[1]` restored reads `dpc` 0xC004_0000, every abstract command ending with
+`cmderr` 0; a `dpc` that does not follow the programmed vector, a hart that retired an instruction
+before it halted, or a command error fails it
 |`CHK-NONVAC` |The steps are stamped in order with increasing simulation times and the checker
 lines follow their steps; a missing or misordered term fails it
-|`CHK-TIMEOUT-PATHS` |The DMI busy retries (four at most), the sixteen-read `dmactive`, `haltsum0`
-and `dmstatus` waits and the sixty-four-read `core_resets_done` waits are bounded and fail on
-expiry with the last `dmstatus` and DMI response
+|`CHK-TIMEOUT-PATHS` |The DMI busy retries (four at most), the sixteen-read `dmactive`, `haltsum0`,
+`dmstatus` and `abstractcs` busy waits and the sixty-four-read `core_resets_done` waits are bounded
+and fail on expiry with the last `dmstatus` and DMI response
 |===
 
-*Pass Criteria*: `CHK-DM-HAWINDOW-MASK` and `CHK-DM-RESETHALTREQ-HALTS` hold after their compares;
-`CHK-NONVAC` and `CHK-TIMEOUT-PATHS` hold and every sequence assert holds. Enrolled in: `all`,
-`hosted`.
+*Pass Criteria*: `CHK-DM-HAWINDOW-MASK`, `CHK-DM-RESETHALTREQ-HALTS` and `CHK-DM-RESETHALT-DPC`
+hold after their compares; `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` hold and every sequence assert
+holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: `hartsel` is always inside the mask, so the mask alone decides which other harts
 the request reaches; the `hartsel` hart's own selection is not separated from the mask. The
@@ -33663,7 +33717,7 @@ for SMC) are not driven.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: A read issued while `program_enable` is set reaches no bank command, with `read_enable` clear or set; a write lock set while a program is in flight leaves that program to complete and refuses the next start.
+*Objective*: A read issued while `program_enable` is set reaches no bank command, with `read_enable` clear or set; a program go issued while `program_enable` is clear reaches no bank command and burns nothing; a write lock set while a program is in flight leaves that program to complete and refuses the next start.
 
 *Test Coverage*:
 
@@ -33672,6 +33726,7 @@ draws nothing from the seed.
 * Control: with `program_enable` clear a read of word 0 raises one SHIM command, completes without error and returns the preload word; after the legs, clearing `program_enable` lets the held read issue, so the same probe reads 1 in the same run.
 * Exclusive enables: `read_go` with `program_enable` set and `read_enable` clear raises no SHIM command, never shows `read_busy`, reads `read_done` 1 and `read_status` 1 on the first register read, and leaves READ_DATA unchanged.
 * Both enables set with a 64-cycle read timeout: the read is accepted (`read_busy` 1), raises no SHIM command, and ends with `read_done` 1 and `read_status` 1 by the timeout. Both enables set with no timeout: no SHIM command over 256 busy samples, then exactly one once `program_enable` clears, completing without error with the preload word.
+* Program go without `program_enable`: `efuse_interface_ctrl.rdl` (`efuse_program_go`) states that a request made while `program_enable` is clear is refused, issues no command and completes at once with `program_done` 1 and `program_status` 1. With SPARE[2] unlocked and its bit 2 read 0, a go with `efuse_data` 1 and `program_enable` 0 raises no SHIM command and no `program_busy` sample over 256 rises, EFUSE_PROGRAM_CTRL reads `program_done` 1, `program_status` 1, `program_busy` 0 on the first read and after the window, and the word reads back unchanged. The in-flight program of the next leg, the same request with `program_enable` set, is the positive control: one SHIM command and the bit burnt. STATUS is reported and `efuse_req_error` cleared if the refusal set it.
 * Lock after issue: a program of SPARE[2] bit 0 with the bank write stalled 512 cycles reads `program_busy` 1; `HARNESS_LOCKS` then sets SPARE[2]'s write lock while the program is still busy; the program completes with `program_status` 0 and no `efuse_req_error`, one SHIM command, and the read interface returns the word with the bit burnt. A program of bit 1 started afterwards raises no SHIM command, ends with `program_status` 1 and sets `efuse_req_error`.
 
 *Test Procedure*:
@@ -33679,6 +33734,7 @@ draws nothing from the seed.
 [arabic]
 . Wait for fuse sense, start the SHIM command and busy watch, run the control read. Every read and program writes its bit address to EFUSE_READ_ADDR or EFUSE_PROGRAM_ADDR before its go.
 . Set `program_enable` only; issue `read_go` without `read_enable`, read READ_CTRL and READ_DATA; arm the read timeout and issue `read_go` with `read_enable`, poll to done; restore the timeout, issue the same read, watch 256 busy samples, clear `program_enable`, poll to done and read the data.
+. Read HARNESS_LOCKS and require SPARE[2] unlocked; read the SPARE[2] word and require bit 2 clear; write the bit address and EFUSE_PROGRAM_CTRL with `efuse_data` and `efuse_program_go` set and `program_enable` clear, read EFUSE_PROGRAM_CTRL, wait 256 rises, read it and STATUS, write EFUSE_PROGRAM_CTRL 0, clear `efuse_req_error` if set, and read the word again.
 . Stall the bank write, start the program, read `program_busy`, write HARNESS_LOCKS, read it and `program_busy` back, poll to done, read STATUS, read the word through the read interface; start a program of the next bit, poll to done, read STATUS, clear the error.
 
 *Checkers*:
@@ -33687,11 +33743,12 @@ draws nothing from the seed.
 |===
 |Checker |Description
 |`CHK-EFUSE-LOCK-AFTER-ISSUE` |With the bank write stalled, a program of SPARE[2] bit 0 is busy when its write lock lands in HARNESS_LOCKS and still busy after; it completes with `program_status` 0, `efuse_req_error` 0 and one SHIM command, and the word reads with the bit set; a program of bit 1 started after the lock raises no SHIM command, ends with `program_status` 1 and `efuse_req_error` 1. Fails on a program the late lock aborts or errors, a lock that misses the in-flight window, an unburnt bit, or a later program the lock does not refuse
+|`CHK-EFUSE-PROGRAM-GO-WITHOUT-ENABLE` |A program go of SPARE[2] bit 2 with `efuse_data` 1 and `program_enable` 0 raises 0 SHIM commands and 0 `program_busy` samples over 256 rises, EFUSE_PROGRAM_CTRL reads `program_done` 1, `program_status` 1 and `program_busy` 0 on the first read and after the window, and the word reads the same before and after with the bit clear, one SHIM command per read. Fails on a SHIM command or a busy sample without the enable, a refusal that does not complete at once with the error status, or a changed word
 |`CHK-EFUSE-READ-UNDER-PROGRAM-ENABLE` |With `program_enable` set and no program go: `read_go` without `read_enable` raises 0 SHIM commands and 0 busy samples, reads `read_done` 1 and `read_status` 1 at once and leaves READ_DATA at the preload word; `read_go` with `read_enable` and a 64-cycle timeout raises 0 SHIM commands, shows `read_busy`, and ends with `read_done` 1 and `read_status` 1; `read_go` with `read_enable` and no timeout raises 0 SHIM commands over 256 busy samples and exactly 1 once `program_enable` clears, completing with no error and the preload word; the control read with the path free raises 1. Fails on any SHIM command while `program_enable` is set, a refused read not completing at once, an accepted read not timing out, or a held read that does not issue once the path frees
 |`CHK-TIMEOUT-PATHS` |Every SEP_IN access is bounded by the AXI driver timeout, every register poll by 4096 reads and every watch by 2048 rises, each reported with what it took
 |===
 
-*Pass Criteria*: `CHK-EFUSE-LOCK-AFTER-ISSUE`, `CHK-EFUSE-READ-UNDER-PROGRAM-ENABLE`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-EFUSE-LOCK-AFTER-ISSUE`, `CHK-EFUSE-PROGRAM-GO-WITHOUT-ENABLE`, `CHK-EFUSE-READ-UNDER-PROGRAM-ENABLE`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The eFuse bank is the DV model; the stalled write response is the model's stall knob, not a property of a foundry macro.
 
@@ -34996,13 +35053,14 @@ and are not compared, because the pad state they reflect is not specified here.
 
 *Source Module*: `smc_gpio_irq_or_test`
 
-*BFM / Model*: SEP_IN AXI driver for the `DATA_CTRL` accesses of GPIO interface instances 4, 31, 32
-and 60 (the generated SMC address symbols for the `gpio_intf` register array and the `DATA_CTRL`
-field masks); the bench external-pin path `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value` (one
-bit per pad, bits 4, 31, 32 and 60); the raw per-wrap interrupt vector `tb_gpio_interrupt`; the
-peripheral interrupt vector `tb_peripheral_interrupts`, bit 28 (lower half, PLIC source 284) and bit
-29 (upper half, PLIC source 285), sampled once per `clk_smc_i` cycle; `tb_spi_enable` (required
-low); no firmware image
+*BFM / Model*: SEP_IN AXI driver for the `DATA_CTRL` accesses of GPIO interface instances 4, 31, 32,
+60 and 61 to 64 (the generated SMC address symbols for the `gpio_intf` register array and the
+`DATA_CTRL` field masks); the bench external-pin path `tb_gpio_ext_drive_en` /
+`tb_gpio_ext_drive_value` (one bit per pad, bits 4, 31, 32, 60 and 61 to 64); the raw per-wrap
+interrupt vector `tb_gpio_interrupt`; the peripheral interrupt vector `tb_peripheral_interrupts`,
+bit 28 (lower half, PLIC source 284) and bit 29 (upper half, PLIC source 285), and the raw CPU
+interrupt vector `tb_cpu_interrupts`, bits 284 and 285, sampled once per `clk_smc_i` cycle;
+`tb_spi_enable` (required low); no firmware image
 
 *Run mode*: one testlist entry in `testlists/gpio.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `gpio`; seed 1; tool Verilator (cocotb).
@@ -35010,7 +35068,8 @@ low); no firmware image
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: GPIO interrupt OR halves drive PLIC sources 284 and 285.
+*Objective*: GPIO interrupt OR halves drive PLIC sources 284 and 285; wraps 61 to 64 each raise
+the upper half at raw source 285.
 
 *Test Coverage*:
 
@@ -35019,6 +35078,11 @@ draws nothing from the seed.
   (`tb_peripheral_interrupts[29]`) (`hw/sys/smc/doc/interrupts.adoc`, the 284 and 285 rows).
 * A pad interrupt on wrap 4 or 31 asserts only the lower line, and on wrap 32 or 60 only the upper
   line, within a bound of 64 cycles and while the pad is held.
+* The last wraps of the upper half, 61 to 64, one at a time: the wrap's bit is the only bit of
+  `tb_gpio_interrupt`, line 29 is 1 and line 28 is 0, and raw sources 285 and 284 of
+  `tb_cpu_interrupts` read 1 and 0, within 64 cycles and on each of 16 held cycles; both lines and
+  both raw sources return to 0 when the pad is released. Pads 61, 62 and 64 are outputs by default
+  (`smc_padring_pkg::DefaultDirectionMap`) and are programmed as RX-only inputs like the others.
 * A line stays asserted while any contributing wrap is asserted and drops only after the last
   contributor clears, in the clearing order 4, 32, 31, 60.
 * With no wrap interrupt-enabled and the pads low, both lines and the raw vector stay 0.
@@ -35033,9 +35097,10 @@ draws nothing from the seed.
 
 [arabic]
 . Require the probes and `tb_spi_enable` low, clear both bench drive vectors, and for each of wraps
-  4, 31, 32 and 60 drive the pad low, write `DATA_CTRL` 0 and read it back; when `lsio_enable` reads
-  1 set `lsio_disable` and require `lsio_enable` to clear. Require `tb_peripheral_interrupts[29:28]`
-  and the raw vector `tb_gpio_interrupt` to be 0.
+  4, 31, 32, 60 and 61 to 64 drive the pad low, write `DATA_CTRL` 0 and read it back; when
+  `lsio_enable` reads 1 set `lsio_disable` and require `lsio_enable` to clear. Require
+  `tb_peripheral_interrupts[29:28]`, the raw vector `tb_gpio_interrupt` and raw sources 284 and 285
+  of `tb_cpu_interrupts` to be 0.
 . For wraps 4 and 31 in turn: program `DATA_CTRL` with RX enabled (`enable_rx_tx` 2'b10),
   `interface_enable` and `interrupt_enable` set and `interrupt_type` 0, drive the pad high, wait up
   to 64 cycles for the wrap's raw bit and for line 28, hold 16 cycles requiring line 28 high and
@@ -35043,6 +35108,10 @@ draws nothing from the seed.
   wrap.
 . Do the same for wraps 32 and 60 with line 29 as the asserted line and line 28 as the line that
   must stay 0.
+. Do the same for wraps 61, 62, 63 and 64 with line 29 as the asserted line; in addition wait up to
+  64 cycles for raw sources 284 and 285 to read 0 and 1, require those values and
+  `tb_gpio_interrupt` equal to the one wrap's bit on each of the 16 held cycles, and after the
+  release wait for both raw sources to read 0.
 . Arm and drive all four wraps high and wait for both lines. Clear the wraps in the order 4, 32,
   31, 60; after each clear wait for its raw bit to drop, require the line of the half that still has
   a contributor to stay high for 16 cycles, wait for a half whose last contributor cleared to drop,
@@ -35056,9 +35125,9 @@ draws nothing from the seed.
   and returned to 0 (bound 64 cycles) and then for 32 more cycles; require exactly one pulse on the
   raw bit and on the line, the line pulse width equal to the raw pulse width, the other line 0
   throughout and the line 0 for the last 32 cycles; print the width. Release the pad and disarm.
-. Clear both bench drive vectors, write `DATA_CTRL` 0 on the four wraps and require the writable
+. Clear both bench drive vectors, write `DATA_CTRL` 0 on the eight wraps and require the writable
   bits to read 0.
-. Require the seven steps in order with increasing time stamps, the checker lines in order and every
+. Require the eight steps in order with increasing time stamps, the checker lines in order and every
   access to have completed; print the fence.
 
 *Checkers*:
@@ -35070,6 +35139,11 @@ draws nothing from the seed.
 64 cycles, holds it for 16 cycles with `[29]` low, and releases it when the pad is released.
 |`CHK-OR-UPPER` |An interrupt on wrap 32 and on wrap 60 asserts `tb_peripheral_interrupts[29]`
 within 64 cycles, holds it for 16 cycles with `[28]` low, and releases it when the pad is released.
+|`CHK-OR-UPPER-TAIL` |An interrupt on each of wraps 61, 62, 63 and 64 alone asserts
+`tb_peripheral_interrupts[29]` and raw source 285 of `tb_cpu_interrupts` within 64 cycles and holds
+them for 16 cycles with `[28]` and raw source 284 low and `tb_gpio_interrupt` equal to that wrap's
+bit, and releases both when the pad is released; a wrap outside the upper OR, on the lower line or
+raising another wrap's bit fails it.
 |`CHK-OR-HOLD-UNTIL-ALL-CLEAR` |Each line stays 1 while any contributing wrap is asserted and drops
 within 64 cycles only after the last contributor clears, with the other line unaffected, in the
 clearing order 4, 32, 31, 60.
@@ -35079,11 +35153,12 @@ read 0 on all 64 cycles, after positive controls on wraps 4 and 60 set and relea
 |`CHK-OR-EDGE-PULSE` |A rising-edge interrupt on wrap 4 and on wrap 60 pulses the OR line exactly
 once with a width equal to the raw bit's width, never wider, and the line is 0 afterwards; the
 width in cycles is printed without comparing it to an absolute value.
-|`CHK-NONVAC` |The ordered fence (baseline, lower, upper, hold, idle, edge pulse, restore) with
-increasing time stamps and each checker line printed after its step ended.
+|`CHK-NONVAC` |The ordered fence (baseline, lower, upper, upper tail, hold, idle, edge pulse,
+restore) with increasing time stamps and each checker line printed after its step ended.
 |===
 
-*Pass Criteria*: all six checkers hold: each half asserts only for its own wraps, holds until the
+*Pass Criteria*: all seven checkers hold: each half asserts only for its own wraps, wraps 61 to 64
+reach raw source 285, each half holds until the
 last contributor clears, stays 0 when idle, and carries an edge pulse once with the raw width, all
 within the 64-cycle bounds. The absolute edge pulse width is recorded only. Enrolled in: `all`, `hosted`.
 
