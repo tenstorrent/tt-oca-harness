@@ -31,8 +31,8 @@
 // Every ANNOTATION cites the tie as file:line.
 //==================================================
 
-CHECKSUM: "3163693320 1642766038"
-ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:242,265-272"
+CHECKSUM: "2203545008 2604745334"
+ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:238,265-272"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_sep_abr_kv_shim
 Toggle hwif_o.MLKEM_SHARED_KEY.KEY[0].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[0].data.hwclr"
 Toggle hwif_o.MLKEM_SHARED_KEY.KEY[1].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[1].data.hwclr"
@@ -44,20 +44,20 @@ Toggle hwif_o.MLKEM_SHARED_KEY.KEY[6].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.
 Toggle hwif_o.MLKEM_SHARED_KEY.KEY[7].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[7].data.hwclr"
 Toggle hwif_o.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next "logic hwif_o.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next"
 
-CHECKSUM: "3163693320 1642766038"
-ANNOTATION: "SEP-KVSHIM-WRRESP-TIE: kv_wr_resp is the constant '{error: 1'b0}. hw/sys/sep/rtl/sep_abr_kv_shim.sv:169, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:271"
+CHECKSUM: "2203545008 2604745334"
+ANNOTATION: "SEP-KVSHIM-WRRESP-TIE: kv_wr_resp is the constant '{error: 1'b0}. hw/sys/sep/rtl/sep_abr_kv_shim.sv:169, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:267"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_sep_abr_kv_shim
 Toggle kv_wr_resp_o.error "logic kv_wr_resp_o.error"
 
-CHECKSUM: "3163693320 1642766038"
+CHECKSUM: "2203545008 2604745334"
 ANNOTATION: "SEP-KV-OFFSET-WIDTH: abr_ctrl instantiates the ML-DSA seed and ML-KEM msg kv_read_client and the shared-key kv_write_client with DATA_WIDTH=8*32, so their offset counter is $clog2(8)=3 bits and is zero-extended to KV_ENTRY_SIZE_W=4; offset bit 3 holds 0 (the ML-KEM seed lane is 16 dwords and is not listed). vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_ctrl.sv:320-321,378-379,406-407, abr_ctrl_pkg.sv:35,58,67; vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_read_client.sv:26,104, kv_write_client.sv:23,101, kv_defines_pkg.sv:20,25"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_sep_abr_kv_shim
 Toggle kv_read_i[0].read_offset [3] "logic kv_read_i[0].read_offset[3:0]"
 Toggle kv_read_i[2].read_offset [3] "logic kv_read_i[2].read_offset[3:0]"
 Toggle kv_write_i.write_offset [3] "logic kv_write_i.write_offset[3:0]"
 
-CHECKSUM: "692244178 3042302331"
-ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:242,265-272"
+CHECKSUM: "1203670081 3735319626"
+ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:238,265-272"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr"
 Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr"
@@ -69,19 +69,19 @@ Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[6].data.hwclr "logic abr_key_hwif_in
 Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr"
 Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next "logic abr_key_hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next"
 
-CHECKSUM: "692244178 3042302331"
-ANNOTATION: "SEP-KVSHIM-WRRESP-TIE: kv_wr_resp is the constant '{error: 1'b0}. hw/sys/sep/rtl/sep_abr_kv_shim.sv:169, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:271"
+CHECKSUM: "1203670081 3735319626"
+ANNOTATION: "SEP-KVSHIM-WRRESP-TIE: kv_wr_resp is the constant '{error: 1'b0}. hw/sys/sep/rtl/sep_abr_kv_shim.sv:169, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:267"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle ab_kv_wr_resp.error "logic ab_kv_wr_resp.error"
 
-CHECKSUM: "692244178 3042302331"
+CHECKSUM: "1203670081 3735319626"
 ANNOTATION: "SEP-KV-OFFSET-WIDTH: abr_ctrl instantiates the ML-DSA seed and ML-KEM msg kv_read_client and the shared-key kv_write_client with DATA_WIDTH=8*32, so their offset counter is $clog2(8)=3 bits and is zero-extended to KV_ENTRY_SIZE_W=4; offset bit 3 holds 0 (the ML-KEM seed lane is 16 dwords and is not listed). vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_ctrl.sv:320-321,378-379,406-407, abr_ctrl_pkg.sv:35,58,67; vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_read_client.sv:26,104, kv_write_client.sv:23,101, kv_defines_pkg.sv:20,25"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle ab_kv_read[0].read_offset [3] "logic ab_kv_read[0].read_offset[3:0]"
 Toggle ab_kv_read[2].read_offset [3] "logic ab_kv_read[2].read_offset[3:0]"
 Toggle ab_kv_write.write_offset [3] "logic ab_kv_write.write_offset[3:0]"
 
-CHECKSUM: "692244178 3042302331"
+CHECKSUM: "1203670081 3735319626"
 ANNOTATION: "SEP-AHB-CTRL-TIE: axi_lite_to_ahb drives hburst=HBURST_SINGLE and hmastlock=0, hprot[3:2]=2'b00, htrans only IDLE(00)/NONSEQ(10) so bit 0 is 0, and hsize only BYTE/HALF/WORD (req_size from wr_strb_size or HSIZE_WORD) so bit 2 is 0. ahb_addr_ctrl[3:2] and [6] are those hprot and hsize bits. hw/common/axi/axi_lite_to_ahb.sv:79-84,146,166-187,209-213,244,253,336"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle ab_hburst "logic ab_hburst[2:0]"
@@ -90,20 +90,20 @@ Toggle ab_hprot [3:2] "logic ab_hprot[3:0]"
 Toggle ab_htrans [0] "logic ab_htrans[1:0]"
 Toggle ab_hsize [2] "logic ab_hsize[2:0]"
 
-CHECKSUM: "692244178 3042302331"
+CHECKSUM: "1203670081 3735319626"
 ANNOTATION: "SEP-AHB-RESP-BIT0: axi_lite_to_ahb returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_ahb.sv:76-77,234-235,288,313"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle abr_axil_resp.r.resp [0] "logic abr_axil_resp.r.resp[1:0]"
 Toggle abr_axil_resp.b.resp [0] "logic abr_axil_resp.b.resp[1:0]"
 
-CHECKSUM: "692244178 3042302331"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:227,239"
+CHECKSUM: "1203670081 3735319626"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:223,239"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle abr_key_axil_resp_o.r.resp [0] "logic abr_key_axil_resp_o.r.resp[1:0]"
 Toggle abr_key_axil_resp_o.b.resp [0] "logic abr_key_axil_resp_o.b.resp[1:0]"
 
-CHECKSUM: "692244178 3042302331"
-ANNOTATION: "SEP-ABR-MEM-ADDR-PAD: the ABR INST0 address is $clog2(832)=10 bits and INST1 is $clog2(64)=6 bits; the wrapper casts both to SEP_CRYPTO_ABR_INST2_ADDR_W=11, so INST0 bit 10 and INST1 bits 10:6 hold 0. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:297-312,321-337, hw/sys/sep/rtl/sep_crypto_pkg.sv:238-240, vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv:64-68"
+CHECKSUM: "1203670081 3735319626"
+ANNOTATION: "SEP-ABR-MEM-ADDR-PAD: the ABR INST0 address is $clog2(832)=10 bits and INST1 is $clog2(64)=6 bits; the wrapper casts both to SEP_CRYPTO_ABR_INST2_ADDR_W=11, so INST0 bit 10 and INST1 bits 10:6 hold 0. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:293-308,321-337, hw/sys/sep/rtl/sep_crypto_pkg.sv:238-240, vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv:64-68"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
 Toggle abr_mem_req_o.mem_inst0_bank0.waddr [10] "logic abr_mem_req_o.mem_inst0_bank0.waddr[10:0]"
 Toggle abr_mem_req_o.mem_inst0_bank0.raddr [10] "logic abr_mem_req_o.mem_inst0_bank0.raddr[10:0]"
@@ -118,8 +118,8 @@ Toggle abr_mem_req_o.mem_inst1.raddr [10:6] "logic abr_mem_req_o.mem_inst1.raddr
 Toggle abr_mem_req_o.mem_inst1_masked.waddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.waddr[10:0]"
 Toggle abr_mem_req_o.mem_inst1_masked.raddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.raddr[10:0]"
 
-CHECKSUM: "2662093143 2179785762"
-ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:242,265-272"
+CHECKSUM: "2439617002 4006410092"
+ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:238,265-272"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
 Toggle hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr"
 Toggle hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr"
@@ -131,13 +131,13 @@ Toggle hwif_in.MLKEM_SHARED_KEY.KEY[6].data.hwclr "logic hwif_in.MLKEM_SHARED_KE
 Toggle hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr"
 Toggle hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next "logic hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next"
 
-CHECKSUM: "2662093143 2179785762"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:227,239"
+CHECKSUM: "2439617002 4006410092"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:223,239"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3248781186 4236053843"
+CHECKSUM: "836547390 4236053843"
 ANNOTATION: "SEP-AHB-CTRL-TIE: axi_lite_to_ahb drives hburst=HBURST_SINGLE and hmastlock=0, hprot[3:2]=2'b00, htrans only IDLE(00)/NONSEQ(10) so bit 0 is 0, and hsize only BYTE/HALF/WORD (req_size from wr_strb_size or HSIZE_WORD) so bit 2 is 0. ahb_addr_ctrl[3:2] and [6] are those hprot and hsize bits. hw/common/axi/axi_lite_to_ahb.sv:79-84,146,166-187,209-213,244,253,336"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_axi_lite_to_ahb
 Toggle ahb_hburst_o "logic ahb_hburst_o[2:0]"
@@ -151,13 +151,13 @@ Toggle wr_strb_size [2] "logic wr_strb_size[2:0]"
 Toggle ahb_addr_ctrl [3:2] "logic ahb_addr_ctrl[39:0]"
 Toggle ahb_addr_ctrl [6] "logic ahb_addr_ctrl[39:0]"
 
-CHECKSUM: "3248781186 4236053843"
+CHECKSUM: "836547390 4236053843"
 ANNOTATION: "SEP-AHB-RESP-BIT0: axi_lite_to_ahb returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_ahb.sv:76-77,234-235,288,313"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_axi_lite_to_ahb
 Toggle axi_lite_rsp_o.r.resp [0] "logic axi_lite_rsp_o.r.resp[1:0]"
 Toggle axi_lite_rsp_o.b.resp [0] "logic axi_lite_rsp_o.b.resp[1:0]"
 
-CHECKSUM: "2772866781 740540854"
+CHECKSUM: "3180702757 740540854"
 ANNOTATION: "SEP-MBOX-HWIF-TIE: km_mailbox ties the .next input of every hwset-only overflow/underflow/flushed_by_km field of the SEP-port regblock to 1'b0. hw/ip/key_manager/rtl/km_mailbox.sv:574-587"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_in.SEP_STATUS.inbound_overflow.next "logic hwif_in.SEP_STATUS.inbound_overflow.next"
@@ -168,19 +168,19 @@ Toggle hwif_in.SEP_IRQ_STATUS.inbound_overflow.next "logic hwif_in.SEP_IRQ_STATU
 Toggle hwif_in.SEP_IRQ_STATUS.outbound_underflow.next "logic hwif_in.SEP_IRQ_STATUS.outbound_underflow.next"
 Toggle hwif_in.SEP_IRQ_STATUS.flushed_by_km.next "logic hwif_in.SEP_IRQ_STATUS.flushed_by_km.next"
 
-CHECKSUM: "2772866781 740540854"
-ANNOTATION: "SEP-MBOX-DEPTH-PAD: the depth fields are {(8-FIFO_DEPTH_W) zeros, depth} with FIFO_DEPTH_W=$clog2(MAILBOX_DEPTH+1)=$clog2(17)=5, so bits 7:5 hold 0. hw/ip/key_manager/rtl/km_mailbox.sv:33,78,413-414; MAILBOX_DEPTH=16 is set at hw/sys/sep/rtl/sep_crypto.sv:1046 and passed to km_mailbox at hw/ip/key_manager/rtl/key_manager.sv:479"
+CHECKSUM: "3180702757 740540854"
+ANNOTATION: "SEP-MBOX-DEPTH-PAD: the depth fields are {(8-FIFO_DEPTH_W) zeros, depth} with FIFO_DEPTH_W=$clog2(MAILBOX_DEPTH+1)=$clog2(17)=5, so bits 7:5 hold 0. hw/ip/key_manager/rtl/km_mailbox.sv:33,78,413-414; MAILBOX_DEPTH=16 is set at hw/sys/sep/rtl/sep_crypto.sv:1040 and passed to km_mailbox at hw/ip/key_manager/rtl/key_manager.sv:475"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_in.SEP_STATUS.inbound_depth.next [7:5] "logic hwif_in.SEP_STATUS.inbound_depth.next[7:0]"
 Toggle hwif_in.SEP_STATUS.outbound_depth.next [7:5] "logic hwif_in.SEP_STATUS.outbound_depth.next[7:0]"
 
-CHECKSUM: "2772866781 740540854"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:227,239"
+CHECKSUM: "3180702757 740540854"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:223,239"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3854019001 2705449490"
+CHECKSUM: "3739219035 3773919392"
 ANNOTATION: "SEP-ALERT-PING-TIE: every sep_crypto alert receiver has ping_req_i=1'b0, so ping_rise and ping_pending stay 0, send_ping never fires and the ping diff pair keeps its reset value 2'b10 (ping_p=0, ping_n=1). hw/sys/sep/rtl/sep_crypto.sv:292-307; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:108-111,130-140,147,153-154,169,226"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
@@ -192,14 +192,14 @@ Toggle otbn_alert_rx[0].ping_n "logic otbn_alert_rx[0].ping_n"
 Toggle otbn_alert_rx[1].ping_p "logic otbn_alert_rx[1].ping_p"
 Toggle otbn_alert_rx[1].ping_n "logic otbn_alert_rx[1].ping_n"
 
-CHECKSUM: "3854019001 2705449490"
+CHECKSUM: "3739219035 3773919392"
 ANNOTATION: "SEP-OTBN-OTP-KEY-TIE: the OTBN OTP scramble-key response carries constant key, nonce and seed_valid=1. hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:161-163"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 Toggle otbn_otp_key_rsp.key "logic otbn_otp_key_rsp.key[127:0]"
 Toggle otbn_otp_key_rsp.nonce "logic otbn_otp_key_rsp.nonce[63:0]"
 Toggle otbn_otp_key_rsp.seed_valid "logic otbn_otp_key_rsp.seed_valid"
 
-CHECKSUM: "3854019001 2705449490"
+CHECKSUM: "3739219035 3773919392"
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and only sets a_size=2, a_user.instr_type=MuBi4False, the integrity fields, address, data, mask and a_opcode in {Get=4, PutFullData=0, PutPartialData=1}; a_source, a_param and a_user.rsvd stay 0, a_size and instr_type are constant, and a_opcode bit 1 holds 0. hw/common/axi/axi_lite_to_tlul.sv:132-136,173,213,215"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 Toggle tl_req.a_user.instr_type "logic tl_req.a_user.instr_type[3:0]"
@@ -209,25 +209,25 @@ Toggle tl_req.a_size "logic tl_req.a_size[1:0]"
 Toggle tl_req.a_param "logic tl_req.a_param[2:0]"
 Toggle tl_req.a_opcode [1] "logic tl_req.a_opcode[2:0]"
 
-CHECKSUM: "3854019001 2705449490"
+CHECKSUM: "3739219035 3773919392"
 ANNOTATION: "SEP-TLUL-RESP-BIT0: axi_lite_to_tlul returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 Toggle otbn_axil_resp_o.r.resp [0] "logic otbn_axil_resp_o.r.resp[1:0]"
 Toggle otbn_axil_resp_o.b.resp [0] "logic otbn_axil_resp_o.b.resp[1:0]"
 
-CHECKSUM: "3854019001 2705449490"
+CHECKSUM: "3739219035 3773919392"
 ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:128,138"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 Toggle otbn_key_axil_resp_o.r.resp [0] "logic otbn_key_axil_resp_o.r.resp[1:0]"
 Toggle otbn_key_axil_resp_o.b.resp [0] "logic otbn_key_axil_resp_o.b.resp[1:0]"
 
-CHECKSUM: "3313930772 2110593416"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:227,239"
+CHECKSUM: "186011035 1480113493"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:223,239"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn_wrapper_key_reg
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "2097437693 2552262841"
+CHECKSUM: "1667695154 502296590"
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and only sets a_size=2, a_user.instr_type=MuBi4False, the integrity fields, address, data, mask and a_opcode in {Get=4, PutFullData=0, PutPartialData=1}; a_source, a_param and a_user.rsvd stay 0, a_size and instr_type are constant, and a_opcode bit 1 holds 0. hw/common/axi/axi_lite_to_tlul.sv:132-136,173,213,215"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
 Toggle tl_o.a_user.instr_type "logic tl_o.a_user.instr_type[3:0]"
@@ -237,13 +237,13 @@ Toggle tl_o.a_size "logic tl_o.a_size[1:0]"
 Toggle tl_o.a_param "logic tl_o.a_param[2:0]"
 Toggle tl_o.a_opcode [1] "logic tl_o.a_opcode[2:0]"
 
-CHECKSUM: "2097437693 2552262841"
+CHECKSUM: "1667695154 502296590"
 ANNOTATION: "SEP-TLUL-RESP-BIT0: axi_lite_to_tlul returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
 Toggle axi_lite_rsp_o.r.resp [0] "logic axi_lite_rsp_o.r.resp[1:0]"
 Toggle axi_lite_rsp_o.b.resp [0] "logic axi_lite_rsp_o.b.resp[1:0]"
 
-CHECKSUM: "2097437693 2552262841"
+CHECKSUM: "1667695154 502296590"
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and only sets a_size=2, a_user.instr_type=MuBi4False, the integrity fields, address, data, mask and a_opcode in {Get=4, PutFullData=0, PutPartialData=1}; a_source, a_param and a_user.rsvd stay 0, a_size and instr_type are constant, and a_opcode bit 1 holds 0. hw/common/axi/axi_lite_to_tlul.sv:132-136,173,213,215"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 Toggle tl_o.a_user.instr_type "logic tl_o.a_user.instr_type[3:0]"
@@ -253,13 +253,13 @@ Toggle tl_o.a_size "logic tl_o.a_size[1:0]"
 Toggle tl_o.a_param "logic tl_o.a_param[2:0]"
 Toggle tl_o.a_opcode [1] "logic tl_o.a_opcode[2:0]"
 
-CHECKSUM: "2097437693 2552262841"
+CHECKSUM: "1667695154 502296590"
 ANNOTATION: "SEP-TLUL-RESP-BIT0: axi_lite_to_tlul returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 Toggle axi_lite_rsp_o.r.resp [0] "logic axi_lite_rsp_o.r.resp[1:0]"
 Toggle axi_lite_rsp_o.b.resp [0] "logic axi_lite_rsp_o.b.resp[1:0]"
 
-CHECKSUM: "2097437693 2552262841"
+CHECKSUM: "1667695154 502296590"
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and only sets a_size=2, a_user.instr_type=MuBi4False, the integrity fields, address, data, mask and a_opcode in {Get=4, PutFullData=0, PutPartialData=1}; a_source, a_param and a_user.rsvd stay 0, a_size and instr_type are constant, and a_opcode bit 1 holds 0. hw/common/axi/axi_lite_to_tlul.sv:132-136,173,213,215"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axi_lite_to_tlul
 Toggle tl_o.a_user.instr_type "logic tl_o.a_user.instr_type[3:0]"
@@ -269,13 +269,13 @@ Toggle tl_o.a_size "logic tl_o.a_size[1:0]"
 Toggle tl_o.a_param "logic tl_o.a_param[2:0]"
 Toggle tl_o.a_opcode [1] "logic tl_o.a_opcode[2:0]"
 
-CHECKSUM: "2097437693 2552262841"
+CHECKSUM: "1667695154 502296590"
 ANNOTATION: "SEP-TLUL-RESP-BIT0: axi_lite_to_tlul returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axi_lite_to_tlul
 Toggle axi_lite_rsp_o.r.resp [0] "logic axi_lite_rsp_o.r.resp[1:0]"
 Toggle axi_lite_rsp_o.b.resp [0] "logic axi_lite_rsp_o.b.resp[1:0]"
 
-CHECKSUM: "2550488390 2486335419"
+CHECKSUM: "1045086072 3907789504"
 ANNOTATION: "SEP-ALERT-PING-TIE: every sep_crypto alert receiver has ping_req_i=1'b0, so ping_rise and ping_pending stay 0, send_ping never fires and the ping diff pair keeps its reset value 2'b10 (ping_p=0, ping_n=1). hw/sys/sep/rtl/sep_crypto.sv:292-307; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:108-111,130-140,147,153-154,169,226"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng
 Toggle csrng_alert_rx_i[0].ping_p "logic csrng_alert_rx_i[0].ping_p"
@@ -287,14 +287,14 @@ Toggle edn_alert_rx_i[0].ping_n "logic edn_alert_rx_i[0].ping_n"
 Toggle edn_alert_rx_i[1].ping_p "logic edn_alert_rx_i[1].ping_p"
 Toggle edn_alert_rx_i[1].ping_n "logic edn_alert_rx_i[1].ping_n"
 
-CHECKSUM: "2550488390 2486335419"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+CHECKSUM: "1045086072 3907789504"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:463"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng
 Toggle drbg_axis_req_o[0].tstrb "logic drbg_axis_req_o[0].tstrb[3:0]"
 Toggle drbg_axis_req_o[1].tstrb "logic drbg_axis_req_o[1].tstrb[3:0]"
 Toggle drbg_axis_req_o[2].tstrb "logic drbg_axis_req_o[2].tstrb[3:0]"
 
-CHECKSUM: "2550488390 2486335419"
+CHECKSUM: "1045086072 3907789504"
 ANNOTATION: "SEP-DRBG-RESP-BIT0: drbg_axil64_lane_adapter returns AXI_RESP_OKAY, AXI_RESP_SLVERR or the axi_lite_to_tlul response, and axi_lite_to_tlul returns only 2'b00 or 2'b10, so resp bit 0 holds 0. hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv:44-45,112,158-159,214,229,250,280,258,287; hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng
 Toggle csrng_axil_resp_o.r.resp [0] "logic csrng_axil_resp_o.r.resp[1:0]"
@@ -302,13 +302,13 @@ Toggle csrng_axil_resp_o.b.resp [0] "logic csrng_axil_resp_o.b.resp[1:0]"
 Toggle edn_axil_resp_o.r.resp [0] "logic edn_axil_resp_o.r.resp[1:0]"
 Toggle edn_axil_resp_o.b.resp [0] "logic edn_axil_resp_o.b.resp[1:0]"
 
-CHECKSUM: "2550488390 2486335419"
+CHECKSUM: "1045086072 3907789504"
 ANNOTATION: "SEP-ESRC-NOERR-RESP: entropy_source_reg decodes no error (is_valid_addr/is_valid_rw='1, decoded_err='0, cpuif_wr_err='0, readback_err='0) so its buffered error stays 0 and BRESP/RRESP hold 2'b00; entropy_source and sep_trng pass them through. hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:168,173,200-205,309-310,383,3220,3511,3517; hw/ip/entropy_source/rtl/entropy_source.sv:756,766; hw/sys/sep/rtl/sep_trng.sv:129,137"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng
 Toggle esrc_axil_resp_o.r.resp "logic esrc_axil_resp_o.r.resp[1:0]"
 Toggle esrc_axil_resp_o.b.resp "logic esrc_axil_resp_o.b.resp[1:0]"
 
-CHECKSUM: "251540385 1629975084"
+CHECKSUM: "1872227222 1629975084"
 ANNOTATION: "SEP-ALERT-PING-TIE: every sep_crypto alert receiver has ping_req_i=1'b0, so ping_rise and ping_pending stay 0, send_ping never fires and the ping diff pair keeps its reset value 2'b10 (ping_p=0, ping_n=1). hw/sys/sep/rtl/sep_crypto.sv:292-307; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:108-111,130-140,147,153-154,169,226"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle csrng_alert_rx_i[0].ping_p "logic csrng_alert_rx_i[0].ping_p"
@@ -320,14 +320,14 @@ Toggle edn_alert_rx_i[0].ping_n "logic edn_alert_rx_i[0].ping_n"
 Toggle edn_alert_rx_i[1].ping_p "logic edn_alert_rx_i[1].ping_p"
 Toggle edn_alert_rx_i[1].ping_n "logic edn_alert_rx_i[1].ping_n"
 
-CHECKSUM: "251540385 1629975084"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+CHECKSUM: "1872227222 1629975084"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:463"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle edn_axis_o[0].tstrb "logic edn_axis_o[0].tstrb[3:0]"
 Toggle edn_axis_o[1].tstrb "logic edn_axis_o[1].tstrb[3:0]"
 Toggle edn_axis_o[2].tstrb "logic edn_axis_o[2].tstrb[3:0]"
 
-CHECKSUM: "251540385 1629975084"
+CHECKSUM: "1872227222 1629975084"
 ANNOTATION: "SEP-DRBG-INPUT-TIE: sep_trng ties edn_native_req_i=EDN_REQ_DEFAULT ('0), otp_en_csrng_sw_app_read_i=MuBi8True and lc_hw_debug_en_i=Off; with EDN_NATIVE_ENDPOINT_COUNT=0 drbg drives edn_native_rsp_o[0]=EDN_RSP_DEFAULT, and every CSRNG HW app above index 0 is CSRNG_REQ_DEFAULT ('0). hw/sys/sep/rtl/sep_trng.sv:148-150,158,164-165; hw/ip/drbg/rtl/drbg.sv:206-213,289-295; vendor/lowRISC/opentitan/upstream/hw/ip/edn/rtl/edn_pkg.sv:26-27, vendor/lowRISC/opentitan/upstream/hw/ip/csrng/rtl/csrng_pkg.sv:74"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle edn_native_req_i[0].edn_req "logic edn_native_req_i[0].edn_req"
@@ -340,7 +340,7 @@ Toggle csrng_hw_req[1].genbits_ready "logic csrng_hw_req[1].genbits_ready"
 Toggle csrng_hw_req[1].csrng_req_bus "logic csrng_hw_req[1].csrng_req_bus[31:0]"
 Toggle csrng_hw_req[1].csrng_req_valid "logic csrng_hw_req[1].csrng_req_valid"
 
-CHECKSUM: "251540385 1629975084"
+CHECKSUM: "1872227222 1629975084"
 ANNOTATION: "SEP-DRBG-RESP-BIT0: drbg_axil64_lane_adapter returns AXI_RESP_OKAY, AXI_RESP_SLVERR or the axi_lite_to_tlul response, and axi_lite_to_tlul returns only 2'b00 or 2'b10, so resp bit 0 holds 0. hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv:44-45,112,158-159,214,229,250,280,258,287; hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle csrng_axil_rsp_o.r.resp [0] "logic csrng_axil_rsp_o.r.resp[1:0]"
@@ -352,7 +352,7 @@ Toggle csrng_axil32_rsp.b.resp [0] "logic csrng_axil32_rsp.b.resp[1:0]"
 Toggle edn_axil32_rsp.r.resp [0] "logic edn_axil32_rsp.r.resp[1:0]"
 Toggle edn_axil32_rsp.b.resp [0] "logic edn_axil32_rsp.b.resp[1:0]"
 
-CHECKSUM: "251540385 1629975084"
+CHECKSUM: "1872227222 1629975084"
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and only sets a_size=2, a_user.instr_type=MuBi4False, the integrity fields, address, data, mask and a_opcode in {Get=4, PutFullData=0, PutPartialData=1}; a_source, a_param and a_user.rsvd stay 0, a_size and instr_type are constant, and a_opcode bit 1 holds 0. hw/common/axi/axi_lite_to_tlul.sv:132-136,173,213,215"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan
 Toggle csrng_tl_h2d.a_user.instr_type "logic csrng_tl_h2d.a_user.instr_type[3:0]"
@@ -368,7 +368,7 @@ Toggle edn_tl_h2d.a_size "logic edn_tl_h2d.a_size[1:0]"
 Toggle edn_tl_h2d.a_param "logic edn_tl_h2d.a_param[2:0]"
 Toggle edn_tl_h2d.a_opcode [1] "logic edn_tl_h2d.a_opcode[2:0]"
 
-CHECKSUM: "1526382007 3216872359"
+CHECKSUM: "1340920908 3216872359"
 ANNOTATION: "SEP-DRBG-RESP-BIT0: drbg_axil64_lane_adapter returns AXI_RESP_OKAY, AXI_RESP_SLVERR or the axi_lite_to_tlul response, and axi_lite_to_tlul returns only 2'b00 or 2'b10, so resp bit 0 holds 0. hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv:44-45,112,158-159,214,229,250,280,258,287; hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axil_adapter
 Toggle axil64_rsp_o.r.resp [0] "logic axil64_rsp_o.r.resp[1:0]"
@@ -378,7 +378,7 @@ Toggle axil32_rsp_i.b.resp [0] "logic axil32_rsp_i.b.resp[1:0]"
 Toggle resp_code_q [0] "logic resp_code_q[1:0]"
 Toggle resp_code_d [0] "logic resp_code_d[1:0]"
 
-CHECKSUM: "1526382007 3216872359"
+CHECKSUM: "1340920908 3216872359"
 ANNOTATION: "SEP-DRBG-RESP-BIT0: drbg_axil64_lane_adapter returns AXI_RESP_OKAY, AXI_RESP_SLVERR or the axi_lite_to_tlul response, and axi_lite_to_tlul returns only 2'b00 or 2'b10, so resp bit 0 holds 0. hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv:44-45,112,158-159,214,229,250,280,258,287; hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axil_adapter
 Toggle axil64_rsp_o.r.resp [0] "logic axil64_rsp_o.r.resp[1:0]"
@@ -388,20 +388,20 @@ Toggle axil32_rsp_i.b.resp [0] "logic axil32_rsp_i.b.resp[1:0]"
 Toggle resp_code_q [0] "logic resp_code_q[1:0]"
 Toggle resp_code_d [0] "logic resp_code_d[1:0]"
 
-CHECKSUM: "3888234644 481058055"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+CHECKSUM: "2144729861 481058055"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:463"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axis_adapter
 Toggle edn_axis_o[0].tstrb "logic edn_axis_o[0].tstrb[3:0]"
 Toggle edn_axis_o[1].tstrb "logic edn_axis_o[1].tstrb[3:0]"
 Toggle edn_axis_o[2].tstrb "logic edn_axis_o[2].tstrb[3:0]"
 
-CHECKSUM: "3295933835 1628216908"
+CHECKSUM: "3142002851 3067804172"
 ANNOTATION: "SEP-ESRC-NOERR-RESP: entropy_source_reg decodes no error (is_valid_addr/is_valid_rw='1, decoded_err='0, cpuif_wr_err='0, readback_err='0) so its buffered error stays 0 and BRESP/RRESP hold 2'b00; entropy_source and sep_trng pass them through. hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:168,173,200-205,309-310,383,3220,3511,3517; hw/ip/entropy_source/rtl/entropy_source.sv:756,766; hw/sys/sep/rtl/sep_trng.sv:129,137"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
 Toggle s_axil_bresp_o "logic s_axil_bresp_o[1:0]"
 Toggle s_axil_rresp_o "logic s_axil_rresp_o[1:0]"
 
-CHECKSUM: "3536466054 1976754700"
+CHECKSUM: "3365814289 1153101314"
 ANNOTATION: "SEP-ALERT-PING-TIE: every sep_crypto alert receiver has ping_req_i=1'b0, so ping_rise and ping_pending stay 0, send_ping never fires and the ping diff pair keeps its reset value 2'b10 (ping_p=0, ping_n=1). hw/sys/sep/rtl/sep_crypto.sv:292-307; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:108-111,130-140,147,153-154,169,226"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle crypto_alert_rx[0].ping_p "logic crypto_alert_rx[0].ping_p"
@@ -427,15 +427,15 @@ Toggle crypto_alert_rx[9].ping_n "logic crypto_alert_rx[9].ping_n"
 Toggle crypto_alert_rx[10].ping_p "logic crypto_alert_rx[10].ping_p"
 Toggle crypto_alert_rx[10].ping_n "logic crypto_alert_rx[10].ping_n"
 
-CHECKSUM: "3536466054 1976754700"
-ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:464"
+CHECKSUM: "3365814289 1153101314"
+ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:69, hw/ip/drbg/rtl/drbg.sv:185-193, hw/sys/sep/rtl/sep_trng.sv:156, hw/sys/sep/rtl/sep_crypto.sv:463"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle drbg_int_axis_req[0].tstrb "logic drbg_int_axis_req[0].tstrb[3:0]"
 Toggle drbg_int_axis_req[1].tstrb "logic drbg_int_axis_req[1].tstrb[3:0]"
 Toggle drbg_int_axis_req[2].tstrb "logic drbg_int_axis_req[2].tstrb[3:0]"
 
-CHECKSUM: "3536466054 1976754700"
-ANNOTATION: "SEP-ABR-MEM-ADDR-PAD: the ABR INST0 address is $clog2(832)=10 bits and INST1 is $clog2(64)=6 bits; the wrapper casts both to SEP_CRYPTO_ABR_INST2_ADDR_W=11, so INST0 bit 10 and INST1 bits 10:6 hold 0. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:297-312,321-337, hw/sys/sep/rtl/sep_crypto_pkg.sv:238-240, vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv:64-68"
+CHECKSUM: "3365814289 1153101314"
+ANNOTATION: "SEP-ABR-MEM-ADDR-PAD: the ABR INST0 address is $clog2(832)=10 bits and INST1 is $clog2(64)=6 bits; the wrapper casts both to SEP_CRYPTO_ABR_INST2_ADDR_W=11, so INST0 bit 10 and INST1 bits 10:6 hold 0. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:293-308,321-337, hw/sys/sep/rtl/sep_crypto_pkg.sv:238-240, vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv:64-68"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle abr_mem_req_o.mem_inst0_bank0.waddr [10] "logic abr_mem_req_o.mem_inst0_bank0.waddr[10:0]"
 Toggle abr_mem_req_o.mem_inst0_bank0.raddr [10] "logic abr_mem_req_o.mem_inst0_bank0.raddr[10:0]"
@@ -450,13 +450,13 @@ Toggle abr_mem_req_o.mem_inst1.raddr [10:6] "logic abr_mem_req_o.mem_inst1.raddr
 Toggle abr_mem_req_o.mem_inst1_masked.waddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.waddr[10:0]"
 Toggle abr_mem_req_o.mem_inst1_masked.raddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.raddr[10:0]"
 
-CHECKSUM: "3536466054 1976754700"
+CHECKSUM: "3365814289 1153101314"
 ANNOTATION: "SEP-ESRC-NOERR-RESP: entropy_source_reg decodes no error (is_valid_addr/is_valid_rw='1, decoded_err='0, cpuif_wr_err='0, readback_err='0) so its buffered error stays 0 and BRESP/RRESP hold 2'b00; entropy_source and sep_trng pass them through. hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:168,173,200-205,309-310,383,3220,3511,3517; hw/ip/entropy_source/rtl/entropy_source.sv:756,766; hw/sys/sep/rtl/sep_trng.sv:129,137"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle esrc_axil_isolated_resp.r.resp "logic esrc_axil_isolated_resp.r.resp[1:0]"
 Toggle esrc_axil_isolated_resp.b.resp "logic esrc_axil_isolated_resp.b.resp[1:0]"
 
-CHECKSUM: "3536466054 1976754700"
+CHECKSUM: "3365814289 1153101314"
 ANNOTATION: "SEP-DRBG-RESP-BIT0: drbg_axil64_lane_adapter returns AXI_RESP_OKAY, AXI_RESP_SLVERR or the axi_lite_to_tlul response, and axi_lite_to_tlul returns only 2'b00 or 2'b10, so resp bit 0 holds 0. hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv:44-45,112,158-159,214,229,250,280,258,287; hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle csrng_axil_isolated_resp.r.resp [0] "logic csrng_axil_isolated_resp.r.resp[1:0]"
@@ -464,14 +464,14 @@ Toggle csrng_axil_isolated_resp.b.resp [0] "logic csrng_axil_isolated_resp.b.res
 Toggle edn_axil_isolated_resp.r.resp [0] "logic edn_axil_isolated_resp.r.resp[1:0]"
 Toggle edn_axil_isolated_resp.b.resp [0] "logic edn_axil_isolated_resp.b.resp[1:0]"
 
-CHECKSUM: "3536466054 1976754700"
+CHECKSUM: "3365814289 1153101314"
 ANNOTATION: "SEP-TLUL-RESP-BIT0: axi_lite_to_tlul returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_tlul.sv:54-55,128-129,195,234"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle otbn_axil_isolated_resp.r.resp [0] "logic otbn_axil_isolated_resp.r.resp[1:0]"
 Toggle otbn_axil_isolated_resp.b.resp [0] "logic otbn_axil_isolated_resp.b.resp[1:0]"
 
-CHECKSUM: "3536466054 1976754700"
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:227,239 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:128,138, into hw/sys/sep/rtl/sep_crypto.sv:636 (abr_key) and :523 (otbn_key)"
+CHECKSUM: "3365814289 1153101314"
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:223,239 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:128,138, into hw/sys/sep/rtl/sep_crypto.sv:635 (abr_key) and :523 (otbn_key)"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle otbn_key_axil_isolated_resp.r.resp [0] "logic otbn_key_axil_isolated_resp.r.resp[1:0]"
 Toggle otbn_key_axil_isolated_resp.b.resp [0] "logic otbn_key_axil_isolated_resp.b.resp[1:0]"
@@ -479,7 +479,7 @@ Toggle abr_key_axil_isolated_resp.r.resp [0] "logic abr_key_axil_isolated_resp.r
 Toggle abr_key_axil_isolated_resp.b.resp [0] "logic abr_key_axil_isolated_resp.b.resp[1:0]"
 
 
-CHECKSUM: "2906880031 2552262841"
+CHECKSUM: "1667695154 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and then sets only a_size=2 and a_user.instr_type=MuBi4False for these fields; nothing else writes a_source, a_param, a_size, a_user.instr_type or a_user.rsvd, and the wrapper passes the struct through unchanged. hw/common/axi/axi_lite_to_tlul.sv:132-134, hw/sys/sep/rtl/aes_wrapper.sv:72. NOT waived: a_address, a_data, a_mask, a_opcode, a_valid and the integrity fields."
 Toggle tl_o.a_source "logic tl_o.a_source[7:0]"
@@ -488,7 +488,7 @@ Toggle tl_o.a_size "logic tl_o.a_size[1:0]"
 Toggle tl_o.a_user.instr_type "logic tl_o.a_user.instr_type[3:0]"
 Toggle tl_o.a_user.rsvd "logic tl_o.a_user.rsvd[9:0]"
 
-CHECKSUM: "3682768782 1232921383"
+CHECKSUM: "925267886 2125402081"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and then sets only a_size=2 and a_user.instr_type=MuBi4False for these fields; nothing else writes a_source, a_param, a_size, a_user.instr_type or a_user.rsvd, and the wrapper passes the struct through unchanged. hw/common/axi/axi_lite_to_tlul.sv:132-134, hw/sys/sep/rtl/aes_wrapper.sv:72. NOT waived: a_address, a_data, a_mask, a_opcode, a_valid and the integrity fields."
 Toggle tl_req.a_source "logic tl_req.a_source[7:0]"
@@ -497,7 +497,7 @@ Toggle tl_req.a_size "logic tl_req.a_size[1:0]"
 Toggle tl_req.a_user.instr_type "logic tl_req.a_user.instr_type[3:0]"
 Toggle tl_req.a_user.rsvd "logic tl_req.a_user.rsvd[9:0]"
 
-CHECKSUM: "2906880031 2552262841"
+CHECKSUM: "1667695154 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and then sets only a_size=2 and a_user.instr_type=MuBi4False for these fields; nothing else writes a_source, a_param, a_size, a_user.instr_type or a_user.rsvd, and the wrapper passes the struct through unchanged. hw/common/axi/axi_lite_to_tlul.sv:132-134, hw/sys/sep/rtl/hmac_wrapper.sv:95. NOT waived: a_address, a_data, a_mask, a_opcode, a_valid and the integrity fields."
 Toggle tl_o.a_source "logic tl_o.a_source[7:0]"
@@ -506,7 +506,7 @@ Toggle tl_o.a_size "logic tl_o.a_size[1:0]"
 Toggle tl_o.a_user.instr_type "logic tl_o.a_user.instr_type[3:0]"
 Toggle tl_o.a_user.rsvd "logic tl_o.a_user.rsvd[9:0]"
 
-CHECKSUM: "2867756884 1126145373"
+CHECKSUM: "3510083690 2664031775"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and then sets only a_size=2 and a_user.instr_type=MuBi4False for these fields; nothing else writes a_source, a_param, a_size, a_user.instr_type or a_user.rsvd, and the wrapper passes the struct through unchanged. hw/common/axi/axi_lite_to_tlul.sv:132-134, hw/sys/sep/rtl/hmac_wrapper.sv:95. NOT waived: a_address, a_data, a_mask, a_opcode, a_valid and the integrity fields."
 Toggle tl_req.a_source "logic tl_req.a_source[7:0]"
@@ -515,7 +515,7 @@ Toggle tl_req.a_size "logic tl_req.a_size[1:0]"
 Toggle tl_req.a_user.instr_type "logic tl_req.a_user.instr_type[3:0]"
 Toggle tl_req.a_user.rsvd "logic tl_req.a_user.rsvd[9:0]"
 
-CHECKSUM: "2906880031 2552262841"
+CHECKSUM: "1667695154 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and then sets only a_size=2 and a_user.instr_type=MuBi4False for these fields; nothing else writes a_source, a_param, a_size, a_user.instr_type or a_user.rsvd, and the wrapper passes the struct through unchanged. hw/common/axi/axi_lite_to_tlul.sv:132-134, hw/sys/sep/rtl/kmac_wrapper.sv:105. NOT waived: a_address, a_data, a_mask, a_opcode, a_valid and the integrity fields."
 Toggle tl_o.a_source "logic tl_o.a_source[7:0]"
@@ -524,7 +524,7 @@ Toggle tl_o.a_size "logic tl_o.a_size[1:0]"
 Toggle tl_o.a_user.instr_type "logic tl_o.a_user.instr_type[3:0]"
 Toggle tl_o.a_user.rsvd "logic tl_o.a_user.rsvd[9:0]"
 
-CHECKSUM: "641139231 197321661"
+CHECKSUM: "283586296 3801067883"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
 ANNOTATION: "SEP-TLUL-A-CONST: axi_lite_to_tlul starts tl_o from '0 and then sets only a_size=2 and a_user.instr_type=MuBi4False for these fields; nothing else writes a_source, a_param, a_size, a_user.instr_type or a_user.rsvd, and the wrapper passes the struct through unchanged. hw/common/axi/axi_lite_to_tlul.sv:132-134, hw/sys/sep/rtl/kmac_wrapper.sv:105. NOT waived: a_address, a_data, a_mask, a_opcode, a_valid and the integrity fields."
 Toggle tl_req.a_source "logic tl_req.a_source[7:0]"
@@ -533,14 +533,14 @@ Toggle tl_req.a_size "logic tl_req.a_size[1:0]"
 Toggle tl_req.a_user.instr_type "logic tl_req.a_user.instr_type[3:0]"
 Toggle tl_req.a_user.rsvd "logic tl_req.a_user.rsvd[9:0]"
 
-CHECKSUM: "2867756884 1126145373"
+CHECKSUM: "3510083690 2664031775"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
 ANNOTATION: "SEP-ADDR-MASK-HIGH: the wrapper ANDs the AW and AR addresses with the literal mask 32'h1FFF before the bridge, and axi_lite_to_tlul copies only these masked addresses into req_addr and tl_o.a_address, so address bits [31:13] hold 0. hw/sys/sep/rtl/hmac_wrapper.sv:66,70-73; hw/common/axi/axi_lite_to_tlul.sv:148,155,174,207. NOT waived: address bits [12:0], and the unmasked hmac_axil_req_i and hmac_key_axil_req_i addresses."
 Toggle hmac_axil_req_masked.aw.addr [31:13] "logic hmac_axil_req_masked.aw.addr[31:0]"
 Toggle hmac_axil_req_masked.ar.addr [31:13] "logic hmac_axil_req_masked.ar.addr[31:0]"
 Toggle tl_req.a_address [31:13] "logic tl_req.a_address[31:0]"
 
-CHECKSUM: "2906880031 2552262841"
+CHECKSUM: "1667695154 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
 ANNOTATION: "SEP-ADDR-MASK-HIGH: the wrapper ANDs the AW and AR addresses with the literal mask 32'h1FFF before the bridge, and axi_lite_to_tlul copies only these masked addresses into req_addr and tl_o.a_address, so address bits [31:13] hold 0. hw/sys/sep/rtl/hmac_wrapper.sv:66,70-73; hw/common/axi/axi_lite_to_tlul.sv:148,155,174,207. NOT waived: address bits [12:0], and the unmasked hmac_axil_req_i and hmac_key_axil_req_i addresses."
 Toggle axi_lite_req_i.aw.addr [31:13] "logic axi_lite_req_i.aw.addr[31:0]"
@@ -549,14 +549,14 @@ Toggle req_addr_q [31:13] "logic req_addr_q[31:0]"
 Toggle req_addr_d [31:13] "logic req_addr_d[31:0]"
 Toggle tl_o.a_address [31:13] "logic tl_o.a_address[31:0]"
 
-CHECKSUM: "641139231 197321661"
+CHECKSUM: "283586296 3801067883"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
 ANNOTATION: "SEP-ADDR-MASK-HIGH: the wrapper ANDs the AW and AR addresses with the literal mask 32'h0FFF before the bridge, and axi_lite_to_tlul copies only these masked addresses into req_addr and tl_o.a_address, so address bits [31:12] hold 0. hw/sys/sep/rtl/kmac_wrapper.sv:75,79-83; hw/common/axi/axi_lite_to_tlul.sv:148,155,174,207. NOT waived: address bits [11:0], and the unmasked kmac_axil_req_i and kmac_key_axil_req_i addresses."
 Toggle kmac_axil_req_masked.aw.addr [31:12] "logic kmac_axil_req_masked.aw.addr[31:0]"
 Toggle kmac_axil_req_masked.ar.addr [31:12] "logic kmac_axil_req_masked.ar.addr[31:0]"
 Toggle tl_req.a_address [31:12] "logic tl_req.a_address[31:0]"
 
-CHECKSUM: "2906880031 2552262841"
+CHECKSUM: "1667695154 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
 ANNOTATION: "SEP-ADDR-MASK-HIGH: the wrapper ANDs the AW and AR addresses with the literal mask 32'h0FFF before the bridge, and axi_lite_to_tlul copies only these masked addresses into req_addr and tl_o.a_address, so address bits [31:12] hold 0. hw/sys/sep/rtl/kmac_wrapper.sv:75,79-83; hw/common/axi/axi_lite_to_tlul.sv:148,155,174,207. NOT waived: address bits [11:0], and the unmasked kmac_axil_req_i and kmac_key_axil_req_i addresses."
 Toggle axi_lite_req_i.aw.addr [31:12] "logic axi_lite_req_i.aw.addr[31:0]"
@@ -565,9 +565,9 @@ Toggle req_addr_q [31:12] "logic req_addr_q[31:0]"
 Toggle req_addr_d [31:12] "logic req_addr_d[31:0]"
 Toggle tl_o.a_address [31:12] "logic tl_o.a_address[31:0]"
 
-CHECKSUM: "3979590709 1976754700"
+CHECKSUM: "3365814289 1153101314"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle otbn_key_axil_req.aw.prot "logic otbn_key_axil_req.aw.prot[2:0]"
 Toggle otbn_key_axil_req.ar.prot [1:0] "logic otbn_key_axil_req.ar.prot[2:0]"
 Toggle otbn_key_axil_isolated_req.aw.prot "logic otbn_key_axil_isolated_req.aw.prot[2:0]"
@@ -589,9 +589,9 @@ Toggle abr_key_axil_req.ar.prot [1:0] "logic abr_key_axil_req.ar.prot[2:0]"
 Toggle abr_key_axil_isolated_req.aw.prot "logic abr_key_axil_isolated_req.aw.prot[2:0]"
 Toggle abr_key_axil_isolated_req.ar.prot [1:0] "logic abr_key_axil_isolated_req.ar.prot[2:0]"
 
-CHECKSUM: "2442059366 127789342"
+CHECKSUM: "2750939799 2798043207"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle otbn_key_axil_req_i.aw.prot "logic otbn_key_axil_req_i.aw.prot[2:0]"
 Toggle otbn_key_axil_req_i.ar.prot [1:0] "logic otbn_key_axil_req_i.ar.prot[2:0]"
 Toggle otbn_key_axil_isolated_req_o.aw.prot "logic otbn_key_axil_isolated_req_o.aw.prot[2:0]"
@@ -613,73 +613,73 @@ Toggle abr_key_axil_req_i.ar.prot [1:0] "logic abr_key_axil_req_i.ar.prot[2:0]"
 Toggle abr_key_axil_isolated_req_o.aw.prot "logic abr_key_axil_isolated_req_o.aw.prot[2:0]"
 Toggle abr_key_axil_isolated_req_o.ar.prot [1:0] "logic abr_key_axil_isolated_req_o.ar.prot[2:0]"
 
-CHECKSUM: "3682768782 1232921383"
+CHECKSUM: "925267886 2125402081"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle aes_key_axil_req_i.aw.prot "logic aes_key_axil_req_i.aw.prot[2:0]"
 Toggle aes_key_axil_req_i.ar.prot [1:0] "logic aes_key_axil_req_i.ar.prot[2:0]"
 
-CHECKSUM: "2867756884 1126145373"
+CHECKSUM: "3510083690 2664031775"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle hmac_key_axil_req_i.aw.prot "logic hmac_key_axil_req_i.aw.prot[2:0]"
 Toggle hmac_key_axil_req_i.ar.prot [1:0] "logic hmac_key_axil_req_i.ar.prot[2:0]"
 
-CHECKSUM: "641139231 197321661"
+CHECKSUM: "283586296 3801067883"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle kmac_key_axil_req_i.aw.prot "logic kmac_key_axil_req_i.aw.prot[2:0]"
 Toggle kmac_key_axil_req_i.ar.prot [1:0] "logic kmac_key_axil_req_i.ar.prot[2:0]"
 
-CHECKSUM: "276042385 2705449490"
+CHECKSUM: "3739219035 3773919392"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle otbn_key_axil_req_i.aw.prot "logic otbn_key_axil_req_i.aw.prot[2:0]"
 Toggle otbn_key_axil_req_i.ar.prot [1:0] "logic otbn_key_axil_req_i.ar.prot[2:0]"
 
-CHECKSUM: "414353316 3042302331"
+CHECKSUM: "1203670081 3735319626"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle abr_key_axil_req_i.aw.prot "logic abr_key_axil_req_i.aw.prot[2:0]"
 Toggle abr_key_axil_req_i.ar.prot [1:0] "logic abr_key_axil_req_i.ar.prot[2:0]"
 
-CHECKSUM: "2825384411 1425039785"
+CHECKSUM: "4184193733 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "1498279216 1425039785"
+CHECKSUM: "2576973593 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "1014206092 1425039785"
+CHECKSUM: "374592714 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "3313930772 2110593416"
+CHECKSUM: "186011035 1480113493"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn_wrapper_key_reg
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "2662093143 2179785762"
+CHECKSUM: "2439617002 4006410092"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
-ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:325; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:262-437; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-653. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
+ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:670,686; hw/ip/key_manager/rtl/key_manager.sv:324; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:260-435; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-641. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle s_axil_awprot "net s_axil_awprot[2:0]"
 Toggle s_axil_arprot [1:0] "net s_axil_arprot[2:0]"
 
-CHECKSUM: "414353316 3042302331"
+CHECKSUM: "1203670081 3735319626"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
-ANNOTATION: "SEP-ABR-CACHE-MODIFIABLE: the ABR wrapper ORs the literal axi_pkg::CACHE_MODIFIABLE into AW and AR cache, so cache bit 1 holds 1. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:96-97. NOT waived: cache bits 0, 2 and 3, which follow the ABR master."
+ANNOTATION: "SEP-ABR-CACHE-MODIFIABLE: the ABR wrapper ORs the literal axi_pkg::CACHE_MODIFIABLE into AW and AR cache, so cache bit 1 holds 1. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:93-94. NOT waived: cache bits 0, 2 and 3, which follow the ABR master."
 Toggle abr_axi_req_cache_forced.aw.cache [1] "logic abr_axi_req_cache_forced.aw.cache[3:0]"
 Toggle abr_axi_req_cache_forced.ar.cache [1] "logic abr_axi_req_cache_forced.ar.cache[3:0]"
 
-CHECKSUM: "3682768782 1232921383"
+CHECKSUM: "925267886 2125402081"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan
 ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:301,505,530,555,580; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
@@ -687,7 +687,7 @@ Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 Toggle alert_rx_i[1].ping_p "logic alert_rx_i[1].ping_p"
 Toggle alert_rx_i[1].ping_n "logic alert_rx_i[1].ping_n"
 
-CHECKSUM: "641139231 197321661"
+CHECKSUM: "283586296 3801067883"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan
 ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:301,505,530,555,580; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
@@ -695,35 +695,35 @@ Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 Toggle alert_rx_i[1].ping_p "logic alert_rx_i[1].ping_p"
 Toggle alert_rx_i[1].ping_n "logic alert_rx_i[1].ping_n"
 
-CHECKSUM: "2867756884 1126145373"
+CHECKSUM: "3510083690 2664031775"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan
 ANNOTATION: "SEP-ALERT-PING-TIE: sep_crypto ties ping_req_i of each alert receiver to 1'b0, so the receiver holds ping_tog at its reset value and alert_rx ping_p/ping_n never change. hw/sys/sep/rtl/sep_crypto.sv:301,505,530,555,580; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:109-111,147. NOT waived: alert_rx ack_p/ack_n, which answer the sender."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
 Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 
-CHECKSUM: "276042385 2705449490"
+CHECKSUM: "3739219035 3773919392"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan
 ANNOTATION: "SEP-OTBN-RMA-OFF: the OTBN wrapper ties lc_rma_req_i to lc_ctrl_pkg::Off; rma_ack_d then takes only the synced request or MuBi4False, so OTBN drives lc_rma_ack_o as a constant Off. hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:197-198; vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_start_stop_control.sv:372,386,415,500; vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv:233. NOT waived: lc_escalate_en and every other OTBN life-cycle input."
 Toggle otbn_lc_rma_ack "logic otbn_lc_rma_ack[3:0]"
 
-CHECKSUM: "2086718480 2762977570"
+CHECKSUM: "1543645339 2762977570"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_dmem
 ANNOTATION: "SEP-OTBN-MEM-NO-RERROR: OTBN passes ENABLE_PARITY(0) and prim_ram_1p_scr_ext passes ENABLE_ECC(1'b0), which selects gen_nosecded_noparity: rerror_d is '0 and rerror_q holds 0, so rerror_o is constant 0. vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv:368,588; hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv:505; hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv:320-325,418-422. NOT waived: alert_o and the MuBi4 config-check flop."
 Toggle rerror_o "logic rerror_o[1:0]"
 
-CHECKSUM: "771771873 1214055400"
+CHECKSUM: "2423554135 1214055400"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_dmem.u_prim_ram_1p_adv_ext
 ANNOTATION: "SEP-OTBN-MEM-NO-RERROR: OTBN passes ENABLE_PARITY(0) and prim_ram_1p_scr_ext passes ENABLE_ECC(1'b0), which selects gen_nosecded_noparity: rerror_d is '0 and rerror_q holds 0, so rerror_o is constant 0. vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv:368,588; hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv:505; hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv:320-325,418-422. NOT waived: alert_o and the MuBi4 config-check flop."
 Toggle rerror_o "logic rerror_o[1:0]"
 Toggle rerror_q "logic rerror_q[1:0]"
 Toggle rerror_d "logic rerror_d[1:0]"
 
-CHECKSUM: "2086718480 1711995951"
+CHECKSUM: "1543645339 703076288"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_imem
 ANNOTATION: "SEP-OTBN-MEM-NO-RERROR: OTBN passes ENABLE_PARITY(0) and prim_ram_1p_scr_ext passes ENABLE_ECC(1'b0), which selects gen_nosecded_noparity: rerror_d is '0 and rerror_q holds 0, so rerror_o is constant 0. vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv:368,588; hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv:505; hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv:320-325,418-422. NOT waived: alert_o and the MuBi4 config-check flop."
 Toggle rerror_o "logic rerror_o[1:0]"
 
-CHECKSUM: "771771873 4014864386"
+CHECKSUM: "2423554135 97745191"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_imem.u_prim_ram_1p_adv_ext
 ANNOTATION: "SEP-OTBN-MEM-NO-RERROR: OTBN passes ENABLE_PARITY(0) and prim_ram_1p_scr_ext passes ENABLE_ECC(1'b0), which selects gen_nosecded_noparity: rerror_d is '0 and rerror_q holds 0, so rerror_o is constant 0. vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv:368,588; hw/common/ocah_prim/rtl/prim_ram_1p_scr_ext.sv:505; hw/common/ocah_prim/rtl/prim_ram_1p_adv_ext.sv:320-325,418-422. NOT waived: alert_o and the MuBi4 config-check flop."
 Toggle rerror_o "logic rerror_o[1:0]"
@@ -757,53 +757,53 @@ ANNOTATION: "SEP-ESRC-NOERR-RESP: entropy_source_reg sets cpuif_wr_err='0, readb
 Toggle BRESP "logic BRESP[1:0]"
 Toggle RRESP "logic RRESP[1:0]"
 
-CHECKSUM: "1095994296 3660477044"
+CHECKSUM: "3439403095 3660477044"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_sha256_whitener
 ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1. hw/ip/entropy_source/rtl/entropy_source.sv:426. NOT waived: whitened_valid_o and the whitened data."
 Toggle whitened_ready_i "logic whitened_ready_i"
 
-CHECKSUM: "3497888529 918953084"
+CHECKSUM: "3044222876 1751346293"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
 ANNOTATION: "SEP-DRBG-FIFO-NONSECURE: no drbg_axis_edn_adapter instance sets Secure, and with the default Secure=0 prim_fifo_sync drives err_o to 0 at every depth, so ep_err, unused_stage_err and their OR unused_ep_err hold 0. hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:91-95,196-200,249; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv:20,62,111; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv:142. NOT waived: the ack state-machine error and the FIFO depth, full and valid signals."
 Toggle ep_err "logic ep_err[3:0]"
 Toggle unused_stage_err "logic unused_stage_err"
 Toggle unused_ep_err "logic unused_ep_err"
 
-CHECKSUM: "3497888529 1638301416"
+CHECKSUM: "3044222876 1183470403"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
 ANNOTATION: "SEP-DRBG-FIFO-NONSECURE: no drbg_axis_edn_adapter instance sets Secure, and with the default Secure=0 prim_fifo_sync drives err_o to 0 at every depth, so ep_err, unused_stage_err and their OR unused_ep_err hold 0. hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:91-95,196-200,249; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv:20,62,111; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv:142. NOT waived: the ack state-machine error and the FIFO depth, full and valid signals."
 Toggle ep_err "logic ep_err[0:0]"
 Toggle unused_stage_err "logic unused_stage_err"
 Toggle unused_ep_err "logic unused_ep_err"
 
-CHECKSUM: "3629241298 1277005263"
+CHECKSUM: "3156866604 1277005263"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_seed_adapter
 ANNOTATION: "SEP-DRBG-FIFO-NONSECURE: the CSRNG seed FIFO keeps the default Secure=0, so prim_fifo_sync drives err_o to 0 and seed_fifo_err holds 0. hw/ip/drbg/rtl/drbg_csrng_seed_adapter.sv:75-79; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv:20,62,111. NOT waived: the seed FIFO depth, full and valid signals."
 Toggle seed_fifo_err "logic seed_fifo_err"
 
-CHECKSUM: "832971939 481058055"
+CHECKSUM: "2144729861 481058055"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axis_adapter
 ANNOTATION: "SEP-DRBG-FIFO-NONSECURE: the EDN endpoint FIFOs keep the default Secure=0, so prim_fifo_sync drives err_o to 0 and endpoint_fifo_err holds 0. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:46-50; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv:20,62,111. NOT waived: the endpoint FIFO depth, full and valid signals."
 Toggle endpoint_fifo_err "logic endpoint_fifo_err[2:0]"
 
-CHECKSUM: "3497888529 918953084"
+CHECKSUM: "3044222876 1751346293"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
 ANNOTATION: "SEP-DRBG-ARB-NODATA: the adapter instantiates prim_arbiter_ppc with EnDataPort=0 and ties data_i to 0, so the arbiter data_o is a constant. hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:133,143; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_arbiter_ppc.sv:63,111. NOT waived: the arbiter grant, valid and index outputs."
 Toggle unused_arb_data_o "logic unused_arb_data_o[0:0]"
 
-CHECKSUM: "3497888529 1638301416"
+CHECKSUM: "3044222876 1183470403"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
 ANNOTATION: "SEP-DRBG-ARB-NODATA: the adapter instantiates prim_arbiter_ppc with EnDataPort=0 and ties data_i to 0, so the arbiter data_o is a constant. hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:133,143; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_arbiter_ppc.sv:63,111. NOT waived: the arbiter grant, valid and index outputs."
 Toggle unused_arb_data_o "logic unused_arb_data_o[0:0]"
 
-CHECKSUM: "3497888529 1638301416"
+CHECKSUM: "3044222876 1183470403"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
-ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so this input port holds 0. hw/sys/sep/rtl/sep_crypto.sv:1024; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:999)."
+ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so this input port holds 0. hw/sys/sep/rtl/sep_crypto.sv:1018; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:993)."
 Toggle endpoint_cancel_i "net endpoint_cancel_i[0:0]"
 
-CHECKSUM: "3937190293 4128385299"
+CHECKSUM: "1807982002 3024448888"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:410 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :965) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:297). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:406 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :967) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -973,9 +973,9 @@ Toggle efuse_field_map_i[41].start_addr "logic efuse_field_map_i[41].start_addr[
 Toggle efuse_field_map_i[41].lock "logic efuse_field_map_i[41].lock[3:0]"
 Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
-CHECKSUM: "486751003 4222255782"
+CHECKSUM: "2469926241 2709922181"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:410 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :965) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:297). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:406 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :967) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -1145,9 +1145,9 @@ Toggle efuse_field_map_i[41].start_addr "logic efuse_field_map_i[41].start_addr[
 Toggle efuse_field_map_i[41].lock "logic efuse_field_map_i[41].lock[3:0]"
 Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
-CHECKSUM: "171941408 2841630040"
+CHECKSUM: "3257047836 1597492806"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:410 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :965) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:297). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:406 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :967) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -1317,9 +1317,9 @@ Toggle efuse_field_map_i[41].start_addr "logic efuse_field_map_i[41].start_addr[
 Toggle efuse_field_map_i[41].lock "logic efuse_field_map_i[41].lock[3:0]"
 Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
-CHECKSUM: "3595078827 4037587957"
+CHECKSUM: "2313142805 2529755803"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:410 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :965) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:297). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:406 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :967) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -1489,14 +1489,14 @@ Toggle efuse_field_map_i[41].start_addr "logic efuse_field_map_i[41].start_addr[
 Toggle efuse_field_map_i[41].lock "logic efuse_field_map_i[41].lock[3:0]"
 Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
-CHECKSUM: "3595078827 3812065443"
+CHECKSUM: "2313142805 539202550"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:410 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :965) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:297). No entry of the constant map has an out-of-range idx, so the statement at hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:74 never executes. NOT waived: the other statements of field_map_idx_in_range at :70-77."
-Block 3 "301284989" "in_range = 1'b0;"
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:406 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:774, :967) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). No entry of the constant map has an out-of-range idx, so the statement at hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:74 never executes. NOT waived: the other statements of field_map_idx_in_range at :70-77."
+Block 3 "1175359921" "in_range = 1'b0;"
 
-CHECKSUM: "2345007664 1400203680"
+CHECKSUM: "621662072 1682491253"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-KM-EFUSE-ADDR-BASE: hw/ip/key_manager/rtl/key_manager.sv:393-396 force addr[31:12] to OTP_EFUSE_REMAP_BASE & ~OtpPageMask (hw/sys/sep/rtl/sep_crypto.sv:1048 = 0x1093_0000; hw/ip/key_manager/rtl/km_intf_pkg.sv:171-174), and axi_lite_isolate u_km_efuse_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:736-752) passes the address or drives 0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:298, :307, :363, :372). The bits where the base is 0 are always 0. NOT waived: addr bits 28, 23, 20, 17, 16 and [11:0]."
+ANNOTATION: "SEP-KM-EFUSE-ADDR-BASE: hw/ip/key_manager/rtl/key_manager.sv:391-394 force addr[31:12] to OTP_EFUSE_REMAP_BASE & ~OtpPageMask (hw/sys/sep/rtl/sep_crypto.sv:1042 = 0x1093_0000; hw/ip/key_manager/rtl/km_intf_pkg.sv:171-174), and axi_lite_isolate u_km_efuse_isolate (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:720-735) passes the address or drives 0 (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:296, :305, :361, :370). The bits where the base is 0 are always 0. NOT waived: addr bits 28, 23, 20, 17, 16 and [11:0]."
 Toggle km_efuse_axil_req_i.aw.addr [31:29] "logic km_efuse_axil_req_i.aw.addr[31:0]"
 Toggle km_efuse_axil_req_i.aw.addr [27:24] "logic km_efuse_axil_req_i.aw.addr[31:0]"
 Toggle km_efuse_axil_req_i.aw.addr [22:21] "logic km_efuse_axil_req_i.aw.addr[31:0]"
@@ -1508,37 +1508,37 @@ Toggle km_efuse_axil_req_i.ar.addr [22:21] "logic km_efuse_axil_req_i.ar.addr[31
 Toggle km_efuse_axil_req_i.ar.addr [19:18] "logic km_efuse_axil_req_i.ar.addr[31:0]"
 Toggle km_efuse_axil_req_i.ar.addr [15:12] "logic km_efuse_axil_req_i.ar.addr[31:0]"
 
-CHECKSUM: "3745466316 3980218801"
+CHECKSUM: "3815764919 4199147859"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_read_interface
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:149, hw/ip/efuse/rtl/efuse_interface_controller.sv:208), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :483-484, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:523) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:527). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:151, hw/ip/efuse/rtl/efuse_interface_controller.sv:209), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :486-487, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:526) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:530). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_o.read_word_count [8:1] "logic fuse_command_req_o.read_word_count[8:0]"
 Toggle fuse_command_req_o.command "logic fuse_command_req_o.command[0:0]"
 
-CHECKSUM: "3430079472 3537418050"
+CHECKSUM: "840027488 1605548494"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_program_interface
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:149, hw/ip/efuse/rtl/efuse_interface_controller.sv:208), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :483-484, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:523) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:527). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:151, hw/ip/efuse/rtl/efuse_interface_controller.sv:209), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :486-487, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:526) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:530). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_o.read_word_count "logic fuse_command_req_o.read_word_count[8:0]"
 
-CHECKSUM: "1114570247 1982245252"
+CHECKSUM: "3257047836 1597492806"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:149, hw/ip/efuse/rtl/efuse_interface_controller.sv:208), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :483-484, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:523) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:527). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:151, hw/ip/efuse/rtl/efuse_interface_controller.sv:209), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :486-487, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:526) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:530). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_o.read_word_count [7:0] "logic fuse_command_req_o.read_word_count[8:0]"
 Toggle fuse_command_req_o.command "logic fuse_command_req_o.command[0:0]"
 Toggle fuse_command_req_o.address "logic fuse_command_req_o.address[12:0]"
 
-CHECKSUM: "4190772824 3761755012"
+CHECKSUM: "1807982002 3024448888"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:149, hw/ip/efuse/rtl/efuse_interface_controller.sv:208), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :483-484, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:523) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:527). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:151, hw/ip/efuse/rtl/efuse_interface_controller.sv:209), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :486-487, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:526) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:530). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_o.read_word_count [7:1] "logic fuse_command_req_o.read_word_count[8:0]"
 
-CHECKSUM: "4174874567 1684014548"
+CHECKSUM: "621662072 1682491253"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:149, hw/ip/efuse/rtl/efuse_interface_controller.sv:208), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :483-484, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:523) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:527). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:151, hw/ip/efuse/rtl/efuse_interface_controller.sv:209), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :486-487, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:526) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:530). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle efuse_shim_command_req_o.read_word_count [7:1] "logic efuse_shim_command_req_o.read_word_count[8:0]"
 
 CHECKSUM: "3716421305 1669649961"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:149, hw/ip/efuse/rtl/efuse_interface_controller.sv:208), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :483-484, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:523) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:527). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:151, hw/ip/efuse/rtl/efuse_interface_controller.sv:209), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), NumShadowWords=256 (efuse_shadow_regs.sv:74, :486-487, 9-bit type at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:297, :303), the sense address '0 (efuse_shadow_regs.sv:526) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:201; efuse_read_interface.sv:141, efuse_shadow_regs.sv:530). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_i.read_word_count [7:1] "logic fuse_command_req_i.read_word_count[8:0]"
 
 CHECKSUM: "605737996 1433459033"
@@ -1561,27 +1561,27 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_inter
 ANNOTATION: "SEP-SEC-DIS-TOKEN-RAILS: hw/ip/efuse/rtl/efuse_token_processing.sv:268-289 build each bit of token_expected_i from a generate-selected prim_rev_cell lo_o/hi_o rail with literal src_low_i(1'b0)/src_high_i(1'b1), chosen by the elaborated SEP_SEC_DISABLE_TOKEN, so every bit is constant for any parameter value. NOT waived: the token input under comparison and the match_p/match_n outputs."
 Toggle token_expected_i "logic token_expected_i[255:0]"
 
-CHECKSUM: "2359978137 4237387935"
+CHECKSUM: "2403328694 302050945"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:264-265 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
+ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:286-287 drive dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 in the always_comb block that bypasses the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 
-CHECKSUM: "2345007664 1400203680"
+CHECKSUM: "621662072 1682491253"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:168-196, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). axi_dw_downsizer.sv:592, :735 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194, hw/sys/sep/rtl/sep_crypto.sv:755-772). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle sep_efuse_axi_resp_o.b.user "logic sep_efuse_axi_resp_o.b.user[11:0]"
 Toggle sep_efuse_axi_resp_o.r.user "logic sep_efuse_axi_resp_o.r.user[11:0]"
 
-CHECKSUM: "2359978137 4237387935"
+CHECKSUM: "2403328694 302050945"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:168-196, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). axi_dw_downsizer.sv:592, :735 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194, hw/sys/sep/rtl/sep_crypto.sv:755-772). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle lifecycle_axi_resp_o.b.user "logic lifecycle_axi_resp_o.b.user[11:0]"
 Toggle lifecycle_axi_resp_o.r.user "logic lifecycle_axi_resp_o.r.user[11:0]"
 
 CHECKSUM: "1196780505 2936465847"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_efuse_shim_id_conv
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:154-172), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143, :194). axi_dw_downsizer.sv:594, :737 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:168-196, hw/sys/sep/rtl/sep_crypto.sv:760-777). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). axi_dw_downsizer.sv:592, :735 only forward it, and axi_id_remap passes the response through (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:171-189, hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:167-194, hw/sys/sep/rtl/sep_crypto.sv:755-772). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle axi_out_resp_i.b.user "logic axi_out_resp_i.b.user[11:0]"
 Toggle axi_out_resp_i.r.user "logic axi_out_resp_i.r.user[11:0]"
 Toggle axi_in_resp_o.b.user "logic axi_in_resp_o.b.user[11:0]"
@@ -1589,19 +1589,19 @@ Toggle axi_in_resp_o.r.user "logic axi_in_resp_o.r.user[11:0]"
 
 CHECKSUM: "1196780505 2936465847"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_efuse_shim_id_conv
-ANNOTATION: "SEP-EFUSE-ID-REMAP-PAD: vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:131, :198-200 zero-pad the remap-table index to the output ID width. IdxWidth = idx_width(MAX_INFLIGHT_IDS=16) = 4 (hw/sys/sep/rtl/sep_crypto.sv:767), and hw/sys/sep/rtl/sep_crypto.sv:775, :805 wire the request to the eFuse wrapper, so AW/AR id[5:4] is always 0. NOT waived: AW/AR id[3:0] and the response IDs."
+ANNOTATION: "SEP-EFUSE-ID-REMAP-PAD: vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:131, :198-200 zero-pad the remap-table index to the output ID width. IdxWidth = idx_width(MAX_INFLIGHT_IDS=16) = 4 (hw/sys/sep/rtl/sep_crypto.sv:762), and hw/sys/sep/rtl/sep_crypto.sv:770, :800 wire the request to the eFuse wrapper, so AW/AR id[5:4] is always 0. NOT waived: AW/AR id[3:0] and the response IDs."
 Toggle axi_out_req_o.aw.id [5:4] "logic axi_out_req_o.aw.id[5:0]"
 Toggle axi_out_req_o.ar.id [5:4] "logic axi_out_req_o.ar.id[5:0]"
 
-CHECKSUM: "2345007664 1400203680"
+CHECKSUM: "621662072 1682491253"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
-ANNOTATION: "SEP-EFUSE-ID-REMAP-PAD: vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:131, :198-200 zero-pad the remap-table index to the output ID width. IdxWidth = idx_width(MAX_INFLIGHT_IDS=16) = 4 (hw/sys/sep/rtl/sep_crypto.sv:767), and hw/sys/sep/rtl/sep_crypto.sv:775, :805 wire the request to the eFuse wrapper, so AW/AR id[5:4] is always 0. NOT waived: AW/AR id[3:0] and the response IDs."
+ANNOTATION: "SEP-EFUSE-ID-REMAP-PAD: vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:131, :198-200 zero-pad the remap-table index to the output ID width. IdxWidth = idx_width(MAX_INFLIGHT_IDS=16) = 4 (hw/sys/sep/rtl/sep_crypto.sv:762), and hw/sys/sep/rtl/sep_crypto.sv:770, :800 wire the request to the eFuse wrapper, so AW/AR id[5:4] is always 0. NOT waived: AW/AR id[3:0] and the response IDs."
 Toggle sep_efuse_axi_req_i.aw.id [5:4] "logic sep_efuse_axi_req_i.aw.id[5:0]"
 Toggle sep_efuse_axi_req_i.ar.id [5:4] "logic sep_efuse_axi_req_i.ar.id[5:0]"
 
-CHECKSUM: "2671987447 2027082395"
+CHECKSUM: "1261962049 511460556"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle kpv_resp.r.resp [0] "logic kpv_resp.r.resp[1:0]"
 Toggle kmcsr_resp.r.resp [0] "logic kmcsr_resp.r.resp[1:0]"
 Toggle mbox_resp.r.resp [0] "logic mbox_resp.r.resp[1:0]"
@@ -1621,9 +1621,9 @@ Toggle kmac_resp_i.b.resp [0] "logic kmac_resp_i.b.resp[1:0]"
 Toggle hmac_resp_i.b.resp [0] "logic hmac_resp_i.b.resp[1:0]"
 Toggle abr_resp_i.b.resp [0] "logic abr_resp_i.b.resp[1:0]"
 
-CHECKSUM: "483690867 2125790319"
+CHECKSUM: "267519818 598935605"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle xbar_mst_resp[0].r.resp [0] "logic xbar_mst_resp[0].r.resp[1:0]"
 Toggle xbar_mst_resp[1].r.resp [0] "logic xbar_mst_resp[1].r.resp[1:0]"
 Toggle xbar_mst_resp[2].r.resp [0] "logic xbar_mst_resp[2].r.resp[1:0]"
@@ -1643,95 +1643,95 @@ Toggle xbar_mst_resp[6].b.resp [0] "logic xbar_mst_resp[6].b.resp[1:0]"
 Toggle xbar_mst_resp[7].b.resp [0] "logic xbar_mst_resp[7].b.resp[1:0]"
 Toggle xbar_mst_resp[9].b.resp [0] "logic xbar_mst_resp[9].b.resp[1:0]"
 
-CHECKSUM: "1607058474 2173378080"
+CHECKSUM: "2734627710 2173378080"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle km_axil_resp_o.r.resp [0] "logic km_axil_resp_o.r.resp[1:0]"
 Toggle km_axil_resp_o.b.resp [0] "logic km_axil_resp_o.b.resp[1:0]"
 Toggle km_reg_bresp [0] "logic km_reg_bresp[1:0]"
 Toggle km_reg_rresp [0] "logic km_reg_rresp[1:0]"
 
-CHECKSUM: "3890016258 1119924657"
+CHECKSUM: "1805481429 1119924657"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle km_axil_resp_o.r.resp [0] "logic km_axil_resp_o.r.resp[1:0]"
 Toggle km_axil_resp_o.b.resp [0] "logic km_axil_resp_o.b.resp[1:0]"
 Toggle km_reg_bresp [0] "logic km_reg_bresp[1:0]"
 Toggle km_reg_rresp [0] "logic km_reg_rresp[1:0]"
 
-CHECKSUM: "2236317760 3042067072"
+CHECKSUM: "3858370484 3042067072"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle slot_rresp [0] "logic slot_rresp[1:0]"
 Toggle data_read_rresp [0] "logic data_read_rresp[1:0]"
 Toggle reg_bresp [0] "logic reg_bresp[1:0]"
 Toggle reg_rresp [0] "logic reg_rresp[1:0]"
 
-CHECKSUM: "4135600620 423229379"
+CHECKSUM: "1452920855 423229379"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3447392668 4110010268"
+CHECKSUM: "3179974736 4110010268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "661860948 937785337"
+CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "1463142815 47713360"
+CHECKSUM: "1136460664 47713360"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "2825384411 1425039785"
+CHECKSUM: "4184193733 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "1498279216 1425039785"
+CHECKSUM: "2576973593 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "1014206092 1425039785"
+CHECKSUM: "374592714 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg
-ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:168,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:636-731). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
+ANNOTATION: "SEP-KM-RESP-NO-EXOKAY: every driver of these AXI-Lite response fields is 2'b00 (OKAY) or 2'b10 (SLVERR), so bit [0] holds 0: the PeakRDL readback response (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:209-215, the same template in each listed regblock), the KPV and mailbox overrides (hw/ip/key_manager/rtl/km_kpv.sv:479-481,490-492; hw/ip/key_manager/rtl/km_mailbox.sv:674-675,684-685), the DRBG sampler slot response (hw/ip/key_manager/rtl/km_drbg_sampler.sv:128-146), and on the engine key paths the isolate error response RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,171; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:625-715). NOT waived: response bit [1], the CPU-side responses (cpu_axil_resp, xbar_slv_resp, slv_resp_o) and the OTP port response."
 Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
 Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "2825384411 1425039785"
+CHECKSUM: "4184193733 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg
 ANNOTATION: "SEP-KM-KEYREG-RDATA-ZERO: KEY_CTRL is the only decoded register of aes_wrapper_key_reg; its readback sets bit [0] and writes 31'h0 to [31:1] (hw/ip/key_manager/regs/gen/sv/aes_wrapper_key_reg.sv:400-402), and every other address reads '0. NOT waived: s_axil_rdata[0]."
 Toggle s_axil_rdata [31:1] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "1498279216 1425039785"
+CHECKSUM: "2576973593 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg
 ANNOTATION: "SEP-KM-KEYREG-RDATA-ZERO: KEY_CTRL is the only decoded register of hmac_wrapper_key_reg; its readback sets bit [0] and writes 31'h0 to [31:1] (hw/ip/key_manager/regs/gen/sv/hmac_wrapper_key_reg.sv:400-402), and every other address reads '0. NOT waived: s_axil_rdata[0]."
 Toggle s_axil_rdata [31:1] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "1014206092 1425039785"
+CHECKSUM: "374592714 1634858809"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg
 ANNOTATION: "SEP-KM-KEYREG-RDATA-ZERO: KEY_CTRL is the only decoded register of kmac_wrapper_key_reg; its readback sets bit [0] and writes 31'h0 to [31:1] (hw/ip/key_manager/regs/gen/sv/kmac_wrapper_key_reg.sv:400-402), and every other address reads '0. NOT waived: s_axil_rdata[0]."
 Toggle s_axil_rdata [31:1] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "3313930772 2110593416"
+CHECKSUM: "186011035 1480113493"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn_wrapper_key_reg
 ANNOTATION: "SEP-KM-KEYREG-RDATA-ZERO: KEY_CTRL is the only decoded register of otbn_wrapper_key_reg; its readback sets bit [0] and writes 31'h0 to [31:1] (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:400-402), and every other address reads '0. NOT waived: s_axil_rdata[0]."
 Toggle s_axil_rdata [31:1] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "2671987447 2027082395"
+CHECKSUM: "1261962049 511460556"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-KEYBUS-RDATA-ZERO: these r.data bits are 0 in both words the OTBN, AES, KMAC and HMAC key buses can return: the key regblock readback, which drives only bit [0] (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:402 and the same line in aes/kmac/hmac_wrapper_key_reg.sv), and the isolate error word 32'h1501A7ED (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:154,172; TerminateTransaction 1 at hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:638). NOT waived: bits [0], [3:2], [10:5], [13], [16:15], [24], [26], [28], which the isolate word sets, and the ABR key bus."
+ANNOTATION: "SEP-KM-KEYBUS-RDATA-ZERO: these r.data bits are 0 in both words the OTBN, AES, KMAC and HMAC key buses can return: the key regblock readback, which drives only bit [0] (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:402 and the same line in aes/kmac/hmac_wrapper_key_reg.sv), and the isolate error word 32'h1501A7ED (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:152,172; TerminateTransaction 1 at hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:627). NOT waived: bits [0], [3:2], [10:5], [13], [16:15], [24], [26], [28], which the isolate word sets, and the ABR key bus."
 Toggle otbn_resp_i.r.data [31:29] "logic otbn_resp_i.r.data[31:0]"
 Toggle otbn_resp_i.r.data [27] "logic otbn_resp_i.r.data[31:0]"
 Toggle otbn_resp_i.r.data [25] "logic otbn_resp_i.r.data[31:0]"
@@ -1765,9 +1765,9 @@ Toggle hmac_resp_i.r.data [12:11] "logic hmac_resp_i.r.data[31:0]"
 Toggle hmac_resp_i.r.data [4] "logic hmac_resp_i.r.data[31:0]"
 Toggle hmac_resp_i.r.data [1] "logic hmac_resp_i.r.data[31:0]"
 
-CHECKSUM: "483690867 2125790319"
+CHECKSUM: "267519818 598935605"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-KEYBUS-RDATA-ZERO: these r.data bits are 0 in both words the OTBN, AES, KMAC and HMAC key buses can return: the key regblock readback, which drives only bit [0] (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:402 and the same line in aes/kmac/hmac_wrapper_key_reg.sv), and the isolate error word 32'h1501A7ED (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:154,172; TerminateTransaction 1 at hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:638). NOT waived: bits [0], [3:2], [10:5], [13], [16:15], [24], [26], [28], which the isolate word sets, and the ABR key bus."
+ANNOTATION: "SEP-KM-KEYBUS-RDATA-ZERO: these r.data bits are 0 in both words the OTBN, AES, KMAC and HMAC key buses can return: the key regblock readback, which drives only bit [0] (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:402 and the same line in aes/kmac/hmac_wrapper_key_reg.sv), and the isolate error word 32'h1501A7ED (vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:152,172; TerminateTransaction 1 at hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:627). NOT waived: bits [0], [3:2], [10:5], [13], [16:15], [24], [26], [28], which the isolate word sets, and the ABR key bus."
 Toggle xbar_mst_resp[4].r.data [31:29] "logic xbar_mst_resp[4].r.data[31:0]"
 Toggle xbar_mst_resp[4].r.data [27] "logic xbar_mst_resp[4].r.data[31:0]"
 Toggle xbar_mst_resp[4].r.data [25] "logic xbar_mst_resp[4].r.data[31:0]"
@@ -1801,7 +1801,7 @@ Toggle xbar_mst_resp[7].r.data [12:11] "logic xbar_mst_resp[7].r.data[31:0]"
 Toggle xbar_mst_resp[7].r.data [4] "logic xbar_mst_resp[7].r.data[31:0]"
 Toggle xbar_mst_resp[7].r.data [1] "logic xbar_mst_resp[7].r.data[31:0]"
 
-CHECKSUM: "3890016258 1119924657"
+CHECKSUM: "1805481429 1119924657"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:78), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,413-414). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
 Toggle km_hwif_in.KM_STATUS.inbound_depth.next [7:5] "logic km_hwif_in.KM_STATUS.inbound_depth.next[7:0]"
@@ -1809,44 +1809,44 @@ Toggle km_hwif_in.KM_STATUS.outbound_depth.next [7:5] "logic km_hwif_in.KM_STATU
 Toggle sep_hwif_in.SEP_STATUS.inbound_depth.next [7:5] "logic sep_hwif_in.SEP_STATUS.inbound_depth.next[7:0]"
 Toggle sep_hwif_in.SEP_STATUS.outbound_depth.next [7:5] "logic sep_hwif_in.SEP_STATUS.outbound_depth.next[7:0]"
 
-CHECKSUM: "661860948 937785337"
+CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:78), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,413-414). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
 Toggle s_axil_rdata [19:17] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [11:9] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "2772866781 740540854"
+CHECKSUM: "3180702757 740540854"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 ANNOTATION: "SEP-KM-MBOX-DEPTH-PAD: FifoDepthW = $clog2(MAILBOX_DEPTH+1) = 5 (hw/ip/key_manager/rtl/km_mailbox.sv:78), and the depth fields pad bits [7:5] with zeros (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,413-414). The STATUS readback is the only driver of rdata [11:9] and [19:17] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:910-911, hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:910-911); every other register reads 0 there. NOT waived: depth bits [4:0] and rdata [8:4] and [16:12]."
 Toggle s_axil_rdata [19:17] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [11:9] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "661860948 937785337"
+CHECKSUM: "351320961 937785337"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 ANNOTATION: "SEP-KM-MBOX-RDATA-RSVD: every readback arm of the mailbox regblocks writes 0 to [31:26] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:895-940, 6'h0 at :918; hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:918). NOT waived: s_axil_rdata[25:0]."
 Toggle s_axil_rdata [31:26] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "2772866781 740540854"
+CHECKSUM: "3180702757 740540854"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 ANNOTATION: "SEP-KM-MBOX-RDATA-RSVD: every readback arm of the mailbox regblocks writes 0 to [31:26] (hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:895-940, 6'h0 at :918; hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:918). NOT waived: s_axil_rdata[25:0]."
 Toggle s_axil_rdata [31:26] "logic s_axil_rdata[31:0]"
 
-CHECKSUM: "2671987447 2027082395"
+CHECKSUM: "1261962049 511460556"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-EFUSE-REMAP-BASE: efuse_req_o address bits [31:12] come from OTP_EFUSE_REMAP_BASE (hw/ip/key_manager/rtl/key_manager.sv:393-396, OtpPageMask at hw/ip/key_manager/rtl/km_intf_pkg.sv:172-174), bound to a package constant at hw/sys/sep/rtl/sep_crypto.sv:1048. NOT waived: page-offset bits [11:2]."
+ANNOTATION: "SEP-KM-EFUSE-REMAP-BASE: efuse_req_o address bits [31:12] come from OTP_EFUSE_REMAP_BASE (hw/ip/key_manager/rtl/key_manager.sv:391-394, OtpPageMask at hw/ip/key_manager/rtl/km_intf_pkg.sv:172-174), bound to a package constant at hw/sys/sep/rtl/sep_crypto.sv:1042. NOT waived: page-offset bits [11:2]."
 Toggle efuse_req_o.aw.addr [31:12] "logic efuse_req_o.aw.addr[31:0]"
 Toggle efuse_req_o.ar.addr [31:12] "logic efuse_req_o.ar.addr[31:0]"
 
-CHECKSUM: "2671987447 2027082395"
+CHECKSUM: "1261962049 511460556"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan
-ANNOTATION: "SEP-KM-OTP-ERR-SLV-TIE: u_otp_err_slv answers with the parameters RESP = SLVERR and RESP_DATA = 32'hBADCAB1E (hw/ip/key_manager/rtl/key_manager.sv:373-381); prim_axi_lite_err_slv ties AxCACHE to 0 (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:73-87); axi_lite_to_axi ties size to the elaborated width, burst to FIXED, last to 1 and the other AXI4 fields to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67); axi_err_slv drives resp and data from the parameters and echoes the tied ID (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143-145,194-197). NOT waived: request address, prot, data and strobe, and every valid/ready handshake."
+ANNOTATION: "SEP-KM-OTP-ERR-SLV-TIE: u_otp_err_slv answers with the parameters RESP = SLVERR and RESP_DATA = 32'hBADCAB1E (hw/ip/key_manager/rtl/key_manager.sv:372-379); prim_axi_lite_err_slv ties AxCACHE to 0 (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:72-86); axi_lite_to_axi ties size to the elaborated width, burst to FIXED, last to 1 and the other AXI4 fields to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67); axi_err_slv drives resp and data from the parameters and echoes the tied ID (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144,194-197). NOT waived: request address, prot, data and strobe, and every valid/ready handshake."
 Toggle otp_port_resp[0].r.resp "logic otp_port_resp[0].r.resp[1:0]"
 Toggle otp_port_resp[0].r.data "logic otp_port_resp[0].r.data[31:0]"
 Toggle otp_port_resp[0].b.resp "logic otp_port_resp[0].b.resp[1:0]"
 
-CHECKSUM: "1849182084 2569679982"
+CHECKSUM: "2205942691 2569679982"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_otp_err_slv
-ANNOTATION: "SEP-KM-OTP-ERR-SLV-TIE: u_otp_err_slv answers with the parameters RESP = SLVERR and RESP_DATA = 32'hBADCAB1E (hw/ip/key_manager/rtl/key_manager.sv:373-381); prim_axi_lite_err_slv ties AxCACHE to 0 (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:73-87); axi_lite_to_axi ties size to the elaborated width, burst to FIXED, last to 1 and the other AXI4 fields to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67); axi_err_slv drives resp and data from the parameters and echoes the tied ID (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143-145,194-197). NOT waived: request address, prot, data and strobe, and every valid/ready handshake."
+ANNOTATION: "SEP-KM-OTP-ERR-SLV-TIE: u_otp_err_slv answers with the parameters RESP = SLVERR and RESP_DATA = 32'hBADCAB1E (hw/ip/key_manager/rtl/key_manager.sv:372-379); prim_axi_lite_err_slv ties AxCACHE to 0 (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:72-86); axi_lite_to_axi ties size to the elaborated width, burst to FIXED, last to 1 and the other AXI4 fields to '0 (vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67); axi_err_slv drives resp and data from the parameters and echoes the tied ID (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144,194-197). NOT waived: request address, prot, data and strobe, and every valid/ready handshake."
 Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[31:0]"
 Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
@@ -1879,7 +1879,7 @@ Toggle axi_resp.b.resp "logic axi_resp.b.resp[1:0]"
 Toggle axi_resp.b.id "logic axi_resp.b.id"
 Toggle axi_resp.r.data "logic axi_resp.r.data[31:0]"
 
-CHECKSUM: "2110255361 4285487034"
+CHECKSUM: "2839634802 1812751875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
 ANNOTATION: "SEP-KM-VROM-NOT-DECODED: without the simulation-only OCAH_KM_VROM define (hw/ip/key_manager/rtl/picorv32_wrapper.sv:323) the wrapper ties is_vrom_addr and is_la_vrom_addr to 1'b0 (hw/ip/key_manager/rtl/picorv32_wrapper.sv:344-345) and vrom_mem_ready and vrom_mem_rdata to 0 (:597-598); vrom_mem_valid and vrom_mem_la_read are gated by those decodes (:454,459). NOT waived: the ROM, SRAM and peripheral decode and their read-data arms."
 Toggle is_vrom_addr "logic is_vrom_addr"
@@ -1889,20 +1889,20 @@ Toggle vrom_mem_la_read "logic vrom_mem_la_read"
 Toggle vrom_mem_ready "logic vrom_mem_ready"
 Toggle vrom_mem_rdata "logic vrom_mem_rdata[31:0]"
 
-CHECKSUM: "2110255361 4285487034"
+CHECKSUM: "2839634802 1812751875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
 ANNOTATION: "SEP-KM-IRQ-VECTOR-TIE: the wrapper drives irq_vector to '0 except bits [5:3] (hw/ip/key_manager/rtl/picorv32_wrapper.sv:206-209). picorv32 sets irq_pending only from irq (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:1996,2043) and drives eoi from irq_pending (:1601), so eoi_vector[31:6] holds 0. NOT waived: irq_vector[5:3] and eoi_vector[5:0]."
 Toggle irq_vector [31:6] "logic irq_vector[31:0]"
 Toggle irq_vector [2:0] "logic irq_vector[31:0]"
 Toggle eoi_vector [31:6] "logic eoi_vector[31:0]"
 
-CHECKSUM: "2110255361 4285487034"
+CHECKSUM: "2839634802 1812751875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
 ANNOTATION: "SEP-KM-TRACE-OFF: ENABLE_TRACE is 1'b0 (hw/ip/key_manager/rtl/picorv32_wrapper.sv:240); picorv32 holds trace_valid at 0 and trace_data at 'bx, and every set is under if (ENABLE_TRACE ...) (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:1543-1546). NOT waived: every other picorv32 output."
 Toggle trace_unused_valid "logic trace_unused_valid"
 Toggle trace_unused_data "logic trace_unused_data[35:0]"
 
-CHECKSUM: "2336563827 3697484967"
+CHECKSUM: "500166182 3697484967"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.u_picorv32_pcpi_crc.u_km_crc_engine
 ANNOTATION: "SEP-KM-CRC-MODE-LEGAL: decoded_mode takes only the literals 2'b00, 2'b01 and 2'b10 (hw/ip/key_manager/rtl/picorv32_pcpi_crc.sv:91-97), and mode_q loads only the reset value 2'b00 or mode_i (hw/ip/key_manager/rtl/km_crc_engine.sv:114,124), so mode 2'b11 never occurs. mode_poly and mode_mask return only the localparams at hw/ip/key_manager/rtl/km_crc_engine.sv:36-39, and the listed current_poly and current_mask bits are equal in both values. NOT waived: current_poly bits [4:3], [9:7], [13:11], [18:17], [23:20], [25], [31] and current_mask[31:8]."
 Toggle current_poly [30:26] "logic current_poly[31:0]"
@@ -1914,7 +1914,7 @@ Toggle current_poly [6:5] "logic current_poly[31:0]"
 Toggle current_poly [2:0] "logic current_poly[31:0]"
 Toggle current_mask [7:0] "logic current_mask[31:0]"
 
-CHECKSUM: "4291217184 3410021881"
+CHECKSUM: "4275578502 3410021881"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.u_sram_if.u_req_scrambler
 ANNOTATION: "SEP-KM-SCRAMBLER-TIE: the instance ties these scrambler inputs to '0 (hw/ip/key_manager/rtl/km_sram_interface.sv:202,207,217,220; hw/ip/key_manager/rtl/km_kpv.sv:319); after_iplayer and after_ibox are pure functions of scrambled_read_data_i (hw/ip/scrambler/rtl/scrambler_8192x32.sv:98-115). NOT waived: addr_i and the write-data path."
 Toggle byte_mask_i "logic byte_mask_i[3:0]"
@@ -1922,13 +1922,13 @@ Toggle scrambled_read_data_i "logic scrambled_read_data_i[31:0]"
 Toggle after_iplayer "logic after_iplayer[31:0]"
 Toggle after_ibox "logic after_ibox[31:0]"
 
-CHECKSUM: "4291217184 3410021881"
+CHECKSUM: "4275578502 3410021881"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.u_sram_if.u_rsp_descrambler
 ANNOTATION: "SEP-KM-SCRAMBLER-TIE: the instance ties these scrambler inputs to '0 (hw/ip/key_manager/rtl/km_sram_interface.sv:202,207,217,220; hw/ip/key_manager/rtl/km_kpv.sv:319); after_iplayer and after_ibox are pure functions of scrambled_read_data_i (hw/ip/scrambler/rtl/scrambler_8192x32.sv:98-115). NOT waived: addr_i and the read-data path."
 Toggle byte_mask_i "logic byte_mask_i[3:0]"
 Toggle write_data_i "logic write_data_i[31:0]"
 
-CHECKSUM: "138372829 2806001883"
+CHECKSUM: "1642597789 2806001883"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_scrambler_km
 ANNOTATION: "SEP-KM-SCRAMBLER-TIE: the instance ties these scrambler inputs to '0 (hw/ip/key_manager/rtl/km_sram_interface.sv:202,207,217,220; hw/ip/key_manager/rtl/km_kpv.sv:319); after_iplayer and after_ibox are pure functions of scrambled_read_data_i (hw/ip/scrambler/rtl/scrambler_8192x32.sv:98-115). NOT waived: addr_i, the write-data and the read-data paths."
 Toggle byte_mask_i "logic byte_mask_i[3:0]"
