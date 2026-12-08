@@ -134,8 +134,8 @@ Checkers:
                     ``go_resp`` (the response of the program go write); no specification text
                     states them.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
-                    staged values through the frontdoor with every assigned lock bit
-                    burned, and a read-interface request on ``LC_STATE`` bit 0
+                    staged values, less the policy-slot lock bits that sense as 0,
+                    through the frontdoor with every assigned lock bit burned, and a read-interface request on ``LC_STATE`` bit 0
                     (``path=read_if``) ends with ``efuse_req_error`` 0, ``read_done`` 1,
                     ``read_busy`` 0, ``read_status`` 0 and
                     ``EFUSE_READ_INTERFACE_READ_DATA`` equal to the staged ``LC_STATE``
@@ -297,6 +297,7 @@ from env.sep_efuse_bank_watch import (
     diff_is_exactly,
     diff_log,
 )
+from env.sep_efuse_field_map import POLICY_LOCK_MASK
 from env.sep_efuse_image import LC_FIELD_MASK, lc_encode
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
@@ -1540,11 +1541,19 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             req_err=lk["req_err"],
         )
         self._open_window()
-        locks_all = all(w == _WORD for w in got["LOCKS"][0])
+
+        # The policy-slot lock bits sense as 0 whatever the fuse holds; word v of the
+        # 96-bit lock vector is LOCKS word v (v < 2) or LOCKS_SPARE.
+        def lock_word(v: int) -> int:
+            return _WORD & ~(POLICY_LOCK_MASK >> (WORD_BITS * v))
+
+        sensed = {"LC_STATE": [_WORD], "LOCKS": [lock_word(0), lock_word(1)]}
+        sensed["LOCKS_SPARE"] = [lock_word(2)]
+        locks_all = got["LOCKS"][0] == sensed["LOCKS"]
         ok = self._control("LOCK-EXEMPT-ALL-BURNED", locks_all, locks=_hexw(got["LOCKS"][0]))
         for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE"):
             w0 = field_word(name)
-            exp = [img.words[w0 + k] & _WORD for k in range(field_n_words(name))]
+            exp = [img.words[w0 + k] & sensed[name][k] for k in range(field_n_words(name))]
             words, bad = got[name]
             ok &= self._grade(
                 "LOCK-EXEMPT",
