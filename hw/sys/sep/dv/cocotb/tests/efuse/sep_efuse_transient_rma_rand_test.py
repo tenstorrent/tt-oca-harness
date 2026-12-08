@@ -135,13 +135,15 @@ fuse sensing, even with bit 1 in the fuses. The RMA comparators also wait for se
 (``token_processing.adoc``), so the CHIPLET channel holds no match there and the check
 does not tell the token gate from the sensed-bit-1 gate. Its control is the bit-2 program
 of leg B that lands after a sense with the CHIPLET channel matched (CHK-PROG-LC
-``bit=2 match=own``). CTRL-PROG-LC-SECDIS-HOLD shows the SEC_DIS match, the release, and
+``bit=2 match=own``). CTRL-PROG-LC-SECDIS-TOKEN shows the CHIPLET words read back under
+SEC_DIS and the CHIPLET Match after the resense with no new go, from the digest the go
+under SEC_DIS left. CTRL-PROG-LC-SECDIS-HOLD shows the SEC_DIS match, the release, and
 SEC_DIS 1 with sense not done before the token and after the program;
 CTRL-PROG-LC-SECDIS-GO shows the go reached ``EFUSE_PROGRAM_CTRL``.
-OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status. Mismatch gos on
-CHIPLET and SEC_DIS and a cold reset end the step (CTRL-PROG-LC-SECDIS-END: SEC_DIS 0, the
-resensed ``LC_STATE`` shadow word equal to the one before the step, CHIPLET not at
-Match). The step runs with the graded coverage window closed.
+OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status. A SEC_DIS
+mismatch go, a cold reset and a CHIPLET mismatch go end the step (CTRL-PROG-LC-SECDIS-END: SEC_DIS 0, the
+resensed ``LC_STATE`` shadow word equal to the one before the step, CHIPLET at
+Mismatch after its mismatch go). The step runs with the graded coverage window closed.
 
 Last step, starts PROD and TEST_DEV without leg B: a program of bit 2 with
 RMA_CHIPLET matched (CTRL-PROG-LC-ORDER-MATCH) and bit 1 clear is refused
@@ -177,7 +179,8 @@ CTRL-TRMA-EN-RISE-END,
 CTRL-TRANSIENT-EN (the sensed ``TRANSIENT_RMA_EN`` shadow equals the staged
 enable, every leaf), CTRL-PROG-LC-ORDER-MATCH, CTRL-PROG-LC-ORDER-GO,
 CTRL-PROG-LC-ORDER-SHADOW, CTRL-PROG-LC-RESENSE-GO, CTRL-PROG-LC-SECDIS-HOLD,
-CTRL-PROG-LC-SECDIS-GO, CTRL-PROG-LC-SECDIS-END, CTRL-PROG-PRE-REQ-ERR (before each
+CTRL-PROG-LC-SECDIS-GO, CTRL-PROG-LC-SECDIS-TOKEN, CTRL-PROG-LC-SECDIS-END,
+CTRL-PROG-PRE-REQ-ERR (before each
 program go, ``efuse_req_error`` reads 0, so no error left by an earlier request
 refuses the program),
 CTRL-PROG-LC-GO (leg B: after each refused program, ``efuse_data`` and
@@ -224,6 +227,7 @@ from env.sep_efuse_plan import (
     ST_TEST_DEV,
     STATUS_ADDR,
     T_TRANSIENT,
+    TOKEN_ARRAY_ADDR,
     TOKEN_OTHER,
     TOKEN_ZERO,
     bit_address,
@@ -237,6 +241,7 @@ from env.sep_efuse_plan import (
     require_addr_readback,
     shadow_addr,
     token_go,
+    token_words,
     write_token,
 )
 from env.sep_efuse_test_lib import (
@@ -1411,10 +1416,17 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         CTRL-PROG-LC-SECDIS-GO: the go reached ``EFUSE_PROGRAM_CTRL``.
         OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status: no
         text states the code of an RMA channel before sense done or the status of a
-        refused program. The CHIPLET and SEC_DIS channels then get ``TOKEN_OTHER``,
-        the override is cleared and a cold reset senses the fuses again
-        (CTRL-PROG-LC-SECDIS-END: SEC_DIS dropped, the ``LC_STATE`` shadow word equals
-        ``sense1`` and the CHIPLET channel does not read Match). The step runs with
+        refused program. The SEC_DIS channel then gets ``TOKEN_OTHER``, the override
+        is cleared and a cold reset senses the fuses again. The digest and its valid
+        bit survive reset, and a retained digest gives a result again once sense is
+        done (``token_processing.adoc``, Token Submission and Reset Persistence); the
+        CHIPLET digest before the step is that of ``TOKEN_OTHER``. So
+        CTRL-PROG-LC-SECDIS-TOKEN: the CHIPLET array reads back the ``TOKEN_T2`` words
+        under SEC_DIS, and the CHIPLET channel reaches Match after the resense with no
+        new go, which only the go under SEC_DIS explains. A mismatch go then ends the
+        CHIPLET match (CTRL-PROG-LC-SECDIS-END: SEC_DIS dropped, the ``LC_STATE``
+        shadow word equals ``sense1`` and the CHIPLET channel reads Mismatch). The step
+        runs with
         the graded window closed. Every token uses word order 0 to 7 and the step
         takes no draw from the plan.
         """
@@ -1426,6 +1438,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         released = await self._release_sep_reset()
         sd_pre, done_pre = await self._sd_sense()
         await write_token(self.fd.wr, CH_CHIPLET, RIGHT_TOKEN[CH_CHIPLET], order)
+        tok_rb = [await self.fd.rd(a) for a in TOKEN_ARRAY_ADDR[CH_CHIPLET]]
         await token_go(self.fd.wr, CH_CHIPLET)
         await ClockCycles(dut.clk_i, self.w)
         chp = await self.fd.match(CH_CHIPLET)
@@ -1472,15 +1485,29 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             program_status=res["pstatus"],
             go_resp=res["go_resp"],
         )
-        await write_token(self.fd.wr, CH_CHIPLET, TOKEN_OTHER, order)
-        await token_go(self.fd.wr, CH_CHIPLET)
         drop, _n = await sec_dis_go(self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=_POLL_READS)
         sd_drop, _done = await self._sd_sense()
         dut.jtag_sep_reset_n_ovrd_i.value = 0
         dut.jtag_sep_reset_n_val_i.value = 0
         await self.pulse_rst_ni()
         resense = await self.fd.rd(shadow_addr("LC_STATE"))
-        chp_end = await self.fd.match(CH_CHIPLET)
+        chp_resense, _n = await poll_code(
+            self.fd.rd, CH_CHIPLET, max_reads=_POLL_READS, until=CODE_MATCH
+        )
+        exp_words = token_words(RIGHT_TOKEN[CH_CHIPLET])
+        token = self._ctrl(
+            "PROG-LC-SECDIS-TOKEN",
+            tok_rb == exp_words and chp_resense == CODE_MATCH,
+            token_rb=",".join(f"0x{w:08x}" for w in tok_rb),
+            exp_token=",".join(f"0x{w:08x}" for w in exp_words),
+            chp_secdis=_hex2(chp),
+            chp_resense=_hex2(chp_resense),
+        )
+        await write_token(self.fd.wr, CH_CHIPLET, TOKEN_OTHER, order)
+        await token_go(self.fd.wr, CH_CHIPLET)
+        chp_end, _n = await poll_code(
+            self.fd.rd, CH_CHIPLET, max_reads=_POLL_READS, until=CODE_MISMATCH
+        )
         res["word"] = await direct_word(self, _LC_WORD)
         res["bit"] = (res["word"] >> _LC_CHP_BIT) & 1
         end = self._ctrl(
@@ -1488,8 +1515,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             drop == CODE_MISMATCH
             and sd_drop == 0
             and resense == sense1
-            and chp_end is not None
-            and chp_end != CODE_MATCH,
+            and chp_end == CODE_MISMATCH,
             sd_drop_code=_hex2(drop),
             sec_dis=sd_drop,
             lc_shadow=f"0x{resense:08x}",
@@ -1499,7 +1525,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         if not end:
             self.chk.finish()
         self._reopen_window()
-        return {"res": res, "go": go, "hold": hold, "chp": chp}
+        return {"res": res, "go": go, "hold": hold, "token": token, "chp": chp}
 
     def _grade_secdis(self, sd: dict, otp1: int, own2_ok: bool) -> bool:
         """CHK-PROG-LC-SECDIS: the bit-2 program under SEC_DIS issued no command.
@@ -1513,6 +1539,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             "PROG-LC-SECDIS",
             sd["go"]
             and sd["hold"]
+            and sd["token"]
             and res["cmd"] == 0
             and res["cmd_all"] == 0
             and res["word"] == otp1
