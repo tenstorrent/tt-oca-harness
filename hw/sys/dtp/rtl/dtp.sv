@@ -8,6 +8,12 @@
 // which holds the cross-trigger matrix with CTP pad connections and the AXI-Lite CSRs.
 // dbg_disable_i applies per-TAP debug/test disables from the SEP lifecycle controller.
 // Unused STAP or scan ports must be tied off or looped back as noted on each port.
+//
+// With JTAG_ENABLE at 0, gen_no_jtag replaces jtag_intf_unit: an external JTAG block holds the
+// TAP and the TDRs and drives jtag_clock_stop_i and the three *_dmi_tdr_i ports. The DTP
+// keeps the three JTAG2AXI bridge cores, each gated by its dbg_disable_i field through a
+// clk_i synchronizer, and gives constant values on the JTAG pin, STAP, scan, IC_RESET, boot
+// stall and CLA clock-stop enable outputs.
 
 module dtp
   import jtag_tap_pkg::tap_state_e;
@@ -17,6 +23,11 @@ module dtp
   import dtp_pkg::dtp_axil_32_32_req_t;
   import dtp_pkg::dtp_axil_32_32_resp_t;
 #(
+  parameter int unsigned JTAG_ENABLE = 1,  // Bit 0: 1 keeps the JTAG logic (jtag_intf_unit) in
+                                           // the DTP; 0 removes it for an external JTAG block. int
+                                           // unsigned so SpyGlass elaborate -param can override
+                                           // it; in smu it follows CFG.JTAG_ENABLE.
+
   parameter bit  JTAG_BSR_ENABLE          = 1,  // Enable all mandatory JTAG boundary-scan
                                                 // instructions.
   parameter bit  JTAG_EXTEST_TRAIN_ENABLE = 1,  // Enable optional JTAG EXTEST_TRAIN instruction.
@@ -98,7 +109,8 @@ module dtp
                                                                 // SEP lifecycle; active-high. The
                                                                 // JTAG2AXI fields are synchronized
                                                                 // to clk_i inside, the others to
-                                                                // TCK.
+                                                                // TCK. With JTAG_ENABLE at 0 only
+                                                                // the JTAG2AXI fields are read.
 
   input  jtag_tap_ctrl_t  jtag_ptap_client_tap_ctrl_i,  // Primary JTAG TAP control.
   input  logic            jtag_ptap_client_tdi_i,  // Primary JTAG TAP TDI.
@@ -224,6 +236,26 @@ module dtp
   input  logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_i,  // CTP ack-out pad input.
   output logic [XTRIG_NUM_CTP-1:0]  xtrig_ctp_ack_out_din_en_o,  // CTP ack-out pad input enable.
 
+  input  logic  jtag_clock_stop_i = 1'b0,       // DEBUG_CONTROL clock stop from an external JTAG
+                                                // block, TCK domain; read only when JTAG_ENABLE
+                                                // is 0.
+  output logic  cla_clock_stop_o,               // OR of the clock-stop request lanes,
+                                                // combinational; synchronize it to TCK.
+
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i = '0,  // SMC fabric JTAG2AXI DMI TDR
+                                                                // from an external JTAG block; read
+                                                                // only when JTAG_ENABLE is 0.
+  output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,  // SMC fabric JTAG2AXI DMI capture
+                                                           // value; 0 when JTAG_ENABLE is 1.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i = '0,  // SMC OTP JTAG2AXI DMI TDR, as
+                                                                    // jtag_smc_dmi_tdr_i.
+  output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_otp_dmi_tdr_o,  // SMC OTP JTAG2AXI DMI capture
+                                                               // value, as jtag_smc_dmi_tdr_o.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i = '0,  // SEP OTP JTAG2AXI DMI TDR, as
+                                                                    // jtag_smc_dmi_tdr_i.
+  output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_sep_otp_dmi_tdr_o,  // SEP OTP JTAG2AXI DMI capture
+                                                               // value, as jtag_smc_dmi_tdr_o.
+
   input  logic  test_en_i,                      // DFT test-mode enable, active-high, for the
                                                 // JTAG2AXI bridges; with
                                                 // JTAG_TEST_RST_BYPASS_ENABLE, also selects the
@@ -242,101 +274,262 @@ module dtp
   logic jtag_clock_stop;      // JTAG DEBUG_CONTROL clock stop (feeds CTN halt path)
 
   //--------------------------------------------------------------------------
-  // JTAG Interface Unit Instantiation
+  // JTAG Interface Unit, or the JTAG2AXI bridge cores of an external JTAG block
   //--------------------------------------------------------------------------
-  jtag_intf_unit #(
-    .BSR_ENABLE          (JTAG_BSR_ENABLE),
-    .EXTEST_TRAIN_ENABLE (JTAG_EXTEST_TRAIN_ENABLE),
-    .EXTEST_PULSE_ENABLE (JTAG_EXTEST_PULSE_ENABLE),
-    .INTEST_ENABLE       (JTAG_INTEST_ENABLE),
-    .CLAMP_ENABLE        (JTAG_CLAMP_ENABLE),
-    .HIGHZ_ENABLE        (JTAG_HIGHZ_ENABLE),
-    .RUNBIST_ENABLE      (JTAG_RUNBIST_ENABLE),
-    .TMP_ENABLE          (JTAG_TMP_ENABLE),
-    .TEST_RST_BYPASS_ENABLE (JTAG_TEST_RST_BYPASS_ENABLE),
-    .IC_RESET_SMC_ENABLE (JTAG_IC_RESET_SMC_ENABLE),
-    .IC_RESET_SEP_ENABLE (JTAG_IC_RESET_SEP_ENABLE),
-    .IC_RESET_EXT_ENABLE (JTAG_IC_RESET_EXT_ENABLE),
-    .SMC_DBG_ENABLE      (JTAG_SMC_DBG_ENABLE),
-    .SEP_DBG_ENABLE      (JTAG_SEP_DBG_ENABLE),
-    .STAP_IO_ENABLE      (JTAG_STAP_IO_ENABLE),
-    .NUM_EXTRA_STAPS     (JTAG_NUM_EXTRA_STAPS),
-    .IDCODE_MFR_ID       (JTAG_IDCODE_MFR_ID),
-    .IDCODE_PART_NUM     (JTAG_IDCODE_PART_NUM),
-    .IDCODE_SI_REV       (JTAG_IDCODE_SI_REV),
-    .NUM_XTRIG_CTP       (XTRIG_NUM_CTP),
-    .NUM_XTRIG_INT_CT    (XTRIG_NUM_INT_CT),
-    .OCH_VER             (JTAG_OCH_VER),
-    .jtag_tap_ctrl_t     (jtag_tap_ctrl_t),
-    .jtag_scan_ctrl_t    (jtag_scan_ctrl_t),
-    .ic_reset_smc_t      (ic_reset_smc_t),
-    .ic_reset_sep_t      (ic_reset_sep_t),
-    .ic_reset_ext_t      (ic_reset_ext_t),
-    .smc_jtag_axi_req_t  (smc_jtag_axi_req_t),
-    .smc_jtag_axi_resp_t (smc_jtag_axi_resp_t),
-    .smc_otp_axil_req_t  (smc_otp_axil_req_t),
-    .smc_otp_axil_resp_t (smc_otp_axil_resp_t),
-    .sep_otp_axil_req_t  (sep_otp_axil_req_t),
-    .sep_otp_axil_resp_t (sep_otp_axil_resp_t)
-  ) u_jtag_intf_unit (
-    .clk_i                       (clk_i),
-    .rst_n_i                     (rst_n_i),
-    .test_en_i                   (test_en_i),
-    .scan_rst_ni                 (scan_rst_ni),
-    .pwr_on_rst_ni               (pwr_on_rst_ni),
-    .dbg_disable_i               (dbg_disable_i),
-    .ptap_client_tap_ctrl_i      (jtag_ptap_client_tap_ctrl_i),
-    .ptap_client_tdi_i           (jtag_ptap_client_tdi_i),
-    .ptap_client_tdo_o           (jtag_ptap_client_tdo_o),
-    .ptap_client_tdo_oen_o       (jtag_ptap_client_tdo_oen_o),
-    .bsr_host_scan_ctrl_o        (jtag_bsr_host_scan_ctrl_o),
-    .bsr_host_scan_in_i          (jtag_bsr_host_scan_in_i),
-    .bsr_host_scan_out_o         (jtag_bsr_host_scan_out_o),
-    .stap_io_host_tap_ctrl_o     (jtag_stap_io_host_tap_ctrl_o),
-    .stap_io_host_tdi_i          (jtag_stap_io_host_tdi_i),
-    .stap_io_host_tdo_o          (jtag_stap_io_host_tdo_o),
-    .stap_io_host_tdo_oen_o      (jtag_stap_io_host_tdo_oen_o),
-    .stap_smc_host_tap_ctrl_o    (jtag_stap_smc_host_tap_ctrl_o),
-    .stap_smc_host_tdi_i         (jtag_stap_smc_host_tdi_i),
-    .stap_smc_host_tdo_o         (jtag_stap_smc_host_tdo_o),
-    .stap_smc_host_tdo_oen_o     (jtag_stap_smc_host_tdo_oen_o),
-    .stap_sep_host_tap_ctrl_o    (jtag_stap_sep_host_tap_ctrl_o),
-    .stap_sep_host_tdi_i         (jtag_stap_sep_host_tdi_i),
-    .stap_sep_host_tdo_o         (jtag_stap_sep_host_tdo_o),
-    .stap_sep_host_tdo_oen_o     (jtag_stap_sep_host_tdo_oen_o),
-    .stap_extra_host_tap_ctrl_o  (jtag_stap_extra_host_tap_ctrl_o),
-    .stap_extra_host_tdi_i       (jtag_stap_extra_host_tdi_i),
-    .stap_extra_host_tdo_o       (jtag_stap_extra_host_tdo_o),
-    .stap_extra_host_tdo_oen_o   (jtag_stap_extra_host_tdo_oen_o),
-    .stap_host_scan_ctrl_o       (jtag_stap_host_scan_ctrl_o),
-    .stap_host_scan_in_i         (jtag_stap_host_scan_in_i),
-    .stap_host_scan_out_o        (jtag_stap_host_scan_out_o),
-    .dfd_host_scan_ctrl_o        (jtag_dfd_host_scan_ctrl_o),
-    .dfd_host_scan_in_i          (jtag_dfd_host_scan_in_i),
-    .dfd_host_scan_out_o         (jtag_dfd_host_scan_out_o),
-    .dft_secure_host_scan_ctrl_o (jtag_dft_secure_host_scan_ctrl_o),
-    .dft_secure_host_scan_in_i   (jtag_dft_secure_host_scan_in_i),
-    .dft_secure_host_scan_out_o  (jtag_dft_secure_host_scan_out_o),
-    .dft_host_scan_ctrl_o        (jtag_dft_host_scan_ctrl_o),
-    .dft_host_scan_in_i          (jtag_dft_host_scan_in_i),
-    .dft_host_scan_out_o         (jtag_dft_host_scan_out_o),
-    .axi_smc_dbg_req_o           (axi_smc_dbg_req_o),
-    .axi_smc_dbg_resp_i          (axi_smc_dbg_resp_i),
-    .axil_smc_otp_jtag_req_o     (axil_smc_otp_jtag_req_o),
-    .axil_smc_otp_jtag_resp_i    (axil_smc_otp_jtag_resp_i),
-    .axil_sep_otp_jtag_req_o     (axil_sep_otp_jtag_req_o),
-    .axil_sep_otp_jtag_resp_i    (axil_sep_otp_jtag_resp_i),
-    .jtag_clock_stop_o           (jtag_clock_stop),
-    .cla_clock_stop_i            (cla_clock_stop),
-    .cla_clock_stop_en_o         (cla_clock_stop_en_o),
-    .boot_stall_ovrd_o           (jtag_boot_stall_ovrd_o),
-    .boot_stall_o                (jtag_boot_stall_o),
-    .ic_reset_smc_o              (jtag_ic_reset_smc_o),
-    .ic_reset_sep_o              (jtag_ic_reset_sep_o),
-    .ic_reset_ext_o              (jtag_ic_reset_ext_o),
-    .ptap_state_o                (jtag_ptap_state_o),
-    .ptap_inst_decoded_o         (jtag_ptap_inst_decoded_o)
-  );
+
+  localparam bit JtagEnable = JTAG_ENABLE[0];
+
+  if (JtagEnable) begin : gen_jtag
+    jtag_intf_unit #(
+      .BSR_ENABLE          (JTAG_BSR_ENABLE),
+      .EXTEST_TRAIN_ENABLE (JTAG_EXTEST_TRAIN_ENABLE),
+      .EXTEST_PULSE_ENABLE (JTAG_EXTEST_PULSE_ENABLE),
+      .INTEST_ENABLE       (JTAG_INTEST_ENABLE),
+      .CLAMP_ENABLE        (JTAG_CLAMP_ENABLE),
+      .HIGHZ_ENABLE        (JTAG_HIGHZ_ENABLE),
+      .RUNBIST_ENABLE      (JTAG_RUNBIST_ENABLE),
+      .TMP_ENABLE          (JTAG_TMP_ENABLE),
+      .TEST_RST_BYPASS_ENABLE (JTAG_TEST_RST_BYPASS_ENABLE),
+      .IC_RESET_SMC_ENABLE (JTAG_IC_RESET_SMC_ENABLE),
+      .IC_RESET_SEP_ENABLE (JTAG_IC_RESET_SEP_ENABLE),
+      .IC_RESET_EXT_ENABLE (JTAG_IC_RESET_EXT_ENABLE),
+      .SMC_DBG_ENABLE      (JTAG_SMC_DBG_ENABLE),
+      .SEP_DBG_ENABLE      (JTAG_SEP_DBG_ENABLE),
+      .STAP_IO_ENABLE      (JTAG_STAP_IO_ENABLE),
+      .NUM_EXTRA_STAPS     (JTAG_NUM_EXTRA_STAPS),
+      .IDCODE_MFR_ID       (JTAG_IDCODE_MFR_ID),
+      .IDCODE_PART_NUM     (JTAG_IDCODE_PART_NUM),
+      .IDCODE_SI_REV       (JTAG_IDCODE_SI_REV),
+      .NUM_XTRIG_CTP       (XTRIG_NUM_CTP),
+      .NUM_XTRIG_INT_CT    (XTRIG_NUM_INT_CT),
+      .OCH_VER             (JTAG_OCH_VER),
+      .jtag_tap_ctrl_t     (jtag_tap_ctrl_t),
+      .jtag_scan_ctrl_t    (jtag_scan_ctrl_t),
+      .ic_reset_smc_t      (ic_reset_smc_t),
+      .ic_reset_sep_t      (ic_reset_sep_t),
+      .ic_reset_ext_t      (ic_reset_ext_t),
+      .smc_jtag_axi_req_t  (smc_jtag_axi_req_t),
+      .smc_jtag_axi_resp_t (smc_jtag_axi_resp_t),
+      .smc_otp_axil_req_t  (smc_otp_axil_req_t),
+      .smc_otp_axil_resp_t (smc_otp_axil_resp_t),
+      .sep_otp_axil_req_t  (sep_otp_axil_req_t),
+      .sep_otp_axil_resp_t (sep_otp_axil_resp_t)
+    ) u_jtag_intf_unit (
+      .clk_i                       (clk_i),
+      .rst_n_i                     (rst_n_i),
+      .test_en_i                   (test_en_i),
+      .scan_rst_ni                 (scan_rst_ni),
+      .pwr_on_rst_ni               (pwr_on_rst_ni),
+      .dbg_disable_i               (dbg_disable_i),
+      .ptap_client_tap_ctrl_i      (jtag_ptap_client_tap_ctrl_i),
+      .ptap_client_tdi_i           (jtag_ptap_client_tdi_i),
+      .ptap_client_tdo_o           (jtag_ptap_client_tdo_o),
+      .ptap_client_tdo_oen_o       (jtag_ptap_client_tdo_oen_o),
+      .bsr_host_scan_ctrl_o        (jtag_bsr_host_scan_ctrl_o),
+      .bsr_host_scan_in_i          (jtag_bsr_host_scan_in_i),
+      .bsr_host_scan_out_o         (jtag_bsr_host_scan_out_o),
+      .stap_io_host_tap_ctrl_o     (jtag_stap_io_host_tap_ctrl_o),
+      .stap_io_host_tdi_i          (jtag_stap_io_host_tdi_i),
+      .stap_io_host_tdo_o          (jtag_stap_io_host_tdo_o),
+      .stap_io_host_tdo_oen_o      (jtag_stap_io_host_tdo_oen_o),
+      .stap_smc_host_tap_ctrl_o    (jtag_stap_smc_host_tap_ctrl_o),
+      .stap_smc_host_tdi_i         (jtag_stap_smc_host_tdi_i),
+      .stap_smc_host_tdo_o         (jtag_stap_smc_host_tdo_o),
+      .stap_smc_host_tdo_oen_o     (jtag_stap_smc_host_tdo_oen_o),
+      .stap_sep_host_tap_ctrl_o    (jtag_stap_sep_host_tap_ctrl_o),
+      .stap_sep_host_tdi_i         (jtag_stap_sep_host_tdi_i),
+      .stap_sep_host_tdo_o         (jtag_stap_sep_host_tdo_o),
+      .stap_sep_host_tdo_oen_o     (jtag_stap_sep_host_tdo_oen_o),
+      .stap_extra_host_tap_ctrl_o  (jtag_stap_extra_host_tap_ctrl_o),
+      .stap_extra_host_tdi_i       (jtag_stap_extra_host_tdi_i),
+      .stap_extra_host_tdo_o       (jtag_stap_extra_host_tdo_o),
+      .stap_extra_host_tdo_oen_o   (jtag_stap_extra_host_tdo_oen_o),
+      .stap_host_scan_ctrl_o       (jtag_stap_host_scan_ctrl_o),
+      .stap_host_scan_in_i         (jtag_stap_host_scan_in_i),
+      .stap_host_scan_out_o        (jtag_stap_host_scan_out_o),
+      .dfd_host_scan_ctrl_o        (jtag_dfd_host_scan_ctrl_o),
+      .dfd_host_scan_in_i          (jtag_dfd_host_scan_in_i),
+      .dfd_host_scan_out_o         (jtag_dfd_host_scan_out_o),
+      .dft_secure_host_scan_ctrl_o (jtag_dft_secure_host_scan_ctrl_o),
+      .dft_secure_host_scan_in_i   (jtag_dft_secure_host_scan_in_i),
+      .dft_secure_host_scan_out_o  (jtag_dft_secure_host_scan_out_o),
+      .dft_host_scan_ctrl_o        (jtag_dft_host_scan_ctrl_o),
+      .dft_host_scan_in_i          (jtag_dft_host_scan_in_i),
+      .dft_host_scan_out_o         (jtag_dft_host_scan_out_o),
+      .axi_smc_dbg_req_o           (axi_smc_dbg_req_o),
+      .axi_smc_dbg_resp_i          (axi_smc_dbg_resp_i),
+      .axil_smc_otp_jtag_req_o     (axil_smc_otp_jtag_req_o),
+      .axil_smc_otp_jtag_resp_i    (axil_smc_otp_jtag_resp_i),
+      .axil_sep_otp_jtag_req_o     (axil_sep_otp_jtag_req_o),
+      .axil_sep_otp_jtag_resp_i    (axil_sep_otp_jtag_resp_i),
+      .jtag_clock_stop_o           (jtag_clock_stop),
+      .cla_clock_stop_i            (cla_clock_stop),
+      .cla_clock_stop_en_o         (cla_clock_stop_en_o),
+      .boot_stall_ovrd_o           (jtag_boot_stall_ovrd_o),
+      .boot_stall_o                (jtag_boot_stall_o),
+      .ic_reset_smc_o              (jtag_ic_reset_smc_o),
+      .ic_reset_sep_o              (jtag_ic_reset_sep_o),
+      .ic_reset_ext_o              (jtag_ic_reset_ext_o),
+      .ptap_state_o                (jtag_ptap_state_o),
+      .ptap_inst_decoded_o         (jtag_ptap_inst_decoded_o)
+    );
+
+    assign jtag_smc_dmi_tdr_o     = '0;
+    assign jtag_smc_otp_dmi_tdr_o = '0;
+    assign jtag_sep_otp_dmi_tdr_o = '0;
+
+    logic unused_ext_jtag;
+    assign unused_ext_jtag = ^{jtag_clock_stop_i, jtag_smc_dmi_tdr_i, jtag_smc_otp_dmi_tdr_i,
+                               jtag_sep_otp_dmi_tdr_i};
+  end else begin : gen_no_jtag
+    // The pin, STAP and scan outputs keep downstream TAPs and chains in reset, the IC_RESET
+    // slices select the functional resets, and the boot stall and CLA clock stop are off.
+    assign jtag_ptap_client_tdo_o           = 1'b0;
+    assign jtag_ptap_client_tdo_oen_o       = 1'b0;
+    assign jtag_bsr_host_scan_ctrl_o        = '0;
+    assign jtag_bsr_host_scan_out_o         = 1'b0;
+    assign jtag_stap_io_host_tap_ctrl_o     = '0;
+    assign jtag_stap_io_host_tdo_o          = 1'b0;
+    assign jtag_stap_io_host_tdo_oen_o      = 1'b0;
+    assign jtag_stap_smc_host_tap_ctrl_o    = '0;
+    assign jtag_stap_smc_host_tdo_o         = 1'b0;
+    assign jtag_stap_smc_host_tdo_oen_o     = 1'b0;
+    assign jtag_stap_sep_host_tap_ctrl_o    = '0;
+    assign jtag_stap_sep_host_tdo_o         = 1'b0;
+    assign jtag_stap_sep_host_tdo_oen_o     = 1'b0;
+    assign jtag_stap_extra_host_tap_ctrl_o  = '{default: '0};
+    assign jtag_stap_extra_host_tdo_o       = '{default: 1'b0};
+    assign jtag_stap_extra_host_tdo_oen_o   = '{default: 1'b0};
+    assign jtag_stap_host_scan_ctrl_o       = '0;
+    assign jtag_stap_host_scan_out_o        = 1'b0;
+    assign jtag_dfd_host_scan_ctrl_o        = '0;
+    assign jtag_dfd_host_scan_out_o         = 1'b0;
+    assign jtag_dft_secure_host_scan_ctrl_o = '0;
+    assign jtag_dft_secure_host_scan_out_o  = 1'b0;
+    assign jtag_dft_host_scan_ctrl_o        = '0;
+    assign jtag_dft_host_scan_out_o         = 1'b0;
+    assign cla_clock_stop_en_o              = 1'b0;
+    assign jtag_boot_stall_ovrd_o           = 1'b0;
+    assign jtag_boot_stall_o                = 1'b0;
+    assign jtag_ptap_state_o                = jtag_tap_pkg::TEST_LOGIC_RESET;
+    assign jtag_ptap_inst_decoded_o         = jtag_inst_reg_pkg::DefaultInstruction;
+
+    always_comb begin
+      jtag_ic_reset_smc_o      = '0;
+      jtag_ic_reset_smc_o.val  = '1;
+      jtag_ic_reset_sep_o      = '0;
+      jtag_ic_reset_sep_o.val  = '1;
+      jtag_ic_reset_ext_o      = '0;
+      jtag_ic_reset_ext_o.val  = '1;
+    end
+
+    assign jtag_clock_stop = jtag_clock_stop_i;
+
+    // Bridge disables: the same synchronizers as in jtag_intf_unit. Both stages stay outside
+    // scan, and the reset value 1 keeps each bridge disabled until its field arrives.
+    localparam int unsigned NumBridges = 3;
+    localparam int unsigned SmcBridge = 0;
+    localparam int unsigned SmcOtpBridge = 1;
+    localparam int unsigned SepOtpBridge = 2;
+
+    logic [NumBridges-1:0] bridge_dis, bridge_dis_q_n0_scan;
+    assign bridge_dis = {
+      dbg_disable_i.sep_otp_jtag2axi, dbg_disable_i.smc_otp_jtag2axi, dbg_disable_i.smc_jtag2axi
+    };
+
+    for (genvar i = 0; i < NumBridges; i++) begin : gen_bridge_dbg_disable_sync_n0_scan
+      prim_flop_2sync #(
+        .Width(1),
+        .ResetValue(1'b1)
+      ) u_dbg_disable_sync_n0_scan (
+        .clk_i  (clk_i),
+        .rst_ni (pwr_on_rst_ni),
+        .d_i    (bridge_dis[i]),
+        .q_o    (bridge_dis_q_n0_scan[i])
+      );
+    end
+
+    // Same generate and instance names as in jtag_ptap.
+    if (JTAG_SMC_DBG_ENABLE) begin : gen_smc_otp_jtag2axi
+      jtag_dmi2axi #(
+        .IS_AXI4_LITE (1'b1),
+        .axi_req_t    (smc_otp_axil_req_t),
+        .axi_resp_t   (smc_otp_axil_resp_t)
+      ) u_smc_otp_jtag2axi (
+        .dmi_tdr_i          (jtag_smc_otp_dmi_tdr_i),
+        .dmi_tdr_o          (jtag_smc_otp_dmi_tdr_o),
+        .clk_i              (clk_i),
+        .rst_ni             (rst_n_i),
+        .test_en_i          (test_en_i),
+        .scan_rst_ni        (scan_rst_ni),
+        .security_disable_i (bridge_dis_q_n0_scan[SmcOtpBridge]),
+        .axi_req_o          (axil_smc_otp_jtag_req_o),
+        .axi_resp_i         (axil_smc_otp_jtag_resp_i)
+      );
+    end else begin : gen_no_smc_otp_jtag2axi
+      assign jtag_smc_otp_dmi_tdr_o  = '0;
+      assign axil_smc_otp_jtag_req_o = '0;
+    end
+
+    if (JTAG_SEP_DBG_ENABLE[0]) begin : gen_sep_otp_jtag2axi
+      jtag_dmi2axi #(
+        .IS_AXI4_LITE (1'b1),
+        .axi_req_t    (sep_otp_axil_req_t),
+        .axi_resp_t   (sep_otp_axil_resp_t)
+      ) u_sep_otp_jtag2axi (
+        .dmi_tdr_i          (jtag_sep_otp_dmi_tdr_i),
+        .dmi_tdr_o          (jtag_sep_otp_dmi_tdr_o),
+        .clk_i              (clk_i),
+        .rst_ni             (rst_n_i),
+        .test_en_i          (test_en_i),
+        .scan_rst_ni        (scan_rst_ni),
+        .security_disable_i (bridge_dis_q_n0_scan[SepOtpBridge]),
+        .axi_req_o          (axil_sep_otp_jtag_req_o),
+        .axi_resp_i         (axil_sep_otp_jtag_resp_i)
+      );
+    end else begin : gen_no_sep_otp_jtag2axi
+      assign jtag_sep_otp_dmi_tdr_o  = '0;
+      assign axil_sep_otp_jtag_req_o = '0;
+    end
+
+    if (JTAG_SMC_DBG_ENABLE) begin : gen_smc_jtag2axi
+      jtag_dmi2axi #(
+        .IS_AXI4_LITE   (1'b0),
+        .AXI_ID_WIDTH   ($bits(axi_smc_dbg_req_o.aw.id)),
+        .AXI_USER_WIDTH ($bits(axi_smc_dbg_req_o.aw.user)),
+        .axi_req_t      (smc_jtag_axi_req_t),
+        .axi_resp_t     (smc_jtag_axi_resp_t)
+      ) u_smc_jtag2axi (
+        .dmi_tdr_i          (jtag_smc_dmi_tdr_i),
+        .dmi_tdr_o          (jtag_smc_dmi_tdr_o),
+        .clk_i              (clk_i),
+        .rst_ni             (rst_n_i),
+        .test_en_i          (test_en_i),
+        .scan_rst_ni        (scan_rst_ni),
+        .security_disable_i (bridge_dis_q_n0_scan[SmcBridge]),
+        .axi_req_o          (axi_smc_dbg_req_o),
+        .axi_resp_i         (axi_smc_dbg_resp_i)
+      );
+    end else begin : gen_no_smc_jtag2axi
+      assign jtag_smc_dmi_tdr_o = '0;
+      assign axi_smc_dbg_req_o  = '0;
+    end
+
+    logic [JtagNumExtraStapPorts-1:0] unused_stap_extra_tdi;
+    for (genvar i = 0; i < JtagNumExtraStapPorts; i++) begin : gen_unused_stap_extra_tdi
+      assign unused_stap_extra_tdi[i] = jtag_stap_extra_host_tdi_i[i];
+    end
+
+    logic unused_jtag_pins;
+    assign unused_jtag_pins = ^{jtag_ptap_client_tap_ctrl_i, jtag_ptap_client_tdi_i,
+                                jtag_bsr_host_scan_in_i, jtag_stap_io_host_tdi_i,
+                                jtag_stap_smc_host_tdi_i, jtag_stap_sep_host_tdi_i,
+                                unused_stap_extra_tdi, jtag_stap_host_scan_in_i,
+                                jtag_dfd_host_scan_in_i, jtag_dft_secure_host_scan_in_i,
+                                jtag_dft_host_scan_in_i, dbg_disable_i};
+  end
+
+  assign cla_clock_stop_o = cla_clock_stop;
 
   //--------------------------------------------------------------------------
   // Cross Trigger Network Instantiation

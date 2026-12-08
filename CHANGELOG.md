@@ -10,6 +10,29 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Added
+
+- External JTAG block build: `smu_cfg_t.JTAG_ENABLE` and the `dtp` parameter
+  `JTAG_ENABLE` (default 1). With 0 (presets `ExtJtagCfg` at `CFG_IDX` 2 and
+  `ExtJtagNoSepCfg` at `CFG_IDX` 3), the DTP holds no TAP, STAP, SIB or TDR, and
+  keeps the cross-trigger network and the three JTAG2AXI bridge cores. 21 new
+  `smu` ports and 8 new `dtp` ports carry the DEBUG_CONTROL controls, the
+  IC_RESET overrides, the DMI TDR I/O of the bridges, the SMC and SEP CPU debug
+  TAPs, `sep_dbg_disable_o` (from flops that reset to closed) and
+  `powergood_stable_o`. The new inputs have the closed value 0 as default.
+  The adopter supplies the external JTAG block for this build; the harness has
+  none. `hw/top/smu_wrapper.sv` ties the new inputs to 0.
+- `jtag_dmi_tdr` holds the DTMCS and DMI TDRs of a JTAG2AXI bridge;
+  `jtag_dmi2axi` is the bridge core and takes the DMI TDR I/O
+  (`jtag_tap_pkg::dmi_tdr_req_t`, `dmi_tdr_rsp_t`).
+
+### Changed
+
+- The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
+  DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
+  debug-disable select register of each bridge core is
+  `security_select_q_n0_scan`.
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

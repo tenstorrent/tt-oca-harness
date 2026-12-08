@@ -129,6 +129,11 @@ set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_re
 # JTAG internal state (driven from JTAG_TCK-domain flops; use TCK output delay)
 set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ptap_state_o*}] -add_delay
 set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ptap_inst_decoded_o*}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports jtag_clock_stop_i] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [filter_collection [get_ports {jtag_*_dmi_tdr_i*}] {name !~ "*tck*"}] -add_delay
+set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_*_dmi_tdr_o*}] -add_delay
+# cla_clock_stop_o is a combinational OR of the clock-stop lanes; its consumer synchronizes it.
+set_false_path -to [get_ports cla_clock_stop_o]
 
 # Cross trigger CSR AXI-Lite subordinate interface (system clock domain)
 set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock DTPCLK] [get_ports {axil_xtrig_req_i*}] -add_delay
