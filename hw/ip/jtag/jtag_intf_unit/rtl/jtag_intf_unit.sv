@@ -12,6 +12,8 @@
 // - NUM_XTRIG_CTP and NUM_XTRIG_INT_CT report cross-trigger geometry in capabilities.
 // - IC_RESET slice types carry .ovrd and .val members; stub defaults exist only for
 //   standalone elaboration.
+// - IC_RESET_SMC_GATE_MASK, IC_RESET_SEP_GATE and IC_RESET_EXT_GATE select the IC_RESET
+//   overrides that their debug level gates.
 //
 // jtag_ptap receives every parameter. Optional JTAG2AXI bridges in it reach SMC fabric AXI
 // and SMC/SEP OTP AXI-Lite.
@@ -27,7 +29,16 @@
 // STAP class, SIB, JTAG2AXI bridge or the extended STAP scan interface. The JTAG2AXI bridges
 // apply their disables on the AXI side, so those three bits are synchronized to clk_i; every
 // other bit is synchronized to TCK. pwr_on_rst_ni is also ANDed with TRST inside the PTAP;
-// rst_n_i, test_en_i and scan_rst_ni reach only the PTAP's JTAG2AXI bridges.
+// rst_n_i, test_en_i and scan_rst_ni reach only the PTAP's JTAG2AXI bridges. clk_i also clocks
+// the IC_RESET override gate.
+//
+// The IC_RESET override gate uses the raw dbg_disable_i.stap_smc and .stap_sep, not their TCK
+// synchronizers. Each used level has one gate flop on clk_i, kept out of scan. The raw level
+// and pwr_on_rst_ni set it asynchronously, so a close needs no clock edge and no TCK edge. It
+// clears at the first clk_i edge after the raw level is 0. While a gate flop is 1, the gated
+// .ovrd bits are 0; a consumer that synchronizes them follows after its synchronizer. The gate
+// masks only .ovrd: .val and the TDR contents and capture do not change, so a held pair acts
+// again when the gate opens.
 //
 // Exported controls:
 //
@@ -95,6 +106,15 @@ module jtag_intf_unit
                                                                            // Its .ovrd and .val members must have equal widths.
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,  // External IC_RESET slice packed struct type.
                                                                            // Its .ovrd and .val members must have equal widths.
+
+  parameter logic [$bits(ic_reset_smc_t)/2-1:0]  IC_RESET_SMC_GATE_MASK = '0,  // One bit per SMC slice
+                                                                               // .ovrd bit; 1 gates that
+                                                                               // override by
+                                                                               // dbg_disable_i.stap_smc.
+  parameter bit  IC_RESET_SEP_GATE = 0,  // 1 gates each SEP slice override by
+                                         // dbg_disable_i.stap_sep.
+  parameter bit  IC_RESET_EXT_GATE = 0,  // 1 gates each external slice override by
+                                         // dbg_disable_i.stap_smc.
 
   parameter type  smc_jtag_axi_req_t = logic,  // SMC fabric debug AXI request type.
   parameter type  smc_jtag_axi_resp_t = logic,  // SMC fabric debug AXI response type.
@@ -238,11 +258,14 @@ module jtag_intf_unit
   output logic  boot_stall_o,           // Boot-stall value applied while boot_stall_ovrd_o is high.
 
   output ic_reset_smc_t  ic_reset_smc_o,  // SMC slice (closest to TDI in IC_RESET TDR); .ovrd is
-                                          // active-high and .val is active-low.
+                                          // active-high, gated by IC_RESET_SMC_GATE_MASK, and
+                                          // .val is active-low.
   output ic_reset_sep_t  ic_reset_sep_o,  // SEP slice (middle of IC_RESET TDR); .ovrd is
-                                          // active-high and .val is active-low.
+                                          // active-high, gated by IC_RESET_SEP_GATE, and .val is
+                                          // active-low.
   output ic_reset_ext_t  ic_reset_ext_o,  // External slice (closest to TDO in IC_RESET TDR); .ovrd
-                                          // is active-high and .val is active-low.
+                                          // is active-high, gated by IC_RESET_EXT_GATE, and .val
+                                          // is active-low.
 
   output tap_state_e                 ptap_state_o,  // Current PTAP controller state.
   output jtag_instruction_decoded_e  ptap_inst_decoded_o  // Decoded PTAP instruction.
@@ -252,6 +275,9 @@ module jtag_intf_unit
   // Local parameters
   //--------------------------------------------------------------------------
   localparam int unsigned DbgDisableWidth = $bits(sep_lifecycle_ctrl_pkg::dbg_disable_t);
+  localparam int unsigned NumSmcIcReset = $bits(ic_reset_smc_t) / 2;
+  localparam int unsigned NumSepIcReset = $bits(ic_reset_sep_t) / 2;
+  localparam int unsigned NumExtIcReset = $bits(ic_reset_ext_t) / 2;
 
   //--------------------------------------------------------------------------
   // Internal Signals
@@ -283,6 +309,12 @@ module jtag_intf_unit
   logic [DbgDisableWidth-1:0]             dbg_disable_bits;
   logic [DbgDisableWidth-1:0]             dbg_disable_bits_q_n0_scan;
   sep_lifecycle_ctrl_pkg::dbg_disable_t   dbg_disable_q;
+
+  ic_reset_smc_t ptap_ic_reset_smc;
+  ic_reset_sep_t ptap_ic_reset_sep;
+  ic_reset_ext_t ptap_ic_reset_ext;
+  logic          ic_reset_smc_gate_q_n0_scan;
+  logic          ic_reset_sep_gate_q_n0_scan;
 
   assign dbg_disable_bits = dbg_disable_i;
   assign dbg_disable_q    = sep_lifecycle_ctrl_pkg::dbg_disable_t'(dbg_disable_bits_q_n0_scan);
@@ -385,9 +417,9 @@ module jtag_intf_unit
     .current_state_o                (ptap_state_o),
 
     // IC Reset control outputs (typed struct slices)
-    .ic_reset_smc_o                 (ic_reset_smc_o),
-    .ic_reset_sep_o                 (ic_reset_sep_o),
-    .ic_reset_ext_o                 (ic_reset_ext_o),
+    .ic_reset_smc_o                 (ptap_ic_reset_smc),
+    .ic_reset_sep_o                 (ptap_ic_reset_sep),
+    .ic_reset_ext_o                 (ptap_ic_reset_ext),
 
     // Debug control interface
     .cla_clock_stop_i               (cla_clock_stop_i),
@@ -422,6 +454,88 @@ module jtag_intf_unit
     .axil_sep_otp_jtag_req_o         (axil_sep_otp_jtag_req_o),
     .axil_sep_otp_jtag_resp_i        (axil_sep_otp_jtag_resp_i)
   );
+
+  //--------------------------------------------------------------------------
+  // IC_RESET Override Gate
+  //--------------------------------------------------------------------------
+
+  // Primitive gates keep the asynchronous set path of each gate flop a known cell.
+  if ((|IC_RESET_SMC_GATE_MASK) | IC_RESET_EXT_GATE) begin : gen_ic_reset_smc_gate
+    logic lvl_dis;
+    logic lvl_en;
+    logic gate_set_n;
+
+    assign lvl_dis = dbg_disable_i.stap_smc;
+
+    prim_inv u_lvl_inv (
+      .in_i  (lvl_dis),
+      .out_o (lvl_en)
+    );
+
+    prim_and2 #(
+      .Width(1)
+    ) u_gate_set_and (
+      .in0_i (pwr_on_rst_ni),
+      .in1_i (lvl_en),
+      .out_o (gate_set_n)
+    );
+
+    prim_flop #(
+      .Width(1),
+      .ResetValue(1'b1)
+    ) u_gate_n0_scan (
+      .clk_i  (clk_i),
+      .rst_ni (gate_set_n),
+      .d_i    (lvl_dis),
+      .q_o    (ic_reset_smc_gate_q_n0_scan)
+    );
+  end else begin : gen_no_ic_reset_smc_gate
+    assign ic_reset_smc_gate_q_n0_scan = 1'b0;
+  end
+
+  if (IC_RESET_SEP_GATE) begin : gen_ic_reset_sep_gate
+    logic lvl_dis;
+    logic lvl_en;
+    logic gate_set_n;
+
+    assign lvl_dis = dbg_disable_i.stap_sep;
+
+    prim_inv u_lvl_inv (
+      .in_i  (lvl_dis),
+      .out_o (lvl_en)
+    );
+
+    prim_and2 #(
+      .Width(1)
+    ) u_gate_set_and (
+      .in0_i (pwr_on_rst_ni),
+      .in1_i (lvl_en),
+      .out_o (gate_set_n)
+    );
+
+    prim_flop #(
+      .Width(1),
+      .ResetValue(1'b1)
+    ) u_gate_n0_scan (
+      .clk_i  (clk_i),
+      .rst_ni (gate_set_n),
+      .d_i    (lvl_dis),
+      .q_o    (ic_reset_sep_gate_q_n0_scan)
+    );
+  end else begin : gen_no_ic_reset_sep_gate
+    assign ic_reset_sep_gate_q_n0_scan = 1'b0;
+  end
+
+  always_comb begin
+    ic_reset_smc_o      = ptap_ic_reset_smc;
+    ic_reset_smc_o.ovrd = ptap_ic_reset_smc.ovrd &
+                          ~(IC_RESET_SMC_GATE_MASK & {NumSmcIcReset{ic_reset_smc_gate_q_n0_scan}});
+    ic_reset_sep_o      = ptap_ic_reset_sep;
+    ic_reset_sep_o.ovrd = ptap_ic_reset_sep.ovrd & ~{NumSepIcReset{ic_reset_sep_gate_q_n0_scan}};
+    ic_reset_ext_o      = ptap_ic_reset_ext;
+    ic_reset_ext_o.ovrd = ptap_ic_reset_ext.ovrd &
+                          ~{NumExtIcReset{IC_RESET_EXT_GATE & ic_reset_smc_gate_q_n0_scan}};
+  end
 
   //--------------------------------------------------------------------------
   // STAP I/O Port Instantiation (Chiplet-to-Chiplet Connectivity)

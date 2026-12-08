@@ -115,3 +115,11 @@ args = ["ctn_csr_bmc", "ctn_csr_cover", "ctn_csr_prove"]
 cwd = "hw/sys/dtp/dv/formal/fpv/sby"
 script = "dtp_cross_trigger_network.sby"
 args = ["ctn_toggle_bmc", "ctn_toggle_cover", "ctn_toggle_prove"]
+
+# Sanity check for the IC_RESET override gate PR; not a DV test. The task file
+# has its own top, dtp_ic_reset_gate_sby_top, which sets the gate parameters of dtp, and reads the
+# same filelist.
+[formal.apps.ic_reset_gate_fpv.sby]
+cwd = "hw/sys/dtp/dv/formal/fpv/sby"
+script = "dtp_ic_reset_gate.sby"
+args = ["ic_reset_gate_bmc", "ic_reset_gate_cover", "ic_reset_gate_prove"]

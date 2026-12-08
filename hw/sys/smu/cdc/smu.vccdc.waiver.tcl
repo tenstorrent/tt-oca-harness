@@ -53,13 +53,29 @@ waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_stap_trst_out} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}jtag_stap_*trst_n") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
+# DTP external-slice IC_RESET .ovrd output on the SMU port. Same disposition as the DTP
+# block waiver ocah_dtp_CDC_UNSYNC_NOSCHEME_ic_reset_gate_ovrd; the SMC and SEP slices go to
+# consumers inside the SMU and are not reported.
+waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_dtp_ic_reset_ext_ovrd} \
+    -comment {Gated IC_RESET .ovrd output of the external slice (jtag_ic_reset_ext_o.ovrd), masked by the stap_smc gate flop of the DTP (u_gate_n0_scan, SMUCLK). The output is a quasi-static select of reset multiplexers. It changes with a TDR bit on TCK, with no clock when the gate closes (asynchronous set of the gate flop), and at a clk_smu_i edge when the gate opens. Each consumer uses it as an asynchronous select in front of a reset synchronizer, or synchronizes it with 2 flops. Mirrors ocah_dtp_CDC_UNSYNC_NOSCHEME_ic_reset_gate_ovrd.} \
+    -filter [apply_modprefix [apply_prefix {(SrcObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o/Q[0]") AND (DestObject == "${PREFIX}jtag_ic_reset_ext_o.ovrd") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }
+
 # The SMC powergood/primary reset (REFCLK, powergood_stretcher) async-deasserts
 # into DTP JTAG-TAP flops (JTAG_TCK domain) inside u_jtag_intf_unit. This is the
 # same pattern as ocah_dtp_CDC_UNSYNC_ASYNCRESET_pwr_on_rst_to_jtag_flops.
+# The IC_RESET override gate flops are SMUCLK flops, not TAP flops: they are excluded here
+# and SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_ic_reset_gate covers them.
 waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_jtag} \
     -comment {SMC power-on reset async deassertion into DTP JTAG-TCK flops (u_jtag_intf_unit). The TAP leaves Test-Logic-Reset only when TMS sequences it out (IEEE 1149.1 requires a TMS pull-up), and the other TCK-domain registers update only in TAP data-register states or on DMI requests issued from them, so on the edges around reset removal every destination's next state equals its reset value and the race cannot change state. tdo_retimed is the exception, and TDO is not driven in Test-Logic-Reset.} \
-    -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}u_dtp/u_jtag_intf_unit/*") AND (DestObject != "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o/Q[0]") AND (DestObject != "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_n0_scan/q_o/Q[0]") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
+
+# The SMC power-on reset releases at the set pin of the DTP IC_RESET override gate flops.
+waive_violation -add {SMU_CDC_UNSYNC_ASYNCRESET_smc_porst_to_dtp_ic_reset_gate} \
+    -comment {SMC power-on reset (REFCLK powergood stretcher) async deassertion at the set pin of the DTP IC_RESET override gate flops (u_gate_n0_scan, SMUCLK). The set pin is prim_and2(power-on reset, NOT level). The level is a lifecycle controller flop that the primary reset sets to 1 (closed), and the primary reset is still asserted when the power-on reset releases, so the set pin stays asserted across the release and the flop holds 1. The set releases only when the level goes to 0 at a clk_smu_i edge, and the flop opens at a later clk_smu_i edge, so the release of the power-on reset cannot change the state of the flop. In a build that ties the levels open (CFG.SEP is 0), the level input of the set cell is constant, so the set releases with the power-on reset and the tool reports the set net (ic_reset_smc_gate_set_n, on REFCLK through the power-on reset) as the source. Two independent facts make that release safe: (1) D is 0, so the flop can only go to the open state, which is the only state of that build; (2) the power-on reset also resets the IC_RESET TDR, so the .ovrd bits behind the mask are 0 at the release, and the value of the gate flop around that edge cannot make an override act, however the flop resolves.} \
+    -filter [apply_modprefix [apply_prefix {(((SrcObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_powergood_stretcher_n0_scan/*") AND ((DestObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o/Q[0]") OR (DestObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_n0_scan/q_o/Q[0]")) AND (ContainerInstance == "${BLOCKINST}")) OR ((SrcObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_set_and/out_o[0]") AND (DestObject == "${PREFIX}u_dtp/u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_n0_scan/q_o/Q[0]") AND (ContainerInstance == "${PREFIX}u_dtp/u_jtag_intf_unit")))}]] \
+    -app { cdc } -tag { CDC_UNSYNC_ASYNCRESET } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }
 
 # The DTP dbg_disable synchronizers reconverging at the STAP and SIB scan muxes, reported at
 # the SMU top because their source is the SEP dbg_disable flop. The DTP-level waivers

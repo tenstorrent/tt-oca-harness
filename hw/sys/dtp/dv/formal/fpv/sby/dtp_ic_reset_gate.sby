@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Sanity check for the IC_RESET override gate PR; not a DV test.
+#
+# Open-path formal run of the IC_RESET override gate with dtp_ic_reset_gate_sby_top as the top.
+# That module instantiates dtp with each gate parameter on (JTAG_IC_RESET_SMC_GATE_MASK,
+# JTAG_IC_RESET_SEP_GATE, JTAG_IC_RESET_EXT_GATE) and with multi-bit IC_RESET slice types; a bind
+# cannot set a parameter. dtp_ic_reset_gate_bind.sv attaches dtp_ic_reset_gate_props to
+# jtag_intf_unit. The filelist in [files] is the one that the runner's flist stage generates for
+# the other dtp tasks (../../build/dtp.f).
+#
+# multiclock on: each step is a time point, so the properties also hold between clock edges. The
+# tasks read no environment module: setundef makes each unconnected input of dtp free in each
+# step, with no assumption, and each design flop starts at any value. The two -Wno options stop the
+# unconnected-port warnings of that instance. dtp_ic_reset_gate_sby_helpers.v supplies the
+# previous-step values, read with read_verilog -formal.
+#
+# The two select -assert-count lines stop the run if a gate flop is not in the netlist as an
+# asynchronous-load flop ($aldff), because a tool can ignore a parameter value with no message.
+
+[tasks]
+ic_reset_gate_bmc    bmc
+ic_reset_gate_cover  cover
+ic_reset_gate_prove  prove
+
+[options]
+multiclock on
+bmc:   mode bmc
+cover: mode cover
+prove: mode prove
+bmc:   depth 20
+cover: depth 20
+
+[engines]
+bmc:   smtbmc yices
+cover: smtbmc yices
+prove: abc pdr
+
+[script]
+read_verilog -formal dtp_ic_reset_gate_sby_helpers.v
+plugin -i slang
+read_slang -D FORMAL --top dtp_ic_reset_gate_sby_top --single-unit --allow-use-before-declare --timescale=1ns/1ps -Wno-unconnected-input-port -Wno-unconnected-output-port -f dtp.f dtp_ic_reset_gate_sby_top.sv dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv
+hierarchy -top dtp_ic_reset_gate_sby_top
+proc
+setundef -undriven -anyseq
+prep -top dtp_ic_reset_gate_sby_top
+select -assert-count 1 c:*gen_ic_reset_smc_gate.u_gate_n0_scan.q_o t:$aldff %i
+select -assert-count 1 c:*gen_ic_reset_sep_gate.u_gate_n0_scan.q_o t:$aldff %i
+
+[files]
+../../build/dtp.f
+dtp_ic_reset_gate_sby_helpers.v
+dtp_ic_reset_gate_sby_top.sv
+../../props/dtp_ic_reset_gate_props.sv
+../../props/dtp_ic_reset_gate_bind.sv

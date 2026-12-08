@@ -147,6 +147,12 @@ waive_violation -add {ocah_dtp_rdc_SETUP_RESET_OVERLAP_tlr_reset_to_siblings} \
     -filter {(Tag == "SETUP_RESET_OVERLAP") AND (SrcRstInfo:ResetName == "tlr_reset") AND ((DesRstInfo:ResetName == "stap_sep_dbg_rst") OR (DesRstInfo:ResetName == "stap_io_rst") OR (DesRstInfo:ResetName == "stap_3dcr_rst") OR (DesRstInfo:ResetName == "stap_extra0_rst") OR (DesRstInfo:ResetName == "stap_smc_dbg_rst") OR (DesRstInfo:ResetName == "ic_reset_ctrl_rst_n"))} \
     -app { rdc } -tag { SETUP_RESET_OVERLAP } -user { bmelton } -timestamp { 17-05-2026 17:30:00 }
 
+# Edges: pwr_on_rst_ni and the primary reset -> IC_RESET override gate set nets
+waive_violation -add {ocah_dtp_rdc_SETUP_RESET_OVERLAP_ic_reset_gate_set} \
+    -comment {Edges pwr_on_rst_ni (POWERGOOD_STABLE_N in the SMU run) and, in the SMU run, PRIMARY_RESET_N_SMC_CLK -> ic_reset_smc_gate_set_n and ic_reset_sep_gate_set_n. Each set net is prim_and2(pwr_on_rst_ni, prim_inv(level)) on the asynchronous set of one IC_RESET override gate flop, so the set net asserts each time pwr_on_rst_ni asserts, by structure. dtp.resets.tcl declares each set net as its own reset because the debug level also asserts it. The primary reset sets the level flop to 1 (closed), which also asserts the set net. Each source can only assert the set net, which closes the gate.} \
+    -filter [apply_prefix {(Tag == "SETUP_RESET_OVERLAP") AND ((SrcRstInfo:ResetName == "pwr_on_rst_ni") OR (SrcRstInfo:ResetName == "POWERGOOD_STABLE_N") OR (SrcRstInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK")) AND (((DesRstInfo:ResetName == "ic_reset_smc_gate_set_n") AND (DesRstInfo:ResetObject == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_smc_gate.u_gate_set_and/out_o[0]")) OR ((DesRstInfo:ResetName == "ic_reset_sep_gate_set_n") AND (DesRstInfo:ResetObject == "${PREFIX}u_jtag_intf_unit/gen_ic_reset_sep_gate.u_gate_set_and/out_o[0]")))}] \
+    -app { rdc } -tag { SETUP_RESET_OVERLAP } -user { bmelton } -timestamp { 08-12-2026 22:00:00 }
+
 #=======================================================================================================================
 # RDC_CORRUPT_OBSERVED : debug_ctrl scan reg → clock-stop synchronizer (dtp, cross-domain)
 #=======================================================================================================================
