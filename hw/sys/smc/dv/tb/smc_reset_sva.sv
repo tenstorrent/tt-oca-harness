@@ -14,10 +14,6 @@
 // disabled while the stable cold reset of that domain is low. en_i is the
 // bench's checker enable and is ANDed into every antecedent.
 //
-// Hold-off knob: +smc_flr_requeue_assertoff turns SMC_FLR_ONE_PULSE_PER_EDGE
-// off for the leaf that reproduces the FLR requeue defect, whose own check
-// line the fire would preempt on Verilator.
-//
 // Non-vacuity: a counter per rule group counts the clock edges at which its
 // antecedent held; the final block prints each as
 // CHK-RESET-SVA-<GROUP>: antecedent_edges=<n>, and
@@ -99,8 +95,6 @@ module smc_reset_sva #(
 );
 
   localparam logic [1:0] RespSlvErr = 2'b10;
-
-  bit flr_requeue_assertoff = $test$plusargs("smc_flr_requeue_assertoff");
 
   logic force_apply, withheld, warm_ovrd_idle, cluster_ready, flush_active, mmio_flush;
   assign force_apply    = cpu_reset_timeout_i && cpu_timeout_mode_i;
@@ -304,8 +298,7 @@ module smc_reset_sva #(
   logic a9_fall_ant;
   assign a9_fall_ant = en_i && !flr_cool_reset_ni && flr_cool_reset_q;
 
-  `OCAH_SVA_ASSERT(SMC_FLR_ONE_PULSE_PER_EDGE,
-                   (a9_fall_ant && !flr_requeue_assertoff) |-> flr_edge_pending, clk_ref_i,
+  `OCAH_SVA_ASSERT(SMC_FLR_ONE_PULSE_PER_EDGE, a9_fall_ant |-> flr_edge_pending, clk_ref_i,
                    cold_reset_ref_active)
   `OCAH_SVA_ASSERT(SMC_FLR_HOLD_ZERO_NO_PULSE, a9_fall_ant |-> (flr_hold_at_edge != '0), clk_ref_i,
                    cold_reset_ref_active)

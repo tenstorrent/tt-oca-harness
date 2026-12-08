@@ -1323,7 +1323,7 @@ with the latency of the combinational `isolate_req_o` path and the JTAG override
 `clk_smc_i`.
 |`smc_isolate_pinen_cold_test` |2 |`ISOLATE_REQ_PINEN_REG` and the pin request hold across a cold pulse with the isolation pin high and the register clears across one with the pin low.
 |`smc_flr_sequencer_single_pulse_test` |2 |The `BP_COOL_RESET_N_O` pad follows the FLR cool reset open-drain on every sample; `ISOLATE_REQ_VIS` follows the pin with no isolation request.
-|`smc_flr_hold_edge_requeue_test` |3, held out |FLR edges inside the pre-reset count and the hold must give one cool pulse of the single-request width; the hold edge restarts the count and a second pulse follows (#3601).
+|`smc_flr_hold_edge_requeue_test` |3 |Trigger edges inside the pre-reset count and inside the hold are ignored: one cool pulse of the single-request width and none after it.
 |===
 
 ==== CLOCK
@@ -19823,6 +19823,82 @@ follows the pin without asserting any isolation request.
 *Scope limit*: The pre-reset and hold lengths are measured and printed, not compared. The reset
 unit's register block is on the primary reset, so the `ISOLATE_REQ_VIS` cool-reset bits cannot be
 read at their asserted level; the bounded read made during the 2000-cycle hold is recorded only.
+
+'''''
+
+[[sec-573-smc_flr_hold_edge_requeue_test]]
+===== 573 `smc_flr_hold_edge_requeue_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_flr_hold_edge_requeue_test`
+
+*BFM / Model*: the bench of entry 572 (<<sec-572-smc_flr_sequencer_single_pulse_test>>):
+ocah_axi_vip (AXI) on SEP_IN for the reset unit counters and ISOLATE_REQ_SMC_REG; bench drives
+`tb_top.tb_isolate_sequence_trigger`; bench probes `tb_top.tb_rst_cool_from_flr`,
+`tb_top.tb_flr_posedge_ref`, `tb_top.tb_flr_counter_state` and `tb_top.tb_rst_warm_smc_clk_n`,
+sampled on `clk_ref_i`.
+
+*Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
+`run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: FLR edges raised inside a running cool-reset sequence give one cool pulse of the
+single-request width and nothing after it.
+
+*Test Coverage*:
+
+* The sequencer is not a queue of overlapping trigger edges (`clk_rst.adoc` "Timing and
+  Recovery"), and a trigger edge that arrives before the cool-reset hold ends is ignored
+  (`reset_unit.rdl`, ISOLATE_REQ_FLR_COUNTER_VALUE): with the pre-reset count 64 and the hold
+  count 64, a second edge inside the
+  pre-reset count and a third inside the hold must leave exactly one fall and one rise of
+  `rst_cool_no`, of the arm leg's hold, with no further fall in twice the sequence length after
+  the release.
+* Arm leg: one request with the same counters, held high through the same 320-edge watch after
+  the release, gives one pulse and no later fall; its pre-reset count and hold are the reference
+  the overlap leg is held to.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for `tb_fuse_sense_done`; hold the FLR input low, `rst_cool_ni` high and the pin low; read
+  ISOLATE_REQ_PINEN_REG and ISOLATE_REQ_SMC_REG expecting 0; require `tb_rst_cool_from_flr` = 1.
+. Arm: program the counters 64 and 64, raise the FLR input, wait for the cool fall and rise,
+  watch 320 more edges, require one fall and one rise and record the pre-reset count and the
+  hold; drop the FLR input, wait for the warm smc-clock reset to fall and come back, clear
+  ISOLATE_REQ_SMC_REG.
+. Overlap: raise the FLR input; wait for `tb_flr_counter_state` = COUNT_DOWN; 24 edges later drop
+  the input for 8 edges and raise it (second edge, cool still 1); wait for the cool fall; 24
+  edges later drop the input for 8 edges and raise it (third edge, cool still 0); wait for the
+  cool rise; watch 320 more edges; require the three request edges seen by `tb_flr_posedge_ref`,
+  the second met with `tb_flr_counter_state` COUNT_DOWN and the third met with it IDLE before the
+  rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
+  count; require exactly one fall and one rise with the arm leg's hold; recover as in step 2;
+  write both counters to 0 and read them back.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-FLR-NO-REQUEUE` |After the arm leg's single pulse, the overlap leg must show its three
+  request edges on `tb_flr_posedge_ref`, the second met in COUNT_DOWN and the third in IDLE, then
+  exactly one fall and one rise of `tb_rst_cool_from_flr`, the hold equal to the arm leg's, and no
+  fall in the 320 `clk_ref_i` edges watched after the release.
+|===
+
+*Pass Criteria*: `CHK-FLR-NO-REQUEUE` is emitted and the sequence asserts hold: the three
+request edges reach the synchronizer and `rst_cool_no` falls once and rises once, with the arm
+leg's hold. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: One counter pair (64 and 64) and one position of each extra edge, 24 edges into
+the pre-reset count and 24 edges into the hold; an edge on the last cycle of the hold, or on the
+cycle the hold ends, is not swept.
 
 '''''
 
@@ -55326,8 +55402,8 @@ names them for their Phase 3 users.
 |<<smc-vplan-area-reset,RESET>>
 |Reset-protocol assertions, FLR cool reset (`SMC_FLR_ONE_PULSE_PER_EDGE`, `SMC_FLR_HOLD_ZERO_NO_PULSE`, `SMC_FLR_COOL_PAD_PULLS_LOW`, `SMC_FLR_COOL_PAD_UNDRIVEN`)
 |Monitor (`OCAH_SVA_ASSERT`)
-|On `clk_ref`, disabled while `rst_cold_stable_ref_clk_no` is low. A fall of the sequencer's cool reset (`u_smc_cool_reset_wrap.rst_cool_no`, before the JTAG override) sees a pending FLR edge, set by a synchronized edge (`tb_flr_posedge_ref`) arriving with the sequencer idle (`tb_flr_counter_state`), the cool reset high and the reference-domain hold count nonzero, and cleared by the fall, so one edge starts at most one pulse and an edge inside the hold starts none (`clk_rst.adoc` 410-414, the sequencer is not a queue); the hold count latched at the edge the sequencer judged was nonzero (`clk_rst.adoc` 413-414, 418-419), so a count rewritten during the flow does not fire the rule. While the cool-reset-out pad (`BP_COOL_RESET_N_O`, GPIO 64, the `CoolResetOutPad` constant of `tb_top`) is on its LSIO function, `tb_rst_cool_from_flr` low drives its `tb_core2pad_en_o` bit high with its `tb_core2pad_o` bit low, and high leaves the enable low (`clk_rst.adoc` 440-442); a move of the pad zeroes `CHK-RESET-SVA-cool_pad_low`, which the need plusarg of `smc_flr_sequencer_single_pulse_test` reports. Wiring guards: `SMC_FLR_COOL_PAD_PULLS_LOW` and `SMC_FLR_COOL_PAD_UNDRIVEN` pin the pad ring's cool-reset-out drive (enable from the cool reset, data zero) through that pad's GPIO interface; the two FLR rules grade the sequencer. Knob: `+smc_flr_requeue_assertoff` holds `SMC_FLR_ONE_PULSE_PER_EDGE` off in `smc_flr_hold_edge_requeue_test`, the `rtl_issue` holdout whose second pulse the rule reports. `CHK-RESET-SVA-flr_fall` and `CHK-RESET-SVA-cool_pad_low`.
-|Every single-instance test; the pulse is driven by `smc_flr_sequencer_single_pulse_test` (`+smc_reset_sva_need_flr_fall`, `+smc_reset_sva_need_cool_pad_low`), `smc_cool_reset_from_pcie_test`, `smc_cool_reset_pin_flr_overlap_test` and `smc_cool_reset_zero_delay_test`
+|On `clk_ref`, disabled while `rst_cold_stable_ref_clk_no` is low. A fall of the sequencer's cool reset (`u_smc_cool_reset_wrap.rst_cool_no`, before the JTAG override) sees a pending FLR edge, set by a synchronized edge (`tb_flr_posedge_ref`) arriving with the sequencer idle (`tb_flr_counter_state`), the cool reset high and the reference-domain hold count nonzero, and cleared by the fall, so one edge starts at most one pulse and an edge inside the hold starts none (`clk_rst.adoc` 439-440, the sequencer is not a queue); the hold count latched at the edge the sequencer judged was nonzero (`clk_rst.adoc` 413-414, 418-419), so a count rewritten during the flow does not fire the rule. While the cool-reset-out pad (`BP_COOL_RESET_N_O`, GPIO 64, the `CoolResetOutPad` constant of `tb_top`) is on its LSIO function, `tb_rst_cool_from_flr` low drives its `tb_core2pad_en_o` bit high with its `tb_core2pad_o` bit low, and high leaves the enable low (`clk_rst.adoc` 440-442); a move of the pad zeroes `CHK-RESET-SVA-cool_pad_low`, which the need plusarg of `smc_flr_sequencer_single_pulse_test` reports. Wiring guards: `SMC_FLR_COOL_PAD_PULLS_LOW` and `SMC_FLR_COOL_PAD_UNDRIVEN` pin the pad ring's cool-reset-out drive (enable from the cool reset, data zero) through that pad's GPIO interface; the two FLR rules grade the sequencer. `CHK-RESET-SVA-flr_fall` and `CHK-RESET-SVA-cool_pad_low`.
+|Every single-instance test; the pulse is driven by `smc_flr_sequencer_single_pulse_test` (`+smc_reset_sva_need_flr_fall`, `+smc_reset_sva_need_cool_pad_low`), `smc_flr_hold_edge_requeue_test`, `smc_cool_reset_from_pcie_test`, `smc_cool_reset_pin_flr_overlap_test` and `smc_cool_reset_zero_delay_test`
 |===
 
 [[smc-vplan-phase3-added-hooks]]
@@ -55952,7 +56028,6 @@ Every leaf outside `all`, with the issue it reproduces or waits on:
 |#3408 |`smc_warm_domain_access_during_reset_test` |`rtl_issue` |A `SCRATCH_COLD_WARM` read during the warm reset is never answered and hangs the peripheral crossbar after the release; the leaf records the in-reset response and asserts every post-release read completes. Its `+smc_misc_warm_in_reset_assertoff` holds the leg's own-domain AXI-Lite checker off on the warm-reset cycles where the AR it presents on purpose would fire `OCAH_AXI_AR_VALID_RESET_LOW`; every other cycle and every other leaf keep the rule
 |#3390 |`smc_dfd_cla_clock_halt_release_test` |`rtl_issue` |`halt_clock_global_or_o` stays asserted after the clock-halt action drops and `DisableGlobalClockHalt` is set; the leaf asserts it deasserts
 |#3510 |`smc_spm_write_cut_by_warm_reset_test` |`rtl_issue` |An SPM write burst from SEP_IN cut by the watchdog warm reset after its AW handshake receives no B after the release, and later SPM and `CPU_CTRL` writes with its AXI ID bits [2:0] never complete; the leaf arms the path, cuts one burst, and asserts the cut write's B and the two later writes completing OKAY
-|#3601 |`smc_flr_hold_edge_requeue_test` |`rtl_issue` |An FLR edge met while the cool-reset hold counter runs restarts the pre-reset count, and when that count outlasts the hold `rst_cool_no` pulses a second time, where `clk_rst.adoc` states the sequencer is not a queue of overlapping requests; the leaf arms with one request and asserts one pulse of that width for edges inside the count and inside the hold
 |#3423 |`smc_flr_counter_timing_obs_test` |`held_out` |The FLR counters' clock and the N+1 pre-delay are not stated; the `OBS-FLR` lines record each (N, M) leg, the CHK line grades liveness only
 |===
 
@@ -55971,86 +56046,6 @@ fixed and the leaf moves to its feature testlist. The members are the
 Every one carries an arm leg that must pass before its defect leg is scored.
 Without that, a stuck-at field or a dead probe would satisfy the defect leg for
 the wrong reason.
-
-[[sec-573-smc_flr_hold_edge_requeue_test]]
-===== 573 `smc_flr_hold_edge_requeue_test`
-
-*Phase*: 3
-
-*Area*: RESET
-
-*Status*: held out (`rtl_issue`, expected to fail)
-
-*Source Module*: `smc_flr_hold_edge_requeue_test`
-
-*BFM / Model*: the bench of entry 572 (<<sec-572-smc_flr_sequencer_single_pulse_test>>):
-ocah_axi_vip (AXI) on SEP_IN for the reset unit counters and ISOLATE_REQ_SMC_REG; bench drives
-`tb_top.tb_isolate_sequence_trigger`; bench probes `tb_top.tb_rst_cool_from_flr`,
-`tb_top.tb_flr_posedge_ref`, `tb_top.tb_flr_counter_state` and `tb_top.tb_rst_warm_smc_clk_n`,
-sampled on `clk_ref_i`.
-
-*Run mode*: one testlist entry in `testlists/holdout.toml`; group `rtl_issue` (the weekly tier's
-own `regress.yml` row), not in `all`, `hosted` or `smoke`; `run_modes` `smoke`; `timeout_sec`
-1800; tag `rtl_issue`, no `ci`; seed 1; `expect_fail` "an FLR edge inside the cool-reset hold
-starts a second cool pulse after the first" and `expect_fail_match`
-`CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after the third edge`; tool Verilator
-(cocotb).
-
-*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
-draws nothing from the seed.
-
-*Objective*: FLR edges raised inside a running cool-reset sequence give one cool pulse of the
-single-request width and nothing after it.
-
-*Test Coverage*:
-
-* The sequencer is not a queue of overlapping FLR requests (`clk_rst.adoc` "Timing and
-  Recovery"): with the pre-reset count 64 and the hold count 64, a second edge inside the
-  pre-reset count and a third inside the hold must leave exactly one fall and one rise of
-  `rst_cool_no`, of the arm leg's hold, with no further fall in twice the sequence length after
-  the release.
-* Arm leg: one request with the same counters, held high through the same 320-edge watch after
-  the release, gives one pulse and no later fall; its pre-reset count and hold are the reference
-  the overlap leg is held to.
-
-*Test Procedure*:
-
-[arabic]
-. Wait for `tb_fuse_sense_done`; hold the FLR input low, `rst_cool_ni` high and the pin low; read
-  ISOLATE_REQ_PINEN_REG and ISOLATE_REQ_SMC_REG expecting 0; require `tb_rst_cool_from_flr` = 1.
-. Arm: program the counters 64 and 64, raise the FLR input, wait for the cool fall and rise,
-  watch 320 more edges, require one fall and one rise and record the pre-reset count and the
-  hold; drop the FLR input, wait for the warm smc-clock reset to fall and come back, clear
-  ISOLATE_REQ_SMC_REG.
-. Overlap: raise the FLR input; wait for `tb_flr_counter_state` = COUNT_DOWN; 24 edges later drop
-  the input for 8 edges and raise it (second edge, cool still 1); wait for the cool fall; 24
-  edges later drop the input for 8 edges and raise it (third edge, cool still 0); wait for the
-  cool rise; watch 320 more edges; require the three request edges seen by `tb_flr_posedge_ref`,
-  the second met with `tb_flr_counter_state` COUNT_DOWN and the third met with it IDLE before the
-  rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
-  count; require exactly one fall and one rise with the arm leg's hold; recover as in step 2;
-  write both counters to 0 and read them back.
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-FLR-NO-REQUEUE` |After the arm leg's single pulse, the overlap leg must show its three
-  request edges on `tb_flr_posedge_ref`, the second met in COUNT_DOWN and the third in IDLE, then
-  exactly one fall and one rise of `tb_rst_cool_from_flr`, the hold equal to the arm leg's, and no
-  fall in the 320 `clk_ref_i` edges watched after the release.
-|===
-
-*Pass Criteria*: Recorded as an expected failure: the third edge, met with `tb_flr_counter_state`
-IDLE during the hold, restarts the pre-reset count and `rst_cool_no` falls a second time after the
-first release. The row grades the FAIL line; an observed PASS is the signal to move the leaf to
-`reset.toml`.
-
-*Scope limit*: One counter pair; the coincidence of the restarted pre-reset expiry with the hold
-expiry is not swept.
-
-'''''
 
 [[sec-293-smc_isolate_req_smc_lane_test]]
 ===== 293 `smc_isolate_req_smc_lane_test`
@@ -59037,9 +59032,8 @@ the weekly tier runs the group on its own `regress.yml` row (artifact
 and the runner grades the recorded failure as PASS; an observed PASS grades
 `expected_fail_passed`, the signal to move the leaf into its feature testlist.
 Members: `smc_warm_domain_access_during_reset_test` (#3408),
-`smc_dfd_cla_clock_halt_release_test` (#3390),
-`smc_spm_write_cut_by_warm_reset_test` (#3510) and
-`smc_flr_hold_edge_requeue_test` (#3601).
+`smc_dfd_cla_clock_halt_release_test` (#3390) and
+`smc_spm_write_cut_by_warm_reset_test` (#3510).
 `smc_efuse_read_timeout_status_test` is not a member: a read that hits
 `EFUSE_READ_REQ_TIMEOUT` completes with `EFUSE_READ_CTRL.READ_STATUS` set, so
 the leaf passes, proves `READ_STATUS` 0 -> 1 and runs from `efuse.toml` in
