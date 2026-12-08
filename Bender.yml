@@ -302,7 +302,7 @@ vendor_package:
 
   - name: picorv32
     target_dir: "vendor/tenstorrent/tt-picorv32/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-picorv32.git", rev: "9cc836f58580d59d90e8a764382aa78acb14d399" }
+    upstream: { git: "https://github.com/tenstorrent/tt-picorv32.git", rev: "194e7084245f3dcf72e1ad9eac0794a8a1eb49a0" }
     include_from_upstream:
       - "picorv32.sv"
       - "picorv32_axi.sv"

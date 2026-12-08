@@ -18,14 +18,11 @@ and hookable functions.
 [[smc-address-map]]
 ==== Address Map
 
-The SMC accesses its resources and peripherals through its fixed local-alias
-aperture, at the RTL-fixed base address `LOCAL_BASE` (`0xC000_0000`), and with
-programmable size `REGION_SIZE`, which defaults to 16 MiB.
-
-External masters can access the SMC's resources through the SMC's global system
-address, which is assigned by the integrator. This must be matched by firmware
-in the `GLOBAL_BASE` register. The global aperture is also of size
-`REGION_SIZE`.
+The SMC accesses its resources and peripherals through its local-alias
+aperture at `LOCAL_BASE` (`0xC000_0000`). External masters reach the same
+resources through the global aperture at the system address the integrator
+assigns, which firmware programs into `GLOBAL_BASE`. Both apertures are 16 MiB
+(`REGION_SIZE`, read-only), so `GLOBAL_BASE` must be 16 MiB aligned.
 
 Assigning global system addresses to SMCs is platform policy. A policy that
 keys on the chiplet can use the values the boot ROM forms for the I2C/I3C bus
@@ -38,8 +35,9 @@ aperture.
 
 Addresses throughout this chapter are expressed as `BASE + offset`, where
 `BASE` is either the local-alias base address `LOCAL_BASE`, or the global
-system base `GLOBAL_BASE`. `offset` is bounded by `REGION_SIZE`. The
-`GLOBAL_BASE` and `REGION_SIZE` registers are part of the CPU Control block.
+system base `GLOBAL_BASE`, and `offset` is below `REGION_SIZE`. The
+`GLOBAL_BASE`, `LOCAL_BASE` and `REGION_SIZE` registers are in the
+`smc_base_config` block at `0xC001_0000`.
 
 ifdef::backend-html5[]
 See the
@@ -55,16 +53,10 @@ endif::backend-pdf[]
 The `ext_out` port is a catch-all for outbound memory requests from the SEP and
 SMC that do not match any programmed aperture. Unmatched inbound memory requests
 from external masters on `ext_in` are not passed-through to `ext_out` -- only
-the SMC window exposed by `GLOBAL_BASE` and `REGION_SIZE` is accessible
-externally, otherwise a decode error is returned. Firmware *must* program
-`GLOBAL_BASE` and `REGION_SIZE` *before any cross-subsystem AXI traffic is
-issued*.
+the SMC aperture at `GLOBAL_BASE` is accessible externally, otherwise a decode error is returned. Firmware *must* program
+`GLOBAL_BASE` *before any cross-subsystem AXI traffic is issued*.
 
-Never program `REGION_SIZE` to zero. The same register sizes the SMC input
-fabric's local/global split, SMU-level routing and the SEP-to-SMC decode, so
-zero collapses both windows and routes SMC CPU accesses to its own resources
-out through the output fabric. After reconfiguring the global aperture, derive
-global addresses for accesses that leave the local SMC view from the
+After reconfiguring the global aperture, derive global addresses for accesses that leave the local SMC view from the
 `GLOBAL_BASE` value.
 
 [[smc-cpu]]
@@ -1629,10 +1621,11 @@ reads the idle level of the signal, not the pad. That level is high for the
 UART RX and CTS, I2C SCL, SDA, SMBALERT# and SMBSUS#, and I3C SCL and SDA
 inputs, and low for every other input.
 
-Software should not change a pad's owner while the current owner is active, or
+Software must not change a pad's owner while the current owner is active, or
 the pad output can glitch. This applies to `interface_enable`, `lsio_select`, `lsio_disable`,
-the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE` and
-`AVS_CONFIG.AVS_GPIO_ENABLE`.
+the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE`,
+`AVS_CONFIG.AVS_GPIO_ENABLE`, the UART log engine `CTRL.UART_EN` and
+`I2C_CTRL.I2C_EN`.
 
 [[smc-gpio-access-filter]]
 ===== Configuring Access Filtering

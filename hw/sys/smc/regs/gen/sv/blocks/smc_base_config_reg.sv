@@ -256,7 +256,7 @@ module smc_base_config_reg (
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 7'h0);
         decoded_reg_strb.LOCAL_BASE = cpuif_req_masked & (cpuif_addr == 7'h8) & !cpuif_req_is_wr;
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 7'h8);
-        decoded_reg_strb.REGION_SIZE = cpuif_req_masked & (cpuif_addr == 7'h10);
+        decoded_reg_strb.REGION_SIZE = cpuif_req_masked & (cpuif_addr == 7'h10) & !cpuif_req_is_wr;
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 7'h10);
         decoded_reg_strb.CLOCK_GATE_CONTROL = cpuif_req_masked & (cpuif_addr == 7'h18);
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 7'h18);
@@ -293,12 +293,6 @@ module smc_base_config_reg (
                 logic load_next;
             } base;
         } GLOBAL_BASE;
-        struct {
-            struct {
-                logic [31:0] next;
-                logic load_next;
-            } size;
-        } REGION_SIZE;
         struct {
             struct {
                 logic next;
@@ -432,11 +426,6 @@ module smc_base_config_reg (
         } GLOBAL_BASE;
         struct {
             struct {
-                logic [31:0] value;
-            } size;
-        } REGION_SIZE;
-        struct {
-            struct {
                 logic value;
             } dma_cg_en;
             struct {
@@ -557,29 +546,7 @@ module smc_base_config_reg (
     end
     assign hwif_out.GLOBAL_BASE.base.value = field_storage.GLOBAL_BASE.base.value;
     assign hwif_out.LOCAL_BASE.base.value = 56'hc0000000;
-    // Field: smc_base_config.REGION_SIZE.size
-    always_comb begin
-        automatic logic [31:0] next_c;
-        automatic logic load_next_c;
-        next_c = field_storage.REGION_SIZE.size.value;
-        load_next_c = '0;
-        if(decoded_reg_strb.REGION_SIZE && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.REGION_SIZE.size.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
-            load_next_c = '1;
-        end
-        field_combo.REGION_SIZE.size.next = next_c;
-        field_combo.REGION_SIZE.size.load_next = load_next_c;
-    end
-    always_ff @(posedge clk or negedge arst_n) begin
-        if(~arst_n) begin
-            field_storage.REGION_SIZE.size.value <= 32'h1000000;
-        end else begin
-            if(field_combo.REGION_SIZE.size.load_next) begin
-                field_storage.REGION_SIZE.size.value <= field_combo.REGION_SIZE.size.next;
-            end
-        end
-    end
-    assign hwif_out.REGION_SIZE.size.value = field_storage.REGION_SIZE.size.value;
+    assign hwif_out.REGION_SIZE.size.value = 32'h1000000;
     // Field: smc_base_config.CLOCK_GATE_CONTROL.dma_cg_en
     always_comb begin
         automatic logic [0:0] next_c;
@@ -1229,7 +1196,7 @@ module smc_base_config_reg (
             readback_data_var[55:0] = 56'hc0000000;
         end
         if(rd_mux_addr == 7'h10) begin
-            readback_data_var[31:0] = field_storage.REGION_SIZE.size.value;
+            readback_data_var[31:0] = 32'h1000000;
         end
         if(rd_mux_addr == 7'h18) begin
             readback_data_var[0] = field_storage.CLOCK_GATE_CONTROL.dma_cg_en.value;
