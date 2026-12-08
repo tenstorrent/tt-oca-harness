@@ -70,9 +70,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           ``DMA_BUS_ERR_STATUS`` reads ``reg_path_err`` alone
                           and ``PERIPH_BUS_ERR_STATUS`` reads the aes, kmac,
                           otbn and wdt bits that the leaf latched before the
-                          pulses, and no other bit (``sep_cpu_ctrl.rdl:353-354``
+                          pulses, and no other bit (``sep_cpu_ctrl.rdl:361-362``
                           "Neither bit is cleared by a CPU-only reset",
-                          ``:405-406`` "No bit is cleared by a CPU-only
+                          ``:413-414`` "No bit is cleared by a CPU-only
                           reset"); the bits read 0 after the clear writes.
                           Reach control CTRL-LATCH: each of those bits reads 1
                           before the first pulse.
@@ -111,7 +111,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           registers written before the run read their written
                           values after the ``SW_RESET_N`` engine reset and the
                           pulse (``reset_controller.adoc:45-50``; SW_RESET_N
-                          fields table ``:91-103``: no SPI or DMA bit). The WDT pulse
+                          fields table ``:92-104``: no SPI or DMA bit). The WDT pulse
                           of the "before" band cannot cut the write, so every
                           seed has such a run; a leaf with none fails.
   CHK-WDT-COLD-RECOVER    last leg, every seed and build: a ``wdt_rst_ni`` pulse
@@ -366,7 +366,7 @@ def _partial_byte_addr(block, reg: str) -> int:
 
 # Bridge faults latched before each CPU-only pulse sequence: the two in-extent
 # holes and a 1-byte write that misses an owned byte (a partial write) of an AES
-# and a watchdog register (sep_cpu_ctrl.rdl:394-398). Each access answers SLVERR.
+# and a watchdog register (sep_cpu_ctrl.rdl:402-406). Each access answers SLVERR.
 PERIPH_PARTIAL = {
     "aes": _partial_byte_addr(AES, "CTRL_AUX_REGWEN"),
     "wdt": _partial_byte_addr(WDT_TIMER, "WDOG_BARK_THOLD"),
@@ -1337,7 +1337,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
             f"DMA_BUS_ERR_STATUS=0x{dst:x} expect=0x{DMA_REG_PATH_BIT:x} "
             f"PERIPH_BUS_ERR_STATUS=0x{pst:x} expect=0x{SEQ_SET:x}({','.join(SEQ_LATCHED)}) "
             f"after_clear={a40 | a42} status_after_clear=0x{dst2:x},0x{pst2:x} "
-            f"golden=sep_cpu_ctrl.rdl:353-354,405-406"
+            f"golden=sep_cpu_ctrl.rdl:361-362,413-414"
         )
         if not ok:
             self.logger.error("CHK-AGG-SURVIVE FAIL: %s", self.agg[cls])
@@ -1545,7 +1545,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
         """CHK-SWRST-KEEP: a SW_RESET_N engine reset leaves the SPI host and the DMA.
 
         ``hw/sys/sep/doc/reset_controller.adoc:45-50``: ``sep_reset_no`` resets
-        the SPI host and the DMA; the ``SW_RESET_N`` fields table (``:91-103``)
+        the SPI host and the DMA; the ``SW_RESET_N`` fields table (``:92-104``)
         has no SPI or DMA bit. Each SPI, DMA and DMA range register written
         before the run reads its written value after the engine reset and the
         CPU reset pulse.

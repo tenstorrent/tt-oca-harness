@@ -200,7 +200,7 @@ TIMER_STATUS_RUNNING = _timer("STATUS", "RUNNING")
 TIMER_STATUS_MODE = _timer("STATUS", "MODE")
 TIMER_EXTENT = 36
 TIMER_APERTURE = 0x1000
-# telemetry_receiver.adoc:21-28, :68; memory_map.adoc:44.
+# telemetry_receiver.adoc:21-28, :68; memory_map.adoc:45.
 TELEM_EXTENT = 768
 TELEM_APERTURE = 0x1000
 TELEM_INSTANCES = 3

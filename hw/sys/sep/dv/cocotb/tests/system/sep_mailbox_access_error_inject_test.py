@@ -6,7 +6,7 @@ Contract (``hw/ip/axi_lite_mailbox_unit/doc/interface.adoc``, "Access
 Results"; ``hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc``,
 "Interrupts"; ``hw/ip/axi_lite_mailbox_unit/doc/memmap.adoc``, "Per-Mailbox
 Register Map"; ``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:261`` and
-``hw/sys/sep/regs/include/sep_memory_map.rdl:60-61``, the hole and past-extent
+``hw/sys/sep/regs/include/sep_memory_map.rdl:57-58``, the hole and past-extent
 responses; ``hw/ip/axi_lite_mailbox_unit/regs/gen/adoc/axil_mailbox.adoc``):
 
 * K1: a 64-bit ``READ_DATA`` read of an empty FIFO answers SLVERR with

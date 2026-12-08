@@ -131,7 +131,6 @@ module prim_axil_addr_demux_tb_top #(
   ) u_dut (
     .clk_i       (clk),
     .rst_ni      (rst_n),
-    .test_en_i   (1'b0),
     .slv_req_i   (axil_req),
     .slv_resp_o  (axil_resp),
     .mst_reqs_o  (range_reqs),
@@ -151,7 +150,6 @@ module prim_axil_addr_demux_tb_top #(
     ) u_range (
       .clk_i       (clk),
       .rst_ni      (rst_n),
-      .test_en_i   (1'b0),
       .axil_req_i  (range_reqs[i]),
       .axil_resp_o (range_resps[i])
     );

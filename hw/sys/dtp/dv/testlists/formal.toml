@@ -58,6 +58,11 @@ name = "dtp_ctn_csr_fpv"
 module = "ctn_csr_fpv"
 tags = ["formal"]
 
+[[tests]]
+name = "dtp_ctn_toggle_fpv"
+module = "ctn_toggle_fpv"
+tags = ["formal"]
+
 # `smoke` is the fast gate; `fpv` is every formal item of the plan section.
 [[groups]]
 name = "smoke"
@@ -76,4 +81,5 @@ tests = [
   "dtp_ctn_clkstop_fpv",
   "dtp_ctn_xtrig_fpv",
   "dtp_ctn_csr_fpv",
+  "dtp_ctn_toggle_fpv",
 ]

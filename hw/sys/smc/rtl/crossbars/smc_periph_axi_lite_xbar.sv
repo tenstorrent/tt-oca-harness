@@ -39,7 +39,6 @@ module smc_periph_axi_lite_xbar
   input  logic clk_i,                   // SMC core clock.
   input  logic rst_ni,                  // Crossbar reset, active-low, synchronized to
                                         // clk_i.
-  input  logic test_i,                  // DFT test-mode enable, passed to the crossbar.
 
   input  axi_lite32_req_t  periph_in_req_i,  // Request from the SMC local crossbar.
   output axi_lite32_resp_t periph_in_resp_o,  // Response to the SMC local crossbar.
@@ -226,7 +225,6 @@ module smc_periph_axi_lite_xbar
   ) u_axi_lite_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),
     .mst_ports_req_o       (xbar_mst_req),

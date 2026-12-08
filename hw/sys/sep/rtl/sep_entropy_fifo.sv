@@ -51,9 +51,6 @@ module sep_entropy_fifo
                                               // TRNG is in reset. Scrubs only entropy-path state;
                                               // the AXI responder stays alive and reports empty.
 
-  input  logic       test_en_i,               // Test-mode enable for the internal AXI to AXI-Lite
-                                              // converter.
-
   output edn_req_t   edn_req_o,               // Native EDN fill request, raised only while both the
                                               // pool and the packer have room; a hardware pull, not
                                               // an AXI bus.
@@ -104,7 +101,6 @@ module sep_entropy_fifo
   ) u_axi_to_axi_lite (
     .clk_i,
     .rst_ni,
-    .test_i      (test_en_i),
     .slv_req_i   (entropy_fifo_axi_req_i),
     .slv_resp_o  (entropy_fifo_axi_resp_o),
     .mst_req_o   (s_axil_req),

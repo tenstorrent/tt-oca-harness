@@ -28,7 +28,7 @@ below:
   high, both, and both with a guard outside the range at the low end, the
   high end and both ends). Each cell runs two zero fills, the operation the
   range bounds (``hw/sys/sep/doc/dma.adoc:102-108``; the range does not bound
-  an internal copy, ``:107``): one of the low region from BASE and one of the
+  an internal copy, ``:109``): one of the low region from BASE and one of the
   high region up to LIMIT, in a drawn order, with a wide-range control run of
   the same fills.
 * Leg D: SHA-256, SHA-384 and SHA-512 inline hashing on the published 56-byte
@@ -96,8 +96,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       reset value 0.
   CHK-DMA-ALIAS-FORM  three copies (widths 1, 2, 4; drawn side, mode and
                       chunking; a fixed side runs one chunk) and one SHA-2 run
-                      programmed in the local-alias form (``fabric.adoc:160-161``,
-                      ``memory_map.adoc:37``): image, AR/AW addresses and
+                      programmed in the local-alias form (``fabric.adoc:161-162``,
+                      ``memory_map.adoc:38``): image, AR/AW addresses and
                       WSTRB, or the digest, equal the direct-form golden
                       (``env/sep_dma_model.DmaXfer``, hashlib). Control (else
                       CTRL-MISSING): SEP_LOCAL_BASE_ADDR reads its reset value.
@@ -336,7 +336,7 @@ GO value during a transfer is not graded.
 Busy write contract (CHK-DMA-CTRL-BUSY): "A start is a write of `CONTROL.GO`
 while `STATUS.BUSY` is clear" (``hw/sys/sep/doc/dma.adoc:83-84``), so a GO=1
 write at BUSY=1 is not a start; the engine takes its configuration at a start
-(``:82-88``), so the copy moves only its own beats. What the write does to
+(``:84-90``), so the copy moves only its own beats. What the write does to
 CONTROL, and what a GO=0 write at BUSY=1 does to the copy, are not stated and
 stay logged.
 
@@ -505,8 +505,8 @@ DMA_CSR_BASE = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
 DMA_CSR_LAST = DMA_CSR_BASE + sym("SECURE_DMA_REG_MAP_SIZE") - 1
 IN_ENTRY = 0
 # Local alias: the window at SEP_LOCAL_BASE_ADDR reaches 0x1000_0000, the SEP
-# SRAM base (hw/sys/sep/doc/fabric.adoc:160-161; "0xD000_0000 aliases
-# 0x1000_0000", hw/sys/sep/doc/memory_map.adoc:37).
+# SRAM base (hw/sys/sep/doc/fabric.adoc:161-162; "0xD000_0000 aliases
+# 0x1000_0000", hw/sys/sep/doc/memory_map.adoc:38).
 LOCAL_ALIAS = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 # SHA2_DIGEST_0[16] reset value (secure_dma.rdl SHA2_DIGEST_0, sw = r).

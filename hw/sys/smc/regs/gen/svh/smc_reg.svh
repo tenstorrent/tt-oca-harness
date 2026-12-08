@@ -6027,7 +6027,7 @@ localparam int unsigned SMC_MAILBOX_INBOUND_MAILBOX_31_CTRL_REG_ADDR            
 
 
 localparam int unsigned DMA_CTRL_REG_MAP_BASE_ADDR                                                                = 32'hC0038000;
-localparam int unsigned DMA_CTRL_REG_MAP_SIZE                                                                     = 32'h00000138;
+localparam int unsigned DMA_CTRL_REG_MAP_SIZE                                                                     = 32'h00000150;
 
 
 localparam int unsigned DMA_CTRL_CONFIG_REG_OFFSET                                                                = 32'h00000000;
@@ -6152,6 +6152,18 @@ localparam int unsigned DMA_CTRL_NUM_REPETITIONS_LO_REG_OFFSET                  
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_LO_REG_ADDR                                                      = 32'hC0038130;
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_REG_OFFSET                                                    = 32'h00000134;
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_REG_ADDR                                                      = 32'hC0038134;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_REG_OFFSET                                                           = 32'h00000138;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_REG_ADDR                                                             = 32'hC0038138;
+localparam int unsigned DMA_CTRL_MX_CFG_REG_OFFSET                                                                = 32'h0000013C;
+localparam int unsigned DMA_CTRL_MX_CFG_REG_ADDR                                                                  = 32'hC003813C;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_REG_OFFSET                                                      = 32'h00000140;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_REG_ADDR                                                        = 32'hC0038140;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_REG_OFFSET                                                      = 32'h00000144;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_REG_ADDR                                                        = 32'hC0038144;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_REG_OFFSET                                                       = 32'h00000148;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_REG_ADDR                                                         = 32'hC0038148;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_REG_OFFSET                                                       = 32'h0000014C;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_REG_ADDR                                                         = 32'hC003814C;
 
 
 //==============================================================================
@@ -11140,6 +11152,12 @@ localparam longint unsigned DMA_CTRL_SRC_STRIDE_LO_REG_DEFAULT                  
 localparam longint unsigned DMA_CTRL_SRC_STRIDE_HI_REG_DEFAULT                                                    = 32'h00000000;
 localparam longint unsigned DMA_CTRL_NUM_REPETITIONS_LO_REG_DEFAULT                                               = 32'h00000000;
 localparam longint unsigned DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT                                               = 32'h00000000;
+localparam longint unsigned DMA_CTRL_COMPUTE_CFG_REG_DEFAULT                                                      = 32'h00000000;
+localparam longint unsigned DMA_CTRL_MX_CFG_REG_DEFAULT                                                           = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_ADDRESS_LO_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_ADDRESS_HI_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_STRIDE_LO_REG_DEFAULT                                                  = 32'h00000000;
+localparam longint unsigned DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT                                                  = 32'h00000000;
 localparam longint unsigned CPU_CTRL_RESET_VECTOR_REG_DEFAULT                                                     = 64'h00000000C0040000;
 localparam longint unsigned CPU_CTRL_RESET_CTRL_REG_DEFAULT                                                       = 64'h000000000000010F;
 localparam longint unsigned CPU_CTRL_CORE_RESET_PULSE_COUNT_REG_DEFAULT                                           = 64'h0000000F00100008;
@@ -13295,8 +13313,14 @@ localparam int unsigned DMA_CTRL_CONFIG_SRC_MAX_LLEN_SHIFT                      
 localparam int unsigned DMA_CTRL_CONFIG_DST_MAX_LLEN_MASK                                                         = 32'h380;
 localparam int unsigned DMA_CTRL_CONFIG_DST_MAX_LLEN_SHIFT                                                        = 7;
 
-localparam int unsigned DMA_CTRL_CONFIG_ENABLED_ND_MASK                                                           = 32'h400;
+localparam int unsigned DMA_CTRL_CONFIG_ENABLED_ND_MASK                                                           = 32'hC00;
 localparam int unsigned DMA_CTRL_CONFIG_ENABLED_ND_SHIFT                                                          = 10;
+
+localparam int unsigned DMA_CTRL_CONFIG_SRC_PROTOCOL_MASK                                                         = 32'h7000;
+localparam int unsigned DMA_CTRL_CONFIG_SRC_PROTOCOL_SHIFT                                                        = 12;
+
+localparam int unsigned DMA_CTRL_CONFIG_DST_PROTOCOL_MASK                                                         = 32'h38000;
+localparam int unsigned DMA_CTRL_CONFIG_DST_PROTOCOL_SHIFT                                                        = 15;
 
 localparam int unsigned DMA_CTRL_STATUS_BUSY_MASK                                                                 = 32'h3FF;
 localparam int unsigned DMA_CTRL_STATUS_BUSY_SHIFT                                                                = 0;
@@ -13342,6 +13366,48 @@ localparam int unsigned DMA_CTRL_NUM_REPETITIONS_LO_DATA_SHIFT                  
 
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_DATA_MASK                                                     = 32'hFFFFFFFF;
 localparam int unsigned DMA_CTRL_NUM_REPETITIONS_HI_DATA_SHIFT                                                    = 0;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_ENABLE_MASK                                                  = 32'h1;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_ENABLE_SHIFT                                                 = 0;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_OP_MASK                                                      = 32'h1E;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_COMPUTE_OP_SHIFT                                                     = 1;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_MODE_MASK                                                  = 32'h60;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_MODE_SHIFT                                                 = 5;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_M_MASK                                              = 32'h7FF80;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_M_SHIFT                                             = 7;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_N_MASK                                              = 32'h7FF80000;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_TENSOR_N_SHIFT                                             = 19;
+
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_COMPACT_MASK                                               = 32'h80000000;
+localparam int unsigned DMA_CTRL_COMPUTE_CFG_TRANSPOSE_COMPACT_SHIFT                                              = 31;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_POISON_DIS_MASK                                                        = 32'h1;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_POISON_DIS_SHIFT                                                       = 0;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_RCEIL_MASK                                                             = 32'h2;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_RCEIL_SHIFT                                                            = 1;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_ELEM_FMT_MASK                                                          = 32'hC;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_ELEM_FMT_SHIFT                                                         = 2;
+
+localparam int unsigned DMA_CTRL_MX_CFG_MX_GROUP_MASK                                                             = 32'h10;
+localparam int unsigned DMA_CTRL_MX_CFG_MX_GROUP_SHIFT                                                            = 4;
+
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_DATA_MASK                                                       = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_LO_DATA_SHIFT                                                      = 0;
+
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_DATA_MASK                                                       = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_ADDRESS_HI_DATA_SHIFT                                                      = 0;
+
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_DATA_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_LO_DATA_SHIFT                                                       = 0;
+
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_DATA_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned DMA_CTRL_SCALE_STRIDE_HI_DATA_SHIFT                                                       = 0;
 
 localparam longint unsigned CPU_CTRL_RESET_VECTOR_VECTOR_MASK                                                     = 64'hFFFFFFFFFFFFFF;
 localparam     int unsigned CPU_CTRL_RESET_VECTOR_VECTOR_SHIFT                                                    = 0;
@@ -19013,7 +19079,9 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   enabled_nd ;
+    logic [2:0]   dst_protocol ;
+    logic [2:0]   src_protocol ;
+    logic [1:0]   enabled_nd ;
     logic [2:0]   dst_max_llen ;
     logic [2:0]   src_max_llen ;
     logic [0:0]   dst_reduce_len ;
@@ -19111,6 +19179,50 @@ typedef struct packed {
 typedef struct packed {
     logic [31:0]   data ;
 } dma_ctrl_num_repetitions_hi_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   transpose_compact ;
+    logic [11:0]   transpose_tensor_n ;
+    logic [11:0]   transpose_tensor_m ;
+    logic [1:0]   transpose_mode ;
+    logic [3:0]   compute_op ;
+    logic [0:0]   compute_enable ;
+} dma_ctrl_compute_cfg_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   mx_group ;
+    logic [1:0]   mx_elem_fmt ;
+    logic [0:0]   mx_rceil ;
+    logic [0:0]   mx_poison_dis ;
+} dma_ctrl_mx_cfg_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_address_lo_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_address_hi_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_stride_lo_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   data ;
+} dma_ctrl_scale_stride_hi_reg_t;
 
 
 

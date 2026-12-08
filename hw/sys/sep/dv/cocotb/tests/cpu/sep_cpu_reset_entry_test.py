@@ -259,6 +259,8 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
+from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
+from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
 from ocah_jtag_vip import OcahJtagState
 from sep_base_test import sep_base_test
@@ -378,7 +380,9 @@ FILTER_CFG_OPEN = (
 DTM_DMCONTROL_WR = (1 << 8) | (1 << 7) | 0x10
 
 # Environment choices (logged).
-W_OBS = 10_000  # clk_i cycles from the sep_cpu_reset_n rise: first retire and marker
+# clk_i cycles from the sep_cpu_reset_n rise: first retire and marker. An SRAM fetch after a
+# SEP reset waits for the SRAM zeroing, one clock per word.
+W_OBS = SRAM_WORDS + 10_000
 RST_HOLD = 20  # clk_i cycles of each rst_ni and wdt_rst_ni pulse
 PASS_BOUND = 400_000  # clk_i cycles for one routine pass record
 RISE_BOUND = 20_000  # clk_i cycles from a reset release to the sep_cpu_reset_n rise
@@ -847,16 +851,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ipi = cocotb.top.u_dut.u_sep_ip_integration
         if which == "rom":
             return ipi.u_sep_boot_rom.mem
-        sram = ipi.u_sep_sram
-        try:
-            return sram.gen_ram_inst[0].u_mem.mem
-        except (IndexError, AttributeError):
-            # VCS lists the instance as the child ``gen_ram_inst[0].u_mem`` and
-            # gives no element for the index.
-            return sram._id("gen_ram_inst[0].u_mem", extended=False).mem
+        return sram_array()
 
     def _write_image(self, which: str, base: int, nwords: int, blobs: dict[int, bytes]) -> None:
-        """Write the 64-bit words that hold ``blobs`` (address -> bytes); other bytes 0."""
+        """Write the words that hold ``blobs`` (address -> bytes), other bytes 0, with the
+        parity or ECC bits of the macro."""
         img: dict[int, bytearray] = {}
         for addr, data in blobs.items():
             for i, b in enumerate(data):
@@ -866,7 +865,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 img.setdefault(widx, bytearray(8))[lane] = b
         mem = self._mem(which)
         for widx, word in sorted(img.items()):
-            mem[widx].value = int.from_bytes(bytes(word), "little")
+            value = int.from_bytes(bytes(word), "little")
+            mem[widx].value = (rom_word_with_parity if which == "rom" else sram_ecc_word)(value)
         self.logger.info(
             "INFO-STAGE %s words=%d %s",
             which,
@@ -893,6 +893,10 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 self.a2: _to_bytes(entry_words(MARKERS["M2"])),
             },
         )
+
+    async def _stage_sram_after_init(self) -> None:
+        await wait_sram_init_done(next_reset=True)
+        self._stage_sram()
 
     # ---------------------------------------------------------------- sampler
     async def _sampler(self) -> None:
@@ -1099,7 +1103,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         raise AssertionError("the sampler saw no reset assertion")
 
     async def _cold_pulse(self, during=None) -> tuple[_Epoch, int]:
-        """Pulse rst_ni with clocks running; write the SRAM images while it is low.
+        """Pulse rst_ni with clocks running; write the SRAM images once the SRAM reset
+        zeroing that follows it is done.
 
         ``during`` runs while it is held.
         """
@@ -1109,7 +1114,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         n = len(self.epochs)
         dut.rst_ni.value = 0
         ep = await self._new_epoch(n)
-        self._stage_sram()
+        cocotb.start_soon(self._stage_sram_after_init())
         await ClockCycles(dut.clk_i, RST_HOLD)
         if during is not None:
             await during()
@@ -1282,7 +1287,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await Timer(1, units="ns")
         self._set_pin(dut, "dbg_rstb_i", 0)
         self._stage_rom()
-        self._stage_sram()
+        cocotb.start_soon(self._stage_sram_after_init())
         self.start_clocks(dut)
         cocotb.start_soon(self._sampler())
         self._tap_started(self.out_tap)
@@ -1331,7 +1336,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         n = len(self.epochs)
         dut.rst_ni.value = 0
         ep = await self._new_epoch(n)
-        self._stage_sram()
+        cocotb.start_soon(self._stage_sram_after_init())
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
         for _ in range(self.rise_bound):
@@ -2161,7 +2166,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         mark = len(self._mbx())
         mem = self._mem("sram")
-        mem[(ST_FLAG - SRAM_BASE) // 8].value = 1
+        mem[(ST_FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
         self.logger.info("INFO-STORE-LEG: flag set at 0x%08x", ST_FLAG)
         await self._wait_rec(mark, OFF_ST_DONE, PASS_BOUND, "store routine end")
         await self._wait_b_drain()

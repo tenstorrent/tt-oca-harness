@@ -17,7 +17,8 @@ row a zero write on the ICCM macro port, and the seven SRAM words that tb_top pr
 zero. Both ports sit below the fabric, so they see a write from any master, the secure DMA zero
 fills included. A CTRL proves each port map against an independent view: the SRAM array probes, and
 the BL1 instructions that retire from ICCM. SRAM residue comes from +sep_sram_hex; a CTRL reads
-back only the seven probed words before the ROM runs, and the other planted words are not readable.
+back only the seven probed words on the falling edge that loads the image, before any ROM write
+reaches the array, and the other planted words are not readable.
 ICCM residue is planted with the TCM bit-flip hook while rst_ni is low but is not graded: the
 stored words are not readable from cocotb, and the ICCM CHK grades the clear writes only. The SPI
 boot path is not graded. The X checks of the taps are inert on 2-state Verilator.
@@ -34,6 +35,7 @@ import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_fabric_tap import SepFabricTap
+from env.sep_mem_backdoor import wait_sram_init_done
 from env.sep_rv32_trace_decode import INSN_MRET
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_tcm_flip import DATA_BITS, ICCM_BASE, ICCM_BYTES, in_iccm, tcm_flip
@@ -193,30 +195,36 @@ class sep_rom_sram_iccm_clear_test(sep_rom_observe_base):
     async def stimulus(self, obs) -> None:
         # The clock starts with rst_ni low, so the flips land before reset release.
         dut = cocotb.top
+        cocotb.start_soon(self._residue_snapshot())
         await RisingEdge(dut.clk_i)
         self.flip_rst_low.append(self.rd(dut.rst_ni) == 0)
         for addr, mask in self.flips.items():
             await tcm_flip(dut, addr, mask)
         self.flip_rst_low.append(self.rd(dut.rst_ni) == 0)
         self.flip_end_ps = int(get_sim_time("ps"))
-        await self._snapshots(obs)
+        await self._snapshots()
 
-    async def _snapshots(self, obs) -> None:
-        """Sample the SRAM array probes at the first retirement, after each SRAM write beat
-        and at each PR-SMC read beat, until the stop condition cancels the stimulus."""
+    async def _residue_snapshot(self) -> None:
+        """Sample the SRAM array probes on the falling edge that loads the residue image."""
+        dut = cocotb.top
+        await wait_sram_init_done(next_reset=True)
+        await ReadOnly()
+        snap = (_val(dut.sram_word0_probe_o), _val(dut.sram_payload_probe_o))
+        self.first_snap = (int(get_sim_time("ps")), *snap)
+        self.snaps[self.first_snap[0]] = snap
+
+    async def _snapshots(self) -> None:
+        """Sample the SRAM array probes after each SRAM write beat and at each PR-SMC read
+        beat, until the stop condition cancels the stimulus."""
         dut = cocotb.top
         left = 0
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             t = int(get_sim_time("ps"))
-            first = self.first_snap is None and obs.retired > 0
             ar = _hi(dut.pr_smc_arvalid_o) and _hi(dut.pr_smc_arready_o)
-            if left or ar or first:
-                snap = (_val(dut.sram_word0_probe_o), _val(dut.sram_payload_probe_o))
-                self.snaps[t] = snap
-                if first:
-                    self.first_snap = (t, *snap)
+            if left or ar:
+                self.snaps[t] = (_val(dut.sram_word0_probe_o), _val(dut.sram_payload_probe_o))
             write = _hi(dut.pr_sram_req_o) and _hi(dut.pr_sram_we_o)
             left = _SNAP_CLKS if write else max(left - 1, 0)
 

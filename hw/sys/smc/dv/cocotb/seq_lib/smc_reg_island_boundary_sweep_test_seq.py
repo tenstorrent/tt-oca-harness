@@ -109,7 +109,7 @@ ISLANDS = (
     Island("C2_WDT", "smc_cluster_wdt_wrap.core2_wdt", 0x800, 0x820, 0x824, 0xBFC, RW, RW, _D),
     Island("C3_WDT", "smc_cluster_wdt_wrap.core3_wdt", 0xC00, 0xC20, 0xC24, 0xFFC, RW, RW, _D),
     Island("DFX", "dfx_ctrl", 0x17000, 0x17014, 0x17018, 0x17FFC, "ro(sw=r)", RW, _S, 0),
-    Island("DMA", "dma_ctrl", 0x38000, 0x38134, 0x38138, 0x38FFC, RW, RW, _S),
+    Island("DMA", "dma_ctrl", 0x38000, 0x3814C, 0x38150, 0x38FFC, RW, RW, _S),
     Island(
         "ZEROER",
         "zeroer_ctrl",

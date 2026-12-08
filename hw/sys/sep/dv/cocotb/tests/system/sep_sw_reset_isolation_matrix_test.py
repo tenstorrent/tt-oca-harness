@@ -29,8 +29,8 @@ software reset, Resetting the TRNG); ``hw/sys/sep/doc/crypto.adoc`` (the key
 paths drain before the Key Manager or the destination enters software reset);
 ``hw/sys/sep/doc/clk_rst.adoc`` (Reset
 Architecture); ``hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc``
-(``SW_RESET_N``, bits 63:7 with Access "-"); ``hw/sys/sep/regs/sep.rdl:99`` and
-``hw/sys/sep/regs/include/sep_memory_map.rdl:34-35`` (external TRNG window).
+(``SW_RESET_N``, bits 63:7 with Access "-"); ``hw/sys/sep/regs/sep.rdl:95`` and
+``hw/sys/sep/regs/include/sep_memory_map.rdl:41-42`` (external TRNG window).
 
 Stimulus. All accesses go out on the CPU-LSU master (``s_axi``). Leg A walks a
 drawn partition of the six engine domains (at least one step with two or more

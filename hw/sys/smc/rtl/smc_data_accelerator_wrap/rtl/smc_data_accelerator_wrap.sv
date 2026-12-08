@@ -19,9 +19,7 @@ module smc_data_accelerator_wrap #(
   input  logic                                             rst_ni,  // Primary reset, active-low, synchronized to
                                                                     // the SMC core clock.
   input  logic                                             test_en_i,  // Scan test mode enable, active-high;
-                                                                       // forwarded to the DMA, the zeroer, the
-                                                                       // AXI demux and mux, and the DMA control
-                                                                       // error subordinate.
+                                                                       // forwarded to the DMA and the zeroer.
 
   input  logic                                             dma_cg_en_i,  // Enables idle clock gating of the
                                                                          // DMA front end when high; while low
@@ -134,7 +132,6 @@ module smc_data_accelerator_wrap #(
   ) u_dma_ctrl_demux (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
     .sel_hash_i                         (2'b00),
     .slv_req_i                          (dma_ctrl_axi_req_i),
     .slv_aw_select_i                    (aw_select_dma),
@@ -154,7 +151,6 @@ module smc_data_accelerator_wrap #(
   ) u_dma_ctrl_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (dma_ctrl_demux_req[DmaCtrlErrPort]),
     .slv_resp_o (dma_ctrl_demux_resp[DmaCtrlErrPort])
   );
@@ -278,7 +274,6 @@ module smc_data_accelerator_wrap #(
   ) u_axi_mux (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_i                             (test_en_i),
     .slv_reqs_i                         (axi_mst_mux_req),
     .slv_resps_o                        (axi_mst_mux_resp),
     .mst_req_o                          (mst_axi_req_o),

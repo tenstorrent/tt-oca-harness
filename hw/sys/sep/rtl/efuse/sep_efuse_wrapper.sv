@@ -222,7 +222,6 @@ module sep_efuse_wrapper #(
   ) u_sep_efuse_axi_to_axi_lite (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
     // from AXI (32-bit after DW conversion)
     .slv_req_i (sep_efuse_axi32_req),
     .slv_resp_o(sep_efuse_axi32_resp),
@@ -278,7 +277,6 @@ module sep_efuse_wrapper #(
   ) u_sep_efuse_shim_axi_to_axi_lite (
     .clk_i     (clk_i),
     .rst_ni    (rst_ni),
-    .test_i    (test_en_i),
     .slv_req_i (sep_efuse_shim_axi32_req),
     .slv_resp_o(sep_efuse_shim_axi32_resp),
     .mst_req_o (efuse_shim_axil_req),
@@ -377,7 +375,6 @@ module sep_efuse_wrapper #(
   ) u_axi_lite_demux_jtag_access_ctrl (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .test_i(test_en_i),
     .slv_req_i(axil_sep_otp_jtag_req_i),
     .slv_aw_select_i(jtag_aw_target),
     .slv_ar_select_i(jtag_ar_target),
@@ -398,7 +395,6 @@ module sep_efuse_wrapper #(
   ) u_prim_axi_lite_err_slv_jtag_access_ctrl (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_en_i  (test_en_i),
     .axil_req_i (axil_sep_otp_jtag_req_filtered[JTAG_TARGET_ERROR]),
     .axil_resp_o(axil_sep_otp_jtag_resp_filtered[JTAG_TARGET_ERROR])
   );
@@ -423,7 +419,6 @@ module sep_efuse_wrapper #(
   ) u_efuse_shim_axi_lite_mux (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_i      (test_en_i),
     .slv_reqs_i  ({axil_sep_otp_jtag_req_filtered[JTAG_TARGET_SHIM],  efuse_shim_axil_req}),
     .slv_resps_o ({axil_sep_otp_jtag_resp_filtered[JTAG_TARGET_SHIM], efuse_shim_axil_resp}),
     .mst_req_o   (efuse_bank_ctrl_precut_req),
@@ -451,7 +446,6 @@ module sep_efuse_wrapper #(
   ) u_km_efuse_axi_lite_mux (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_i      (test_en_i),
     .slv_reqs_i  ({km_efuse_axil_req_i,  efuse_axil_req_i}),
     .slv_resps_o ({km_efuse_axil_resp_o, efuse_axil_resp_o}),
     .mst_req_o   (efuse_axil_mux_req),

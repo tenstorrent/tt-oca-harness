@@ -311,14 +311,20 @@ module smc_map_fcov (
   wire zeroer_distinct_e = dma_ok_seen_q && zeroer_ok_seen_q && !dma_zeroer_both_q;
   `OCAH_FCOV_COVER(c_zeroer_distinct_from_dma_aperture, zeroer_distinct_e, clk_smc_i, in_reset)
 
-  // All sixteen DMA stream banks read: NEXT_ID_n sits at 0x48 + 8n.
+  // All sixteen DMA stream banks read: a read starting in the 32-bit NEXT_ID_n word.
+  localparam logic [31:0] DmaNextId0Lo = 32'(SMC_TOP_DMA_CTRL_NEXT_ID_0_BASE_ADDR - LocalBase);
+  localparam logic [31:0] DmaNextIdStride =
+      32'(SMC_TOP_DMA_CTRL_NEXT_ID_1_BASE_ADDR - SMC_TOP_DMA_CTRL_NEXT_ID_0_BASE_ADDR);
   logic [15:0] dma_bank_mask_q;
   logic dma_banks_all_q;
   logic [15:0] dma_bank_hit;
   always_comb begin
     for (int unsigned i = 0; i < 16; i++) begin
-      dma_bank_hit[i] = rd_okay &&
-          in_win(rd_addr_q, 32'h0003_8048 + 32'(i * 8), 32'h0003_804F + 32'(i * 8));
+      dma_bank_hit[i] = rd_okay && in_win(
+        rd_addr_q,
+        DmaNextId0Lo + DmaNextIdStride * 32'(i),
+        DmaNextId0Lo + DmaNextIdStride * 32'(i) + 32'd3
+      );
     end
   end
   always_ff @(posedge clk_smc_i) begin

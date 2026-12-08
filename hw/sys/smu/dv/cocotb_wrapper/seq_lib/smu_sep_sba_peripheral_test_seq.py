@@ -192,7 +192,7 @@ POLL_CYCLES = 200
 
 # Packed fields of the SEP ``sep_io_spi_req_o`` port, LSB first: (field, width).
 # The field names are the documented ones (``hw/sys/sep/doc/spi.adoc:71`` irq,
-# ``:96`` lsio_trigger; ``doc/integrator/src/smu-sep.adoc:257-269`` sd, sd_oe,
+# ``:96`` lsio_trigger; ``doc/integrator/src/smu-sep.adoc:271-283`` sd, sd_oe,
 # cs_n, cs_oe, sck, sck_oe). No document fixes their packing order, and the bench
 # taps the port as one vector, so this order is the bench's own decode of the
 # DUT port: an observation point, not an expected value. CHK-SEP-SPI-QUAD reads

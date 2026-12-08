@@ -50,8 +50,9 @@ from .smc_output_fabric_vip_utils import OUTPUT_FABRIC_ADDR, output_fabric_pass_
 RESET_CTRL = smc_addr("SMC_TOP_SMC_CPU_CTRL_RESET_CTRL_BASE_ADDR")
 CORE0_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__CORE0_RESET_N_N0_SCAN_bm")
 BASE_CONFIG_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
-# The CLINT lies outside the inbound aperture at the reset REGION_SIZE; 256 MiB covers it,
-# as smc_clint_register_test widens it.
+# The CLINT lies outside the inbound aperture at the reset REGION_SIZE. This leaf still writes
+# 256 MiB to reach it; REGION_SIZE is read-only now, so that leg fails until the CLINT writes
+# move to the Debug Module system bus.
 REGION_SIZE_256M = 0x1000_0000
 SPM_BASE = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR")
 SCRATCH_COLD_0 = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", 0)

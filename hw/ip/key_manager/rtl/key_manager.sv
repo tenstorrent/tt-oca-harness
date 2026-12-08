@@ -141,8 +141,7 @@ module key_manager
                                  // the keys delivered to the crypto accelerators.
 
   input  logic   test_en_i,   // DFT test-enable, active-high; selects scan_rst_ni for both
-                              // conditioned resets and drives the crossbar and mailbox test
-                              // inputs.
+                              // conditioned resets and drives the mailbox test input.
   input  logic   scan_rst_ni  // Scan reset, active-low; replaces both the cold and warm
                               // conditioned resets while test_en_i is high.
 );
@@ -363,7 +362,6 @@ module key_manager
   ) u_xbar (
     .clk_i          (clk_i),
     .rst_ni          (rst_warm_sync_n),  // Warm reset to quiesce internal AXI fabric
-    .test_i          (test_en_i),
     // Slave port: from CPU
     .slv_req_i       (xbar_slv_req),
     .slv_resp_o      (xbar_slv_resp),

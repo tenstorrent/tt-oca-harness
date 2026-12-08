@@ -653,7 +653,7 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         stat_pre = await self.csr_read("RD_NOEN_STATUS_PRE", STATUS)
         assert (stat_pre & REQ_ERR) == 0, (
             f"STATUS.EFUSE_REQ_ERROR already set (STATUS=0x{stat_pre:x}) before "
-            f"the no-enable read: efuse_interface_controller.sv:612 would route "
+            f"the no-enable read: efuse_interface_controller.sv:556 would route "
             f"that down the same !read_enable branch, so a READ_STATUS=1 below "
             f"could not be attributed to read_enable=0"
         )

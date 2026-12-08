@@ -18,14 +18,11 @@ and hookable functions.
 [[smc-address-map]]
 ==== Address Map
 
-The SMC accesses its resources and peripherals through its fixed local-alias
-aperture, at the RTL-fixed base address `LOCAL_BASE` (`0xC000_0000`), and with
-programmable size `REGION_SIZE`, which defaults to 16 MiB.
-
-External masters can access the SMC's resources through the SMC's global system
-address, which is assigned by the integrator. This must be matched by firmware
-in the `GLOBAL_BASE` register. The global aperture is also of size
-`REGION_SIZE`.
+The SMC accesses its resources and peripherals through its local-alias
+aperture at `LOCAL_BASE` (`0xC000_0000`). External masters reach the same
+resources through the global aperture at the system address the integrator
+assigns, which firmware programs into `GLOBAL_BASE`. Both apertures are 16 MiB
+(`REGION_SIZE`, read-only), so `GLOBAL_BASE` must be 16 MiB aligned.
 
 Assigning global system addresses to SMCs is platform policy. A policy that
 keys on the chiplet can use the values the boot ROM forms for the I2C/I3C bus
@@ -38,8 +35,9 @@ aperture.
 
 Addresses throughout this chapter are expressed as `BASE + offset`, where
 `BASE` is either the local-alias base address `LOCAL_BASE`, or the global
-system base `GLOBAL_BASE`. `offset` is bounded by `REGION_SIZE`. The
-`GLOBAL_BASE` and `REGION_SIZE` registers are part of the CPU Control block.
+system base `GLOBAL_BASE`, and `offset` is below `REGION_SIZE`. The
+`GLOBAL_BASE`, `LOCAL_BASE` and `REGION_SIZE` registers are in the
+`smc_base_config` block at `0xC001_0000`.
 
 ifdef::backend-html5[]
 See the
@@ -55,16 +53,10 @@ endif::backend-pdf[]
 The `ext_out` port is a catch-all for outbound memory requests from the SEP and
 SMC that do not match any programmed aperture. Unmatched inbound memory requests
 from external masters on `ext_in` are not passed-through to `ext_out` -- only
-the SMC window exposed by `GLOBAL_BASE` and `REGION_SIZE` is accessible
-externally, otherwise a decode error is returned. Firmware *must* program
-`GLOBAL_BASE` and `REGION_SIZE` *before any cross-subsystem AXI traffic is
-issued*.
+the SMC aperture at `GLOBAL_BASE` is accessible externally, otherwise a decode error is returned. Firmware *must* program
+`GLOBAL_BASE` *before any cross-subsystem AXI traffic is issued*.
 
-Never program `REGION_SIZE` to zero. The same register sizes the SMC input
-fabric's local/global split, SMU-level routing and the SEP-to-SMC decode, so
-zero collapses both windows and routes SMC CPU accesses to its own resources
-out through the output fabric. After reconfiguring the global aperture, derive
-global addresses for accesses that leave the local SMC view from the
+After reconfiguring the global aperture, derive global addresses for accesses that leave the local SMC view from the
 `GLOBAL_BASE` value.
 
 [[smc-cpu]]
@@ -119,6 +111,96 @@ ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-physical-memory-attributes[SMC physical memory attributes]
 endif::backend-pdf[]
 in the Technical Reference Manual give the attributes of every range.
+
+[[smc-adopter-window-exec]]
+==== Running Code from an Adopter Window
+
+This section describes how control can reach code in an executable window
+behind the SMC output fabric, and what caching that code gets.
+
+After a cold reset, hardware releases all four cores at the SMC Boot ROM base
+`0xC004_0000`, and no SEP software releases a core for the ROM
+(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). That address is the reset value of
+every `RESET_VECTOR` register, a constant of the register definition that no
+strap or fuse changes (see the
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-per-core-reset[SMC CPU reset description]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-per-core-reset[SMC CPU reset description]
+endif::backend-pdf[]
+in the Technical Reference Manual). A different cold-reset vector therefore
+needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
+`RESET_CTRL` next releases core `n`, after a held core reset or a reset pulse.
+Code started at a programmed vector does not run the ROM's start-up code. It
+must not rely on the ROM's early initialization, such as the conditional SRAM
+zeroing and the memory-health checks.
+
+The SMC Boot ROM's hand-off policy depends on the lifecycle state alone, so it
+also accepts `ExecuteImage` in debug-locked TEST_DEV and RMA_SiP
+(<<req-SMU-BOOT-SB-040,SMU-BOOT-SB-040>>):
+
+* In a non-secure lifecycle state, the ROM accepts `ExecuteImage` from an OCCP
+  host for an address that passes its
+  <<memory-access-policy,memory-access policy>>, which allows addresses outside
+  SMC SRAM. It sends the success response and jumps hart 0 to the address.
+  Harts 1 to 3 stay in the ROM's `wfi` loop. OCCP can also write `CPU_CTRL` in
+  these states, so an OCCP agent can redirect and restart the cores
+  (<<req-SMU-BOOT-LC-050,SMU-BOOT-LC-050>>).
+* In a secure lifecycle state (PROD, PROD_END), the ROM refuses `ExecuteImage`.
+  OCCP memory access stays inside SMC SRAM, so an OCCP agent cannot reach
+  `CPU_CTRL`.
+
+In a non-secure lifecycle state, `ExecuteImage` is the hand-off to adopter code
+for a standalone SMC.
+
+In the SMU, SEP BL1 starts SMC BL1 on hart 0 in every valid lifecycle state
+(<<smu-bl1-sequence,SMU First-Stage Boot Contract>>). It parks hart 0 through
+the park interlock, and forces the park with a core reset pulse if the parked
+bit does not appear within 10 ms. It stages SMC BL1 in SMC SRAM, verifies its
+hash and measures it. It then sets `RESET_VECTOR[0]` to the SMC BL1 entry and
+pulses hart 0 alone. SMC BL1 answers the challenge from SEP BL1 and parks. After
+the confirmation, SEP BL1 re-hashes the image and restores `RESET_VECTOR[0]` to
+`0xC004_0000`. Neither the confirmation nor the re-hash gates what the SMC
+executes. If a step after the release fails, such as the confirmation or the
+re-hash, SEP BL1 holds hart 0 in reset, records and reports the failure, and
+stops. Otherwise the boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in
+the ROM's `wfi` loop.
+
+In the SMU, code in an adopter window then starts when the SEP, or another
+manager outside the SMC cluster, restarts a parked core at the window through
+`RESET_VECTOR[n]` and a reset pulse (see
+<<smc-hart0-park,parking and restarting a hart>> and <<smc-core-reset-pulse>>).
+Quiesce a core before its reset, and avoid this restart flow where possible. The
+<<smu-boot-spec,SMU Boot Specification>> excludes everything after SMC BL1
+confirms, so it does not define this restart.
+
+An adopter window is uncached, like every range other than the boot ROM and the
+local scratchpad alias: loads and stores bypass the L1 D-cache, non-speculative
+fetches still fill 64-byte L1 I-cache lines, and each hart runs `fence.i` before
+it executes code that has changed in the window. No software or integration
+setting, the AxCACHE of an alias remap region included, makes the window
+cacheable. That needs the cluster regenerated from
+`OCAH4COREClusterConfig.scala` with the range marked cacheable, which is an RTL
+change. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:cpu.adoc#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-physical-memory-attributes[SMC physical memory attributes]
+endif::backend-pdf[]
+in the Technical Reference Manual give the caching rules.
+
+One option is a second alias of the window, which the adopter decodes to the
+same target, in a range that the regenerated cluster marks cacheable. Firmware
+moves between the two aliases by jumping. Through the cacheable alias, loads and
+stores use the L1 D-cache, and once M-mode software clears bit 3 of CSR `0x7C1`
+the I-cache also takes speculative refills. The L1 caches do not keep the two
+aliases coherent: the D-cache is write-back, so a store through the cacheable
+alias can stay in it while an access through the uncached alias reaches memory,
+and the I-cache does not observe stores. Firmware must not access the same data
+through both aliases. When it switches aliases, it first writes back what it
+stored through the cacheable alias and then runs `fence.i`.
 
 ==== SRAM Initialization using Memory Zeroer
 
@@ -218,15 +300,22 @@ kill
 `__metal_memory_repair_check` performs the following steps:
 
 . Check the `MEM_REPAIR_BYPASS` strap (strap 13, RDL `BYPASS_SRAM_REPAIR`,
-`STRAPS_LO` bit 13). If set, skip memory repair check, otherwise continue.
+`STRAPS_LO` bit 13). If set, record `0x12340001` in scratch register 15 over any
+earlier code, an MBIST failure or abort code included, and skip memory repair
+check; otherwise continue.
 . Read the DFT Control's `STATUS_SMU` register.
 . Check if memory repair was performed (register `STATUS_SMU` bit 0). If unset,
 assume memory repair was not required, and return.
 . Check if memory repair passed (register `STATUS_SMU` bit 1). If set, return --
 memory repair has passed.
-. Memory repair has failed: record `0xBADC0FFE` in scratch register 15. If the
+. Memory repair has failed: record `0xBADC0FFE` in scratch register 15, which
+replaces an earlier MBIST failure, abort or bypass code. If the
 eFuse `SMC_CONFIG.dft_ignore_error` (bit 15) is set, ignore the failure and
-return with that code in place.
+return with that code in place. Because scratch register 15 holds one code, read
+the complete result of both checks from the `STATUS_SMU` register
+(`DFX_CTRL_STATUS_SMU`), whose MBIST and memory-repair bits hold their value
+until reset, the `MEM_BIST_BYPASS` and `MEM_REPAIR_BYPASS` straps, and the eFuse
+`SMC_CONFIG.dft_ignore_error`.
 . Park the core in a `wfi` loop.
 
 .SMC Boot ROM `__metal_memory_repair_check`.
@@ -1539,10 +1628,11 @@ reads the idle level of the signal, not the pad. That level is high for the
 UART RX and CTS, I2C SCL, SDA, SMBALERT# and SMBSUS#, and I3C SCL and SDA
 inputs, and low for every other input.
 
-Software should not change a pad's owner while the current owner is active, or
+Software must not change a pad's owner while the current owner is active, or
 the pad output can glitch. This applies to `interface_enable`, `lsio_select`, `lsio_disable`,
-the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE` and
-`AVS_CONFIG.AVS_GPIO_ENABLE`.
+the `DATA_CTRL_ENABLE.use_reg_*` bits, `TIMER_GPIO_ENABLE.GPIO_ENABLE`,
+`AVS_CONFIG.AVS_GPIO_ENABLE`, the UART log engine `CTRL.UART_EN` and
+`I2C_CTRL.I2C_EN`.
 
 [[smc-gpio-access-filter]]
 ===== Configuring Access Filtering
@@ -1843,25 +1933,31 @@ stream bank 0 is functional: treat `NEXT_ID_1..15` and their `STATUS` and `DONE`
 registers as reserved.
 
 A read of `NEXT_ID_0` submits a transfer. Exclude it from diagnostic register
-dumps, and note that any read whose bytes include it, such as a 64-bit read at
-`0x48`, also submits. The source, destination, length, stride, repetition and
-`CONFIG` registers are shared and have no lock, so serialize their writes and
-the submission read between software contexts. Do not assume the low and high
+dumps. Each `NEXT_ID_n` occupies its own 64-bit word at `0x48 + 8n`, whose
+upper half is unmapped and reads 0, so a 64-bit read of `NEXT_ID_0` submits one
+transfer and a 64-bit read of any `STATUS` or `DONE` register submits nothing.
+The source, destination, length, stride, repetition and `CONFIG` registers are
+shared and have no lock, so serialize their writes and the submission read
+between software contexts. Do not assume the low and high
 32-bit halves of a 64-bit field update atomically. Program unused upper bits
 as zero: the engine truncates each field to its effective width rather than
 rejecting an out-of-range value. Row addresses step modulo 2^56^ with no error
 on wrap, so keep every row inside the permitted range.
 
-For a linear copy, set `CONFIG.ENABLED_ND`, `NUM_REPETITIONS_LO = 1` and
-`NUM_REPETITIONS_HI = 0`. For a 2D copy, also program the source and destination
-strides and the row count. The length must be nonzero. A command with zero
-repetitions, including one with `ENABLED_ND` clear, retires without copying any
-data, so a retirement alone does not prove the copy happened.
+For a linear copy, leave `CONFIG.ENABLED_ND` 0: the engine then copies one
+row of the programmed length whatever `NUM_REPETITIONS` holds. For a 2D copy,
+set `ENABLED_ND` non-zero and also program the source and destination strides
+and the row count. The length must be nonzero. A command with `ENABLED_ND`
+non-zero and zero repetitions, or with a length of 0, retires without copying
+any data, so a retirement alone does not prove the copy happened. A command
+that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set and
+`COMPUTE_CFG.COMPUTE_OP` non-zero) is refused and its submission read returns
+0; SMC implements no compute operation.
 
 `DONE_0` counts retirements: it resets to 1 and adds 1 for each one. Every
-command retires once, except that a command with `ENABLED_ND` set, a length of
-0 and N repetitions (N of 1 or more) retires N times, still without copying
-any data. The counter never reads 0; it reads 1 from the cycle after it reaches
+command retires once, except that a command with `ENABLED_ND` non-zero, a
+length of 0 and N repetitions (N of 1 or more) retires N times, still without
+copying any data. The counter never reads 0; it reads 1 from the cycle after it reaches
 `0xFFFFFFFF`, so it cycles through 2^32^ - 2 counts. To confirm that a set of
 commands has retired, sum their retirements R and wait for `DONE_0` to read
 ((D - 1 + R) mod (2^32^ - 2)) + 1, where D is its value before the first
@@ -1874,9 +1970,11 @@ To run a transfer:
   cache-maintenance rules.
 . Program `CONFIG`, both halves of each address, the length, the strides and
   the repetition count, checking effective widths and address bounds.
-. Make the configuration writes visible, then read `NEXT_ID_0` exactly once and
-  record the returned transfer ID. The read can be backpressured until the
-  frontend accepts the request.
+. Make the configuration writes visible. Read `STATUS_0` and continue only
+  while bits [7:0] report readiness, then read `NEXT_ID_0` exactly once and
+  record the returned transfer ID. The read completes at once; the command then
+  waits for room in the request FIFO. A read made while the previous command is
+  still waiting submits nothing and returns that command's ID.
 . Track retirement with `DONE_0`. While every command submitted since reset
   has retired once, the returned ID is the value `DONE_0` reaches when that
   command retires. With a single outstanding command, wait for its ID; with
@@ -1903,6 +2001,7 @@ poll `DONE_0`.
 // In SMC-local address space.
 #define DMA_BASE                   0xC0038000
 #define DMA_REG_CONFIG             (DMA_BASE + 0x0)
+#define DMA_REG_STATUS_0           (DMA_BASE + 0x4)
 #define DMA_REG_NEXT_ID_0          (DMA_BASE + 0x48)
 #define DMA_REG_DONE_0             (DMA_BASE + 0xC8)
 #define DMA_REG_DST_ADDRESS_LO     (DMA_BASE + 0x108)
@@ -1911,11 +2010,9 @@ poll `DONE_0`.
 #define DMA_REG_SRC_ADDRESS_HI     (DMA_BASE + 0x114)
 #define DMA_REG_LENGTH_LO          (DMA_BASE + 0x118)
 #define DMA_REG_LENGTH_HI          (DMA_BASE + 0x11C)
-#define DMA_REG_NUM_REPETITIONS_LO (DMA_BASE + 0x130)
-#define DMA_REG_NUM_REPETITIONS_HI (DMA_BASE + 0x134)
 
 // Register constants.
-#define DMA_CONFIG_ENABLED_ND 0x400
+#define DMA_STATUS_READY_MASK 0xFF
 ----
 
 .DMA example C usage.
@@ -1924,18 +2021,20 @@ poll `DONE_0`.
 // Copy `len` bytes from `src` to `dst` as one linear transfer, with no
 // other transfer outstanding. Returns once the transfer has retired.
 void dma_copy(uint64_t dst, uint64_t src, uint32_t len) {
-    write32(DMA_REG_CONFIG, DMA_CONFIG_ENABLED_ND);
+    // ENABLED_ND 0: one row of `len` bytes.
+    write32(DMA_REG_CONFIG, 0);
     write32(DMA_REG_SRC_ADDRESS_LO, (uint32_t)src);
     write32(DMA_REG_SRC_ADDRESS_HI, (uint32_t)(src >> 32));
     write32(DMA_REG_DST_ADDRESS_LO, (uint32_t)dst);
     write32(DMA_REG_DST_ADDRESS_HI, (uint32_t)(dst >> 32));
     write32(DMA_REG_LENGTH_LO, len);
     write32(DMA_REG_LENGTH_HI, 0);
-    write32(DMA_REG_NUM_REPETITIONS_LO, 1);
-    write32(DMA_REG_NUM_REPETITIONS_HI, 0);
 
     // Make the configuration visible before submitting.
     __asm__ volatile("fence" ::: "memory");
+
+    // A launch made while an earlier one still waits for queue space is dropped.
+    while ((read32(DMA_REG_STATUS_0) & DMA_STATUS_READY_MASK) == 0);
 
     // Reading NEXT_ID_0 submits the transfer and returns its ID.
     uint32_t id = read32(DMA_REG_NEXT_ID_0);

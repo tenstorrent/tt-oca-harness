@@ -52,7 +52,7 @@
 |BASE + 0x16000 – BASE + 0x16FFF |4 KiB |512 B |AXI Filter Wrapper Address Map |1 instance |- |Wrapper address map instantiating one filter control register block per filter entry. |OKAY, 0x0 / OKAY |DECERR, 0xBADCAB1E / DECERR
 |BASE + 0x17000 – BASE + 0x17FFF |4 KiB |24 B |DFX Control and Status Address Map |1 instance |- |DFT status exposed to boot firmware. |OKAY, 0x0 / OKAY |SLVERR, 0x0 / SLVERR
 |BASE + 0x18000 – BASE + 0x37FFF |128 KiB |128 KiB |SMC AXI-Lite Mailbox Wrapper Address Map |1 instance |- |Thirty-two bidirectional mailbox pairs. |SLVERR, 0x0 / SLVERR |-
-|BASE + 0x38000 – BASE + 0x38FFF |4 KiB |312 B |iDMA Controller Address Map |1 instance |- |Direct-memory-access controller. |OKAY, 0xFFFFFFFF / OKAY |SLVERR, 0xBADCAB1E / SLVERR^<<smc-components-note-3,[3]>>^
+|BASE + 0x38000 – BASE + 0x38FFF |4 KiB |336 B |iDMA Controller Address Map |1 instance |- |Direct-memory-access controller. |OKAY, 0x0 / OKAY |SLVERR, 0xBADCAB1E / SLVERR^<<smc-components-note-3,[3]>>^
 |BASE + 0x39000 – BASE + 0x39FFF |4 KiB |704 B |CPU Control Address Map |1 instance |- |SMC CPU-cluster control. |OKAY, 0x0 / OKAY |SLVERR, 0x0 / SLVERR
 |BASE + 0x3A000 – BASE + 0x3FFFF |24 KiB |24 KiB |OCA I3C Controller Wrapper Address Map |1 instance |- |Wrapper address map instantiating the per-controller I3C CSR blocks. |OKAY, 0x0 / OKAY^<<smc-components-note-4,[4]>>^ |-
 |BASE + 0x40000 – BASE + 0x5FFFF |128 KiB |128 KiB |spm_rom_memory |1 instance |- |Scratchpad ROM memory, present only in non-CPL configurations. |-^<<smc-components-note-5,[5]>>^ |-

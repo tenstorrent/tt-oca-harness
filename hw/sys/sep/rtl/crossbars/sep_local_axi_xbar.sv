@@ -29,7 +29,6 @@ module sep_local_axi_xbar
 (
   input  logic clk_i,                         // System clock.
   input  logic rst_ni,                        // Active-low reset.
-  input  logic test_i,                        // DFT test mode to axi_xbar.
 
   input  axi64_req_t  ifu_sram_req_i,         // IFU fetch request for SEP SRAM addresses from
                                               // sep_cpu; reaches only the sram target.
@@ -272,7 +271,6 @@ module sep_local_axi_xbar
   ) u_axi_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .sel_hash_i            (2'b0),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),

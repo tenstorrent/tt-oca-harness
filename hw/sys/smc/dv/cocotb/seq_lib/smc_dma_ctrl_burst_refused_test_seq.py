@@ -3,7 +3,7 @@
 """INCR bursts to the DMA control page are refused on every beat; single beats still reach the DMA.
 
 Specs hw/sys/smc/doc/dma.adoc ("The registers accept single-beat accesses only"; "Every
-burst, and every access past ``0x137``, goes to the error subordinate") and the generated
+burst, and every access past ``0x14F``, goes to the error subordinate") and the generated
 memory map row ``dma_ctrl`` (``regs/gen/py/smc_memory_map.py``): past its registers the block
 answers SLVERR with read data 0xBADCAB1E, and "a burst answers SLVERR with read data
 0xBADCAB1E on every beat, including a burst inside the registers".

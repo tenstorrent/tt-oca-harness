@@ -3,9 +3,6 @@
 """The fabric demultiplexers withhold the same-ID read past their stated bucket limit.
 
 Spec source: fabric.adoc SMC Fabric Transaction Limits.
-
-Reproducer for the vendored `axi_demux` counter width, which admits `MaxTrans - 1` per ID
-bucket; enrolled as `rtl_issue` under `expect_fail`.
 """
 
 from __future__ import annotations

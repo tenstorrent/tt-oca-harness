@@ -25,8 +25,8 @@ module smc_input_fabric #(
   input  logic clk_i,                   // SMC core clock.
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
-  input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the AXI
-                                        // primitives and forces the filter clock gate on.
+  input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the ID
+                                        // converters and forces the filter clock gate on.
   input  logic scan_rst_ni,             // Scan reset, active-low; not used in this module.
 
   input  logic                filter_axi_cg_en_i,  // Enables clock gating of the system inbound
@@ -362,7 +362,6 @@ module smc_input_fabric #(
   ) u_smc_input_axi_mux (
     .clk_i              (clk_i),
     .rst_ni             (rst_ni),
-    .test_i             (test_en_i),
     .slv_reqs_i         (axi_to_input_mux_req),
     .slv_resps_o        (axi_to_input_mux_resp),
     .mst_req_o          (axi_from_input_mux_req),
@@ -422,7 +421,6 @@ module smc_input_fabric #(
   ) u_smc_local_global_demux (
     .clk_i              (clk_i),
     .rst_ni             (rst_ni),
-    .test_i             (test_en_i),
     .sel_hash_i         (2'd0),  // unused
     .slv_req_i          (axi_from_input_mux_req),
     .slv_aw_select_i    (local_space_write),
@@ -518,7 +516,6 @@ module smc_input_fabric #(
   ) u_smc_sys_inbound_filter (
     .clk_i                      (filter_clk),
     .rst_ni                     (rst_ni),
-    .test_en_i                  (test_en_i),
 
     .filter_skip_i              (1'b0),
 
@@ -581,7 +578,6 @@ module smc_input_fabric #(
   ) u_sys_region_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'd0),  // unused
     .slv_req_i       (sys_axi_in_filtered_req),
     .slv_aw_select_i (sys_space_write),
@@ -601,7 +597,6 @@ module smc_input_fabric #(
   ) u_sys_region_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (sys_err_slv_req),
     .slv_resp_o (sys_err_slv_resp)
   );
@@ -641,7 +636,6 @@ module smc_input_fabric #(
   ) u_sep_region_demux (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .test_i          (test_en_i),
     .sel_hash_i      (2'd0),  // unused
     .slv_req_i       (sep_axi_cut_req),
     .slv_aw_select_i (sep_space_write),
@@ -661,7 +655,6 @@ module smc_input_fabric #(
   ) u_sep_region_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (sep_err_slv_req),
     .slv_resp_o (sep_err_slv_resp)
   );

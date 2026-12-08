@@ -196,9 +196,11 @@ def _store_visible(watch: tuple[int, ...]) -> frozenset[int]:
     return frozenset(addr for addr in watch if _word_rw_mask(addr))
 
 
-def _word_rw_mask(addr: int) -> int:
+def _word_rw_mask(addr: int, write_modifier: str | None = None) -> int:
     """Read-write bits of the watched 32-bit word at ``addr``.
 
+    With ``write_modifier``, only the read-write bits whose IP-XACT
+    modifiedWriteValue is that value (``oneToClear`` for an RDL ``woclr``).
     Word ``k`` of a register wider than 32 bits sits ``4 * k`` above the
     register address and holds its bits ``[32k+31:32k]``.
     """
@@ -209,7 +211,12 @@ def _word_rw_mask(addr: int) -> int:
             continue
         if 32 * word >= width:
             break
-        rw = sum(f.mask for f in fields if f.access == "read-write")
+        rw = sum(
+            f.mask
+            for f in fields
+            if f.access == "read-write"
+            and (write_modifier is None or f.write_modifier == write_modifier)
+        )
         return (rw >> (32 * word)) & 0xFFFF_FFFF
     raise KeyError(f"0x{addr:08x} is not a word of a register in the IP-XACT")
 
@@ -830,6 +837,28 @@ class SepDeadspace:
             len(snap),
             skipped,
         )
+        # A write-one-to-clear bit of a write-destructive register (the
+        # entropy_source interrupt and health-test status latches) is set only
+        # by hardware: a health test that fails while the probe runs sets it,
+        # and a bus write can only clear it. A change that only sets such bits
+        # is a hardware latch, not a store, and the latched value becomes the
+        # reference for the later probes. A cleared bit, or a change outside
+        # those bits, still fails.
+        for addr in sorted(win.write_destructive & after.keys()):
+            old, new = snap[addr], after[addr]
+            if new == old or old & ~new:
+                continue
+            if (new & ~old) & ~_word_rw_mask(addr, "oneToClear"):
+                continue
+            self.test.logger.info(
+                "INFO-DEADSPACE-HW-LATCH: %s %s +0x%x:0x%08x->0x%08x set write-one-to-clear bit(s) only",
+                win.name,
+                label,
+                addr - win.base,
+                old,
+                new,
+            )
+            snap[addr] = new
         changed = {
             addr: (snap[addr], after[addr])
             for addr in snap

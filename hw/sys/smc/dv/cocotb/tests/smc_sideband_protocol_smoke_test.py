@@ -71,7 +71,7 @@ class smc_sideband_protocol_smoke_test(smc_base_test):
                 "descriptions of the idle state (rdl:188,214: CMD_FIFO_EMPTY and "
                 "AVS_BUS_IS_IDLE are hw=w status bits whose RDL resets are 0). "
                 "AVS_READBACK asserted to return an error response with "
-                "rdata == 0 (rdata == 0 per memmap.adoc:95; the error response "
+                "rdata == 0 (rdata == 0 per memmap.adoc:97; the error response "
                 "is this integration's empty-readback termination, not a "
                 "document-cited property)"
             ),

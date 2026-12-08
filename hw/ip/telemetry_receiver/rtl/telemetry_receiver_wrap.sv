@@ -39,8 +39,7 @@ module telemetry_receiver_wrap #(
   input  logic rst_telemetry_ni,                            // ATB-domain async reset, active-low.
 
   input  logic test_en_i,                                   // Scan test mode, active-high; selects
-                                                            // scan_rst_ni for the ATB FIFO resets
-                                                            // and drives the AXI cell test inputs.
+                                                            // scan_rst_ni for the ATB FIFO resets.
   input  logic scan_rst_ni,                                 // Scan reset, active-low.
 
   input  telemetry_receiver_wrap_pkg::axil_req_t  axil_req_i, // Shared AXI-Lite request.
@@ -107,7 +106,6 @@ module telemetry_receiver_wrap #(
   ) u_addr_demux (
     .clk_i,
     .rst_ni,
-    .test_en_i,
     .slv_req_i   (axil_req_i),
     .slv_resp_o  (axil_resp_o),
     .mst_reqs_o  (axil_reqs),

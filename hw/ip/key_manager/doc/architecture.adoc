@@ -72,8 +72,7 @@ A rising edge on `wipe_state_i`, or a CPU trap, zeroes the KPV and sets
 `IRQ_STATUS.WIPE_STATE` in KMCSR. The CPU trap also drives
 `unrecoverable_err_o`. `u_kmcsr` drives `soft_rst_n` into
 `u_reset_conditioner` (<<key-manager-reset-diagram>>). `test_en_i` selects the
-scan reset in `u_reset_conditioner` and drives the test inputs of `u_xbar` and
-`u_mailbox`.
+scan reset in `u_reset_conditioner`.
 
 == Parameters
 

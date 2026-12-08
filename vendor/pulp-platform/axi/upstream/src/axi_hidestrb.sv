@@ -130,16 +130,16 @@ module axi_hidestrb #(
   end
 
   // Buffer for W
-  stream_fifo #(
+  cc_stream_fifo #(
     // MIM-466 disabled FALL_THROUGH, and added 1 to DEPTH:
-    .FALL_THROUGH(1'b0),
-    .DEPTH        (MaxNumBeats+1),
-    .T            (axi_w_chan_t)
+    .FallThrough (1'b0),
+    .Depth       (MaxNumBeats+1),
+    .data_t      (axi_w_chan_t)
   ) i_w_fifo (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
+    .clr_i      (1'b0),
     .flush_i    ('0),
-    .testmode_i ('0),
     .usage_o    (),
 
     // Input all nonzero strb W beats

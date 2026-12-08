@@ -99,7 +99,6 @@ module sep_io (
   ) u_axi_to_axi_lite (
     .clk_i,
     .rst_ni,
-    .test_i          (test_en_i),
     .slv_req_i       (axi_req),
     .slv_resp_o      (axi_resp),
     .mst_req_o       (axil_req),
@@ -129,7 +128,6 @@ module sep_io (
   ) u_addr_demux (
     .clk_i,
     .rst_ni,
-    .test_en_i,
     .slv_req_i   (axil_req),
     .slv_resp_o  (axil_resp),
     .mst_reqs_o  (spi_axil_req),

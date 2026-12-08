@@ -1,0 +1,27 @@
+mmrs: drop the test_i connections removed from axi_err_slv and axi_xbar
+
+The axi uprev removed the test_i placeholder port from axi_err_slv and
+axi_xbar; it only fed testmode inputs that nothing read.
+
+Recorded as a patch so the hand-mirrored upstream/ tree stays
+reproducible from the vendored spec plus patches/ applied in order.
+diff --git a/rtl/mmrs.sv b/rtl/mmrs.sv
+index 5e3c6b781..749189756 100644
+--- a/rtl/mmrs.sv
++++ b/rtl/mmrs.sv
+@@ -811,7 +811,6 @@ import dst_mmr_pkg::*;
+         ) u_mmr_axi_err_slv (
+             .clk_i      (i_clk),
+             .rst_ni     (i_rst_n),
+-            .test_i     (i_test_icg_en),
+             .slv_req_i  (err_axi_req),
+             .slv_resp_o (err_axi_rsp)
+         );
+@@ -852,7 +851,6 @@ import dst_mmr_pkg::*;
+         ) u_mmr_xbar (
+             .clk_i                (intf_gated_clock),
+             .rst_ni               (intf_gated_reset_n),
+-            .test_i               (i_test_icg_en),
+             .slv_ports_req_i      (norm_axi_req),
+             .slv_ports_resp_o     (norm_axi_rsp),
+             .mst_ports_req_o      (xbar_req),

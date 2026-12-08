@@ -108,7 +108,7 @@ endif::backend-html5[]
 |`trace_mem_req_o` |`dfd_trace_mem_pkg::SinkMemPktIn_s` |Output |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface requests. |DFD controller → Trace memory |N/A, leave floating if unused
 |`trace_mem_resp_i` |`dfd_trace_mem_pkg::SinkMemPktOut_s` |Input |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface responses. |Trace memory → DFD controller |N/A, tie to '0 if unused
 |`ext_debug_bus_i` |`logic` |Input |`[511:0]` |External debug bus input (512 bits, 16-bit aligned). |External debug sources → Debug bus aggregator |N/A, tie to '0 if unused
-|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives clock-gater test ports and AXI cell test inputs. |Test controller → All modules |1'b0
+|`test_en_i` |`logic` |Input |1 |DFT/scan test-enable. Drives the clock-gater test enables, selects `scan_rst_ni` in the reset synchronizers and reset bypass muxes, selects `clk_test_i` in the AVS bus clock path and routes DFD register accesses to the DFD IP. |Test controller → All modules |1'b0
 |`scan_rst_ni` |`logic` |Input |1 |Scan reset (active-low). Bypasses reset synchronizers during DFT. |Test controller → All modules |1'b1
 |===
 

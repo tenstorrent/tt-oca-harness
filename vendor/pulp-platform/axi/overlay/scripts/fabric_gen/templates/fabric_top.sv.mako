@@ -45,7 +45,6 @@ module ${fabric_name}
 (
   input  logic clk_i,
   input  logic rst_ni,
-  input  logic test_i,
 
   // ===========================================================================
   // Initiator Ports
@@ -186,7 +185,6 @@ inp_proto = ic.proto
   ) u_axi_lite_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),
     .mst_ports_req_o       (xbar_mst_req),
@@ -217,7 +215,6 @@ inp_proto = ic.proto
   ) u_axi_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .sel_hash_i            (2'b0),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),

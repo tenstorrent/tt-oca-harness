@@ -62,7 +62,7 @@ Checks (anchor):
   CHK-EFW-RD      40 KM reads of the eFuse maps equal the host reads of the same
                   register (KM readback vs host readback, staged fuse model);
                   each KM read of the read-locked field completes with SLVERR
-                  and data 0xBADCAB1E (otp_fuse_controller.adoc:112-115)
+                  and data 0xBADCAB1E (otp_fuse_controller.adoc:117-120)
   CHK-EFW-RD-TM   the same with ``secure_tm_o`` = 1; register reads keep their
                   normal access controls (``test_mode.adoc`` "Protection While
                   Active"), so each readable shadow draw equals the model and
@@ -148,8 +148,8 @@ Every drawn value is a pure function of the seed (``SepSeededRng``), and each
 draw is logged on a ``DRAW`` line.
 
 Write-locked shadow word, after the boot-one checks and before the boot-two
-re-sense (``otp_fuse_controller.adoc:110-115``; ``hw/ip/key_manager/doc/
-architecture.adoc:922-926``, the KM eFuse path honors the native per-field
+re-sense (``otp_fuse_controller.adoc:115-120``; ``hw/ip/key_manager/doc/
+architecture.adoc:921-925``, the KM eFuse path honors the native per-field
 locks): ``CHK-EFW-WLOCK-SHADOW`` grades that a KM write of a drawn value, which
 differs from the staged word in a used bit of the field (it sets a used bit
 that is 0, or clears a used bit when every used bit is 1), to a word of the
@@ -157,7 +157,7 @@ write-locked field completes with SLVERR, and that the host readback (class OKAY
 ``efuse_shadow_probe_o`` of that word equal the staged word.
 ``CTRL-EFW-WLOCK-SHADOW`` is its control: the same KM write to a word of an
 unlocked spare field, which is not a plan target (SW writable,
-``otp_fuse_controller.adoc:384-400,470-473``), completes OKAY, and the host
+``otp_fuse_controller.adoc:468-483,572-575``), completes OKAY, and the host
 readback (class OKAY) and the probe equal the written value; a mismatch prints
 ``CTRL-MISSING EFW-WLOCK-SHADOW`` and fails the leaf. ``CTRL-EFW-WLOCK-LOCKABLE``
 is its second control: a KM write of the same rule as the write-locked write
@@ -165,7 +165,7 @@ is its second control: a KM write of the same rule as the write-locked write
 which is not a spare and not a plan target, and whose used bits an unlocked write
 can change, completes OKAY, and the host readback (class OKAY) and the probe
 equal the written value for a writable field and the staged value OR the
-written value for a set-only field (``otp_fuse_controller.adoc:209,262,275,280,
+written value for a set-only field (``otp_fuse_controller.adoc:265,324,338,343,
 471-474``); a mismatch prints ``CTRL-MISSING EFW-WLOCK-LOCKABLE`` and fails the
 leaf. Both controls run before the check.
 """
@@ -272,11 +272,11 @@ _KEY_PORT = {
     "main:abr_wrapper_key": 4,
 }
 _SHARE_ZERO_CONTRACT = (
-    "key_manager/doc/architecture.adoc:288-289(Key_Delivery),"
+    "key_manager/doc/architecture.adoc:287-288(Key_Delivery),"
     "{aes,otbn,kmac,hmac}_wrapper_key.rdl:37,abr_wrapper_key.rdl:44(KEY_SHARE0)"
 )
 _SRAM_TOP_CONTRACT = (
-    "key_manager/doc/architecture.adoc:88(Parameters),key_manager.rdl:62(SRAM_Region)"
+    "key_manager/doc/architecture.adoc:87(Parameters),key_manager.rdl:62(SRAM_Region)"
 )
 
 KM_ROM_BASE = _ROW["main:rom"]["base"]
@@ -922,7 +922,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         Bits outside ``used`` keep their staged value, so a refusal cannot come
         from a write to unused bits. It sets a used bit that
         is 0 in ``staged``. When every used bit is 1, it clears one used bit
-        instead: a write lock blocks any write (``otp_fuse_controller.adoc:110,112-115``).
+        instead: a write lock blocks any write (``otp_fuse_controller.adoc:115,117-120``).
         """
         word = (staged & ~used & WORD_MASK) | (rng.getrandbits(WORD_BITS) & used)
         ones = [b for b in range(WORD_BITS) if (used >> b) & 1]
@@ -943,17 +943,17 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
 
         A write-lock blocks shadow writes, and a write to a locked field
         completes with SLVERR and leaves the shadow unchanged
-        (``otp_fuse_controller.adoc:110-115``); the KM eFuse path honors the
-        same per-field locks (``key_manager/doc/architecture.adoc:922-926``).
+        (``otp_fuse_controller.adoc:115-120``); the KM eFuse path honors the
+        same per-field locks (``key_manager/doc/architecture.adoc:921-925``).
         The control writes a SW-writable spare word that is not a plan target
-        (read-write, ``otp_fuse_controller.adoc:384-400,470-473``), so a KM path
+        (read-write, ``otp_fuse_controller.adoc:468-483,572-575``), so a KM path
         that drops every write fails the control first. A second control writes
         a word of an unlocked lockable field of the plan that is not a spare
         and not a plan target, so a KM path that refuses every non-spare write
         also fails a control first. Its expected readback follows the field's
-        SW-writable entry (``otp_fuse_controller.adoc:209,470-473``): the
+        SW-writable entry (``otp_fuse_controller.adoc:265,572-575``): the
         written word for a writable field, the staged word OR the written word
-        for a set-only field (``:262,274,279``). The control word comes from the
+        for a set-only field (``:324,338,343``). The control word comes from the
         write class of the write-locked word (set-only or writable, full or
         narrow) when the plan has one, and its write changes only used bits.
         The model is not updated: the next cold reset
@@ -1578,7 +1578,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             word = (d["km"] - KM_EFUSE_MAP) // 4
             if word in locked_words:
                 locked_reads += 1
-                # otp_fuse_controller.adoc:112-115: a read the read lock blocks
+                # otp_fuse_controller.adoc:117-120: a read the read lock blocks
                 # completes with SLVERR and read data 0xBADCAB1E.
                 if (d["km_cls"], kd) == ("SLVERR", DENY_DATA_MARKER):
                     locked_deny += 1
@@ -1667,7 +1667,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             self.mon_xz,
         )
         # OTP_EFUSE_REMAP_BASE is the address of the eFuse controller
-        # (hw/ip/key_manager/doc/architecture.adoc:68-69, :86-87); the SEP map places
+        # (hw/ip/key_manager/doc/architecture.adoc:68-69, :85-86); the SEP map places
         # the eFuse shadow map, interface controller and MMR in the one 4 KiB page
         # at 0x1093_0000 (hw/sys/sep/regs/sep.rdl:104, sep_efuse_wrap.rdl:20-22).
         exp = SHADOW_BASE & ~KM_EFUSE_LOW
@@ -1941,7 +1941,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         # Control of CHK-EFW-TM: with secure_tm_o = 0 a program go triggers a
         # program and a read go a read to efuse (efuse_interface_ctrl.adoc,
         # efuse_program_go, efuse_read_go), so each go raises one request. Each
-        # start completes (architecture.adoc:404-406), so after the goes done
+        # start completes (architecture.adoc:401-403), so after the goes done
         # is 1 and busy is 0 on both interfaces.
         tm = self.rd(dut.secure_tm_o)
         for path in ("km", "host"):
@@ -2259,7 +2259,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
 
         A blocked read request is refused: it issues no command and completes
         at once with read_done 1 and read_status 1 (efuse_interface_ctrl.rdl:115;
-        architecture.adoc:404-405). The control is the boot-one reads of the
+        architecture.adoc:401-402). The control is the boot-one reads of the
         same paths, which issue their command and complete with read_status 0
         (efuse_interface_ctrl.rdl:133, 0: No Error).
         """
@@ -2343,14 +2343,14 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             if r["req_err_before"]:
                 problems.append(f"path={path}: efuse_req_error read 1 after its clear (control)")
         # In secure test mode no fuse command is issued, and read and program
-        # starts complete without issuing a command (architecture.adoc:404-406);
-        # a blocked read returns all-zero data (architecture.adoc:414-415).
+        # starts complete without issuing a command (architecture.adoc:401-403);
+        # a blocked read returns all-zero data (architecture.adoc:411-412).
         # CTRL-EFW-TM shows that the same goes raise one request each with
         # secure_tm_o = 0, and the staged word is not 0, so a read that issued
         # its request would load other data.
         if not all(prog[p]["ctrl_seen"] for p in ("km", "host")):
             problems.append("control: CTRL-EFW-TM was not seen in boot one")
-        # Each start completes (architecture.adoc:404-406). done is set when the
+        # Each start completes (architecture.adoc:401-403). done is set when the
         # operation has completed and resets to 0 (efuse_interface_ctrl.adoc,
         # EFUSE_READ_CTRL read_done, EFUSE_PROGRAM_CTRL program_done). The goes
         # of each path follow a cold reset of their own, and no start runs on
@@ -2432,7 +2432,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                     "expected the default all-zero response"
                 )
             # A blocked program start completes with an error
-            # (architecture.adoc:404-406), and the status of a completed program
+            # (architecture.adoc:401-403), and the status of a completed program
             # is in program_status, 1 = Error (efuse_interface_ctrl.rdl:96,
             # program_status). Each path reads EFUSE_PROGRAM_CTRL after its go.
             if r["status"] != 1:

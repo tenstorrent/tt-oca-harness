@@ -68,7 +68,7 @@ The eFuse driver reads I2C/I3C identifier slots 0, 1, 3, 6, and 7 and the `RESER
 Early assembly additionally reads:
 
 * `SMC_CONFIG.sram_auto_zero_disable` (bit 7), which requests explicit SRAM clearing; and
-* `SMC_CONFIG.dft_ignore_error` (bit 15), which permits boot to continue after an MBIST abort, MBIST failure or memory-repair failure while preserving the failure code in scratch register 15.
+* `SMC_CONFIG.dft_ignore_error` (bit 15), which permits boot to continue after an MBIST abort, MBIST failure or memory-repair failure; scratch register 15 then holds the failure code, which a later check or a ROM padding trap can replace.
 
 === SRAM initialization
 
@@ -110,11 +110,14 @@ The memory-repair check uses:
 * bit 1, `mem_repair_success`.
 
 If repair was not run or succeeded, the final status is normally `0x600DCAFE`.
-A failure records `0xBADC0FFE` and halts unless eFuse `SMC_CONFIG.dft_ignore_error` permits continuation.
-`MEM_REPAIR_BYPASS` records `0x12340001` and skips the check.
-On its normal completion path, the repair check preserves a preceding MBIST failure, timeout, or bypass status.
-If both bypass straps are asserted, the memory-repair check runs second and
-replaces the MBIST-bypass value with `0x12340001`.
+A failure records `0xBADC0FFE` over any earlier code, an MBIST failure, abort, or bypass code included, and halts unless eFuse `SMC_CONFIG.dft_ignore_error` permits continuation.
+`MEM_REPAIR_BYPASS` records `0x12340001` over any earlier code, an MBIST failure, abort, or bypass code included, and skips the check.
+Only the normal completion path of the repair check preserves a preceding MBIST failure, abort, or bypass status.
+With `dft_ignore_error` clear, the first failing check stops the boot hart in a `wfi` loop, and scratch register 15 keeps that check's code.
+With it set, each failure code is written and the boot continues, so scratch register 15 holds one code, which a later check or a ROM padding trap can replace.
+After both checks, once the early trap vector is installed, a breakpoint in the ROM padding writes `0xBADF00D0` over whatever scratch register 15 holds.
+Scratch register 15 is therefore a diagnostic summary to read once the boot hart has stopped.
+The complete memory-check result is read from the inputs that select these writes: `DFX_CTRL_STATUS_SMU`, whose MBIST and memory-repair bits hold their value until reset; the `MEM_BIST_BYPASS` and `MEM_REPAIR_BYPASS` straps; and eFuse `SMC_CONFIG.dft_ignore_error`.
 
 === Clock hook
 

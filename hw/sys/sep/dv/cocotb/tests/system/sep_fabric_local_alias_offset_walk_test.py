@@ -43,11 +43,11 @@ page below it, so the page sum carries out of bit 55. With the carry discarded
 the beat goes to the cold scratch page plus the source's low 12 bits, an
 unbacked word of the scratch page past the two banks (0x10802100-0x10802FFF); every
 address below 0x1_0000_0000 returns to the peripheral crossbar
-(``hw/sys/sep/doc/fabric.adoc:187-188``), whose ``SEP_LOCAL`` initiator uses the same
-decode as inbound traffic (``fabric.adoc:142-144``). The memory map gives that span
+(``hw/sys/sep/doc/fabric.adoc:188-189``), whose ``SEP_LOCAL`` initiator uses the same
+decode as inbound traffic (``fabric.adoc:143-145``). The memory map gives that span
 DECERR, 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:10,24-25``, the
 past-extent response of the scratch wrapper page; the response is the inbound
-answer, ``hw/sys/sep/doc/memory_map.adoc:68-71``). The expected row and cell come
+answer, ``hw/sys/sep/doc/memory_map.adoc:69-72``). The expected row and cell come
 from the generated memory map (``env/sep_decode_resp.py``).
 
 no_cpu, +skip_fuse_sense.

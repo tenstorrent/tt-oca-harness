@@ -27,7 +27,7 @@ CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
 system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
 CSR page. The peripheral crossbar sends those pages whole to the system CSR
 block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
-(hw/sys/sep/doc/fabric.adoc:144-149, hw/sys/sep/doc/memory_map.adoc:108-109).
+(hw/sys/sep/doc/fabric.adoc:145-150, hw/sys/sep/doc/memory_map.adoc:109-110).
 The page bounds are the unit rows of the generated map. The walk must watch
 probes of both kinds. A watched write and read of SEP_NMI_VEC must each show
 their handshake at that port, so a watcher that sees nothing fails.
@@ -64,7 +64,7 @@ extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
 the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
-hw/sys/sep/doc/fabric.adoc:147-149 states DECERR for the
+hw/sys/sep/doc/fabric.adoc:148-150 states DECERR for the
 addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
 The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
 (hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:29). The first two
@@ -86,8 +86,8 @@ register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
 walk the leaf reads it, writes PROBE_WDATA and reads it again: each access
 completes with OKAY and both reads return 0x0. The golden is the SEP hole
 response, hw/sys/sep/regs/include/sep_memory_map.rdl:13 (OKAY, 0x0 / OKAY,
-defined at :8), and doc/trm/src/memory_map.adoc:172-173 (the Hole in Extent
-column covers an unbacked offset inside the decoded extent) with :84-85 (an
+defined at :8), and doc/trm/src/memory_map.adoc:171-172 (the Hole in Extent
+column covers an unbacked offset inside the decoded extent) with :83-84 (an
 OKAY read returns the listed data and a write has no effect). The word is not
 an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it.
 

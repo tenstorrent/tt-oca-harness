@@ -33,6 +33,9 @@ module axi_burst_unwrap #(
   parameter int unsigned AddrWidth    = 32'd0,
   parameter int unsigned DataWidth    = 32'd0,
   parameter int unsigned IdWidth      = 32'd0,
+  // Number of least-significant ID bits used by the internal demux to track in-flight
+  // transactions (0 < AxiLookBits <= IdWidth), see doc/axi_demux.md for the trade-off.
+  parameter int unsigned AxiLookBits  = IdWidth,
   parameter int unsigned UserWidth    = 32'd0,
   parameter type         axi_req_t    = logic,
   parameter type         axi_resp_t   = logic
@@ -76,7 +79,7 @@ module axi_burst_unwrap #(
     .axi_resp_t   ( axi_resp_t  ),
     .NoMstPorts   ( 2           ),
     .MaxTrans     ( MaxTxns     ),
-    .AxiLookBits  ( IdWidth     ),
+    .AxiLookBits  ( AxiLookBits ),
     .SpillAw      ( 1'b0        ),
     .SpillW       ( 1'b0        ),
     .SpillB       ( 1'b0        ),
@@ -85,7 +88,6 @@ module axi_burst_unwrap #(
   ) i_demux_supported_vs_unsupported (
     .clk_i,
     .rst_ni,
-    .test_i           ( 1'b0                          ),
     .slv_req_i,
     .slv_aw_select_i  ( sel_aw_unsupported            ),
     .slv_ar_select_i  ( sel_ar_unsupported            ),
@@ -123,7 +125,6 @@ module axi_burst_unwrap #(
   ) i_err_slv (
     .clk_i,
     .rst_ni,
-    .test_i     ( 1'b0              ),
     .slv_req_i  ( unsupported_req   ),
     .slv_resp_o ( unsupported_resp  )
   );
@@ -135,11 +136,11 @@ module axi_burst_unwrap #(
   logic           w_cnt_dec, w_cnt_req, w_cnt_gnt;
   axi_pkg::len_t  b_cnt_len, w_cnt_len;
   axi_burst_unwrap_ax_chan #(
-    .AwChan   ( 1'b1         ),
-    .chan_t   ( aw_chan_t    ),
+    .AwChan    ( 1'b1         ),
+    .chan_t    ( aw_chan_t    ),
     .AddrWidth ( AddrWidth   ),
-    .IdWidth  ( IdWidth      ),
-    .MaxTxns  ( MaxWriteTxns )
+    .IdWidth   ( IdWidth      ),
+    .MaxTxns   ( MaxWriteTxns )
   ) i_axi_burst_unwrap_aw_chan (
     .clk_i,
     .rst_ni,
@@ -364,7 +365,7 @@ module axi_burst_unwrap #(
   // Assumptions and assertions
   // --------------------------------------------------
   `ifndef VERILATOR
-  `ifndef XSIM
+  `ifndef XILINX_SIMULATOR
   // pragma translate_off
   default disable iff (!rst_ni);
   // Inputs
@@ -474,24 +475,39 @@ module axi_burst_unwrap_ax_chan #(
   // For wrapping bursts, this returns the wrap boundary (container size is power of two according to A.3.4.1)
   assign wrap_boundary = ax_i.addr & ~(AddrWidth'(container_size) - 1);
 
+  // Counter allocation must not wait for the downstream Ax handshake: for AW,
+  // the W channel FSM may only assert `w_valid` once its counter has been
+  // allocated, and a downstream slave is allowed to wait for `w_valid` before
+  // asserting `aw_ready` (AXI IHI0022, A3.3.1).  Gating the allocation on
+  // `ax_ready_i` therefore deadlocks (https://github.com/pulp-platform/axi/issues/448).
+  // Instead, allocate the counters once when the transaction is first
+  // presented; `cnt_alloc_done_q` makes this a one-shot per transaction and
+  // keeps the Ax presented (no `ax_valid_o` retraction) after the allocation
+  // has occupied a counter, which could deassert `&cnt_alloc_gnt`.
+  logic cnt_alloc_done_d, cnt_alloc_done_q;
   enum logic {Idle, Busy} state_d, state_q;
   always_comb begin
-    cnt_alloc_req = '0;
-    ax_d          = ax_q;
-    state_d       = state_q;
-    ax_o          = '0;
-    ax_valid_o    = 1'b0;
-    ax_ready_o    = 1'b0;
-    split_len     = 8'd0;
+    cnt_alloc_req    = '0;
+    cnt_alloc_done_d = cnt_alloc_done_q;
+    ax_d             = ax_q;
+    state_d          = state_q;
+    ax_o             = '0;
+    ax_valid_o       = 1'b0;
+    ax_ready_o       = 1'b0;
+    split_len        = 8'd0;
     unique case (state_q)
       Idle: begin
-        if (ax_valid_i && &cnt_alloc_gnt) begin
+        if (ax_valid_i && (cnt_alloc_done_q || &cnt_alloc_gnt)) begin
+          // Allocate the counters for this transaction (once).
+          if (!cnt_alloc_done_q) begin
+            cnt_alloc_req    = { AwChan, 1'b1 };
+            cnt_alloc_done_d = 1'b1;
+          end
           if (ax_i.burst == axi_pkg::BURST_WRAP && ax_i.addr != wrap_boundary) begin // Splitting required.
-            // Store Ax, allocate a counter, and acknowledge upstream.
+            // Store Ax and try to feed the first burst through.
             ax_d          = ax_i;
             ax_d.burst    = axi_pkg::BURST_INCR;
             split_len     = 8'd1;
-            // Try to feed first burst through.
             ax_o       = ax_d;
             // First (this) incr burst from addr to wrap boundary + container size
             ax_o.len   = ((wrap_boundary + container_size - ax_i.addr) >> ax_i.size) - 1;
@@ -500,10 +516,10 @@ module axi_burst_unwrap_ax_chan #(
             ax_d.addr  = wrap_boundary;
             ax_valid_o = 1'b1;
             if (ax_ready_i) begin
-              ax_ready_o = 1'b1;
-              state_d    = Busy;
-              // Allocate second counter only for AwChan
-              cnt_alloc_req = { AwChan, 1'b1 };
+              // Acknowledge upstream and send the second burst from the split.
+              ax_ready_o       = 1'b1;
+              state_d          = Busy;
+              cnt_alloc_done_d = 1'b0;
             end
           end else begin // No splitting required -> feed through.
             ax_o       = ax_i;
@@ -512,10 +528,10 @@ module axi_burst_unwrap_ax_chan #(
               ax_o.burst = axi_pkg::BURST_INCR;
             end
             ax_valid_o = 1'b1;
-            // As soon as downstream is ready, allocate a counter and acknowledge upstream.
+            // As soon as downstream is ready, acknowledge upstream.
             if (ax_ready_i) begin
-              cnt_alloc_req = { AwChan, 1'b1 };
-              ax_ready_o    = 1'b1;
+              ax_ready_o       = 1'b1;
+              cnt_alloc_done_d = 1'b0;
             end
           end
         end
@@ -535,6 +551,7 @@ module axi_burst_unwrap_ax_chan #(
   // registers
   `OCAH_FF(ax_q, ax_d, '0, clk_i, rst_ni)
   `OCAH_FF(state_q, state_d, Idle, clk_i, rst_ni)
+  `OCAH_FF(cnt_alloc_done_q, cnt_alloc_done_d, 1'b0, clk_i, rst_ni)
 endmodule
 
 /// Internal module of [`axi_burst_splitter`](module.axi_burst_splitter) to order transactions.
@@ -567,12 +584,12 @@ module axi_burst_counters #(
   cnt_t [MaxTxns-1:0]  cnt_oup;
   cnt_idx_t            cnt_free_idx, cnt_r_idx;
   for (genvar i = 0; i < MaxTxns; i++) begin : gen_cnt
-    counter #(
-      .WIDTH ( $bits(cnt_t) )
+    cc_counter #(
+      .Width ( $bits(cnt_t) )
     ) i_cnt (
       .clk_i,
       .rst_ni,
-      .clear_i    ( 1'b0       ),
+      .clr_i      ( 1'b0       ),
       .en_i       ( cnt_dec[i] ),
       .load_i     ( cnt_set[i] ),
       .down_i     ( 1'b1       ),
@@ -584,9 +601,9 @@ module axi_burst_counters #(
   end
   assign cnt_inp = {1'b0, alloc_len_i} + 1;
 
-  lzc #(
-    .WIDTH  ( MaxTxns ),
-    .MODE   ( 1'b0    )  // start counting at index 0
+  cc_lzc #(
+    .Width ( MaxTxns                       ),
+    .Mode  ( cc_pkg::LZC_TRAILING_ZERO_CNT )  // start counting at index 0
   ) i_lzc (
     .in_i    ( cnt_free     ),
     .cnt_o   ( cnt_free_idx ),
@@ -595,13 +612,14 @@ module axi_burst_counters #(
 
   logic idq_inp_req, idq_inp_gnt,
         idq_oup_gnt, idq_oup_valid, idq_oup_pop;
-  id_queue #(
-    .ID_WIDTH ( $bits(id_t) ),
-    .CAPACITY ( MaxTxns     ),
+  cc_id_queue #(
+    .IdWidth  ( $bits(id_t) ),
+    .Capacity ( MaxTxns     ),
     .data_t   ( cnt_idx_t   )
   ) i_idq (
     .clk_i,
     .rst_ni,
+    .clr_i            ( 1'b0          ),
     .inp_id_i         ( alloc_id_i    ),
     .inp_data_i       ( cnt_free_idx  ),
     .inp_req_i        ( idq_inp_req   ),

@@ -43,7 +43,7 @@ from smc_reg import (  # noqa: E402
     AXIL_MAILBOX_CTRL_REG_DEFAULT,
     AXIL_MAILBOX_WRITE_DATA_REG_DEFAULT,
     CHIP_CONFIG_LC_STATE_REG_DEFAULT,
-    DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT,
+    DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT,
     EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_DEFAULT,
     EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_DEFAULT,
     FILTER_CTRL_END_ADDR_REG_DEFAULT,
@@ -91,7 +91,7 @@ SCRATCH_COLD_WARM_7 = smc_indexed_addr(
 )
 LC_STATE = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_BASE_ADDR")
 CLUSTER_COUNT = smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_NDMRESET_CLUSTER_COUNT_BASE_ADDR")
-DMA_LAST = smc_addr("SMC_TOP_DMA_CTRL_NUM_REPETITIONS_HI_BASE_ADDR")
+DMA_LAST = smc_addr("SMC_TOP_DMA_CTRL_SCALE_STRIDE_HI_BASE_ADDR")
 DMA_DST_ADDRESS_LO = smc_addr("SMC_TOP_DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")
 ZEROER_LAST = smc_addr("SMC_TOP_ZEROER_CTRL_CTRL_STATUS_BASE_ADDR")
 ZEROER_DEST_ADDR = smc_addr("SMC_TOP_ZEROER_CTRL_DEST_ADDR_BASE_ADDR")
@@ -386,7 +386,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
         await self.csr_write_readback("DMA_DST_ADDRESS_LO", DMA_DST_ADDRESS_LO, DMA_PATTERN)
         await self.csr_write_readback("ZEROER_DEST_ADDR", ZEROER_DEST_ADDR, ZEROER_PATTERN)
         dma_last = await self.csr_read(
-            "DMA_NUM_REPETITIONS_HI", DMA_LAST, expected=DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT
+            "DMA_SCALE_STRIDE_HI", DMA_LAST, expected=DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT
         )
         dma_pat = await self.csr_read("DMA_DST_ADDRESS_LO_KEPT", DMA_DST_ADDRESS_LO, DMA_PATTERN)
         zer_last = await self.csr_read(
@@ -398,7 +398,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
         self._mark_step("S7")
         self._log_chk(
             "CHK-LAST-REG-DMA-ZEROER",
-            f"DMA NUM_REPETITIONS_HI@0x{DMA_LAST:08X}=0x{dma_last:08X} with DST_ADDRESS_LO "
+            f"DMA SCALE_STRIDE_HI@0x{DMA_LAST:08X}=0x{dma_last:08X} with DST_ADDRESS_LO "
             f"holding 0x{dma_pat:08X}; zeroer CTRL_STATUS@0x{ZEROER_LAST:08X}=0x{zer_last:08X} "
             f"with DEST_ADDR holding 0x{zer_pat:08X}; both patterns kept, no collapse",
         )

@@ -62,10 +62,10 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    does not change over the OTP read window, and the read
                    does not return ``0xBADCAB1E``: the read is of the
                    ``LC_STATE`` shadow, which ignores its lock bits
-                   (``hw/sys/sep/doc/otp_fuse_controller.adoc:117-118``,
-                   ``:225-226``), and source 34 pulses for a shadow access
+                   (``hw/sys/sep/doc/otp_fuse_controller.adoc:126-127``,
+                   ``:285-286``), and source 34 pulses for a shadow access
                    that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:198-204``;
-                   ``otp_fuse_controller.adoc:112-115``).
+                   ``otp_fuse_controller.adoc:117-120``).
 * CHK-ALERT-MEIP   meip[1] bit 1 (edge source 33) reads 1 after each alert
                    kind, before its meigwclr write.
 * CHK-MASKED-VISIBLE the held edge bits of sources 12 and 33 read 1 in
@@ -73,7 +73,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    for each source (VeeR EL2 PRM
                    ``docs/source/interrupts.md:504`` at the ``veer_el2``
                    ``rev`` in ``Bender.yml`` (upstream ``tt-Cores-VeeR-EL2``):
-                   disabled requests are reported by default; ``:159``,
+                   disabled requests are reported by default; ``:160``,
                    step 5 before the priority and enable steps). Control:
                    ``CTRL-PICIO`` reads ``picio=1`` (``:343``), else
                    ``CTRL-MISSING PICIO``.

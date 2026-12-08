@@ -4,7 +4,7 @@
 
 ICCM (256 KiB at 0xC000_0000) and DCCM (128 KiB at 0xC004_0000) hold 32-bit
 words with 7 ECC bits and do not alias (``hw/sys/sep/doc/cpu.adoc``, Local
-Memory; ``hw/sys/sep/regs/sep.rdl:177,180``, ICCM and DCCM bases). On an
+Memory; ``hw/sys/sep/regs/sep.rdl:161,164``, ICCM and DCCM bases). On an
 externally initiated (DMA-path) read, a single-bit error returns the corrected
 data and a two-bit error returns an error response; the error is not a CPU trap
 (``hw/sys/sep/doc/interrupts.adoc``, Memory ECC Errors). A non-OKAY response to a
@@ -70,7 +70,7 @@ Checkers:
                  ERROR_CODE set and ``host_path_err`` set
                  (``hw/sys/sep/doc/dma.adoc:122-125``: ICCM and DCCM take only
                  whole 32-bit words from the DMA, any other write ends in
-                 BUS_ERROR and sets the host-path fault; ``:97-98``: error
+                 BUS_ERROR and sets the host-path fault; ``:99-100``: error
                  reporting is the same for a copy; VeeR EL2 PRM at
                  tt-Cores-VeeR-EL2@07a51d817, ``docs/source/memory-map.md``,
                  "Write Alignment Rules" ``:1203-1204`` and "Misaligned
@@ -93,7 +93,7 @@ Checkers:
                  each destination word, read back by a DMA copy to an SRAM
                  staging word that holds its complement, equals its source
                  word (``hw/sys/sep/doc/dma.adoc:62-63``: the TCM backdoor
-                 range is available to the DMA; ``:120-123``: whole 32-bit
+                 range is available to the DMA; ``:122-125``: whole 32-bit
                  words; ``hw/sys/sep/doc/cpu.adoc:46-47``). The source words
                  are written by single-word DMA copies from the SRAM. Controls
                  (else CTRL-MISSING): before each copy, every destination word

@@ -62,7 +62,12 @@ Checkers:
   CTRL-IF-GO-LANDED  after each refused go (pre-sense, each JTAG pre-sense leg, both
                    enables, data 0, ``program_enable`` 0) the software-owned fields of
                    the written control register read back as written, so a go that did
-                   not land fails.
+                   not land fails. ``read_enable`` is already 1 from the case frame
+                   read before the both-enables go, so that line also requires
+                   {``read_done``, ``read_status``} to read 0b10 before the go and
+                   not 0b10 after it: an accepted go clears ``read_done``, a refused
+                   go sets ``read_status``
+                   (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:115``, ``:127``).
   CHK-IF-CMD       the data-0 program leaves the bank unchanged; the program of a 0 bit
                    of the write-locked field leaves the bank unchanged
                    (``efuse_program_go``: a request on a locked bit is refused;
@@ -124,12 +129,12 @@ Checkers:
                    (``CTRL-IF-PRESENSE-JTAG-TWIN``) landed. ``CHK-HOOK FAIL ...
                    check=IF-PRESENSE-JTAG`` when a JTAG access completes after the
                    rise. The refused map read returns SLVERR. Golden:
-                   ``hw/sys/sep/doc/otp_fuse_controller.adoc:103-104`` (until
+                   ``hw/sys/sep/doc/otp_fuse_controller.adoc:108-109`` (until
                    sense done, APB accesses to the MAP window return SLVERR),
-                   ``:41-46`` (the JTAG port merges into the same AXI-Lite to APB
+                   ``:46-51`` (the JTAG port merges into the same AXI-Lite to APB
                    bridge; any other or blocked access answers SLVERR),
-                   ``:136-137`` (programming only after LOCKS is sensed);
-                   ``hw/sys/sep/doc/lifecycle_controller.adoc:714-721`` (TEST_DEV
+                   ``:171-172`` (programming only after LOCKS is sensed);
+                   ``hw/sys/sep/doc/lifecycle_controller.adoc:806-813`` (TEST_DEV
                    JTAG reaches the shadow map and the program controls, so the
                    filter blocks neither access; nothing on the path executes
                    before sensing completes). The response of the JTAG program
@@ -394,16 +399,22 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, _CLEAR_SETTLE)
         return await self._flags()
 
-    def _landed(self, case: str, reg: str, wrote: int, got: int) -> bool:
-        """CTRL-IF-GO-LANDED: the software-owned fields of a refused go read back as written."""
+    def _landed(
+        self, case: str, reg: str, wrote: int, got: int, *, seen: bool = True, **fields: Any
+    ) -> bool:
+        """CTRL-IF-GO-LANDED: the software-owned fields of a refused go read back as written.
+
+        ``seen`` adds a condition the go must change; ``fields`` log its values.
+        """
         m = _M_LANDED[reg]
         return self._ctrl(
             "IF-GO-LANDED",
-            (got & m) == (wrote & m),
+            (got & m) == (wrote & m) and seen,
             case=case,
             reg=reg,
             wrote=f"0x{wrote & m:08x}",
             readback=f"0x{got & m:08x}",
+            **fields,
         )
 
     # -- reset and sense ----------------------------------------------------
@@ -1235,12 +1246,23 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         rd_go = read_ctrl_word(enable=1)
         await self._wr(PROGRAM_CTRL_ADDR, pg_go)
         await self._set_read_addr(bit)
+        rc_pre = await self._rd(READ_CTRL_ADDR)
         await self._wr(READ_CTRL_ADDR, rd_go)
         await ClockCycles(dut.clk_i, _BOTH_WAIT)
         st = await self._rd(STATUS_ADDR)
         rc = await self._rd(READ_CTRL_ADDR)
         pg = await self._rd(PROGRAM_CTRL_ADDR)
-        landed = self._landed("both_enables", "EFUSE_READ_CTRL", rd_go, rc)
+        pre_ds = f"0b{_b(rc_pre, _M_RD_DONE)}{_b(rc_pre, _M_RS)}"
+        post_ds = f"0b{_b(rc, _M_RD_DONE)}{_b(rc, _M_RS)}"
+        landed = self._landed(
+            "both_enables",
+            "EFUSE_READ_CTRL",
+            rd_go,
+            rc,
+            seen=pre_ds == "0b10" and post_ds != "0b10",
+            done_status_before=pre_ds,
+            done_status_after=post_ds,
+        )
         landed = self._landed("both_enables", "EFUSE_PROGRAM_CTRL", pg_go, pg) and landed
         self.chk.obs(
             "IF-STATUS-FLAGS",

@@ -175,7 +175,7 @@ volatile uint32_t g_p[P_COUNT] = {
 #define POOL_LEVEL(st) \
     (((st)&SEP_ENTROPY_POOL__STATUS__FIFO_LEVEL_bm) >> SEP_ENTROPY_POOL__STATUS__FIFO_LEVEL_bp)
 // EXT_TRNG_SRC_SEL bit 2 selects the source of stream 2, the entropy pool fill
-// (integration/rdl/sep/sep_cpu_ctrl.rdl:308-310; hw/sys/sep/doc/trng.adoc:96-97).
+// (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318; hw/sys/sep/doc/trng.adoc:96-97).
 // With bit 2 at 1 the internal endpoint is backpressured (trng.adoc:106-107), so
 // only the words the test sends on the external stream 2 reach the pool.
 #define EXT_SEL SEP_TOP_SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_BASE_ADDR
