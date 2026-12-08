@@ -82,7 +82,7 @@ ORMP_VALID = _ormp_bm("VALID")
 ORMP_OFFSET = _ormp_bm("OFFSET")
 ORMP_FIELDS = ORMP_VALID | ORMP_OFFSET
 
-# fabric.adoc:78-80: the M-mode and Xvisor windows sit 0x0100_0000 and
+# fabric.adoc:80-82: the M-mode and Xvisor windows sit 0x0100_0000 and
 # 0x0180_0000 above the SMC base; each holds eight 1 MiB regions.
 MMODE_WINDOW = 0x0100_0000
 XVISOR_WINDOW = 0x0180_0000

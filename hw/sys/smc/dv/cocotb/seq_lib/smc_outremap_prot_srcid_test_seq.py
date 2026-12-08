@@ -2,12 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """AxPROT through the output remaps and the AxUSER source ID of each outbound path.
 
-Spec sources: fabric.adoc Output Remapping, Protection Bit Pass-Through, Outbound Traffic Flow
+Spec sources: fabric.adoc Output Remapping, Initiator Protection Bits, Outbound Traffic Flow
 and the table "SMC Source ID by Traffic Path"; output_remap.rdl; alias_remap.rdl.
 
-JTAG accesses carry each AxPROT value 0..7. The output interface is sampled passively at every
-AW and AR handshake; the AxPROT must equal the driven value and the address must be the remapped
-landing. The source-ID legs drive AxUSER 0xFFF, require it at the JTAG ingress handshake, and
+JTAG accesses carry each AxPROT value 0..7. The JTAG-to-AXI bridge is an SMC initiator, so the
+input fabric replaces the driven value with 0x1 (data, secure, privileged), and each output path
+then sets the NS bit, AxPROT[1]: 1 through the Xvisor remap, the inverse of bit 55 of the outgoing
+address through the M-mode remap and on the direct path. Every landing address of this leaf has
+bit 55 clear, so the output interface, sampled passively at every AW and AR handshake, must show
+AxPROT 0x3 whatever value was driven, at the remapped landing. The source-ID legs drive AxUSER
+0xFFF, require it at the JTAG ingress handshake, and
 require the whole 12-bit AWUSER and ARUSER at the output to equal the path's source ID (`SMC_ID` 0x3 direct, `OTHER_ID` 0x0 through the Xvisor
 remap, `MMODE_ID` 0xC through the M-mode remap), so bits [11:4] leave as zero; an access through a
 clear M-mode region keeps its address and still leaves with `MMODE_ID`.
@@ -67,6 +71,11 @@ _MMODE_WIN, _MMODE_LAND = 0xC110_0000, 0x0250_0000
 _XVISOR_WIN, _XVISOR_LAND = 0xC190_0000, 0x02A0_0000
 _DIRECT = 0x0200_0000
 _ALIAS_ADDR, _ALIAS_LAND, _ALIAS_PROT = 0x0203_0040, 0x0213_0040, 0b101
+# fabric.adoc Initiator Protection Bits: every SMC initiator issues AxPROT 0x1; Output Remapping:
+# each path sets NS (AxPROT[1]), which is 1 on all three paths for an address with bit 55 clear.
+SMC_INITIATOR_PROT = 0b001
+PROT_NS = 0b010
+_OUT_PROT = SMC_INITIATOR_PROT | PROT_NS
 _M4_ADDR = 0xC140_0100
 _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
 # fabric.adoc, "SMC Source ID by Traffic Path": SMC_ID 0x3, OTHER_ID 0x0, MMODE_ID 0xC.
@@ -205,13 +214,17 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         if window and addr != land:
             other = responder.read_int(addr, 8)
             assert other != word, f"write 0x{addr:x} also reached its unremapped address"
-        assert hprot == prot, f"write 0x{addr:x}: awprot {hprot}, want {prot}"
+        assert hprot == _OUT_PROT, (
+            f"write 0x{addr:x} driven with prot {prot}: awprot {hprot}, want {_OUT_PROT}"
+        )
         return hprot, huser
 
     async def _read_leg(self, addr, prot, land, word, user=0):
         self.cfg.sys_out_mem.write_int(land, word, 8)
         hprot, huser = await self._access(SmcSysAxiOp.READ, addr, prot, land, word, user)
-        assert hprot == prot, f"read 0x{addr:x}: arprot {hprot}, want {prot}"
+        assert hprot == _OUT_PROT, (
+            f"read 0x{addr:x} driven with prot {prot}: arprot {hprot}, want {_OUT_PROT}"
+        )
         return hprot, huser
 
     async def _sweep(self, base: int, land: int, tag: int) -> list[int]:
@@ -269,24 +282,27 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         self._counts = list(output_responder_counts())
         self._mark_step("S1")
 
-        # S2 and S3: both output remaps keep AxPROT.
+        # S2 and S3: both output remaps issue the initiator AxPROT with NS set.
         mmode = await self._sweep(_MMODE_WIN, _MMODE_LAND, 2)
         self._mark_step("S2")
         self._log_chk(
             "CHK-PROT-MMODE",
             f"8 writes at 0x{_MMODE_WIN + 0x40:x}+8p landed at 0x{_MMODE_LAND + 0x40:x}+8p with "
-            f"awprot {mmode} == p; spec source fabric.adoc Privilege-Controlled Remapping",
+            f"awprot {mmode}, all 0x{_OUT_PROT:x} for driven p 0..7 (initiator 0x1, NS 1 with "
+            "address bit 55 clear); spec source fabric.adoc Initiator Protection Bits, Output "
+            "Remapping",
         )
         xvisor = await self._sweep(_XVISOR_WIN, _XVISOR_LAND, 3)
         self._mark_step("S3")
         self._log_chk(
             "CHK-PROT-XVISOR",
             f"8 writes at 0x{_XVISOR_WIN + 0x40:x}+8p landed at 0x{_XVISOR_LAND + 0x40:x}+8p "
-            f"with awprot {xvisor} == p; spec source fabric.adoc Privilege-Controlled "
-            "Remapping",
+            f"with awprot {xvisor}, all 0x{_OUT_PROT:x} for driven p 0..7 (initiator 0x1, NS 1 "
+            "through the Xvisor remap); spec source fabric.adoc Initiator Protection Bits, "
+            "Output Remapping",
         )
 
-        # S4: outside the windows nothing is remapped and AxPROT is unchanged.
+        # S4: outside the windows nothing is remapped; AxPROT is the initiator value with NS.
         wprot, rprot = [], []
         for p in range(8):
             word = 0xC000_0000_0000_0000 | (p << 8)
@@ -304,7 +320,8 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         self._log_chk(
             "CHK-PROT-DIRECT",
             f"8 writes at 0x{_DIRECT + 0x40:x}+8p and 8 reads at 0x{_DIRECT + 0x140:x}+8p landed "
-            f"unremapped with awprot {wprot} and arprot {rprot} == p; seeded read words returned",
+            f"unremapped with awprot {wprot} and arprot {rprot}, all 0x{_OUT_PROT:x} for driven "
+            "p 0..7; seeded read words returned",
         )
 
         # S5: alias remap hit.
@@ -315,8 +332,9 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         self._log_chk(
             "CHK-PROT-AFTER-REMAPS",
             f"alias region 6 write prot 0b{_ALIAS_PROT:03b} at 0x{_ALIAS_ADDR:x} landed at "
-            f"0x{_ALIAS_LAND:x} with awprot 0b{hprot:03b}; output remap hits kept awprot == p "
-            f"for all eight values (M-mode {mmode}, Xvisor {xvisor})",
+            f"0x{_ALIAS_LAND:x} with awprot 0b{hprot:03b}, the initiator value with NS set; "
+            f"output remap hits gave 0x{_OUT_PROT:x} for all eight driven values (M-mode {mmode}, "
+            f"Xvisor {xvisor})",
         )
 
         # S6: the source ID of each path (fabric.adoc "SMC Source ID by Traffic Path").

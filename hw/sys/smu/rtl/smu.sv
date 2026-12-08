@@ -263,7 +263,8 @@ module smu #(
 
   output logic [smc_pkg::NumMailboxes-1:0]  smc_ext_mailbox_interrupts_o,  // Mailbox interrupts toward the SMC.
 
-  input  logic  cfg_flr_pf_active_i,            // Function-level reset / PF-active configuration.
+  input  logic  isolate_sequence_trigger_i,    // Starts the SMC isolation and reset sequence on its rising edge.
+  input  logic [31:0]  isolate_req_ack_i,       // Per-subsystem isolate acknowledges.
   output logic [31:0]  isolate_req_o,           // Per-subsystem isolate requests.
   input  logic [31:0]  ss_reset_complete_i,     // Per-subsystem reset-complete status.
   output logic [31:0]  ss_config_o,             // Per-subsystem reset-unit configuration.
@@ -294,8 +295,7 @@ module smu #(
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_resp_i,  // Trace-memory sink responses.
 
   input  logic  test_en_i,                      // Scan test mode enable, active-high; forwarded to
-                                                // the DTP, the SMC, the SEP and the SMU AXI
-                                                // crossbar.
+                                                // the SMC and the SEP.
   input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC and the SEP
                                                 // use it in place of functional resets while
                                                 // test_en_i is high. The DTP does not use it.
@@ -364,6 +364,11 @@ module smu #(
 
   input  wire logic [sep_pkg::NUM_EXTERNAL_IRQS-1:0]   sep_ext_interrupts_i,  // External interrupts into the SEP.
 
+  output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,  // SEP lifecycle feature-control
+                                                                     // vector, 1 = enabled; its
+                                                                     // reserved bits gate adopter
+                                                                     // features. All ones when
+                                                                     // CFG.SEP is 0.
   output logic [1:0]  lcc_demote_state_1_o,     // Lifecycle demote state 1.
   output logic [1:0]  lcc_demote_state_2_o,     // Lifecycle demote state 2.
   output logic secure_tm_o,                     // Secure test-mode indication from the SEP; low
@@ -688,7 +693,6 @@ module smu #(
     .xtrig_ctp_ack_out_din_en_o     (xtrig_ctp_ack_out_din_en_o),
 
     // DFT
-    .test_en_i                      (test_en_i),
     .scan_rst_ni                    (scan_rst_ni)
   );
 
@@ -711,6 +715,7 @@ module smu #(
     .l1_dcache_data_req_t(smc_l1_dcache_data_req_t),
     .l1_dcache_data_rsp_t(smc_l1_dcache_data_rsp_t),
     .EFUSE_SHIM_SIZE(CFG.SMC_EFUSE_SHIM_SIZE),
+    .CHIPLET_TYPE(CFG.SMC_CHIPLET_TYPE),
     .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE)
   ) u_smc (
     .clk_smc_i                           (clk_smu_i),
@@ -795,7 +800,8 @@ module smu #(
     .smc_ndmreset_request_i              (smc_ndmreset_request_i),
     .smc_ndmreset_process_o              (smc_ndmreset_process_o),
     .smc_ext_mailbox_interrupts_o        (smc_ext_mailbox_interrupts_o),
-    .cfg_flr_pf_active_i                 (cfg_flr_pf_active_i),
+    .isolate_sequence_trigger_i                 (isolate_sequence_trigger_i),
+    .isolate_req_ack_i                   (isolate_req_ack_i),
     .isolate_req_o                       (isolate_req_o),
     .ss_reset_complete_i                 (ss_reset_complete_i),
     .ss_config_o                         (ss_config_o),
@@ -896,6 +902,8 @@ module smu #(
       .KM_LATCHED_MEM_RDATA  (CFG.SEP_KM_LATCHED_MEM_RDATA),
       .ABR_MASKING_EN         (CFG.SEP_ABR_MASKING_EN),
       .ABR_SRAM_LATENCY       (CFG.SEP_ABR_SRAM_LATENCY),
+      .SRAM_READ_FLOP_STAGES     (CFG.SEP_SRAM_READ_FLOP_STAGES),
+      .BOOT_ROM_READ_FLOP_STAGES (CFG.SEP_BOOT_ROM_READ_FLOP_STAGES),
       .SEP_SEC_DISABLE_TOKEN  (CFG.SEP_SEC_DISABLE_TOKEN),
       .EXT_TRNG_NUM_AXIS      (CFG.EXT_TRNG_NUM_AXIS),
       .EFUSE_SHIM_SIZE        (CFG.SEP_EFUSE_SHIM_SIZE)
@@ -1009,6 +1017,7 @@ module smu #(
       .sep_io_spi_rsp_i              (sep_io_spi_rsp),
 
       .lc_state_o                    (sep_lc_state),
+      .feat_ctrl_o                   (feat_ctrl_o),
       .dbg_disable_o                 (sep_dbg_disable),
       .sep_fuse_dft_disable_o        (sep_fuse_dft_disable_o),
       .smc_fuse_dft_disable_o        (smc_fuse_dft_disable_o),
@@ -1053,7 +1062,6 @@ module smu #(
     smu_axi_xbar u_smu_axi_xbar (
       .clk_i                  (clk_smu_i),
       .rst_ni                 (rst_primary_smc_clk_no),
-      .test_i                 (test_en_i),
       // Programmable apertures (CSR-driven; all on clk_smu_i).
       .sep_global_base_addr_i (sep_global_base_o),
       .sep_region_size_i      (sep_region_size_o[31:0]),
@@ -1182,7 +1190,6 @@ module smu #(
     ) u_sep_otp_axil_err_slv (
       .clk_i       (clk_ref_i),
       .rst_ni      (rst_primary_ref_clk_no),
-      .test_en_i   (test_en_i),
       .axil_req_i  (dtp_axil_sep_otp_jtag_req),
       .axil_resp_o (dtp_axil_sep_otp_jtag_resp)
     );
@@ -1209,6 +1216,7 @@ module smu #(
     // ==================================================================
     assign sep_lc_state      = 8'hf0;
     assign sep_dbg_disable   = '0;
+    assign feat_ctrl_o       = '1;
     assign lc_state_o        = sep_lc_state;
 
     // differential encoding error reported by either the SEP or SMC efuse interface

@@ -19,13 +19,13 @@ endif::backend-html5[]
 
 The CPU instruction-fetch and load/store interfaces reach the Boot ROM over a
 dedicated path outside the SEP local AXI crossbar. The boot ROM memory interface
-converts the CPU memory request into the request, 64-bit word address, and
-read-data signals used by the ROM macro. Stores receive a response but are not
-forwarded to the macro and do not modify the ROM.
+converts the CPU memory request into the request and 64-bit word address of the
+ROM macro and checks the odd parity of every byte it reads. Stores receive a
+response but are not forwarded to the macro and do not modify the ROM.
 
-The open integration instantiates an 8192-by-64-bit generic ROM, a 64 KiB
-array sized from the SEP address map, so the physical array is exactly the
-64 KiB aperture.
+The open integration instantiates an 8192-by-72-bit generic ROM: 64 data bits
+and 8 parity bits per word, a 64 KiB data array sized from the SEP address map,
+so the data array is exactly the 64 KiB aperture.
 
 The ROM stores executable code, immutable metadata, read-only data, and the
 initial image of writable data; writable data, the stack and the BL0-to-BL1
@@ -55,9 +55,9 @@ endif::backend-html5[]
 A future ROM patching facility using OTP backup storage is planned for the
 second generation; it is not implemented in the first generation.
 
-The open generic ROM model has a 64-bit data path and no ECC or integrity-error
-sideband. Technology-specific integrity behavior is therefore outside this
-integration's visible hardware contract.
+Each ROM word carries one odd parity bit per data byte in bits 71:64. A read
+whose word fails parity in any byte answers SLVERR and pulses
+`sep_ras_o.boot_rom_parity_err`; the ROM corrects nothing.
 
 ifdef::backend-html5[]
 ++++

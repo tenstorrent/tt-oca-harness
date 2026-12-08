@@ -50,7 +50,6 @@ module pwm_wrap #(
                                                    // clk_i.
   input  logic                   rst_core_ni,      // PWM counter reset, active-low,
                                                    // synchronized to clk_core_i.
-  input  logic                   test_en_i,        // DFT test mode to the AXI cells.
 
   input  axil_req_t              csr_axil_req_i,   // AXI-Lite slave for the PWM and CTRL
                                                    // registers, at system addresses.
@@ -104,7 +103,6 @@ module pwm_wrap #(
   ) u_addr_demux (
     .clk_i,
     .rst_ni,
-    .test_en_i,
     .slv_req_i   (csr_axil_req_i),
     .slv_resp_o  (csr_axil_resp_o),
     .mst_reqs_o  (axil_reqs),

@@ -4,13 +4,13 @@
 // Accept AXI control traffic in an iDMA register frontend and emit 1-D iDMA requests.
 //
 // Each control interface has its own chain: an axi_cut, an axi_dw_converter to 32-bit AXI, a
-// second axi_cut, an axi_to_reg_v2 bridge to a 32-bit register interface, the idma_reg64_2d
-// register frontend, a stream_fifo that buffers 2-D requests between the register frontend and
-// the 2-D midend, and an idma_nd_midend that splits each 2-D request into 1-D requests. An
+// second axi_cut, an axi_to_axi_lite bridge to 32-bit AXI4-Lite, the idma_reg64_2d register
+// frontend, a cc_stream_fifo that buffers 2-D requests between the register frontend and the 2-D
+// midend, and an idma_nd_midend that splits each 2-D request into 1-D requests. An
 // idma_transfer_id_gen per interface issues transfer IDs and retires one on each midend
 // completion. NUM_CTRL_INTERFACES and NUM_CTRL_STREAMS must be >= 1. F2M_FIFO_DEPTH is passed
-// unchanged to the stream_fifo DEPTH and is the FIFO depth in requests; fifo_v3 asserts
-// DEPTH > 0.
+// unchanged to the cc_stream_fifo Depth and is the FIFO depth in requests; cc_fifo asserts
+// Depth > 0.
 
 module idma_frontend_wrapper #(
   parameter int unsigned NUM_CTRL_INTERFACES = 1,           // Independent control ports, each with
@@ -24,12 +24,12 @@ module idma_frontend_wrapper #(
   parameter int unsigned F2M_FIFO_DEPTH = 4,                // Depth in requests of the FIFO between
                                                             // the register frontend and the 2-D
                                                             // midend; passed unchanged to
-                                                            // stream_fifo DEPTH and must be > 0.
+                                                            // cc_stream_fifo Depth and must be > 0.
 
   parameter bit BYPASS_DMA_CTRL_FLOPS = 1'b0,               // When set, the control-port axi_cut is
                                                             // a pass-through with no registers.
                                                             // The axi_cut between the width
-                                                            // converter and axi_to_reg_v2 is
+                                                            // converter and axi_to_axi_lite is
                                                             // always registered.
 
   parameter int unsigned NUM_DIM = 2,                       // Transfer dimension count of the
@@ -60,8 +60,6 @@ module idma_frontend_wrapper #(
   input  logic clk_i,                                       // Frontend clock; the gated frontend
                                                             // clock in idma_wrapper.
   input  logic rst_ni,                                      // Async reset, active-low.
-  input  logic test_en_i,                                   // Test mode, driven to the request FIFO
-                                                            // testmode input.
 
   output logic dma_frontend_wakeup_o,                       // High while any interface has an AXI
                                                             // control command in flight, a queued
@@ -87,7 +85,7 @@ module idma_frontend_wrapper #(
 );
 
   `include "axi/typedef.svh"
-  `include "register_interface/typedef.svh"
+  `include "ocah_registers.svh"
 
   /////////////
   // Defines //
@@ -96,6 +94,10 @@ module idma_frontend_wrapper #(
   // define local parameter for internal data width of axi reg interface
   localparam int unsigned DmaCtrlRegDataW = 32;
   localparam int unsigned DmaCtrlRegStrbW = DmaCtrlRegDataW / 8;
+
+  // Transactions axi_to_axi_lite admits per direction; bounds its outstanding counters.
+  localparam int unsigned DmaCtrlBridgeMaxTxns = 2;
+  typedef logic [$clog2(DmaCtrlBridgeMaxTxns + 1)-1:0] dma_ctrl_bridge_txn_cnt_t;
 
   typedef logic [DmaCtrlRegDataW-1:0] reg_data_t;
   typedef logic [DmaCtrlRegStrbW-1:0] reg_strb_t;
@@ -123,13 +125,12 @@ module idma_frontend_wrapper #(
   reg_axi_req_t [NUM_CTRL_INTERFACES-1:0] reg_axi_reqs_flopped;
   reg_axi_resp_t [NUM_CTRL_INTERFACES-1:0] reg_axi_resps_flopped;
 
-  // setup channel types for REG interface
-  `REG_BUS_TYPEDEF_REQ(reg_req_t, ctrl_addr_t, reg_data_t, reg_strb_t)
-  `REG_BUS_TYPEDEF_RSP(reg_resp_t, reg_data_t)
+  // setup channel types for the AXI4-Lite register port
+  `AXI_LITE_TYPEDEF_ALL(reg_axil, ctrl_addr_t, reg_data_t, reg_strb_t)
 
-  // define REG req/resp interface
-  reg_req_t  [NUM_CTRL_INTERFACES-1:0] reg_reqs;
-  reg_resp_t [NUM_CTRL_INTERFACES-1:0] reg_resps;
+  // define AXI4-Lite req/resp interface
+  reg_axil_req_t  [NUM_CTRL_INTERFACES-1:0] reg_axil_reqs;
+  reg_axil_resp_t [NUM_CTRL_INTERFACES-1:0] reg_axil_resps;
 
   // define iDMA frontend signals
   idma_nd_req_t [NUM_CTRL_INTERFACES-1:0] fe_nd_req;
@@ -181,9 +182,9 @@ module idma_frontend_wrapper #(
       .mst_resp_i(slv_axi_resps_flopped[i])
     );
 
-    // axi_to_reg_v2 reads every 32-bit half of a wider beat whatever the AXI size, and a read
-    // of NEXT_ID_0 launches a transfer. Narrowing to the register width first keeps a 32-bit
-    // read of the other half of NEXT_ID_0's word off NEXT_ID_0.
+    // The register frontend is 32 bits wide and a read of NEXT_ID launches a transfer.
+    // Narrowing to the register width before the AXI4-Lite bridge keeps a 32-bit read of a
+    // neighbouring register off NEXT_ID; a full-width read still reaches both 32-bit halves.
     axi_dw_converter #(
       .AxiMaxReads        (1),
       .AxiSlvPortDataWidth(CTRL_DATA_WIDTH),
@@ -210,9 +211,8 @@ module idma_frontend_wrapper #(
       .mst_resp_i(reg_axi_resps[i])
     );
 
-    // axi_to_reg_v2 drives AR ready combinationally from R ready, and the downsizer drives
-    // R ready combinationally from AR ready; connected directly, they form a combinational loop.
-    // This cut must stay registered regardless of BYPASS_DMA_CTRL_FLOPS.
+    // The downsizer drives R ready combinationally from AR ready. This cut keeps that path out
+    // of the AXI4-Lite bridge and must stay registered regardless of BYPASS_DMA_CTRL_FLOPS.
     axi_cut #(
       .Bypass    (1'b0),
       .aw_chan_t (slv_axi_aw_chan_t),
@@ -231,28 +231,55 @@ module idma_frontend_wrapper #(
       .mst_resp_i(reg_axi_resps_flopped[i])
     );
 
-    axi_to_reg_v2 #(
-      .AxiAddrWidth(CTRL_ADDR_WIDTH),
-      .AxiDataWidth(DmaCtrlRegDataW),
-      .AxiIdWidth  (CTRL_ID_WIDTH),
-      .AxiUserWidth(CTRL_USER_WIDTH),
-      .RegDataWidth(DmaCtrlRegDataW),
-      .axi_req_t   (reg_axi_req_t),
-      .axi_rsp_t   (reg_axi_resp_t),
-      .reg_req_t   (reg_req_t),
-      .reg_rsp_t   (reg_resp_t)
-    ) u_axi_to_reg (
-      .clk_i (clk_i),
-      .rst_ni(rst_ni),
-
-      .axi_req_i(reg_axi_reqs_flopped[i]),
-      .axi_rsp_o(reg_axi_resps_flopped[i]),
-      .reg_req_o(reg_reqs[i]),
-      .reg_rsp_i(reg_resps[i]),
-      .reg_id_o (/* NOT CONNECTED */),
-
-      .busy_o(fe_busy[i])  // busy when there is an inflight AXI command
+    axi_to_axi_lite #(
+      .AxiAddrWidth   (CTRL_ADDR_WIDTH),
+      .AxiDataWidth   (DmaCtrlRegDataW),
+      .AxiIdWidth     (CTRL_ID_WIDTH),
+      .AxiUserWidth   (CTRL_USER_WIDTH),
+      .AxiMaxWriteTxns(DmaCtrlBridgeMaxTxns),
+      .AxiMaxReadTxns (DmaCtrlBridgeMaxTxns),
+      .full_req_t     (reg_axi_req_t),
+      .full_resp_t    (reg_axi_resp_t),
+      .lite_req_t     (reg_axil_req_t),
+      .lite_resp_t    (reg_axil_resp_t)
+    ) u_dma_ctrl_axi_to_axi_lite (
+      .clk_i     (clk_i),
+      .rst_ni    (rst_ni),
+      .slv_req_i (reg_axi_reqs_flopped[i]),
+      .slv_resp_o(reg_axi_resps_flopped[i]),
+      .mst_req_o (reg_axil_reqs[i]),
+      .mst_resp_i(reg_axil_resps[i])
     );
+
+    // Transactions the AXI4-Lite bridge has accepted but not yet answered, writes up to the B
+    // handshake and reads up to the last R handshake.
+    logic dma_ctrl_bridge_aw_accept, dma_ctrl_bridge_b_done;
+    logic dma_ctrl_bridge_ar_accept, dma_ctrl_bridge_r_last_done;
+    dma_ctrl_bridge_txn_cnt_t dma_ctrl_bridge_wr_outstanding_q, dma_ctrl_bridge_rd_outstanding_q;
+
+    assign dma_ctrl_bridge_aw_accept   = reg_axi_reqs_flopped[i].aw_valid &
+                                         reg_axi_resps_flopped[i].aw_ready;
+    assign dma_ctrl_bridge_b_done      = reg_axi_resps_flopped[i].b_valid &
+                                         reg_axi_reqs_flopped[i].b_ready;
+    assign dma_ctrl_bridge_ar_accept   = reg_axi_reqs_flopped[i].ar_valid &
+                                         reg_axi_resps_flopped[i].ar_ready;
+    assign dma_ctrl_bridge_r_last_done = reg_axi_resps_flopped[i].r_valid &
+                                         reg_axi_reqs_flopped[i].r_ready &
+                                         reg_axi_resps_flopped[i].r.last;
+
+    `OCAH_FF(dma_ctrl_bridge_wr_outstanding_q,
+             dma_ctrl_bridge_wr_outstanding_q + dma_ctrl_bridge_txn_cnt_t'(dma_ctrl_bridge_aw_accept)
+                 - dma_ctrl_bridge_txn_cnt_t'(dma_ctrl_bridge_b_done),
+             '0, clk_i, rst_ni)
+    `OCAH_FF(dma_ctrl_bridge_rd_outstanding_q,
+             dma_ctrl_bridge_rd_outstanding_q + dma_ctrl_bridge_txn_cnt_t'(dma_ctrl_bridge_ar_accept)
+                 - dma_ctrl_bridge_txn_cnt_t'(dma_ctrl_bridge_r_last_done),
+             '0, clk_i, rst_ni)
+
+    assign fe_busy[i] = (dma_ctrl_bridge_wr_outstanding_q != '0) |
+                        (dma_ctrl_bridge_rd_outstanding_q != '0) |
+                        reg_axi_reqs_flopped[i].aw_valid | reg_axi_reqs_flopped[i].w_valid |
+                        reg_axi_reqs_flopped[i].ar_valid;
 
     // ----------
     // Frontend
@@ -261,15 +288,17 @@ module idma_frontend_wrapper #(
       .NumRegs       (1),   // one reg interface
       .NumStreams    (NUM_CTRL_STREAMS),
       .IdCounterWidth(32),  // next_id counter is 32 bits wide
-      .reg_req_t     (reg_req_t),
-      .reg_rsp_t     (reg_resp_t),
+      .DataWidth     (CTRL_DATA_WIDTH),
+      .ComputeOps    ('0),  // no on-the-fly compute; a compute launch is refused
+      .axi_lite_req_t(reg_axil_req_t),
+      .axi_lite_rsp_t(reg_axil_resp_t),
       .dma_req_t     (idma_nd_req_t)
     ) u_iDMA_frontend (
       .clk_i (clk_i),
       .rst_ni(rst_ni),
 
-      .dma_ctrl_req_i(reg_reqs[i]),
-      .dma_ctrl_rsp_o(reg_resps[i]),
+      .dma_ctrl_req_i(reg_axil_reqs[i]),
+      .dma_ctrl_rsp_o(reg_axil_resps[i]),
 
       .dma_req_o   (fe_nd_req[i]),
       .req_valid_o (fe_req_valid[i]),
@@ -297,16 +326,16 @@ module idma_frontend_wrapper #(
     // Midend
     // ----------
     // add a fifo to buffer requests
-    stream_fifo #(
-      .DEPTH(F2M_FIFO_DEPTH),
-      .T    (idma_nd_req_t)
+    cc_stream_fifo #(
+      .Depth (F2M_FIFO_DEPTH),
+      .data_t(idma_nd_req_t)
     ) u_F2M_request_fifo (
       .clk_i (clk_i),
       .rst_ni(rst_ni),
 
-      .flush_i   (1'b0),
-      .testmode_i(test_en_i),
-      .usage_o   (/*NOT CONNECTED*/),
+      .clr_i  (1'b0),
+      .flush_i(1'b0),
+      .usage_o(/*NOT CONNECTED*/),
 
       .data_i (fe_nd_req[i]),
       .valid_i(fe_req_valid[i]),

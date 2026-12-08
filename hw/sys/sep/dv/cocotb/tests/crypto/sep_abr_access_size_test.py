@@ -940,7 +940,7 @@ class sep_abr_access_size_test(sep_base_test):
     async def _inmap_holes(self, cfg: SepAbrAccessSizeCfg, primes: dict[int, int]) -> None:
         """In-extent words that no register or memory owns, per [[abr-aperture-decode]]."""
         # --- CHK-ABR-INMAP-HOLE -----------------------------------------------
-        # hw/sys/sep/doc/adams_bridge.adoc:108-109: a malformed ABR register
+        # hw/sys/sep/doc/adams_bridge.adoc:112-113: a malformed ABR register
         # address inside the extent returns no bus error. The response codes
         # and the read data (0x0) are the default hole response of the SEP
         # register description, hw/sys/sep/regs/include/sep_memory_map.rdl:8,13
@@ -980,13 +980,13 @@ class sep_abr_access_size_test(sep_base_test):
                 and not moved
             ), (
                 f"CHK-ABR-INMAP-HOLE FAIL: {line}; the SEP memory map states {exp_rd.cell} "
-                f"(memory_map.adoc:62, {exp_rd.row}, {exp_rd.column}), R beat "
+                f"(memory_map.adoc:63, {exp_rd.row}, {exp_rd.column}), R beat "
                 f"0x{want_beat:016x}, two AW handshakes, no graded register moved"
             )
             lines.append(line)
         self.logger.info(
             "CHK-ABR-INMAP-HOLE PASS: AxSIZE=2 accesses at %d in-extent words no register "
-            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:62) "
+            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:63) "
             "and moved no graded register: %s",
             len(lines),
             _unbacked(INMAP_COUNTER_HOLE, "r").cell,

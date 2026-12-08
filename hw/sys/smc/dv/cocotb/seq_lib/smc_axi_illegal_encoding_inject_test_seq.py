@@ -26,7 +26,7 @@ response codes themselves are observations. The crossing
 write's BRESP is graded against the write-split rule of memmap.adoc:64-67 over
 the single-beat reference codes of its beats. After each request the reference set (scratch_cold SCRATCH[0..7] and one
 SMC_BASE_CONFIG register) is read back, and only registers inside the
-request's footprint may differ (memmap.adoc:63-67, 155-176); a fresh legal
+request's footprint may differ (memmap.adoc:63-67, 153-174); a fresh legal
 64-bit read of the SMC_BASE_CONFIG register on the same port must answer OKAY
 with its seeded value.
 

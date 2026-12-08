@@ -279,6 +279,16 @@ nothing pins it, and the release a run used is recorded as
 |Every hosted job's `flist` stage; the recorded release in each published
 run.
 
+|slang
+|v11.0 or newer, the release whose diagnostics the filelist check of each
+Verilator build reads (<<runner-ci-verilator-front-end>>). Hosted CI
+installs it through `.github/actions/install-slang`, and the Nix dev shell
+and container provide `sv-lang`. A host without `slang` on `PATH` builds
+with the check skipped.
+|The `version` input default of `.github/actions/install-slang/action.yml`.
+|`tools/dv/tests/test_filelist_units.py` runs the check's fixtures against
+the `slang` on `PATH`; the hosted DV unit-test job installs it first.
+
 |Simulators and formal backends
 |`verilator` and `sby` run with no license. `vcs` and `xcelium` need the
 license variables their registry tables name and a licensed self-hosted
@@ -2173,7 +2183,7 @@ config     merge_order=simulator-defaults < profile(native) < dut(hw/sys/dtp/dv/
 config     effective_defaults=simulators.toml[verilator.build_defaults], simulators.toml[verilator.coverage_defaults], profile/DUT [defaults], profile/DUT [target_defaults], profile/DUT [build.options]
 stage      start name=flist item=- log=<run>/stages/flist/logs/flist.log
 CMD  : bender checkout
-CMD  : bender script flist-plus -t axi_rtl -t apb_rtl -t common_cells_rtl -t common_cell_sync_shim -t register_interface_l1 -t dtp -t simulation > <repo>/hw/sys/dtp/dv/build/dtp_bender.f
+CMD  : bender script flist-plus -t axi_rtl -t apb_rtl -t common_cells_rtl -t common_cell_sync_shim -t dtp -t simulation > <repo>/hw/sys/dtp/dv/build/dtp_bender.f
 WRITE: <run>/stages/flist/scripts/flist.sh
 WRITE: <run>/stages/flist/env/flist.env
 WRITE: <repo>/hw/sys/dtp/dv/build/dtp_dut_compile.f
@@ -3792,6 +3802,143 @@ enforce nothing locally or in CI. The enforceable controls are the job
 `timeout-minutes` each caller sets (60 for smoke; 360 for the regression
 tiers), the pinned cached Verilator build, and the `--sim-jobs`/`--build-jobs`
 fan-out.
+
+[[runner-ci-verilator-warnings]]
+=== Verilator warning classes
+
+Hosted CI compiles with Verilator alone, so a source error that VCS or
+Xcelium rejects fails a hosted job only when Verilator reports the same class
+as an error. The `native` profile, which every simulation view selects, passes
+`-Wno-fatal`: a Verilator warning prints and the build continues. The classes
+in the table are switched off outright, either in the profile for every view
+or in one bench's Verilator flags or `.vlt`. The VCS and Xcelium columns give
+what each does with the construct the class reports, built with the options
+the runner passes it: `-sverilog` and `-timescale=1ns/1ps` for VCS, and
+`-assert`, `-ALLOWREDEFINITION` and `-timescale 1ns/1ps` for Xcelium. Neither
+rejects any of them.
+
+[cols="<2,<3,<3,<3",options="header"]
+|===
+|Class |Waived in |VCS |Xcelium
+
+|`UNOPTFLAT`, `WIDTHEXPAND`, `UNSIGNED`
+|`hw/common/dv/configs/profiles/native.toml`, for every view
+|Builds.
+|Builds.
+
+|`REDEFMACRO`
+|`hw/common/dv/configs/profiles/native.toml`, for every view
+|Builds with `Warning-[TMR]`; the last definition wins.
+|Builds with `*W,MACRDF`; the last definition wins.
+
+|`BLKLOOPINIT`
+|DTP, SEP, SMC and SMU, and the `cross_trigger`, `entropy_source`,
+`i3ccore_wrap`, `scrambler`, `system_timer_octs` and UART-family benches
+|Builds.
+|Builds.
+
+|`LATCH`
+|`entropy_source`
+|Builds.
+|Builds.
+
+|`TIMESCALEMOD`
+|`axi_lite_to_ahb` and `entropy_source`
+|Builds with the runner's timescale. Without one it fails with
+`Error-[ITSFM]`.
+|Builds with the runner's timescale. Without one it fails with
+`*F,CUMSTS`.
+
+|`UNUSEDSIGNAL`, `UNUSEDPARAM`
+|SEP
+|Builds.
+|Builds.
+
+|`IMPLICIT`
+|SMC, for the `vendor/lowRISC/opentitan` sources only, in
+`hw/sys/smc/dv/tb/smc_public_scope.vlt`
+|Builds, declaring a one-bit net.
+|Builds, declaring a one-bit net.
+|===
+
+The profile makes two classes errors with `-Werror-<class>`, which holds under
+`-Wno-fatal`: VCS or Xcelium rejects a source that Verilator reports in
+either.
+
+`MODDUP` is a module, interface or package declared twice. VCS rejects it with
+`Error-[MPD]` in the two-step flow the SV-UVM build runs (`vlogan`, then
+`vcs`), while the one-step `vcs` that builds a cocotb model warns
+`Warning-[OPD]` and keeps the later declaration. Xcelium rejects it with
+`*E,DUPUNI`, and the profile's `-ALLOWREDEFINITION` turns that into the
+warning `*W,RECOME`. The Verilator build fails whether the second declaration
+is a Bender source listed again in `[build].sources` or another file declaring
+the same unit. The exception is a `[build].stubs` entry that replaces a Bender
+source of the same basename. Verilator keeps the first declaration, so the
+runner lists the stub ahead of the Bender filelist. It also writes a `.vlt`
+beside the compile filelist, waiving `MODDUP` for exactly the Bender files a
+stub shadows, and lists it first in that filelist. On VCS the runner drops
+such a stub instead. The waiver names each file by its path and covers nothing
+else: the shadowed file listed a second time, or the unit declared in a third
+file, fails the build.
+
+`MULTIDRIVEN` is a variable that more than one process writes. VCS rejects two
+`always_ff` blocks writing one variable, or an `always_comb` and an
+`always_ff`, with `Error-[ICPD]`, and Xcelium rejects both with `*E,MULAXX`.
+Verilator also reports writers that both accept: two plain `always` blocks, a
+testbench `force`, a hierarchical write from a memory model, and separate
+processes driving different fields of one struct, as the PeakRDL register
+blocks do. Those are waived per file and per variable, matching the message,
+in two configuration files the profile lists among its Verilator flags.
+`hw/common/regs/lint/peakrdl.verilator.vlt`, which the register generator owns
+and the lint flow also loads, covers the register blocks, and
+`hw/common/dv/configs/profiles/native.verilator.vlt` covers the rest. The
+runner expands `{repo_root}` in a Verilator target flag, so a flag names a
+repository file as `{repo_root}/<path>`.
+
+When a licensed-simulator build fails on a source that hosted CI compiled,
+find the Verilator class that reports the same fault, make it an error in the
+profile, and add it here with a fixture under `tools/dv/tests/`. A fault that
+no class reports is a front-end difference: add it to
+<<runner-ci-verilator-front-end>>, with a check over the compile filelist that
+every Verilator build runs and a fixture that must fail.
+`tools/dv/tests/test_verilator_warning_classes.py` fails when a DV
+configuration or `.vlt` waives `MODDUP`, waives `MULTIDRIVEN` other than per
+file and message, or waives a class the table above does not name.
+
+[[runner-ci-verilator-front-end]]
+==== Front-end differences
+
+Verilator also differs in how it finds a design unit, which no flag changes.
+It resolves a module or interface that no listed file declares by searching
+the `+incdir` directories for a file of that name, and builds. It does not
+search for a package.
+
+[cols="<3,<2,<3,<2",options="header"]
+|===
+|Source |Verilator |VCS |Xcelium
+
+|A module or interface whose file sits in an `+incdir` directory and is not
+listed
+|Builds.
+|`Error-[URMI]` in the two-step flow, `Error-[CFCILFBI]` in the one-step
+flow.
+|`*E,CUVMUR`.
+
+|A package whose file sits in an `+incdir` directory and is not listed
+|`Package/class ... not found`.
+|`Error-[SV-EEM-SRE]`.
+|`*E,NOPBIND`.
+|===
+
+Each Verilator build guards the first row before it verilates. It runs
+`slang --single-unit` over the compile filelist, with the build's defines and
+include directories and, for an SV-UVM view, the UVM package, and fails when
+slang reports a module, interface or package that no listed file declares,
+naming the line that instantiates it. Other slang diagnostics do not affect
+the result. Without `slang` on `PATH` the build skips the check and prints a
+note. Every hosted Verilator job installs it through
+`.github/actions/install-slang`, and the Nix dev shell and container provide
+it. `tools/dv/tests/test_filelist_units.py` holds the check's fixtures.
 
 == Troubleshooting
 

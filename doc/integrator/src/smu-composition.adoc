@@ -129,17 +129,17 @@ rule. The apertures are driven as follows:
   exposed at the `sep.sv` boundary as `sep_global_base_addr_o` /
   `sep_region_size_o`, and at the `smu.sv` boundary as
   `sep_global_base_o` / `sep_region_size_o` (both 56-bit).
-  `SEP_REGION_SIZE` is a 32-bit CSR field, zero-extended to 56-bit at
+  `SEP_REGION_SIZE` is a read-only 32-bit CSR field, zero-extended to 56-bit at
   the SEP system CSR; the xbar input takes only the lower 32 bits.
   `SEP_REGION_SIZE` defines the SEP global/chiplet aperture for SMU
   routing and SEP inbound global-to-local remap. It is distinct from the
-  SEP CPU's architectural local-alias span. `SEP_REGION_SIZE` currently
-  resets to `0x0100_0000` (16 MiB). Tied to `'0` at the `smu.sv`
+  SEP CPU's architectural local-alias span. `SEP_REGION_SIZE` is fixed
+  at `0x0100_0000` (16 MiB). Tied to `'0` at the `smu.sv`
   boundary when `CFG.SEP` is `0`.
 * `smc_global_base_addr_i` / `smc_region_size_i` come from the `smc_base_config`
   CSRs `GLOBAL_BASE` / `REGION_SIZE`, exposed at both the `smc.sv` and `smu.sv`
   boundaries as `smc_global_base_o` (56-bit) / `smc_region_size_o` (32-bit).
-  `REGION_SIZE` resets to `0x0100_0000` (16 MiB).
+  `REGION_SIZE` is read-only, so `smc_region_size_o` is constant.
 
 A region size of 0 disables that aperture: no address hits it, so its requests
 route as if it had no rule (`ext_out` for `sep_out` and `smc_out`, `DECERR` for
@@ -228,8 +228,8 @@ integrator and must be recorded.
 [[smu-firmware-programming-order]]
 === Firmware programming order
 
-Firmware must program `SEP_GLOBAL_BASE_ADDR` / `SEP_REGION_SIZE` and
-SMC `GLOBAL_BASE` / `REGION_SIZE` during early boot, *before any
+Firmware must program `SEP_GLOBAL_BASE_ADDR` and
+SMC `GLOBAL_BASE` during early boot, *before any
 cross-subsystem AXI traffic is issued*, and must ensure the two
 apertures do not overlap and both fall within the chiplet-visible SMU
 envelope assigned by the integrator. The SMU crossbar does not itself
@@ -254,6 +254,12 @@ the `smu_pkg::SmuConfigs` preset that the `CFG_IDX` parameter selects:
 differs only in `SEP`, at index 1. A `CFG` passed directly takes precedence over
 `CFG_IDX`. Flows that override parameters with `elaborate -param`, which cannot
 set a struct, select the preset through `CFG_IDX`.
+
+`CFG.SEP_SRAM_READ_FLOP_STAGES` and `CFG.SEP_BOOT_ROM_READ_FLOP_STAGES` (default
+0) add that many flop stages on the read data and its valid between the SEP and
+its scratch SRAM and boot ROM macros, for physical design to place along a long
+read path. The macros still return read data on the next clock; each stage adds
+one clock to every access of that memory without reducing its throughput.
 
 ifdef::backend-html5[]
 The parameters of `smu` are listed in xref:ocah-docs:ROOT:rtl-modules-reference/sys/smu/smu.adoc[smu].
@@ -969,7 +975,8 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`cfg_flr_pf_active_i` |input |1 |SMU external port
+|`isolate_sequence_trigger_i` |input |1 |SMU external port
+|`isolate_req_ack_i` |input |[31:0] |SMU external port
 |`isolate_req_o` |output |[31:0] |SMU external port
 |`ss_reset_complete_i` |input |[31:0] |SMU external port
 |`ss_config_o` |output |[31:0] |SMU external port

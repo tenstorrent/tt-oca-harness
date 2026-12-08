@@ -19,8 +19,6 @@ module smc_internal_axi_lite_xbar
   input  logic clk_i,                   // SMC core clock.
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
-  input  logic test_i,                  // Scan test mode enable, forwarded to the test input of the
-                                        // AXI-Lite crossbar.
 
   input  axi_lite64_req_t  local_in_req_i,  // Request from the SMC local crossbar's
                                             // internal-register port.
@@ -142,7 +140,6 @@ module smc_internal_axi_lite_xbar
   ) u_axi_lite_xbar (
     .clk_i                 (clk_i),
     .rst_ni                (rst_ni),
-    .test_i                (test_i),
     .slv_ports_req_i       (xbar_slv_req),
     .slv_ports_resp_o      (xbar_slv_resp),
     .mst_ports_req_o       (xbar_mst_req),

@@ -32,7 +32,6 @@ module km_axi_lite_xbar
 ) (
   input  logic clk_i,   // System clock.
   input  logic rst_ni,  // Active-low asynchronous reset; the warm reset in key_manager.
-  input  logic test_i,  // DFT test mode for the PULP xbar.
 
   input  axil_req_t slv_req_i,    // Slave port request from the KM CPU.
   output axil_resp_t slv_resp_o,  // Slave port response to the KM CPU.
@@ -250,7 +249,6 @@ module km_axi_lite_xbar
   ) u_axi_lite_xbar (
     .clk_i                  (clk_i),
     .rst_ni                 (rst_ni),
-    .test_i                 (test_i),
     .slv_ports_req_i        (xbar_slv_req),
     .slv_ports_resp_o       (xbar_slv_resp),
     .mst_ports_req_o        (xbar_mst_req),

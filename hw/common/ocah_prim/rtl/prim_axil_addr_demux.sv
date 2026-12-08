@@ -42,8 +42,6 @@ module prim_axil_addr_demux #(
 ) (
   input  logic                        clk_i,        // AXI-Lite clock.
   input  logic                        rst_ni,       // Asynchronous reset, active-low.
-  input  logic                        test_en_i,    // DFT test mode to the demux and the
-                                                    // responder.
   input  axil_req_t                   slv_req_i,    // Request from the manager.
   output axil_resp_t                  slv_resp_o,   // Response to the manager.
   output axil_req_t  [NUM_RANGES-1:0] mst_reqs_o,   // Request to each window.
@@ -179,7 +177,6 @@ module prim_axil_addr_demux #(
   ) u_demux (
     .clk_i,
     .rst_ni,
-    .test_i          (test_en_i),
     .slv_req_i,
     .slv_aw_select_i (aw_select),
     .slv_ar_select_i (ar_select),
@@ -205,7 +202,6 @@ module prim_axil_addr_demux #(
   ) u_err_slv (
     .clk_i,
     .rst_ni,
-    .test_en_i,
     .axil_req_i  (demux_reqs[ErrPort]),
     .axil_resp_o (demux_resps[ErrPort])
   );

@@ -391,7 +391,6 @@ module sep_crypto #(
   sep_crypto_axi_interconnect u_sep_crypto_axi_interconnect (
     .clk_i                        (clk_i),
     .rst_ni                       (rst_ni),
-    .test_en_i                    (test_en_i),
     .sep_crypto_axi_req_i         (sep_crypto_axi_req_i),
     .sep_crypto_axi_resp_o        (sep_crypto_axi_resp_o),
     .isolate_req_i                (isolate_req_i),
@@ -546,7 +545,6 @@ module sep_crypto #(
   aes_wrapper u_aes_wrapper_s3c_scan (
     .clk_i               (clk_i),
     .rst_ni              (gated_rst_ni.aes),
-    .test_en_i           (test_en_i),
     .aes_axil_req_i      (aes_axil_isolated_req),
     .aes_axil_resp_o     (aes_axil_isolated_resp),
     .aes_key_axil_req_i  (aes_key_axil_isolated_req),
@@ -640,7 +638,6 @@ module sep_crypto #(
     // AB internal SRAMs (tech macros in sep_ip_integration; threaded up)
     .abr_mem_req_o         (abr_mem_req_o),
     .abr_mem_rsp_i         (abr_mem_rsp_i),
-    .scan_mode_i           (test_en_i),     // DFT scan/test-enable (matches sep_cpu)
     .mlkem_sharedkey_irq_o (abr_mlkem_sharedkey_irq),
     .error_intr_o          (abr_error_intr),
     .notif_intr_o          (abr_notif_intr),
@@ -663,7 +660,6 @@ module sep_crypto #(
   ) u_abr_axi_err_slv (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .test_i     (test_en_i),
     .slv_req_i  (abr_axi_isolated_req),
     .slv_resp_o (abr_axi_isolated_resp)
   );
@@ -683,7 +679,6 @@ module sep_crypto #(
   ) u_abr_key_err_slv (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .axil_req_i  (abr_key_axil_isolated_req),
     .axil_resp_o (abr_key_axil_isolated_resp)
   );
@@ -758,7 +753,6 @@ module sep_crypto #(
   ) u_sep_lifecycle_ctrl (
     .clk_i                (clk_i),
     .rst_ni               (rst_ni),
-    .test_en_i            (test_en_i),
 
     .security_disable_i   (security_disable_o),
     .shadow_regs_i        (shadow_regs_o),

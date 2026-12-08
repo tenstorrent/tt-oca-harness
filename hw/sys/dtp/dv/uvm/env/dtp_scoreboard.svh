@@ -301,34 +301,52 @@ class dtp_scoreboard extends ocah_scoreboard;
     return s;
   endfunction
 
-  // One verdict per bridge capture: the status field, and the data field
-  // after a completed OKAY read.
+  // One verdict per bridge capture: the status field, the data field after
+  // a completed OKAY read, and the SINGLE_OP fields the prediction carries.
   protected function void compare_jtag2axi_status(uvm_object expected, uvm_object observed);
     dtp_jtag2axi_status_item exp;
     ocah_jtag_scan_item      obs;
     dtp_j2a_target_t         t;
     dtp_j2a_status_e         status_e;
     bit [63:0]               status_o;
-    bit [63:0]               rdata_o = '0;
-    string                   diff    = "";
+    bit [63:0]               size_o;
+    bit [63:0]               wstrb_o;
+    bit [63:0]               data_o;
+    bit [63:0]               addr_o;
+    int unsigned             data_off;
+    string                   diff = "";
+    string                   seen;
     if (!$cast(exp, expected))
       `uvm_fatal(get_type_name(), "jtag2axi_status: expected item type mismatch")
     if (!$cast(obs, observed))
       `uvm_fatal(get_type_name(), "jtag2axi_status: observed item is not an ocah_jtag_scan_item")
     if (!exp.compare) return;
     t        = dtp_j2a_target_by_name(exp.target);
+    data_off = 2 + t.size_bits + t.wstrb_bits;
     status_o = dtp_bits_field(obs.tdo_bits, 0, 2);
+    size_o   = dtp_bits_field(obs.tdo_bits, 2, t.size_bits);
+    wstrb_o  = dtp_bits_field(obs.tdo_bits, 2 + t.size_bits, t.wstrb_bits);
+    data_o   = dtp_bits_field(obs.tdo_bits, data_off, t.data_width);
+    addr_o   = dtp_bits_field(obs.tdo_bits, data_off + t.data_width, t.addr_width);
+    status_e = dtp_j2a_status_e'(int'(status_o));
+    seen     = $sformatf("status=%s", status_e.name());
     if (status_o !== 64'(exp.status)) diff = {diff, " status"};
     if (exp.compare_rdata) begin
-      int unsigned data_off = 2 + t.size_bits + t.wstrb_bits;
-      rdata_o = dtp_bits_field(obs.tdo_bits, data_off, t.data_width) & exp.rdata_mask;
-      if (rdata_o !== (exp.rdata & exp.rdata_mask)) diff = {diff, " rdata"};
+      seen = {seen, $sformatf(" rdata=0x%0h", data_o & exp.rdata_mask)};
+      if ((data_o & exp.rdata_mask) !== (exp.rdata & exp.rdata_mask)) diff = {diff, " rdata"};
     end
-    status_e = dtp_j2a_status_e'(int'(status_o));
-    record_compare(
-        DtpFeatureJtag2axiStatus, diff == "", exp.convert2string(), $sformatf(
-        "status=%s%s", status_e.name(), exp.compare_rdata ? $sformatf(" rdata=0x%0h", rdata_o) : ""
-        ), {exp.context_s, (diff == "") ? "" : {" mismatch:", diff}});
+    if (exp.compare_fields) begin
+      seen = {seen, $sformatf(" size=%0d wstrb=0x%0h addr=0x%0h", size_o, wstrb_o, addr_o)};
+      if (size_o !== exp.size) diff = {diff, " size"};
+      if (wstrb_o !== exp.wstrb) diff = {diff, " wstrb"};
+      if (addr_o !== exp.addr) diff = {diff, " addr"};
+    end
+    if (exp.compare_wdata) begin
+      seen = {seen, $sformatf(" wdata=0x%0h", data_o)};
+      if (data_o !== exp.wdata) diff = {diff, " wdata"};
+    end
+    record_compare(DtpFeatureJtag2axiStatus, diff == "", exp.convert2string(), seen, {
+                   exp.context_s, (diff == "") ? "" : {" mismatch:", diff}});
   endfunction
 
   // ------------------------------------------------------------------

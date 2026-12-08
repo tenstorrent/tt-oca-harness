@@ -196,6 +196,9 @@ import dtp_seq_lib_pkg::*;
 `include "dtp_ctm_rand_p2p_only_test.svh"
 `include "dtp_ctm_rand_cla_to_ctp_test.svh"
 `include "dtp_ctm_rand_ctp_to_cla_test.svh"
+`include "dtp_xtrig_toggle_test.svh"
+`include "dtp_xtrig_toggle_reset_test.svh"
+`include "dtp_ctm_toggle_route_test.svh"
 
 // DTP_OVERLAY_TESTS, defined to the quoted name of an include file on the
 // include path, compiles that file into this manifest. The filelists in

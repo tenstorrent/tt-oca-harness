@@ -142,8 +142,10 @@ _SYS_ROWS = _rdl_window_rows(
     ),
 )
 
-# From the SEP address map in hw/sys/sep/doc/memory_map.adoc (its tables are
-# hw/sys/sep/regs/gen/adoc/memory_map.adoc). Inclusive ends. Reserved rows use _RSV_.
+# From the SEP address map in hw/sys/sep/doc/memory_map.adoc (its layout is
+# hw/sys/sep/regs/sep.rdl:54-167 and hw/sys/sep/regs/include/sep_cpu_logical.rdl:22-35,
+# its aperture sizes hw/sys/sep/regs/include/sep_memory_map.rdl). Inclusive ends.
+# Reserved rows use _RSV_.
 # (base, end_inclusive, unit, desc)
 _MAP_ROWS = (
     # Coarse CPU view.

@@ -154,9 +154,9 @@ def _a(symbol: str) -> int:
     return c_header_u32(_SEP_ADDR_H, symbol)
 
 
-# hw/sys/sep/doc/reset_controller.adoc:139-141: the isolation response word.
+# hw/sys/sep/doc/reset_controller.adoc:140-142: the isolation response word.
 ISO_WORD = 0x1501A7ED
-# hw/sys/sep/regs/gen/adoc/memory_map.adoc:41, :94: the DECERR read word.
+# hw/sys/sep/regs/gen/adoc/memory_map.adoc:41, :93: the DECERR read word.
 DECERR_WORD = 0xBADCAB1E
 _SWRST_FIELDS = ("KM", "OTBN", "AES", "HMAC", "KMAC", "TRNG", "ABR")
 
@@ -213,7 +213,7 @@ EFUSE_LOCALS = (
 )
 LC_LOCAL = _a("SEP_TOP_SEP_LIFECYCLE_CTRL_BASE_ADDR")
 EXT_TRNG_LOCAL = _a("SEP_TOP_TRNG_BASE_ADDR")
-# memory_map.adoc:41: the reserved SEP-local range the DMA reads to latch its bus fault.
+# memory_map.adoc:42: the reserved SEP-local range the DMA reads to latch its bus fault.
 DMA_RESERVED_SRC = 0x1005_0000
 DMA_DST = SRAM_LOCAL + 0x3000
 DMA_REGS = {

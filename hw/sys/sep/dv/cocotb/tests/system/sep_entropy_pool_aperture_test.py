@@ -67,7 +67,7 @@ CHK-POOL-LOW-HIGH, before the pool EDN capture and the entropy bring-up, so
 the [36] fall at the first fill is inside it, and closes after
 CHK-EMPTY-SLVERR and the CHK-POOL-LEVEL-STEP class floor. A raise closes it.
 
-CHK-RAS-ENTROPY_FILL_STALL-<HALF> (``hw/sys/sep/doc/port_table.adoc:130``, row
+CHK-RAS-ENTROPY_FILL_STALL-<HALF> (``hw/sys/sep/doc/port_table.adoc:131``, row
 ``sep_ras_o``, which states "The ``sep_pkg::sep_ras_t`` field comments state how each
 one is held and cleared", and that field comment in ``hw/sys/sep/rtl/sep_pkg.sv``): the field is a
 hang level, high from STALL_THRESH cycles without an EDN acknowledge until the
@@ -146,7 +146,7 @@ FILL_POLL_CAP = 4096
 # The CHK-STALL-CLEAR bound, in clocks; also the wait limit for the RAS field fall.
 STALL_CLEAR_CAP = 20000
 # DV-owned allowance, in clocks, from the acknowledge to the RAS field fall: the field
-# holds "until the next acknowledge" (port_table.adoc:130, delegating to the sep_pkg
+# holds "until the next acknowledge" (port_table.adoc:131, delegating to the sep_pkg
 # field comment), and the allowance covers one register stage and the sampling edge.
 STALL_RAS_CLEAR_LAG = 2
 # Queued-access legs. The write cells are the three live registers; the first

@@ -27,7 +27,7 @@
 //   [S09]  PLL/clock init (strap-controlled)
 //   [S10]  init_bl0_state()   (must precede every bl0_state writer)
 //   [S11]  lifecycle policy
-//   [S12]  chip ID identification (reads SMC CHIP_CONFIG_CHIP_ID)
+//   [S12]  chip ID identification (reads SMC CHIP_CONFIG_CHIPLET_TYPE)
 //   [S13]  peripheral/bus reset
 //   [S14]  crypto/security init
 //   [S15]  EXT SRAM clear
@@ -44,7 +44,8 @@
 //   [S26]  confirm fuse secrets locked
 //   [S27]  boot-state record → measurement slot 1
 //   [S28]  stack canary check -- before [S29], which does not return
-//   [S29]  BL1 handoff (copy → jump); BL1 signals PASS, not BL0
+//   [S29]  BL1 handoff (copy → gate-ledger self-check → PMP release → jump);
+//          BL1 signals PASS, not BL0
 //   [S30]  unified error convergence (rom_err_fail)
 
 #include <stdbool.h>
@@ -58,6 +59,7 @@
 #include "harden.h"
 #include "rom_smc.h"
 #include "fuse_lock.h"
+#include "gate_ledger.h"
 #include "hmac_sha256.h"
 #include "lifecycle.h"
 #include "measurement.h"
@@ -478,6 +480,7 @@ rom_manifest_validate_handoff(const struct boot_straps *straps, uint32_t spi_sta
         rom_err_fail(ROM_ERR_FUSE_SECRETS_NOT_LOCKED);
     }
     report_status(STATUS_TYPE_INFO, SEP_MSG_FUSE_SECRETS_LOCKED);
+    gate_stamp_fuselock();
 
     // ── [S25] DEMOTE_1 write (deferred from the decision above) ──
     // Ordered after the secret lock deliberately: the demotion register is the
@@ -499,8 +502,7 @@ rom_manifest_validate_handoff(const struct boot_straps *straps, uint32_t spi_sta
     // the stack actually peaks -- the RSA-3072 modexp, SHA-256 and AES all run
     // inside rom_manifest_boot() -- so checking before that call would measure
     // the canary ahead of the deepest frame and prove nothing. And it has to be
-    // before [S29], because rom_handoff_bl1() jumps to BL1 and does not return:
-    // this is the last instant at which the ROM can still refuse to hand off.
+    // before [S29], because rom_handoff_bl1() jumps to BL1 and does not return.
     if (*(volatile uint32_t *)__stack_bottom != STACK_CANARY_VALUE) {
         rom_err_fail(ROM_ERR_STACK_OVERFLOW);
     }
@@ -655,13 +657,13 @@ void rom_main(void) {
     uint32_t lc_state = rom_lifecycle_policy();
 
     // ── [S12] Chip ID identification ──
-    // Read CHIP_CONFIG_CHIP_ID from the SMC chip_config
+    // Read CHIP_CONFIG_CHIPLET_TYPE from the SMC chip_config
     // block and report for DV/debugger visibility.
     {
         report_status(STATUS_TYPE_DEBUG, SEP_MSG_CHIP_ID_CHECK);
-        const uint32_t chip_id = smc_read_chip_id();
-        report_status(STATUS_TYPE_INFO_EXT, (uint16_t)(chip_id & 0xFFFFu));
-        simputshex32("CHIP_ID=", chip_id);
+        const uint32_t chiplet_type = smc_read_chiplet_type();
+        report_status(STATUS_TYPE_INFO_EXT, (uint16_t)(chiplet_type & 0xFFFFu));
+        simputshex32("CHIP_ID=", chiplet_type);
     }
 
     // [S03] DFT / MBIST / MEM_REPAIR boot-gating now runs in vector.S, before the

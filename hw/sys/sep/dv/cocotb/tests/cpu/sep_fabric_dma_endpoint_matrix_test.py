@@ -274,7 +274,7 @@ REG_ADDR = (SCRATCH, RegBlock("SPI_CONTROLLER").addr("CSID"), SEP_CPU_CTRL.addr(
 REG_NAME = ("scratch0", "spi_csid", "sep_sw_debug")
 SW_RESET_N = RegBlock("SEP_RESET_CTRL").addr("SW_RESET_N")
 # EXT_TRNG_SRC_SEL.sel bit 2 selects the source of stream 2, the entropy pool
-# fill (integration/rdl/sep/sep_cpu_ctrl.rdl:308-310); the firmware writes it
+# fill (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318); the firmware writes it
 # alone before the pool leg.
 EXT_SEL_POOL = (1 << 2) & SEP_CPU_CTRL.field_mask("EXT_TRNG_SRC_SEL", "sel")
 # Equal pool-level reads in a row that end the firmware settle poll (the
@@ -1194,7 +1194,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         # Transaction Routing); the AP path sets OTHERS, graded on all AxUSER
         # bits, and the SMU path sets SEP's ID: SepSrcIdGrade grades it as 0xF and
         # one value on every SMU-path beat, with AxUSER[11:4] 0. The SMC
-        # aperture keeps the initiator's source ID (fabric.adoc:322), so the
+        # aperture keeps the initiator's source ID (fabric.adoc:325), so the
         # DMA beats on PR-SMC give the AxUSER the DMA master drives, and the
         # SMU-path beats are graded against that measured value.
         smc = [
@@ -1843,7 +1843,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         depth a pop that the fill replaces leaves the level unchanged, so the
         leg needs a level of 1 or more and below the depth before the GO.
         Stream 2, the pool fill, selects the external source from the entropy
-        bring-up on (integration/rdl/sep/sep_cpu_ctrl.rdl:308-310), so the
+        bring-up on (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318), so the
         internal endpoint is backpressured (hw/sys/sep/doc/trng.adoc:106-107)
         and only the words this test sends on the external stream 2 reach the
         pool: POOL_WORDS_PER_ENTRY times a drawn count below POOL_DEPTH. The

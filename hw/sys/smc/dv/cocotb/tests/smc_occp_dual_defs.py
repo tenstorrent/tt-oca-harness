@@ -93,8 +93,11 @@ SCRATCH_SEP_RB_PHASE = SMC_CPU_CTRL_SCRATCH_14__REG_ADDR
 SCRATCH_SEP_RB_FIRST = SMC_CPU_CTRL_SCRATCH_5__REG_ADDR
 SCRATCH_SEP_RB_SECOND = SMC_CPU_CTRL_SCRATCH_6__REG_ADDR
 
-# Controller only: the two OCCP I2C target addresses, one byte per channel in channel order.
-SCRATCH_I2C_TARGET_IDS = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
+# Controller only: bytes 0 and 1 are the OCCP I2C target addresses of channels 0 and 1, and
+# byte 2 the target's I3C static address (0 when the eFuse I3C slots are unprogrammed, which
+# makes the controller run ENTDAA instead of SETDASA).
+SCRATCH_TARGET_IDS = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
+SCRATCH_I3C_STATIC_ADDR_SHIFT = 16
 
 # Target side: write the entry offset first; the controller proceeds once the base is non-zero.
 SCRATCH_JUMP_BASE = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
@@ -188,24 +191,24 @@ STRAP_BITS = {
     "ROTATE_UPDATE": 58,
 }
 
-STRAP_CHIP_ID_BITS = (23, 15, 12, 11)
+STRAP_ADDR_SEL_BITS = (23, 15, 12, 11)
 
 I2C_ADDR_MIN = 0x08
 I2C_ADDR_MAX = 0x77
 I2C_ADDR_FALLBACK = 0x55
 
 
-def chip_id_straps(chip_id: int) -> int:
+def addr_sel_straps(addr_sel: int) -> int:
     value = 0
-    for bit, gpio in enumerate(STRAP_CHIP_ID_BITS):
-        if (chip_id >> bit) & 1:
+    for bit, gpio in enumerate(STRAP_ADDR_SEL_BITS):
+        if (addr_sel >> bit) & 1:
             value |= 1 << gpio
     return value
 
 
 # Valid only while the target's eFuse I2C address slot is unprogrammed.
-def occp_i2c_address(chip_id: int, chip_config_id: int = 0) -> int:
-    addr = (chip_id & 0xF) | ((chip_config_id & 0x3) << 5)
+def occp_i2c_address(addr_sel: int, chiplet_type: int = 0) -> int:
+    addr = (addr_sel & 0xF) | ((chiplet_type & 0x3) << 5)
     if addr < I2C_ADDR_MIN or addr > I2C_ADDR_MAX:
         return I2C_ADDR_FALLBACK
     return addr

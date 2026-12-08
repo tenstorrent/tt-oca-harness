@@ -23,7 +23,6 @@ module aes_wrapper (
   input logic clk_i,                          // System clock.
   input logic rst_ni,                         // Active-low reset; also drives the AES
                                               // shadow-register reset.
-  input logic test_en_i,                      // DFT test-enable (scan-enable).
 
   input  sep_pkg::sep_32_32_axil_req_t  aes_axil_req_i,  // AES CSR request, bridged to the AES
                                                          // TL-UL port.
@@ -84,7 +83,6 @@ module aes_wrapper (
   ) u_aes_addr_demux (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .slv_req_i   (aes_axil_req_i),
     .slv_resp_o  (aes_axil_resp_o),
     .mst_reqs_o  (aes_reg_axil_req),

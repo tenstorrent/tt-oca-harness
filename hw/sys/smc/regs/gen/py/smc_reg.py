@@ -282,7 +282,7 @@ DEBUG_MODULE_ROM_25__REG_OFFSET = 0x00000864
 DEBUG_MODULE_ROM_25__REG_ADDR = 0xC0001864
 DEBUG_MODULE_ROM_25__REG_TYPE = 'DEBUG_MODULE_ROM'
 SMC_RESET_UNIT_REG_MAP_BASE_ADDR = 0xC0002000
-SMC_RESET_UNIT_REG_MAP_SIZE = 0x000000CC
+SMC_RESET_UNIT_REG_MAP_SIZE = 0x000000D0
 SMC_RESET_UNIT_SS_CONFIG_REG_OFFSET = 0x00000020
 SMC_RESET_UNIT_SS_CONFIG_REG_ADDR = 0xC0002020
 SMC_RESET_UNIT_SS_CONFIG_REG_TYPE = 'RESET_UNIT_SS_CONFIG'
@@ -340,6 +340,9 @@ SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_REG_TYPE = 'RESET_UNIT_ISOLATE_REQ_
 SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_OFFSET = 0x000000C8
 SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_ADDR = 0xC00020C8
 SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_TYPE = 'RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE'
+SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_OFFSET = 0x000000CC
+SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_ADDR = 0xC00020CC
+SMC_RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_TYPE = 'RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE'
 GPIO_INTF_WRAP_REG_MAP_BASE_ADDR = 0xC0003000
 GPIO_INTF_WRAP_REG_MAP_SIZE = 0x00000430
 GPIO_INTF_WRAP_GPIO_INTF_0__REG_MAP_BASE_ADDR = 0xC0003000
@@ -2483,9 +2486,9 @@ SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_REG_TYPE = 'CHIP_CONFIG_VERSION_LO'
 SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_OFFSET = 0x00000004
 SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_ADDR = 0xC000D104
 SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_REG_TYPE = 'CHIP_CONFIG_VERSION_HI'
-SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_OFFSET = 0x00000008
-SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_ADDR = 0xC000D108
-SMC_MISC_WRAP_CHIP_CONFIG_CHIP_ID_REG_TYPE = 'CHIP_CONFIG_CHIP_ID'
+SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_OFFSET = 0x00000008
+SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_ADDR = 0xC000D108
+SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_REG_TYPE = 'CHIP_CONFIG_CHIPLET_TYPE'
 SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_OFFSET = 0x0000000C
 SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_ADDR = 0xC000D10C
 SMC_MISC_WRAP_CHIP_CONFIG_LC_STATE_REG_TYPE = 'CHIP_CONFIG_LC_STATE'
@@ -5183,7 +5186,7 @@ SMC_MAILBOX_INBOUND_MAILBOX_31_CTRL_REG_OFFSET = 0x00000048
 SMC_MAILBOX_INBOUND_MAILBOX_31_CTRL_REG_ADDR = 0xC0037848
 SMC_MAILBOX_INBOUND_MAILBOX_31_CTRL_REG_TYPE = 'AXIL_MAILBOX_CTRL'
 DMA_CTRL_REG_MAP_BASE_ADDR = 0xC0038000
-DMA_CTRL_REG_MAP_SIZE = 0x00000138
+DMA_CTRL_REG_MAP_SIZE = 0x00000150
 DMA_CTRL_CONFIG_REG_OFFSET = 0x00000000
 DMA_CTRL_CONFIG_REG_ADDR = 0xC0038000
 DMA_CTRL_CONFIG_REG_TYPE = 'DMA_CTRL_CONFIG'
@@ -5367,6 +5370,24 @@ DMA_CTRL_NUM_REPETITIONS_LO_REG_TYPE = 'DMA_CTRL_NUM_REPETITIONS_LO'
 DMA_CTRL_NUM_REPETITIONS_HI_REG_OFFSET = 0x00000134
 DMA_CTRL_NUM_REPETITIONS_HI_REG_ADDR = 0xC0038134
 DMA_CTRL_NUM_REPETITIONS_HI_REG_TYPE = 'DMA_CTRL_NUM_REPETITIONS_HI'
+DMA_CTRL_COMPUTE_CFG_REG_OFFSET = 0x00000138
+DMA_CTRL_COMPUTE_CFG_REG_ADDR = 0xC0038138
+DMA_CTRL_COMPUTE_CFG_REG_TYPE = 'DMA_CTRL_COMPUTE_CFG'
+DMA_CTRL_MX_CFG_REG_OFFSET = 0x0000013C
+DMA_CTRL_MX_CFG_REG_ADDR = 0xC003813C
+DMA_CTRL_MX_CFG_REG_TYPE = 'DMA_CTRL_MX_CFG'
+DMA_CTRL_SCALE_ADDRESS_LO_REG_OFFSET = 0x00000140
+DMA_CTRL_SCALE_ADDRESS_LO_REG_ADDR = 0xC0038140
+DMA_CTRL_SCALE_ADDRESS_LO_REG_TYPE = 'DMA_CTRL_SCALE_ADDRESS_LO'
+DMA_CTRL_SCALE_ADDRESS_HI_REG_OFFSET = 0x00000144
+DMA_CTRL_SCALE_ADDRESS_HI_REG_ADDR = 0xC0038144
+DMA_CTRL_SCALE_ADDRESS_HI_REG_TYPE = 'DMA_CTRL_SCALE_ADDRESS_HI'
+DMA_CTRL_SCALE_STRIDE_LO_REG_OFFSET = 0x00000148
+DMA_CTRL_SCALE_STRIDE_LO_REG_ADDR = 0xC0038148
+DMA_CTRL_SCALE_STRIDE_LO_REG_TYPE = 'DMA_CTRL_SCALE_STRIDE_LO'
+DMA_CTRL_SCALE_STRIDE_HI_REG_OFFSET = 0x0000014C
+DMA_CTRL_SCALE_STRIDE_HI_REG_ADDR = 0xC003814C
+DMA_CTRL_SCALE_STRIDE_HI_REG_TYPE = 'DMA_CTRL_SCALE_STRIDE_HI'
 SMC_CPU_CTRL_REG_MAP_BASE_ADDR = 0xC0039000
 SMC_CPU_CTRL_REG_MAP_SIZE = 0x000002C0
 SMC_CPU_CTRL_RESET_VECTOR_0__REG_OFFSET = 0x00000000
@@ -11896,30 +11917,26 @@ class RESET_UNIT_ISOLATE_REQ_SMCEN_REG_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT = 0x00000111
+RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT = 0x00000001
 RESET_UNIT_ISOLATE_REQ_VIS_REG_FIELD_ACCESS = (
     ('isolate_req_pin', 'r', '', '', False),
-    ('cool_reset_n_i', 'r', '', '', False),
-    ('cool_reset_n_o', 'r', '', '', False),
+    ('cool_reset_cause', 'r', '', '', False),
 )
 
 RESET_UNIT_ISOLATE_REQ_VIS_REG_WIDTH = 32
 RESET_UNIT_ISOLATE_REQ_VIS_REG_FIELDS = (
     ('isolate_req_pin', 0, 0, 'r', 'w', '', '', False, True, 1),
-    ('cool_reset_n_i', 4, 4, 'r', 'w', '', '', False, True, 1),
-    ('cool_reset_n_o', 8, 8, 'r', 'w', '', '', False, True, 1),
+    ('cool_reset_cause', 4, 5, 'r', 'w', '', '', False, True, 0),
 )
 
 class RESET_UNIT_ISOLATE_REQ_VIS_reg_t(Structure):
     _fields_ = [
-        ('isolate_req_pin', c_uint16, 1),
-        ('rsvd_0', c_uint16, 3),
-        ('cool_reset_n_i', c_uint16, 1),
-        ('rsvd_1', c_uint16, 3),
-        ('cool_reset_n_o', c_uint16, 1),
+        ('isolate_req_pin', c_uint8, 1),
+        ('rsvd_0', c_uint8, 3),
+        ('cool_reset_cause', c_uint8, 2),
     ]
 
-RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT = 0x00000111
+RESET_UNIT_ISOLATE_REQ_VIS_REG_DEFAULT = 0x00000001
 
 class RESET_UNIT_ISOLATE_REQ_VIS_reg_u(Union):
     _fields_ = [
@@ -12004,6 +12021,43 @@ class RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_reg_u(Union):
     def __init__(self, *args, **kwargs):
         super(RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_reg_u, self).__init__(*args, **kwargs)
         self.val = RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_DEFAULT = 0x00000000
+RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_FIELD_ACCESS = (
+    ('isolate_req_ack_capture', 'r', '', '', False),
+)
+
+RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_WIDTH = 32
+RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_FIELDS = (
+    ('isolate_req_ack_capture', 0, 31, 'r', 'w', '', '', False, True, 0),
+)
+
+class RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_reg_t(Structure):
+    _fields_ = [
+        ('isolate_req_ack_capture', c_uint32, 32),
+    ]
+
+RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_DEFAULT = 0x00000000
+
+class RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_reg_u, self).__init__(*args, **kwargs)
+        self.val = RESET_UNIT_ISOLATE_REQ_ACK_CAPTURE_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8
@@ -17303,32 +17357,32 @@ class CHIP_CONFIG_VERSION_HI_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-CHIP_CONFIG_CHIP_ID_REG_DEFAULT = 0x00000000
-CHIP_CONFIG_CHIP_ID_REG_FIELD_ACCESS = (
-    ('chip_id', 'r', '', '', False),
+CHIP_CONFIG_CHIPLET_TYPE_REG_DEFAULT = 0x00000000
+CHIP_CONFIG_CHIPLET_TYPE_REG_FIELD_ACCESS = (
+    ('chiplet_type', 'r', '', '', False),
 )
 
-CHIP_CONFIG_CHIP_ID_REG_WIDTH = 32
-CHIP_CONFIG_CHIP_ID_REG_FIELDS = (
-    ('chip_id', 0, 31, 'r', 'w', '', '', False, True, 0),
+CHIP_CONFIG_CHIPLET_TYPE_REG_WIDTH = 32
+CHIP_CONFIG_CHIPLET_TYPE_REG_FIELDS = (
+    ('chiplet_type', 0, 31, 'r', 'w', '', '', False, True, 0),
 )
 
-class CHIP_CONFIG_CHIP_ID_reg_t(Structure):
+class CHIP_CONFIG_CHIPLET_TYPE_reg_t(Structure):
     _fields_ = [
-        ('chip_id', c_uint32, 32),
+        ('chiplet_type', c_uint32, 32),
     ]
 
-CHIP_CONFIG_CHIP_ID_REG_DEFAULT = 0x00000000
+CHIP_CONFIG_CHIPLET_TYPE_REG_DEFAULT = 0x00000000
 
-class CHIP_CONFIG_CHIP_ID_reg_u(Union):
+class CHIP_CONFIG_CHIPLET_TYPE_reg_u(Union):
     _fields_ = [
         ('val', c_uint32),
-        ('f', CHIP_CONFIG_CHIP_ID_reg_t),
+        ('f', CHIP_CONFIG_CHIPLET_TYPE_reg_t),
     ]
 
     def __init__(self, *args, **kwargs):
-        super(CHIP_CONFIG_CHIP_ID_reg_u, self).__init__(*args, **kwargs)
-        self.val = CHIP_CONFIG_CHIP_ID_REG_DEFAULT
+        super(CHIP_CONFIG_CHIPLET_TYPE_reg_u, self).__init__(*args, **kwargs)
+        self.val = CHIP_CONFIG_CHIPLET_TYPE_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8
@@ -17564,12 +17618,12 @@ class SMC_BASE_CONFIG_LOCAL_BASE_reg_u(Union):
 
 SMC_BASE_CONFIG_REGION_SIZE_REG_DEFAULT = 0x0000000001000000
 SMC_BASE_CONFIG_REGION_SIZE_REG_FIELD_ACCESS = (
-    ('size', 'rw', '', '', False),
+    ('size', 'r', '', '', False),
 )
 
 SMC_BASE_CONFIG_REGION_SIZE_REG_WIDTH = 64
 SMC_BASE_CONFIG_REGION_SIZE_REG_FIELDS = (
-    ('size', 0, 31, 'rw', 'r', '', '', False, False, 16777216),
+    ('size', 0, 31, 'r', 'r', '', '', False, False, 16777216),
 )
 
 class SMC_BASE_CONFIG_REGION_SIZE_reg_t(Structure):
@@ -18774,6 +18828,8 @@ DMA_CTRL_CONFIG_REG_FIELD_ACCESS = (
     ('SRC_MAX_LLEN', 'rw', '', '', False),
     ('DST_MAX_LLEN', 'rw', '', '', False),
     ('ENABLED_ND', 'rw', '', '', False),
+    ('SRC_PROTOCOL', 'rw', '', '', False),
+    ('DST_PROTOCOL', 'rw', '', '', False),
 )
 
 DMA_CTRL_CONFIG_REG_WIDTH = 32
@@ -18784,18 +18840,22 @@ DMA_CTRL_CONFIG_REG_FIELDS = (
     ('DST_REDUCE_LEN', 3, 3, 'rw', 'r', '', '', False, False, 0),
     ('SRC_MAX_LLEN', 4, 6, 'rw', 'r', '', '', False, False, 0),
     ('DST_MAX_LLEN', 7, 9, 'rw', 'r', '', '', False, False, 0),
-    ('ENABLED_ND', 10, 10, 'rw', 'r', '', '', False, False, 0),
+    ('ENABLED_ND', 10, 11, 'rw', 'r', '', '', False, False, 0),
+    ('SRC_PROTOCOL', 12, 14, 'rw', 'r', '', '', False, False, 0),
+    ('DST_PROTOCOL', 15, 17, 'rw', 'r', '', '', False, False, 0),
 )
 
 class DMA_CTRL_CONFIG_reg_t(Structure):
     _fields_ = [
-        ('decouple_aw', c_uint16, 1),
-        ('decouple_rw', c_uint16, 1),
-        ('src_reduce_len', c_uint16, 1),
-        ('dst_reduce_len', c_uint16, 1),
-        ('src_max_llen', c_uint16, 3),
-        ('dst_max_llen', c_uint16, 3),
-        ('enabled_nd', c_uint16, 1),
+        ('decouple_aw', c_uint32, 1),
+        ('decouple_rw', c_uint32, 1),
+        ('src_reduce_len', c_uint32, 1),
+        ('dst_reduce_len', c_uint32, 1),
+        ('src_max_llen', c_uint32, 3),
+        ('dst_max_llen', c_uint32, 3),
+        ('enabled_nd', c_uint32, 2),
+        ('src_protocol', c_uint32, 3),
+        ('dst_protocol', c_uint32, 3),
     ]
 
 DMA_CTRL_CONFIG_REG_DEFAULT = 0x00000000
@@ -19364,6 +19424,252 @@ class DMA_CTRL_NUM_REPETITIONS_HI_reg_u(Union):
     def __init__(self, *args, **kwargs):
         super(DMA_CTRL_NUM_REPETITIONS_HI_reg_u, self).__init__(*args, **kwargs)
         self.val = DMA_CTRL_NUM_REPETITIONS_HI_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+DMA_CTRL_COMPUTE_CFG_REG_DEFAULT = 0x00000000
+DMA_CTRL_COMPUTE_CFG_REG_FIELD_ACCESS = (
+    ('COMPUTE_ENABLE', 'rw', '', '', False),
+    ('COMPUTE_OP', 'rw', '', '', False),
+    ('TRANSPOSE_MODE', 'rw', '', '', False),
+    ('TRANSPOSE_TENSOR_M', 'rw', '', '', False),
+    ('TRANSPOSE_TENSOR_N', 'rw', '', '', False),
+    ('TRANSPOSE_COMPACT', 'rw', '', '', False),
+)
+
+DMA_CTRL_COMPUTE_CFG_REG_WIDTH = 32
+DMA_CTRL_COMPUTE_CFG_REG_FIELDS = (
+    ('COMPUTE_ENABLE', 0, 0, 'rw', 'r', '', '', False, False, 0),
+    ('COMPUTE_OP', 1, 4, 'rw', 'r', '', '', False, False, 0),
+    ('TRANSPOSE_MODE', 5, 6, 'rw', 'r', '', '', False, False, 0),
+    ('TRANSPOSE_TENSOR_M', 7, 18, 'rw', 'r', '', '', False, False, 0),
+    ('TRANSPOSE_TENSOR_N', 19, 30, 'rw', 'r', '', '', False, False, 0),
+    ('TRANSPOSE_COMPACT', 31, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class DMA_CTRL_COMPUTE_CFG_reg_t(Structure):
+    _fields_ = [
+        ('compute_enable', c_uint32, 1),
+        ('compute_op', c_uint32, 4),
+        ('transpose_mode', c_uint32, 2),
+        ('transpose_tensor_m', c_uint32, 12),
+        ('transpose_tensor_n', c_uint32, 12),
+        ('transpose_compact', c_uint32, 1),
+    ]
+
+DMA_CTRL_COMPUTE_CFG_REG_DEFAULT = 0x00000000
+
+class DMA_CTRL_COMPUTE_CFG_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', DMA_CTRL_COMPUTE_CFG_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(DMA_CTRL_COMPUTE_CFG_reg_u, self).__init__(*args, **kwargs)
+        self.val = DMA_CTRL_COMPUTE_CFG_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+DMA_CTRL_MX_CFG_REG_DEFAULT = 0x00000000
+DMA_CTRL_MX_CFG_REG_FIELD_ACCESS = (
+    ('MX_POISON_DIS', 'rw', '', '', False),
+    ('MX_RCEIL', 'rw', '', '', False),
+    ('MX_ELEM_FMT', 'rw', '', '', False),
+    ('MX_GROUP', 'rw', '', '', False),
+)
+
+DMA_CTRL_MX_CFG_REG_WIDTH = 32
+DMA_CTRL_MX_CFG_REG_FIELDS = (
+    ('MX_POISON_DIS', 0, 0, 'rw', 'r', '', '', False, False, 0),
+    ('MX_RCEIL', 1, 1, 'rw', 'r', '', '', False, False, 0),
+    ('MX_ELEM_FMT', 2, 3, 'rw', 'r', '', '', False, False, 0),
+    ('MX_GROUP', 4, 4, 'rw', 'r', '', '', False, False, 0),
+)
+
+class DMA_CTRL_MX_CFG_reg_t(Structure):
+    _fields_ = [
+        ('mx_poison_dis', c_uint8, 1),
+        ('mx_rceil', c_uint8, 1),
+        ('mx_elem_fmt', c_uint8, 2),
+        ('mx_group', c_uint8, 1),
+    ]
+
+DMA_CTRL_MX_CFG_REG_DEFAULT = 0x00000000
+
+class DMA_CTRL_MX_CFG_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', DMA_CTRL_MX_CFG_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(DMA_CTRL_MX_CFG_reg_u, self).__init__(*args, **kwargs)
+        self.val = DMA_CTRL_MX_CFG_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+DMA_CTRL_SCALE_ADDRESS_LO_REG_DEFAULT = 0x00000000
+DMA_CTRL_SCALE_ADDRESS_LO_REG_FIELD_ACCESS = (
+    ('DATA', 'rw', '', '', False),
+)
+
+DMA_CTRL_SCALE_ADDRESS_LO_REG_WIDTH = 32
+DMA_CTRL_SCALE_ADDRESS_LO_REG_FIELDS = (
+    ('DATA', 0, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class DMA_CTRL_SCALE_ADDRESS_LO_reg_t(Structure):
+    _fields_ = [
+        ('data', c_uint32, 32),
+    ]
+
+DMA_CTRL_SCALE_ADDRESS_LO_REG_DEFAULT = 0x00000000
+
+class DMA_CTRL_SCALE_ADDRESS_LO_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', DMA_CTRL_SCALE_ADDRESS_LO_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(DMA_CTRL_SCALE_ADDRESS_LO_reg_u, self).__init__(*args, **kwargs)
+        self.val = DMA_CTRL_SCALE_ADDRESS_LO_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+DMA_CTRL_SCALE_ADDRESS_HI_REG_DEFAULT = 0x00000000
+DMA_CTRL_SCALE_ADDRESS_HI_REG_FIELD_ACCESS = (
+    ('DATA', 'rw', '', '', False),
+)
+
+DMA_CTRL_SCALE_ADDRESS_HI_REG_WIDTH = 32
+DMA_CTRL_SCALE_ADDRESS_HI_REG_FIELDS = (
+    ('DATA', 0, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class DMA_CTRL_SCALE_ADDRESS_HI_reg_t(Structure):
+    _fields_ = [
+        ('data', c_uint32, 32),
+    ]
+
+DMA_CTRL_SCALE_ADDRESS_HI_REG_DEFAULT = 0x00000000
+
+class DMA_CTRL_SCALE_ADDRESS_HI_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', DMA_CTRL_SCALE_ADDRESS_HI_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(DMA_CTRL_SCALE_ADDRESS_HI_reg_u, self).__init__(*args, **kwargs)
+        self.val = DMA_CTRL_SCALE_ADDRESS_HI_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+DMA_CTRL_SCALE_STRIDE_LO_REG_DEFAULT = 0x00000000
+DMA_CTRL_SCALE_STRIDE_LO_REG_FIELD_ACCESS = (
+    ('DATA', 'rw', '', '', False),
+)
+
+DMA_CTRL_SCALE_STRIDE_LO_REG_WIDTH = 32
+DMA_CTRL_SCALE_STRIDE_LO_REG_FIELDS = (
+    ('DATA', 0, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class DMA_CTRL_SCALE_STRIDE_LO_reg_t(Structure):
+    _fields_ = [
+        ('data', c_uint32, 32),
+    ]
+
+DMA_CTRL_SCALE_STRIDE_LO_REG_DEFAULT = 0x00000000
+
+class DMA_CTRL_SCALE_STRIDE_LO_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', DMA_CTRL_SCALE_STRIDE_LO_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(DMA_CTRL_SCALE_STRIDE_LO_reg_u, self).__init__(*args, **kwargs)
+        self.val = DMA_CTRL_SCALE_STRIDE_LO_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT = 0x00000000
+DMA_CTRL_SCALE_STRIDE_HI_REG_FIELD_ACCESS = (
+    ('DATA', 'rw', '', '', False),
+)
+
+DMA_CTRL_SCALE_STRIDE_HI_REG_WIDTH = 32
+DMA_CTRL_SCALE_STRIDE_HI_REG_FIELDS = (
+    ('DATA', 0, 31, 'rw', 'r', '', '', False, False, 0),
+)
+
+class DMA_CTRL_SCALE_STRIDE_HI_reg_t(Structure):
+    _fields_ = [
+        ('data', c_uint32, 32),
+    ]
+
+DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT = 0x00000000
+
+class DMA_CTRL_SCALE_STRIDE_HI_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', DMA_CTRL_SCALE_STRIDE_HI_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(DMA_CTRL_SCALE_STRIDE_HI_reg_u, self).__init__(*args, **kwargs)
+        self.val = DMA_CTRL_SCALE_STRIDE_HI_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8

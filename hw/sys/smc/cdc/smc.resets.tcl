@@ -6,13 +6,11 @@
 # RESETS
 ##########
 
-# Refer to markdowns/reset_relationships.md for the reset hierarchy and assertion sequences.
-#
 # Hierarchy-reusable: anchored paths go through cdc_inst; port resets go through
 # cdc_create_port_reset (skipped at the parent when
 # ::cdc_reset_alias maps the name onto a parent reset, created on the instance pin when
 # the reset is genuinely internal there, e.g. JTAG_RESET from DTP). Assertion-sequence
-# name lists map through cdc_rst / cdc_clk.
+# name lists map through cdc_rst.
 
 if { [info procs cdc_conv_apply] eq "" } {
     source $::env(GIT_ROOT)/flows/synth/constraints/hier_reuse_procs.tcl
@@ -69,8 +67,14 @@ set_reset_groups \
 create_reset -name COOL_RESET_FROM_FLR_N [cdc_inst "${reset_unit_hier}/u_smc_cool_reset_wrap/rst_cool_no"] -both -type reset -value low -disable_assertions_db
 
 # assign fuse_reset_stalled_n = fuse_reset_n & ~boot_stall_sticky;
-# Final efuse-released reset after boot-stall processing inside u_smc_peripherals
-create_reset -name FUSE_RESET_N [cdc_inst "u_smc_peripherals/fuse_reset_n_o"] -both -type reset -value low -disable_assertions_db
+# Efuse-released reset after boot-stall processing inside u_smc_peripherals, before the JTAG override
+create_reset -name FUSE_RESET_N [cdc_inst "u_smc_peripherals/u_fuse_reset_stall_and/out_o"] -both -type reset -value low -disable_assertions_db
+# The same reset after the JTAG override, synchronized to SMCCLK; resets the scratch RAM zero-fill
+create_reset -name FUSE_RESET_N_SMC_CLK [cdc_inst "${reset_unit_hier}/rst_fuse_smc_clk_no"] -both -type reset -value low -disable_assertions_db
+
+set_reset_groups \
+    -name FUSE_RESET_GROUP \
+    -group {FUSE_RESET_N FUSE_RESET_N_SMC_CLK}
 
 # assign rst_warm_no = wdt_reset_stretched_n && rst_primary_no && fuse_reset_ni;
 create_reset -name WARM_RESET_N [cdc_inst "${reset_unit_hier}/u_smc_reset_ctrl/rst_warm_no"] -async -type reset -value low -disable_assertions_db
@@ -110,8 +114,8 @@ set_reset_groups \
     -name WDT_RESET_GROUP \
     -group {WDT_RESET_UNSTRETCHED_N WDT_RESET_N WDT_RESET_N_SMC_CLK}
 
-# BOOT_STALL_N: GPIO 60 drives the raw boot stall signal which is captured by 'boot_stall_sticky'.
-# This is intended to halt the regular boot process by holding fuse reset asserted until gpio 60 is deasserted.
+# BOOT_STALL_N: GPIO 57 drives the raw boot stall signal which is captured by 'boot_stall_sticky'.
+# This is intended to halt the regular boot process by holding fuse reset asserted until GPIO 57 is deasserted.
 create_reset -name BOOT_STALL_N [cdc_inst "u_smc_peripherals/boot_stall_sticky/Q"] -async -type reset -value high
 
 ############################################################
@@ -154,25 +158,6 @@ create_reset -name AVS_PRE_DIV_CLK_RESET_N [cdc_inst "u_smc_peripherals/u_avsbus
 # RESET ASSERTION SEQUENCES #
 ##############################
 
-# POWERGOOD_STABLE_N low ==> all chip clocks are absent.
-#
-# Design knowledge: POWERGOOD_STABLE_N asserting (low) means the chip power
-# rail is not yet stable / has dropped, which means every clock generator
-# feeding the SMC is also unavailable. This includes clocks sourced from
-# dedicated top-level input ports (REFCLK, SMCCLK, PERIPHERALCLK,
-# TELEMETRYCLK, SPICLK, ck_feedthru) and
-# the JTAG TCK — no external agent can drive clocks into an
-# unpowered die, and JTAG in this design shares the chip power rail.
-#
-# Declaring this to VC-RDC lets the tool prune RDC crossings whose capture
-# clock is gated by POWERGOOD_STABLE: when the reset asserts the clock has
-# no edges, so there is nothing to meta-stabilise.
-# Clock names map through cdc_clk (SMCCLK -> SMUCLK at the parent); reset names are the
-# SMC-internal ones and keep their names at every level.
-set_rdc_define_assertion_sequence \
-    -from_reset {POWERGOOD_STABLE_N} \
-    -to_clock [cdc_clk {REFCLK SMCCLK PERIPHERALCLK TELEMETRYCLK JTAG_TCK SPICLK ck_feedthru}]
-
 # For active-low AND gates, any input asserting (going low) forces the output
 # to assert (go low). Therefore child resets always assert when parent resets
 # assert, making RDC paths from parent domain to child domain safe.
@@ -202,7 +187,7 @@ set_rdc_define_assertion_sequence \
 # PRIMARY => FUSE:
 set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N PRIMARY_RESET_N_REF_CLK PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_PERIPH_CLK} \
-    -to_reset {FUSE_RESET_N}
+    -to_reset {FUSE_RESET_N FUSE_RESET_N_SMC_CLK}
 
 # PRIMARY/WDT/FUSE => WARM: when primary, wdt, or fuse asserts, warm asserts.
 set_rdc_define_assertion_sequence \
@@ -244,36 +229,21 @@ set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N_PERIPH_CLK} \
     -to_reset {AVS_APB_CLK_RESET_N AVS_CLK_RESET_N AVS_PRE_DIV_CLK_RESET_N}
 
-# Telemetry reset pairing. rst_telemetry_ni is a chip-level input that passes through smu.sv
-# and smc.sv untouched. Chip integration confirms it asserts whenever PRIMARY asserts and never
-# on its own. VC accepts an assertion sequence for a reset pair in one direction only, so only
-# the PRIMARY -> TELEMETRY direction is declared; the co-assertion carries the
-# SMC_RDC_CORRUPT_TELEM_FIFO_STORAGE disposition in hw/sys/smc/rdc/smc.vcrdc.waiver.tcl.
-set_rdc_define_assertion_sequence \
-    -from_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_REF_CLK PRIMARY_RESET_N_PERIPH_CLK} \
-    -to_reset {TELEMETRY_RESET_N}
-
-
 # asyncrst_assert_sequence needs this app var (default off); set before first use.
 set_app_var rdc_new_asyncrst_commands true
 
-# WARM / FUSE => PRIMARY
-# Both are only asserted when the SMU is going into reset, as WARM is asserted by
-# WDT (WDT trigger indicates system will go into reset) and FUSE is asserted during boot,
-# so system is in reset
+# FUSE => PRIMARY: the eFuse controller's reset output asserts only through its rst_ni,
+# the primary reset; sense-done, ext_boot_seq_done and the boot stall only delay its
+# release. FUSE_RESET_N_SMC_CLK is the same reset after the JTAG override, which
+# smc.case_analysis.tcl pins off in this scenario. The warm reset is not ordered: a
+# watchdog bite asserts it alone.
 asyncrst_assert_sequence \
-    -from_reset {WARM_RESET_N WARM_RESET_N_SMC_CLK FUSE_RESET_N} \
-    -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
-
-# TELEMETRY => PRIMARY: the other direction of the telemetry reset pairing above, which
-# set_rdc_define_assertion_sequence cannot declare. rst_telemetry_ni never asserts without
-# PRIMARY, so the telemetry receivers are in reset whenever their ATB FIFO is.
-asyncrst_assert_sequence \
-    -from_reset {TELEMETRY_RESET_N} \
+    -from_reset {FUSE_RESET_N FUSE_RESET_N_SMC_CLK} \
     -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
 
 # AVS_APB_CLK_RESET_N => PRIMARY: AVS_APB is the prim_sync_reset tail of primary_periph,
-# so it co-asserts with primary (cannot assert without it).
+# itself an asynchronously asserting tail of rst_primary_no, so it asserts only when
+# rst_primary_no does, and that also asserts rst_primary_smc_clk_no.
 asyncrst_assert_sequence \
     -from_reset {AVS_APB_CLK_RESET_N} \
-    -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_PERIPH_CLK}
+    -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_PERIPH_CLK}

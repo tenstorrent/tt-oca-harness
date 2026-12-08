@@ -229,7 +229,6 @@ module sep_dma_wrap #(
   ) u_axi_to_axi_lite_reg (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_i      (test_en_i),
     .slv_req_i   (axi32_slv_req_offset),
     .slv_resp_o  (axi32_slv_resp),
     .mst_req_o   (axi_lite_slv_req),
@@ -257,7 +256,6 @@ module sep_dma_wrap #(
   ) u_reg_addr_demux (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .test_en_i   (test_en_i),
     .slv_req_i   (axi_lite_slv_req),
     .slv_resp_o  (axi_lite_slv_resp),
     .mst_reqs_o  (axi_lite_reg_req),

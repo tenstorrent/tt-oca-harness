@@ -85,10 +85,13 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   CHK-SPI-ALERT-TEST. The graded FCOV window is open from the
                   ALERT_TEST write to the end of the sample window and
                   samples ``sep_ras_cg.cp_ras_rise.periph_bus_err_spi``.
-                  The controls are those of CHK-SPI-ALERT-TEST, plus an
-                  OKAY response to the ALERT_TEST write
-                  (CTRL-MISSING SPI-ALERT-BUS-ERR-RESP otherwise), because
-                  a SLVERR response sets the same bit through the bridge.
+                  The controls are those of CHK-SPI-ALERT-TEST: the alert
+                  pair reads idle before the write and fired inside the
+                  window (CTRL-SPI-ALERT-REACH), and the write does not
+                  answer SLVERR (CTRL-SPI-ALERT-NO-BRIDGE-ERR; a bridge
+                  error also sets the bit, hw/sys/sep/doc/spi.adoc:97-99), so
+                  the bit comes from the alert (spi.adoc:99-102). The
+                  response code of the write is logged (INFO-SPI-ALERT-RESP).
   CHK-SPI-INTG-FAULT: the bench input ``spi_host_intg_inject_i`` forces the
                   command-integrity checker input of the SPI host register
                   block for one STATUS read. The fatal_fault alert is sent,
@@ -218,7 +221,7 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       completes that half locally with OKAY and sends no
                       TL-UL request; forwarding it would set
                       ERROR_STATUS.ACCESSINVAL (hw/sys/sep/doc/spi.adoc:54-58;
-                      hw/sys/sep/regs/gen/ipxact/sep.xml:20352-20353). With
+                      hw/sys/sep/regs/gen/ipxact/sep.xml:20368-20369). With
                       ERROR_STATUS and INTR_STATE 0 before the write, the
                       ERROR_ENABLE half lands, TXQD stays 0, INTR_STATE reads
                       0 (no error event, hw/sys/sep/doc/spi.adoc:79; no event
@@ -1150,6 +1153,16 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             "CTRL-SPI-ALERT-RESP seed=%d reg=ALERT_TEST data=0x1 write response received", seed
         )
         self.logger.info("INFO-SPI-ALERT-RESP seed=%d bresp=%d", seed, alert_wr.resp_code)
+        # spi.adoc:97-99: a bridge SLVERR also sets the SPI bit of
+        # PERIPH_BUS_ERR_STATUS, so the bit follows the alert only without one.
+        if alert_wr.resp_code == _RESP_SLVERR:
+            msg = (
+                f"CTRL-MISSING SPI-ALERT-NO-BRIDGE-ERR seed={seed} the ALERT_TEST write "
+                f"answered SLVERR, so the bridge can set the SPI bit"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-SPI-ALERT-NO-BRIDGE-ERR seed=%d bresp=%d", seed, alert_wr.resp_code)
         high, _first, diff, alert_clk = await window
         close_graded_window(self.logger)
         await self._drop_held()
@@ -1161,15 +1174,6 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             self.logger.error(msg)
             raise AssertionError(msg)
         self.logger.info("CTRL-SPI-ALERT-REACH seed=%d alert seen at clk=%d", seed, alert_clk)
-        # A SLVERR response would set the same bit through the bridge, so the
-        # alert path is graded only behind an OKAY write.
-        if alert_wr.resp_code != _RESP_OKAY:
-            msg = (
-                f"CTRL-MISSING SPI-ALERT-BUS-ERR-RESP seed={seed} ALERT_TEST write "
-                f"bresp={alert_wr.resp_code}; the alert path needs an OKAY write"
-            )
-            self.logger.error(msg)
-            raise AssertionError(msg)
         st = await self.spi.rd(INTR_STATE)
         pbe.append(self._pbe_text("post", await self._pbe()))
         await self._pbe_clear()

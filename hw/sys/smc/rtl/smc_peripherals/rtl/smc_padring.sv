@@ -33,8 +33,6 @@ module smc_padring #(
                                             // GPIO pad is held in its default direction
                                             // with the output disabled.
 
-  input  logic test_en_i,               // DFT test-mode enable, active-high, passed to
-                                        // the demux and the gpio interfaces.
   input  logic scan_rst_ni,             // DFT scan reset, active-low; unused.
 
   input  gpio_pkg::gpio_axil_req_t  axil_req_i,  // AXI-Lite Register Interface request.
@@ -262,7 +260,6 @@ module smc_padring #(
   ) u_gpio_intf_demux (
     .clk_i       (clk_i),
     .rst_ni      (rst_primary_ni),
-    .test_en_i   (test_en_i),
     .slv_req_i   (axil_req_i),
     .slv_resp_o  (axil_resp_o),
     .mst_reqs_o  (axil_reqs_to_intf),
@@ -546,7 +543,6 @@ module smc_padring #(
       .clk_i                  (clk_i),
       .rst_primary_ni         (rst_primary_ni),
       .rst_cold_ni            (rst_cold_stable_smc_clk_ni),
-      .test_en_i              (test_en_i),
 
       // AXI-Lite Register Interface from secondary demux
       .axil_req_i             (axil_reqs_to_intf[i]),

@@ -1705,7 +1705,8 @@ module smu_wrapper_uvm_top
     .smc_ndmreset_process_o (ndmreset_process_w),
     .smc_ext_mailbox_interrupts_o (ext_mailbox_interrupts),
 
-    .cfg_flr_pf_active_i (tb_cfg_flr_pf_active),
+    .isolate_sequence_trigger_i (tb_isolate_sequence_trigger),
+    .isolate_req_ack_i ('0),
     .isolate_req_o (isolate_req_w),
     .ss_reset_complete_i (~tb_ss_reset_incomplete),
     .ss_config_o (ss_config_w),
@@ -1731,6 +1732,7 @@ module smu_wrapper_uvm_top
 
     .sep_cpu_trace_o (sep_cpu_trace),
     .sep_ext_interrupts_i (tb_sep_ext_interrupts),
+    .feat_ctrl_o          (),
     .lcc_demote_state_1_o (lcc_demote_state_1_o),
     .lcc_demote_state_2_o (lcc_demote_state_2_o),
     .sep_fuse_dft_disable_o (),
@@ -3633,7 +3635,7 @@ module smu_wrapper_uvm_top
   assign tb_smc_ext_interrupts   = '0;
   assign tb_sep_ext_interrupts   = '0;
   assign tb_smc_ndmreset_request = '0;
-  assign tb_cfg_flr_pf_active    = 1'b0;
+  assign tb_isolate_sequence_trigger    = 1'b0;
   assign tb_mem_repair_abort     = 1'b0;
   assign tb_mbist_abort          = 1'b0;
   assign tb_mem_repair_hold      = 1'b0;
@@ -3666,10 +3668,10 @@ module smu_wrapper_uvm_top
   // the cocotb flow ignores through [pass_fail] in smu_sim_cfg.toml are held
   // off here by the same names: the key manager, the secure DMA and its alert
   // receivers (blocks the wrapper leaves never program), the SPI host for the
-  // first microsecond of X before its reset completes, the
+  // first microsecond of X before its reset completes, and the
   // ValidDigestModeFlag_A of the SHA-256-only prim_sha2_32 instances of the
-  // entropy source's whitener and the eFuse token processing, and otbn_rnd's
-  // UrndNoReseedOnReset_A. Every other SEP assertion fails the run.
+  // entropy source's whitener and the eFuse token processing. Every other SEP
+  // assertion fails the run.
   `define SMU_TB_SEP u_dut.u_smu.gen_sep.u_sep
   `define SMU_TB_SEP_TOKEN_SHA(inst) \
     `SMU_TB_SEP.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller \
@@ -3688,8 +3690,6 @@ module smu_wrapper_uvm_top
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_rma_chiplet_token).u_pad.ValidDigestModeFlag_A);
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_sec_disable_token).ValidDigestModeFlag_A);
     $assertoff(0, `SMU_TB_SEP_TOKEN_SHA(u_sha256_sec_disable_token).u_pad.ValidDigestModeFlag_A);
-    $assertoff(0, `SMU_TB_SEP.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn.u_otbn_core
-                  .u_otbn_rnd.UrndNoReseedOnReset_A);
     $assertoff(0, `SMU_TB_SEP.u_sep_io.u_sep_ot_spi_wrap.u_spi_host);
     #1us;
     $asserton(0, `SMU_TB_SEP.u_sep_io.u_sep_ot_spi_wrap.u_spi_host);

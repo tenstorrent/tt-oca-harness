@@ -202,7 +202,8 @@ module smu_wrapper #(
   output logic [smc_pkg::NumMailboxes-1:0]  smc_ext_mailbox_interrupts_o,
 
   // Reset Unit Signals
-  input  logic  cfg_flr_pf_active_i,
+  input  logic  isolate_sequence_trigger_i,
+  input  logic [31:0]  isolate_req_ack_i,
   output logic [31:0]  isolate_req_o,
   input  logic [31:0]  ss_reset_complete_i,
   output logic [31:0]  ss_config_o,
@@ -242,6 +243,7 @@ module smu_wrapper #(
 
   input  wire logic [sep_pkg::NUM_EXTERNAL_IRQS-1:0]   sep_ext_interrupts_i,
 
+  output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,
   output logic [1:0]  lcc_demote_state_1_o,
   output logic [1:0]  lcc_demote_state_2_o,
 
@@ -483,7 +485,8 @@ module smu_wrapper #(
     .smc_ndmreset_request_i,
     .smc_ndmreset_process_o,
     .smc_ext_mailbox_interrupts_o,
-    .cfg_flr_pf_active_i,
+    .isolate_sequence_trigger_i,
+    .isolate_req_ack_i,
     .isolate_req_o,
     .ss_reset_complete_i,
     .ss_config_o,
@@ -506,6 +509,7 @@ module smu_wrapper #(
     .sep_lockstep_ctrl_i,
     .sep_lockstep_status_o,
     .sep_ext_interrupts_i,
+    .feat_ctrl_o,
     .lcc_demote_state_1_o,
     .lcc_demote_state_2_o,
     .secure_tm_o,
@@ -607,8 +611,6 @@ module smu_wrapper #(
     .smc_external_req_i  (smc_external_req),
     .smc_external_resp_o (smc_external_resp),
 
-    .test_en_i (test_en_i),
-
     .efuse_bank_ctrl_req_i     (smc_efuse_bank_ctrl_req),
     .efuse_bank_ctrl_resp_o    (smc_efuse_bank_ctrl_resp),
     .efuse_shim_command_req_i  (smc_efuse_shim_command_req),
@@ -657,8 +659,6 @@ module smu_wrapper #(
   ) u_sep_ip_integration (
     .clk_i  (clk_sys),
     .rst_ni (rst_primary_smc_clk_no),
-
-    .test_en_i (test_en_i),
 
     .sep_sram_req (sep_sram_req),
     .sep_sram_rsp (sep_sram_rsp),

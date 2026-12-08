@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Telemetry interrupt aggregation across receivers 0, 1 and 2.
 
-Spec sources: hw/sys/smc/doc/interrupts.adoc, hw/ip/telemetry_receiver/doc/architecture.adoc,
+Spec sources: hw/sys/smc/doc/interrupts.adoc (SMC indexed interrupt map: telemetry receiver n
+is raw source 264 + n), hw/ip/telemetry_receiver/doc/architecture.adoc,
 regs/telemetry_receiver.rdl.
 
 ATB framing from telemetry_receiver/doc/index.adoc (Telemetry packet fields) and
@@ -67,21 +68,26 @@ IRQ_POLL_BOUND = 64
 STATUS_POLL_BOUND = 200
 MAX_PACKETS = 16
 QUIET_CYCLES = 64
+#: interrupts.adoc: telemetry receiver n drives raw source 264 + n of the CPU interrupt vector.
+RAW_SOURCE_BASE = 264
+RAW_HOLD_CYCLES = 16
 
-STEP_ORDER = ("S1", "S2", "S3", "S4", "S5")
+STEP_ORDER = ("S1", "S2", "S3", "S4", "S5", "S6")
 FENCE_TERMS = (
     "SETUP_DONE",
     "ONE_RECEIVER_DONE",
     "TWO_RECEIVERS_DONE",
     "EACH_SOURCE_DONE",
     "MASKED_QUIET_DONE",
+    "RAW_SOURCE_IDS_DONE",
 )
 CHK_STEP = (
     ("CHK-TELEMETRY-IRQ-ANY-OF-THREE", "S2"),
     ("CHK-TELEMETRY-IRQ-LAST-RELEASE", "S3"),
     ("CHK-TELEMETRY-IRQ-EACH-SOURCE", "S4"),
     ("CHK-TELEMETRY-IRQ-MASKED-QUIET", "S5"),
-    ("CHK-TIMEOUT-PATHS", "S5"),
+    ("CHK-TELEMETRY-IRQ-RAW-SOURCE-ID", "S6"),
+    ("CHK-TIMEOUT-PATHS", "S6"),
 )
 
 
@@ -243,8 +249,8 @@ class smc_telemetry_irq_aggregate_test_seq(SmcCsrSeq):
             "CHK-TELEMETRY-IRQ-ANY-OF-THREE",
             "a source on receiver 0, 1 and 2 alone set tb_telemetry_irq to 0b001, 0b010 and "
             "0b100 with tb_telemetry_irq_any=1 after %s clk_smc_i cycle(s); both read 0 after "
-            "release, after %s cycle(s); platform interrupt IDs and PLIC delivery are not "
-            "observable here (not specified, measured)",
+            "release, after %s cycle(s); the raw source IDs are graded in "
+            "CHK-TELEMETRY-IRQ-RAW-SOURCE-ID and PLIC delivery is not observed here",
             "/".join(str(r) for r, _ in seen),
             "/".join(str(f) for _, f in seen),
         )
@@ -340,15 +346,74 @@ class smc_telemetry_irq_aggregate_test_seq(SmcCsrSeq):
             packets,
         )
 
+    @staticmethod
+    def _raw() -> int:
+        return _level(cocotb.top.tb_cpu_interrupts, "tb_cpu_interrupts")
+
+    async def _await_raw(self, label: str, want: int) -> int:
+        """Poll the raw CPU interrupt vector until it equals `want`; returns the cycles taken."""
+        self._note_wait("raw_poll", f"{IRQ_POLL_BOUND}_clk_smc_i_cycles")
+        raw = self._raw()
+        for cyc in range(IRQ_POLL_BOUND + 1):
+            raw = self._raw()
+            if raw == want:
+                self._end_wait("raw_poll", f"{label}_raw=0x{raw:x}")
+                return cyc
+            await RisingEdge(cocotb.top.clk_smc_i)
+        self._end_wait("raw_poll", f"{label}_raw=0x{raw:x}_expired")
+        raise AssertionError(
+            f"{label}: tb_cpu_interrupts=0x{raw:x} did not reach 0x{want:x} (difference "
+            f"0x{raw ^ want:x}) in {IRQ_POLL_BOUND} clk_smc_i cycles"
+        )
+
+    async def _raw_source_ids(self) -> None:
+        """Each receiver alone must raise raw source 264 + n and change no other raw bit."""
+        dut = cocotb.top
+        base = self._raw()
+        trio = 0b111 << RAW_SOURCE_BASE
+        assert base & trio == 0, f"raw sources 266:264 not idle before the step: 0x{base:x}"
+        seen = []
+        for rx in RECEIVERS:
+            want = base | (1 << (RAW_SOURCE_BASE + rx))
+            await self._write("RAW_ENABLE", "INTR_ENABLE", rx, ENABLE_THRESHOLD_BM)
+            await self._write("RAW_TEST", "INTR_TEST", rx, TEST_THRESHOLD_BM)
+            rise = await self._await_raw(f"raw_rx{rx}_rise", want)
+            for cyc in range(RAW_HOLD_CYCLES):
+                await RisingEdge(dut.clk_smc_i)
+                raw = self._raw()
+                assert raw == want, (
+                    f"receiver {rx} asserted: tb_cpu_interrupts=0x{raw:x} at hold cycle {cyc}, "
+                    f"want only raw source {RAW_SOURCE_BASE + rx} over the baseline "
+                    f"(difference 0x{raw ^ want:x})"
+                )
+            await self._release_test(f"RAW_REL_{rx}", rx)
+            fall = await self._await_raw(f"raw_rx{rx}_fall", base)
+            await self._write("RAW_DISABLE", "INTR_ENABLE", rx, 0)
+            seen.append((RAW_SOURCE_BASE + rx, rise, fall))
+        self._stamp("S6")
+        self._chk(
+            "CHK-TELEMETRY-IRQ-RAW-SOURCE-ID",
+            "receivers 0, 1 and 2 alone set raw sources %s of tb_cpu_interrupts and no other "
+            "bit of the %d-bit vector (baseline 0x%x) for %d cycles each, after %s cycle(s); "
+            "the vector returned to the baseline after %s cycle(s) on INTR_TEST=0",
+            "/".join(str(b) for b, _, _ in seen),
+            len(dut.tb_cpu_interrupts),
+            base,
+            RAW_HOLD_CYCLES,
+            "/".join(str(r) for _, r, _ in seen),
+            "/".join(str(f) for _, _, f in seen),
+        )
+
     async def body(self) -> None:
         dut = cocotb.top
-        for name in ("tb_telemetry_irq", "tb_telemetry_irq_any"):
+        for name in ("tb_telemetry_irq", "tb_telemetry_irq_any", "tb_cpu_interrupts"):
             assert hasattr(dut, name), f"{name} missing from the bench top"
         cg = await self._setup()
         await self._one_receiver()
         await self._two_receivers()
         await self._each_source()
         await self._masked_quiet()
+        await self._raw_source_ids()
         await self.csr_write("CG_RESTORE", CLOCK_GATE_CONTROL, cg)
 
         self._note_wait("sep_in_access", f"{self.cfg.axi_timeout_ns}ns_driver_bound")

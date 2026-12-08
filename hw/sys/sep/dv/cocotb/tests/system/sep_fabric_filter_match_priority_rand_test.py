@@ -26,7 +26,7 @@ Address sources:
   with the region address bits [18:0]
   (``hw/ip/output_remap/regs/gen/adoc/output_remap.adoc``, ``region_attrs``)
   and set the source ID to OTHERS (0);
-* the units: ``hw/sys/sep/regs/gen/adoc/memory_map.adoc``.
+* the units: ``hw/sys/sep/regs/sep.rdl:54-129``.
 
 Legs:
 
@@ -142,7 +142,7 @@ _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0E
 _SYS_DIS = 0x00FF_00FF_00FF_00FE
 _MAX_SENSE_CYCLES = 20_000
 
-# Units (hw/sys/sep/regs/gen/adoc/memory_map.adoc).
+# Units (hw/sys/sep/regs/sep.rdl:54-129).
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SCRATCH_BASE = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR")

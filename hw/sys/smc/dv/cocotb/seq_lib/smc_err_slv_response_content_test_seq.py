@@ -75,7 +75,7 @@ OKAY, EXOKAY, SLVERR, DECERR = 0, 1, 2, 3
 _CODES = {"OKAY": OKAY, "EXOKAY": EXOKAY, "SLVERR": SLVERR, "DECERR": DECERR}
 _RESP = {OKAY: "OKAY", EXOKAY: "EXOKAY", SLVERR: "SLVERR", DECERR: "DECERR", None: "X"}
 
-# memmap.adoc:60-74, TRM Decode Response Codes: the word a 32-bit read of an error
+# memmap.adoc:60-76, TRM Decode Response Codes: the word a 32-bit read of an error
 # location returns in either half of the bus.
 ERR_WORD = 0xBADCAB1E
 WRITE_WORD = 0x5A5A_A5A5_A5A5_5A5A

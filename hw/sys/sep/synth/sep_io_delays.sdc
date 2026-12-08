@@ -64,7 +64,7 @@ cdc_pinned_port_delay set_input_delay  [expr $clock_periods(JTAG_TCK_PERIOD)*$io
 cdc_pinned_port_delay set_input_delay  [expr $clock_periods(JTAG_TCK_PERIOD)*$io_budget(default)]     -clock [get_clock JTAG_TCK] [get_ports scan_rst_ni] -add_delay
 
 # Boot sequence done
-cdc_pinned_port_delay set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports ext_boot_seq_done_i] -add_delay
+set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports ext_boot_seq_done_i] -add_delay
 
 # DMI interface
 # - only SEPCLK because there is no internal synchronization like the mpc or cpu_halt
@@ -148,6 +148,9 @@ set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       
 
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SEPCLK] [get_ports {efuse_shim_command_req_o*}] -add_delay
 set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SEPCLK] [get_ports {efuse_shim_command_resp_i*}] -add_delay
+
+# LC feature control
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SEPCLK] [get_ports {feat_ctrl_o*}] -add_delay
 
 # LC demote state
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SEPCLK] [get_ports {lcc_demote_state_1_o*}] -add_delay

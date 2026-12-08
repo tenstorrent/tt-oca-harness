@@ -394,12 +394,12 @@ clears `CLOCK_GATE_CONTROL.ZEROER_CG_EN`, which sets `disable_cg`
 |`smc_dma_fcov::cg_dma_gates` |Frontend clock held, backend clock running
 |The frontend clock runs whenever the backend clock does, with the same
 hysteresis (`dma.adoc`, SMC DMA Clock Gating Configuration)
-|`smc_dma_fcov::smc_dma_geometry_cg` |`LENGTH` 0 in the copy rows; a no-data
-launch in `cp_length_reps`, `cp_start`, `cp_start_x_length_reps` and
-`cp_burst_cfg` |The owner issues one zero-length launch with one configuration
-(`dma.adoc`, a length-0 command moves no data), and both no-data launches
-reuse a drawn transfer's geometry and `CONFIG`; they are the two cells of
-`cp_no_data`
+|`smc_dma_fcov::smc_dma_geometry_cg` |`LENGTH` 0 in the copy rows; a
+zero-length or `ENABLED_ND` 0 launch in `cp_length_reps`, `cp_start`,
+`cp_start_x_length_reps` and `cp_burst_cfg` |The owner issues one zero-length
+launch with one configuration (`dma.adoc`, a length-0 command moves no data),
+and the zero-length and `ENABLED_ND` 0 launches reuse a drawn transfer's
+geometry and `CONFIG`; they are the two cells of `cp_special_launch`
 |`smc_reset_fcov::smc_reset_kind_inflight_cg` |`cp_kind_op_phase` watchdog x
 SPM write and SPM read, 6 cells |A watchdog warm reset with an SPM access in
 flight leaves the cluster boundary unanswering until a primary reset (#3510),
@@ -1118,7 +1118,7 @@ segments inside the FLR hold".
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_width` |pulse width on `rst_cool_ni` in reference cycles (1, 2 to 30, 31, 32, 33 to 64, above 64: 6); 6 cells; the outcome is the assertion function of the width: below 32 consecutive low samples no primary reset falls from the run's first low sample until the next run begins or the bench bound of 128 reference cycles expires, whichever comes first, at 32 and above both fall within it (`clk_rst.adoc`, Reset Architecture and Power-Good and Cold Reset); the release and restart legs are the owner's compares |`rst_cool_n_from_pin_i` low width counted on `clk_ref_i`; `rst_primary_smc_clk_no`, `rst_primary_ref_clk_no` |`smc_cool_reset_deglitch_window_test` |live
-|`cp_flr_overlap` |pin segments placed inside the FLR hold, by width class (segments below 32 reference cycles: no released sample from the first primary-reset assertion inside the hold to the cool-reset rise plus the FLR-alone control's release offset, and each primary reset's release exactly at that offset from that rise, within the bench bound of 256 reference cycles, the control being the last FLR hold of the window with no pin fall inside it, so the hold is neither shortened nor extended; a segment of 32 and above released and re-asserted inside the hold: no released sample from the first primary-reset assertion inside the hold to the later source's end plus that source's control offset, the pin control's (the owner's step 2 low run) when the pin is the later source and the FLR-alone control's when the hold is, and each primary reset's release exactly there, within that bound: 2); 2 cells (`clk_rst.adoc`, Reset Architecture, the primary reset as the AND of the stable cold reset, the de-glitched pin and the FLR cool reset) |`rst_cool_n_from_pin_i`, `tb_rst_cool_from_flr`, `tb_cfg_flr_pf_active`, `rst_primary_smc_clk_no` |`smc_cool_reset_deglitch_window_test` |live
+|`cp_flr_overlap` |pin segments placed inside the FLR hold, by width class (segments below 32 reference cycles: no released sample from the first primary-reset assertion inside the hold to the cool-reset rise plus the FLR-alone control's release offset, and each primary reset's release exactly at that offset from that rise, within the bench bound of 256 reference cycles, the control being the last FLR hold of the window with no pin fall inside it, so the hold is neither shortened nor extended; a segment of 32 and above released and re-asserted inside the hold: no released sample from the first primary-reset assertion inside the hold to the later source's end plus that source's control offset, the pin control's (the owner's step 2 low run) when the pin is the later source and the FLR-alone control's when the hold is, and each primary reset's release exactly there, within that bound: 2); 2 cells (`clk_rst.adoc`, Reset Architecture, the primary reset as the AND of the stable cold reset, the de-glitched pin and the FLR cool reset) |`rst_cool_n_from_pin_i`, `tb_rst_cool_from_flr`, `tb_isolate_sequence_trigger`, `rst_primary_smc_clk_no` |`smc_cool_reset_deglitch_window_test` |live
 |===
 
 *Ignore bins*: the pin pulse beginning before the FLR cool reset falls (not drawn; the owner's walk
@@ -1341,8 +1341,8 @@ offsets within a 64-bit word (0 to 7), `DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_length_reps` |`LENGTH` (1, 2 to 7, 8, 9 to 255, 256 and above: 5) x `NUM_REPETITIONS` (1, 2,
 3 to 15, 16 and above: 4); 20 cells, one tuple coverpoint with one bin per cell; copy launches
-only (`ENABLED_ND` set and `LENGTH` non-zero): the `ENABLED_ND` clear and zero-length launches
-reuse a drawn transfer's geometry and count in `cp_no_data` only; a byte-exact copy and the
+only (`ENABLED_ND` non-zero and `LENGTH` non-zero): the `ENABLED_ND` 0 and zero-length launches
+reuse a drawn transfer's geometry and count in `cp_special_launch` only; a byte-exact copy and the
 retired ID are the stated outcome (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, repetition
 enable) |`tb_dma_length`, `tb_dma_reps`; the decoded `CONFIG` `ENABLED_ND` (copy flag)
 |`smc_dma_transfer_matrix_rand_test` |live
@@ -1363,11 +1363,13 @@ write data on `sep_axi_in_req_i` decoded to the DMA `CONFIG` register (the last 
 completed OKAY at its address; the decode assumes one SEP_IN write outstanding at a time, all four
 strobes of the low 32-bit lane set and no DMA reset inside the window, which the owner's writes
 meet) |`smc_dma_transfer_matrix_rand_test` |live
-|`cp_no_data` |`LENGTH` 0 launch (1 bin: a non-zero ID and no destination byte changes, `DONE_0`
-after it `NUM_REPETITIONS` ahead of its pre-launch value, the owner's `CHK-DXM-ZERO-LENGTH-DONE`);
-`ENABLED_ND` clear launch (1 bin: a non-zero ID, no destination byte changes and `DONE_0` reaches
-the ID); 2 cells, one launch each with one drawn configuration (`dma.adoc`, Transfer
-Configuration, the two commands that move no data; `dma_ctrl.rdl`, `NEXT_ID`, `ENABLED_ND`)
+|`cp_special_launch` |`zero_length`: `ENABLED_ND` non-zero, `LENGTH` 0 launch (1 bin: no data; a
+non-zero ID and no destination byte changes, `DONE_0` after it `NUM_REPETITIONS` ahead of its
+pre-launch value, the owner's `CHK-DXM-ZERO-LENGTH-DONE`); `nd_clear_one_row`: `ENABLED_ND` 0,
+`LENGTH` non-zero launch on a drawn transfer of two or more rows (1 bin: a non-zero ID, one row
+copied, the remaining rows keep the sentinel and `DONE_0` reaches the returned ID); 2 cells, one
+launch each with one drawn configuration (`dma.adoc`, Linear and Two-Dimensional Copies;
+`dma_ctrl.rdl`, `NEXT_ID`, `ENABLED_ND`)
 |`tb_dma_length`, the decoded `CONFIG`
 `ENABLED_ND` and the `NEXT_ID_0` read strobe `tb_dma_next_id_re`; `DONE_0` as the owner reads it
 (graded by the owner) |`smc_dma_transfer_matrix_rand_test` |live
@@ -1377,7 +1379,8 @@ Configuration, the two commands that move no data; `dma_ctrl.rdl`, `NEXT_ID`, `E
 drawn starts belong to `smc_dma_fcov::cg_dma_burst`); `LENGTH` 0 crossed with any other axis (the
 owner issues one zero-length launch with one configuration); `DECOUPLE_RW` 1, zero or overlapping
 strides, addresses near 2^56, the backpressure and abort cells (the owner's filters and Scope
-limit); `STATUS_0` after either no-data launch and the place its error response is reported
+limit); `STATUS_0` after either `cp_special_launch` launch and the place the zero-length launch's
+error response is reported
 (printed; the Blocked legs row of SMC_VPLAN); the `*_MAX_LLEN` values (the bounds the sampled
 bursts are checked against, not bins).
 
@@ -1889,7 +1892,7 @@ cocotb bench instantiates it:
 
 * every input the bench ties to a constant holds that value: the DTP CSR
   response idle, the eFuse security-disable input low (except under
-  `+smc_sep_security_disable`, which one leaf carries), the SRAM auto-init
+  `+smc_sep_security_disable`, which two leaves carry), the SRAM auto-init
   bypass high, the BISR and MBIST status inputs done, successful and passed,
   the scan reset released, the cross-trigger, TDR clock-stop and external debug inputs at
   zero, the external interrupts above the bench's seventeen pins low, AW.ATOP

@@ -5,18 +5,18 @@
 The SEP lifecycle specification gates the SMC fabric JTAG2AXI path on Case 2
 (``SIP_DBG & CHIPLET_DBG``) and leaves both OTP JTAG2AXIL paths ungated:
 
-* hw/sys/sep/doc/lifecycle_controller.adoc:700 -- "SMC fabric JTAG2AXI path
+* hw/sys/sep/doc/lifecycle_controller.adoc:703 -- "SMC fabric JTAG2AXI path
   |Case 2";
-* hw/sys/sep/doc/lifecycle_controller.adoc:714-718 -- "SEP OTP JTAG2AXIL path
+* hw/sys/sep/doc/lifecycle_controller.adoc:717-721 -- "SEP OTP JTAG2AXIL path
   |*Ungated* ... No feature control bit gates it.";
-* hw/sys/sep/doc/lifecycle_controller.adoc:723-724 -- "SMC OTP JTAG2AXIL path
+* hw/sys/sep/doc/lifecycle_controller.adoc:726-727 -- "SMC OTP JTAG2AXIL path
   |*Ungated* |Reaches the whole SMC eFuse interface on the same terms";
-* hw/sys/sep/doc/lifecycle_controller.adoc:803 -- "DBG_1 and DBG_2 are
+* hw/sys/sep/doc/lifecycle_controller.adoc:806 -- "DBG_1 and DBG_2 are
   disabled in undemoted PROD and in PROD_END".
 
 The remaining enforcement on the OTP paths is the wrapper access policy, which
-the same rows (lifecycle_controller.adoc:718-720, 726-728) and
-hw/sys/sep/doc/otp_fuse_controller.adoc:121-125 restrict "in the PROD and
+the same rows (lifecycle_controller.adoc:721-723, 729-731) and
+hw/sys/sep/doc/otp_fuse_controller.adoc:156-160 restrict "in the PROD and
 RMA_SIP states" and on an integrity error. PROD_END is not in that list, so
 this sequence grades full OTP access in PROD_END on the specification's
 enumeration of the restricted states; that the write legs also clear the
@@ -37,7 +37,7 @@ seq_lib.smu_lifecycle_table gives ``smc_jtag2axi`` disabled, and then:
   programmed, and the eFuse bank-control shim CSR must read its RDL reset.
 
 The SEP eFuse bank-control leg is the last step.
-hw/sys/sep/doc/otp_fuse_controller.adoc:41-44 states that the wrapper decodes a
+hw/sys/sep/doc/otp_fuse_controller.adoc:46-49 states that the wrapper decodes a
 JTAG access to "the shim CSR window to the shim's bank control registers
 through a multiplexer shared with the functional shim port", and
 hw/sys/smu/doc/port_table.adoc:185 lists ``sep_efuse_bank_ctrl_req_o`` as the
@@ -54,7 +54,7 @@ the probe's scan path selects the bridge, and four observations of one probe:
 
 * with SMC_AXI_SINGLE_OP in the IR, a non-zero 132-bit pattern and then its
   complement, each followed by 132 zeros, come back on TDO after exactly 132
-  bits. hw/ip/jtag/jtag_ptap/doc/architecture.adoc:588 -- "The single-operation
+  bits. hw/ip/jtag/jtag_ptap/doc/architecture.adoc:587 -- "The single-operation
   TDR has `2 + S + D/8 + D + A` bits", which is 2 + 2 + 8 + 64 + 56 = 132 for
   the 56-bit address and 64-bit data of the SMC fabric bridge
   (hw/sys/dtp/doc/jtag.adoc:89-92); hw/sys/dtp/doc/jtag.adoc:175-176 -- "For
@@ -63,11 +63,11 @@ the probe's scan path selects the bridge, and four observations of one probe:
   pattern after one bit, another register after its own length, and a
   deselected bridge returns nothing, so none of them passes; IDCODE shows the
   TAP is alive, not that this instruction selects this register. The zeros
-  leave op 0 in the shift register at Update-DR, which architecture.adoc:619
+  leave op 0 in the shift register at Update-DR, which architecture.adoc:618
   defines as "Ignore data and address (nop) Don't send anything over AXI
   during Update-DR", so the scan launches nothing even on an open bridge;
 * the bridge's disable input in the PTAP reads 1 before and after the probe.
-  hw/ip/jtag/jtag_ptap/doc/architecture.adoc:851-852 -- "when it is 1, the
+  hw/ip/jtag/jtag_ptap/doc/architecture.adoc:850-851 -- "when it is 1, the
   corresponding `jtag2axi` instance blocks AXI transaction generation";
 * the AW and AR handshake counters on the DTP -> SMC debug port do not move,
   sampled with X/Z failing;
@@ -78,8 +78,8 @@ the probe's scan path selects the bridge, and four observations of one probe:
 * the SINGLE_OP capture taken after the window reads op 0 and address 0.
   hw/sys/dtp/doc/jtag.adoc:175-176 -- "For a JTAG2AXI bridge, disabling means
   TDR update registers are not latched"; hw/ip/jtag/jtag_ptap/doc/architecture.adoc
-  :615 gives the address field reset 0 and "On a Capture-DR, this field holds
-  the previous value"; :619 gives op codes 1 and 2 to a completed AXI
+  :614 gives the address field reset 0 and "On a Capture-DR, this field holds
+  the previous value"; :618 gives op codes 1 and 2 to a completed AXI
   response and 3 to a request still in progress. A bridge that latched the
   probe captures its non-zero address instead.
 
@@ -462,7 +462,7 @@ class SmuOtpBridgesUnderDbgDisableSeq:
         )
 
         # The wrapper decodes the shim CSR window to the shim's bank control
-        # registers (otp_fuse_controller.adoc:41-44) on the passthrough port
+        # registers (otp_fuse_controller.adoc:46-49) on the passthrough port
         # that crosses the SMU boundary (port_table.adoc:185).
         shim_reset = await self._sep_otp_rd(jtag, SEP_EFUSE_SHIM_INIT_TIME, "SEP_SHIM_INIT_TIME")
         sb.expect_eq(

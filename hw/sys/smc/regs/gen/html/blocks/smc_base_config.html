@@ -13,7 +13,7 @@
 <tr><th>Address</th><th>Name</th><th>Access</th><th>Description</th></tr>
 <tr><td>0x0</td><td><a href="#GLOBAL_BASE">GLOBAL_BASE</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x8</td><td><a href="#LOCAL_BASE">LOCAL_BASE</a></td><td>R</td><td>-</td></tr>
-<tr><td>0x10</td><td><a href="#REGION_SIZE">REGION_SIZE</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x10</td><td><a href="#REGION_SIZE">REGION_SIZE</a></td><td>R</td><td>-</td></tr>
 <tr><td>0x18</td><td><a href="#CLOCK_GATE_CONTROL">CLOCK_GATE_CONTROL</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x20</td><td><a href="#HANG_DET_SYS_AXI_CTRL">HANG_DET_SYS_AXI_CTRL</a></td><td>RW</td><td>AXI hang detector control and interrupt status.</td></tr>
 <tr><td>0x28</td><td><a href="#HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD">HANG_DET_SYS_AXI_TIMEOUT_THRESHOLD</a></td><td>RW</td><td>Consecutive cycles with outstanding AXI transactions and no completion before a timeout fires. The timeout rises on the next cycle and holds until the stall ends.</td></tr>
@@ -27,7 +27,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:56</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>55:0</td><td>base</td><td>RW</td><td>0x40000000</td><td>Global base address for the CPU</td></tr>
+<tr><td>55:0</td><td>base</td><td>RW</td><td>0x40000000</td><td>Global base address for the CPU. Must be aligned to REGION_SIZE (16MB).</td></tr>
 </table>
 <h3 id="LOCAL_BASE">LOCAL_BASE</h3>
 <table>
@@ -39,7 +39,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:32</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>31:0</td><td>size</td><td>RW</td><td>0x1000000</td><td>Region size for SMC resources, sizing both the local alias window and the global aperture. Must be a non-zero power of two: the fabric derives its local-alias address mask as (size - 1), so any other value produces a discontiguous mask and misroutes accesses. Zero leaves no reachable local aperture. GLOBAL_BASE and LOCAL_BASE must be aligned to this size. An inbound access at or above BASE + this size answers DECERR; a unit that extends past the limit stays reachable below it. Pick a size that no unit straddles. Defaults to 16MB (0x100_0000); FW reprograms per chiplet spec.</td></tr>
+<tr><td>31:0</td><td>size</td><td>R</td><td>0x1000000</td><td>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.</td></tr>
 </table>
 <h3 id="CLOCK_GATE_CONTROL">CLOCK_GATE_CONTROL</h3>
 <table>
@@ -47,11 +47,11 @@
 <tr><td>63:30</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>29:24</td><td>cg_hysteresis</td><td>RW</td><td>0x1F</td><td>Clockgate cg_hysteresis</td></tr>
 <tr><td>23:14</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>13</td><td>telemetry_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for telemetry. While set, the telemetry receiver clocks are stopped and every access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E.</td></tr>
-<tr><td>12</td><td>uart_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for UART. While set, the UART peripheral clock is stopped and every access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E.</td></tr>
-<tr><td>11</td><td>i2c_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for I2C. While set, the I2C peripheral clock is stopped and every access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E.</td></tr>
-<tr><td>10</td><td>avs_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for AVSBus. While set, the AVSBus controller clocks are stopped and every access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E.</td></tr>
-<tr><td>9</td><td>i3c_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for I3C. While set, the I3C peripheral clock is stopped and every access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E.</td></tr>
+<tr><td>13</td><td>telemetry_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.</td></tr>
+<tr><td>12</td><td>uart_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.</td></tr>
+<tr><td>11</td><td>i2c_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.</td></tr>
+<tr><td>10</td><td>avs_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for AVSBus. While set, every new access to the SMC_AVSBUS_CONTROLLER window answers SLVERR with read data 0xBADCAB1E, and the AVSBus controller clocks stop once every access already handed to the peripheral has completed.</td></tr>
+<tr><td>9</td><td>i3c_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for I3C. While set, every new access to the OCA_I3C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I3C peripheral clock stops once every access already handed to the peripheral has completed.</td></tr>
 <tr><td>8</td><td>zeroer_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for axi zeroer</td></tr>
 <tr><td>7</td><td>output_fabric_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for the output fabric remap demux and mux</td></tr>
 <tr><td>6</td><td>addr_remap_cg_en</td><td>RW</td><td>0x0</td><td>Clock gate enable for address remapper register logic</td></tr>

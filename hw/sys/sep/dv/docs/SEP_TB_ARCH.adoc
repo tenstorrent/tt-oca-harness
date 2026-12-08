@@ -149,7 +149,7 @@ shape by the `SEP_TB_*` macros; see <<sep-uvm-realization>>.
 |JTAG reset overrides and IC_RESET TDR |Existing bench hook. The TB inputs `jtag_<ip>_rst_hold_i` (OTBN, AES, HMAC, KMAC, TRNG, Adams Bridge), `jtag_sep_reset_n_ovrd_i` and `jtag_sep_reset_n_val_i` drive the override and value fields of `jtag_sep_reset_ctrl_i` while `jtag_ic_reset_tdr_en_i` is 0. With `jtag_ic_reset_tdr_en_i` = 1 the IC_RESET TDR `jtag_ic_reset_reg` of `tb_top` drives every field, shifted through the `jtag_ic_reset_*` inputs by `env/sep_ic_reset_tdr.py`. Users: `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_crypto_per_ip_reset_isolation_test`.
 |Reset vector |Existing bench hook. `rst_vec_i` drives the wrapper input `rst_vec`, which `sep_wrapper` does not connect further. At a non-zero value under `+cpu_boot`, `tb_top` also shifts the value into the reset-vector TDR (IR 0x18) while `rst_ni` is low. User: `sep_cpu_reset_entry_test`.
 |JTAG ID |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` input `jtag_id` (`jtag_id_i[31:1]` of `sep`) from the TB input `jtag_id_i`; an undriven or unknown value drives 0. Readback: `jtag_id_probe_o`. Owner: `sep_efuse_field_layout_rand_test` (CHK-JTAGID).
-|Bench plusargs |Existing bench hooks. `+sep_smc_fuse_sense_hold` holds the bench SMC fuse-sense model at "not done" from time 0 for the whole leaf; user `sep_boot_release_terms_test` (entry `sep_boot_release_terms_test_smc_hold`). `+sep_edn_jtag_reset_waive` turns off the crypto EDN arbiter and adapter request-hold assertions for a leaf that drives a JTAG reset override; users `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_sec_dis_override_test`, `sep_sec_dis_reset_reach_test`, `sep_scan_reset_override_test`, `sep_scan_mode_state_hold_test`. `+sep_lsu_demux_underflow_waive` turns off the CPU LSU demux assertions from each `wdt_rst_ni_i` fall to the next `rst_ni` fall: the watchdog reset does not drain transactions, and the cold reset that follows every watchdog timeout clears that state (`doc/trm/src/reset.adoc:44-53`). Full-CPU build only; user `sep_cpu_reset_retention_test` (both entries; the stub entry runs the full-CPU build on VCS). `+sep_trng_errslv_assert_waive` turns off every assertion of the wrapper TRNG error slave `u_ext_trng_axil_err_slv`, among them the AXI-Lite valid-stable assertions `AwValidStable_A`, `WValidStable_A` and `ArValidStable_A`, from the clock where the TRNG AXI-Lite passthrough responder turns on (first clock with `ext_trng_axil_rsp_en_i` at 1 under `+sep_ext_trng_axil_responder`) to the end of the run; before that clock they stay on. The responder replaces the error slave on the port, so the error slave sees requests whose handshake it does not complete, and its assertions grade a handshake that does not occur. VCS only: Verilator compiles these assertions out. User: `sep_fabric_deadspace_decode_test`. `+sep_edn_ack_sm_inject` arms the EDN adapter ack state machine inject (inject exceptions below). `+sep_edn_ack_sm_assert_waive` turns off the two assertions that an injected illegal `edn_ack_sm` state violates by design: `AxisEdnAllAckSmHealthy_A` of both EDN adapters and `FpvSecCmErrorStEscalate_A` of each of their `edn_ack_sm` instances (the state reaches Error while `local_escalate_i` is tied 0). They go off only for the injected adapter, in the time step in which `edn_ack_sm_inj_sel` selects one of its endpoints (1 to 4 crypto, 5 pool), before the force starts on the next falling edge of `clk_i`, and come back on at the next rise of `rst_ni`, because Error holds until `rst_ni`. The other adapter keeps them on the whole time. `AckSmErrTriggersErr_A`, which checks that the fault reaches the adapter `err_o`, stays on. VCS only: Verilator compiles these assertions out. User of both: `sep_pic_pending_map_walk_rand_test`.
+|Bench plusargs |Existing bench hooks. `+sep_smc_fuse_sense_hold` holds the bench SMC fuse-sense model at "not done" from time 0 for the whole leaf; user `sep_boot_release_terms_test` (entry `sep_boot_release_terms_test_smc_hold`). `+sep_edn_jtag_reset_waive` turns off the crypto EDN arbiter and adapter request-hold assertions for a leaf that drives a JTAG reset override; users `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_sec_dis_override_test`, `sep_sec_dis_reset_reach_test`, `sep_scan_reset_override_test`, `sep_scan_mode_state_hold_test`. `+sep_lsu_demux_underflow_waive` turns off the CPU LSU demux assertions from each `wdt_rst_ni_i` fall to the next `rst_ni` fall: the watchdog reset does not drain transactions, and the cold reset that follows every watchdog timeout clears that state (`doc/trm/src/reset.adoc:44-53`). Full-CPU build only; user `sep_cpu_reset_retention_test` (both entries; the stub entry runs the full-CPU build on VCS). `+sep_trng_errslv_assert_waive` turns off every assertion of the wrapper TRNG error slave `u_ext_trng_axil_err_slv`, among them the AXI-Lite valid-stable assertions `AwValidStable_A`, `WValidStable_A` and `ArValidStable_A`, from the clock where the TRNG AXI-Lite passthrough responder turns on (first clock with `ext_trng_axil_rsp_en_i` at 1 under `+sep_ext_trng_axil_responder`) to the end of the run; before that clock they stay on. The responder replaces the error slave on the port, so the error slave sees requests whose handshake it does not complete, and its assertions grade a handshake that does not occur. VCS only: Verilator compiles these assertions out. User: `sep_fabric_deadspace_decode_test`. `+sep_edn_ack_sm_inject` arms the EDN adapter ack state machine inject (inject exceptions below). `+sep_edn_ack_sm_assert_waive` turns off the two assertions that an injected illegal `edn_ack_sm` state violates by design: `AxisEdnAllAckSmHealthy_A` of both EDN adapters and `FpvSecCmErrorStEscalate_A` of each of their `edn_ack_sm` instances (the state reaches Error while `local_escalate_i` is tied 0). They go off only for the injected adapter, in the time step in which `edn_ack_sm_inj_sel` selects one of its endpoints (1 to 4 crypto, 5 pool), before the force starts on the next falling edge of `clk_i`, and come back on at the next rise of `rst_ni`, because Error holds until `rst_ni`. The other adapter keeps them on the whole time. `AckSmErrTriggersErr_A`, which checks that the fault reaches the adapter `err_o`, stays on. VCS only: Verilator compiles these assertions out. User of both: `sep_pic_pending_map_walk_rand_test`. `+sep_esrc_cc_assert_waive` turns off `IncrDnCnt_A` of the one `prim_count` that the ESRC health-test counter-copy inject forces: it takes the held copy as a counter step whenever the held value and the primary still sum to the maximum, which the copy-mismatch error does not disable. It is killed, attempts in flight included, on the falling edge of `clk_i` where the force starts, and comes back on where it is released, after which the disagreeing copies disable it. The other assertions of that `prim_count`, `CntErrReported_A` among them, and the error-to-alert assertion of `entropy_source.sv` stay on. VCS only: Verilator compiles these assertions out. User: `sep_esrc_persistent_alert_rand_test` (shard 2 and the entry without a shard).
 |Clocks |cocotb drives `clk_i`, `clk_wdt_i`, `entropy_rosc_sample_clk_i`, `clk_ref_i`. `sep_base_test.start_clocks` takes an optional start delay per clock (`phases_ns`, or `clock_phases_ns` set by the leaf before bring-up), and `restart_clock` restarts one clock at a new period and start delay
 |Resets / straps |`rst_ni`, `ext_boot_seq_done_i`, `mpc_reset_run_req`, `wdt_rst_ni_i`, `dbg_rstb_i`, `test_en_strap_i`, …
 |SPI host pads |Scalar ports for `OcahSpiFlash` and `OcahSpiMonitor`: `spi_cs_n_o`, `spi_sck_o`, `spi_mosi_o` (`sep_io_spi_req_o.sd[0]`) and `spi_miso_i` (`sep_io_spi_rsp_i.sd[1]`). Monitor-only taps of the DUT output struct `sep_io_spi_req_o`: `spi_sd_o[3:0]` (`sd`), `spi_sd_oe_o[3:0]` (`sd_oe`), `spi_cs_oe_o` (`cs_oe`) and `spi_sck_oe_o` (`sck_oe`); `env/sep_spi_wire_monitor.py` attaches them to `OcahSpiMonitor`, which grades the output-enable rules of `doc/integrator/src/smu-sep.adoc` ("SEP SPI Host Pin Assignment"). SEP top-port drive: `spi_sd_i[3:0]` drives all four response lanes of `sep_io_spi_rsp_i.sd` in a run with `+sep_spi_four_lane`; otherwise lane 1 is `spi_miso_i` and lanes 0, 2 and 3 are 0. `sep_base_test` holds `spi_sd_i` at 0. Monitor-only tap `spi_sd_rsp_o[3:0]`: the four lanes the DUT receives, which `env/sep_spi_wire_monitor.py` gives the monitor as its input lanes.
@@ -194,6 +194,10 @@ Observation probe groups:
 * AXI-Lite split handshakes.
 * Local-crossbar `ext`-initiator handshakes (`xbar_ext_in_*`). Owner:
   `sep_unmapped_access_policy_test`.
+* Warm scratch bank port (`scratch_warm_axil_*`): the valids and readies of the
+  AXI-Lite port of the warm scratch bank, `scratch_warm_arst_n_o`, the
+  bank's reset, and `scratch_warm0_probe_o`, the stored value of
+  `SCRATCH_WARM[0]`. Owner: `sep_warm_cold_reset_scratch_test`.
 * DRBG lane-adapter channel packs (`drbg_csrng_axil_chan_o` /
   `drbg_edn_axil_chan_o`).
 * The KM internal AXI-Lite SVA bind.
@@ -339,6 +343,14 @@ Observation probe groups:
   error slave holds the burst at the reset. On Verilator
   `sep_public_scope.vlt` makes these four nets readable (`public_flat_rd`).
   Owner: `sep_sram_axi_shape_matrix_test` (CTRL-SRAM-OTF-REFUSE).
+* CPU register file read (`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.dec.arf.gpr_out`,
+  `vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_gpr_ctl.sv`):
+  x1 to x31, read by hierarchy at the retirement after a watched compare, so
+  every write older than the compare has landed. It is monitor-only: it drives
+  nothing and adds no force. On Verilator `sep_public_scope.vlt` makes this one
+  net readable (`public_flat_rd`). Owners: `sep_rom_selfcheck_ret_skip_test`
+  (a0 at the per-check compare) and `sep_rom_selfcheck_compare_forced_test` (a0
+  at every per-check compare and both operands of the accumulator compare).
 * Core JTAG and DMI outputs: `jtag_tdo_o` (core TAP TDO), `dmi_uncore_en_o`
   and `dmi_uncore_wr_en_o` (wrapper ports `dmi_uncore_en`,
   `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`.
@@ -349,11 +361,13 @@ Observation probe groups:
   read-only). The CPU stub drives it to 0. Owner: `sep_cpu_reset_entry_test`
   (CHK-TDOEN-SHIFT; INFO-TDOEN-IDLE logged).
 * Test-pin walk (read-only): the leaf reads, through the cocotb hierarchy
-  handle, the `test_en_i` and `test_i` inputs of the consumers of the `sep`
-  input `test_en_i`: the clock gater `u_sep_dma_wrap.u_secure_dma.dma_clk_gate`
-  and the AXI cells with a `test_i` input in `sep_cpu.sv`, `sep.sv`,
-  `sep_crypto.sv`, `sep_crypto_axi_interconnect.sv` and `sep_wdt_wrap.sv`. It
-  drives nothing and adds no port. The VCS cocotb build has
+  handle, the `test_en_i` input of every clock gater below `u_dut`: the
+  entropy-source health-test gate
+  `u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_health_test_clk_gate`
+  and the DMA clock gate `u_sep_dma_wrap.u_secure_dma.dma_clk_gate`, which the
+  `sep` input `test_en_i` drives, and the clock-header gaters of the VeeR core
+  inside `sep_cpu`, whose test enables the core ties to 0. It drives nothing
+  and adds no port. The VCS cocotb build has
   `-debug_access+all`, which gives the read access; the leaf runs on VCS
   only. Owner: `sep_scan_reset_override_test`.
 * EDN and entropy-AXIS handshake probes (`crypto_edn_*`, `pool_edn_*`,
@@ -630,8 +644,17 @@ Observation probe groups:
   Monitor only. Owner: `sep_cpu_reset_entry_test` (CHK-MEMIF-WDT-RST). User:
   `sep_ip_reset_override_matrix_test` (CHK-OVR-AND: low in the `sep_reset_n`
   override, 1 after it).
-* The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`) and the
-  DMA/CPU DCCM write overlap counter (`dma_cpu_dccm_overlap_count_o[31:0]`):
+* SRAM init-done tap (`pr_sram_init_done_o`): `init_done_o` of
+  `u_sram_memory_interface`, low from each SEP reset until the interface has
+  zeroed every SRAM word. Monitor only. Owner: `sep_sram_ecc_test`
+  (CHK-SRAM-INIT-*). Users: `wait_sram_init_done` (`env/sep_mem_backdoor.py`),
+  which every SRAM backdoor stager awaits, and the bring-up and cold-reset
+  helpers of `sep_base_test`.
+* The DMA/CPU SRAM overlap counter (`dma_cpu_sram_overlap_count_o`): a
+  saturating count, reset with the bench reset, of the clocks in which the
+  CPU-LSU and DMA local-crossbar inputs both present an SRAM-aperture request
+  on the AW channel, or both on the AR channel. Monitor only.
+* The DMA/CPU DCCM write overlap counter (`dma_cpu_dccm_overlap_count_o[31:0]`):
   a saturating count, reset with the bench reset, of the clocks in which the
   VeeR LSU sees a DMA DCCM write request (`lsu.dma_dccm_wen`) and a
   store-buffer DCCM write request (`lsu.stbuf_reqvld_any`) together. It
@@ -649,7 +672,8 @@ Observation probe groups:
   sender output of the OpenTitan SPI host (`u_spi_host.alert_tx_o[0]`), bit 1
   `alert_p` and bit 0 `alert_n`. `sep_ot_spi_wrap` terminates the alert in a
   `prim_alert_receiver` that sets `PERIPH_BUS_ERR_STATUS.spi`. Monitor only: it drives nothing and adds
-  no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH).
+  no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH). User:
+  `sep_cpu_bridge_fault_matrix_rand_test` (CTRL-SPI-ALERT-TX).
 * `SEP_TEST_CTRL` read decode tap (`sep_test_ctrl_rd_probe_o`): the read
   strobe of `SEP_TEST_CTRL` in the CPU control register block
   (`u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL`). It is 1 while a read
@@ -764,14 +788,17 @@ Observation probe groups:
   nets: it drives nothing and adds no force. Users: `SepDrbgScoreboard`, which
   seeds its decorrelator golden from this state once shifting is live, and the
   ESRC conditioning entry of the crypto and entropy area (CHK-COND-DECOR-MASK
-  takes the state before one start strobe; CHK-COND-LANES-OFF and
-  CHK-COND-ONE-LANE grade the hold and the change of each slice).
+  takes the state before one start strobe; CHK-COND-LANES-OFF grades the hold
+  of each slice with every lane disabled, and OBS-COND-ONE-LANE logs the change
+  of each slice with one lane enabled).
 * ESRC generator enable probe (`esrc_ro_enable_o`): bit i is the enable of
   generator lane i at the generator complex
   (`u_generator_complex.jitter_ro_enable_i`, the stored
   `RING_OSC_ENABLE.ENABLE`). Read-only. A check that anchors on it assumes only
-  a fixed delay from this tap to the lane's oscillator; the decorrelator of
-  lane i takes bit i as its `enable_i`. Users: the ESRC conditioning entry
+  a fixed delay from this tap to the lane's oscillator. The lanes are enabled
+  together through `RING_OSC_ENABLE`; which bit drives the `enable_i` of which
+  decorrelator is not stated, so a graded check switches all twelve bits at
+  once. Users: the ESRC conditioning entry
   of the crypto and entropy area (the lane enable clock of the period walk, and
   the clock of the held state in CHK-COND-LANES-OFF: the first clock the tap
   reads 0), and
@@ -800,6 +827,8 @@ Observation probe groups:
   `sep_cpu_bridge_fault_matrix_rand_test` (CHK-RACE).
 * Adams Bridge ML-KEM seed Z words (`abr_mlkem_seed_z_probe_o`).
 * Adams Bridge zeroize request and ready state (`abr_zeroize_ready_probe_o`).
+* Adams Bridge ML-DSA stored mu, context size and context words
+  (`abr_mldsa_mu_probe_o`, `abr_mldsa_ctx_size_probe_o`, `abr_mldsa_ctx_probe_o`).
 * Fabric-slot register-block W-channel counters (`fabric_slot_w_*`).
 * Fabric port taps, each a read-only copy of a DUT net with the AW and AR
   VALID, READY and request fields and, where named, the W beat
@@ -842,13 +871,14 @@ Observation probe groups:
    stream inside `u_dut.u_sep.u_sram_memory_interface` and
    `u_dut.u_sep.u_boot_rom_memory_interface`, ahead of the macro port:
    request, address, write enable, write data, strobe, read valid and read
-   data. PR-ROM also carries the macro side of the boot ROM memory interface
+   data; the SRAM read data is after ECC correction. PR-ROM also carries the macro side of the boot ROM memory interface
    (`pr_rom_macro_*`: `req` and `addr`, the 64-bit word index, of the wrapper
-   net `u_dut.sep_boot_rom_req`, and `rdata` of `u_dut.sep_boot_rom_rsp`;
-   monitor PR-ROM-MACRO). PR-SRAM also carries the SRAM macro request
+   net `u_dut.sep_boot_rom_req`, and `rdata`, the 64 data bits 63:0 of
+   `u_dut.sep_boot_rom_rsp` without the parity bits; monitor PR-ROM-MACRO).
+   The PR-ROM read data is the same 64 data bits. PR-SRAM also carries the SRAM macro request
    (`pr_sram_macro_*`: `req`, `we`, `addr`, the 64-bit word index, and
-   `wmask`, the bit write mask, of the wrapper net `u_dut.sep_sram_req`;
-   monitor PR-SRAM-MACRO).
+   `wmask`, bits 63:0 of the bit write mask, of the wrapper net
+   `u_dut.sep_sram_req`; monitor PR-SRAM-MACRO).
    The PR-SRAM address (`pr_sram_addr_o`) is the byte offset of the request
    from the SRAM base `SEP_SRAM_MEM_BASE_ADDR`, not the bus address; a check
    compares it at 8-byte word granularity, the width of one SRAM word.
@@ -1143,7 +1173,8 @@ Exceptions (a closed set):
   selected counter: `esrc_cntr_copy_pri_o` and `esrc_cntr_copy_sec_o` (the two
   copies, zero-extended) and `esrc_cntr_copy_err_o` (the counter's registered
   copy-mismatch flag `err_o`); all 0 when the selection names no counter.
-  `sep_fcov` takes the target bits for `cp_sm_err_target`. Users: the ESRC
+  `sep_fcov` takes the target bits for `cp_sm_err_target`. Assertion waiver
+  `+sep_esrc_cc_assert_waive` (bench plusargs row). Users: the ESRC
   persistent-alert entry of the crypto and entropy area.
 * *ESRC main state machine error-output inject* — while
   `esrc_main_sm_err_inject_i` is 1, the error output of the entropy-source
@@ -1527,21 +1558,25 @@ Exceptions (a closed set):
   in place. Software cannot store a word with a wrong ECC, so a stored-bit
   error has no frontdoor. The response, the counters and the trap state the
   checkers read are not forced. Driver: `env/sep_tcm_flip.py`. Owners:
-  `sep_tcm_dma_aperture_ecc_test`, `sep_tcm_ecc_cpu_trap_test`.
+  `sep_tcm_dma_aperture_ecc_test`, `sep_tcm_ecc_cpu_trap_test`,
+  `sep_rom_selfcheck_locus_addr_test`, `sep_rom_selfcheck_locus_len_test`,
+  `sep_rom_selfcheck_locus_first_eval_test`.
 * *Single-beat WRAP inject* — `+sep_axi_wrap_len1_inject` lets a master drive
   a WRAP burst with AxLEN = 0, which AXI4 does not allow. The `ocah_axi_sva`
   checker of `m_axi` and of `s_axi` sees AxBURST = INCR on such an AW or AR, so
   it tracks the request as a single-beat burst and checks every other rule; the
   DUT gets the WRAP burst. The SRAM response and the read-back the checkers read
   are not forced. Owner: `sep_sram_axi_shape_matrix_test`.
-* *SRAM stored-bit flip* — the leaf XORs one drawn bit into one 64-bit word of
-  the scratch SRAM macro array (`u_sep_sram.gen_ram_inst[0].u_mem.mem`, public
-  under Verilator) by a cocotb backdoor write, after a frontdoor write of the
-  word and with no access in flight. Software cannot store a word other than
-  the one it writes, so a stored-bit error has no frontdoor. The leaf reads the
-  array before and after the flip (CTRL-SRAM-FLIP). The AXI response, the read
-  data and the PR-SRAM read data it logs are not forced. Owner:
-  `sep_sram_axi_shape_matrix_test`.
+* *SRAM stored-bit flip* — the leaf XORs one or two drawn bits into one 72-bit
+  word (64 data bits, 8 SECDED check bits above them) of the scratch SRAM macro
+  array (`u_sep_sram.gen_ram_inst[0].u_mem.mem`) by a
+  cocotb backdoor write, after a frontdoor write of the word and with no access
+  in flight. Software cannot store a word other than the one it writes, so a
+  stored-bit error has no frontdoor. The leaf reads the array before and after
+  the flip (CTRL-SRAM-FLIP, CTRL-SRAM-ECC-INJECT). The AXI response, the read
+  data, the `sep_ras_probe_o` pulses and the PR-SRAM read data it logs are not
+  forced. Owners: `sep_sram_axi_shape_matrix_test` (one data bit),
+  `sep_sram_ecc_test` (one data bit, one check bit, or two bits).
 * *Adams Bridge ML-DSA command drop* — `+sep_abr_cmd_drop` makes `tb_top`
   hold `mldsa_cmd_reg` of `abr_ctrl_inst` in the Adams Bridge top at
   `MLDSA_NONE` on every rising edge of `clk_i`. The decoded ML-DSA command is
@@ -1556,9 +1591,22 @@ Exceptions (a closed set):
   (`SEP_ABR_EN` defined). Owner: `sep_abr_cmd_drop_test`.
 * *ROM bit-flip* — stored-bit error inject on the boot ROM macro array,
   outside `sep`, behind `sep_boot_rom_rsp_i`. A rising edge of `rom_flip_i`
-  XORs `rom_flip_mask_i` into the stored 64-bit word `rom_flip_index_i`. The
-  ROM has no write path, so a changed stored bit has no frontdoor. Driver:
-  `env/sep_rom_image.py`. Owner: `sep_boot_rom_aperture_sweep_test`.
+  XORs the 72-bit `rom_flip_mask_i` into the stored word `rom_flip_index_i`:
+  data bits 63:0 and the odd parity bit of byte i at bit 64+i. A mask that also
+  flips the parity bit of each byte with an odd number of flipped data bits
+  keeps the word parity-valid (`rom_parity_keeping_mask`). The ROM has no write
+  path, so a changed stored bit has no frontdoor. Driver: `env/sep_rom_image.py`.
+  Owners: `sep_boot_rom_aperture_sweep_test` (parity-valid flips),
+  `sep_boot_rom_parity_test` (parity errors) and the gate-ledger fault leaves
+  `sep_rom_gate_skip_*_test`, `sep_rom_gate_ok_withheld_test`,
+  `sep_rom_gate_inv_withheld_test`, `sep_rom_gate_failover_reset_test`,
+  `sep_rom_gate_hash_bypass_test`, `sep_rom_selfcheck_locks_unset_test`,
+  `sep_rom_selfcheck_iter_skip_test`, `sep_rom_selfcheck_early_exit_test`,
+  `sep_rom_selfcheck_first_eval_test`, `sep_rom_selfcheck_locus_first_eval_test`,
+  `sep_rom_selfcheck_call_skip_test`, `sep_rom_selfcheck_fail_call_skip_test`,
+  `sep_rom_selfcheck_ledger_forced_test`, `sep_rom_selfcheck_token_jump_test`,
+  `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`
+  (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
@@ -1709,11 +1757,19 @@ Exceptions (a closed set):
   value `STATUS.READY` reports (bit 1). A STATUS read is a bus round trip, so it can only bound when the
   sweep starts and ends; the probe times it to the cycle. Observation only; it
   drives nothing. Owner: `sep_abr_zeroize_latency_test`.
+* *Adams Bridge ML-DSA input probes* — `abr_mldsa_mu_probe_o` (16 words),
+  `abr_mldsa_ctx_size_probe_o` and `abr_mldsa_ctx_probe_o` (64 words) are
+  read-only XMRs of the `MLDSA_EXTERNAL_MU`, `MLDSA_CTX_CONFIG.CTX_SIZE` and
+  `MLDSA_CTX` register storage that the engine reads
+  (`abr_ctrl_inst.external_mu_reg`, `ctx_size`, `ctx_reg`), word i at bits
+  [32*i +: 32]. The registers are `sw = w` (`abr_reg.rdl`), so a VERIFY reject
+  cannot otherwise show that its own mu or context landed. Observation only; it
+  drives nothing. Owner: `sep_abr_mldsa_hint_reject_kat_test`.
 * *Key Manager internal AXI-Lite SVA bind* — observation-only `bind` of
   `ocah_axi_sva` on `cpu_axil_*` / `rst_warm_sync_n`, with
   `MASTER_SYNC_RESET` = 1: the AR, AW and W valids may be high on the first
   edge that samples the reset low and must be low from the next edge on (AXI
-  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:183-189`,
+  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:182-188`,
   "Reset Conditioning"). No TB master can reach that port.
   Protocol, not data.
 * *VeeR CPU AXI SVA* — four observation-only `ocah_axi_sva` instances in
@@ -1869,36 +1925,37 @@ its contract.
 |===
 |Claim accepted
 |`sep_test_en_pin_reach_test` grades the "every such input" reading of
-`hw/sys/sep/doc/port_table.adoc` (`test_en_i`: "Drives clock-gater test ports
-and AXI cell test inputs.") on the pins of the committed inventory
+`hw/sys/sep/doc/port_table.adoc` (`test_en_i`: "Drives the clock-gater test
+enables ...") on the pins of the committed inventory
 (`cocotb/tests/system/sep_test_en_pin_inventory.py`), not on a set that the
 bench derives from the RTL when it runs. Selection rule (the SEP-owned
-boundary): the test inputs of the clock-gater and AXI cell instances that OCAH
-RTL instantiates. `GRADED_PINS` holds the pins outside `sep_cpu`, which every
-build has. `CPU_GRADED_PINS` holds the SEP-owned AXI cells inside `sep_cpu`,
-graded on the full-CPU build only, because the CPU stub is a different
-`sep_cpu` module; the testlist entry passes `+sep_require_full_cpu`, so a stub
-build fails CTRL-FULL-CPU. Pins inside vendor IP or a third-party library,
-including the VeeR core inside `sep_cpu`, are not graded. The expected value of each pin comes from the `port_table.adoc`
-sentence; the inventory sets only which pins are graded.
+boundary): the test inputs of the clock-gater instances that OCAH RTL
+instantiates. `GRADED_PINS` holds them; `sep_cpu` instantiates none, so every
+build has every entry. Pins inside vendor IP or a third-party library,
+including the clock headers of the VeeR core inside `sep_cpu`, are not graded.
+The expected value of each pin comes from the `port_table.adoc` sentence; the
+inventory sets only which pins are graded.
 
 |Why the real path is not needed
-|The specification names the two pin classes and no list of instances, so the
-graded set is a bench decision: the SEP-owned boundary. A committed list keeps the graded set independent of a source
+|The specification names the clock-gater class and no list of instances, so
+the graded set is a bench decision: the SEP-owned boundary. A committed list keeps the graded set independent of a source
 scan at run time: the hierarchy walk finds each inventory pin, an inventory
 pin that the walk does not find fails CTRL-PIN-WALK by name, and the source
 ownership scan of `cocotb/env/sep_test_en_walk.py` only labels the walked pins
 in the log. The inventory changes only by a reviewed edit.
 
 |Scope
-|`GRADED_PINS` (181 pins: 1 clock gater, 180 AXI cells) and `CPU_GRADED_PINS`
-(3 AXI cells: the `test_i` inputs of `u_ifu_axi_demux`, `u_ifu_axi_err_slv`
-and `u_lsu_axi_demux` in `sep_cpu`), 184 pins on the full-CPU build, as the
-graded set of CHK-TEST-EN-PINS and CTRL-PIN-WALK in
-`sep_test_en_pin_reach_test` (`testlists/system.toml`). No other test grades
-these pins. The leaf also reads the VeeR core `scan_mode` input
-(`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode`), read only, and logs it
-with no verdict (OBS-TEST-EN-CORE-SCAN-MODE); it is not an inventory pin.
+|`GRADED_PINS` (1 pin: the `test_en_i` input of the entropy-source
+health-test gate `u_health_test_clk_gate`) as the graded set of
+CHK-TEST-EN-PINS and CTRL-PIN-WALK in `sep_test_en_pin_reach_test`
+(`testlists/system.toml`). No other test grades this pin. The walk also finds
+the DMA clock gate and the 910 clock-header gaters of the VeeR core, whose
+test enables the core ties to 0; the leaf logs them with their group and
+grades none. The leaf grades the VeeR core
+`scan_mode` input (`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode`), read
+only, in CHK-TEST-EN-CORE-SCAN-MODE; it is not an inventory pin. The
+testlist entry passes `+sep_require_full_cpu`, so a CPU-stub build fails
+CTRL-FULL-CPU.
 |===
 
 [[sep-standin-src-id-carrier]]
@@ -1977,9 +2034,9 @@ real sense where it needs fuse content), and
 `feat_ctrl=0x0000000000000000`, the reset decode.
 
 |`test_en_i` pin inventory
-|`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G, CPU_GRADED_PINS as C; print(len(G), len(C), sum(c == "clock_gater" for _, c in G + C))'`,
+|`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G; print(len(G), sum(c == "clock_gater" for _, c in G))'`,
 then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_en_pin_reach_test`
-|`181 3 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=184 inventory=184 missing=0 class_mismatch=0`.
+|`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=1 inventory=1 missing=0 class_mismatch=0`.
 
 |Source ID carrier
 |`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
@@ -2154,16 +2211,36 @@ core. The TB does not back those ports with responders.
 
 Real `prim_ram_1p` / `prim_rom` / EL2 TCM (`ram_16384x39`) macros. They have no
 runtime init, so `tb_backdoor_mem` (in `tb/tb_top.sv`) pre-fills correct
-power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid parity, OTBN
-SECDED-valid zero) and backdoor-loads images:
+power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid parity, OTBN and SEP
+SRAM SECDED-valid zero, SEP boot ROM parity-valid zero `{8'hFF, 64'h0}`) and
+backdoor-loads images:
 
 * boot-ROM / SEP-SRAM / KM-ROM via the `+sep_boot_rom_hex` / `+sep_sram_hex` /
   `+km_rom_hex` plusargs, with a CWD-default fallback to `sep_boot_rom.hex` /
-  `sep_sram.hex` / `km_rom.parhex`. A named `+km_rom_hex` file must exist at
+  `sep_sram.hex` / `km_rom.parhex`. The boot ROM and KM ROM images load at
+  t=0. The SRAM interface zeroes the SEP SRAM after each SEP reset, so the SEP
+  SRAM image loads on the falling `clk_i` edge after that zeroing ends, and
+  again after each later SEP reset (`backdoor_sram_image_load`). An access that
+  waited for the zeroing reaches the macro on the next rising edge, so it sees
+  the image. A SEP boot ROM image holds 72-bit words,
+  64 data bits with the odd parity bit of byte i at bit 64+i, and loads as-is:
+  `env/sep_rom_image.py` (`rom_word_with_parity`) and
+  `hw/sys/sep/bootrom/prod/tools/elf-to-vmem.py` write the parity bits. A SEP
+  SRAM image holds 64-bit data words;
+  after the load `tb_top` adds the SECDED check bits of each word
+  (`sram_add_ecc`). A named `+km_rom_hex` file must exist at
   t=0 (`$fatal`); `rom_main` tests declare
   `firmware = { name = "rom_main", mode = "km_rom_main" }` so `c_compile` builds
   it.
 * the ICCM/DCCM firmware on `tcm_load_i`, de-interleaved with per-word Hsiao ECC.
+
+A cocotb leaf that writes the SEP SRAM macro array by backdoor
+(`env/sep_mem_backdoor.py`) does so after `wait_sram_init_done`, which returns
+on the falling `clk_i` edge after the zeroing of the current SEP reset; a write
+staged earlier is lost to the zeroing. The CPU runs during the zeroing, and an
+access that waited for it reaches the macro on the next rising edge, so the leaf
+stages its writes on that falling edge with no await between them. A CPU-only
+reset does not zero the SRAM.
 
 These backdoor writes require the target arrays to be public under Verilator
 (`sep_public_scope.vlt`: `prim_ram_1p.mem`, `prim_rom.mem`,

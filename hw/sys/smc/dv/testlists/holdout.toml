@@ -114,23 +114,6 @@ expect_fail_match = "CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after
 args = ["+smc_flr_requeue_assertoff"]
 
 [[tests]]
-# The I2C register block runs on the gated peripheral clock while the
-# peripheral side of the AXI-Lite CDC runs on the ungated one, so a response
-# handed over as the gate closes is taken more than once and a response no
-# read asked for stays queued; every later read of the leg receives the
-# previous read's word. clk_rst.adoc states that an access the peripheral
-# has accepted finishes there. The arm leg proves the open and closed gate
-# answer once each before the sweep.
-name = "smc_clock_gate_inflight_completes_test"
-module = "smc_clock_gate_inflight_completes_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "a response handed over as the I2C clock gate closes is duplicated and later reads of the leg receive the previous read's word"
-expect_fail_match = "CHK-ACCEPTED-ACCESS-COMPLETES-ACROSS-GATE FAIL: .*timed_out=False .*a completed read left r_valid still presented"
-
-[[tests]]
 # Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
 # hold is M, and an edge during a running sequence is ignored; reset_unit.rdl
 # names neither the clock nor the offset. The OBS-FLR lines record each
@@ -236,26 +219,6 @@ run_modes = ["smoke"]
 expect_fail = "an SPM write cut by a watchdog warm reset receives no B after the release and later writes with its AXI ID bits [2:0] never complete"
 expect_fail_match = "CHK-SPM-WRITE-CUT-BY-WARM-RESET FAIL"
 
-[[tests]]
-# The vendored axi_demux sizes its per-ID-bucket in-flight counter to
-# clog2(MaxTrans) bits and reports the bucket full when the counter is all
-# ones (axi_demux_simple.sv, axi_demux_id_counters.sv), so a power-of-two
-# MaxTrans admits MaxTrans - 1 where the module's parameter contract and
-# fabric.adoc give MaxTrans: the SEP region demux admits 31 on one ID bucket
-# where FabricMaxTrans is 32 and the local crossbar's SEP_IN demux 7 where
-# MaxMstTrans is 8. Each leg's invariants (one ID, an AR withheld, retire
-# before the next accept, every AR accepted, the port behind the demux not
-# withholding) fail at once with a message the match does not cover; the two
-# peaks are graded last and the match pins both measured numbers.
-name = "smc_fabric_demux_bucket_limits_test"
-module = "smc_fabric_demux_bucket_limits_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "the fabric demultiplexers admit one fewer same-ID read per bucket than the chapter states"
-expect_fail_match = "(?s)CHK-FABRIC-33RD-WAITS-FOR-RETIRE FAIL: .*admitted 31 on that ID bucket.*CHK-LOCAL-XBAR-9TH-WAITS FAIL: .*admitted 7 on that ID bucket"
-
 [[groups]]
 # Register-clock gate mapping, traffic-bearing wakes and closure.
 name = "cg_uvm_extended"
@@ -359,14 +322,12 @@ tests = [
 [[groups]]
 # Filed-defect reproducers; the weekly tier's own row.
 name = "rtl_issue"
-expected_count = 6
+expected_count = 4
 tests = [
     "smc_warm_domain_access_during_reset_test",
     "smc_dfd_cla_clock_halt_release_test",
     "smc_spm_write_cut_by_warm_reset_test",
     "smc_flr_hold_edge_requeue_test",
-    "smc_clock_gate_inflight_completes_test",
-    "smc_fabric_demux_bucket_limits_test",
 ]
 
 [[groups]]

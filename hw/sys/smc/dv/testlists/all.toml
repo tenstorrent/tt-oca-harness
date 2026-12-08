@@ -56,7 +56,7 @@ includes = [
 # list and the count diverge, so a leaf cannot be added to a feature testlist
 # and silently miss the regression.
 name = "all"
-expected_count = 625
+expected_count = 629
 tests = [
     "smc_dfd_csr_field_access_test",
     "smc_dfx_aperture_extent_test",
@@ -103,6 +103,7 @@ tests = [
     "smc_clk_ratio_base_config_test",
     "smc_clk_ratio_scratch_test",
     "smc_clk_ratio_rand_test",
+    "smc_clock_gate_inflight_completes_test",
     "smc_periph_cg_window_extent_test",
     "smc_avs_clock_select_test",
     "smc_clk_ratio_handshake_stall_test",
@@ -219,6 +220,7 @@ tests = [
     "smc_dfd_sink_mmr_sweep_test",
     "smc_dfd_trace_accumulator_fill_test",
     "smc_dfd_trace_format_sweep_test",
+    "smc_dfd_trace_packet_decode_test",
     "smc_dfd_trace_sink_concurrent_test",
     "smc_dfd_trace_sink_readout_test",
     "smc_dfd_trace_sink_window_test",
@@ -234,7 +236,7 @@ tests = [
     "smc_zeroer_unaligned_test",
     "smc_dma_backpressure_test",
     "smc_dma_backpressure_breadth_test",
-    "smc_dma_reg_byte_enable_error_test",
+    "smc_dma_reg_byte_lane_merge_test",
     "smc_dma_reserved_stream_banks_test",
     "smc_dma_sanity_test",
     "smc_dual_base_addressing_test",
@@ -403,6 +405,7 @@ tests = [
     "smc_jtag_dmi_smoke_test",
     "smc_jtag_reset_ctrl_test",
     "smc_jtag_reset_ovrd_walk_test",
+    "smc_sec_dis_fuse_reset_ovrd_test",
     "smc_jtag_reset_proxy_test",
     "smc_local_fabric_csr_depth_test",
     "smc_log_engine_abort_test",
@@ -675,6 +678,7 @@ tests = [
     "smc_isolate_pinen_cold_test",
     "smc_flr_sequencer_single_pulse_test",
     "smc_fabric_errslv_axil_limits_test",
+    "smc_fabric_demux_bucket_limits_test",
     "smc_sys_in_filter_idle_clock_gate_test",
     "smc_wdt_plic_source_ids_test",
     "smc_clint_plic_reset_retention_test",
@@ -693,7 +697,7 @@ name = "hosted"
 # RISC-V toolchain; the per-PR gate stays on the 3-leaf `smoke`. Guarded by
 # expected_count so a leaf cannot join `all` and silently miss the hosted set.
 # The two MMIO isolate-flush leaves stay out: they build mmio_wedge.
-expected_count = 606
+expected_count = 610
 tests = [
     "smc_5agent_observability_test",
     "smc_6agent_observability_test",
@@ -799,6 +803,7 @@ tests = [
     "smc_dfd_sink_mmr_sweep_test",
     "smc_dfd_trace_accumulator_fill_test",
     "smc_dfd_trace_format_sweep_test",
+    "smc_dfd_trace_packet_decode_test",
     "smc_dfd_trace_sink_concurrent_test",
     "smc_dfd_trace_sink_readout_test",
     "smc_dfd_trace_sink_window_test",
@@ -810,7 +815,7 @@ tests = [
     "smc_zeroer_size_corners_test",
     "smc_zeroer_unaligned_test",
     "smc_dma_backpressure_test",
-    "smc_dma_reg_byte_enable_error_test",
+    "smc_dma_reg_byte_lane_merge_test",
     "smc_dma_reserved_stream_banks_test",
     "smc_dma_sanity_test",
     "smc_dual_base_addressing_test",
@@ -943,6 +948,7 @@ tests = [
     "smc_jtag_dmi_smoke_test",
     "smc_jtag_reset_ctrl_test",
     "smc_jtag_reset_ovrd_walk_test",
+    "smc_sec_dis_fuse_reset_ovrd_test",
     "smc_jtag_reset_proxy_test",
     "smc_local_fabric_csr_depth_test",
     "smc_log_engine_abort_test",
@@ -1079,6 +1085,7 @@ tests = [
     "smc_clk_ratio_base_config_test",
     "smc_clk_ratio_scratch_test",
     "smc_clk_ratio_rand_test",
+    "smc_clock_gate_inflight_completes_test",
     "smc_periph_cg_window_extent_test",
     "smc_avs_clock_select_test",
     "smc_clk_ratio_handshake_stall_test",
@@ -1293,6 +1300,7 @@ tests = [
     "smc_infilt_window_cfg_reexposure_test",
     "smc_l2_frontend_access_uncore_held_test",
     "smc_fabric_errslv_axil_limits_test",
+    "smc_fabric_demux_bucket_limits_test",
     "smc_sys_in_filter_idle_clock_gate_test",
     "smc_wdt_plic_source_ids_test",
     "smc_clint_plic_reset_retention_test",

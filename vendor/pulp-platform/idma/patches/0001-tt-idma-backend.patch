@@ -1,8 +1,8 @@
 diff --git a/src/backend/idma_axi_read.sv b/src/backend/idma_axi_read.sv
-index 2dc2e5a..e587f7e 100644
+index d9187ad..6150fdc 100644
 --- a/src/backend/idma_axi_read.sv
 +++ b/src/backend/idma_axi_read.sv
-@@ -194,6 +194,12 @@ module idma_axi_read #(
+@@ -197,6 +197,12 @@ module idma_axi_read #(
      //--------------------------------------
      // State
      //--------------------------------------
@@ -17,10 +17,10 @@ index 2dc2e5a..e587f7e 100644
  
  endmodule
 diff --git a/src/backend/idma_axi_write.sv b/src/backend/idma_axi_write.sv
-index 2123e2b..5349465 100644
+index 1095f40..0f171b1 100644
 --- a/src/backend/idma_axi_write.sv
 +++ b/src/backend/idma_axi_write.sv
-@@ -296,7 +296,20 @@ module idma_axi_write #(
+@@ -315,7 +315,20 @@ module idma_axi_write #(
      //--------------------------------------
      // State
      //--------------------------------------
@@ -44,10 +44,10 @@ index 2123e2b..5349465 100644
  
  endmodule
 diff --git a/src/backend/idma_axis_write.sv b/src/backend/idma_axis_write.sv
-index b05fdac..1f6910b 100644
+index 4899e6d..aa8cbae 100644
 --- a/src/backend/idma_axis_write.sv
 +++ b/src/backend/idma_axis_write.sv
-@@ -147,9 +147,11 @@ module idma_axis_write #(
+@@ -153,9 +153,11 @@ module idma_axis_write #(
          // not used signal
          assign buffer_data_masked = '0;
          // simpler: direct connection
@@ -63,10 +63,10 @@ index b05fdac..1f6910b 100644
  
      // we are ready for the next transfer internally, once the w last signal is applied
 diff --git a/src/backend/idma_channel_coupler.sv b/src/backend/idma_channel_coupler.sv
-index c47c9dc..06333bb 100644
+index c77e5d3..363b2a5 100644
 --- a/src/backend/idma_channel_coupler.sv
 +++ b/src/backend/idma_channel_coupler.sv
-@@ -186,8 +186,15 @@ module idma_channel_coupler #(
+@@ -183,8 +183,15 @@ module idma_channel_coupler #(
      assign busy_o = aw_valid;
  
      // state
@@ -85,11 +85,11 @@ index c47c9dc..06333bb 100644
  
  endmodule
 diff --git a/src/backend/idma_dataflow_element.sv b/src/backend/idma_dataflow_element.sv
-index 0074471..2b5d1c7 100644
+index 6afc148..22c158b 100644
 --- a/src/backend/idma_dataflow_element.sv
 +++ b/src/backend/idma_dataflow_element.sv
-@@ -12,6 +12,8 @@ module idma_dataflow_element #(
-     parameter int unsigned BufferDepth = 32'd3,
+@@ -20,6 +20,8 @@ module idma_dataflow_element #(
+     parameter bit AheadSlot = 1'b0,
      /// The width of the buffer in bytes
      parameter int unsigned StrbWidth = 32'd1,
 +    /// Use a non-passthrough FIFO
@@ -97,54 +97,22 @@ index 0074471..2b5d1c7 100644
      /// Print the info of the FIFO configuration
      parameter bit PrintFifoInfo = 1'b0,
      /// The strobe type
-@@ -34,22 +36,45 @@ module idma_dataflow_element #(
+@@ -42,7 +44,25 @@ module idma_dataflow_element #(
  
      // buffer is implemented as an array of FIFOs
      for (genvar i = 0; i < StrbWidth; i++) begin : gen_fifo_buffer
--        passthrough_stream_fifo #(
--            .type_t       ( byte_t        ),
--            .Depth        ( BufferDepth   ),
--            .PrintInfo    ( PrintFifoInfo )
--        ) i_passthrough_stream_fifo (
--            .clk_i,
--            .rst_ni,
--            .testmode_i,
--            .flush_i      ( 1'b0        ),
--            .data_i       ( data_i  [i] ),
--            .valid_i      ( valid_i [i] ),
--            .ready_o      ( ready_o [i] ),
--            .data_o       ( data_o  [i] ),
--            .valid_o      ( valid_o [i] ),
--            .ready_i      ( ready_i [i] )
--        );
-+        if (NotPassthroughFifo == 1'b1) begin : gen_fifo_nonpassthrough
-+            stream_fifo #(
-+                .FALL_THROUGH   ( 1'b0 ),
-+                .DEPTH          ( BufferDepth ),
-+                .T              ( byte_t )
+-        if (!RegFlags && !AheadSlot) begin : gen_stock
++        if (NotPassthroughFifo) begin : gen_fifo_nonpassthrough
++            cc_stream_fifo #(
++                .FallThrough  ( 1'b0          ),
++                .Depth        ( BufferDepth   ),
++                .data_t       ( byte_t        )
 +            ) i_stream_fifo (
 +                .clk_i,
 +                .rst_ni,
-+                .testmode_i,
++                .clr_i        ( 1'b0        ),
 +                .flush_i      ( 1'b0        ),
-+                .data_i       ( data_i  [i] ),
-+                .valid_i      ( valid_i [i] ),
-+                .ready_o      ( ready_o [i] ),
-+                .data_o       ( data_o  [i] ),
-+                .valid_o      ( valid_o [i] ),
-+                .ready_i      ( ready_i [i] ),
-+                .usage_o      (             )
-+            );
-+        end else begin : gen_fifo_passthrough
-+            passthrough_stream_fifo #(
-+                .type_t       ( byte_t        ),
-+                .Depth        ( BufferDepth   ),
-+                .PrintInfo    ( PrintFifoInfo )
-+            ) i_passthrough_stream_fifo (
-+                .clk_i,
-+                .rst_ni,
-+                .testmode_i,
-+                .flush_i      ( 1'b0        ),
++                .usage_o      (             ),
 +                .data_i       ( data_i  [i] ),
 +                .valid_i      ( valid_i [i] ),
 +                .ready_o      ( ready_o [i] ),
@@ -152,18 +120,15 @@ index 0074471..2b5d1c7 100644
 +                .valid_o      ( valid_o [i] ),
 +                .ready_i      ( ready_i [i] )
 +            );
-+        end
-+
-+
-+
-     end : gen_fifo_buffer
- 
- endmodule
++        end else if (!RegFlags && !AheadSlot) begin : gen_stock
+             cc_passthrough_stream_fifo #(
+                 .data_t       ( byte_t        ),
+                 .Depth        ( BufferDepth   ),
 diff --git a/src/backend/idma_error_handler.sv b/src/backend/idma_error_handler.sv
-index a76f336..d309c28 100644
+index d122759..615d3c9 100644
 --- a/src/backend/idma_error_handler.sv
 +++ b/src/backend/idma_error_handler.sv
-@@ -378,7 +378,21 @@ module idma_error_handler #(
+@@ -382,7 +382,21 @@ module idma_error_handler #(
      //--------------------------------------
      // State
      //--------------------------------------
@@ -188,10 +153,10 @@ index a76f336..d309c28 100644
  
  endmodule
 diff --git a/src/backend/idma_obi_write.sv b/src/backend/idma_obi_write.sv
-index 5b9ef11..396e50d 100644
+index 55d5046..a208169 100644
 --- a/src/backend/idma_obi_write.sv
 +++ b/src/backend/idma_obi_write.sv
-@@ -122,12 +122,13 @@ module idma_obi_write #(
+@@ -136,12 +136,13 @@ module idma_obi_write #(
          // always_comb process implements masking of invalid data
          always_comb begin : proc_mask
              // defaults
@@ -211,7 +176,7 @@ index 5b9ef11..396e50d 100644
              // control the write to the bus apply data to the bus only if data should be written
              if (ready_to_write == 1'b1 & !dp_poison_i) begin
                  // assign data from buffers, mask non valid entries
-@@ -143,14 +144,15 @@ module idma_obi_write #(
+@@ -157,14 +158,15 @@ module idma_obi_write #(
  
      end else begin : gen_direct_connect
          // assign meta data
@@ -234,10 +199,10 @@ index 5b9ef11..396e50d 100644
  
      // we are ready for the next transfer internally, once the w last signal is applied
 diff --git a/src/backend/idma_tilelink_read.sv b/src/backend/idma_tilelink_read.sv
-index e51379c..b1c4767 100644
+index 451e8ef..691bad3 100644
 --- a/src/backend/idma_tilelink_read.sv
 +++ b/src/backend/idma_tilelink_read.sv
-@@ -206,7 +206,20 @@ module idma_tilelink_read #(
+@@ -209,7 +209,20 @@ module idma_tilelink_read #(
      //--------------------------------------
      // State
      //--------------------------------------
@@ -261,10 +226,10 @@ index e51379c..b1c4767 100644
  
  endmodule
 diff --git a/src/backend/idma_tilelink_write.sv b/src/backend/idma_tilelink_write.sv
-index 95865f3..0b4cb77 100644
+index 27b9e8c..f7aeb56 100644
 --- a/src/backend/idma_tilelink_write.sv
 +++ b/src/backend/idma_tilelink_write.sv
-@@ -280,7 +280,21 @@ module idma_tilelink_write #(
+@@ -291,7 +291,21 @@ module idma_tilelink_write #(
      //--------------------------------------
      // State
      //--------------------------------------
@@ -289,7 +254,7 @@ index 95865f3..0b4cb77 100644
  
  endmodule
 diff --git a/src/backend/tpl/idma_backend.sv.tpl b/src/backend/tpl/idma_backend.sv.tpl
-index 4247865..cc754f4 100644
+index d4e022b..3c0d31c 100644
 --- a/src/backend/tpl/idma_backend.sv.tpl
 +++ b/src/backend/tpl/idma_backend.sv.tpl
 @@ -25,6 +25,8 @@ module idma_backend_${name_uniqueifier} #(
@@ -301,45 +266,15 @@ index 4247865..cc754f4 100644
      /// With of a transfer: max transfer size is `2**TFLenWidth` bytes
      parameter int unsigned TFLenWidth       = 32'd24,
      /// The depth of the memory system the backend is attached to
-@@ -690,23 +692,24 @@ _rsp_t ${protocol}_write_rsp_i,
-     // Transport Layer / Datapath
-     //--------------------------------------
-     idma_transport_layer_${name_uniqueifier} #(
--        .NumAxInFlight               ( NumAxInFlight               ),
--        .DataWidth                   ( DataWidth                   ),
--        .BufferDepth                 ( BufferDepth                 ),
--        .MaskInvalidData             ( MaskInvalidData             ),
--        .PrintFifoInfo               ( PrintFifoInfo               ),
--        .r_dp_req_t                  ( r_dp_req_t                  ),
--        .w_dp_req_t                  ( w_dp_req_t                  ),
--        .r_dp_rsp_t                  ( r_dp_rsp_t                  ),
--        .w_dp_rsp_t                  ( w_dp_rsp_t                  ),
--        .write_meta_channel_t        ( write_meta_channel_t        ),
-+        .NumAxInFlight               ( NumAxInFlight                 ),
-+        .DataWidth                   ( DataWidth                     ),
-+        .BufferDepth                 ( BufferDepth                   ),
+@@ -863,6 +865,7 @@ _rsp_t ${mh_format['aw'][protocol]}${protocol}_write_rsp_i,
+         .NumAxInFlight               ( NumAxInFlight               ),
+         .DataWidth                   ( DataWidth                   ),
+         .BufferDepth                 ( DfeDepth                    ),
 +        .NotPassthroughFifo          ( NotPassthroughDataflowElement ),
-+        .MaskInvalidData             ( MaskInvalidData               ),
-+        .PrintFifoInfo               ( PrintFifoInfo                 ),
-+        .r_dp_req_t                  ( r_dp_req_t                    ),
-+        .w_dp_req_t                  ( w_dp_req_t                    ),
-+        .r_dp_rsp_t                  ( r_dp_rsp_t                    ),
-+        .w_dp_rsp_t                  ( w_dp_rsp_t                    ),
-+        .write_meta_channel_t        ( write_meta_channel_t          ),
- % if not one_write_port:
--        .write_meta_channel_tagged_t ( write_meta_channel_tagged_t ),
-+        .write_meta_channel_tagged_t ( write_meta_channel_tagged_t   ),
- % endif
--        .read_meta_channel_t         ( read_meta_channel_t         )\
-+        .read_meta_channel_t         ( read_meta_channel_t           )\
- % if not one_read_port:
- ,
--        .read_meta_channel_tagged_t  ( read_meta_channel_tagged_t  )\
-+        .read_meta_channel_tagged_t  ( read_meta_channel_tagged_t    )\
- % endif
- % for protocol in used_protocols:
- ,
-@@ -848,7 +851,7 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
+         .MaskInvalidData             ( MaskInvalidData             ),
+ % if compute_eligible:
+         .EnableCompute               ( EnableCompute               ),
+@@ -1020,7 +1023,7 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
              .aw_req_i         (\
  % if one_write_port:
   w_req.aw_req                ),
@@ -348,20 +283,26 @@ index 4247865..cc754f4 100644
   w_meta_req_tagged           ),
  % endif
              .aw_valid_i       ( w_valid                     ),
-@@ -870,7 +873,7 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
+@@ -1044,12 +1047,12 @@ w_req.decouple_aw || (w_req.w_dp_req.dst_protocol inside {\
+     % if compute_eligible:
+         // combined aw+w read-meta buffer; deepened for the compute engine tile read-ahead (cf. i_w_dp_req)
+         cc_stream_fifo_optimal_wrap #(
+-            .Depth        ( EnableCompute ? NumAxInFlight + ComputeFifoDepth : 32'd2 ),
++            .Depth        ( EnableCompute ? NumAxInFlight + ComputeFifoDepth : NumAxInFlight ),
+     % else:
          // Atleast one write protocol uses combined aw and w -> Need to buffer read meta requests
          // As a write could depend on up to two reads
-         stream_fifo_optimal_wrap #(
+         cc_stream_fifo_optimal_wrap #(
 -            .Depth        ( 2                    ),
 +            .Depth        ( NumAxInFlight        ),
-             .type_t       (\
+     % endif
+             .data_t       (\
      % if one_write_port:
-  write_meta_channel_t ),
 diff --git a/src/backend/tpl/idma_legalizer.sv.tpl b/src/backend/tpl/idma_legalizer.sv.tpl
-index 38489be..9ee966a 100644
+index 5c79c48..e0160c9 100644
 --- a/src/backend/tpl/idma_legalizer.sv.tpl
 +++ b/src/backend/tpl/idma_legalizer.sv.tpl
-@@ -657,10 +657,33 @@ ${database[protocol]['legalizer_write_data_path']}
+@@ -955,9 +955,33 @@ ${database[protocol]['legalizer_write_data_path']}
      //--------------------------------------
      // State
      //--------------------------------------
@@ -375,7 +316,7 @@ index 38489be..9ee966a 100644
 +            opt_tf_q <= opt_tf_d;
 +        end
 +    end
- 
++
 +    always_ff @(posedge clk_i or negedge rst_ni) begin
 +        if (!rst_ni) begin
 +            r_tf_q <= '0;
@@ -395,14 +336,14 @@ index 38489be..9ee966a 100644
 +            end
 +        end
 +    end
- 
-     //--------------------------------------
-     // Assertions
+ % if compute_eligible:
+     `FFL(mx_r_q,   mx_r_d,   r_tf_ena, '0, clk_i, rst_ni)
+     `FFL(mx_w_q,   mx_w_d,   w_tf_ena, '0, clk_i, rst_ni)
 diff --git a/src/backend/tpl/idma_transport_layer.sv.tpl b/src/backend/tpl/idma_transport_layer.sv.tpl
-index e82379b..7091e99 100644
+index 1d9a5f0..9a25680 100644
 --- a/src/backend/tpl/idma_transport_layer.sv.tpl
 +++ b/src/backend/tpl/idma_transport_layer.sv.tpl
-@@ -19,6 +19,8 @@ module idma_transport_layer_${name_uniqueifier} #(
+@@ -20,6 +20,8 @@ module idma_transport_layer_${name_uniqueifier} #(
      /// - '2': minimal possible configuration
      /// - '3': efficiently handle misaligned transfers (recommended)
      parameter int unsigned BufferDepth = 32'd3,
@@ -410,22 +351,20 @@ index e82379b..7091e99 100644
 +    parameter bit NotPassthroughFifo = 1'b0,
      /// Mask invalid data on the manager interface
      parameter bit MaskInvalidData = 1'b1,
-     /// Print the info of the FIFO configuration
-@@ -426,11 +428,12 @@ ${rendered_read_ports[read_port]}
-     //--------------------------------------
- 
-     idma_dataflow_element #(
--        .BufferDepth   ( BufferDepth   ),
--        .StrbWidth     ( StrbWidth     ),
--        .PrintFifoInfo ( PrintFifoInfo ),
--        .strb_t        ( strb_t        ),
--        .byte_t        ( byte_t        )
-+        .BufferDepth        ( BufferDepth        ),
-+        .StrbWidth          ( StrbWidth          ),
+ % if compute_eligible:
+@@ -403,6 +405,7 @@ ${rendered_read_ports[read_port]}
+         .RegFlags      ( DfeRegFlags   ),
+         .AheadSlot     ( TimingCuts.dfe_ready_ahead ),
+         .StrbWidth     ( StrbWidth     ),
 +        .NotPassthroughFifo ( NotPassthroughFifo ),
-+        .PrintFifoInfo      ( PrintFifoInfo      ),
-+        .strb_t             ( strb_t             ),
-+        .byte_t             ( byte_t             )
-     ) i_dataflow_element (
-         .clk_i       ( clk_i                    ),
-         .rst_ni      ( rst_ni                   ),
+         .PrintFifoInfo ( PrintFifoInfo ),
+         .strb_t        ( strb_t        ),
+         .byte_t        ( byte_t        )
+@@ -424,6 +427,7 @@ ${rendered_read_ports[read_port]}
+         .RegFlags      ( DfeRegFlags   ),
+         .AheadSlot     ( TimingCuts.dfe_ready_ahead ),
+         .StrbWidth     ( StrbWidth     ),
++        .NotPassthroughFifo ( NotPassthroughFifo ),
+         .PrintFifoInfo ( PrintFifoInfo ),
+         .strb_t        ( strb_t        ),
+         .byte_t        ( byte_t        )

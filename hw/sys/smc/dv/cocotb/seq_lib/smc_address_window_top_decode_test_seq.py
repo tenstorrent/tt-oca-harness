@@ -31,7 +31,7 @@ the map states for that unit.
   and refuses a write with an error response and an unchanged word, which is
   what read-only means at this boundary. No specification pins the word an
   unprogrammed ROM offset holds, so its value is not compared.
-* DMA controller (``dma_ctrl``, 4 KiB page, 312 B decoded) and memory
+* DMA controller (``dma_ctrl``, 4 KiB page, 336 B decoded) and memory
   zeroer (``zeroer_ctrl``, 4 KiB page, 24 B decoded): with distinct
   patterns resident in ``DMA_CTRL.DST_ADDRESS_LO`` and ``ZEROER_CTRL.DEST_ADDR``,
   the last word of each decoded extent answers OKAY and returns neither
