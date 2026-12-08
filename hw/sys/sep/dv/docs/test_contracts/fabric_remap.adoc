@@ -785,7 +785,7 @@ and STEE output-remap banks.
 |CHK-ORDER-XSIZE
 |All nine (ordering x size) cells produced a data compare, so the write lands at every transfer size and not only at the bus width.
 |CHK-ORDER-STIM
-|Each cell presented the ordering it requested, read off the AW/W valid assertions rather than taken from the configured profile. Asserted per cell. The slave's handshake is logged separately and is allowed to coincide: a slave that holds WREADY until AW answers a W-first presentation same-cycle, which is its own contract, not a stimulus failure.
+|Each cell presented the ordering it requested, read off the AW/W valid assertions rather than taken from the configured profile. Asserted per cell. The slave handshake is logged on the same line and not graded: AXI lets a slave take AW and W in either order (IHI 0022 A3.3.1), so a slave that holds WREADY until AW answers a W-first presentation same-cycle or AW-first.
 |CHK-COVERAGE
 |The cell count is asserted against a floor and against the cells the config presented, then the per-ordering tally, the blocks reached, the (ordering x size) grid and the witness count are logged. Every skipped register is counted under its reason on the configuration line the test logs first. A silent skip would let a shrinking sweep keep reporting PASS.
 |CHK-RANDCFG
@@ -841,9 +841,7 @@ and STEE output-remap banks.
 |CHK-ORDER-XSIZE
 |All nine (ordering x size) cells produced a data compare, so the write lands at every transfer size and not only at the bus width.
 |CHK-ORDER-STIM
-|Each cell presented the ordering it requested, read off the AW/W valid assertions rather than taken from the configured profile. Asserted per cell. The slave handshake must follow the presented ordering or complete AW and W in the same cycle, as in `sep_axi_order_sweep_test`.
-|OBS-ORDER-WFIRST-HS
-|Logged only, no pass or fail. The slave handshake of each W-first cell: `w-first` when the inbound path accepts W before AW, `same-cycle` when it holds WREADY until AW. AXI allows both (IHI 0022 A3.3.1), and no SEP document states which the inbound path does.
+|Each cell presented the ordering it requested, read off the AW/W valid assertions rather than taken from the configured profile. Asserted per cell. The slave handshake is logged on the same line and not graded, as in `sep_axi_order_sweep_test`: AXI lets a slave accept W before AW or hold WREADY until AW (IHI 0022 A3.3.1).
 |CHK-COVERAGE
 |The cell count is asserted against a floor and against the cells the config presented, then the per-ordering tally, the blocks reached, the (ordering x size) grid and the witness count are logged. Every skipped register is counted under its reason on the configuration line the test logs first, including the sixteen `INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL` blocks this path cannot sweep. A silent skip would let a shrinking sweep keep reporting PASS.
 |CHK-BRIDGE-ID-ORDER
