@@ -343,22 +343,12 @@ gives the TDR slice order.
 [[dtp-boot-stall-override]]
 ==== Boot-Stall Override
 
-DEBUG_CONTROL bit 1, `boot_stall_ovrd`, replaces the boot-stall strap with bit 0,
-`boot_stall`. The SMC selects between them with a hazard-free multiplexer and
-releases boot stall on the first 0 it sees; only a primary reset stalls again.
-Change one of the two bits per DR scan, and keep the other DEBUG_CONTROL bits at
-their current values:
-
-. To take over the strap, write `boot_stall` = 1, then set `boot_stall_ovrd` in a
-  second DR scan. This needs no knowledge of the strap: if the strap requests a
-  stall, both inputs are 1 while the select moves, and if it does not, boot stall
-  is already released.
-. To release the stall, clear `boot_stall` alone.
-. To hand back to the strap, clear `boot_stall_ovrd` alone.
-
-Test-Logic-Reset and TRST clear both bits in one step. While the override holds a
-stall that the strap also requests, hand back to the strap before resetting the
-TAP; otherwise the reset can release boot stall.
+Boot stall is sticky: once released, only a primary reset stalls again. Change
+`boot_stall` and `boot_stall_ovrd` in separate DR scans. To take over the strap,
+write `boot_stall` = 1, then set `boot_stall_ovrd`. Test-Logic-Reset and TRST
+clear both bits at once; while the override holds a stall that the strap also
+requests, clear `boot_stall_ovrd` before resetting the TAP, or the reset can
+release boot stall.
 
 [[dtp-sep-reset-vector]]
 ==== SEP Reset Vector Redirect
