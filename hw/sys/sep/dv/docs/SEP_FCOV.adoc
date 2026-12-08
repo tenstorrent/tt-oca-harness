@@ -1392,11 +1392,17 @@ signals that a literal in the generated RTL holds constant:
   `hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv`. A block with external
   registers drives the stall from `external_pending` (`efuse_mmr_reg`,
   `entropy_source_reg`, `km_kpv_reg`), so its stall stays graded.
-* No-error: a register space that decodes no error holds `is_valid_addr` and
-  `is_valid_rw` high and every error net low, so its AXI-Lite `bresp`/`rresp`
-  and its APB `pslverr` hold OKAY. Two entries carry this response one level
-  up: `efuse_token_processing` `apb_resp_o.pslverr` and the B/R response
-  outputs of the eFuse interface shim. The copies of the shim response inside
+* No-error: a register space whose decode has no error condition, or whose
+  every SEP instance receives only offsets below the block end, never loads
+  an error into its response buffer, so its AXI-Lite `bresp`/`rresp` and its
+  APB `pslverr` hold OKAY. Each entry cites the decode or the upstream bound.
+  A block that can see an offset past its end through a split burst, an
+  unfiltered port or a 64-to-32 width converter returns SLVERR: for
+  `sep_reset_ctrl_reg` and `efuse_shim_ctrl_reg` only response bit 0 is
+  excluded, and `entropy_source_reg` has no no-error exclusion.
+  Two entries carry this response one level up: `efuse_token_processing`
+  `apb_resp_o.pslverr` and bit 0 of the B/R response outputs of the eFuse
+  interface shim. The copies of the shim response inside
   `u_sep` arrive through an integrator input port and stay graded.
 * Other literals: `sep_cpu_ctrl_reg` and `filter_ctrl_reg` `load_next` nets
   that the generator assigns `'1` in both arms, the reserved
@@ -3553,7 +3559,7 @@ The `timer_int` pin cells (driven 0, driven 1, toggled and PIC independence of t
 |===
 |Coverpoint |Bins |Sampled signal |Owning tests |Class and reachability
 |`cp_site` |Rising edge of source 41 (`VEC[40]`, DMA register path; record bin, stimulus for the DMA clear); source 42 (`VEC[41]`, DMA host path); source 43 (`VEC[42]`, bridge OR). 3 bins. |`VEC`, `RESP` (for the source 42 bin) |`sep_cpu_bridge_fault_matrix_rand_test` (CHK-DMA-CLR for source 41, CHK-HOST for source 42, CHK-OR for source 43) |executable. Stimulus: Walk: every run raises sources 41 and 43, and source 42 through the added hook `RESP` (CHK-HOST)
-|`cp_block` |Latch rises for aes, hmac, kmac, otbn and wdt on a write that the block refuses (an in-extent hole, or a partial write whose strobe misses a byte the register owns; `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-407`). 5 bins. The latch on a hole read is graded by `sep_irq_ip_to_aggregator_test` and has no bin. `ignore_bins` `no_stated_bridge_error`: csrng and edn (the DRBG adapter answers SLVERR itself to every access other than a 4-byte-aligned read or a 4-byte-aligned write with WSTRB `0x0F` at address bit 2 = 0 or `0xF0` at address bit 2 = 1, `hw/ip/drbg/doc/architecture.adoc:81-87`; it forwards an aligned full-lane access and returns the downstream response, `:88`; past the extent the fabric answers DECERR first, `hw/sys/sep/regs/include/sep_memory_map.rdl:36-39`; no stated access makes a forwarded access return a TL-UL error). |`LSU` read data of `PERIPH_BUS_ERR_STATUS` bit i after the faulting access, `LSU` address of that access |`sep_cpu_bridge_fault_matrix_rand_test` (CHK-LATCH; CHK-PARTIAL-WR for aes and wdt) |executable. Stimulus: Walk: every run faults the three hole blocks and writes one partial word to AES (`CTRL_AUX_REGWEN`) and to the watchdog (`WDOG_BARK_THOLD`)
+|`cp_block` |Latch rises for aes, hmac, kmac, otbn and wdt on a write that the block refuses (an in-extent hole, or a partial write whose strobe misses a byte the register owns; `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-399`). 5 bins. The latch on a hole read is graded by `sep_irq_ip_to_aggregator_test` and has no bin. `ignore_bins` `no_stated_bridge_error`: csrng and edn (the DRBG adapter answers SLVERR itself to every access other than a 4-byte-aligned read or a 4-byte-aligned write with WSTRB `0x0F` at address bit 2 = 0 or `0xF0` at address bit 2 = 1, `hw/ip/drbg/doc/architecture.adoc:81-87`; it forwards an aligned full-lane access and returns the downstream response, `:88`; past the extent the fabric answers DECERR first, `hw/sys/sep/regs/include/sep_memory_map.rdl:36-39`; no stated access makes a forwarded access return a TL-UL error). |`LSU` read data of `PERIPH_BUS_ERR_STATUS` bit i after the faulting access, `LSU` address of that access |`sep_cpu_bridge_fault_matrix_rand_test` (CHK-LATCH; CHK-PARTIAL-WR for aes and wdt) |executable. Stimulus: Walk: every run faults the three hole blocks and writes one partial word to AES (`CTRL_AUX_REGWEN`) and to the watchdog (`WDOG_BARK_THOLD`)
 |`cp_set_size` |Number of latched blocks {1, 2, 3}. 3 bins. |population count of the `LSU` read data of `PERIPH_BUS_ERR_STATUS` |`sep_cpu_bridge_fault_matrix_rand_test` |executable. Stimulus: Walk: the first faults of every run latch one, two and then three blocks
 |`x_site_resp` |Refused write of aes, hmac, kmac, otbn and wdt with the response SLVERR (`sep_cpu_ctrl.rdl:395-399`: the access also receives SLVERR). 5 cells. The block field is 3 bits wide (the status bit index). The SLVERR of a hole read and of a CPU access to an unmapped Secure DMA register offset are graded by `sep_irq_ip_to_aggregator_test` and have no cell. Illegal bin: OKAY or DECERR to a refused write. |`LSU` b resp |`sep_cpu_bridge_fault_matrix_rand_test` (CHK-RESP; CHK-PARTIAL-WR for aes and wdt) |executable. Stimulus: Walk: every run writes a hole of all three blocks and a partial word to AES and to the watchdog
 |`cp_status_x` |Illegal bin: X in the `LSU` read data of `PERIPH_BUS_ERR_STATUS` or `DMA_BUS_ERR_STATUS` after reset. |`LSU` read data |`sep_cpu_bridge_fault_matrix_rand_test` |executable; X check needs the 4-state VCS build
