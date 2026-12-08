@@ -22,7 +22,7 @@
 <tr><td>0x34</td><td><a href="#AVS_INTERRUPT_MASK">AVS_INTERRUPT_MASK</a></td><td>RW</td><td>Interrupt mask register - Determines which AVS_INTERRUPT bits can trigger an interrupt</td></tr>
 <tr><td>0x38</td><td><a href="#AVS_INTERRUPT_CLEAR">AVS_INTERRUPT_CLEAR</a></td><td>W</td><td>Write 1 to clear corresponding interrupt bit</td></tr>
 <tr><td>0x50</td><td><a href="#AVS_CFG_0">AVS_CFG_0</a></td><td>RW</td><td>Configuration register for APB2AVS bridge block</td></tr>
-<tr><td>0x54</td><td><a href="#AVS_CFG_1">AVS_CFG_1</a></td><td>RW</td><td>Configuration register for APB2AVS bridge block</td></tr>
+<tr><td>0x54</td><td><a href="#AVS_CFG_1">AVS_CFG_1</a></td><td>RW</td><td>Configuration register for APB2AVS bridge block. Bits 7:0 and 15:10 are reserved: they read as 0 and writes to them are ignored.</td></tr>
 <tr><td>0x58</td><td><a href="#AVS_CONFIG">AVS_CONFIG</a></td><td>RW</td><td>AVS Configuration Register</td></tr>
 </table>
 <p><strong>Register Details:</strong></p>
@@ -102,7 +102,7 @@
 <tr><td>3</td><td>READBACK_HAS_DATA_INT</td><td>R</td><td>0x0</td><td>Indicates AVS_READBACK register has data ready to read on APB</td></tr>
 <tr><td>2</td><td>READBACK_FIFO_FULL_INT</td><td>R</td><td>0x0</td><td>Indicates read-back fifo is full - no new AVS commands will be launched until<br>space is freed by an AVS_READBACK access</td></tr>
 <tr><td>1</td><td>CMD_FIFO_FULL_INT</td><td>R</td><td>0x0</td><td>Indicates AVS_CMD fifo is full - any additional APB writes to AVS_CMD will be dropped until<br>the AVS bus can accept the next command, thus freeing space in the cmd fifo</td></tr>
-<tr><td>0</td><td>AVS_SLAVE_ISSUED_INTERRUPT</td><td>R</td><td>0x0</td><td>Indicates the AVS slave has signaled an interrupt</td></tr>
+<tr><td>0</td><td>AVS_SLAVE_ISSUED_INTERRUPT</td><td>R</td><td>0x0</td><td>Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.</td></tr>
 </table>
 <h3 id="AVS_INTERRUPT_MASK">AVS_INTERRUPT_MASK</h3>
 <table>
@@ -137,7 +137,7 @@
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:24</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>23:16</td><td>MAX_RETRIES</td><td>RW</td><td>0x5</td><td>Maximum number of retries, after the original attempt, if an AVS command returns a fail<br>status (either due to targeted resource being busy or CRC failure). A value of 0 disables<br>retries and MAX_RETRIES_ATTEMPTED_INT.</td></tr>
-<tr><td>15:0</td><td>RESYNC_INTERVAL</td><td>RW</td><td>0x1000</td><td>Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.</td></tr>
+<tr><td>15:0</td><td>RESYNC_INTERVAL</td><td>RW</td><td>0x1000</td><td>Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.</td></tr>
 </table>
 <h3 id="AVS_CFG_1">AVS_CFG_1</h3>
 <table>

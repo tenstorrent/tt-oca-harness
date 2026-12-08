@@ -410,7 +410,7 @@ typedef union {
 // reg - avsbus_controller::AVS_INTERRUPT
 // Interrupt register - A '1' indicates an interrupt has occurred for that bit. To clear the
 // interrupt bit, write to the corresponding field in the AVS_INTERRUPT_CLEAR register.
-// Indicates the AVS slave has signaled an interrupt
+// Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bm 0x1
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bp 0
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bw 1
@@ -462,7 +462,7 @@ typedef union {
 #define AVSBUS_CONTROLLER__AVS_INTERRUPT__READBACK_OVERFLOW_INT_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Indicates the AVS slave has signaled an interrupt
+        // Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.
         uint32_t AVS_SLAVE_ISSUED_INTERRUPT :1;
         // Indicates AVS_CMD fifo is full - any additional APB writes to AVS_CMD will be dropped until
         // the AVS bus can accept the next command, thus freeing space in the cmd fifo
@@ -636,7 +636,7 @@ typedef union {
 
 // reg - avsbus_controller::AVS_CFG_0
 // Configuration register for APB2AVS bridge block
-// Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.
+// Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bm 0xffff
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bp 0
 #define AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bw 16
@@ -650,7 +650,7 @@ typedef union {
 #define AVSBUS_CONTROLLER__AVS_CFG_0__MAX_RETRIES_reset 0x5
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.
+        // Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.
         uint32_t RESYNC_INTERVAL :16;
         // Maximum number of retries, after the original attempt, if an AVS command returns a fail
         // status (either due to targeted resource being busy or CRC failure). A value of 0 disables
@@ -662,7 +662,7 @@ typedef union {
 } avsbus_controller__AVS_CFG_0_t;
 
 // reg - avsbus_controller::AVS_CFG_1
-// Configuration register for APB2AVS bridge block
+// Configuration register for APB2AVS bridge block. Bits 7:0 and 15:10 are reserved: they read as 0 and writes to them are ignored.
 // When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.
 // The master always issues a slave resync first when the clock restarts.
 #define AVSBUS_CONTROLLER__AVS_CFG_1__STOP_AVS_CLOCK_ON_IDLE_bm 0x100

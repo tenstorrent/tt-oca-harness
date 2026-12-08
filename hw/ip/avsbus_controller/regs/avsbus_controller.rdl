@@ -346,7 +346,7 @@ addrmap avsbus_controller {
       field {
          sw = r;
          hw = w;
-         desc = "Indicates the AVS slave has signaled an interrupt ";
+         desc = "Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.";
       } AVS_SLAVE_ISSUED_INTERRUPT[0:0] = 0;
    };
 
@@ -492,13 +492,13 @@ addrmap avsbus_controller {
       field {
          sw = rw;
          hw = r;
-         desc = "Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.";
+         desc = "Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.";
       } RESYNC_INTERVAL[15:0] = 0x1000;
    };
 
 
    reg AVS_CFG_1 {
-      desc = "Configuration register for APB2AVS bridge block" ;
+      desc = "Configuration register for APB2AVS bridge block. Bits 7:0 and 15:10 are reserved: they read as 0 and writes to them are ignored." ;
 
       field {
          sw = rw;

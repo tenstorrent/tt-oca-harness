@@ -481,7 +481,7 @@ interrupt bit, write to the corresponding field in the AVS_INTERRUPT_CLEAR regis
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>AVS_SLAVE_ISSUED_INTERRUPT</ipxact:name>
-            <ipxact:description>Indicates the AVS slave has signaled an interrupt</ipxact:description>
+            <ipxact:description>Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -846,7 +846,7 @@ full =&gt; response was dropped</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>RESYNC_INTERVAL</ipxact:name>
-            <ipxact:description>Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed.</ipxact:description>
+            <ipxact:description>Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -873,7 +873,7 @@ retries and MAX_RETRIES_ATTEMPTED_INT.</ipxact:description>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>AVS_CFG_1</ipxact:name>
-          <ipxact:description>Configuration register for APB2AVS bridge block</ipxact:description>
+          <ipxact:description>Configuration register for APB2AVS bridge block. Bits 7:0 and 15:10 are reserved: they read as 0 and writes to them are ignored.</ipxact:description>
           <ipxact:addressOffset>'h54</ipxact:addressOffset>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
