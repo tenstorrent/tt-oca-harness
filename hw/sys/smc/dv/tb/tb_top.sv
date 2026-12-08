@@ -517,21 +517,6 @@ module smc_uvm_top
     end
 `endif
 
-    // The force-mode CPU reset withdraws the R beat the CPU is presenting to
-    // the front-port demux without `ready`
-    // (cocotb/seq_lib/README_cpu_isolate_flush.md), and the R arbiter's
-    // request-stability assertions report that withdrawal. Only the leaf that
-    // reaches the state on purpose asks for that arbiter's checks off; the
-    // scope is the one arbiter instance, so every other assertion stays armed.
-`ifndef VERILATOR
-    initial begin
-        if ($test$plusargs("smc_front_port_r_arb_assertoff")) begin
-            $assertoff(0, u_dut.u_smc.u_smc_cpu_wrapper.u_front_port_demux
-                .i_demux_simple.genblk1.i_r_mux);
-        end
-    end
-`endif
-
     localparam logic [31:0] SmcTestPass = 32'hACAF_ACA1;
     localparam logic [31:0] SmcTestFail = 32'hFFFF_FFFF;
 
@@ -3063,10 +3048,10 @@ module smc_uvm_top
     // warm-reset cycles where its leg carries the AR the one leaf that presents
     // it on purpose issues (+smc_misc_warm_in_reset_assertoff beside it). The
     // CPU front port has no
-    // core-reset instance: it carries CPU_CTRL traffic while a core is held,
+    // core-reset instance: it carries L2 frontend traffic while a core is held,
     // so its AXI domain is the primary reset.
     //
-    // Sixteen more instances grade, on the primary reset, the links inside
+    // Seventeen more instances grade, on the primary reset, the links inside
     // smc and the two AXI-Lite links smc drives into smc_ip_integration:
     // the data accelerator links (the iDMA master into the input fabric and
     // the local crossbar into the iDMA control port), the internal CSR
@@ -3204,11 +3189,10 @@ module smc_uvm_top
 `endif
 
     // The force-mode CPU reset of the read-wedge leaf withdraws the R beat the
-    // CPU presents without ready; that leaf's +smc_front_port_r_arb_assertoff
-    // holds the two CPU-port checkers off, as it holds the front-port R
-    // arbiter assertion off. The SYS_IN checker stays on: the stale R the
-    // isolate flush leaves on SYS_IN is graded there.
-    bit cpu_reset_probe = $test$plusargs("smc_front_port_r_arb_assertoff");
+    // CPU presents without ready; that leaf's +smc_cpu_port_axi_sva_off
+    // holds the two CPU-port checkers off. The SYS_IN checker stays on and
+    // grades that the isolate flush leaves no R beat on SYS_IN.
+    bit cpu_reset_probe = $test$plusargs("smc_cpu_port_axi_sva_off");
 
 `define SMC_AXI_MASTER_KNOWN(REQ) \
         (!$isunknown({REQ.aw_valid, REQ.w_valid, REQ.ar_valid, REQ.b_ready, REQ.r_ready}))
@@ -3471,6 +3455,17 @@ module smc_uvm_top
         .en_i (`SMC_AXI_SVA_ON),
         `SMC_AXIL_SVA_PORTS(`SMC_BASE.axil_dfx_csr_req,
                             `SMC_BASE.axil_dfx_csr_resp, 3'd3)
+    );
+
+    ocah_axi_sva #(
+        .IS_LITE    (1'b1),
+        .ADDR_WIDTH (SvaCsrLiteAddrWidth),
+        .DATA_WIDTH (SvaCsrLiteDataWidth),
+        .ID_WIDTH   (1)
+    ) u_cpu_ctrl_axil_sva (               // local crossbar AXI-Lite into cpu_ctrl
+        .en_i (`SMC_AXI_SVA_ON),
+        `SMC_AXIL_SVA_PORTS(u_dut.u_smc.cpu_axil_cpu_ctrl_req,
+                            u_dut.u_smc.cpu_axil_cpu_ctrl_resp, 3'd3)
     );
 
     ocah_axi_sva #(
@@ -3864,6 +3859,7 @@ module smc_uvm_top
     int unsigned axi_dk_w_dma, axi_dk_r_dma;
     int unsigned axi_dk_w_dma_ctrl, axi_dk_r_dma_ctrl;
     int unsigned axi_dk_w_dfx_csr, axi_dk_r_dfx_csr;
+    int unsigned axi_dk_w_cpu_ctrl, axi_dk_r_cpu_ctrl;
     int unsigned axi_dk_w_ar_ctrl, axi_dk_r_ar_ctrl;
     int unsigned axi_dk_w_mr_ctrl, axi_dk_r_mr_ctrl;
     int unsigned axi_dk_w_xr_ctrl, axi_dk_r_xr_ctrl;
@@ -4075,6 +4071,19 @@ module smc_uvm_top
         `SMC_AXI_DK_R(`SMC_BASE.axil_dfx_csr_resp),
         .w_beats_o (axi_dk_w_dfx_csr),
         .r_beats_o (axi_dk_r_dfx_csr)
+    );
+
+    smc_axi_data_known_sva #(
+        .DATA_WIDTH     (64),
+        .EN_R_DATA_RULE (1'b1)
+    ) u_cpu_ctrl_data_sva (
+        .aclk      (clk_smc),
+        .aresetn   (rst_primary_smc_clk_no),
+        .en_i      (`SMC_AXI_SVA_ON),
+        `SMC_AXI_DK_W_IDLE(64),
+        `SMC_AXI_DK_R(u_dut.u_smc.cpu_axil_cpu_ctrl_resp),
+        .w_beats_o (axi_dk_w_cpu_ctrl),
+        .r_beats_o (axi_dk_r_cpu_ctrl)
     );
 
     smc_axi_data_known_sva #(
@@ -4447,6 +4456,7 @@ module smc_uvm_top
     int unsigned axi_stall_dma[5];
     int unsigned axi_stall_dma_ctrl[5];
     int unsigned axi_stall_dfx_csr[5];
+    int unsigned axi_stall_cpu_ctrl[5];
     int unsigned axi_stall_ar_ctrl[5];
     int unsigned axi_stall_mr_ctrl[5];
     int unsigned axi_stall_xr_ctrl[5];
@@ -4467,6 +4477,7 @@ module smc_uvm_top
     int unsigned axi_hs_log_engine, axi_hs_periph;
     int unsigned axi_hs_cpu_mmio_uncore_rst, axi_hs_misc_warm;
     int unsigned axi_hs_dma, axi_hs_dma_ctrl, axi_hs_dfx_csr, axi_hs_ar_ctrl;
+    int unsigned axi_hs_cpu_ctrl;
     int unsigned axi_hs_mr_ctrl, axi_hs_xr_ctrl, axi_hs_infilt_ctrl, axi_hs_outfilt_ctrl;
     int unsigned axi_hs_mailbox, axi_hs_base_config, axi_hs_local_out, axi_hs_to_output;
     int unsigned axi_hs_filtered_sys, axi_hs_sep_remap, axi_hs_external, axi_hs_efuse_bank;
@@ -4515,6 +4526,8 @@ module smc_uvm_top
             axi_hs_dma_ctrl <= axi_hs_dma_ctrl + 1;
         if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(`SMC_BASE.axil_dfx_csr_req, `SMC_BASE.axil_dfx_csr_resp))
             axi_hs_dfx_csr <= axi_hs_dfx_csr + 1;
+        if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(u_dut.u_smc.cpu_axil_cpu_ctrl_req, u_dut.u_smc.cpu_axil_cpu_ctrl_resp))
+            axi_hs_cpu_ctrl <= axi_hs_cpu_ctrl + 1;
         if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(`SMC_BASE.axil_aR_ctrl_req, `SMC_BASE.axil_aR_ctrl_resp))
             axi_hs_ar_ctrl <= axi_hs_ar_ctrl + 1;
         if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(`SMC_BASE.axil_mR_ctrl_req, `SMC_BASE.axil_mR_ctrl_resp))
@@ -4594,6 +4607,9 @@ module smc_uvm_top
         `SMC_AXI_STALL(axi_stall_dfx_csr, `SMC_AXI_SVA_ON,
                        `SMC_BASE.axil_dfx_csr_req,
                        `SMC_BASE.axil_dfx_csr_resp)
+        `SMC_AXI_STALL(axi_stall_cpu_ctrl, `SMC_AXI_SVA_ON,
+                       u_dut.u_smc.cpu_axil_cpu_ctrl_req,
+                       u_dut.u_smc.cpu_axil_cpu_ctrl_resp)
         `SMC_AXI_STALL(axi_stall_ar_ctrl, `SMC_AXI_SVA_ON,
                        `SMC_BASE.axil_aR_ctrl_req,
                        `SMC_BASE.axil_aR_ctrl_resp)
@@ -4665,6 +4681,8 @@ module smc_uvm_top
                  axi_hs_dma_ctrl);
         $display("CHK-AXI-SVA-DFX-CSR: aw_ar_handshakes=%0d instance=u_dfx_csr_axil_sva",
                  axi_hs_dfx_csr);
+        $display("CHK-AXI-SVA-CPU-CTRL: aw_ar_handshakes=%0d instance=u_cpu_ctrl_axil_sva",
+                 axi_hs_cpu_ctrl);
         $display("CHK-AXI-SVA-AR-CTRL: aw_ar_handshakes=%0d instance=u_ar_ctrl_axil_sva",
                  axi_hs_ar_ctrl);
         $display("CHK-AXI-SVA-MR-CTRL: aw_ar_handshakes=%0d instance=u_mr_ctrl_axil_sva",
@@ -4750,6 +4768,9 @@ module smc_uvm_top
         if ($test$plusargs("axi_sva_need_dfx_csr") && axi_hs_dfx_csr == 0)
             $error("%s", {"u_dfx_csr_axil_sva: +axi_sva_need_dfx_csr, ",
                           "but no AW or AR handshake was graded"});
+        if ($test$plusargs("axi_sva_need_cpu_ctrl") && axi_hs_cpu_ctrl == 0)
+            $error("%s", {"u_cpu_ctrl_axil_sva: +axi_sva_need_cpu_ctrl, ",
+                          "but no AW or AR handshake was graded"});
         if ($test$plusargs("axi_sva_need_ar_ctrl") && axi_hs_ar_ctrl == 0)
             $error("%s", {"u_ar_ctrl_axil_sva: +axi_sva_need_ar_ctrl, ",
                           "but no AW or AR handshake was graded"});
@@ -4794,11 +4815,12 @@ module smc_uvm_top
                  axi_dk_w_cpu_mmio_uncore_rst + axi_dk_w_dma + axi_dk_w_dma_ctrl +
                  axi_dk_w_local_out + axi_dk_w_to_output + axi_dk_w_filtered_sys +
                  axi_dk_w_sep_remap + axi_dk_w_external + axi_dk_w_efuse_bank);
-        $display("CHK-AXI-DATA-KNOWN-R: instances=%0d beats_checked=%0d", 15,
+        $display("CHK-AXI-DATA-KNOWN-R: instances=%0d beats_checked=%0d", 16,
                  axi_dk_r_sys_in + axi_dk_r_jtag_in + axi_dk_r_sep_in + axi_dk_r_cpu_front +
                  axi_dk_r_otp_jtag + axi_dk_r_periph + axi_dk_r_misc_warm + axi_dk_r_dfx_csr +
                  axi_dk_r_ar_ctrl + axi_dk_r_mr_ctrl + axi_dk_r_xr_ctrl + axi_dk_r_infilt_ctrl +
-                 axi_dk_r_outfilt_ctrl + axi_dk_r_mailbox + axi_dk_r_base_config);
+                 axi_dk_r_outfilt_ctrl + axi_dk_r_mailbox + axi_dk_r_base_config +
+                 axi_dk_r_cpu_ctrl);
         $display("INFO-AXI-DATA-KNOWN-SYS-IN: w_beats=%0d r_beats=%0d",
                  axi_dk_w_sys_in, axi_dk_r_sys_in);
         $display("INFO-AXI-DATA-KNOWN-JTAG-IN: w_beats=%0d r_beats=%0d",
@@ -4829,6 +4851,8 @@ module smc_uvm_top
                  axi_dk_w_dma_ctrl, axi_dk_r_dma_ctrl);
         $display("INFO-AXI-DATA-KNOWN-DFX-CSR: w_beats=%0d r_beats=%0d",
                  axi_dk_w_dfx_csr, axi_dk_r_dfx_csr);
+        $display("INFO-AXI-DATA-KNOWN-CPU-CTRL: w_beats=%0d r_beats=%0d",
+                 axi_dk_w_cpu_ctrl, axi_dk_r_cpu_ctrl);
         $display("INFO-AXI-DATA-KNOWN-AR-CTRL: w_beats=%0d r_beats=%0d",
                  axi_dk_w_ar_ctrl, axi_dk_r_ar_ctrl);
         $display("INFO-AXI-DATA-KNOWN-MR-CTRL: w_beats=%0d r_beats=%0d",
@@ -4886,6 +4910,8 @@ module smc_uvm_top
                  `SMC_AXI_STALL_ARGS(axi_stall_dma_ctrl), "u_dma_ctrl_axi_sva");
         $display("CHK-AXI-STALL-DFX-CSR: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
                  `SMC_AXI_STALL_ARGS(axi_stall_dfx_csr), "u_dfx_csr_axil_sva");
+        $display("CHK-AXI-STALL-CPU-CTRL: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
+                 `SMC_AXI_STALL_ARGS(axi_stall_cpu_ctrl), "u_cpu_ctrl_axil_sva");
         $display("CHK-AXI-STALL-AR-CTRL: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
                  `SMC_AXI_STALL_ARGS(axi_stall_ar_ctrl), "u_ar_ctrl_axil_sva");
         $display("CHK-AXI-STALL-MR-CTRL: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
@@ -4948,6 +4974,7 @@ module smc_uvm_top
         `SMC_AXI_STALL_UNPLACED("DMA", axi_stall_dma, "u_dma_axi_sva");
         `SMC_AXI_STALL_UNPLACED("DMA-CTRL", axi_stall_dma_ctrl, "u_dma_ctrl_axi_sva");
         `SMC_AXI_STALL_UNPLACED("DFX-CSR", axi_stall_dfx_csr, "u_dfx_csr_axil_sva");
+        `SMC_AXI_STALL_UNPLACED("CPU-CTRL", axi_stall_cpu_ctrl, "u_cpu_ctrl_axil_sva");
         `SMC_AXI_STALL_UNPLACED("AR-CTRL", axi_stall_ar_ctrl, "u_ar_ctrl_axil_sva");
         `SMC_AXI_STALL_UNPLACED("MR-CTRL", axi_stall_mr_ctrl, "u_mr_ctrl_axil_sva");
         `SMC_AXI_STALL_UNPLACED("XR-CTRL", axi_stall_xr_ctrl, "u_xr_ctrl_axil_sva");
@@ -5049,6 +5076,11 @@ module smc_uvm_top
             `SMC_AXI_STALL_SUM(axi_stall_dfx_csr) == 0)
             $error("%s", {"u_dfx_csr_axil_sva: ",
                           "+axi_sva_need_stall_dfx_csr, ",
+                          "but no READY stall was counted"});
+        if ($test$plusargs("axi_sva_need_stall_cpu_ctrl") &&
+            `SMC_AXI_STALL_SUM(axi_stall_cpu_ctrl) == 0)
+            $error("%s", {"u_cpu_ctrl_axil_sva: ",
+                          "+axi_sva_need_stall_cpu_ctrl, ",
                           "but no READY stall was counted"});
         if ($test$plusargs("axi_sva_need_stall_ar_ctrl") &&
             `SMC_AXI_STALL_SUM(axi_stall_ar_ctrl) == 0)
