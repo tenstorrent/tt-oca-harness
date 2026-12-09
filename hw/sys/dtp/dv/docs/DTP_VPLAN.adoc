@@ -7017,7 +7017,7 @@ e. Sample the CTP source x CLA destination cross of `cg_ctm_route` for every rou
 * Full-word, per-byte, and masked writes to `+CT_SRC[N]_CONFIG_0.CT_DST_SELECT+` with readback after each
 * Reserved bits read back as zero and are unaffected by writes
 * The hole word of every `+CT_SRC[N]+` slot, which reads 0 and ignores writes
-* The first and last words of the matrix aperture past the `+CT_SRC[N]+` registers and a seeded word between them, whose writes and reads each complete with SLVERR and whose reads return 0, and a seeded word past the last CTP window, whose write and read each complete with DECERR; every `+CT_SRC[N]+` select keeps its word through those refused writes
+* The first and last words of the matrix aperture past the `+CT_SRC[N]+` registers and a seeded word between them, whose writes and reads each complete with SLVERR and whose reads return 0, and a seeded word past the last CTP window, whose write and read each complete with DECERR and whose read returns `0xBADCAB1E`; every `+CT_SRC[N]+` select keeps its word through those refused writes
 * Route decode of the seeded multi-bit `CT_DST_SELECT` on two swept output registers: an input the select names fires the output, and an input it does not name leaves it quiet
 
 *Test Procedure*:
@@ -7028,7 +7028,7 @@ e. Sample the CTP source x CLA destination cross of `cg_ctm_route` for every rou
 a. Apply the full-word patterns (single bits, the full select mask, a fixed and a seeded multi-bit mask, the all-ones word, and the inverted patterns, which drive reserved bits [31:26] to 1), then every byte strobe (0x1, 0x2, 0x4, 0x8) with a seeded word over a seeded base.
 b. Read back after each write and compare the full word: the defined field holds the expected value and the reserved bits read 0.
 c. Write all ones to the hole word past the register in its slot and read 0 back; the register keeps its last strobed word.
-. Write all ones to the first and last words of the matrix aperture past its registers, to a seeded word between them, and to a seeded word past the last CTP window, and read each back: the matrix answers SLVERR with read data 0 and the crossbar DECERR. Read every `+CT_SRC[N]+` select again: each holds the word its sweep left in it.
+. Write all ones to the first and last words of the matrix aperture past its registers, to a seeded word between them, and to a seeded word past the last CTP window, and read each back: the matrix answers SLVERR with read data 0 and the crossbar DECERR with read data `0xBADCAB1E`. Read every `+CT_SRC[N]+` select again: each holds the word its sweep left in it.
 . For two seeded output registers holding the seeded multi-bit select, pulse an input the select names and see the output fire per the reference model, then pulse an input it does not name and see the output stay quiet.
 . Disable all CTM source routing before test exit.
 
@@ -7041,7 +7041,7 @@ c. Write all ones to the hole word past the register in its slot and read 0 back
 |`ctm_rand_deterministic_csr_sweep_rsvd_chk` |Reserved bits [31:26] read 0 after the all-ones, inverted, and strobed writes
 |`ctm_rand_deterministic_csr_sweep_route_chk` |Two swept output registers holding a multi-bit select fire for an input the select names and stay quiet for one it does not, against the reference model
 |`ctm_rand_deterministic_csr_sweep_hole_chk` |The hole word of every slot completes the write and the read with OKAY and reads 0, and the write leaves the slot's register on its last strobed word
-|`ctm_rand_deterministic_csr_sweep_unmapped_chk` |The writes and the reads of the three matrix aperture words complete with SLVERR and the reads return 0, and the write and the read of the word past the last CTP window complete with DECERR; every `+CT_SRC[N]+` select then reads the word its sweep left in it (`CHK-XTRIG-CSR`)
+|`ctm_rand_deterministic_csr_sweep_unmapped_chk` |The writes and the reads of the three matrix aperture words complete with SLVERR and the reads return 0, and the write and the read of the word past the last CTP window complete with DECERR and the read returns `0xBADCAB1E`; every `+CT_SRC[N]+` select then reads the word its sweep left in it (`CHK-XTRIG-CSR`)
 |===
 
 *Pass Criteria*: Every byte-enable and masked-write condition in the CTM regblock is exercised and reads back correctly with reserved bits clear, every hole reading 0, the matrix aperture past its registers answering SLVERR and every word past the last CTP window DECERR, and route decode matching, with zero scoreboard/reference-model errors.

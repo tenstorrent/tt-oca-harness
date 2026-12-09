@@ -76,6 +76,9 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
   localparam int unsigned OutstandingTargets = XtrigNumCtp + 3;
   // An unmapped word with every address bit above the CSR map set.
   localparam bit [63:0] XtrigHighUnmapped = 64'hFFFF_FC00;
+  // Word the crossbar's decode-error subordinate returns for a read past the
+  // last port window.
+  localparam bit [31:0] XtrigDecerrRdata = 32'hBADC_AB1E;
   // Cycles a write waits behind two held reads and a third read to its
   // register block: the sweep lands it while that read's response is stuck
   // in the block.
@@ -296,6 +299,7 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
     bit [31:0] final_selects[$];
     ocah_axi_resp_e error_resp[4] = '{OCAH_AXI_RESP_SLVERR, OCAH_AXI_RESP_SLVERR,
                                      OCAH_AXI_RESP_SLVERR, OCAH_AXI_RESP_DECERR};
+    bit [31:0] error_rdata[4] = '{32'h0, 32'h0, 32'h0, XtrigDecerrRdata};
     int unsigned outputs[$];
     ocah_axi_item res;
     `uvm_info(get_type_name(), "CTM deterministic CSR byte-strobe and mask sweep", UVM_LOW)
@@ -337,10 +341,15 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
                      $sformatf("src=%0d", src_idx));
       final_selects.push_back(held);
     end
+    log_step("errors", {
+             "The matrix aperture past its registers and a word past the port ",
+             "windows refuse every access and leave the CT_SRC selects unchanged"
+             });
     // The matrix aperture past its register extent and every word past the
     // last CTP window decode to no register: a write and a read of either end
     // of the aperture and of a seeded word inside it complete with SLVERR and
-    // read zero, and those of a word past the windows complete with DECERR.
+    // read zero, and those of a word past the windows complete with DECERR and
+    // read the decode-error word.
     error_words[0] = DtpXtrigCtmEnd;
     error_words[1] = DtpXtrigCtmEnd +
         64'($urandom_range((DtpXtrigCtpBase - DtpXtrigCtmEnd) / 4 - 2, 1)) * 4;
@@ -354,7 +363,7 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
       check_evidence(ChkCsr, {name, ".bresp"}, 64'(res.worst_resp()), 64'(error_resp[k]), ctx);
       read_hold_result(error_words[k], 0, res, .check_response(1'b0));
       check_evidence(ChkCsr, {name, ".rresp"}, 64'(res.worst_resp()), 64'(error_resp[k]), ctx);
-      if (aperture) check_evidence(ChkCsr, {name, ".rdata"}, res.first_data(), 64'd0, ctx);
+      check_evidence(ChkCsr, {name, ".rdata"}, res.first_data(), 64'(error_rdata[k]), ctx);
     end
     // A refused write changes no CT_SRC select: each keeps the word the sweep
     // left in it.

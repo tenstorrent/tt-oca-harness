@@ -50,7 +50,11 @@ class DtpXtrigCsrRefModel(OcahRefModel):
             )
 
     def write(self, item: OcahAxiItem) -> None:
-        """Shadow an OKAY write; predict a read from the shadow, or 0 at a hole or the aperture."""
+        """Shadow an OKAY write and predict a read.
+
+        An OKAY read of a shadowed register is predicted from the shadow, and one of a hole
+        as 0; any aperture read is predicted as 0.
+        """
         self._sync_reset()
         kind, mask = xtrig_csr_decode(item.address)
         expected = DtpExpectedItem(compare=False, time_ns=item.end_time_ns)

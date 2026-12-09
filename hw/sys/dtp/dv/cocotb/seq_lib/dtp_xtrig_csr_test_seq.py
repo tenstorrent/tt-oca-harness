@@ -111,12 +111,15 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
     # Seeded range of the cycles BREADY or RREADY stays low after a burst's
     # first response: long enough for the burst to back up to the port.
     OUTSTANDING_HOLD = (12, 16)
-    # Targets a burst's third access visits in turn: a matrix register, the
-    # sixteen CTPs, the matrix aperture past its registers, and the
-    # decode-error subordinate.
+    # Targets a burst's third access visits in turn: a matrix register, every
+    # CTP, the matrix aperture past its registers, and the decode-error
+    # subordinate.
     OUTSTANDING_TARGETS = XTRIG_NUM_CTP + 3
     # An unmapped word with every address bit above the CSR map set.
     XTRIG_HIGH_UNMAPPED = 0xFFFF_FC00
+    # Word the crossbar's decode-error subordinate returns for a read past the
+    # last port window.
+    XTRIG_DECERR_RDATA = 0xBADC_AB1E
     # Cycles a write waits behind two held reads and a third read to its
     # register block: the sweep lands it while that read's response is stuck
     # in the block.
@@ -1083,28 +1086,33 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
                 context=f"src={src_idx}",
             )
             final_selects.append(held)
+        self.log_step(
+            "errors",
+            "The matrix aperture past its registers and a word past the port windows refuse "
+            "every access and leave the CT_SRC selects unchanged",
+        )
         # The matrix aperture past its register extent and every word past the
         # last CTP window decode to no register: a write and a read of either
         # end of the aperture and of a seeded word inside it complete with
         # SLVERR and read zero, and those of a word past the windows complete
-        # with DECERR.
+        # with DECERR and read the decode-error word.
         aperture_words = (XTRIG_CTP_BASE - XTRIG_CTM_END) // 4
         aperture = (
             XTRIG_CTM_END,
             XTRIG_CTM_END + rng.randrange(1, aperture_words - 1) * 4,
             XTRIG_CTP_BASE - 4,
         )
-        for name, addr, expected in (
-            *((f"ctm_unmapped{k}", word, RESP_SLVERR) for k, word in enumerate(aperture)),
-            ("unmapped", XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4, RESP_DECERR),
+        past_windows = XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4
+        for name, addr, expected, rdata in (
+            *((f"ctm_unmapped{k}", word, RESP_SLVERR, 0) for k, word in enumerate(aperture)),
+            ("unmapped", past_windows, RESP_DECERR, self.XTRIG_DECERR_RDATA),
         ):
             ctx = f"addr=0x{addr:03x}"
             resp = await self.axil.write(addr, FULL_WORD)
             self.check_evidence(self.CHK_CSR, f"{name}.bresp", resp, expected, context=ctx)
             result = await self.axil.read_result(addr)
             self.check_evidence(self.CHK_CSR, f"{name}.rresp", result.resp, expected, context=ctx)
-            if expected == RESP_SLVERR:
-                self.check_evidence(self.CHK_CSR, f"{name}.rdata", result.data, 0, context=ctx)
+            self.check_evidence(self.CHK_CSR, f"{name}.rdata", result.data, rdata, context=ctx)
         # A refused write changes no CT_SRC select: each keeps the word the
         # sweep left in it.
         for src_idx, held in enumerate(final_selects):
