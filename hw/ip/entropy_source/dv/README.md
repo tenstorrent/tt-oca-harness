@@ -73,7 +73,8 @@ Tests
   downsampling.
 * `entropy_source_pipeline_integration_test` and
   `entropy_source_conditioning_test` — decorrelator-to-FIFO data flow,
-  SHA-256 conditioning, bypass, and status counters.
+  SHA-256 conditioning, bypass, an enable cleared mid-block, and status
+  counters.
 * `entropy_source_integrated_test` — production-DUT entropy generation,
   bit-exact compressor-bypass FIFO packing, AXI4-Lite FIFO auto-pop and write
   gating, hardware-sourced FIFO and health interrupts, hardened-pointer and
