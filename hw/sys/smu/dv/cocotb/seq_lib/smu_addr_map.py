@@ -168,6 +168,24 @@ def system_timer_octs_bm(symbol: str) -> int:
     return c_header_u32(_SYSTEM_TIMER_OCTS_H, symbol)
 
 
+def system_timer_octs_reg_reset(reg: str) -> int:
+    """Return the reset word of an OCTS register from every field ``system_timer_octs.h`` lists.
+
+    Each ``SYSTEM_TIMER_OCTS__<reg>__<field>_reset`` value is shifted by its ``_bp``, so a field
+    the RDL adds later is part of the expected word without a change here.
+    """
+    table = _c_header_u32_table(_SYSTEM_TIMER_OCTS_H)
+    prefix = f"SYSTEM_TIMER_OCTS__{reg}__"
+    fields = sorted(
+        name[len(prefix) : -len("_reset")]
+        for name in table
+        if name.startswith(prefix) and name.endswith("_reset")
+    )
+    if not fields:
+        raise KeyError(f"no {prefix}*_reset fields in {_SYSTEM_TIMER_OCTS_H}")
+    return sum(table[f"{prefix}{f}_reset"] << table[f"{prefix}{f}_bp"] for f in fields)
+
+
 def wdt_bm(symbol: str) -> int:
     """Return a ``WDT__*_bm`` mask from ``wdt.h``."""
     return c_header_u32(_WDT_H, symbol)
