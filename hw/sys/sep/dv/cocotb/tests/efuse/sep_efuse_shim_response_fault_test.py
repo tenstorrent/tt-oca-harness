@@ -9,7 +9,7 @@ Leg B: a program request that waits for its shim response, with the program time
 disabled, shows ``program_busy`` and not ``program_done`` while it waits, and shows
 ``program_done`` with ``program_status`` 0 and no busy after the response.
 Leg C: a bank APB error on a post-sense READ or PROGRAM ends the command: the read
-shows ``read_done`` and no busy, and the program shows ``program_done``,
+shows ``read_done``, ``read_status`` 1 and no busy, and the program shows ``program_done``,
 ``program_status`` 1 and no busy.
 
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse Sensing and Boot
@@ -119,6 +119,15 @@ Checkers:
   CHK-READ-BANK-ERR  after a reset, a frontdoor READ of word r with the READ bank
                     error on: the first ``EFUSE_READ_CTRL`` read with ``read_done`` 1,
                     inside the poll bound, shows ``read_busy`` 0. No done fails.
+  CHK-READ-BANK-ERR-STATUS  the same ``EFUSE_READ_CTRL`` read shows ``read_status`` 1.
+                    A read that fails completes with its done and status bits set, and
+                    an error from the eFuse macro is a failure that reaches the bank
+                    (``doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811``).
+                    No done fails. Control (``CTRL-READ-BANK-ERR-PRE``):
+                    ``EFUSE_READ_CTRL`` shows ``read_done``, ``read_busy`` and
+                    ``read_status`` 0 before the go, so a status bit left from before
+                    the go cannot pass. ``CTRL-BANK-ERR-INJ`` (``leg=read``) shows that
+                    the read reached the bank, so a refused go cannot pass.
   CHK-PROG-BANK-ERR  one line per leg: ``leg=write`` (bit e, write error),
                     ``leg=write_set`` (bit s, which reads 1 at the direct read before the
                     go, so the read-back passes; write error), ``leg=readback`` (bit f,
@@ -145,9 +154,9 @@ request, and bits d and c at the direct OTP read). At the timeout the SHIM aband
 command it had started (``doc/integrator/src/smu-smc.adoc:447-449``); the outcome of the
 next request is logged, not graded. Bit d enters the
 shadow golden only when the direct read shows it programmed.
-``OBS-READ-BANK-ERR`` (``read_status`` and ``EFUSE_READ_INTERFACE_READ_DATA`` of the
-READ of word r with the bank error, and the staged word; the specification does not
-state the read status cause or the read data after a bank error).
+``OBS-READ-BANK-ERR`` (``EFUSE_READ_INTERFACE_READ_DATA`` after the READ of word r with
+the bank error, and the staged word; the specification does not state the read data
+after a bank error).
 ``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; a bit
 that reads 1 enters the shadow golden).
 
@@ -352,6 +361,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-PROG-TIMEOUT-WAIT",
         "CHK-PROG-TIMEOUT-STATUS",
         "CHK-READ-BANK-ERR",
+        "CHK-READ-BANK-ERR-STATUS",
         "CHK-PROG-BANK-ERR",
     )
 
@@ -1135,6 +1145,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         resp: list[int] = []
         mon = cocotb.start_soon(self._resp_mon(resp))
         dut.efuse_status_inject_read_i.value = 1
+        rd_pre = await self._rd(READ_CTRL_ADDR)
+        self._ctrl(
+            "READ-BANK-ERR-PRE",
+            _b(rd_pre, _M_RD_DONE) == 0
+            and _b(rd_pre, _M_RD_BUSY) == 0
+            and _b(rd_pre, _M_RD_STATUS) == 0,
+            rd=f"0x{rd_pre:08x}",
+            done=_b(rd_pre, _M_RD_DONE),
+            busy=_b(rd_pre, _M_RD_BUSY),
+            status=_b(rd_pre, _M_RD_STATUS),
+        )
         await self._wr(READ_ADDR_ADDR, read_addr_word(r_addr))
         rd_go = self.clk
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
@@ -1168,11 +1189,19 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             busy="none" if rd is None else _b(rd, _M_RD_BUSY),
             clks=rd_clks,
         )
+        self._grade(
+            "READ-BANK-ERR-STATUS",
+            rd is not None and _b(rd, _M_RD_STATUS) == 1,
+            word=r,
+            addr=r_addr,
+            rd="none" if rd is None else f"0x{rd:08x}",
+            done=int(rd is not None),
+            status="none" if rd is None else _b(rd, _M_RD_STATUS),
+        )
         self.chk.obs(
             "READ-BANK-ERR",
             word=r,
             staged=f"0x{staged[r]:08x}",
-            read_status="none" if rd is None else _b(rd, _M_RD_STATUS),
             read_data=f"0x{rd_data:08x}",
             graded=0,
         )
