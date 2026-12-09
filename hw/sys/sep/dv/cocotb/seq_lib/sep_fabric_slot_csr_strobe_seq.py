@@ -347,7 +347,7 @@ class SepFabricSlotCsrStrobe:
     # ------------------------------------------------------------------
     # Accesses
     # ------------------------------------------------------------------
-    async def _read(self, reg: RegModel, acc: Access, chk: str) -> None:
+    async def _read(self, reg: RegModel, acc: Access, chk: str) -> int | None:
         exp = reg.expect(acc.offset, acc.nbytes)
         seq = SepAxiAccessSeq(
             f"slot_rd_{reg.bank}{reg.slot}",
@@ -365,11 +365,13 @@ class SepFabricSlotCsrStrobe:
                 f"{chk} {reg.tag} +{acc.offset}/{acc.nbytes}B read resp="
                 f"{RESP_NAME.get(seq.resp_code, seq.resp_code)}"
             )
-        elif got != exp:
+            return None
+        if got != exp:
             self.mismatches.append(
                 f"{chk} {reg.tag} +{acc.offset}/{acc.nbytes}B read 0x{got:0{2 * acc.nbytes}x}"
                 f" != model 0x{exp:0{2 * acc.nbytes}x}"
             )
+        return got
 
     async def _write(
         self,
@@ -759,8 +761,8 @@ class SepFabricSlotCsrStrobe:
                 )
             cfg.apply_write(acc.offset, acc.nbytes, data)
             slot.settle()
-            slot.locked = True
-            await self._read(cfg, Access(0, 8), "CHK-SLOT-LOCK")
+            got = await self._read(cfg, Access(0, 8), "CHK-SLOT-LOCK")
+            slot.locked = got is not None and bool(got & lock.mask)
             for _ in range(writes_per_entry):
                 reg = self.rng.choice(list(slot.regs.values()))
                 code, _ = await self._refused_write(slot, reg, self.rng)
