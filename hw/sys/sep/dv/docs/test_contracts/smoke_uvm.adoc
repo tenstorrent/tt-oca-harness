@@ -140,7 +140,7 @@
 
 *Area*: Smoke
 
-*Run mode*: `cpu`, `+skip_fuse_sense`
+*Run mode*: `cpu`, `+skip_fuse_sense`, `+sep_boot_rom_image=sep_boot_rom.hex`
 
 *Source Module*: `sep_boot_rom_smoke_test`
 

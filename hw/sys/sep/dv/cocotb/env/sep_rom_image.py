@@ -7,8 +7,9 @@ holds 8192 words of 72 bits for the 64 KiB aperture at 0x1004_0000. Bits 63:0
 of word ``i`` hold bytes ``8*i`` to ``8*i+7`` of the aperture, little-endian:
 byte offset 0 is bits 7:0. Bit ``64 + k`` is the odd parity of data byte ``k``
 (``rom_word_with_parity``), which the SEP checks on every read.
-``tb_backdoor_mem`` loads the image at time 0 from ``+sep_boot_rom_hex``
-(``$readmemh``, one 18-digit word per line, word 0 first) without adding parity.
+It loads at time 0 from its init file, which ``cocotb/dv_sim_prestage.py`` stages
+from ``+sep_boot_rom_image`` (``$readmemh``, one 18-digit word per line, word 0
+first) without adding parity.
 
 ``SepRomImage`` keeps the 64 data bits of each word and writes the parity with
 them. ``rom_flip`` takes a 72-bit mask, so it can corrupt data or parity bits.
@@ -62,6 +63,10 @@ def rom_word_with_parity(data: int) -> int:
     """72-bit ROM macro word holding ``data`` and its parity bits."""
     data &= _MASK64
     return (rom_parity(data) << 64) | data
+
+
+ROM_WORD_BITS = 64 + ROM_PARITY_BITS
+ROM_ZERO_WORD = rom_word_with_parity(0)
 
 
 def rom_parity_keeping_mask(data_mask: int) -> int:

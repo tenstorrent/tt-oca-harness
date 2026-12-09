@@ -36,12 +36,12 @@ printed inside its ``CHK-OBS-*`` line where the contract names one and on its ow
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import cocotb
 from cocotb.triggers import ClockCycles, First, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.smc_reset_item import SmcResetItem
+from smc_rom_init import DUT_INIT_FILE, staged_words
 
 from ._one_shot import _OneShot
 from .smc_addr_map import (
@@ -100,7 +100,6 @@ W_PRIME = {
 }
 ROM_A = ROM_BASE + 0x100
 ROM_B = ROM_BASE + 0x140
-ROM_HEX_PLUSARG = "smc_rom_hex"
 FRESH_BEATS = 8
 FRESH_ADDR = {p: SPM_MEMORY_BASE + 0x3_0000 + 0x1000 * i for i, p in enumerate(PORTS)}
 SCRATCH_RUNNING = {
@@ -208,22 +207,9 @@ def _rname(code: int | None) -> str:
     return _RESP.get(code, str(code))
 
 
-def _rom_image_word(addr: int) -> int | None:
-    """The 64-bit word the ``+smc_rom_hex`` image ($readmemh form) gives ROM address ``addr``."""
-    path = cocotb.plusargs.get(ROM_HEX_PLUSARG)
-    if not path:
-        return None
-    index, words = 0, {}
-    for line in Path(str(path)).read_text(encoding="utf-8").splitlines():
-        token = line.split("//", 1)[0].strip()
-        if not token:
-            continue
-        if token.startswith("@"):
-            index = int(token[1:], 16)
-            continue
-        words[index] = int(token, 16)
-        index += 1
-    return words.get((addr - ROM_BASE) // BEAT, 0)
+def _rom_image_word(addr: int) -> int:
+    """The 64-bit word the staged CPU ROM init file gives ROM address ``addr``."""
+    return staged_words()[(addr - ROM_BASE) // BEAT]
 
 
 def _hx(value: int | None) -> str:
@@ -1110,7 +1096,7 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             if not image or got != image:
                 self.findings["RECONNECT"].append(
                     f"{tag} {port} boot-ROM reference 0x{addr:x} read {_hx(got)}, the "
-                    f"+{ROM_HEX_PLUSARG} image word is {_hx(image)} (must be non-zero)"
+                    f"{DUT_INIT_FILE} image word is {_hx(image)} (must be non-zero)"
                 )
         seen = dict(self.valids.running_seen)
         cocotb.log.info(
@@ -1355,7 +1341,7 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             cocotb.log.info(
                 "CHK-ISO-RECONNECT: %d blocked reads completed OKAY (episodes A, B, C; one R beat "
                 "each, RLAST, boot-ROM words equal to their S1 reads and to the non-zero "
-                "+smc_rom_hex image words), %d blocked writes completed with one OKAY B and read "
+                "staged ROM image words), %d blocked writes completed with one OKAY B and read "
                 "back the data they carried (episodes D, E), fresh bursts OKAY with "
                 "data (%d AxLEN=%d accesses, every W beat accepted, one B, "
                 "AxLEN+1 R beats, RLAST last only), reset_applied 0 after each release",

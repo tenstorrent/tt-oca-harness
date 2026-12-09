@@ -16,7 +16,7 @@ probe the refusal checkers grade is not a refusal there.
 CHK-UNMAPPED-LIVE is the positive control. Every programmed live word next to a
 probed hole is written with a distinct value and must read it back OKAY, so the
 bus reaches each block and a write or read alias is visible. A live word whose
-RDL field has no reset (the generated IP-XACT gives it no reset element) has no
+RDL field has no reset (the generated register header records none for it) has no
 value before its first write, so it is written before any read of it.
 
 CHK-SYSCSR-HOLE-REFUSE, CHK-SYS-RESERVED-REFUSE, CHK-MBOX-UPPER-REFUSE,

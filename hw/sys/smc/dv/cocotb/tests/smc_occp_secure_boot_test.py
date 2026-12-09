@@ -91,8 +91,8 @@ def _secure_lc_value() -> int:
 async def smc_occp_secure_boot_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
 
-    required_plusarg("rom_bin64", "smc_occp_secure_boot_test")
-    controller_image = required_plusarg("bfm_rom_hex", "smc_occp_secure_boot_test")
+    required_plusarg("smc_rom_image", "smc_occp_secure_boot_test")
+    controller_image = required_plusarg("smc_bfm_rom_image", "smc_occp_secure_boot_test")
     payload_bin = required_plusarg("occp_payload_bin", "smc_occp_secure_boot_test")
     payload_sym = required_plusarg("occp_payload_sym", "smc_occp_secure_boot_test")
     poll_iters, poll_source = _poll_iterations()

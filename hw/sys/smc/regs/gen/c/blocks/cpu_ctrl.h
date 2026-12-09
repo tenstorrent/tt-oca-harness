@@ -14,22 +14,20 @@ extern "C" {
 #include <assert.h>
 
 // reg - cpu_ctrl::RESET_VECTOR
-// Boot address of core n, one register per core. Core n starts fetching here when
-// its reset releases, so a write takes effect at that core's next reset release;
-// bit 0 is ignored. While the warm reset is asserted every core takes 0xC004_0000
-// instead. The register is on the primary reset and keeps its value across a warm
-// reset.
+// Boot address of core n, one register per core. Core n starts fetching here each
+// time its reset releases, including the release when a warm reset ends, so a
+// write takes effect at that core's next reset release; bit 0 is ignored. The
+// register is on the primary reset and keeps its value across a warm reset.
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bm 0xffffffffffffff
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bp 0
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bw 56
 #define CPU_CTRL__RESET_VECTOR__VECTOR_reset 0xc0040000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Boot address of core n, one register per core. Core n starts fetching here when
-        // its reset releases, so a write takes effect at that core's next reset release;
-        // bit 0 is ignored. While the warm reset is asserted every core takes 0xC004_0000
-        // instead. The register is on the primary reset and keeps its value across a warm
-        // reset.
+        // Boot address of core n, one register per core. Core n starts fetching here each
+        // time its reset releases, including the release when a warm reset ends, so a
+        // write takes effect at that core's next reset release; bit 0 is ignored. The
+        // register is on the primary reset and keeps its value across a warm reset.
         uint64_t vector :56;
         uint64_t :8;
     } f;

@@ -198,7 +198,7 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "ENTROPY_SEED": "key material",
     "LOAD_CHECKSUM": "hw-produced result",
     "INSN_CNT": "engine-updated",
-    # Labels follow the IP-XACT export (regs/gen/ipxact/sep.xml).
+    # Labels follow the access vocabulary of sep_reg_meta (read-write, read-only, ...).
     "ERR_BITS": "hw-updated status (read-write, volatile)",
     "FATAL_ALERT": "read-only hw status",
     "CTRL_SHADOWED": "shadowed control",
