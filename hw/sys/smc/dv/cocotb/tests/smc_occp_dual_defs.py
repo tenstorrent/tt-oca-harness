@@ -249,6 +249,12 @@ def strap_reg_addr(bit: int) -> tuple[int, int]:
 
 
 OCCP_SRAM_UPPER = 0xC016_0000
+# The SMC and SEP status rings, three metadata words and 512 slots each, end SRAM.
+STATUS_RING_BYTES = 4 * (3 + 512)
+SMC_STATUS_RING_BASE = OCCP_SRAM_UPPER - 2 * STATUS_RING_BYTES
+SEP_STATUS_RING_BASE = OCCP_SRAM_UPPER - STATUS_RING_BYTES
+# The target refuses OCCP access to its status rings, so target addresses end below them.
+OCCP_TARGET_UPPER = SMC_STATUS_RING_BASE
 
 # Must clear the controller image's .data/.bss/stack, or the firmware overwrites the payload.
 BFM_STAGING_FLOOR = 0xC007_1000
@@ -266,7 +272,7 @@ def pick_payload_addresses(seed: int, payload_size: int) -> tuple[int, int]:
         return rng.randint(low, top) & ~0x7
 
     # The payload's main() must be position independent: the target address varies per run.
-    target = draw(OCCP_SRAM_BASE, OCCP_SRAM_UPPER)
+    target = draw(OCCP_SRAM_BASE, OCCP_TARGET_UPPER)
     staging = draw(BFM_STAGING_FLOOR, OCCP_SRAM_UPPER)
     return staging, target
 

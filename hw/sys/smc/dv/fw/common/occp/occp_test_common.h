@@ -45,8 +45,13 @@
 #define SMC_SRAM_BASE_ADDR ((uint64_t)SMC_TOP_SPM_MEMORY_BASE_ADDR)
 #define OCCP_TEST_BASE_ADDR 0xC0066400ULL              // First OCCP-accessible SRAM address
 #define OCCP_TEST_BUFFER_SAFE_UPPER_ADDR 0xC0157000ULL // Exclusive bound for random test addresses
-#define OCCP_TEST_UPPER_ADDR \
-    (SMC_SRAM_BASE_ADDR + SMC_TOP_SPM_MEMORY_SIZE) // End of SRAM, exclusive
+#define OCCP_SRAM_END_ADDR (SMC_SRAM_BASE_ADDR + SMC_TOP_SPM_MEMORY_SIZE) // Exclusive
+// The SMC and SEP status rings, three metadata words and 512 slots each, end SRAM.
+#define OCCP_STATUS_RING_BYTES ((3u + 512u) * 4u)
+#define OCCP_SMC_STATUS_RING_ADDR (OCCP_SRAM_END_ADDR - 2u * OCCP_STATUS_RING_BYTES)
+#define OCCP_SEP_STATUS_RING_ADDR (OCCP_SRAM_END_ADDR - OCCP_STATUS_RING_BYTES)
+// OCCP refuses the status rings, so the accessible SRAM ends below them, exclusive
+#define OCCP_TEST_UPPER_ADDR OCCP_SMC_STATUS_RING_ADDR
 
 // OCCP Command definitions
 typedef enum {
