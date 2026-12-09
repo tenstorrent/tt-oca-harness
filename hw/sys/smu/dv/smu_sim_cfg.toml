@@ -166,7 +166,7 @@ sources = [
   "hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_sva.sv",
   # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
   "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
-  # SMC CPU-memory DV hooks: the ROM and scratch image backdoors, the access
+  # SMC CPU-memory DV hooks: the scratch image backdoor, the access
   # counters and the firmware mailbox. Binds into smc_ip_integration, which
   # holds the memory macros. hw/sys/smc/dv carries the same entry; without it
   # this environment has none of those hooks.
@@ -322,7 +322,6 @@ argv = [
   "preloads",
 ]
 outputs = [
-  "hw/sys/smu/dv/build/firmware/preloads/smc_rom_default.hex",
   "hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex",
   "hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
   "hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex",
@@ -405,7 +404,7 @@ outputs = [
 ]
 
 # The one engine image that boots from ROM with no TCM preload: fw.mk links it
-# in its rom_only mode and emits a VMEM for +sep_boot_rom_hex instead of TCM
+# in its rom_only mode and emits a VMEM for +sep_boot_rom_image instead of TCM
 # hex, so the SEP boot-ROM trampoline is not staged.
 [c_build.sep_dv_fw_rom_only]
 cwd = "."
@@ -734,7 +733,7 @@ sources = [
   "hw/common/dv/shims/analog/ocah_open_drain_bus.sv",
   # Four-state WDATA/RDATA known rules, one beside each ocah_axi_sva instance.
   "hw/sys/smu/dv/tb/smu_axi_data_known_sva.sv",
-  # SMC CPU-memory DV hooks (the ROM and scratch image backdoors, the access counters and
+  # SMC CPU-memory DV hooks (the scratch image backdoor, the access counters and
   # the firmware mailbox), bound into smc_ip_integration.
   "hw/sys/smc/dv/models/smc_scratch_map_pkg.sv",
   "hw/sys/smc/dv/models/smc_cpu_mem_dv.sv",

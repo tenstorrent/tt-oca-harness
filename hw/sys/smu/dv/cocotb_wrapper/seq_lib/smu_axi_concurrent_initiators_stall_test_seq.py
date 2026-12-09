@@ -220,7 +220,7 @@ SMC_OUT_SMC_NOT_DRIVABLE = (
     "in [GLOBAL_BASE, GLOBAL_BASE + REGION_SIZE) to its local fabric "
     "(hw/sys/smc/rtl/smc_fabric/smc_input_fabric/rtl/smc_input_fabric.sv:366-369,395-401,417) "
     "and the crossbar decodes the SMC aperture from the same two registers "
-    "(hw/sys/smc/rtl/smc_base.sv:481,483; hw/sys/smu/rtl/smu.sv:1020-1021), so no SMC request "
+    "(hw/sys/smc/rtl/smc_base.sv:483,485; hw/sys/smu/rtl/smu.sv:1020-1021), so no SMC request "
     "into the SMC aperture reaches the smc_out port; its DECERR comes from smc_local_xbar "
     "(hw/sys/smc/rtl/crossbars/smc_local_xbar.sv:9-10)"
 )

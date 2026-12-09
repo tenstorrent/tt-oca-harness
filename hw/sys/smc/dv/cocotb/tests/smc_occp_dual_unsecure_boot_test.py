@@ -3,7 +3,7 @@
 """OCCP unsecure boot between two real SMCs: controller DV firmware, target production ROM.
 
 Stages a payload in the controller's SRAM, then passes when the target executes it via OCCP.
-Requires +rom_bin64, +bfm_rom_hex, +occp_payload_bin and +occp_payload_sym.
+Requires +smc_rom_image, +smc_bfm_rom_image, +occp_payload_bin and +occp_payload_sym.
 """
 
 from __future__ import annotations
@@ -129,8 +129,8 @@ async def smc_occp_dual_unsecure_boot_test(harness: SmcDualHarness) -> None:
     payload_addr, target_addr = pick_payload_addresses(random_seed(), payload_size)
     expect_words = _payload_words(payload_bin)
     target_offset = target_addr - SMC_SRAM_BASE
-    required_plusarg("rom_bin64", "smc_occp_dual_unsecure_boot_test")
-    required_plusarg("bfm_rom_hex", "smc_occp_dual_unsecure_boot_test")
+    required_plusarg("smc_rom_image", "smc_occp_dual_unsecure_boot_test")
+    required_plusarg("smc_bfm_rom_image", "smc_occp_dual_unsecure_boot_test")
 
     assert payload_size > 0, f"payload image {payload_bin} is empty"
     # The controller firmware reads a non-8-byte tail unaligned, which wedges it mid-transfer.
