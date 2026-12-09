@@ -56,10 +56,6 @@ sensing the bank through the adopter's SHIM.
 |Loads the shadow registers from a hex image. Takes effect only alongside
 `+skip_fuse_sense`.
 
-|`+rom_bin64=<file>`, `+rom_hex=<file>`
-|Preloads `OCAH4CORECluster_rom_ext`, the SMC CPU ROM simulation model. Applies
-only to integrations that use the reference memory swaps.
-
 |`+cdc_instrumentation_enabled=1`
 |Arms every `prim_cdc_rand_delay` and `abr_prim_cdc_rand_delay` instance. On
 each input change, a random
@@ -67,7 +63,14 @@ subset of bits keeps its old value for one more destination cycle. Without the
 plusarg the delay model passes its input through.
 |===
 
-The define also zeroes the RMA and security-disable token and digest bits in
+The SMC CPU ROM image is a parameter, not a plusarg. Set `ROM_INIT_FILE` on
+`smc_wrapper`, or `SMC_ROM_INIT_FILE` on `smu_wrapper`, to a `$readmemh` file;
+`OCAH4CORECluster_rom_ext`, the SMC CPU ROM simulation model, loads it at time
+0. The default `""` loads nothing, and the ROM starts X on four-state
+simulators. The load does not depend on `SIMULATION`. The parameter applies
+only to integrations that use the reference memory swaps.
+
+`SIMULATION` also zeroes the RMA and security-disable token and digest bits in
 `efuse_token_processing` at time 0, which have no reset and otherwise power up
 X, and routes OpenTitan assertion failures in the SEP `prim_assert` shim to
 `$error` on non-UVM runs.
@@ -126,8 +129,8 @@ drop the `#1ps` settle.
 
 |`final` blocks, and plusarg hooks outside the `SIMULATION` set, such as
 `+show_mem_paths`.
-|DPI exports, and the `SIMULATION` plusargs with their ROM and
-shadow-register file preload.
+|DPI exports, and the `SIMULATION` plusargs with their shadow-register file
+preload.
 
 |`$readmemh` initialization from a memory's `MemInitFile` parameter.
 |
@@ -151,9 +154,10 @@ combinational loop. The emulator compile must break or model it, or build with
 the `entropy_rosc_stub` Bender target, which replaces the rings.
 
 The emulation view has no testbench preloads. `OCAH4CORECluster_rom_ext` is a
-`prim_rom` with an empty `MemInitFile`, so load the SMC CPU ROM image through
-the emulator's memory backdoor. Fuse sense reads the bank through the adopter's
-SHIM, which the emulation must model.
+`prim_rom` whose `MemInitFile` is the `ROM_INIT_FILE` parameter, default `""`.
+Set that parameter, or load the SMC CPU ROM image through the emulator's memory
+backdoor. Fuse sense reads the bank through the adopter's SHIM, which the
+emulation must model.
 
 Do not set `SYNTHESIS` in order to keep emulator debug hooks; `SYNTHESIS`
 strips assertions as well. Do not set `PULP_FPGA_EMUL` as a substitute:
@@ -336,8 +340,9 @@ CPU cluster macros, and the i3c-core configuration.
 [[smc-defines-hooks]]
 ==== Simulation hooks
 
-The `SIMULATION` plusargs for the CPU ROM and the eFuse shadow registers are
-listed under <<simulation-define>>. The SMC RTL also reads these view names:
+The `SIMULATION` plusargs for the eFuse shadow registers and the CPU ROM's
+`ROM_INIT_FILE` parameter are described under <<simulation-define>>. The SMC
+RTL also reads these view names:
 `smc_4core_cpu` prints scratch RAM initialization progress when neither
 `SYNTHESIS` nor `EMULATION` is set.
 

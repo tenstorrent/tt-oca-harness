@@ -369,8 +369,8 @@ Trap records:: cycle, PC, decoded mcause, tval; the first eight log at WARNING,
 Hang watch:: a 20k-cycle retirement-free gap out of reset logs one warning with
   a full dump — diagnostic only, `wfi` and terminal loops are legitimate.
 
-`SmcEnv` builds `cpu_trace_mon` for every test; it idles unless `+smc_rom_hex`,
-`+smc_scratch_ram_hex` or `+rom_bin64` names an image, and attaches the
+`SmcEnv` builds `cpu_trace_mon` for every test; it idles unless `+smc_rom_image`
+or `+smc_scratch_ram_hex` names an image, and attaches the
 matching staged listing (`<test>.sram.sym` / `<test>.rom.sym` from the shared
 firmware engine, `prod_rom.sym` from the production ROM Makefile, or an
 explicit `+smc_sym`). A scenario that raises ends with the symbolized call

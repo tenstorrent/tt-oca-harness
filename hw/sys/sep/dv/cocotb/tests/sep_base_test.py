@@ -61,6 +61,7 @@ for _path in (_COCOTB_ROOT, _OSS_HW_ROOT / "common" / "dv" / "vip"):
     if _path_str not in sys.path:
         sys.path.insert(0, _path_str)
 
+from dv_sim_prestage import BOOT_ROM_RECORD_FILE
 from env.sep_cpu_trace_monitor import SepCpuTraceMonitor
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_env import SepEnv
@@ -154,7 +155,6 @@ class _EvidenceFilter(logging.Filter):
 # Every file-path plusarg the SEP bench and its models consume, the
 # path_plusarg_guard list of tb/tb_top.sv.
 FILE_PLUSARGS: tuple[str, ...] = (
-    "sep_boot_rom_hex",
     "sep_sram_hex",
     "km_rom_hex",
     "sep_efuse_hex",
@@ -1968,6 +1968,13 @@ class sep_base_test(uvm_test):
             val = cocotb.plusargs[key]
             plus_parts.append(f"+{key}" if val is True or val == "" else f"+{key}={val}")
         self.logger.info("RUN-IDENTITY-PLUSARGS: %s", " ".join(plus_parts) or "(none)")
+        # The pre-sim hook records the source and the staged init file of the boot ROM.
+        record = Path(os.getcwd()) / BOOT_ROM_RECORD_FILE
+        if record.is_file():
+            for line in record.read_text().splitlines():
+                self.logger.info("RUN-IDENTITY-BOOT-ROM: %s", line)
+        else:
+            self.logger.info("RUN-IDENTITY-BOOT-ROM: %s missing", record)
         # KM ROM is loaded by tb_backdoor_mem from +km_rom_hex. A path-only
         # plusarg cannot join those bytes, so the staged file is hashed. The
         # c_compile log line KM-ROM-IDENTITY (sep_sim_cfg.toml

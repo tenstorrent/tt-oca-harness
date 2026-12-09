@@ -32,7 +32,7 @@ retirement outside the Boot ROM, and the compare that raised it; or, for a trap 
 trap, the trap handler's report and its FAIL verdict.
 
 Flip targets, the check table and its pass constants come from the image the run loads
-(+sep_boot_rom_hex) and the symbol list the ROM build writes beside it, decoded here; nothing
+(+sep_boot_rom_image) and the symbol list the ROM build writes beside it, decoded here; nothing
 is a hand-typed address or constant.
 """
 
@@ -591,7 +591,7 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
         from env.sep_chk_log import SepChkLog
 
         self.chk = SepChkLog(self, self.get_type_name(), self.random_seed())
-        rom_hex = cocotb.plusargs.get("sep_boot_rom_hex")
+        rom_hex = cocotb.plusargs.get("sep_boot_rom_image")
         self.img = RomImage(rom_hex)
         self.log_image_identity("boot_rom", rom_hex)
         self.write_efuse_image(self.build_efuse_image())

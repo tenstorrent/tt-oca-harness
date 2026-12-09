@@ -114,7 +114,10 @@ required:
 * *ROM implementations*
   The `sep_ip_integration` module contains two ROMs, which are both
   implemented with the `prim_rom` module. These ROMs are: the boot rom
-  (in `u_sep_boot_rom`) and a key manager ROM (in `u_km_rom`).
+  (in `u_sep_boot_rom`) and a key manager ROM (in `u_km_rom`). The
+  `BOOT_ROM_INIT_FILE` parameter of `sep_ip_integration` (and of `sep_wrapper`,
+  and `SEP_BOOT_ROM_INIT_FILE` of `smu_wrapper`) names a `$readmemh` image that
+  `u_sep_boot_rom` loads at time 0; its default `""` loads none.
 
 * *Ring oscillators*
   The SEP's entropy source samples ring oscillators built from `prim_clock_nand2`,
@@ -168,7 +171,9 @@ The macros that are needed for the SMC are the following:
 
 * *ROM*
   The four-core cluster in the SMC expects a ROM. In the example, this is
-  implemented with a `prim_rom` instance.
+  implemented with a `prim_rom` instance. Its init file comes from the
+  `ROM_INIT_FILE` parameter of `smc_wrapper` (`SMC_ROM_INIT_FILE` of
+  `smu_wrapper`), default `""`, which loads nothing.
 
 * *SRAM implementations*
   The SMC expects SRAM implementations for the following components.
