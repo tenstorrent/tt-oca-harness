@@ -29,8 +29,27 @@ CROSS_TRIGGER_PORT_ADDRMAP = (
     "hw/ip/cross_trigger/cross_trigger_port/regs/gen/sv/cross_trigger_port_addrmap_pkg.sv"
 )
 
+GPIO_SHIM_SIM_CFG = "hw/ip/gpio/dv/gpio_shim_sim_cfg.toml"
+GPIO_SHIM_NEED = (
+    "gpio_shim_tb_unit instantiates gpio_shim as the DUT. No Bender target gives the shim "
+    "and its closure without the smc target: the shim is in the SMC and SMU wrapper group, "
+    "and gpio_pkg and prim_latch_n are in subsystem groups. The bench lists the closure in "
+    "compile order."
+)
+GPIO_SHIM_SOURCES = (
+    "hw/ip/gpio/rtl/gpio_pkg.sv",
+    "hw/ip/gpio/rtl/gpio_shim_pkg.sv",
+    "hw/ip/gpio/regs/gen/sv/gpio_ctrl_reg_pkg.sv",
+    "hw/ip/gpio/regs/gen/sv/gpio_wrap_addrmap_pkg.sv",
+    "hw/common/ocah_prim_generic/rtl/prim_latch_n.sv",
+    "hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv",
+    "hw/ip/gpio/regs/gen/sv/gpio_ctrl_reg.sv",
+    "hw/ip/gpio/rtl/gpio_shim.sv",
+)
+
 # (sim_cfg, source) -> what in the bench needs the file outside the Bender graph.
 BENCH_DESIGN_SOURCES = {
+    **{(GPIO_SHIM_SIM_CFG, source): GPIO_SHIM_NEED for source in GPIO_SHIM_SOURCES},
     (
         "hw/sys/sep/dv/sep_sim_cfg.toml",
         "hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv",
