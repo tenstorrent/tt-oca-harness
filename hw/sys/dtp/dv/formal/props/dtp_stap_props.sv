@@ -147,7 +147,7 @@ module dtp_stap_props
   // The power-on reset is asynchronous to clk_i and can pulse between two clk_i edges.
   // sys_rst_seen_q is low at a clk_i edge only when the reset has stayed high since the edge before.
   logic sys_rst_seen_q = 1'b1;
-  always_ff @(posedge clk_i or negedge pwr_on_rst_ni) begin
+  always @(posedge clk_i or negedge pwr_on_rst_ni) begin
     if (!pwr_on_rst_ni) sys_rst_seen_q <= 1'b1;
     else sys_rst_seen_q <= 1'b0;
   end
