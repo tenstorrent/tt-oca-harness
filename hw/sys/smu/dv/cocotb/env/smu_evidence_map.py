@@ -2326,21 +2326,24 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIIN-SEP-ERRORS",
             "CHK-AXIIN-SEP-ERRORS",
-            "an entropy pool write is SLVERR and SEP-local 0x0 is not OKAY",
+            "an entropy pool write is SLVERR and SEP-local 0x10A0_8000 is DECERR",
         ),
         (
             "CHK-AXIIN-SEP-ADDRESS-BITS",
             "CHK-AXIIN-SEP-ADDRESS-BITS",
             "every walked SEP aperture address arrives at the SEP inbound port on both "
-            "channels and no other address does",
+            "channels and no other address does, offset 0 of every window is the SEP SRAM "
+            "base, each SRAM offset returns its own byte, and addresses outside the 16 MiB "
+            "window or with a base bit cleared are DECERR and do not arrive",
         ),
         (
             "CHK-AXIIN-SEP-EXTERNAL",
             "CHK-AXIIN-SEP-EXTERNAL",
-            "inbound writes to the SEP external aperture end in error responses and, per R "
-            "beat tapped on ext_in and paired with its AR, no external-aperture read beat is "
-            "OKAY and every TRNG-window read beat is DECERR; TRNG-window writes are recorded, "
-            "not graded",
+            "per R beat tapped on ext_in and paired with its AR, every TRNG-window read beat "
+            "is DECERR, every TRNG-window write response is DECERR, the 8-byte "
+            "non-modifiable single beat is refused with its code recorded and not graded, "
+            "and a system-bus read and write of a closed window of the SEP external "
+            "aperture return sberror",
         ),
         (
             "CHK-AXIIN-SEP-ID-TRAIN",
@@ -2352,13 +2355,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-SEP-SMC-DMA",
             "an ext_in read of the SMC returns VERSION_LO, an SMC iDMA copy from SEP SRAM to "
             "ext_out lands, a copy back into SEP SRAM reads back, and a SEP egress follows",
-        ),
-        (
-            "CHK-AXIIN-SEP-SHIM",
-            "CHK-AXIIN-SEP-SHIM",
-            "the eFuse shim word reads and writes back OKAY under every AxPROT, in held "
-            "trains and in a read-against-lagged-write sweep, and a system-bus read and "
-            "write of a closed window return sberror",
         ),
     ],
     "smu_efuse_command_test": [
