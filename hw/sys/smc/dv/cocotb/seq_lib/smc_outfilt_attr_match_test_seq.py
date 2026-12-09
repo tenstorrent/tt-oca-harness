@@ -51,7 +51,7 @@ _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
 _WORD = 8
 _FUSE_BOUND = 200_000
 _AXI_TIMEOUT_NS = 50_000
-_SEP_FLOOR = 96
+_SEP_FLOOR = 98
 _JTAG_COUNT = 33
 _ENTRIES = (1, 2, 3)
 # Address bit 55: the direct path issues an address with it set as secure (NS 0).
@@ -344,6 +344,8 @@ class smc_outfilt_attr_match_test_seq(SmcCsrSeq):
         # missed permit entry 1 would land as well. Entry 3 denies secure traffic over the same
         # range; only entry 1 matching ahead of it lets the secure write land.
         await self._program("S3C", 3, _NS_RANGE, DENY_NS0_B1)
+        for reg, want in (("START_ADDR", _NS_RANGE[0]), ("END_ADDR", _NS_RANGE[1])):
+            await self.csr_read(f"S3C_{reg}_RB", _outbound(reg, 3), expected=want, length=_WORD)
         fall = await self._legs(_FALL_LEGS)
         self._mark_step("S3")
         self._log_chk(
@@ -360,9 +362,9 @@ class smc_outfilt_attr_match_test_seq(SmcCsrSeq):
         self._mark_step("S4")
         self._log_chk(
             "CHK-OUT-PROT-BITS-IGNORED",
-            f"allow_ns 0 deny, entry 2 disabled: for driven JTAG prot 0..7 the bit-55 (secure) "
-            f"offset -> DECERR and the offset below bit 55 (non-secure) -> OKAY with AxPROT 0x3: "
-            f"{prot}",
+            f"allow_ns 0 deny, entries 2 and 3 disabled: for driven JTAG prot 0..7 the bit-55 "
+            f"(secure) offset -> DECERR and the offset below bit 55 (non-secure) -> OKAY with "
+            f"AxPROT 0x3: {prot}",
         )
 
         # S5

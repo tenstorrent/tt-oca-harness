@@ -60,7 +60,7 @@ _DRIVEN_PROT = 0b110
 _BIT55 = 1 << 55
 _DRIVEN_CACHE = 0b0011
 _JTAG_COUNT = 19
-_SEP_COUNT = 165
+_SEP_COUNT = 167
 
 
 def _config(**fields: int) -> int:
@@ -383,6 +383,8 @@ class smc_outfilt_priority_perm_test_seq(SmcCsrSeq):
         await self._program("S5A", 6, span, DENY_NS1_B1)
         await self._program("S5B", 7, span, PERMIT_SECURE_B1)
         await self._program("S5C", 8, span, DENY_SECURE_B1)
+        for reg, want in (("START_ADDR", span[0]), ("END_ADDR", span[1])):
+            await self.csr_read(f"S5C_{reg}_RB", _outbound(reg, 8), expected=want, length=_WORD)
         nr = await self._probe(read, 0x0200_8100, True, prot=0)
         nw = await self._probe(write, _BIT55 | 0x0200_8100, False, prot=0b010)
         await self._disable("S5", 6, 7, 8)

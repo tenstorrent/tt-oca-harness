@@ -7388,8 +7388,8 @@ draws nothing from the seed.
   with NS 1 (`hw/sys/smc/doc/fabric.adoc`, "Initiator Protection Bits" and "Direct path: NS is the
   inverse of address bit 55"); the write-block entry sets `allow_ns` 1 to match them
   (`hw/ip/axi_filter/doc/index.adoc`, "Match, Then Permit"). A 0x100-byte job under the same entry
-  with `allow_ns` 0 at 0x0200_6000, its `START`, `END` and `FILTER_CONFIG` read back as programmed
-  before the job, must clear its region with its guards unchanged: the NS writes
+  with `allow_ns` 0 at 0x0200_6000, its `START_ADDR`, `END_ADDR` and `FILTER_CONFIG` read back as
+  programmed before the job, must clear its region with its guards unchanged: the NS writes
   miss a secure-only entry and pass under the SMC outbound filter's unmatched-traffic policy
   (`doc/programmer/src/sep-smc-common.adoc`: "unmatched traffic passes").
   CTRL_STATUS bits outside `STATUS`, interrupt pulses, AW handshakes, B cycles and the SYS_OUT write
@@ -10958,11 +10958,12 @@ waits themselves, so an expired bound raises before this line
 |===
 
 *Pass Criteria*: `CHK-OUT-ADDR-GRANULE`, `CHK-OUT-DISABLED-NO-MATCH`, `CHK-OUT-HIGH-ADDRESS-BITS`,
-`CHK-OUT-SPAN-WHOLE`, `CHK-OUT-START-EQ-END`, `CHK-GRANULE-MULTI-ADMIT` and `CHK-OUT-NS-EQUALITY` hold: every probe inside
-a widened range is DECERR with the sentinel kept and the write count unchanged, every probe outside
-it or with the entry disabled is OKAY with its word landed, and the unaligned `START_ADDR` and
-`END_ADDR` of the last case read back unchanged. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed
-after both access floors. Enrolled in: `all`, `hosted`.
+`CHK-OUT-SPAN-WHOLE`, `CHK-OUT-START-EQ-END`, `CHK-GRANULE-MULTI-ADMIT` and `CHK-OUT-NS-EQUALITY`
+hold: every probe inside the widened range of an entry whose `allow_ns` equals its NS is DECERR
+with the sentinel kept and the write count unchanged; every probe outside it, with the entry
+disabled, or with an `allow_ns` that differs (case 8) is OKAY with its word landed; the unaligned
+`START_ADDR` and `END_ADDR` of case 7 and the range of case 8 read back as written. `CHK-NONVAC` and
+`CHK-TIMEOUT-PATHS` are printed after both access floors. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 
@@ -11013,10 +11014,11 @@ and the landed secure write carries `awprot` 0x1. A match leaves the SYS_OUT sen
 SYS_OUT write count unchanged and raises no AW or W valid.
 * Fall-through (`index.adoc`): with permit entry 1 at `allow_ns` 0 and deny entry 2 at `allow_ns` 1
 over the same range, a non-secure write does not select entry 1 and is refused by entry 2 (DECERR),
-and a secure write matches permit entry 1 and lands.
-* Only the path's NS decides. With an `allow_ns` 0 deny entry and entry 2 disabled, JTAG writes
-driven with each AxPROT 0 to 7 are DECERR at the bit-55 address and OKAY below it, every landed
-write carrying `awprot` 0x3 at the SYS_OUT AW handshake whatever was driven.
+and a secure write matches permit entry 1 and lands; `allow_ns` 0 deny entry 3 over the same range
+would refuse the secure write, so it lands only because entry 1 matches first.
+* Only the path's NS decides. With an `allow_ns` 0 deny entry and entries 2 and 3 disabled, JTAG
+writes driven with each AxPROT 0 to 7 are DECERR at the bit-55 address and OKAY below it, every
+landed write carrying `awprot` 0x3 at the SYS_OUT AW handshake whatever was driven.
 * `index.adoc` (`allow_burst`): an `allow_burst` 0 deny entry matches only single beats, so over
 0x0200_6000..0x0200_6007 a single-beat write is DECERR and a 2-beat INCR write matches no entry and
 lands both beats with `awlen` 1; an `allow_burst` 1 deny entry over 0x0200_7000..0x0200_7FFF refuses
@@ -11051,7 +11053,8 @@ non-secure write at 0x0200_4810 is DECERR and the secure write at bit55|0x0200_4
 `awprot` 0x1.
 . Error injection. Point: outbound entry 1 as the permit word 0x0000_0000_0100_0013, entry 2 as
 the `allow_ns` 1 deny and entry 3 as the `allow_ns` 0 deny 0x0000_0000_0100_0010 over the same
-range. Kind: a non-secure JTAG write at 0x0200_4820 that permit entry 1 does not select. Expected
+range, entry 3's range read back.
+Kind: a non-secure JTAG write at 0x0200_4820 that permit entry 1 does not select. Expected
 response: DECERR from entry 2, while the secure write at bit55|0x0200_4828 is OKAY: entry 3 would
 refuse it, so it lands only because entry 1 matches first.
 . Error injection. Point: outbound entry 1 as an `allow_ns` 0 deny with entries 2 and 3
@@ -11081,7 +11084,7 @@ one with the last address and data (200-cycle poll), land every beat and present
 handshake of the driven address and `awlen` with `awprot` 0x1 and NS from the path: 0x3 below bit
 55, 0x1 with bit 55 set.
 . Write the reset words back to entries 1 to 3 and the two remap regions, read each back, require at
-least 96 SEP_IN accesses and exactly 33 JTAG writes, then print the wait record and the
+least 98 SEP_IN accesses and exactly 33 JTAG writes, then print the wait record and the
 ordered-fence line.
 
 *Checkers*:
@@ -11114,7 +11117,7 @@ paths, all three DECERR with their three sentinels kept
 DECERR with the sentinel kept
 |`CHK-NONVAC` |The step stamps S1 to S9 are recorded in order with strictly increasing time, each
 checker line is printed after its step in the fixed order, the fence terms NS_LEGS to RESTORED are
-in order, and the SEP_IN and JTAG access counts reach 96 and exactly 33; a control-flow invariant,
+in order, and the SEP_IN and JTAG access counts reach 98 and exactly 33; a control-flow invariant,
 not a DUT compare
 |`CHK-TIMEOUT-PATHS` |One entry per bounded wait the run took -- fuse-sense, JTAG and SEP_IN access
 bounds, the 64-cycle write-count hold and the 200-cycle responder poll; the compares are the bounded
@@ -11125,8 +11128,10 @@ waits themselves, so an expired bound raises before this line
 `CHK-OUT-PROT-BITS-IGNORED`, `CHK-OUT-BURST0-SINGLE-ONLY`, `CHK-OUT-BURST1-BOTH`,
 `CHK-OUT-BURST-FALLTHROUGH`, `CHK-OUT-SRCID-WILDCARD` and `CHK-OUT-GROUPID-INERT` hold: every
 matched write is DECERR with its sentinel kept, the write count unchanged and no SYS_OUT AW or W
-valid, and every unmatched write is OKAY, lands each beat and presents its driven `awprot` and
-`awlen`. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after both access floors. Enrolled in: `all`, `hosted`.
+valid, and every write that no deny entry matches is OKAY, lands each beat and presents `awlen`
+as driven and `awprot` 0x3 below bit 55 or 0x1 with bit 55 set, whatever AxPROT was driven.
+`CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after both access floors. Enrolled in: `all`,
+`hosted`.
 
 *Scope limit*: None stated.
 
@@ -11311,8 +11316,9 @@ permission bit and entry.
 * `fabric.adoc` (Outbound Filtering) and `index.adoc` (instance table): the SMC outbound filter
 permits traffic that matches no entry. Before any filter register is written, a JTAG write at
 0x0200_0100 and a JTAG read at 0x0200_0108 with prot 0b110 are OKAY, the write lands and the read
-returns the seeded word, each presenting one SYS_OUT handshake with the driven address, prot and
-AxCACHE 0b0011 (`fabric.adoc`: an initiator's AxCACHE is kept outside the alias remap regions).
+returns the seeded word, each presenting one SYS_OUT handshake with the driven address, AxPROT
+0x3 (the initiator 0x1 with NS 1, whatever was driven) and AxCACHE 0b0011 (`fabric.adoc`: an
+initiator's AxCACHE is kept outside the alias remap regions).
 * An allow entry is not an allowlist: with permit entry 1 over 0x0200_2000..0x0200_2FFF and deny
 entry 2 over 0x0200_3000..0x0200_3FFF, a write at 0x0200_2100 and a write at 0x0200_5100, which no
 entry covers, are OKAY and land, and only the write at 0x0200_3100 is DECERR.
@@ -11359,7 +11365,8 @@ response: the write at 0x0200_7100 is DECERR while its read is OKAY with the see
 0x0200_7108 is OKAY while its read is DECERR. Disable the entry.
 . Error injection. Point: outbound `allow_ns` 1 deny entry 6 (0x0000_0000_0100_0110) and `allow_ns` 0
 permit entry 7 (0x0000_0000_0100_0013), with `allow_ns` 0 deny entry 8 (0x0000_0000_0100_0010) as
-a backstop, over 0x0200_8000..bit55|0x0200_8FFF. Kind: a non-secure JTAG read at 0x0200_8100 that
+a backstop whose range is read back, over 0x0200_8000..bit55|0x0200_8FFF.
+Kind: a non-secure JTAG read at 0x0200_8100 that
 selects the deny entry. Expected response: DECERR, while the secure JTAG write at bit55|0x0200_8100
 misses entry 6, selects entry 7 ahead of entry 8 and is OKAY. Disable all three.
 . Error injection. Point: each entry pair (0, 1), (7, 8) and (14, 15), lower entry deny and higher
@@ -11370,7 +11377,7 @@ keep the seed and raise no valid or handshake; a passed access must raise its co
 (200-cycle poll), land or return the seed and present exactly one handshake with the driven address
 and AxCACHE and the fabric's AxPROT: 0x3 below bit 55, 0x1 with bit 55 set.
 . Write the reset words back to all eleven entries, read every register back and compare, require
-exactly 165 SEP_IN accesses and 19 JTAG accesses, then print the wait record and the ordered-fence
+exactly 167 SEP_IN accesses and 19 JTAG accesses, then print the wait record and the ordered-fence
 line.
 
 *Checkers*:
@@ -11400,7 +11407,7 @@ when the lower entry denies and OKAY when it permits, on the seed-drawn channel 
 three pairs visited
 |`CHK-NONVAC` |The step stamps S1 to S7 and the fence terms RESET_PASS to CLEANED are recorded in
 order with strictly increasing time, each checker line is printed after its step in the fixed order,
-and the access counts are exactly 165 SEP_IN and 19 JTAG; a control-flow invariant, not a DUT
+and the access counts are exactly 167 SEP_IN and 19 JTAG; a control-flow invariant, not a DUT
 compare
 |`CHK-TIMEOUT-PATHS` |One entry per bounded wait the run took -- fuse-sense, JTAG and SEP_IN access
 bounds, the 64-cycle write and read holds and the 200-cycle responder poll; the compares are the
@@ -11412,7 +11419,8 @@ bounded waits themselves, so an expired bound raises before this line
 `CHK-OUT-RD-WR-DIFF-ENTRY` and `CHK-OUT-PRIO-PAIRS` hold: unmatched traffic passes, the
 lowest-numbered matching entry decides every overlap, each channel follows its own permission bit
 and entry, every refusal is DECERR with the seed kept and no SYS_OUT beat, and every passed access
-presents its driven address, prot and AxCACHE. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed
+presents its driven address and AxCACHE and AxPROT 0x3 below bit 55 or 0x1 with bit 55 set,
+whatever AxPROT was driven. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed
 after both exact access counts. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
@@ -16538,9 +16546,9 @@ probes: a denied probe answers DECERR, raises
 no SYS_OUT valid or handshake,
 keeps its seed words and holds both counters for 64 `clk_smc_i` cycles; a passed probe answers
 OKAY, moves its counter by exactly one within a 200-cycle poll, presents exactly one handshake with
-the driven address, AxPROT and AxLEN, and lands its write words or returns its seed words; print
-each probe with its golden. Then write the set's entries back to their reset words and read them
-back.
+the driven address and AxLEN and AxPROT 0b011, and lands its write words or returns its seed words;
+print each probe with its golden. Then write the set's entries back to their reset words and read
+them back.
 . Error injection. Point: an overlap whose lowest-numbered matching entry has the bit of the probe's
 direction clear, a higher overlapping entry permitting, among the probes of step 2. Kind: JTAG
 writes and reads in the overlap. Expected response: DECERR on the denied direction, no SYS_OUT
@@ -16558,10 +16566,10 @@ a disabled window, and probes failing `allow_ns` or `allow_burst`, among the pro
 Kind: JTAG reads and writes, and a 2-beat burst against `allow_burst` 0 pinned in every set beside
 the drawn bursts of 2, 4 or 8 beats. Expected response: the request falls through to the next
 matching entry's bit or passes when none matches: OKAY, one handshake with the driven address and
-AxPROT, or DECERR where that bit is clear; require a probe whose response turns on each term of one
-entry, the pinned 2-beat burst in every set, one pinned outside-granule probe per such window, each
-passing, and a probe decided inside a widened granule outside the programmed edges; print
-`CHK-OFM-MATCH-TERMS` with those probes.
+AxPROT 0b011, or DECERR where that bit is clear; require a probe whose response turns on each term
+of one entry, the pinned 2-beat burst in every set, one pinned outside-granule probe per such
+window, each passing, and a probe decided inside a widened granule outside the programmed edges;
+print `CHK-OFM-MATCH-TERMS` with those probes.
 . Require at least one probe that matches no entry, each answered OKAY with its counter up by
 exactly one within the 200-cycle poll and its word landed or returned; print
 `CHK-OFM-UNMATCHED-PASS` with those probes.
@@ -16617,7 +16625,7 @@ failure when its bound expires.
 the control line `CHK-OFM-RESET` is printed; unmatched traffic passes, the lowest-numbered matching
 entry decides every overlap, each direction follows its own permission bit, every denial is a DECERR
 with the seed kept and no SYS_OUT beat, and every admitted probe presents its driven address and
-AxPROT. Enrolled in: `all`, `hosted`.
+AxPROT 0b011. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: A non-zero `src_id` is not drawn: the table "SMC Source ID by Traffic Path" of
 `fabric.adoc` names only the symbol `SMC_ID` for the source ID of the direct output path and states
@@ -51642,7 +51650,7 @@ Drive `smc_output_remap_window_test_seq`. Each checker below is a named compare 
 
 *Pass Criteria*: the checker holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The output AxUSER, WUSER, AxQOS, AxREGION, AxLOCK, AxID, burst shape and the exclusive response are logged, not compared, while the output source IDs, whether WUSER passes, whether AxQOS, AxREGION and AxLOCK pass, the output AxID and the allowed burst shapes are open. Both AxPROT landings, `D` and `T0`, have bit 55 clear, so only NS 1 is checked here; a landing with bit 55 set through the M-mode remap is checked by `smc_outremap_prot_srcid_test` (step S2B, #4250).
+*Scope limit*: The output AxUSER, WUSER, AxQOS, AxREGION, AxLOCK, AxID, burst shape and the exclusive response are logged, not compared, while the output source IDs, whether WUSER passes, whether AxQOS, AxREGION and AxLOCK pass, the output AxID and the allowed burst shapes are open. Both AxPROT landings, `D` and `T0`, have bit 55 clear, so only NS 1 is checked here; a landing with bit 55 set through the M-mode remap is not driven here (#4250 adds it to `smc_outremap_prot_srcid_test`).
 
 '''''
 
