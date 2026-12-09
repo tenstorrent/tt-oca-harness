@@ -145,6 +145,16 @@
 `SMC_TB_IN(logic [6:0], tb_telemetry2_atid)
 `SMC_TB_IN(logic, tb_telemetry2_atvalid)
 `SMC_TB_OUT(logic, tb_telemetry2_atready)
+// Telemetry-only reset. The bench drives rst_telemetry_ni from the cold reset,
+// and holds it low on its own while tb_rst_telemetry_hold is 1; any other
+// level, an undriven port included, leaves the port following the cold reset.
+// tb_rst_telemetry_n is the level the DUT port sees.
+`SMC_TB_IN(logic, tb_rst_telemetry_hold)
+`SMC_TB_OUT(logic, tb_rst_telemetry_n)
+// External debug bus. tb_ext_debug_bus drives ext_debug_bus_i bit for bit; a
+// bit at any level other than 1, an undriven port included, reaches the DUT
+// as 0, which is the idle level of the port.
+`SMC_TB_IN(logic [511:0], tb_ext_debug_bus)
 
 // SPI octal-flash pad lift (U2-1/U2-2). Cocotb drives tb_spi_* as the
 // external SPI host into the padring mux; flash MISO returns via
