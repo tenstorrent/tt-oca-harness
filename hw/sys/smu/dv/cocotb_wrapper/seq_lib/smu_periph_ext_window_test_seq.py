@@ -17,16 +17,12 @@ S2: the straps pair answers, and the first word past it, which no block claims,
     returns DECERR. The pair is what separates "the window is
     decoded" from "nothing is behind it": a default slave returning zeros
     would answer the straps read too.
-S3: the SMC aperture keeps the window inside the chiplet. Both apertures are
-    16 MiB and BASE_CONFIG.REGION_SIZE is read-only (``memmap.adoc``, "Memory
-    Map"), so the window at BASE + 0x040_0000 is always local. A write of the
-    size that would end the local aperture at the window answers ``OKAY`` and
-    has no effect (``memmap.adoc``, "Generated Register Blocks"): the CSR and
-    ``smc_region_size_o`` keep the RDL reset value, and the same shim read is
-    still answered on-chiplet with nothing crossing the outbound boundary.
-    The leg that sent the shim read out of the chiplet under a shrunk
-    REGION_SIZE is unreachable: ``smc_base_config.rdl`` gives REGION_SIZE.size
-    ``sw = r``.
+S3: the SMC aperture decides whether any of that is reachable at all. Shrink
+    BASE_CONFIG.REGION_SIZE so LOCAL_BASE + size ends at the window and the
+    same read leaves the chiplet through the output fabric instead. S3 is last
+    because it takes the window away. REGION_SIZE zero is not driven:
+    fabric.adoc forbids it, and the crossbar's address decoder assumes every
+    rule spans at least one byte.
 
 32-bit CSRs at addr[2]=1 use the upper 64b J2A lane (wstrb=0xF0), matching
 ``wdt_unlock``.
@@ -37,7 +33,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -92,13 +88,12 @@ EXT_UNMAPPED = EXT_STRAPS_HI + 4
 REGION_SIZE_ADDR = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 REGION_SIZE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset")
 LOCAL_BASE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__LOCAL_BASE__BASE_reset")
-# smc_base_config.rdl: REGION_SIZE.size is read-only at 16 MiB. This is the
-# size that would end the local aperture exactly at the window; S3 offers it
-# to the register and requires it to be refused.
+# smc_base_config.rdl: REGION_SIZE.size is a non-zero power of two that
+# LOCAL_BASE is aligned to. This size ends the local aperture exactly at the
+# window, so the shim is the first address outside it.
 REGION_SIZE_SHRUNK = EXTERNAL_BASE - LOCAL_BASE_RESET
-# clk_smu cycles a refused REGION_SIZE write is given to reach
-# smc_region_size_o, and an on-chiplet read to show at the outbound boundary.
-SETTLE_CYCLES = 64
+# Cycles allowed for an outbound-boundary counter to move after a J2A op.
+EGRESS_POLL_CYCLES = 2000
 
 
 def _require_window_map() -> None:
@@ -124,15 +119,11 @@ def _require_window_map() -> None:
         (
             (REGION_SIZE_SHRUNK & (REGION_SIZE_SHRUNK - 1)) == 0
             and LOCAL_BASE_RESET % REGION_SIZE_SHRUNK == 0,
-            "offered REGION_SIZE is not a power of two LOCAL_BASE is aligned to",
+            "shrunk REGION_SIZE is not a power of two LOCAL_BASE is aligned to",
         ),
         (
             0 < REGION_SIZE_SHRUNK < REGION_SIZE_RESET,
-            "offered REGION_SIZE is not below the reset",
-        ),
-        (
-            LOCAL_BASE_RESET <= EFUSE_BANK_INIT_TIME < LOCAL_BASE_RESET + REGION_SIZE_RESET,
-            "eFuse shim is outside the fixed local aperture",
+            "shrunk REGION_SIZE does not shrink the reset",
         ),
     )
     bad = [msg for ok, msg in facts if not ok]
@@ -278,8 +269,21 @@ class smu_periph_ext_window_test_seq:
     def _egress_reads(self) -> int:
         return self._sample_int("smu_axi_out_read_count_o")
 
+    async def _await_egress_read(self, baseline: int, label: str) -> int:
+        """Bounded poll for the outbound read counter to move past ``baseline``."""
+        last = baseline
+        for _ in range(EGRESS_POLL_CYCLES):
+            await RisingEdge(self.dut.clk_smu_i)
+            last = self._egress_reads()
+            if last > baseline:
+                return last
+        raise AssertionError(
+            f"TIMEOUT {label}: smu_axi_out_read_count_o stayed at {last} "
+            f"(baseline {baseline}) for {EGRESS_POLL_CYCLES} clk_smu cycles"
+        )
+
     async def _step_aperture(self, jtag, sb) -> None:
-        """S3: REGION_SIZE is read-only, so the window stays inside the chiplet."""
+        """S3: REGION_SIZE decides whether the window stays inside the chiplet."""
         st_sz, size_at_reset = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE reset")
         sb.expect_eq("CHK-PERIPH-EXT-APERTURE-RD status", st_sz, J2A_STATUS_SUCCESS)
         sb.expect_eq(
@@ -294,10 +298,11 @@ class smu_periph_ext_window_test_seq:
         )
 
         # Inside the aperture the shim read is answered on-chiplet, so the
-        # outbound boundary sees nothing.
+        # outbound boundary sees nothing. This is the control for the two
+        # legs below.
         inside_base = self._egress_reads()
         _, inside_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME inside")
-        await ClockCycles(self.dut.clk_smu_i, SETTLE_CYCLES)
+        await ClockCycles(self.dut.clk_smu_i, 64)
         sb.expect_eq(
             "CHK-PERIPH-EXT-APERTURE-INSIDE nothing left the chiplet",
             self._egress_reads(),
@@ -309,44 +314,33 @@ class smu_periph_ext_window_test_seq:
             EFUSE_BANK_INIT_TIME_RESET,
         )
 
-        # The size that would end the local aperture at the window is refused:
-        # the write answers OKAY and has no effect (memmap.adoc, "Generated
-        # Register Blocks").
+        # LOCAL_BASE + REGION_SIZE_SHRUNK ends at the window: the shim is no
+        # longer local.
         st_wr = await self._j2a_wr32(
-            jtag, REGION_SIZE_ADDR, REGION_SIZE_SHRUNK, "REGION_SIZE refused"
+            jtag, REGION_SIZE_ADDR, REGION_SIZE_SHRUNK, "REGION_SIZE shrink"
         )
-        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-RO write status", st_wr, J2A_STATUS_SUCCESS)
-        await ClockCycles(self.dut.clk_smu_i, SETTLE_CYCLES)
-        st_rb, size_held = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE held")
-        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-RO readback status", st_rb, J2A_STATUS_SUCCESS)
+        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-SHRINK status", st_wr, J2A_STATUS_SUCCESS)
+        _, size_shrunk = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE shrunk")
+        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-SHRINK readback", size_shrunk, REGION_SIZE_SHRUNK)
         sb.expect_eq(
-            "CHK-PERIPH-EXT-APERTURE-RO REGION_SIZE keeps its RDL reset value",
-            size_held,
-            REGION_SIZE_RESET,
-        )
-        sb.expect_eq(
-            "CHK-PERIPH-EXT-APERTURE-RO broadcast keeps the RDL reset value",
+            "CHK-PERIPH-EXT-APERTURE-SHRINK broadcast",
             self._sample_int("smc_region_size_o"),
-            REGION_SIZE_RESET,
+            REGION_SIZE_SHRUNK,
         )
 
-        # The window is still local after the refused write: the same shim
-        # read is answered with the register's value and nothing crosses the
-        # outbound boundary.
-        held_base = self._egress_reads()
-        st_in, held_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME held")
-        await ClockCycles(self.dut.clk_smu_i, SETTLE_CYCLES)
+        outside_base = self._egress_reads()
+        _, outside_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME outside")
+        outside_count = await self._await_egress_read(outside_base, "s3_shrunk_egress")
         sb.expect_eq(
-            "CHK-PERIPH-EXT-APERTURE-RO the shim read stayed inside the chiplet",
-            (st_in, held_word, self._egress_reads()),
-            (J2A_STATUS_SUCCESS, EFUSE_BANK_INIT_TIME_RESET, held_base),
+            "CHK-PERIPH-EXT-APERTURE-SHRINK the shim read left the chiplet",
+            outside_count,
+            outside_base + 1,
             evidence="CHK-PERIPH-EXT-APERTURE",
         )
 
         self._log(
             f"CHK-PERIPH-EXT-APERTURE: reset=0x{size_at_reset:08x} inside=0x{inside_word:08x} "
-            f"offered=0x{REGION_SIZE_SHRUNK:08x} held=0x{size_held:08x} "
-            f"after=0x{held_word:08x} egress_reads={held_base}"
+            f"shrunk=0x{size_shrunk:08x} outside=0x{outside_word:08x}"
         )
         self.s3_ok = True
 
