@@ -60,7 +60,7 @@ _DRIVEN_PROT = 0b110
 _BIT55 = 1 << 55
 _DRIVEN_CACHE = 0b0011
 _JTAG_COUNT = 19
-_SEP_COUNT = 160
+_SEP_COUNT = 165
 
 
 def _config(**fields: int) -> int:
@@ -75,9 +75,11 @@ WRONLY_B1 = _config(write_allowed=1, entry_enabled=1, allow_ns=1, allow_burst=1)
 DENY_NS1_B1 = DENY_B1
 # Secure-only permit (allow_ns 0): matches the bit-55 probe of S5 only.
 PERMIT_SECURE_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_burst=1)
+# Secure-only deny (allow_ns 0): the S5 backstop behind entry 7.
+DENY_SECURE_B1 = _config(entry_enabled=1, allow_burst=1)
 DISABLED = 0
-assert (DENY_B1, PERMIT_B1, RDONLY_B1, WRONLY_B1, PERMIT_SECURE_B1) == (
-    0x0100_0110, 0x0100_0113, 0x0100_0111, 0x0100_0112, 0x0100_0013,
+assert (DENY_B1, PERMIT_B1, RDONLY_B1, WRONLY_B1, PERMIT_SECURE_B1, DENY_SECURE_B1) == (
+    0x0100_0110, 0x0100_0113, 0x0100_0111, 0x0100_0112, 0x0100_0013, 0x0100_0010,
 )  # fmt: skip
 
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
@@ -374,17 +376,21 @@ class smc_outfilt_priority_perm_test_seq(SmcCsrSeq):
         # S5: one span holds offset 0x8100 below and above bit 55. The read below bit 55 leaves
         # non-secure and entry 6 (allow_ns 1) refuses it; the write with bit 55 set leaves secure,
         # misses entry 6 and entry 7 (allow_ns 0) permits it. Each drives the AxPROT[1] opposite to
-        # the NS its address gives, which the input fabric replaces.
+        # the NS its address gives, which the input fabric replaces. Unmatched traffic passes the
+        # SMC outbound filter, so entry 8 denies secure traffic over the same span: the secure
+        # write lands only because entry 7 matches ahead of it.
         span = (0x0200_8000, _BIT55 | 0x0200_8FFF)
         await self._program("S5A", 6, span, DENY_NS1_B1)
         await self._program("S5B", 7, span, PERMIT_SECURE_B1)
+        await self._program("S5C", 8, span, DENY_SECURE_B1)
         nr = await self._probe(read, 0x0200_8100, True, prot=0)
         nw = await self._probe(write, _BIT55 | 0x0200_8100, False, prot=0b010)
-        await self._disable("S5", 6, 7)
+        await self._disable("S5", 6, 7, 8)
         self._mark_step("S5")
         self._log_chk(
             "CHK-OUT-RD-WR-DIFF-ENTRY",
-            f"entry 6 deny 0x{DENY_NS1_B1:x}, entry 7 secure permit 0x{PERMIT_SECURE_B1:x} over "
+            f"entry 6 deny 0x{DENY_NS1_B1:x}, entry 7 secure permit 0x{PERMIT_SECURE_B1:x}, "
+            f"entry 8 secure backstop deny 0x{DENY_SECURE_B1:x} over "
             f"0x8000..bit55|0x8fff: {nr['text']} {nw['text']}",
         )
 

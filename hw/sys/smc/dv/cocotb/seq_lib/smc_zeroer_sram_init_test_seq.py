@@ -475,6 +475,20 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
             WRITE_BLOCK_SECURE_CONFIG,
             length=8,
         )
+        # Read the entry back before the job: program_outbound_pass_all left PASS_ALL_CONFIG in
+        # it, so writes that did not take would also leave the egress zeroed.
+        await self.csr_read(
+            "OUTBOUND0_START_SECURE_ONLY_RB", OUTBOUND0_START, expected=_SECURE_ONLY_DEST, length=8
+        )
+        await self.csr_read(
+            "OUTBOUND0_END_SECURE_ONLY_RB", OUTBOUND0_END, expected=_SECURE_ONLY_END, length=8
+        )
+        await self.csr_read(
+            "OUTBOUND0_FILTER_CONFIG_SECURE_ONLY_RB",
+            OUTBOUND0_FILTER_CONFIG,
+            expected=WRITE_BLOCK_SECURE_CONFIG,
+            length=8,
+        )
         sec = await self._zeroer_job("SECURE_ONLY", _SECURE_ONLY_DEST, _SECURE_ONLY_BYTES, True)
         self._check_done(sec)
         sec_nonzero = self._egress_nonzero(_SECURE_ONLY_DEST, _SECURE_ONLY_BYTES)
@@ -508,7 +522,8 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
             "0x%x, %d interrupt pulse(s), %d AW handshakes, %d B cycles, egress region and guards "
             "unchanged, SYS_OUT write count delta %d; the response codes are not on a tb probe; "
             "the same entry with allow_ns 0 over DEST 0x%08x SIZE 0x%x did not match the NS "
-            "writes: %d AW handshakes, %d non-zero bytes left, guards unchanged",
+            "writes (entry read back as programmed): %d AW handshakes, %d non-zero bytes left, "
+            "guards unchanged",
             _UNMAPPED_LOCAL,
             unm["polls"],
             unm["other_bits"],

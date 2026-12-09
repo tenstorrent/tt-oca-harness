@@ -51,7 +51,7 @@ _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
 _WORD = 8
 _FUSE_BOUND = 200_000
 _AXI_TIMEOUT_NS = 50_000
-_SEP_FLOOR = 90
+_SEP_FLOOR = 96
 _JTAG_COUNT = 33
 _ENTRIES = (1, 2, 3)
 # Address bit 55: the direct path issues an address with it set as secure (NS 0).
@@ -340,16 +340,22 @@ class smc_outfilt_attr_match_test_seq(SmcCsrSeq):
         # S3
         await self._program("S3A", 1, _NS_RANGE, PERMIT_NS0_B1)
         await self._program("S3B", 2, _NS_RANGE, DENY_NS1_B1)
+        # Backstop: unmatched traffic passes the SMC outbound filter, so a secure write that
+        # missed permit entry 1 would land as well. Entry 3 denies secure traffic over the same
+        # range; only entry 1 matching ahead of it lets the secure write land.
+        await self._program("S3C", 3, _NS_RANGE, DENY_NS0_B1)
         fall = await self._legs(_FALL_LEGS)
         self._mark_step("S3")
         self._log_chk(
             "CHK-OUT-NS-FALLTHROUGH",
-            f"entry 1 permit 0x{PERMIT_NS0_B1:x}, entry 2 deny 0x{DENY_NS1_B1:x}: {fall}",
+            f"entry 1 permit 0x{PERMIT_NS0_B1:x}, entry 2 deny 0x{DENY_NS1_B1:x}, entry 3 secure "
+            f"backstop deny 0x{DENY_NS0_B1:x}: {fall}",
         )
 
         # S4
         await self._program("S4A", 1, _NS_RANGE, DENY_NS0_B1)
         await self._disable("S4B", 2)
+        await self._disable("S4C", 3)
         prot = await self._legs(_PROT_LEGS)
         self._mark_step("S4")
         self._log_chk(

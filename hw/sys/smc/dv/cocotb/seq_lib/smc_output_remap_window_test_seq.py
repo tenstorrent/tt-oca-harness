@@ -1118,8 +1118,8 @@ class smc_output_remap_window_test_seq(SmcCsrSeq):
         self._mark("PROT", data)
         self._chk(
             "CHK-OUT-PROT",
-            f"JTAG p=0..7 x {{D,W0}}, AWPROT=ARPROT=0x1|NS(~addr[55])="
-            f"{_out_prot(_D)}/{_out_prot(_T0)} {compares}/32, data {data}/16, OKAY",
+            f"JTAG p=0..7 x {{D,W0}}, AWPROT=ARPROT={_out_prot(_D)}/{_out_prot(_T0)} (initiator "
+            f"0x1 with NS 1; both landings have bit 55 clear) {compares}/32, data {data}/16, OKAY",
         )
 
     async def _cache(self) -> None:

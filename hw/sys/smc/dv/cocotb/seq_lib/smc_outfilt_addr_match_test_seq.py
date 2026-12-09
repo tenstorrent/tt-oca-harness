@@ -47,7 +47,7 @@ _FUSE_BOUND = 200_000
 _AXI_TIMEOUT_NS = 50_000
 _HOLD_CYCLES = 64
 _OBS_CYCLES = 200
-_SEP_FLOOR = 52
+_SEP_FLOOR = 54
 _JTAG_FLOOR = 27
 
 
@@ -333,12 +333,24 @@ class smc_outfilt_addr_match_test_seq(SmcCsrSeq):
             f"0x{_C7_START & ~0xFFF:x}..0x{(_C7_END | 0xFFF):x}: {' '.join(c7)}",
         )
 
-        c8 = await self._case("C8", _C8, _C8_PROBES)
+        # C8 reads its range back before the probe: C7 left 0x0200_0000..0x0200_1FFF in the
+        # entry, which also misses 0x0200_4800, so a range write that did not take would let
+        # the probe land for the wrong reason.
+        await self._program("C8", _C8[0], _C8[1], _C8[2])
+        c8_start = await self.csr_read(
+            "C8_START_RB", _outbound("START_ADDR"), expected=_C8[0], length=_WORD
+        )
+        c8_end = await self.csr_read(
+            "C8_END_RB", _outbound("END_ADDR"), expected=_C8[1], length=_WORD
+        )
+        c8 = [await self._probe(addr, denied) for addr, denied in _C8_PROBES]
+        await self.csr_write("C8_OFF_END", _outbound("FILTER_CONFIG"), DISABLED, length=_WORD)
         self._stamp("C8")
         self._chk(
             "CHK-OUT-NS-EQUALITY",
-            f"secure-only deny (allow_ns 0) over 0x{_C8[0]:x}..0x{_C8[1]:x}, non-secure "
-            f"direct-path probe (bit 55 clear): {' '.join(c8)}; the non-secure deny entries "
+            f"secure-only deny (allow_ns 0) over START 0x{c8_start:x} END 0x{c8_end:x} (read "
+            f"back), non-secure direct-path probe (bit 55 clear): {' '.join(c8)}; the non-secure "
+            "deny entries "
             f"(allow_ns 1) of C1, C2 and C4 to C7 matched the same kind of probe",
         )
 
