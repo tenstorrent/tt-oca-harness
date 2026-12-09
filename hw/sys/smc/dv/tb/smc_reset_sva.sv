@@ -278,7 +278,7 @@ module smc_reset_sva #(
   // counter both idle and the cool reset high is the one the sequencer
   // judges: its hold count is latched, and flr_edge_pending is set when that
   // count is nonzero and cleared by the fall of the cool reset. The hold
-  // counter leaves idle one cycle after the cool reset rises, so an edge on
+  // counter returns to idle one cycle after the cool reset rises, so an edge on
   // that cycle is not taken.
   // ------------------------------------------------------------------
   logic flr_edge_pending, flr_cool_reset_q, flr_edge_taken;
@@ -312,7 +312,7 @@ module smc_reset_sva #(
   // ------------------------------------------------------------------
   // A10: the cool-reset-out pad (BP_COOL_RESET_N_O) is driven low while the
   // cool reset is asserted and left undriven otherwise, while the pad is on
-  // its LSIO function (clk_rst.adoc 440-442).
+  // its LSIO function (clk_rst.adoc "Isolation Connections").
   // ------------------------------------------------------------------
   logic a10_low_ant;
   assign a10_low_ant = en_i && cool_pad_lsio_pin_i && !cool_reset_ni;
