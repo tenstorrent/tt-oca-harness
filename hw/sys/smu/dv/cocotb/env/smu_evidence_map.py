@@ -554,7 +554,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "an SMC fabric SINGLE_OP read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
             "write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with "
-            "op 0 and the read returns 0x5A3CA5C3",
+            "op 0 and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
+            "another word",
         ),
         (
             "CHK-LC-STAP-SEP-PARKED-PROD",
@@ -2278,6 +2279,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "tdo_oen quiet",
         ),
         (
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            "after TRST and before any re-select, a marker shifted through the TAP_3DCR DR "
+            "returns two TCKs late: the DR is the 2-bit PTAP 3DCR alone, its select bit clear",
+        ),
+        (
             "CHK-DTP-SMC-STAP-IDCODE-BFM",
             "CHK-DTP-SMC-STAP-IDCODE-BFM",
             "the re-selected payload scan gives the SMC STAP the PTAP TMS edge count",
@@ -2326,21 +2333,24 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIIN-SEP-ERRORS",
             "CHK-AXIIN-SEP-ERRORS",
-            "an entropy pool write is SLVERR and SEP-local 0x0 is not OKAY",
+            "an entropy pool write is SLVERR and SEP-local 0x10A0_8000 is DECERR",
         ),
         (
             "CHK-AXIIN-SEP-ADDRESS-BITS",
             "CHK-AXIIN-SEP-ADDRESS-BITS",
             "every walked SEP aperture address arrives at the SEP inbound port on both "
-            "channels and no other address does",
+            "channels and no other address does, offset 0 of every window is the SEP SRAM "
+            "base, each SRAM offset returns its own byte, and addresses outside the 16 MiB "
+            "window or with a base bit cleared are DECERR and do not arrive",
         ),
         (
             "CHK-AXIIN-SEP-EXTERNAL",
             "CHK-AXIIN-SEP-EXTERNAL",
-            "inbound writes to the SEP external aperture end in error responses and, per R "
-            "beat tapped on ext_in and paired with its AR, no external-aperture read beat is "
-            "OKAY and every TRNG-window read beat is DECERR; TRNG-window writes are recorded, "
-            "not graded",
+            "per R beat tapped on ext_in and paired with its AR, every TRNG-window read beat "
+            "is DECERR, every TRNG-window write response is DECERR, the 8-byte "
+            "non-modifiable single beat is refused with its code recorded and not graded, "
+            "and a system-bus read and write of a closed window of the SEP external "
+            "aperture return sberror",
         ),
         (
             "CHK-AXIIN-SEP-ID-TRAIN",
@@ -2352,13 +2362,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-SEP-SMC-DMA",
             "an ext_in read of the SMC returns VERSION_LO, an SMC iDMA copy from SEP SRAM to "
             "ext_out lands, a copy back into SEP SRAM reads back, and a SEP egress follows",
-        ),
-        (
-            "CHK-AXIIN-SEP-SHIM",
-            "CHK-AXIIN-SEP-SHIM",
-            "the eFuse shim word reads and writes back OKAY under every AxPROT, in held "
-            "trains and in a read-against-lagged-write sweep, and a system-bus read and "
-            "write of a closed window return sberror",
         ),
     ],
     "smu_efuse_command_test": [
@@ -3260,29 +3263,32 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
-            "ext_in reads at the PLIC and CLINT bases answer DECERR and reach no smc_in request "
-            "under the reset REGION_SIZE (the crossbar's read data is logged), and answer OKAY, "
-            "each counted at smc_in, under 2^28",
+            "with a control ext_in read of REGION_SIZE answering OKAY with one smc_in request, "
+            "ext_in reads at the PLIC and CLINT bases "
+            "answer DECERR and reach no smc_in request under the fixed 16 MiB REGION_SIZE; a "
+            "REGION_SIZE write of 2^28 is ignored and the reads still answer DECERR",
         ),
         (
             "CHK-UNMAP-BETWEEN",
             "CHK-UNMAP-BETWEEN",
-            "under the seed-drawn REGION_SIZE, between-unit ext_in reads at the gap's pinned "
+            "under the fixed REGION_SIZE, between-unit ext_in reads at the gap's pinned "
             "first word and at two drawn words of the gap answer DECERR/0xBADCAB1E and writes "
             "there DECERR, in the drawn order",
         ),
         (
             "CHK-UNMAP-PAST-EXTENT",
             "CHK-UNMAP-PAST-EXTENT",
-            "under the seed-drawn REGION_SIZE, each past-extent read answers the response and "
+            "under the fixed REGION_SIZE, each past-extent read answers the response and "
             "data, and each past-extent write the response, that the generated component map "
             "gives its cell, in the drawn order",
         ),
         (
             "CHK-UNMAP-MMODE-XVISOR",
             "CHK-UNMAP-MMODE-XVISOR",
-            "M-mode and Xvisor window reads and writes from ext_in at a seed-drawn word of each "
-            "window answer DECERR, in the drawn order",
+            "a read and a write at BASE + 0xFF_FFFC each reach smc_in once and answer "
+            "DECERR/0xBADCAB1E and DECERR; reads and writes from ext_in at BASE + 0x100_0000, at a "
+            "seed-drawn word of the M-mode and Xvisor windows and at BASE + 0x200_0000 answer "
+            "DECERR with no smc_in read or write request, in the drawn order",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -3770,8 +3776,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-PERIPH-EXT-APERTURE",
             "CHK-PERIPH-EXT-APERTURE",
-            "REGION_SIZE shrunk so the local aperture ends at the window sends the "
-            "same shim read out of the chiplet instead",
+            "a REGION_SIZE write that would end the local aperture at the window is ignored: "
+            "the CSR and smc_region_size_o keep 16 MiB and the shim read after it stays on-chiplet "
+            "with no outbound read, while a control access outside both apertures moves the "
+            "outbound read count by one",
         ),
     ],
     "smu_sep_smoke_test": [

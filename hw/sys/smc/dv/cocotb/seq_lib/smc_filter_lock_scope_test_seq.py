@@ -36,8 +36,15 @@ _RESET_END = reg_reset_word(_FILTER_H, "FILTER_CTRL", "END_ADDR")
 _LOCKED_CFG = _RESET_CFG | _LOCKED
 
 # Register words: DENY_BOTH_B1 / PERMIT_B1 and their read-backs (data_bus_width 3).
-_DENY_B1 = 0x0000_0000_0100_0010
-_PERMIT_B1 = 0x0000_0000_0100_0013
+# Both set allow_ns (bit 8). The S4 JTAG traffic leaves on the direct output path to
+# addresses with bit 55 clear, which issues NS 1 (hw/sys/smc/doc/fabric.adoc, "Direct
+# path: NS is the inverse of address bit 55"), and an entry matches only when AxPROT[1]
+# equals its allow_ns (hw/ip/axi_filter/doc/index.adoc, "Match, Then Permit"). With
+# allow_ns 0 neither entry would match, and the SMC outbound filter would pass the
+# writes as unmatched traffic ("Traffic filter instances": Permitted), so the frozen
+# deny decision could not be told from no decision at all.
+_DENY_B1 = 0x0000_0000_0100_0110
+_PERMIT_B1 = 0x0000_0000_0100_0113
 _READBACK_BITS = _RESET_CFG
 _COMBINED = 0x8000_0000_0023_0003
 _REFUSED_START = 0x0200_1000

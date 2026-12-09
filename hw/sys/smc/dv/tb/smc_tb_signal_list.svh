@@ -607,11 +607,20 @@
 `SMC_TB_IN(logic, tb_cpu_ecc_inject_sbe)
 `SMC_TB_IN(logic, tb_cpu_ecc_inject_dbe)
 `SMC_TB_IN(logic, tb_cpu_ecc_inject_probe)
-// Scratch codeword poke: XOR mask into bank0 entry on a rising poke_en.
-// One bit is a correctable error, two are not.
+// Codeword poke: XOR mask into a stored word on a rising poke_en. One bit is
+// a correctable error, two are not. target picks the array (0 scratch, 1 and 2
+// D-cache data and tag, 3 and 4 I-cache data and tag, 5 ROM), bank its bank,
+// entry the word and bit the position of mask bit 0; an all-ones bank or
+// entry means every one. See models/smc_cpu_mem_dv.sv.
 `SMC_TB_IN(logic, tb_cpu_ecc_poke_en)
 `SMC_TB_IN(logic [31:0], tb_cpu_ecc_poke_entry)
 `SMC_TB_IN(logic [1:0], tb_cpu_ecc_poke_mask)
+`SMC_TB_IN(logic [2:0], tb_cpu_ecc_poke_target)
+`SMC_TB_IN(logic [5:0], tb_cpu_ecc_poke_bank)
+`SMC_TB_IN(logic [7:0], tb_cpu_ecc_poke_bit)
+// Codeword width of the array tb_cpu_ecc_poke_target selects (a row of a cache
+// array holds two codewords).
+`SMC_TB_OUT(logic [7:0], tb_cpu_ecc_poke_codeword_bits)
 // CPU cluster double-error detect (live + sticky).
 `SMC_TB_OUT(logic, tb_cluster_ded)
 `SMC_TB_OUT(logic, tb_cluster_ded_seen)

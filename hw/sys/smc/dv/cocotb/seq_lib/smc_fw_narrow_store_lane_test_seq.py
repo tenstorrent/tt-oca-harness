@@ -18,7 +18,7 @@ MUTEX read must still take the mutex. `region_attrs` is the one target whose sto
 PASS it must read `offset[31:12]` all ones with `cacheable`, `valid` and
 `offset[55:32]` still 0. The bench then restores it.
 
-Expected words come from the generated IP-XACT map (`smc_rdl_regmap`), not from
+Expected words come from the generated register map (`smc_rdl_regmap`), not from
 literals. `RESET_TIMEOUT` is compared through its software-writable mask
 because its upper half is live hardware status.
 """

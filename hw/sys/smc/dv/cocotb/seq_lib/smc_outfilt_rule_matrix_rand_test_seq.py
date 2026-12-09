@@ -14,6 +14,16 @@ response turns on that entry's range. The golden of every probe comes from the d
 alone: the entries whose match terms all hold, the lowest-numbered one and its permission bit
 for the direction, or the pass of the unmatched-traffic policy when none matches. Every probe
 word is a seed word preset in the SYS_OUT responder memory.
+
+The filter sees the AxPROT the fabric gives a probe, not the one the JTAG bridge drives. The
+input fabric issues every SMC initiator's request with AxPROT 0x1 (fabric.adoc, "Initiator
+Protection Bits": "Every SMC initiator issues AxPROT `0x1`"), and the direct output path sets
+NS to the inverse of address bit 55 (fabric.adoc: "Direct path: NS is the inverse of address
+bit 55"). Every probe address has bit 55 clear, so every probe reaches the filter, and leaves,
+with AxPROT 0b011 whatever the bridge drove; each probe drives a drawn AxPROT and its output
+handshake has to carry 0b011. The NS term is exercised from the entry side: an entry's
+`allow_ns` is drawn, and one with `allow_ns` 0 fails the term for every probe, which the
+`ns_flip` probes target.
 """
 
 from __future__ import annotations
@@ -64,7 +74,11 @@ _PIN_TRIES = 64
 _WORD = 8
 _AXI_BOUND_NS = 50_000
 _FUSE_BOUND = 200_000
-_PROT_NS = 0b010
+# NS of every probe on the direct path (address bit 55 clear), and the AxPROT every probe
+# leaves with: 0x1 from the input fabric with NS set by the path (fabric.adoc, "Initiator
+# Protection Bits" and "Direct path: NS is the inverse of address bit 55").
+_PATH_NS = 1
+_OUT_PROT = 0b001 | (_PATH_NS << 1)
 # Steps 3 to 5 grade the probes step 2 issued, with no simulation time of their own, so
 # their checker lines are fenced after the step 2 stamp and only steps 1, 2 and 6 stamp.
 _STEPS = ("S1", "S2", "S6")
@@ -203,10 +217,14 @@ def _probe(rng: random.Random, table: list[dict], pair: tuple[dict, dict]) -> di
         e = rng.choice(b0) if b0 else e
     if kind == "overlap":
         e = pair[0]
-    ns = e["ns"]
+    if kind == "ns_flip":
+        # An entry whose allow_ns differs from the path NS: the probe falls in its window and
+        # fails its NS term.
+        other = [x for x in table if x["ns"] != _PATH_NS]
+        e = rng.choice(other) if other else e
+    ns = _PATH_NS
     if kind == "random":
         addr = _R0 + 8 * rng.randrange(_SPAN // 8)
-        ns = rng.randint(0, 1)
     elif kind == "granule_out":
         g = _GRANULE[e["burst"]]
         lo, hi = _widened(e)
@@ -217,8 +235,6 @@ def _probe(rng: random.Random, table: list[dict], pair: tuple[dict, dict]) -> di
         addr = _in(rng, lo, hi) if hi > lo else _in(rng, llo, lhi)
     else:
         addr = _in(rng, *_widened(e))
-    if kind == "ns_flip":
-        ns ^= 1
     both_burst = kind != "overlap" or (pair[0]["burst"] and pair[1]["burst"])
     if kind == "burst_b0":
         axlen = _axlen(rng, addr, _AXLENS[1:])
@@ -317,9 +333,10 @@ def range_windows(table: list[dict]) -> dict[int, list[list[tuple[int, int]]]]:
     the entry's range term passing it would match that entry and be denied."""
     out = {}
     for e in table:
-        if not e["enabled"] or (e["read"] and e["write"]):
+        # An entry whose allow_ns differs from the path NS matches no probe at all.
+        if not e["enabled"] or (e["read"] and e["write"]) or e["ns"] != _PATH_NS:
             continue
-        covers = [_widened(x) for x in table if x["enabled"] and x["ns"] == e["ns"]]
+        covers = [_widened(x) for x in table if x["enabled"] and x["ns"] == _PATH_NS]
         g = _GRANULE[e["burst"]]
         lo, hi = _widened(e)
         sides = [
@@ -354,7 +371,7 @@ def _range_pins(rng: random.Random, table: list[dict]) -> list[dict] | None:
             "kind": "pin_range",
             "target": e["idx"],
             "addr": addr,
-            "ns": e["ns"],
+            "ns": _PATH_NS,
             "axlen": 0,
             "write": rng.choice(dirs),
         }
@@ -382,14 +399,14 @@ def _pin(rng: random.Random, table: list[dict]) -> dict | None:
     """A 2-beat probe against an enabled `allow_burst` 0 entry that fails only that term there,
     the response turning on it; None when the table holds no such entry and address."""
     for e in rng.sample(table, len(table)):
-        if not e["enabled"] or e["burst"]:
+        if not e["enabled"] or e["burst"] or e["ns"] != _PATH_NS:
             continue
         for write in rng.sample((0, 1), 2):
             for _ in range(_PIN_TRIES):
                 p = {
                     "kind": "pin_burst2",
                     "addr": _in(rng, *_widened(e)),
-                    "ns": e["ns"],
+                    "ns": _PATH_NS,
                     "axlen": 1,
                     "write": write,
                 }
@@ -487,6 +504,7 @@ def check_filters(sets: list[dict]) -> None:
         for p in s["probes"]:
             assert _in_span(p), f"probe 0x{p['addr']:x} off the span or across 4 KB"
             assert p["axlen"] in _AXLENS
+            assert p["ns"] == _PATH_NS and not p["addr"] >> 55, f"probe NS of {p}"
         pins = [p for p in s["probes"] if p["kind"] == "pin_burst2"]
         assert len(pins) == 1 and "burst2_b0" in pins[0]["cells"], f"pinned probes {pins}"
         windows = sorted(range_windows(table))
@@ -520,6 +538,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         super().__init__(name)
         self.seed = seed
         self.rng = random.Random(self.seed)
+        # The AxPROT the bridge drives, drawn from its own stream.
+        self.prot_rng = random.Random(self.seed ^ 0x0A5_7E1D)
         self.jtag_accesses = 0
         self._stamps: list[tuple[str, int]] = []
         self._chk_marks: list[tuple[str, int]] = []
@@ -603,7 +623,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         beats = [p["addr"] + 8 * b for b in range(p["axlen"] + 1)]
         for b in beats:
             assert responder.read_int(b, _WORD) == self._shadow[b], f"{tag}: seed at 0x{b:x}"
-        prot = _PROT_NS if p["ns"] else 0
+        assert p["ns"] == _PATH_NS, f"{tag}: probe NS {p['ns']}, path NS {_PATH_NS}"
+        prot = self.prot_rng.randrange(8)
         passed = p["gold"]["allowed"]
         words = []
         if p["write"]:
@@ -651,9 +672,11 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
             delta = (writes1 - writes0, reads1 - reads0)
             assert delta == ((1, 0) if p["write"] else (0, 1)), f"{tag}: counter deltas {delta}"
             events = [e for e in self._events[events0:] if e[0] == kind]
-            assert events == [(kind, p["addr"], prot, p["axlen"])], (
-                f"{tag}: {kind} handshakes {events}, want one at 0x{p['addr']:x} prot {prot} "
-                f"len {p['axlen']}"
+            # The output carries the fabric's AxPROT, not the driven one (fabric.adoc,
+            # "Initiator Protection Bits"; "Direct path: NS is the inverse of address bit 55").
+            assert events == [(kind, p["addr"], _OUT_PROT, p["axlen"])], (
+                f"{tag}: {kind} handshakes {events}, want one at 0x{p['addr']:x} prot "
+                f"{_OUT_PROT} (driven {prot}) len {p['axlen']}"
             )
             if p["write"]:
                 for i, b in enumerate(beats):
@@ -664,8 +687,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
                 exp = sum(self._shadow[b] << (64 * i) for i, b in enumerate(beats))
                 assert item.rdata == exp, f"{tag}: rdata 0x{item.rdata:x}, want 0x{exp:x}"
             text = (
-                f"OKAY, one {kind} handshake at 0x{p['addr']:x} prot {prot} len {p['axlen']}, "
-                f"counter +1, {'landed' if p['write'] else 'returned'}"
+                f"OKAY, one {kind} handshake at 0x{p['addr']:x} prot {_OUT_PROT} (driven "
+                f"{prot}) len {p['axlen']}, counter +1, {'landed' if p['write'] else 'returned'}"
             )
         self._results.append({"tag": tag, "p": p, "resp": item.resp_code, "text": text})
         cocotb.log.info(
@@ -847,7 +870,7 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
             "CHK-OFM-UNMATCHED-PASS",
             f"drawn={sorted({r['p']['kind'] for r in unmatched})}; {len(unmatched)} probes "
             f"matched no enabled entry and answered OKAY with one handshake at the driven address "
-            f"and AxPROT and the counter up by one within {RESPONDER_OBS_TIMEOUT_CYCLES} "
+            f"with AxPROT {_OUT_PROT:#05b} and the counter up by one within {RESPONDER_OBS_TIMEOUT_CYCLES} "
             f"clk_smc_i ({len(passed)} passed probes in all): {self._list(unmatched)}",
         )
 
