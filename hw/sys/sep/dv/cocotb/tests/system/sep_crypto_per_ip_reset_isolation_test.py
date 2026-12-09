@@ -377,7 +377,7 @@ TRNG_ISO_CSR = (
     ("edn", sym("EDN_REG_MAP_BASE_ADDR")),
 )
 FIPS_LOCK_RESET = ENTROPY_SOURCE.reset("FIPS_LOCK") & LOCK_BIT
-# KMAC STATUS after its own SW_RESET_N pulse, read off the IP-XACT. The spec
+# KMAC STATUS after its own SW_RESET_N pulse, read off the generated register header. The spec
 # gives sha3_idle (1), fifo_empty (1) and the two alert bits (0) a reset value
 # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:707, :737, :745,
 # :759); that part is graded. sha3_absorb, sha3_squeeze, fifo_depth and fifo_full

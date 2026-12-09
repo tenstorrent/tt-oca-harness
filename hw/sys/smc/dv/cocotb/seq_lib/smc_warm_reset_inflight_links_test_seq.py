@@ -38,10 +38,13 @@ JTAG override and the watchdog-chain entries, both with nothing pending, the res
 hang-threshold and fabric configuration registers are kept; after the chain entry the warm
 scratch register reads its reset, one fresh write and read per link completes, no link answers
 without a request and core 3 follows RESET_CTRL; the armed watchdog asserts the warm reset only
-at its second stage and a FEED does not withdraw it. Pending-phase fates, the post-release wedge,
-the cluster-side VALIDs under the uncore hold (ruling #3170), the isolate state, the
-in-window accesses, the fuse-window accesses, the SMC_ATTRIBUTES fields and the ROM fetch count
-are printed as ``OBS-*`` lines and never compared.
+at its second stage and a FEED does not withdraw it. At each of the seven releases of hart 0's
+core reset, the PC of hart 0's first trace record, retired or trapped, equals the leaf's last
+RESET_VECTOR[0] write, with bit 0 cleared, since the most recent primary reset, or the RDL reset
+value 0xC004_0000 when there is none (CHK-WARM-VECTOR-FIRST-FETCH). Pending-phase fates, the
+post-release wedge, the cluster-side VALIDs under the uncore hold (ruling #3170), the isolate
+state, the in-window accesses, the fuse-window accesses, the SMC_ATTRIBUTES fields and the ROM
+fetch count are printed as ``OBS-*`` lines and never compared.
 """
 
 from __future__ import annotations
@@ -162,6 +165,9 @@ SEP_WRITE_DATA = 0x5EC0_FFFF_0000_0001
 FRESH_SEP_DATA = 0x5EC0_0001_0000_0001
 FRESH_SYS_DATA = 0x5EC0_0002_0000_0002
 FRESH_JTAG_DATA = 0x5EC0_0003_0000_0003
+# The wedge-phase writes go to the same words as the fresh accesses with other data, so a
+# fresh write that does not store reads back a different word.
+WEDGE_DATA_FLIP = 0xFFFF_FFFF
 FRESH_EXT_DATA = 0x5EC0_0004
 
 TAIL_EDGES = 64
@@ -172,6 +178,8 @@ FUSE_RISE_BOUND_SMC = 200_000
 WDT_FIRST_BOUND_SMC = 200_000
 WDT_SECOND_BOUND_SMC = 200_000
 WDT_QUIET_EDGES = 200_000
+WDT_RESTART_DELAY_EDGES = 192
+WDT_RESTART_MARGIN_EDGES = 64
 VECTOR_WINDOW_EDGES = 20_000
 UNCORE_BOUND_SMC = 300
 ARM_BOUND_SMC = 2_000
@@ -214,6 +222,7 @@ REQUIRED_TOKENS = (
     "CHK-OBS-FUSE-WINDOW-ACCESS",
     "CHK-OBS-ATTRIBUTES",
     "CHK-OBS-WARM-VECTOR",
+    "CHK-WARM-VECTOR-FIRST-FETCH",
     "CHK-NONVAC",
     "CHK-TIMEOUT-PATHS",
 )
@@ -221,6 +230,24 @@ REQUIRED_TOKENS = (
 WARM_HOLD_REF = 32
 _SCRATCH_H = _REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "scratch.h"
 WARM_SCRATCH_RESET = reg_reset_word(_SCRATCH_H, "SCRATCH", "SCRATCH")
+_CPU_CTRL_H = _REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "cpu_ctrl.h"
+RESET_VECTOR_RESET = reg_reset_word(_CPU_CTRL_H, "CPU_CTRL", "RESET_VECTOR")
+VECTOR_MASK = cpu_ctrl_u32("CPU_CTRL__RESET_VECTOR__VECTOR_bm")
+assert RESET_VECTOR_BASE_VALUE != RESET_VECTOR_RESET, "the vector reference equals its reset value"
+_VECTOR0_START = RESET_VECTOR_BASE_VALUE & VECTOR_MASK & ~1
+# Hart 0 core-reset releases in the order the leaf drives them:
+# (wait label, warm-reset source, start address the leaf's RESET_VECTOR[0] writes plan for it).
+FIRST_FETCH_RELEASES = (
+    ("S2", "boot-stall fuse reset", _VECTOR0_START),
+    ("wdt", "SEP watchdog input", _VECTOR0_START),
+    ("COLD", "fuse reset after the cold reset", RESET_VECTOR_RESET),
+    ("jtag", "JTAG warm override", _VECTOR0_START),
+    ("chain1", "core-3 watchdog second stage", _VECTOR0_START),
+    ("chain2", "core-3 watchdog second stage after a FEED", _VECTOR0_START),
+    ("vector", "SEP watchdog input", _VECTOR0_START),
+)
+# Longest wait for hart 0's first trace record after a release of its core reset.
+FIRST_FETCH_BOUND_SMC = 500
 OUTBOUND_FILTER_RESET = reg_reset_word(_FILTER_CTRL_H, "FILTER_CTRL", "FILTER_CONFIG")
 assert PASS_ALL_CONFIG != OUTBOUND_FILTER_RESET, "pass-all equals the filter reset word"
 assert WARM_REF != WARM_SCRATCH_RESET, "the warm scratch reference equals its reset value"
@@ -584,6 +611,77 @@ class _WarmMonitor:
         return dict(self.cnt[link])
 
 
+class _FirstFetchMonitor:
+    """Hart 0's first trace record after each release of its core reset.
+
+    A sample is taken half a clock before each ``clk_smc_i`` edge. A 0 to 1 step of
+    ``tb_cpu_core_reset_n`` opens a record for the release the sequence armed last, expecting the
+    sequence's ``RESET_VECTOR[0]`` model; the first sample with ``tb_cpu_trace_valid`` at 1, a
+    retirement or a trap, closes it. A record closes without a PC when the core reset falls
+    first or no trace arrives within ``FIRST_FETCH_BOUND_SMC`` samples.
+    """
+
+    def __init__(self, seq) -> None:
+        self.seq = seq
+        self.armed: str | None = None
+        self.releases: list[SimpleNamespace] = []
+        self.open: SimpleNamespace | None = None
+        self.prev_reset: int | None = None
+        self.stop = False
+        self.task = None
+
+    def start(self) -> None:
+        self.task = cocotb.start_soon(self.run())
+
+    async def finish(self) -> None:
+        self.stop = True
+        await self.task
+
+    def arm(self, step: str) -> None:
+        self.armed = step
+
+    @staticmethod
+    def _g(name: str) -> int:
+        """X/Z reads as 0, so it neither releases the core nor counts as a record."""
+        value = getattr(cocotb.top, name).value
+        return int(value) if value.is_resolvable else 0
+
+    async def run(self) -> None:
+        clk = cocotb.top.clk_smc_i
+        while not self.stop:
+            await FallingEdge(clk)
+            self._sample()
+
+    def _sample(self) -> None:
+        g = self._g
+        reset_n = g("tb_cpu_core_reset_n")
+        rec = self.open
+        if rec is not None:
+            rec.edges += 1
+            if g("tb_cpu_trace_valid"):
+                rec.pc = g("tb_cpu_trace_pc") & VECTOR_MASK
+                rec.exc, rec.cause = g("tb_cpu_trace_exc"), g("tb_cpu_trace_cause")
+                rec.insn = g("tb_cpu_trace_insn")
+                self.open = None
+            elif not reset_n:
+                rec.status = f"core reset fell {rec.edges} edges after the release, no record"
+                self.open = None
+            elif rec.edges >= FIRST_FETCH_BOUND_SMC:
+                rec.status = f"no record within {FIRST_FETCH_BOUND_SMC} clk_smc_i edges"
+                self.open = None
+        if reset_n and self.prev_reset == 0:
+            step, self.armed = self.armed or "unarmed", None
+            self.open = SimpleNamespace(
+                step=step,
+                expected=self.seq.vector0,
+                edges=0,
+                pc=None,
+                status="no record before the end of the run",
+            )
+            self.releases.append(self.open)
+        self.prev_reset = reset_n
+
+
 class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass_all_cfg_seq):
     """Watchdog-input and JTAG-override warm resets with every link carrying a pending set."""
 
@@ -603,6 +701,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         self._raw_seq = 0
         self.chain = None
         self.vector = None
+        # The leaf's own RESET_VECTOR[0] model: its last write since the primary reset.
+        self.vector0 = RESET_VECTOR_RESET
+        self.first_fetch = _FirstFetchMonitor(self)
         self.fails: list[str] = []
         self.lines: list[tuple[str, str]] = []
         self.obs_waits: list[str] = []
@@ -802,16 +903,20 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
                 self._fail(self._token, f"{label}: reads {got} after writing 0x{value:x}")
         return got
 
+    async def _write_vectors(self, prefix: str) -> None:
+        for n in range(4):
+            value = RESET_VECTOR_BASE_VALUE + n
+            await self._write_check(f"{prefix}RESET_VECTOR{n}", _reset_vector(n), value, 8)
+            if n == 0:
+                self.vector0 = value & VECTOR_MASK & ~1
+
     async def _setup(self) -> None:
         assert self._v("rst_primary_smc_clk_no") == 1, "SETUP: primary reset is asserted"
         assert self._v("tb_sep_wdt_reset_n") == 1, "SETUP: tb_sep_wdt_reset_n is low"
         assert self._v("tb_jtag_reset_ctrl") == 0, "SETUP: tb_jtag_reset_ctrl is not 0"
         await self.program_inbound_pass_all()
         await self.program_outbound_pass_all()
-        for n in range(4):
-            await self._write_check(
-                f"RESET_VECTOR{n}", _reset_vector(n), RESET_VECTOR_BASE_VALUE + n, 8
-            )
+        await self._write_vectors("")
         await self._write_check("WDT_TIMEOUT", WDT_TIMEOUT, WDT_TIMEOUT_REF, 4)
         await self._write_check("THRESHOLD", THRESHOLD, THRESHOLD_REF, 4)
         await self._write_check("SCRATCH0", SCRATCH0, SCRATCH_REF, 8)
@@ -968,6 +1073,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         # (port_table.adoc), so it still reads 0 for some edges after the warm term releases.
         win.stop = True
         await sampler
+        self.first_fetch.arm("S2")
         await self._release_boot_stall("S2")
         self._token = "CHK-NONVAC"
         try:
@@ -1186,7 +1292,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         self._bound("wdt.hold", f"{WARM_HOLD_EDGES}clk_smc_i", mon.state_text)
         self._stamp("WDT_ENTRY", sum(rec.outstanding.values()), mon.assert_ps)
 
-        # RELEASE
+        # RELEASE, on a reference-clock edge: the hold is counted in that clock.
+        await RisingEdge(dut.clk_ref_i)
+        self.first_fetch.arm("wdt")
         dut.tb_sep_wdt_reset_n.value = 1
         rec.pin_rise_ref = self.ref_n
         await self._wait_release("wdt", mon)
@@ -1391,9 +1499,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         """One bounded fresh write and read per steerable link after the watchdog-input release."""
         rd, wr = SmcSysAxiOp.READ, SmcSysAxiOp.WRITE
         for link, port, addr, data in (
-            ("SEP_IN", "SEP", FRESH_SEP, FRESH_SEP_DATA),
-            ("SYS_IN", "SYS", FRESH_SYS, FRESH_SYS_DATA),
-            ("JTAG_IN", "JTAG", FRESH_JTAG, FRESH_JTAG_DATA),
+            ("SEP_IN", "SEP", FRESH_SEP, FRESH_SEP_DATA ^ WEDGE_DATA_FLIP),
+            ("SYS_IN", "SYS", FRESH_SYS, FRESH_SYS_DATA ^ WEDGE_DATA_FLIP),
+            ("JTAG_IN", "JTAG", FRESH_JTAG, FRESH_JTAG_DATA ^ WEDGE_DATA_FLIP),
             ("SYS_OUT", "JTAG", EXT_FRESH, FRESH_EXT_DATA),
         ):
             tag = link.lower()
@@ -1420,6 +1528,8 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
             expect_rst_primary_smc_clk_n=0,
             expect_left_stable=True,
         )
+        self.vector0 = RESET_VECTOR_RESET
+        self.first_fetch.arm("COLD")
         await self._send(SmcResetOp.COLD_RST_HI)
         await self._wait_released("COLD.release")
         await self._wait_fuse_sense("COLD.fuse_sense")
@@ -1437,10 +1547,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         self.wedged = {}
         await self.program_inbound_pass_all()
         await self.program_outbound_pass_all()
-        for n in range(4):
-            await self._write_check(
-                f"COLD_RESET_VECTOR{n}", _reset_vector(n), RESET_VECTOR_BASE_VALUE + n, 8
-            )
+        await self._write_vectors("COLD_")
         await self._write_check("COLD_WDT_TIMEOUT", WDT_TIMEOUT, WDT_TIMEOUT_REF, 4)
         await self._write_check("COLD_THRESHOLD", THRESHOLD, THRESHOLD_REF, 4)
         await self._write_check("COLD_SCRATCH0", SCRATCH0, SCRATCH_REF, 8)
@@ -1506,6 +1613,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         await ClockCycles(dut.clk_smc_i, JTAG_HOLD_EDGES)
         self._bound("jtag.hold", f"{JTAG_HOLD_EDGES}clk_smc_i", mon.state_text)
         rec.ref_val1 = self.ref_n
+        self.first_fetch.arm("jtag")
         dut.tb_jtag_reset_ctrl.value = _pack(warm_ovrd=1, warm_val=1)
         await self._wait_release("jtag", mon)
         dut.tb_jtag_reset_ctrl.value = 0
@@ -1559,6 +1667,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         )
         mon = _WarmMonitor(self)
         mon.start()
+        self.first_fetch.arm("chain1")
         await self._wdt_arm("chain1")
         early = []
 
@@ -1605,6 +1714,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         # Second run: a FEED and the second-stage restart after the first timeout.
         mon = _WarmMonitor(self)
         mon.start()
+        self.first_fetch.arm("chain2")
         await self._wdt_arm("chain2")
         await self._wait_smc(
             "S7.second_run_first_timeout",
@@ -1612,7 +1722,34 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
             WDT_FIRST_BOUND_SMC,
             lambda: f"tb_wdt_first_timeout={self._v('tb_wdt_first_timeout')}",
         )
+        # The cycle-count reset restarts the second stage. It is written late, and the FEED
+        # waits until the second stage of the first run, which had no restart, had already
+        # asserted the warm reset: a reset that did not land asserts it inside this window.
+        past = SimpleNamespace(n=0, low=None, target=rec.b - rec.a + WDT_RESTART_MARGIN_EDGES)
+
+        async def _count_past() -> None:
+            while past.n < past.target:
+                await RisingEdge(dut.clk_smc_i)
+                past.n += 1
+                if past.low is None and self._v("tb_rst_warm_smc_clk_n") == 0:
+                    past.low = past.n
+
+        counting = cocotb.start_soon(_count_past())
+        await ClockCycles(dut.clk_smc_i, WDT_RESTART_DELAY_EDGES)
         await self.csr_write("chain2_CYCLE_COUNT_RESET", WDT_TIMEOUT_RESET, RESET_CYCLE_COUNT_3)
+        rec.restart_at = past.n
+        await counting
+        rec.restart_window, rec.warm_low_in_window = past.target, past.low
+        self._bound(
+            "S7.second_run_past_first_run_expiry",
+            f"{past.target}clk_smc_i",
+            f"cycle-count reset written by edge {rec.restart_at}, warm low at {past.low}",
+        )
+        assert past.low is None, (
+            f"S7: the warm reset asserted at edge {past.low} of the {past.target}-edge window "
+            f"after the first timeout, with the cycle-count reset written by edge "
+            f"{rec.restart_at}; the second-stage count did not restart"
+        )
         await self.csr_write("chain2_KEY_FEED", WDT3_KEY, WDT_MAGIC_KEY)
         rec.first_before_feed = self._v("tb_wdt_first_timeout")
         feed_fall = cocotb.start_soon(self._first_timeout_fall())
@@ -1679,6 +1816,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         dut.tb_sep_wdt_reset_n.value = 0
         await self._wait_assert("vector", mon)
         await ClockCycles(dut.clk_smc_i, JTAG_HOLD_EDGES)
+        self.first_fetch.arm("vector")
         dut.tb_sep_wdt_reset_n.value = 1
         await self._wait_release("vector", mon)
         await self._wait_uncore("vector", mon)
@@ -1700,6 +1838,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         counter = cocotb.start_soon(self._count_ref_edges())
         for name in _EXTRA_NAMES:
             assert hasattr(dut, name), f"{name} is not a signal of the testbench top"
+        self.first_fetch.start()
         cocotb.log.info("INFO-CELL-NOT-DRIVABLE: MMIO rows (c-fw image not staged)")
         await self._wait_fuse_sense("SETUP.fuse_sense")
         idle_axil_master_inputs(dut, "ej_axi")
@@ -1740,6 +1879,7 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
             await self._restore_end()
         self._ref_run = False
         await counter
+        await self.first_fetch.finish()
         self._report()
 
     # --- evidence -----------------------------------------------------------------------
@@ -1752,9 +1892,41 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         if bad:
             self._fail("CHK-CTRL-REGS-KEPT-ACROSS-WARM", f"{label}: {bad}")
 
+    def _first_fetch_report(self) -> None:
+        token = "CHK-WARM-VECTOR-FIRST-FETCH"
+        listed = {step: (source, start) for step, source, start in FIRST_FETCH_RELEASES}
+        releases = self.first_fetch.releases
+        steps = [r.step for r in releases]
+        if steps != list(listed):
+            self._fail(token, f"releases sampled {steps}, listed {list(listed)}")
+        texts = []
+        for r in releases:
+            source, start = listed.get(r.step, ("unlisted", r.expected))
+            head = f"{r.step} {source}: expected 0x{r.expected:X}"
+            if r.expected != start:
+                self._fail(
+                    token,
+                    f"{head}, listed 0x{start:X}: the release and the leaf's RESET_VECTOR[0] "
+                    "write are in the wrong order",
+                )
+            if r.pc is None:
+                self._fail(token, f"{head}, {r.status}")
+                texts.append(f"{head}, {r.status}")
+                continue
+            kind = f"trap cause {r.cause}" if r.exc else "retired"
+            texts.append(
+                f"{head}, first PC 0x{r.pc:X} ({kind}, insn 0x{r.insn:x}, {r.edges} edges)"
+            )
+            if r.pc != r.expected:
+                self._fail(token, f"{head}, first PC 0x{r.pc:X}")
+        self.lines.append(
+            (token, "; ".join(texts) + f"; bound {FIRST_FETCH_BOUND_SMC} clk_smc_i edges")
+        )
+
     def _report(self) -> None:
         w, j, c = self.wdt, self.jtag, self.chain
         lines = self.lines
+        self._first_fetch_report()
         if w is None or not hasattr(w, "pending_counts"):
             self._emit()
             return
@@ -2015,6 +2187,8 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         )
         if (
             c.first_before_feed != 1
+            or c.warm_low_in_window is not None
+            or not c.restart_at < c.b - c.a
             or c.feed_fall is None
             or c.warm_at_feed != 1
             or c.reasserted
@@ -2022,6 +2196,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         ):
             self._fail(
                 "CHK-WDT-LATCH-NOT-WITHDRAWN",
+                f"cycle-count reset written by edge {c.restart_at} of {c.restart_window} after the "
+                f"first timeout (first run asserted at {c.b - c.a} with no restart), warm low at "
+                f"edge {c.warm_low_in_window} of that window; "
                 f"tb_wdt_first_timeout {c.first_before_feed} before the FEED, fall after the FEED "
                 f"write at edge {c.feed_fall}, warm at the FEED {c.warm_at_feed}, re-assertions "
                 f"{c.reasserted}, primary high {c.mon2.primary_high}/{c.mon2.window_samples} "
@@ -2030,6 +2207,9 @@ class smc_warm_reset_inflight_links_test_seq(SmcResetSeqBase, output_fabric_pass
         lines.append(
             (
                 "CHK-WDT-LATCH-NOT-WITHDRAWN",
+                f"cycle-count reset landed: written by edge {c.restart_at} after the first "
+                f"timeout, warm high through edge {c.restart_window}, past the first run's "
+                f"assertion at {c.b - c.a} with no restart; "
                 f"feed landed: tb_wdt_first_timeout {c.first_before_feed} before the FEED, fell "
                 f"{c.feed_fall} edges after the FEED write started with warm high; warm asserted "
                 f"at edge {c.b2} after the FEED; no re-assertion in {WDT_QUIET_EDGES} edges",

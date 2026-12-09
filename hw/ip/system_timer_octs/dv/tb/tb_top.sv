@@ -6,6 +6,10 @@
 // Two timer instances form the smallest synchronization system: a primary
 // that generates the sync-load and count-credit pulses and a secondary that
 // consumes them, each on its own clock so the bench can skew the two domains.
+// Each synchronization wire reaches the secondary through its own delay line,
+// a number of primary clock cycles set by sync_load_delay and cnt_credit_delay
+// (zero is a direct wire), and through link_enable, which holds both of the
+// secondary's inputs low while it is 0.
 // Pin-level shape: every DUT connection is an ANSI port so cocotb drives the
 // inputs and samples the outputs directly. Each instance's AXI4-Lite register
 // port is exposed flattened (primary_axil_*, secondary_axil_*) for the shared
@@ -26,6 +30,11 @@ module system_timer_octs_tb_top
   // Runtime mode select of each instance
   input  wire        primary_is_primary,
   input  wire        secondary_is_primary,
+
+  // Path of the synchronization wires from the primary to the secondary
+  input  wire        link_enable,
+  input  wire [3:0]  sync_load_delay,
+  input  wire [3:0]  cnt_credit_delay,
 
   // Primary AXI4-Lite register port (flattened, VIP master side)
   input  wire        primary_axil_awvalid,
@@ -80,6 +89,10 @@ module system_timer_octs_tb_top
   // Synchronization wires from the primary to the secondary
   output wire        sync_load,
   output wire        cnt_credit,
+
+  // The same wires at the secondary's inputs
+  output wire        sync_load_secondary,
+  output wire        cnt_credit_secondary,
 
   // Counters, GPIO enables and credit debug outputs
   output wire [63:0] primary_count,
@@ -146,6 +159,25 @@ module system_timer_octs_tb_top
   assign secondary_axil_rdata        = secondary_axil_resp.r.data;
   assign secondary_axil_rresp        = secondary_axil_resp.r.resp;
 
+  logic [14:0] sync_load_line_q;
+  logic [14:0] cnt_credit_line_q;
+
+  always_ff @(posedge clk_primary or negedge rst_n) begin
+    if (!rst_n) begin
+      sync_load_line_q  <= '0;
+      cnt_credit_line_q <= '0;
+    end else begin
+      sync_load_line_q  <= {sync_load_line_q[13:0], sync_load};
+      cnt_credit_line_q <= {cnt_credit_line_q[13:0], cnt_credit};
+    end
+  end
+
+  wire [15:0] sync_load_taps  = {sync_load_line_q, sync_load};
+  wire [15:0] cnt_credit_taps = {cnt_credit_line_q, cnt_credit};
+
+  assign sync_load_secondary  = link_enable & sync_load_taps[sync_load_delay];
+  assign cnt_credit_secondary = link_enable & cnt_credit_taps[cnt_credit_delay];
+
   system_timer_octs u_primary (
     .clk_i                (clk_primary),
     .rst_ni               (rst_n),
@@ -175,8 +207,8 @@ module system_timer_octs_tb_top
     .axil_req_i           (secondary_axil_req),
     .axil_resp_o          (secondary_axil_resp),
 
-    .timer_sync_load_i    (sync_load),
-    .timer_cnt_credit_i   (cnt_credit),
+    .timer_sync_load_i    (sync_load_secondary),
+    .timer_cnt_credit_i   (cnt_credit_secondary),
     .timer_sync_load_o    (),
     .timer_cnt_credit_o   (),
 

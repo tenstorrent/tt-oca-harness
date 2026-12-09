@@ -8,8 +8,10 @@
 The watchdog reset input lands while reads and a write are outstanding on SEP_IN, SYS_IN,
 JTAG_IN and SYS_OUT, the eFuse JTAG AXI-Lite port and the peripheral crossbar; the cold reset
 the TRM requires after a watchdog timeout, the JTAG warm override, the armed core-3 watchdog
-second stage and a reprogrammed core-3 reset vector follow. The sequence docstring gives the
-graded claims and the observation-only lines.
+second stage and a reprogrammed core-3 reset vector follow. After each of the seven releases of
+hart 0's core reset, the PC of its first trace record must equal the leaf's own RESET_VECTOR[0]
+write, or the RDL reset value after the cold reset (CHK-WARM-VECTOR-FIRST-FETCH). The sequence
+docstring gives the graded claims and the observation-only lines.
 
 Run:
     CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smc \\
@@ -54,11 +56,12 @@ class smc_warm_reset_inflight_links_test(smc_base_test):
         "CHK-WARM-FUSE-ALONE",
         "CHK-WARM-HOLDS-CPU",
         "CHK-WARM-SCRATCH-RESET",
+        "CHK-WARM-VECTOR-FIRST-FETCH",
         "CHK-WDT-INPUT-WARM-ONLY",
         "CHK-WDT-LATCH-NOT-WITHDRAWN",
         "CHK-WDT-SECOND-STAGE-WARM",
     )
-    min_evidence = 27
+    min_evidence = 28
 
     auto_protocol_vip = False
 

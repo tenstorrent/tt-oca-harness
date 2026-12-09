@@ -13,9 +13,14 @@ of every instance and the full field contract, so a walk joins an address to
 its fields through `<INST>_REG_TYPE` and never rebuilds a symbol name or parses
 IP-XACT.
 
-**Maturity: Experimental.** No DUT walk consumes it yet. It is promoted when
-the SEP bit-bash and dead-space walks and the SMC RDL sweeps source their
-inventory from it and their regressions gate it.
+**Maturity: Experimental.** The SEP register metadata
+(`hw/sys/sep/dv/cocotb/env/sep_reg_meta.py`) reads every field contract from it:
+access shape, reset and unreset words, write and read side effects. The SEP
+bit-bash and dead-space walks and the tests built on `register_fields` are graded
+on that data. The SEP walk still takes its inventory, reset default and masks
+from the header's symbols, and the SMC RDL sweeps do not consume the model yet.
+It is promoted when both source their inventory from it and their regressions
+gate it.
 
 ## Public API
 
