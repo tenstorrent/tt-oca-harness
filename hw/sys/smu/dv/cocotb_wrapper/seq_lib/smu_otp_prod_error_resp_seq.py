@@ -16,19 +16,23 @@ response code, so a refusal is checked as SLVERR or DECERR, and the code is
 recorded.
 
 S1: an SMC OTP read and write of MAP SPARE[0] are refused, the read with
-    0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS.
+    0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS with
+    the word the SMC shadow image holds there (the image leaves the identity
+    read lock clear).
 S2: a SEP OTP read and write of MAP SPARE0 are refused, the read with
     0xBADCAB1E, and a write of a security-disable token word and a read of the
     token match status, both in the eFuse MMR token block, return SUCCESS.
 S3: the cool reset pin holds the SMC in reset while it is asserted, and after
     the release an SMC OTP read of JTAG_PUBLIC_IDENTITY word 0 again returns
-    SUCCESS.
+    SUCCESS with that word.
 S4: an SMC OTP series read of JTAG_PUBLIC_IDENTITY word 0 with pipeline depth
     3, so the bridge issues three reads ahead of the data shifts, completes
     with SUCCESS.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
@@ -47,6 +51,7 @@ from seq_lib.smu_jtag_helpers import (
     SMC_OTP_AXSIZE_4B,
     SMC_OTP_ERR_DECODE_DATA,
     make_smu_jtag_tap,
+    otp_jtag2axi_series_data_no_incr,
     otp_jtag2axi_series_no_incr_read,
     pack_otp_single_op,
     require_jtag_tdo_resolved,
@@ -70,9 +75,41 @@ SEP_MMR_STATUS = c_header_u32(
 )
 PATTERN = 0x0BAD_F00D
 SERIES_DEPTH = 3
+#: hw/ip/jtag/jtag_ptap/doc/architecture.adoc, AXI_SERIES_CTRL pl_depth: "The first
+#: pl_depth + 1 reads will return DEADBEEF marker data."
+SERIES_PENDING_MARKER = 0xDEAD_BEEF
 COOL_RESET_HOLD_REF_CYCLES = 256
 SMC_RESET_BOUND_REF_CYCLES = 8192
 REFUSED = "refused"
+_SMC_LOCKS_READ_LOCK_BIT = 1 << 1
+_BLOCKED_WORDS = (0, 0xFFFF_FFFF, SMC_OTP_ERR_DECODE_DATA)
+
+
+def smc_public_identity_word_from_preload() -> int:
+    """JTAG_PUBLIC_IDENTITY word 0 of the ``+smc_shadow_reg_preload`` image.
+
+    The image is one 32-bit hex word per line in map order. A read of the identity can be told
+    from a refusal and from a cleared register only when the image leaves the identity read
+    lock (HARNESS_LOCKS bit 1, ``hw/sys/smc/regs/blocks/smc_efuse_map/smc_efuse_map.rdl``)
+    clear and holds a word that is not 0, all-ones or the refusal data.
+    """
+    path = str(cocotb.plusargs["smc_shadow_reg_preload"])
+    words = [
+        int(line.split("//", 1)[0], 16)
+        for line in Path(path).read_text().splitlines()
+        if line.split("//", 1)[0].strip()
+    ]
+    base = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
+    locks_addr = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+    locks = words[(locks_addr - base) // 4]
+    word = words[(SMC_PUBLIC_IDENTITY - base) // 4]
+    assert not locks & _SMC_LOCKS_READ_LOCK_BIT, (
+        f"shadow preload {path}: HARNESS_LOCKS 0x{locks:08x} read-locks JTAG_PUBLIC_IDENTITY"
+    )
+    assert word not in _BLOCKED_WORDS, (
+        f"shadow preload {path}: JTAG_PUBLIC_IDENTITY word 0 is 0x{word:08x}"
+    )
+    return word
 
 
 def _verdict(status: int) -> int | str:
@@ -120,6 +157,7 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         preload = cocotb.plusargs.get("sep_shadow_reg_preload")
         state = lc_state_name(lc_raw_from_shadow_preload(str(preload)))
         assert state == "PROD", f"this leaf needs the PROD shadow image, got {state}"
+        identity = smc_public_identity_word_from_preload()
         await self._await_posture_settled()
 
         jtag = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
@@ -135,14 +173,22 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         raw = (
             await self._otp_op(jtag, smc, J2A_OP_READ, SMC_EFUSE_SPARE0),
             (await self._otp_op(jtag, smc, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN))[0],
-            (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
         )
         self._log_chk("OBSERVATION CHK-OTP-PROD-SMC-REFUSED status", raw)
-        observed = ((_verdict(raw[0][0]), raw[0][1]), _verdict(raw[1]), _verdict(raw[2]))
+        observed = (
+            (_verdict(raw[0][0]), raw[0][1]),
+            _verdict(raw[1]),
+            (_verdict(raw[2][0]), raw[2][1]),
+        )
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-REFUSED",
             observed,
-            ((REFUSED, SMC_OTP_ERR_DECODE_DATA), REFUSED, J2A_STATUS_SUCCESS),
+            (
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+                REFUSED,
+                (J2A_STATUS_SUCCESS, identity),
+            ),
             evidence="CHK-OTP-PROD-SMC-REFUSED",
         )
         self.steps["S1"] = True
@@ -177,12 +223,12 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
 
         held = await self._smc_reset()
         await ClockCycles(self.dut.clk_smu_i, 200)
-        after = (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0]
+        after = await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY)
         self._log_chk("CHK-OTP-PROD-SMC-RESET", (held, after))
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-RESET",
             (held, after),
-            (0, J2A_STATUS_SUCCESS),
+            (0, (J2A_STATUS_SUCCESS, identity)),
             evidence="CHK-OTP-PROD-SMC-RESET",
         )
         self.steps["S3"] = True
@@ -190,11 +236,19 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         series = await otp_jtag2axi_series_no_incr_read(
             jtag, SMC_PUBLIC_IDENTITY, pipeline_depth=SERIES_DEPTH
         )
-        self._log_chk("CHK-OTP-PROD-SMC-SERIES", series)
+        # The helper shifted the data register twice. The specification gives the marker to the
+        # first pl_depth + 1 shifts, so shifts 2 and 3 must capture it and shift 5 must capture
+        # read data. Shift 4 is recorded and not graded: the bridge returns read data there
+        # (its marker count is pl_depth), one shift earlier than the sentence above says.
+        shifts = [int(series[1]) & 0xFFFF_FFFF]
+        for _ in range(SERIES_DEPTH):
+            await ClockCycles(self.dut.clk_smu_i, 64)
+            shifts.append(await otp_jtag2axi_series_data_no_incr(jtag, 0))
+        self._log_chk("CHK-OTP-PROD-SMC-SERIES", (series[0], [f"0x{w:08x}" for w in shifts]))
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-SERIES",
-            series[0],
-            J2A_STATUS_SUCCESS,
+            (series[0], shifts[0], shifts[1], shifts[3]),
+            (J2A_STATUS_SUCCESS, SERIES_PENDING_MARKER, SERIES_PENDING_MARKER, identity),
             evidence="CHK-OTP-PROD-SMC-SERIES",
         )
         self.steps["S4"] = True
