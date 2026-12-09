@@ -33,7 +33,9 @@ extern "C" {
 #define I2C__INTR_STATE__ACQ_THRESHOLD_bp 2
 #define I2C__INTR_STATE__ACQ_THRESHOLD_bw 1
 #define I2C__INTR_STATE__ACQ_THRESHOLD_reset 0x0
-// Controller Mode interrupt: asserted when the Controller RX FIFO overflows.
+// Controller Mode interrupt: asserted when a read byte is dropped because the
+// Controller RX FIFO is full: with `CTRL.RX_FULL_DROP_EN = 1`, or when
+// `CTRL.ENABLEHOST` is cleared while the controller holds SCL for RX FIFO space.
 // Write `1` to clear.
 #define I2C__INTR_STATE__RX_OVERFLOW_bm 0x8
 #define I2C__INTR_STATE__RX_OVERFLOW_bp 3
@@ -163,7 +165,9 @@ typedef union {
         // Target Mode interrupt: remains asserted while the Target RX FIFO level is
         // greater than `TARGET_FIFO_CONFIG.ACQ_THRESH`.
         uint32_t ACQ_THRESHOLD :1;
-        // Controller Mode interrupt: asserted when the Controller RX FIFO overflows.
+        // Controller Mode interrupt: asserted when a read byte is dropped because the
+        // Controller RX FIFO is full: with `CTRL.RX_FULL_DROP_EN = 1`, or when
+        // `CTRL.ENABLEHOST` is cleared while the controller holds SCL for RX FIFO space.
         // Write `1` to clear.
         uint32_t RX_OVERFLOW :1;
         // Controller Mode interrupt: remains asserted while this controller halts. The
@@ -664,6 +668,18 @@ typedef union {
 #define I2C__CTRL__ACQ_START_STOP_EN_bp 7
 #define I2C__CTRL__ACQ_START_STOP_EN_bw 1
 #define I2C__CTRL__ACQ_START_STOP_EN_reset 0x0
+// Controller Mode control: what the controller does with a read byte that finds
+// the RX FIFO full. If this bit is:
+// * `0` - The controller holds SCL low after the byte's eighth bit, before its
+// ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
+// * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
+// continues the transfer.
+// A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
+// `ENABLEHOST` is cleared, which drops the byte.
+#define I2C__CTRL__RX_FULL_DROP_EN_bm 0x100
+#define I2C__CTRL__RX_FULL_DROP_EN_bp 8
+#define I2C__CTRL__RX_FULL_DROP_EN_bw 1
+#define I2C__CTRL__RX_FULL_DROP_EN_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Global control: configures this device's operating mode.
@@ -744,7 +760,16 @@ typedef union {
         // entry is written. When a STOP is detected, an `ACQ_STOP` or `ACQ_NACK_STOP`
         // entry is written.
         uint32_t ACQ_START_STOP_EN :1;
-        uint32_t :24;
+        // Controller Mode control: what the controller does with a read byte that finds
+        // the RX FIFO full. If this bit is:
+        // * `0` - The controller holds SCL low after the byte's eighth bit, before its
+        // ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
+        // * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
+        // continues the transfer.
+        // A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
+        // `ENABLEHOST` is cleared, which drops the byte.
+        uint32_t RX_FULL_DROP_EN :1;
+        uint32_t :23;
     } f;
     uint32_t w;
 } i2c__CTRL_t;

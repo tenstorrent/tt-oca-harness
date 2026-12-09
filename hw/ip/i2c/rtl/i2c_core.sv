@@ -735,6 +735,8 @@ module i2c_core
 
     .rx_fifo_wvalid_o               (rx_fifo_wvalid),
     .rx_fifo_wdata_o                (rx_fifo_wdata),
+    .rx_fifo_wready_i               (rx_fifo_wready),
+    .rx_fifo_full_drop_en_i         (reg_out_i.CTRL.RX_FULL_DROP_EN.value),
 
     .host_idle_o                    (host_idle),
 

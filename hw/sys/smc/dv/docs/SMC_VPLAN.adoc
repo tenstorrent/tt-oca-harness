@@ -2016,6 +2016,8 @@ must be answered the way `i2c_controller_fsm` specifies for that point.
 buffer, and check what the register documentation says happens at each bound.
 |`smc_i2c_controller_queue_shapes_test` |3 |Six shapes of the controller's format queue that no other leaf writes. Every other controller leaf
 queues one transaction at a time, gives it a STOP, and drains the receive FIFO while the read runs.
+|`smc_i2c_controller_rx_hold_test` |3 |Reads longer than the controller's receive FIFO, left undrained: the controller holds SCL low
+before the ACK or NACK of a byte the full FIFO cannot take, and no byte is lost.
 |`smc_i2c_controller_edge_timing_test` |3 |Test the controller's decisions that depend on how SCL and SDA move relative to each other. It
 samples the two lines through matching synchronisers, so some decisions arise only when both lines
 move on the same clock, or when SCL falls after the controller has already seen a stretch.
@@ -52832,7 +52834,7 @@ draws nothing from the seed.
 ** The handler timeout must not run while the controller is disabled.
 ** Re-enabled with the NACK still set, the timeout runs out, but with no transaction open nothing reaches the pads. Clearing `NACK` alone must then leave `UNHANDLED_NACK_TIMEOUT` set on its own, since each field clears only on its own written one. The disable waits a fixed settle after the NACK is seen, because the controller reaches IDLE only after the hold that follows the acknowledge.
 * `CTRL.LLPBK` in controller mode, which `i2c.rdl` limits to the SMBus alert input. A transfer made with it set must reach the target unchanged.
-* A read longer than the receive FIFO, with no `RDATA` reads until it ends.
+* A read longer than the receive FIFO, made with `CTRL.RX_FULL_DROP_EN = 1` and no `RDATA` reads until it ends.
 ** `INTR_STATE.RX_OVERFLOW` and `STATUS.RXFULL` must be raised.
 ** The FIFO, whose depth is read off `HOST_FIFO_STATUS.RXLVL`, must hold the first bytes read, in order.
 ** `RX_OVERFLOW` must clear on a written one.
@@ -52853,13 +52855,70 @@ draws nothing from the seed.
 |`CHK-I2C-CTRL-PARK-CONTINUE` |A parked transaction held SCL low with `HOSTIDLE` clear, raised no `BUS_TIMEOUT` with the timeout disabled, and the later entry finished it as one transaction
 |`CHK-I2C-CTRL-NACK-DISABLED` |A NACKed transaction closed with one STOP on disable, the handler timeout did not run while disabled, once re-enabled it ran out with nothing on the pads, and clearing NACK alone left the timeout flag set
 |`CHK-I2C-CTRL-LOOPBACK-HOST` |A write made with `LLPBK` set in controller mode reached the target unchanged, with no event
-|`CHK-I2C-CTRL-RX-OVERFLOW` |An undrained over-long read raised `RX_OVERFLOW` and `RXFULL`, the FIFO held the first bytes in order, and the interrupt cleared on a written one
+|`CHK-I2C-CTRL-RX-OVERFLOW` |An undrained over-long read made with `CTRL.RX_FULL_DROP_EN = 1` raised `RX_OVERFLOW` and `RXFULL`, the FIFO held the first bytes in order, and the interrupt cleared on a written one
 |===
 
 *Pass Criteria*: all six checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
+
+'''''
+
+[[sec-628-smc_i2c_controller_rx_hold_test]]
+===== 628 `smc_i2c_controller_rx_hold_test`
+
+*Phase*: 3
+
+*Area*: FIRMWARE
+
+*Source Module*: `smc_i2c_controller_rx_hold_test`
+
+*BFM / Model*: `SmcI2cEepromSlave` on the `tb_i2c0_*` pads, a pad watcher that counts SCL rises and STOPs, and a recorder of the SDA level at each SCL rise; observation on `STATUS`, `HOST_FIFO_STATUS`, `INTR_STATE`, `CONTROLLER_EVENTS`, `RDATA` and the target's memory
+
+*Run mode*: one testlist entry in `testlists/i2c.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`, `i2c`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: Reads longer than the controller's receive FIFO, left undrained. With `CTRL.RX_FULL_DROP_EN = 0`, its reset value, `i2c.rdl` says the controller holds SCL low after a read byte's eighth bit, before its ACK or NACK, until the RX FIFO has space for it, so no read byte is lost.
+
+*Test Coverage*:
+
+* A 100-byte read with no `RDATA` reads until `STATUS.RXFULL`.
+** For more than 10 byte times after that, SCL must not rise and must read low, `STATUS.HOSTIDLE` must be clear, and `INTR_STATE.RX_OVERFLOW` and `CONTROLLER_RX_FIFO_ERROR` must be clear.
+** A slow reader must then get all 100 bytes in order, the target must see one STOP, and `RX_OVERFLOW` must stay clear.
+** The FIFO depth for the later legs is read off `HOST_FIFO_STATUS.RXLVL` at the hold.
+* A read one byte longer than the FIFO, left undrained. Its last byte is held before the NACK: SCL does not rise and the target sees no STOP. One `RDATA` read releases it; SDA must read high at the next SCL rise, one STOP must follow, and all the bytes must arrive in order.
+* Three read entries of 40 bytes, the first two carrying `FDATA.RCONT` and the last `STOP`, read by a reader slower than the bus. Every byte must arrive in order, SDA must read low at the acknowledge clock of every byte but the last and high at the last, and the read must end in one STOP with no controller event.
+* `TIMEOUT_CTRL` in stretch mode with `EN = 1` and a `VAL` above the few cycles a released SCL takes to read back high. A hold of many times `VAL`, and the read around it, must raise no `INTR_STATE.STRETCH_TIMEOUT` and no controller event, since the stretch timeout counts only a target stretching SCL.
+* `TIMEOUT_CTRL` in bus mode with `EN = 1`, armed once `STATUS.RXFULL` is set, with a `VAL` well below the hold.
+** The hold must end with `CONTROLLER_EVENTS.BUS_TIMEOUT`, SCL and SDA released, `STATUS.HOSTIDLE` set and `INTR_STATE.CONTROLLER_HALT` raised.
+** After `FIFO_CTRL.FMTRST`, a written one to the event and a drain of the bytes read before the hold, which must be the first bytes in order, a four-byte read must complete with one STOP and no event.
+
+*Test Procedure*:
+
+[arabic]
+. Bring up I2C0 as a host with the bench EEPROM target on the pads and the fast bit timing.
+. For each leg, re-enable the controller, load the target's memory, queue the read, and check the result above.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-I2C-CTRL-RX-HOLD` |An undrained 100-byte read held SCL low with no rise at `RXFULL`, `HOSTIDLE` clear and neither `RX_OVERFLOW` nor `CONTROLLER_RX_FIFO_ERROR` raised; a slow reader then got all 100 bytes in order with one STOP and `RX_OVERFLOW` clear
+|`CHK-I2C-CTRL-RX-HOLD-LAST` |A read one byte longer than the FIFO held its last byte before the NACK with no STOP; one `RDATA` read released the NACK and one STOP, and all the bytes arrived in order
+|`CHK-I2C-CTRL-RX-HOLD-RCONT` |Three chained read entries read by a slow reader returned every byte in order, acknowledged all but the last, and ended in one STOP
+|`CHK-I2C-CTRL-RX-HOLD-STRETCH-TIMEOUT` |With the stretch timeout armed, a hold of many times `VAL` raised no `STRETCH_TIMEOUT` and no controller event
+|`CHK-I2C-CTRL-RX-HOLD-BUS-TIMEOUT` |With the bus timeout armed, the hold ended in `BUS_TIMEOUT` with both lines released and the controller halted; after `FMTRST`, the event's written one and a drain, the next read completed
+|===
+
+*Pass Criteria*: all five checkers hold after their compares and every sequence assert holds.
+Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Clearing `CTRL.ENABLEHOST` during a hold is not driven.
 
 '''''
 
@@ -52947,7 +53006,7 @@ whether `INTR_STATE.STRETCH_TIMEOUT` is set are recorded, not compared.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: `CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "sends all received SDA data back out", driven against a transmit FIFO with one free entry; then the I2C1 core line controls on its own pads: `LLPBK`, `OVRD` / `VAL`, controller RX overflow and `RXRST`, `SCL_INTERFERENCE` and `SDA_UNSTABLE`.
+*Objective*: `CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "sends all received SDA data back out", driven against a transmit FIFO with one free entry; then the I2C1 core line controls on its own pads: `LLPBK`, `OVRD` / `VAL`, the controller's hold on a full receive FIFO, its drop with `RX_FULL_DROP_EN` set, and `RXRST`, `SCL_INTERFERENCE` and `SDA_UNSTABLE`.
 
 *Test Coverage*:
 
@@ -52967,7 +53026,10 @@ draws nothing from the seed.
   the target "sends all received SDA data back out"). With `LLPBK=0` the DUT pulls SDA low on no
   written data bit and the acquisition FIFO must hold START with 0x26 << 1, 0x5A, 0xC3 and STOP.
 * I2C1 with `OVRD.TXOVRDEN=1` and each (`SCLVAL`, `SDAVAL`) pair: the pads must read the values (0 low, 1 released) and `VAL` bit 0 and bit 16 must equal the pads, also while the bench pulls each line low with both released. After `TXOVRDEN=0` an ordinary write of 0x20, 0x5C must land with `HOSTIDLE=1`. The full `VAL` is logged.
-* A `READB` of 256 bytes from EEPROM offset 0 with no `RDATA` pops must set `STATUS.RXFULL` with `HOST_FIFO_STATUS.RXLVL` equal to the 64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`: a FIFO is full when its level reads its depth). The I2C document defers controller behaviour to the OpenTitan theory of operation, which says "a full RX FIFO does not stop command processing" and that a byte arriving while the FIFO is full is dropped and asserts `rx_overflow`. So, still with no pops, `RX_OVERFLOW` must set (`i2c.rdl`: "asserted when the Controller RX FIFO overflows") with `RXLVL` still 64. `INTR_STATE` is read before `STATUS` on every `RXFULL` poll; at least one such read must come while the EEPROM model has counted fewer than 64 acknowledged read bytes, and no read taken then may show the flag, since no byte can arrive at a full FIFO before the 64 that fill it. This does not reliably tell a flag raised at FIFO-full from one raised at the first drop: a `STATUS` read that shows `RXFULL` normally already sees 64 acknowledged bytes (the count at that read is logged), and the documents do not order the 65th byte's ACK against its FIFO write. The first 64 bytes popped must be the EEPROM bytes at offsets 0 to 63 in order. Only a byte that arrives while the FIFO is full may be dropped, and the first such byte is offset 64, so all bytes popped until the controller is idle must be the EEPROM bytes in order with one run of at least one byte dropped starting at offset 64 and every byte after that run, through offset 255, received in order. The first `RDATA` pop frees a slot, so the run must end no later than the offset of the byte in flight at that pop, the count of acknowledged read bytes when it returns, and that pop must come before the read reaches its last two bytes. The EEPROM model must count 255 acknowledged read bytes so all 256 were clocked; the comparison uses the EEPROM contents read before the read (the OVRD leg's write changes one byte). The dropped offsets are printed. `RX_OVERFLOW` must still read 1 after the drain, and a written 0x8 must clear it. LINKED-ISSUE #4222 asks for SCL to be held low while the RX FIFO is full, which the quoted sentence does not allow. `FIFO_CTRL.RXRST` after a four-byte refill must leave `RXEMPTY=1` and `RXLVL=0`.
+* Two `READB` reads of 256 bytes from EEPROM offset 0 with no `RDATA` pops, against the 64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`: a FIFO is full when its level reads its depth). `INTR_STATE` is read before `STATUS` on every `RXFULL` poll and kept with the count of acknowledged read bytes from the EEPROM model. Each compares against the EEPROM contents read before it (the OVRD leg's write changes one byte).
+** With `CTRL.RX_FULL_DROP_EN = 0`, its reset value, `i2c.rdl` says the controller "holds SCL low after the byte's eighth bit, before its ACK or NACK, until the RX FIFO has space for it". `STATUS.RXFULL` must set with `HOST_FIFO_STATUS.RXLVL` at 64. 2000 cycles later, still with no pops, SCL must read low, `RXLVL` must be 64, `STATUS.HOSTIDLE` must be clear and the EEPROM model must have counted exactly 64 acknowledged read bytes, so the byte at offset 64 is held before its ACK. The bytes popped until `RXEMPTY=1` and those popped after it until `HOSTIDLE` must be the 256 EEPROM bytes in order, and the EEPROM model must count 255 acknowledged read bytes, every byte but the last. No `INTR_STATE` read, during the read, during the hold or after it, may show `RX_OVERFLOW`, and it must read 0 after a written 0x8. The acknowledged count at the `RXFULL` read is logged.
+** With `CTRL.RX_FULL_DROP_EN = 1`, the controller "drops the byte, raises `INTR_STATE.RX_OVERFLOW` and continues the transfer". `RXFULL` must set with `RXLVL` at 64, and, still with no pops, `RX_OVERFLOW` must set with `RXLVL` still 64. At least one `INTR_STATE` read must come while the EEPROM model has counted fewer than 64 acknowledged read bytes, and no read taken then may show the flag, since no byte can arrive at a full FIFO before the 64 that fill it. This does not reliably tell a flag raised at FIFO-full from one raised at the first drop: a `STATUS` read that shows `RXFULL` normally already sees 64 acknowledged bytes (the count at that read is logged), and the documents do not order the 65th byte's ACK against its FIFO write. The first 64 bytes popped must be the EEPROM bytes at offsets 0 to 63 in order. Only a byte that arrives while the FIFO is full may be dropped, and the first such byte is offset 64, so all bytes popped until the controller is idle must be the EEPROM bytes in order with one run of at least one byte dropped starting at offset 64 and every byte after that run, through offset 255, received in order. The first `RDATA` pop frees a slot, so the run must end no later than the offset of the byte in flight at that pop, the count of acknowledged read bytes when it returns, and that pop must come before the read reaches its last two bytes. The EEPROM model must count 255 acknowledged read bytes so all 256 were clocked. The dropped offsets are printed. `RX_OVERFLOW` must still read 1 after the drain, and a written 0x8 must clear it.
+* `FIFO_CTRL.RXRST` after a four-byte refill must leave `RXEMPTY=1` and `RXLVL=0`.
 * A clean write must leave `SCL_INTERFERENCE` clear; SCL pulled low for 100 ns inside the controller-driven high of the address acknowledge pulse must set it, and a written 0x20 must clear it.
 * A clean four-byte read must leave `SDA_UNSTABLE` clear; SDA pulled low inside the SCL high of a released read data bit must set it, and a written 0x100 must clear it.
 * The controller-mode half of `LLPBK`, which masks `smbalert_ni`, is not exercised: with `+smc_i2c1_pads` the bench has no driver for the I2C1 alert pad.
@@ -52981,7 +53043,8 @@ draws nothing from the seed.
 . Set `I2C_CTRL[1]` for target mode, select the I2C1 pads for LSIO, start the EEPROM, the bench controller and the injector on the I2C1 pads, wait for both pads high and program the I2C1 bring-up timing.
 . Program `TARGET_ID` with 0x26, write 0x5A, 0xC3 with `LLPBK=1` sampling SDA per bit, wait for `TARGETIDLE` and drain `ACQDATA`; repeat with `LLPBK=0` and compare the four entries.
 . Set `I2C_CTRL[1]` for controller mode, enable the host, write each `OVRD` pair and read `VAL` once the pads follow; with both released pull SCL, then SDA, low from the bench and read `VAL`; clear `OVRD` and write 0x20, 0x5C to the EEPROM.
-. Program a fast timing set, queue a 256-byte read, poll `RXFULL`, read `HOST_FIFO_STATUS` and `INTR_STATE`, pop `RDATA` until `RXEMPTY`, wait for `HOSTIDLE`, write 0x8 to `INTR_STATE`; restore the bring-up timing, read four bytes, write `RXRST` and read `STATUS` and `HOST_FIFO_STATUS`.
+. Program a fast timing set, queue a 256-byte read, poll `INTR_STATE` and `STATUS` until `RXFULL`, read `HOST_FIFO_STATUS`, wait 2000 cycles and read `HOST_FIFO_STATUS`, `STATUS` and `INTR_STATE`, pop `RDATA` until `RXEMPTY`, keep popping until `HOSTIDLE` with the FIFO empty, read `INTR_STATE`, write 0x8 to it and read it again.
+. Set `RX_FULL_DROP_EN`, queue a 256-byte read, poll `INTR_STATE` and `STATUS` until `RXFULL`, read `HOST_FIFO_STATUS` and poll `INTR_STATE` until `RX_OVERFLOW`, read `HOST_FIFO_STATUS`, pop `RDATA` until `RXEMPTY`, keep popping until `HOSTIDLE` with the FIFO empty, read `INTR_STATE`, write 0x8 to it and read it again; restore the bring-up timing with `RX_FULL_DROP_EN` clear, read four bytes, write `RXRST` and read `STATUS` and `HOST_FIFO_STATUS`.
 . Write to the EEPROM cleanly, then again with the SCL pull; read `INTR_STATE`, write 0x20 and read it again.
 . Read four bytes cleanly, then again with the SDA pull; read `INTR_STATE`, write 0x100 and read it again. Print the bounded waits.
 
@@ -52999,12 +53062,13 @@ pull-down on the written bits, the acknowledge bits and the acquisition entries 
 |`CHK-I2C1-LLPBK-OFF` |With `LLPBK=0` the acquisition FIFO holds START/0x26 << 1, 0x5A, 0xC3, STOP (`SIGNAL` 0x1, 0x0, 0x0, 0x2) and the DUT SDA pull-down is 0 on all 16 data bits
 |`CHK-I2C1-OVRD-PADS` |For each (`SCLVAL`, `SDAVAL`) the pads read exactly those values; after `TXOVRDEN=0` the EEPROM receives 0x20, 0x5C and `STATUS.HOSTIDLE=1`
 |`CHK-I2C1-OVRD-VAL` |`VAL` bit 0 (`SCL_RX`) and bit 16 (`SDA_RX`) equal the pads for every override and each bench-driven low; the full `VAL` is logged
-|`CHK-I2C1-RX-OVERFLOW` |A 256-byte read without pops sets `RXFULL` with `RXLVL`=64, then `RX_OVERFLOW` with `RXLVL` still 64, and no `INTR_STATE` read taken with fewer than 64 read bytes acknowledged (at least one is) shows it; the first 64 popped bytes are EEPROM offsets 0 to 63 in order, all popped bytes are the EEPROM bytes in order with one run of at least one byte dropped from offset 64, ending no later than the byte in flight at the first pop, and every byte after it through offset 255 kept, the EEPROM acknowledged 255 read bytes, `RX_OVERFLOW` reads 1 after the drain, and a written 0x8 leaves `RX_OVERFLOW=0`
+|`CHK-I2C1-RX-FULL-HOLD` |With `RX_FULL_DROP_EN=0` a 256-byte read without pops sets `RXFULL` with `RXLVL`=64; 2000 cycles later SCL is low, `RXLVL` is 64, `HOSTIDLE` is clear and the EEPROM has acknowledged exactly 64 read bytes; the bytes popped across the hold are the 256 EEPROM bytes in order, the EEPROM acknowledged 255 read bytes, no `INTR_STATE` read shows `RX_OVERFLOW`, and it reads 0 after a written 0x8
+|`CHK-I2C1-RX-OVERFLOW` |With `RX_FULL_DROP_EN=1` a 256-byte read without pops sets `RXFULL` with `RXLVL`=64, then `RX_OVERFLOW` with `RXLVL` still 64, and no `INTR_STATE` read taken with fewer than 64 read bytes acknowledged (at least one is) shows it; the first 64 popped bytes are EEPROM offsets 0 to 63 in order, all popped bytes are the EEPROM bytes in order with one run of at least one byte dropped from offset 64, ending no later than the byte in flight at the first pop, and every byte after it through offset 255 kept, the EEPROM acknowledged 255 read bytes, `RX_OVERFLOW` reads 1 after the drain, and a written 0x8 leaves `RX_OVERFLOW=0`
 |`CHK-I2C1-RXRST` |After `FIFO_CTRL.RXRST=1` on a refilled FIFO `STATUS.RXEMPTY=1` and `HOST_FIFO_STATUS.RXLVL=0`
 |`CHK-I2C1-SCL-INTERFERENCE` |A clean write leaves `SCL_INTERFERENCE=0`, the SCL pull inside a controller high sets it, and a written 0x20 clears it
 |`CHK-I2C1-SDA-UNSTABLE` |A clean read leaves `SDA_UNSTABLE=0`, the SDA edge inside the SCL high of a read data bit sets it, and a written 0x100 clears it
-|`CHK-NONVAC` |The ordered terms BRINGUP < I2C1_LLPBK_TGT < I2C1_OVRD < I2C1_RX_OVERFLOW < I2C1_SCL_INTERFERENCE < I2C1_SDA_UNSTABLE, after the I2C0 legs, each stamped after its own step and after its checker lines with increasing sim time
-|`CHK-TIMEOUT-PATHS` |One entry per bounded wait of the leaf, each with its bound, fail-on-expiry path and the last state its expiry reports: the SEP_IN access bound, and from the I2C0 legs the LSIO-ready poll, the `TXFULL` fill and the VIP SCL-release bound (in `smc_i2c_protocol_vip`). The I2C1 legs add pad level, pad edge, target idle, acquisition drain and level, transfer completion, `RXFULL`, RX drain and idle, `INTR_STATE`, bus recovery and their own VIP SCL-release bound. The fixed waits of the I2C0 legs are listed as fixed waits with no expiry
+|`CHK-NONVAC` |The ordered terms BRINGUP < I2C1_LLPBK_TGT < I2C1_OVRD < I2C1_RX_FULL_HOLD_DROP < I2C1_SCL_INTERFERENCE < I2C1_SDA_UNSTABLE, after the I2C0 legs, each stamped after its own step and after its checker lines with increasing sim time
+|`CHK-TIMEOUT-PATHS` |One entry per bounded wait of the leaf, each with its bound, fail-on-expiry path and the last state its expiry reports: the SEP_IN access bound, and from the I2C0 legs the LSIO-ready poll, the `TXFULL` fill and the VIP SCL-release bound (in `smc_i2c_protocol_vip`). The I2C1 legs add pad level, pad edge, target idle, acquisition drain and level, transfer completion, `RXFULL`, RX drain and idle, `INTR_STATE`, bus recovery and their own VIP SCL-release bound. The fixed waits of the I2C0 legs and the 2000-cycle wait before the S5 hold is read are listed as fixed waits with no expiry
 |===
 
 *Pass Criteria*: every checker holds after its compare and every sequence assert holds.
@@ -56293,6 +56357,10 @@ entry's `*Randomization*` field.
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
 |`smc_i2c_controller_queue_shapes_test`
+|<<smc-vplan-area-firmware,FIRMWARE>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_i2c_controller_rx_hold_test`
 |<<smc-vplan-area-firmware,FIRMWARE>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.

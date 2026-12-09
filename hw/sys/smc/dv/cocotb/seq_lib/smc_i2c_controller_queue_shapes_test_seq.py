@@ -27,9 +27,10 @@ Six shapes, each a register sequence against the bench EEPROM target:
 * **Controller-mode loopback.** `i2c.rdl` limits `CTRL.LLPBK` in controller
   mode to the SMBus alert input, so a transfer made with it set must reach the
   target unchanged.
-* **A receive FIFO nobody drains.** A read longer than the receive FIFO with
-  no `RDATA` reads until it ends: `INTR_STATE.RX_OVERFLOW` must be raised, and
-  the FIFO must then hold the first bytes read, as many as it holds.
+* **A receive FIFO nobody drains.** A read longer than the receive FIFO, made
+  with `CTRL.RX_FULL_DROP_EN` set and no `RDATA` reads until it ends:
+  `INTR_STATE.RX_OVERFLOW` must be raised, and the FIFO must then hold the
+  first bytes read, as many as it holds.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from .smc_i2c_controller_exits_test_seq import (
     smc_i2c_controller_exits_test_seq,
 )
 from .smc_i2c_field_masks import (
+    I2C_CTRL_RX_FULL_DROP_EN,
     I2C_STATUS_FMTEMPTY,
     I2C_STATUS_RXFULL,
     I2C_TIMEOUT_MODE_BUS,
@@ -332,6 +334,9 @@ class smc_i2c_controller_queue_shapes_test_seq(smc_i2c_controller_exits_test_seq
         assert self.slave is not None
         label = "RXOVF"
         await self._enable_host(label, timing0=(4, 6))
+        await self.csr_write(
+            f"{label}_DROP_EN", I2C0_CTRL, I2C_CTRL_ENABLEHOST | I2C_CTRL_RX_FULL_DROP_EN
+        )
         await self._clear_intr(label)
         pattern = bytes((0x71 + 5 * i) & 0xFF for i in range(OVERFLOW_READ))
         self.slave.write_mem(0x80, pattern)
@@ -373,8 +378,8 @@ class smc_i2c_controller_queue_shapes_test_seq(smc_i2c_controller_exits_test_seq
             f"{label}: RX_OVERFLOW survived a written one with the FIFO drained (0x{intr:08x})"
         )
         cocotb.log.info(
-            "CHK-I2C-CTRL-RX-OVERFLOW: a %d-byte read with the receive FIFO left undrained "
-            "raised INTR_STATE.RX_OVERFLOW and STATUS.RXFULL; the FIFO held %d bytes, the "
+            "CHK-I2C-CTRL-RX-OVERFLOW: a %d-byte read made with CTRL.RX_FULL_DROP_EN set and "
+            "the receive FIFO left undrained raised INTR_STATE.RX_OVERFLOW and STATUS.RXFULL; the FIFO held %d bytes, the "
             "first %d read, in order, and RX_OVERFLOW cleared on a written one",
             OVERFLOW_READ,
             self.rx_depth,

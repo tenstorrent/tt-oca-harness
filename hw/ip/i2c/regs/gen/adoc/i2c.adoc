@@ -102,7 +102,9 @@ another controller. Write `1` to clear.
 | 4 | `CONTROLLER_HALT` | R | 0x0 a| Controller Mode interrupt: remains asserted while this controller halts. The
 flags in the `CONTROLLER_EVENTS` register explain the reason(s) for the
 halting. Clearing the `CONTROLLER_EVENTS` flags clears this interrupt.
-| 3 | `RX_OVERFLOW` | RW1C | 0x0 a| Controller Mode interrupt: asserted when the Controller RX FIFO overflows.
+| 3 | `RX_OVERFLOW` | RW1C | 0x0 a| Controller Mode interrupt: asserted when a read byte is dropped because the
+Controller RX FIFO is full: with `CTRL.RX_FULL_DROP_EN = 1`, or when
+`CTRL.ENABLEHOST` is cleared while the controller holds SCL for RX FIFO space.
 Write `1` to clear.
 | 2 | `ACQ_THRESHOLD` | R | 0x0 a| Target Mode interrupt: remains asserted while the Target RX FIFO level is
 greater than `TARGET_FIFO_CONFIG.ACQ_THRESH`.
@@ -189,7 +191,16 @@ when the controller addresses this target.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:8 | `Reserved` | - | - a| Reserved
+| 31:9 | `Reserved` | - | - a| Reserved
+| 8 | `RX_FULL_DROP_EN` | RW | 0x0 a| Controller Mode control: what the controller does with a read byte that finds
+the RX FIFO full. If this bit is:
+* `0` - The controller holds SCL low after the byte's eighth bit, before its
+ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
+* `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
+continues the transfer.
+
+A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
+`ENABLEHOST` is cleared, which drops the byte.
 | 7 | `ACQ_START_STOP_EN` | RW | 0x0 a| ACQ FIFO Start/Stop Enable (Target Mode only):
 * `0` - Start/Stop symbols are NOT written into the ACQ FIFO. The firmware
 should rely on `TARGET_EVENTS.START_DETECT` and `TARGET_EVENTS.STOP_DETECT`
