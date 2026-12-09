@@ -28,6 +28,8 @@ reposition the inbound remap or program a filter: inbound CFG, outbound
 CFG[0], alias/AP/STEE remap bases, SEP_GLOBAL_BASE_ADDR, and
 SEP_REGION_SIZE. CPU-LSU reads each register; the external master
 completes DECERR on read and write; the denied write does not land.
+SEP_REGION_SIZE is read-only (``sep_cpu_ctrl.rdl``, ``sw = r``), so it reads
+its RDL reset value before and after the write.
 This checks that the external master can neither read nor write the filter
 and remap CSRs while they stay outside every allow window.
 Firmware must not allow-list them; HW does not hard-block that SW hole,
@@ -146,7 +148,7 @@ from env.sep_fcov_gate import close_graded_window, open_graded_window, set_lite_
 from env.sep_lcc_golden import LC_PROD, feat_ctrl_expected, lc_state_name
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import sym
+from sep_reg_meta import SEP_CPU_CTRL, sym
 from seq_lib import sep_row_response_seq as rr
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_csr_bank_seq import F_ALLOW_BURST, FILTER_RW_MASK
@@ -196,6 +198,9 @@ _LABEL_HOLD_CLOCKS = 2
 # Distinct non-zero disable vectors so the decoded FEAT_CTRL is non-vacuous.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
+# Read-only ownership target (sw = r): it reads its RDL reset value at every access.
+_REGION_SIZE = SEP_CPU_CTRL.addr("SEP_REGION_SIZE")
+_REGION_SIZE_RESET = SEP_CPU_CTRL.reset("SEP_REGION_SIZE") & 0xFFFF_FFFF
 
 
 @pyuvm.test()
@@ -1349,6 +1354,12 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                 assert (after & FILTER_RW_MASK) == (expected_cfg & FILTER_RW_MASK), (
                     f"filter cfg corrupted by denied ext write: 0x{after:08x}"
                 )
+            elif addr == _REGION_SIZE:
+                assert before == after == _REGION_SIZE_RESET, (
+                    f"CHK-OWNERSHIP FAIL: read-only {name} 0x{addr:08x} reads "
+                    f"0x{before:08x} before and 0x{after:08x} after the denied "
+                    f"ext write, expected RDL reset 0x{_REGION_SIZE_RESET:08x}"
+                )
             else:
                 assert after == before, (
                     f"CHK-OWNERSHIP FAIL: {name} 0x{addr:08x} corrupted by "
@@ -1358,12 +1369,17 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             self.logger.info(
                 "CHK-OWNERSHIP PASS: %s 0x%08x outside allow "
                 "0x%08x..0x%08x -- CPU-LSU reads 0x%08x, external R+W DECERR, "
-                "value intact%s",
+                "%s%s",
                 name,
                 addr,
                 win_start,
                 win_end,
                 before,
+                (
+                    f"read-only, reads RDL reset 0x{after:08x}"
+                    if addr == _REGION_SIZE
+                    else "value intact"
+                ),
                 ", same 4 KB page as window 0" if same_page else "",
             )
             names.append(name)
