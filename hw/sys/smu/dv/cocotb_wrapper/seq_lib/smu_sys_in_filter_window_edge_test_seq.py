@@ -11,7 +11,7 @@ an unmapped-address response.
 The window and the probes come from the register instances of the generated SMC map
 (smc_addr.h). The window starts at the VERSION_LO page and ends at the first page at or above it
 that holds a register and whose next page holds one too, so a register is read OKAY in the START
-page (VERSION_LO) and in the END page. The BELOW probe is the highest register in the page right
+page (VERSION_LO) and in the END page. The BELOW probe is the lowest register in the page right
 below START and the ABOVE probe the lowest register in the page right above END. Both probes are
 first read OKAY under a wider window that covers their pages, the live control, and then read
 DECERR under the edge window.
@@ -56,7 +56,7 @@ def edge_map() -> dict:
     if below_page not in pages:
         raise AssertionError(f"no register in the page 0x{below_page:08x} below VERSION_LO's page")
     end_page = min(p for p in pages if p >= start_page and p + PAGE_BYTES in pages)
-    below = max(pages[below_page])
+    below = min(pages[below_page])
     end = min(pages[end_page])
     above = min(pages[end_page + PAGE_BYTES])
     return {
