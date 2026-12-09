@@ -11,7 +11,9 @@ misc_wrap register descriptions; the AXI rules transcribed in the ocah_axi_sva h
 Every response is graded from a passive per-port sampler of the tb_top R, B, AR, AW and
 W handshakes, because the bench item carries one merged response code. Every beat of a
 read burst that starts in a gap is graded DECERR (memmap.adoc, a burst routed by its start
-address); the straddling scratchpad below the REGION_SIZE limit is graded OKAY with its
+address); a word past the registers of a unit that owns its page, or inside a misc-wrapper
+sub-block window past that sub-block's registers, is graded with the code and word of the
+generated map row; the straddling scratchpad below the REGION_SIZE limit is graded OKAY with its
 word landed. Values the contract leaves open (second words, other burst beats, narrow
 lanes, merged split-slot answers) are printed as OBS lines and are never compared.
 """
@@ -45,7 +47,10 @@ from .smc_addr_map import (
     SPM_MEMORY_SIZE,
     TELEMETRY_CG_EN,
     UART_CG_EN,
+    _component_row,
+    generated_aperture_at,
     generated_decoded_extent,
+    generated_unit_at,
     generated_window,
     reg_reset_word,
     smc_addr,
@@ -67,9 +72,10 @@ if str(_SMC_REG_PY) not in sys.path:
 from smc_memory_map import VIEWS as _MEMORY_MAP_VIEWS  # noqa: E402
 
 OKAY, EXOKAY, SLVERR, DECERR = 0, 1, 2, 3
+_CODES = {"OKAY": OKAY, "EXOKAY": EXOKAY, "SLVERR": SLVERR, "DECERR": DECERR}
 _RESP = {OKAY: "OKAY", EXOKAY: "EXOKAY", SLVERR: "SLVERR", DECERR: "DECERR", None: "X"}
 
-# memmap.adoc:60-74, TRM Decode Response Codes: the word a 32-bit read of an error
+# memmap.adoc:60-76, TRM Decode Response Codes: the word a 32-bit read of an error
 # location returns in either half of the bus.
 ERR_WORD = 0xBADCAB1E
 WRITE_WORD = 0x5A5A_A5A5_A5A5_5A5A
@@ -106,7 +112,10 @@ STRADDLE_D1 = {"SEP_IN": 0x0D1D_1D1D_5EED_0001, "SYS_IN": 0x0D1D_1D1D_5EED_0011}
 STRADDLE_D2 = {"SEP_IN": 0x0D2D_2D2D_5EED_0002, "SYS_IN": 0x0D2D_2D2D_5EED_0012}
 
 # Split 8-byte slots: +0 is the last live 32-bit register of the island, +4 is past
-# its extent. Reset values come from the generated block headers.
+# its registers and answers what the generated map row states for that island (the
+# past-extent response of a unit that owns its page, its hole response where the decoded
+# extent ends at the bus word holding the last register, the past-sub-block-registers
+# response inside the misc wrapper). Reset values come from the generated block headers.
 # NDMRESET_CLUSTER_COUNT is read-only and reports the connected clusters
 # (misc_wrap.adoc:117), a value no pinned source states: None marks it OBS-only.
 SPLIT_SLOTS = (
@@ -127,11 +136,56 @@ SPLIT_SLOTS = (
     ),
 )
 
+
+def _row_resp(resp: dict) -> tuple[int, int]:
+    """``(code, read word)`` of a generated-map response whose read and write codes agree."""
+    assert resp["rresp"] == resp["bresp"], f"read and write codes differ: {resp}"
+    return _CODES[resp["rresp"]], resp["rdata"]
+
+
+def _past_resp(unit: str) -> tuple[int, int]:
+    """``(code, read word)`` the generated map states past ``unit``'s decoded extent."""
+    return _row_resp(_component_row(unit)["past_response"])
+
+
+def _misc_window_resp() -> tuple[int, int]:
+    """``(code, read word)`` past a sub-block's registers inside its misc-wrapper window."""
+    holes = dict(_component_row("smc_misc_wrap")["hole_responses"])
+    return _row_resp(holes["past sub-block registers"])
+
+
+def _plus4_resp(cell: str, unit: str) -> tuple[int, int]:
+    """Answer of the word at +4 of ``cell``'s split slot, from ``unit``'s generated row.
+
+    The word is past the unit's decoded extent (the row's past-extent response) or, where
+    the extent ends at the bus word holding the last register, a hole inside it.
+    """
+    offset = dict((c, a) for c, a, _r in SPLIT_SLOTS)[cell] + 4 - LOCAL_BASE_RESET
+    row = _component_row(unit)
+    assert generated_aperture_at(offset) == row["label"], f"{cell} +4 lies outside {unit}"
+    if generated_unit_at(offset) is None:
+        return _past_resp(unit)
+    return _row_resp(dict(row["hole_responses"])[""])
+
+
+# The word at +4 of each split slot.
+SPLIT_PLUS4 = {
+    "reset_unit": _plus4_resp("reset_unit", "smc_reset_unit"),
+    "misc_wrap": _misc_window_resp(),
+    "base_config": _plus4_resp("base_config", "smc_base_config"),
+}
+_NDM_BASE = smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_BASE_ADDR")
+_NDM_PLUS4 = dict((c, a) for c, a, _r in SPLIT_SLOTS)["misc_wrap"] + 4
+assert _NDM_BASE + smc_addr("SMC_TOP_SMC_MISC_WRAP_NDM_RESET_SIZE") <= _NDM_PLUS4
+assert _NDM_PLUS4 < smc_addr("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR") + generated_decoded_extent(
+    "smc_misc_wrap"
+)
+
 # Total required cells per family in the feature list (sum over its scenarios).
 PLANNED_CELLS = {
     "OUTSIDE": 56,
     "REGIONSIZE": 26,
-    "GAP": 252,
+    "GAP": 210,
     "DEBUGWIN": 108,
     "PASTEXT64": 294,
     "PASTEXT32": 84,
@@ -192,6 +246,18 @@ def _gap_range(offset: int) -> tuple[int, int]:
     return below + 1 - LOCAL_BASE_RESET, above - 1 - LOCAL_BASE_RESET
 
 
+def _gap_offsets() -> tuple[int, ...]:
+    """First 8-byte word of every space between unit apertures below the reset REGION_SIZE."""
+    reach_end = LOCAL_BASE_RESET + REGION_SIZE_RESET
+    rows = sorted(_rows(), key=lambda row: row["base"])
+    offsets = []
+    for below, above in zip(rows, rows[1:]):
+        first = (below["end"] + BEAT) & ~(BEAT - 1)
+        if below["end"] < reach_end and first + BEAT <= min(above["base"], reach_end):
+            offsets.append(first - LOCAL_BASE_RESET)
+    return tuple(offsets)
+
+
 def _past_extent(unit: str) -> tuple[int, int, int]:
     """(first full slot past the extent, last slot of the aperture, aperture end) offsets."""
     first, last = generated_window(unit)
@@ -200,7 +266,11 @@ def _past_extent(unit: str) -> tuple[int, int, int]:
 
 
 def _misc_hole(addr: int) -> tuple[int, int]:
-    """Absolute range of the misc-wrapper hole holding ``addr`` (between its sub-blocks)."""
+    """Absolute range past a misc-wrapper sub-block's registers, up to the next sub-block.
+
+    Each sub-block's window reaches the next sub-block's base, so the range holding ``addr``
+    lies in the window of the sub-block below it.
+    """
     subs = sorted(
         (
             smc_addr(f"SMC_TOP_SMC_MISC_WRAP_{name}_BASE_ADDR"),
@@ -224,8 +294,12 @@ class Target:
 
 @dataclass(frozen=True)
 class Location:
+    """A probed place; ``code`` and ``word`` replace the family's when the map row states them."""
+
     cell: str
     targets: tuple[Target, ...]
+    code: int | None = None
+    word: int | None = None
 
 
 @dataclass
@@ -247,6 +321,19 @@ class Family:
     not_drivable: dict[str, str] = field(default_factory=dict)
     findings: list[str] = field(default_factory=list)
     graded: int = 0
+
+    def code_at(self, loc: Location) -> int:
+        return self.code if loc.code is None else loc.code
+
+    def word_at(self, loc: Location) -> int:
+        return ERR_WORD if loc.word is None else loc.word
+
+    def codes(self) -> str:
+        """Every ``code word`` pair the family grades, for its summary line."""
+        pairs = sorted({(self.code_at(loc), self.word_at(loc)) for loc in self.locations})
+        return ", ".join(
+            _RESP[code] + (f" 0x{word:08X}" if self.word_stated else "") for code, word in pairs
+        )
 
     def locs(self, kind: str) -> tuple[Location, ...]:
         if kind in ("rburst", "wburst") and self.burst_cells is not None:
@@ -318,7 +405,9 @@ def _families() -> list[Family]:
     )
 
     gap_locs = []
-    for off in (0x1868, 0xD000, 0x1_7000, 0x3_8300, 0x16_4000, 0x40_6548):
+    gap_offsets = _gap_offsets()
+    assert len(gap_offsets) == 5, f"{len(gap_offsets)} gaps between unit apertures: {gap_offsets}"
+    for off in gap_offsets:
         lo, hi = _gap_range(off)
         targets = tuple(
             Target(name, base + off, base + lo, base + hi)
@@ -355,10 +444,13 @@ def _families() -> list[Family]:
         locs = []
         for cell, unit in units:
             past, last_slot, end = _past_extent(unit)
+            code, word = _past_resp(unit)
             locs.append(
                 Location(
                     cell,
                     (_local(past, past, end, "FIRST"), _local(last_slot, past, end, "LAST")),
+                    code,
+                    word,
                 )
             )
         return Family(
@@ -390,16 +482,21 @@ def _families() -> list[Family]:
     )
 
     misc_base = smc_addr("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR")
+    hole_code, hole_word = _misc_window_resp()
     hole_locs = []
     for off in (0x20, 0xA0, 0x110, 0x1F8):
         lo, hi = _misc_hole(misc_base + off)
-        hole_locs.append(Location(f"hole-0x{off:X}", (Target("", misc_base + off, lo, hi),)))
+        hole_locs.append(
+            Location(
+                f"hole-0x{off:X}", (Target("", misc_base + off, lo, hi),), hole_code, hole_word
+            )
+        )
     mischole = Family(
         "MISCHOLE",
         "CHK-ERRC-MISCHOLE",
         "OBS-ERRC-MISCHOLE",
         PORTS,
-        DECERR,
+        hole_code,
         True,
         tuple(hole_locs),
         full6,
@@ -855,16 +952,18 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
         name = f"{fam.scen[kind]} {cell}"
         fam.cells[name] = fam.cells.get(name, 0) + 1
 
-    def _word(self, fam: Family, ctx: str, data: int | None, upper: bool) -> None:
+    def _word(
+        self, fam: Family, ctx: str, data: int | None, upper: bool, want: int = ERR_WORD
+    ) -> None:
         if not fam.word_stated:
             return
         if data is None:
             fam.findings.append(f"{ctx}: RDATA X")
             return
         word = (data >> 32) & 0xFFFF_FFFF if upper else data & 0xFFFF_FFFF
-        if word != ERR_WORD:
+        if word != want:
             half = "63:32" if upper else "31:0"
-            fam.findings.append(f"{ctx}: RDATA[{half}] 0x{word:08x}, want 0x{ERR_WORD:08x}")
+            fam.findings.append(f"{ctx}: RDATA[{half}] 0x{word:08x}, want 0x{want:08x}")
 
     @staticmethod
     def _place(t: Target, beats: int) -> tuple[int | None, int]:
@@ -1076,14 +1175,16 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
     async def _one_kind(self, fam: Family, kind: str, port: str, loc: Location, t: Target) -> int:
         cell = f"{port}/{loc.cell}"
         where = f"{fam.key} {cell}{'@' + t.tag if t.tag else ''} 0x{t.addr:x}"
+        want_code = fam.code_at(loc)
+        want_word = fam.word_at(loc)
         n = 0
         if kind == "single":
             before = await self._periph_handshakes()
             item, hs = await self._issue(port, f"{fam.key}_SINGLE", t.addr, write=False)
             after = await self._periph_handshakes()
-            r = self._check_read(fam, f"{where} 64-bit read", port, item, hs, 1, fam.code)
+            r = self._check_read(fam, f"{where} 64-bit read", port, item, hs, 1, want_code)
             if r:
-                self._word(fam, f"{where} 64-bit read", r[0].data, upper=False)
+                self._word(fam, f"{where} 64-bit read", r[0].data, upper=False, want=want_word)
             self._obs_beats(fam, cell, t.addr, r)
             if fam.key in ("GAP", "PASTEXT32"):
                 delta = "n/a" if before is None or after is None else after - before
@@ -1103,9 +1204,9 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                     port, f"{fam.key}_PAIR{half}", t.addr + half, write=False, length=4
                 )
                 ctx = f"{where} 32-bit read +{half}"
-                r = self._check_read(fam, ctx, port, item, hs, 1, fam.code)
+                r = self._check_read(fam, ctx, port, item, hs, 1, want_code)
                 if r:
-                    self._word(fam, ctx, r[0].data, upper=bool(half))
+                    self._word(fam, ctx, r[0].data, upper=bool(half), want=want_word)
                 self._obs_beats(fam, f"{cell}/+{half}", t.addr + half, r)
                 self._cell(fam, kind, f"{cell}/+{half}")
                 n += 1
@@ -1114,7 +1215,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
             item, hs = await self._issue(
                 port, f"{fam.key}_WRITE", t.addr, write=True, wdata=WRITE_WORD
             )
-            self._check_write(fam, f"{where} 64-bit write", port, item, hs, 1, fam.code)
+            self._check_write(fam, f"{where} 64-bit write", port, item, hs, 1, want_code)
             self._cell(fam, kind, cell)
             return 1
         if kind in ("rburst", "wburst"):
@@ -1139,7 +1240,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                     )
                     # A burst that starts in a gap answers DECERR on every beat; the beat
                     # codes of the other families are not stated.
-                    code = fam.code if fam.key == "GAP" else None
+                    code = want_code if fam.key == "GAP" else None
                     r = self._check_read(fam, ctx, port, item, hs, ln + 1, code)
                     if code is not None:
                         for i, beat in enumerate(r):
@@ -1154,7 +1255,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                     item, hs = await self._issue(
                         port, f"{fam.key}_WBURST{ln}", start, write=True, beats=ln + 1, wdata=wdata
                     )
-                    self._check_write(fam, ctx, port, item, hs, ln + 1, fam.code)
+                    self._check_write(fam, ctx, port, item, hs, ln + 1, want_code)
                 self._cell(fam, kind, bcell)
                 n += 1
             return n
@@ -1166,7 +1267,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                     port, f"{fam.key}_NARROW{size}_{off}", addr, write=False, length=length
                 )
                 r = self._check_read(
-                    fam, f"{where} size={size} +{off}", port, item, hs, 1, fam.code
+                    fam, f"{where} size={size} +{off}", port, item, hs, 1, want_code
                 )
                 lanes = None
                 if r and r[0].data is not None:
@@ -1364,9 +1465,10 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                 item, hs = await self._issue(
                     port, f"SPLIT_{cell}_P4", addr + 4, write=False, length=4
                 )
-                r = self._check_read(fam, f"{ctx} +4", port, item, hs, 1, DECERR)
+                plus4_code, plus4_word = SPLIT_PLUS4[cell]
+                r = self._check_read(fam, f"{ctx} +4", port, item, hs, 1, plus4_code)
                 if r:
-                    self._word(fam, f"{ctx} +4", r[0].data, upper=True)
+                    self._word(fam, f"{ctx} +4", r[0].data, upper=True, want=plus4_word)
                 fam.cells[f"S2 {base}/+4"] = 1
                 item, hs = await self._issue(port, f"SPLIT_{cell}_R64", addr, write=False)
                 r = self._check_read(fam, f"{ctx} 64-bit read", port, item, hs, 1, None)
@@ -1545,12 +1647,15 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                 )
                 cocotb.log.info(
                     "%s: %d cells, +0 OKAY with the reset value (%s; misc_wrap +0 OKAY, word on "
-                    "OBS-ERRC-SPLITSLOT-NDMCOUNT), +4 DECERR 0x%08X, one beat, one B, "
-                    "liveness OKAY (%d graded accesses)",
+                    "OBS-ERRC-SPLITSLOT-NDMCOUNT), +4 the generated map row's answer (%s), one "
+                    "beat, one B, liveness OKAY (%d graded accesses)",
                     fam.chk,
                     driven,
                     stated,
-                    ERR_WORD,
+                    ", ".join(
+                        f"{cell} {_rname(code)} 0x{word:08X}"
+                        for cell, (code, word) in SPLIT_PLUS4.items()
+                    ),
                     fam.graded,
                 )
                 continue
@@ -1567,17 +1672,15 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                     f"; redirect {self.redirect_cells} periph/port cells: SLVERR 0x{ERR_WORD:08X} "
                     "after the enabling B, OKAY after the clearing B"
                 )
-            word = f" 0x{ERR_WORD:08X}" if fam.word_stated else ""
             live = ", liveness OKAY" if "live" in fam.scen else ""
             cocotb.log.info(
-                "%s: %d cells (%d not drivable of %d planned), codes %s%s/beats/words as stated, "
+                "%s: %d cells (%d not drivable of %d planned), codes %s/beats/words as stated, "
                 "bystanders unchanged%s (%d graded accesses)%s",
                 fam.chk,
                 driven,
                 len(fam.not_drivable),
                 planned,
-                _rname(fam.code),
-                word,
+                fam.codes(),
                 live,
                 fam.graded,
                 extra,

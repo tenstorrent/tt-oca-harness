@@ -26,8 +26,7 @@ The figure separates three implementation boundaries:
 
 * `u_digital_top` contains the generated cluster and TileLink buses.
 * `u_smc_cpu` adds AXI isolation, reset sequencing and scratchpad zero-fill.
-* `u_smc_cpu_wrapper` adds the front-port demultiplexer, `cpu_ctrl` registers
-  and boot ROM bridge.
+* `u_smc_cpu_wrapper` adds the `cpu_ctrl` registers and boot ROM bridge.
 
 Each tile connects to the system bus (`sbus`) as a manager and to the control
 bus (`cbus`) through its Bus Error Unit (BEU) subordinate port. Debug system
@@ -122,8 +121,7 @@ The cluster uses TileLink internally for the scratchpad and boot ROM, for
 the PLIC, CLINT and BEUs on the control bus, and for watchdog timers on the
 peripheral bus. At its boundary, the MMIO manager bridge converts TileLink
 to AXI4; the L2 frontend bridge converts incoming AXI4 to TileLink. The
-front-port branch serving `cpu_ctrl` uses AXI4-Lite. Both AXI4 ports connect
-to the SMC
+`cpu_ctrl` registers have an AXI4-Lite port. All three ports connect to the SMC
 ifdef::backend-html5[]
 xref:smc:fabric.adoc#fabric[Fabric].
 endif::backend-html5[]
@@ -268,7 +266,7 @@ Requests repair bypass. The ROM skips its repair-status check when this
 strap is set; the external integration owns the repair bypass behavior.
 `mem_repair_done` / `mem_repair_success`::
 External completion and success status, visible in
-`DFX_CTRL_STATUS.STATUS_SMU` at `0xC000_B800`.
+`DFX_CTRL_STATUS.STATUS_SMU` at `0xC001_7000`.
 
 The ROM checks repair status during early startup, before normal stack use.
 It treats a clear `mem_repair_done` as repair not required rather than waiting
@@ -321,14 +319,16 @@ AXI port is wrapped in an `axi_isolate` block that drains the outstanding
 transactions and holds the boundary at safe values before the reset is allowed
 to take effect.
 
-Two instances wrap the AXI ports listed above, each sized for up to four
-outstanding transactions:
+Two instances wrap the AXI ports listed above:
 
 * the *L2 frontend* slave port, which blocks new transactions rather than
   terminating them, and
 * the *MMIO* master port, which terminates new transactions presented while
   isolated with SLVERR responses to keep reset-time X values from propagating
   into the fabric.
+
+Each instance tracks up to four outstanding reads and four outstanding writes.
+The L2 frontend can stop accepting new requests before it reaches that limit.
 
 The non-AXI status crossings (`wb_pc_valid`, `wb_reg_pc`, and the per-core
 `wdt_reset`) are clamped to constants over the same window so they cannot leak
@@ -363,6 +363,14 @@ boundary then reconnects.
 
 A core reset bit or a core reset pulse requests no drain: the control logic
 applies it without waiting and leaves the boundary connected.
+
+A manager outside the cluster must not send requests to the L2 frontend
+between clearing the uncore reset bit and setting it again. The isolation holds
+such a request until the boundary reconnects, and the held request can block
+that manager's own later accesses, including the `RESET_CTRL` write that
+releases the reset. Accesses to `CPU_CTRL` from other managers complete while
+the request waits, so another manager can read `RESET_TIMEOUT` and write the
+release.
 
 === Timeout Recovery
 

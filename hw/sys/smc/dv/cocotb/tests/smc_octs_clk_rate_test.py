@@ -39,7 +39,7 @@ class smc_octs_clk_rate_test(smc_base_test):
         "CHK-OCTS-RATE-DEFAULT",
         "CHK-OCTS-RATE-OTHER-CLOCKS",
         "CHK-OCTS-RATE-SMC-PERIOD",
-        "CHK-OCTS-START-RELOAD",
+        "CHK-OCTS-START-ONCE",
         "CHK-TIMEOUT-PATHS",
     )
     # None draws the cell from the seed; a variant subclass pins one.
@@ -59,7 +59,7 @@ class smc_octs_clk_rate_test(smc_base_test):
         self.rate_id = rate_id
         self.required_evidence = (
             rate_id,
-            "CHK-OCTS-START-RELOAD",
+            "CHK-OCTS-START-ONCE",
             "CHK-NONVAC",
             "CHK-TIMEOUT-PATHS",
         )

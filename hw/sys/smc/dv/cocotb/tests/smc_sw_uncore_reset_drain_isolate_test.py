@@ -6,7 +6,8 @@
 """Software core reset, core reset pulse and software uncore reset with the L2 frontend isolate.
 
 RESET_CTRL is written over SEP_IN: core 3 is held and pulsed without a drain, the uncore bit is
-cleared with four L2 frontend reads parked in timer-off and give-up modes, reads presented on
+cleared with four L2 frontend reads issued under an R hold in timer-off and give-up modes
+(RESET_TIMEOUT is read over SYS_IN and JTAG_IN while SEP_IN reads are held), reads presented on
 SEP_IN, SYS_IN and JTAG_IN while the boundary is isolated are blocked until the reconnect, the
 force-mode episode (ruling #2449) and the CPU MMIO episodes are not driven, and a cold reset replayed through the reset agent ends the leaf. The sequence docstring gives the
 graded claims and the observation-only lines.

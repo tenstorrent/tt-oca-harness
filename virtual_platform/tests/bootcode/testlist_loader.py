@@ -46,7 +46,7 @@ FAMILY_ORDER = (
 _INIT_WRITE_WINDOWS = (
     (0x10802004, 0x10802040),
     (0x40039080, 0x40039100),
-    (0x4000B800, 0x4000B804),
+    (0x40017000, 0x40017004),
 )
 _SLOTS = ("primary", "backup")
 _BASE_INIS = {"secure", "insecure"}

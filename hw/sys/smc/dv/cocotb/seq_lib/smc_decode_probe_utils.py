@@ -36,7 +36,9 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 from .smc_csr_seq_utils import SmcCsrSeq
 
 AXI_RESP_OKAY = 0
+AXI_RESP_SLVERR = 2
 AXI_RESP_DECERR = 3
+_RESP_NAMES = {AXI_RESP_OKAY: "OKAY", AXI_RESP_SLVERR: "SLVERR", AXI_RESP_DECERR: "DECERR"}
 
 # The probed word inside the adopter external window: the port may carry the
 # full local address or the window offset, so both are compared on the window
@@ -74,23 +76,32 @@ class SmcDecodeProbeSeq(SmcCsrSeq):
         got = await self.csr_read(label, addr, expected=expected, length=length)
         return got & ((1 << (length * 8)) - 1)
 
-    async def read_decerr(self, label: str, addr: int, length: int = 4) -> int:
-        """Read an address no block declares; the error slave must answer DECERR."""
+    async def read_refused(self, label: str, addr: int, resp: int, length: int = 4) -> int:
+        """Read an address that must be refused with exactly the response ``resp``."""
+        assert resp in (AXI_RESP_SLVERR, AXI_RESP_DECERR), f"{label}: {resp} is not a refusal"
         item = SmcSysAxiItem(f"rd_{label}")
         item.op = SmcSysAxiOp.READ
         item.addr = addr
         item.length = length
         item.allow_error = True
         item.expect_error = True
-        item.expected_resp = AXI_RESP_DECERR
+        item.expected_resp = resp
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code == AXI_RESP_DECERR, (
-            f"{label} @ 0x{addr:08x}: expected DECERR from the error slave, got "
+        assert item.resp_code == resp, (
+            f"{label} @ 0x{addr:08x}: expected {_RESP_NAMES[resp]}, got "
             f"resp={item.resp_code} rdata=0x{item.rdata:x}"
         )
         return item.rdata
+
+    async def read_decerr(self, label: str, addr: int, length: int = 4) -> int:
+        """Read an address no block declares; the error slave must answer DECERR."""
+        return await self.read_refused(label, addr, AXI_RESP_DECERR, length=length)
+
+    async def read_slverr(self, label: str, addr: int, length: int = 4) -> int:
+        """Read past the registers of a block that owns its page; it must answer SLVERR."""
+        return await self.read_refused(label, addr, AXI_RESP_SLVERR, length=length)
 
     async def write_expect_error(self, label: str, addr: int, data: int, length: int = 4) -> int:
         """Write an address the specification makes read-only; it must be refused.
