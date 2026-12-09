@@ -21,7 +21,7 @@
 |Register sources |`hw/sys/sep/regs/` (SystemRDL) and the generated export `hw/sys/sep/regs/gen/`
 |Testbench architecture |<<sep-dv-testbench-architecture,SEP_TB_ARCH>>, Boot ROM Firmware Builds (<<_boot_rom_firmware_builds>>)
 |How to run |`README.md` in this DV tree (`tools/dv/run_dv.py --dut sep --items rom_fw`)
-|Tests |Every member of the `rom_fw` group in `testlists/all.toml`, defined in `testlists/rom_fw.toml`: 279 tests
+|Tests |Every member of the `rom_fw` group in `testlists/all.toml`, defined in `testlists/rom_fw.toml`: 281 tests
 |===
 
 This plan is the technical contract for the Boot ROM firmware tests. It states
@@ -260,7 +260,7 @@ the jump into BL1, as `rom.adoc` defines it, on the `rom_boot` target.
 |===
 |Group |Role
 |`rom_fw_smoke` |Bring-up of the four boot paths and the hand-off magic: `sep_rom_non_secure_boot_test`, `sep_rom_ot_dma_boot_test`, `sep_manifest_magic_survives_handoff_test`, `sep_rom_ot_pio_boot_test`, `sep_rom_ot_secure_boot_test` (`expected_count = 5`)
-|`rom_fw` |The credit denominator of this plan: 279 tests. The group has no `expected_count` (<<sep-rom-vplan-checklist>>)
+|`rom_fw` |The credit denominator of this plan: 281 tests. The group has no `expected_count` (<<sep-rom-vplan-checklist>>)
 |`all`, `cpu`, `cpu_stub` |Not members. They belong to <<sep-dv-verification-plan>>
 |===
 
@@ -375,6 +375,7 @@ those tests.
 |`SEP-ROM-ATT-040` |Soft enrollment in bl0_state; BL1 registers into PCRV; legacy after |<<sep-rom-vplan-secure-boot>> |1
 |`SEP-ROM-ATT-050` |Separate slots: 0 = ROM identity, 1 = boot state |<<sep-rom-vplan-spec-graded>> |1
 |`SEP-ROM-ATT-060` |Self-hash verified by recompute before enrollment |<<sep-rom-vplan-smc-sram-boot>>, <<sep-rom-vplan-stall-timeout>> |2
+|`SEP-ROM-HOFF-020` |`sp` equal to `__stack_top` when `rom_main()` returns; a mismatch halts with 0xF00A before [S29] |<<sep-rom-vplan-spec-graded>> |2
 |`SEP-ROM-HOFF-030` |Fuse-secret locks set and independently re-verified |<<sep-rom-vplan-fuse-lock>> |4
 |`SEP-ROM-HOFF-040` |Gate ledger: full set + complement agree |<<sep-rom-vplan-spec-graded>> |12
 |`SEP-ROM-HOFF-050` |Doubled invariants, per-check pass constants, fail-fast, counter + token tally, token consumed by the jump |<<sep-rom-vplan-spec-graded>> |15
@@ -383,7 +384,7 @@ those tests.
 |`SEP-ROM-RETRY-010` |Two slots, rotate-aware order; one attempt for SMC paths |<<sep-rom-vplan-secondary-chiplet>>, <<sep-rom-vplan-secondary-secure>>, <<sep-rom-vplan-spi-slot-detect>>, <<sep-rom-vplan-primary-fail-backup>>, <<sep-rom-vplan-backup-manifest-fail>>, <<sep-rom-vplan-rom-key-revoked-primary>>, <<sep-rom-vplan-payload-size>>, <<sep-rom-vplan-backup-payload-fail>>, <<sep-rom-vplan-backup-toc>>, <<sep-rom-vplan-bl1-image>> , <<sep-rom-vplan-spec-graded>> |39
 |`SEP-ROM-RETRY-030` |Retry unit = entire validation chain, BL1 loadability included |<<sep-rom-vplan-spi-slot-detect>>, <<sep-rom-vplan-primary-fail-backup>>, <<sep-rom-vplan-backup-manifest-fail>>, <<sep-rom-vplan-structural-fail>>, <<sep-rom-vplan-primary-length>>, <<sep-rom-vplan-backup-length>>, <<sep-rom-vplan-device-id>>, <<sep-rom-vplan-no-payload-images>>, <<sep-rom-vplan-primary-toc>>, <<sep-rom-vplan-decrypt-input>>, <<sep-rom-vplan-bl1-image>> |44
 |`SEP-ROM-RETRY-040` |Clean state between attempts |<<sep-rom-vplan-spi-slot-detect>>, <<sep-rom-vplan-memory-clear>> |2
-|`SEP-ROM-RETRY-050` |All failures converge in rom_err_fail |<<sep-rom-vplan-secondary-chiplet>>, <<sep-rom-vplan-spi-slot-detect>>, <<sep-rom-vplan-fuse-integrity>>, <<sep-rom-vplan-dbg-lock>>, <<sep-rom-vplan-enforcing-posture>>, <<sep-rom-vplan-backup-manifest-fail>>, <<sep-rom-vplan-structural-fail>>, <<sep-rom-vplan-backup-length>>, <<sep-rom-vplan-rom-key-revoked-backup>>, <<sep-rom-vplan-rom-key-revoked-primary>>, <<sep-rom-vplan-chiplet-key>>, <<sep-rom-vplan-backup-payload-fail>>, <<sep-rom-vplan-backup-toc>>, <<sep-rom-vplan-bl1-image>>, <<sep-rom-vplan-stall-timeout>>, <<sep-rom-vplan-spec-graded>> |72
+|`SEP-ROM-RETRY-050` |All failures converge in rom_err_fail |<<sep-rom-vplan-secondary-chiplet>>, <<sep-rom-vplan-spi-slot-detect>>, <<sep-rom-vplan-fuse-integrity>>, <<sep-rom-vplan-dbg-lock>>, <<sep-rom-vplan-enforcing-posture>>, <<sep-rom-vplan-backup-manifest-fail>>, <<sep-rom-vplan-structural-fail>>, <<sep-rom-vplan-backup-length>>, <<sep-rom-vplan-rom-key-revoked-backup>>, <<sep-rom-vplan-rom-key-revoked-primary>>, <<sep-rom-vplan-chiplet-key>>, <<sep-rom-vplan-backup-payload-fail>>, <<sep-rom-vplan-backup-toc>>, <<sep-rom-vplan-bl1-image>>, <<sep-rom-vplan-stall-timeout>>, <<sep-rom-vplan-spec-graded>> |73
 |`SEP-ROM-STAT-010` |Ring bounds-checked; degrade gracefully |<<sep-rom-vplan-spec-graded>> |2
 |`SEP-ROM-STAT-020` |Severity-reserved ring capacity |<<sep-rom-vplan-spec-graded>> |1
 |===
@@ -741,6 +742,8 @@ holds the stimulus, the checkers and the requirements.
 |`sep_rom_selfcheck_token_jump_test` |<<sep-rom-vplan-spec-graded>> |MANIFEST stamp withheld, the self-check call skipped and the caller's token compare forced: STARTING_BL1 and the PMP release before the mret, then an instruction-access fault (cause 1) at the entry XOR 0x8000_0000, the handler's MC= and PC= lines and the FAIL verdict; no BL1 retirement. The SEP-ROM-CPU-070 `ERROR` status is not graded: the trap handler after cold boot writes none (rom.adoc:690).
 |`sep_rom_selfcheck_ret_skip_test` |<<sep-rom-vplan-spec-graded>> |MANIFEST stamp withheld and the ret of the first ledger evaluation skipped: the check placed after it in the image runs and returns its own pass constant; 0xF004 from the per-check compare of the first ledger evaluation's iteration.
 |`sep_rom_selfcheck_compare_forced_test` |<<sep-rom-vplan-spec-graded>> |MANIFEST stamp withheld and every per-check compare forced to its pass path: both ledger evaluations return values other than their pass constants, the other checks return theirs, the counter compares pass; 0xF004 from the accumulator arm of the tally.
+|`sep_rom_stack_top_pass_test` |<<sep-rom-vplan-spec-graded>> |the reset stub's equality compare of `sp` with `__stack_top` retires once, with the `sp` the stub set at reset, after the [S28] canary compare and before the HANDOFF_CHECK report and rom_handoff_bl1; no 0xF00A; BL1 PASS.
+|`sep_rom_stack_top_mismatch_test` |<<sep-rom-vplan-spec-graded>> |the fourth gate stamp jumps to the hand-off entry with rom_main's frame on the stack: 0xF00A through rom_err_fail_ext, bl0_state.error_code 0xF00A and FAIL; no [S29] status, BL1 copy, PMP release or BL1 fetch.
 |===
 
 [[sep-rom-vplan-procedures]]
@@ -3168,7 +3171,7 @@ PASS record of its own.
 [[sep-rom-vplan-spec-graded]]
 ===== Leaves graded on `rom.adoc` shall sentences
 
-*Tests:* 63 entries from 49 leaf modules, all in `rom_fw.toml` and in the `rom_fw` group.
+*Tests:* 65 entries from 51 leaf modules, all in `rom_fw.toml` and in the `rom_fw` group.
 
 *Base:* `hw/sys/sep/dv/cocotb/tests/rom_fw/sep_rom_observe_base.py` for the leaves that start from the common bring-up. The other leaves extend an existing test, keep all of its checks and add their own; the Stimulus cell names the parent.
 
@@ -3255,6 +3258,8 @@ Where the specification contradicts itself or leaves a value undefined, the leaf
 |`sep_rom_selfcheck_token_jump_test` |Self-check fault base (`sep_rom_selfcheck_fault_base.py`, on the gate-ledger base); TEST_DEV; SMC-SRAM boot. DV shortcut: after DMA_INIT_OK the ROM bit-flip hook replaces the call of gate_stamp_manifest with a nop and, in the same patch, replaces the call of rom_handoff_selfcheck with a nop and sends the caller's token compare to its pass path. |No self-check instruction retires; STARTING_BL1 with the entry and one release write before the mret; the first post-mret retirement is an instruction-access fault (cause 1) at the entry XOR 0x8000_0000, outside the released region and the Boot ROM; the handler's MC= and PC= lines agree; FAIL verdict without 0x0F01F004; no retirement in the released region. The SEP-ROM-CPU-070 `ERROR` status is not graded: the trap handler after cold boot writes none (rom.adoc:690). |`CHK-STAMP-WITHHELD`, `CHK-OTHER-STAMPS`, `CHK-FAULT-TOOK-EFFECT`, `CHK-SELFCHECK-SKIPPED`, `CHK-RELEASED-BEFORE-MRET`, `CHK-JUMP-OUTSIDE-EXEC`, the trap checks, `CHK-NO-BL1-RETIRE` |`SEP-ROM-HOFF-050`, `SEP-ROM-HOFF-070`
 |`sep_rom_selfcheck_ret_skip_test` |Self-check fault base (`sep_rom_selfcheck_fault_base.py`, on the gate-ledger base); TEST_DEV; SMC-SRAM boot. DV shortcut: after DMA_INIT_OK the ROM bit-flip hook replaces the call of gate_stamp_manifest with a nop and, in the same patch, replaces the one ret of check_ledger_first with a nop. |The symbol after check_ledger_first is a locus or lock check; it retires from its entry to its ret before the first per-check compare, and a0 at that compare is its pass constant; 0xF004 from the per-check compare of the first ledger evaluation's iteration. |`CHK-STAMP-WITHHELD`, `CHK-OTHER-STAMPS`, `CHK-FAULT-TOOK-EFFECT`, `CHK-FALLS-INTO-CHECK`, `CHK-FELL-THROUGH-RETURNED`, the halt checks |`SEP-ROM-HOFF-040`, `SEP-ROM-HOFF-050`
 |`sep_rom_selfcheck_compare_forced_test` |Self-check fault base (`sep_rom_selfcheck_fault_base.py`, on the gate-ledger base); TEST_DEV; SMC-SRAM boot. DV shortcut: after DMA_INIT_OK the ROM bit-flip hook replaces the call of gate_stamp_manifest with a nop and, in the same patch, sends the per-check compare to its pass path for the whole run. |The forced compare retires once per check in table order; a0 at each compare is not the pass constant for the two ledger evaluations and is the pass constant for the others; the counter compares and the counter arms of the tally pass; the accumulator compare sees the sum of the returns and the expected token, which differ; 0xF004 from the accumulator arm of the tally. |`CHK-STAMP-WITHHELD`, `CHK-OTHER-STAMPS`, `CHK-FAULT-TOOK-EFFECT`, `CHK-EVERY-COMPARE-FORCED`, `CHK-CHECK-RETURNS`, `CHK-COUNTER-ARMS-PASSED`, `CHK-ACCUMULATOR-COMPARED`, the halt checks |`SEP-ROM-HOFF-050`
+|`sep_rom_stack_top_pass_test` |Stack-top base (`sep_rom_stack_top_base.py`, on the gate-ledger base); TEST_DEV; SMC-SRAM boot; no fault. |The first branch on `sp` after the stub's call of rom_main is an equality compare with `__stack_top` and retires once, with `sp` equal to its value after the stub's last `sp` write before that call, which is `__stack_top`; rom_main's canary compare < the stack-top compare < the HANDOFF_CHECK store < the first rom_handoff_bl1 instruction, and the compare before the HANDOFF_CHECK status word; no 0x0F01F00A and no rom_err_fail_ext entry; BL1 PASS. |`CHK-STACK-TOP-COMPARE`, `CHK-STACK-TOP-ORDER`, `CHK-NO-F00A`, `CHK-REACHED-BL1` |`SEP-ROM-HOFF-020`
+|`sep_rom_stack_top_mismatch_test` |Stack-top base (`sep_rom_stack_top_base.py`, on the gate-ledger base); TEST_DEV; SMC-SRAM boot. DV shortcut: after DMA_INIT_OK the ROM bit-flip hook replaces the first ret of gate_stamp_fuselock, the fourth gate stamp, with a jump to the hand-off entry: the return address of the stub's call of rom_main, or the first instruction of the HANDOFF_CHECK report when that report is inside rom_main. |The jump retires once, after the gate_ok and gate_inv stores of all four stamps, with ra inside rom_main and sp below `__stack_top`; after it the stack-top compare, the one rom_err_fail_ext entry and the 0x0F01F00A status retire in that order; bl0_state.error_code 0x0000F00A and cold_scratch[0] 0xDEADBEEF; none of the six [S29] status words; no rom_handoff_bl1 instruction and no sep_dma_copy or sep_dma_zero entry after the jump; no PMP write after the cold rule set; no mret and no retirement outside the Boot ROM. |`CHK-FAULT-TOOK-EFFECT`, `CHK-HALT-F00A`, `CHK-HALT-PATH`, `CHK-NO-S29-STATUS`, `CHK-NO-BL1-COPY`, `CHK-NO-BL1-PMP-WRITE`, `CHK-NO-BL1-FETCH` |`SEP-ROM-HOFF-020`, `SEP-ROM-RETRY-050`
 |===
 
 *Added checker contracts:* each contract states what the check grades and the `rom.adoc` sentence it grades.
@@ -3396,6 +3401,17 @@ Where the specification contradicts itself or leaves a value undefined, the leaf
 |`sep_rom_selfcheck_compare_forced_test` |`CHK-CHECK-RETURNS` |a0 read from the register file at each compare: the two ledger evaluations return values other than their pass constants, and every other check its pass constant.
 |`sep_rom_selfcheck_compare_forced_test` |`CHK-COUNTER-ARMS-PASSED` |Every counter compare and the loop-index and counter arms of the tally retired before the first failure call.
 |`sep_rom_selfcheck_compare_forced_test` |`CHK-ACCUMULATOR-COMPARED` |The operands of the accumulator compare are the sum of the returns and the expected token, and they differ. Spec: "the accumulator equals the sum, modulo 2^32^, of the six pass constants" (rom.adoc:2858-2859).
+|`sep_rom_stack_top_pass_test` |`CHK-STACK-TOP-COMPARE` |The first branch on `sp` after the stub's call of rom_main is a `beq` or `bne` whose other operand is `__stack_top`; it retires once, and `sp` read from the register file at it equals `sp` after the stub's last `sp` write before the call, which equals `__stack_top`. Spec: SEP-ROM-HOFF-020 "the stub then compares `sp` for equality with the linker symbol `__stack_top`, the initial top-of-stack it established at cold boot"; SEP-ROM-CPU-150 "The stub sets the stack pointer to `__stack_top`".
+|`sep_rom_stack_top_pass_test` |`CHK-STACK-TOP-ORDER` |By retirement time, rom_main's canary compare < the stack-top compare < the HANDOFF_CHECK store < the first rom_handoff_bl1 instruction, and the compare retires before the HANDOFF_CHECK status word. Spec: SEP-ROM-HOFF-020 "`rom_main()` returns to the reset stub once the [S28] canary check has passed" and "Only a match starts [S29], whose first action is the `HANDOFF_CHECK` report".
+|`sep_rom_stack_top_pass_test` |`CHK-NO-F00A` |No 0x0F01F00A status word and no rom_err_fail_ext entry. Spec: SEP-ROM-HOFF-020 "A mismatch is fatal (`ROM_ERR_STACK_TOP_MISMATCH`, `0xF00A`)".
+|`sep_rom_stack_top_pass_test` |`CHK-REACHED-BL1` |PASS verdict and the first post-mret retirement outside the Boot ROM.
+|`sep_rom_stack_top_mismatch_test` |`CHK-FAULT-TOOK-EFFECT` |The jump retired once at the first ret of gate_stamp_fuselock, after the gate_ok and gate_inv stores of all four stamps; ra read from the register file after it lies in rom_main and sp lies below `__stack_top`; the hand-off entry retires after it. The ROM edit is found from the loaded image and its symbol list.
+|`sep_rom_stack_top_mismatch_test` |`CHK-HALT-F00A` |The last status word is 0x0F01F00A, bl0_state.error_code (the block found from the end of DCCM by its size and magic words) reads 0x0000F00A, and cold_scratch[0] holds 0xDEADBEEF. Spec: SEP-ROM-HOFF-020 "A mismatch is fatal (`ROM_ERR_STACK_TOP_MISMATCH`, `0xF00A`)"; SEP-ROM-RETRY-050 "(a) records the error code in `bl0_state.error_code`, (b) writes the encoded `ERROR` status to `cold_scratch[1]`, (c) writes the FAIL verdict (`0xDEADBEEF`) to `cold_scratch[0]`".
+|`sep_rom_stack_top_mismatch_test` |`CHK-HALT-PATH` |After the jump, the stack-top compare retires, then the one rom_err_fail_ext entry, then the 0x0F01F00A status word appears. Spec: SEP-ROM-HOFF-020 "halts through `rom_err_fail()` (SEP-ROM-RETRY-050)".
+|`sep_rom_stack_top_mismatch_test` |`CHK-NO-S29-STATUS` |None of HANDOFF_CHECK, COPY_AND_EXEC_IMAGE, BL1_FOUND, BL1_COPY, EXEC_IMAGE and STARTING_BL1 appears. Spec: SEP-ROM-HOFF-020 "Only a match starts [S29], whose first action is the `HANDOFF_CHECK` report".
+|`sep_rom_stack_top_mismatch_test` |`CHK-NO-BL1-COPY` |No rom_handoff_bl1 instruction retires, and no sep_dma_copy or sep_dma_zero entry retires after the jump.
+|`sep_rom_stack_top_mismatch_test` |`CHK-NO-BL1-PMP-WRITE` |No PMP CSR write after BOOTROM_PRESTART_DONE, with CTRL-PMP-RECORD-LIVE showing the cold rule-set writes in the same record.
+|`sep_rom_stack_top_mismatch_test` |`CHK-NO-BL1-FETCH` |No mret and no retirement outside the Boot ROM.
 |===
 
 [[sep-rom-vplan-regression-groups]]
@@ -3405,7 +3421,7 @@ Where the specification contradicts itself or leaves a value undefined, the leaf
 |===
 |Group |Tests |Purpose
 |`rom_fw_smoke` |`sep_rom_non_secure_boot_test`, `sep_rom_ot_dma_boot_test`, `sep_manifest_magic_survives_handoff_test`, `sep_rom_ot_pio_boot_test`, `sep_rom_ot_secure_boot_test` |Bring-up of the SMC-SRAM, OpenTitan SPI DMA and PIO, and signed boot paths, and of the hand-off magic. Run it first after a ROM or toolchain change
-|`rom_fw` |All 279 entries of `testlists/rom_fw.toml` |The full Boot ROM firmware regression and the credit set of this plan
+|`rom_fw` |All 281 entries of `testlists/rom_fw.toml` |The full Boot ROM firmware regression and the credit set of this plan
 |===
 
 [source,bash]
@@ -3454,7 +3470,7 @@ The Boot ROM has no formal flow.
 [cols="4,1,4",options="header"]
 |===
 |Item |State |Note
-|Every test in the summary has a procedure group |Yes |279 tests in 40 groups
+|Every test in the summary has a procedure group |Yes |281 tests in 40 groups
 |Every documented test exists in `rom_fw.toml` and in the `rom_fw` group |Yes |Checked against both
 |Every test has at least one checker with a PASS record |Yes |Static check of the test source: 0 tests without one
 |`rom_fw` has an `expected_count` |No |`rom_fw_smoke` has one. `rom_fw` does not, so a dropped entry does not fail the testlist load
