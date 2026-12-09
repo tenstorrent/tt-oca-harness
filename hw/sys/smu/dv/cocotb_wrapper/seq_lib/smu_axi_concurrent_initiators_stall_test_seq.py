@@ -17,9 +17,10 @@ structs, the crossbar target-port counters (``sep_xbar_in_*``,
 ``smc_xbar_in_*``), the DTP debug-link counters and the aperture ports.
 
 S1 SETUP: SMC inbound filter entry 0 and outbound entry 0 over JTAG2AXI, the
-   aperture registers read back at their reset, the SEP aperture widened to
-   [0, 0x1100_0000) to reach the SEP SRAM, reference patterns written, and
-   CTRL-G4-OKAY: one write then read per permitted cell.
+   aperture registers read back at their reset, the SEP aperture placed at
+   [0x1000_0000, +16 MiB) so that the SEP SRAM keeps its SEP-local address
+   (offset n of the aperture reaches SEP-local 0x1000_0000 + n), reference
+   patterns written, and CTRL-G4-OKAY: one write then read per permitted cell.
 S2 STALLED_EXT_OUT: the responder withholds AWREADY/WREADY/ARREADY and delays
    B/R by seeded amounts; an iDMA copy between two ext_out ranges, JTAG2AXI
    single accesses to ext_out and ext_in requests to neither aperture run
@@ -41,10 +42,15 @@ S5 DECERR_CELLS: ext_in into neither aperture. The SMC input fabric sends every
 S6 APERTURE_RESET_SIZES: base+0x00FF_FFFF and base+0x0100_0000 of each aperture
    at its reset placement, from smc_out and from ext_in; the smc_out read inside
    the SMC aperture is the S5 cell and is not issued.
-S7 APERTURE_PROGRAMMING: a SEP placement whose end passes 2^56, a 32-bit
-   SEP_REGION_SIZE probed at its edge, a reprogram with a read in flight, every
-   register restored and read back. SEP_REGION_SIZE.SIZE is 32 bits wide, so a
-   boundary value with bits above 31 is not drivable.
+S7 APERTURE_PROGRAMMING: a SEP placement whose end passes 2^56; a placement
+   above 2^32 probed at the edge of the fixed size; a write of another size to
+   SEP_REGION_SIZE, which must leave the port, the readback and the decoded
+   edge where they were; a base reprogram with a read in flight; every register
+   restored and read back. SEP_REGION_SIZE is read-only at 16 MiB
+   (``sep_cpu_ctrl.rdl``, ``sw = r``; ``hw/sys/sep/doc/fabric.adoc``, "Fabric
+   Topology"), so the legs this step used to run at a programmed size (the
+   32-bit size edge and the size reprogram under an in-flight read) are not
+   reachable and run at the fixed size with the base moved instead.
 S8 TIMEOUT: every wait is a bound counted in clk_smu_i edges or polls; an
    expiry fails the leaf with the last handshakes and the reset-net sample.
 
@@ -140,13 +146,17 @@ SMC_REGION_SIZE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__REGION_SIZE__SIZE_
 SPM_LOCAL = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR")
 
 # --- SEP aperture placements (stimulus) ---
-# S1-S5: base 0, size covering SEP SRAM; S6 at the RDL reset; S7 two placements.
-SEP_WIDE_SIZE = SRAM_LOCAL + 0x0100_0000
-CARRY_BASE = 0xFF_FFFF_FF00_0000
-CARRY_SIZE = 0x0200_0000
+# S1-S5: the base that keeps SEP-local addresses (offset n of the aperture reaches SEP-local
+# 0x1000_0000 + n); S6 at the RDL reset; S7 two placements. The size is fixed at its RDL reset.
+SEP_IDENT_BASE = SRAM_LOCAL
+# 8 MiB below 2^56, so base + size passes 2^56 with the fixed 16 MiB size.
+CARRY_BASE = 0xFF_FFFF_FF80_0000
 CARRY_PROBE = 0xFF_FFFF_FFFF_FFFF
-SIZE32_BASE = 0x1_0000_0000
-SIZE32 = 0x1000_1000
+HIGH_BASE = 0x1_0000_0000
+# The size S7 offers the read-only SEP_REGION_SIZE; were it taken, HIGH_BASE + REFUSED_SIZE - 8
+# would decode inside the aperture.
+REFUSED_SIZE = 0x1000_1000
+REFUSE_SETTLE = 64
 ADDR_SPACE = 1 << 56
 
 # --- cell addresses: the routing table rows; SEP SRAM through the S1 placement ---
@@ -224,11 +234,11 @@ SMC_OUT_SMC_NOT_DRIVABLE = (
     "into the SMC aperture reaches the smc_out port; its DECERR comes from smc_local_xbar "
     "(hw/sys/smc/rtl/crossbars/smc_local_xbar.sv:9-10)"
 )
-SIZE_UPPER_NOT_DRIVABLE = (
-    "INFO-CELL-NOT-DRIVABLE: SEPAP/size-upper-bits SEP_REGION_SIZE.SIZE is a 32-bit field "
-    "(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl, size[31:0]) and the crossbar takes "
-    "only its lower 32 bits (doc/integrator/src/smu-composition.adoc:131-132), so no boundary "
-    "value with bits above 31 can be programmed; the 32-bit size edge is probed instead"
+SIZE_NOT_DRIVABLE = (
+    "INFO-CELL-NOT-DRIVABLE: SEPAP/programmed-size SEP_REGION_SIZE.SIZE is read-only at 16 MiB "
+    "(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl, sw = r; hw/sys/sep/doc/fabric.adoc, "
+    "Fabric Topology), so no aperture size other than the reset one can be programmed; the edge "
+    "of the fixed size is probed above 2^32 and a size write is required to change nothing"
 )
 
 
@@ -463,18 +473,34 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
         return (high << 32) | low
 
     async def _sep_csr(self, which: str, value: int, label: str) -> None:
-        """One SEP aperture CSR over the debug system bus; the aperture port settles, bounded."""
+        """SEP_GLOBAL_BASE_ADDR over the debug system bus; the aperture port settles, bounded.
+
+        ``which`` is "base": SEP_REGION_SIZE is read-only and is offered a value only through
+        ``_sep_size_refused``.
+        """
+        if which != "base":
+            raise AssertionError(f"{label}: SEP_REGION_SIZE is read-only, use _sep_size_refused")
         self.sba_count += 1
-        addr = SEP_GLOBAL_BASE_ADDR if which == "base" else SEP_REGION_SIZE_ADDR
-        await self._sba_write64(addr, value, label)
-        port = "sep_xbar_global_base_o" if which == "base" else "sep_xbar_region_size_o"
-        want = value if which == "base" else value & 0xFFFF_FFFF
+        await self._sba_write64(SEP_GLOBAL_BASE_ADDR, value, label)
         await self._wait(
             f"{label}_port",
-            lambda: _val(getattr(self.dut, port)) == want,
+            lambda: _val(self.dut.sep_xbar_global_base_o) == value,
             PORT_BOUND,
-            f"{port}==0x{want:x}",
+            f"sep_xbar_global_base_o==0x{value:x}",
         )
+
+    async def _sep_size_refused(self, value: int, label: str) -> tuple[int | None, int]:
+        """Offer the read-only SEP_REGION_SIZE a value; return the size port and the readback.
+
+        The system-bus write has to complete without ``sberror`` (``_sba_wait``). The port is
+        sampled after REFUSE_SETTLE clk_smu_i edges and after the readback, so a write that took
+        would have reached it.
+        """
+        self.sba_count += 1
+        await self._sba_write64(SEP_REGION_SIZE_ADDR, value, label)
+        await ClockCycles(self.dut.clk_smu_i, REFUSE_SETTLE)
+        readback = await self._sba_read64(SEP_REGION_SIZE_ADDR, f"{label}_rb")
+        return _val(self.dut.sep_xbar_region_size_o), readback
 
     def _sep_window(self) -> tuple[int, int]:
         return _val(self.dut.sep_xbar_global_base_o), _val(self.dut.sep_xbar_region_size_o)
@@ -664,7 +690,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             ),
         )
         self._info(f"G4-SETUP: lc_state={_hx(lc)} reset readback={[_hx(v) for v in self.reset_rb]}")
-        await self._sep_csr("size", SEP_WIDE_SIZE, "s1_sep_size_wide")
+        await self._sep_csr("base", SEP_IDENT_BASE, "s1_sep_base_ident")
         self.master = await make_smu_axi_master(dut, dut.clk_smu_i, smc_primary_reset(dut))
         clear_profile(self.master.driver)
         mem = self.cfg.axi_out_mem
@@ -1329,7 +1355,8 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             f"sys_axi_in), never compared"
         )
         self._raw(
-            f"OBS-G4-ADDR: SEP aperture base=0x0 size=0x{SEP_WIDE_SIZE:x} SEP SRAM global="
+            f"OBS-G4-ADDR: SEP aperture base=0x{SEP_IDENT_BASE:x} size=0x"
+            f"{SEP_REGION_SIZE_RESET:x} SEP SRAM global="
             f"0x{SEP_SRAM:x}..0x{SEP_SRAM + SEP_FILL_BYTES:x} (SEP-local 0x{SRAM_LOCAL:x}); SMC "
             f"scratchpad global=0x{SPM:x} (local 0x{SPM_LOCAL:x}); inbound filter entry 0 "
             f"[0x0, 0x{PASS_ALL_END:x}] config=0x{PASS_RW_CONFIG:x}; outbound entry 0 pass-all; "
@@ -1444,7 +1471,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
 
     async def _s6_reset_sizes(self) -> list:
         self._info("STEP S6: APERTURE_RESET_SIZES")
-        await self._sep_csr("size", SEP_REGION_SIZE_RESET, "s6_sep_size_reset")
+        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s6_sep_base_reset")
         sep_b, sep_s = self._sep_window()
         smc_b, smc_s = _val(self.dut.smc_global_base_o), _val(self.dut.smc_region_size_o)
         rows = []
@@ -1482,36 +1509,50 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
     async def _s7_programming(self) -> list:
         self._info("STEP S7: APERTURE_PROGRAMMING")
         rows = []
-        # 57-bit carry: base + size passes 2^56
+        # 57-bit carry: base + size passes 2^56 at the fixed size
         await self._sep_csr("base", CARRY_BASE, "s7_carry_base")
-        await self._sep_csr("size", CARRY_SIZE, "s7_carry_size")
         b, s = self._sep_window()
         self._info(
             f"G4-S7 carry placement ports base={_hx(b)} size={_hx(s)} end=0x{b + s:x} > 2^56={b + s > ADDR_SPACE}"
         )
+        rows.append(("carry placement passes 2^56", b + s > ADDR_SPACE, True))
         for n, init in enumerate(("smc_out", "ext_in")):
             got = await self._probe(f"s7_carry_{init}", init, CARRY_PROBE, 0, "sep_in", 0x70 + n)
             rows.append((f"carry 0x{CARRY_PROBE:x} {init}", got, ("sep_in", True)))
-        # 32-bit SEP_REGION_SIZE: the last word below base+size and base+size
-        self._raw(SIZE_UPPER_NOT_DRIVABLE)
-        await self._sep_csr("base", SIZE32_BASE, "s7_size32_base")
-        await self._sep_csr("size", SIZE32, "s7_size32_size")
-        for n, (where, off, exp_s, exp_e) in enumerate(
-            (("in", SIZE32 - 8, "sep_in", "sep_in"), ("edge", SIZE32, "ext_out", "DECERR"))
-        ):
+        # a placement above 2^32: the last word below base+size and base+size, at the fixed size
+        self._raw(SIZE_NOT_DRIVABLE)
+        await self._sep_csr("base", HIGH_BASE, "s7_high_base")
+        size = SEP_REGION_SIZE_RESET
+        edge_probes = (("in", size - 8, "sep_in", "sep_in"), ("edge", size, "ext_out", "DECERR"))
+        for n, (where, off, exp_s, exp_e) in enumerate(edge_probes):
             for k, init in enumerate(("smc_out", "ext_in")):
                 exp = exp_s if init == "smc_out" else exp_e
                 got = await self._probe(
-                    f"s7_size32_{where}_{init}", init, SIZE32_BASE + off, 3, exp, 0x72 + 2 * n + k
+                    f"s7_high_{where}_{init}", init, HIGH_BASE + off, 3, exp, 0x72 + 2 * n + k
                 )
-                rows.append((f"size32 {where} 0x{SIZE32_BASE + off:x} {init}", got, (exp, True)))
+                rows.append((f"high {where} 0x{HIGH_BASE + off:x} {init}", got, (exp, True)))
+        # SEP_REGION_SIZE is read-only: a size write changes neither the port, the readback nor
+        # the decoded edge. Were REFUSED_SIZE taken, the probed word would decode inside.
+        port, readback = await self._sep_size_refused(REFUSED_SIZE, "s7_size_refused")
+        rows.append(
+            (
+                "size write refused",
+                (_hx(port), _hx(readback)),
+                (_hx(SEP_REGION_SIZE_RESET), _hx(SEP_REGION_SIZE_RESET)),
+            )
+        )
+        for k, (init, exp) in enumerate((("smc_out", "ext_out"), ("ext_in", "DECERR"))):
+            addr = HIGH_BASE + REFUSED_SIZE - 8
+            got = await self._probe(f"s7_refused_{init}", init, addr, 3, exp, 0x76 + k)
+            rows.append((f"refused-size word 0x{addr:x} {init}", got, (exp, True)))
         self._raw(
             "INFO-CELL-NOT-DRIVABLE: APERTURE_OVERLAP hw/sys/smu/doc/index.adoc states the SEP and SMC "
             "ranges must not overlap and the crossbar asserts that rule, so an overlapping "
             "configuration is not programmed; which aperture wins stays an open spec question"
         )
-        # reprogram with a read in flight: the R is held while SEP_REGION_SIZE returns to reset
-        inflight_addr = SIZE32_BASE + SRAM_LOCAL
+        # reprogram with a read in flight: the R is held while SEP_GLOBAL_BASE_ADDR returns to
+        # reset, which takes the read's address out of the aperture
+        inflight_addr = HIGH_BASE
         self.master.driver.set_timing(AxiTimingProfile(r_ready_delay=REPROG_HOLD))
         mk = self.ext.mark()
         ev = self._issue(write=False, addr=inflight_addr, nbytes=8, xid=0x7A)
@@ -1521,15 +1562,15 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             XFER_BOUND,
             "AR id=0x7a",
         )
-        await self._sep_csr("size", SEP_REGION_SIZE_RESET, "s7_reprogram_size")
+        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s7_reprogram_base")
         r_before = [e for e in self.ext.since(mk, "r") if e["rid"] == 0x7A]
         await self._wait("s7_inflight_r", ev.is_set, REPROG_HOLD + XFER_BOUND, "R id=0x7a")
         clear_profile(self.master.driver)
         r = [e for e in self.ext.since(mk, "r") if e["rid"] == 0x7A]
         after = await self._probe("s7_after_reprogram", "ext_in", inflight_addr, 3, "DECERR", 0x7B)
         self.ap_obs.append(
-            f"in-flight read 0x{inflight_addr:x} across SEP_REGION_SIZE {_hx(SIZE32)}->"
-            f"{_hx(SEP_REGION_SIZE_RESET)}: r_before_reprogram={len(r_before)} "
+            f"in-flight read 0x{inflight_addr:x} across SEP_GLOBAL_BASE_ADDR {_hx(HIGH_BASE)}->"
+            f"{_hx(SEP_GLOBAL_BASE_RESET)}: r_before_reprogram={len(r_before)} "
             f"r={[(_rn(e['rresp']), _hx(e['rdata'])) for e in r]}; same address after={after}"
         )
         # restore and read back every register
@@ -1581,8 +1622,10 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             f"values and which aperture wins an overlap), never compared"
         )
         sb.expect_eq("CHK-G4-APERTURE", got, want, evidence="CHK-G4-APERTURE")
-        edges = len([r for r in rows if r[0][:4] in ("SEP+", "SMC+", "carr", "size")])
-        self._raw(f"CHK-G4-APERTURE: edges={edges}/13 misdecoded={len(bad)}")
+        edges = len(
+            [r for r in rows if r[0][:5] in ("SEP+0", "SMC+0", "carry", "high ", "refus")]
+        ) - 1  # the carry placement row is an arithmetic statement, not a probe
+        self._raw(f"CHK-G4-APERTURE: edges={edges}/15 misdecoded={len(bad)}")
         # ordered fence
         order = [f[0] for f in self.fence]
         times = [f[1] for f in self.fence]
