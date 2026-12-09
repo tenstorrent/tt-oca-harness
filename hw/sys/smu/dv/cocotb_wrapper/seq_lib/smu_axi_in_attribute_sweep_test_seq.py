@@ -24,6 +24,9 @@ S2: AxREGION, AxQOS and AxCACHE at 0x0 and 0xF and AxLOCK at 0 and 1 leave
     it), which has to split a full-width beat in two, and AXI4 forbids
     splitting a non-modifiable transaction (IHI 0022, A3.4.1), so a full-width
     beat with AxCACHE[1] = 0 is not a transfer the filter alone decides.
+    One such 8-byte read with AxCACHE 0x0 is issued after the cells and its
+    response is printed as OBS-AXIIN-ATTR-FULLWIDTH without a compare; the
+    expected answer is the open question of #4246.
 S3: AxSIZE 0..3 on the 64-bit port each return the byte slice of the
     VERSION_LO RDL reset value that the size selects.
 S4: with ``allow_burst = 0`` the granule is the 8-byte data bus and only
@@ -184,6 +187,8 @@ OUTBOUND_TARGET = LOCAL_BASE_RESET + REMAP_WINDOWS_END
 # AxSIZE of the S2 qualifier cells: one 32-bit beat, which the 64-to-32-bit
 # width converter in front of the probe registers forwards without a split.
 QUAL_AXSIZE = 2
+# AxSIZE of the ungraded S2 observation: the whole 64-bit beat.
+FULL_WIDTH_AXSIZE = 3
 
 
 def _require_probe_map() -> None:
@@ -528,7 +533,33 @@ class smu_axi_in_attribute_sweep_test_seq:
             (ar_count.take(), aw_count.take()),
             (16, 8),
         )
+        await self._observe_full_width_non_modifiable(master)
         self.s2_ok = True
+
+    async def _observe_full_width_non_modifiable(self, master) -> None:
+        """S2 observation: one full-width non-modifiable read, logged and not graded.
+
+        The qualifier cells above run at AxSIZE 2. This read keeps the 8-byte
+        beat with AxCACHE 0x0 in the run: the width converter in front of the
+        32-bit probe register has to split it, and a non-modifiable transfer
+        may not be split. Whether the answer is OKAY or SLVERR is the open
+        question of #4246, so the response and the data are printed under an
+        OBS token and neither is compared. The read is bounded by the same
+        AXI_TIMEOUT_NS as every other transfer of the leaf: a response that
+        never arrives still fails the leaf with the TIMEOUT message of _ax.
+        """
+        resp, data = await self._read(
+            master,
+            VERSION_LO,
+            label="s2_obs_full_width_cache0",
+            length=8,
+            cache=0x0,
+            size=FULL_WIDTH_AXSIZE,
+        )
+        self._log(
+            f"OBS-AXIIN-ATTR-FULLWIDTH cache=0x0 size={FULL_WIDTH_AXSIZE} (8B) "
+            f"resp={resp_name(resp)} data=0x{data:016x} (not graded, see #4246)"
+        )
 
     async def _step_size(self, master, sb, ar_count) -> None:
         """S3: every legal AxSIZE returns the byte slice of VERSION_LO it selects."""
