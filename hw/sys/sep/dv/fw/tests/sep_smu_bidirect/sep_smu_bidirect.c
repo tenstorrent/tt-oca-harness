@@ -2,8 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
 /* sep_smu_bidirect - SEP side of the SMU SEP<->SMC bidirectional alias test.
- * It opens the aperture and filter windows, checks SMC scratch through the
- * alias, then completes the SMC->SEP command/ack handshake on cold scratch0. */
+ * It places the aperture and opens the filter windows, checks SMC scratch
+ * through the alias, then completes the SMC->SEP command/ack handshake on cold
+ * scratch0. */
 
 #include <stdint.h>
 
@@ -12,10 +13,25 @@
 
 #define XBAR_FILTER_START_ADDR 0x0000000040000000ULL
 #define XBAR_FILTER_END_ADDR 0x00000000800000FFULL
+/*
+ * The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR + 16 MiB)
+ * to the SEP, and offset n of that range reaches SEP-local 0x1000_0000 + n
+ * (sep_cpu_ctrl.rdl, SEP_REGION_SIZE: read-only, 16 MiB). The base is placed at
+ * 0x5000_0000, the SEP aperture of the SMC address map (smu_bl1_contract.h,
+ * SMU_BL1_SEP_APERTURE), which is 16 MiB aligned and clear of the SMC aperture
+ * at 0x4000_0000. The SMC counterpart (smu_sep_bidirect_arm) writes the same
+ * global address.
+ */
+#define SEP_APERTURE_GLOBAL_BASE 0x0000000050000000ULL
+#define SEP_APERTURE_LOCAL_BASE 0x0000000010000000ULL
+#define SEP_VIA_APERTURE(local) \
+    (SEP_APERTURE_GLOBAL_BASE + ((uint64_t)(local)-SEP_APERTURE_LOCAL_BASE))
+/* The inbound filter matches before the global-to-local remap (fabric.adoc,
+ * inbound path), so its entries carry the global address of cold scratch. */
 #define SEP_INBOUND_SHARED_START_ADDR \
-    ((uint64_t)SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0))
+    SEP_VIA_APERTURE(SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(0))
 #define SEP_INBOUND_SHARED_END_ADDR \
-    ((uint64_t)SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(7) + 7ULL)
+    (SEP_VIA_APERTURE(SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR(7)) + 7ULL)
 #define XBAR_FILTER_CONFIG 0x0000000101000013ULL
 #define SMC_TO_SEP_FILTER_CONFIG 0x0000000101030013ULL
 #define SMC_TO_SEP_NS_FILTER_CONFIG 0x0000000101030113ULL
@@ -38,18 +54,15 @@
 #define SEP_TO_SMC_ACK_PATTERN 0x5E9ACCE5u
 #define SMC_TO_SEP_TIMEOUT_ITERS 1000000u
 
-/*
- * The SMU xbar SEP aperture must cover the SEP cold scratch for SMC-to-SEP
- * writes and readbacks, and the reset size does not. This size covers the SEP
- * local address space without overlapping the default SMC aperture.
- */
-#define SEP_APERTURE_SIZE 0x20000000ULL
-
 static volatile int g_xbar_status;
 
-static inline void program_sep_smu_aperture(void) {
-    WRITE_REG(SEP_TOP_SEP_CPU_CTRL_SEP_REGION_SIZE_BASE_ADDR, (uint32_t)SEP_APERTURE_SIZE);
+static inline int program_sep_smu_aperture(void) {
+    WRITE_REG64(SEP_TOP_SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_BASE_ADDR, SEP_APERTURE_GLOBAL_BASE);
     __asm__ volatile("fence iorw, iorw" ::: "memory");
+    return (READ_REG64(SEP_TOP_SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_BASE_ADDR) ==
+            SEP_APERTURE_GLOBAL_BASE)
+               ? 0
+               : -1;
 }
 
 static inline void open_sep_outbound_xbar_window(void) {
@@ -114,7 +127,9 @@ static int run_smu_bidirect_sequence(void) {
      * Program the SMU xbar SEP aperture BEFORE opening filter windows so
      * that any early SMC-side write is already routable across the xbar.
      */
-    program_sep_smu_aperture();
+    if (program_sep_smu_aperture() != 0) {
+        return -200;
+    }
 
     open_sep_outbound_xbar_window();
     open_sep_inbound_sram_window();
