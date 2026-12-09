@@ -10,8 +10,9 @@
 // An AXI-Lite demux decodes the local-master alias remap, AP and STEE output remap, outbound
 // and inbound filter, sep_cpu_ctrl, and cold and warm scratch windows; any other address
 // reaches a DECERR slave. The cold scratch registers reset on rst_ni and the warm ones on
-// rst_warm_ni; everything else resets on rst_ni. REFERENCE_COUNTER counts clk_ref_i and is
-// read through a CDC into clk_i; a software write loads it.
+// rst_warm_ni; everything else resets on rst_ni. While rst_warm_ni, synchronized to clk_i, is
+// asserted, the warm scratch window also reaches the DECERR slave. REFERENCE_COUNTER counts
+// clk_ref_i and is read through a CDC into clk_i; a software write loads it.
 
 `include "ocah_registers.svh"
 
@@ -92,6 +93,7 @@ module sep_system_csr (
 
   sep_pkg::system_csr_demux_select_e system_csr_demux_select_aw;
   sep_pkg::system_csr_demux_select_e system_csr_demux_select_ar;
+  logic rst_warm_sync_n;
 
   // Outbound Filter signals
   sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  [sep_pkg::OutboundFilterNumFilters-1:0] outbound_filter_axil_reqs;
@@ -150,6 +152,18 @@ module sep_system_csr (
   // AXI Demux
   ////////////////////////////////////////////////////////////////////////////
 
+  // The warm scratch bank completes AXI-Lite handshakes in reset and returns no response, so
+  // its window decodes to ERR_SLV until the warm reset release is seen on clk_i. A request that
+  // reaches the bank in the two cycles after the asynchronous assertion is still lost.
+  prim_flop_2sync #(
+    .Width(1)
+  ) u_rst_warm_sync (
+    .clk_i  (clk_i),
+    .rst_ni (rst_ni),
+    .d_i    (rst_warm_ni),
+    .q_o    (rst_warm_sync_n)
+  );
+
   always_comb begin
     // Default assignments
     system_csr_demux_select_aw = sep_pkg::LOCAL_MASTER_ALIAS_REMAP;
@@ -196,7 +210,7 @@ module sep_system_csr (
     end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR && sep_system_csr_axil_req_i.aw.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_SIZE) begin
       system_csr_demux_select_aw = sep_pkg::SEP_SCRATCH_COLD;
     end else if (sep_system_csr_axil_req_i.aw.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR && sep_system_csr_axil_req_i.aw.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_SIZE) begin
-      system_csr_demux_select_aw = sep_pkg::SEP_SCRATCH_WARM;
+      system_csr_demux_select_aw = rst_warm_sync_n ? sep_pkg::SEP_SCRATCH_WARM : sep_pkg::ERR_SLV;
     end else begin
       system_csr_demux_select_aw = sep_pkg::ERR_SLV;
     end
@@ -242,7 +256,7 @@ module sep_system_csr (
     end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR && sep_system_csr_axil_req_i.ar.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_COLD_SIZE) begin
       system_csr_demux_select_ar = sep_pkg::SEP_SCRATCH_COLD;
     end else if (sep_system_csr_axil_req_i.ar.addr >= sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR && sep_system_csr_axil_req_i.ar.addr < sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR + sep_top_addrmap_pkg::SEP_TOP_SEP_SCRATCH_WARM_SIZE) begin
-      system_csr_demux_select_ar = sep_pkg::SEP_SCRATCH_WARM;
+      system_csr_demux_select_ar = rst_warm_sync_n ? sep_pkg::SEP_SCRATCH_WARM : sep_pkg::ERR_SLV;
     end else begin
       system_csr_demux_select_ar = sep_pkg::ERR_SLV;
     end
