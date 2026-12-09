@@ -8,7 +8,8 @@ at simulation-time resolution, must equal nine bit times of
 16 x (DIVISOR + 1) clk_periph_i periods within two peripheral clocks; the
 same frame on the SMC clock would fall outside that window on every seed.
 The AVSBus/I2C/I3C cells, SMC-CLK-REF.S4 (behavioural PLL model) and
-SMC-CLK-TELEM.S2 (rst_telemetry_ni tied in tb_top) are left open.
+SMC-CLK-TELEM.S2 (smc_telemetry_reset_hold_test holds rst_telemetry_ni) are
+left open here.
 
 Run:
     CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smc \\

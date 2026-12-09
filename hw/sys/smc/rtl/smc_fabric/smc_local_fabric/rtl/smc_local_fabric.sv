@@ -4,10 +4,10 @@
 // Route SMC-window AXI traffic from the input fabric to the local SMC targets.
 //
 // Rebases system, SEP and local-port requests onto local_base_addr_i, then steers them
-// through smc_local_xbar to the CPU front port, the data accelerator control port, the DFD
-// APB port and the peripheral AXI-Lite port, and through smc_internal_axi_lite_xbar to the
-// internal CSR blocks. CPU MMIO, JTAG, log and data accelerator traffic arrives on the local
-// port.
+// through smc_local_xbar to the CPU front port, the CPU control AXI-Lite port, the data
+// accelerator control port, the DFD APB port and the peripheral AXI-Lite port, and through
+// smc_internal_axi_lite_xbar to the internal CSR blocks. CPU MMIO, JTAG, log and data
+// accelerator traffic arrives on the local port.
 
 `include "ocah_assert.svh"
 
@@ -45,6 +45,10 @@ module smc_local_fabric (
                                                                              // CPU cluster's front port, smc_cpu_wrapper's
                                                                              // front port in smc.
   input  smc_pkg::smc_local_32_64_8_12_axi_resp_t     axi_front_port_rsp_i,  // AXI response from the CPU cluster's front port.
+  output smc_pkg::smc_axil_32_64_req_t                axil_cpu_ctrl_req_o,  // 64-bit AXI-Lite request from the local crossbar
+                                                                            // for the CPU control registers in smc_cpu_wrapper.
+  input  smc_pkg::smc_axil_32_64_resp_t               axil_cpu_ctrl_resp_i,  // 64-bit AXI-Lite response from the CPU control
+                                                                             // registers.
   output smc_pkg::smc_local_32_64_8_12_axi_req_t      axi_data_accel_ctrl_req_o,  // AXI request to the data accelerator's control port
                                                                                   // for the page that holds the DMA control window.
   input  smc_pkg::smc_local_32_64_8_12_axi_resp_t     axi_data_accel_ctrl_rsp_i,  // AXI response from the data accelerator's control port.
@@ -158,7 +162,9 @@ module smc_local_fabric (
     .periph_reg_req_o         (periph_reg_req_o),
     .periph_reg_resp_i        (periph_reg_resp_i),
     .smc_dfd_reg_req_o        (apb_smc_dfd_reg_req_o),
-    .smc_dfd_reg_resp_i       (apb_smc_dfd_reg_resp_i)
+    .smc_dfd_reg_resp_i       (apb_smc_dfd_reg_resp_i),
+    .cpu_ctrl_req_o           (axil_cpu_ctrl_req_o),
+    .cpu_ctrl_resp_i          (axil_cpu_ctrl_resp_i)
   );
 
   //------------------------------------//
@@ -271,6 +277,18 @@ module smc_local_fabric (
                       (smc_local_xbar_pkg::axi_out_id_t), "DATA_ACCEL_CTRL R ID width mismatch")
   `OCAH_ASSERT_STATIC(DataAccelCtrlBIdWidth_A, $bits(axi_data_accel_ctrl_rsp_i.b.id) == $bits
                       (smc_local_xbar_pkg::axi_out_id_t), "DATA_ACCEL_CTRL B ID width mismatch")
+
+  // AXI-Lite64 types
+  // cpu_ctrl
+  `OCAH_ASSERT_STATIC(AxilCpuCtrlAwAddrWidth_A, $bits(axil_cpu_ctrl_req_o.aw.addr) == $bits
+                      (smc_local_xbar_pkg::axi_lite64_addr_t),
+                      "AXIL_CPU_CTRL AW ADDR width mismatch")
+  `OCAH_ASSERT_STATIC(AxilCpuCtrlWDataWidth_A, $bits(axil_cpu_ctrl_req_o.w.data) == $bits
+                      (smc_local_xbar_pkg::axi_lite64_data_t),
+                      "AXIL_CPU_CTRL W DATA width mismatch")
+  `OCAH_ASSERT_STATIC(AxilCpuCtrlRDataWidth_A, $bits(axil_cpu_ctrl_resp_i.r.data) == $bits
+                      (smc_local_xbar_pkg::axi_lite64_data_t),
+                      "AXIL_CPU_CTRL R DATA width mismatch")
 
   // APB32 types
   // smc_dfd_reg

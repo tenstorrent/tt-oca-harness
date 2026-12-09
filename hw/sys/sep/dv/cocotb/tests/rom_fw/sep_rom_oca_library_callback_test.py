@@ -76,7 +76,7 @@ from rom_fw.sep_rom_ot_secure_boot_test import sep_rom_ot_secure_boot_test as _B
 from sep_reg_meta import sym
 
 _ROM_SIZE = sym("SEP_BOOT_ROM_MEM_SIZE")
-_VMEM_ARG = "sep_boot_rom_hex"
+_VMEM_ARG = "sep_boot_rom_image"
 _LIB_DIR = "/validators/oca/lib/"
 _TABLE = "sep_callbacks"
 _ROLES = (

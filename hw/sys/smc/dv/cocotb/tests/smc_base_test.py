@@ -46,6 +46,7 @@ from env.smc_virt_console import VirtConsole
 from ocah_axi_vip import OcahAxiSlaveAgent
 from ocah_lib import require_file_plusargs
 from seq_lib._one_shot import _OneShot
+from smc_rom_init import SMC_INSTANCES, check_record
 
 # Test-class-name -> protocol VIP kind for the auto-record at the end of
 # run_phase. A test may instead set the ``protocol_vip_kind`` class attribute
@@ -1081,12 +1082,7 @@ class _EvidenceRecorder:
 # image leaves write during the run and opt out of through
 # ``run_written_file_plusargs``.
 FILE_PLUSARGS: tuple[str, ...] = (
-    "rom_bin64",
-    "rom_hex",
-    "smc_rom_hex",
     "smc_scratch_ram_hex",
-    "bfm_rom_hex",
-    "bfm_rom_bin64",
     "smc_efuse_hex",
     "smc_shadow_reg_preload",
     "occp_payload_bin",
@@ -1160,6 +1156,8 @@ class smc_base_test(uvm_test):
 
     def build_phase(self) -> None:
         require_file_plusargs(FILE_PLUSARGS, exclude=self.run_written_file_plusargs)
+        for line in check_record(cocotb.plusargs, Path.cwd(), SMC_INSTANCES):
+            self.logger.info(line)
         self._evidence = _EvidenceRecorder()
         self._evidence.install()
         self.cfg = SmcEnvCfg("cfg")
@@ -1329,6 +1327,11 @@ class smc_base_test(uvm_test):
         # DFT test_en defaults deasserted (functional mode).
         if hasattr(dut, "tb_test_en_i"):
             dut.tb_test_en_i.value = 0
+        # Telemetry reset follows the cold reset; external debug bus idle at 0.
+        if hasattr(dut, "tb_rst_telemetry_hold"):
+            dut.tb_rst_telemetry_hold.value = 0
+        if hasattr(dut, "tb_ext_debug_bus"):
+            dut.tb_ext_debug_bus.value = 0
         for name in (
             "tb_zeroer_state_inject_en",
             "tb_efuse_program_state_inject_en",

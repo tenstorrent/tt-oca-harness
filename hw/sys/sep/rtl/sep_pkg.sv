@@ -16,14 +16,6 @@ package sep_pkg;
 
   parameter bit EN_EXTERNAL_MST = 1'b1;
 
-  // An AXI burst never crosses one of these pages, so a crossbar rule that starts and ends on
-  // them keeps a burst on one target.
-  localparam longint unsigned RegPageSize = 64'h1000;
-
-  function automatic longint unsigned reg_page_end(longint unsigned base, longint unsigned size);
-    return (base + size + RegPageSize - 1) & ~(RegPageSize - 1);
-  endfunction
-
   //////////
   // AXI4 main types (decoupled from old xbar config)
   //////////
@@ -490,7 +482,7 @@ SEP_ROM_MUX_NUM_PORTS
     logic iccm_ecc_ce;         // Pulse per ICCM single-bit ECC error.
     logic iccm_ecc_ue;         // Pulse per ICCM double-bit ECC error.
     logic dccm_ecc_ce;         // Pulse per DCCM single-bit ECC error.
-    logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error.
+    logic dccm_ecc_ue;         // Pulse per DCCM double-bit ECC error or write read-back mismatch.
     logic sram_ecc_ce;         // Pulse per scratch SRAM single-bit ECC error.
     logic sram_ecc_ue;         // Pulse per scratch SRAM double-bit ECC error.
     logic boot_rom_parity_err; // Pulse per boot ROM read with a parity error.

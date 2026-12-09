@@ -19,11 +19,15 @@ or a hardware-driven status is never written by the generic cycle.
 
 Three registers need more than that, and say so at the call site:
 
-* `EFUSE_PROGRAM_CTRL` holds the address, the data and the arming bit of a fuse
-  burn. `efuse_program_go` is `singlepulse`, so the generic cycle already
-  cannot pull the trigger, and this leaf additionally holds `efuse_data` and
-  `program_enable` at their reset, so no combination it writes can arm one.
-  The address and the read-back select are driven normally.
+* `EFUSE_PROGRAM_CTRL` holds the data and the arming bit of a fuse burn; the
+  bit address has its own register, `EFUSE_PROGRAM_ADDR`, which is swept like
+  any other, as is `EFUSE_READ_ADDR`. `efuse_program_go` is `singlepulse`, so
+  the generic cycle already cannot pull the trigger, and this leaf additionally
+  holds `program_enable` at its reset: `efuse_interface_ctrl.rdl` refuses a
+  request "made while program_enable is clear" without issuing a command, so
+  no word this leaf writes can arm a burn. `efuse_data` is the one plain
+  read-write field left and is driven both ways. Holding it as well would
+  leave the cycle nothing to write.
 * `AVS_CFG_1` carries the AVS clock mux and divider.
   `hw/ip/avsbus_controller/regs/avsbus_controller.rdl` says to gate the clocks
   entering the mux before changing either and to turn them back on afterwards,
@@ -36,7 +40,7 @@ Three registers need more than that, and say so at the call site:
   RTL holds a run-time assertion to it. All ones makes the two equal and all
   zeros makes `CREDIT_VAL` zero, so both would break the constraint. The
   register therefore takes two constrained cycles instead, whose four patterns
-  between them drive every bit of all three fields to 0 and to 1 while keeping
+  between them drive every bit of all four fields to 0 and to 1 while keeping
   `CREDIT_VAL` above `PULSE_WIDTH` in every word written, including the
   rounding the RDL gives a `PULSE_WIDTH` of 0 ("a value of 0 will be rounded up
   to 1"). Both constrained fields sit in the same half of the word, so the
@@ -88,11 +92,13 @@ _SINGLE: tuple[tuple[str, frozenset[str]], ...] = (
     ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_CTRL", frozenset()),
     ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", frozenset()),
     ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_REQ_TIMEOUT", frozenset()),
-    # The data and the arming bit of a fuse burn stay at their reset.
-    (
-        "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_CTRL",
-        frozenset({"efuse_data", "program_enable"}),
-    ),
+    # The bit addresses of the next read and the next program. A write of
+    # either checks nothing and starts nothing; only a `go` uses the address.
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_ADDR", frozenset()),
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_ADDR", frozenset()),
+    # The arming bit of a fuse burn stays at its reset, so a program request
+    # is refused whatever else the word holds.
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_PROGRAM_CTRL", frozenset({"program_enable"})),
 )
 
 # EFUSE_INTERFACE_CTRL_STATUS: its four state fields are `sw = r; hw = w` and
@@ -126,8 +132,8 @@ def _efuse_mask(names: tuple[str, ...]) -> int:
 _TIMER_CTRL = "smc_system_timer_octs/CTRL"
 _TIMER_CTRL_LEGS: tuple[tuple[dict[str, int], dict[str, int]], ...] = (
     (
-        {"CREDIT_VAL": 0xFF, "PULSE_WIDTH": 0xFE, "STEP": 0xFF},
-        {"CREDIT_VAL": 0x02, "PULSE_WIDTH": 0x00, "STEP": 0x00},
+        {"CREDIT_VAL": 0xFF, "PULSE_WIDTH": 0xFE, "STEP": 0xFF, "LOAD_GUARD": 0xFF},
+        {"CREDIT_VAL": 0x02, "PULSE_WIDTH": 0x00, "STEP": 0x00, "LOAD_GUARD": 0x00},
     ),
     (
         {"CREDIT_VAL": 0xFD, "PULSE_WIDTH": 0x01, "STEP": 0x00},
@@ -383,8 +389,8 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "DMA controller each read their RDL reset, took the all-ones and all-zeros pattern "
             "of the fields the contract pins through half-register writes whose byte lanes over "
             "the other half were deasserted, drove no bit outside the declared fields, and were "
-            "restored; the eFuse data and program-enable bits were held at their reset "
-            "throughout, so nothing this leg wrote could arm a fuse burn; the OCTS system "
+            "restored; the eFuse program-enable bit was held at its reset throughout, so "
+            "nothing this leg wrote could arm a fuse burn; the OCTS system "
             "timer CTRL took %d constrained cycles instead, every word of which keeps "
             "CREDIT_VAL above the effective PULSE_WIDTH its RDL requires while the four "
             "patterns between them still drive every writable bit both ways",

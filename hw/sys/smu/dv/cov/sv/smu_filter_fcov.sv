@@ -33,8 +33,8 @@
 // allow_ns is an equality test, so an entry whose allow_ns differs from the
 // access's AxPROT[1] matches nothing and the access takes the instance's
 // unmatched-traffic policy, permitted on the SMC outbound instance and
-// blocked on the SEP outbound instance): an entry refusing the bridge's
-// AxPROT[1] alone on the SMC outbound instance admits a bridge access; an
+// blocked on the SEP outbound instance): an entry refusing the bridge
+// access's NS alone on the SMC outbound instance admits a bridge access; an
 // allow_ns 0 entry alone on the SEP outbound instance blocks a system-bus
 // access; a src_id 3 entry alone on the SMC outbound instance, SMC_ID on the
 // direct path (hw/sys/smc/doc/fabric.adoc, "SMC Source ID by Traffic Path"),
@@ -46,7 +46,13 @@
 // of SEP outbound traffic"), so a 32-bit system-bus address reaches the SEP
 // outbound filter with AxPROT[1] 1: a SEP probe is sampled only when the
 // filter's request port carries that value, and one carrying 0 samples no
-// cell.
+// cell. The bridge's own AxPROT on the debug bus does not reach the SMC
+// outbound filter: the SMC input fabric replaces it with the initiator value
+// 0x1 (hw/sys/smc/doc/fabric.adoc, "Initiator Protection Bits"), and the
+// direct path sets NS to the inverse of address bit 55 (fabric.adoc, "Output
+// Remapping"). A bridge probe's NS is therefore taken from its address; the
+// owner's bridge probes use direct-path addresses only, and an access in the
+// M-mode or Xvisor window above the local or the global base is no probe.
 //
 // One passive module. Every port is a signal of the bench top: the ext_in
 // pins, u_axi_out_if, and three hierarchical taps of tb_wrapper_top.sv, the
@@ -183,6 +189,7 @@ module smu_filter_fcov (
   import sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_NUM;
   import sep_top_addrmap_pkg::SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE;
   import smu_fcov_smc_csr_pkg::SMC_BASE_CONFIG_LOCAL_BASE_REG_DEFAULT;
+  import smu_fcov_smc_csr_pkg::SMC_BASE_CONFIG_GLOBAL_BASE_REG_DEFAULT;
   import smu_fcov_smc_csr_pkg::SMC_BASE_CONFIG_REGION_SIZE_REG_DEFAULT;
   import smu_fcov_smc_csr_pkg::FILTER_CTRL_FILTER_CONFIG_READ_ALLOWED_SHIFT;
   import smu_fcov_smc_csr_pkg::FILTER_CTRL_FILTER_CONFIG_WRITE_ALLOWED_SHIFT;
@@ -248,6 +255,12 @@ module smu_filter_fcov (
   // window, inside which a bridge access is a register access, not a probe.
   localparam logic [55:0] SmcLocalBase = 56'(SMC_BASE_CONFIG_LOCAL_BASE_REG_DEFAULT);
   localparam logic [55:0] SmcLocalSize = 56'(SMC_BASE_CONFIG_REGION_SIZE_REG_DEFAULT);
+  // smc_base_config.rdl GLOBAL_BASE reset value, and the 16 MiB above either
+  // base that the M-mode window (8 MiB at 0x0100_0000) and the Xvisor window
+  // (8 MiB at 0x0180_0000) cover (hw/sys/smc/doc/fabric.adoc, output fabric).
+  localparam logic [55:0] SmcGlobalBase = 56'(SMC_BASE_CONFIG_GLOBAL_BASE_REG_DEFAULT);
+  localparam logic [55:0] SmcRemapLo = 56'h0100_0000;
+  localparam logic [55:0] SmcRemapSpan = 56'h0100_0000;
   // sep_cpu_ctrl.rdl SMU_GLOBAL_BASE_ADDR and SMU_REGION_SIZE reset values:
   // the SMU aperture, through which the system bus reaches the responder.
   localparam logic [31:0] SmuApertureBase = 32'(SEP_CPU_CTRL_SMU_GLOBAL_BASE_ADDR_REG_DEFAULT);
@@ -525,11 +538,27 @@ module smu_filter_fcov (
   wire sys_b_acc = (s_axi_bvalid_i === 1'b1) && (s_axi_bready_i === 1'b1);
   wire sys_r_last_acc = (s_axi_rvalid_i === 1'b1) && (s_axi_rready_i === 1'b1)
       && (s_axi_rlast_i === 1'b1);
-  wire smc_probe_aw = smc_aw_acc && ((smc_dbg_awaddr_i < SmcLocalBase)
-                                     || (smc_dbg_awaddr_i >= SmcLocalBase + SmcLocalSize));
-  wire smc_probe_ar = smc_ar_acc && ((smc_dbg_araddr_i < SmcLocalBase)
-                                     || (smc_dbg_araddr_i >= SmcLocalBase + SmcLocalSize));
+  // An address in either output remap window leaves with the remap's NS, not
+  // the direct path's (fabric.adoc, "Output Remapping"), so it is no probe.
+  function automatic logic smc_remap_win(input logic [55:0] addr);
+    return ((addr - (SmcLocalBase + SmcRemapLo)) < SmcRemapSpan)
+        || ((addr - (SmcGlobalBase + SmcRemapLo)) < SmcRemapSpan);
+  endfunction
+  wire smc_probe_aw = smc_aw_acc && !smc_remap_win(smc_dbg_awaddr_i)
+      && ((smc_dbg_awaddr_i < SmcLocalBase)
+          || (smc_dbg_awaddr_i >= SmcLocalBase + SmcLocalSize));
+  wire smc_probe_ar = smc_ar_acc && !smc_remap_win(smc_dbg_araddr_i)
+      && ((smc_dbg_araddr_i < SmcLocalBase)
+          || (smc_dbg_araddr_i >= SmcLocalBase + SmcLocalSize));
   wire smc_launch_ar = smc_ar_acc && (smc_dbg_araddr_i == DmaNextIdAddr);
+  // The AxPROT of a bridge probe at the SMC outbound filter: the initiator
+  // value 0x1 with NS, bit 1, the inverse of address bit 55 (fabric.adoc,
+  // "Initiator Protection Bits" and "Output Remapping", direct path).
+  wire [2:0] smc_aw_path_prot = {1'b0, ~smc_dbg_awaddr_i[55], 1'b1};
+  wire [2:0] smc_ar_path_prot = {1'b0, ~smc_dbg_araddr_i[55], 1'b1};
+  // The bridge's own AxPROT stays a port of the bench binding; it no longer
+  // decides a cell.
+  wire unused_smc_dbg_prot = ^{smc_dbg_awprot_i, smc_dbg_arprot_i};
   wire sep_probe_aw = sep_aw_acc && (sep_sb_awaddr_i >= SmuApertureBase)
       && (sep_sb_awaddr_i < SmuApertureBase + SmuApertureSize);
   wire sep_probe_ar = sep_ar_acc && (sep_sb_araddr_i >= SmuApertureBase)
@@ -747,14 +776,14 @@ module smu_filter_fcov (
             5'h1f,
             1'b0,
             smc_meas(
-                smc_dbg_awprot_i, smc_dbg_awlen_i, CfgWriteAllowed
+                smc_aw_path_prot, smc_dbg_awlen_i, CfgWriteAllowed
             ),
             smc_meas_blocked(
-                smc_dbg_awprot_i, smc_dbg_awlen_i
+                smc_aw_path_prot, smc_dbg_awlen_i
             ),
             eut_cfg_q[InstSmcOut][CfgAllowBurst],
             smc_meas_src(
-                smc_dbg_awprot_i, smc_dbg_awlen_i)
+                smc_aw_path_prot, smc_dbg_awlen_i)
         );
       end else if (smc_b_acc) begin
         smc_aw_q <= '0;
@@ -769,14 +798,14 @@ module smu_filter_fcov (
             5'h1f,
             1'b0,
             smc_meas(
-                smc_dbg_arprot_i, smc_dbg_arlen_i, CfgReadAllowed
+                smc_ar_path_prot, smc_dbg_arlen_i, CfgReadAllowed
             ),
             smc_meas_blocked(
-                smc_dbg_arprot_i, smc_dbg_arlen_i
+                smc_ar_path_prot, smc_dbg_arlen_i
             ),
             eut_cfg_q[InstSmcOut][CfgAllowBurst],
             smc_meas_src(
-                smc_dbg_arprot_i, smc_dbg_arlen_i)
+                smc_ar_path_prot, smc_dbg_arlen_i)
         );
       end else if (smc_r_last_acc) begin
         smc_ar_q <= '0;
@@ -989,9 +1018,9 @@ module smu_filter_fcov (
           ) && (smc_src_class(
               eut_cfg_q[InstSmcOut]
           ) == SrcWildcard) && !smc_walked_ns(
-              smc_dbg_awprot_i, smc_dbg_awlen_i
+              smc_aw_path_prot, smc_dbg_awlen_i
           )) begin
-        sample_terms(InstSmcOut, eut_cfg_q[InstSmcOut][CfgAllowNs] != smc_dbg_awprot_i[1],
+        sample_terms(InstSmcOut, eut_cfg_q[InstSmcOut][CfgAllowNs] != smc_aw_path_prot[1],
                      SrcWildcard, eut_cfg_q[InstSmcOut][CfgAllowBurst], smc_dbg_awlen_i != 8'd0);
       end
       if (smc_probe_ar && eut_usable(
@@ -999,9 +1028,9 @@ module smu_filter_fcov (
           ) && (smc_src_class(
               eut_cfg_q[InstSmcOut]
           ) == SrcWildcard) && !smc_walked_ns(
-              smc_dbg_arprot_i, smc_dbg_arlen_i
+              smc_ar_path_prot, smc_dbg_arlen_i
           )) begin
-        sample_terms(InstSmcOut, eut_cfg_q[InstSmcOut][CfgAllowNs] != smc_dbg_arprot_i[1],
+        sample_terms(InstSmcOut, eut_cfg_q[InstSmcOut][CfgAllowNs] != smc_ar_path_prot[1],
                      SrcWildcard, eut_cfg_q[InstSmcOut][CfgAllowBurst], smc_dbg_arlen_i != 8'd0);
       end
       if (smc_launch_ar && eut_usable(InstSmcOut) && idma_prot1_known_q) begin
