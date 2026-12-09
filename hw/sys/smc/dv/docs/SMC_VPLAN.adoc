@@ -46817,8 +46817,8 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
   hardware LSIO request outranks the register sources; with no owner the controller gives output
   data 0 and TX disabled): with `UART_EN` clear and `MCR.RTS` set, `tb_lsio_interface_select` of
   the four pads and `tb_core2pad_en_o` of the TX and RTS pads read 0 on 64 `clk_smc_i` cycles, and
-  again after `UART_EN` is cleared at the end of the instance (`ocah_gpio_table`: `UART[n].RX`,
-  `.TX`, `.RTS`, `.CTS` on pads 11 + 4n to 14 + 4n).
+  again, with `MCR.RTS` clear, after `UART_EN` is cleared at the end of the instance
+  (`ocah_gpio_table`: `UART[n].RX`, `.TX`, `.RTS`, `.CTS` on pads 11 + 4n to 14 + 4n).
 * `uart_log_engine_ctrl.rdl` `CTRL.UART_EN` and `hw/sys/smc/doc/periphs.adoc` (Peripheral Parameter
   Settings: `LSIO_PAD2CORE_IDLE` is 1 on the UART RX and CTS pads): with `UART_EN` clear `MSR.CTS`
   reads 0 with the CTS pad low and with it high, and the RX pad held low for 40 bit times sets
@@ -46875,9 +46875,10 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 |`CHK-GPIO-UNDRIVEN-DEFAULT-PADS` |Before any write, `tb_lsio_interface_select` and
   `tb_core2pad_en_o` of pads 52, 58, 59, 60 and 61 read 0 on all 64 cycles; a selected pad or an
   enabled driver fails
-|`CHK-UART-PADBUS-RELEASED` |For UART1, UART2 and UART3 with `UART_EN` read back 0 and `MCR.RTS`
-  1, the select bits of the four pads and the driver enables of the TX and RTS pads read 0 on all
-  64 cycles, before the instance is selected and again after `UART_EN` is cleared
+|`CHK-UART-PADBUS-RELEASED` |For UART1, UART2 and UART3 with `UART_EN` read back 0, the select
+  bits of the four pads and the driver enables of the TX and RTS pads read 0 on all 64 cycles:
+  with `MCR.RTS` 1 before the instance is selected, and with `MCR.RTS` 0 after `UART_EN` is
+  cleared again
 |`CHK-UART-PADBUS-INPUT-IDLE` |For each instance with `UART_EN` 0, `MSR.CTS` reads 0 with the CTS
   pad low and with it high, and `LSR.DR` and `LSR.BI` read 0 after the RX pad was low for 40 bit
   times; an `MSR.CTS` of 1 or a set `DR` or `BI` fails
