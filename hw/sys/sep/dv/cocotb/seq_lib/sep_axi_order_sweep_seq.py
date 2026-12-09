@@ -725,16 +725,9 @@ class SepAxiOrderSweep:
                 f"(awvalid cycle {cyc[0]}, wvalid cycle {cyc[1]}); the "
                 f"ordering under test never reached the bus"
             )
-        allowed_hs = (
-            (cell.order,)
-            if self.bus == "m_axi" and cell.order == "w-first"
-            else (cell.order, "same-cycle")
-        )
-        if hs not in allowed_hs:
-            return (
-                f"{tag} presented {stim} and the slave answered {hs}; a "
-                f"handshake on {self.bus} must be one of {allowed_hs}"
-            )
+        # AXI lets a slave take AW and W in either order whatever order they
+        # are presented in (IHI 0022 A3.3.1), so the handshake is logged above
+        # and not graded.
         self.stim_seen[stim] += 1
         if hs is not None:
             self.hs_seen[hs] += 1

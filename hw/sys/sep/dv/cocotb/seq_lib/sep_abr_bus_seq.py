@@ -41,6 +41,7 @@ Register roles, all resolved from the vendored ``abr_reg.rdl``:
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -452,12 +453,18 @@ class SepAbrBus:
             acc.data = seq.rdata
         return acc
 
-    async def capture_identity(self, bus: str = "s_axi") -> None:
+    async def capture_identity(
+        self,
+        bus: str = "s_axi",
+        issue: Callable[[AbrAccess], Awaitable[AbrAccess]] | None = None,
+    ) -> None:
         """CHK-ABR-ID-REF: read every identity word alone and keep it as the reference.
 
         Every test that grades an identity word calls this first. Each word is
         read twice, one 32-bit access at a time (AxSIZE=2) through the bus's
-        SEP AXI sequencer. Each read must answer OKAY, the two reads must
+        SEP AXI sequencer, by ``issue`` when given and by ``one`` otherwise. A
+        test that grades every access it makes passes its own grading wrapper
+        as ``issue``. Each read must answer OKAY, the two reads must
         agree, the value must be nonzero, and each word must differ from the
         other word of its 8-byte granule. The bus monitor fails an OKAY beat
         that carries X/Z in the lanes read. The reference stays empty unless
@@ -465,11 +472,12 @@ class SepAbrBus:
         a partial capture.
         """
         _ID_REF.clear()
+        issue = issue or self.one
         got: dict[int, int] = {}
         problems: list[str] = []
         for w in IDENTITY_WORDS:
             reads = [
-                await self.one(AbrAccess(bus, "rd", w.addr, 4, 2, tag="id_ref")) for _ in range(2)
+                await issue(AbrAccess(bus, "rd", w.addr, 4, 2, tag="id_ref")) for _ in range(2)
             ]
             for acc in reads:
                 self.log.info("INFO-ABR-ID-REF %s %s", w.name, acc.describe())
