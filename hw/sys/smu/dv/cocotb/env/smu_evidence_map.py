@@ -3254,28 +3254,29 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
             "ext_in reads at the PLIC and CLINT bases answer DECERR and reach no smc_in request "
-            "under the reset REGION_SIZE (the crossbar's read data is logged), and answer OKAY, "
-            "each counted at smc_in, under 2^28",
+            "under the fixed 16 MiB REGION_SIZE (the crossbar's read data is logged); a REGION_SIZE "
+            "write of 2^28 is ignored and the reads still answer DECERR with no smc_in request",
         ),
         (
             "CHK-UNMAP-BETWEEN",
             "CHK-UNMAP-BETWEEN",
-            "under the seed-drawn REGION_SIZE, between-unit ext_in reads at the gap's pinned "
+            "under the fixed REGION_SIZE, between-unit ext_in reads at the gap's pinned "
             "first word and at two drawn words of the gap answer DECERR/0xBADCAB1E and writes "
             "there DECERR, in the drawn order",
         ),
         (
             "CHK-UNMAP-PAST-EXTENT",
             "CHK-UNMAP-PAST-EXTENT",
-            "under the seed-drawn REGION_SIZE, each past-extent read answers the response and "
+            "under the fixed REGION_SIZE, each past-extent read answers the response and "
             "data, and each past-extent write the response, that the generated component map "
             "gives its cell, in the drawn order",
         ),
         (
             "CHK-UNMAP-MMODE-XVISOR",
             "CHK-UNMAP-MMODE-XVISOR",
-            "M-mode and Xvisor window reads and writes from ext_in at a seed-drawn word of each "
-            "window answer DECERR, in the drawn order",
+            "reads and writes from ext_in at the first word past the aperture and at a seed-drawn "
+            "word of the M-mode and Xvisor windows answer DECERR with no smc_in read, in the "
+            "drawn order",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -3763,8 +3764,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-PERIPH-EXT-APERTURE",
             "CHK-PERIPH-EXT-APERTURE",
-            "REGION_SIZE shrunk so the local aperture ends at the window sends the "
-            "same shim read out of the chiplet instead",
+            "a REGION_SIZE write that would end the local aperture at the window is ignored: "
+            "the CSR and smc_region_size_o keep 16 MiB and the shim read after it stays on-chiplet",
         ),
     ],
     "smu_sep_smoke_test": [
