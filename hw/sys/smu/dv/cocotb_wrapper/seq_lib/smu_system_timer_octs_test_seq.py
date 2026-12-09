@@ -4,12 +4,21 @@
 
 S1: SMC_ATTRIBUTES.chiplet_is_primary vs tb_top hardwire.
 S2: PRESET + TIMER_START → STATUS.RUNNING; tb_timer_count advances.
-S3: Larger PRESET + START; pin reloads to the new PRESET then advances.
+S3: a new PRESET and a second START on the running primary have no effect on
+    the count: only the first START after reset loads the preset, later writes
+    are ignored and only a reset restarts the timer (system_timer_octs.rdl
+    TIMER_START.START). The pin keeps counting from where it was, by at most
+    one per clk_smu_i edge, and does not jump to the new preset (whose low and
+    high words both differ from the count). A pulse on rst_cold_ni then resets
+    the timer: the count and STATUS.RUNNING read 0, and the first START after that reset loads a preset
+    above the count reached before it, so the pin sits at that preset and
+    advances.
 S4: the 64-bit PRESET (TIMER_PRESET_HI/LO, read-write) at a value with every
-    bit from 13 up set, then at zero; after each START the pin sits at the
-    preset, so bits 13..63 of the count output rise and fall. The count output
-    then free-runs from zero, updating every cycle while the timer runs
-    (``hw/ip/system_timer_octs/doc/interface.adoc``), and is sampled every
+    bit from 13 up set is the preset of the S3 reload, so bits 13..63 of the
+    count output rise. A second cold reset brings them back to 0, and the first
+    START after it, with a zero preset, starts the free run from zero; the
+    count output then free-runs from zero, updating every cycle while the timer
+    runs (``hw/ip/system_timer_octs/doc/interface.adoc``), and is sampled every
     clock until each of bits 0..12 has been seen at 0 and at 1.
 
 TIMER_COUNT_{HI,LO} is read over J2A and bracketed between two samples of
@@ -23,7 +32,7 @@ the read, so the CSR view and the pin view of the same counter are compared.
 from __future__ import annotations
 
 import cocotb
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -31,6 +40,7 @@ from seq_lib.smu_addr_map import (
     smc_addr,
     system_timer_octs_bm,
 )
+from seq_lib.smu_compose_helpers import sample
 from seq_lib.smu_jtag_helpers import (
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
@@ -38,6 +48,7 @@ from seq_lib.smu_jtag_helpers import (
     jtag2axi_single_write,
     make_smu_jtag_tap,
 )
+from seq_lib.smu_tb_pins import smc_primary_reset
 
 ADDR_ATTRS = smc_addr("SMC_TOP_SMC_CPU_CTRL_SMC_ATTRIBUTES_BASE_ADDR")
 ATTR_PRIMARY_BM = cpu_ctrl_bm("CPU_CTRL__SMC_ATTRIBUTES__CHIPLET_IS_PRIMARY_bm")
@@ -66,6 +77,16 @@ RELOAD_PIN_SLACK_10NS = 4096
 PRESET_HIGH = ((1 << 64) - 1) & ~((1 << 13) - 1)
 LOW_BITS = 13
 LOW_BIT_BOUND = 1 << 18
+# The preset written before the second START lies this far above the running
+# count, in both 32-bit halves, so a load of either half alone or of both would
+# put the pin far outside the free-run bound.
+SECOND_START_OFFSET = (1 << 40) + (1 << 31)
+# rst_cold_ni is held low this many clk_ref edges after the SMC primary reset
+# is seen low; both waits on the primary reset are bounded.
+RESET_LOW_CLK_REF = 64
+RESET_ASSERT_BOUND_REF = 5000
+RESET_RELEASE_BOUND_SMU = 20000
+MASK64 = (1 << 64) - 1
 
 
 class smu_system_timer_octs_test_seq:
@@ -80,6 +101,8 @@ class smu_system_timer_octs_test_seq:
         self.s3_ok = False
         self.s4_ok = False
         self.pin_ok = False
+        self.edges = 0
+        self.count_edges = False
 
     def _log(self, msg: str) -> None:
         cocotb.log.info(msg)
@@ -172,6 +195,83 @@ class smu_system_timer_octs_test_seq:
             f"(last={last}) after {PIN_POLL_MAX} cycles"
         )
 
+    async def _edge_counter(self) -> None:
+        """Count clk_smu_i rising edges while ``count_edges`` is set."""
+        while self.count_edges:
+            await RisingEdge(self.dut.clk_smu_i)
+            self.edges += 1
+
+    def _pin(self, when: str) -> int:
+        pin = self._sample_pin_count()
+        if pin is None:
+            raise AssertionError(f"tb_timer_count unobservable {when}")
+        return pin
+
+    async def _tap_up(self, jtag) -> None:
+        await jtag.reset_tap()
+        await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
+        for _ in range(8):
+            await jtag.step_tms(0)
+        idcode = await jtag.read_idcode()
+        if idcode != 0x1:
+            raise AssertionError(f"IDCODE want 0x1 got 0x{idcode:08x}")
+
+    async def _cold_reset(self, jtag, tag: str) -> None:
+        """Pulse rst_cold_ni, wait for the SMC primary reset to fall and rise, bring J2A back.
+
+        The OCTS block sits on the SMC primary reset (rst_primary_smc_clk_no), which is the only
+        thing that restarts a started primary.
+        """
+        dut = self.dut
+        primary = smc_primary_reset(dut)
+        await RisingEdge(dut.clk_ref_i)
+        dut.rst_cold_ni.value = 0
+        for cyc in range(RESET_ASSERT_BOUND_REF):
+            if sample(primary, "rst_primary_smc_clk_no") == 0:
+                break
+            await RisingEdge(dut.clk_ref_i)
+        else:
+            raise AssertionError(
+                f"TIMEOUT {tag}: SMC primary reset still high {RESET_ASSERT_BOUND_REF} clk_ref "
+                "after rst_cold_ni fell"
+            )
+        await ClockCycles(dut.clk_ref_i, RESET_LOW_CLK_REF)
+        dut.rst_cold_ni.value = 1
+        for rel in range(RESET_RELEASE_BOUND_SMU):
+            if sample(primary, "rst_primary_smc_clk_no") == 1:
+                break
+            await RisingEdge(dut.clk_smu_i)
+        else:
+            raise AssertionError(
+                f"TIMEOUT {tag}: SMC primary reset still low {RESET_RELEASE_BOUND_SMU} clk_smu "
+                "after rst_cold_ni rose"
+            )
+        await ClockCycles(dut.clk_ref_i, self.cfg.post_reset_settle_cycles)
+        await self._tap_up(jtag)
+        self._log(
+            f"{tag}: cold reset, primary reset low {cyc} clk_ref after the pin fell, "
+            f"released {rel} clk_smu after the pin rose; J2A back"
+        )
+
+    async def _reset_and_start(self, jtag, preset: int, tag: str) -> tuple[int, int, int]:
+        """Cold reset, check the timer restarted, then load ``preset`` with the first START.
+
+        Returns the pin value and STATUS read after the reset, and the pin after START.
+        """
+        await self._cold_reset(jtag, tag)
+        pin_reset = self._pin(f"after the {tag} cold reset")
+        status_reset = await self._j2a_rd32(jtag, ADDR_STATUS, f"STATUS after {tag} reset")
+        if pin_reset != 0 or status_reset & STATUS_RUNNING:
+            raise AssertionError(
+                f"{tag}: after the cold reset pin={pin_reset} STATUS=0x{status_reset:08x}; "
+                "want count 0 and RUNNING clear"
+            )
+        await self._j2a_wr32(jtag, ADDR_PRESET_LO, preset & 0xFFFFFFFF, f"PRESET_LO {tag}")
+        await self._j2a_wr32(jtag, ADDR_PRESET_HI, preset >> 32, f"PRESET_HI {tag}")
+        await self._j2a_wr32(jtag, ADDR_START, 1, f"TIMER_START {tag}")
+        await self._poll_status_running(jtag, f"after TIMER_START {tag}")
+        return pin_reset, status_reset, self._pin(f"after TIMER_START {tag}")
+
     async def run(self) -> None:
         sb = self.test.env.scoreboard
         jtag = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
@@ -236,67 +336,83 @@ class smu_system_timer_octs_test_seq:
             evidence="CHK-OCTS-CSR-COUNT",
         )
 
-        # S3: larger PRESET + START must reload count (not only keep free-run).
-        # The reload preset is placed two slacks above the count sampled here,
-        # so a timer that kept free-running through the reload accesses (about
-        # one slack's worth of ticks) cannot reach the acceptance window, while
-        # a reloaded one lands inside it.
+        # S3: a new PRESET and a second START on the running primary are ignored
+        # (system_timer_octs.rdl TIMER_START.START: the first write of 1 after reset
+        # loads the preset, later writes have no effect, only a reset restarts the
+        # timer). The pin must keep counting from the value sampled before the
+        # writes, by at most one per clk_smu_i edge, and never reach the new preset.
         slack = int(RELOAD_PIN_SLACK_10NS * 10 / self.cfg.smu_clk_period_ns)
-        pin_pre = self._sample_pin_count()
-        if pin_pre is None:
-            raise AssertionError("tb_timer_count unobservable before the reload")
-        reload_preset = pin_pre + 2 * slack
-        await self._j2a_wr32(jtag, ADDR_PRESET_LO, reload_preset, "PRESET_LO_RELOAD")
-        await self._j2a_wr32(jtag, ADDR_PRESET_HI, 0, "PRESET_HI_RELOAD")
-        reload_rb = await self._j2a_rd32(jtag, ADDR_PRESET_LO, "PRESET_LO_RELOAD_RB")
-        if reload_rb != reload_preset:
-            raise AssertionError(
-                f"PRESET_LO reload readback 0x{reload_rb:x} want 0x{reload_preset:x}"
-            )
-        await self._j2a_wr32(jtag, ADDR_START, 1, "TIMER_START_RELOAD")
-        await self._poll_status_running(jtag, "after preset reload TIMER_START")
-        pin2 = self._sample_pin_count()
-        if pin2 is None:
-            raise AssertionError("tb_timer_count unobservable after reload")
-        # Exact reload effect: count must sit near the new PRESET, not merely
-        # continue free-run from the prior trajectory.
-        if pin2 < reload_preset or pin2 > reload_preset + slack:
-            raise AssertionError(
-                f"after reload START pin={pin2} not in "
-                f"[{reload_preset}, {reload_preset + slack}] "
-                f"(preset_rb=0x{reload_rb:x})"
-            )
-        pin3 = await self._poll_pin_above(pin2, "after preset reload")
-        if pin3 <= pin2:
-            raise AssertionError(f"reload pin did not advance {pin2} -> {pin3}")
-        self.s3_ok = True
+        pin_pre = self._pin("before the second START")
+        second_preset = (pin_pre + SECOND_START_OFFSET) & MASK64
+        self.edges = 0
+        self.count_edges = True
+        counter = cocotb.start_soon(self._edge_counter())
+        await self._j2a_wr32(jtag, ADDR_PRESET_LO, second_preset & 0xFFFFFFFF, "PRESET_LO_2ND")
+        await self._j2a_wr32(jtag, ADDR_PRESET_HI, second_preset >> 32, "PRESET_HI_2ND")
+        await self._j2a_wr32(jtag, ADDR_START, 1, "TIMER_START_2ND")
+        await self._poll_status_running(jtag, "after the second TIMER_START")
+        pin_2nd = self._pin("after the second START")
+        edges = self.edges
+        self.count_edges = False
+        counter.cancel()
+        # clk_smc_i is clk_smu_i (smu.sv), so the free run adds one per counted edge;
+        # the +2 covers the edge of the pin_pre sample and the counter's first edge.
+        continuous = pin_pre < pin_2nd <= pin_pre + edges + 2
         self._log(
-            f"CHK-OCTS-PRESET-RELOAD: pin {pin2} -> {pin3} "
-            f"(preset_rb=0x{reload_rb:x} window="
-            f"[{reload_preset},{reload_preset + slack}])"
+            f"CHK-OCTS-SECOND-START-IGNORED: pin {pin_pre} -> {pin_2nd} over {edges} clk_smu "
+            f"(second preset 0x{second_preset:x} not loaded)"
         )
+        if not continuous:
+            raise AssertionError(
+                f"second START: pin {pin_pre} -> {pin_2nd} over {edges} clk_smu edges is not "
+                f"the free run (second preset 0x{second_preset:x})"
+            )
         sb.expect_true(
-            "CHK-OCTS-PRESET-RELOAD",
-            reload_preset <= pin2 <= reload_preset + slack,
-            evidence="CHK-OCTS-PRESET-RELOAD",
-        )
-        sb.expect_true(
-            "CHK-OCTS-PRESET-RELOAD-ADVANCE", pin3 > pin2, evidence="CHK-OCTS-PRESET-RELOAD-ADVANCE"
+            "CHK-OCTS-SECOND-START-IGNORED",
+            continuous,
+            evidence="CHK-OCTS-SECOND-START-IGNORED",
         )
 
-        pins = []
+        # S3 reload and S4 high extreme: after a cold reset the first START loads a
+        # preset with every bit from 13 up set, backed off by whole low-bit spans so
+        # the count cannot wrap inside the reload slack before the pin sample. It lies
+        # far above the count reached before the reset, so only a load puts the pin
+        # in its window.
         span = 1 << LOW_BITS
         backoff = ((2 * slack + span - 1) // span) * span
         preset_high = PRESET_HIGH - backoff
-        for preset in (preset_high, 0):
-            await self._j2a_wr32(jtag, ADDR_PRESET_LO, preset & 0xFFFFFFFF, "PRESET_LO_EXTREME")
-            await self._j2a_wr32(jtag, ADDR_PRESET_HI, preset >> 32, "PRESET_HI_EXTREME")
-            await self._j2a_wr32(jtag, ADDR_START, 1, "TIMER_START_EXTREME")
-            await self._poll_status_running(jtag, f"after TIMER_START preset=0x{preset:x}")
-            pin = self._sample_pin_count()
-            if pin is None:
-                raise AssertionError("tb_timer_count unobservable after extreme preset")
-            pins.append((preset, pin))
+        pins = []
+        pin_reset, status_reset, pin_load = await self._reset_and_start(jtag, preset_high, "S3")
+        pins.append((preset_high, pin_load))
+        in_window = preset_high <= pin_load <= preset_high + slack
+        if not in_window:
+            raise AssertionError(
+                f"after reset START pin={pin_load} not in [{preset_high}, {preset_high + slack}]"
+            )
+        pin_adv = await self._poll_pin_above(pin_load, "after the reset reload")
+        self.s3_ok = True
+        self._log(
+            f"CHK-OCTS-PRESET-RELOAD: reset pin={pin_reset} STATUS=0x{status_reset:08x}, "
+            f"START pin {pin_load} -> {pin_adv} "
+            f"(window=[{preset_high},{preset_high + slack}])"
+        )
+        sb.expect_true(
+            "CHK-OCTS-PRESET-RELOAD",
+            pin_reset == 0 and not status_reset & STATUS_RUNNING and in_window,
+            evidence="CHK-OCTS-PRESET-RELOAD",
+        )
+        sb.expect_true(
+            "CHK-OCTS-PRESET-RELOAD-ADVANCE",
+            pin_adv > pin_load,
+            evidence="CHK-OCTS-PRESET-RELOAD-ADVANCE",
+        )
+
+        # S4 zero extreme: a second cold reset brings bits 13..63 back to 0 and the
+        # first START after it, with a zero preset, starts the free run from zero.
+        # A zero preset equals the reset count, so this leg shows the restart, not
+        # a load; the load is shown by the all-high preset above.
+        _, _, pin_zero = await self._reset_and_start(jtag, 0, "S4")
+        pins.append((0, pin_zero))
         self._log(
             "CHK-OCTS-PRESET-EXTREMES "
             + " ".join(f"preset=0x{p:016x} pin=0x{v:016x}" for p, v in pins)
@@ -305,9 +421,7 @@ class smu_system_timer_octs_test_seq:
         low_mask = (1 << LOW_BITS) - 1
         for _ in range(LOW_BIT_BOUND):
             await ClockCycles(self.dut.clk_smu_i, 1)
-            pin = self._sample_pin_count()
-            if pin is None:
-                raise AssertionError("tb_timer_count unobservable during the free run")
+            pin = self._pin("during the free run")
             seen_one |= pin & low_mask
             seen_zero |= ~pin & low_mask
             if seen_one == low_mask and seen_zero == low_mask:

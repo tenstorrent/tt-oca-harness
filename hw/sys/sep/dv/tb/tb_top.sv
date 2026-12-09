@@ -3297,11 +3297,12 @@ module sep_uvm_top
     // frontdoor. While efuse_shim_resp_hold_i=1 and a PROGRAM command is at
     // the post-guard port, the valid of the shim response at the sep input efuse_shim_command_resp_i (the
     // sep_wrapper net efuse_shim_command_resp) is forced to 0. A READ command
-    // never matches, so sense and read responses are not held. The program
-    // interface keeps its request valid until a response arrives, so while
-    // held the shim repeats the program of the same bit, and the first
-    // response after the release completes the request. Re-issued every clock
-    // and released when the gate drops. Default 0.
+    // never matches, so sense and read responses are not held. While held
+    // the shim repeats the program of the same bit. With the program timeout
+    // disabled the request stays valid, and the first response after the
+    // release completes it. At a program timeout the program interface
+    // withdraws its request, so the gate drops. Re-issued every clock and
+    // released when the gate drops. Default 0.
     wire efuse_shim_resp_hold_hit =
         (efuse_shim_resp_hold_i === 1'b1) &&
         (`SEP_CORE.efuse_shim_command_req_o.valid === 1'b1) &&

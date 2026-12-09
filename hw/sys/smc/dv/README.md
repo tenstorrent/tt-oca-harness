@@ -486,7 +486,7 @@ hw/sys/smc/dv/
 │                           #   (smc_efuse_default.hex,
 │                           #   default_efuse_shadow_reg.preload) and the
 │                           #   ROM/ECC ones (min_pass.rom.hex,
-│                           #   min_pass.ecc.hex)
+│                           #   min_pass.ecc.hex, ecc_load_loop.ecc.hex)
 ├── tb/                     # DUT-only top + helper RTL: tb_top.sv (module
 │                           #   smc_uvm_top, one module with a cocotb pin shape
 │                           #   and an SV-UVM harness shape),

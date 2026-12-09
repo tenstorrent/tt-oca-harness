@@ -52,7 +52,7 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # Strobe, size, back-pressure and lock rules at every slot of the five fabric banks; each
-# refused write to a locked filter entry is graded DECERR. RANDCFG.
+# refused write to a locked filter entry is graded SLVERR. RANDCFG.
 name = "sep_fabric_slot_csr_strobe_rand_test"
 module = "system.sep_fabric_slot_csr_strobe_rand_test"
 seed = 1

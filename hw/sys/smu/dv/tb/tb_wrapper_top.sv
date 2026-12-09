@@ -1748,7 +1748,7 @@ module smu_wrapper_uvm_top
     .smc_ext_mailbox_interrupts_o (ext_mailbox_interrupts),
 
     .isolate_sequence_trigger_i (tb_isolate_sequence_trigger),
-    .isolate_req_ack_i ('0),
+    .isolate_req_ack_i (tb_isolate_req_ack),
     .isolate_req_o (isolate_req_w),
     .ss_reset_complete_i (~tb_ss_reset_incomplete),
     .ss_config_o (ss_config_w),
@@ -3678,6 +3678,7 @@ module smu_wrapper_uvm_top
   assign tb_sep_ext_interrupts   = '0;
   assign tb_smc_ndmreset_request = '0;
   assign tb_isolate_sequence_trigger    = 1'b0;
+  assign tb_isolate_req_ack      = '0;
   assign tb_mem_repair_abort     = 1'b0;
   assign tb_mbist_abort          = 1'b0;
   assign tb_mem_repair_hold      = 1'b0;

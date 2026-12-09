@@ -30,6 +30,7 @@ from .smc_cpu_vip_utils import (
     _release_held_cpu_boot,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_ecc_poke_utils import ecc_poke, ecc_poke_idle
 
 # Bank0 entry 0 is the first 8 bytes of the scratch image -- offset 0 is where
 # every field of the smc_scratch_map_pkg decode reads zero -- so the
@@ -55,15 +56,7 @@ class smc_ecc_codeword_corrupt_test_seq(SmcCsrSeq):
 
     async def _poke(self, mask: int) -> None:
         """Pulse one XOR of `mask` into bank0 entry _POKE_ENTRY."""
-        dut = cocotb.top
-        clk = dut.clk_smc_i
-        dut.tb_cpu_ecc_poke_entry.value = _POKE_ENTRY
-        dut.tb_cpu_ecc_poke_mask.value = mask
-        await RisingEdge(clk)
-        dut.tb_cpu_ecc_poke_en.value = 1
-        await ClockCycles(clk, 2)
-        dut.tb_cpu_ecc_poke_en.value = 0
-        await ClockCycles(clk, 2)
+        await ecc_poke(mask, entry=_POKE_ENTRY)
 
     async def _wait_scratch_reads_gt(self, baseline: int) -> int:
         """Bounded wait for real scratch traffic, so the poke is not vacuous."""
@@ -106,9 +99,7 @@ class smc_ecc_codeword_corrupt_test_seq(SmcCsrSeq):
                 "(a real codeword image to corrupt)"
             )
 
-        dut.tb_cpu_ecc_poke_en.value = 0
-        dut.tb_cpu_ecc_poke_entry.value = 0
-        dut.tb_cpu_ecc_poke_mask.value = 0
+        ecc_poke_idle()
         # This vehicle corrupts the stored codeword; the rdata-side inject hook
         # scored by smc_ecc_fault_inject_test stays off.
         dut.tb_cpu_ecc_inject_sbe.value = 0

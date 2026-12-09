@@ -73,6 +73,8 @@ FENCE_TERMS = (
 
 RW = "rw"
 HOLE = "hole"
+# A decoded word with no software-writable bit (sw=r) that takes a write: OKAY, value held.
+RO_HELD = "ro-held"
 
 
 @dataclass(frozen=True)
@@ -123,7 +125,20 @@ ISLANDS = (
         0,
     ),
     Island("CPUCTRL", "smc_cpu_ctrl", 0x39000, 0x392BC, 0x392C0, 0x39FFC, RW, RW, _S, 0),
-    Island("RESET", "smc_reset_unit", 0x2000, 0x20C8, 0x20CC, 0x2FFC, HOLE, RW, _S, 0),
+    # RESET: the last decoded word is ISOLATE_REQ_ACK_CAPTURE (0xCC, sw=r), a capture of
+    # isolate_req_ack_i that only the isolation sequence writes (reset_unit.rdl).
+    Island(
+        "RESET",
+        "smc_reset_unit",
+        0x2000,
+        0x20CC,
+        0x20D0,
+        0x2FFC,
+        HOLE,
+        RO_HELD,
+        _S,
+        0,
+    ),
     # MISC: ndm_reset's 0x10 window holds three registers (0x200-0x20B); 0x20C is past them and
     # answers SLVERR (misc_wrap.rdl), so the last decoded word is NDMRESET_CLUSTER_COUNT at 0x208.
     Island(
@@ -233,7 +248,7 @@ ISLANDS = (
 
 
 def _writable(nature: str) -> bool:
-    return nature in (RW, HOLE)
+    return nature in (RW, HOLE, RO_HELD)
 
 
 # Per-register field tables of the generated register module (`regs/gen/py/
@@ -441,6 +456,25 @@ class smc_reg_island_boundary_sweep_test_seq(SmcDecodeProbeSeq):
         if f"{isl.name}_{word}" in self.patterns:
             await self._pattern_cycle(isl, word, step)
             return
+        if nature == RO_HELD:
+            # sw=r: the decoded word answers the write OKAY and keeps the value read.
+            rows = REG_FIELDS.get(LOCAL_BASE_RESET + getattr(isl, word))
+            assert rows and all("w" not in r[3] for r in rows), (
+                f"{isl.name} {word}: declared {RO_HELD} but the field table gives {rows}"
+            )
+            other = ~data & 0xFFFF_FFFF
+            bresp = await self._write(isl, word, other)
+            assert bresp == OKAY, (
+                f"{step} {isl.name} {word} @ 0x{self.addr[isl.name][word]:08x}: write of "
+                f"0x{other:08x} to the sw=r word answered {_name(bresp)}"
+            )
+            rresp, back = await self._read(isl, word, f"{word}_rb")
+            self.rec[isl.name].readbacks[word] = back
+            assert rresp == OKAY and back == data, (
+                f"{step} {isl.name} {word} @ 0x{self.addr[isl.name][word]:08x}: sw=r word reads "
+                f"{_name(rresp)} 0x{back:08x} after a write of 0x{other:08x}, held 0x{data:08x}"
+            )
+            return
         bresp = await self._write(isl, word, data)
         assert bresp == OKAY, (
             f"{step} {isl.name} {word} @ 0x{self.addr[isl.name][word]:08x}: identity write of "
@@ -628,8 +662,9 @@ class smc_reg_island_boundary_sweep_test_seq(SmcDecodeProbeSeq):
         self._chk(
             "CHK-ISL-LAST-DECODED-WORD-WRITE-OKAY",
             "S5",
-            "last decoded word of %d islands answered OKAY (declared holes OKAY,0x0); %d rw or "
-            "hole words took the identity write with BRESP OKAY and read back the value read; "
+            "last decoded word of %d islands answered OKAY (declared holes OKAY,0x0); %d rw, "
+            "hole or sw=r words took a write with BRESP OKAY (rw and hole: the value read, read "
+            "back; sw=r: its complement, the value read held); "
             "%d ro words not written (%s); watchdog state after the write "
             "(not specified, measured): %s; values: %s",
             len(ISLANDS),

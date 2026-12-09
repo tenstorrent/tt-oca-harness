@@ -11,6 +11,16 @@ the SYS_OUT words at their sentinel. Forty denied writes stay outstanding togeth
 completes while a denied JTAG write is answered, and an entry reprogrammed from permit to deny
 while twelve JTAG writes are in flight yields OKAY responses that landed and then DECERR
 responses that did not. Every entry and the DMA configuration are restored at the end.
+
+An entry matches only a transaction whose AxPROT[1] equals its `allow_ns` (index.adoc, Match
+Then Permit: "an entry with `allow_ns = 0` matches secure transactions only"). The input fabric
+issues the JTAG bridge's and the DMA's requests with AxPROT 0x1 (fabric.adoc, Initiator Protection
+Bits, table "AxPROT of the SMC initiators"), and the direct output path then sets NS to the
+inverse of address bit 55 (fabric.adoc, Output Remapping: "Direct path: NS is the
+inverse of address bit 55"). Every address here has bit 55 clear, so the traffic leaves
+non-secure and the deny entries set `allow_ns` to match it. S3 also programs a secure-only entry
+(`allow_ns` 0) over the class-2 range: a non-secure write misses it and lands, because unmatched
+traffic on the SMC outbound filter is Permitted (index.adoc, Traffic filter instances).
 """
 
 from __future__ import annotations
@@ -55,17 +65,21 @@ _FLOOD = 40
 _RECONFIG = 12
 _ENTRIES = (1, 2, 3, 4)
 _SEP_FLOOR = 71
-_JTAG_COUNT = 3 + 3 + _FLOOD + 1 + _RECONFIG
+_JTAG_COUNT = 3 + 4 + _FLOOD + 1 + _RECONFIG
 
 
 def _config(**fields: int) -> int:
     return reg_field_encode(_FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", **fields)
 
 
-DENY_B1 = _config(entry_enabled=1, allow_burst=1)
-DENY_NS1_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
-DENY_B0 = _config(entry_enabled=1)
-PERMIT_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_burst=1)
+ENABLED = _config(entry_enabled=1)
+# Deny entries that match the non-secure direct-path traffic (allow_ns 1).
+DENY_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
+DENY_NS1_B1 = DENY_B1
+DENY_B0 = _config(entry_enabled=1, allow_ns=1)
+# Secure-only deny entry (allow_ns 0): the non-secure direct-path traffic misses it.
+DENY_SECURE_B1 = _config(entry_enabled=1, allow_burst=1)
+PERMIT_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_ns=1, allow_burst=1)
 DISABLED = 0
 
 _READ_RANGE = (0x0200_2000, 0x0200_2FFF)
@@ -85,11 +99,12 @@ _CONTROL_READ = 0x0200_3000
 _CONTROL_WORD = 0x0123_4567_89AB_CDEF
 _CLASS1 = 0x0200_2400
 _CLASS2 = 0x0200_4100
+_CLASS2_MISS = 0x0200_4108
 _CLASS3 = 0x0200_6000
 _BURST_BEATS = 4
 _SEEDS = (
     [_BURST_READ + 8 * i for i in range(_BURST_BEATS)]
-    + [_SINGLE_READ, _CLASS1, _CLASS2, _DST, _DMA_DENIED]
+    + [_SINGLE_READ, _CLASS1, _CLASS2, _CLASS2_MISS, _DST, _DMA_DENIED]
     + [_CLASS3 + 8 * i for i in range(_BURST_BEATS)]
     + [_FLOOD_BASE + 8 * k for k in range(_FLOOD)]
     + [_RECONFIG_BASE + 8 * k for k in range(_RECONFIG)]
@@ -344,7 +359,7 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
                 f"OB{entry}_CFG_RESET", _outbound("FILTER_CONFIG", entry), length=_WORD
             )
             assert got == self._resets["FILTER_CONFIG"], f"entry {entry} reads 0x{got:x} at start"
-            assert not got & DENY_B0, f"entry {entry} is enabled at start (0x{got:x})"
+            assert not got & ENABLED, f"entry {entry} is enabled at start (0x{got:x})"
         dma_config0 = await self.csr_read("DMA_CONFIG_RESET", _DMA["CONFIG"])
         for addr in _SEEDS:
             responder.write_int(addr, _SENTINEL, _WORD)
@@ -384,15 +399,36 @@ class smc_outfilt_deny_concurrency_test_seq(SmcCsrSeq):
         # S3
         c1 = await self._deny_write("class1-permission", _CLASS1, 0, 1)
         await self._program("S3NS", 2, _NS_RANGE, DENY_NS1_B1)
-        c2 = await self._deny_write("class2-ns", _CLASS2, 2, 1)
+        # Driven AxPROT 0: the input fabric replaces it, and NS comes from address bit 55.
+        c2 = await self._deny_write("class2-ns", _CLASS2, 0, 1)
+        await self._program("S3SEC", 2, _NS_RANGE, DENY_SECURE_B1)
+        writes0, _r = output_responder_counts()
+        miss_word = 0xC0DE_0000_0000_4108
+        miss = self._write_item("jtag_class2_secure_miss", _CLASS2_MISS, miss_word, deny=False)
+        await self._jtag(miss)
+        assert miss.resp_code == RESP_OKAY, (
+            f"non-secure JTAG write at 0x{_CLASS2_MISS:x} past a secure-only deny entry answered "
+            f"resp {miss.resp_code}, want {RESP_OKAY}"
+        )
+        await check_output_responder_delta(
+            start_writes=writes0,
+            start_reads=0,
+            write_delta=1,
+            read_delta=0,
+            last_addr=_CLASS2_MISS,
+            last_wdata=miss_word,
+        )
+        landed2 = responder.read_int(_CLASS2_MISS, _WORD)
+        assert landed2 == miss_word, f"0x{_CLASS2_MISS:x} holds 0x{landed2:x}, want 0x{miss_word:x}"
+        c2m = f"secure-only 0x{DENY_SECURE_B1:x}: 0x{_CLASS2_MISS:x}=OKAY landed write_count+1"
         await self._program("S3B0", 3, _B0_RANGE, DENY_B0)
         await self._program("S3B1", 4, _B1_RANGE, DENY_B1)
         c3 = await self._deny_write("class3-burst", _CLASS3, 0, _BURST_BEATS)
         self._mark_step("S3")
         self._log_chk(
             "CHK-OUT-DENY-CLASSES",
-            f"{c1}; entry 2 deny 0x{DENY_NS1_B1:x}: {c2}; entry 3 deny 0x{DENY_B0:x} and entry 4 "
-            f"deny 0x{DENY_B1:x}: {c3}",
+            f"{c1}; entry 2 deny 0x{DENY_NS1_B1:x}: {c2}; entry 2 {c2m}; entry 3 deny "
+            f"0x{DENY_B0:x} and entry 4 deny 0x{DENY_B1:x}: {c3}",
         )
 
         # S4
