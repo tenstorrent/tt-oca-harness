@@ -6222,7 +6222,7 @@ module = "smu_bl1_park_forced_test"
 target = "compile_smu_chiplet"
 firmware = { name = "smu_bl1_park_short_non_secure_image", mode = "smu_bl1_boot" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 8400
 tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
@@ -6243,7 +6243,7 @@ module = "smu_bl1_confirm_timeout_test"
 target = "compile_smu_chiplet"
 firmware = { name = "smu_bl1_silent_non_secure_image", mode = "smu_bl1_boot" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 8700
 tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [

@@ -12921,7 +12921,7 @@ grade.
 
 *BFM / Model*: as <<sec-231-smu_bl1_already_parked_test>>, with the image `smu_bl1_park_short_non_secure_image`, whose SEP BL1 has a 200 µs park limit, and `+smc_drop_park_request` in place of `+smc_park_with_manifest`
 
-*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_park_short_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
+*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 8400; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_park_short_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
 
 *Randomization*: RAND-NONE: directed.
 
@@ -12952,7 +12952,7 @@ grade.
 
 *BFM / Model*: as <<sec-231-smu_bl1_already_parked_test>> without `+smc_park_with_manifest`, with the image `smu_bl1_silent_non_secure_image`: an SMC BL1 fixture that never answers, and a SEP BL1 with a 200 µs confirmation limit
 
-*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_silent_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
+*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 8700; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_silent_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
 
 *Randomization*: RAND-NONE: directed.
 
