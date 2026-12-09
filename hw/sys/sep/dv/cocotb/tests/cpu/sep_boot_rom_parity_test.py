@@ -8,11 +8,11 @@ read with SLVERR and pulses ``boot_rom_parity_err`` of ``sep_ras_o``
 (``doc/integrator/src/smu-sep.adoc``, lines 112-118; ``hw/ip/memory_interface/README.adoc``,
 Parity). The CPU reports a load bus error as an NMI with ``mcause`` 0xF000_0001 and an
 instruction fetch error as an instruction access fault (``hw/sys/sep/doc/cpu.adoc``,
-lines 71-74). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@07a51d817,
+lines 71-74). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@bff442536,
 gives the other values: ``mdseac`` holds the target address of the load
 (``docs/source/memory-map.md``, "D-Bus First Error Address Capture Register",
-lines 760-768), a fetch bus error is a precise instruction access fault
-(``memory-map.md``, lines 270-277) and its ``mcause`` is 1
+lines 766-774), a fetch bus error is a precise instruction access fault
+(``memory-map.md``, lines 276-283) and its ``mcause`` is 1
 (``docs/source/physical-memory-protection.md``, "Exceptions", lines 99-107).
 
 The bench builds a seeded ROM image (``env/sep_rom_image``) whose boot stub jumps to a

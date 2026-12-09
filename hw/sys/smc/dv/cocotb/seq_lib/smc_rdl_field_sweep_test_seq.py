@@ -7,8 +7,10 @@
 
 Every address, reset value, field position and software-access type below comes
 from the generated register map through :mod:`seq_lib.smc_rdl_regmap`, which
-reads the PeakRDL IP-XACT export and cross-checks each address against the
-matching ``smc_reg.py`` symbol. Nothing here is a hand-transcribed address, mask
+takes every field record from ``smc_reg.py`` (the shared ``ocah_regwalk``
+model) and the register paths from the PeakRDL IP-XACT export, joins the two by
+address, and cross-checks each address against the matching ``smc_reg.py``
+symbol. Nothing here is a hand-transcribed address, mask
 or reset word.
 
 Each swept register is driven through one cycle and put back:

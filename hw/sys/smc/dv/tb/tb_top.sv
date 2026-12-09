@@ -1306,7 +1306,10 @@ module smc_uvm_top
         .ecc_inject_dbe_i     (smc_uvm_top.tb_cpu_ecc_inject_dbe),
         .ecc_poke_en_i        (smc_uvm_top.tb_cpu_ecc_poke_en),
         .ecc_poke_entry_i     (smc_uvm_top.tb_cpu_ecc_poke_entry),
-        .ecc_poke_mask_i      (smc_uvm_top.tb_cpu_ecc_poke_mask)
+        .ecc_poke_mask_i      (smc_uvm_top.tb_cpu_ecc_poke_mask),
+        .ecc_poke_target_i    (smc_uvm_top.tb_cpu_ecc_poke_target),
+        .ecc_poke_bank_i      (smc_uvm_top.tb_cpu_ecc_poke_bank),
+        .ecc_poke_bit_i       (smc_uvm_top.tb_cpu_ecc_poke_bit)
     );
 
     // Cluster DED from the CPU (smc_4core_cpu.sv flops
@@ -1334,6 +1337,7 @@ module smc_uvm_top
     assign tb_cpu_fw_mailbox          = `CPU_MEM_DV.fw_mailbox_q;
     assign tb_cpu_fw_mailbox_valid    = `CPU_MEM_DV.fw_mailbox_valid_q;
     assign cpu_scratch0_inject_fire   = `CPU_MEM_DV.scratch0_inject_fire_q;
+    assign tb_cpu_ecc_poke_codeword_bits = `CPU_MEM_DV.ecc_poke_codeword_bits;
     `undef CPU_MEM_DV
 
     // Scratch macro peek. The bank selector is a mux over constant generate
@@ -5899,7 +5903,10 @@ module smc_uvm_top
         .ecc_inject_dbe_i     (1'b0),
         .ecc_poke_en_i        (1'b0),
         .ecc_poke_entry_i     (32'd0),
-        .ecc_poke_mask_i      (2'd0)
+        .ecc_poke_mask_i      (2'd0),
+        .ecc_poke_target_i    (3'd0),
+        .ecc_poke_bank_i      (6'd0),
+        .ecc_poke_bit_i       (8'd0)
     );
 
     for (genvar b = 0; b < ScratchNumBanks; b++) begin : gen_peek_bank
@@ -6316,6 +6323,9 @@ module smc_uvm_top
     assign tb_cpu_ecc_poke_en      = 1'b0;
     assign tb_cpu_ecc_poke_entry   = '0;
     assign tb_cpu_ecc_poke_mask    = '0;
+    assign tb_cpu_ecc_poke_target  = '0;
+    assign tb_cpu_ecc_poke_bank    = '0;
+    assign tb_cpu_ecc_poke_bit     = '0;
     assign tb_cpu_scratch_peek_offset = '0;
     assign tb_dfd_fault_inject     = 1'b0;
 

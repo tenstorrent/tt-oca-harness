@@ -484,6 +484,49 @@ args = [
 ]
 
 [[tests]]
+# Every scratch bank, not bank 0 alone: one and two stored bits flipped in a
+# codeword of each bank, read over SEP_IN with the cores held.
+# VCS only, as the two cache leaves below: the every-word flip of the bound
+# collateral has run on no other simulator, so the three stay out of `hosted`.
+name = "smc_ecc_scratch_bank_ded_test"
+module = "smc_ecc_scratch_bank_ded_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["cpu", "mem"]
+run_modes = ["smoke"]
+
+[[tests]]
+# The four cores run ecc_load_loop: each stores to and loads a scratchpad word
+# of its own in a loop, so it keeps an I-cache and a dirty D-cache line in use,
+# and publishes its bus error unit in CPU_CTRL scratch registers. Stored cache
+# bits are then flipped.
+name = "smc_ecc_icache_parity_beu_test"
+module = "smc_ecc_icache_parity_beu_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["cpu", "mem"]
+run_modes = ["smoke"]
+args = [
+    "+smc_hold_cpu_boot",
+    "+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex",
+]
+
+[[tests]]
+name = "smc_ecc_dcache_secded_beu_test"
+module = "smc_ecc_dcache_secded_beu_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["cpu", "mem"]
+run_modes = ["smoke"]
+args = [
+    "+smc_hold_cpu_boot",
+    "+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex",
+]
+
+[[tests]]
 name = "smc_occp_sanity_secure_error_test"
 module = "smc_occp_sanity_secure_error_test"
 seed = 1
