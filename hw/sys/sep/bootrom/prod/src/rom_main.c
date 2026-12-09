@@ -746,7 +746,7 @@ void rom_main(void) {
     // Returns only when every step passed; each failure converges on
     // rom_err_fail(). rom_main() then returns to vector.S, which checks sp
     // against __stack_top and starts [S29]. The ROM has no PASS path of its
-    // own -- in DV, bl1_pass_test writes MAGIC0 + PASS to the STDOUT mailbox
+    // own -- in DV, bl1_pass_test reports PASS through cold_scratch[0]
     // itself.
     rom_manifest_validate_lock(&straps, spi_status, lc_state);
 }
