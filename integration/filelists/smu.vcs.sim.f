@@ -60,6 +60,7 @@
 +incdir+vendor/tenstorrent/tt-hw-debug/upstream/rtl/trace
 +define+COMMON_CELLS_NO_DEPRECATED_WARNINGS
 +define+TECH_SPECIFIC_EC_RV_ICG
++define+TECH_SPECIFIC_EC_RV_TMR
 +define+CALIPTRA
 +define+SEP_ABR_EN
 +define+TECH_SPECIFIC_ICG

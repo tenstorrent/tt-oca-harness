@@ -42,7 +42,7 @@ import el2_pkg::*;
                      input  logic [3:0]             meicurpl,             // Current Priority Level
                      input  logic [3:0]             meipt,                // Current Priority Threshold
 
-                     output logic                   mexintpend,           // External Inerrupt request to the core
+                     output logic                   mexintpend,           // External interrupt request to the core
                      output logic [7:0]             claimid,              // Claim Id of the requested interrupt
                      output logic [3:0]             pl,                   // Priority level of the requested interrupt
                      output logic [31:0]            picm_rd_data,         // Read data of the register
@@ -533,7 +533,7 @@ logic [14:0] address;
 
 assign address[14:0] = picm_raddr_ff[14:0];
 
-`include "pic_map_auto.h"
+`include "pic_map_auto.svh"
 
 endmodule
 
@@ -592,12 +592,3 @@ module el2_configurable_gw (
   assign extintsrc_req_config =  meigwctrl_type ? ((extintsrc_req_sync ^  meigwctrl_polarity) | gw_int_pending) : (extintsrc_req_sync ^  meigwctrl_polarity) ;
 
 endmodule // configurable_gw
-
-
-
-
-
-
-
-
-

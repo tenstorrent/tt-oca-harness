@@ -61,7 +61,7 @@ CMD_COMPLETE_TEST = _field_mask(_I2C_H, "I2C__INTR_TEST__CMD_COMPLETE_bm")
 # `INTR_STATE` field, so one write raises it and only a W1C clears it; a Status
 # source has a read-write `INTR_TEST` field and a read-only `INTR_STATE` field,
 # so it follows that field and is released by writing it back to 0. The split
-# is read from the generated IP-XACT export of `i2c.rdl`, and both registers
+# is read from the generated register map of `i2c.rdl`, and both registers
 # must agree on every field.
 _INTR_TEST_CONTRACT = rdl_contract(f"smc_i2c_wrap/i2c[{_I2C0}]/INTR_TEST")
 _INTR_STATE_CONTRACT = rdl_contract(f"smc_i2c_wrap/i2c[{_I2C0}]/INTR_STATE")

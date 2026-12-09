@@ -2,9 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Register and field metadata for the CLA MMR block of the SMC_CLA aperture.
 
-:mod:`seq_lib.smc_rdl_regmap` reads the PeakRDL IP-XACT export of the SMC
-register map, which is the only generated artefact carrying the RDL software
-access type, volatility and read/write modifiers of every field. The CLA
+:mod:`seq_lib.smc_rdl_regmap` gives every register of the SMC register map by
+its RDL hierarchy path: the path from the PeakRDL IP-XACT export, and the
+software access type, volatility and read/write modifiers of every field from
+the ``smc_reg.py`` field records. The CLA
 sub-block is a register file with one element, so its IP-XACT path
 (``smc_cla/cla/<Name>``) and the instance symbol the generated ``smc_reg.py``
 exports (``SMC_CLA_CLA_0__<NAME>_REG_ADDR``) spell the same register

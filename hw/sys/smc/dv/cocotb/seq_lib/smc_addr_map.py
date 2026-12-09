@@ -482,6 +482,14 @@ def cpu_ctrl_u32(symbol: str) -> int:
     return _field_mask(_CPU_CTRL_H, symbol)
 
 
+_BEU_H = _REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "bus_error_unit.h"
+
+
+def beu_u32(symbol: str) -> int:
+    """Field constant from generated ``bus_error_unit.h``."""
+    return _field_mask(_BEU_H, symbol)
+
+
 _WDT_H = _REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "wdt.h"
 
 
