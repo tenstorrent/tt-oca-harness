@@ -186,17 +186,17 @@ M_AXI_ALLOW_WINDOWS: tuple[tuple[str, int, int], ...] = (
     ),
 )
 
-# A floor on the m_axi walk, set to the count the walk presents: 75 registers
-# over 11 blocks, three orderings each. BLOCK_EXCLUDE_M_AXI is the only
+# A floor on the m_axi walk, set to the count the walk presents: 97 cells per
+# ordering over 65 registers in 11 blocks. BLOCK_EXCLUDE_M_AXI is the only
 # reduction the path justifies, so a map or routing change that removes even one
 # register must fail here rather than let a shrinking walk report a clean pass.
-M_AXI_CELL_FLOOR = 225
+M_AXI_CELL_FLOOR = 291
 
 # The same floor for s_axi, set to the count the walk presents, like
 # M_AXI_CELL_FLOOR: slack here is registers that can go missing without failing
 # anything, and three orderings per register means even a small slack hides
 # several of them.
-S_AXI_CELL_FLOOR = 321
+S_AXI_CELL_FLOOR = 387
 
 # The three legal write orderings, as (aw_delay, w_delay) offsets. The seed
 # scales the separation; the ordering itself is fixed, so every seed covers
