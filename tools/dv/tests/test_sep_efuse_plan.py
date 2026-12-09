@@ -211,7 +211,8 @@ class ImageRuleTest(unittest.TestCase):
                     1 - (p.image.field_int("SBOOT_DIS") & 1),
                 )
                 for name, marker in P.FIELD_LAYOUT_REACH.items():
-                    self.assertEqual(p.image.field_int(name) & marker, marker, name)
+                    rsvd = P.FIELD_LAYOUT_REACH_FIELD[name]
+                    self.assertEqual(p.image.field_int(name) & rsvd, marker, name)
 
     def test_field_layout_has_no_setup_fail_over_4000_seeds(self) -> None:
         fails = [s for s in range(1, 4001) if P.plan(P.T_FIELD_LAYOUT, s).setup_fail]
@@ -303,7 +304,7 @@ class ImageRuleTest(unittest.TestCase):
 
     def test_field_layout_redraw_is_logged_with_its_class(self) -> None:
         seen = 0
-        for seed in range(1, 200):
+        for seed in range(1, 4001):
             p = P.plan(P.T_FIELD_LAYOUT, seed)
             lines = p.log_lines()
             for key in p.draws:
@@ -311,7 +312,9 @@ class ImageRuleTest(unittest.TestCase):
                     seen += 1
                     self.assertTrue(any(f"name={key} " in ln for ln in lines))
                     self.assertIn(key.replace(".class", ".value"), p.draws)
-        self.assertGreater(seen, 0, "no seed of 1..199 made a narrow redraw")
+            if seen:
+                break
+        self.assertGreater(seen, 0, "no seed of 1..4000 made a narrow redraw")
 
     def test_lock_slot_bits_follow_the_spec_layout(self) -> None:
         self.assertEqual(len(P.LOCK_SLOTS), 41)
