@@ -3290,14 +3290,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "locked reads 1 on entry 5 of both filter instances after the locking write",
         ),
         (
-            "CHK-LOCK-CONFIG-DECERR",
-            "LOCK_CONFIG_DECERR",
-            "FILTER_CONFIG writes to the locked entry return DECERR and the value stays",
+            "CHK-LOCK-CONFIG-SLVERR",
+            "LOCK_CONFIG_SLVERR",
+            "FILTER_CONFIG writes to the locked entry return SLVERR and the value stays",
         ),
         (
-            "CHK-LOCK-ADDR-DECERR",
-            "LOCK_ADDR_DECERR",
-            "START_ADDR and END_ADDR writes to the locked entry return DECERR, values unchanged",
+            "CHK-LOCK-ADDR-SLVERR",
+            "LOCK_ADDR_SLVERR",
+            "START_ADDR and END_ADDR writes to the locked entry return SLVERR, values unchanged",
         ),
         (
             "CHK-LOCK-READBACK",

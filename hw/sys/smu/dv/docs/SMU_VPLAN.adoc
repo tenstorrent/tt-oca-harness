@@ -549,7 +549,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_periph_ext_window_test` |fabric |2 |The SMC peripheral crossbar's macro AXI-Lite window is reachable over JTAG2AXI, decodes its sub-windows, and shrinks with the SMC aperture.
 |`smu_alias_cache_reset_test` |fabric |3 |An alias hit carries the programmed cacheable value as AxCACHE on both channels, the AxCACHE of a miss is measured, and the alias remap is transparent after reset.
 |`smu_filter_cfg_register_map_test` |fabric |3 |The filter control registers of all entries of both filter instances reset, store, read back and address as the RDL specifies.
-|`smu_filter_lock_test` |fabric |3 |A locked filter entry answers writes with DECERR, keeps its values and its filtering, and leaves its neighbours writable.
+|`smu_filter_lock_test` |fabric |3 |A locked filter entry answers writes with SLVERR, keeps its values and its filtering, and leaves its neighbours writable.
 |`smu_remap_cfg_register_map_test` |fabric |3 |The alias and output remap registers reset to zero, sit at the SMC map placement and store their defined fields.
 |`smu_smc_unmapped_response_test` |fabric |3 |An `ext_in` access between SMC units or to the M-mode and Xvisor windows answers DECERR, and one past a unit's extent answers the response the generated memory map gives that unit; the PLIC and CLINT answer DECERR beyond the reset REGION_SIZE and OKAY once it covers them.
 |`smu_ext_in_error_inject_rand_test` |fabric |3 |A SLVERR or DECERR that the `ext_out` responder returns is the response of that request at its initiator, the crossbar adds no DECERR of its own to a request it routes to `ext_out`, and the next access answers OKAY.
@@ -1325,7 +1325,7 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `fabric`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed VERSION_LO page window, the fixed WDT and GPIO probes one page either side and the one-page-up re-program of the window; nothing is drawn.
+*Randomization*: RAND-NONE: directed, the stimulus is the window around the VERSION_LO page, the nearest registers below and above that page in the generated SMC map (`smc_addr.h`) as the probes one page either side, the window running from the page after the lower probe's page to the page before the upper probe's page, and the re-program of the window to the single page above the VERSION_LO page; nothing is drawn.
 
 *Objective*: SMN OKAY on the filter page interior; DECERR one filter page either side.
 
@@ -1683,15 +1683,15 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 
 *Randomization*: RAND-NONE: directed, the feature has one named lock cell (entry 5 of each instance, with the fixed neighbours 4 and 6 and fixed window and replacement values); nothing is drawn.
 
-*Objective*: once `locked` is set in FILTER_CONFIG of an entry of the inbound or the outbound filter, the SMU answers every later write to that entry's FILTER_CONFIG, START_ADDR and END_ADDR with DECERR, keeps the entry's values and its filtering, and leaves the neighbouring entries writable.
+*Objective*: once `locked` is set in FILTER_CONFIG of an entry of the inbound or the outbound filter, the SMU answers every later write to that entry's FILTER_CONFIG, START_ADDR and END_ADDR with SLVERR, keeps the entry's values and its filtering, and leaves the neighbouring entries writable.
 
 *Test Coverage*:
 
 * Before any entry is locked, an unmatched JTAG2AXI read of `0x8000_0000` on the outbound path completes with SUCCESS and an unmatched read of CHIP_CONFIG VERSION_LO on `smu_axi_in` returns DECERR; `hw/ip/axi_filter/doc/index.adoc` ("Match, Then Permit", "Blocked Transactions") gives the block-on-no-match behaviour.
 * Entry 5 of each instance is programmed with a one-page window the leaf chooses: the inbound entry admits reads of the page holding VERSION_LO, and the outbound entry blocks reads of the page holding `0x8000_0000`, with `allow_ns` equal to the AxPROT[1] the bridge read is measured to carry on `smu_axi_out`. The measured AxPROT is a stimulus calibration and is logged, not compared.
 * After a write of FILTER_CONFIG with `locked` set, a read of FILTER_CONFIG returns OKAY with `locked` 1 and the programmed fields unchanged on both instances (`hw/ip/axi_filter/regs/filter_ctrl.rdl`, `locked`; `hw/ip/axi_filter/doc/index.adoc`, "Locking a Filter Entry"). The write response of the locking write is logged and never compared.
-* Writes of FILTER_CONFIG that change a field, and that try to clear `locked`, complete with DECERR on both halves, and FILTER_CONFIG reads back unchanged; the same RDL description and document section state that writes to a locked entry are steered to the error subordinate and that reads still return the locked configuration.
-* Writes of new START_ADDR and END_ADDR values to the locked entry complete with DECERR and the registers read back OKAY with the values programmed before the lock.
+* Writes of FILTER_CONFIG that change a field, and that try to clear `locked`, complete with SLVERR on both halves, and FILTER_CONFIG reads back unchanged; the same RDL description and document section state that writes to a locked entry are steered to the error subordinate and that reads still return the locked configuration.
+* Writes of new START_ADDR and END_ADDR values to the locked entry complete with SLVERR and the registers read back OKAY with the values programmed before the lock.
 * Entries 4 and 6 of both instances take their three registers written with values the leaf chooses and read them back with OKAY responses.
 * After the lock, an inbound read of the VERSION_LO page returns OKAY with the VERSION_LO reset value of `hw/sys/smc/regs/blocks/chip_config/chip_config.rdl`, and an outbound read of `0x8000_0000` over JTAG2AXI completes with DECERR, so the locked entries still filter.
 * The inbound and the outbound instance return the same response and value sequence for the lock, rejected-write, readback and neighbour steps; each element of that sequence is already compared per instance, so this holds as the conjunction of those checks on both instances.
@@ -1703,8 +1703,8 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 . Reset the TAP, program SMC GLOBAL_BASE to LOCAL_BASE over JTAG2AXI, read the IDCODE, require the JTAG2AXI gate open, program inbound entry 0 to admit the filter register banks and create the `smu_axi_in` master.
 . Read `0x8000_0000` over JTAG2AXI while sampling `smu_axi_out` to measure the AxPROT, and require the read to complete. Error injection. Point: a read of CHIP_CONFIG VERSION_LO on `smu_axi_in` before any entry is locked. Kind: an unmatched inbound read that no filter entry admits. Expected response: DECERR (block-on-no-match).
 . On each instance program START_ADDR, END_ADDR and FILTER_CONFIG of entry 5, write FILTER_CONFIG again with `locked` set, and read FILTER_CONFIG back.
-. Error injection. Point: FILTER_CONFIG of the locked entry 5 on both instances, over `smu_axi_in`. Kind: a write that changes `entry_enabled` and then a write that tries to clear `locked`, both to a locked entry. Expected response: DECERR on both halves of each write and FILTER_CONFIG reads back unchanged. Read it back.
-. Error injection. Point: START_ADDR and END_ADDR of the locked entry 5 on both instances, over `smu_axi_in`. Kind: writes of new range values to a locked entry. Expected response: DECERR on each write and the registers read back OKAY with the values programmed before the lock. Read each register back after its write.
+. Error injection. Point: FILTER_CONFIG of the locked entry 5 on both instances, over `smu_axi_in`. Kind: a write that changes `entry_enabled` and then a write that tries to clear `locked`, both to a locked entry. Expected response: SLVERR on both halves of each write and FILTER_CONFIG reads back unchanged. Read it back.
+. Error injection. Point: START_ADDR and END_ADDR of the locked entry 5 on both instances, over `smu_axi_in`. Kind: writes of new range values to a locked entry. Expected response: SLVERR on each write and the registers read back OKAY with the values programmed before the lock. Read each register back after its write.
 . Read the three registers of entry 5.
 . Write and read back the three registers of entries 4 and 6.
 . Read VERSION_LO on `smu_axi_in`. Error injection. Point: a JTAG2AXI read of `0x8000_0000` on the outbound path. Kind: a read of the page the locked outbound entry 5 blocks. Expected response: DECERR, while the inbound VERSION_LO read returns OKAY with the VERSION_LO reset value, so the locked entries still filter. Compare the responses.
@@ -1717,8 +1717,8 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 |===
 |Checker |Description
 |`CHK-LOCK-SET` |after the locking write FILTER_CONFIG of entry 5 reads OKAY with `locked` 1 and its programmed fields on both instances
-|`CHK-LOCK-CONFIG-DECERR` |FILTER_CONFIG writes to the locked entry, one changing a field and one clearing `locked`, return DECERR on both halves and the value stays
-|`CHK-LOCK-ADDR-DECERR` |START_ADDR and END_ADDR writes to the locked entry return DECERR and the registers read back their pre-lock values
+|`CHK-LOCK-CONFIG-SLVERR` |FILTER_CONFIG writes to the locked entry, one changing a field and one clearing `locked`, return SLVERR on both halves and the value stays
+|`CHK-LOCK-ADDR-SLVERR` |START_ADDR and END_ADDR writes to the locked entry return SLVERR and the registers read back their pre-lock values
 |`CHK-LOCK-READBACK` |the three registers of the locked entry read OKAY with the locked configuration and the programmed range
 |`CHK-LOCK-ISOLATION` |entries 4 and 6 stay writable and read back what was written on both instances
 |`CHK-LOCK-STILL-FILTERS` |the locked inbound entry admits its page with the VERSION_LO reset value and the locked outbound entry blocks its page with DECERR

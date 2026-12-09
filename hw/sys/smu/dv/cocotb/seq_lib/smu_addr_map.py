@@ -198,6 +198,22 @@ def dfx_ctrl_status_u32(symbol: str) -> int:
     return c_header_u32(_DFX_CTRL_STATUS_H, symbol)
 
 
+def smc_register_addrs() -> dict[str, int]:
+    """Return {symbol: address} for every register of ``smc_addr.h``.
+
+    A register is a ``SMC_TOP_*_BASE_ADDR`` define that no other define extends, so the base of
+    a block or wrap that holds registers is left out.
+    """
+    table = _smc_addr_table()
+    bases = {sym: addr for sym, addr in table.items() if sym.endswith("_BASE_ADDR")}
+    stems = {sym: sym[: -len("BASE_ADDR")] for sym in bases}
+    return {
+        sym: addr
+        for sym, addr in bases.items()
+        if not any(other != sym and other.startswith(stems[sym]) for other in bases)
+    }
+
+
 def smc_indexed_addr(symbol: str, idx: int = 0) -> int:
     """Return ``BASE + idx*STRIDE`` for an indexed ``SMC_TOP_*_BASE_ADDR`` macro."""
     table = _smc_indexed_table()
