@@ -339,6 +339,16 @@ tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 
 [[tests]]
+# The pin request with DATA_CTRL.lsio_disable set on the Isolate Request pad:
+# the function reads the idle level of its LSIO input, 0, with the pad high.
+name = "smc_isolate_pad_lsio_disable_idle_test"
+module = "smc_isolate_pad_lsio_disable_idle_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
 # BP_COOL_RESET_N_O (GPIO 64) is driven low while the FLR cool reset is
 # asserted and released otherwise, on every sample of a short and a long
 # FLR leg; ISOLATE_REQ_VIS follows the isolation pin with no isolation
