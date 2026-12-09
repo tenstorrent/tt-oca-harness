@@ -17150,9 +17150,10 @@ states, and every declared past-extent and gap write is recorded beside its decl
   `scratch_cold`. Expected response: the beat answers are taken from the per-beat RRESP of the
   same two-beat INCR read burst and must equal the declared codes; the merged BRESP must equal
   the stated rule over them: SLVERR (cpu_ctrl), SLVERR (reset_unit), OKAY (scratch_cold). Every
-  beat writes a pattern inside its word's writable field; each beat the block answered OKAY
-  reads the pattern back in those bits, with the other bits held (the `sw=r`
-  `ISOLATE_REQ_ACK_CAPTURE` half), and is then restored and read again.
+  beat writes the complement of the word read before the burst, held bits included; each beat
+  the block answered OKAY reads the complement back in its writable bits, with the other bits
+  holding their earlier value (the `sw=r` `ISOLATE_REQ_ACK_CAPTURE` half), and is then restored
+  and read again.
 . Recorded, not graded: a two-beat 32-bit WRAP write burst whose first beat is the word past the
   last register of the first unit in the generated map whose last register is the low half of a
   bus word (`smc_avsbus_controller` `AVS_CONFIG` today) and whose last beat is that register.
