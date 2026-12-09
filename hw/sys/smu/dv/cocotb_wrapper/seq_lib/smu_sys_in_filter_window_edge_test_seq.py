@@ -2,13 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """SYS_IN inbound0 page-edge: both edge pages OKAY, outside mapped CSRs DECERR. SEP=1, no Force.
 
-With ALLOW_BURST set the filter compares page indices and ignores addr[11:0], so one page is
-the finest START/END step it resolves. The edge window is programmed with unaligned bounds:
-START at VERSION_LO and END at the lowest register of the END page. SCRATCH_COLD, below VERSION_LO
-in the START page, and the highest register of the END page, above the END bound, read OKAY, which
-holds only if the filter widens START down and END up to the page. The START edge is probed by
-re-programming the window to start one page above the VERSION_LO page: VERSION_LO then reads
-DECERR while the highest register of the END page, inside the re-programmed window, reads OKAY.
+With ALLOW_BURST set the filter compares page indices and ignores addr[11:0]. The edge window
+is programmed with unaligned bounds: START at VERSION_LO and END at the lowest register of the END
+page. SCRATCH_COLD, below VERSION_LO in the START page, and the highest register of the END page,
+above the END bound, read OKAY, so neither bound is compared byte-exact: START reaches down at
+least to SCRATCH_COLD and END up at least to that register. The map holds no register farther
+from either bound inside its page (the reads sit 0x100 below START and 0x48 above END), so these
+reads do not show that the widening reaches the page boundary; with the DECERR one page either
+side they only place the START granule between 512 B and one page and the END granule between
+128 B and one page. The START edge is probed by re-programming the window to start one page above
+the VERSION_LO page: VERSION_LO then reads DECERR while the highest register of the END page,
+inside the re-programmed window, reads OKAY.
 
 The window and the probes come from the register instances of the generated SMC map
 (smc_addr.h). The window starts at the VERSION_LO page and ends at the first page above it that
@@ -17,8 +21,10 @@ register in the page right below START and the ABOVE probe the lowest register i
 above END. Both probes are first read OKAY under a wider window that covers their pages, the live
 control, and then read DECERR under the edge window.
 
-Every DECERR leg takes one read after an OKAY read under the same window has shown the window in
-force, and grades that first response. OKAY legs poll, so a slow window update is not graded.
+Every DECERR leg takes one read after the window is programmed and grades that first response, so
+a window that is not yet in force answers OKAY and fails the leg. The OKAY reads before a DECERR
+leg do not show that the new window took effect: each of those addresses also reads OKAY under
+the window programmed before it. OKAY legs poll, so a slow window update is not graded on them.
 """
 
 from __future__ import annotations
@@ -135,8 +141,9 @@ class smu_sys_in_filter_window_edge_test_seq:
                 f"above CSR 0x{above:08x} is not in the page at page_hi+1 0x{page_hi + 1:08x} "
                 f"for [0x{page_lo:08x},0x{page_hi:08x}]"
             )
-        # Granule proof: an OKAY read below the START bound inside the START page, and one
-        # above the END bound inside the END page.
+        # Unaligned-bound reads: one below the START bound inside the START page and one above
+        # the END bound inside the END page. They show the bounds widen at least that far, not
+        # that they widen to the page boundary.
         if not (
             SCRATCH_COLD_ADDR & ~(page_bytes - 1) == page_lo
             and SCRATCH_COLD_ADDR < win_start
@@ -288,7 +295,7 @@ class smu_sys_in_filter_window_edge_test_seq:
             f"CHK-FILTER-EDGE-START-ADJ VERSION_LO 0x{VERSION_LO:08x} OKAY under "
             f"[0x{win_start:08x},0x{win_end:08x}] then first read resp={resp_adj} "
             f"data=0x{adj_word:08x} under [0x{adj_start:08x},0x{win_end:08x}] while "
-            f"0x{end_hi:08x} reads OKAY; START resolved to {page_bytes} bytes"
+            f"0x{end_hi:08x} reads OKAY"
         )
         sb.expect_eq(
             "CHK-FILTER-EDGE-START-ADJ-CTRL",

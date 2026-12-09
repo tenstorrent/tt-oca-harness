@@ -1332,9 +1332,9 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 *Test Coverage*:
 
 * SYS_IN inbound0, window programmed from VERSION_LO to the lowest register of the END page: VERSION_LO (with its reset value), SCRATCH_COLD (asserted to lie in the START page below VERSION_LO) and the highest register of the END page (asserted to lie above the END bound) read OKAY, and the register one page below the START page and the one one page above the END page read DECERR on their first read.
-* With `ALLOW_BURST` set, `traffic_filter.sv` compares `tx_addr[ADDR_WIDTH-1:12]`, so one filter page is the finest bound this configuration resolves; the OKAY of SCRATCH_COLD below START and of the END-page register above END shows both bounds widen to their page.
+* With `ALLOW_BURST` set, `traffic_filter.sv` compares `tx_addr[ADDR_WIDTH-1:12]`, so one filter page is the finest bound this configuration resolves by design; the OKAY of SCRATCH_COLD below START and of the END-page register above END shows that neither bound is compared byte-exact. The map holds no register farther from either bound inside its page (the reads sit 0x100 below START and 0x48 above END), so the test does not show that the widening reaches the page boundary: together with the DECERR one page either side it places the START granule between 512 B and one page and the END granule between 128 B and one page.
 * The BELOW and ABOVE probes are first read OKAY under a window that covers both their pages, and are then re-read under the edge window, so their DECERR cannot be a dead bus or an unmapped hole.
-* VERSION_LO answers OKAY under the edge window and DECERR on its first read once the window is re-programmed to start one page above its page, while the highest register of the END page, inside the re-programmed window, answers OKAY; so the START bound resolves to one page and the window is in force when VERSION_LO is read.
+* VERSION_LO answers OKAY under the edge window and DECERR on its first read once the window is re-programmed to start one page above its page, while the highest register of the END page, inside the re-programmed window, answers OKAY; so moving START up to the next page boundary removes VERSION_LO from the window. The DECERR is graded on the first read after the window is programmed, so a window not yet in force fails the leg; the OKAY reads before a DECERR leg do not show that the new window took effect, since each of those addresses also reads OKAY under the window programmed before it.
 
 *Test Procedure*:
 
@@ -1365,7 +1365,7 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 The `CHK-FILTER-EDGE-OUT` line is log output, not a check; the probes one page below and
 above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOVE`.
 
-*Scope limit*: None stated.
+*Scope limit*: the widening of an unaligned bound is shown only as far as the nearest mapped register (0x100 below START, 0x48 above END), not to the 4 KiB page boundary; the map holds no register farther out in either edge page.
 
 '''''
 
