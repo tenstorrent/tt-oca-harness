@@ -2260,14 +2260,18 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             base = GLOBAL_BASE_RESET if port == "SYS_IN" else LOCAL_BASE_RESET
             start = base + WINDOW_END_PAST_OFFSET
             ctx = f"REGIONEDGE {port}/rs16M-past 0x{start:x}"
+            # The system and SEP inputs answer DECERR at or above BASE + REGION_SIZE
+            # (memmap.adoc, fabric.adoc input fabric). JTAG is an SMC-internal initiator: its
+            # address past the window goes to the output fabric, whose answer is left open.
+            code = None if port == "JTAG_IN" else DECERR
             item, hs = await self._issue(port, "RS16M_P_RD", start, write=False, beats=4)
-            r = self._check_read(fam, ctx + " read", port, item, hs)
+            r = self._check_read(fam, ctx + " read", port, item, hs, code)
             self._cell(fam, "S2", f"{port}/rs16M-past/rd")
             payload = _pack([((0xE0 + pidx) << 56) | 0x1_0000 | i for i in range(4)])
             item, hs = await self._issue(
                 port, "RS16M_P_WR", start, write=True, beats=4, wdata=payload
             )
-            bresp = self._check_write(fam, ctx + " write", port, item, hs)
+            bresp = self._check_write(fam, ctx + " write", port, item, hs, code)
             self._cell(fam, "S2", f"{port}/rs16M-past/wr")
             rows.append((port, r, bresp))
             fam.bursts += 2
@@ -2275,8 +2279,9 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         item, hs = await self._issue(
             "SEP_IN", "REGION_SIZE_RESTORE", REGION_SIZE_REG, write=True, wdata=REGION_SIZE_RESET
         )
+        # A write to a read-only register answers OKAY (memmap.adoc, register behaviour).
         restore = self._check_write(
-            fam, "REGIONEDGE SEP_IN REGION_SIZE reset-value write", "SEP_IN", item, hs
+            fam, "REGIONEDGE SEP_IN REGION_SIZE reset-value write", "SEP_IN", item, hs, OKAY
         )
         for port, r, bresp in rows:
             self._obs(
@@ -2584,7 +2589,8 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             "read protocol held",
             "REGIONEDGE": f"window-end bursts protocol held, the 0x{REGION_SIZE_1K:x} write "
             f"ignored (smc_region_size_o {_hx(self.rs_out[0])} before, "
-            f"{_hx(self.rs_out[1])} after), bursts starting at the fixed limit, watchdog "
+            f"{_hx(self.rs_out[1])} after), bursts starting at the fixed limit DECERR on "
+            f"SEP_IN and SYS_IN, watchdog "
             f"unchanged, REGION_SIZE 0x{REGION_SIZE_RESET:08X} and liveness after recovery",
         }[fam.key]
         cocotb.log.info(
