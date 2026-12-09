@@ -5,14 +5,13 @@
 With ALLOW_BURST set the filter compares page indices and ignores addr[11:0]. The edge window
 is programmed with unaligned bounds: START at VERSION_LO and END at the lowest register of the END
 page. SCRATCH_COLD, below VERSION_LO in the START page, and the highest register of the END page,
-above the END bound, read OKAY, so neither bound is compared byte-exact: START reaches down at
-least to SCRATCH_COLD and END up at least to that register. The map holds no register farther
-from either bound inside its page (the reads sit 0x100 below START and 0x48 above END), so these
-reads do not show that the widening reaches the page boundary; with the DECERR one page either
-side they only place the START granule between 512 B and one page and the END granule between
-128 B and one page. The START edge is probed by re-programming the window to start one page above
-the VERSION_LO page: VERSION_LO then reads DECERR while the highest register of the END page,
-inside the re-programmed window, reads OKAY.
+above the END bound, read OKAY: a byte-exact compare of either bound would refuse them. These
+reads do not single out the 4 KiB granule. With the current map they sit 0x100 below START and
+0x48 above END, and the END page holds no register farther out, so together with the DECERR one
+page either side any aligned power-of-two granule from 512 B (START) or 128 B (END) up to one
+page gives the same responses. The START edge is probed by re-programming the window to start
+one page above the VERSION_LO page: VERSION_LO then reads DECERR while the highest register of
+the END page, inside the re-programmed window, reads OKAY.
 
 The window and the probes come from the register instances of the generated SMC map
 (smc_addr.h). The window starts at the VERSION_LO page and ends at the first page above it that
@@ -24,7 +23,9 @@ control, and then read DECERR under the edge window.
 Every DECERR leg takes one read after the window is programmed and grades that first response, so
 a window that is not yet in force answers OKAY and fails the leg. The OKAY reads before a DECERR
 leg do not show that the new window took effect: each of those addresses also reads OKAY under
-the window programmed before it. OKAY legs poll, so a slow window update is not graded on them.
+the window programmed before it, and they are taken before the DECERR legs, so they rest on the
+JTAG2AXI programming writes having completed. OKAY legs poll, so a slow window update is not
+graded on them.
 """
 
 from __future__ import annotations
@@ -142,8 +143,8 @@ class smu_sys_in_filter_window_edge_test_seq:
                 f"for [0x{page_lo:08x},0x{page_hi:08x}]"
             )
         # Unaligned-bound reads: one below the START bound inside the START page and one above
-        # the END bound inside the END page. They show the bounds widen at least that far, not
-        # that they widen to the page boundary.
+        # the END bound inside the END page. A byte-exact bound would refuse them; they do not
+        # tell a 4 KiB granule from a smaller aligned one that still covers them.
         if not (
             SCRATCH_COLD_ADDR & ~(page_bytes - 1) == page_lo
             and SCRATCH_COLD_ADDR < win_start
