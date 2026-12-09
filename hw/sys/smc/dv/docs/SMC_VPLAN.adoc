@@ -981,8 +981,8 @@ probe stays one-hot, and the resync interval follows `AVS_CFG_0.RESYNC_INTERVAL`
 `system_timer_octs.rdl` values, read back their writable fields, ignore writes to the read-only
 registers, and the dwords past the map are recorded.
 |`smc_octs_primary_count_test` |2 |The PRIMARY count on `timer_count_o` starts from the preset, steps
-by one per `clk_smc_i` rise, never stops on any register write, and COUNT_HI/COUNT_LO read back the
-carry and the 64-bit wrap.
+by one per `clk_smc_i` rise, never stops on any register write, ignores a later START, and
+COUNT_HI/COUNT_LO read back the carry and the 64-bit wrap.
 |`smc_telemetry_address_map_test` |3 |The three telemetry receiver apertures decode their registers and
 counter windows separately, and accesses past the third aperture or at unbacked offsets complete
 with recorded responses and disturb no receiver.
@@ -1057,7 +1057,7 @@ watchdog 1's `COUNT` reads the same value at three points inside a core 1 reset 
 `RESET_CTRL`, counts on from it with `CTRL` unchanged after the release, keeps counting inside the
 hold once `wdogenalways` is also set, and returns with `CTRL` to the `wdt.rdl` reset words after an
 uncore reset pulse.
-|`smc_octs_pulse_timing_test` |3 |On pads 55/56 in `clk_smc_i`: every load and credit pulse is `PULSE_WIDTH` high (0 as 1), credits are `CREDIT_VAL` apart and the first one `CREDIT_VAL` after a START, a START inside a credit pulse reloads the count without a load pulse, a PRIMARY ignores injected pulses, a SECONDARY drives neither pad, and `TIMER_GPIO_ENABLE` hands the pads to the timer.
+|`smc_octs_pulse_timing_test` |3 |On pads 55/56 in `clk_smc_i`: every load and credit pulse is `PULSE_WIDTH` high (0 as 1), credits are `CREDIT_VAL` apart, a load pulse rises in the cycle the count equals a newly written preset without reloading the count or restarting the credit interval, a match inside a load pulse is dropped, a PRIMARY ignores injected pulses, a SECONDARY drives neither pad, and `TIMER_GPIO_ENABLE` hands the pads to the timer.
 |===
 
 ==== FABRIC
@@ -1402,26 +1402,26 @@ values at each single-axis clock relation of the run, in the smc_slower cell (cl
 values at each single-axis clock relation of the run, in the default cell (clk_ref_i / clk_smc_i /
 clk_periph_i = 10 / 1.25 / 5 ns).
 |`smc_octs_clk_rate_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock cell and
-restarts from its preset on a START after the preset is latched.
+starts from the preset its one START loads and stays on course across a later START.
 |`smc_octs_timer_rate_test` |2 |The OCTS TIMER_COUNT delta over one window lies within the bench's
 clk_smc_i edge count widened by the credit granularity, and the clk_ref_i edge count lies outside it.
 |`smc_octs_clk_rate_periph3_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock
-cell and restarts from its preset on a START after the preset is latched, in the periph3 cell
+cell and starts from the preset its one START loads and stays on course across a later START, in the periph3 cell
 (clk_ref_i / clk_smc_i / clk_periph_i = 10 / 1.25 / 3 ns).
 |`smc_octs_clk_rate_ref8_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock cell
-and restarts from its preset on a START after the preset is latched, in the ref8 cell (clk_ref_i /
+and starts from the preset its one START loads and stays on course across a later START, in the ref8 cell (clk_ref_i /
 clk_smc_i / clk_periph_i = 8 / 1.25 / 5 ns).
 |`smc_octs_clk_rate_smc_fast_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock
-cell and restarts from its preset on a START after the preset is latched, in the smc_fast cell
+cell and starts from the preset its one START loads and stays on course across a later START, in the smc_fast cell
 (clk_ref_i / clk_smc_i / clk_periph_i = 10 / 1 / 5 ns).
 |`smc_octs_clk_rate_smc_equal_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock
-cell and restarts from its preset on a START after the preset is latched, in the smc_equal cell
+cell and starts from the preset its one START loads and stays on course across a later START, in the smc_equal cell
 (clk_ref_i / clk_smc_i / clk_periph_i = 10 / 10 / 5 ns).
 |`smc_octs_clk_rate_smc_slower_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock
-cell and restarts from its preset on a START after the preset is latched, in the smc_slower cell
+cell and starts from the preset its one START loads and stays on course across a later START, in the smc_slower cell
 (clk_ref_i / clk_smc_i / clk_periph_i = 10 / 12 / 5 ns).
 |`smc_octs_clk_rate_default_test` |3 |The OCTS counter advances at the clk_smc_i rate in every clock
-cell and restarts from its preset on a START after the preset is latched, in the default cell
+cell and starts from the preset its one START loads and stays on course across a later START, in the default cell
 (clk_ref_i / clk_smc_i / clk_periph_i = 10 / 1.25 / 5 ns).
 |`smc_periph_cg_window_extent_test` |3 |With one peripheral clock-gate enable set, that window answers
 SLVERR with the error pattern while the other windows stay
@@ -1992,8 +1992,7 @@ write anything to it." No other leaf writes it.
 leaf that uses those interfaces targets bit 0, which lies in `HARNESS_LOCKS` itself, a field whose locks the
 guard never applies. So no other leaf makes the guard look up a target and find a field.
 |`smc_i2c_bus_corners_test` |3 |Five edges around the I2C0 target that the target leaves never reach.
-|`smc_octs_primary_start_test` |3 |Start a PRIMARY OCTS timer that has never run. Every other OCTS leaf starts the timer only after a
-secondary phase has already enabled it.
+|`smc_octs_primary_start_test` |3 |Start a PRIMARY OCTS timer that has never run, then write a second START that it ignores.
 |`smc_decode_hole_test` |3 |Write and read the unmapped tail of three block pages. The generated memory map gives misc_wrap,
 the GPIO interfaces and the DMA controller a 4 KiB page each, and each a smaller decoded extent. An
 address in the tail between the extent and the end of the page reaches no register, and the page's
@@ -2991,18 +2990,21 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Strap SECONDARY, inject ordered sync then credit on pad2core[55/56], hard-gate COUNT / STATUS.MODE.
-* Strap PRIMARY, TIMER_START, hard-gate rising edges on DUT pad observe.
+* Strap PRIMARY, write a preset 0x140 counts ahead of the running count, hard-gate the one sync-load
+  rising edge of the match and the credit edges on DUT pad observe.
 * Under the SECONDARY strap, after the STATUS.MODE read and before the sync inject: write
   TIMER_PRESET_LO = 0x1000 and TIMER_PRESET_HI = 0x1, read TIMER_COUNT_LO / HI, arm a rising-edge
-  counter on `tb_octs_sync_load_from_dut` over 256 `clk_smc_i`, write TIMER_START = 1 (BRESP
+  counter on `tb_octs_sync_load_from_dut` over 512 `clk_smc_i`, write TIMER_START = 1 (BRESP
   recorded), read TIMER_COUNT_LO / HI, STATUS and TIMER_START, then write TIMER_PRESET_HI back to 0
   and read it back (`system_timer_octs.adoc`: in SECONDARY mode the write has no effect).
-* In the PRIMARY leg, read STATUS after the TIMER_START write and measure the high time of each
-  sync-load pulse on `tb_octs_sync_load_from_dut` in `clk_smc_i` cycles over the same 256-cycle
-  window.
+* In the PRIMARY leg the timer is already running from the SECONDARY phase's load, so the load pulse
+  comes from a preset match (`architecture.adoc`, Counting and Synchronization: a running primary
+  generates a load pulse when its count reaches a newly written preset, and the count is not
+  reloaded). Read COUNT and STATUS after the preset write and measure the high time of the sync-load
+  pulse on `tb_octs_sync_load_from_dut` in `clk_smc_i` cycles over the same 512-cycle window.
 * **Coverage intent.** The SECONDARY TIMER_START write reaches the start-while-secondary condition
   of the system timer core; a stimulus criterion, not an expected value.
-* The 256-cycle edge-count and pulse-width windows are fixed observation windows; every SEP_IN
+* The 512-cycle edge-count and pulse-width windows are fixed observation windows; every SEP_IN
   access is bounded by the AXI driver timeout and fails with the access on expiry.
 
 *Test Procedure*:
@@ -3015,12 +3017,12 @@ Drive `smc_octs_dual_sync_test_seq`. Each checker below is a named compare the D
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |Ordered fence SECONDARY-SETUP < MODE < SECONDARY-START < EXISTING-SECONDARY < PRIMARY-START, every term with its own sim time and a non-zero SEP_IN access count
-|`CHK-OCTS-DUAL-SYNC` |As SECONDARY, a pad-injected sync then 2 credits sets STATUS.MODE and STATUS.RUNNING and lands COUNT in [PRESET+CREDIT_VAL, PRESET+2*CREDIT_VAL+16]; as PRIMARY, STATUS.MODE clears, the DUT drives >= 1 sync_load and >= 2 cnt_credit rising edges within 256 clk_smc_i, and TIMER_START reloads COUNT into [PRESET, PRESET + read slack] after which it advances 1..1024. Fails on a wrong MODE, RUNNING not set, COUNT outside the bound, missing pad edges, a COUNT that does not drop on TIMER_START, or one that does not advance
-|`CHK-OCTS-PRI-START` |Under the PRIMARY strap, the TIMER_START write reloads COUNT into [0x1000, 0x1100], STATUS bit 4 (RUNNING) reads 1 after the start, and at least one sync-load pulse appears; each pulse high time is measured in `clk_smc_i` cycles and logged against PULSE_WIDTH = 2 (LINKED-ISSUE: the timer clock is not stated). Fails on RUNNING 0, no reload, no pulse, or an unresolvable pad sample
+|`CHK-NONVAC` |Ordered fence SECONDARY-SETUP < MODE < SECONDARY-START < EXISTING-SECONDARY < PRIMARY-MATCH, every term with its own sim time and a non-zero SEP_IN access count
+|`CHK-OCTS-DUAL-SYNC` |As SECONDARY, a pad-injected sync then 2 credits sets STATUS.MODE and STATUS.RUNNING and `CTRL` reads back as written and COUNT reads exactly PRESET+3*CREDIT_VAL (one interval from the load and one from each credit) once the last interval has run out; as PRIMARY, STATUS.MODE clears, the DUT drives exactly 1 sync_load and >= 2 cnt_credit rising edges within 512 clk_smc_i, and COUNT reads past the matched preset afterwards and at most 2048 above its reading before the preset write. Fails on a wrong MODE, RUNNING not set, COUNT outside the bound, a missing or second sync_load edge, missing credit edges, or a COUNT below the preset after the window
+|`CHK-OCTS-PRI-MATCH` |Under the PRIMARY strap, COUNT reads below the preset right after the TIMER_PRESET_HI write and past it after the window, STATUS bit 4 (RUNNING) reads 1, and exactly one sync-load pulse appears; the pulse high time is measured in `clk_smc_i` cycles and logged against PULSE_WIDTH = 2 (LINKED-ISSUE: the timer clock is not stated). Fails on RUNNING 0, a preset written at or behind the count, no pulse, a second pulse, or an unresolvable pad sample
 |`CHK-OCTS-SEC-MODE` |With `tb_chiplet_is_primary` = 0, STATUS bit 0 (MODE) reads 1 with an OKAY response. Fails on MODE 0 or a non-OKAY response
-|`CHK-OCTS-SEC-START-IGNORED` |After TIMER_START = 1 under the SECONDARY strap, TIMER_COUNT_LO / HI read 0 / 0 as before the write, STATUS bit 4 (RUNNING) reads 0, TIMER_START reads 0, `tb_octs_sync_load_from_dut` shows 0 rising edges in the 256-cycle window, and TIMER_PRESET_HI reads 0 after its restore; BRESP is logged (LINKED-ISSUE: the response and readback of a secondary START write). Fails on a non-zero COUNT, RUNNING set, a sync-load edge or a START readback of 1
-|`CHK-TIMEOUT-PATHS` |Every SEP_IN access was bounded by the AXI driver timeout and the four 256-cycle windows are fixed observation windows, each with its bound and last state reported, and none expired
+|`CHK-OCTS-SEC-START-IGNORED` |After TIMER_START = 1 under the SECONDARY strap, TIMER_COUNT_LO / HI read 0 / 0 as before the write, STATUS bit 4 (RUNNING) reads 0, TIMER_START reads 0, `tb_octs_sync_load_from_dut` shows 0 rising edges in the 512-cycle window, and TIMER_PRESET_HI reads 0 after its restore; BRESP is logged (LINKED-ISSUE: the response and readback of a secondary START write). Fails on a non-zero COUNT, RUNNING set, a sync-load edge or a START readback of 1
+|`CHK-TIMEOUT-PATHS` |Every SEP_IN access was bounded by the AXI driver timeout and the four 512-cycle windows are fixed observation windows, each with its bound and last state reported, and none expired
 |===
 
 
@@ -3887,12 +3889,12 @@ registers, and the dwords past the map are recorded.
 
 *Test Coverage*:
 
-* Reset values before any write: `CTRL` reads 0x0001_020A (`CREDIT_VAL` 0xA, `PULSE_WIDTH` 0x2,
-  `STEP` 0x1) and `TIMER_START`, `STATUS`, `TIMER_PRESET_LO`, `TIMER_PRESET_HI`, `TIMER_COUNT_LO`,
+* Reset values before any write: `CTRL` reads 0x0501_020A (`CREDIT_VAL` 0xA, `PULSE_WIDTH` 0x2,
+  `STEP` 0x1, `LOAD_GUARD` 0x5) and `TIMER_START`, `STATUS`, `TIMER_PRESET_LO`, `TIMER_PRESET_HI`, `TIMER_COUNT_LO`,
   `TIMER_COUNT_HI`, `CREDIT_EXPIRED` and `TIMER_GPIO_ENABLE` read 0 (`system_timer_octs.rdl`;
   `STATUS.MODE` 0 and `RUNNING` 0). `tb_top.timer_count` is 0 at 64 of 64 consecutive `clk_smc_i`
   rises.
-* `CTRL` field storage: a write of 0xFFA5_5AC3 reads back 0x00A5_5AC3 (bits 31:24 read 0), and a
+* `CTRL` field storage: a write of 0xFFA5_5AC3 reads back 0xFFA5_5AC3 (all four fields), and a
   write with `PULSE_WIDTH` 0 (0x0001_0010) reads back 0x0001_0010.
 * Preset halves: `TIMER_PRESET_LO` written 0xDEAD_BEEF reads back exactly with `TIMER_PRESET_HI`
   still 0; `TIMER_PRESET_HI` written 0x1234_5678 reads back exactly with `TIMER_PRESET_LO`
@@ -3913,10 +3915,10 @@ registers, and the dwords past the map are recorded.
 *Test Procedure*:
 
 [arabic]
-. Read `CTRL` and compare with 0x0001_020A, read the other eight registers and compare each with 0,
+. Read `CTRL` and compare with 0x0501_020A, read the other eight registers and compare each with 0,
   and sample `tb_top.timer_count` at 64 consecutive `clk_smc_i` rises requiring it resolvable and 0
   at each.
-. Write `CTRL` 0xFFA5_5AC3 and read back 0x00A5_5AC3; write `TIMER_PRESET_LO` 0xDEAD_BEEF, read both
+. Write `CTRL` 0xFFA5_5AC3 and read back 0xFFA5_5AC3; write `TIMER_PRESET_LO` 0xDEAD_BEEF, read both
   presets, write `TIMER_PRESET_HI` 0x1234_5678 and read both presets; read the six other registers
   and require none to hold one of the three patterns.
 . Write `CTRL` 0x0001_0010 and read back 0x0001_0010.
@@ -3925,7 +3927,7 @@ registers, and the dwords past the map are recorded.
   of the running timer. Kind: a write of 0xFFFF_FFFF to each, recording each response. Expected
   response: `STATUS` still reads 0x10, `TIMER_COUNT_HI` reads 0 and `TIMER_COUNT_LO` stays between
   its earlier reading and that reading plus 0x1000 and is not 0xFFFF_FFFF; the response codes are
-  recorded, not compared. Setup before the writes: restore `CTRL` to 0x0001_020A and both presets
+  recorded, not compared. Setup before the writes: restore `CTRL` to 0x0501_020A and both presets
   to 0, write `TIMER_START` 1 and read 0, wait 100 `clk_smc_i` cycles and read `TIMER_COUNT_LO`;
   after the writes read `STATUS`, `TIMER_COUNT_HI` and `TIMER_COUNT_LO` and compare as above.
 . Error injection. Point: the dwords at offsets 0x24 and 0x28 past the OCTS register map. Kind: a
@@ -3938,10 +3940,10 @@ registers, and the dwords past the map are recorded.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-OCTS-RESET-VALUES` |Before any write `CTRL` reads 0x0001_020A, the other eight registers read
+|`CHK-OCTS-RESET-VALUES` |Before any write `CTRL` reads 0x0501_020A, the other eight registers read
   0, and `tb_top.timer_count` is 0 at 64 of 64 rises; the zero reset values are bench-limited
   (2-state zero init)
-|`CHK-OCTS-CTRL-PRESET-READBACK` |`CTRL` written 0xFFA5_5AC3 reads 0x00A5_5AC3 and written
+|`CHK-OCTS-CTRL-PRESET-READBACK` |`CTRL` written 0xFFA5_5AC3 reads 0xFFA5_5AC3 and written
   0x0001_0010 reads 0x0001_0010, and each preset half reads back its written value with the other
   half unchanged
 |`CHK-OCTS-GPIO-ENABLE-RW` |`TIMER_GPIO_ENABLE` reads 1 after a write of 1 and 0 after a write of 0
@@ -3983,7 +3985,8 @@ reset values are bench-limited (2-state zero init).
 `TIMER_PRESET_LO`, `TIMER_PRESET_HI`, `TIMER_COUNT_LO`, `TIMER_COUNT_HI`, `TIMER_GPIO_ENABLE` and
 `CREDIT_EXPIRED`; the count output net `tb_top.timer_count` (`timer_count_o`) recorded at every
 `clk_smc_i` rise by a background monitor (X/Z fails); the OCTS role is PRIMARY
-(`is_primary_i` high, `STATUS.MODE` 0)
+(`is_primary_i` high, `STATUS.MODE` 0); the reset agent's `rst_cool_ni` pulse, with
+`rst_primary_smc_clk_no` and `tb_rst_warm_smc_clk_n` polled for the assert and the release
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `wdt`; seed 1; tool Verilator (cocotb).
@@ -3992,8 +3995,8 @@ reset values are bench-limited (2-state zero init).
 draws nothing from the seed.
 
 *Objective*: The PRIMARY count on `timer_count_o` starts from the preset, steps
-by one per `clk_smc_i` rise, never stops on any register write, and COUNT_HI/COUNT_LO read back the
-carry and the 64-bit wrap.
+by one per `clk_smc_i` rise, never stops on any register write, ignores a later START, and
+COUNT_HI/COUNT_LO read back the carry and the 64-bit wrap.
 
 *Test Coverage*:
 
@@ -4004,9 +4007,13 @@ carry and the 64-bit wrap.
   first nonzero sample differs by exactly 1, and `STATUS.RUNNING` reads 1 at the 64th rise.
   `RUNNING` read at the first rise is printed (when the first nonzero sample appears is not specified, but
   it must be no higher than 0x40).
-* Reload on a running timer: `TIMER_PRESET_LO` 0x1000 then `TIMER_START` 1; the count net must enter
-  [0x1000, 0x1040] within 64 rises and then step by exactly 1 at every following rise
-  (`architecture.adoc`; `interface.adoc`, Timer Count). The index of the reload sample is printed.
+* START on a running timer: `TIMER_PRESET_LO` 0x1000 then `TIMER_START` 1; the count net must step
+  by exactly 1 at every rise from the last one before the preset write through 64 rises after the
+  START write, so the preset is not loaded (`architecture.adoc`, Counting and Synchronization: "The
+  primary ignores later START writes").
+* Restart: "only a reset restarts it" (`architecture.adoc`, Reset). The carry and the wrap each
+  follow a cool reset pulse, after which `COUNT` reads 0 and `STATUS` reads `RUNNING` 0 and `MODE` 0
+  before the preset is written.
 * `TIMER_COUNT_LO` reads are bracketed by two count net samples taken just before and just after
   each of 8 reads; each read lies between the low 32 bits of the two samples. Three
   `TIMER_COUNT_HI`, `TIMER_COUNT_LO`, `TIMER_COUNT_HI` triples have equal high halves and a
@@ -4015,14 +4022,15 @@ carry and the 64-bit wrap.
   `TIMER_GPIO_ENABLE` 0 and a `TIMER_PRESET_LO` write of 0x9999, the count net steps by exactly 1 at
   each of 32 consecutive rises with no hold and no jump to the preset (`architecture.adoc`, Reset;
   `system_timer_octs.rdl`, `TIMER_START`).
-* Carry: from preset 0x0000_0000_FFFF_FFF0 the count net reaches 0x1_0000_0000 within 48 rises with
+* Preset load and carry: after the first `TIMER_START` from preset 0x0000_0000_FFFF_FFF0 the count
+  net enters [0xFFFF_FFF0, 0x1_0000_0030] and reaches 0x1_0000_0000 within 48 rises with
   every difference exactly 1, and `TIMER_COUNT_HI` reads 1 in both reads after the crossing with the
   composite between 0x1_0000_0000 and the latest net sample.
 * Wrap: from preset 0xFFFF_FFFF_FFFF_FFF0 the count net passes 0xFFFF_FFFF_FFFF_FFFF to 0 with every
   difference exactly 1 modulo 2^64 over 48 rises. `STATUS` is read repeatedly during the run and the
   reads taken around the 0 and 1 samples are printed with `RUNNING`, because the value `RUNNING`
   takes at the wrap is not stated by the specification.
-* `STATUS.MODE` reads 0 after each of the four starts (`system_timer_octs.rdl`, `STATUS.MODE`), and
+* `STATUS.MODE` reads 0 after each of the four `TIMER_START` writes and each of the two cool resets (`system_timer_octs.rdl`, `STATUS.MODE`), and
   `CREDIT_EXPIRED` reads 0 on the PRIMARY at the end.
 
 *Test Procedure*:
@@ -4034,8 +4042,9 @@ carry and the 64-bit wrap.
 . Write both presets 0 and `TIMER_START` 1, read `STATUS`, wait for 64 samples, read `STATUS` again,
   find the first nonzero sample and require it to be at most 0x40, require every following
   difference to be 1 and `RUNNING` set at the 64th rise, then read `STATUS` for `MODE`.
-. Write `TIMER_PRESET_LO` 0x1000 and `TIMER_START` 1, collect 64 samples, find the sample inside
-  [0x1000, 0x1040], require every following difference to be 1, then read `STATUS` for `MODE`.
+. Write `TIMER_PRESET_LO` 0x1000 and `TIMER_START` 1, collect 64 samples after the START write,
+  require every difference from the last sample before the preset write to be 1, then read `STATUS`
+  for `MODE`.
 . Read `TIMER_COUNT_LO` eight times, each bracketed by the latest net sample before and after, and
   require each reading inside its bracket.
 . Write `TIMER_START` 0 and require the net to step by 1 for 32 rises.
@@ -4043,10 +4052,13 @@ carry and the 64-bit wrap.
   0x9999 in turn, requiring a step of 1 over 32 rises after each.
 . Read `TIMER_COUNT_HI`, `TIMER_COUNT_LO`, `TIMER_COUNT_HI` three times and compare the halves and
   bracket.
-. Write `TIMER_PRESET_LO` 0xFFFF_FFF0, `TIMER_PRESET_HI` 0 and `TIMER_START` 1, collect 48 samples,
+. Pulse the cool reset, wait for both reset observables to assert and to release and for the fuse
+  sense, read `COUNT` and `STATUS` and require the never-run state. Write `TIMER_PRESET_LO`
+  0xFFFF_FFF0, `TIMER_PRESET_HI` 0 and `TIMER_START` 1, collect 48 samples,
   find the reload sample and the crossing of 0x1_0000_0000, require every difference 1, read
   `TIMER_COUNT_HI`, `TIMER_COUNT_LO`, `TIMER_COUNT_HI` after the crossing and `STATUS` for `MODE`.
-. Write `TIMER_PRESET_LO` 0xFFFF_FFF0, `TIMER_PRESET_HI` 0xFFFF_FFFF and `TIMER_START` 1; read
+. Pulse the cool reset and require the never-run state as in the previous step. Write
+  `TIMER_PRESET_LO` 0xFFFF_FFF0, `TIMER_PRESET_HI` 0xFFFF_FFFF and `TIMER_START` 1; read
   `STATUS` repeatedly until 48 samples exist, within a bound of 112 rises, find the reload sample
   and the sample of 0, require every difference to be 1 modulo 2^64, read `STATUS` for `MODE`.
 . Read `STATUS` and require `MODE` 0 at all four recorded points.
@@ -4060,9 +4072,12 @@ carry and the 64-bit wrap.
 |Checker |Description
 |`CHK-OCTS-NEVER-RUN` |With no START written both `COUNT` reads are 0 twice, `STATUS.RUNNING` reads
   0 and the count net is 0 at 64 of 64 rises
-|`CHK-OCTS-PRESET-LOAD-COUNT` |After preset 0x1000 and `TIMER_START` on a running timer the count
-  net enters [0x1000, 0x1040] within 64 rises and every later consecutive difference is exactly 1;
-  the reload index is printed
+|`CHK-OCTS-START-ONCE` |After `TIMER_PRESET_LO` 0x1000 and `TIMER_START` on a running timer the
+  count net steps by exactly 1 at every rise from before the preset write through 64 rises after the
+  START write. Fails on a load of the preset, a hold or a jump
+|`CHK-OCTS-PRESET-LOAD-COUNT` |After a cool reset, preset 0xFFFF_FFF0 and the first `TIMER_START`
+  the count net enters [0xFFFF_FFF0, 0x1_0000_0030] within 48 rises and every later consecutive
+  difference is exactly 1; the load index is printed
 |`CHK-OCTS-NO-STOP` |After `TIMER_START` 0, the `CTRL` write, `TIMER_GPIO_ENABLE` 1 and 0 and the
   preset write, the count net steps by exactly 1 at 32 of 32 consecutive rises for each of the 5
   events
@@ -4078,9 +4093,10 @@ carry and the 64-bit wrap.
 |`CHK-OCTS-ZERO-PRESET-START` |After START with preset 0 the first nonzero sample is at most 0x40,
   every difference from it is exactly 1 and `STATUS.RUNNING` reads 1 at the 64th rise; the first sample, its rise
   index and `RUNNING` at the first rise are printed
-|`CHK-OCTS-ROLE-PERSISTS` |`STATUS.MODE` reads 0 after each of the four starts and reloads
+|`CHK-OCTS-ROLE-PERSISTS` |`STATUS.MODE` reads 0 after each of the four `TIMER_START` writes and
+  after each of the two cool resets
 |`CHK-OCTS-EXPIRED-PRIMARY-ZERO` |`CREDIT_EXPIRED` reads 0 on the PRIMARY after the whole sequence
-|`CHK-NONVAC` |Ordered fence: step stamps S1 to S11 strictly increasing and the nine checker lines
+|`CHK-NONVAC` |Ordered fence: step stamps S1 to S11 strictly increasing and the ten checker lines
   printed in step order, each after its step
 |===
 
@@ -8365,45 +8381,45 @@ Enrolled in: `all`, `hosted`.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Cycle-exact OCTS pulse widths and credit spacing on pads 55/56, the START rules of the pulse FSM, the PRIMARY and SECONDARY role masks and the pad effect of `TIMER_GPIO_ENABLE`.
+*Objective*: Cycle-exact OCTS pulse widths and credit spacing on pads 55/56, the preset-match rules of the two pulse generators, the PRIMARY and SECONDARY role masks and the pad effect of `TIMER_GPIO_ENABLE`.
 
 *Test Coverage*:
 
-* `interface.adoc` (OCTS Synchronization Interface): a PRIMARY asserts `timer_sync_load_o` for `CTRL.PULSE_WIDTH` cycles on START and `timer_cnt_credit_o` for `CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles; any synchronization input is ignored in PRIMARY mode; in SECONDARY mode the outputs remain inactive. `architecture.adoc` (Pulse Generation and Clock Crossing): `PULSE_WIDTH` zero is treated as one, the FSM accepts triggers only while idle and does not queue them, START reloads the count while an active pulse prevents a new load pulse; (OCTS credit management): START clears the interval counter. `system_timer_octs.rdl`: `TIMER_GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which `smc_padring` places on pads 55 and 56.
-* The SECONDARY phase runs first, under `TIMER_GPIO_ENABLE` 1: the pads read select 1, OE 0, IE 1; a pad-injected sync and two credits start the timer with COUNT in [PRESET + CREDIT_VAL, PRESET + 2 CREDIT_VAL + 16]; the timer's own pulse outputs and both pads stay 0 over four credit intervals.
-* PRIMARY with `TIMER_GPIO_ENABLE` 0: the pads read select 0 and DATA_CTRL of wraps 55/56 owns them (OE 1, data 1); a START reloads the count and neither pad moves; with `TIMER_GPIO_ENABLE` 1 the pads read select 1, OE 1, IE 0, pad 56 carries credit pulses and pad 55 stays 0 with DATA_CTRL unchanged.
-* Every START's landing cycle is the cycle the count reloads to the preset in the trace; a START that lands inside a credit pulse is repeated for the width legs and sought for the no-queue leg.
-* PULSE_WIDTH 2, 7 and 0 with CREDIT_VAL 0x10, then 2 with 0xFF: one load pulse of exactly the stated width starts at the reload cycle, every credit pulse in the window is that width, the first credit rise is CREDIT_VAL after the reload and every later one CREDIT_VAL after the previous.
-* CREDIT_VAL 0xFF: a START written a third of an interval after a credit rise moves the next credit to START + CREDIT_VAL, away from the cycle the untouched interval would have pulsed at.
-* CREDIT_VAL 0xFF, PULSE_WIDTH 0xF0: a START written on a credit rise lands inside the 240-cycle credit pulse: the count reloads, pad 55 never rises, the credit pulse runs its full width and the next credit is START + CREDIT_VAL.
+* `interface.adoc` (OCTS Synchronization Interface): a PRIMARY asserts `timer_sync_load_o` for `CTRL.PULSE_WIDTH` cycles and `timer_cnt_credit_o` for `CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles; any synchronization input is ignored in PRIMARY mode; in SECONDARY mode the outputs remain inactive. `architecture.adoc` (Counting and Synchronization): a running primary raises a load pulse when its count reaches a newly written preset, in the cycle the count equals the preset, without reloading the count or restarting the credit interval; (Pulse Generation and Clock Crossing): `PULSE_WIDTH` zero is treated as one, the two generators are independent, and each drops, rather than queues, a trigger that arrives while its own pulse is high. `system_timer_octs.rdl`: `TIMER_GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which `smc_padring` places on pads 55 and 56.
+* The SECONDARY phase runs first, under `TIMER_GPIO_ENABLE` 1: the pads read select 1, OE 0, IE 1; a pad-injected sync and two credits start the timer and COUNT reads exactly PRESET + 3 CREDIT_VAL (one interval from the load and one from each credit) once the last interval has run out; the timer's own pulse outputs and both pads stay 0 over four credit intervals.
+* PRIMARY with `TIMER_GPIO_ENABLE` 0: the pads read select 0 and DATA_CTRL of wraps 55/56 owns them (OE 1, data 1); a preset match raises the timer's own sync-load output, the credit output keeps pulsing, and neither pad moves; with `TIMER_GPIO_ENABLE` 1 the pads read select 1, OE 1, IE 0, pad 56 carries credit pulses and pad 55 stays 0 with DATA_CTRL unchanged.
+* The timer runs from the SECONDARY phase's load on, so every PRIMARY leg raises its load pulse with a preset written 0x100 counts ahead of the live count; the match cycle is the cycle the count equals the preset in the trace. `CTRL` writes only raise `CREDIT_VAL` and `PULSE_WIDTH`.
+* PULSE_WIDTH 0, 2 and 7 with CREDIT_VAL 0x10, then 7 with 0xFF: from the second credit rise after the `CTRL` write on, one load pulse of exactly the stated width starts at the match cycle, every credit pulse in the window is that width, every credit rise before and after the match is CREDIT_VAL after the previous, and every count step is 1.
+* CREDIT_VAL 0xFF: a preset that matches a third of an interval after a credit rise gives one load pulse and leaves the next credit rise on the interval's own phase, away from match + CREDIT_VAL.
+* CREDIT_VAL 0xFF, PULSE_WIDTH 0xF0: a second preset 200 counts above the first matches inside the first match's 240-cycle load pulse: pad 55 shows the one pulse of full width, no second pulse follows, and every count step is 1.
 * PRIMARY running: three sync and three credit pulses injected on pads 55/56 leave every count step at exactly 1 and the DUT's own credits CREDIT_VAL apart; the samples on which the pulses reached the timer's input ports are reported (the padring disables a PRIMARY's pad receivers before the timer masks a synchronized edge); the same pins loaded the SECONDARY count earlier in the run.
-* Every trace wait is bounded by 542 `clk_smc_i` rises and every pad wait by the same bound; expiry fails.
+* Every trace wait is bounded by 797 `clk_smc_i` rises and every pad wait by the same bound; expiry fails.
 
 *Test Procedure*:
 
 [arabic]
 . Check STATUS idle and PRIMARY, write CTRL, the preset 0x100 and `TIMER_GPIO_ENABLE` 1, strap SECONDARY, read the pad directions, inject sync then two credits, read COUNT and STATUS, watch the pads for four intervals.
-. Strap PRIMARY, clear `TIMER_GPIO_ENABLE`, program DATA_CTRL 55/56 as outputs driving 1, write START, watch the pads; set `TIMER_GPIO_ENABLE`, read the pad directions, watch the pads, restore DATA_CTRL.
-. For each (CREDIT_VAL, PULSE_WIDTH) setting write CTRL, write START outside a credit pulse, and measure the high runs and rises of both pads over three intervals.
-. Write CTRL for the interval and no-queue legs, write START at the stated phase, and measure the rises after it.
+. Strap PRIMARY, clear `TIMER_GPIO_ENABLE`, program DATA_CTRL 55/56 as outputs driving 1, write a preset ahead of the count, watch the pads and the timer's own outputs through the match; set `TIMER_GPIO_ENABLE`, read the pad directions, watch the pads, restore DATA_CTRL.
 . Inject three sync and three credit pulses while PRIMARY and compare every count step.
+. For each (CREDIT_VAL, PULSE_WIDTH) setting write CTRL, wait for the second credit rise, write a preset ahead of the count, and measure the high runs and rises of both pads and the count steps over three intervals after the match.
+. Write a preset that matches a third of an interval after a credit rise and measure the credit rises after it; write CTRL for the no-queue leg, write a preset and then a second one that matches inside the first load pulse, and measure the load pulse runs.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-OCTS-CREDIT-PERIOD` |In every width window the credit rises on pad 56 are CREDIT_VAL `clk_smc_i` apart and the first one is CREDIT_VAL after the reload cycle, for CREDIT_VAL 0x10 and 0xFF. Fails on any other spacing
-|`CHK-OCTS-GPIO-ENABLE-PADS` |`TIMER_GPIO_ENABLE` 1 under SECONDARY: pads 55/56 select 1, OE 0, IE 1; 0 under PRIMARY: select 0 and DATA_CTRL owns the pads, a START leaves both at 1 with no rise; 1 under PRIMARY: select 1, OE 1, IE 0, pad 56 shows >= 2 credit rises and pad 55 stays 0 with DATA_CTRL still driving 1. Fails on a select, OE or IE off the stated value, a timer pulse reaching a pad with the bit clear, or the register still owning a pad with the bit set
+|`CHK-OCTS-CREDIT-PERIOD` |In every width window the credit rises on pad 56 are CREDIT_VAL `clk_smc_i` apart before and after the preset match, with at least two rises after it, and every count step is 1, for CREDIT_VAL 0x10 and 0xFF. Fails on any other spacing or a count step other than 1
+|`CHK-OCTS-MATCH-KEEPS-INTERVAL` |With CREDIT_VAL 0xFF a preset that matches 85 cycles into a credit interval gives one load pulse at the match cycle, the credit rises stay on the interval's own phase (one interval and two intervals after the rise the leg started from), and every count step is 1. Fails on a credit at match + CREDIT_VAL or anywhere off the phase, a missing or second load pulse, or a count step other than 1
+|`CHK-OCTS-GPIO-ENABLE-PADS` |`TIMER_GPIO_ENABLE` 1 under SECONDARY: pads 55/56 select 1, OE 0, IE 1; 0 under PRIMARY: select 0 and DATA_CTRL owns the pads, a preset match and the credit pulses that reach the timer's own outputs leave both pads at 1 with no rise; 1 under PRIMARY: select 1, OE 1, IE 0, pad 56 shows >= 2 credit rises and pad 55 stays 0 with DATA_CTRL still driving 1. Fails on a select, OE or IE off the stated value, a timer pulse reaching a pad with the bit clear, or the register still owning a pad with the bit set
 |`CHK-OCTS-PRIMARY-IGNORES-INPUTS` |Under the PRIMARY strap with three sync and three credit pulses injected on pads 55/56, every count step over the inject is 1, STATUS reads PRIMARY and RUNNING, and the own credit rises stay CREDIT_VAL apart; the samples on which the timer's input ports read 1 are reported. Fails on a reload, a jump, a missing step or a changed spacing
-|`CHK-OCTS-PULSE-NO-QUEUE` |A START that lands inside a 0xF0-cycle credit pulse reloads the count to the preset, pad 55 stays 0 over the window, the credit pulse runs exactly 0xF0 cycles and the next credit rise is START + CREDIT_VAL; the STARTs outside a pulse each gave one load pulse. Fails on a load pulse, a cut or stretched credit pulse, a missing reload or a credit off START + CREDIT_VAL
-|`CHK-OCTS-PULSE-WIDTH` |For PULSE_WIDTH 2, 7 and 0 the single load pulse after the START and every credit pulse in the window are high for exactly 2, 7 and 1 `clk_smc_i`, on both pads. Fails on any other run length or a second load pulse
+|`CHK-OCTS-PULSE-NO-QUEUE` |A preset that matches inside the 0xF0-cycle load pulse of an earlier match gives no second pulse: pad 55 shows the one run of exactly 0xF0 cycles from the first match over the window, and every count step is 1; the matches outside a load pulse each raised the load output. Fails on a second load pulse, a cut or stretched pulse, a count step other than 1, or a second match that lands outside the pulse
+|`CHK-OCTS-PULSE-WIDTH` |For PULSE_WIDTH 0, 2 and 7 the single load pulse, which starts in the cycle the count equals the preset, and every credit pulse in the window are high for exactly 1, 2 and 7 `clk_smc_i`, on both pads. Fails on any other run length, a load pulse that starts in another cycle, or a second load pulse
 |`CHK-OCTS-SECONDARY-OUTPUTS-QUIET` |A SECONDARY started by a pad-injected sync and two credits (RUNNING 1, COUNT in the stated range) holds its sync-load and credit outputs at 0 on every sample, drives neither pad high on any sample over four credit intervals and keeps both output enables 0. Fails on any high sample, rise or output enable
-|`CHK-OCTS-START-CLEARS-INTERVAL` |With CREDIT_VAL 0xFF a START landing a third of an interval after a credit rise gives the next credit at START + CREDIT_VAL, not at the untouched interval's cycle. Fails on a credit at the old phase or anywhere but START + CREDIT_VAL; a START that happens to land on the old phase or inside a pulse fails as inconclusive
-|`CHK-TIMEOUT-PATHS` |Every SEP_IN access is bounded by the AXI driver timeout and every trace and pad wait by 542 rises, each reported with the rises it took
+|`CHK-TIMEOUT-PATHS` |Every SEP_IN access is bounded by the AXI driver timeout and every trace and pad wait by 797 rises, each reported with the rises it took
 |===
 
-*Pass Criteria*: `CHK-OCTS-CREDIT-PERIOD`, `CHK-OCTS-GPIO-ENABLE-PADS`, `CHK-OCTS-PRIMARY-IGNORES-INPUTS`, `CHK-OCTS-PULSE-NO-QUEUE`, `CHK-OCTS-PULSE-WIDTH`, `CHK-OCTS-SECONDARY-OUTPUTS-QUIET`, `CHK-OCTS-START-CLEARS-INTERVAL`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-OCTS-CREDIT-PERIOD`, `CHK-OCTS-GPIO-ENABLE-PADS`, `CHK-OCTS-MATCH-KEEPS-INTERVAL`, `CHK-OCTS-PRIMARY-IGNORES-INPUTS`, `CHK-OCTS-PULSE-NO-QUEUE`, `CHK-OCTS-PULSE-WIDTH`, `CHK-OCTS-SECONDARY-OUTPUTS-QUIET`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 
@@ -15634,7 +15650,7 @@ bases, and the last register of five units answers over SEP_IN at `LOCAL_BASE`.
 * The first register of the mailbox, the eFuse map and eFuse interface control, the system timer
   and the CLA each answers OKAY from the three ports at both bases and the six reads agree. Where
   the register has a declared reset the read equals it: `EFUSE_READ_REQ_TIMEOUT` 0x0080_0000, OCTS
-  `TIMER_START` 0 and OCTS `CTRL` 0x0001_020A (`smc.rdl` placements and the units' RDL;
+  `TIMER_START` 0 and OCTS `CTRL` 0x0501_020A (`smc.rdl` placements and the units' RDL;
   `memmap.adoc`, Address Space Organization), and the CLA `TRDSTRAMIMPL` reset of the DFD block's
   CLA map, read through the 32-bit APB path (`fabric.adoc`, Fabric Topology, local fabric).
 * Registers that no document gives a stable readback for are only required to answer OKAY and to
@@ -15701,7 +15717,7 @@ printed and not compared with the RDL default.
 |`CHK-EFUSE-BASE-PORTS` |The eFuse map word 0 reads the preloaded word, the interface control
 `STATUS` answers OKAY with the same value on all six reads (value printed, not compared with a
 reset) and `EFUSE_READ_REQ_TIMEOUT` reads 0x0080_0000, each from the three ports at both bases.
-|`CHK-TIMER-BASE-PORTS` |OCTS `TIMER_START` reads 0 and OCTS `CTRL` reads 0x0001_020A with OKAY
+|`CHK-TIMER-BASE-PORTS` |OCTS `TIMER_START` reads 0 and OCTS `CTRL` reads 0x0501_020A with OKAY
 from the three ports at both bases, all six reads of each equal.
 |`CHK-CLA-BASE-PORTS` |`TRDSTRAMIMPL` reads its CLA-map reset with OKAY from the three ports at
 both bases through the 32-bit APB path, all six reads equal.
@@ -23240,7 +23256,7 @@ smc_equal, smc_fast, ref8 and periph3, so every cell is graded in every regressi
 the cell its seed draws. A run grades only its cell's rate checker.
 
 *Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and
-restarts from its preset on a START after the preset is latched.
+starts from the preset its one START loads and stays on course across a later START.
 
 *Test Coverage*:
 
@@ -23258,12 +23274,13 @@ restarts from its preset on a START after the preset is latched.
   edge count over the same window lies outside the interval, so the compare tells `clk_smc_i` from
   the other clocks; where the period equals the `clk_smc_i` period the count is printed and not
   discriminating.
-* The third `TIMER_START` write, issued while `STATUS.RUNNING` is 1 after the preset is latched and
-  after a `TIMER_START` write whose `STATUS` read shows `RUNNING`, restarts the counter from the non-zero
-  preset 0x100004000 (`TIMER_PRESET_LO/HI`): the first sample after it is at least the preset and at
-  most the preset plus the `clk_smc_i` edges since the write plus the granularity, `STATUS.RUNNING`
-  stays 1, and the next window delta again lies in the interval (`architecture.adoc` pulse
-  generation and clock crossing).
+* The first `TIMER_START` write after reset starts the counter from the non-zero preset 0x100004000
+  (`TIMER_PRESET_LO/HI`), written before it: the first sample after it is at least the preset and at
+  most the preset plus the `clk_smc_i` edges since the write plus the granularity. A `TIMER_START`
+  written after the second window is ignored: `STATUS.RUNNING` stays 1 and the delta of a third
+  window, taken across that write from the second window's last count pair, again lies in the
+  interval (`architecture.adoc`, counting and synchronization: the primary ignores later START
+  writes).
 
 *Test Procedure*:
 
@@ -23273,24 +23290,24 @@ restarts from its preset on a START after the preset is latched.
   period.
 . Read `CTRL` and require its reset value; take `CREDIT_VAL` as the granularity and require it
   non-zero; start edge counters on the three clocks.
-. Write `TIMER_START` = 1 and poll `STATUS` up to 32 reads until `RUNNING` is set; require `MODE` to
-  show primary; stamp FIRST_START_RUNNING.
+. Write `TIMER_PRESET_LO` and `TIMER_PRESET_HI` with 0x100004000 and stamp PRESET_WRITTEN; write
+  `TIMER_START` = 1 and stamp FIRST_START; read the count and stamp LOAD_SAMPLE; require the read
+  issued within 16 `clk_smc_i` cycles of the write and the count at least the preset and at most the
+  preset plus the edges since the write plus the granularity.
+. Poll `STATUS` up to 32 reads until `RUNNING` is set; require `MODE` to show primary; stamp
+  FIRST_START_RUNNING.
 . Read `TIMER_COUNT_LO` and `TIMER_COUNT_HI` as c0 and stamp COUNT_PAIR_0; wait 4000 `clk_smc_i`
   edges and stamp WINDOW_EDGES_COUNTED; read c1, require the delta within the interval and, for the
   reference and peripheral clocks whose period differs from `clk_smc_i`, an edge count outside it;
   stamp COUNT_PAIR_1.
 . Repeat the window from c1 (second window with the same compares); stamp CELL_REWINDOW and print
   the rate line.
-. Write `TIMER_PRESET_LO` and `TIMER_PRESET_HI` with 0x100004000 and stamp PRESET_WRITTEN; write
-  `TIMER_START` = 1, read `STATUS` and require `RUNNING`, write `TIMER_START` = 1 again (the third `TIMER_START`
-  write) and stamp THIRD_START.
-. Read the count as c2 and stamp RELOAD_SAMPLE; require the read issued within 16 `clk_smc_i` cycles
-  of the third `TIMER_START` write, c2 at least the preset and at most the preset plus the edges since the write
-  plus the granularity; read `STATUS` and require `RUNNING`; run a third window from c2 with the
-  delta-in-interval compare.
+. Write `TIMER_START` = 1 again and stamp LATER_START; read `STATUS` and require `RUNNING`; run a
+  third window from the second window's last count pair, across the write, with the
+  delta-in-interval compare, and stamp COURSE_SAMPLE.
 . Print the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll, 4000-edge window, 100 us
   input clock edge), then require the fence terms in order with strictly increasing stamps and the
-  rate line before the reload line.
+  rate line before the START line.
 
 *Checkers*:
 
@@ -23309,14 +23326,16 @@ carries `cell=<name>` and the periods.
 reference or the peripheral period changed, the delta of each window stays within the `clk_smc_i`
 interval and the reference and peripheral counts lie outside it; the line carries `cell=<name>` and
 the periods.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the preset and
-at most the preset plus the `clk_smc_i` edges since the write plus the granularity, `STATUS.RUNNING`
-reads 1, and the following window delta lies within the `clk_smc_i` interval; the line carries
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample; the line carries
 `cell=<name>`.
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE; the line carries `cell=<name>`.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE; the line carries `cell=<name>`.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare; the line carries `cell=<name>`.
@@ -23325,7 +23344,7 @@ record, not a compare; the line carries `cell=<name>`.
 *Pass Criteria*: A run grades the rate row of its cell: `CHK-OCTS-RATE-DEFAULT` in the default cell,
 `CHK-OCTS-RATE-SMC-PERIOD` in the smc_slower, smc_equal and smc_fast cells and
 `CHK-OCTS-RATE-OTHER-CLOCKS` in the ref8 and periph3 cells. In every cell the rate row,
-`CHK-OCTS-START-RELOAD`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` hold or print as described. Enrolled
+`CHK-OCTS-START-ONCE`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` hold or print as described. Enrolled
 in: `all`, `hosted`.
 
 *Scope limit*: Where the reference or peripheral clock period equals the `clk_smc_i` period, that
@@ -23354,8 +23373,7 @@ Verilator (cocotb).
 *Randomization*: RAND-NONE: directed, a fixed-cell variant; the clock cell is pinned by the module
 and its testlist entry.
 
-*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and restarts from
-its preset on a START after the preset is latched, in the periph3 cell (`clk_ref_i` / `clk_smc_i` /
+*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and starts from the preset its one START loads and stays on course across a later START, in the periph3 cell (`clk_ref_i` / `clk_smc_i` /
 `clk_periph_i` = 10 / 1.25 / 3 ns).
 Extends `smc_octs_clk_rate_test` in the periph3 cell.
 
@@ -23375,22 +23393,24 @@ the `smc_octs_clk_rate_test` card with this cell's own checker ids.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE.
 |`CHK-OCTS-RATE-OTHER-CLOCKS` |In this cell the `TIMER_COUNT` delta of each of the two windows lies
 within the `clk_smc_i` edge interval widened by the `CREDIT_VAL` granularity, and the reference and
 peripheral edge counts of the window lie outside it; the periods are printed.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the
-preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity,
-`STATUS.RUNNING` reads 1, and the following window delta lies within the `clk_smc_i` interval.
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-OTHER-CLOCKS`, `CHK-OCTS-START-RELOAD`,
+*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-OTHER-CLOCKS`, `CHK-OCTS-START-ONCE`,
 `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The bounded waits are recorded, not compared.
@@ -23417,8 +23437,7 @@ variant entry of `smc_octs_clk_rate_test` in `testlists/clock.toml`; groups `all
 *Randomization*: RAND-NONE: directed, a fixed-cell variant; the clock cell is pinned by the module
 and its testlist entry.
 
-*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and restarts from
-its preset on a START after the preset is latched, in the ref8 cell (`clk_ref_i` / `clk_smc_i` /
+*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and starts from the preset its one START loads and stays on course across a later START, in the ref8 cell (`clk_ref_i` / `clk_smc_i` /
 `clk_periph_i` = 8 / 1.25 / 5 ns).
 Extends `smc_octs_clk_rate_test` in the ref8 cell.
 
@@ -23438,22 +23457,24 @@ Extends `smc_octs_clk_rate_test` in the ref8 cell.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE.
 |`CHK-OCTS-RATE-OTHER-CLOCKS` |In this cell the `TIMER_COUNT` delta of each of the two windows lies
 within the `clk_smc_i` edge interval widened by the `CREDIT_VAL` granularity, and the reference and
 peripheral edge counts of the window lie outside it; the periods are printed.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the
-preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity,
-`STATUS.RUNNING` reads 1, and the following window delta lies within the `clk_smc_i` interval.
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-OTHER-CLOCKS`, `CHK-OCTS-START-RELOAD`,
+*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-OTHER-CLOCKS`, `CHK-OCTS-START-ONCE`,
 `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The bounded waits are recorded, not compared.
@@ -23480,8 +23501,7 @@ tool Verilator (cocotb).
 *Randomization*: RAND-NONE: directed, a fixed-cell variant; the clock cell is pinned by the module
 and its testlist entry.
 
-*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and restarts from
-its preset on a START after the preset is latched, in the smc_fast cell (`clk_ref_i` / `clk_smc_i` /
+*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and starts from the preset its one START loads and stays on course across a later START, in the smc_fast cell (`clk_ref_i` / `clk_smc_i` /
 `clk_periph_i` = 10 / 1 / 5 ns).
 Extends `smc_octs_clk_rate_test` in the smc_fast cell.
 
@@ -23501,23 +23521,25 @@ Extends `smc_octs_clk_rate_test` in the smc_fast cell.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE.
 |`CHK-OCTS-RATE-SMC-PERIOD` |In this cell the `TIMER_COUNT` delta of each of the two windows lies
 within the `clk_smc_i` edge interval widened by the `CREDIT_VAL` granularity; an input clock whose
 period equals the `clk_smc_i` period has its edge count printed, the others lie outside the
 interval; the periods are printed.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the
-preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity,
-`STATUS.RUNNING` reads 1, and the following window delta lies within the `clk_smc_i` interval.
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-SMC-PERIOD`, `CHK-OCTS-START-RELOAD`,
+*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-SMC-PERIOD`, `CHK-OCTS-START-ONCE`,
 `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: An input clock whose period equals the `clk_smc_i` period has its edge count over the
@@ -23545,8 +23567,7 @@ tool Verilator (cocotb).
 *Randomization*: RAND-NONE: directed, a fixed-cell variant; the clock cell is pinned by the module
 and its testlist entry.
 
-*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and restarts from
-its preset on a START after the preset is latched, in the smc_equal cell (`clk_ref_i` / `clk_smc_i`
+*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and starts from the preset its one START loads and stays on course across a later START, in the smc_equal cell (`clk_ref_i` / `clk_smc_i`
 / `clk_periph_i` = 10 / 10 / 5 ns).
 Extends `smc_octs_clk_rate_test` in the smc_equal cell.
 
@@ -23566,23 +23587,25 @@ Extends `smc_octs_clk_rate_test` in the smc_equal cell.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE.
 |`CHK-OCTS-RATE-SMC-PERIOD` |In this cell the `TIMER_COUNT` delta of each of the two windows lies
 within the `clk_smc_i` edge interval widened by the `CREDIT_VAL` granularity; an input clock whose
 period equals the `clk_smc_i` period has its edge count printed, the others lie outside the
 interval; the periods are printed.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the
-preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity,
-`STATUS.RUNNING` reads 1, and the following window delta lies within the `clk_smc_i` interval.
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-SMC-PERIOD`, `CHK-OCTS-START-RELOAD`,
+*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-SMC-PERIOD`, `CHK-OCTS-START-ONCE`,
 `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: An input clock whose period equals the `clk_smc_i` period has its edge count over the
@@ -23610,8 +23633,7 @@ fixed-cell variant entry of `smc_octs_clk_rate_test` in `testlists/clock.toml`; 
 *Randomization*: RAND-NONE: directed, a fixed-cell variant; the clock cell is pinned by the module
 and its testlist entry.
 
-*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and restarts from
-its preset on a START after the preset is latched, in the smc_slower cell (`clk_ref_i` / `clk_smc_i`
+*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and starts from the preset its one START loads and stays on course across a later START, in the smc_slower cell (`clk_ref_i` / `clk_smc_i`
 / `clk_periph_i` = 10 / 12 / 5 ns).
 Extends `smc_octs_clk_rate_test` in the smc_slower cell.
 
@@ -23631,23 +23653,25 @@ Extends `smc_octs_clk_rate_test` in the smc_slower cell.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE.
 |`CHK-OCTS-RATE-SMC-PERIOD` |In this cell the `TIMER_COUNT` delta of each of the two windows lies
 within the `clk_smc_i` edge interval widened by the `CREDIT_VAL` granularity; an input clock whose
 period equals the `clk_smc_i` period has its edge count printed, the others lie outside the
 interval; the periods are printed.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the
-preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity,
-`STATUS.RUNNING` reads 1, and the following window delta lies within the `clk_smc_i` interval.
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-SMC-PERIOD`, `CHK-OCTS-START-RELOAD`,
+*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-SMC-PERIOD`, `CHK-OCTS-START-ONCE`,
 `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: An input clock whose period equals the `clk_smc_i` period has its edge count over the
@@ -23675,8 +23699,7 @@ Verilator (cocotb).
 *Randomization*: RAND-NONE: directed, a fixed-cell variant; the clock cell is pinned by the module
 and its testlist entry.
 
-*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and restarts from
-its preset on a START after the preset is latched, in the default cell (`clk_ref_i` / `clk_smc_i` /
+*Objective*: The OCTS counter advances at the clk_smc_i rate in every clock cell and starts from the preset its one START loads and stays on course across a later START, in the default cell (`clk_ref_i` / `clk_smc_i` /
 `clk_periph_i` = 10 / 1.25 / 5 ns).
 Extends `smc_octs_clk_rate_test` in the default cell.
 
@@ -23696,22 +23719,24 @@ the `smc_octs_clk_rate_test` card with this cell's own checker ids.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-NONVAC` |The fence terms FIRST_START_RUNNING, COUNT_PAIR_0, WINDOW_EDGES_COUNTED,
-COUNT_PAIR_1, CELL_REWINDOW, PRESET_WRITTEN, THIRD_START and RELOAD_SAMPLE occur in order with
-strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the reload line,
-which prints after RELOAD_SAMPLE.
+|`CHK-NONVAC` |The fence terms PRESET_WRITTEN, FIRST_START, LOAD_SAMPLE, FIRST_START_RUNNING,
+COUNT_PAIR_0, WINDOW_EDGES_COUNTED, COUNT_PAIR_1, CELL_REWINDOW, LATER_START and COURSE_SAMPLE occur
+in order with strictly increasing stamps, and the rate line prints after CELL_REWINDOW and before the
+START line, which prints after COURSE_SAMPLE.
 |`CHK-OCTS-RATE-DEFAULT` |In this cell the `TIMER_COUNT` delta of each of the two windows lies
 within the `clk_smc_i` edge interval widened by the `CREDIT_VAL` granularity, and the reference and
 peripheral edge counts of the window lie outside it; the periods are printed.
-|`CHK-OCTS-START-RELOAD` |After the third `TIMER_START` write the first count sample is at least the
-preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity,
-`STATUS.RUNNING` reads 1, and the following window delta lies within the `clk_smc_i` interval.
+|`CHK-OCTS-START-ONCE` |After the first `TIMER_START` write the first count sample is at least the
+preset and at most the preset plus the `clk_smc_i` edges since the write plus the granularity; after
+a `TIMER_START` written past the second window `STATUS.RUNNING` reads 1 and the delta of the window
+across that write lies within the `clk_smc_i` interval, where a reload would put the count below the
+window's first sample.
 |`CHK-TIMEOUT-PATHS` |Records the bounded waits (50 us SEP_IN access, 32-read `RUNNING` poll,
 4000-edge window, 100 us input clock edge) and that expiry raises an assertion; the line is a
 record, not a compare.
 |===
 
-*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-DEFAULT`, `CHK-OCTS-START-RELOAD`, `CHK-TIMEOUT-PATHS`
+*Pass Criteria*: `CHK-NONVAC`, `CHK-OCTS-RATE-DEFAULT`, `CHK-OCTS-START-ONCE`, `CHK-TIMEOUT-PATHS`
 hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The specification does not state the rule for the count latch, so the delta tolerance
@@ -52030,13 +52055,13 @@ Enrolled in: `all`, `hosted`.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Start a PRIMARY OCTS timer that has never run. Every other OCTS leaf starts the timer only after a secondary phase has already enabled it.
+*Objective*: Start a PRIMARY OCTS timer that has never run, then write a second START that it ignores.
 
 *Test Coverage*:
 
 * `CTRL` is written while the timer is idle with the setting it runs on: `CREDIT_VAL` 0xFF and `PULSE_WIDTH` 0xF0, which keeps the RDL's rule that the credit value exceed the pulse width. `STATUS.RUNNING` must read clear.
 * `TIMER_PRESET` is 0. After `TIMER_START`, `STATUS.RUNNING` must set and `TIMER_COUNT` must advance.
-* `TIMER_START` "asserts the sync_load signal", a pulse `PULSE_WIDTH` cycles long. A second start written while that pulse is still out must reload the preset. The count read right after it must be below the count read twice after the first start.
+* "The first write of 1 to `TIMER_START.START` after reset starts the primary and loads `TIMER_PRESET_HI:LO`. The primary ignores later START writes" (`architecture.adoc`, Counting and Synchronization). A second start is written while the first one's pulse is still out. The count read right after it must be above the count read twice after the first start, where a reload of the preset of 0 would read below it, and the count read after 400 more `clk_smc_i` must be at least 400 above that.
 
 *Test Procedure*:
 
@@ -52049,7 +52074,7 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-OCTS-PRIMARY-START` |A never-run PRIMARY timer started from 0 with `RUNNING` set, and a second start during its sync pulse reloaded the count
+|`CHK-OCTS-PRIMARY-START` |A never-run PRIMARY timer started from 0 with `RUNNING` set, and a second start during its sync pulse left the count on its course: the read after it is above the second read after the first start, and the read 400 `clk_smc_i` later is at least 400 above. Fails on a count that drops or stalls
 |===
 
 *Pass Criteria*: the checker holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.

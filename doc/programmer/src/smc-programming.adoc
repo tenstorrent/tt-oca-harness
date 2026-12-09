@@ -2353,27 +2353,45 @@ CLA.
 [[smc-system-timer]]
 ==== OCTS System Timer
 
+One OCTS timer runs as the primary and sends load and credit pulses to the
+secondary timers on other chiplets, which follow its count.
+
+A secondary receives the primary's load and credit pulses after a delay,
+because of the wire between the chiplets and the synchronizer on each input.
+Delay D is the number of primary clock cycles from the primary raising a
+credit pulse to the secondary updating its count on it. D can differ for each
+secondary.
+
+Account for D when writing a secondary's preset before a START or a load: if
+the primary's preset is M, write M + D to the secondary.
+
 [[smc-octs-setup]]
 ===== Configure and Start
 
 . Release reset on every participating timer and establish its primary or
   secondary role. Keep the synchronization inputs inactive during setup.
 . Program compatible `CTRL` values. Keep `CREDIT_VAL > max(PULSE_WIDTH, 1)`
-  and use a nonzero secondary `STEP`. Choose pulse widths for the receiving
-  clock domains, not just the primary clock.
-. Write both halves of each timer's preset before any load event. For a common
-  initial count, use the same preset on all timers. There is no high-word
-  commit operation; a load event samples the assembled preset.
+  and use a nonzero secondary `STEP`. Keep each pulse, and the low time
+  between two pulses, at least two of the receiving timer's clock periods
+  long, as the
+  xref:ocah-docs:ip:system_timer_octs/doc/index.adoc#octs-pulses[System Timer OCTS pulse generation]
+  section describes. On each secondary, set
+  `LOAD_GUARD` as <<smc-octs-load-guard>> describes.
+. Write each timer's preset, low half first: M to the primary and M + D to
+  each secondary.
 . Enable the GPIO LSIO path with `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1` where
-  used, and establish the required pad ownership and direction.
+  used, and establish the required pad ownership and direction. Do this
+  before writing START. A secondary whose pads are enabled while the load
+  pulse is high takes the load late and stays behind the primary.
 . Write `TIMER_START.START = 1` on the primary only. Its load pulse starts
   the secondaries after propagation and synchronization delay. A secondary
-  ignores the write.
-. Check mode and count progress with a bounded wait. Inspect `CREDIT_EXPIRED`
-  and the synchronization paths; RUNNING alone does not establish alignment.
+  ignores the write, and the primary ignores any later START until reset.
+. With a bounded wait, check each timer's mode and count progress, and
+  `STATUS.SYNCED` on each secondary. Inspect `CREDIT_EXPIRED` and the
+  synchronization paths; RUNNING alone does not establish alignment.
 
-For example, `CTRL = 0x0001020A` selects STEP=1, PULSE_WIDTH=2 and
-CREDIT_VAL=10. These reset settings are an example, not a timing guarantee
+For example, `CTRL = 0x0501020A` selects LOAD_GUARD=5, STEP=1, PULSE_WIDTH=2
+and CREDIT_VAL=10. These reset settings are an example, not a timing guarantee
 for every clock ratio. Use the subsystem memory map for each instance's base.
 
 .Starting a primary timer and its secondaries.
@@ -2394,6 +2412,38 @@ FW -> P : check mode and count progress
 FW -> S : check mode, count progress, CREDIT_EXPIRED
 @enduml
 ----
+
+[[smc-octs-load-guard]]
+===== Choose the Load Guard
+
+A secondary drops credit pulses in the cycle it loads its preset and for the
+next `CTRL.LOAD_GUARD` cycles of its own clock. This window is the load
+guard.
+
+When a secondary joins a running primary (<<smc-octs-resync>>), the primary
+raises a credit pulse with the load pulse, and the two can reach the
+secondary in different cycles. Where that credit pulse arrives determines the
+secondary's preset:
+
+* Before the load or during the load guard: no effect on the count. Write
+  M + D.
+* After the load guard: the count advances by `CREDIT_VAL`. Write
+  M + D - `CREDIT_VAL`.
+
+Size `LOAD_GUARD` so the credit pulse lands in the same case on every load,
+at least two secondary clock cycles from the end of the load guard, more if
+the wire delays vary. Each synchronizer can move a pulse by a cycle, so a
+credit pulse near the end is dropped on some loads and accepted on others,
+leaving the count off by `CREDIT_VAL`. The load guard must also end before
+the next credit pulse, `CREDIT_VAL` primary clock cycles later.
+
+The recommended `LOAD_GUARD` is half the credit interval counted in the
+secondary's clock cycles, which is `CREDIT_VAL` / 2 when the secondary runs at
+the primary's frequency. This ends the load guard midway between the credit
+pulse raised with the load and the next one, and suits secondaries whose load
+and credit pulses arrive within a few cycles of each other. The
+xref:ocah-docs:ip:system_timer_octs/doc/index.adoc#octs-load-guard[System Timer OCTS load guard]
+section shows the timing of each case.
 
 [[smc-octs-read-count]]
 ===== Read a Timestamp
@@ -2444,13 +2494,59 @@ a universal good/warning/error scale would be misleading.
 
 If waiting exceeds the expected interval, check primary operation, pulse
 routing, GPIO ownership and capture width. Clearing the diagnostic does not
-resynchronize the timer. A missed pulse or incompatible presets requires
-coordinated recovery.
+resynchronize the timer. A secondary that missed a credit pulse stays behind
+the primary until <<smc-octs-resync>> synchronizes it again.
 
-Do not treat START as stop/resume. For role, preset or timing changes that
-must preserve a common epoch, coordinate all consumers, reset the timers,
-then repeat <<smc-octs-setup>>. An uncoordinated live change can disrupt pulse
-capture or move secondary timestamps backward.
+START cannot stop, resume or restart a timer: a primary ignores every START
+after the first until reset. For role or
+timing changes that must preserve a common epoch, coordinate all consumers,
+reset the timers, then repeat <<smc-octs-setup>>. An uncoordinated live change
+can disrupt pulse capture or move secondary timestamps backward.
+
+[[smc-octs-resync]]
+===== Synchronize a Secondary to a Running Primary
+
+A secondary with `STATUS.SYNCED = 0`, after reset or a RESYNC, can join a
+running primary without a START. Software writes a future count M to the
+primary's preset, and the primary raises a load pulse when its count reaches
+M. The secondary loads its own preset on that pulse. The primary and the
+secondaries already synchronized are not disturbed.
+
+. On a reset secondary, program `CTRL` to match the primary, with the
+  `LOAD_GUARD` from <<smc-octs-load-guard>>. Reset cleared it.
+. Read the primary's count and choose a later count M for the primary's
+  preset. M must equal the primary's START preset plus a multiple of
+  `CREDIT_VAL`. Leave enough margin for the remaining register writes to
+  finish before the primary reaches M; a larger margin only delays the join.
+  The primary compares its count with M for equality, so it raises no load
+  pulse for an M it has already passed.
+. Write the secondary's preset, M + D or M + D - `CREDIT_VAL` as
+  <<smc-octs-load-guard>> describes, low half first.
+. Let the secondary take the next load pulse. On a reset secondary, set
+  `TIMER_GPIO_ENABLE.GPIO_ENABLE = 1`; reset cleared it. On a secondary that
+  is still running, for example one that missed a credit pulse, write
+  `TIMER_START.RESYNC = 1`; `STATUS.SYNCED` reads 0, and the timer keeps
+  counting until the load. Do this after the secondary's preset write, so
+  that a load pulse cannot arrive between its two halves and load a
+  half-written preset. Do it before the primary's preset write: a secondary
+  whose pads are enabled while the load pulse is high takes the load late
+  and stays behind the primary.
+. Write M to the primary, low half first. The primary starts comparing
+  against M on the `TIMER_PRESET_HI` write, and raises one load pulse when
+  its count reaches M.
+. Wait for `STATUS.SYNCED = 1` on the secondary, with a bounded wait. If it
+  stays 0, the primary had already passed M; choose a later one and repeat
+  from the secondary's preset write.
+. Write `CREDIT_EXPIRED` on the secondary to start a new observation window.
+
+To synchronize several secondaries together, do every step before the
+primary's preset write on each of them, then write M to the primary once. The
+primary holds one preset, so write a new M only after the primary has reached
+the previous one.
+
+Write both halves of the primary's preset, low half first, every time. A low
+half written alone, or the halves written in the other order, leaves the
+primary comparing against a different count than intended.
 
 [[smc-telemetry-receiver]]
 ==== Telemetry Receiver
