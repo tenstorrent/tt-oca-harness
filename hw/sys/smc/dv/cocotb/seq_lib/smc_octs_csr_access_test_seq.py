@@ -28,7 +28,7 @@ _GPIO_EN = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_TIMER_GPIO_ENABLE_BASE_ADDR")
 
 _STATUS_MODE = 0x1
 _STATUS_RUNNING = 0x10
-_RESET_CTRL = 0x0001_020A
+_RESET_CTRL = 0x0501_020A
 _COUNT_SAMPLES = 64
 _RUN_WAIT_CYCLES = 100
 _COUNT_SLACK = 0x1000
@@ -129,7 +129,7 @@ class smc_octs_csr_access_test_seq(SmcCsrSeq):
 
         # S2
         await self.csr_write("CTRL_PATTERN", _CTRL, 0xFFA5_5AC3)
-        ctrl_pat = await self._rd("CTRL_PATTERN_RB", _CTRL, 0x00A5_5AC3)
+        ctrl_pat = await self._rd("CTRL_PATTERN_RB", _CTRL, 0xFFA5_5AC3)
         await self.csr_write("PRESET_LO_PATTERN", _PRESET_LO, 0xDEAD_BEEF)
         lo1 = await self._rd("PRESET_LO_RB1", _PRESET_LO, 0xDEAD_BEEF)
         hi1 = await self._rd("PRESET_HI_RB1", _PRESET_HI, 0)

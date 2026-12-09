@@ -10,8 +10,10 @@ SECONDARY side. This sequence:
      sync-load pad stay idle (the write has no effect in SECONDARY mode).
   2. Inject ordered sync then credit on pad2core[55/56], hard-gate COUNT /
      STATUS.RUNNING.
-  3. Strap PRIMARY, TIMER_START, hard-gate rising edges on DUT pad observe,
-     STATUS.RUNNING after the start, and measure each sync-load pulse width.
+  3. Strap PRIMARY, write a preset ahead of the running count, hard-gate the
+     one sync-load rising edge of the match and the credit edges on DUT pad
+     observe, STATUS.RUNNING and the count past the preset, and measure the
+     sync-load pulse width.
 
 Expected values: system_timer_octs.adoc (TIMER_START, STATUS, TIMER_COUNT_*
 reset values) and doc/trm/src/register-field-access.adoc (1P self-clears).
@@ -57,6 +59,8 @@ _OCTS_CTRL_VAL = reg_field_encode(
     step=_OCTS_STEP,
 )
 _OCTS_PRESET_VAL = 0x1000
+#: clk_smc_i cycles for an injected credit to cross the pad and the synchronizer.
+_OCTS_SETTLE_CYCLES = 16
 _OCTS_STATUS_MODE = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__STATUS__MODE_bm")
 _OCTS_STATUS_RUNNING = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__STATUS__RUNNING_bm")
 _OCTS_START = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__TIMER_START__START_bm")
@@ -64,9 +68,11 @@ _OCTS_GPIO_ENABLE = _field_mask(_OCTS_H, "SYSTEM_TIMER_OCTS__TIMER_GPIO_ENABLE__
 _OCTS_COUNT_RESET = (
     reg_reset_word(_OCTS_H, "SYSTEM_TIMER_OCTS", "TIMER_COUNT_HI") << 32
 ) | reg_reset_word(_OCTS_H, "SYSTEM_TIMER_OCTS", "TIMER_COUNT_LO")
-_OCTS_PRIMARY_WAIT = 256
-# COUNT lands a few ticks past PRESET by the time the reload read returns.
-_OCTS_RELOAD_SLACK = 0x100
+_OCTS_PRIMARY_WAIT = 512
+# Counts the PRIMARY preset is written ahead of the running count: above the
+# two AXI writes that carry it and the count read after them, inside the
+# edge-count window.
+_OCTS_MATCH_AHEAD = 0x140
 # STEP=1, so the advance over the edge-count window is bounded by it.
 _OCTS_MAX_ADVANCE = 4 * _OCTS_PRIMARY_WAIT
 _OCTS_SEC_PRESET_HI = 0x1
@@ -77,7 +83,7 @@ _FENCE = (
     ("S2", "MODE"),
     ("S3", "SECONDARY-START"),
     ("S4", "EXISTING-SECONDARY"),
-    ("S5", "PRIMARY-START"),
+    ("S5", "PRIMARY-MATCH"),
 )
 
 
@@ -287,6 +293,10 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         await ClockCycles(clk, 8)
 
         await self.csr_write("OCTS_CTRL", _OCTS_CTRL, _OCTS_CTRL_VAL)
+        ctrl = await self.csr_read("OCTS_CTRL_READBACK", _OCTS_CTRL)
+        assert ctrl == _OCTS_CTRL_VAL, (
+            f"OCTS CTRL read back 0x{ctrl:08x} after the write of 0x{_OCTS_CTRL_VAL:08x}"
+        )
         await self.csr_write("OCTS_TIMER_GPIO_ENABLE", _OCTS_TIMER_GPIO_ENABLE, _OCTS_GPIO_ENABLE)
         await self.csr_write("OCTS_PRESET_LO", _OCTS_PRESET_LO, _OCTS_PRESET_VAL)
         await self.csr_write("OCTS_PRESET_HI", _OCTS_PRESET_HI, 0)
@@ -313,18 +323,16 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
             credit_gap_cycles=_OCTS_CREDIT_VAL + 4,
         )
 
-        await ClockCycles(clk, 4)
+        await ClockCycles(clk, _OCTS_CREDIT_VAL + _OCTS_SETTLE_CYCLES)
         count_after = await self._read_count()
         status = await self.csr_read("OCTS_STATUS_RUNNING", _OCTS_STATUS)
         assert status & _OCTS_STATUS_RUNNING, (
             f"OCTS STATUS.RUNNING not set after secondary sync (STATUS=0x{status:08x})"
         )
-        # After sync+credits: COUNT near PRESET + N*CREDIT_VAL (N=2).
-        expected_lo = _OCTS_PRESET_VAL + _OCTS_CREDIT_VAL
-        expected_hi = _OCTS_PRESET_VAL + 2 * _OCTS_CREDIT_VAL + 16
-        assert expected_lo <= count_after <= expected_hi, (
-            f"OCTS secondary COUNT out of range: got 0x{count_after:x}, "
-            f"expected [{expected_lo:#x}, {expected_hi:#x}]"
+        expected = _OCTS_PRESET_VAL + 3 * _OCTS_CREDIT_VAL
+        assert count_after == expected, (
+            f"OCTS secondary COUNT 0x{count_after:x} after the sync load and two credits, "
+            f"expected PRESET + 3 * CREDIT_VAL = 0x{expected:x}"
         )
         cocotb.log.info(
             "OCTS secondary inject PASS: STATUS=0x%x COUNT=0x%x (preset=0x%x credit=0x%x)",
@@ -347,10 +355,16 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         )
 
         await self.csr_write("OCTS_CTRL", _OCTS_CTRL, _OCTS_CTRL_VAL)
+        ctrl = await self.csr_read("OCTS_CTRL_READBACK", _OCTS_CTRL)
+        assert ctrl == _OCTS_CTRL_VAL, (
+            f"OCTS CTRL read back 0x{ctrl:08x} after the write of 0x{_OCTS_CTRL_VAL:08x}"
+        )
         await self.csr_write("OCTS_TIMER_GPIO_ENABLE", _OCTS_TIMER_GPIO_ENABLE, _OCTS_GPIO_ENABLE)
-        await self.csr_write("OCTS_PRESET_LO", _OCTS_PRESET_LO, _OCTS_PRESET_VAL)
-        await self.csr_write("OCTS_PRESET_HI", _OCTS_PRESET_HI, 0)
-
+        # COUNT is already running here, left there by the secondary phase, so
+        # the load pulse comes from a preset match: the preset is written ahead
+        # of the count and the pulse rises when the count reaches it.
+        count_before = await self._read_count()
+        match_preset = count_before + _OCTS_MATCH_AHEAD
         edge_task_sync = cocotb.start_soon(
             count_rising_edges(dut.tb_octs_sync_load_from_dut, clk, _OCTS_PRIMARY_WAIT)
         )
@@ -360,59 +374,51 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         width_task = cocotb.start_soon(
             _high_times(dut.tb_octs_sync_load_from_dut, clk, _OCTS_PRIMARY_WAIT)
         )
-        # COUNT is already running above PRESET here, left there by the
-        # secondary phase. TIMER_START reloads it, so the reload -- not the
-        # absolute value -- is what this write can be shown to have caused.
-        count_before_start = await self._read_count()
-        await self.csr_write("OCTS_TIMER_START", _OCTS_TIMER_START, _OCTS_START)
-        count_reloaded = await self._read_count()
-        status_pri = await self.csr_read("OCTS_STATUS_PRI_START", _OCTS_STATUS)
+        await self.csr_write("OCTS_MATCH_PRESET_LO", _OCTS_PRESET_LO, match_preset & 0xFFFF_FFFF)
+        await self.csr_write("OCTS_MATCH_PRESET_HI", _OCTS_PRESET_HI, match_preset >> 32)
+        count_armed = await self._read_count()
+        status_pri = await self.csr_read("OCTS_STATUS_PRI_MATCH", _OCTS_STATUS)
 
         sync_edges = await edge_task_sync
         credit_edges = await edge_task_credit
         high_times, open_run, unresolved = await width_task
-        assert sync_edges >= 1, f"OCTS primary pad55 sync_load edges={sync_edges}, need >= 1"
+        assert count_armed < match_preset, (
+            f"OCTS COUNT read 0x{count_armed:x} after the TIMER_PRESET_HI write, at or past the "
+            f"preset 0x{match_preset:x}; the leg needs the preset ahead of the count"
+        )
+        assert sync_edges == 1, (
+            f"OCTS primary pad55 sync_load edges={sync_edges} over {_OCTS_PRIMARY_WAIT} "
+            f"clk_smc_i, expected the one pulse of the preset match at 0x{match_preset:x}"
+        )
         assert credit_edges >= 2, f"OCTS primary pad56 cnt_credit edges={credit_edges}, need >= 2"
 
         count_pri = await self._read_count()
-        # Anchored to values this run measured, not to the PRESET this sequence
-        # programmed: COUNT enters this phase above PRESET, so an absolute
-        # comparison against PRESET would hold with or without the TIMER_START
-        # write.
-        assert count_reloaded < count_before_start, (
-            f"OCTS TIMER_START did not reload COUNT: 0x{count_before_start:x} -> "
-            f"0x{count_reloaded:x} (a free-running counter only increases)"
-        )
-        assert _OCTS_PRESET_VAL <= count_reloaded <= _OCTS_PRESET_VAL + _OCTS_RELOAD_SLACK, (
-            f"OCTS COUNT reloaded to 0x{count_reloaded:x}, not to PRESET "
-            f"0x{_OCTS_PRESET_VAL:x} (+{_OCTS_RELOAD_SLACK} read latency)"
-        )
-        advance = count_pri - count_reloaded
-        assert 1 <= advance <= _OCTS_MAX_ADVANCE, (
-            f"OCTS COUNT advanced {advance} from 0x{count_reloaded:x} over "
-            f"{_OCTS_PRIMARY_WAIT} clk_smc_i, expected 1..{_OCTS_MAX_ADVANCE}"
+        advance = count_pri - count_before
+        assert count_pri > match_preset and advance <= _OCTS_MAX_ADVANCE, (
+            f"OCTS COUNT read 0x{count_before:x} before the preset 0x{match_preset:x} was "
+            f"written and 0x{count_pri:x} after the {_OCTS_PRIMARY_WAIT} clk_smc_i window: "
+            f"expected it past the preset and at most {_OCTS_MAX_ADVANCE} above the first read "
+            f"(a match does not reload the count)"
         )
         cocotb.log.info(
             "CHK-OCTS-DUAL-SYNC: SECONDARY strap: STATUS.MODE set, pad2core sync then "
-            "%d credits gave STATUS.RUNNING and COUNT=0x%x within [0x%x, 0x%x]; PRIMARY "
+            "%d credits gave STATUS.RUNNING and COUNT=0x%x = PRESET + 3 * CREDIT_VAL; PRIMARY "
             "strap: STATUS.MODE clear, %d sync_load and %d cnt_credit rising edges on "
-            "the DUT pads over %d clk_smc_i, TIMER_START reloaded COUNT 0x%x -> 0x%x "
-            "(PRESET 0x%x) and it advanced %d afterwards",
+            "the DUT pads over %d clk_smc_i, COUNT 0x%x -> 0x%x past the preset 0x%x "
+            "(advance %d)",
             2,
             count_after,
-            expected_lo,
-            expected_hi,
             sync_edges,
             credit_edges,
             _OCTS_PRIMARY_WAIT,
-            count_before_start,
-            count_reloaded,
-            _OCTS_PRESET_VAL,
+            count_before,
+            count_pri,
+            match_preset,
             advance,
         )
 
         assert status_pri & _OCTS_STATUS_RUNNING, (
-            f"OCTS STATUS.RUNNING clear after the PRIMARY TIMER_START (STATUS=0x{status_pri:08x})"
+            f"OCTS STATUS.RUNNING clear under the PRIMARY strap (STATUS=0x{status_pri:08x})"
         )
         assert unresolved == 0, (
             f"OCTS pad55 sync_load unresolvable on {unresolved} of {_OCTS_PRIMARY_WAIT} samples"
@@ -420,10 +426,10 @@ class smc_octs_dual_sync_test_seq(SmcCsrSeq):
         # The pulse width is counted in clk_smc_i; the timer clock that
         # PULSE_WIDTH counts is not stated, so it is logged only.
         self._chk(
-            "CHK-OCTS-PRI-START",
-            f"COUNT reload 0x{count_reloaded:x} in [0x{_OCTS_PRESET_VAL:x},"
-            f"0x{_OCTS_PRESET_VAL + _OCTS_RELOAD_SLACK:x}], RUNNING=1 (STATUS=0x{status_pri:08x}), "
-            f"pulses={sync_edges}>=1, high_time={high_times} clk_smc_i (open at window end="
+            "CHK-OCTS-PRI-MATCH",
+            f"preset 0x{match_preset:x} written with COUNT 0x{count_armed:x} below it, COUNT "
+            f"0x{count_pri:x} past it afterwards, RUNNING=1 (STATUS=0x{status_pri:08x}), "
+            f"pulses={sync_edges}==1, high_time={high_times} clk_smc_i (open at window end="
             f"{open_run}) vs PULSE_WIDTH={_OCTS_PULSE_WIDTH} (LINKED-ISSUE: which timer clock "
             "PULSE_WIDTH counts, logged)",
         )

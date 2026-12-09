@@ -6,10 +6,14 @@ S1: PTAP TRST (active-low) is visible on ``tb_stap_smc_trst_n``.
 S2: Same IDCODE while SMC STAP is *not* selected: ``tb_stap_smc_tms`` stays
     at tms_hold and must *not* track ``jtag_tms``. After TAP_3DCR selects SMC,
     the same IDCODE must make host TMS follow PTAP TMS (stap_sel mux).
-S3: TRST restores the 2-bit PTAP 3DCR: an IDCODE scan after the TRST and
+S3: TRST clears the PTAP 3DCR Select bit: an IDCODE scan after the TRST and
     before any re-select leaves ``tb_stap_smc_tms`` and ``tb_stap_smc_tdo_oen``
-    quiet, as the unselected control does; then re-select, IDCODE with
-    non-zero DR.
+    quiet, as the unselected control does. The SMC STAP's own 3DCR reset gives
+    the same quiet pins, so the PTAP select bit is read on its own: while it is
+    clear a TAP_3DCR scan covers only the 2-bit PTAP register
+    (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``, "PTAP 3DCR fields"), so a
+    marker shifted through that DR returns two TCKs late; the selected chain
+    of S2 is longer. Then re-select, IDCODE with non-zero DR.
 
 TMS is held low through every TRST assert here, so the TAP has no path to
 Test-Logic-Reset other than the reset itself.
@@ -56,6 +60,10 @@ EXPECTED_SHIFT_TCKS = DTP_IR_WIDTH + DR_WIDTH
 MIN_PTAP_TMS_EDGES = DTP_IR_WIDTH
 TRST_CYCLES = 8
 PAYLOAD = 0x35353535
+# Shifted through the TAP_3DCR DR after the S3 TRST. No shift of 1 to 14 bits maps it onto
+# itself, so a chain longer than the PTAP register returns another word.
+PTAP_FLUSH_MARKER = 0xB5C3
+PTAP_FLUSH_MARKER_BITS = 16
 SMC_CPU_JTAG_RESET_PATH = "u_smc.smc_cpu_jtag_reset_i"
 
 
@@ -69,6 +77,7 @@ class smu_dtp_smc_stap_smoke_test_seq:
         self.s1_ok = False
         self.s2_ok = False
         self.s3_ok = False
+        self.pass_line = ""
         self.polarity = {"samples": 0, "asserted": 0, "released": 0, "mismatches": 0}
 
     def _log(self, msg: str) -> None:
@@ -200,6 +209,17 @@ class smu_dtp_smc_stap_smoke_test_seq:
             (0, True, True),
             evidence="CHK-DTP-SMC-STAP-TRST-POLARITY",
         )
+        if (pol["mismatches"], pol["asserted"] >= TRST_CYCLES, pol["released"] >= TRST_CYCLES) != (
+            0,
+            True,
+            True,
+        ):
+            raise AssertionError(
+                f"SMC CPU JTAG reset polarity mismatches={pol['mismatches']} "
+                f"trst_asserted={pol['asserted']} trst_released={pol['released']} "
+                f"want 0 mismatches and >={TRST_CYCLES} samples on each side"
+            )
+        self._log(self.pass_line)
 
     async def _run(self, sb) -> None:
         raw = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
@@ -330,7 +350,7 @@ class smu_dtp_smc_stap_smoke_test_seq:
             evidence="CHK-DTP-SMC-STAP-IDCODE-TMS-MATCH",
         )
 
-        # S3: TRST restores the 2-bit PTAP 3DCR (config_hold holds it across
+        # S3: TRST clears the PTAP 3DCR Select bit (config_hold holds it across
         # Test-Logic-Reset, so only the reset can clear the select). Before
         # any re-select, the same IDCODE scan as the unselected control must
         # leave host TMS and tdo_oen quiet.
@@ -367,6 +387,29 @@ class smu_dtp_smc_stap_smoke_test_seq:
             (desel["smc_edges"], desel["oen_tcks"]),
             (0, 0),
             evidence="CHK-DTP-SMC-STAP-TRST-DESEL",
+        )
+        # The marker occupies the low bits; the two bits shifted last stay in the PTAP 3DCR
+        # and are its reset values, so the scan leaves the register as the TRST did.
+        flush_width = PTAP_3DCR_WIDTH + PTAP_FLUSH_MARKER_BITS
+        await jtag.shift_ir(DTP_IR_TAP_3DCR, width=DTP_IR_WIDTH, back_to_rti=True)
+        flushed = await jtag.shift_dr(PTAP_FLUSH_MARKER, flush_width, back_to_rti=True)
+        returned = flushed >> PTAP_3DCR_WIDTH
+        if returned != PTAP_FLUSH_MARKER:
+            raise AssertionError(
+                f"TAP_3DCR DR after TRST returned 0x{returned:x} behind {PTAP_3DCR_WIDTH} bits, "
+                f"want marker 0x{PTAP_FLUSH_MARKER:x}: the STAP chain is still in the scan path "
+                f"(raw tdo=0x{flushed:x}/{flush_width})"
+            )
+        self._log(
+            f"CHK-DTP-SMC-STAP-TRST-PTAP-3DCR: tdo=0x{flushed:x}/{flush_width} "
+            f"marker_returned=0x{returned:x} want=0x{PTAP_FLUSH_MARKER:x} "
+            f"delay_bits={PTAP_3DCR_WIDTH}"
+        )
+        sb.expect_eq(
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            returned,
+            PTAP_FLUSH_MARKER,
+            evidence="CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
         )
         await self._select_smc_stap(jtag)
         byp_mon = cocotb.start_soon(self._observe_scan(EDGE_SAMPLE_CYCLES))
@@ -420,7 +463,7 @@ class smu_dtp_smc_stap_smoke_test_seq:
             evidence="CHK-DTP-SMC-STAP-PAYLOAD-TMS-MATCH",
         )
 
-        self._log(
+        self.pass_line = (
             "PASS DTP-SMC-STAP "
             f"s1={self.s1_ok} s2={self.s2_ok} s3={self.s3_ok} "
             f"tms={sel['smc_edges']}/{byp['smc_edges']}"

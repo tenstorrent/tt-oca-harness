@@ -8137,10 +8137,25 @@ at the bottom of the Telemetry Message Buffer.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>START</ipxact:name>
-            <ipxact:description>Start the system timer. In PRIMARY mode, a write of 1 loads the preset and pulses the sync-load output for PULSE_WIDTH cycles.
+            <ipxact:description>Start the system timer. In PRIMARY mode, the first write of 1 after reset loads the preset, starts the credit interval and pulses the sync-load output for PULSE_WIDTH cycles.
+Later writes have no effect. Only a reset restarts the timer.
 In SECONDARY mode, the write has no effect; a secondary starts on the primary's sync-load pulse, which is what loads its preset.
 Ensure both primary and secondary are out of reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>RESYNC</ipxact:name>
+            <ipxact:description>In SECONDARY mode, a write of 1 clears STATUS.SYNCED so that the next sync-load pulse loads the preset again. Until that pulse, the timer keeps counting and following credit pulses.
+In PRIMARY mode, the write has no effect.</ipxact:description>
+            <ipxact:bitOffset>1</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h0</ipxact:value>
@@ -8158,7 +8173,9 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>CREDIT_VAL</ipxact:name>
-            <ipxact:description>Credit value factor. WARNING: This value must be greater than PULSE_WIDTH</ipxact:description>
+            <ipxact:description>Credit interval. In PRIMARY mode, the number of cycles between credit pulses. In SECONDARY mode, how far the count advances on each credit pulse, and the most it can advance between two of them.
+Program the same value on every timer. To synchronize a secondary to a running primary, give the primary a preset equal to its START preset plus a multiple of this value.
+WARNING: This value must be greater than PULSE_WIDTH</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8170,7 +8187,9 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>PULSE_WIDTH</ipxact:name>
-            <ipxact:description>Pulse width for sync load and credit signals. A value of 0 will be rounded up to 1. WARNING: This value must be less than CREDIT_VAL</ipxact:description>
+            <ipxact:description>Pulse width for sync load and credit signals, in primary clock cycles. A value of 0 will be rounded up to 1.
+Keep the pulse, and the CREDIT_VAL - PULSE_WIDTH cycles between pulses, at least two of the receiving timer's clock periods long.
+WARNING: This value must be less than CREDIT_VAL</ipxact:description>
             <ipxact:bitOffset>8</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8187,6 +8206,22 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
             <ipxact:resets>
               <ipxact:reset>
                 <ipxact:value>'h1</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>8</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>LOAD_GUARD</ipxact:name>
+            <ipxact:description>In SECONDARY mode, the timer drops credit pulses in the cycle a sync-load pulse loads its preset and for this many clock cycles after it.
+A running primary raises a credit pulse together with its sync-load pulse. Set this field so that the credit pulse arrives clearly before the window ends or clearly after it.
+WARNING: The window must end before the next credit pulse arrives. Count the credit interval in this timer's clock cycles when its clock differs from the primary's.
+The reset value is half the reset CREDIT_VAL, for a secondary on the primary's clock.
+In PRIMARY mode, this field has no effect.</ipxact:description>
+            <ipxact:bitOffset>24</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h5</ipxact:value>
               </ipxact:reset>
             </ipxact:resets>
             <ipxact:bitWidth>8</ipxact:bitWidth>
@@ -8224,6 +8259,20 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
             <ipxact:volatile>true</ipxact:volatile>
             <ipxact:access>read-only</ipxact:access>
           </ipxact:field>
+          <ipxact:field>
+            <ipxact:name>SYNCED</ipxact:name>
+            <ipxact:description>In SECONDARY mode, 1 once a sync-load pulse has loaded the preset. While it is 1, further sync-load pulses are ignored. Reset and TIMER_START.RESYNC clear it.
+In PRIMARY mode, this field is always 0.</ipxact:description>
+            <ipxact:bitOffset>8</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:volatile>true</ipxact:volatile>
+            <ipxact:access>read-only</ipxact:access>
+          </ipxact:field>
         </ipxact:register>
         <ipxact:register>
           <ipxact:name>TIMER_PRESET_LO</ipxact:name>
@@ -8232,7 +8281,7 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>PRESET_LO</ipxact:name>
-            <ipxact:description>Lower 32 bits of preset value</ipxact:description>
+            <ipxact:description>Lower 32 bits of preset value. Must be written before TIMER_PRESET_HI.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8250,7 +8299,8 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>PRESET_HI</ipxact:name>
-            <ipxact:description>Upper 32 bits of preset value</ipxact:description>
+            <ipxact:description>Upper 32 bits of preset value. TIMER_PRESET_LO must be written first; the full preset value is committed once this register is written.
+A running primary pulses the sync-load output when its count reaches the committed preset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8308,7 +8358,9 @@ Ensure both primary and secondary are out of reset.</ipxact:description>
             <ipxact:name>MAX_CYCLES_EXPIRED</ipxact:name>
             <ipxact:description>Maximum number of clock cycles since a count credit expired (SECONDARY only). To reset the value of this register, write anything to it.
 If this number is very high (exact value depends on clock speed and credit value), this indicates that the secondary has not received a count credit pulse in a while, and is likely not syncing properly with the primary.
-This register can also be used to determine the clock skew between the primary and secondary.
+A secondary that missed a credit pulse stays behind the primary until it is synchronized again with TIMER_START.RESYNC and a new preset.
+A secondary clock faster than the primary's also raises this value.
+The value is meaningless before STATUS.SYNCED is set; write this register after the secondary synchronizes.
 If PRIMARY, this field is always 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
@@ -35086,11 +35138,10 @@ is discarded.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>vector</ipxact:name>
-            <ipxact:description>Boot address of core n, one register per core. Core n starts fetching here when
-its reset releases, so a write takes effect at that core's next reset release;
-bit 0 is ignored. While the warm reset is asserted every core takes 0xC004_0000
-instead. The register is on the primary reset and keeps its value across a warm
-reset.</ipxact:description>
+            <ipxact:description>Boot address of core n, one register per core. Core n starts fetching here each
+time its reset releases, including the release when a warm reset ends, so a
+write takes effect at that core's next reset release; bit 0 is ignored. The
+register is on the primary reset and keeps its value across a warm reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

@@ -306,7 +306,7 @@ async def _compare_image_in_memory(seq, boot_from_scratch: bool, reset_vector: i
     .ecc.hex. It runs only on a path that is already failing, so it returns a
     report string and reports, rather than raises, any reason it cannot compare.
     """
-    hex_arg = cocotb.plusargs.get("smc_scratch_ram_hex") or cocotb.plusargs.get("smc_rom_hex")
+    hex_arg = cocotb.plusargs.get("smc_scratch_ram_hex") or cocotb.plusargs.get("smc_rom_image")
     if not boot_from_scratch or not hex_arg:
         return "image_check=skipped(not-a-scratch-boot)"
     sidecar = Path(str(hex_arg)).with_suffix("").with_suffix(".sram.bin")
@@ -355,7 +355,7 @@ async def check_cpu_firmware_boot_contract(
     that point, and is where the stimulus the image is waiting for belongs.
 
     Plusargs:
-      * ``+smc_rom_hex=<path>`` — ROM window preload (vector 0xC004_0000)
+      * ``+smc_rom_image=<path>`` — ROM image the pre-sim hook stages (vector 0xC004_0000)
       * ``+smc_scratch_ram_hex=<path>`` — scratch ECC hex, scattered across the
         32 banks by the DV-owned ``models/smc_scratch_map_pkg.sv`` table
         (vector 0xC006_0000)
@@ -366,7 +366,7 @@ async def check_cpu_firmware_boot_contract(
     ``attempt_*/make``). If both plusargs are present, scratch wins.
     """
     dut = cocotb.top
-    rom_image = cocotb.plusargs.get("smc_rom_hex")
+    rom_image = cocotb.plusargs.get("smc_rom_image")
     scratch_image = cocotb.plusargs.get("smc_scratch_ram_hex")
     image_path = scratch_image or rom_image
     boot_from_scratch = scratch_image is not None
@@ -374,11 +374,11 @@ async def check_cpu_firmware_boot_contract(
     if image_path is None:
         if require_image:
             raise AssertionError(
-                "CPU firmware boot requires +smc_rom_hex=<path> or +smc_scratch_ram_hex=<path>"
+                "CPU firmware boot requires +smc_rom_image=<path> or +smc_scratch_ram_hex=<path>"
             )
         return {
             "boot_checked": False,
-            "reason": "missing +smc_rom_hex / +smc_scratch_ram_hex preload",
+            "reason": "missing +smc_rom_image / +smc_scratch_ram_hex preload",
             "rom_reads": int(dut.tb_cpu_rom_read_count.value),
             "scratch_writes": int(dut.tb_cpu_scratch_write_count.value),
         }

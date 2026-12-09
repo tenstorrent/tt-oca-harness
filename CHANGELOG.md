@@ -10,6 +10,22 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Added
+
+- ROM init-file parameters name the `$readmemh` image a ROM holds from time 0:
+  `BOOT_ROM_INIT_FILE` on `sep_wrapper` and `sep_ip_integration` for the SEP
+  boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
+  SMC CPU ROM, and `SEP_BOOT_ROM_INIT_FILE` and `SMC_ROM_INIT_FILE` on
+  `smu_wrapper`. Each defaults to `""`, which loads nothing (#2748).
+
+### Removed
+
+- The simulation-only `+rom_bin64` / `+rom_hex` loader and zero fill of the SMC
+  CPU ROM in `OCAH4CORECluster_rom_ext`. An integration that preloaded the ROM
+  with those plusargs sets `ROM_INIT_FILE` (`SMC_ROM_INIT_FILE` on
+  `smu_wrapper`) to a `$readmemh` image instead. With the default `""` nothing
+  writes the ROM, so a four-state simulator reads X from it (#2748).
+
 ### Fixed
 
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset

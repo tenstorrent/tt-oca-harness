@@ -56,10 +56,25 @@ Should Have All CSRs
     Check CSR Access                0x747 'mseccfg'
     Check CSR Access                0x757 'mseccfgh'
     Check CSR Access                0x3A0 'pmpcfg0'
+    Check CSR Access                0x3A1 'pmpcfg1'
+    Check CSR Access                0x3A2 'pmpcfg2'
+    Check CSR Access                0x3A3 'pmpcfg3'
     Check CSR Access                0x3B0 'pmpaddr0'
-    Check CSR Access                0x3C0 'pmpaddr16'
-    Check CSR Access                0x3D0 'pmpaddr32'
-    Check CSR Access                0x3E0 'pmpaddr48'
+    Check CSR Access                0x3B1 'pmpaddr1'
+    Check CSR Access                0x3B2 'pmpaddr2'
+    Check CSR Access                0x3B3 'pmpaddr3'
+    Check CSR Access                0x3B4 'pmpaddr4'
+    Check CSR Access                0x3B5 'pmpaddr5'
+    Check CSR Access                0x3B6 'pmpaddr6'
+    Check CSR Access                0x3B7 'pmpaddr7'
+    Check CSR Access                0x3B8 'pmpaddr8'
+    Check CSR Access                0x3B9 'pmpaddr9'
+    Check CSR Access                0x3BA 'pmpaddr10'
+    Check CSR Access                0x3BB 'pmpaddr11'
+    Check CSR Access                0x3BC 'pmpaddr12'
+    Check CSR Access                0x3BD 'pmpaddr13'
+    Check CSR Access                0x3BE 'pmpaddr14'
+    Check CSR Access                0x3BF 'pmpaddr15'
     Check CSR Access                0xC00 'cycle'
     Check CSR Access                0xC80 'cycleh'
     Check CSR Access                0xC02 'instret'
@@ -144,10 +159,25 @@ Should Have All CSRs
     Check CSR Access                0x747 'mseccfg'  expect_trap=${True}
     Check CSR Access                0x757 'mseccfgh'  expect_trap=${True}
     Check CSR Access                0x3A0 'pmpcfg0'  expect_trap=${True}
+    Check CSR Access                0x3A1 'pmpcfg1'  expect_trap=${True}
+    Check CSR Access                0x3A2 'pmpcfg2'  expect_trap=${True}
+    Check CSR Access                0x3A3 'pmpcfg3'  expect_trap=${True}
     Check CSR Access                0x3B0 'pmpaddr0'  expect_trap=${True}
-    Check CSR Access                0x3C0 'pmpaddr16'  expect_trap=${True}
-    Check CSR Access                0x3D0 'pmpaddr32'  expect_trap=${True}
-    Check CSR Access                0x3E0 'pmpaddr48'  expect_trap=${True}
+    Check CSR Access                0x3B1 'pmpaddr1'  expect_trap=${True}
+    Check CSR Access                0x3B2 'pmpaddr2'  expect_trap=${True}
+    Check CSR Access                0x3B3 'pmpaddr3'  expect_trap=${True}
+    Check CSR Access                0x3B4 'pmpaddr4'  expect_trap=${True}
+    Check CSR Access                0x3B5 'pmpaddr5'  expect_trap=${True}
+    Check CSR Access                0x3B6 'pmpaddr6'  expect_trap=${True}
+    Check CSR Access                0x3B7 'pmpaddr7'  expect_trap=${True}
+    Check CSR Access                0x3B8 'pmpaddr8'  expect_trap=${True}
+    Check CSR Access                0x3B9 'pmpaddr9'  expect_trap=${True}
+    Check CSR Access                0x3BA 'pmpaddr10'  expect_trap=${True}
+    Check CSR Access                0x3BB 'pmpaddr11'  expect_trap=${True}
+    Check CSR Access                0x3BC 'pmpaddr12'  expect_trap=${True}
+    Check CSR Access                0x3BD 'pmpaddr13'  expect_trap=${True}
+    Check CSR Access                0x3BE 'pmpaddr14'  expect_trap=${True}
+    Check CSR Access                0x3BF 'pmpaddr15'  expect_trap=${True}
     Check CSR Access                0xC00 'cycle'
     Check CSR Access                0xC80 'cycleh'
     Check CSR Access                0xC02 'instret'
@@ -255,30 +285,30 @@ Should Implement Insn
 
     Wait For Line On Uart           Hello VeeR
     Wait For Line On Uart           testing EBREAK
-    Wait For Line On Uart           trap! mstatus=0x1800, mcause=0x3, mepc=0x800002fa, insn=0x19002
+    Wait For Line On Uart           trap! mstatus=0x1800, mcause=0x3, mepc=0x800002f6, insn=0x19002
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing ECALL
-    Wait For Line On Uart           trap! mstatus=0x1800, mcause=0xb, mepc=0x80000332, insn=0x73
+    Wait For Line On Uart           trap! mstatus=0x1800, mcause=0xb, mepc=0x80000342, insn=0x73
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing WFI
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing SRET
-    Wait For Line On Uart           trap! mstatus=0x1800, mcause=0x2, mepc=0x80000378, insn=0x10200073
+    Wait For Line On Uart           trap! mstatus=0x1800, mcause=0x2, mepc=0x800003a8, insn=0x10200073
     Wait For Line On Uart           pass
     Wait For Line On Uart           Hello from user_main()
     Wait For Line On Uart           testing EBREAK
-    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x3, mepc=0x8000010c, insn=0x19002
+    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x3, mepc=0x800000f0, insn=0x19002
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing ECALL
-    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x8, mepc=0x8000014c, insn=0x73
+    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x8, mepc=0x80000140, insn=0x73
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing WFI
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing SRET
-    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x2, mepc=0x80000196, insn=0x10200073
+    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x2, mepc=0x80000192, insn=0x10200073
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing MRET
-    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x2, mepc=0x800001c4, insn=0x30200073
+    Wait For Line On Uart           trap! mstatus=0x80, mcause=0x2, mepc=0x800001c8, insn=0x30200073
     Wait For Line On Uart           pass
 
     Wait For Line On Uart           Finished: PASSED  matchNextLine=false
@@ -336,11 +366,11 @@ Should Implement PMP
     Wait For Line On Uart           PMP G=0, granularity is 4
     Wait For Line On Uart           00 - User mode RWX in default state
     Wait For Line On Uart           testing...
-    Wait For Line On Uart           hello
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80000420, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           01 - User mode RWX with one (any) PMP region enabled
     Wait For Line On Uart           testing...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80000420, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80000420, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           02 - User mode RWX with code, data and stack access allowed
     Wait For Line On Uart           testing...
@@ -350,21 +380,21 @@ Should Implement PMP
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E14
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
     Wait For Line On Uart           reading from .area...
-    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004DC, sp=0x80007DD4
+    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004D6, sp=0x80007DD4
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing X...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           04 - User mode (MPRV=0, MPP=0) R-- from designated areas
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E14
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
@@ -372,7 +402,7 @@ Should Implement PMP
     Wait For Line On Uart           data match
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing X...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           05 - User mode (MPRV=0, MPP=0) -W- from designated areas
     Wait For Line On Uart           configuring PMP...
@@ -387,18 +417,18 @@ Should Implement PMP
     Wait For Line On Uart           data match
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing X...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           07 - User mode (MPRV=0, MPP=0) --X from designated areas
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E14
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
     Wait For Line On Uart           reading from .area...
-    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004DC, sp=0x80007DD4
+    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004D6, sp=0x80007DD4
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing X...
     Wait For Line On Uart           hello from .area
@@ -407,7 +437,7 @@ Should Implement PMP
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E14
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
@@ -518,12 +548,12 @@ Should Implement PMP
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
     Wait For Line On Uart           reading from .area...
-    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004DC, sp=0x80007DE4
+    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004D6, sp=0x80007DE4
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing X...
     Wait For Line On Uart           hello from .area
@@ -532,7 +562,7 @@ Should Implement PMP
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
@@ -561,12 +591,12 @@ Should Implement PMP
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
     Wait For Line On Uart           reading from .area...
-    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004DC, sp=0x80007DE4
+    Wait For Line On Uart           Trap! mcause=0x00000005, mepc=0x800004D6, sp=0x80007DE4
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing X...
     Wait For Line On Uart           hello from .area
@@ -575,7 +605,7 @@ Should Implement PMP
     Wait For Line On Uart           configuring PMP...
     Wait For Line On Uart           testing W...
     Wait For Line On Uart           writing to .area...
-    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000007, mepc=0x8000046C, sp=0x80007E24
     Wait For Line On Uart           data mismatch
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing R...
@@ -684,18 +714,22 @@ Should Implement PMP
     Wait For Line On Uart           pass
     Wait For Line On Uart           35 - Testing execution from a locked region in U and M mode
     Wait For Line On Uart           testing from U mode...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing from M mode...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E44
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
     Wait For Line On Uart           pass
     Wait For Line On Uart           attempting to unlock region...
     Wait For Line On Uart           testing from U mode...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E24
     Wait For Line On Uart           pass
     Wait For Line On Uart           testing from M mode...
-    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E44
+    Wait For Line On Uart           Trap! mcause=0x00000001, mepc=0x80004040, sp=0x80007E34
     Wait For Line On Uart           pass
-    Wait For Line On Uart           36/36 passed
+    Wait For Line On Uart           36 - Testing access to possibly unimplemented PMP entry CSRs
+    Wait For Line On Uart           trying accesses to implemented PMP CSRs...
+    Wait For Line On Uart           trying accesses to unimplemented PMP CSRs...
+    Wait For Line On Uart           pass
+    Wait For Line On Uart           37/37 passed
 
     Wait For Line On Uart           Finished: PASSED  matchNextLine=false

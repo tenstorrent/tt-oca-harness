@@ -86,8 +86,8 @@ async def _expect_halted(dut, harness) -> set[int]:
 async def smc_occp_validate_boot_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
 
-    required_plusarg("rom_bin64", "smc_occp_validate_boot_test")
-    controller_image = required_plusarg("bfm_rom_hex", "smc_occp_validate_boot_test")
+    required_plusarg("smc_rom_image", "smc_occp_validate_boot_test")
+    controller_image = required_plusarg("smc_bfm_rom_image", "smc_occp_validate_boot_test")
     poll_iters, poll_source = _poll_iterations()
 
     seed = random_seed()

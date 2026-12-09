@@ -8,8 +8,8 @@
 Drives single, paired 32-bit, written, INCR burst and narrow accesses to every error
 location of nine families (outside both apertures, units past REGION_SIZE, reserved gaps,
 the Debug Module window, past-extent words of the 64-bit and 32-bit islands, misc-wrapper
-holes, GPIO past slots, clock-gated peripheral windows), then the REGION_SIZE straddling
-unit, the clock-gate redirect and the split 8-byte slots. Response code per beat, beat
+holes, GPIO past slots, clock-gated peripheral windows), then the fixed REGION_SIZE window
+end, the clock-gate redirect and the split 8-byte slots. Response code per beat, beat
 count, RLAST, IDs, one B per write burst, the read word each generated map row states, bystander registers,
 SYS_OUT responder counts and a LOCAL_BASE liveness read are graded from a passive
 per-port handshake sampler; values the specification leaves open are OBS lines.

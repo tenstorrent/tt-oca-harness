@@ -279,10 +279,26 @@ python3 tools/dv/run_dv.py --dut smc --items occp_rom --tool verilator --regress
 
 | Run mode / target | Meaning |
 |---|---|
-| `run_modes.smoke` (default) | single instance; loads `assets/smc_efuse_default.hex` and `assets/smc_rom_default.hex` at time zero |
-| `run_modes.prod_rom` | single instance; the default eFuse image plus the production boot ROM built in `c_compile` and loaded through `+rom_bin64` (`occp_boot`) |
+| `run_modes.smoke` (default) | single instance; loads `assets/smc_efuse_default.hex` at time zero |
+| `run_modes.prod_rom` | single instance; the default eFuse image plus the production boot ROM built in `c_compile` and selected with `+smc_rom_image=prod_rom.bin64` (`occp_boot`) |
 | `run_modes.dual` | SMC_DUAL; the eFuse image `efuse_preload/` generates into `build/efuse/` plus the built ROM / firmware images |
 | `targets.default` / `targets.dual` | `smc_uvm_top` with one `smc_wrapper`, or two plus the shared I3C bus (`SMC_DUAL`) |
+
+Each CPU ROM loads one init file at time 0 through the `ROM_INIT_FILE`
+parameter: `smc_rom_init.hex` for `u_dut`, and `smc_bfm_rom_init.hex` for the
+dual `u_bfm`. `cocotb/dv_sim_prestage.py` writes both files in the leaf's sim
+directory before the simulator starts. It takes the images from the selector
+plusargs in the testlist entry or run mode: `+smc_rom_image=<path>` for `u_dut`
+and `+smc_bfm_rom_image=<path>` for `u_bfm`. A `.bin64` source is read as
+`$readmemb` 64-bit words, any other source as `$readmemh`. A relative path
+resolves against the leaf directory first, then the repository root. Without
+`+smc_rom_image` the `u_dut` ROM is all zeros; without `+smc_bfm_rom_image`
+`u_bfm` gets the `u_dut` image. The hook records each image and its SHA-256 in
+`smc_rom_init.sha256`, and the base test prints them as `ROM-IMAGE` lines. A
+selector given with `run_dv.py --plusarg` or `--sim-arg` does not reach the
+hook, so the leaf fails. The bench ends a run at time 0 that has no init file,
+or that passes `+rom_bin64`, `+rom_hex`, `+smc_rom_hex`, `+bfm_rom_hex` or
+`+bfm_rom_bin64`. The SV-UVM shape loads no ROM image.
 
 ### Single DUT
 
@@ -442,7 +458,7 @@ hw/sys/smc/dv/
 │                           #   SMC_FCOV.adoc (coverage intent and policy)
 ├── models/                 # SMC-local sim models: axil_okay_slv.sv,
 │                           #   smc_cpu_mem_dv.sv (observability counters + the
-│                           #   time-0 ROM/scratch image backdoors),
+│                           #   time-0 scratch image backdoor),
 │                           #   smc_scratch_map_pkg.sv (the scratch-bank decode
 │                           #   the backdoors share), the pll/pvt adopter
 │                           #   placeholder wraps, and models/regs/ their
@@ -469,8 +485,8 @@ hw/sys/smc/dv/
 │                           #   single-instance run modes load
 │                           #   (smc_efuse_default.hex,
 │                           #   default_efuse_shadow_reg.preload) and the
-│                           #   ROM/ECC ones (smc_rom_default.hex,
-│                           #   min_pass.rom.hex, min_pass.ecc.hex)
+│                           #   ROM/ECC ones (min_pass.rom.hex,
+│                           #   min_pass.ecc.hex, ecc_load_loop.ecc.hex)
 ├── tb/                     # DUT-only top + helper RTL: tb_top.sv (module
 │                           #   smc_uvm_top, one module with a cocotb pin shape
 │                           #   and an SV-UVM harness shape),
@@ -578,8 +594,8 @@ Set `CCACHE_DISABLE=1` for the build, or clear the entry.
 builds serially.
 
 **`[ocah_path_plusargs] +<name>=<path> is not a readable file`** at time 0 --
-every file-path plusarg the bench consumes (`+rom_hex`, `+rom_bin64`,
-`+smc_scratch_ram_hex`, `+bfm_rom_hex`, ...) is opened before any clock or
+every file-path plusarg the bench consumes (`+smc_scratch_ram_hex`,
+`+smc_shadow_reg_preload`, `+occp_payload_bin`) is opened before any clock or
 image load, by `ocah_require_file_plusargs` (`hw/common/dv/vip/ocah_lib/uvm/`
 `ocah_path_plusargs.svh`) from `tb/tb_top.sv` and by `require_file_plusargs`
 (`ocah_lib`) from `smc_base_test.build_phase`, so a stale or mistyped path fails
