@@ -17,6 +17,11 @@ two that would cover both units, is then offered to REGION_SIZE: it answers OKAY
 reset value, and the same two reads again answer DECERR without a request at `smc_in`. The leg
 that reached the PLIC and CLINT under a widened REGION_SIZE is unreachable.
 
+A DECERR without a request at `smc_in` is also what a closed inbound filter gives, so each pair of
+PLIC and CLINT reads follows a control read through the same `ext_in` path: REGION_SIZE itself, a
+register inside the fixed aperture, must answer OKAY with its RDL reset value and add exactly one
+read request at `smc_in` (CHK-UNMAP-INBOUND-OPEN).
+
 The seed draws the size offered to REGION_SIZE before the walk from the powers of two 2^25 to
 2^30, which the register refuses the same way, the word probed inside each ranged cell (two words
 of the between-unit gap beside its pinned first word, and one word of each 8 MiB remap window) and
@@ -84,6 +89,13 @@ RESET_SIZE_UNITS = (
     ("clint", smc_addr("SMC_TOP_SMC_CLUSTER_CLINT_BASE_ADDR")),
 )
 COVERING_REGION_SIZE = 1 << 28
+# Control for the PLIC and CLINT probes: a mapped register inside the fixed aperture, read through
+# the same ext_in path. GLOBAL_BASE equals LOCAL_BASE under this walk, so the ext_in address is the
+# register's local address.
+INBOUND_CONTROL_ADDR = SMC_APERTURE_REGION_SIZE_REG
+assert BASE <= INBOUND_CONTROL_ADDR < BASE + REGION_SIZE_RESET, (
+    "the inbound control register is outside the fixed aperture"
+)
 assert all(
     BASE + REGION_SIZE_RESET <= addr < BASE + COVERING_REGION_SIZE for _, addr in RESET_SIZE_UNITS
 ), "the PLIC and CLINT bases lie beyond the reset REGION_SIZE and inside the covering one"
@@ -336,6 +348,16 @@ class smu_smc_unmapped_response_test_seq:
             raise AssertionError(f"X/Z on smc_xbar_in_ar_count_o: {val}")
         return int(val)
 
+    async def _inbound_control(self, tag: str) -> tuple[int, int, int]:
+        """Read REGION_SIZE from ext_in: response, data and the smc_in read requests it adds.
+
+        The register lies inside the fixed aperture, so this read shows that the ext_in path and
+        the INBOUND0 entry pass a read into the SMC crossbar at the time of the probes.
+        """
+        reads_before = self._smc_in_reads()
+        resp, data = await self._read_cell(f"region_size.{tag}", INBOUND_CONTROL_ADDR)
+        return resp, data, self._smc_in_reads() - reads_before
+
     async def _plic_clint_reads(self, tag: str) -> tuple[dict, dict, int]:
         """Read the PLIC and CLINT bases from ext_in; return responses, data and smc_in reads."""
         resps = {}
@@ -364,9 +386,28 @@ class smu_smc_unmapped_response_test_seq:
             sb.expect_eq(
                 f"JTAG2AXI {name} write for the PLIC and CLINT probes", st, J2A_STATUS_SUCCESS
             )
+        control_before = await self._inbound_control("reset_size")
         beyond, beyond_data, beyond_smc_in = await self._plic_clint_reads("reset_size")
         await self._offer_region_size(COVERING_REGION_SIZE, "COVER", sb)
+        control_after = await self._inbound_control("refused_size")
         refused, refused_data, refused_smc_in = await self._plic_clint_reads("refused_size")
+        self._log(
+            f"CHK-UNMAP-INBOUND-OPEN: ext_in read of REGION_SIZE at 0x{INBOUND_CONTROL_ADDR:08x} "
+            + " ".join(
+                f"{tag}: {resp_name(resp)} data=0x{data:08x} smc_in_reads={reads}"
+                for tag, (resp, data, reads) in (
+                    ("before the PLIC and CLINT reads", control_before),
+                    ("after the refused write", control_after),
+                )
+            )
+        )
+        sb.expect_eq(
+            "CHK-UNMAP-INBOUND-OPEN an ext_in read of REGION_SIZE, inside the fixed aperture, "
+            "answers OKAY with the RDL reset value and adds one smc_in read request, before each "
+            "pair of PLIC and CLINT reads",
+            (control_before, control_after),
+            ((RESP_OKAY, REGION_SIZE_RESET, 1),) * 2,
+        )
         self._log(
             "OBS crossbar DECERR read data beyond the fixed REGION_SIZE: "
             + " ".join(f"{n}=0x{d:08x}" for n, d in beyond_data.items())
