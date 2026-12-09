@@ -8,6 +8,12 @@ therefore answer DECERR on the inbound AXI ports (memmap.adoc, Address Space Org
 Accesses follow RISC-V External Debug Support 0.13.2 sections 3.12.21 to 3.12.26: `sbcs`
 selects the width and clears `sberror`, a write of `sbdata0` starts a write, a write of
 `sbaddress0` with `sbreadonaddr` starts a read.
+
+Every read is made with `sbautoincrement` set, and after a read that answered OKAY `sbaddress0` is
+read back: it has to hold the address past the access. cpu.adoc (Debug) states that an access the
+system bus engine does not start leaves `sbaddress0` where it was under `sbautoincrement` and reads
+`sbbusy` 0 and `sberror` 0. Without the check such a read would return whatever `sbdata0` held, which
+after a write is the word just written, so a read-back would match its own write.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ SBCS_BUSYERROR = 1 << 22
 SBCS_BUSY = 1 << 21
 SBCS_READONADDR = 1 << 20
 SBCS_ACCESS_SHIFT = 17
+SBCS_AUTOINCREMENT = 1 << 16
 SBCS_ERROR_SHIFT = 12
 SBCS_ERROR_MASK = 0x7
 SBCS_ERROR_CLEAR = SBCS_ERROR_MASK << SBCS_ERROR_SHIFT
@@ -66,6 +73,7 @@ class SmcDmSba:
         self._abits = 7
         self._idle = 5
         self.accesses = 0
+        self.reads_started = 0
         self.max_polls = 0
         self.last = "none"
 
@@ -148,8 +156,12 @@ class SmcDmSba:
         """Read ``length`` bytes at ``addr``; return ``(value, sberror)``."""
         access = _ACCESS_BY_LENGTH[length]
         assert addr >> 32 == 0, f"{label}: address 0x{addr:x} above 4 GiB (sbaddress1 is held at 0)"
+        assert addr + length <= 1 << 32, (
+            f"{label}: a read at 0x{addr:x} would carry sbautoincrement into sbaddress1"
+        )
         await self._dmi_write(
-            DMI_SBCS, SBCS_READONADDR | (access << SBCS_ACCESS_SHIFT) | SBCS_ERROR_CLEAR
+            DMI_SBCS,
+            SBCS_READONADDR | SBCS_AUTOINCREMENT | (access << SBCS_ACCESS_SHIFT) | SBCS_ERROR_CLEAR,
         )
         await self._dmi_write(DMI_SBADDRESS0, addr)
         error = await self._wait_idle(label)
@@ -158,6 +170,14 @@ class SmcDmSba:
             value |= (await self._dmi_read(DMI_SBDATA1)) << 32
         self.accesses += 1
         self.last = f"{label}@0x{addr:08x} rdata=0x{value:x} sberror={error}"
+        if error == 0:
+            after = await self._dmi_read(DMI_SBADDRESS0)
+            assert after == addr + length, (
+                f"{label}: system bus read at 0x{addr:08x} answered sberror 0 but sbaddress0 "
+                f"reads 0x{after:08x}, not 0x{addr + length:08x}: the read was not started and "
+                f"0x{value:x} is what sbdata0 already held"
+            )
+            self.reads_started += 1
         return value, error
 
     async def write(self, label: str, addr: int, data: int, length: int = 4) -> None:
