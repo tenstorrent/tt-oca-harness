@@ -709,10 +709,9 @@ inside the 1 MiB SMC SRAM window. The manifest identifier, length and digest
 checks then catch anything else wrong with what it reads.
 
 In a non-secure lifecycle state, the SMC ROM accepts an `AuthenticateImage`
-address outside the OCCP-accessible part of SMC SRAM
-(<<sip-secure-boot-smc-smc-staging>>), and publishes the invalid marker in
-scratch 8. The SEP refuses it, and there is no retry. A distributing agent must
-therefore pass a correct address the first time.
+address outside SMC SRAM (<<sip-secure-boot-smc-smc-staging>>), and publishes
+the invalid marker in scratch 8. The SEP refuses it, and there is no retry. A
+distributing agent must therefore pass a correct address the first time.
 
 [[sip-secure-boot-sep-smc-restart]]
 === Restarting the SMC into BL1
@@ -937,12 +936,12 @@ of the Programmer's Guide is the authority for these values:
   whose address arithmetic wraps, and accesses that overlap the SMC ROM's own
   state, `0xC006_0000` to `0xC006_63FF`, are refused in every lifecycle state.
 * In a secure lifecycle state, the whole access must lie in the _OCCP-accessible
-  part_ of SMC SRAM, `0xC006_6400` to `0xC015_FFFF`.
-* The status rings occupy the top of that range, and the access policy does not
-  protect them. Stage within the _SEP-safe range_, `0xC006_6400` to
-  `0xC015_AFFF`, which the SMC ROM also publishes in scratch 13 and 14. In a
-  secure lifecycle state a remote agent cannot read those registers, so it has
-  to know this range in advance.
+  part_ of SMC SRAM, `0xC006_6400` to `0xC015_EFE7`.
+* The status rings, `0xC015_EFE8` to `0xC015_FFFF`, sit above that range, and
+  an access that overlaps them is refused in every lifecycle state. Stage within
+  the _SEP-safe range_, `0xC006_6400` to `0xC015_AFFF`, which the SMC ROM also
+  publishes in scratch 13 and 14. In a secure lifecycle state a remote agent
+  cannot read those registers, so it has to know this range in advance.
 * SEP BL0 reads the payload at the manifest address plus the manifest's payload
   offset. It rejects a payload outside SMC SRAM or overlapping the manifest, but
   it does not enforce the staging window. Keeping the payload inside it is the

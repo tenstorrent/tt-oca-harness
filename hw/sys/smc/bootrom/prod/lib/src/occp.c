@@ -1778,13 +1778,23 @@ static uint8_t smc_occp_check_addr_access_allowed(uint64_t addr, uint16_t access
         return OCCP_ERROR_ACCESS_VIOLATION;
     }
 
+    /* The status ring buffers are ROM-owned in every lifecycle */
+    const uint64_t rings_end = (uint64_t)SEP_STATUS_BUFFER_ADDR + sizeof(smc_ring_buffer_t);
+    if (addr < rings_end && end_addr > (uint64_t)SMC_STATUS_BUFFER_ADDR) {
+        simputshex64("Access denied - status ring protection - start addr: ", addr);
+        simputshex64("Access denied - status ring protection - end addr: ", end_addr);
+        simputs("Accesses to the status ring buffers denied\n");
+        smc_post_code_set_error(POST_CODE_ERROR_ACCESS);
+        return OCCP_ERROR_ACCESS_VIOLATION;
+    }
+
     if (smc_security_is_secure_mode()) {
         /* In secured mode, only allow access to OCCP-designated SRAM regions. */
         if (addr < SMC_SRAM_OCCP_BASE_ADDR || end_addr > SMC_SRAM_STACK_LIMIT_ADDR) {
             simputshex64("Access denied - secure mode boundary - start addr: ", addr);
             simputshex64("Access denied - secure mode boundary - end addr: ", end_addr);
             simputshex64("OCCP SRAM base: ", SMC_SRAM_OCCP_BASE_ADDR);
-            simputshex64("OCCP SRAM limit: ", SMC_SRAM_STACK_LIMIT_ADDR);
+            simputshex64("SRAM end: ", SMC_SRAM_STACK_LIMIT_ADDR);
             simputs("Accesses outside of OCCP-accessible SRAM denied in secured mode\n");
             smc_post_code_set_error(POST_CODE_ERROR_SRAM);
             return OCCP_ERROR_ACCESS_VIOLATION;

@@ -92,7 +92,7 @@
     0xC0066400 /* ROM stack end + safety margin (high watermark 23.7KB based on tests, allocating \
                   25KB) */
 
-/* OCCP-accessible SRAM region (starts after ROM-owned regions) */
+/* SRAM above the ROM-owned regions; OCCP access also excludes the status rings at its top */
 #define SMC_SRAM_BASE_ADDR \
     SMC_ROM_STACK_END /* OCCP accessible SRAM base - starts after ROM sections */
 #define SMC_SRAM_STACK_LIMIT_ADDR (SMC_SRAM_BASE + SMC_SRAM_SIZE) /* End of physical SRAM */
