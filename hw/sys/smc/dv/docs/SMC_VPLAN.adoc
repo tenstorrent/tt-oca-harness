@@ -283,7 +283,7 @@ for bench items, with these meanings:
   `tb_plic_threshold0`, `tb_hold_cpu_boot`, `tb_hold_ext_boot`) and the plusargs
   (`+smc_hold_cpu_boot`, `+smc_hold_ext_boot`, `+smc_i2c_shared_bus`,
   `+smc_i2c1_pads`, `+smc_uart_cross_3to0`, `+smc_cpu_port_axi_sva_off`,
-  `+smc_misc_warm_in_reset_assertoff`, `+bfm_rom_hex`, `+bfm_rom_bin64`). It is existing DV infrastructure and is
+  `+smc_misc_warm_in_reset_assertoff`). It is existing DV infrastructure and is
   approved, whatever net it drives and whatever its purpose: it is not
   PROPOSED, it is not an added hook, and it blocks no check or leg. When
   `hw/sys/smc/dv/docs/SMC_TB_ARCH.adoc` does not list it, the test that uses it
@@ -292,7 +292,7 @@ for bench items, with these meanings:
   approved t=0 image load of `tb_top.sv` puts in place before it is read: the
   eFuse bank image (`+smc_efuse_hex`; the testlist arg `+smc_efuse_image` names
   an image kind to the cocotb leaf, which renders it at the path `+smc_efuse_hex`
-  names), a ROM image (`+rom_hex`, `+rom_bin64`) or a scratch-RAM firmware image
+  names), a ROM init file (staged from `+smc_rom_image` / `+smc_bfm_rom_image`) or a scratch-RAM firmware image
   (`+smc_scratch_ram_hex`). A preload is part of the approved t=0 image load.
   It is not a hook, it is not PROPOSED, and it blocks no check or leg.
 * *Blocked*: a check or leg that needs a PROPOSED item, or a value that the
@@ -24860,8 +24860,7 @@ Drive `smc_cpu_ecc_lint_pint_depth_test_seq`. Each checker below is a named comp
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 3600; tags `ci`; seed 1; args `+smc_hold_cpu_boot`,
-`+smc_rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex`,
-`+rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex`; tool Verilator (cocotb).
+`+smc_rom_image={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex`; tool Verilator (cocotb).
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
@@ -27128,8 +27127,8 @@ generated SMC address map (`smc_addr.h`).
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; group `all`; `run_modes` `smoke`;
 `timeout_sec` 3600; tags `ci`, `cpu`; seed 1; args `+axi_sva_need_sep_in` `+axi_sva_need_sys_in`
-`+axi_sva_need_jtag_in`, and `+smc_rom_hex` and `+rom_hex` both pointing at `assets/smc_rom_reconnect.hex`, the
-smoke-mode zero image with non-zero words at ROM offsets 0x100 and 0x140; tool VCS (cocotb). Every `ocah_axi_sva` instance of the bench stays on; no assertion-off plusarg is passed.
+`+axi_sva_need_jtag_in`, and `+smc_rom_image` pointing at `assets/smc_rom_reconnect.hex`, a
+zero image with non-zero words at ROM offsets 0x100 and 0x140; tool VCS (cocotb). Every `ocah_axi_sva` instance of the bench stays on; no assertion-off plusarg is passed.
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the sequence and nothing is
 drawn from the seed.
@@ -27169,7 +27168,7 @@ during the hold are recorded, not graded.
   (`CTRL-FREE-MANAGER-RELEASE`). SEP_IN, SYS_IN and JTAG_IN each take the free role.
 * Release: each blocked read completes with one R beat, OKAY, after the release B; a boot-ROM read
   returns the word the setup read of the same address returned, and the setup read must return the
-  non-zero word of the `+smc_rom_hex` image. Each blocked write completes with one OKAY B after the
+  non-zero word of the `+smc_rom_image` image. Each blocked write completes with one OKAY B after the
   release B, and a read of the same address from the same port returns the data the write carried
   (`CTRL-ISO-WRITE-READBACK`).
 * Cluster-side VALIDs on every edge while `reset_applied` is 1, recorded.
@@ -27235,7 +27234,7 @@ window) and gets no R beat or B during its 2048-edge window; the six blocked rea
 and C and the three blocked writes of episodes D and E answer strictly after the release B (the
 line prints the shortest latency)
 |`CHK-ISO-RECONNECT` |Each blocked read completes with one R beat OKAY and RLAST, a boot-ROM read
-with the word its setup read returned, which is the non-zero word of the `+smc_rom_hex` image; each
+with the word its setup read returned, which is the non-zero word of the `+smc_rom_image` image; each
 blocked write completes with one OKAY B and its address reads back the data it carried; the fresh
 AxLEN 7 bursts answer OKAY with eight W beats, one B, eight R beats, RLAST on the last only and
 the written data, and `reset_applied` reads 0 after each release
@@ -46562,7 +46561,7 @@ cells of `smc_uart_baud_word_parity_format_test` and `smc_uart_error_conditions_
 
 *Run mode*: one testlist entry in `testlists/smc_rom.toml`; groups `sanity`; held out of `all` (one
 elaboration per regression); `run_modes` `dual`; target `dual`; `timeout_sec` 1800; tags `build`,
-`dual`; seed 1; args `+rom_bin64=prod_rom.bin64`; firmware `prod_rom` (bootrom); tool Verilator
+`dual`; seed 1; args `+smc_rom_image=prod_rom.bin64`; firmware `prod_rom` (bootrom); tool Verilator
 (cocotb).
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry; the seed draws
@@ -46579,7 +46578,7 @@ only the harness straps and the fuse image, which the checks do not depend on.
 *Test Procedure*:
 
 [arabic]
-. Elaborate the `dual` target with `+rom_bin64=prod_rom.bin64` on both instances.
+. Elaborate the `dual` target with `+smc_rom_image=prod_rom.bin64`, which stages the image for both instances.
 . Read `tb_i3c_channel_id_N` and confirm cocotb indexes the flat counters the way the TB exports them.
 . Wait for `powergood_stable` and primary SMC reset release on each instance.
 . Wait for fuse-sense done on each instance within 200000 `clk_smc_i` cycles.
@@ -46619,7 +46618,7 @@ only the harness straps and the fuse image, which the checks do not depend on.
 
 *Run mode*: one testlist entry in `testlists/smc_rom.toml`; groups `sanity`; held out of `all` (one
 elaboration per regression); `run_modes` `dual`; target `dual`; `timeout_sec` 1800; tags `build`,
-`dual`; seed 1; args `+rom_bin64=prod_rom.bin64`; firmware `prod_rom` (bootrom); tool Verilator
+`dual`; seed 1; args `+smc_rom_image=prod_rom.bin64`; firmware `prod_rom` (bootrom); tool Verilator
 (cocotb).
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry; the seed draws
@@ -46673,8 +46672,8 @@ the scratch banks are not auto-initialised.
 
 *Run mode*: one testlist entry in `testlists/smc_rom.toml`; groups `occp_rom`, `sanity`; held out of
 `all` (one elaboration per regression); `run_modes` `dual`; target `dual`; `timeout_sec` 3600; tags
-`dual`, `occp_boot`, `bl0_small`; seed 1; args `+rom_bin64=prod_rom.bin64`,
-`+bfm_rom_hex=occp_sanity.rom.hex`, `+occp_case=smc_occp_sanity_test`,
+`dual`, `occp_boot`, `bl0_small`; seed 1; args `+smc_rom_image=prod_rom.bin64`,
+`+smc_bfm_rom_image=occp_sanity.rom.hex`, `+occp_case=smc_occp_sanity_test`,
 `+rom_test_timeout=200000000`, `+fuse_transport_timeout=400`; firmware `occp_sanity`
 (occp_rom_only); tool Verilator (cocotb).
 
@@ -56931,7 +56930,7 @@ Held out of `all` on runtime (hours of wall clock per run). Enrolled in: `occp_r
 *Test Procedure*:
 
 [arabic]
-. Run with `+rom_bin64=prod_rom.bin64` and `+smc_hold_cpu_boot`, holding `boot_stall` from t=0.
+. Run with `+smc_rom_image=prod_rom.bin64` and `+smc_hold_cpu_boot`, holding `boot_stall` from t=0.
 . Program `RESET_VECTOR` before any core fetches, then release.
 . Read the ROM's POST code from scratch 1 and require boot phase `[31:28]` to reach `OCCP_PROC`.
 . Cross-check against CPU ROM fetch activity, so the phase cannot be credited to anything but the ROM executing.
@@ -58565,10 +58564,10 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |Intent already proven under smc_occp_sanity_test, where the controller SMC runs the OCCP master image against the production ROM; catalog-only.
 |uart_binary_loader
 |adopter-pending OUT
-|No leaf loads an image over the UART: images enter through the `+smc_rom_hex` / `+smc_scratch_ram_hex` backdoors in `smc_cpu_mem_dv.sv` or the `smc_fw_*` scratch loader, and no image under `hw/sys/smc/dv/fw/tests/` is a UART boot loader. Reintroduce with such an image and a `fw.toml` leaf.
+|No leaf loads an image over the UART: images enter through the CPU ROM init file staged from `+smc_rom_image`, the `+smc_scratch_ram_hex` backdoor in `smc_cpu_mem_dv.sv`, or the `smc_fw_*` scratch loader, and no image under `hw/sys/smc/dv/fw/tests/` is a UART boot loader. Reintroduce with such an image and a `fw.toml` leaf.
 |uart_engine_binary_loader
 |adopter-pending OUT
-|No leaf loads an image over the UART: images enter through the `+smc_rom_hex` / `+smc_scratch_ram_hex` backdoors in `smc_cpu_mem_dv.sv` or the `smc_fw_*` scratch loader, and no image under `hw/sys/smc/dv/fw/tests/` is a UART boot loader. Reintroduce with such an image and a `fw.toml` leaf.
+|No leaf loads an image over the UART: images enter through the CPU ROM init file staged from `+smc_rom_image`, the `+smc_scratch_ram_hex` backdoor in `smc_cpu_mem_dv.sv`, or the `smc_fw_*` scratch loader, and no image under `hw/sys/smc/dv/fw/tests/` is a UART boot loader. Reintroduce with such an image and a `fw.toml` leaf.
 |sep_load_and_run_binary_test
 |adopter-pending OUT
 |SEP_IN is an AXI VIP port with no SEP behind it, so nothing on the bench loads a binary for a SEP to run. Restore with a real SEP on the bench.
@@ -59051,7 +59050,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_fw_narrow_store_lane_test` |`fw`, `all` |`firmware = "narrow_store_lane"`, same build path |As above
 |`smc_fw_i3c5_csr_access_test` |`fw`, `all` |`firmware = "i3c5_csr_access"`, same build path |As above
 |`smc_prod_rom_occp_ready_test` |`occp_boot` |`firmware = { name = "prod_rom", mode = "bootrom" }` builds `hw/sys/smc/bootrom/prod` with RISC-V GCC; `run_modes = ["prod_rom"]`, 3600 s |As above, plus a weekly `items: occp_boot` row (one seed, about one hour)
-|`smc_dual_elaboration_test` |`all`, `sanity` |`target = "dual"` and `firmware = prod_rom`: the `SMC_DUAL` elaboration alone `$error`s at time zero without a ROM image (`smc_rom.toml` header), so the leaf is not toolchain-free. |Toolchain as above; then covered by the weekly `all` row.
+|`smc_dual_elaboration_test` |`all`, `sanity` |`target = "dual"` and `firmware = prod_rom`: the leaf selects the production ROM with `+smc_rom_image=prod_rom.bin64`, so it is not toolchain-free. |Toolchain as above; then covered by the weekly `all` row.
 |`smc_dual_axi_sram_probe_test` |`all`, `sanity` |`target = "dual"` and `firmware = prod_rom` |Toolchain as above; the same zero-ROM re-pointing applies
 |`smc_occp_sanity_test` |`all`, `sanity` |`target = "dual"` and `firmware = occp_sanity` (the production ROM plus one DV controller image); genuinely needs the built images |Toolchain as above
 |`smc_occp_dual_unsecure_boot_test` |`occp_rom` |`target = "dual"`, `firmware = dual_occp` (three images), `timeout_sec = 21600`: hours of wall clock while a full sram image crosses a ~2.6 MHz serial bus |Toolchain as above and a runner budget that fits the complete 33-case `items: occp_rom` group, including this hours-long member
@@ -59394,10 +59393,10 @@ the first image that consumes it, not ahead of it.
 |GPIO hw2 override of the 15 xtrigger channels, sampled on the pads after scratch[5] arms; the cocotb alias `smc_xtrigger_gpio_override_test` is catalog-only in <<smc-deferred-disposition>>. Closes with a `smc_fw_plic_claim_test`-pattern leaf (`arm_value` plus an `on_armed` stimulus from cocotb) in `testlists/fw.toml`.
 |rom_sanity
 |deferred
-|ROM window first/middle/last word decode; the cocotb alias `smc_dummy_rom_sanity_test` is catalog-only in <<smc-deferred-disposition>>. Closes with a `+rom_hex` asset carrying the three expected words and a `smc_fw_hello_world_test`-pattern leaf (`firmware = "rom_sanity"`, `+smc_scratch_ram_hex=rom_sanity.ecc.hex`, `+smc_hold_cpu_boot`) in `testlists/fw.toml`.
+|ROM window first/middle/last word decode; the cocotb alias `smc_dummy_rom_sanity_test` is catalog-only in <<smc-deferred-disposition>>. Closes with a `+smc_rom_image` asset carrying the three expected words and a `smc_fw_hello_world_test`-pattern leaf (`firmware = "rom_sanity"`, `+smc_scratch_ram_hex=rom_sanity.ecc.hex`, `+smc_hold_cpu_boot`) in `testlists/fw.toml`.
 |rom_efuse_bits
 |deferred
-|ROM banks 1..3 decode and endian flip under eFuse scramble; the cocotb aliases `smc_rom_efuse_bits_0_test` / `_1_test` are catalog-only in <<smc-deferred-disposition>>. Closes with a scrambled four-bank `+rom_hex` asset, a matching `+smc_efuse_hex`, and a `smc_fw_hello_world_test`-pattern leaf (`firmware = "rom_efuse_bits"`, `+smc_scratch_ram_hex=rom_efuse_bits.ecc.hex`, `+smc_hold_cpu_boot`) in `testlists/fw.toml`.
+|ROM banks 1..3 decode and endian flip under eFuse scramble; the cocotb aliases `smc_rom_efuse_bits_0_test` / `_1_test` are catalog-only in <<smc-deferred-disposition>>. Closes with a scrambled four-bank `+smc_rom_image` asset, a matching `+smc_efuse_hex`, and a `smc_fw_hello_world_test`-pattern leaf (`firmware = "rom_efuse_bits"`, `+smc_scratch_ram_hex=rom_efuse_bits.ecc.hex`, `+smc_hold_cpu_boot`) in `testlists/fw.toml`.
 |occp_comprehensive_error_verification_test
 |deferred
 |OCCP error codes and the SMC status ring against the status-coordination contract. Closes with a generic rom-mode `[c_build.*]` in `smc_sim_cfg.toml` that builds the production ROM plus `\{fw_target}`, added together with its first consumer, and a `smc_occp_sanity_test`-pattern leaf on the dual bench (`testlists/smc_rom.toml`).
