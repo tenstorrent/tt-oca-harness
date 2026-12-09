@@ -5,7 +5,7 @@
 DV-CARD:          SMC_002   ANCHOR: smc_cpu_firmware_boot_test
 
 Requires ROM preload for CHK-ROM-IS-TARGET:
-  +smc_rom_hex=<rom hex>   (min_pass @ 0xC004_0000)
+  +smc_rom_image=<rom hex> (min_pass @ 0xC004_0000)
   +smc_hold_cpu_boot
 Must NOT use +smc_scratch_ram_hex or +skip_fuse_sense for this card seed.
 """

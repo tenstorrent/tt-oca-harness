@@ -4,7 +4,7 @@
 
 The SEP walk in ``hw/sys/sep/dv/cocotb/env/sep_reg_meta.py`` binds an instance to
 its type by guessing the type name from the instance name, and takes access from
-the IP-XACT by address. The model binds through ``_REG_TYPE``. The two are
+the model's field records by address. The model binds through ``_REG_TYPE``. The two are
 compared here register by register, and the registers the walk drops are
 accounted for by cause.
 """
@@ -159,8 +159,8 @@ class SepWalkPartition(unittest.TestCase):
                 hasattr(self.meta.sep_reg, f"{reg.block}_{reg.name}_REG_DEFAULT"), reg.symbol
             )
 
-    def test_access_shapes_match_the_ipxact_join(self):
-        """The reset arms reproduce the IP-XACT access shapes the walk pins."""
+    def test_access_shapes_match_the_walk(self):
+        """The reset arms reproduce the access shapes the walk pins."""
         kept = [self.by_addr[info.addr] for info in self.walk.regs]
         hw_driven = sorted(
             f"{r.block}.{r.name}"

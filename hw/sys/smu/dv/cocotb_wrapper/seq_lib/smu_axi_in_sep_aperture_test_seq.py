@@ -7,10 +7,11 @@ open and the SEP debug module answers on its system bus. With SEP-scope debug
 enabled the SEP inbound filter admits all inbound traffic
 (``hw/sys/sep/doc/fabric.adoc``, "Traffic Filter Decode").
 
-S4: the system bus programs the SEP aperture to SEP_REGION_SIZE 0x1100_0000 at
-    SEP_GLOBAL_BASE_ADDR 0x0400_0000: non-empty, clear of the SMC window at its
-    reset values, and covering SEP-local 0x0 .. 0x10FF_FFFF, since the SEP
-    inbound path subtracts the base (``fabric.adoc``, "Address Remapping").
+S4: the system bus programs the SEP aperture to SEP_GLOBAL_BASE_ADDR
+    0x1400_0000 with SEP_REGION_SIZE at its read-only 16 MiB: clear of the SMC
+    window at its reset values, and covering SEP-local 0x1000_0000 ..
+    0x10FF_FFFF, since the SEP inbound path subtracts the base and adds the
+    local alias base (``fabric.adoc``, "Address Remapping").
 S5: ext_in round trips into SEP SRAM (local 0x1000_0000, 256 KiB,
     ``sep_addr.h``) through the crossbar's SEP port: write-then-read under
     AxID 0x00, 0xFF, 0x55 and 0xAA, under AxCACHE, AxQOS and AxREGION at 0x0
@@ -23,6 +24,11 @@ S6: INCR bursts of AxLEN 0x00, 0x55, 0xAA and 0xFF write a byte pattern into
     a four-beat FIXED burst into SRAM are refused: the write is SLVERR and the
     pattern is unchanged, and every R beat of the read is SLVERR
     (``fabric.adoc``, "SRAM").
+S7 to S9 below state the contract from before the aperture was fixed at 16 MiB onto SEP-local
+0x1000_0000: SEP-local 0x0 and 0x2000_0000 are no longer reachable inbound and the size is
+no longer programmable, so these steps wait for the plan revision. ``sep_global`` refuses the
+S7 address, and the S9 and S8 window placements fail the aperture settle check.
+
 S7: a write to the entropy pool drain aperture terminates SLVERR
     (``fabric.adoc``: "Writes to it terminate with BRESP=SLVERR"), and a read and
     a write of SEP-local 0x0, which no component owns, are not OKAY.
@@ -192,8 +198,14 @@ SEP_EGRESS = (
 )
 DMA_POLLS = 64
 
-WIN_BASE = 0x0400_0000
-WIN_SIZE = 0x1100_0000
+# Offset n of the aperture reaches SEP-local SEP_INBOUND_LOCAL_BASE + n, and SEP_REGION_SIZE is
+# read-only at its reset value, 16 MiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``,
+# SEP_REGION_SIZE; ``hw/sys/sep/doc/fabric.adoc``, "Address Remapping"). The base is 16 MiB
+# aligned, so the window is [WIN_BASE, WIN_BASE + 16 MiB) onto SEP-local
+# 0x1000_0000 .. 0x10FF_FFFF.
+SEP_INBOUND_LOCAL_BASE = 0x1000_0000
+WIN_BASE = 0x1400_0000
+WIN_SIZE = SEP_REGION_SIZE_RESET
 UNOWNED_LOCAL = 0x0
 FOUR_GIB = SEP_SIZE_ONES + 1
 AXI_BURST_FIXED = 0
@@ -288,6 +300,22 @@ def _split_bursts(
     return bursts, errors
 
 
+def sep_global(local: int) -> int:
+    """The global address at which the WIN_BASE aperture reaches SEP-local ``local``.
+
+    A SEP-local address outside the 16 MiB the aperture covers has no global address: it is
+    refused here, so that a request meant for the SEP cannot be answered by the SMU crossbar
+    instead and still be graded.
+    """
+    offset = local - SEP_INBOUND_LOCAL_BASE
+    if not 0 <= offset < WIN_SIZE:
+        raise AssertionError(
+            f"SEP-local 0x{local:x} is not reachable inbound: the aperture covers "
+            f"0x{SEP_INBOUND_LOCAL_BASE:x} .. 0x{SEP_INBOUND_LOCAL_BASE + WIN_SIZE - 1:x}"
+        )
+    return WIN_BASE + offset
+
+
 class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
     """Inbound SMN traffic across the SEP aperture, programmed over the SEP debug bus."""
 
@@ -296,7 +324,7 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         self.steps: dict[str, bool] = {}
 
     def _global(self, local: int) -> int:
-        return WIN_BASE + local
+        return sep_global(local)
 
     async def _ax(self, master, *, write: bool, addr: int, payload, label: str, **attrs):
         if write:
@@ -322,6 +350,10 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
             else ((SEP_GLOBAL_BASE_ADDR, base), (SEP_REGION_SIZE_ADDR, size))
         )
         for addr, value in order:
+            # SEP_REGION_SIZE is read-only: only a size other than the one on the port is
+            # written, and the settle check below fails when it does not take.
+            if addr == SEP_REGION_SIZE_ADDR and value == SEP_REGION_SIZE_RESET:
+                continue
             await self._sba_write64(jtag, addr, value)
         settled = (
             await self._port_settles("sep_global_base_o", base),

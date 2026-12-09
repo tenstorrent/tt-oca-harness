@@ -20,7 +20,7 @@ This needs the single-SMC target: the dual target ties ej_axi off. It proves the
 AXI-Lite port only, not a JTAG TAP or JTAG-to-AXI bridge in front of it.
 
 Plusargs:
-    +rom_bin64=<prod_rom.bin64>      production ROM                      (required)
+    +smc_rom_image=<prod_rom.bin64>  production ROM                      (required)
     +smc_hold_cpu_boot               stall the CPU from t=0              (required)
     +fuse_i2c_ids                    program slots 6 and 7               (required)
     +smc_efuse_hex=<relative path>   image this leaf writes and senses   (required)

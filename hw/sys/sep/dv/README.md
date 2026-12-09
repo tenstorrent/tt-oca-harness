@@ -139,7 +139,7 @@ checked out. Only Boot ROM builds need it. See "Boot ROM Firmware Builds" in
 [`docs/SEP_TB_ARCH.adoc`](docs/SEP_TB_ARCH.adoc#_boot_rom_firmware_builds).
 
 **`[ocah_path_plusargs] +<name>=<path> is not a readable file`** at time 0 —
-the bench opens every file-path plusarg it consumes (`+sep_boot_rom_hex`,
+the bench opens every file-path plusarg it consumes (`+sep_sram_hex`,
 `+km_rom_hex`, `+sep_efuse_hex`, `+sep_shadow_reg_preload`, ...) before any
 clock or image load. `ocah_require_file_plusargs`
 (`hw/common/dv/vip/ocah_lib/uvm/ocah_path_plusargs.svh`) does this from
