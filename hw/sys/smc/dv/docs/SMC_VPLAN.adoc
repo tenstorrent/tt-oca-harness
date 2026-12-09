@@ -17097,7 +17097,8 @@ accesses, two-beat INCR and WRAP write bursts, two-beat INCR read bursts); a pas
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `decode`; seed 1; tool Verilator (cocotb).
 
-*Randomization*: RAND-NONE: directed, every address and pattern is pinned by the generated map.
+*Randomization*: RAND-NONE: directed, every address is pinned by the generated map and every
+merge-case payload is the complement of the word read before it.
 
 *Objective*: The merged write response of a split two-beat burst follows the rule `memmap.adoc`
 states, and every declared past-extent and gap write is recorded beside its declaration.
@@ -17111,16 +17112,19 @@ states, and every declared past-extent and gap write is recorded beside its decl
   from the word holding the last register of `smc_reset_unit` in the generated map
   (`ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` low, `ISOLATE_REQ_ACK_CAPTURE` high, `sw=r`), whose
   second beat answers the generated row's past-extent SLVERR and whose OKAY first beat lands in
-  the low half and leaves the high half held; a two-beat INCR write inside `scratch_cold`. A
+  the low half and leaves the high half held (the payload carries the complement of the word read
+  before the burst, so the `sw=r` high half is written with a value that differs from the one it
+  holds); a two-beat INCR write inside `scratch_cold`. A
   two-beat WRAP write starting one word past the last register of the first unit in the generated
   map whose last register is the low half of a bus word (today `smc_avsbus_controller` `AVS_CONFIG`;
   the reset unit's last register is a high half, so the wrap window of its past word holds no
-  register) and wrapping onto that register is recorded (`OBS-MERGE-WRAP`), not graded:
+  register) and wrapping onto that register is recorded (`OBS-MERGE-WRAP`), not graded (the write
+  complements `AVS_GPIO_ENABLE`; the register is restored to its earlier word and read back):
   `memmap.adoc` routes a burst by its start address and answers DECERR for every beat of a burst
   that starts between unit apertures, and whether the word past a unit's last register
   counts as between apertures is a question for the document owner.
 * Every declared past-extent and hole address of the component rows and the first and last word of
-  the five gaps between unit apertures, taken from the generated memory map, read and written at 32 and 64 bits, recorded beside the
+  the gaps between unit apertures, taken from the generated memory map, read and written at 32 and 64 bits, recorded beside the
   declared code (`OBS-BRESP`); the `dtp_ctrl_reg` row, whose past-extent response is `Forwarded`
   (answered by the target outside the SMC), declares no SMC code and is not probed; ten further two-beat INCR cases at two widths whose beats fall on
   either side of a decoded extent, recorded with their single-beat codes (`OBS-BURST`).
@@ -17171,8 +17175,8 @@ states, and every declared past-extent and gap write is recorded beside its decl
   declared codes (OKAY for a register, SLVERR past the last register of `smc_cpu_ctrl`, the
   generated row's past-extent code for `smc_reset_unit`) and the merged BRESP equals the rule of
   `memmap.adoc` over them: SLVERR (cpu_ctrl), SLVERR (the 64-bit INCR burst at reset_unit),
-  OKAY (scratch_cold); every beat answered OKAY reads its pattern back in its writable bits with
-  the other bits held, and restores.
+  OKAY (scratch_cold); every beat answered OKAY reads the complement of its earlier word back in its
+  writable bits with the other bits held, and restores.
 |`CHK-BURST-LIVE-UNCHANGED` |Every live register a beat rewrote reads its earlier word and every
   scratch word a beat wrote is restored and read back.
 |`CHK-TIMEOUT-PATHS` |The fuse-sense sub-waits and every AXI access are bounded; the last probe

@@ -532,11 +532,11 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         base = LOCAL_BASE_RESET
         cpu_last = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_DUMMY_ROM_NULL_BASE_ADDR", 3)
         # The last register of smc_reset_unit is the last word of the decoded extent the
-        # generated memory map gives it. Since #3985 it is ISOLATE_REQ_ACK_CAPTURE (sw=r), the
-        # high half of the 64-bit word whose low half is ISOLATE_REQ_FLR_RESET_COUNTER_VALUE,
-        # so the case is a 64-bit burst from that word: beat 0 lands in the writable low half
-        # and leaves the sw=r high half held, beat 1 is the word past the extent. The writable
-        # bits come from the generated field table.
+        # generated memory map gives it: ISOLATE_REQ_ACK_CAPTURE (sw=r), the high half of the
+        # 64-bit word whose low half is ISOLATE_REQ_FLR_RESET_COUNTER_VALUE. The case is a
+        # 64-bit burst from that word: beat 0 lands in the writable low half and leaves the
+        # sw=r high half held, beat 1 is the word past the extent. The writable bits come from
+        # the generated field table.
         ru_first, _ru_end = generated_window("smc_reset_unit")
         ru_last = base + ru_first + generated_decoded_extent("smc_reset_unit") - 4
         assert ru_last % 8 == 4, f"0x{ru_last:08x}: the reset unit's last register is a low half"
@@ -574,9 +574,11 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         )
         assert wrap_bm, f"{wrap_unit}: 0x{wrap_last:08x} has no software-writable bit"
         slverr = _RESP_CODES["SLVERR"]
-        # Every beat writes a pattern inside the writable field of its word; a beat the
-        # block answers OKAY is shown landed by reading the pattern back in its writable bits,
-        # with the bits outside them (a sw=r half of a 64-bit word) held, then restored.
+        # Every beat writes the complement of the word read before the burst, so every bit of
+        # the payload differs from the value held there, the bits outside the writable field
+        # (a sw=r half of a 64-bit word) included. A beat the block answers OKAY is shown
+        # landed by reading the complement back in its writable bits and the held value in
+        # the others; the word is then restored and the restore read back.
         full64 = (1 << 64) - 1
         full32 = (1 << 32) - 1
         null_bm = cpu_ctrl_u32("CPU_CTRL__DUMMY_ROM_NULL__DUMMY_ROM_NULL_bm")
@@ -584,7 +586,7 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         # graded). The WRAP case starts at the word past the decoded extent of a unit whose
         # last register is the low half of a 64-bit word, so the two 32-bit beats share one
         # wrap window and the second beat lands on that register (the unit comes from the
-        # generated map; smc_reset_unit's last register is a high half since #3985):
+        # generated map; smc_reset_unit's last register is a high half):
         # memmap.adoc routes a burst by its start address and answers DECERR for every beat of
         # a burst that starts between unit apertures, and whether that word counts as between
         # apertures is open with the document owner, so the case is recorded, not graded.
@@ -636,18 +638,17 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
             self.env.axi_monitor.expected_decerr_addrs.update(
                 a for a, code in zip(addrs, declared) if code == _RESP_CODES["DECERR"]
             )
-            pattern = WRITE_PATTERN64 if width == 64 else WRITE_PATTERN
             mask = (1 << width) - 1
             before = [await self._rd(f"{label}_pre{i}", a, width) for i, a in enumerate(addrs)]
-            words = [pattern & field for field in fields]
-            # What an OKAY beat leaves in its word: the pattern in the writable bits, the
+            words = [~orig & mask for _, orig in before]
+            # What an OKAY beat leaves in its word: the complement in the writable bits, the
             # value held before the burst in the others (a sw=r half of a 64-bit word).
             kept = [
-                word | (orig & ~field & mask)
+                (word & field) | (orig & ~field & mask)
                 for field, word, (_, orig) in zip(fields, words, before)
             ]
-            for (_, orig), want_word, code in zip(before, kept, declared):
-                assert code != okay or want_word != orig, f"{label}: pattern equals the held word"
+            for field, (_, orig), code in zip(fields, before, declared):
+                assert code != okay or field & mask, f"{label}: an OKAY beat has no writable bit"
             if evidence == "read":
                 codes = await self._rd_beats(label, start, width, 2)
             else:
@@ -655,8 +656,8 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
                     await self._wr(f"{label}_single{i}", a, width, w)
                     for i, (a, w) in enumerate(zip(addrs, words))
                 ]
-                # The single-beat writes stored the patterns. Put the held words back before
-                # the burst, so a pattern read after it can only have come from the burst's
+                # The single-beat writes stored the complements. Put the held words back before
+                # the burst, so a complement read after it can only have come from the burst's
                 # own beat.
                 for i, (a, (_, orig), code) in enumerate(zip(addrs, before, codes)):
                     if code != okay:
@@ -693,7 +694,7 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
                     assert after == want_word, (
                         f"CHK-BURST-MERGE-RESP FAIL: {label} beat {i} at 0x{a:08x} answered "
                         f"OKAY but reads 0x{after:x} after the burst, want 0x{want_word:x} "
-                        "(the pattern in the writable bits, the rest held)"
+                        "(the complement in the writable bits, the rest held)"
                     )
                 landed.append(
                     f"0x{a:08x}=0x{word:x}"

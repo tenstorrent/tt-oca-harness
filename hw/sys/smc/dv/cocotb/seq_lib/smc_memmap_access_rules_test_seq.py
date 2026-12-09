@@ -144,10 +144,9 @@ def low_half_last_unit() -> str:
         past = row["past_response"]
         if past is None or past["rresp"] != "SLVERR":
             continue
-        try:
-            last = max(block_registers(unit))
-        except (KeyError, AssertionError):
-            continue
+        # A unit with an SLVERR past-extent row is a generated register block: its registers
+        # must all lie inside its decoded extent, and block_registers fails the leaf otherwise.
+        last = max(block_registers(unit))
         rows = REG_FIELDS.get(last)
         quiet = rows is not None and all("r" in r[3] and not r[6] for r in rows)
         if last % 8 == 0 and row["base"] + row["occupied_size"] - last == 4 and quiet:
