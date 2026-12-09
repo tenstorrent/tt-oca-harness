@@ -85,6 +85,7 @@ module smc_reset_sva #(
   // FLR sequencer, reference clock domain.
   input  wire logic                       flr_posedge_ref_i,
   input  wire logic [1:0]                 flr_counter_state_i,
+  input  wire logic [1:0]                 flr_hold_state_i,
   input  wire logic                       flr_cool_reset_ni,
   input  wire logic [FLR_CNT_WIDTH-1:0]   flr_hold_count_ref_i,
   // Cool reset after the JTAG override, and the cool-reset-out pad it drives.
@@ -271,14 +272,19 @@ module smc_reset_sva #(
   // ------------------------------------------------------------------
   // A9: one FLR edge taken with the sequencer idle starts at most one cool
   // reset pulse, and no pulse starts from a zero hold count
-  // (clk_rst.adoc 410-414, 418-419). An edge arriving with the sequencer idle
-  // and the cool reset high is the one the sequencer judges: its hold count is
-  // latched, and flr_edge_pending is set when that count is nonzero and
-  // cleared by the fall of the cool reset.
+  // (clk_rst.adoc "Timing and Recovery": the hold count must be nonzero to
+  // start the timed flow, and the sequencer is not a queue of overlapping
+  // trigger edges). An edge arriving with the pre-reset counter and the hold
+  // counter both idle and the cool reset high is the one the sequencer
+  // judges: its hold count is latched, and flr_edge_pending is set when that
+  // count is nonzero and cleared by the fall of the cool reset. The hold
+  // counter leaves idle one cycle after the cool reset rises, so an edge on
+  // that cycle is not taken.
   // ------------------------------------------------------------------
   logic flr_edge_pending, flr_cool_reset_q, flr_edge_taken;
   logic [FLR_CNT_WIDTH-1:0] flr_hold_at_edge;
-  assign flr_edge_taken = flr_posedge_ref_i && flr_cool_reset_ni && flr_counter_state_i == '0;
+  assign flr_edge_taken = flr_posedge_ref_i && flr_cool_reset_ni && flr_counter_state_i == '0 &&
+                          flr_hold_state_i == '0;
   always_ff @(posedge clk_ref_i or negedge rst_cold_stable_ref_clk_ni) begin
     if (!rst_cold_stable_ref_clk_ni) begin
       flr_edge_pending <= 1'b0;
