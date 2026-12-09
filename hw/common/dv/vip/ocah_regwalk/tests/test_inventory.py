@@ -145,6 +145,23 @@ class SepWalkInventory(unittest.TestCase):
         self.assertEqual(len(without), 30)
         self.assertTrue(all(reg.width > 64 for reg in without))
 
+    def test_usable_masks_agree_with_the_shared_reserved_rule(self):
+        """The walk's usable mask equals ``reg_masks`` except where the reserved rules differ.
+
+        The ctypes comparison above applies the walk's own reserved-name rule to
+        both sides, so it cannot catch a field that rule misses. ``reg_masks``
+        applies ``RESERVED_NAME``, which also matches a numbered name such as
+        ENTROPY_SOURCE.CTRL ``RSVD0`` (bit 0) that the walk keeps software-usable.
+        """
+        differ = []
+        for info in self.walk.regs:
+            want = reg_masks(self.by_addr[info.addr]).sw_usable & WORD
+            if info.mask != want:
+                differ.append((f"{info.block}.{info.name}", info.mask, want))
+        self.assertEqual([d[0] for d in differ], ["ENTROPY_SOURCE.CTRL"])
+        _name, got, want = differ[0]
+        self.assertEqual(got, want | 1)
+
     def test_resets_agree_with_reg_default(self):
         """The assembled field resets equal ``_REG_DEFAULT`` wherever the header emits one.
 
