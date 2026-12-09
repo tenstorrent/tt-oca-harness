@@ -12659,7 +12659,7 @@ count, IDs and data word, and the port stays live afterwards.
   each family's single writes and write bursts.
 * A fresh 64-bit read of `LOCAL_BASE` on the same port and ID answers OKAY 0x0000_0000_C000_0000
   after each family location.
-* Limit point, graded per address: `REGION_SIZE` is read-only at its 16 MiB reset since #3916
+* Limit point, graded per address: `REGION_SIZE` is read-only at its 16 MiB reset
   (`smc_base_config.rdl`, `sw=r`), so a write of 0x10_0000 is ignored and reads back 0x100_0000.
   The limit stays at the window end `BASE + 0x100_0000`, which no unit of the generated map
   straddles (checked). A 64-bit read and a 64-bit write at the window end on SYS_IN and SEP_IN
@@ -12674,8 +12674,8 @@ count, IDs and data word, and the port stays live afterwards.
   32-bit +0 read answers OKAY, with the documented reset for the AVS bus controller (`AVS_CONFIG`
   0x1) and the base config (`HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD` 0x1000). The AVS bus controller
   slot is taken because its last register is the low half of a bus word with the decoded extent
-  ending 4 bytes above it (checked against the generated map); since #3985 the reset unit's last
-  register is a high half and it has no such slot. The 32-bit +4 read answers what the generated
+  ending 4 bytes above it (checked against the generated map); the reset unit's last register is
+  a high half, so the reset unit has no such slot. The 32-bit +4 read answers what the generated
   map row states for that word, in lanes 63:32: SLVERR with 0x0 past the AVS bus controller
   registers and
   past the NDM reset registers inside their misc-wrapper window, and OKAY with 0x0 for the base
@@ -16658,8 +16658,8 @@ answer OKAY; read the generated component map into the row list and take every r
 SMC Past Extent response (25 on this map: 19 inside the window, the PLIC, CLINT and four bus-error
 units beyond it; the forwarded `dtp_ctrl_reg` row left out) and every gap (4 inside the window and 1
 beyond it, the one after the Xvisor region), require at least one row and one gap inside the window,
-and print the row counts (`INFO-MAP-ROWS`) and the gaps (`INFO-MAP-GAPS`); the generated map, not the leaf, sets the
-counts, so #3971's 4 KiB Debug Module aperture moved them with the map.
+and print the row counts (`INFO-MAP-ROWS`) and the gaps (`INFO-MAP-GAPS`); the generated map, not
+the leaf, sets the counts.
 . Draw the points of every row, gap and outside class with their AxSIZE, order and port, shuffle
 the walk of each step, print `RAND-SEED` with the drawn table, and register every address whose
 expected answer is DECERR, or whose answer is printed, not compared, in `expected_decerr_addrs`
