@@ -56,7 +56,7 @@ includes = [
 # list and the count diverge, so a leaf cannot be added to a feature testlist
 # and silently miss the regression.
 name = "all"
-expected_count = 631
+expected_count = 634
 tests = [
     "smc_dfd_csr_field_access_test",
     "smc_dfx_aperture_extent_test",
@@ -243,8 +243,11 @@ tests = [
     "smc_dual_base_addressing_test",
     "smc_ecc_codeword_ded_test",
     "smc_ecc_codeword_sec_test",
+    "smc_ecc_dcache_secded_beu_test",
     "smc_ecc_dfd_dbs_sanity_test",
     "smc_ecc_fault_inject_test",
+    "smc_ecc_icache_parity_beu_test",
+    "smc_ecc_scratch_bank_ded_test",
     "smc_efuse_boundary_signals_test",
     "smc_efuse_bank_ctrl_window_test",
     "smc_efuse_sense_sequence_test",
@@ -699,6 +702,9 @@ name = "hosted"
 # RISC-V toolchain; the per-PR gate stays on the 3-leaf `smoke`. Guarded by
 # expected_count so a leaf cannot join `all` and silently miss the hosted set.
 # The two MMIO isolate-flush leaves stay out: they build mmio_wedge.
+# The three stored-word flip leaves (smc_ecc_scratch_bank_ded_test,
+# smc_ecc_icache_parity_beu_test, smc_ecc_dcache_secded_beu_test) stay out:
+# they have run on VCS only.
 expected_count = 612
 tests = [
     "smc_5agent_observability_test",

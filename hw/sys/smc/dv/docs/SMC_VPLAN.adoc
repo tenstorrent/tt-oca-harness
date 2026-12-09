@@ -380,7 +380,7 @@ Executable membership is resolved from the testlists; the groups and their
 |===
 |Group |Role
 |`smoke` |PR gate (`sim.yml`): canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly (`regress.yml`): `all` minus the twenty leaves that need the RISC-V toolchain (fifteen `fw` leaves, three dual-target leaves that run a ROM or firmware image, and the two `mmio_wedge` leaves of `cpu`)
+|`hosted` |Nightly and weekly (`regress.yml`): `all` minus the twenty leaves that need the RISC-V toolchain (fifteen `fw` leaves, three dual-target leaves that run a ROM or firmware image, and the two `mmio_wedge` leaves of `cpu`) and the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`)
 |`sanity` |The three dual-target leaves, held out of `all`
 |`occp_rom` |33 of the 34 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no feature credit
@@ -577,7 +577,8 @@ behaviour has no canonical scenario
 |ECC on the local memories
 |`cpu.adoc` Local Memory
 |`smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_fault_inject_test`,
-`smc_cpu_ecc_lint_pint_depth_test`
+`smc_cpu_ecc_lint_pint_depth_test`, `smc_ecc_scratch_bank_ded_test`,
+`smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`
 |none; the local-memory read-with-error cell of `cg_map_access` is Phase 2 in `SMC_FCOV.adoc`
 |`NO POINT`
 |F16
@@ -1475,8 +1476,12 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_sanity_test` |1 |Run CPU-control CSR map coverage and optional firmware boot contract.
 |`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o.
 |`smc_ecc_codeword_sec_test` |2 |One flipped codeword bit: the CPU reads the bank and DED stays low.
+|`smc_ecc_dcache_secded_beu_test` |2 |D-cache data single error in a dirty line (one core at a time), tag single error, tag double error and data double error under a store and load loop: BEU events 6 and 7 on the four cores, cluster DED on the double errors only.
+|`smc_ecc_dcache_clean_line_sec_beu_test` |2, held out |A one-bit flip in a D-cache line a core only loads must reach the core's BEU as event 6; the core fetches the line again and no event is accrued.
 |`smc_ecc_dfd_dbs_sanity_test` |1 |Run the diagnostic representative CSR precheck.
 |`smc_ecc_fault_inject_test` |3 |The scratch bank0 ECC inject hook is reached during FW boot and is gated by its enable pins.
+|`smc_ecc_icache_parity_beu_test` |2 |I-cache data and tag parity errors under a load loop: BEU event 2 with a captured address of zero on the four cores, cluster DED low; a flipped ROM word asserts no cluster DED.
+|`smc_ecc_scratch_bank_ded_test` |2 |One and two stored bits flipped in a codeword of each of the 32 scratch banks, read over SEP_IN: corrected, then cluster DED until a clean read of the bank.
 |`smc_mutex_semaphore_test` |2 |CPU_CTRL MUTEX/SEMA over SEP_IN AXI (expectations from cpu_ctrl.rdl).
 |`smc_occp_sanity_secure_error_test` |2 |Secure program-fail completes and reports done; recovery burn programs bit0; signature positive gate.
 |`smc_reference_counter_test` |2 |64-bit refclk counter rate check; not the OCTS timer.
@@ -25220,6 +25225,248 @@ Drive `smc_ecc_codeword_sec_test_seq`. Each checker below is a named compare the
 *Scope limit*: The DUT offers no frontdoor way to corrupt a stored codeword, so the one-bit flip is
 a backdoor write through the bench poke pins of the bound memory collateral; the reaction is
 observed frontdoor only.
+
+'''''
+
+[[sec-615-smc_ecc_scratch_bank_ded_test]]
+===== 615 `smc_ecc_scratch_bank_ded_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Source Module*: `smc_ecc_scratch_bank_ded_test`
+
+*BFM / Model*: ocah_axi_vip (AXI); the stored-word flips are backdoor writes through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; group `all`, not in `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `cpu`, `mem`, no `ci`; `tools` `vcs`; seed 1; tool VCS (cocotb): the per-bank
+stored-word poke is not compiled under Verilator.
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: Scratchpad SECDED on each of the 32 banks: one flipped stored bit is corrected on the read, two raise `cluster_ded` until a clean read of the same bank.
+
+*Test Coverage*:
+
+* `cpu.adoc` (Memory System): the scratchpad is 32 banks with SECDED ECC, bank `4 * offset[19:17] + offset[7:6]`, entry `{offset[16:8], offset[5:3]}`.
+* `port_table.adoc` (`smc_ras_o`): an uncorrectable scratchpad read asserts `cluster_ded` until a later read of the same scratchpad bank returns a word without an uncorrectable error.
+
+*Test Procedure*:
+
+With the four cores held through `RESET_CTRL`, for each bank 0 to 31 a distinct word is
+written over SEP_IN at an offset of that bank, so the DUT's own encoder builds the stored codeword.
+Four SEP_IN reads of the word follow, each with the 32 per-bank read counters of the bound
+collateral snapshotted around it; only the counter of the bank under test may advance. The first
+read is clean. Before the second, one stored bit of the entry is flipped through the poke pins; the
+read must return the word written and `smc_ras_o.cluster_ded` (live, `tb_cluster_ded`) must stay 0
+for 64 cycles. Before the third, the word is written again and two bits of its stored codeword are flipped; `tb_cluster_ded`
+must read 1 within 256 cycles of the read and hold for 64 cycles with no scratchpad read in
+between. Before the fourth, both bits are flipped back; the read must return the word written and
+`tb_cluster_ded` must fall and stay 0. The response code and data of the two-bit read are logged,
+not graded: no document states them. `RESET_CTRL` is restored at the end.
+
+Negative controls (`+smc_ecc_control=<name>`, never set by a testlist; a run with one cannot
+pass): `SKIP_SCRATCH_ONE_BIT` and `SKIP_SCRATCH_TWO_BITS` drop the flip of that read.
+
+Drive `smc_ecc_scratch_bank_ded_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ECC-SCRATCH-BANK-DED` |On each of the 32 banks the read of the word with two stored bits flipped raised `tb_cluster_ded`, which held 64 cycles and fell after the read with both bits flipped back; a bank where it never rises, drops early or never falls fails it
+|`CHK-ECC-SCRATCH-BANK-SEC` |On each of the 32 banks the macro word read through `tb_cpu_scratch_peek_data` differs from the word written in the flipped bit before the read, and the read of the word with one stored bit flipped returned the word written with `tb_cluster_ded` 0 for 64 cycles, and only the poked bank's read counter advanced on every read; an uncorrected word, a DED or a read that reached another bank fails it
+|===
+
+
+*Pass Criteria*: `CHK-ECC-SCRATCH-BANK-DED` and `CHK-ECC-SCRATCH-BANK-SEC` hold after their compares and every sequence assert holds. Enrolled in: `all`.
+
+*Scope limit*: The DUT offers no frontdoor way to corrupt a stored codeword, so the flips are backdoor writes through the bench poke pins; the reaction is observed frontdoor only. The reads come from SEP_IN with the cores held, not from a core. The scratchpad has no correctable-error report at this boundary, so correction is graded by the read data alone.
+
+'''''
+
+[[sec-616-smc_ecc_icache_parity_beu_test]]
+===== 616 `smc_ecc_icache_parity_beu_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Source Module*: `smc_ecc_icache_parity_beu_test`
+
+*BFM / Model*: ocah_axi_vip (AXI); the stored-word flips are backdoor writes through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; group `all`, not in `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `cpu`, `mem`, no `ci`; `tools` `vcs`; seed 1; args `+smc_hold_cpu_boot`,
+`+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex`; tool VCS (cocotb): the
+per-bank stored-word poke is not compiled under Verilator.
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: I-cache data and tag parity errors on the four cores reach each core's bus error unit as a correctable event with a captured address of zero and keep `cluster_ded` low; a flipped ROM word asserts no `cluster_ded`.
+
+*Test Coverage*:
+
+* `cpu.adoc` (Memory System): the L1 I-cache has tag and data parity; the Boot ROM row names no protection.
+* `cpu.adoc` (Bus Error Reporting): the BEU reports instruction-cache correctable errors; `ENABLE` selects events that capture `CAUSE` and `PHYS_ADDR` while `CAUSE` is zero; instruction-cache correctable errors capture a physical address of zero; `ACCRUED_ENABLE` is sticky event status.
+* `port_table.adoc` (`smc_ras_o`): `cluster_ded` is asserted by an uncorrectable data-cache tag access or writeback beat and by an uncorrectable scratchpad read; no instruction-cache or ROM source is named.
+
+*Test Procedure*:
+
+The four cores are released into `ecc_load_loop`, a scratchpad image whose loop stores to
+and loads a scratchpad word in a cache line of the core's own, reads the core's BEU
+`ACCRUED_ENABLE`, `CAUSE` and `PHYS_ADDR` and publishes them with a loop count in CPU_CTRL
+`SCRATCH[4 + core]` and `SCRATCH[8 + core]`, which SEP_IN reads (`REGION_SIZE` is fixed at 16 MiB,
+so SEP_IN cannot reach a BEU). While `SCRATCH[12]` is nonzero the loop clears `ACCRUED_ENABLE` and
+`CAUSE` and writes the sentinel 0x7C0 to `PHYS_ADDR`. A published value is used only when the loop
+count has advanced since the call, so it comes from a core that is still running.
+After the first scratch read and a settle the four published values must show `ACCRUED_ENABLE` 0
+and `CAUSE` 0, and sticky `tb_cluster_ded_seen` 0. For the data arrays and then the tag arrays:
+the clear is requested and confirmed on every core; one stored bit is flipped in both codewords of
+every row of that array on every core through the poke pins; each BEU must then show the event 2 bit
+set in `ACCRUED_ENABLE` (any other bit is logged, not graded), `CAUSE` 2 and `PHYS_ADDR` 0 in place of the sentinel. The bound
+collateral's scratch read counter must have advanced (the lines were refetched). After another
+clear, no BEU may report again in 20 000 cycles. `tb_cluster_ded_seen` must still read 0. Last,
+ROM word 0 is read over SEP_IN, two of its stored bits are flipped, and the word is read again:
+`tb_cluster_ded_seen` must read 0. The read value (the first value with those two bits inverted)
+is a guard that the poke landed, not a graded behaviour: no document states what a changed ROM
+word reads as. The bits are flipped back and the word must read as at first; the four BEU values
+after the read are logged, not graded.
+
+Where a flip goes is stimulus, not an expected value. The event number is read from the
+RDL-generated `bus_error_unit.h`, and the codeword width that places one flip in each codeword of
+a row is read from the bound collateral (`tb_cpu_ecc_poke_codeword_bits`: the data width of the
+memory interface type in the hand-written memory wrapper package `chipyard_4core_mem_pkg` over its
+write-mask width). That placement is bench stimulus taken from the memory wrapper, with no
+document behind it; only the documented effect is graded. A wrong width would put both flips in
+one codeword, which parity does not see: no event, and the leaf fails.
+
+Negative controls (`+smc_ecc_control=<name>`, never set by a testlist; a run with one cannot
+pass): `SKIP_ICACHE_DATA`, `SKIP_ICACHE_TAG` and `SKIP_ROM` drop the flip of a phase;
+`PLANT_DED_ICACHE` and `PLANT_DED_ROM` read a scratchpad word with two flipped bits before the
+no-DED compare of that phase. A name that is not a known control stops the run with an error.
+
+Drive `smc_ecc_icache_parity_beu_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ICACHE-DATA-PARITY-BEU` |After one bit is flipped in every I-cache data codeword, each of the four BEUs reads the event 2 bit set in `ACCRUED_ENABLE`, `CAUSE` 2 and `PHYS_ADDR` 0 over the sentinel, the scratch read counter advanced, and no BEU reports again after a clear; a BEU with no event 2, another `CAUSE`, a kept sentinel or a recurring event fails it
+|`CHK-ICACHE-PARITY-NO-DED` |`tb_cluster_ded_seen` reads 0 after the data and tag parity errors the four BEUs reported; a set bit fails it
+|`CHK-ICACHE-TAG-PARITY-BEU` |The same compares as `CHK-ICACHE-DATA-PARITY-BEU` after one bit is flipped in every I-cache tag codeword
+|`CHK-ROM-FLIP-NO-DED` |`tb_cluster_ded_seen` reads 0 after ROM word 0 is read over SEP_IN with two stored bits flipped; a set bit fails it. The read-back value is a poke-landed guard and the BEU values are logged; neither is graded
+|===
+
+
+*Pass Criteria*: `CHK-ICACHE-DATA-PARITY-BEU`, `CHK-ICACHE-PARITY-NO-DED`, `CHK-ICACHE-TAG-PARITY-BEU` and `CHK-ROM-FLIP-NO-DED` hold after their compares and every sequence assert holds. Enrolled in: `all`.
+
+*Scope limit*: The flips are backdoor writes through the bench poke pins; the reaction is read from the BEU registers by the core that owns them, relayed through CPU_CTRL scratch registers, and from the wrapper output. The BEU `ENABLE` reset value is relied on for the `CAUSE` capture and not read. The BEU interrupt outputs are not graded here. The ROM word is read from SEP_IN, not fetched by a core, and only the absence of `cluster_ded` is graded for it (`port_table.adoc` names no ROM source). The trace RAMs are not covered: `dfd.adoc` describes eight 256 x 64 trace RAMs with no check bits and no error output, and reading one back needs a trace capture this leaf does not run.
+
+'''''
+
+[[sec-617-smc_ecc_dcache_secded_beu_test]]
+===== 617 `smc_ecc_dcache_secded_beu_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Source Module*: `smc_ecc_dcache_secded_beu_test`
+
+*BFM / Model*: ocah_axi_vip (AXI); the stored-word flips are backdoor writes through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; group `all`, not in `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `cpu`, `mem`, no `ci`; `tools` `vcs`; seed 1; args `+smc_hold_cpu_boot`,
+`+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex`; tool VCS (cocotb): the
+per-bank stored-word poke is not compiled under Verilator.
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: A correctable D-cache data error in a dirty line reaches the bus error unit of the core that owns the array, and of no other core, as event 6 with `cluster_ded` low and is repaired; an uncorrectable D-cache tag error and an uncorrectable D-cache data error each reach the four bus error units as event 7 and assert `cluster_ded`; a correctable D-cache tag error reaches them as event 6 with `cluster_ded` low.
+
+*Test Coverage*:
+
+* `cpu.adoc` (Memory System): the L1 D-cache has tag and data SECDED ECC.
+* `cpu.adoc` (Bus Error Reporting): the BEU reports data-cache correctable and data-cache uncorrectable errors; `ENABLE` selects events that capture `CAUSE` while `CAUSE` is zero; `ACCRUED_ENABLE` is sticky event status.
+* `port_table.adoc` (`smc_ras_o`): an uncorrectable data-cache tag access or writeback beat asserts `cluster_ded` for one cycle.
+
+*Test Procedure*:
+
+The four cores are released into `ecc_load_loop`, a scratchpad image whose loop stores to
+and loads a scratchpad word in a cache line of the core's own, reads the core's BEU
+`ACCRUED_ENABLE`, `CAUSE` and `PHYS_ADDR` and publishes them with a loop count in CPU_CTRL
+`SCRATCH[4 + core]` and `SCRATCH[8 + core]`, which SEP_IN reads (`REGION_SIZE` is fixed at 16 MiB,
+so SEP_IN cannot reach a BEU). While `SCRATCH[12]` is nonzero the loop clears `ACCRUED_ENABLE` and
+`CAUSE` and writes the sentinel 0x7C0 to `PHYS_ADDR`. A published value is used only when the loop
+count has advanced since the call, so it comes from a core that is still running. The
+store keeps the line dirty, so a data error leaves the cache on a writeback beat.
+After the first scratch read and a settle the four published values must show `ACCRUED_ENABLE` 0
+and `CAUSE` 0, and sticky `tb_cluster_ded_seen` 0. A coroutine counts the `clk_smc_i` cycles on
+which live `tb_cluster_ded` reads 1. Every flip follows a confirmed clear on every core and is
+applied to both codewords of every row of an array. First, one D-cache data bank at a time, one
+stored bit: exactly one BEU must hold an event, with the event 6 bit set in `ACCRUED_ENABLE` and
+`CAUSE` 6, the three other BEUs must read `ACCRUED_ENABLE` 0 and `CAUSE` 0 from a later pass of
+their loops, and no BEU may report again in 20 000 cycles after another clear; the four flips
+must be reported by four different BEUs. Which BEU answers for which bank is logged
+(`OBS-DCACHE-BANK-CORE`), not compared with an expected pairing: no document states it. Over these
+one-bit flips the count of `cluster_ded` cycles must not move, with `tb_cluster_ded_seen` still 0.
+Then, on every core at
+once, two stored bits of the D-cache tags (each BEU must show the event 7 bit and `CAUSE` 7, the
+count must advance, and no BEU may report again in 20 000 cycles after another clear, so no tag
+flip is left to supply a later event); then two stored bits of the D-cache data (each BEU must
+show the event 7 bit and `CAUSE` 7, and the count must advance; no BEU may report again in 20 000
+cycles after another clear). Last, on every core at once, one stored bit of the D-cache tags:
+each BEU must show the event 6 bit and `CAUSE` 6, the count of `cluster_ded` cycles must not move
+from the flip on, and no BEU may report again after another clear. The one-bit tag phase is last
+because a tag row that keeps a one-bit flip would turn the two-bit flip that follows into a
+one-bit error. An `ACCRUED_ENABLE` bit other than the graded one is logged, not graded. `PHYS_ADDR` of each event is
+logged, not graded: no document states it.
+
+Where a flip goes is stimulus, not an expected value. The event numbers are read from the
+RDL-generated `bus_error_unit.h`. The codeword width that places one flip in each codeword of a
+row is read from the bound collateral (`tb_cpu_ecc_poke_codeword_bits`: the data width of the
+memory interface type in the hand-written memory wrapper package `chipyard_4core_mem_pkg` over its
+write-mask width). That placement is bench stimulus taken from the memory wrapper, with no
+document behind it; only the documented effect is graded, and each flip checks its own placement
+by that effect: one flipped bit per codeword must give the correctable event and two the
+uncorrectable event, on the data and on the tag arrays. A wrong width would put both flips of the
+one-bit phase in one codeword, which would then report event 7 or no event, and fail.
+
+Negative controls (`+smc_ecc_control=<name>`, never set by a testlist; a run with one cannot
+pass): `SKIP_DCACHE_DATA_SEC`, `SKIP_DCACHE_TAG_SEC`, `SKIP_DCACHE_TAG_DED` and
+`SKIP_DCACHE_DATA_DED` drop the flips of a phase, `EXTRA_DCACHE_CORE` also flips the next bank in
+the one-bank phase, and `PLANT_DED_DCACHE_SEC` reads a scratchpad word with two flipped bits before
+the no-DED compare. A name that is not a known control stops the run with an error.
+
+Drive `smc_ecc_dcache_secded_beu_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-DCACHE-DATA-DED` |After two bits are flipped in every D-cache data codeword, each of the four BEUs reads the event 7 bit set in `ACCRUED_ENABLE` and `CAUSE` 7, and `tb_cluster_ded` read 1 on at least one cycle since the flip; a BEU with no event 7 or another `CAUSE`, or a `cluster_ded` that never rises, fails it
+|`CHK-DCACHE-SEC-BEU` |After one bit is flipped in every codeword of one D-cache data bank, with the lines dirty, a BEU reads the event 6 bit set in `ACCRUED_ENABLE` and `CAUSE` 6, and no BEU reports again after a clear, for each of the four banks in turn; no event, another `CAUSE` or a recurring event fails it
+|`CHK-DCACHE-SEC-PER-CORE` |After each of the four one-bank flips exactly one BEU holds an event and the three others read `ACCRUED_ENABLE` 0 and `CAUSE` 0 from a later pass of their loops, and the four flips are reported by four different BEUs; an event on a second BEU, or one BEU answering for two banks, fails it
+|`CHK-DCACHE-SEC-NO-DED` |`tb_cluster_ded` read 0 on every cycle of the correctable data phase and `tb_cluster_ded_seen` reads 0 after it; a cycle at 1 or a set bit fails it
+|`CHK-DCACHE-TAG-DED` |The same compares as `CHK-DCACHE-DATA-DED` after two bits are flipped in every D-cache tag codeword, and no BEU reports again in 20 000 cycles after a clear
+|`CHK-DCACHE-TAG-SEC-BEU` |After one bit is flipped in every D-cache tag codeword of the four cores, each of the four BEUs reads the event 6 bit set in `ACCRUED_ENABLE` and `CAUSE` 6, `tb_cluster_ded` reads 1 on no cycle from the flip on, and no BEU reports again after a clear; a BEU with no event 6, another `CAUSE`, a `cluster_ded` cycle or a recurring event fails it
+|===
+
+
+*Pass Criteria*: `CHK-DCACHE-DATA-DED`, `CHK-DCACHE-SEC-BEU`, `CHK-DCACHE-SEC-NO-DED`, `CHK-DCACHE-SEC-PER-CORE`, `CHK-DCACHE-TAG-DED` and `CHK-DCACHE-TAG-SEC-BEU` hold after their compares and every sequence assert holds. Enrolled in: `all`.
+
+*Scope limit*: The flips are backdoor writes through the bench poke pins; the reaction is read from the BEU registers by the core that owns them, relayed through CPU_CTRL scratch registers, and from the wrapper output. The BEU interrupt outputs and the value a core loads after an error are not graded here. The correctable data error is graded in dirty lines only: `cpu.adoc` (Bus Error Reporting) lists data-cache correctable errors with no condition, and in simulation a one-bit flip in a clean line gave no BEU event while the same flip in a dirty line gave event 6. The clean-line case is the held-out `smc_ecc_dcache_clean_line_sec_beu_test` (<<sec-618-smc_ecc_dcache_clean_line_sec_beu_test>>, issue #4212). The BEU `ENABLE` reset value is relied on for the `CAUSE` capture and not read.
 
 '''''
 
@@ -55626,9 +55873,9 @@ top-port drive and the point of an error inject.
 |<<smc-vplan-area-cpu,CPU>>
 |`tb_cpu_ecc_inject_*`, `tb_cpu_ecc_poke_*`
 |Existing bench hook
-|Flips one or two codeword bits of a scratch bank entry, or pokes an entry through the ECC mask, so the CPU reads a corrupted codeword.
-|The scratch-bank memory collateral bound in `hw/sys/smc/dv/tb/tb_top.sv`
-|`smc_ecc_fault_inject_test`, `smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`
+|Flips one or two stored bits of a word of a scratch bank, an L1 cache tag or data array or the ROM, or pokes an entry through the ECC mask, so the CPU reads a corrupted word.
+|The CPU memory collateral bound in `hw/sys/smc/dv/tb/tb_top.sv`
+|`smc_ecc_fault_inject_test`, `smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`
 |<<smc-vplan-area-efuse,EFUSE>>
 |`tb_efuse_read_state_inject*`, `tb_efuse_program_state_inject*`, `tb_zeroer_state_inject*`, `tb_efuse_read_error_inject`
 |Existing bench hook
@@ -56058,7 +56305,7 @@ the `expected_count` guards in `hw/sys/smc/dv/testlists/all.toml`.
 |===
 |Group |Role
 |`smoke` |PR gate: canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly: `all` minus the twenty leaves that need the RISC-V toolchain (fifteen `fw` leaves, three dual-target leaves that run a ROM or firmware image, and the two `mmio_wedge` leaves of `cpu`)
+|`hosted` |Nightly and weekly: `all` minus the twenty leaves that need the RISC-V toolchain (fifteen `fw` leaves, three dual-target leaves that run a ROM or firmware image, and the two `mmio_wedge` leaves of `cpu`) and the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`)
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no bring-up credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -56227,6 +56474,7 @@ Every leaf outside `all`, with the issue it reproduces or waits on:
 |#3390 |`smc_dfd_cla_clock_halt_release_test` |`rtl_issue` |`halt_clock_global_or_o` stays asserted after the clock-halt action drops and `DisableGlobalClockHalt` is set; the leaf asserts it deasserts
 |#3510 |`smc_spm_write_cut_by_warm_reset_test` |`rtl_issue` |An SPM write burst from SEP_IN cut by the watchdog warm reset after its AW handshake receives no B after the release, and later SPM and `CPU_CTRL` writes with its AXI ID bits [2:0] never complete; the leaf arms the path, cuts one burst, and asserts the cut write's B and the two later writes completing OKAY
 |#3601 |`smc_flr_hold_edge_requeue_test` |`rtl_issue` |An FLR edge met while the cool-reset hold counter runs restarts the pre-reset count, and when that count outlasts the hold `rst_cool_no` pulses a second time, where `clk_rst.adoc` states the sequencer is not a queue of overlapping requests; the leaf arms with one request and asserts one pulse of that width for edges inside the count and inside the hold
+|#4212 |`smc_ecc_dcache_clean_line_sec_beu_test` |`rtl_issue` |A one-bit flip in a D-cache data line that a core only loads is met by the core, which fetches the line again, and the core's bus error unit accrues no event, where `cpu.adoc` lists data-cache correctable errors among the reported events with no condition; the leaf shows the refetch with no scratchpad write and asserts event 6
 |#3423 |`smc_flr_counter_timing_obs_test` |`held_out` |The FLR counters' clock and the N+1 pre-delay are not stated; the `OBS-FLR` lines record each (N, M) leg, the CHK line grades liveness only
 |===
 
@@ -56245,6 +56493,74 @@ fixed and the leaf moves to its feature testlist. The members are the
 Every one carries an arm leg that must pass before its defect leg is scored.
 Without that, a stuck-at field or a dead probe would satisfy the defect leg for
 the wrong reason.
+
+[[sec-618-smc_ecc_dcache_clean_line_sec_beu_test]]
+===== 618 `smc_ecc_dcache_clean_line_sec_beu_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Status*: held out (`rtl_issue`, expected to fail)
+
+*Source Module*: `smc_ecc_dcache_clean_line_sec_beu_test`
+
+*BFM / Model*: the bench of entry 617 (<<sec-617-smc_ecc_dcache_secded_beu_test>>): ocah_axi_vip
+(AXI) on SEP_IN; the stored-word flip is a backdoor write through the `tb_cpu_ecc_poke_*` pins of
+the bound `smc_cpu_mem_dv` collateral; bench probes `tb_cpu_scratch_bank_read_count` and
+`tb_cpu_scratch_write_count`.
+
+*Run mode*: one testlist entry in `testlists/holdout.toml`; group `rtl_issue` (the weekly tier's
+own `regress.yml` row), not in `all`, `hosted` or `smoke`; `run_modes` `smoke`; `timeout_sec`
+1800; tag `rtl_issue`, no `ci`; seed 1; args `+smc_hold_cpu_boot`,
+`+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex`; `expect_fail` "a
+correctable D-cache data error in a clean line sets no bus error unit event" and
+`expect_fail_match` `CHK-DCACHE-CLEAN-LINE-SEC-BEU FAIL`; `tools` `vcs`; tool VCS (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: A correctable D-cache data error in a line the core only loads reaches the core's bus
+error unit as event 6.
+
+*Test Coverage*:
+
+* `cpu.adoc` (Bus Error Reporting): the BEU reports data-cache correctable errors; the sentence
+  gives no condition on the state of the line.
+* Arm leg: after the flip the core fetches the line again (the read counter of the line's scratch
+  bank advances) and the scratchpad write counter does not move, so the core's D-cache met the
+  flipped word and the line was clean.
+
+*Test Procedure*:
+
+[arabic]
+. With the cores held, write 1 to CPU_CTRL `SCRATCH[13]` and read it back: `ecc_load_loop` reads
+  it once before its loop and then only loads its scratchpad word, never stores to it.
+. Release the four cores; after the first scratch read and a settle require `ACCRUED_ENABLE` 0 and
+  `CAUSE` 0 on the four BEUs and `tb_cluster_ded_seen` 0; request and confirm a clear.
+. Flip one stored bit in both codewords of every row of core 0's D-cache data bank and wait
+  20 000 cycles.
+. Arm leg: require no scratchpad write beat since the flip and at least one read of the scratch
+  bank that holds core 0's line.
+. Defect leg: require the event 6 bit set in core 0's `ACCRUED_ENABLE` and `CAUSE` 6, read from a later
+  pass of its loop.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-DCACHE-CLEAN-LINE-SEC-BEU` |After the flip and the arm leg, core 0's BEU reads the event 6 bit set in `ACCRUED_ENABLE` and `CAUSE` 6; a BEU with no event fails it (`CHK-DCACHE-CLEAN-LINE-SEC-BEU FAIL`, the recorded failure: `ACCRUED_ENABLE` 0x0, `CAUSE` 0, 8 scratchpad reads)
+|===
+
+*Pass Criteria*: against current RTL the defect leg fails with the `expect_fail_match` line after
+the arm leg holds, and the runner grades that as PASS; a run in which the event is accrued grades
+`expected_fail_passed`. Enrolled in: `rtl_issue`.
+
+*Scope limit*: One core, one line, data array only. Negative control: `+smc_ecc_control=SKIP_DCACHE_CLEAN_SEC`
+drops the flip and the arm leg fails (no refetch), which does not match `expect_fail_match`.
+
+'''''
 
 [[sec-573-smc_flr_hold_edge_requeue_test]]
 ===== 573 `smc_flr_hold_edge_requeue_test`
@@ -59312,8 +59628,9 @@ and the runner grades the recorded failure as PASS; an observed PASS grades
 `expected_fail_passed`, the signal to move the leaf into its feature testlist.
 Members: `smc_warm_domain_access_during_reset_test` (#3408),
 `smc_dfd_cla_clock_halt_release_test` (#3390),
-`smc_spm_write_cut_by_warm_reset_test` (#3510) and
-`smc_flr_hold_edge_requeue_test` (#3601).
+`smc_spm_write_cut_by_warm_reset_test` (#3510),
+`smc_flr_hold_edge_requeue_test` (#3601) and
+`smc_ecc_dcache_clean_line_sec_beu_test` (#4212).
 `smc_efuse_read_timeout_status_test` is not a member: a read that hits
 `EFUSE_READ_REQ_TIMEOUT` completes with `EFUSE_READ_CTRL.READ_STATUS` set, so
 the leaf passes, proves `READ_STATUS` 0 -> 1 and runs from `efuse.toml` in
