@@ -3019,7 +3019,7 @@ the test does.
 |`sep_lcc_feat_ctrl_state_matrix_rand_test` logs `OBS-DEMOTE-LOCK-ONE-WRITE` as an open question.
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |`BL1_VERSION` and `BL2_VERSION` meaning
-|Are `BL1_VERSION` and `BL2_VERSION` minimum-version values or independent flags? Three sources differ: `hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl:739` ("Minimum BL1 version"), `hw/sys/sep/doc/otp_fuse_controller.adoc:512-515` (independent flags) and `hw/sys/sep/bootrom/prod/doc/rom.adoc:1191-1192` (anti-rollback thermometer). (`sep_efuse_lock_slot_matrix_rand_test` grades only the OR-merge and the shadow value, which both readings share. `sep_efuse_field_layout_rand_test` does not grade the two 256-bit fields.)
+|Are `BL1_VERSION` and `BL2_VERSION` minimum-version values or independent flags? Three sources differ: `hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl:739` ("Minimum BL1 version"), `hw/sys/sep/doc/otp_fuse_controller.adoc:512-515` (independent flags) and `hw/sys/sep/bootrom/prod/doc/rom.adoc:1212-1213` (anti-rollback thermometer). (`sep_efuse_lock_slot_matrix_rand_test` grades only the OR-merge and the shadow value, which both readings share. `sep_efuse_field_layout_rand_test` does not grade the two 256-bit fields.)
 |No test logs it.
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |Strap sample edge under SEC_DIS
