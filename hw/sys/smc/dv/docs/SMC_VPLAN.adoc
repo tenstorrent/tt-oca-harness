@@ -51650,7 +51650,7 @@ Drive `smc_output_remap_window_test_seq`. Each checker below is a named compare 
 
 *Pass Criteria*: the checker holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The output AxUSER, WUSER, AxQOS, AxREGION, AxLOCK, AxID, burst shape and the exclusive response are logged, not compared, while the output source IDs, whether WUSER passes, whether AxQOS, AxREGION and AxLOCK pass, the output AxID and the allowed burst shapes are open. Both AxPROT landings, `D` and `T0`, have bit 55 clear, so only NS 1 is checked here; a landing with bit 55 set through the M-mode remap is not driven here (#4250 adds it to `smc_outremap_prot_srcid_test`).
+*Scope limit*: The output AxUSER, WUSER, AxQOS, AxREGION, AxLOCK, AxID, burst shape and the exclusive response are logged, not compared, while the output source IDs, whether WUSER passes, whether AxQOS, AxREGION and AxLOCK pass, the output AxID and the allowed burst shapes are open. Both AxPROT landings, `D` and `T0`, have bit 55 clear, so only NS 1 is checked here; a landing with bit 55 set through the M-mode remap is not driven here.
 
 '''''
 
