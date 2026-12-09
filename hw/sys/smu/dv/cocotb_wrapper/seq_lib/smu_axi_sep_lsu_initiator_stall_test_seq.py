@@ -234,7 +234,7 @@ PLACE_REPROGRAM = (
     SMC_REGION_SIZE_RESET,
 )
 
-# --- SMC scratchpad offsets and the zeroer slot past its registers (zeroer.adoc: DECERR) ---
+# --- SMC scratchpad offsets and the zeroer slot past its registers (zeroer.adoc: SLVERR) ---
 SPM_PROBE_OFF = 0x3000
 ZEROER_GAP_LOCAL = (
     smc_addr("SMC_TOP_ZEROER_CTRL_BASE_ADDR") + smc_addr("SMC_TOP_ZEROER_CTRL_SIZE") + 8
@@ -1568,20 +1568,21 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             "lsu_spm": self._completed(),
             "lsu_spm_held": {off: STORE_WORD & ((1 << (8 * w)) - 1) for w, off in PROBE_STORES},
             "lsu_with_sba_outstanding_on_sep_out": True,
-            # the responder knob inject_error(addr, 2) is SLVERR; hw/sys/smc/doc/zeroer.adoc:
-            # "an access to 0xC003_8218 - 0xC003_82FF receives DECERR"
+            # the responder knob inject_error(addr, 2) is SLVERR; hw/sys/smc/doc/zeroer.adoc,
+            # "SMC Memory Zeroer Integration": the zeroer page past its 24 bytes of registers
+            # "receives SLVERR with read data 0"
             "sba_resp": {
                 "held_rd": ["SLVERR"],
                 "err_wr": ["SLVERR"],
-                "zero_wr": ["DECERR"],
-                "zero_rd": ["DECERR"],
+                "zero_wr": ["SLVERR"],
+                "zero_rd": ["SLVERR"],
             },
             "j2a": dict.fromkeys(j2a_rows, (J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, True)),
             "j2a_err": (J2A_STATUS_SLVERR, J2A_STATUS_SLVERR),
             "ext_in_data": [],
             "idma": (start_id, True, start2, True),
             "wrap": (["SLVERR"], ["SLVERR"] * 4),
-            "zero_gap": (["DECERR"], ["DECERR"]),
+            "zero_gap": (["SLVERR"], ["SLVERR"]),
             "neither": (["DECERR"], ["DECERR"]),
             "order": dict.fromkeys(order, (0, 0, 0)),
             "misrouted": (0, []),
