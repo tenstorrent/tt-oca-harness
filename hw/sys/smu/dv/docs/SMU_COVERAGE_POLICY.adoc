@@ -59,7 +59,7 @@ elaboration, which this package does not build
 [cols="2,1,4",options="header",]
 |===
 |Module |Points |Spec area
-|`smu_xbar_fcov.sv` |115 |Window programming and reprogramming, inbound AXI
+|`smu_xbar_fcov.sv` |109 |Aperture base programming, inbound AXI
 handshake, all four response encodings, inbound traffic not forwarded outbound
 |`smu_boot_fcov.sv` |21 |Reset-release edges, boot-stall sources and release,
 lifecycle broadcast, fuse sense, SRAM auto-init
