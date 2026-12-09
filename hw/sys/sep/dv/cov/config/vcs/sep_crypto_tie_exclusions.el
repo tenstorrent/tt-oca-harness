@@ -719,23 +719,23 @@ Toggle p0 "logic p0[7:0]"
 
 CHECKSUM: "3661006289 2996815061"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:486) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:488) on this entropy_fifo instance, so both input ports hold 0. NOT waived: the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:489) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:491) on this entropy_fifo instance, so both input ports hold 0. NOT waived: the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
 Toggle clr_i "logic clr_i"
 Toggle entropy_churn_enable_i "logic entropy_churn_enable_i"
 
 CHECKSUM: "3661006289 2996815061"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_noise_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:617) on this entropy_fifo instance, so this input port holds 0. NOT waived: clr_i, which follows noise_obs_flush; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:620) on this entropy_fifo instance, so this input port holds 0. NOT waived: clr_i, which follows noise_obs_flush; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
 Toggle entropy_churn_enable_i "logic entropy_churn_enable_i"
 
 CHECKSUM: "3661006289 2996815061"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:440) on this entropy_fifo instance, so this input port holds 0. NOT waived: entropy_churn_enable_i, which follows the FIFO_CTRL CSR; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:443) on this entropy_fifo instance, so this input port holds 0. NOT waived: entropy_churn_enable_i, which follows the FIFO_CTRL CSR; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
 Toggle clr_i "logic clr_i"
 
 CHECKSUM: "1095994296 3660477044"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_sha256_whitener
-ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1. hw/ip/entropy_source/rtl/entropy_source.sv:426. NOT waived: whitened_valid_o and the whitened data."
+ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1. hw/ip/entropy_source/rtl/entropy_source.sv:429. NOT waived: whitened_valid_o and the whitened data."
 Toggle whitened_ready_i "logic whitened_ready_i"
 
 CHECKSUM: "3497888529 918953084"

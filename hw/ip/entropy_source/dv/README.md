@@ -78,8 +78,9 @@ Tests
 * `entropy_source_integrated_test` — production-DUT entropy generation,
   bit-exact compressor-bypass FIFO packing, AXI4-Lite FIFO auto-pop and write
   gating, hardware-sourced FIFO and health interrupts, hardened-pointer and
-  parity fault propagation, health counters and recovery, automatic tuning,
-  SHA progress, debug-monitor routing, and downsampling.
+  parity fault propagation, health counters and recovery, the 32-bit health
+  test held off in compressor bypass, automatic tuning, SHA progress,
+  debug-monitor routing, and downsampling.
 
 SEP-level entropy bring-up, FIPS locking, watermark arming, alert delivery,
 entropy-pool integration, and coordinated reset remain in `hw/sys/sep/dv`.
