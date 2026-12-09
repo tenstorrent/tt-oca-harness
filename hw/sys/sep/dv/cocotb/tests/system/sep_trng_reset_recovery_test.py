@@ -401,8 +401,9 @@ class sep_trng_reset_recovery_test(sep_base_test):
         late = sorted(
             (slot, addr) for addr, slot in zip(drain_addrs, slots, strict=True) if slot != 0
         )
-        assert self._packer_depth() == 1, (
-            "packer depth was not 1 immediately before the TRNG reset; "
+        depth_before = self._packer_depth()
+        assert depth_before == 1, (
+            f"packer depth was {depth_before}, not 1, immediately before the TRNG reset; "
             "CHK-TRNG-PACKER requires a parked half-packed word"
         )
         reset_task = cocotb.start_soon(resets.park("trng"))
@@ -552,10 +553,17 @@ class sep_trng_reset_recovery_test(sep_base_test):
         set_trng_drain_pass(True, self.logger)
 
         await ClockCycles(cocotb.top.clk_i, 20)
-        assert self._packer_depth() == 0, "TRNG reset did not scrub the half-packed entropy word"
+        depth_after = self._packer_depth()
+        assert depth_after == 0, (
+            f"TRNG reset did not scrub the half-packed entropy word: packer depth "
+            f"{depth_before} before the reset, {depth_after} after; expected 1 before, 0 after"
+        )
         self.logger.info(
             "CHK-TRNG-PACKER PASS: the parked half-packed entropy word was scrubbed "
-            "by the coordinated reset"
+            "by the coordinated reset: packer depth %d before the reset, %d after; "
+            "expected 1 before, 0 after",
+            depth_before,
+            depth_after,
         )
 
         # Once the coordinated reset is active, each internal CSR isolate must

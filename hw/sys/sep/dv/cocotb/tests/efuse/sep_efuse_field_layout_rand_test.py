@@ -20,7 +20,7 @@ makes no program, no shadow write and no lock write.
 
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
 of ``regs/gen/py/sep_reg.py``, through ``SepEfuseImage``) and the widths from the
-register sizes of the RDL-generated IP-XACT (``regs/gen/ipxact/sep.xml``); a table that
+register sizes of the same generated header (``regs/gen/py/sep_reg.py``); a table that
 does not tile words 0 to 255 with 43 registers logs ``CTRL-MISSING TABLE-TILE`` and
 fails the leaf before any DUT access (``SETUP FAIL reason=table_tile``); a table that
 tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit masks come from the RDL field masks
@@ -30,8 +30,9 @@ Checkers:
   CHK-FIELD-USED  the used bits of each graded narrow register equal the staged value
                   in a 32-bit read at its table offset; reserved bits are logged.
   CHK-JTAGID      no sensed shadow word (probe and frontdoor) equals a 32-bit form of
-                  the drawn ID; the same compare finds all 256 sensed words equal to
-                  the staged words. Hook control: the DUT port ``jtag_id_i`` equals the
+                  the drawn ID; the same compare finds all 256 probe words equal to
+                  the staged words, and all 256 frontdoor reads answer OKAY with the
+                  staged word. Hook control: the DUT port ``jtag_id_i`` equals the
                   drawn ID (``CHK-HOOK FAIL`` otherwise).
 
 Log-only: the word-by-word compare of the 43 registers (``INFO-FIELD LOG``).
@@ -54,7 +55,7 @@ from env.sep_efuse_plan import (
 from env.sep_efuse_test_lib import SepEfuseFd, hook_fail, log_line, probe_words
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from sep_base_test import sep_base_test
-from sep_reg_meta import iter_ipxact_registers
+from sep_reg_meta import iter_register_fields
 
 TEST = T_FIELD_LAYOUT
 
@@ -79,10 +80,10 @@ _USED_MASK = {n: field_used_masks(n)[0] for n in ("LOCKS_SPARE", *_GRADED)}
 def offset_table() -> list[tuple[str, int, int]]:
     """(name, byte offset, words) of every register of the eFuse map, in map order.
 
-    Offsets come from the generated register header; widths from the register size of
-    the generated IP-XACT at the same address (0 words when the IP-XACT has none).
+    Offsets and widths both come from the generated register header: the width is the
+    register size at the same address (0 words when the header has no register there).
     """
-    size_bits = {a: w for a, w, _f in iter_ipxact_registers()}
+    size_bits = {a: w for a, w, _f in iter_register_fields()}
     return [
         (f.name, f.offset, size_bits.get(SHADOW_BASE + f.offset, 0) // 32)
         for f in SepEfuseImage.fields
@@ -164,12 +165,14 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
 
         # Step 6: every register word by word at its table offset (control, logged).
         fd_words = [0] * _N_WORDS
+        fd_ok = [False] * _N_WORDS
         for name, off, nw in table:
             got = []
             for k in range(nw):
-                v, _ok = await self._rd(SHADOW_BASE + off + 4 * k)
+                v, ok = await self._rd(SHADOW_BASE + off + 4 * k)
                 got.append(v)
                 fd_words[off // 4 + k] = v
+                fd_ok[off // 4 + k] = ok
             exp = staged[off // 4 : off // 4 + nw]
             mask = _USED_MASK.get(name, _WORD) if nw == 1 else (1 << (32 * nw)) - 1
             if name in SECRET_FIELDS or name in DIGEST_FIELDS:
@@ -226,10 +229,16 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
         equal = sum(int(w in forms) for w in sensed)
         equal_fd = sum(int(w in forms) for w in fd_words)
         staged_equal = sum(int(s == g) for s, g in zip(sensed, staged))
+        fd_staged_equal = sum(int(ok and w == g) for ok, w, g in zip(fd_ok, fd_words, staged))
         trap_ok = not any(w in forms for w in staged) and self.jtag_id != 0
         self.chk.ok(
             "JTAGID",
-            hook and trap_ok and equal == 0 and equal_fd == 0 and staged_equal == _N_WORDS,
+            hook
+            and trap_ok
+            and equal == 0
+            and equal_fd == 0
+            and staged_equal == _N_WORDS
+            and fd_staged_equal == _N_WORDS,
             id=f"0x{self.jtag_id:08x}",
             port=f"0x{self._port():08x}",
             f0=f"0x{f0:08x}",
@@ -239,5 +248,7 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
             equal=equal,
             equal_frontdoor=equal_fd,
             staged_equal=staged_equal,
+            frontdoor_okay=sum(fd_ok),
+            frontdoor_staged_equal=fd_staged_equal,
         )
         self.chk.finish()

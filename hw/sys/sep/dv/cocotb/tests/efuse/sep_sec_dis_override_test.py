@@ -1170,6 +1170,13 @@ class sep_sec_dis_override_test(sep_base_test):
         await ClockCycles(dut.clk_i, _DBG_SETTLE_CYCLES)
         await event.stop()
         self._require_sense_open("CTRL-SECDIS-SHADOW-WR", sec_dis=1)
+        self.logger.info(
+            "CTRL-SECDIS-SHADOW-WR PASS: REQUIRED_SIGNERS @0x%08x pre=0x%08x want=0x%08x "
+            "sec_dis=1 sense_done=0 around the debug-bus watch and both JTAG writes",
+            rs_addr,
+            rs_pre,
+            rs_reset,
+        )
 
         post_quiet = await self._watch_quiet(max(_DBG_QUIET_CYCLES, 2 * event.edges))
 
