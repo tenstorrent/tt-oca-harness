@@ -27,9 +27,9 @@ CHK-OWNERSHIP grades the CPU-vs-external asymmetry at the CSRs that
 reposition the inbound remap or program a filter: inbound CFG, outbound
 CFG[0], alias/AP/STEE remap bases, SEP_GLOBAL_BASE_ADDR, and
 SEP_REGION_SIZE. CPU-LSU reads each register; the external master
-completes DECERR on read and write; the denied write does not land in
-any register that software can write. SEP_REGION_SIZE is read-only
-(``sep_cpu_ctrl.rdl``), so its value after the write is logged, not graded.
+completes DECERR on read and write; the denied write does not land.
+SEP_REGION_SIZE is read-only (``sep_cpu_ctrl.rdl``, ``sw = r``), so it reads
+its RDL reset value before and after the write.
 This checks that the external master can neither read nor write the filter
 and remap CSRs while they stay outside every allow window.
 Firmware must not allow-list them; HW does not hard-block that SW hole,
@@ -198,8 +198,9 @@ _LABEL_HOLD_CLOCKS = 2
 # Distinct non-zero disable vectors so the decoded FEAT_CTRL is non-vacuous.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
-# Read-only ownership target: a write cannot land whether or not it is denied.
+# Read-only ownership target (sw = r): it reads its RDL reset value at every access.
 _REGION_SIZE = SEP_CPU_CTRL.addr("SEP_REGION_SIZE")
+_REGION_SIZE_RESET = SEP_CPU_CTRL.reset("SEP_REGION_SIZE") & 0xFFFF_FFFF
 
 
 @pyuvm.test()
@@ -1353,7 +1354,13 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                 assert (after & FILTER_RW_MASK) == (expected_cfg & FILTER_RW_MASK), (
                     f"filter cfg corrupted by denied ext write: 0x{after:08x}"
                 )
-            elif addr != _REGION_SIZE:
+            elif addr == _REGION_SIZE:
+                assert before == after == _REGION_SIZE_RESET, (
+                    f"CHK-OWNERSHIP FAIL: read-only {name} 0x{addr:08x} reads "
+                    f"0x{before:08x} before and 0x{after:08x} after the denied "
+                    f"ext write, expected RDL reset 0x{_REGION_SIZE_RESET:08x}"
+                )
+            else:
                 assert after == before, (
                     f"CHK-OWNERSHIP FAIL: {name} 0x{addr:08x} corrupted by "
                     f"denied ext write: 0x{after:08x} != 0x{before:08x}"
@@ -1369,7 +1376,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                 win_end,
                 before,
                 (
-                    f"read-only, after=0x{after:08x} (not graded)"
+                    f"read-only, reads RDL reset 0x{after:08x}"
                     if addr == _REGION_SIZE
                     else "value intact"
                 ),
