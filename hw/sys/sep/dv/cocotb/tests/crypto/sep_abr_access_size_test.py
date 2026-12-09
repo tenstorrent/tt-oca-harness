@@ -465,7 +465,7 @@ class sep_abr_access_size_test(sep_base_test):
         self._ahb_accesses = 0
         self._ahb_live = 0
         self.abr = SepAbrBus(self)
-        await self.abr.capture_identity(BUS)
+        await self.abr.capture_identity(BUS, lambda acc: self._one(acc, RESP_OKAY))
         top: Any = cocotb.top
         self.clk = top.clk_i
         self.watch = AbrBusWatch((BUS,))
