@@ -10,7 +10,8 @@ Scenarios:
    from reset and counts idle cycles until the first credit edge arrives.
 2. Write/read law with aliasing guard — distinct values land in every
    writable register of both instances before any readback; an all-ones
-   write proves only the architected bits stick; TIMER_GPIO_ENABLE drives
+   write proves only the architected bits stick, and every CTRL word keeps
+   CREDIT_VAL above PULSE_WIDTH, as the RDL requires; TIMER_GPIO_ENABLE drives
    its pin; CREDIT_EXPIRED is zero on the primary and counting on the
    secondary, which has received no credit yet.
 3. Primary free run — TIMER_START loads the preset, the count then advances
@@ -32,9 +33,25 @@ from system_timer_octs_base_test import (
     REG,
     SECONDARY,
     SystemTimerOctsTb,
+    ctrl_word,
     random_seed,
     reg_mask,
 )
+
+
+def law_value(name: str, pattern: str) -> int:
+    """The word the write/read law writes to register `name` under `pattern`."""
+    if name != "CTRL":
+        return random.getrandbits(32) if pattern == "random" else 0xFFFF_FFFF
+    if pattern == "random":
+        credit_val = random.randint(2, 0xFF)
+        return ctrl_word(
+            credit_val,
+            random.randint(0, credit_val - 1),
+            random.getrandbits(8),
+            random.getrandbits(8),
+        )
+    return ctrl_word(0xFF, 0xFE, 0xFF, 0xFF)
 
 
 @cocotb.test()
@@ -115,9 +132,7 @@ async def system_timer_octs_sanity_test(dut) -> None:
         written = {}
         for port in PORTS:
             for name, (addr, _mask) in law.items():
-                written[(port, name)] = (
-                    random.getrandbits(32) if pattern == "random" else 0xFFFF_FFFF
-                )
+                written[(port, name)] = law_value(name, pattern)
                 await tb.write(port, addr, written[(port, name)])
         for port in PORTS:
             for name, (addr, mask) in law.items():
@@ -137,8 +152,8 @@ async def system_timer_octs_sanity_test(dut) -> None:
         )
     for port in PORTS:
         for name, (addr, _mask) in law.items():
-            await tb.write(port, addr, 0)
-        await tb.write(port, REG.CTRL_REG_ADDR, REG.SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT)
+            restored = REG.SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT if name == "CTRL" else 0
+            await tb.write(port, addr, restored)
     assert await tb.read(PRIMARY, REG.CREDIT_EXPIRED_REG_ADDR) == 0, (
         "primary CREDIT_EXPIRED nonzero"
     )

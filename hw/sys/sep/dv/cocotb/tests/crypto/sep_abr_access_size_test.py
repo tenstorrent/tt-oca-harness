@@ -67,7 +67,7 @@ there must leave every graded register unchanged.
 
 ``CHK-ABR-AHB-HRESP`` grades the AHB-lite bus into ``abr_top`` on every access
 of the leaf: "ABR never drives ``hresp`` to error" (``adams_bridge.adoc``
-lines 99-100), so the bench count of clocks with ``hresp`` high
+lines 104-105), so the bench count of clocks with ``hresp`` high
 (``abr_ahb_err_count_o``) does not move across any access, the refused ones
 included. Control ``CTRL-ABR-AHB-TAP``: each full-word access with an OKAY
 response at a word that an ABR register or memory window owns raises the
@@ -465,7 +465,7 @@ class sep_abr_access_size_test(sep_base_test):
         self._ahb_accesses = 0
         self._ahb_live = 0
         self.abr = SepAbrBus(self)
-        await self.abr.capture_identity(BUS)
+        await self.abr.capture_identity(BUS, lambda acc: self._one(acc, RESP_OKAY))
         top: Any = cocotb.top
         self.clk = top.clk_i
         self.watch = AbrBusWatch((BUS,))

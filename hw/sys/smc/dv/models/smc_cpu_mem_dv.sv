@@ -9,7 +9,7 @@
 // the macro interfaces and the macro arrays by upward name resolution, and
 // smc_ip_integration itself carries no DV behaviour.
 //
-// Provides, for the SMC testbench only:
+// Provides, for the SMC and SMU testbenches:
 //   * observability counters (ROM / scratch read+write / dcache write)
 //   * the firmware mailbox magic detector
 //   * bank0 ECC fault-injection HOOK: a counter of scratch bank0 reads taken
@@ -21,11 +21,11 @@
 //     scratch bank, an L1 cache tag or data array, or the ROM. The poke is
 //     stimulus only; what the CPU's ECC or parity logic does with the word is
 //     read from the DUT (cluster_ded_o, the bus error units).
-//   * the +smc_rom_hex / +smc_scratch_ram_hex time-zero image backdoors
+//   * the +smc_scratch_ram_hex time-zero image backdoor
 //
 // The SMU wrapper testbench binds it too (hw/sys/smu/dv/tb/tb_wrapper_top.sv)
-// for the image backdoors and the counters, with the inject inputs tied off
-// and the poke inputs left open, so no poke fires there.
+// for the scratch image backdoor and the counters, with the inject inputs
+// tied off and the poke inputs left open, so no poke fires there.
 //
 // The testbench drives ecc_inject_* and reads the counters through the bound
 // instance; see hw/sys/smc/dv/tb/tb_top.sv.
@@ -293,33 +293,7 @@ module smc_cpu_mem_dv
     end
   end
 
-  // ------------------------------------------------------------------
-  // Time-zero image load into the macro arrays (SEP backdoor posture).
-  // MemInitFile is "" on the prim_* macros; images are written straight
-  // into the public `mem` arrays.
-  // ------------------------------------------------------------------
-  initial begin : backdoor_rom_load
-    string rom_path;
-    int    rom_fd;
-    // After OCAH4CORECluster_rom_ext's #0.1 plusarg load, so +smc_rom_hex
-    // can override the default +rom_hex image.
-    #0.2;
-    if ($value$plusargs(
-            "smc_rom_hex=%s", rom_path
-        ) || $value$plusargs(
-            "rom_hex=%s", rom_path
-        )) begin
-      rom_fd = $fopen(rom_path, "r");
-      if (rom_fd != 0) begin
-        $fclose(rom_fd);
-        $readmemh(rom_path, u_mems.u_rom_mem.u_mem.mem);
-        $display("[smc_cpu_mem_dv] backdoor ROM %s", rom_path);
-      end else begin
-        $display("[smc_cpu_mem_dv] WARN: missing ROM %s", rom_path);
-      end
-    end
-  end
-
+  // Time-zero +smc_scratch_ram_hex load, written straight into the scratch RAM arrays.
   for (genvar bank = 0; bank < NumSramBanks; bank++) begin : gen_scratch_load
     initial begin : backdoor_scratch_load
       string scratch_path;

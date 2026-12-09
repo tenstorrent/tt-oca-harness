@@ -90,7 +90,7 @@ firmware = { name = "prod_rom", mode = "bootrom" }
 # RESET_VECTOR before any core fetches (same first-boot path as SMC_002).
 # Real fuse sense (no +skip_fuse_sense): the ROM reads straps and fuses itself.
 args = [
-    "+rom_bin64=prod_rom.bin64",
+    "+smc_rom_image=prod_rom.bin64",
     "+smc_hold_cpu_boot",
 ]
 

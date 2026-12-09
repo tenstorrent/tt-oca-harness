@@ -6,7 +6,7 @@ RANDOMIZED. Covers all 96 slots of the System-block fabric banks on the
 CPU-LSU AXI master: 16 alias-remap regions, 16 AP and 16 STEE output-remap
 regions, 32 outbound and 16 inbound filter entries. Each slot is its own
 register block behind its own AXI-Lite port. The expected value of every
-register comes from the generated IP-XACT field metadata (access, reset,
+register comes from the generated register-header field metadata (access, reset,
 write-once-set); see ``seq_lib.sep_fabric_slot_csr_strobe_seq``.
 
 Checkers:

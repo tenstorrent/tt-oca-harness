@@ -408,11 +408,50 @@ module smc_uvm_top
     `include "ocah_path_plusargs.svh"
     initial begin : path_plusarg_guard
         static string names[] = '{
-            "rom_bin64", "rom_hex", "smc_rom_hex", "smc_scratch_ram_hex", "bfm_rom_hex",
-            "bfm_rom_bin64", "smc_shadow_reg_preload", "occp_payload_bin"
+            "smc_scratch_ram_hex", "smc_shadow_reg_preload", "occp_payload_bin"
         };
         ocah_require_file_plusargs(names);
     end
+
+`ifndef UVM
+    // The pre-sim hook (cocotb/dv_sim_prestage.py) writes the image a test selects to these
+    // names in the sim directory; each CPU ROM loads its file at time 0.
+    localparam string RomInitFile    = "smc_rom_init.hex";
+    localparam string BfmRomInitFile = "smc_bfm_rom_init.hex";
+`else
+    // The SV-UVM shape loads no CPU ROM image.
+    localparam string RomInitFile    = "";
+    localparam string BfmRomInitFile = "";
+`endif
+
+    // The CPU ROMs take their contents only from their init files, so a run that names a
+    // retired ROM image plusarg, or whose init file is absent, ends at time 0.
+    initial begin : rom_init_guard
+        static string init_files[] = '{
+            RomInitFile
+`ifdef SMC_DUAL
+            , BfmRomInitFile
+`endif
+        };
+        int fd;
+        if ($test$plusargs("rom_bin64")) rom_plusarg_retired("rom_bin64");
+        if ($test$plusargs("rom_hex")) rom_plusarg_retired("rom_hex");
+        if ($test$plusargs("smc_rom_hex")) rom_plusarg_retired("smc_rom_hex");
+        if ($test$plusargs("bfm_rom_hex")) rom_plusarg_retired("bfm_rom_hex");
+        if ($test$plusargs("bfm_rom_bin64")) rom_plusarg_retired("bfm_rom_bin64");
+        foreach (init_files[i]) begin
+            if (init_files[i] != "") begin
+                fd = $fopen(init_files[i], "r");
+                if (fd == 0)
+                    $fatal(1, "[tb_top] CPU ROM init file %0s is absent from the sim directory: run the test through tools/dv/run_dv.py, whose pre-sim hook stages it", init_files[i]);
+                $fclose(fd);
+            end
+        end
+    end
+
+    function automatic void rom_plusarg_retired(string name);
+        $fatal(1, "[tb_top] +%0s is retired: the CPU ROMs load only their init files; select an image with +smc_rom_image or +smc_bfm_rom_image in the testlist entry, which cocotb/dv_sim_prestage.py stages", name);
+    endfunction
 
 `ifndef SMC_DUAL
     /* verilator public_module */
@@ -514,21 +553,6 @@ module smc_uvm_top
             u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.u_cpu_ctrl_reg,
             u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit.u_reset_unit_reg,
             u_dut.u_smc.u_smc_peripherals.u_system_timer_octs.u_reg);
-    end
-`endif
-
-    // The force-mode CPU reset withdraws the R beat the CPU is presenting to
-    // the front-port demux without `ready`
-    // (cocotb/seq_lib/README_cpu_isolate_flush.md), and the R arbiter's
-    // request-stability assertions report that withdrawal. Only the leaf that
-    // reaches the state on purpose asks for that arbiter's checks off; the
-    // scope is the one arbiter instance, so every other assertion stays armed.
-`ifndef VERILATOR
-    initial begin
-        if ($test$plusargs("smc_front_port_r_arb_assertoff")) begin
-            $assertoff(0, u_dut.u_smc.u_smc_cpu_wrapper.u_front_port_demux
-                .i_demux_simple.genblk1.i_r_mux);
-        end
     end
 `endif
 
@@ -1250,7 +1274,7 @@ module smc_uvm_top
     // CPU ROM/scratch/L1$ macros live inside smc_ip_integration (so both this
     // DUT and smu_wrapper get them from one place). The TB adds no memory of
     // its own; the DV collateral -- counters, FW mailbox, the inject hook and
-    // the image backdoors -- binds into that module.
+    // the scratch image backdoor -- binds into that module.
     // ------------------------------------------------------------------
     logic        cpu_scratch0_inject_fire;
     logic [31:0] ecc_inject_fire_count_q;
@@ -1386,7 +1410,9 @@ module smc_uvm_top
     // CPU ROM/scratch/L1$ macros and the trace sink RAMs are inside
     // smc_ip_integration.
     // ------------------------------------------------------------------
-    smc_wrapper u_dut (
+    smc_wrapper #(
+        .ROM_INIT_FILE (RomInitFile)
+    ) u_dut (
         .powergood_i                (powergood_int),
         .powergood_stable_o,
         .rst_cold_ni                (rst_cold_n_int),
@@ -3074,10 +3100,10 @@ module smc_uvm_top
     // warm-reset cycles where its leg carries the AR the one leaf that presents
     // it on purpose issues (+smc_misc_warm_in_reset_assertoff beside it). The
     // CPU front port has no
-    // core-reset instance: it carries CPU_CTRL traffic while a core is held,
+    // core-reset instance: it carries L2 frontend traffic while a core is held,
     // so its AXI domain is the primary reset.
     //
-    // Sixteen more instances grade, on the primary reset, the links inside
+    // Seventeen more instances grade, on the primary reset, the links inside
     // smc and the two AXI-Lite links smc drives into smc_ip_integration:
     // the data accelerator links (the iDMA master into the input fabric and
     // the local crossbar into the iDMA control port), the internal CSR
@@ -3215,11 +3241,10 @@ module smc_uvm_top
 `endif
 
     // The force-mode CPU reset of the read-wedge leaf withdraws the R beat the
-    // CPU presents without ready; that leaf's +smc_front_port_r_arb_assertoff
-    // holds the two CPU-port checkers off, as it holds the front-port R
-    // arbiter assertion off. The SYS_IN checker stays on: the stale R the
-    // isolate flush leaves on SYS_IN is graded there.
-    bit cpu_reset_probe = $test$plusargs("smc_front_port_r_arb_assertoff");
+    // CPU presents without ready; that leaf's +smc_cpu_port_axi_sva_off
+    // holds the two CPU-port checkers off. The SYS_IN checker stays on and
+    // grades that the isolate flush leaves no R beat on SYS_IN.
+    bit cpu_reset_probe = $test$plusargs("smc_cpu_port_axi_sva_off");
 
 `define SMC_AXI_MASTER_KNOWN(REQ) \
         (!$isunknown({REQ.aw_valid, REQ.w_valid, REQ.ar_valid, REQ.b_ready, REQ.r_ready}))
@@ -3482,6 +3507,17 @@ module smc_uvm_top
         .en_i (`SMC_AXI_SVA_ON),
         `SMC_AXIL_SVA_PORTS(`SMC_BASE.axil_dfx_csr_req,
                             `SMC_BASE.axil_dfx_csr_resp, 3'd3)
+    );
+
+    ocah_axi_sva #(
+        .IS_LITE    (1'b1),
+        .ADDR_WIDTH (SvaCsrLiteAddrWidth),
+        .DATA_WIDTH (SvaCsrLiteDataWidth),
+        .ID_WIDTH   (1)
+    ) u_cpu_ctrl_axil_sva (               // local crossbar AXI-Lite into cpu_ctrl
+        .en_i (`SMC_AXI_SVA_ON),
+        `SMC_AXIL_SVA_PORTS(u_dut.u_smc.cpu_axil_cpu_ctrl_req,
+                            u_dut.u_smc.cpu_axil_cpu_ctrl_resp, 3'd3)
     );
 
     ocah_axi_sva #(
@@ -3875,6 +3911,7 @@ module smc_uvm_top
     int unsigned axi_dk_w_dma, axi_dk_r_dma;
     int unsigned axi_dk_w_dma_ctrl, axi_dk_r_dma_ctrl;
     int unsigned axi_dk_w_dfx_csr, axi_dk_r_dfx_csr;
+    int unsigned axi_dk_w_cpu_ctrl, axi_dk_r_cpu_ctrl;
     int unsigned axi_dk_w_ar_ctrl, axi_dk_r_ar_ctrl;
     int unsigned axi_dk_w_mr_ctrl, axi_dk_r_mr_ctrl;
     int unsigned axi_dk_w_xr_ctrl, axi_dk_r_xr_ctrl;
@@ -4086,6 +4123,19 @@ module smc_uvm_top
         `SMC_AXI_DK_R(`SMC_BASE.axil_dfx_csr_resp),
         .w_beats_o (axi_dk_w_dfx_csr),
         .r_beats_o (axi_dk_r_dfx_csr)
+    );
+
+    smc_axi_data_known_sva #(
+        .DATA_WIDTH     (64),
+        .EN_R_DATA_RULE (1'b1)
+    ) u_cpu_ctrl_data_sva (
+        .aclk      (clk_smc),
+        .aresetn   (rst_primary_smc_clk_no),
+        .en_i      (`SMC_AXI_SVA_ON),
+        `SMC_AXI_DK_W_IDLE(64),
+        `SMC_AXI_DK_R(u_dut.u_smc.cpu_axil_cpu_ctrl_resp),
+        .w_beats_o (axi_dk_w_cpu_ctrl),
+        .r_beats_o (axi_dk_r_cpu_ctrl)
     );
 
     smc_axi_data_known_sva #(
@@ -4458,6 +4508,7 @@ module smc_uvm_top
     int unsigned axi_stall_dma[5];
     int unsigned axi_stall_dma_ctrl[5];
     int unsigned axi_stall_dfx_csr[5];
+    int unsigned axi_stall_cpu_ctrl[5];
     int unsigned axi_stall_ar_ctrl[5];
     int unsigned axi_stall_mr_ctrl[5];
     int unsigned axi_stall_xr_ctrl[5];
@@ -4478,6 +4529,7 @@ module smc_uvm_top
     int unsigned axi_hs_log_engine, axi_hs_periph;
     int unsigned axi_hs_cpu_mmio_uncore_rst, axi_hs_misc_warm;
     int unsigned axi_hs_dma, axi_hs_dma_ctrl, axi_hs_dfx_csr, axi_hs_ar_ctrl;
+    int unsigned axi_hs_cpu_ctrl;
     int unsigned axi_hs_mr_ctrl, axi_hs_xr_ctrl, axi_hs_infilt_ctrl, axi_hs_outfilt_ctrl;
     int unsigned axi_hs_mailbox, axi_hs_base_config, axi_hs_local_out, axi_hs_to_output;
     int unsigned axi_hs_filtered_sys, axi_hs_sep_remap, axi_hs_external, axi_hs_efuse_bank;
@@ -4526,6 +4578,8 @@ module smc_uvm_top
             axi_hs_dma_ctrl <= axi_hs_dma_ctrl + 1;
         if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(`SMC_BASE.axil_dfx_csr_req, `SMC_BASE.axil_dfx_csr_resp))
             axi_hs_dfx_csr <= axi_hs_dfx_csr + 1;
+        if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(u_dut.u_smc.cpu_axil_cpu_ctrl_req, u_dut.u_smc.cpu_axil_cpu_ctrl_resp))
+            axi_hs_cpu_ctrl <= axi_hs_cpu_ctrl + 1;
         if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(`SMC_BASE.axil_aR_ctrl_req, `SMC_BASE.axil_aR_ctrl_resp))
             axi_hs_ar_ctrl <= axi_hs_ar_ctrl + 1;
         if (`SMC_AXI_SVA_ON && `SMC_AXI_HS(`SMC_BASE.axil_mR_ctrl_req, `SMC_BASE.axil_mR_ctrl_resp))
@@ -4605,6 +4659,9 @@ module smc_uvm_top
         `SMC_AXI_STALL(axi_stall_dfx_csr, `SMC_AXI_SVA_ON,
                        `SMC_BASE.axil_dfx_csr_req,
                        `SMC_BASE.axil_dfx_csr_resp)
+        `SMC_AXI_STALL(axi_stall_cpu_ctrl, `SMC_AXI_SVA_ON,
+                       u_dut.u_smc.cpu_axil_cpu_ctrl_req,
+                       u_dut.u_smc.cpu_axil_cpu_ctrl_resp)
         `SMC_AXI_STALL(axi_stall_ar_ctrl, `SMC_AXI_SVA_ON,
                        `SMC_BASE.axil_aR_ctrl_req,
                        `SMC_BASE.axil_aR_ctrl_resp)
@@ -4676,6 +4733,8 @@ module smc_uvm_top
                  axi_hs_dma_ctrl);
         $display("CHK-AXI-SVA-DFX-CSR: aw_ar_handshakes=%0d instance=u_dfx_csr_axil_sva",
                  axi_hs_dfx_csr);
+        $display("CHK-AXI-SVA-CPU-CTRL: aw_ar_handshakes=%0d instance=u_cpu_ctrl_axil_sva",
+                 axi_hs_cpu_ctrl);
         $display("CHK-AXI-SVA-AR-CTRL: aw_ar_handshakes=%0d instance=u_ar_ctrl_axil_sva",
                  axi_hs_ar_ctrl);
         $display("CHK-AXI-SVA-MR-CTRL: aw_ar_handshakes=%0d instance=u_mr_ctrl_axil_sva",
@@ -4761,6 +4820,9 @@ module smc_uvm_top
         if ($test$plusargs("axi_sva_need_dfx_csr") && axi_hs_dfx_csr == 0)
             $error("%s", {"u_dfx_csr_axil_sva: +axi_sva_need_dfx_csr, ",
                           "but no AW or AR handshake was graded"});
+        if ($test$plusargs("axi_sva_need_cpu_ctrl") && axi_hs_cpu_ctrl == 0)
+            $error("%s", {"u_cpu_ctrl_axil_sva: +axi_sva_need_cpu_ctrl, ",
+                          "but no AW or AR handshake was graded"});
         if ($test$plusargs("axi_sva_need_ar_ctrl") && axi_hs_ar_ctrl == 0)
             $error("%s", {"u_ar_ctrl_axil_sva: +axi_sva_need_ar_ctrl, ",
                           "but no AW or AR handshake was graded"});
@@ -4805,11 +4867,12 @@ module smc_uvm_top
                  axi_dk_w_cpu_mmio_uncore_rst + axi_dk_w_dma + axi_dk_w_dma_ctrl +
                  axi_dk_w_local_out + axi_dk_w_to_output + axi_dk_w_filtered_sys +
                  axi_dk_w_sep_remap + axi_dk_w_external + axi_dk_w_efuse_bank);
-        $display("CHK-AXI-DATA-KNOWN-R: instances=%0d beats_checked=%0d", 15,
+        $display("CHK-AXI-DATA-KNOWN-R: instances=%0d beats_checked=%0d", 16,
                  axi_dk_r_sys_in + axi_dk_r_jtag_in + axi_dk_r_sep_in + axi_dk_r_cpu_front +
                  axi_dk_r_otp_jtag + axi_dk_r_periph + axi_dk_r_misc_warm + axi_dk_r_dfx_csr +
                  axi_dk_r_ar_ctrl + axi_dk_r_mr_ctrl + axi_dk_r_xr_ctrl + axi_dk_r_infilt_ctrl +
-                 axi_dk_r_outfilt_ctrl + axi_dk_r_mailbox + axi_dk_r_base_config);
+                 axi_dk_r_outfilt_ctrl + axi_dk_r_mailbox + axi_dk_r_base_config +
+                 axi_dk_r_cpu_ctrl);
         $display("INFO-AXI-DATA-KNOWN-SYS-IN: w_beats=%0d r_beats=%0d",
                  axi_dk_w_sys_in, axi_dk_r_sys_in);
         $display("INFO-AXI-DATA-KNOWN-JTAG-IN: w_beats=%0d r_beats=%0d",
@@ -4840,6 +4903,8 @@ module smc_uvm_top
                  axi_dk_w_dma_ctrl, axi_dk_r_dma_ctrl);
         $display("INFO-AXI-DATA-KNOWN-DFX-CSR: w_beats=%0d r_beats=%0d",
                  axi_dk_w_dfx_csr, axi_dk_r_dfx_csr);
+        $display("INFO-AXI-DATA-KNOWN-CPU-CTRL: w_beats=%0d r_beats=%0d",
+                 axi_dk_w_cpu_ctrl, axi_dk_r_cpu_ctrl);
         $display("INFO-AXI-DATA-KNOWN-AR-CTRL: w_beats=%0d r_beats=%0d",
                  axi_dk_w_ar_ctrl, axi_dk_r_ar_ctrl);
         $display("INFO-AXI-DATA-KNOWN-MR-CTRL: w_beats=%0d r_beats=%0d",
@@ -4897,6 +4962,8 @@ module smc_uvm_top
                  `SMC_AXI_STALL_ARGS(axi_stall_dma_ctrl), "u_dma_ctrl_axi_sva");
         $display("CHK-AXI-STALL-DFX-CSR: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
                  `SMC_AXI_STALL_ARGS(axi_stall_dfx_csr), "u_dfx_csr_axil_sva");
+        $display("CHK-AXI-STALL-CPU-CTRL: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
+                 `SMC_AXI_STALL_ARGS(axi_stall_cpu_ctrl), "u_cpu_ctrl_axil_sva");
         $display("CHK-AXI-STALL-AR-CTRL: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
                  `SMC_AXI_STALL_ARGS(axi_stall_ar_ctrl), "u_ar_ctrl_axil_sva");
         $display("CHK-AXI-STALL-MR-CTRL: aw=%0d w=%0d b=%0d ar=%0d r=%0d instance=%s",
@@ -4959,6 +5026,7 @@ module smc_uvm_top
         `SMC_AXI_STALL_UNPLACED("DMA", axi_stall_dma, "u_dma_axi_sva");
         `SMC_AXI_STALL_UNPLACED("DMA-CTRL", axi_stall_dma_ctrl, "u_dma_ctrl_axi_sva");
         `SMC_AXI_STALL_UNPLACED("DFX-CSR", axi_stall_dfx_csr, "u_dfx_csr_axil_sva");
+        `SMC_AXI_STALL_UNPLACED("CPU-CTRL", axi_stall_cpu_ctrl, "u_cpu_ctrl_axil_sva");
         `SMC_AXI_STALL_UNPLACED("AR-CTRL", axi_stall_ar_ctrl, "u_ar_ctrl_axil_sva");
         `SMC_AXI_STALL_UNPLACED("MR-CTRL", axi_stall_mr_ctrl, "u_mr_ctrl_axil_sva");
         `SMC_AXI_STALL_UNPLACED("XR-CTRL", axi_stall_xr_ctrl, "u_xr_ctrl_axil_sva");
@@ -5060,6 +5128,11 @@ module smc_uvm_top
             `SMC_AXI_STALL_SUM(axi_stall_dfx_csr) == 0)
             $error("%s", {"u_dfx_csr_axil_sva: ",
                           "+axi_sva_need_stall_dfx_csr, ",
+                          "but no READY stall was counted"});
+        if ($test$plusargs("axi_sva_need_stall_cpu_ctrl") &&
+            `SMC_AXI_STALL_SUM(axi_stall_cpu_ctrl) == 0)
+            $error("%s", {"u_cpu_ctrl_axil_sva: ",
+                          "+axi_sva_need_stall_cpu_ctrl, ",
                           "but no READY stall was counted"});
         if ($test$plusargs("axi_sva_need_stall_ar_ctrl") &&
             `SMC_AXI_STALL_SUM(axi_stall_ar_ctrl) == 0)
@@ -5585,7 +5658,9 @@ module smc_uvm_top
     // this file. Only the signals that differ between the controller and the
     // target are ports of that helper.
     // ------------------------------------------------------------------
-    smc_dual_inst u_dut (
+    smc_dual_inst #(
+        .ROM_INIT_FILE (RomInitFile)
+    ) u_dut (
         .powergood_i          (powergood_i),
         .rst_cold_ni          (rst_cold_ni),
         .rst_cool_ni          (rst_cool_ni),
@@ -5616,7 +5691,9 @@ module smc_uvm_top
         .external_gpio_ctrl_access_seen_o(dut_external_gpio_ctrl_access_seen)
     );
 
-    smc_dual_inst u_bfm (
+    smc_dual_inst #(
+        .ROM_INIT_FILE (BfmRomInitFile)
+    ) u_bfm (
         .powergood_i          (powergood_i),
         .rst_cold_ni          (rst_cold_ni),
         .rst_cool_ni          (rst_cool_ni),
@@ -5798,7 +5875,7 @@ module smc_uvm_top
     // The CPU memory macros live inside smc_ip_integration, so the DV
     // collateral binds into it. One bind statement covers both instances. Dual
     // tests never inject ECC, so those inputs are tied off; the counters and
-    // the image backdoors are what this build needs. Port expressions are
+    // the scratch image backdoor are what this build needs. Port expressions are
     // elaborated in smc_ip_integration's scope.
     bind smc_ip_integration smc_cpu_mem_dv u_smc_cpu_mem_dv (
         .clk_i                (clk_sys_o),
@@ -5845,45 +5922,6 @@ module smc_uvm_top
     // data means nothing ever stored it through the real write path).
     assign tb_dut_scratch_peek_data = peek_word[63:0];
     assign tb_dut_scratch_peek_ecc  = peek_word[71:64];
-
-    // ------------------------------------------------------------------
-    // Controller ROM override.
-    //
-    // Both instances load the same +rom_bin64 / +rom_hex image through
-    // OCAH4CORECluster_rom_ext's own #0.1 plusarg path, which cannot
-    // distinguish them. +bfm_rom_hex re-loads u_bfm's array afterwards so the
-    // controller runs the OCCP master image while the target keeps the
-    // production ROM. Sequenced at #0.3, after both the rom_ext load (#0.1) and
-    // smc_cpu_mem_dv's backdoor (#0.2), so this override always wins.
-    // ------------------------------------------------------------------
-    initial begin : bfm_rom_override
-        string bfm_rom_path;
-        int    bfm_rom_fd;
-        #0.3;
-        if ($value$plusargs("bfm_rom_hex=%s", bfm_rom_path)) begin
-            bfm_rom_fd = $fopen(bfm_rom_path, "r");
-            if (bfm_rom_fd != 0) begin
-                $fclose(bfm_rom_fd);
-                $readmemh(bfm_rom_path,
-                          u_bfm.u_smc_wrapper.u_smc_ip_integration.u_mems.u_rom_mem.u_mem.mem);
-                $display("[tb_top:dual] u_bfm ROM override (hex) %s", bfm_rom_path);
-            end else begin
-                $error("[tb_top:dual] missing +bfm_rom_hex image %s", bfm_rom_path);
-            end
-        end else if ($value$plusargs("bfm_rom_bin64=%s", bfm_rom_path)) begin
-            bfm_rom_fd = $fopen(bfm_rom_path, "r");
-            if (bfm_rom_fd != 0) begin
-                $fclose(bfm_rom_fd);
-                $readmemb(bfm_rom_path,
-                          u_bfm.u_smc_wrapper.u_smc_ip_integration.u_mems.u_rom_mem.u_mem.mem);
-                $display("[tb_top:dual] u_bfm ROM override (bin64) %s", bfm_rom_path);
-            end else begin
-                $error("[tb_top:dual] missing +bfm_rom_bin64 image %s", bfm_rom_path);
-            end
-        end else begin
-            $display("[tb_top:dual] no +bfm_rom_hex/+bfm_rom_bin64: both instances run the same image");
-        end
-    end
 
 `endif  // SMC_DUAL
 
@@ -6299,7 +6337,9 @@ endmodule : smc_uvm_top
 //-----------------------------------------------------------------------------
 module smc_dual_inst
     import smc_pkg::*;
-(
+#(
+    parameter string ROM_INIT_FILE = ""  // $readmemh image this instance's CPU ROM holds from time 0.
+) (
     input  logic powergood_i,
     input  logic rst_cold_ni,
     input  logic rst_cool_ni,
@@ -6394,7 +6434,9 @@ module smc_dual_inst
     // that: the controller's ENTDAA or SETDASA writes its own DAT and the
     // target's core reads a different one.
 
-    smc_wrapper u_smc_wrapper (
+    smc_wrapper #(
+        .ROM_INIT_FILE (ROM_INIT_FILE)
+    ) u_smc_wrapper (
         .powergood_i                (powergood_i),
         .powergood_stable_o         (powergood_stable_o),
         .rst_cold_ni                (rst_cold_ni),
