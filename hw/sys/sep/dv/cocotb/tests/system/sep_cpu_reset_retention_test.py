@@ -103,8 +103,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-DMA-COLDRST         the cold reset in the middle of a copy returns every
                           moved Secure DMA register, both status registers and
                           ``SW_RESET_N`` to their reset values, and
-                          ``ADDR_SPACE_ID`` reads its reset value; the destination
-                          does not change after the reset when its control holds.
+                          ``ADDR_SPACE_ID`` reads its reset value; ``STATUS``
+                          reads its reset value in the SRAM zeroing window, and
+                          the destination reads 0 and does not change after it.
   CHK-DMA-COLDRST-RECOVER a new copy after the cold reset completes and matches.
   CHK-SWRST-KEEP          per overlap run without a cold reset: the SPI
                           ``CONFIGOPTS``, DMA ``SRC_ADDR_LO`` and DMA range
@@ -406,8 +407,6 @@ COPY_WORDS = COPY_BYTES // 4
 WIDTH_ENC = 2  # 4-byte beats
 
 _D = SECURE_DMA
-DMA_STATUS_MASK = _D.mask32("STATUS")
-DMA_STATUS_RESET = _D.reset32("STATUS") & DMA_STATUS_MASK
 DMA_REGS = [
     r for r in iter_registers() if r.block == "SECURE_DMA" and "write-only" not in r.access.access
 ]
@@ -2214,12 +2213,16 @@ class sep_cpu_reset_retention_test(sep_base_test):
             "ctl_pre": ctl_pre,
             "dst_pre": dst_pre,
             "pst_pre": pst_pre,
+            "st_mid": st_mid.raw,
         }
 
     async def _after_cold(self, c: dict) -> None:
-        # A copy that survives the reset reads BUSY or DONE here; the destination
-        # half cannot show it, because the SRAM is zeroed after the reset release.
-        st_post = await self.dma.read_status()
+        # STATUS is read inside the SRAM zeroing window (clk_rst.adoc:58), where the
+        # next SRAM access of a copy that survived the reset still waits, so such a
+        # copy reads BUSY = 1 here.
+        st_r = DMA_REG_BY_NAME["STATUS"]
+        st_cold = await self.dma.rd(st_r.addr)
+        st_ok = field_compare(st_cold, st_r.reset, st_r.mask).ok
         r1 = await self.mem.read(COPY_DST, COPY_WORDS)
         graded, unmoved, mism = [], [], []
         for r in DMA_REGS:
@@ -2267,36 +2270,34 @@ class sep_cpu_reset_retention_test(sep_base_test):
         self.cold_defaults = (defaults, len(regs))
         await self._bank_ctl("COLD")
         await self._cycles(self.c)
+        # R1 completes after the zeroing and R2 starts at least C clocks later, so
+        # every write of a copy that survived the reset lands before R2.
         r2 = await self.mem.read(COPY_DST, COPY_WORDS)
-        src_m = sum(1 for a, b in zip(r1, c["src"]) if a == b)
-        b_m = sum(1 for a, b in zip(r1, c["pat_b"]) if a == b)
-        dest_graded = src_m >= 1 and b_m >= 1
-        unchanged = r1 == r2
-        if not dest_graded:
-            self.logger.info("INFO-DMA-COLD-MEM: src_match=%d patB_match=%d", src_m, b_m)
+        r1_nonzero = sum(1 for w in r1 if w)
+        r2_changed = sum(1 for a, b in zip(r1, r2) if a != b)
         ok = (
             not mism
             and asid_ok
+            and st_ok
+            and r1_nonzero == 0
+            and r2_changed == 0
             and (dst_st & DMA_ST_MASK) == DMA_ST_RESET
             and (pst & PERIPH_MASK) == PERIPH_RESET
             and (swv & SW_FIELDS) == SW_DEFAULT
             and (c["sw_pre"] & SW_FIELDS) == SW_HMAC_HELD
-            and (unchanged or not dest_graded)
-            and (st_post.raw & DMA_STATUS_MASK) == DMA_STATUS_RESET
         )
         self._chk(
             "CHK-DMA-COLDRST",
             ok,
-            f"delay={self.copy_delay} STATUS=0x{st_post.raw & DMA_STATUS_MASK:02x} "
-            f"regs={len(graded)} unmoved_logged={len(unmoved)} "
+            f"delay={self.copy_delay} regs={len(graded)} unmoved_logged={len(unmoved)} "
             f"mismatch={len(mism)} ADDR_SPACE_ID=0x{asid & asid_r.mask:x} "
             f"bus_err_status_pre=0x{c['dst_pre'] & DMA_ST_MASK:02x} "
             f"bus_err_status=0x{dst_st & DMA_ST_MASK:02x} "
             f"periph_status_pre=0x{c['pst_pre'] & PERIPH_MASK:02x} "
             f"periph_latch={self.plan.latch} periph_status=0x{pst & PERIPH_MASK:02x} "
-            f"SW_RESET_N=0x{swv & SW_FIELDS:02x} dest_graded={int(dest_graded)} "
-            f"dest_unchanged_after_reset={int(unchanged) if dest_graded else 'na'} "
-            f"control_src_words={src_m} control_patB_words={b_m} "
+            f"SW_RESET_N=0x{swv & SW_FIELDS:02x} "
+            f"STATUS_pre=0x{c['st_mid'] & st_r.mask:02x} STATUS=0x{st_cold & st_r.mask:02x} "
+            f"dest_words={COPY_WORDS} dest_nonzero_r1={r1_nonzero} dest_changed_r2={r2_changed} "
             f"CONTROL_pre=0x{c['ctl_pre'] & CONTROL_RD_MASK:08x} "
             f"CONTROL=0x{ctl & CONTROL_RD_MASK:08x} INTR_STATE_pre=0x{c['intr_pre'] & INTR_STATE_MASK:x} "
             f"INTR_STATE=0x{intr & INTR_STATE_MASK:x} graded_regs={','.join(graded)}"
