@@ -361,13 +361,13 @@ class smu_smc_unmapped_response_test_seq:
     async def _unit_reads(self, tag: str) -> tuple[dict, dict, int]:
         """Read the PLIC and CLINT bases from ext_in; return responses, data and smc_in reads."""
         resps = {}
-        datas = {}
+        words = {}
         reads_before = self._smc_in_reads()
         for name, addr in RESET_SIZE_UNITS:
             resp, data = await self._read_cell(f"{name}.{tag}", addr)
             resps[name] = resp
-            datas[name] = data
-        return resps, datas, self._smc_in_reads() - reads_before
+            words[name] = data
+        return resps, words, self._smc_in_reads() - reads_before
 
     async def _fixed_size_units(self, sb) -> None:
         """PLIC and CLINT from ext_in: DECERR past the fixed REGION_SIZE, before and after a widen."""
