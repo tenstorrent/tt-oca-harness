@@ -105,6 +105,17 @@ Checkers:
                     ``efuse_program_busy_o`` reads 1 and ``efuse_program_done_o`` reads 0.
                     A missing busy rise fails. Control (``CTRL-PROG-TIMEOUT-ARMED``):
                     ``EFUSE_PROGRAM_REQ_TIMEOUT`` reads back the enable and T before the go.
+  CHK-PROG-TIMEOUT-STATUS  the same held program: the ``EFUSE_PROGRAM_CTRL`` read
+                    m x T clocks after the go, before the hold release, shows
+                    ``program_done`` 1 and ``program_status`` 1. A program that times out
+                    fails, and a failed program completes with its done and status bits
+                    set (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96``;
+                    ``doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811``).
+                    Control (``CTRL-PROG-TIMEOUT-PRE``): ``EFUSE_PROGRAM_CTRL`` shows
+                    ``program_done`` and ``program_status`` 0 before the go, so a done or
+                    status bit left from before the go cannot pass. A refused go also
+                    sets both bits; ``CHK-PROG-TIMEOUT-WAIT`` shows that the go was
+                    accepted.
   CHK-READ-BANK-ERR  after a reset, a frontdoor READ of word r with the READ bank
                     error on: the first ``EFUSE_READ_CTRL`` read with ``read_done`` 1,
                     inside the poll bound, shows ``read_busy`` 0. No done fails.
@@ -120,8 +131,9 @@ Checkers:
                     ``leg=read``): from the go to the done there is exactly one shim
                     response at the ``sep`` input; for the read leg it carries status 1.
 
-Log-only: ``OBS-PROG-TIMEOUT`` (busy, done and status after m x T clocks of a held
-program with the timeout enabled; the specification does not state the report).
+Log-only: ``OBS-PROG-TIMEOUT`` (``program_busy`` at the same read after m x T clocks of
+the held program with the timeout enabled, with the done and status that
+CHK-PROG-TIMEOUT-STATUS grades; no text states when busy clears after a timeout).
 ``OBS-SENSE-STATUS-CTRLWORD`` (the same last sense when the drawn word is 255: that
 shadow word, ``sep_fuse_sense_done_o`` and ``lcc_feat_ctrl_probe_o``; the sensing
 sequence says both that a strobe with its status bit set leaves its word unwritten and
@@ -129,8 +141,9 @@ that the strobe at counter 255 stores the last word).
 ``OBS-PROG-AFTER-TIMEOUT`` (after that timed-out program and the hold release, with no
 reset between, a new unheld program of a fourth spare bit d with the timeout disabled
 and its cycle count at the reset value: ``program_done``, ``program_status`` and ``program_busy`` of the new
-request, and bits d and c at the direct OTP read; the specification does not state
-whether the interface serves a request after a program timeout). Bit d enters the
+request, and bits d and c at the direct OTP read). At the timeout the SHIM abandons the
+command it had started (``doc/integrator/src/smu-smc.adoc:447-449``); the outcome of the
+next request is logged, not graded. Bit d enters the
 shadow golden only when the direct read shows it programmed.
 ``OBS-READ-BANK-ERR`` (``read_status`` and ``EFUSE_READ_INTERFACE_READ_DATA`` of the
 READ of word r with the bank error, and the staged word; the specification does not
@@ -337,6 +350,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-PROG-RESET",
         "CHK-SENSE-STATUS-CTRLWORD-FEAT",
         "CHK-PROG-TIMEOUT-WAIT",
+        "CHK-PROG-TIMEOUT-STATUS",
         "CHK-READ-BANK-ERR",
         "CHK-PROG-BANK-ERR",
     )
@@ -944,7 +958,8 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         self.burned.append(b)
         self._set_golden()
 
-        # Step 10: timeout cell. Before T graded at the program taps, after T logged.
+        # Step 10: timeout cell. Before T graded at the program taps; after T done and
+        # status graded at the frontdoor, busy logged.
         await self.pulse_rst_ni(max_sense_cycles=sense_bound)
         tmo_want = _TMO_EN | (t_cyc & _TMO_CYC)
         await self._wr(_PG_TMO_ADDR, tmo_want)
@@ -955,6 +970,15 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             cycles=t_cyc,
             tmo=f"0x{tmo:08x}",
             exp=f"0x{tmo_want:08x}",
+        )
+        pre = await self._rd(PROGRAM_CTRL_ADDR)
+        self._ctrl(
+            "PROG-TIMEOUT-PRE",
+            _b(pre, _M_PG_DONE) == 0 and _b(pre, _M_PG_STATUS) == 0,
+            pg=f"0x{pre:08x}",
+            done=_b(pre, _M_PG_DONE),
+            status=_b(pre, _M_PG_STATUS),
+            busy=_b(pre, _M_PG_BUSY),
         )
         dut.efuse_shim_resp_hold_i.value = 1
         wait: dict = {"rise": None, "at": None, "busy": None, "done": None}
@@ -983,6 +1007,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         if not wait_task.done():
             wait_task.cancel()
         v = await self._rd(PROGRAM_CTRL_ADDR)
+        self._grade(
+            "PROG-TIMEOUT-STATUS",
+            _b(v, _M_PG_DONE) == 1 and _b(v, _M_PG_STATUS) == 1,
+            cycles=t_cyc,
+            held=f"{m}x",
+            pg=f"0x{v:08x}",
+            done=_b(v, _M_PG_DONE),
+            status=_b(v, _M_PG_STATUS),
+            busy=_b(v, _M_PG_BUSY),
+            bit_addr=c["addr"],
+        )
         dut.efuse_shim_resp_hold_i.value = 0
         self.logger.info(
             "OBS-PROG-TIMEOUT LOG seed=%d cycles=%d held=%dx busy=%d done=%d status=%d bit_addr=%d",
