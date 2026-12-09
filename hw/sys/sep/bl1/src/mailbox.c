@@ -51,6 +51,7 @@ void bl1_mbox_drain(void) {
     (SMU_BL1_SEP_APERTURE + (SMU_BL1_MBOX_INBOUND - SMU_BL1_SEP_APERTURE_LOCAL_BASE))
 #define WINDOW_END \
     (SMU_BL1_SEP_APERTURE + (SMU_BL1_MBOX_INBOUND_END - SMU_BL1_SEP_APERTURE_LOCAL_BASE) - 1u)
+#define GLOBAL_BASE SEP_TOP_SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_BASE_ADDR
 
 static int entry_is(uint32_t config_hi) {
     return bl1_read32(ENTRY_START) == WINDOW_START && bl1_read32(ENTRY_START + 4u) == 0u &&
@@ -63,10 +64,19 @@ static bl1_result_t filter_failed(uint32_t *detail, uint32_t which) {
     return SEP_BL1_ERR_FILTER;
 }
 
+static int aperture_is(uint32_t lo) {
+    return bl1_read32(GLOBAL_BASE) == lo && bl1_read32(GLOBAL_BASE + 4u) == 0u;
+}
+
 bl1_result_t bl1_open_smc_path(uint32_t *detail) {
-    // SMC BL1 reaches the mailbox at the aperture it was built with; it must be the SEP's.
-    if (bl1_read32(SEP_TOP_SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_BASE_ADDR) != SMU_BL1_SEP_APERTURE ||
-        bl1_read32(SEP_TOP_SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_BASE_ADDR + 4u) != 0u) {
+    // SMC BL1 reaches the mailbox at the aperture it was built with. The base resets to 0 and
+    // the SMU crossbar routes by it, so BL1 programs it; a base some earlier stage set to a
+    // different aperture is a failure.
+    if (aperture_is(0u)) {
+        bl1_write32(GLOBAL_BASE + 4u, 0u);
+        bl1_write32(GLOBAL_BASE, SMU_BL1_SEP_APERTURE);
+    }
+    if (!aperture_is(SMU_BL1_SEP_APERTURE)) {
         return filter_failed(detail, BL1_DETAIL_FILTER_APERTURE);
     }
 

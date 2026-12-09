@@ -223,9 +223,14 @@ SEP BL1 reaches the SMC's `CPU_CTRL` registers through its SMC window. Its rules
   access, and once before each polling loop. An access that never completes is attributed to
   that register.
 * It writes `RESET_CTRL` only as whole constants: `0x10F` (idle), `0x11F` (pulse core 0) and
-  `0x10E` (hold core 0). Before the park and the release it requires `RESET_CTRL` to read
-  `0x10F`; an uncore reset, bit 8 clear, would isolate the cluster and stall SEP accesses.
+  `0x10E` (hold core 0). Before the park it requires `RESET_CTRL` to read `0x10F`, and before
+  the release `0x10F` or, after a forced park, `0x10E`; an uncore reset, bit 8 clear, would
+  isolate the cluster and stall SEP accesses.
 * It never writes `RESET_TIMEOUT`, which governs only uncore resets.
+* It measures every time limit on the SEP's `REFERENCE_COUNTER`, which counts the always-on
+  reference clock at `SMU_BL1_REF_HZ`, so a limit holds whatever the system clock and the PLL
+  do. Should the counter stop, a wait still ends once `mcycle` has advanced by the limit at
+  `SMU_BL1_SEP_CLK_PER_REF_MAX` times the reference clock.
 * It programs `CORE_RESET_PULSE_COUNT` with its reset values before each pulse.
 * It writes `RESET_VECTOR[0]` high half first, then low, and reads both halves back twice.
 * A pulse is complete when `RESET_CTRL` reads `0x10F` again and `core_resets_done[0]` is set,
@@ -241,26 +246,30 @@ change the image while it is staged:
   `SMC_ALREADY_PARKED`.
 . Otherwise it writes the park request to scratch 3 and posts `SMC_PARK_REQUESTED`, then waits
   up to `SMU_BL1_PARK_TIMEOUT_US` for `HART0_PARKED`.
-. If the bit does not appear, it forces the park: it points `RESET_VECTOR[0]` at the SMC Boot
-  ROM's park loop, pulses hart 0, and raises `WARN_PARK_FORCED`. A forced park does not set
-  `HART0_PARKED`, so the completed pulse is the evidence.
-. Finally it waits, within the same limit, for every channel of the SMC data accelerator to
-  report idle.
+. If the bit does not appear, it forces the park: it holds hart 0 in reset, requires
+  `RESET_CTRL` to read `0x10E`, and raises `WARN_PARK_FORCED`. A core reset does not drain
+  hart 0's outstanding transactions. While the tile is held it accepts and drops their
+  responses, so a hold keeps them from reaching a running hart 0, where a short pulse can let
+  them return after the reset ends.
+. Finally it waits, within the same limit, until no channel of the SMC data accelerator has a
+  command queued: bit 8 of every `STATUS` register reads 0. Bits [7:0] report that a channel
+  can accept a command, so they read 1 on an idle channel and are not checked.
 
 A park failure is `ERR_PARK`, with the detail naming the sub-step: 1 `RESET_CTRL` not idle,
-2 the forced pulse did not complete, 3 the data accelerator stayed busy.
+2 `RESET_CTRL` did not read the forced park's hold, 3 the data accelerator stayed busy.
 
 [[sep-bl1-release]]
 === Release
 
 The release:
 
-. requires `RESET_CTRL` to read `0x10F`;
+. requires `RESET_CTRL` to read `0x10F`, or `0x10E` after a forced park;
 . clears the park request and reads it back as 0;
 . compares the staged digest with the verified hash;
 . writes `RESET_VECTOR[0]` = `load_addr` + `entry_point`;
 . compares the digests again;
-. pulses hart 0.
+. pulses hart 0 or, after a forced park, ends the hold by writing `0x10F`, so that hart 0
+  leaves reset once.
 
 A release failure is `ERR_RELEASE`, with the detail naming the sub-step in
 `bl1_detail.h`. After the release SEP BL1 treats any failure as reachable by SMC BL1 and
@@ -297,8 +306,10 @@ record after it, so slot 2 attests both the image that ran and that the boot fai
 Before the release SEP BL1 opens the SMC's path to SEP mailbox 0:
 
 . It flushes the outbound port and empties the inbound direction.
-. It requires `SEP_GLOBAL_BASE_ADDR` to equal `SMU_BL1_SEP_APERTURE`, the aperture SMC BL1 is
-  built to use.
+. It sets `SEP_GLOBAL_BASE_ADDR` to `SMU_BL1_SEP_APERTURE`, the aperture SMC BL1 is built to
+  use, when the register still holds its reset value of 0. It then requires the register to
+  hold that aperture, so a base an earlier stage set to another value fails. The SMU crossbar
+  routes SMC accesses to the SEP by this register.
 . It programs SEP inbound-filter entry 15 over the inbound port as the SMC addresses it, the
   aperture base plus `0x00A0_0800` to `0x00A0_0FFF`: the filter checks the global address, before
   the SEP rebases offset _n_ of the aperture to SEP-local `0x1000_0000` + _n_. The entry allows
@@ -319,8 +330,8 @@ a failure is `ERR_ENTROPY`.
 
 After the release SEP BL1 pushes `SEP1`, then the challenge's low and high words, to mailbox
 0's outbound port. It accepts the confirmation only if exactly three entries arrive on the
-inbound direction within `SMU_BL1_CONFIRM_TIMEOUT_US`, measured on `mcycle`, and they are
-`SMC1` followed by the same challenge. A missing entry is `ERR_CONFIRM_TIMEOUT`; anything else
+inbound direction within `SMU_BL1_CONFIRM_TIMEOUT_US`, and they are `SMC1` followed by the
+same challenge. A missing entry is `ERR_CONFIRM_TIMEOUT`; anything else
 is `ERR_CONFIRM_BAD`. SEP BL1 clears its copies of the challenge once it has checked the
 confirmation, and never writes the challenge to SMC SRAM.
 
@@ -369,7 +380,7 @@ the detail words.
 |`0x0142` |`WARN_LIFECYCLE` |The lifecycle is neither PROD nor PROD_END
 |`0x0143` |`WARN_DEMOTED` |The SMC JTAG-to-AXI bridge is open
 |`0x0144` |`WARN_STATUS_RING` |The SEP status ring is not usable
-|`0x0145` |`WARN_PARK_FORCED` |Hart 0 was parked by a reset pulse
+|`0x0145` |`WARN_PARK_FORCED` |Hart 0 did not park on request and was held in reset
 |`0x0180`–`0x0193` |`ERR_*` |The failures named in <<sep-bl1-flow-table>>
 |===
 
@@ -442,10 +453,10 @@ address and the reserve.
 console. The build runs in the OCAH toolchain container unless `RISCV_TOOLCHAIN` names a
 toolchain `bin` directory.
 
-The forced park restarts hart 0 at the SMC Boot ROM's park loop, whose address the build reads
-from that ROM's disassembly (`SMC_ROM_DIS`, by default the debug SMC Boot ROM that the virtual
-platform runs). Build the SMC Boot ROM first, and point `SMC_ROM_DIS` at the ROM the part
-runs.
+The build reads the SMC Boot ROM's park-loop address from that ROM's disassembly
+(`SMC_ROM_DIS`, by default the debug SMC Boot ROM that the virtual platform runs) into
+`gen/smc_rom_park.h`, which the bench checks use to find harts 1 to 3 parked. Build the SMC Boot
+ROM first, and point `SMC_ROM_DIS` at the ROM the part runs.
 
 SEP BL1 reuses three SEP Boot ROM drivers unchanged: SHA-256, the secure DMA and the entropy
 bring-up.

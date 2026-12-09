@@ -13,19 +13,20 @@
 #include "bl1_result.h"
 
 // Parks hart 0: confirms RESET_CTRL reads idle, then uses the SMC Boot ROM's own park if it
-// has one, otherwise requests one and, past SMU_BL1_PARK_TIMEOUT_US, forces it by restarting
-// hart 0 in the ROM's park loop (adding BL1_WARN_PARK_FORCED to *warnings). Finally requires
+// has one, otherwise requests one and, past SMU_BL1_PARK_TIMEOUT_US, forces it by holding
+// hart 0 in reset (adding BL1_WARN_PARK_FORCED to *warnings). Finally requires
 // the SMC data accelerator to be idle. Returns BL1_OK or SEP_BL1_ERR_PARK with *detail.
 bl1_result_t bl1_smc_park(uint32_t *detail, uint32_t *warnings);
 
-// Restarts hart 0 at entry. staged and expected are compared, laundered, immediately before
-// the vector write and again before the pulse. Returns BL1_OK or SEP_BL1_ERR_RELEASE with
+// Starts hart 0 at entry: a pulse from the ROM's park, or the end of a forced park's hold.
+// staged and expected are compared, laundered, immediately before the vector write and again
+// before the reset. Returns BL1_OK or SEP_BL1_ERR_RELEASE with
 // *detail.
 bl1_result_t bl1_smc_release(uint32_t entry, const uint8_t *staged, const uint8_t *expected,
                              uint32_t *detail);
 
-// Holds hart 0 in reset.
-void bl1_smc_hold(void);
+// Holds hart 0 in reset. Returns nonzero once RESET_CTRL reads the hold.
+int bl1_smc_hold(void);
 
 // Points RESET_VECTOR[0] back at the SMC Boot ROM. Returns nonzero once it reads back.
 int bl1_smc_restore_vector(void);

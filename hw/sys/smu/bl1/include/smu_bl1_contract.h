@@ -17,8 +17,8 @@
 #define SMU_BL1_SEP_VIEW(smc_local_addr) \
     (SMU_BL1_SEP_SMC_WINDOW + ((smc_local_addr)-SMU_BL1_SMC_LOCAL_BASE))
 
-// SMC-side base of the SEP global aperture. The integrator programs it; it is not in the
-// generated SMC map.
+// SMC-side base of the SEP global aperture: an integrator constant, not in the generated SMC
+// map. SEP BL1 programs SEP_GLOBAL_BASE_ADDR to it when the register holds its reset value.
 #ifndef SMU_BL1_SEP_APERTURE
 #define SMU_BL1_SEP_APERTURE 0x50000000u
 #endif
@@ -88,9 +88,12 @@
 // Soft-PCR slot of the SMC BL1 measurement: slots 0 and 1 belong to BL0.
 #define SMU_BL1_MEAS_SLOT_SMC_BL1 2u
 
-// Time limits on the SEP cycle counter, which runs at the reference clock when the PLL strap
-// is clear. Debug builds may shorten them for timeout tests; release builds may not.
-#define SMU_BL1_SEP_CORE_HZ 100000000u
+// Time limits on the SEP's REFERENCE_COUNTER, which counts clk_ref_i. Debug builds may
+// shorten them for timeout tests; release builds may not. SMU_BL1_SEP_CLK_PER_REF_MAX bounds
+// the SEP core clock (clk_smu_i) as a multiple of clk_ref_i, for the wait that ends a limit
+// on mcycle should the counter stop.
+#define SMU_BL1_REF_HZ 100000000u
+#define SMU_BL1_SEP_CLK_PER_REF_MAX 32u
 #define SMU_BL1_CONFIRM_TIMEOUT_US_DEFAULT 100000u
 #define SMU_BL1_PARK_TIMEOUT_US_DEFAULT 10000u
 #ifndef SMU_BL1_CONFIRM_TIMEOUT_US

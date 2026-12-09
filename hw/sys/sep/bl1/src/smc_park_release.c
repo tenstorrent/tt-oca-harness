@@ -7,11 +7,9 @@
 #include "bl1_status.h"
 #include "bl1_time.h"
 #include "cpu_ctrl.h"
-#include "dma_ctrl.h"
 #include "bl1_measure.h"
 #include "sep_bl1_status.h"
 #include "smc_addr.h"
-#include "smc_rom_park.h"
 #include "smu_bl1_contract.h"
 
 #define RESET_CTRL SMU_BL1_SEP_VIEW(SMU_BL1_SMC_RESET_CTRL)
@@ -30,6 +28,9 @@
 
 #define SMC_DMA_CHANNELS 16u
 #define SMC_DMA_STATUS(n) SMU_BL1_SEP_VIEW(SMC_TOP_DMA_CTRL_STATUS_0_BASE_ADDR + 4u * (n))
+// STATUS bit 8: a submitted command is still queued or being expanded into rows. Bits [7:0]
+// read 1 while the stream can accept a command, so an idle stream does not read zero.
+#define SMC_DMA_STATUS_QUEUED (1u << 8)
 
 static uint32_t g_reset_ctrl;
 
@@ -93,7 +94,7 @@ static int dma_idle(void) {
     do {
         uint32_t busy = 0;
         for (uint32_t n = 0; n < SMC_DMA_CHANNELS; n++) {
-            busy |= bl1_read32(SMC_DMA_STATUS(n)) & DMA_CTRL__STATUS__BUSY_bm;
+            busy |= bl1_read32(SMC_DMA_STATUS(n)) & SMC_DMA_STATUS_QUEUED;
         }
         if (busy == 0u) return 1;
     } while (!bl1_expired(&d));
@@ -115,9 +116,10 @@ bl1_result_t bl1_smc_park(uint32_t *detail, uint32_t *warnings) {
         bl1_post(BL1_STATUS_INFO, SEP_BL1_SMC_PARK_REQUESTED);
         if (!wait_scratch_bit(SMU_BL1_SCRATCH_STATUS_TO_SEP, SMU_BL1_STATUS_HART0_PARKED,
                               SMU_BL1_PARK_TIMEOUT_US)) {
-            // Hart 0 did not park itself: restart it in the ROM's park loop. A forced park does
-            // not set HART0_PARKED, so the pulse completing is the evidence.
-            if (!reset_ctrl_idle() || !set_vector0(SMU_BL1_SMC_ROM_PARK) || !pulse_core0()) {
+            // Hart 0 did not park itself: hold it in reset until the release. A core reset does
+            // not drain, but a held tile accepts and drops the responses to requests it issued
+            // before the reset; a pulse can release hart 0 before they return.
+            if (!reset_ctrl_idle() || !bl1_smc_hold()) {
                 return park_failed(detail, BL1_DETAIL_PARK_FORCE);
             }
             *warnings |= BL1_WARN_PARK_FORCED;
@@ -135,7 +137,11 @@ static bl1_result_t release_failed(uint32_t *detail, uint32_t which) {
 
 bl1_result_t bl1_smc_release(uint32_t entry, const uint8_t *staged, const uint8_t *expected,
                              uint32_t *detail) {
-    if (!reset_ctrl_idle()) return release_failed(detail, BL1_DETAIL_RELEASE_RESET_CTRL);
+    // Hart 0 is either parked in the ROM (RESET_CTRL idle) or held by a forced park.
+    int held = !reset_ctrl_idle() && g_reset_ctrl == SMU_BL1_RESET_CTRL_HOLD_CORE0;
+    if (!held && g_reset_ctrl != SMU_BL1_RESET_CTRL_IDLE) {
+        return release_failed(detail, BL1_DETAIL_RELEASE_RESET_CTRL);
+    }
     cpu_ctrl_write(SCRATCH(SMU_BL1_SCRATCH_PARK_REQ), 0u);
     if (cpu_ctrl_read(SCRATCH(SMU_BL1_SCRATCH_PARK_REQ)) != 0u) {
         return release_failed(detail, BL1_DETAIL_RELEASE_PARK_REQ);
@@ -145,13 +151,21 @@ bl1_result_t bl1_smc_release(uint32_t entry, const uint8_t *staged, const uint8_
     if (!set_vector0(entry)) return release_failed(detail, BL1_DETAIL_RELEASE_VECTOR);
     if (!bl1_digest_equal(staged, expected))
         return release_failed(detail, BL1_DETAIL_RELEASE_DIGEST);
-    if (!pulse_core0()) return release_failed(detail, BL1_DETAIL_RELEASE_PULSE);
+    // A held hart 0 starts at entry when its reset bit is set. A pulse would first release it
+    // for the pulse's pre-wait and then reset it again.
+    if (held) {
+        cpu_ctrl_write(RESET_CTRL, SMU_BL1_RESET_CTRL_IDLE);
+        if (!reset_ctrl_idle()) return release_failed(detail, BL1_DETAIL_RELEASE_PULSE);
+    } else if (!pulse_core0()) {
+        return release_failed(detail, BL1_DETAIL_RELEASE_PULSE);
+    }
     return BL1_OK;
 }
 
-void bl1_smc_hold(void) {
+int bl1_smc_hold(void) {
     cpu_ctrl_write(RESET_CTRL, SMU_BL1_RESET_CTRL_HOLD_CORE0);
     g_reset_ctrl = cpu_ctrl_read(RESET_CTRL);
+    return g_reset_ctrl == SMU_BL1_RESET_CTRL_HOLD_CORE0;
 }
 
 int bl1_smc_restore_vector(void) {
