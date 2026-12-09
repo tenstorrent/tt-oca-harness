@@ -237,7 +237,7 @@ from env.sep_filter_model import FilterEntry
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, sep_reg
+from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, SEP_RESET_CTRL, sep_reg
 from seq_lib import sep_row_response_seq as rr
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_fabric_csr_bank_seq import (
@@ -327,6 +327,7 @@ KM_IN_EMPTY = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_empty")
 KM_IN_DEPTH = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_depth")
 KM_IN_DEPTH_LSB = KM_MAILBOX_SEP.field_lsb("SEP_STATUS", "inbound_depth")
 KM_FLUSH = KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush")
+KM_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "km_sw_rst_n")
 # Poll limit for SEP_CTRL.FLUSH to clear; each poll is one SI read.
 KM_FLUSH_POLLS = 32
 AXI_INCR = 1
@@ -1219,6 +1220,19 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             )
         return s.rdata & 0xFFFF_FFFF
 
+    async def _km_held_in_reset(self, step: str) -> int:
+        """LSU read of SW_RESET_N; the Key Manager reset bit must be 0 so that no
+        Key Manager access pops the inbound FIFO between the push and the reads."""
+        _resp, rst = await self._lsu(SepAxiOp.READ, rr.SW_RESET_N)
+        rst &= 0xFFFF_FFFF
+        if rst & KM_SW_RST_N:
+            self._abort(
+                "CHK-ROW-KM-PUSH",
+                f"Key Manager not held in reset {step} sw_reset_n=0x{rst:08x} "
+                f"km_sw_rst_n=1 expect=0",
+            )
+        return rst
+
     async def _km_push_flush(self, status_before: int, ctrl_before: int) -> None:
         """One SEP_WRITE_DATA write pushes the inbound FIFO; SEP_CTRL.FLUSH empties it."""
         depth, empty = self._km_inbound(status_before)
@@ -1228,6 +1242,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"inbound FIFO not empty before the push status=0x{status_before:08x} "
                 f"depth={depth} empty={empty} expect depth=0 empty=1",
             )
+        rst_before = await self._km_held_in_reset("before the push")
         wd = self.rng.getrandbits(32)
         s = await self._si(SepAxiOp.WRITE, rr.KM_WRITE_DATA, wdata=wd)
         self.logger.info("INFO-ROW-KM-PUSH LOG: wdata=0x%08x resp=%s", wd, _RN.get(s.resp_code))
@@ -1257,6 +1272,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"flush handshake did not complete ctrl=0x{r.rdata & 0xFFFF_FFFF:08x}",
             )
         status_flushed = await self._km_status("after the flush")
+        rst_after = await self._km_held_in_reset("after the flush")
         if self._km_inbound(status_flushed) != (0, 1):
             errs.append(
                 "flushed depth={} empty={} expect depth=0 empty=1".format(
@@ -1265,7 +1281,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             )
         line = (
             f"status_before=0x{status_before:08x} status_pushed=0x{status_pushed:08x} "
-            f"status_flushed=0x{status_flushed:08x} flush_polls={polls}"
+            f"status_flushed=0x{status_flushed:08x} flush_polls={polls} "
+            f"sw_reset_n_before=0x{rst_before:08x} sw_reset_n_after=0x{rst_after:08x}"
         )
         if errs:
             self._fail("CHK-ROW-KM-PUSH", f"{line} {'; '.join(errs)}")
