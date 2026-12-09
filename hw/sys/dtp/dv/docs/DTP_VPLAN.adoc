@@ -2647,7 +2647,7 @@ a. Verify the SIB stays closed and none of the DFD scan controls pulse across th
 *Test Procedure*:
 
 [arabic]
-. Flush the TAP_3DCR configuration chain (TRST clears it, and it holds through the over-length all-zero scan that follows), then configure the I/O STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
+. Flush the TAP_3DCR configuration chain (TRST returns it to its reset values, and it holds through the over-length all-zero scan that follows), then configure the I/O STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
 . Run a state-maintaining chain scan inside a temporal window; verify the host `tdo_oen` pulses, host `tms` follows the live TMS, and the captured chain matches the reference model.
 . Read the downstream IDCODE through the chain (`CHK-DS-IDCODE`); select `DS_TDR` with a composed IR scan; write a per-pass random value; verify the device recorded exactly one Update-DR with that value (`CHK-SLAVE-DR-UPDATE`, `CHK-SLAVE-DR-UPDATE-COUNT`); read it back through the chain (`CHK-DS-TDR-READBACK`).
 . Assert `dbg_disable_i.stap_io = 1` and attempt a randomized deselecting 3DCR write:
@@ -2693,7 +2693,7 @@ c. Verify the downstream device recorded no Update-DR, still holds the written v
 *Test Procedure*:
 
 [arabic]
-. Flush the TAP_3DCR configuration chain (TRST clears it, and it holds through the over-length all-zero scan that follows), then configure the SMC debug STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
+. Flush the TAP_3DCR configuration chain (TRST returns it to its reset values, and it holds through the over-length all-zero scan that follows), then configure the SMC debug STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
 . Run a state-maintaining chain scan inside a temporal window; verify the host `tdo_oen` pulses, host `tms` follows the live TMS, and the captured chain matches the reference model.
 . Read the downstream IDCODE through the chain (`CHK-DS-IDCODE`); select `DS_TDR` with a composed IR scan; write a per-pass random value; verify the device recorded exactly one Update-DR with that value (`CHK-SLAVE-DR-UPDATE`, `CHK-SLAVE-DR-UPDATE-COUNT`); read it back through the chain (`CHK-DS-TDR-READBACK`).
 . Assert `dbg_disable_i.stap_smc = 1` and attempt a randomized deselecting 3DCR write:
@@ -2739,7 +2739,7 @@ c. Verify the downstream device recorded no Update-DR, still holds the written v
 *Test Procedure*:
 
 [arabic]
-. Flush the TAP_3DCR configuration chain (TRST clears it, and it holds through the over-length all-zero scan that follows), then configure the extra STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
+. Flush the TAP_3DCR configuration chain (TRST returns it to its reset values, and it holds through the over-length all-zero scan that follows), then configure the extra STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
 . Run a state-maintaining chain scan inside a temporal window; verify the host `tdo_oen` pulses, host `tms` follows the live TMS, and the captured chain matches the reference model.
 . Read the downstream IDCODE through the chain (`CHK-DS-IDCODE`); select `DS_TDR` with a composed IR scan; write a per-pass random value; verify the device recorded exactly one Update-DR with that value (`CHK-SLAVE-DR-UPDATE`, `CHK-SLAVE-DR-UPDATE-COUNT`); read it back through the chain (`CHK-DS-TDR-READBACK`).
 . Assert `dbg_disable_i.stap_extra = 1` and attempt a randomized deselecting 3DCR write:
@@ -2785,7 +2785,7 @@ c. Verify the downstream device recorded no Update-DR, still holds the written v
 *Test Procedure*:
 
 [arabic]
-. Flush the TAP_3DCR configuration chain (TRST clears it, and it holds through the over-length all-zero scan that follows), then configure the SEP debug STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
+. Flush the TAP_3DCR configuration chain (TRST returns it to its reset values, and it holds through the over-length all-zero scan that follows), then configure the SEP debug STAP with composed scans: set the PTAP 3DCR `select=1, config_hold=1` in a scan of its own, open its SIB, then write its 3DCR `stap_sel=1, tms_hold=1, config_hold=1`.
 . Run a state-maintaining chain scan inside a temporal window; verify the host `tdo_oen` pulses, host `tms` follows the live TMS, and the captured chain matches the reference model.
 . Read the downstream IDCODE through the chain (`CHK-DS-IDCODE`); select `DS_TDR` with a composed IR scan; write a per-pass random value; verify the device recorded exactly one Update-DR with that value (`CHK-SLAVE-DR-UPDATE`, `CHK-SLAVE-DR-UPDATE-COUNT`); read it back through the chain (`CHK-DS-TDR-READBACK`).
 . Assert `dbg_disable_i.stap_sep = 1` and attempt a randomized deselecting 3DCR write:
@@ -2865,8 +2865,8 @@ c. Clear the disable without reset and verify the four host scan controls pulse 
 *Test Coverage*:
 
 * CONFIG_HOLD in both PTAP_3DCR and STAP 3DCR protects register contents across Test-Logic-Reset (TLR)
-* With CONFIG_HOLD=1, SELECT (PTAP) and SELECT/TMS_HOLD (STAP) survive a forced TLR; TRST clears them at either CONFIG_HOLD value
-* With CONFIG_HOLD=0, a TLR clears the affected 3DCR fields to 0
+* With CONFIG_HOLD=1, SELECT (PTAP) and SELECT/TMS_HOLD (STAP) survive a forced TLR; TRST returns them to their reset values at either CONFIG_HOLD value
+* With CONFIG_HOLD=0, a TLR returns the affected 3DCR to its reset value: the PTAP 3DCR to 0, a STAP 3DCR to SELECT=0, TMS_HOLD=1, CONFIG_HOLD=0 (`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, 3DCR Register)
 * Configuration values are exercised through composed TAP_3DCR chain scans (`OcahJtagMasterDriver`) against the STAP reference model, for every STAP in a seeded order, with a seeded STAP SELECT so the retained selection is proved spliced and unspliced
 * `cg_3dcr_hold` `x_hold`: the PTAP 3DCR and every STAP 3DCR through Test-Logic-Reset and TRST at both CONFIG_HOLD values
 
@@ -2874,14 +2874,14 @@ c. Clear the disable without reset and verify the four host scan controls pulse 
 
 [arabic]
 . Flush the chain; write PTAP_3DCR with CONFIG_HOLD=h, SELECT=1 in a scan of its own, then open the STAP's SIB; Update-DR.
-. Write the STAP 3DCR with CONFIG_HOLD=h, a seeded SELECT, TMS_HOLD=1; Update-DR.
+. Write the STAP 3DCR with CONFIG_HOLD=h, a seeded SELECT, TMS_HOLD=0 (the value a reset does not leave); Update-DR. A maintain scan reads the written fields back before the reset.
 . Force TLR (5x TMS=1), or TRST for the TRST sub-case; the IR returns to IDCODE.
 . Reload TAP_3DCR with a composed IR scan (while the PTAP SELECT is set, every IR scan shifts through the STAP chain).
 a. With the PTAP SELECT retained (h=1 across TLR), a maintain scan returns the chain: verify the captured PTAP SELECT=1 and CONFIG_HOLD=1.
 b. With the PTAP SELECT cleared (h=0, or TRST), TDO carries the PTAP 3DCR itself: verify both bits read 0 and that a marker shifted behind them arrives two bits later (the chain return would delay it by the chain length).
 . Re-select the PTAP and reopen the STAP's SIB; a maintain scan then carries the STAP 3DCR.
 a. h=1 across TLR: verify SELECT and TMS_HOLD read back as written.
-b. h=0 across TLR, or TRST: verify every STAP 3DCR field reads 0.
+b. h=0 across TLR, or TRST: verify the STAP 3DCR reads its reset value (SELECT=0, TMS_HOLD=1, CONFIG_HOLD=0).
 . Repeat the four sub-cases (h=1+TLR, h=0+TLR, h=1+TRST, h=0+TRST) in a seeded order for every STAP.
 
 *Checkers*:
@@ -2890,11 +2890,11 @@ b. h=0 across TLR, or TRST: verify every STAP 3DCR field reads 0.
 |===
 |Checker |Description
 |`config_hold_preserve_chk` |`CHK-SCAN-CHAIN`: with CONFIG_HOLD=1 the maintain scans after TLR capture PTAP SELECT=1/CONFIG_HOLD=1 and the STAP's written SELECT/TMS_HOLD
-|`config_hold_clear_chk` |`CHK-SCAN-OBS` and `CHK-SCAN-CHAIN`: with CONFIG_HOLD=0 the PTAP 3DCR reads 0 over the TDR return path after TLR (marker position proves the path) and the reopened STAP 3DCR captures 0; TRST clears both regardless of CONFIG_HOLD
-|`config_hold_data_chk` |`CHK-SCAN-CHAIN`: every chain readback (PTAP 3DCR, SIB, STAP 3DCR fields) matches the STAP reference model's predicted capture after each reset
+|`config_hold_clear_chk` |`CHK-SCAN-OBS` and `CHK-SCAN-CHAIN`: with CONFIG_HOLD=0 the PTAP 3DCR reads 0 over the TDR return path after TLR (marker position proves the path) and the reopened STAP 3DCR captures its reset value (SELECT=0, TMS_HOLD=1, CONFIG_HOLD=0); TRST resets both regardless of CONFIG_HOLD
+|`config_hold_data_chk` |`CHK-SCAN-CHAIN`: every chain readback (PTAP 3DCR, SIB, STAP 3DCR fields) matches the STAP reference model's predicted capture before the reset (the written fields) and after it
 |===
 
-*Pass Criteria*: CONFIG_HOLD=1 holds both 3DCRs across TLR while CONFIG_HOLD=0 allows TLR to clear them, matching the reference model, with zero scoreboard/reference-model errors.
+*Pass Criteria*: CONFIG_HOLD=1 holds both 3DCRs across TLR while CONFIG_HOLD=0 allows TLR to reset them, matching the reference model, with zero scoreboard/reference-model errors.
 
 '''''
 
@@ -3002,8 +3002,8 @@ b. Assert the four STAP disables; under a temporal window over a maintain scan, 
 *Test Procedure*:
 
 [arabic]
-. Flush the TAP_3DCR configuration chain (TRST clears it).
-. Under one temporal window over the host scan controls and every STAP's `tdo_oen` and `tms`: load IDCODE and shift all-ones DR scans of each width; load BYPASS with an all-ones IR scan and shift the same DR scans.
+. Flush the TAP_3DCR configuration chain (TRST returns it to its reset values).
+. Under one temporal window over the host scan controls and every STAP's `tdo_oen` and `tms` (parked high from reset: `hw/ip/jtag/jtag_stap/doc/architecture.adoc`, 3DCR Register): load IDCODE and shift all-ones DR scans of each width; load BYPASS with an all-ones IR scan and shift the same DR scans.
 . Load TAP_3DCR, set PTAP_3DCR SELECT=1 in a scan of its own, then run a maintain scan and compare the captured chain against the STAP reference model.
 
 *Checkers*:
@@ -3011,7 +3011,7 @@ b. Assert the four STAP disables; under a temporal window over a maintain scan, 
 [cols=",",options="header",]
 |===
 |Checker |Description
-|`stap_chain_hold_quiet_chk` |`CHK-SCAN-WIN`: no host scan control pulses, no STAP `tdo_oen` pulses, and every STAP `tms` stays at its reset TMS_HOLD of 0 across the unselected scans
+|`stap_chain_hold_quiet_chk` |`CHK-SCAN-WIN`: no host scan control pulses, no STAP `tdo_oen` pulses, and every STAP `tms` stays high, at its reset TMS_HOLD of 1, across the unselected scans
 |`stap_chain_hold_readback_chk` |`CHK-SCAN-CHAIN`: the maintain scan captures every SIB closed, matching the reference model
 |===
 

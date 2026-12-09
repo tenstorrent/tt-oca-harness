@@ -48,10 +48,11 @@ to the output fabric. The output fabric applies the M-mode and Xvisor
 remaps and the outbound filter, then drives the system outbound port.
 System and SEP requests outside the SMC window receive a decode error.
 
-The local fabric, `smc_local_xbar`, serves five targets: the CPU front port,
-the data accelerator control port, the internal CSRs, the DFD registers and
-the peripheral port. Its internal AXI-Lite crossbar splits the internal CSRs
-into eight blocks in `smc_internal_regs`: base configuration, the alias,
+The local fabric, `smc_local_xbar`, serves six targets: the CPU front port,
+the CPU control registers, the data accelerator control port, the internal
+CSRs, the DFD registers and the peripheral port. Its internal AXI-Lite
+crossbar splits the internal CSRs into eight blocks in
+`smc_internal_regs`: base configuration, the alias,
 M-mode and Xvisor remaps, the inbound and outbound filters, the mailboxes
 and the DFX CSRs. `smc_base` also builds the CPU interrupt vector from the
 external, peripheral, mailbox and internal sources. Its three AXI hang

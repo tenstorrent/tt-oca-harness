@@ -427,13 +427,16 @@ every STAP 3DCR.
 |`x_hold` |`cp_reg` x `cp_case`
 |===
 
-Sampled once per 3DCR holding a non-zero image at each reset, against the image
-held just before it: a Test-Logic-Reset entered through TMS, compared on the
+Sampled once per 3DCR holding an image off its reset value at each reset, against
+the image held just before it. The reset value is 0 for the PTAP 3DCR and
+TMS-Hold 1 with Select and Config-Hold 0 for a STAP 3DCR
+(`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, 3DCR Register). The resets are: a Test-Logic-Reset entered through TMS, compared on the
 edge that leaves its first cycle, and a TRST, compared on the first edge after
 its release. The PTAP ANDs power-on reset into the TRST it applies and
 forwards to the STAPs, so a power-on reset samples the `trst` bins too.
-Test-Logic-Reset keeps the image while CONFIG_HOLD is set and clears it
-otherwise; TRST clears it at either value.
+Test-Logic-Reset keeps the image while CONFIG_HOLD is set and restores the reset
+value otherwise; TRST restores it at either value. The `cleared` bins record the
+return to the reset value.
 
 ==== `cg_ijtag_sib`
 

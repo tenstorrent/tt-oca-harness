@@ -70,6 +70,26 @@ dtp #(
 == Constraints
 
 * JTAG interface: 10-50 MHz TCK frequency
+* JTAG pads: `pwr_on_rst_ni` (`powergood_stable` at the SMU) releases
+  asynchronously to TCK, and every TAP must still be in Test-Logic-Reset on the
+  next TCK edge after release. While no debugger drives the PTAP pins, hold:
+** TRST_n low, with a board pull-down. A debugger must drive TRST_n high to use
+   the TAP.
+** TMS high, which keeps the PTAP in Test-Logic-Reset.
+** TCK low, so that no TCK edge lands near the release.
+** TDI high, so that an unintended IR shift loads BYPASS.
+* The recommended pad pulls are in the Recommended Pull column of the
+  xref:smu-smc.adoc#smc-gpio-pin-requirements[GPIO Pin Requirements] table.
+* The TAPs behind the STAP host ports take TMS from the 3DCR `tms_hold` bit, not
+  from the TMS pin, and `tms_hold` resets to 0. For those TAPs only TRST_n low or
+  a quiet TCK holds them in Test-Logic-Reset across the release.
+* TRST_n is optional. A design that does not bond it ties it to 1 and relies on
+  TCK staying low across the release.
+* A design that bonds no JTAG pins ties TRST_n to 0, TMS to 1, TCK to 0 and TDI
+  to 1.
+* JTAG TDO pad: drive the output enable from `jtag_ptap_client_tdo_oen_o`. The
+  TDO retiming flop races the power-on release, which is harmless only because
+  TDO is not driven in Test-Logic-Reset.
 * Cross trigger signals synchronized to system clock
 * DTP remains active during clock stop for debug access
 * External CTP signals require pad ring integration with ESD protection

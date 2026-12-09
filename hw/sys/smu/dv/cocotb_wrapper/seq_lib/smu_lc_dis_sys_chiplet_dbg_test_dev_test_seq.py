@@ -62,6 +62,7 @@ from seq_lib.smu_lc_export_seq import (
     STAP_SCANS,
     STAP_SELECT_CAPTURED,
     STAP_SELECT_WRITTEN,
+    STAP_TMS_HOLD_WRITTEN,
     STAP_TMS_PARKED,
     ExportSpec,
 )
@@ -124,10 +125,14 @@ class smu_lc_dis_sys_chiplet_dbg_test_dev_test_seq(smu_lc_sec_dis_over_sigint_pr
         sibs_from = SIB_COUNT - SMU_SEP_STAP_ORDER.index(name)
         oen = hier(self.dut, STAP_OEN_PATH[name])
         sel_write = stap_3dcr_scan_word(
-            name, config_hold=0, stap_sel=STAP_SELECT_WRITTEN, tms_hold=STAP_TMS_PARKED, sib_en=1
+            name,
+            config_hold=0,
+            stap_sel=STAP_SELECT_WRITTEN,
+            tms_hold=STAP_TMS_HOLD_WRITTEN,
+            sib_en=1,
         )
         sel_off = stap_3dcr_scan_word(
-            name, config_hold=0, stap_sel=0, tms_hold=STAP_TMS_PARKED, sib_en=0
+            name, config_hold=0, stap_sel=0, tms_hold=STAP_TMS_HOLD_WRITTEN, sib_en=0
         )
         scans = [
             ("TAP_3DCR IR", lambda: self._scan_ir(DTP_IR_TAP_3DCR, DTP_IR_WIDTH, "TAP_3DCR")),
