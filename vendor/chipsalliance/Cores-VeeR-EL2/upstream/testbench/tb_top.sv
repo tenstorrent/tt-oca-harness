@@ -15,86 +15,55 @@
 // limitations under the License.
 //
 
-`ifndef VERILATOR
 module tb_top
-    import tb_top_pkg::*;
+    import tb_top_pkg::*, el2_pkg::*;
 #(
     parameter int MAX_CYCLES = 2_000_000,
+    // HALF_PERIOD is passed at compile time in picoseconds.
+    parameter int HALF_PERIOD = 2500,
     `include "el2_param.vh"
 );
-
-  logic i_cpu_halt_req, o_cpu_halt_ack, o_cpu_halt_status;
-  logic i_cpu_run_req, o_cpu_run_ack;
-  logic mpc_debug_halt_req, mpc_debug_halt_ack;
-  logic mpc_debug_run_req, mpc_debug_run_ack;
-  logic o_debug_mode_status;
-  logic lsu_bus_clk_en;
-
-  assign lsu_bus_clk_en = 1'b1;
-`else
-module tb_top
-    import tb_top_pkg::*;
-#(
-    parameter int MAX_CYCLES = 2_000_000,
-    `include "el2_param.vh"
-) (
-    input bit                   core_clk,
-    input bit                   rst_l,
-    input bit [31:0]            mem_signature_begin,
-    input bit [31:0]            mem_signature_end,
-    input bit [31:0]            mem_mailbox,
-    input bit                   i_cpu_halt_req,    // Async halt req to CPU
-    output bit                  o_cpu_halt_ack,    // core response to halt
-    output bit                  o_cpu_halt_status, // 1'b1 indicates core is halted
-    input bit                   i_cpu_run_req,     // Async restart req to CPU
-    output bit                  o_cpu_run_ack,     // Core response to run req
-    input bit                   mpc_debug_halt_req,
-    output bit                  mpc_debug_halt_ack,
-    input bit                   mpc_debug_run_req,
-    output bit                  mpc_debug_run_ack,
-    output bit                  o_debug_mode_status,
-    input bit                   lsu_bus_clk_en
-);
+`ifdef GATELEVEL_DUT
+    `ifdef GATELEVEL_TRACE_SAIF
+        /*verilator tracing_off*/
+    `endif
 `endif
+    localparam real HALF_NS = HALF_PERIOD / 1000.0;  // HALF_PERIOD is in ps
+
+    logic core_clk, rst_l;
+    logic [31:0] mem_signature_begin, mem_signature_end, mem_mailbox;
+    logic i_cpu_halt_req, o_cpu_halt_ack, o_cpu_halt_status;
+    logic i_cpu_run_req, o_cpu_run_ack;
+    logic mpc_debug_halt_req, mpc_debug_halt_ack;
+    logic mpc_debug_run_req, mpc_debug_run_ack;
+    logic o_debug_mode_status;
+    logic lsu_bus_clk_en;
+`ifdef RV_LOCKSTEP_ENABLE
+    logic [31:0] shadow_core_trace_rv_i_insn_ip;
+    logic [31:0] shadow_core_trace_rv_i_address_ip;
+    logic shadow_core_trace_rv_i_valid_ip;
+    logic shadow_core_trace_rv_i_exception_ip;
+    logic [4:0] shadow_core_trace_rv_i_ecause_ip;
+    logic shadow_core_trace_rv_i_interrupt_ip;
+    logic [31:0] shadow_core_trace_rv_i_tval_ip;
+    el2_mubi_pkg::el2_mubi_t disable_corruption_detection_i;
+    el2_mubi_pkg::el2_mubi_t lockstep_err_injection_en_i;
+    el2_mubi_pkg::el2_mubi_t corruption_detected_o;
+`endif // RV_LOCKSTEP_ENABLE
 
 `ifdef RV_BUILD_AHB_LITE
-    // Use AXI memory (lmem) even if VeeR is configured for AHB because it goes to axi bridge anyway.
-    logic                       lmem_axi_awvalid;
-    logic                       lmem_axi_awready;
-    logic [pt.LSU_BUS_TAG-1:0]  lmem_axi_awid;
-    logic [31:0]                lmem_axi_awaddr;
-    logic [2:0]                 lmem_axi_awsize;
-    logic [2:0]                 lmem_axi_awprot;
-    logic [7:0]                 lmem_axi_awlen;
-    logic [1:0]                 lmem_axi_awburst;
+    logic                       lmem_hsel;
+    logic        [31:0]         lmem_haddr;
+    logic        [2:0]          lmem_hburst;
+    logic                       lmem_hmastlock;
+    logic        [3:0]          lmem_hprot;
+    logic        [2:0]          lmem_hsize;
+    logic        [1:0]          lmem_htrans;
+    logic                       lmem_hwrite;
+    logic                       lmem_hreadyout;
+    logic                       lmem_hreadyin;
 
-    logic                       lmem_axi_wvalid;
-    logic                       lmem_axi_wready;
-    logic [63:0]                lmem_axi_wdata;
-    logic [7:0]                 lmem_axi_wstrb;
-    logic                       lmem_axi_wlast;
-
-    logic                       lmem_axi_bvalid;
-    logic                       lmem_axi_bready;
-    logic [1:0]                 lmem_axi_bresp;
-    logic [pt.LSU_BUS_TAG-1:0]  lmem_axi_bid;
-
-    logic                       lmem_axi_arvalid;
-    logic                       lmem_axi_arready;
-    logic [pt.LSU_BUS_TAG-1:0]  lmem_axi_arid;
-    logic [31:0]                lmem_axi_araddr;
-    logic [2:0]                 lmem_axi_arsize;
-    logic [2:0]                 lmem_axi_arprot;
-    logic [7:0]                 lmem_axi_arlen;
-    logic [1:0]                 lmem_axi_arburst;
-
-    logic                       lmem_axi_rvalid;
-    logic                       lmem_axi_rready;
-    logic [pt.LSU_BUS_TAG-1:0]  lmem_axi_rid;
-    logic [63:0]                lmem_axi_rdata;
-    logic [1:0]                 lmem_axi_rresp;
-    logic                       lmem_axi_rlast;
-
+    logic                       dma_hsel;
     logic        [31:0]         dma_haddr;
     logic        [2:0]          dma_hburst;
     logic                       dma_hmastlock;
@@ -106,19 +75,13 @@ module tb_top
     logic                       dma_hreadyin;
 `endif // RV_BUILD_AHB_LITE
 
-`ifndef VERILATOR
-    bit                         core_clk;
-    bit          [31:0]         mem_signature_begin = 32'd0; // TODO:
-    bit          [31:0]         mem_signature_end   = 32'd0;
-    bit          [31:0]         mem_mailbox         = 32'hD0580000;
-    logic                       rst_l;
-`endif
     logic                       porst_l;
     logic [pt.PIC_TOTAL_INT:1]  extintsrc_req;
     logic                       nmi_int;
     logic                       timer_int;
     logic                       soft_int;
 
+    logic        [31:0]         reset_vector;
     logic        [31:0]         nmi_vector;
     logic        [31:1]         jtag_id;
 
@@ -191,6 +154,11 @@ module tb_top
     logic                       mailbox_write;
     logic        [63:0]         mailbox_data;
 
+    logic        [63:0]         lmem_hrdata       ;
+    logic        [63:0]         lmem_hwdata       ;
+    logic                       lmem_hready       ;
+    logic                       lmem_hresp        ;
+
     logic        [63:0]         dma_hrdata       ;
     logic        [63:0]         dma_hwdata       ;
     logic                       dma_hready       ;
@@ -202,8 +170,8 @@ module tb_top
     int                         cycleCnt;
     logic                       mailbox_data_val;
 
+    wire                        lmem_hready_out;
     wire                        dma_hready_out;
-    int                         commit_count;
 
     logic [3:0]                 nmi_assert_int;
 
@@ -217,6 +185,16 @@ module tb_top
 
     logic dmi_core_enable;
 
+    logic [7:0] rst_l_cmd;
+    logic       rst_l_combined;
+    // Initialize to '1 so porst_l_combined is never X in 4-state sims before
+    // rst_l falls at t=5 (porst_l falls earlier at t=1).
+    logic [7:0] porst_l_cmd = '1;
+    logic       porst_l_combined;
+
+    assign rst_l_combined   = rst_l & (&rst_l_cmd);
+    assign porst_l_combined = porst_l & (&porst_l_cmd);
+
     always_comb dmi_core_enable = ~(o_cpu_halt_status);
 
    `ifdef RV_OPENOCD_TEST
@@ -227,7 +205,7 @@ module tb_top
         .AHB_NO_OPT(1) //Prevent address and data phase overlap between initiators
     ) u_sb_lsu_ahb_mux (
         .hclk                (core_clk),
-        .hreset_n            (rst_l),
+        .hreset_n            (rst_l_combined),
         .force_bus_idle      (),
         // Initiator 0
         .hsel_i_0            (1'b1      ),
@@ -550,7 +528,7 @@ module tb_top
         .M00_ADDR_WIDTH(32)
     ) u_axi_crossbar (
                       .clk(core_clk),
-                      .rst(!rst_l),
+                      .rst(!rst_l_combined),
 
                       // LSU
                       .s00_axi_arvalid(lsu_axi_arvalid),
@@ -746,7 +724,6 @@ module tb_top
 `endif
 
 `endif
-    string                      abi_reg[32]; // ABI register names
     el2_mem_if el2_mem_export ();
 
     logic [pt.ICCM_NUM_BANKS-1:0][                   38:0] iccm_bank_wr_fdata;
@@ -755,30 +732,312 @@ module tb_top
     logic [pt.DCCM_NUM_BANKS-1:0][pt.DCCM_FDATA_WIDTH-1:0] dccm_bank_fdout;
 
     tb_top_pkg::veer_sram_error_injection_mode_t error_injection_mode;
+    logic x_sanitizer_en;
 
-`define DEC rvtop_wrapper.rvtop.veer.dec
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+`define VEER rvtop_wrapper.rvtop.tmr_complex.cores[0].veer
+`else
+`define VEER rvtop_wrapper.rvtop.veer
+`endif
+`ifndef GATELEVEL_DUT
+    `define DEC `VEER.dec
+`endif
 
-    // `lmem` is an instance of AXI memory even if VeeR uses AHB.
-    assign mailbox_write = lmem.awvalid && lmem.awaddr == mem_mailbox && rst_l;
+`ifdef RV_BUILD_AHB_LITE
+    always_ff @(posedge core_clk)
+        mailbox_write <= lmem.HSEL && lmem.HREADY && lmem.HADDR == mem_mailbox && rst_l_combined;
+    assign mailbox_data  = lmem.HWDATA;
+`endif
+
+`ifdef RV_BUILD_AXI4
+    // AW and W may arrive in different cycles (e.g. through the OpenOCD
+    // crossbar), so remember a mailbox AW until its W beat arrives.
+    logic mailbox_aw_pending;
+    always_ff @(posedge core_clk or negedge rst_l_combined) begin
+        if (!rst_l_combined)
+            mailbox_aw_pending <= 1'b0;
+        else if (lmem.wvalid)
+            mailbox_aw_pending <= 1'b0;
+        else if (lmem.awvalid && lmem.awaddr == mem_mailbox)
+            mailbox_aw_pending <= 1'b1;
+    end
+    assign mailbox_write = lmem.wvalid && rst_l_combined &&
+                           (mailbox_aw_pending || (lmem.awvalid && lmem.awaddr == mem_mailbox));
     assign mailbox_data  = lmem.wdata;
+`endif
 
     assign mailbox_data_val = mailbox_data[7:0] > 8'h5 && mailbox_data[7:0] < 8'h7f;
 
-    integer fd, tp, el;
+    integer fd;
     logic next_dbus_error;
     logic next_ibus_error;
+`ifndef TB_ICACHE_FAULT_INJ
+    logic next_ic_error;
+    logic next_ic_addr_error;
+    logic next_ic_hit_error;
+`endif
+    logic inject_veer_in_dist, inject_lockstep_in_dist;
+    logic clear_inject_in_dist;
+    logic [8:0] inject_veer_in_dist_no, inject_lockstep_in_dist_no;
+    bit   at_newline = 1'b1;
+
+`ifdef RV_DCCM_WR_READBACK
+    // =========================================================================
+    // DCCM Write-Readback Verification Mailbox & DMI Protocol (#512)
+    // =========================================================================
+    // Firmware communicates with `tb_top.sv` by writing a 32-bit word to `tohost`:
+    //   - Bits [31:16]: `dmi_seq_id` (16-bit sequence number echoed to `RDBK_HANDSHAKE_ADDR`)
+    //   - Bits [15:8] : `subcmd` (7-bit DMI register address for 0xB1/0xB2, or counter ID for 0xBB)
+    //   - Bits [7:0]  : Command opcode (`MBX_CMD_*`)
+    //
+    // Upon completing a command, `tb_top.sv` writes the 32-bit result to
+    // `RDBK_SCRATCHPAD_ADDR` (`RDBK_ARENA_BASE_ADDR + 0x0C00`) and then writes `{16'h0, dmi_seq_id}`
+    // to `RDBK_HANDSHAKE_ADDR` (`RDBK_ARENA_BASE_ADDR + 0x0C04`) via `write_dccm_word()`.
+    //
+    // DMI Register Layout (`design/dbg/el2_dbg.sv` & `docs/source/debugging.md`, #564):
+    //   - `0x10` (`dmcontrol`):
+    //       * Bit [0] (`dmactive`): 1 = Debug Module active (ungates `dbg_dm_rst_l`).
+    //   - `0x48` (`dccm_wr_rdbk_status`):
+    //       * Bit [31]            : `valid` (`dccm_wr_rdbk_fault_valid`), sticky first-fault-wins,
+    //                               R/W1C (cleared by writing `1` to bit 31).
+    //       * Bits [30:DCCM_BITS] : Reserved (hardwired to `0`).
+    //       * Bits [DCCM_BITS-1:0]: `address` (`dccm_wr_rdbk_fault_addr`), byte offset of the
+    //                               first faulted store since the last W1C clear.
+    //   - `0x49` (`dccm_wr_rdbk_data`):
+    //       * Bits [31:0]         : `data` (`dccm_wr_rdbk_fault_data[31:0]`), raw 32-bit SRAM
+    //                               data word read back during the latched fault.
+    //   - `0x4A` (`dccm_wr_rdbk_ecc`):
+    //       * Bits [31:7]         : Reserved (hardwired to `0`).
+    //       * Bits [6:0]          : `ecc` (`dccm_wr_rdbk_fault_data[38:32]`), raw 7-bit SECDED
+    //                               ECC syndrome read back alongside `dccm_wr_rdbk_data`.
+    localparam logic [pt.DCCM_BITS-1:0] RDBK_ARENA_OFFSET = 1'b1 << (pt.DCCM_BITS - 1);
+    localparam logic [31:0] RDBK_ARENA_BASE_ADDR     = `RV_DCCM_SADR + 32'(RDBK_ARENA_OFFSET);
+    localparam logic [31:0] RDBK_SCRATCHPAD_ADDR     = RDBK_ARENA_BASE_ADDR + 32'h0000_0C00;
+    localparam logic [31:0] RDBK_HANDSHAKE_ADDR      = RDBK_ARENA_BASE_ADDR + 32'h0000_0C04;
+    localparam logic [31:0] RDBK_DMA_WR_COLL_ADDR    = RDBK_ARENA_BASE_ADDR + 32'h0000_0400;
+    localparam logic [31:0] RDBK_DMA_RD_SNOOP_ADDR   = RDBK_ARENA_BASE_ADDR + 32'h0000_0410;
+    localparam logic [31:0] RDBK_DMA_RD_DEFER_ADDR   = RDBK_ARENA_BASE_ADDR + 32'h0000_0420;
+    localparam logic [31:0] RDBK_ECC_SNOOP_ADDR      = RDBK_ARENA_BASE_ADDR + 32'h0000_0430;
+    localparam logic [31:0] RDBK_ECC_DEFER_SEED_ADDR = RDBK_ARENA_BASE_ADDR + 32'h0000_0444;
+    localparam logic [31:0] RDBK_FUZZ_CPU_BASE_ADDR  = RDBK_ARENA_BASE_ADDR + 32'h0000_0000;
+    localparam logic [31:0] RDBK_FUZZ_DMA_BASE_ADDR  = RDBK_ARENA_BASE_ADDR + 32'h0000_0200;
+
+    localparam logic [7:0]  MBX_CMD_ARM_WR_SKIP      = 8'hB0; // Suppress DCCM SRAM WE on next store to test arena
+    localparam logic [7:0]  MBX_CMD_DMI_READ         = 8'hB1; // Read DMI register `subcmd[6:0]` (`0x48`-`0x4A`)
+    localparam logic [7:0]  MBX_CMD_DMI_WRITE        = 8'hB2; // Write DMI register (`0x10` dmactive=1, `0x48` W1C)
+    localparam logic [7:0]  MBX_CMD_GET_PULSES       = 8'hB4; // Read cumulative `dccm_write_readback_error` count
+    localparam logic [7:0]  MBX_CMD_ARM_DMA_WR_COLL  = 8'hB5; // WR_SYS_001: Arm top-level DMA write collision
+    localparam logic [7:0]  MBX_CMD_ARM_DMA_RD_SNOOP = 8'hB6; // WR_SYS_002A: Arm top-level DMA read snoop collision
+    localparam logic [7:0]  MBX_CMD_ARM_DMA_RD_DEFER = 8'hB7; // WR_SYS_002B: Arm top-level DMA read steal deferral
+    localparam logic [7:0]  MBX_CMD_ARM_ECC_SNOOP    = 8'hB8; // WR_SYS_003A: Arm 1-bit SRAM bit-flip on store to RDBK_ECC_SNOOP_ADDR
+    localparam logic [7:0]  MBX_CMD_SEED_ECC_DEFER   = 8'hB9; // WR_SYS_003B: Seed 1-bit SRAM ECC error at RDBK_ECC_DEFER_SEED_ADDR
+    localparam logic [7:0]  MBX_CMD_RDBK_COUNTERS    = 8'hBB; // Reset (`subcmd=0`) or query (`subcmd=1..15`) RTL counters
+    localparam logic [7:0]  MBX_CMD_ARM_ADDR_FLIP    = 8'hBC; // WR_FI_003: Arm 1-cycle address bit-0 flip on next store to test arena
+    localparam logic [7:0]  MBX_CMD_ARM_WFI_WAKEUP   = 8'hBD; // WR_XFEAT_003: Arm low-power halt/wakeup sequencer (`subcmd=1` mpmc, `subcmd=2` i_cpu_halt_req)
+    localparam logic [7:0]  MBX_CMD_FUZZ_DMA_CTRL    = 8'hBE; // WR_FI_005: Start (`subcmd=1`) or stop (`subcmd=0`) autonomous LFSR DMA traffic
+    localparam logic [7:0]  MBX_CMD_FUZZ_FAULT_CTRL  = 8'hBF; // Phase B Chaos Monkey: Start (`subcmd=1`) or stop (`subcmd=0`) random write fault injection
+
+    localparam logic [6:0]  DMI_ADDR_DMCONTROL       = 7'h10;
+    localparam logic [6:0]  DMI_ADDR_RDBK_STATUS     = 7'h48;
+    localparam logic [6:0]  DMI_ADDR_RDBK_DATA       = 7'h49;
+    localparam logic [6:0]  DMI_ADDR_RDBK_ECC        = 7'h4A;
+
+    logic        dccm_write_readback_error;
+    logic        dccm_wr_skip_armed;
+    wire         dccm_wr_skip_active;
+    logic        rdbk_addr_flip_armed;
+    wire         rdbk_addr_flip_active;
+    int          dccm_wr_rdbk_err_pulse_count;
+    int          rdbk_arm_count;
+    int          rdbk_snoop_lo_count;
+    int          rdbk_snoop_hi_count;
+    int          rdbk_steal_count;
+    int          rdbk_defer_count;
+    int          rdbk_stbuf_full_count;
+    int          rdbk_dcls_sym_err_match_count;
+    int          rdbk_dcls_main_err_mismatch_count;
+    int          rdbk_dcls_shadow_err_mismatch_count;
+    int          rdbk_dcls_dmi_rdata_mismatch_count;
+    logic        rdbk_dcls_asym_mode;
+    logic [6:0]  dmi_target_addr;
+    logic [15:0] dmi_seq_id;
+    typedef enum logic [2:0] {
+        DMI_IDLE,
+        DMI_RD_CYCLE1,
+        DMI_RD_CYCLE2,
+        DMI_WR_CYCLE1,
+        DMI_WR_CYCLE2
+    } dmi_fsm_t;
+    dmi_fsm_t dmi_fsm;
+    assign dccm_wr_skip_active = dccm_wr_skip_armed && el2_mem_export.dccm_clken && (|el2_mem_export.dccm_wren_bank) &&
+                                 (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo >= RDBK_ARENA_OFFSET);
+    assign rdbk_addr_flip_active = rdbk_addr_flip_armed && el2_mem_export.dccm_clken && (|el2_mem_export.dccm_wren_bank) &&
+                                   (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo >= RDBK_ARENA_OFFSET);
+
+    // WR_XFEAT_003: Low-power halt/pause and wakeup sequencer state (#572)
+    typedef enum logic [2:0] {
+        WFI_IDLE,
+        WFI_WAIT_HALT,
+        WFI_WAIT_RDBK_ARM,
+        WFI_WAIT_HALT_ACK,
+        WFI_HOLD_HALT,
+        WFI_WAIT_RUN_ACK
+    } wfi_fsm_t;
+    wfi_fsm_t    wfi_fsm;
+    logic [2:0]  wfi_delay_cnt;
+    logic        tb_wfi_halt_req;
+    logic        tb_wfi_run_req;
+    logic        halt_or_pause_q;
+    int          wfi_halt_observed_cnt;
+
+    // WR_FI_005 & Phase B Chaos Monkey: Autonomous DMA & Fault Injection state (#572)
+    logic        fuzz_dma_en;
+    logic        fuzz_dma_stop_pending;
+    logic [15:0] fuzz_dma_stop_seq_id;
+    logic [31:0] fuzz_dma_lfsr;
+    logic [3:0]  fuzz_dma_delay_cnt;
+    logic [31:0] fuzz_dma_wdata_word;
+    logic        rdbk_dma_check_rdata;
+    int          fuzz_dma_trxn_cnt;
+
+    logic        fuzz_fault_en;
+    logic [31:0] fuzz_fault_lfsr;
+    logic        chaos_fault_in_flight;
+    logic [2:0]  chaos_cooldown_cnt;
+    int          chaos_saved_bank;
+    int          chaos_saved_indx;
+    logic [38:0] chaos_saved_codeword;
+    int          chaos_injected_cnt;
+    int          chaos_resolved_err_cnt;
+    logic        chaos_first_fault_captured;
+    logic [pt.DCCM_BITS-1:0] chaos_first_fault_addr;
+
+    wire [pt.DCCM_BANK_BITS-1:0] chaos_target_bank =
+        rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo[pt.DCCM_WIDTH_BITS+:pt.DCCM_BANK_BITS];
+    wire chaos_inject_active =
+        fuzz_fault_en &&
+        ~chaos_fault_in_flight &&
+        (chaos_cooldown_cnt == 3'd0) &&
+        ~rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+        rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_arm &&
+        ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.ld_single_ecc_error_r &&
+        ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.ld_single_ecc_error_r_ff &&
+        el2_mem_export.dccm_clken &&
+        el2_mem_export.dccm_wren_bank[chaos_target_bank] &&
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo >= RDBK_ARENA_OFFSET) &&
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo < RDBK_FUZZ_DMA_BASE_ADDR[pt.DCCM_BITS-1:0]) &&
+        (fuzz_fault_lfsr[2:0] == 3'h5);
+    logic        chaos_wren_skip_active;
+    logic [38:0] chaos_fdata_flip_mask;
+
+    // Top-level DMA slave bus & 1-bit SRAM ECC stimulus state for System Integration (#512)
+    logic        rdbk_dma_wr_coll_armed;
+    logic        rdbk_dma_rd_snoop_armed;
+    logic        rdbk_dma_rd_defer_armed;
+    logic        rdbk_ecc_snoop_flip_armed;
+    wire         rdbk_ecc_snoop_flip_active;
+    assign rdbk_ecc_snoop_flip_active = rdbk_ecc_snoop_flip_armed && el2_mem_export.dccm_clken &&
+                                        (|el2_mem_export.dccm_wren_bank) &&
+                                        (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo == RDBK_ECC_SNOOP_ADDR[pt.DCCM_BITS-1:0]);
+
+    typedef enum logic [2:0] {
+        RDBK_DMA_IDLE,
+        RDBK_DMA_AHB_ADDR_WAIT,
+        RDBK_DMA_AHB_DATA,
+        RDBK_DMA_AXI_DELAY,
+        RDBK_DMA_AXI_REQ,
+        RDBK_DMA_AXI_RSP,
+        RDBK_DMA_WAIT_DONE
+    } rdbk_dma_fsm_t;
+    rdbk_dma_fsm_t rdbk_dma_fsm;
+    logic [31:0] rdbk_dma_target_addr;
+    logic [31:0] rdbk_dma_exp_rdata;
+    logic        rdbk_dma_is_write;
+    logic        rdbk_dma_axi_awvalid_q;
+    logic        rdbk_dma_axi_wvalid_q;
+    logic        rdbk_dma_axi_arvalid_q;
+    wire         rdbk_dma_stim_armed = rdbk_dma_wr_coll_armed | rdbk_dma_rd_snoop_armed | rdbk_dma_rd_defer_armed;
+    wire         rdbk_dma_bus_mux_en = rdbk_dma_stim_armed | fuzz_dma_en | (rdbk_dma_fsm != RDBK_DMA_IDLE);
+    wire [31:0]  rdbk_dma_trigger_store_addr = rdbk_dma_wr_coll_armed  ? RDBK_DMA_WR_COLL_ADDR :
+                                               (rdbk_dma_rd_snoop_armed ? RDBK_DMA_RD_SNOOP_ADDR : RDBK_DMA_RD_DEFER_ADDR);
+    wire         rdbk_dma_trigger_store_in_d = rdbk_dma_stim_armed && (rdbk_dma_fsm == RDBK_DMA_IDLE) &&
+                                               rvtop_wrapper.rvtop.veer.lsu.lsu_pkt_d.valid &&
+                                               rvtop_wrapper.rvtop.veer.lsu.lsu_pkt_d.store &&
+                                               ~rvtop_wrapper.rvtop.veer.lsu.lsu_pkt_d.dma &&
+                                               (rvtop_wrapper.rvtop.veer.lsu.lsu_addr_d == rdbk_dma_trigger_store_addr);
+
+    wire         tb_dma_ahb_addr_phase = ((rdbk_dma_fsm == RDBK_DMA_IDLE) && rdbk_dma_trigger_store_in_d) ||
+                                         (rdbk_dma_fsm == RDBK_DMA_AHB_ADDR_WAIT);
+    wire         tb_dma_ahb_active     = tb_dma_ahb_addr_phase || (rdbk_dma_fsm == RDBK_DMA_AHB_DATA) ||
+                                         (rdbk_dma_fsm == RDBK_DMA_WAIT_DONE);
+    wire         tb_dma_hsel           = tb_dma_ahb_addr_phase;
+    wire [1:0]   tb_dma_htrans         = tb_dma_ahb_addr_phase ? 2'b10 : 2'b00;
+    wire         tb_dma_hwrite         = rdbk_dma_is_write;
+    wire [31:0]  tb_dma_haddr          = rdbk_dma_target_addr;
+    wire [63:0]  tb_dma_hwdata         = fuzz_dma_en ? {2{fuzz_dma_wdata_word}} : 64'hAABBCCDD_AABBCCDD;
+
+    wire         tb_dma_axi_active     = (rdbk_dma_fsm != RDBK_DMA_IDLE);
+    wire         tb_dma_axi_awvalid    = rdbk_dma_axi_awvalid_q;
+    wire         tb_dma_axi_wvalid     = rdbk_dma_axi_wvalid_q;
+    wire         tb_dma_axi_arvalid    = rdbk_dma_axi_arvalid_q;
+    wire [31:0]  tb_dma_addr           = rdbk_dma_target_addr;
+    wire [63:0]  tb_dma_wdata          = fuzz_dma_en ? {2{fuzz_dma_wdata_word}} : 64'hAABBCCDD_AABBCCDD;
+    wire [7:0]   tb_dma_wstrb          = rdbk_dma_target_addr[2] ? 8'hF0 : 8'h0F;
+`endif
+
+    // Reconstruct 32-bit MUBI vectors transmitted via 32-bit tohost mailbox writes.
+    // Since tohost is a 32-bit register and command opcodes occupy the lower byte (bits [7:0]),
+    // a 32-bit MUBI payload shifted by 8 bits loses its top 8 bits (e.g. 0x55555555 becomes 0x00555555).
+    // For 32-bit MUBI configurations, this function reconstructs the full 32-bit vector from the lower 24 payload bits.
+    function automatic el2_mubi_pkg::el2_mubi_t decode_mubi_mailbox(input logic [55:0] raw_payload);
+        logic [31:0] mubi_true_32, mubi_false_32;
+        mubi_true_32  = 32'(el2_mubi_pkg::El2MuBiTrue);
+        mubi_false_32 = 32'(el2_mubi_pkg::El2MuBiFalse);
+        if (el2_mubi_pkg::El2MuBiWidth == 32) begin
+            if (raw_payload[23:0] == mubi_true_32[23:0]) begin
+                return el2_mubi_pkg::El2MuBiTrue;
+            end else if (raw_payload[23:0] == mubi_false_32[23:0]) begin
+                return el2_mubi_pkg::El2MuBiFalse;
+            end else if (raw_payload[23:0] == (mubi_true_32[23:0] ^ 24'd1)) begin
+                return (el2_mubi_pkg::El2MuBiTrue ^ 32'd1);
+            end else if (raw_payload[23:0] == (mubi_false_32[23:0] ^ 24'd1)) begin
+                return (el2_mubi_pkg::El2MuBiFalse ^ 32'd1);
+            end else begin
+                return el2_mubi_pkg::el2_mubi_t'(raw_payload);
+            end
+        end else begin
+            return el2_mubi_pkg::el2_mubi_t'(raw_payload);
+        end
+    endfunction
 
     always @(negedge core_clk or negedge rst_l) begin
         if (rst_l == 0) begin
             error_injection_mode <= '0;
+            x_sanitizer_en <= 1'b0;
             next_dbus_error <= '0;
             next_ibus_error <= '0;
+            inject_veer_in_dist <= '0;
+
+            inject_lockstep_in_dist <= '0;
+            clear_inject_in_dist <= '0;
+            rst_l_cmd <= '1;
+            porst_l_cmd <= '1;
+            at_newline <= 1'b1;
+            inject_veer_in_dist_no <= '0;
+            inject_lockstep_in_dist_no <= '0;
+        `ifdef RV_LOCKSTEP_ENABLE
+            disable_corruption_detection_i <= el2_mubi_pkg::El2MuBiFalse;
+            lockstep_err_injection_en_i <= el2_mubi_pkg::El2MuBiFalse;
+        `endif // RV_LOCKSTEP_ENABLE
         end else begin
             nmi_assert_int <= nmi_assert_int >> 1;
             soft_int <= 0;
             timer_int <= 0;
             extintsrc_req[1] <= 0;
+            clear_inject_in_dist <= '0;
             cycleCnt <= cycleCnt+1;
+            rst_l_cmd <= {rst_l_cmd[6:0], rst_l_cmd[0]};
+            porst_l_cmd <= {porst_l_cmd[6:0], porst_l_cmd[0]};
             // timeout monitor
             if(cycleCnt == MAX_CYCLES) begin
                 $display ("Hit max cycle count (%0d) .. stopping", cycleCnt);
@@ -791,8 +1050,14 @@ module tb_top
             end
             // console Monitor
             if( mailbox_data_val & mailbox_write) begin
-                $fwrite(fd,"%c", mailbox_data[7:0]);
-                $write("%c", mailbox_data[7:0]);
+                if (at_newline) begin
+                    $fwrite(fd,"[%0t ns] %c", $time, mailbox_data[7:0]);
+                    $write("[%0t ns] %c", $time, mailbox_data[7:0]);
+                end else begin
+                    $fwrite(fd,"%c", mailbox_data[7:0]);
+                    $write("%c", mailbox_data[7:0]);
+                end
+                at_newline <= (mailbox_data[7:0] == 8'ha);
             end
             // Interrupt signals control
             // data[7:0] == 0x80 - clear ext irq line index given by data[15:8]
@@ -802,6 +1067,7 @@ module tb_top
             // data[7:0] == 0x86 - Trigger external interrupt
             // data[7:0] == 0x87 - (AXI4) Trigger data bus error on the next load/store
             // data[7:0] == 0x88 - (AXI4) Trigger instruction bus error on the next load/store
+            // data[7:0] == 0x8c - Halt the core through the PMU interface and resume it after 100 cycles
             // data[7:0] == 0x90 - clear all interrupt request signals
             if(mailbox_write && (mailbox_data[7:0] >= 8'h80 && mailbox_data[7:0] < 8'h87)) begin
                 if (mailbox_data[7:0] == 8'h80) begin
@@ -834,52 +1100,188 @@ module tb_top
                     extintsrc_req[1] <= 1;
                 end
             end
+            if(mailbox_write && (mailbox_data[7:0] == 8'h8c) && (mailbox_data[15:8] == 8'h00)) begin
+                force i_cpu_halt_req = 1'b1;
+                wait (o_cpu_halt_ack == 1'b1);
+                @(posedge core_clk);
+                release i_cpu_halt_req;
+                i_cpu_halt_req = 1'b0;  // a released variable keeps its forced value
+                repeat (100) @(posedge core_clk);
+                force i_cpu_run_req = 1'b1;
+                wait (o_cpu_run_ack == 1'b1);
+                @(posedge core_clk);
+                release i_cpu_run_req;
+                i_cpu_run_req = 1'b0;   // a released variable keeps its forced value
+            end
             if(mailbox_write && (mailbox_data[7:0] == 8'h90)) begin
                 extintsrc_req  <= {pt.PIC_TOTAL_INT-1{1'b0}};
                 nmi_assert_int <= 4'b0000;
                 timer_int      <= 1'b0;
                 soft_int       <= 1'b0;
             end
-            // end
+        `ifdef RV_LOCKSTEP_ENABLE
+            extintsrc_req[2] <= corruption_detected_o != el2_mubi_pkg::El2MuBiFalse;
+            // data[7:0] == 0x91 - Inject error to VeeR core input
+            // Overridden signal ID is passed through mailbox_data[16:8]
+            if (mailbox_write && (mailbox_data[7:0] == 8'h91)) begin
+                inject_veer_in_dist <= 1'b1;
+                inject_veer_in_dist_no <= mailbox_data[16:8];
+            end
+            // data[7:0] == 0x92 - Inject error to Lockstep VeeR core input
+            if (mailbox_write && (mailbox_data[7:0] == 8'h92)) begin
+                inject_lockstep_in_dist <= 1'b1;
+                inject_lockstep_in_dist_no <= mailbox_data[16:8];
+            end
+
+            if (mailbox_write && (mailbox_data[7:0] == 8'h93)) begin
+                lockstep_err_injection_en_i <= decode_mubi_mailbox(mailbox_data[63:8]);
+            end
+            if (mailbox_write && (mailbox_data[7:0] == 8'h94)) begin
+                disable_corruption_detection_i <= decode_mubi_mailbox(mailbox_data[63:8]);
+            end
+            if (mailbox_write && (mailbox_data[7:0] == 8'h95)) begin
+                clear_inject_in_dist <= 1'b1;
+                inject_veer_in_dist <= 1'b0;
+                inject_lockstep_in_dist <= 1'b0;
+            end
+        `endif // RV_LOCKSTEP_ENABLE
+            if(mailbox_write && (mailbox_data[7:0] == 8'h96)) begin
+                $display("[%0t ns] Reset all",$time);
+                rst_l_cmd <= 8'b1;
+            end
+            if (mailbox_write && (mailbox_data[7:0] == 8'h97)) begin
+                $display("[%0t ns] Reset all (including debug module)", $time);
+                rst_l_cmd   <= 8'h01;
+                porst_l_cmd <= 8'h01;
+            end
+            // CPU debug enter/exit sequence
+            if(mailbox_write && (mailbox_data[7:0] == 8'hA0)) begin
+                $display("Request to halt CPU");
+                mpc_debug_halt_req = 1'b1;
+
+                $display("Wait for CPU to ACK halt request");
+                @(posedge mpc_debug_halt_ack);
+                mpc_debug_halt_req = 1'b0;
+
+                $display("CPU ACKed halt request, request to run CPU");
+                mpc_debug_run_req = 1'b1;
+
+                $display("Wait for CPU to ACK run request");
+                @(posedge mpc_debug_run_ack);
+                mpc_debug_run_req = 1'b0;
+                $display("CPU ACKed run request");
+            end
             // ECC error injection
             if(mailbox_write && (mailbox_data[7:0] == 8'he0)) begin
-                $display("Injecting single bit ICCM error");
+                $display("[%0t ns] Injecting single bit ICCM error",$time);
                 error_injection_mode.iccm_single_bit_error <= 1'b1;
             end
             else if(mailbox_write && (mailbox_data[7:0] == 8'he1)) begin
-                $display("Injecting double bit ICCM error");
+                $display("[%0t ns] Injecting double bit ICCM error",$time);
                 error_injection_mode.iccm_double_bit_error <= 1'b1;
             end
             else if(mailbox_write && (mailbox_data[7:0] == 8'he2)) begin
-                $display("Injecting single bit DCCM error");
+                $display("[%0t ns] Injecting single bit DCCM error",$time);
                 error_injection_mode.dccm_single_bit_error <= 1'b1;
             end
             else if(mailbox_write && (mailbox_data[7:0] == 8'he3)) begin
-                $display("Injecting double bit DCCM error");
+                $display("[%0t ns] Injecting double bit DCCM error",$time);
                 error_injection_mode.dccm_double_bit_error <= 1'b1;
             end
             else if(mailbox_write && (mailbox_data[7:0] == 8'he4)) begin
-                $display("Disable ECC error injection");
+                $display("[%0t ns] Disable ECC error injection",$time);
                 error_injection_mode <= '0;
             end
+            // ICCM XOR fault injection (PR #481 / PR #489)
+            else if(mailbox_write && (mailbox_data[7:0] == 8'he5)) begin
+                $display("[%0t ns] Injecting ICCM Address Fault", $time);
+                error_injection_mode.iccm_addr_fault <= 1'b1;
+                x_sanitizer_en <= 1'b1;
+            end
+            else if(mailbox_write && (mailbox_data[7:0] == 8'he6)) begin
+                $display("[%0t ns] Injecting ICCM Write Enable Fault", $time);
+                error_injection_mode.iccm_wren_fault <= 1'b1;
+                x_sanitizer_en <= 1'b1;
+            end
+            else if(mailbox_write && (mailbox_data[7:0] == 8'he7)) begin
+                $display("[%0t ns] Injecting ICCM Access (ME/clken) Fault", $time);
+                error_injection_mode.iccm_access_fault <= 1'b1;
+                x_sanitizer_en <= 1'b1;
+            end
+            else if(mailbox_write && (mailbox_data[7:0] == 8'he8)) begin
+                $display("[%0t ns] Disable ICCM Fault Injection", $time);
+                error_injection_mode.iccm_addr_fault <= 1'b0;
+                error_injection_mode.iccm_wren_fault <= 1'b0;
+                error_injection_mode.iccm_access_fault <= 1'b0;
+            end
+            // DCCM XOR fault injection (PR #492)
+            else if(mailbox_write && (mailbox_data[7:0] == 8'he9)) begin
+                $display("[%0t ns] Injecting DCCM Address Fault", $time);
+                error_injection_mode.dccm_addr_fault <= 1'b1;
+                x_sanitizer_en <= 1'b1;
+            end
+            else if(mailbox_write && (mailbox_data[7:0] == 8'hea)) begin
+                $display("[%0t ns] Injecting DCCM Write Enable Fault", $time);
+                error_injection_mode.dccm_wren_fault <= 1'b1;
+                x_sanitizer_en <= 1'b1;
+            end
+            else if(mailbox_write && (mailbox_data[7:0] == 8'heb)) begin
+                $display("[%0t ns] Injecting DCCM Access (ME/clken) Fault", $time);
+                error_injection_mode.dccm_access_fault <= 1'b1;
+                x_sanitizer_en <= 1'b1;
+            end
+            else if(mailbox_write && (mailbox_data[7:0] == 8'hec)) begin
+                $display("[%0t ns] Disable DCCM Fault Injection", $time);
+                error_injection_mode.dccm_addr_fault <= 1'b0;
+                error_injection_mode.dccm_wren_fault <= 1'b0;
+                error_injection_mode.dccm_access_fault <= 1'b0;
+            end
             // Memory signature dump
-            if(mailbox_write && (mailbox_data[7:0] == 8'hFF || mailbox_data[7:0] == 8'h01)) begin
+            if(mailbox_write && (mailbox_data[7:0] == 8'hFF || mailbox_data[7:0] == 8'hFE || mailbox_data[7:0] == 8'h01)) begin
                 if (mem_signature_begin < mem_signature_end) begin
                     dump_signature();
                 end
             end
             // End Of test monitor
+            if (mailbox_write && (mailbox_data[7:0] == 8'hFE)) begin
+                `ifdef RV_LOCKSTEP_ENABLE
+                // Corruption injection should cause the `corruption_detected_o` to be asserted
+                // The reason why it's determined here is that it's on the system integrating VeeR
+                // to determine exact behavior and status report of this indicator
+                    if (corruption_detected_o != el2_mubi_pkg::El2MuBiTrue) begin
+                        $display("[%0t ns] No core corruption detected..\n",$time);
+                        $display("[%0t ns] TEST_FAILED",$time);
+                        `ifdef TB_SILENT_FAIL
+                            $finish;
+                        `else
+                            $fatal;
+                        `endif // TB_SILENT_FAIL
+                    end else begin
+                        $display("[%0t ns] Core corruption has been detected..\n",$time);
+                        $display("[%0t ns] TEST_PASSED",$time);
+                        $finish;
+                    end
+                `else
+                    $display("[%0t ns] DCLS feature is disabled. No corruption will be detected.\n",$time);
+                    $display("[%0t ns] TEST_PASSED",$time);
+                    $finish;
+                `endif // RV_LOCKSTEP_ENABLE
+            end
             if(mailbox_write && mailbox_data[7:0] == 8'hff) begin
-                $display("TEST_PASSED");
-                $display("\nFinished : minstret = %0d, mcycle = %0d", `DEC.tlu.minstretl[31:0],`DEC.tlu.mcyclel[31:0]);
-                $display("See \"exec.log\" for execution trace with register updates..\n");
+                $display("[%0t ns] TEST_PASSED",$time);
+                `ifndef GATELEVEL_DUT
+                    $display("[%0t ns] \nFinished : minstret = %0d, mcycle = %0d",$time, `DEC.tlu.minstretl[31:0],`DEC.tlu.mcyclel[31:0]);
+                `endif
+                $display("[%0t ns] See \"exec.log\" for execution trace with register updates..\n",$time);
                 // OpenOCD test breaks if simulation closes the TCP connection first.
                 // This delay allows OpenOCD to close the connection before the #finish.
+            `ifndef GATELEVEL_DUT
                 #15000;
+            `endif
                 $finish;
             end
             else if(mailbox_write && mailbox_data[7:0] == 8'h1) begin
-                $display("TEST_FAILED");
+                $display("[%0t ns] TEST_FAILED",$time);
                 `ifdef TB_SILENT_FAIL
                     $finish;
                 `else
@@ -925,76 +1327,2393 @@ module tb_top
     end
     `endif
 
+`ifdef RV_LOCKSTEP_ENABLE
+`define LOCKSTEP rvtop_wrapper.rvtop.lockstep
+`define LOCKSTEP_CORE rvtop_wrapper.rvtop.lockstep.xshadow_core
+`define LOCKSTEP_CONST_DELAY_ASSERT_DISABLE rvtop_wrapper.rvtop.disable_const_delay_assertion
+`ifdef RV_ASSERT_ON
+  `define RV_ASSERT_OR_VERILATOR
+`elsif VERILATOR
+  `define RV_ASSERT_OR_VERILATOR
+`endif
+`endif
+
+`ifdef TB_ICACHE_FAULT_INJ
+    tb_icache_fault_inj #(.pt(pt)) u_icache_fault_inj (
+        .core_clk       (core_clk),
+        .rst_l_combined (rst_l_combined),
+        .mailbox_write  (mailbox_write),
+        .mailbox_data   (mailbox_data)
+    );
+`else
+    logic       ic_perr_r_d1;
+    logic [3:0] ic_addr_err_cnt;
+    logic       next_ic_addr_error_d1;
+
+`ifdef RV_LOCKSTEP_ENABLE
+    // Delay pipeline to synchronize shadow core (LOCKSTEP_CORE) internal IFU fault
+    // injection and release with the configured lockstep delay (pt.LOCKSTEP_DELAY).
+    localparam int unsigned LockstepDelay = 32'(pt.LOCKSTEP_DELAY);
+    logic [4:0] shadow_ic_addr_error_q;
+    logic       shadow_ic_addr_error;
+    logic       shadow_ic_addr_error_d1;
+
+    always @(posedge core_clk or negedge rst_l_combined) begin
+        if (~rst_l_combined) begin
+            shadow_ic_addr_error_q  <= '0;
+            shadow_ic_addr_error_d1 <= 1'b0;
+        end else begin
+            shadow_ic_addr_error_q  <= {shadow_ic_addr_error_q[3:0], next_ic_addr_error};
+            shadow_ic_addr_error_d1 <= shadow_ic_addr_error;
+        end
+    end
+
+    assign shadow_ic_addr_error = (LockstepDelay == 0) ? next_ic_addr_error :
+                                                         shadow_ic_addr_error_q[LockstepDelay - 1];
+`endif
+
+    // =========================================================================
+    // ICache Fault Injection & micect CSR (0x7F0) Hardware Counter Timing:
+    // 1. Mailbox writes (0x89: data fault, 0x8A: address infection, 0x8B: hit fault)
+    //    force corruption on the ICache read path and temporarily disable lockstep
+    //    constant delay assertions (`LOCKSTEP_CONST_DELAY_ASSERT_DISABLE).
+    //    - Signal Hierarchies:
+    //      - Mailboxes 0x89 & 0x8B force `rvtop_wrapper.rvtop.ic_rd_data`: This is the
+    //        142-bit top-level read data bus in el2_veer_wrapper connecting el2_mem to
+    //        both main core (el2_veer) and lockstep (el2_veer_lockstep). Forcing this
+    //        shared bus feeds both cores naturally (with lockstep delay), so no separate
+    //        LOCKSTEP_CORE force is needed.
+    //      - Mailbox 0x8A forces `ifu.mem_ctl.ifu_fetch_addr_int_f` (bit ICACHE_TAG_INDEX_LO
+    //        flipped via XOR): This is an internal signal inside each core's IFU (not present
+    //        at wrapper level). Hence, both primary core and `LOCKSTEP_CORE are forced
+    //        explicitly, with `LOCKSTEP_CORE delayed by `pt.LOCKSTEP_DELAY` cycles.
+    // 2. On the subsequent ICache access, the core detects an ECC/parity error and
+    //    pulses `rvtop.veer.dec.tlu.ic_perr_r` for 1 cycle.
+    // 3. In el2_dec_tlu_ctl.sv, `ic_perr_r` synchronously increments the `micect` CSR:
+    //      assign micect_inc[26:0] = micect[26:0] + {26'b0, ic_perr_r};
+    // 4. Hardware invalidates the line, flushes the pipeline, and restarts the fetch
+    //    from the SoC bus (AXI4/AHB).
+    // 5. tb_top samples `ic_perr_r` as `ic_perr_r_d1` (1-cycle delay) to release the
+    //    forced signals and re-enable assertions, allowing the core's bus refetch to
+    //    complete cleanly. By the time software resumes and reads `micect`, the
+    //    hardware counter increment has already taken place.
+    // =========================================================================
+`ifndef GATELEVEL_DUT
+    always @(posedge core_clk or negedge rst_l_combined) begin
+        if (~rst_l_combined) begin
+            next_ic_error         <= 0;
+            next_ic_addr_error    <= 0;
+            next_ic_addr_error_d1 <= 0;
+            next_ic_hit_error     <= 0;
+            ic_perr_r_d1          <= 0;
+            ic_addr_err_cnt       <= '0;
+            `ifdef RV_ASSERT_OR_VERILATOR
+                release `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE;
+            `endif
+        end else begin
+            ic_perr_r_d1          <= `VEER.dec.tlu.ic_perr_r;
+            next_ic_addr_error_d1 <= next_ic_addr_error;
+
+            // Mailbox 0x89: Force ICache read data corruption (forces data bit 0 of both banks of
+            // ic_rd_data). ic_rd_data is in physical bank order, so the fetched (lower address)
+            // chunk can come from either half; corrupting both makes the injection address-independent.
+            if (mailbox_write && mailbox_data[7:0] == 8'h89) begin
+                `ifdef RV_ASSERT_OR_VERILATOR
+                    force `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE = '1;
+                `endif
+                next_ic_error <= 1;
+                force rvtop_wrapper.rvtop.ic_rd_data = `RV_ICACHE_ECC ? {71'h1, 71'h1}
+                                                                      : {6'b0, 68'h1, 68'h1};
+            end else if (next_ic_error && ic_perr_r_d1) begin
+                next_ic_error <= 0;
+                release rvtop_wrapper.rvtop.ic_rd_data;
+                `ifdef RV_ASSERT_OR_VERILATOR
+                    release `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE;
+                `endif
+            end
+
+            // Mailbox 0x8A: Force address XOR mismatch (1-bit flip on ifu_fetch_addr_int_f).
+            // Injected unconditionally: triggers ECC/parity error when RV_ICACHE_ADDR_XOR=1,
+            // and slips undetected (released after 8 ICache hits) when RV_ICACHE_ADDR_XOR=0.
+            if (mailbox_write && mailbox_data[7:0] == 8'h8A) begin
+                `ifdef RV_ASSERT_OR_VERILATOR
+                    force `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE = '1;
+                `endif
+                next_ic_addr_error <= 1;
+                ic_addr_err_cnt    <= '0;
+            end else if (next_ic_addr_error) begin
+                if (ic_perr_r_d1 || (ic_addr_err_cnt == 4'd8)) begin
+                    next_ic_addr_error <= 0;
+                    ic_addr_err_cnt    <= '0;
+                end else if (`VEER.ifu.mem_ctl.ic_act_hit_f) begin
+                    ic_addr_err_cnt <= ic_addr_err_cnt + 4'd1;
+                end
+            end
+
+            // Re-enable lockstep constant-delay assertion once the shadow core (which trails
+            // the main core by LockstepDelay cycles, including LockstepDelay=0) releases its force.
+            `ifdef RV_ASSERT_OR_VERILATOR
+            if (!shadow_ic_addr_error && shadow_ic_addr_error_d1) begin
+                release `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE;
+            end
+            `endif
+
+            // Mailbox 0x8B: Force multi-bit read data corruption (hit logic / way selection fault).
+            // Targets shared wrapper bus rvtop_wrapper.rvtop.ic_rd_data (same as 0x89) to corrupt
+            // way-muxed data arriving at both primary and lockstep cores.
+            if (mailbox_write && mailbox_data[7:0] == 8'h8B) begin
+                `ifdef RV_ASSERT_OR_VERILATOR
+                    force `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE = '1;
+                `endif
+                next_ic_hit_error <= 1;
+                // Corrupt read data to simulate incorrect way selection / hit logic fault.
+                // Uses 16'h5557 pattern (odd parity per 16-bit chunk) so both Parity and ECC detectors trigger.
+                // Applied to both banks, as ic_rd_data is in physical bank order (see 0x89).
+                force rvtop_wrapper.rvtop.ic_rd_data = `RV_ICACHE_ECC ? {71'h5557_5557_5557_5557, 71'h5557_5557_5557_5557}
+                                                                      : {6'b0, 68'h5557_5557_5557_5557, 68'h5557_5557_5557_5557};
+            end else if (next_ic_hit_error && ic_perr_r_d1) begin
+                next_ic_hit_error <= 0;
+                release rvtop_wrapper.rvtop.ic_rd_data;
+                `ifdef RV_ASSERT_OR_VERILATOR
+                    release `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE;
+                `endif
+            end
+        end
+    end
+
+    // =========================================================================
+    // Mailbox 0x8A Dynamic Address Bit-Flip Force & Release:
+    // Because `ifu_fetch_addr_int_f` updates on every fetch cycle from the F-stage
+    // register (`ifu_fetch_addr_f_ff`), a combinational block is used so the forced
+    // value tracks the current cycle's fetch address with bit `ICACHE_TAG_INDEX_LO`
+    // inverted (`^ 1`).
+    // - When `next_ic_addr_error` / `shadow_ic_addr_error` are 0 (all normal cycles),
+    //   all branches evaluate to false and no force or release is executed.
+    // - When the error flag transitions from 1 -> 0 (`_d1` pulse), a single-shot
+    //   `release` restores normal operation.
+    // =========================================================================
+    always @(*) begin
+        if (next_ic_addr_error) begin
+            force `VEER.ifu.mem_ctl.ifu_fetch_addr_int_f =
+                `VEER.ifu.mem_ctl.ifu_fetch_addr_f_ff.dout ^
+                31'(1 << (pt.ICACHE_TAG_INDEX_LO - 1));
+        end else if (next_ic_addr_error_d1) begin
+            release `VEER.ifu.mem_ctl.ifu_fetch_addr_int_f;
+        end
+
+`ifdef RV_LOCKSTEP_ENABLE
+        if (shadow_ic_addr_error) begin
+            force `LOCKSTEP_CORE.ifu.mem_ctl.ifu_fetch_addr_int_f =
+                `LOCKSTEP_CORE.ifu.mem_ctl.ifu_fetch_addr_f_ff.dout ^
+                31'(1 << (pt.ICACHE_TAG_INDEX_LO - 1));
+        end else if (shadow_ic_addr_error_d1) begin
+            release `LOCKSTEP_CORE.ifu.mem_ctl.ifu_fetch_addr_int_f;
+        end
+`endif
+    end
+`endif
+`endif // !TB_ICACHE_FAULT_INJ
+
+`ifdef RV_DCCM_WR_READBACK
+    always @(posedge core_clk or negedge rst_l_combined) begin
+        if (~rst_l_combined) begin
+            dccm_wr_skip_armed                  <= 1'b0;
+            rdbk_addr_flip_armed                <= 1'b0;
+            dccm_wr_rdbk_err_pulse_count        <= 0;
+            rdbk_arm_count                      <= 0;
+            rdbk_snoop_lo_count                 <= 0;
+            rdbk_snoop_hi_count                 <= 0;
+            rdbk_steal_count                    <= 0;
+            rdbk_defer_count                    <= 0;
+            rdbk_stbuf_full_count               <= 0;
+            rdbk_dcls_sym_err_match_count       <= 0;
+            rdbk_dcls_main_err_mismatch_count   <= 0;
+            rdbk_dcls_shadow_err_mismatch_count <= 0;
+            rdbk_dcls_dmi_rdata_mismatch_count  <= 0;
+            rdbk_dcls_asym_mode                 <= 1'b0;
+            dmi_target_addr                     <= 7'h0;
+            dmi_seq_id                          <= 16'h0;
+            dmi_fsm                             <= DMI_IDLE;
+            wfi_fsm                             <= WFI_IDLE;
+            wfi_delay_cnt                       <= 3'd0;
+            tb_wfi_halt_req                     <= 1'b0;
+            tb_wfi_run_req                      <= 1'b0;
+            halt_or_pause_q                     <= 1'b0;
+            wfi_halt_observed_cnt               <= 0;
+            fuzz_dma_en                         <= 1'b0;
+            fuzz_dma_stop_pending               <= 1'b0;
+            fuzz_dma_stop_seq_id                <= 16'h0;
+            fuzz_dma_lfsr                       <= 32'hACE1_2468;
+            fuzz_dma_delay_cnt                  <= 4'd0;
+            fuzz_dma_wdata_word                 <= 32'h0;
+            rdbk_dma_check_rdata                <= 1'b0;
+            fuzz_dma_trxn_cnt                   <= 0;
+            fuzz_fault_en                       <= 1'b0;
+            fuzz_fault_lfsr                     <= 32'hCAFE_BEEF;
+            chaos_fault_in_flight               <= 1'b0;
+            chaos_cooldown_cnt                  <= 3'd0;
+            chaos_saved_bank                    <= 0;
+            chaos_saved_indx                    <= 0;
+            chaos_saved_codeword                <= '0;
+            chaos_injected_cnt                  <= 0;
+            chaos_resolved_err_cnt              <= 0;
+            chaos_first_fault_captured          <= 1'b0;
+            chaos_first_fault_addr              <= '0;
+            rdbk_dma_wr_coll_armed              <= 1'b0;
+            rdbk_dma_rd_snoop_armed             <= 1'b0;
+            rdbk_dma_rd_defer_armed             <= 1'b0;
+            rdbk_ecc_snoop_flip_armed           <= 1'b0;
+            rdbk_dma_fsm                        <= RDBK_DMA_IDLE;
+            rdbk_dma_target_addr                <= 32'h0;
+            rdbk_dma_exp_rdata                  <= 32'h0;
+            rdbk_dma_is_write                   <= 1'b0;
+            rdbk_dma_axi_awvalid_q              <= 1'b0;
+            rdbk_dma_axi_wvalid_q               <= 1'b0;
+            rdbk_dma_axi_arvalid_q              <= 1'b0;
+        end else begin
+            // Track dccm_write_readback_error pulse
+            if (dccm_write_readback_error) begin
+                dccm_wr_rdbk_err_pulse_count <= dccm_wr_rdbk_err_pulse_count + 1;
+                $display("[%0t ns] [TB] dccm_write_readback_error pulse #%0d observed", $time, dccm_wr_rdbk_err_pulse_count + 1);
+            end
+
+`ifdef RV_LOCKSTEP_ENABLE
+            if (mailbox_write && (mailbox_data[7:0] == 8'h91 || mailbox_data[7:0] == 8'h92)) begin
+                rdbk_dcls_asym_mode <= 1'b1;
+            end
+            // Track DCLS delayed-comparator equivalence & directional mismatch events (#512)
+            if (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dccm_write_readback_error &&
+                rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dccm_write_readback_error &&
+                (corruption_detected_o == el2_mubi_pkg::El2MuBiFalse)) begin
+                rdbk_dcls_sym_err_match_count <= rdbk_dcls_sym_err_match_count + 1;
+            end
+            if (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dccm_write_readback_error &&
+                ~rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dccm_write_readback_error &&
+                (corruption_detected_o != el2_mubi_pkg::El2MuBiFalse)) begin
+                rdbk_dcls_main_err_mismatch_count <= rdbk_dcls_main_err_mismatch_count + 1;
+            end
+            if (~rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dccm_write_readback_error &&
+                rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dccm_write_readback_error &&
+                (corruption_detected_o != el2_mubi_pkg::El2MuBiFalse)) begin
+                rdbk_dcls_shadow_err_mismatch_count <= rdbk_dcls_shadow_err_mismatch_count + 1;
+            end
+            if ((rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dmi_reg_rdata !=
+                 rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dmi_reg_rdata) &&
+                (corruption_detected_o != el2_mubi_pkg::El2MuBiFalse)) begin
+                rdbk_dcls_dmi_rdata_mismatch_count <= rdbk_dcls_dmi_rdata_mismatch_count + 1;
+            end
+`endif
+
+            // Track internal LSU write-readback RTL events in the test arena (offset >= RDBK_ARENA_OFFSET)
+            if (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_arm &&
+                (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.stbuf_addr_any >= RDBK_ARENA_OFFSET)) begin
+                rdbk_arm_count <= rdbk_arm_count + 1;
+            end
+            if (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_lo &&
+                (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_addr_ff >= RDBK_ARENA_OFFSET)) begin
+                rdbk_snoop_lo_count <= rdbk_snoop_lo_count + 1;
+            end
+            if (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_hi &&
+                (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_addr_ff >= RDBK_ARENA_OFFSET)) begin
+                rdbk_snoop_hi_count <= rdbk_snoop_hi_count + 1;
+            end
+            if (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_issue &&
+                (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_addr_ff >= RDBK_ARENA_OFFSET)) begin
+                rdbk_steal_count <= rdbk_steal_count + 1;
+            end
+            if (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+                ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_resolve &&
+                (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_addr_ff >= RDBK_ARENA_OFFSET)) begin
+                rdbk_defer_count <= rdbk_defer_count + 1;
+            end
+            if (rvtop_wrapper.rvtop.veer.lsu.stbuf.lsu_stbuf_full_any) begin
+                rdbk_stbuf_full_count <= rdbk_stbuf_full_count + 1;
+            end
+
+            // Track clock-gated halt_state / pause_state entries for WR_XFEAT_003
+            halt_or_pause_q <= (rvtop_wrapper.rvtop.veer.halt_state | rvtop_wrapper.rvtop.veer.pause_state);
+            if ((rvtop_wrapper.rvtop.veer.halt_state | rvtop_wrapper.rvtop.veer.pause_state) & ~halt_or_pause_q) begin
+                wfi_halt_observed_cnt <= wfi_halt_observed_cnt + 1;
+            end
+
+            // Disarm write skip once it fired
+            if (dccm_wr_skip_active) begin
+                dccm_wr_skip_armed <= 1'b0;
+                $display("[%0t ns] [TB] DCCM write-skip injected: suppressed DCCM RAM WE", $time);
+            end
+
+            // Disarm WR_FI_003 address-bit-0 flip once it fired
+            if (rdbk_addr_flip_active) begin
+                rdbk_addr_flip_armed <= 1'b0;
+                $display("[%0t ns] [TB] DCCM address-bit-0 flip injected on store to offset 0x%04x",
+                         $time, rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo);
+            end
+
+            // Disarm Phase 4 1-bit SRAM ECC flip once it fired on the store commit
+            if (rdbk_ecc_snoop_flip_active) begin
+                rdbk_ecc_snoop_flip_armed <= 1'b0;
+                $display("[%0t ns] [TB-Phase4] Injected 1-bit SRAM corruption on store to 0x%08x", $time, RDBK_ECC_SNOOP_ADDR);
+            end
+
+            // Phase B Chaos Monkey Fault Injector & Hardware Scoreboard (#572)
+            if (fuzz_fault_en) begin
+                fuzz_fault_lfsr <= {fuzz_fault_lfsr[30:0], 1'b0} ^ (fuzz_fault_lfsr[31] ? 32'h8020_0003 : 32'h0);
+            end
+            if (chaos_inject_active) begin
+                chaos_fault_in_flight <= 1'b1;
+                chaos_injected_cnt    <= chaos_injected_cnt + 1;
+                chaos_saved_bank      <= int'(chaos_target_bank);
+                chaos_saved_indx      <= int'(el2_mem_export.dccm_addr_bank[chaos_target_bank]);
+                chaos_saved_codeword  <= {el2_mem_export.dccm_wr_ecc_bank[chaos_target_bank],
+                                          el2_mem_export.dccm_wr_data_bank[chaos_target_bank]};
+                if (~chaos_first_fault_captured) begin
+                    chaos_first_fault_captured <= 1'b1;
+                    chaos_first_fault_addr     <= rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_addr_lo;
+                end
+            end else if (chaos_fault_in_flight && rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_active) begin
+                chaos_fault_in_flight <= 1'b0;
+                chaos_cooldown_cnt    <= 3'd3;
+                if (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_readback_error) begin
+                    chaos_resolved_err_cnt <= chaos_resolved_err_cnt + 1;
+                end
+                // Restore the clean 39-bit codeword after the M-stage readback check has evaluated
+                // so subsequent loads/DMA reads do not hit latent uncorrectable ECC errors.
+                write_dccm_ram_bank_indx(chaos_saved_bank, chaos_saved_indx, chaos_saved_codeword);
+            end else if (~chaos_fault_in_flight && (chaos_cooldown_cnt != 3'd0)) begin
+                chaos_cooldown_cnt <= chaos_cooldown_cnt - 3'd1;
+            end
+
+            // WR_XFEAT_003 Low-Power Halt & Wakeup Sequencer (#572)
+            case (wfi_fsm)
+                WFI_IDLE: begin
+                    tb_wfi_halt_req <= 1'b0;
+                    tb_wfi_run_req  <= 1'b0;
+                end
+                WFI_WAIT_HALT: begin
+                    if (rvtop_wrapper.rvtop.veer.halt_state) begin
+                        wfi_delay_cnt <= 3'd4;
+                        wfi_fsm       <= WFI_HOLD_HALT;
+                    end
+                end
+                WFI_WAIT_RDBK_ARM: begin
+                    if (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_arm &&
+                        (rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.stbuf_addr_any >= RDBK_ARENA_OFFSET)) begin
+                        tb_wfi_halt_req <= 1'b1;
+                        wfi_fsm         <= WFI_WAIT_HALT_ACK;
+                    end
+                end
+                WFI_WAIT_HALT_ACK: begin
+                    if (rvtop_wrapper.rvtop.veer.o_cpu_halt_ack && rvtop_wrapper.rvtop.veer.halt_state) begin
+                        tb_wfi_halt_req <= 1'b0;
+                        wfi_delay_cnt   <= 3'd4;
+                        wfi_fsm         <= WFI_HOLD_HALT;
+                    end
+                end
+                WFI_HOLD_HALT: begin
+                    if (wfi_delay_cnt == 3'd0) begin
+                        tb_wfi_run_req <= 1'b1;
+                        wfi_fsm        <= WFI_WAIT_RUN_ACK;
+                    end else begin
+                        wfi_delay_cnt <= wfi_delay_cnt - 3'd1;
+                    end
+                end
+                WFI_WAIT_RUN_ACK: begin
+                    if (rvtop_wrapper.rvtop.veer.o_cpu_run_ack) begin
+                        tb_wfi_run_req <= 1'b0;
+                        wfi_fsm        <= WFI_IDLE;
+                    end
+                end
+                default: wfi_fsm <= WFI_IDLE;
+            endcase
+
+            // Synchronous FSM for DMI and Mailbox operations
+            case (dmi_fsm)
+                DMI_IDLE: begin
+                    if (mailbox_write) begin
+                        case (mailbox_data[7:0])
+                            MBX_CMD_ARM_WR_SKIP: begin
+                                dccm_wr_skip_armed <= 1'b1;
+                                dmi_seq_id <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB0: DCCM write-skip armed (seq=%0d)", $time, mailbox_data[31:16]);
+                            end
+                            // Drive the pre-`dmi_mux` DMI bus (`rvtop.dmi_*`, the output of `dmi_wrapper` /
+                            // `dmi_jtag_to_core_sync`) so transactions traverse `dmi_mux` and `el2_dbg` end-to-end
+                            // across `0x10` (`dmcontrol`) and `0x48`-`0x4A` (`dccm_wr_rdbk_status/data/ecc`, #564).
+                            MBX_CMD_DMI_READ: begin
+                                dmi_target_addr <= mailbox_data[14:8];
+                                dmi_seq_id      <= mailbox_data[31:16];
+                                dmi_fsm         <= DMI_RD_CYCLE1;
+                            end
+                            MBX_CMD_DMI_WRITE: begin
+                                dmi_target_addr <= mailbox_data[14:8];
+                                dmi_seq_id      <= mailbox_data[31:16];
+                                dmi_fsm         <= DMI_WR_CYCLE1;
+                            end
+                            MBX_CMD_GET_PULSES: begin
+                                dmi_seq_id <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, dccm_wr_rdbk_err_pulse_count);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB4: reported pulse count = %0d (seq=%0d)", $time, dccm_wr_rdbk_err_pulse_count, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_ARM_DMA_WR_COLL: begin
+                                rdbk_dma_wr_coll_armed  <= 1'b1;
+                                rdbk_dma_fsm            <= RDBK_DMA_IDLE;
+                                rdbk_dma_target_addr    <= RDBK_DMA_WR_COLL_ADDR;
+                                rdbk_dma_exp_rdata      <= 32'h0;
+                                rdbk_dma_is_write       <= 1'b1;
+                                rdbk_dma_check_rdata    <= 1'b0;
+                                rdbk_dma_axi_awvalid_q  <= 1'b0;
+                                rdbk_dma_axi_wvalid_q   <= 1'b0;
+                                rdbk_dma_axi_arvalid_q  <= 1'b0;
+                                dmi_seq_id              <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB5: Phase 1 (Real DMA Write Collision) armed (seq=%0d)", $time, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_ARM_DMA_RD_SNOOP: begin
+                                rdbk_dma_rd_snoop_armed <= 1'b1;
+                                rdbk_dma_fsm            <= RDBK_DMA_IDLE;
+                                rdbk_dma_target_addr    <= RDBK_DMA_RD_SNOOP_ADDR;
+                                rdbk_dma_exp_rdata      <= 32'h7777_8888;
+                                rdbk_dma_is_write       <= 1'b0;
+                                rdbk_dma_check_rdata    <= 1'b1;
+                                rdbk_dma_axi_awvalid_q  <= 1'b0;
+                                rdbk_dma_axi_wvalid_q   <= 1'b0;
+                                rdbk_dma_axi_arvalid_q  <= 1'b0;
+                                dmi_seq_id              <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB6: Phase 2 (Real DMA Read Snoop) armed (seq=%0d)", $time, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_ARM_DMA_RD_DEFER: begin
+                                rdbk_dma_rd_defer_armed <= 1'b1;
+                                rdbk_dma_fsm            <= RDBK_DMA_IDLE;
+                                rdbk_dma_target_addr    <= RDBK_DMA_WR_COLL_ADDR;
+                                rdbk_dma_exp_rdata      <= 32'hAABB_CCDD;
+                                rdbk_dma_is_write       <= 1'b0;
+                                rdbk_dma_check_rdata    <= 1'b1;
+                                rdbk_dma_axi_awvalid_q  <= 1'b0;
+                                rdbk_dma_axi_wvalid_q   <= 1'b0;
+                                rdbk_dma_axi_arvalid_q  <= 1'b0;
+                                dmi_seq_id              <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB7: Phase 3 (Real DMA Read Steal Deferral) armed (seq=%0d)", $time, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_ARM_ECC_SNOOP: begin
+                                rdbk_ecc_snoop_flip_armed <= 1'b1;
+                                dmi_seq_id                <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB8: Phase 4 (Real ECC 1-Bit Snoop) armed (seq=%0d)", $time, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_SEED_ECC_DEFER: begin
+                                dmi_seq_id <= mailbox_data[31:16];
+                                write_dccm_word_single_ecc_err(RDBK_ECC_DEFER_SEED_ADDR, 32'h1234_5678);
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xB9: Phase 5 (Real ECC 1-Bit Steal Deferral) corrupted 0x%08x (seq=%0d)",
+                                         $time, RDBK_ECC_DEFER_SEED_ADDR, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_ARM_ADDR_FLIP: begin
+                                rdbk_addr_flip_armed <= 1'b1;
+                                dmi_seq_id           <= mailbox_data[31:16];
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xBC: WR_FI_003 address-bit-0 flip armed (seq=%0d)",
+                                         $time, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_ARM_WFI_WAKEUP: begin
+                                dmi_seq_id      <= mailbox_data[31:16];
+                                tb_wfi_halt_req <= 1'b0;
+                                tb_wfi_run_req  <= 1'b0;
+                                if (mailbox_data[15:8] == 8'd1) begin
+                                    wfi_fsm <= WFI_WAIT_HALT;
+                                end else if (mailbox_data[15:8] == 8'd2) begin
+                                    wfi_fsm <= WFI_WAIT_RDBK_ARM;
+                                end else begin
+                                    wfi_fsm <= WFI_IDLE;
+                                end
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xBD: WR_XFEAT_003 WFI wakeup armed (mode=%0d, seq=%0d)",
+                                         $time, mailbox_data[15:8], mailbox_data[31:16]);
+                            end
+                            MBX_CMD_FUZZ_DMA_CTRL: begin
+                                dmi_seq_id <= mailbox_data[31:16];
+                                if (mailbox_data[15:8] != 8'd0) begin
+                                    fuzz_dma_en           <= 1'b1;
+                                    fuzz_dma_stop_pending <= 1'b0;
+                                    fuzz_dma_lfsr         <= 32'hACE1_2468 ^ {16'h0, mailbox_data[31:16]};
+                                    fuzz_dma_delay_cnt    <= 4'd3;
+                                    rdbk_dma_check_rdata  <= 1'b0;
+                                    write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h1);
+                                    write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                    $display("[%0t ns] [TB] Mailbox 0xBE: Autonomous LFSR DMA traffic ENABLED (seq=%0d)",
+                                             $time, mailbox_data[31:16]);
+                                end else begin
+                                    fuzz_dma_en <= 1'b0;
+                                    if ((rdbk_dma_fsm == RDBK_DMA_IDLE) && ~rvtop_wrapper.rvtop.veer.dma_ctrl.dma_active) begin
+                                        fuzz_dma_stop_pending <= 1'b0;
+                                        write_dccm_word(RDBK_SCRATCHPAD_ADDR, fuzz_dma_trxn_cnt);
+                                        write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                        $display("[%0t ns] [TB] Mailbox 0xBE: Autonomous LFSR DMA traffic DISABLED (%0d trxns, seq=%0d)",
+                                                 $time, fuzz_dma_trxn_cnt, mailbox_data[31:16]);
+                                    end else begin
+                                        fuzz_dma_stop_pending <= 1'b1;
+                                        fuzz_dma_stop_seq_id  <= mailbox_data[31:16];
+                                    end
+                                end
+                            end
+                            MBX_CMD_FUZZ_FAULT_CTRL: begin
+                                dmi_seq_id <= mailbox_data[31:16];
+                                if (mailbox_data[15:8] != 8'd0) begin
+                                    fuzz_fault_en   <= 1'b1;
+                                    fuzz_fault_lfsr <= 32'hCAFE_BEEF ^ {16'h0, mailbox_data[31:16]};
+                                end else begin
+                                    fuzz_fault_en   <= 1'b0;
+                                end
+                                write_dccm_word(RDBK_SCRATCHPAD_ADDR, chaos_injected_cnt);
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                                $display("[%0t ns] [TB] Mailbox 0xBF: Chaos Monkey fault injector mode=%0d (injected=%0d, resolved=%0d, seq=%0d)",
+                                         $time, mailbox_data[15:8], chaos_injected_cnt, chaos_resolved_err_cnt, mailbox_data[31:16]);
+                            end
+                            MBX_CMD_RDBK_COUNTERS: begin
+                                dmi_seq_id <= mailbox_data[31:16];
+                                case (mailbox_data[15:8])
+                                    8'd0: begin
+                                        rdbk_arm_count                      <= 0;
+                                        rdbk_snoop_lo_count                 <= 0;
+                                        rdbk_snoop_hi_count                 <= 0;
+                                        rdbk_steal_count                    <= 0;
+                                        rdbk_defer_count                    <= 0;
+                                        rdbk_stbuf_full_count               <= 0;
+                                        rdbk_dcls_sym_err_match_count       <= 0;
+                                        rdbk_dcls_main_err_mismatch_count   <= 0;
+                                        rdbk_dcls_shadow_err_mismatch_count <= 0;
+                                        rdbk_dcls_dmi_rdata_mismatch_count  <= 0;
+                                        rdbk_dcls_asym_mode                 <= 1'b0;
+                                        chaos_injected_cnt                  <= 0;
+                                        chaos_resolved_err_cnt              <= 0;
+                                        chaos_first_fault_captured          <= 1'b0;
+                                        chaos_first_fault_addr              <= '0;
+                                        fuzz_dma_trxn_cnt                   <= 0;
+                                        wfi_halt_observed_cnt               <= 0;
+                                        write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h0);
+                                    end
+                                    8'd1:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_arm_count);
+                                    8'd2:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_snoop_lo_count);
+                                    8'd3:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_snoop_hi_count);
+                                    8'd4:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_steal_count);
+                                    8'd5:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_defer_count);
+                                    8'd6:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_stbuf_full_count);
+                                    8'd7:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_dcls_sym_err_match_count);
+                                    8'd8:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_dcls_main_err_mismatch_count);
+                                    8'd9:  write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_dcls_shadow_err_mismatch_count);
+                                    8'd10: write_dccm_word(RDBK_SCRATCHPAD_ADDR, rdbk_dcls_dmi_rdata_mismatch_count);
+                                    8'd11: write_dccm_word(RDBK_SCRATCHPAD_ADDR, chaos_injected_cnt);
+                                    8'd12: write_dccm_word(RDBK_SCRATCHPAD_ADDR, chaos_resolved_err_cnt);
+                                    8'd13: write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'(chaos_first_fault_addr));
+                                    8'd14: write_dccm_word(RDBK_SCRATCHPAD_ADDR, fuzz_dma_trxn_cnt);
+                                    8'd15: write_dccm_word(RDBK_SCRATCHPAD_ADDR, wfi_halt_observed_cnt);
+                                    default: write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h0);
+                                endcase
+                                write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, mailbox_data[31:16]});
+                            end
+                            default: ;
+                        endcase
+                    end
+                end
+
+                DMI_RD_CYCLE1: begin
+                    // Hold `dmi_en` asserted across this clock edge so `el2_dbg.dmi_rddata_reg`
+                    // captures `dmi_reg_rdata_din` into `dmi_rdata`.
+                    dmi_fsm <= DMI_RD_CYCLE2;
+                end
+
+                DMI_RD_CYCLE2: begin
+                    write_dccm_word(RDBK_SCRATCHPAD_ADDR, rvtop_wrapper.rvtop.dmi_rdata);
+                    write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, dmi_seq_id});
+                    $display("[%0t ns] [TB] DMI read reg 0x%0h returned 0x%08x (seq=%0d)", $time, dmi_target_addr, rvtop_wrapper.rvtop.dmi_rdata, dmi_seq_id);
+                    dmi_fsm <= DMI_IDLE;
+                end
+
+                DMI_WR_CYCLE1: begin
+                    // Hold `dmi_en` and `dmi_wr_en` asserted across this clock edge so `el2_dbg`
+                    // commits the write (e.g. `dmactive=1` on `0x10` or W1C clear on `0x48[31]`).
+                    dmi_fsm <= DMI_WR_CYCLE2;
+                end
+
+                DMI_WR_CYCLE2: begin
+                    if (dmi_target_addr == DMI_ADDR_RDBK_STATUS) begin
+                        chaos_first_fault_captured <= 1'b0;
+                        chaos_first_fault_addr     <= '0;
+                    end
+                    write_dccm_word(RDBK_SCRATCHPAD_ADDR, 32'h0);
+                    write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, dmi_seq_id});
+                    $display("[%0t ns] [TB] DMI write reg 0x%0h completed (seq=%0d)", $time, dmi_target_addr, dmi_seq_id);
+                    dmi_fsm <= DMI_IDLE;
+                end
+
+                default: dmi_fsm <= DMI_IDLE;
+            endcase
+
+            // Top-Level DMA Slave Bus Stimulus Sequencer (WR_SYS_001..002B & WR_FI_005 Autonomous Fuzzing)
+            if (rdbk_dma_bus_mux_en || fuzz_dma_stop_pending) begin
+                case (rdbk_dma_fsm)
+                    RDBK_DMA_IDLE: begin
+                        if (rdbk_dma_stim_armed && rdbk_dma_trigger_store_in_d) begin
+`ifdef RV_BUILD_AHB_LITE
+                            if (dma_hready_out) begin
+                                rdbk_dma_fsm <= RDBK_DMA_AHB_DATA;
+                            end else begin
+                                rdbk_dma_fsm <= RDBK_DMA_AHB_ADDR_WAIT;
+                            end
+`elsif RV_BUILD_AXI4
+                            rdbk_dma_fsm <= RDBK_DMA_AXI_DELAY;
+`endif
+                        end else if (fuzz_dma_stop_pending && ~rvtop_wrapper.rvtop.veer.dma_ctrl.dma_active) begin
+                            fuzz_dma_stop_pending <= 1'b0;
+                            write_dccm_word(RDBK_SCRATCHPAD_ADDR, fuzz_dma_trxn_cnt);
+                            write_dccm_word(RDBK_HANDSHAKE_ADDR, {16'h0, fuzz_dma_stop_seq_id});
+                            $display("[%0t ns] [TB] Mailbox 0xBE: Autonomous LFSR DMA traffic DISABLED (%0d trxns, seq=%0d)",
+                                     $time, fuzz_dma_trxn_cnt, fuzz_dma_stop_seq_id);
+                        end else if (fuzz_dma_en && ~fuzz_dma_stop_pending) begin
+                            fuzz_dma_lfsr <= {fuzz_dma_lfsr[30:0], 1'b0} ^ (fuzz_dma_lfsr[31] ? 32'h8020_0003 : 32'h0);
+                            if (fuzz_dma_delay_cnt == 4'd0) begin
+                                if (fuzz_dma_lfsr[0] == 1'b0) begin
+                                    // 50%: DMA Read from Active CPU Scratch Region (RDBK_FUZZ_CPU_BASE_ADDR + 0x000..0x1FC)
+                                    rdbk_dma_target_addr <= RDBK_FUZZ_CPU_BASE_ADDR + {23'h0, fuzz_dma_lfsr[7:1], 2'b00};
+                                    rdbk_dma_is_write    <= 1'b0;
+                                end else begin
+                                    // 50%: DMA R/W to Dedicated Autonomous DMA Region (RDBK_FUZZ_DMA_BASE_ADDR + 0x000..0x1FC)
+                                    rdbk_dma_target_addr <= RDBK_FUZZ_DMA_BASE_ADDR + {23'h0, fuzz_dma_lfsr[7:1], 2'b00};
+                                    rdbk_dma_is_write    <= fuzz_dma_lfsr[8];
+                                end
+                                fuzz_dma_wdata_word  <= fuzz_dma_lfsr ^ 32'h5A5A_C3C3;
+                                rdbk_dma_check_rdata <= 1'b0;
+                                fuzz_dma_delay_cnt   <= fuzz_dma_lfsr[12:9];
+                                fuzz_dma_trxn_cnt    <= fuzz_dma_trxn_cnt + 1;
+`ifdef RV_BUILD_AHB_LITE
+                                rdbk_dma_fsm         <= RDBK_DMA_AHB_ADDR_WAIT;
+`elsif RV_BUILD_AXI4
+                                rdbk_dma_fsm         <= RDBK_DMA_AXI_DELAY;
+`endif
+                            end else begin
+                                fuzz_dma_delay_cnt <= fuzz_dma_delay_cnt - 4'd1;
+                            end
+                        end
+                    end
+
+`ifdef RV_BUILD_AHB_LITE
+                    RDBK_DMA_AHB_ADDR_WAIT: begin
+                        if (dma_hready_out) begin
+                            rdbk_dma_fsm <= RDBK_DMA_AHB_DATA;
+                        end
+                    end
+
+                    RDBK_DMA_AHB_DATA: begin
+                        if (dma_hready_out) begin
+                            if ((dma_hresp != 1'b0) && ~fuzz_fault_en) begin
+                                $fatal(1, "[TB-DMA-AHB] Unexpected AHB error response (hresp=%0b) on addr 0x%08x",
+                                       dma_hresp, rdbk_dma_target_addr);
+                            end
+                            if (~rdbk_dma_is_write && rdbk_dma_check_rdata &&
+                                ((rdbk_dma_target_addr[2] ? dma_hrdata[63:32] : dma_hrdata[31:0]) != rdbk_dma_exp_rdata)) begin
+                                $fatal(1, "[TB-DMA-AHB] Read data mismatch on addr 0x%08x: expected 0x%08x, got 0x%08x",
+                                       rdbk_dma_target_addr, rdbk_dma_exp_rdata,
+                                       (rdbk_dma_target_addr[2] ? dma_hrdata[63:32] : dma_hrdata[31:0]));
+                            end
+                            rdbk_dma_fsm <= RDBK_DMA_WAIT_DONE;
+                        end
+                    end
+`endif
+
+`ifdef RV_BUILD_AXI4
+                    RDBK_DMA_AXI_DELAY: begin
+                        rdbk_dma_axi_awvalid_q <= rdbk_dma_is_write;
+                        rdbk_dma_axi_wvalid_q  <= rdbk_dma_is_write;
+                        rdbk_dma_axi_arvalid_q <= ~rdbk_dma_is_write;
+                        rdbk_dma_fsm           <= RDBK_DMA_AXI_REQ;
+                    end
+
+                    RDBK_DMA_AXI_REQ: begin
+                        if (rdbk_dma_axi_awvalid_q && dma_axi_awready) begin
+                            rdbk_dma_axi_awvalid_q <= 1'b0;
+                        end
+                        if (rdbk_dma_axi_wvalid_q && dma_axi_wready) begin
+                            rdbk_dma_axi_wvalid_q <= 1'b0;
+                        end
+                        if (rdbk_dma_axi_arvalid_q && dma_axi_arready) begin
+                            rdbk_dma_axi_arvalid_q <= 1'b0;
+                        end
+                        if ((rdbk_dma_is_write &&
+                             (~rdbk_dma_axi_awvalid_q || dma_axi_awready) &&
+                             (~rdbk_dma_axi_wvalid_q  || dma_axi_wready)) ||
+                            (~rdbk_dma_is_write &&
+                             (~rdbk_dma_axi_arvalid_q || dma_axi_arready))) begin
+                            rdbk_dma_fsm <= RDBK_DMA_AXI_RSP;
+                        end
+                    end
+
+                    RDBK_DMA_AXI_RSP: begin
+                        if (rdbk_dma_is_write && dma_axi_bvalid) begin
+                            if (dma_axi_bresp != 2'b00) begin
+                                $fatal(1, "[TB-DMA-AXI] Unexpected AXI write error response (bresp=%0b) on addr 0x%08x",
+                                       dma_axi_bresp, rdbk_dma_target_addr);
+                            end
+                            rdbk_dma_fsm <= RDBK_DMA_WAIT_DONE;
+                        end else if (~rdbk_dma_is_write && dma_axi_rvalid) begin
+                            if ((dma_axi_rresp != 2'b00) && ~fuzz_fault_en) begin
+                                $fatal(1, "[TB-DMA-AXI] Unexpected AXI read error response (rresp=%0b) on addr 0x%08x",
+                                       dma_axi_rresp, rdbk_dma_target_addr);
+                            end
+                            if (rdbk_dma_check_rdata &&
+                                ((rdbk_dma_target_addr[2] ? dma_axi_rdata[63:32] : dma_axi_rdata[31:0]) != rdbk_dma_exp_rdata)) begin
+                                $fatal(1, "[TB-DMA-AXI] Read data mismatch on addr 0x%08x: expected 0x%08x, got 0x%08x",
+                                       rdbk_dma_target_addr, rdbk_dma_exp_rdata,
+                                       (rdbk_dma_target_addr[2] ? dma_axi_rdata[63:32] : dma_axi_rdata[31:0]));
+                            end
+                            rdbk_dma_fsm <= RDBK_DMA_WAIT_DONE;
+                        end
+                    end
+`endif
+
+                    RDBK_DMA_WAIT_DONE: begin
+                        if (~rvtop_wrapper.rvtop.veer.dma_ctrl.dma_active) begin
+                            rdbk_dma_wr_coll_armed  <= 1'b0;
+                            rdbk_dma_rd_snoop_armed <= 1'b0;
+                            rdbk_dma_rd_defer_armed <= 1'b0;
+                            rdbk_dma_fsm            <= RDBK_DMA_IDLE;
+                        end
+                    end
+
+                    default: rdbk_dma_fsm <= RDBK_DMA_IDLE;
+                endcase
+            end
+        end
+    end
+
+    // Drive and release the pre-`dmi_mux` DMI signals (`rvtop.dmi_*`) on `negedge core_clk`
+    // while `core_clk == 0` so negative-level clock-gating latches (`TEC_RV_ICG`) in `el2_dbg`
+    // and `posedge core_clk` input delay registers in `el2_veer_lockstep` observe identical
+    // single-cycle setup/hold timing without active-region races.
+    always @(negedge core_clk or negedge rst_l_combined) begin
+        if (~rst_l_combined) begin
+            release rvtop_wrapper.rvtop.dmi_en;
+            release rvtop_wrapper.rvtop.dmi_wr_en;
+            release rvtop_wrapper.rvtop.dmi_addr;
+            release rvtop_wrapper.rvtop.dmi_wdata;
+        end else begin
+            case (dmi_fsm)
+                DMI_RD_CYCLE1: begin
+                    force rvtop_wrapper.rvtop.dmi_en    = 1'b1;
+                    force rvtop_wrapper.rvtop.dmi_wr_en = 1'b0;
+                    force rvtop_wrapper.rvtop.dmi_addr  = dmi_target_addr;
+                    force rvtop_wrapper.rvtop.dmi_wdata = 32'h0;
+                end
+                DMI_WR_CYCLE1: begin
+                    force rvtop_wrapper.rvtop.dmi_en    = 1'b1;
+                    force rvtop_wrapper.rvtop.dmi_wr_en = 1'b1;
+                    force rvtop_wrapper.rvtop.dmi_addr  = dmi_target_addr;
+                    force rvtop_wrapper.rvtop.dmi_wdata = (dmi_target_addr == DMI_ADDR_DMCONTROL) ?
+                                                          32'h0000_0001 : 32'h8000_0000;
+                end
+                default: begin
+                    release rvtop_wrapper.rvtop.dmi_en;
+                    release rvtop_wrapper.rvtop.dmi_wr_en;
+                    release rvtop_wrapper.rvtop.dmi_addr;
+                    release rvtop_wrapper.rvtop.dmi_wdata;
+                end
+            endcase
+        end
+    end
+
+`ifdef RV_ASSERT_OR_VERILATOR
+    // WR_SYS_001: Whenever a write-readback window is pending and a DMA write is requested,
+    // `dccm_ready` and `dma_dccm_req` must be held low until the readback check resolves.
+    property p_dccm_wr_rdbk_dma_wr_stall;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+         rvtop_wrapper.rvtop.veer.dma_mem_write)
+        |-> (~rvtop_wrapper.rvtop.veer.lsu.dccm_ready &&
+             ~rvtop_wrapper.rvtop.veer.dma_dccm_req);
+    endproperty
+    assert_dccm_wr_rdbk_dma_wr_stall: assert property (p_dccm_wr_rdbk_dma_wr_stall)
+        else $fatal(1, "[SVA] WR_SYS_001: DMA write was not stalled while dccm_wr_rdbk_pend_ff=1");
+
+    // WR_SYS_002A & WR_SYS_003A: Whenever a D-stage DCCM read (CPU load or DMA read) targets
+    // the pending readback word address, the check must resolve via snoop without stealing the port.
+    property p_dccm_wr_rdbk_snoop_no_steal;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+         rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.lsu_dccm_rden_d &&
+         ((rvtop_wrapper.rvtop.veer.lsu.lsu_addr_d[pt.DCCM_BITS-1:0] == rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_addr_ff) ||
+          (rvtop_wrapper.rvtop.veer.lsu.end_addr_d[pt.DCCM_BITS-1:0] == rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_addr_ff)))
+        |-> ((rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_lo ||
+              rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_hi) &&
+             ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_issue &&
+             rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_resolve);
+    endproperty
+    assert_dccm_wr_rdbk_snoop_no_steal: assert property (p_dccm_wr_rdbk_snoop_no_steal)
+        else $fatal(1, "[SVA] WR_SYS_002A/003A: Matching D-stage read did not resolve readback via snoop");
+
+    // WR_SYS_002B: Whenever a D-stage DCCM read (CPU load or DMA read) targets a different address,
+    // the read must take priority (`~dccm_wr_rdbk_issue && ~dccm_wr_rdbk_resolve`) and defer the steal.
+    property p_dccm_wr_rdbk_read_defer;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+         rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.lsu_dccm_rden_d &&
+         ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_lo &&
+         ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_hi)
+        |-> (~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_issue &&
+             ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_resolve);
+    endproperty
+    assert_dccm_wr_rdbk_read_defer: assert property (p_dccm_wr_rdbk_read_defer)
+        else $fatal(1, "[SVA] WR_SYS_002B: Non-matching D-stage read did not defer readback steal");
+
+    // WR_SYS_003B: Whenever a single-bit ECC correction write-back (`ld_single_ecc_error_r_ff`) occurs
+    // while `dccm_wr_rdbk_pend_ff` is high and no snoop covers the address, the steal must be deferred.
+    property p_dccm_wr_rdbk_ecc_scrub_defer;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+         rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.ld_single_ecc_error_r_ff &&
+         ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_lo &&
+         ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_hi)
+        |-> (~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_issue &&
+             ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_resolve);
+    endproperty
+    assert_dccm_wr_rdbk_ecc_scrub_defer: assert property (p_dccm_wr_rdbk_ecc_scrub_defer)
+        else $fatal(1, "[SVA] WR_SYS_003B: Single-bit ECC correction scrub did not defer readback steal");
+
+    // Pending window retention: whenever `dccm_wr_rdbk_pend_ff` is deferred (`~dccm_wr_rdbk_resolve`),
+    // `dccm_wr_rdbk_pend_ff` must remain asserted on the next clock cycle.
+    property p_dccm_wr_rdbk_pend_retained_on_defer;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+         ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_resolve)
+        |=> rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff;
+    endproperty
+    assert_dccm_wr_rdbk_pend_retained_on_defer: assert property (p_dccm_wr_rdbk_pend_retained_on_defer)
+        else $fatal(1, "[SVA] WR_SYS_002B/003B: dccm_wr_rdbk_pend_ff dropped while deferred");
+
+    // WR_PIPE_007: Whenever a D-stage CPU load is squashed by a pipeline flush (`flush_m_up`)
+    // or decode cancel (`~dec_i0_decode_d`) and no DMA request is active, `dccm_wr_rdbk_snoop_lo/hi`
+    // must remain deasserted (`1'b0`) so a cancelled D-stage load never falsely resolves readback.
+    property p_dccm_wr_rdbk_no_flushed_snoop;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff &&
+         (rvtop_wrapper.rvtop.veer.lsu.lsu_lsc_ctl.flush_m_up ||
+          ~rvtop_wrapper.rvtop.veer.lsu.lsu_p.valid) &&
+         ~rvtop_wrapper.rvtop.veer.lsu.dma_dccm_req)
+        |-> (~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_lo &&
+             ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_snoop_hi);
+    endproperty
+    assert_dccm_wr_rdbk_no_flushed_snoop: assert property (p_dccm_wr_rdbk_no_flushed_snoop)
+        else $fatal(1, "[SVA] WR_PIPE_007: Cancelled/flushed D-stage load falsely asserted dccm_wr_rdbk_snoop_lo/hi");
+
+    // WR_XFEAT_003: Whenever `dccm_wr_rdbk_pend_ff` is asserted, `lsu_active` and `active_state`
+    // must remain asserted (`1'b1`) and `halt_state` / `pause_state` must remain deasserted (`1'b0`),
+    // preventing `active_l2clk` / `active_clk` from gating before the write-readback check resolves.
+    property p_dccm_wr_rdbk_clk_gate_interlock;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        rvtop_wrapper.rvtop.veer.lsu.dccm_wr_rdbk_pend_ff
+        |-> (rvtop_wrapper.rvtop.veer.lsu_active &&
+             rvtop_wrapper.rvtop.veer.active_state &&
+             ~rvtop_wrapper.rvtop.veer.halt_state &&
+             ~rvtop_wrapper.rvtop.veer.pause_state);
+    endproperty
+    assert_dccm_wr_rdbk_clk_gate_interlock: assert property (p_dccm_wr_rdbk_clk_gate_interlock)
+        else $fatal(1, "[SVA] WR_XFEAT_003: Core entered halt/pause or gated active_state while dccm_wr_rdbk_pend_ff=1");
+
+    // WR_FI_005: During autonomous DMA co-simulation fuzzing without fault injection,
+    // `dccm_write_readback_error` must never assert falsely.
+    property p_dccm_wr_rdbk_fuzz_zero_fp;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (fuzz_dma_en && ~fuzz_fault_en && ~chaos_fault_in_flight &&
+         ~dccm_wr_skip_armed && ~rdbk_addr_flip_armed && ~rdbk_ecc_snoop_flip_armed)
+        |-> ~rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_readback_error;
+    endproperty
+    assert_dccm_wr_rdbk_fuzz_zero_fp: assert property (p_dccm_wr_rdbk_fuzz_zero_fp)
+        else $fatal(1, "[SVA] WR_FI_005: Spurious dccm_write_readback_error during zero-fault co-simulation fuzzing");
+
+    // Phase B Chaos Monkey Scoreboard: Every fault injected on an armed store must assert
+    // `dccm_write_readback_error` when its write-readback window resolves (`dccm_wr_rdbk_active`).
+    property p_dccm_wr_rdbk_chaos_scoreboard;
+        @(posedge core_clk) disable iff (~rst_l_combined)
+        (chaos_fault_in_flight && rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_rdbk_active)
+        |-> rvtop_wrapper.rvtop.veer.lsu.dccm_ctl.dccm_wr_readback_error;
+    endproperty
+    assert_dccm_wr_rdbk_chaos_scoreboard: assert property (p_dccm_wr_rdbk_chaos_scoreboard)
+        else $fatal(1, "[SVA] Phase B Chaos Scoreboard: Injected write fault was missed by dccm_wr_readback_error");
+
+`ifdef RV_LOCKSTEP_ENABLE
+    // WR_XFEAT_002 (DCLS Delay Pipeline Alignment): When `pt.LOCKSTEP_DELAY > 0`, the delayed main-core
+    // outputs feeding the lockstep comparator must exactly equal the main-core outputs delayed by
+    // `pt.LOCKSTEP_DELAY` cycles across `dccm_write_readback_error`, `dmi_reg_rdata`, and `MFDC.dwrd`.
+    if (pt.LOCKSTEP_DELAY > 0) begin : gen_dcls_rdbk_delay_sva
+        property p_dcls_rdbk_delay_pipe;
+            @(posedge core_clk) disable iff (~rst_l_combined || ~rvtop_wrapper.rvtop.lockstep.rst_n)
+            (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dccm_write_readback_error ==
+             $past(rvtop_wrapper.rvtop.lockstep.main_core_outputs.dccm_write_readback_error, pt.LOCKSTEP_DELAY)) &&
+            (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dmi_reg_rdata ==
+             $past(rvtop_wrapper.rvtop.lockstep.main_core_outputs.dmi_reg_rdata, pt.LOCKSTEP_DELAY)) &&
+            (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dec_tlu_dccm_wr_readback_disable ==
+             $past(rvtop_wrapper.rvtop.lockstep.main_core_outputs.dec_tlu_dccm_wr_readback_disable, pt.LOCKSTEP_DELAY));
+        endproperty
+        assert_dcls_rdbk_delay_pipe: assert property (p_dcls_rdbk_delay_pipe)
+            else $fatal(1, "[SVA] WR_XFEAT_002: DCLS delay pipeline misalignment on write-readback signals");
+    end
+
+    // WR_XFEAT_002 (DCLS Symmetric / No-Fault Equivalence): Outside intentional asymmetric lockstep
+    // fault injection (`~rdbk_dcls_asym_mode`), the delayed main core and shadow core must compute
+    // identical `dccm_write_readback_error`, `dmi_reg_rdata` (including `0x48`-`0x4A`), and `MFDC.dwrd`
+    // outputs on every cycle.
+    property p_dcls_rdbk_sym_equiv;
+        @(posedge core_clk) disable iff (~rst_l_combined || ~rvtop_wrapper.rvtop.lockstep.rst_n ||
+                                         rdbk_dcls_asym_mode || inject_veer_in_dist || inject_lockstep_in_dist)
+        (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dccm_write_readback_error ==
+         rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dccm_write_readback_error) &&
+        (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dmi_reg_rdata ==
+         rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dmi_reg_rdata) &&
+        (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dec_tlu_dccm_wr_readback_disable ==
+         rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dec_tlu_dccm_wr_readback_disable);
+    endproperty
+    assert_dcls_rdbk_sym_equiv: assert property (p_dcls_rdbk_sym_equiv)
+        else $fatal(1, "[SVA] WR_XFEAT_002: DCLS symmetric/no-fault equivalence violated on write-readback signals");
+
+    // WR_XFEAT_002 (DCLS Directional Mismatch Detection): Whenever either side of the delayed lockstep
+    // comparator diverges on `dccm_write_readback_error`, `dmi_reg_rdata`, or `MFDC.dwrd` while detection
+    // is enabled, `corruption_detected_o` must assert on the same clock cycle.
+    property p_dcls_rdbk_mismatch_detected;
+        @(posedge core_clk) disable iff (~rst_l_combined || ~rvtop_wrapper.rvtop.lockstep.rst_n ||
+                                         (disable_corruption_detection_i != el2_mubi_pkg::El2MuBiFalse) ||
+                                         (rvtop_wrapper.rvtop.lockstep.dbg_detected != el2_mubi_pkg::El2MuBiFalse))
+        ((rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dccm_write_readback_error !=
+          rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dccm_write_readback_error) ||
+         (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dmi_reg_rdata !=
+          rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dmi_reg_rdata) ||
+         (rvtop_wrapper.rvtop.lockstep.delayed_main_core_outputs.dec_tlu_dccm_wr_readback_disable !=
+          rvtop_wrapper.rvtop.lockstep.shadow_core_outputs.dec_tlu_dccm_wr_readback_disable))
+        |-> (corruption_detected_o != el2_mubi_pkg::El2MuBiFalse);
+    endproperty
+    assert_dcls_rdbk_mismatch_detected: assert property (p_dcls_rdbk_mismatch_detected)
+        else $fatal(1, "[SVA] WR_XFEAT_002: DCLS comparator failed to assert corruption_detected_o on write-readback mismatch");
+`endif
+`endif
+`endif
+`ifdef RV_LOCKSTEP_ENABLE
+// Injected values should be randomized & it should be ensured that they're different
+// to what's their current value
+    always@(inject_lockstep_in_dist,    inject_veer_in_dist, clear_inject_in_dist,
+            inject_lockstep_in_dist_no, inject_veer_in_dist_no) begin: inject_corruption
+        if (inject_lockstep_in_dist) begin: inject_lockstep_corruption
+            `ifdef RV_ASSERT_OR_VERILATOR
+                force `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE = '1;
+            `endif
+            case (inject_lockstep_in_dist_no)
+                0: force `LOCKSTEP.rst_vec = '1;
+                1: force `LOCKSTEP.nmi_int = '1;
+                2: force `LOCKSTEP.nmi_vec = '1;
+                3: force `LOCKSTEP.i_cpu_halt_req = '1;
+                4: force `LOCKSTEP.i_cpu_run_req = '1;
+                5: force `LOCKSTEP.core_id = '1;
+                6: force `LOCKSTEP.mpc_debug_halt_req = '1;
+                7: force `LOCKSTEP.mpc_debug_run_req = '1;
+                8: force `LOCKSTEP.mpc_reset_run_req = '1;
+                9: force `LOCKSTEP.dccm_rd_data_lo = '1;
+                10: force `LOCKSTEP.dccm_rd_data_hi = '1;
+                12: force `LOCKSTEP.iccm_rd_data_ecc = '1;
+                13: force `LOCKSTEP.ic_rd_data = '1;
+                14: force `LOCKSTEP.ic_debug_rd_data = '1;
+                15: force `LOCKSTEP.ictag_debug_rd_data = '1;
+                18: force `LOCKSTEP.ic_rd_hit = '1;
+                19: force `LOCKSTEP.ic_tag_perr = '1;
+                20: force `LOCKSTEP.lsu_bus_clk_en = '1;
+                21: force `LOCKSTEP.ifu_bus_clk_en = '1;
+                22: force `LOCKSTEP.dbg_bus_clk_en = '1;
+                23: force `LOCKSTEP.dma_bus_clk_en = '1;
+                24: force `LOCKSTEP.dmi_reg_en = '1;
+                25: force `LOCKSTEP.dmi_reg_addr = '1;
+                26: force `LOCKSTEP.dmi_reg_wr_en = '1;
+                27: force `LOCKSTEP.dmi_reg_wdata = '1;
+                28: force `LOCKSTEP.extintsrc_req = '1;
+                29: force `LOCKSTEP.timer_int = '1;
+                30: force `LOCKSTEP.soft_int = '1;
+                31: force `LOCKSTEP.scan_mode = '1;
+                // --- ADDED UNCONDITIONAL FORCES ---
+                32: force `LOCKSTEP_CORE.o_cpu_halt_ack = '1;
+                33: force `LOCKSTEP_CORE.o_cpu_halt_status = '1;
+                34: force `LOCKSTEP_CORE.o_cpu_run_ack = '1;
+                35: force `LOCKSTEP_CORE.mpc_debug_halt_ack = '1;
+                36: force `LOCKSTEP_CORE.mpc_debug_run_ack = '1;
+                37: force `LOCKSTEP_CORE.trace_rv_i_insn_ip = '1;
+                38: force `LOCKSTEP_CORE.trace_rv_i_address_ip = '1;
+                39: force `LOCKSTEP_CORE.trace_rv_i_valid_ip = '1;
+                40: force `LOCKSTEP_CORE.trace_rv_i_exception_ip = '1;
+                41: force `LOCKSTEP_CORE.trace_rv_i_ecause_ip = '1;
+                42: force `LOCKSTEP_CORE.trace_rv_i_interrupt_ip = '1;
+                43: force `LOCKSTEP_CORE.trace_rv_i_tval_ip = '1;
+                44: force `LOCKSTEP_CORE.dec_tlu_perfcnt0 = '1;
+                45: force `LOCKSTEP_CORE.dec_tlu_perfcnt1 = '1;
+                46: force `LOCKSTEP_CORE.dec_tlu_perfcnt2 = '1;
+                47: force `LOCKSTEP_CORE.dec_tlu_perfcnt3 = '1;
+                207: force `LOCKSTEP_CORE.dccm_clk_override = '1;
+                208: force `LOCKSTEP_CORE.icm_clk_override = '1;
+                209: force `LOCKSTEP_CORE.dec_tlu_dccm_wr_readback_disable = '1;
+                210: force `LOCKSTEP_CORE.debug_brkpt_status = '1;
+                211: force `LOCKSTEP_CORE.ic_debug_wr_data = '1;
+                212: force `LOCKSTEP_CORE.ic_debug_addr = '1;
+                // Keep 213/214 ordered identically to `VEER` below (`LOCKSTEP_CORE` drives only
+                // `shadow_core_outputs`, whereas `VEER` drives `el2_ifu_ic_mem` SRAM).
+                213: force `LOCKSTEP_CORE.ic_debug_wr_en = '1;
+                214: force `LOCKSTEP_CORE.ic_debug_rd_en = '1;
+                215: force `LOCKSTEP_CORE.ic_debug_tag_array = '1;
+                216: force `LOCKSTEP_CORE.dmi_reg_rdata = '1;
+                217: force `LOCKSTEP_CORE.dccm_write_readback_error = '1;
+                // --- END ADDED UNCONDITIONAL FORCES ---
+            `ifdef RV_BUILD_AXI4
+                48: force `LOCKSTEP.lsu_axi_awready = '1;
+                49: force `LOCKSTEP.lsu_axi_wready = '1;
+                50: force `LOCKSTEP.lsu_axi_bvalid = '1;
+                51: force `LOCKSTEP.lsu_axi_bresp = '1;
+                52: force `LOCKSTEP.lsu_axi_bid = '1;
+                53: force `LOCKSTEP.lsu_axi_arready = '0;
+                54: force `LOCKSTEP.lsu_axi_rvalid = '1;
+                55: force `LOCKSTEP.lsu_axi_rid = '1;
+                56: force `LOCKSTEP.lsu_axi_rdata = '1;
+                57: force `LOCKSTEP.lsu_axi_rresp = '1;
+                58: force `LOCKSTEP.lsu_axi_rlast = '1;
+                59: force `LOCKSTEP.ifu_axi_wready = '1;
+                60: force `LOCKSTEP.ifu_axi_bvalid = '1;
+                61: force `LOCKSTEP.ifu_axi_bresp = '1;
+                62: force `LOCKSTEP.ifu_axi_bid = '1;
+                63: force `LOCKSTEP.ifu_axi_arready = '1;
+                64: force `LOCKSTEP.ifu_axi_rvalid = '1;
+                65: force `LOCKSTEP.ifu_axi_rid = '1;
+                66: force `LOCKSTEP.ifu_axi_rdata = '1;
+                67: force `LOCKSTEP.ifu_axi_rresp = '1;
+                68: force `LOCKSTEP.ifu_axi_rlast = '1;
+                69: force `LOCKSTEP.sb_axi_awready = '1;
+                70: force `LOCKSTEP.sb_axi_wready = '1;
+                71: force `LOCKSTEP.sb_axi_bvalid = '1;
+                72: force `LOCKSTEP.sb_axi_bresp = '1;
+                73: force `LOCKSTEP.sb_axi_bid = '1;
+                74: force `LOCKSTEP.sb_axi_arready = '1;
+                75: force `LOCKSTEP.sb_axi_rvalid = '1;
+                76: force `LOCKSTEP.sb_axi_rid = '1;
+                77: force `LOCKSTEP.sb_axi_rdata = '1;
+                78: force `LOCKSTEP.sb_axi_rresp = '1;
+                79: force `LOCKSTEP.sb_axi_rlast = '1;
+                80: force `LOCKSTEP.dma_axi_awvalid = '1;
+                81: force `LOCKSTEP.dma_axi_awid = '1;
+                82: force `LOCKSTEP.dma_axi_awaddr = '1;
+                83: force `LOCKSTEP.dma_axi_awsize = '1;
+                84: force `LOCKSTEP.dma_axi_awprot = '1;
+                85: force `LOCKSTEP.dma_axi_awlen = '1;
+                86: force `LOCKSTEP.dma_axi_awburst = '1;
+                87: force `LOCKSTEP.dma_axi_wvalid = '1;
+                88: force `LOCKSTEP.dma_axi_wdata = '1;
+                89: force `LOCKSTEP.dma_axi_wstrb = '1;
+                90: force `LOCKSTEP.dma_axi_wlast = '1;
+                91: force `LOCKSTEP.dma_axi_bready = '1;
+                92: force `LOCKSTEP.dma_axi_arvalid = '1;
+                93: force `LOCKSTEP.dma_axi_arid = '1;
+                94: force `LOCKSTEP.dma_axi_araddr = '1;
+                95: force `LOCKSTEP.dma_axi_arsize = '1;
+                96: force `LOCKSTEP.dma_axi_arprot = '1;
+                97: force `LOCKSTEP.dma_axi_arlen = '1;
+                98: force `LOCKSTEP.dma_axi_arburst = '1;
+                99: force `LOCKSTEP.dma_axi_rready = '1;
+                // --- ADDED AXI FORCES ---
+                100: force `LOCKSTEP_CORE.lsu_axi_awvalid = '1;
+                101: force `LOCKSTEP_CORE.lsu_axi_awid = '1;
+                102: force `LOCKSTEP_CORE.lsu_axi_awaddr = '1;
+                103: force `LOCKSTEP_CORE.lsu_axi_awregion = '1;
+                104: force `LOCKSTEP_CORE.lsu_axi_awlen = '1;
+                105: force `LOCKSTEP_CORE.lsu_axi_awsize = '1;
+                106: force `LOCKSTEP_CORE.lsu_axi_awburst = '1;
+                107: force `LOCKSTEP_CORE.lsu_axi_awlock = '1;
+                108: force `LOCKSTEP_CORE.lsu_axi_awcache = '1;
+                109: force `LOCKSTEP_CORE.lsu_axi_awprot = '1;
+                110: force `LOCKSTEP_CORE.lsu_axi_awqos = '1;
+                111: force `LOCKSTEP_CORE.lsu_axi_wvalid = '1;
+                112: force `LOCKSTEP_CORE.lsu_axi_wdata = '1;
+                113: force `LOCKSTEP_CORE.lsu_axi_wstrb = '1;
+                114: force `LOCKSTEP_CORE.lsu_axi_wlast = '1;
+                115: force `LOCKSTEP_CORE.lsu_axi_bready = '1;
+                116: force `LOCKSTEP_CORE.lsu_axi_arvalid = '1;
+                117: force `LOCKSTEP_CORE.lsu_axi_arid = '1;
+                118: force `LOCKSTEP_CORE.lsu_axi_araddr = '1;
+                119: force `LOCKSTEP_CORE.lsu_axi_arregion = '1;
+                120: force `LOCKSTEP_CORE.lsu_axi_arlen = '1;
+                121: force `LOCKSTEP_CORE.lsu_axi_arsize = '1;
+                122: force `LOCKSTEP_CORE.lsu_axi_arburst = '1;
+                123: force `LOCKSTEP_CORE.lsu_axi_arlock = '1;
+                124: force `LOCKSTEP_CORE.lsu_axi_arcache = '1;
+                125: force `LOCKSTEP_CORE.lsu_axi_arprot = '1;
+                126: force `LOCKSTEP_CORE.lsu_axi_arqos = '1;
+                127: force `LOCKSTEP_CORE.lsu_axi_rready = '1;
+                128: force `LOCKSTEP_CORE.ifu_axi_awvalid = '1;
+                129: force `LOCKSTEP_CORE.ifu_axi_awid = '1;
+                130: force `LOCKSTEP_CORE.ifu_axi_awaddr = '1;
+                131: force `LOCKSTEP_CORE.ifu_axi_awregion = '1;
+                132: force `LOCKSTEP_CORE.ifu_axi_awlen = '1;
+                133: force `LOCKSTEP_CORE.ifu_axi_awsize = '1;
+                134: force `LOCKSTEP_CORE.ifu_axi_awburst = '1;
+                135: force `LOCKSTEP_CORE.ifu_axi_awlock = '1;
+                136: force `LOCKSTEP_CORE.ifu_axi_awcache = '1;
+                137: force `LOCKSTEP_CORE.ifu_axi_awprot = '1;
+                138: force `LOCKSTEP_CORE.ifu_axi_awqos = '1;
+                139: force `LOCKSTEP_CORE.ifu_axi_wvalid = '1;
+                140: force `LOCKSTEP_CORE.ifu_axi_wdata = '1;
+                141: force `LOCKSTEP_CORE.ifu_axi_wstrb = '1;
+                142: force `LOCKSTEP_CORE.ifu_axi_wlast = '1;
+                143: force `LOCKSTEP_CORE.ifu_axi_bready = '1;
+                144: force `LOCKSTEP_CORE.ifu_axi_arvalid = '1;
+                145: force `LOCKSTEP_CORE.ifu_axi_arid = '1;
+                146: force `LOCKSTEP_CORE.ifu_axi_araddr = '1;
+                147: force `LOCKSTEP_CORE.ifu_axi_arregion = '1;
+                148: force `LOCKSTEP_CORE.ifu_axi_arlen = '1;
+                149: force `LOCKSTEP_CORE.ifu_axi_arsize = '1;
+                150: force `LOCKSTEP_CORE.ifu_axi_arburst = '1;
+                151: force `LOCKSTEP_CORE.ifu_axi_arlock = '1;
+                152: force `LOCKSTEP_CORE.ifu_axi_arcache = '1;
+                153: force `LOCKSTEP_CORE.ifu_axi_arprot = '1;
+                154: force `LOCKSTEP_CORE.ifu_axi_arqos = '1;
+                155: force `LOCKSTEP_CORE.ifu_axi_rready = '1;
+                156: force `LOCKSTEP_CORE.sb_axi_awvalid = '1;
+                157: force `LOCKSTEP_CORE.sb_axi_awid = '1;
+                158: force `LOCKSTEP_CORE.sb_axi_awaddr = '1;
+                159: force `LOCKSTEP_CORE.sb_axi_awregion = '1;
+                160: force `LOCKSTEP_CORE.sb_axi_awlen = '1;
+                161: force `LOCKSTEP_CORE.sb_axi_awsize = 3'b101;
+                162: force `LOCKSTEP_CORE.sb_axi_awburst = '1;
+                163: force `LOCKSTEP_CORE.sb_axi_awlock = '1;
+                164: force `LOCKSTEP_CORE.sb_axi_awcache = '1;
+                165: force `LOCKSTEP_CORE.sb_axi_awprot = '1;
+                166: force `LOCKSTEP_CORE.sb_axi_awqos = '1;
+                167: force `LOCKSTEP_CORE.sb_axi_wvalid = '1;
+                168: force `LOCKSTEP_CORE.sb_axi_wdata = '1;
+                169: force `LOCKSTEP_CORE.sb_axi_wstrb = 8'hF0;
+                170: force `LOCKSTEP_CORE.sb_axi_wlast = '1;
+                171: force `LOCKSTEP_CORE.sb_axi_bready = '1;
+                172: force `LOCKSTEP_CORE.sb_axi_arvalid = '1;
+                173: force `LOCKSTEP_CORE.sb_axi_arid = '1;
+                174: force `LOCKSTEP_CORE.sb_axi_araddr = '1;
+                175: force `LOCKSTEP_CORE.sb_axi_arregion = '1;
+                176: force `LOCKSTEP_CORE.sb_axi_arlen = '1;
+                177: force `LOCKSTEP_CORE.sb_axi_arsize = '1;
+                178: force `LOCKSTEP_CORE.sb_axi_arburst = '1;
+                179: force `LOCKSTEP_CORE.sb_axi_arlock = '1;
+                180: force `LOCKSTEP_CORE.sb_axi_arcache = '1;
+                181: force `LOCKSTEP_CORE.sb_axi_arprot = '1;
+                182: force `LOCKSTEP_CORE.sb_axi_arqos = '1;
+                183: force `LOCKSTEP_CORE.sb_axi_rready = '1;
+                184: force `LOCKSTEP_CORE.dma_axi_awready = '1;
+                185: force `LOCKSTEP_CORE.dma_axi_wready = '1;
+                186: force `LOCKSTEP_CORE.dma_axi_bvalid = '1;
+                187: force `LOCKSTEP_CORE.dma_axi_bresp = '1;
+                188: force `LOCKSTEP_CORE.dma_axi_bid = '1;
+                189: force `LOCKSTEP_CORE.dma_axi_arready = '1;
+                190: force `LOCKSTEP_CORE.dma_axi_rvalid = '1;
+                191: force `LOCKSTEP_CORE.dma_axi_rid = '1;
+                192: force `LOCKSTEP_CORE.dma_axi_rdata = '1;
+                193: force `LOCKSTEP_CORE.dma_axi_rresp = '1;
+                194: force `LOCKSTEP_CORE.dma_axi_rlast = '1;
+                // --- END ADDED AXI FORCES ---
+            `endif
+            `ifdef RV_BUILD_AHB_LITE
+                48: force `LOCKSTEP.hrdata = '1;
+                49: force `LOCKSTEP.hready = '0;
+                50: force `LOCKSTEP.hresp = '1;
+                51: force `LOCKSTEP.lsu_hrdata = '1;
+                52: force `LOCKSTEP.lsu_hready = '1;
+                53: force `LOCKSTEP.lsu_hresp = '1;
+                54: force `LOCKSTEP.sb_hrdata = '1;
+                55: force `LOCKSTEP.sb_hready = '1;
+                56: force `LOCKSTEP.sb_hresp = '1;
+                57: force `LOCKSTEP.dma_hsel = '1;
+                58: force `LOCKSTEP.dma_haddr = '1;
+                59: force `LOCKSTEP.dma_hburst = '1;
+                60: force `LOCKSTEP.dma_hmastlock = '1;
+                61: force `LOCKSTEP.dma_hprot = '1;
+                62: force `LOCKSTEP.dma_hsize = '1;
+                63: force `LOCKSTEP.dma_htrans = '1;
+                64: force `LOCKSTEP.dma_hwrite = '1;
+                65: force `LOCKSTEP.dma_hwdata = '1;
+                66: force `LOCKSTEP.dma_hreadyin = '1;
+                // --- ADDED AHB FORCES ---
+                67: force `LOCKSTEP_CORE.haddr = '1;
+                68: force `LOCKSTEP_CORE.hburst = '1;
+                69: force `LOCKSTEP_CORE.hmastlock = '1;
+                70: force `LOCKSTEP_CORE.hprot = '1;
+                71: force `LOCKSTEP_CORE.hsize = '1;
+                72: force `LOCKSTEP_CORE.htrans = '1;
+                73: force `LOCKSTEP_CORE.hwrite = '1;
+                74: force `LOCKSTEP_CORE.sb_haddr = '1;
+                75: force `LOCKSTEP_CORE.sb_hburst = '1;
+                76: force `LOCKSTEP_CORE.sb_hmastlock = '1;
+                77: force `LOCKSTEP_CORE.sb_hprot = '1;
+                78: force `LOCKSTEP_CORE.sb_hsize = '1;
+                79: force `LOCKSTEP_CORE.sb_htrans = '1;
+                80: force `LOCKSTEP_CORE.sb_hwrite = '1;
+                81: force `LOCKSTEP_CORE.sb_hwdata = '1;
+                82: force `LOCKSTEP_CORE.lsu_haddr = '1;
+                83: force `LOCKSTEP_CORE.lsu_hburst = '1;
+                84: force `LOCKSTEP_CORE.lsu_hmastlock = '1;
+                85: force `LOCKSTEP_CORE.lsu_hprot = '1;
+                86: force `LOCKSTEP_CORE.lsu_hsize = '1;
+                87: force `LOCKSTEP_CORE.lsu_htrans = '1;
+                88: force `LOCKSTEP_CORE.lsu_hwrite = '1;
+                89: force `LOCKSTEP_CORE.lsu_hwdata = '1;
+                90: force `LOCKSTEP_CORE.dma_hrdata = '1;
+                91: force `LOCKSTEP_CORE.dma_hreadyout = '1;
+                92: force `LOCKSTEP_CORE.dma_hresp = '1;
+                // --- END ADDED AHB FORCES ---
+            `endif
+
+            // --- Internal State & Safety Tamper Forces (Common for AHB & AXI) ---
+                200: begin
+                    force `LOCKSTEP.xshadow_core.dec.arf.gpr[15].gprff.gen_ff.genblock.dff.dout[15] = 1'b1; // Force register a5 (x15) bit 15 high
+                    $display("[%0t ns] [tb_top] forcing cur_gpr a5 (x15) bit 15 to 1", $time);
+                end
+                201: begin
+                    logic [30:0] cur_pc;
+                    cur_pc = `LOCKSTEP.xshadow_core.ifu.aln.q0pcff.gen_ff.genblock.dff.dout;
+                    force `LOCKSTEP.xshadow_core.ifu.aln.q0pcff.gen_ff.genblock.dff.dout[14] = ~cur_pc[14]; // Flip PC bit 15 (mapped to internal dout[14])
+                    $display("[%0t ns] [tb_top] forcing cur_pc", $time);
+                end
+                202: begin
+                    logic [30:0] cur_mtvec;
+                    cur_mtvec = `LOCKSTEP.xshadow_core.dec.tlu.mtvec_ff.gen_ff.genblock.dff.dout;
+                    force `LOCKSTEP.xshadow_core.dec.tlu.mtvec_ff.gen_ff.genblock.dff.dout[4] = ~cur_mtvec[4]; // Flip mtvec bit 5 (mapped to internal dout[4])
+                    $display("[%0t ns] [tb_top] forcing cur_mtvec", $time);
+                end
+                203: force `LOCKSTEP.xshadow_core.dec.tlu.mdccmect = 32'h10000004; // Force subordinate DCCM ECC threshold alert (Threshold=2, Counter=4)
+                204: force `LOCKSTEP.xshadow_core.dec.tlu.miccmect = 32'h10000004; // Force subordinate ICCM ECC threshold alert (Threshold=2, Counter=4)
+                205: force `LOCKSTEP.xshadow_core.dec.tlu.micect   = 32'h10000004; // Force subordinate ICache ECC threshold alert (Threshold=2, Counter=4)
+            `ifdef RV_DCCM_WR_READBACK
+                206: force `LOCKSTEP_CORE.lsu.dccm_ctl.dccm_wr_rdbk_data_ff = '1;  // Force subordinate readback expected data register to trigger comparator mismatch on next store
+            `endif
+
+                // --- MONITORED REGISTER FORCES (LOCKSTEP) ---
+                221: force `LOCKSTEP_CORE.dec.arf.gpr[1].gprff.dout[0] = 1'b1;
+                222: force `LOCKSTEP_CORE.dec.arf.gpr[2].gprff.dout[0] = 1'b1;
+                223: force `LOCKSTEP_CORE.dec.arf.gpr[3].gprff.dout[0] = 1'b1;
+                224: force `LOCKSTEP_CORE.dec.arf.gpr[4].gprff.dout[0] = 1'b1;
+                225: force `LOCKSTEP_CORE.dec.arf.gpr[5].gprff.dout[0] = 1'b1;
+                226: force `LOCKSTEP_CORE.dec.arf.gpr[6].gprff.dout[0] = 1'b1;
+                227: force `LOCKSTEP_CORE.dec.arf.gpr[7].gprff.dout[0] = 1'b1;
+                228: force `LOCKSTEP_CORE.dec.arf.gpr[8].gprff.dout[0] = 1'b1;
+                229: force `LOCKSTEP_CORE.dec.arf.gpr[9].gprff.dout[0] = 1'b1;
+                230: force `LOCKSTEP_CORE.dec.arf.gpr[10].gprff.dout[0] = 1'b1;
+                231: force `LOCKSTEP_CORE.dec.arf.gpr[11].gprff.dout[0] = 1'b1;
+                232: force `LOCKSTEP_CORE.dec.arf.gpr[12].gprff.dout[0] = 1'b1;
+                233: force `LOCKSTEP_CORE.dec.arf.gpr[13].gprff.dout[0] = 1'b1;
+                234: force `LOCKSTEP_CORE.dec.arf.gpr[14].gprff.dout[0] = 1'b1;
+                235: force `LOCKSTEP_CORE.dec.arf.gpr[15].gprff.dout[0] = 1'b1;
+                236: force `LOCKSTEP_CORE.dec.arf.gpr[16].gprff.dout[0] = 1'b1;
+                237: force `LOCKSTEP_CORE.dec.arf.gpr[17].gprff.dout[0] = 1'b1;
+                238: force `LOCKSTEP_CORE.dec.arf.gpr[18].gprff.dout[0] = 1'b1;
+                239: force `LOCKSTEP_CORE.dec.arf.gpr[19].gprff.dout[0] = 1'b1;
+                240: force `LOCKSTEP_CORE.dec.arf.gpr[20].gprff.dout[0] = 1'b1;
+                241: force `LOCKSTEP_CORE.dec.arf.gpr[21].gprff.dout[0] = 1'b1;
+                242: force `LOCKSTEP_CORE.dec.arf.gpr[22].gprff.dout[0] = 1'b1;
+                243: force `LOCKSTEP_CORE.dec.arf.gpr[23].gprff.dout[0] = 1'b1;
+                244: force `LOCKSTEP_CORE.dec.arf.gpr[24].gprff.dout[0] = 1'b1;
+                245: force `LOCKSTEP_CORE.dec.arf.gpr[25].gprff.dout[0] = 1'b1;
+                246: force `LOCKSTEP_CORE.dec.arf.gpr[26].gprff.dout[0] = 1'b1;
+                247: force `LOCKSTEP_CORE.dec.arf.gpr[27].gprff.dout[0] = 1'b1;
+                248: force `LOCKSTEP_CORE.dec.arf.gpr[28].gprff.dout[0] = 1'b1;
+                249: force `LOCKSTEP_CORE.dec.arf.gpr[29].gprff.dout[0] = 1'b1;
+                250: force `LOCKSTEP_CORE.dec.arf.gpr[30].gprff.dout[0] = 1'b1;
+                251: force `LOCKSTEP_CORE.dec.arf.gpr[31].gprff.dout[0] = 1'b1;
+                252: force `LOCKSTEP_CORE.dec.tlu.mepc_ff.dout[1] = 1'b1;
+                253: force `LOCKSTEP_CORE.dec.tlu.mie_rf[7] = 1'b1;
+                254: force `LOCKSTEP_CORE.dec.tlu.mcause_ff.dout[0] = 1'b1;
+                255: force `LOCKSTEP_CORE.dec.tlu.mip_rf[7] = 1'b1;
+                195: force `LOCKSTEP_CORE.dec.tlu.minstretl_bff.dout[8] = 1'b1;
+                196: force `LOCKSTEP_CORE.dec.tlu.minstreth_ff.dout[0] = 1'b1;
+                256: force `LOCKSTEP_CORE.dec.tlu.mscratch_ff.dout[0] = 1'b1;
+                257: force `LOCKSTEP_CORE.dec.tlu.mstatus_rf[3] = 1'b0;
+                258: force `LOCKSTEP_CORE.dec.tlu.mtvec_ff.dout[0] = 1'b1;
+                259: force `LOCKSTEP_CORE.dec.tlu.mtval_rf[0] = 1'b1;
+                260: force `LOCKSTEP_CORE.dec.tlu.mcyclel_bff.dout[8] = 1'b1;
+                261: force `LOCKSTEP_CORE.dec.tlu.mrac_ff.dout[0] = 1'b1;
+                262: force `LOCKSTEP_CORE.dec.tlu.mcycleh_ff.dout[0] = 1'b1;
+                263: force `LOCKSTEP_CORE.dec.tlu.mtval_ff.dout[0] = 1'b1;
+                default: force `LOCKSTEP.lockstep_err_injection_en_i = '1;
+            endcase
+        end else if (inject_veer_in_dist) begin: inject_veer_corruption
+          `ifdef RV_ASSERT_OR_VERILATOR
+                force `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE = '1;
+          `endif
+          case (inject_veer_in_dist_no)
+                0: force `VEER.rst_vec = '1;
+                1: force `VEER.nmi_int = '1;
+                2: force `VEER.nmi_vec = '1;
+                3: force `VEER.i_cpu_halt_req = '1;
+                4: force `VEER.i_cpu_run_req = '1;
+                5: force `VEER.core_id = '1;
+                6: force `VEER.mpc_debug_halt_req = '1;
+                7: force `VEER.mpc_debug_run_req = '1;
+                8: force `VEER.mpc_reset_run_req = '1;
+                9: force `VEER.dccm_rd_data_lo = '1;
+                10: force `VEER.dccm_rd_data_hi = '1;
+                12: force `VEER.iccm_rd_data_ecc = '1;
+                13: force `VEER.ic_rd_data = '1;
+                14: force `VEER.ic_debug_rd_data = '1;
+                15: force `VEER.ictag_debug_rd_data = '1;
+                18: force `VEER.ic_rd_hit = '1;
+                19: force `VEER.ic_tag_perr = '1;
+                20: force `VEER.lsu_bus_clk_en = '1;
+                21: force `VEER.ifu_bus_clk_en = '1;
+                22: force `VEER.dbg_bus_clk_en = '1;
+                23: force `VEER.dma_bus_clk_en = '1;
+                24: force `VEER.dmi_reg_en = '1;
+                25: force `VEER.dmi_reg_addr = '1;
+                26: force `VEER.dmi_reg_wr_en = '1;
+                27: force `VEER.dmi_reg_wdata = '1;
+                28: force `VEER.extintsrc_req = '1;
+                29: force `VEER.timer_int = '1;
+                30: force `VEER.soft_int = '1;
+                31: force `VEER.scan_mode = '1;
+                // --- ADDED UNCONDITIONAL FORCES ---
+                32: force `VEER.o_cpu_halt_ack = '1;
+                33: force `VEER.o_cpu_halt_status = '1;
+                34: force `VEER.o_cpu_run_ack = '1;
+                35: force `VEER.mpc_debug_halt_ack = '1;
+                36: force `VEER.mpc_debug_run_ack = '1;
+                37: force `VEER.trace_rv_i_insn_ip = '1;
+                38: force `VEER.trace_rv_i_address_ip = '1;
+                39: force `VEER.trace_rv_i_valid_ip = '1;
+                40: force `VEER.trace_rv_i_exception_ip = '1;
+                41: force `VEER.trace_rv_i_ecause_ip = '1;
+                42: force `VEER.trace_rv_i_interrupt_ip = '1;
+                43: force `VEER.trace_rv_i_tval_ip = '1;
+                44: force `VEER.dec_tlu_perfcnt0 = '1;
+                45: force `VEER.dec_tlu_perfcnt1 = '1;
+                46: force `VEER.dec_tlu_perfcnt2 = '1;
+                47: force `VEER.dec_tlu_perfcnt3 = '1;
+                207: force `VEER.dccm_clk_override = '1;
+                208: force `VEER.icm_clk_override = '1;
+                209: force `VEER.dec_tlu_dccm_wr_readback_disable = '1;
+                210: force `VEER.debug_brkpt_status = '1;
+                211: force `VEER.ic_debug_wr_data = '1;
+                212: force `VEER.ic_debug_addr = '1;
+                // Keep 213 (`ic_debug_wr_en`) before 214 (`ic_debug_rd_en`) so `VEER` initializes
+                // `el2_ifu_ic_mem` Way 0 Bank 0 Index 0 SRAM (`71'h0`) prior to debug read in 4-state VCS.
+                213: force `VEER.ic_debug_wr_en = '1;
+                214: force `VEER.ic_debug_rd_en = '1;
+                215: force `VEER.ic_debug_tag_array = '1;
+                216: force `VEER.dmi_reg_rdata = '1;
+                217: force `VEER.dccm_write_readback_error = '1;
+                // --- END ADDED UNCONDITIONAL FORCES ---
+            `ifdef RV_BUILD_AXI4
+                48: force `VEER.lsu_axi_awready = '1;
+                49: force `VEER.lsu_axi_wready = '1;
+                50: force `VEER.lsu_axi_bvalid = '1;
+                51: force `VEER.lsu_axi_bresp = '1;
+                52: force `VEER.lsu_axi_bid = '1;
+                53: force `VEER.lsu_axi_arready = '1;
+                54: force `VEER.lsu_axi_rvalid = '1;
+                55: force `VEER.lsu_axi_rid = '1;
+                56: force `VEER.lsu_axi_rdata = '1;
+                57: force `VEER.lsu_axi_rresp = '1;
+                58: force `VEER.lsu_axi_rlast = '1;
+                59: force `VEER.ifu_axi_wready = '1;
+                60: force `VEER.ifu_axi_bvalid = '1;
+                61: force `VEER.ifu_axi_bresp = '1;
+                62: force `VEER.ifu_axi_bid = '1;
+                63: force `VEER.ifu_axi_arready = '1;
+                64: force `VEER.ifu_axi_rvalid = '1;
+                65: force `VEER.ifu_axi_rid = '1;
+                66: force `VEER.ifu_axi_rdata = '1;
+                67: force `VEER.ifu_axi_rresp = '1;
+                68: force `VEER.ifu_axi_rlast = '1;
+                69: force `VEER.sb_axi_awready = '1;
+                70: force `VEER.sb_axi_wready = '1;
+                71: force `VEER.sb_axi_bvalid = '1;
+                72: force `VEER.sb_axi_bresp = '1;
+                73: force `VEER.sb_axi_bid = '1;
+                74: force `VEER.sb_axi_arready = '1;
+                75: force `VEER.sb_axi_rvalid = '1;
+                76: force `VEER.sb_axi_rid = '1;
+                77: force `VEER.sb_axi_rdata = '1;
+                78: force `VEER.sb_axi_rresp = '1;
+                79: force `VEER.sb_axi_rlast = '1;
+                80: force `VEER.dma_axi_awvalid = '1;
+                81: force `VEER.dma_axi_awid = '1;
+                82: force `VEER.dma_axi_awaddr = '1;
+                83: force `VEER.dma_axi_awsize = '1;
+                84: force `VEER.dma_axi_awprot = '1;
+                85: force `VEER.dma_axi_awlen = '1;
+                86: force `VEER.dma_axi_awburst = '1;
+                87: force `VEER.dma_axi_wvalid = '1;
+                88: force `VEER.dma_axi_wdata = '1;
+                89: force `VEER.dma_axi_wstrb = '1;
+                90: force `VEER.dma_axi_wlast = '1;
+                91: force `VEER.dma_axi_bready = '1;
+                92: force `VEER.dma_axi_arvalid = '1;
+                93: force `VEER.dma_axi_arid = '1;
+                94: force `VEER.dma_axi_araddr = '1;
+                95: force `VEER.dma_axi_arsize = '1;
+                96: force `VEER.dma_axi_arprot = '1;
+                97: force `VEER.dma_axi_arlen = '1;
+                98: force `VEER.dma_axi_arburst = '1;
+                99: force `VEER.dma_axi_rready = '1;
+                // --- ADDED AXI FORCES ---
+                100: force `VEER.lsu_axi_awvalid = '1;
+                101: force `VEER.lsu_axi_awid = '1;
+                102: force `VEER.lsu_axi_awaddr = '1;
+                103: force `VEER.lsu_axi_awregion = '1;
+                104: force `VEER.lsu_axi_awlen = '1;
+                105: force `VEER.lsu_axi_awsize = '1;
+                106: force `VEER.lsu_axi_awburst = '1;
+                107: force `VEER.lsu_axi_awlock = '1;
+                108: force `VEER.lsu_axi_awcache = '1;
+                109: force `VEER.lsu_axi_awprot = '1;
+                110: force `VEER.lsu_axi_awqos = '1;
+                111: force `VEER.lsu_axi_wvalid = '1;
+                112: force `VEER.lsu_axi_wdata = '1;
+                113: force `VEER.lsu_axi_wstrb = '1;
+                114: force `VEER.lsu_axi_wlast = '1;
+                115: force `VEER.lsu_axi_bready = '1;
+                116: force `VEER.lsu_axi_arvalid = '1;
+                117: force `VEER.lsu_axi_arid = '1;
+                118: force `VEER.lsu_axi_araddr = '1;
+                119: force `VEER.lsu_axi_arregion = '1;
+                120: force `VEER.lsu_axi_arlen = '1;
+                121: force `VEER.lsu_axi_arsize = '1;
+                122: force `VEER.lsu_axi_arburst = '1;
+                123: force `VEER.lsu_axi_arlock = '1;
+                124: force `VEER.lsu_axi_arcache = '1;
+                125: force `VEER.lsu_axi_arprot = '1;
+                126: force `VEER.lsu_axi_arqos = '1;
+                127: force `VEER.lsu_axi_rready = '1;
+                128: force `VEER.ifu_axi_awvalid = '1;
+                129: force `VEER.ifu_axi_awid = '1;
+                130: force `VEER.ifu_axi_awaddr = '1;
+                131: force `VEER.ifu_axi_awregion = '1;
+                132: force `VEER.ifu_axi_awlen = '1;
+                133: force `VEER.ifu_axi_awsize = '1;
+                134: force `VEER.ifu_axi_awburst = '1;
+                135: force `VEER.ifu_axi_awlock = '1;
+                136: force `VEER.ifu_axi_awcache = '1;
+                137: force `VEER.ifu_axi_awprot = '1;
+                138: force `VEER.ifu_axi_awqos = '1;
+                139: force `VEER.ifu_axi_wvalid = '1;
+                140: force `VEER.ifu_axi_wdata = '1;
+                141: force `VEER.ifu_axi_wstrb = '1;
+                142: force `VEER.ifu_axi_wlast = '1;
+                143: force `VEER.ifu_axi_bready = '1;
+                144: force `VEER.ifu_axi_arvalid = '1;
+                145: force `VEER.ifu_axi_arid = '1;
+                146: force `VEER.ifu_axi_araddr = '1;
+                147: force `VEER.ifu_axi_arregion = '1;
+                148: force `VEER.ifu_axi_arlen = '1;
+                149: force `VEER.ifu_axi_arsize = '1;
+                150: force `VEER.ifu_axi_arburst = '1;
+                151: force `VEER.ifu_axi_arlock = '1;
+                152: force `VEER.ifu_axi_arcache = '1;
+                153: force `VEER.ifu_axi_arprot = '1;
+                154: force `VEER.ifu_axi_arqos = '1;
+                155: force `VEER.ifu_axi_rready = '1;
+                156: force `VEER.sb_axi_awvalid = '1;
+                157: force `VEER.sb_axi_awid = '1;
+                158: force `VEER.sb_axi_awaddr = '1;
+                159: force `VEER.sb_axi_awregion = '1;
+                160: force `VEER.sb_axi_awlen = '1;
+                161: force `VEER.sb_axi_awsize = 3'b101;
+                162: force `VEER.sb_axi_awburst = '1;
+                163: force `VEER.sb_axi_awlock = '1;
+                164: force `VEER.sb_axi_awcache = '1;
+                165: force `VEER.sb_axi_awprot = '1;
+                166: force `VEER.sb_axi_awqos = '1;
+                167: force `VEER.sb_axi_wvalid = '1;
+                168: force `VEER.sb_axi_wdata = '1;
+                169: force `VEER.sb_axi_wstrb = 8'hF0;
+                170: force `VEER.sb_axi_wlast = '1;
+                171: force `VEER.sb_axi_bready = '1;
+                172: force `VEER.sb_axi_arvalid = '1;
+                173: force `VEER.sb_axi_arid = '1;
+                174: force `VEER.sb_axi_araddr = '1;
+                175: force `VEER.sb_axi_arregion = '1;
+                176: force `VEER.sb_axi_arlen = '1;
+                177: force `VEER.sb_axi_arsize = '1;
+                178: force `VEER.sb_axi_arburst = '1;
+                179: force `VEER.sb_axi_arlock = '1;
+                180: force `VEER.sb_axi_arcache = '1;
+                181: force `VEER.sb_axi_arprot = '1;
+                182: force `VEER.sb_axi_arqos = '1;
+                183: force `VEER.sb_axi_rready = '1;
+                184: force `VEER.dma_axi_awready = '1;
+                185: force `VEER.dma_axi_wready = '1;
+                186: force `VEER.dma_axi_bvalid = '1;
+                187: force `VEER.dma_axi_bresp = '1;
+                188: force `VEER.dma_axi_bid = '1;
+                189: force `VEER.dma_axi_arready = '1;
+                190: force `VEER.dma_axi_rvalid = '1;
+                191: force `VEER.dma_axi_rid = '1;
+                192: force `VEER.dma_axi_rdata = '1;
+                193: force `VEER.dma_axi_rresp = '1;
+                194: force `VEER.dma_axi_rlast = '1;
+                // --- END ADDED AXI FORCES ---
+            `endif
+            `ifdef RV_BUILD_AHB_LITE
+                48: force `VEER.hrdata = '1;
+                49: force `VEER.hready = '1;
+                50: force `VEER.hresp = '1;
+                51: force `VEER.lsu_hrdata = '1;
+                52: force `VEER.lsu_hready = '1;
+                53: force `VEER.lsu_hresp = '1;
+                54: force `VEER.sb_hrdata = '1;
+                55: force `VEER.sb_hready = '1;
+                56: force `VEER.sb_hresp = '1;
+                57: force `VEER.dma_hsel = '1;
+                58: force `VEER.dma_haddr = '1;
+                59: force `VEER.dma_hburst = '1;
+                60: force `VEER.dma_hmastlock = '1;
+                61: force `VEER.dma_hprot = '1;
+                62: force `VEER.dma_hsize = '1;
+                63: force `VEER.dma_htrans = '1;
+                64: force `VEER.dma_hwrite = '1;
+                65: force `VEER.dma_hwdata = '1;
+                66: force `VEER.dma_hreadyin = '1;
+                // --- ADDED AHB FORCES ---
+                67: force `VEER.haddr = '1;
+                68: force `VEER.hburst = '1;
+                69: force `VEER.hmastlock = '1;
+                70: force `VEER.hprot = '1;
+                71: force `VEER.hsize = '1;
+                72: force `VEER.htrans = '1;
+                73: force `VEER.hwrite = '1;
+                74: force `VEER.sb_haddr = '1;
+                75: force `VEER.sb_hburst = '1;
+                76: force `VEER.sb_hmastlock = '1;
+                77: force `VEER.sb_hprot = '1;
+                78: force `VEER.sb_hsize = '1;
+                79: force `VEER.sb_htrans = '1;
+                80: force `VEER.sb_hwrite = '1;
+                81: force `VEER.sb_hwdata = '1;
+                82: force `VEER.lsu_haddr = '1;
+                83: force `VEER.lsu_hburst = '1;
+                84: force `VEER.lsu_hmastlock = '1;
+                85: force `VEER.lsu_hprot = '1;
+                86: force `VEER.lsu_hsize = '1;
+                87: force `VEER.lsu_htrans = '1;
+                88: force `VEER.lsu_hwrite = '1;
+                89: force `VEER.lsu_hwdata = '1;
+                90: force `VEER.dma_hrdata = '1;
+                91: force `VEER.dma_hreadyout = '1;
+                92: force `VEER.dma_hresp = '1;
+                // --- END ADDED AHB FORCES ---
+            `endif
+                // --- MONITORED REGISTER FORCES (VEER) ---
+                221: force `VEER.dec.arf.gpr[1].gprff.dout[0] = 1'b1;
+                222: force `VEER.dec.arf.gpr[2].gprff.dout[0] = 1'b1;
+                223: force `VEER.dec.arf.gpr[3].gprff.dout[0] = 1'b1;
+                224: force `VEER.dec.arf.gpr[4].gprff.dout[0] = 1'b1;
+                225: force `VEER.dec.arf.gpr[5].gprff.dout[0] = 1'b1;
+                226: force `VEER.dec.arf.gpr[6].gprff.dout[0] = 1'b1;
+                227: force `VEER.dec.arf.gpr[7].gprff.dout[0] = 1'b1;
+                228: force `VEER.dec.arf.gpr[8].gprff.dout[0] = 1'b1;
+                229: force `VEER.dec.arf.gpr[9].gprff.dout[0] = 1'b1;
+                230: force `VEER.dec.arf.gpr[10].gprff.dout[0] = 1'b1;
+                231: force `VEER.dec.arf.gpr[11].gprff.dout[0] = 1'b1;
+                232: force `VEER.dec.arf.gpr[12].gprff.dout[0] = 1'b1;
+                233: force `VEER.dec.arf.gpr[13].gprff.dout[0] = 1'b1;
+                234: force `VEER.dec.arf.gpr[14].gprff.dout[0] = 1'b1;
+                235: force `VEER.dec.arf.gpr[15].gprff.dout[0] = 1'b1;
+                236: force `VEER.dec.arf.gpr[16].gprff.dout[0] = 1'b1;
+                237: force `VEER.dec.arf.gpr[17].gprff.dout[0] = 1'b1;
+                238: force `VEER.dec.arf.gpr[18].gprff.dout[0] = 1'b1;
+                239: force `VEER.dec.arf.gpr[19].gprff.dout[0] = 1'b1;
+                240: force `VEER.dec.arf.gpr[20].gprff.dout[0] = 1'b1;
+                241: force `VEER.dec.arf.gpr[21].gprff.dout[0] = 1'b1;
+                242: force `VEER.dec.arf.gpr[22].gprff.dout[0] = 1'b1;
+                243: force `VEER.dec.arf.gpr[23].gprff.dout[0] = 1'b1;
+                244: force `VEER.dec.arf.gpr[24].gprff.dout[0] = 1'b1;
+                245: force `VEER.dec.arf.gpr[25].gprff.dout[0] = 1'b1;
+                246: force `VEER.dec.arf.gpr[26].gprff.dout[0] = 1'b1;
+                247: force `VEER.dec.arf.gpr[27].gprff.dout[0] = 1'b1;
+                248: force `VEER.dec.arf.gpr[28].gprff.dout[0] = 1'b1;
+                249: force `VEER.dec.arf.gpr[29].gprff.dout[0] = 1'b1;
+                250: force `VEER.dec.arf.gpr[30].gprff.dout[0] = 1'b1;
+                251: force `VEER.dec.arf.gpr[31].gprff.dout[0] = 1'b1;
+                252: force `VEER.dec.tlu.mscratch_ff.dout[0] = 1'b1;
+                253: force `VEER.dec.tlu.mstatus_rf[3] = 1'b0;
+                254: force `VEER.dec.tlu.mtvec_ff.dout[0] = 1'b1;
+                255: force `VEER.dec.tlu.mtval_rf[0] = 1'b1;
+                195: force `VEER.dec.tlu.mcyclel_bff.dout[8] = 1'b1;
+                196: force `VEER.dec.tlu.mrac_ff.dout[0] = 1'b1;
+                197: force `VEER.dec.tlu.mcycleh_ff.dout[0] = 1'b1;
+                256: force `VEER.dec.tlu.mepc_ff.dout[1] = 1'b1;
+                257: force `VEER.dec.tlu.mie_rf[7] = 1'b1;
+                258: force `VEER.dec.tlu.mcause_ff.dout[0] = 1'b1;
+                259: force `VEER.dec.tlu.mip_rf[7] = 1'b1;
+                260: force `VEER.dec.tlu.minstretl_bff.dout[8] = 1'b1;
+                261: force `VEER.dec.tlu.minstreth_ff.dout[0] = 1'b1;
+                262: force `VEER.dec.tlu.mtval_ff.dout[0] = 1'b1;
+            `ifdef RV_DCCM_WR_READBACK
+                206: force `VEER.lsu.dccm_ctl.dccm_wr_rdbk_data_ff = '1;  // Force main-core readback expected data register to trigger delayed comparator mismatch on next store
+            `endif
+                default: force `LOCKSTEP.lockstep_err_injection_en_i = '1;
+            endcase
+        end
+        if (clear_inject_in_dist) begin : clear_err_injection
+            `ifdef RV_ASSERT_OR_VERILATOR
+                release `LOCKSTEP_CONST_DELAY_ASSERT_DISABLE;
+            `endif
+            force `LOCKSTEP.rst_vec = reset_vector[31:1];
+            release `LOCKSTEP.nmi_int;
+            force `LOCKSTEP.nmi_vec = nmi_vector[31:1];
+            release `LOCKSTEP.i_cpu_halt_req;
+            release `LOCKSTEP.i_cpu_run_req;
+            release `LOCKSTEP.core_id;
+            release `LOCKSTEP.mpc_debug_halt_req;
+            release `LOCKSTEP.mpc_debug_run_req;
+            release `LOCKSTEP.mpc_reset_run_req;
+            release `LOCKSTEP.dccm_rd_data_lo;
+            release `LOCKSTEP.dccm_rd_data_hi;
+            release `LOCKSTEP.iccm_rd_data_ecc;
+            release `LOCKSTEP.ic_rd_data;
+            release `LOCKSTEP.ic_debug_rd_data;
+            release `LOCKSTEP.ictag_debug_rd_data;
+            release `LOCKSTEP.ic_rd_hit;
+            release `LOCKSTEP.ic_tag_perr;
+            release `LOCKSTEP.lsu_bus_clk_en;
+            release `LOCKSTEP.ifu_bus_clk_en;
+            release `LOCKSTEP.dbg_bus_clk_en;
+            release `LOCKSTEP.dma_bus_clk_en;
+            release `LOCKSTEP.dmi_reg_en;
+            release `LOCKSTEP.dmi_reg_addr;
+            release `LOCKSTEP.dmi_reg_wr_en;
+            release `LOCKSTEP.dmi_reg_wdata;
+            release `LOCKSTEP.extintsrc_req;
+            release `LOCKSTEP.timer_int;
+            release `LOCKSTEP.soft_int;
+            release `LOCKSTEP.scan_mode;
+            // --- ADDED UNCONDITIONAL RELEASES ---
+            release `LOCKSTEP_CORE.o_cpu_halt_ack;
+            release `LOCKSTEP_CORE.o_cpu_halt_status;
+            release `LOCKSTEP_CORE.o_cpu_run_ack;
+            release `LOCKSTEP_CORE.mpc_debug_halt_ack;
+            release `LOCKSTEP_CORE.mpc_debug_run_ack;
+            release `LOCKSTEP_CORE.trace_rv_i_insn_ip;
+            release `LOCKSTEP_CORE.trace_rv_i_address_ip;
+            release `LOCKSTEP_CORE.trace_rv_i_valid_ip;
+            release `LOCKSTEP_CORE.trace_rv_i_exception_ip;
+            release `LOCKSTEP_CORE.trace_rv_i_ecause_ip;
+            release `LOCKSTEP_CORE.trace_rv_i_interrupt_ip;
+            release `LOCKSTEP_CORE.trace_rv_i_tval_ip;
+            release `LOCKSTEP_CORE.dec_tlu_perfcnt0;
+            release `LOCKSTEP_CORE.dec_tlu_perfcnt1;
+            release `LOCKSTEP_CORE.dec_tlu_perfcnt2;
+            release `LOCKSTEP_CORE.dec_tlu_perfcnt3;
+            release `LOCKSTEP_CORE.dccm_clk_override;
+            release `LOCKSTEP_CORE.icm_clk_override;
+            release `LOCKSTEP_CORE.dec_tlu_dccm_wr_readback_disable;
+            release `LOCKSTEP_CORE.debug_brkpt_status;
+            release `LOCKSTEP_CORE.ic_debug_wr_data;
+            release `LOCKSTEP_CORE.ic_debug_addr;
+            release `LOCKSTEP_CORE.ic_debug_wr_en;
+            release `LOCKSTEP_CORE.ic_debug_rd_en;
+            release `LOCKSTEP_CORE.ic_debug_tag_array;
+            release `LOCKSTEP_CORE.dmi_reg_rdata;
+            release `LOCKSTEP_CORE.dccm_write_readback_error;
+            // --- END ADDED UNCONDITIONAL RELEASES ---
+        `ifdef RV_BUILD_AXI4
+            release `LOCKSTEP.lsu_axi_awready;
+            release `LOCKSTEP.lsu_axi_wready;
+            release `LOCKSTEP.lsu_axi_bvalid;
+            release `LOCKSTEP.lsu_axi_bresp;
+            release `LOCKSTEP.lsu_axi_bid;
+            release `LOCKSTEP.lsu_axi_arready;
+            release `LOCKSTEP.lsu_axi_rvalid;
+            release `LOCKSTEP.lsu_axi_rid;
+            release `LOCKSTEP.lsu_axi_rdata;
+            release `LOCKSTEP.lsu_axi_rresp;
+            release `LOCKSTEP.lsu_axi_rlast;
+            release `LOCKSTEP.ifu_axi_wready;
+            release `LOCKSTEP.ifu_axi_bvalid;
+            release `LOCKSTEP.ifu_axi_bresp;
+            release `LOCKSTEP.ifu_axi_bid;
+            release `LOCKSTEP.ifu_axi_arready;
+            release `LOCKSTEP.ifu_axi_rvalid;
+            release `LOCKSTEP.ifu_axi_rid;
+            release `LOCKSTEP.ifu_axi_rdata;
+            release `LOCKSTEP.ifu_axi_rresp;
+            release `LOCKSTEP.ifu_axi_rlast;
+            release `LOCKSTEP.sb_axi_awready;
+            release `LOCKSTEP.sb_axi_wready;
+            release `LOCKSTEP.sb_axi_bvalid;
+            release `LOCKSTEP.sb_axi_bresp;
+            release `LOCKSTEP.sb_axi_bid;
+            release `LOCKSTEP.sb_axi_arready;
+            release `LOCKSTEP.sb_axi_rvalid;
+            release `LOCKSTEP.sb_axi_rid;
+            release `LOCKSTEP.sb_axi_rdata;
+            release `LOCKSTEP.sb_axi_rresp;
+            release `LOCKSTEP.sb_axi_rlast;
+            release `LOCKSTEP.dma_axi_awvalid;
+            release `LOCKSTEP.dma_axi_awid;
+            release `LOCKSTEP.dma_axi_awaddr;
+            release `LOCKSTEP.dma_axi_awsize;
+            release `LOCKSTEP.dma_axi_awprot;
+            release `LOCKSTEP.dma_axi_awlen;
+            release `LOCKSTEP.dma_axi_awburst;
+            release `LOCKSTEP.dma_axi_wvalid;
+            release `LOCKSTEP.dma_axi_wdata;
+            release `LOCKSTEP.dma_axi_wstrb;
+            release `LOCKSTEP.dma_axi_wlast;
+            release `LOCKSTEP.dma_axi_bready;
+            release `LOCKSTEP.dma_axi_arvalid;
+            release `LOCKSTEP.dma_axi_arid;
+            release `LOCKSTEP.dma_axi_araddr;
+            release `LOCKSTEP.dma_axi_arsize;
+            release `LOCKSTEP.dma_axi_arprot;
+            release `LOCKSTEP.dma_axi_arlen;
+            release `LOCKSTEP.dma_axi_arburst;
+            release `LOCKSTEP.dma_axi_rready;
+            // --- ADDED AXI RELEASES ---
+	    release `LOCKSTEP_CORE.lsu_axi_awvalid;
+            release `LOCKSTEP_CORE.lsu_axi_awid;
+            release `LOCKSTEP_CORE.lsu_axi_awaddr;
+            release `LOCKSTEP_CORE.lsu_axi_awregion;
+            release `LOCKSTEP_CORE.lsu_axi_awlen;
+            release `LOCKSTEP_CORE.lsu_axi_awsize;
+            release `LOCKSTEP_CORE.lsu_axi_awburst;
+            release `LOCKSTEP_CORE.lsu_axi_awlock;
+            release `LOCKSTEP_CORE.lsu_axi_awcache;
+            release `LOCKSTEP_CORE.lsu_axi_awprot;
+            release `LOCKSTEP_CORE.lsu_axi_awqos;
+            release `LOCKSTEP_CORE.lsu_axi_wvalid;
+            release `LOCKSTEP_CORE.lsu_axi_wdata;
+            release `LOCKSTEP_CORE.lsu_axi_wstrb;
+            release `LOCKSTEP_CORE.lsu_axi_wlast;
+            release `LOCKSTEP_CORE.lsu_axi_bready;
+            release `LOCKSTEP_CORE.lsu_axi_arvalid;
+            release `LOCKSTEP_CORE.lsu_axi_arid;
+            release `LOCKSTEP_CORE.lsu_axi_araddr;
+            release `LOCKSTEP_CORE.lsu_axi_arregion;
+            release `LOCKSTEP_CORE.lsu_axi_arlen;
+            release `LOCKSTEP_CORE.lsu_axi_arsize;
+            release `LOCKSTEP_CORE.lsu_axi_arburst;
+            release `LOCKSTEP_CORE.lsu_axi_arlock;
+            release `LOCKSTEP_CORE.lsu_axi_arcache;
+            release `LOCKSTEP_CORE.lsu_axi_arprot;
+            release `LOCKSTEP_CORE.lsu_axi_arqos;
+            release `LOCKSTEP_CORE.lsu_axi_rready;
+            release `LOCKSTEP_CORE.ifu_axi_awvalid;
+            release `LOCKSTEP_CORE.ifu_axi_awid;
+            release `LOCKSTEP_CORE.ifu_axi_awaddr;
+            release `LOCKSTEP_CORE.ifu_axi_awregion;
+            release `LOCKSTEP_CORE.ifu_axi_awlen;
+            release `LOCKSTEP_CORE.ifu_axi_awsize;
+            release `LOCKSTEP_CORE.ifu_axi_awburst;
+            release `LOCKSTEP_CORE.ifu_axi_awlock;
+            release `LOCKSTEP_CORE.ifu_axi_awcache;
+            release `LOCKSTEP_CORE.ifu_axi_awprot;
+            release `LOCKSTEP_CORE.ifu_axi_awqos;
+            release `LOCKSTEP_CORE.ifu_axi_wvalid;
+            release `LOCKSTEP_CORE.ifu_axi_wdata;
+            release `LOCKSTEP_CORE.ifu_axi_wstrb;
+            release `LOCKSTEP_CORE.ifu_axi_wlast;
+            release `LOCKSTEP_CORE.ifu_axi_bready;
+            release `LOCKSTEP_CORE.ifu_axi_arvalid;
+            release `LOCKSTEP_CORE.ifu_axi_arid;
+            release `LOCKSTEP_CORE.ifu_axi_araddr;
+            release `LOCKSTEP_CORE.ifu_axi_arregion;
+            release `LOCKSTEP_CORE.ifu_axi_arlen;
+            release `LOCKSTEP_CORE.ifu_axi_arsize;
+            release `LOCKSTEP_CORE.ifu_axi_arburst;
+            release `LOCKSTEP_CORE.ifu_axi_arlock;
+            release `LOCKSTEP_CORE.ifu_axi_arcache;
+            release `LOCKSTEP_CORE.ifu_axi_arprot;
+            release `LOCKSTEP_CORE.ifu_axi_arqos;
+            release `LOCKSTEP_CORE.ifu_axi_rready;
+            release `LOCKSTEP_CORE.sb_axi_awvalid;
+            release `LOCKSTEP_CORE.sb_axi_awid;
+            release `LOCKSTEP_CORE.sb_axi_awaddr;
+            release `LOCKSTEP_CORE.sb_axi_awregion;
+            release `LOCKSTEP_CORE.sb_axi_awlen;
+            release `LOCKSTEP_CORE.sb_axi_awsize;
+            release `LOCKSTEP_CORE.sb_axi_awburst;
+            release `LOCKSTEP_CORE.sb_axi_awlock;
+            release `LOCKSTEP_CORE.sb_axi_awcache;
+            release `LOCKSTEP_CORE.sb_axi_awprot;
+            release `LOCKSTEP_CORE.sb_axi_awqos;
+            release `LOCKSTEP_CORE.sb_axi_wvalid;
+            release `LOCKSTEP_CORE.sb_axi_wdata;
+            release `LOCKSTEP_CORE.sb_axi_wstrb;
+            release `LOCKSTEP_CORE.sb_axi_wlast;
+            release `LOCKSTEP_CORE.sb_axi_bready;
+            release `LOCKSTEP_CORE.sb_axi_arvalid;
+            release `LOCKSTEP_CORE.sb_axi_arid;
+            release `LOCKSTEP_CORE.sb_axi_araddr;
+            release `LOCKSTEP_CORE.sb_axi_arregion;
+            release `LOCKSTEP_CORE.sb_axi_arlen;
+            release `LOCKSTEP_CORE.sb_axi_arsize;
+            release `LOCKSTEP_CORE.sb_axi_arburst;
+            release `LOCKSTEP_CORE.sb_axi_arlock;
+            release `LOCKSTEP_CORE.sb_axi_arcache;
+            release `LOCKSTEP_CORE.sb_axi_arprot;
+            release `LOCKSTEP_CORE.sb_axi_arqos;
+            release `LOCKSTEP_CORE.sb_axi_rready;
+            release `LOCKSTEP_CORE.dma_axi_awready;
+            release `LOCKSTEP_CORE.dma_axi_wready;
+            release `LOCKSTEP_CORE.dma_axi_bvalid;
+            release `LOCKSTEP_CORE.dma_axi_bresp;
+            release `LOCKSTEP_CORE.dma_axi_bid;
+            release `LOCKSTEP_CORE.dma_axi_arready;
+            release `LOCKSTEP_CORE.dma_axi_rvalid;
+            release `LOCKSTEP_CORE.dma_axi_rid;
+            release `LOCKSTEP_CORE.dma_axi_rdata;
+            release `LOCKSTEP_CORE.dma_axi_rresp;
+            release `LOCKSTEP_CORE.dma_axi_rlast;
+            // --- END ADDED AXI RELEASES ---
+        `endif
+        `ifdef RV_BUILD_AHB_LITE
+            release `LOCKSTEP.hrdata;
+            release `LOCKSTEP.hready;
+            release `LOCKSTEP.hresp;
+            release `LOCKSTEP.lsu_hrdata;
+            release `LOCKSTEP.lsu_hready;
+            release `LOCKSTEP.lsu_hresp;
+            release `LOCKSTEP.sb_hrdata;
+            release `LOCKSTEP.sb_hready;
+            release `LOCKSTEP.sb_hresp;
+            release `LOCKSTEP.dma_hsel;
+            release `LOCKSTEP.dma_haddr;
+            release `LOCKSTEP.dma_hburst;
+            release `LOCKSTEP.dma_hmastlock;
+            release `LOCKSTEP.dma_hprot;
+            release `LOCKSTEP.dma_hsize;
+            release `LOCKSTEP.dma_htrans;
+            release `LOCKSTEP.dma_hwrite;
+            release `LOCKSTEP.dma_hwdata;
+            release `LOCKSTEP.dma_hreadyin;
+            // --- ADDED AHB RELEASES ---
+            release `LOCKSTEP_CORE.haddr;
+            release `LOCKSTEP_CORE.hburst;
+            release `LOCKSTEP_CORE.hmastlock;
+            release `LOCKSTEP_CORE.hprot;
+            release `LOCKSTEP_CORE.hsize;
+            release `LOCKSTEP_CORE.htrans;
+            release `LOCKSTEP_CORE.hwrite;
+            release `LOCKSTEP_CORE.sb_haddr;
+            release `LOCKSTEP_CORE.sb_hburst;
+            release `LOCKSTEP_CORE.sb_hmastlock;
+            release `LOCKSTEP_CORE.sb_hprot;
+            release `LOCKSTEP_CORE.sb_hsize;
+            release `LOCKSTEP_CORE.sb_htrans;
+            release `LOCKSTEP_CORE.sb_hwrite;
+            release `LOCKSTEP_CORE.sb_hwdata;
+            release `LOCKSTEP_CORE.lsu_haddr;
+            release `LOCKSTEP_CORE.lsu_hburst;
+            release `LOCKSTEP_CORE.lsu_hmastlock;
+            release `LOCKSTEP_CORE.lsu_hprot;
+            release `LOCKSTEP_CORE.lsu_hsize;
+            release `LOCKSTEP_CORE.lsu_htrans;
+            release `LOCKSTEP_CORE.lsu_hwrite;
+            release `LOCKSTEP_CORE.lsu_hwdata;
+            release `LOCKSTEP_CORE.dma_hrdata;
+            release `LOCKSTEP_CORE.dma_hreadyout;
+            release `LOCKSTEP_CORE.dma_hresp;
+            // --- END ADDED AHB RELEASES ---
+        `endif
+            force `VEER.rst_vec = reset_vector[31:1];
+            release `VEER.nmi_int;
+            force `VEER.nmi_vec = nmi_vector[31:1];
+            release `VEER.i_cpu_halt_req;
+            release `VEER.i_cpu_run_req;
+            release `VEER.core_id;
+            release `VEER.mpc_debug_halt_req;
+            release `VEER.mpc_debug_run_req;
+            release `VEER.mpc_reset_run_req;
+            release `VEER.dccm_rd_data_lo;
+            release `VEER.dccm_rd_data_hi;
+            release `VEER.iccm_rd_data_ecc;
+            release `VEER.ic_rd_data;
+            release `VEER.ic_debug_rd_data;
+            release `VEER.ictag_debug_rd_data;
+            release `VEER.ic_rd_hit;
+            release `VEER.ic_tag_perr;
+            release `VEER.lsu_bus_clk_en;
+            release `VEER.ifu_bus_clk_en;
+            release `VEER.dbg_bus_clk_en;
+            release `VEER.dma_bus_clk_en;
+            release `VEER.dmi_reg_en;
+            release `VEER.dmi_reg_addr;
+            release `VEER.dmi_reg_wr_en;
+            release `VEER.dmi_reg_wdata;
+            release `VEER.extintsrc_req;
+            release `VEER.timer_int;
+            release `VEER.soft_int;
+            release `VEER.scan_mode;
+            // --- ADDED UNCONDITIONAL RELEASES ---
+            release `VEER.o_cpu_halt_ack;
+            release `VEER.o_cpu_halt_status;
+            release `VEER.o_cpu_run_ack;
+            release `VEER.mpc_debug_halt_ack;
+            release `VEER.mpc_debug_run_ack;
+            release `VEER.trace_rv_i_insn_ip;
+            release `VEER.trace_rv_i_address_ip;
+            release `VEER.trace_rv_i_valid_ip;
+            release `VEER.trace_rv_i_exception_ip;
+            release `VEER.trace_rv_i_ecause_ip;
+            release `VEER.trace_rv_i_interrupt_ip;
+            release `VEER.trace_rv_i_tval_ip;
+            release `VEER.dec_tlu_perfcnt0;
+            release `VEER.dec_tlu_perfcnt1;
+            release `VEER.dec_tlu_perfcnt2;
+            release `VEER.dec_tlu_perfcnt3;
+            release `VEER.dccm_clk_override;
+            release `VEER.icm_clk_override;
+            release `VEER.dec_tlu_dccm_wr_readback_disable;
+            release `VEER.debug_brkpt_status;
+            release `VEER.ic_debug_wr_data;
+            release `VEER.ic_debug_addr;
+            release `VEER.ic_debug_wr_en;
+            release `VEER.ic_debug_rd_en;
+            release `VEER.ic_debug_tag_array;
+            release `VEER.dmi_reg_rdata;
+            release `VEER.dccm_write_readback_error;
+            // --- END ADDED UNCONDITIONAL RELEASES ---
+        `ifdef RV_BUILD_AXI4
+            release `VEER.lsu_axi_awready;
+            release `VEER.lsu_axi_wready;
+            release `VEER.lsu_axi_bvalid;
+            release `VEER.lsu_axi_bresp;
+            release `VEER.lsu_axi_bid;
+            release `VEER.lsu_axi_arready;
+            release `VEER.lsu_axi_rvalid;
+            release `VEER.lsu_axi_rid;
+            release `VEER.lsu_axi_rdata;
+            release `VEER.lsu_axi_rresp;
+            release `VEER.lsu_axi_rlast;
+            release `VEER.ifu_axi_wready;
+            release `VEER.ifu_axi_bvalid;
+            release `VEER.ifu_axi_bresp;
+            release `VEER.ifu_axi_bid;
+            release `VEER.ifu_axi_arready;
+            release `VEER.ifu_axi_rvalid;
+            release `VEER.ifu_axi_rid;
+            release `VEER.ifu_axi_rdata;
+            release `VEER.ifu_axi_rresp;
+            release `VEER.ifu_axi_rlast;
+            release `VEER.sb_axi_awready;
+            release `VEER.sb_axi_wready;
+            release `VEER.sb_axi_bvalid;
+            release `VEER.sb_axi_bresp;
+            release `VEER.sb_axi_bid;
+            release `VEER.sb_axi_arready;
+            release `VEER.sb_axi_rvalid;
+            release `VEER.sb_axi_rid;
+            release `VEER.sb_axi_rdata;
+            release `VEER.sb_axi_rresp;
+            release `VEER.sb_axi_rlast;
+            release `VEER.dma_axi_awvalid;
+            release `VEER.dma_axi_awid;
+            release `VEER.dma_axi_awaddr;
+            release `VEER.dma_axi_awsize;
+            release `VEER.dma_axi_awprot;
+            release `VEER.dma_axi_awlen;
+            release `VEER.dma_axi_awburst;
+            release `VEER.dma_axi_wvalid;
+            release `VEER.dma_axi_wdata;
+            release `VEER.dma_axi_wstrb;
+            release `VEER.dma_axi_wlast;
+            release `VEER.dma_axi_bready;
+            release `VEER.dma_axi_arvalid;
+            release `VEER.dma_axi_arid;
+            release `VEER.dma_axi_araddr;
+            release `VEER.dma_axi_arsize;
+            release `VEER.dma_axi_arprot;
+            release `VEER.dma_axi_arlen;
+            release `VEER.dma_axi_arburst;
+            release `VEER.dma_axi_rready;
+            // --- ADDED AXI RELEASES ---
+            release `VEER.lsu_axi_awvalid;
+            release `VEER.lsu_axi_awid;
+            release `VEER.lsu_axi_awaddr;
+            release `VEER.lsu_axi_awregion;
+            release `VEER.lsu_axi_awlen;
+            release `VEER.lsu_axi_awsize;
+            release `VEER.lsu_axi_awburst;
+            release `VEER.lsu_axi_awlock;
+            release `VEER.lsu_axi_awcache;
+            release `VEER.lsu_axi_awprot;
+            release `VEER.lsu_axi_awqos;
+            release `VEER.lsu_axi_wvalid;
+            release `VEER.lsu_axi_wdata;
+            release `VEER.lsu_axi_wstrb;
+            release `VEER.lsu_axi_wlast;
+            release `VEER.lsu_axi_bready;
+            release `VEER.lsu_axi_arvalid;
+            release `VEER.lsu_axi_arid;
+            release `VEER.lsu_axi_araddr;
+            release `VEER.lsu_axi_arregion;
+            release `VEER.lsu_axi_arlen;
+            release `VEER.lsu_axi_arsize;
+            release `VEER.lsu_axi_arburst;
+            release `VEER.lsu_axi_arlock;
+            release `VEER.lsu_axi_arcache;
+            release `VEER.lsu_axi_arprot;
+            release `VEER.lsu_axi_arqos;
+            release `VEER.lsu_axi_rready;
+            release `VEER.ifu_axi_awvalid;
+            release `VEER.ifu_axi_awid;
+            release `VEER.ifu_axi_awaddr;
+            release `VEER.ifu_axi_awregion;
+            release `VEER.ifu_axi_awlen;
+            release `VEER.ifu_axi_awsize;
+            release `VEER.ifu_axi_awburst;
+            release `VEER.ifu_axi_awlock;
+            release `VEER.ifu_axi_awcache;
+            release `VEER.ifu_axi_awprot;
+            release `VEER.ifu_axi_awqos;
+            release `VEER.ifu_axi_wvalid;
+            release `VEER.ifu_axi_wdata;
+            release `VEER.ifu_axi_wstrb;
+            release `VEER.ifu_axi_wlast;
+            release `VEER.ifu_axi_bready;
+            release `VEER.ifu_axi_arvalid;
+            release `VEER.ifu_axi_arid;
+            release `VEER.ifu_axi_araddr;
+            release `VEER.ifu_axi_arregion;
+            release `VEER.ifu_axi_arlen;
+            release `VEER.ifu_axi_arsize;
+            release `VEER.ifu_axi_arburst;
+            release `VEER.ifu_axi_arlock;
+            release `VEER.ifu_axi_arcache;
+            release `VEER.ifu_axi_arprot;
+            release `VEER.ifu_axi_arqos;
+            release `VEER.ifu_axi_rready;
+            release `VEER.sb_axi_awvalid;
+            release `VEER.sb_axi_awid;
+            release `VEER.sb_axi_awaddr;
+            release `VEER.sb_axi_awregion;
+            release `VEER.sb_axi_awlen;
+            release `VEER.sb_axi_awsize;
+            release `VEER.sb_axi_awburst;
+            release `VEER.sb_axi_awlock;
+            release `VEER.sb_axi_awcache;
+            release `VEER.sb_axi_awprot;
+            release `VEER.sb_axi_awqos;
+            release `VEER.sb_axi_wvalid;
+            release `VEER.sb_axi_wdata;
+            release `VEER.sb_axi_wstrb;
+            release `VEER.sb_axi_wlast;
+            release `VEER.sb_axi_bready;
+            release `VEER.sb_axi_arvalid;
+            release `VEER.sb_axi_arid;
+            release `VEER.sb_axi_araddr;
+            release `VEER.sb_axi_arregion;
+            release `VEER.sb_axi_arlen;
+            release `VEER.sb_axi_arsize;
+            release `VEER.sb_axi_arburst;
+            release `VEER.sb_axi_arlock;
+            release `VEER.sb_axi_arcache;
+            release `VEER.sb_axi_arprot;
+            release `VEER.sb_axi_arqos;
+            release `VEER.sb_axi_rready;
+            release `VEER.dma_axi_awready;
+            release `VEER.dma_axi_wready;
+            release `VEER.dma_axi_bvalid;
+            release `VEER.dma_axi_bresp;
+            release `VEER.dma_axi_bid;
+            release `VEER.dma_axi_arready;
+            release `VEER.dma_axi_rvalid;
+            release `VEER.dma_axi_rid;
+            release `VEER.dma_axi_rdata;
+            release `VEER.dma_axi_rresp;
+            release `VEER.dma_axi_rlast;
+            // --- END ADDED AXI RELEASES ---
+        `endif
+        `ifdef RV_BUILD_AHB_LITE
+            release `VEER.hrdata;
+            release `VEER.hready;
+            release `VEER.hresp;
+            release `VEER.lsu_hrdata;
+            release `VEER.lsu_hready;
+            release `VEER.lsu_hresp;
+            release `VEER.sb_hrdata;
+            release `VEER.sb_hready;
+            release `VEER.sb_hresp;
+            release `VEER.dma_hsel;
+            release `VEER.dma_haddr;
+            release `VEER.dma_hburst;
+            release `VEER.dma_hmastlock;
+            release `VEER.dma_hprot;
+            release `VEER.dma_hsize;
+            release `VEER.dma_htrans;
+            release `VEER.dma_hwrite;
+            release `VEER.dma_hwdata;
+            release `VEER.dma_hreadyin;
+            // --- ADDED AHB RELEASES ---
+            release `VEER.haddr;
+            release `VEER.hburst;
+            release `VEER.hmastlock;
+            release `VEER.hprot;
+            release `VEER.hsize;
+            release `VEER.htrans;
+            release `VEER.hwrite;
+            release `VEER.sb_haddr;
+            release `VEER.sb_hburst;
+            release `VEER.sb_hmastlock;
+            release `VEER.sb_hprot;
+            release `VEER.sb_hsize;
+            release `VEER.sb_htrans;
+            release `VEER.sb_hwrite;
+            release `VEER.sb_hwdata;
+            release `VEER.lsu_haddr;
+            release `VEER.lsu_hburst;
+            release `VEER.lsu_hmastlock;
+            release `VEER.lsu_hprot;
+            release `VEER.lsu_hsize;
+            release `VEER.lsu_htrans;
+            release `VEER.lsu_hwrite;
+            release `VEER.lsu_hwdata;
+            release `VEER.dma_hrdata;
+            release `VEER.dma_hreadyout;
+            release `VEER.dma_hresp;
+            // --- END ADDED AHB RELEASES ---
+        `endif
+            // --- MONITORED REGISTER RELEASES ---
+            release `VEER.dec.arf.gpr[1].gprff.dout[0];
+            release `VEER.dec.arf.gpr[2].gprff.dout[0];
+            release `VEER.dec.arf.gpr[3].gprff.dout[0];
+            release `VEER.dec.arf.gpr[4].gprff.dout[0];
+            release `VEER.dec.arf.gpr[5].gprff.dout[0];
+            release `VEER.dec.arf.gpr[6].gprff.dout[0];
+            release `VEER.dec.arf.gpr[7].gprff.dout[0];
+            release `VEER.dec.arf.gpr[8].gprff.dout[0];
+            release `VEER.dec.arf.gpr[9].gprff.dout[0];
+            release `VEER.dec.arf.gpr[10].gprff.dout[0];
+            release `VEER.dec.arf.gpr[11].gprff.dout[0];
+            release `VEER.dec.arf.gpr[12].gprff.dout[0];
+            release `VEER.dec.arf.gpr[13].gprff.dout[0];
+            release `VEER.dec.arf.gpr[14].gprff.dout[0];
+            release `VEER.dec.arf.gpr[15].gprff.dout[0];
+            release `VEER.dec.arf.gpr[16].gprff.dout[0];
+            release `VEER.dec.arf.gpr[17].gprff.dout[0];
+            release `VEER.dec.arf.gpr[18].gprff.dout[0];
+            release `VEER.dec.arf.gpr[19].gprff.dout[0];
+            release `VEER.dec.arf.gpr[20].gprff.dout[0];
+            release `VEER.dec.arf.gpr[21].gprff.dout[0];
+            release `VEER.dec.arf.gpr[22].gprff.dout[0];
+            release `VEER.dec.arf.gpr[23].gprff.dout[0];
+            release `VEER.dec.arf.gpr[24].gprff.dout[0];
+            release `VEER.dec.arf.gpr[25].gprff.dout[0];
+            release `VEER.dec.arf.gpr[26].gprff.dout[0];
+            release `VEER.dec.arf.gpr[27].gprff.dout[0];
+            release `VEER.dec.arf.gpr[28].gprff.dout[0];
+            release `VEER.dec.arf.gpr[29].gprff.dout[0];
+            release `VEER.dec.arf.gpr[30].gprff.dout[0];
+            release `VEER.dec.arf.gpr[31].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[1].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[2].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[3].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[4].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[5].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[6].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[7].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[8].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[9].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[10].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[11].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[12].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[13].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[14].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[15].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[16].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[17].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[18].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[19].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[20].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[21].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[22].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[23].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[24].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[25].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[26].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[27].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[28].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[29].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[30].gprff.dout[0];
+            release `LOCKSTEP_CORE.dec.arf.gpr[31].gprff.dout[0];
+            release `VEER.dec.tlu.mscratch_ff.dout[0];
+            release `VEER.dec.tlu.mstatus_rf[3];
+            release `VEER.dec.tlu.mtvec_ff.dout[0];
+            release `VEER.dec.tlu.mtval_rf[0];
+            release `VEER.dec.tlu.mcyclel_bff.dout[8];
+            release `VEER.dec.tlu.mrac_ff.dout[0];
+            release `VEER.dec.tlu.mcycleh_ff.dout[0];
+            release `VEER.dec.tlu.mepc_ff.dout[1];
+            release `VEER.dec.tlu.mie_rf[7];
+            release `VEER.dec.tlu.mcause_ff.dout[0];
+            release `VEER.dec.tlu.mip_rf[7];
+            release `VEER.dec.tlu.minstretl_bff.dout[8];
+            release `VEER.dec.tlu.minstreth_ff.dout[0];
+            release `VEER.dec.tlu.mtval_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mscratch_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mstatus_rf[3];
+            release `LOCKSTEP_CORE.dec.tlu.mtvec_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mtval_rf[0];
+            release `LOCKSTEP_CORE.dec.tlu.mcyclel_bff.dout[8];
+            release `LOCKSTEP_CORE.dec.tlu.mrac_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mcycleh_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mepc_ff.dout[1];
+            release `LOCKSTEP_CORE.dec.tlu.mie_rf[7];
+            release `LOCKSTEP_CORE.dec.tlu.mcause_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mip_rf[7];
+            release `LOCKSTEP_CORE.dec.tlu.minstretl_bff.dout[8];
+            release `LOCKSTEP_CORE.dec.tlu.minstreth_ff.dout[0];
+            release `LOCKSTEP_CORE.dec.tlu.mtval_ff.dout[0];
+            release `LOCKSTEP.lockstep_err_injection_en_i;
+            release `LOCKSTEP.xshadow_core.dec.arf.gpr[15].gprff.gen_ff.genblock.dff.dout[15];
+            release `LOCKSTEP.xshadow_core.ifu.aln.q0pcff.gen_ff.genblock.dff.dout[14];
+            release `LOCKSTEP.xshadow_core.dec.tlu.mtvec_ff.gen_ff.genblock.dff.dout[4];
+            release `LOCKSTEP.xshadow_core.dec.tlu.mdccmect;
+            release `LOCKSTEP.xshadow_core.dec.tlu.miccmect;
+            release `LOCKSTEP.xshadow_core.dec.tlu.micect;
+        `ifdef RV_DCCM_WR_READBACK
+            release `LOCKSTEP_CORE.lsu.dccm_ctl.dccm_wr_rdbk_data_ff;
+            release `VEER.lsu.dccm_ctl.dccm_wr_rdbk_data_ff;
+        `endif
+        end
+    end
+`endif // RV_LOCKSTEP_ENABLE
+`ifdef GATELEVEL_DUT
+    initial begin
+        $display("RUNNING WITH GATELEVEL_DUT");
+    end
+`endif
+
     // nmi_int must be asserted for at least two clock cycles and then deasserted for
     // at least two clock cycles - see RISC-V VeeR EL2 Programmer's Reference Manual section 2.16
     assign nmi_int = |{nmi_assert_int[3:2]};
 
-    // trace monitor
-    always @(posedge core_clk) begin
-        wb_valid      <= `DEC.dec_i0_wen_r;
-        wb_dest       <= `DEC.dec_i0_waddr_r;
-        wb_data       <= `DEC.dec_i0_wdata_r;
-        wb_csr_valid  <= `DEC.dec_csr_wen_r;
-        wb_csr_dest   <= `DEC.dec_csr_wraddr_r;
-        wb_csr_data   <= `DEC.dec_csr_wrdata_r;
-        if (trace_rv_i_valid_ip) begin
-           $fwrite(tp,"%b,%h,%h,%0h,%0h,3,%b,%h,%h,%b\n", trace_rv_i_valid_ip, 0, trace_rv_i_address_ip,
-                  0, trace_rv_i_insn_ip,trace_rv_i_exception_ip,trace_rv_i_ecause_ip,
-                  trace_rv_i_tval_ip,trace_rv_i_interrupt_ip);
-           // Basic trace - no exception register updates
-           // #1 0 ee000000 b0201073 c 0b02       00000000
-           commit_count++;
-           $fwrite (el, "%10d : %8s 0 %h %h%13s %14s ; %s\n", cycleCnt, $sformatf("#%0d",commit_count),
-                        trace_rv_i_address_ip, trace_rv_i_insn_ip,
-                        (wb_dest !=0 && wb_valid)?  $sformatf("%s=%h", abi_reg[wb_dest], wb_data) : "            ",
-                        (wb_csr_valid)? $sformatf("c%h=%h", wb_csr_dest, wb_csr_data) : "             ",
-                        dasm(trace_rv_i_insn_ip, trace_rv_i_address_ip, wb_dest & {5{wb_valid}}, wb_data)
-                   );
-        end
-        if(`DEC.dec_nonblock_load_wen) begin
-            $fwrite (el, "%10d : %32s=%h                ; nbL\n", cycleCnt, abi_reg[`DEC.dec_nonblock_load_waddr], `DEC.lsu_nonblock_load_data);
-            tb_top.gpr[0][`DEC.dec_nonblock_load_waddr] = `DEC.lsu_nonblock_load_data;
-        end
-        if(`DEC.exu_div_wren) begin
-            $fwrite (el, "%10d : %32s=%h                ; nbD\n", cycleCnt, abi_reg[`DEC.div_waddr_wb], `DEC.exu_div_result);
-            tb_top.gpr[0][`DEC.div_waddr_wb] = `DEC.exu_div_result;
-        end
-    end
+    // Trace interface(s)
+    trace_monitor_if  trace();
 
+    // Connect trace signals
+    assign trace.clk    = core_clk;
+    assign trace.rst_n  = rst_l;
+
+    assign trace.trace_insn      = trace_rv_i_insn_ip;
+    assign trace.trace_address   = trace_rv_i_address_ip;
+    assign trace.trace_valid     = trace_rv_i_valid_ip;
+    assign trace.trace_exception = trace_rv_i_exception_ip;
+    assign trace.trace_ecause    = trace_rv_i_ecause_ip;
+    assign trace.trace_interrupt = trace_rv_i_interrupt_ip;
+    assign trace.trace_tval      = trace_rv_i_tval_ip;
+
+
+`ifndef GATELEVEL_DUT
+    assign trace.gpr_wvalid = `DEC.dec_i0_wen_r;
+    assign trace.gpr_waddr  = `DEC.dec_i0_waddr_r;
+    assign trace.gpr_wdata  = `DEC.dec_i0_wdata_r;
+
+    assign trace.csr_wvalid = `DEC.dec_csr_wen_r;
+    assign trace.csr_waddr  = `DEC.dec_csr_wraddr_r;
+    assign trace.csr_wdata  = `DEC.dec_csr_wrdata_r;
+
+    assign trace.nonblock_load_wvalid = `DEC.dec_nonblock_load_wen;
+    assign trace.nonblock_load_waddr  = `DEC.dec_nonblock_load_waddr;
+    assign trace.nonblock_load_wdata  = `DEC.lsu_nonblock_load_data;
+
+    assign trace.div_wvalid = `DEC.exu_div_wren;
+    assign trace.div_waddr  = `DEC.div_waddr_wb;
+    assign trace.div_wdata  = `DEC.exu_div_result;
+`endif
+
+    TraceMonitor trace_monitor;
 
     initial begin
-        abi_reg[0] = "zero";
-        abi_reg[1] = "ra";
-        abi_reg[2] = "sp";
-        abi_reg[3] = "gp";
-        abi_reg[4] = "tp";
-        abi_reg[5] = "t0";
-        abi_reg[6] = "t1";
-        abi_reg[7] = "t2";
-        abi_reg[8] = "s0";
-        abi_reg[9] = "s1";
-        abi_reg[10] = "a0";
-        abi_reg[11] = "a1";
-        abi_reg[12] = "a2";
-        abi_reg[13] = "a3";
-        abi_reg[14] = "a4";
-        abi_reg[15] = "a5";
-        abi_reg[16] = "a6";
-        abi_reg[17] = "a7";
-        abi_reg[18] = "s2";
-        abi_reg[19] = "s3";
-        abi_reg[20] = "s4";
-        abi_reg[21] = "s5";
-        abi_reg[22] = "s6";
-        abi_reg[23] = "s7";
-        abi_reg[24] = "s8";
-        abi_reg[25] = "s9";
-        abi_reg[26] = "s10";
-        abi_reg[27] = "s11";
-        abi_reg[28] = "t3";
-        abi_reg[29] = "t4";
-        abi_reg[30] = "t5";
-        abi_reg[31] = "t6";
+        string symbols_path;
+        string program_hex_path;
+        string requested_mailbox_symbol;
+        string trace_path;
+        string line;
+        logic [31:0] sym_mailbox_addr;
+        integer sym_mailbox_found;
+        string symbol_name;
+        string symbol_type;
+        integer symbols_file;
+        integer scan_result;
+        integer mailbox_sym_requested;
+        integer test_halt;
+        integer test_lsu_clk_ratio;
+        logic [31:0] symbol_address;
+
+        core_clk = 1'b0;
+        rst_l = 1'b0;
+        mem_signature_begin = 32'd0;
+        mem_signature_end = 32'd0;
+        mem_mailbox = 32'hD0580000;
+        program_hex_path = "program.hex";
+        i_cpu_halt_req = 1'b0;
+        i_cpu_run_req = 1'b0;
+        mpc_debug_halt_req = 1'b0;
+        mpc_debug_run_req = 1'b0;
+        lsu_bus_clk_en = 1'b1;
+        test_halt = $test$plusargs("test_halt");
+        test_lsu_clk_ratio = $test$plusargs("test_lsu_clk_ratio");
+        mailbox_sym_requested = 0;
+        sym_mailbox_found = 0;
+        sym_mailbox_addr = 32'd0;
+
+        // Keep log timestamps in ns whatever the simulation precision is
+        $timeformat(-9, 0, "", 0);
+        $display("\nVerilatorTB: Start of sim\n");
+
+        if ($value$plusargs("mailbox_sym=%s", requested_mailbox_symbol))
+            mailbox_sym_requested = 1;
+
+        // +symbols=<file>: lines are "<hex addr> [<type>] <name>"; the first
+        // token is the address and the last one the name (as in the C++ TB)
+        if ($value$plusargs("symbols=%s", symbols_path)) begin
+            symbols_file = $fopen(symbols_path, "r");
+            if (symbols_file == 0)
+                $fatal(1, "Error loading symbols from '%s'", symbols_path);
+            while (!$feof(symbols_file)) begin
+                line = "";
+                scan_result = $fgets(line, symbols_file);
+                if (line.len() > 0) begin
+                    symbol_type = "";
+                    symbol_name = "";
+                    scan_result = $sscanf(line, "%h %s %s", symbol_address, symbol_type, symbol_name);
+                    if (scan_result == 2) symbol_name = symbol_type;
+                    if (scan_result >= 2) begin
+                        if (symbol_name == "begin_signature")
+                            mem_signature_begin = symbol_address;
+                        else if (symbol_name == "end_signature")
+                            mem_signature_end = symbol_address;
+                        if (mailbox_sym_requested && symbol_name == requested_mailbox_symbol) begin
+                            sym_mailbox_addr  = symbol_address;
+                            sym_mailbox_found = 1;
+                        end
+                    end
+                end
+            end
+            $fclose(symbols_file);
+        end
+        // Same precedence as the old C++ TB: +symbols < +mem_signature_* <
+        // +mailbox_addr < +mailbox_sym
+        scan_result = $value$plusargs("mem_signature_begin=%h", mem_signature_begin);
+        scan_result = $value$plusargs("mem_signature_end=%h", mem_signature_end);
+        scan_result = $value$plusargs("mailbox_addr=%h", mem_mailbox);
+        if (sym_mailbox_found) mem_mailbox = sym_mailbox_addr;
+        scan_result = $value$plusargs("program_hex=%s", program_hex_path);
+
+        $display("mem_signature_begin = %08X", mem_signature_begin);
+        $display("mem_signature_end   = %08X", mem_signature_end);
+        $display("mem_mailbox         = %08X", mem_mailbox);
 
         extintsrc_req = {pt.PIC_TOTAL_INT-1{1'b0}};
         timer_int     = 0;
@@ -1005,63 +3724,94 @@ module tb_top
         jtag_id[27:12] = '0;
         jtag_id[11:1]  = 11'h45;
         nmi_assert_int = 0;
+        reset_vector   = `RV_RESET_VEC;
         nmi_vector     = 32'hee000000;
 
-        $readmemh("program.hex",  lmem.mem);
-        $readmemh("program.hex",  imem.mem);
-        tp = $fopen("trace_port.csv","w");
-        el = $fopen("exec.log","w");
-        $fwrite (el, "//   Cycle : #inst    0    pc    opcode    reg=value    csr=value     ; mnemonic\n");
+        $readmemh(program_hex_path, lmem.mem);
+        $readmemh(program_hex_path, imem.mem);
+`ifdef RV_BUILD_AXI4
+        lmem.rdata = '0;
+        lmem.rid   = '0;
+        lmem.rresp = '0;
+`endif
+`ifndef GATELEVEL_DUT
         fd = $fopen("console.log","w");
-        commit_count = 0;
+`endif
         preload_dccm();
         preload_iccm();
 
-`ifndef VERILATOR
-        $dumpfile("dump.vcd");
-        $dumpvars(0, tb_top);
-        rst_l = 1'b1;
-        rst_l = #5 1'b0;
-        rst_l = #25 1'b1;
-        // halt and start the core
-        i_cpu_halt_req = 1'b0;
-        i_cpu_run_req = 1'b0;
-        mpc_debug_halt_req = 1'b0;
-        mpc_debug_run_req = 1'b0;
-
-        $display("halting CPU and waiting for ack");
-        i_cpu_halt_req = #5 1'b1;
-        wait(o_cpu_halt_ack == 1);
-        $display("waiting for halt");
-        i_cpu_halt_req = 1'b0;
-        wait(o_cpu_halt_status == 1'b1);
-        $display("requesting start and waiting for ack");
-        i_cpu_run_req = 1'b1;
-        wait(o_cpu_run_ack == 1'b1);
-        $display("waiting for run");
-        i_cpu_run_req = 1'b0;
-        wait(o_cpu_halt_status == 1'b0);
-        $display("done");
-
-        $display("requesting mpc halt and wating for ack");
-        mpc_debug_halt_req = 1'b1;
-        wait(mpc_debug_halt_ack == 1'b1);
-        $display("waiting for debug halt");
-        mpc_debug_halt_req = 1'b0;
-        wait(o_debug_mode_status == 1'b1);
-        $display("requesting start and waiting for ack");
-        mpc_debug_run_req = 1'b1;
-        wait(mpc_debug_run_ack == 1'b1);
-        $display("waiting for cpu to start");
-        mpc_debug_run_req = 1'b0;
-        wait(o_debug_mode_status == 1'b0);
-        $display("done");
+`ifndef GATELEVEL_DUT
+        trace_monitor = new(trace, "exec.log", "trace_port.csv");
 `endif
-    end
+
 `ifndef VERILATOR
-    initial begin
-        forever  core_clk = #5 ~core_clk;
+   `ifdef VCS_DEBUG
+       $fsdbDumpfile("dump.fsdb");
+       $fsdbDumpvars(0, tb_top);
+       $fsdbDumpMDA();
+   `endif
+`endif
+        // +trace=<file>: VCD/FST/SAIF, depending on the Verilator trace flag
+        if ($value$plusargs("trace=%s", trace_path)) begin
+            $dumpfile(trace_path);
+            $dumpvars(0, tb_top);
+        end
+
+        // Reset: 6 half periods low, released mid-phase (between the negedge
+        // and the next posedge) so it never races with a clock edge
+        #(6 * HALF_NS + HALF_NS / 2.0);
+        rst_l = 1'b1;
+
+        if (test_halt) begin
+            i_cpu_halt_req = 1'b1;
+            $display("[%0t ns] Waiting for halt", $time);
+            wait(o_cpu_halt_ack == 1);
+            i_cpu_halt_req = 1'b0;
+            wait(o_cpu_halt_status == 1'b1);
+            i_cpu_run_req = 1'b1;
+            wait(o_cpu_run_ack == 1'b1);
+            i_cpu_run_req = 1'b0;
+            $display("[%0t ns] Waiting for restart", $time);
+            wait(o_cpu_halt_status == 1'b0);
+
+            mpc_debug_halt_req = 1'b1;
+            $display("[%0t ns] Waiting for mpc halt", $time);
+            wait(mpc_debug_halt_ack == 1'b1);
+            mpc_debug_halt_req = 1'b0;
+            wait(o_debug_mode_status == 1'b1);
+            mpc_debug_run_req = 1'b1;
+            wait(mpc_debug_run_ack == 1'b1);
+            mpc_debug_run_req = 1'b0;
+            $display("[%0t ns] Waiting for mpc restart", $time);
+            wait(o_debug_mode_status == 1'b0);
+        end
+
+        if (test_lsu_clk_ratio) begin
+            // Re-align to mid-phase: after the test_halt waits we are on a clock
+            // edge, and the changes below must not race with it
+            @(negedge core_clk);
+            #(HALF_NS / 2.0);
+            $display("[%0t ns] Testing lower clock ratio between bus master interface and core", $time);
+            lsu_bus_clk_en = 1'b0;
+            repeat (30) begin
+                #(10 * HALF_NS);
+                lsu_bus_clk_en = ~lsu_bus_clk_en;
+            end
+            lsu_bus_clk_en = 1'b1;
+            $display("[%0t ns] Pre-start checks complete. Restarting again for normal operation.", $time);
+            rst_l = 1'b0;
+            #(30 * HALF_NS);
+            rst_l = 1'b1;
+        end
     end
+
+    initial begin
+        forever #(HALF_NS) core_clk = ~core_clk;
+    end
+
+    final $display("\nVerilatorTB: End of sim");
+
+`ifndef VERILATOR
     initial begin
         porst_l = 1'b1;
         porst_l = #1 1'b0;
@@ -1070,12 +3820,22 @@ module tb_top
 `else
         assign porst_l = cycleCnt > 2;
 `endif
+
+`ifdef RV_LOCKSTEP_ENABLE
+    initial $display("Dual Core Lockstep enabled!");
+`endif
+
+`ifdef GATELEVEL_DUT
+    `ifdef GATELEVEL_TRACE_SAIF
+        /*verilator tracing_on*/
+    `endif
+`endif
    //=========================================================================-
    // RTL instance
    //=========================================================================-
 veer_wrapper rvtop_wrapper (
-    .rst_l                  ( rst_l         ),
-    .dbg_rst_l              ( porst_l       ),
+    .rst_l                  ( rst_l_combined ),
+    .dbg_rst_l              ( porst_l_combined ),
     .clk                    ( core_clk      ),
     .nmi_int                ( nmi_int       ),
     .nmi_vec                ( nmi_vector[31:1]),
@@ -1129,6 +3889,22 @@ veer_wrapper rvtop_wrapper (
     //---------------------------------------------------------------
     // DMA Slave
     //---------------------------------------------------------------
+`ifdef RV_DCCM_WR_READBACK
+    .dma_haddr              (tb_dma_ahb_active ? tb_dma_haddr  : dma_haddr),
+    .dma_hburst             (tb_dma_ahb_active ? 3'b000        : dma_hburst),
+    .dma_hmastlock          (tb_dma_ahb_active ? 1'b0          : dma_hmastlock),
+    .dma_hprot              (tb_dma_ahb_active ? 4'b0011       : dma_hprot),
+    .dma_hsize              (tb_dma_ahb_active ? 3'b010        : dma_hsize),
+    .dma_htrans             (tb_dma_ahb_active ? tb_dma_htrans : dma_htrans),
+    .dma_hwrite             (tb_dma_ahb_active ? tb_dma_hwrite : dma_hwrite),
+    .dma_hwdata             (tb_dma_ahb_active ? tb_dma_hwdata : dma_hwdata),
+
+    .dma_hrdata             ( dma_hrdata    ),
+    .dma_hresp              ( dma_hresp     ),
+    .dma_hsel               (tb_dma_ahb_active ? tb_dma_hsel   : dma_hsel),
+    .dma_hreadyin           ( dma_hready_out  ),
+    .dma_hreadyout          ( dma_hready_out  ),
+`else
     .dma_haddr              (dma_haddr),
     .dma_hburst             (dma_hburst),
     .dma_hmastlock          (dma_hmastlock),
@@ -1140,9 +3916,10 @@ veer_wrapper rvtop_wrapper (
 
     .dma_hrdata             ( dma_hrdata    ),
     .dma_hresp              ( dma_hresp     ),
-    .dma_hsel               ( 1'b1            ),
+    .dma_hsel               ( dma_hsel      ),
     .dma_hreadyin           ( dma_hready_out  ),
     .dma_hreadyout          ( dma_hready_out  ),
+`endif
 `endif // RV_BUILD_AHB_LITE
 `ifdef RV_BUILD_AXI4
     //-------------------------- LSU AXI signals--------------------------
@@ -1287,6 +4064,43 @@ veer_wrapper rvtop_wrapper (
 
     //-------------------------- DMA AXI signals--------------------------
     // AXI Write Channels
+`ifdef RV_DCCM_WR_READBACK
+    .dma_axi_awvalid        (tb_dma_axi_active ? tb_dma_axi_awvalid : dma_axi_awvalid),
+    .dma_axi_awready        (dma_axi_awready),
+    .dma_axi_awid           ('0),
+    .dma_axi_awaddr         (tb_dma_axi_active ? tb_dma_addr        : lsu_axi_awaddr),
+    .dma_axi_awsize         (tb_dma_axi_active ? 3'b010             : lsu_axi_awsize),
+    .dma_axi_awprot         (tb_dma_axi_active ? 3'b000             : lsu_axi_awprot),
+    .dma_axi_awlen          (tb_dma_axi_active ? '0                 : lsu_axi_awlen),
+    .dma_axi_awburst        (tb_dma_axi_active ? 2'b01              : lsu_axi_awburst),
+
+    .dma_axi_wvalid         (tb_dma_axi_active ? tb_dma_axi_wvalid  : dma_axi_wvalid),
+    .dma_axi_wready         (dma_axi_wready),
+    .dma_axi_wdata          (tb_dma_axi_active ? tb_dma_wdata       : lsu_axi_wdata),
+    .dma_axi_wstrb          (tb_dma_axi_active ? tb_dma_wstrb       : lsu_axi_wstrb),
+    .dma_axi_wlast          (tb_dma_axi_active ? 1'b1               : lsu_axi_wlast),
+
+    .dma_axi_bvalid         (dma_axi_bvalid),
+    .dma_axi_bready         (rdbk_dma_bus_mux_en ? 1'b1            : dma_axi_bready),
+    .dma_axi_bresp          (dma_axi_bresp),
+    .dma_axi_bid            (),
+
+    .dma_axi_arvalid        (tb_dma_axi_active ? tb_dma_axi_arvalid : dma_axi_arvalid),
+    .dma_axi_arready        (dma_axi_arready),
+    .dma_axi_arid           ('0),
+    .dma_axi_araddr         (tb_dma_axi_active ? tb_dma_addr        : lsu_axi_araddr),
+    .dma_axi_arsize         (tb_dma_axi_active ? 3'b010             : lsu_axi_arsize),
+    .dma_axi_arprot         (tb_dma_axi_active ? 3'b000             : lsu_axi_arprot),
+    .dma_axi_arlen          (tb_dma_axi_active ? '0                 : lsu_axi_arlen),
+    .dma_axi_arburst        (tb_dma_axi_active ? 2'b01              : lsu_axi_arburst),
+
+    .dma_axi_rvalid         (dma_axi_rvalid),
+    .dma_axi_rready         (rdbk_dma_bus_mux_en ? 1'b1            : dma_axi_rready),
+    .dma_axi_rid            (),
+    .dma_axi_rdata          (dma_axi_rdata),
+    .dma_axi_rresp          (dma_axi_rresp),
+    .dma_axi_rlast          (dma_axi_rlast),
+`else
     .dma_axi_awvalid        (dma_axi_awvalid),
     .dma_axi_awready        (dma_axi_awready),
     .dma_axi_awid           ('0),
@@ -1325,6 +4139,7 @@ veer_wrapper rvtop_wrapper (
     .dma_axi_rresp          (dma_axi_rresp),
     .dma_axi_rlast          (dma_axi_rlast),
 `endif
+`endif
     .timer_int              ( timer_int ),
     .extintsrc_req          ( extintsrc_req ),
 
@@ -1355,10 +4170,17 @@ veer_wrapper rvtop_wrapper (
     .mpc_reset_run_req      ( 1'b1),             // Start running after reset
     .debug_brkpt_status     (debug_brkpt_status),
 
+`ifdef RV_DCCM_WR_READBACK
+    .i_cpu_halt_req         ( i_cpu_halt_req | tb_wfi_halt_req ), // Async halt req to CPU
+    .o_cpu_halt_ack         ( o_cpu_halt_ack ),                   // core response to halt
+    .o_cpu_halt_status      ( o_cpu_halt_status ),                // 1'b1 indicates core is halted
+    .i_cpu_run_req          ( i_cpu_run_req  | tb_wfi_run_req ),  // Async restart req to CPU
+`else
     .i_cpu_halt_req         ( i_cpu_halt_req ),    // Async halt req to CPU
     .o_cpu_halt_ack         ( o_cpu_halt_ack ),    // core response to halt
     .o_cpu_halt_status      ( o_cpu_halt_status ), // 1'b1 indicates core is halted
     .i_cpu_run_req          ( i_cpu_run_req ),     // Async restart req to CPU
+`endif
     .o_debug_mode_status    ( o_debug_mode_status),
     .o_cpu_run_ack          ( o_cpu_run_ack ),     // Core response to run req
 
@@ -1401,15 +4223,40 @@ veer_wrapper rvtop_wrapper (
     .ic_bank_way_clken_final_up (el2_mem_export.ic_bank_way_clken_final_up),
     .wb_dout_pre_up             (el2_mem_export.wb_dout_pre_up),
 
-    .iccm_ecc_single_error  (),
-    .iccm_ecc_double_error  (),
-    .dccm_ecc_single_error  (),
-    .dccm_ecc_double_error  (),
+    .iccm_ecc_single_error     (),
+    .iccm_ecc_double_error     (),
+    .dccm_ecc_single_error     (),
+    .dccm_ecc_double_error     (),
+`ifdef RV_DCCM_WR_READBACK
+    .dccm_write_readback_error (dccm_write_readback_error),
+`else
+    .dccm_write_readback_error (),
+`endif
 
 `ifdef RV_LOCKSTEP_ENABLE
-    .disable_corruption_detection_i ('0),
-    .lockstep_err_injection_en_i    ('0),
-    .corruption_detected_o          (),
+    .shadow_core_trace_rv_i_insn_ip      (shadow_core_trace_rv_i_insn_ip),
+    .shadow_core_trace_rv_i_address_ip   (shadow_core_trace_rv_i_address_ip),
+    .shadow_core_trace_rv_i_valid_ip     (shadow_core_trace_rv_i_valid_ip),
+    .shadow_core_trace_rv_i_exception_ip (shadow_core_trace_rv_i_exception_ip),
+    .shadow_core_trace_rv_i_ecause_ip    (shadow_core_trace_rv_i_ecause_ip),
+    .shadow_core_trace_rv_i_interrupt_ip (shadow_core_trace_rv_i_interrupt_ip),
+    .shadow_core_trace_rv_i_tval_ip      (shadow_core_trace_rv_i_tval_ip),
+
+    .disable_corruption_detection_i (disable_corruption_detection_i),
+    .lockstep_err_injection_en_i    (lockstep_err_injection_en_i),
+    .corruption_detected_o          (corruption_detected_o),
+`endif
+
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ENABLE
+    .tmr_fatal              (),
+    .tmr_recovery_pending   (),
+    .tmr_recovery_fault     (),
+    .tmr_core_fault_0       (),
+    .tmr_core_fault_1       (),
+    .tmr_core_fault_2       (),
+    .core_active_0          (el2_mubi_pkg::El2MuBiTrue),
+    .core_active_1          (el2_mubi_pkg::El2MuBiTrue),
+    .core_active_2          (el2_mubi_pkg::El2MuBiTrue),
 `endif
 
     .soft_int               (soft_int),
@@ -1427,7 +4274,11 @@ veer_wrapper rvtop_wrapper (
     .dmi_active             ()
 
 );
-
+`ifdef GATELEVEL_DUT
+    `ifdef GATELEVEL_TRACE_SAIF
+        /*verilator tracing_off*/
+    `endif
+`endif
 
    //=========================================================================-
    // AHB I$ instance
@@ -1444,7 +4295,7 @@ ahb_sif imem (
      .HTRANS(ic_htrans),
      .HSIZE(ic_hsize),
      .HREADY(ic_hready),
-     .HRESETn(rst_l),
+     .HRESETn(rst_l_combined),
      .HADDR(ic_haddr),
      .HBURST(ic_hburst),
 
@@ -1454,49 +4305,33 @@ ahb_sif imem (
      .HRDATA(ic_hrdata[63:0])
 );
 
-// Use AXI memory even if VeeR is configured for AHB because it goes to axi bridge anyway.
-defparam lmem.TAGW = 4;
-axi_slv lmem(
-    .aclk(core_clk),
-    .rst_l(rst_l),
+ahb_sif #(
+    .MAX_DELAY(1),
+    .MIN_DELAY(1)
+)lmem(
+     // Inputs
+     .HCLK(core_clk),
+     .HRESETn(rst_l_combined),
 
-    .arvalid(lmem_axi_arvalid),
-    .arready(lmem_axi_arready),
-    .araddr(lmem_axi_araddr),
-    .arid(lmem_axi_arid),
-    .arlen(lmem_axi_arlen),
-    .arburst(lmem_axi_arburst),
-    .arsize(lmem_axi_arsize),
+     .HSEL(lmem_hsel),
+     .HADDR(lmem_haddr),
+     .HBURST(lmem_hburst),
+     .HPROT(lmem_hprot),
+     .HWRITE(lmem_hwrite),
+     .HWDATA(lmem_hwdata),
+     .HTRANS(lmem_htrans),
+     .HSIZE(lmem_hsize),
+     .HREADY(lmem_hready_out),
 
-    .rvalid(lmem_axi_rvalid),
-    .rready(lmem_axi_rready),
-    .rdata(lmem_axi_rdata),
-    .rresp(lmem_axi_rresp),
-    .rid(lmem_axi_rid),
-    .rlast(lmem_axi_rlast),
-
-    .awvalid(lmem_axi_awvalid),
-    .awready(lmem_axi_awready),
-    .awaddr(lmem_axi_awaddr),
-    .awid(lmem_axi_awid),
-    .awlen(lmem_axi_awlen),
-    .awburst(lmem_axi_awburst),
-    .awsize(lmem_axi_awsize),
-
-    .wdata(lmem_axi_wdata),
-    .wstrb(lmem_axi_wstrb),
-    .wvalid(lmem_axi_wvalid),
-    .wready(lmem_axi_wready),
-
-    .bvalid(lmem_axi_bvalid),
-    .bready(lmem_axi_bready),
-    .bresp(lmem_axi_bresp),
-    .bid(lmem_axi_bid)
+     // Outputs
+     .HREADYOUT(lmem_hready_out),
+     .HRESP(lmem_hresp),
+     .HRDATA(lmem_hrdata)
 );
 
 ahb_lsu_dma_bridge #(.pt(pt)) bridge (
     .clk(core_clk),
-    .reset_l(rst_l),
+    .reset_l(rst_l_combined),
 
     .m_ahb_haddr(mux_haddr[31:0]),
     .m_ahb_hburst(mux_hburst),
@@ -1511,36 +4346,21 @@ ahb_lsu_dma_bridge #(.pt(pt)) bridge (
     .m_ahb_hrdata(mux_hrdata[63:0]),
     .m_ahb_hreadyout(mux_hreadyout),
     .m_ahb_hresp(mux_hresp),
-    
-    .s0_axi_awvalid(lmem_axi_awvalid),
-    .s0_axi_awready(lmem_axi_awready),
-    .s0_axi_awid(lmem_axi_awid),
-    .s0_axi_awaddr(lmem_axi_awaddr),
-    .s0_axi_awsize(lmem_axi_awsize),
 
-    .s0_axi_wvalid(lmem_axi_wvalid),
-    .s0_axi_wready(lmem_axi_wready),
-    .s0_axi_wdata(lmem_axi_wdata),
-    .s0_axi_wstrb(lmem_axi_wstrb),
+    .s0_ahb_hsel(lmem_hsel),
+    .s0_ahb_haddr(lmem_haddr),
+    .s0_ahb_hburst(lmem_hburst),
+    .s0_ahb_hmastlock(lmem_hmastlock),
+    .s0_ahb_hprot(lmem_hprot),
+    .s0_ahb_hsize(lmem_hsize),
+    .s0_ahb_htrans(lmem_htrans),
+    .s0_ahb_hwrite(lmem_hwrite),
+    .s0_ahb_hwdata(lmem_hwdata),
+    .s0_ahb_hrdata(lmem_hrdata),
+    .s0_ahb_hready(lmem_hready_out),
+    .s0_ahb_hresp(lmem_hresp),
 
-    .s0_axi_bvalid(lmem_axi_bvalid),
-    .s0_axi_bready(lmem_axi_bready),
-    .s0_axi_bresp(lmem_axi_bresp),
-    .s0_axi_bid(lmem_axi_bid),
-
-    .s0_axi_arvalid(lmem_axi_arvalid),
-    .s0_axi_arready(lmem_axi_arready),
-    .s0_axi_arid(lmem_axi_arid),
-    .s0_axi_araddr(lmem_axi_araddr),
-    .s0_axi_arsize(lmem_axi_arsize),
-
-    .s0_axi_rvalid(lmem_axi_rvalid),
-    .s0_axi_rready(lmem_axi_rready),
-    .s0_axi_rid(lmem_axi_rid),
-    .s0_axi_rdata(lmem_axi_rdata),
-    .s0_axi_rresp(lmem_axi_rresp),
-    .s0_axi_rlast(lmem_axi_rlast),
-
+    .s1_ahb_hsel(dma_hsel),
     .s1_ahb_haddr(dma_haddr),
     .s1_ahb_hburst(dma_hburst),
     .s1_ahb_hmastlock(dma_hmastlock),
@@ -1550,15 +4370,23 @@ ahb_lsu_dma_bridge #(.pt(pt)) bridge (
     .s1_ahb_hwrite(dma_hwrite),
     .s1_ahb_hwdata(dma_hwdata),
     .s1_ahb_hrdata(dma_hrdata),
+`ifdef RV_DCCM_WR_READBACK
+    .s1_ahb_hready(rdbk_dma_bus_mux_en ? 1'b1 : dma_hready_out),
+`else
     .s1_ahb_hready(dma_hready_out),
+`endif
     .s1_ahb_hresp(dma_hresp)
 );
 `endif // RV_BUILD_AHB_LITE
 
 `ifdef RV_BUILD_AXI4
-axi_slv #(.TAGW(`RV_IFU_BUS_TAG)) imem(
+axi_slv #(
+  .ARREADY_DELAY_MIN(1),
+  .ARREADY_DELAY_MAX(1),
+  .TAGW(`RV_IFU_BUS_TAG)
+) imem(
     .aclk(core_clk),
-    .rst_l(rst_l),
+    .rst_l(rst_l_combined),
     .arvalid(ifu_axi_arvalid),
     .arready(ifu_axi_arready),
     .araddr(ifu_axi_araddr),
@@ -1598,7 +4426,7 @@ defparam lmem.TAGW = RV_MUX_BUS_TAG;
 //axi_slv #(.TAGW(`RV_LSU_BUS_TAG)) lmem(
 axi_slv  lmem(
     .aclk(core_clk),
-    .rst_l(rst_l),
+    .rst_l(rst_l_combined),
     .arvalid(lmem_axi_arvalid),
     .arready(lmem_axi_arready),
     .araddr(mux_axi_araddr),
@@ -1635,7 +4463,7 @@ axi_slv  lmem(
 
 axi_lsu_dma_bridge # (RV_MUX_BUS_TAG, RV_MUX_BUS_TAG) bridge(
     .clk(core_clk),
-    .reset_l(rst_l),
+    .reset_l(rst_l_combined),
 
     .m_arvalid(mux_axi_arvalid),
     .m_arid(mux_axi_arid),
@@ -1687,7 +4515,11 @@ axi_lsu_dma_bridge # (RV_MUX_BUS_TAG, RV_MUX_BUS_TAG) bridge(
     .s1_arvalid(dma_axi_arvalid),
     .s1_arready(dma_axi_arready),
 
+`ifdef RV_DCCM_WR_READBACK
+    .s1_rvalid(rdbk_dma_bus_mux_en ? 1'b0 : dma_axi_rvalid),
+`else
     .s1_rvalid(dma_axi_rvalid),
+`endif
     .s1_rresp(dma_axi_rresp),
     .s1_rdata(dma_axi_rdata),
     .s1_rlast(dma_axi_rlast),
@@ -1700,226 +4532,120 @@ axi_lsu_dma_bridge # (RV_MUX_BUS_TAG, RV_MUX_BUS_TAG) bridge(
     .s1_wready(dma_axi_wready),
 
     .s1_bresp(dma_axi_bresp),
+`ifdef RV_DCCM_WR_READBACK
+    .s1_bvalid(rdbk_dma_bus_mux_en ? 1'b0 : dma_axi_bvalid),
+`else
     .s1_bvalid(dma_axi_bvalid),
+`endif
     .s1_bready(dma_axi_bready)
 );
 
 
 `endif
 
-task preload_iccm;
-bit[31:0] data;
-bit[31:0] addr, eaddr, saddr;
+`include "ccm_macros.svh"
 
-/*
-addresses:
- 0xfffffff0 - ICCM start address to load
- 0xfffffff4 - ICCM end address to load
-*/
-`ifndef VERILATOR
-init_iccm();
+`ifdef RV_DCCM_WR_READBACK
+task write_dccm_word(input [31:0] addr, input [31:0] val);
+`ifdef RV_DCCM_ADDR_XOR
+    slam_dccm_ram(addr, {riscv_ecc32(val), val ^ {{(pt.DCCM_DATA_WIDTH-2*(pt.DCCM_BITS-2)){1'b0}}, addr[pt.DCCM_BITS-1:2], addr[pt.DCCM_BITS-1:2]}});
+`else
+    slam_dccm_ram(addr, val == 0 ? '0 : {riscv_ecc32(val), val});
 `endif
-addr = 'hffff_fff0;
-saddr = {lmem.mem[addr+3],lmem.mem[addr+2],lmem.mem[addr+1],lmem.mem[addr]};
-if ( (saddr < `RV_ICCM_SADR) || (saddr > `RV_ICCM_EADR)) return;
-`ifndef RV_ICCM_ENABLE
-    $display("********************************************************");
-    $display("ICCM preload: there is no ICCM in VeeR, terminating !!!");
-    $display("********************************************************");
-    $finish;
-`endif
-addr += 4;
-eaddr = {lmem.mem[addr+3],lmem.mem[addr+2],lmem.mem[addr+1],lmem.mem[addr]};
-$display("ICCM pre-load from %h to %h", saddr, eaddr);
-
-for(addr= saddr; addr <= eaddr; addr+=4) begin
-    data = {imem.mem[addr+3],imem.mem[addr+2],imem.mem[addr+1],imem.mem[addr]};
-    slam_iccm_ram(addr, data == 0 ? 0 : {riscv_ecc32(data),data});
-end
-
 endtask
 
-
-task preload_dccm;
-bit[31:0] data;
-bit[31:0] addr, saddr, eaddr;
-
-/*
-addresses:
- 0xffff_fff8 - DCCM start address to load
- 0xffff_fffc - DCCM end address to load
-*/
-
-addr = 'hffff_fff8;
-saddr = {lmem.mem[addr+3],lmem.mem[addr+2],lmem.mem[addr+1],lmem.mem[addr]};
-if (saddr < `RV_DCCM_SADR || saddr > `RV_DCCM_EADR) return;
-`ifndef RV_DCCM_ENABLE
-    $display("********************************************************");
-    $display("DCCM preload: there is no DCCM in VeeR, terminating !!!");
-    $display("********************************************************");
-    $finish;
+task write_dccm_word_single_ecc_err(input [31:0] addr, input [31:0] val);
+`ifdef RV_DCCM_ADDR_XOR
+    slam_dccm_ram(addr, {riscv_ecc32(val), (val ^ {{(pt.DCCM_DATA_WIDTH-2*(pt.DCCM_BITS-2)){1'b0}}, addr[pt.DCCM_BITS-1:2], addr[pt.DCCM_BITS-1:2]}) ^ 32'h1});
+`else
+    slam_dccm_ram(addr, {riscv_ecc32(val), val ^ 32'h1});
 `endif
-addr += 4;
-eaddr = {lmem.mem[addr+3],lmem.mem[addr+2],lmem.mem[addr+1],lmem.mem[addr]};
-$display("DCCM pre-load from %h to %h", saddr, eaddr);
-
-for(addr=saddr; addr <= eaddr; addr+=4) begin
-    data = {lmem.mem[addr+3],lmem.mem[addr+2],lmem.mem[addr+1],lmem.mem[addr]};
-    slam_dccm_ram(addr, data == 0 ? 0 : {riscv_ecc32(data),data});
-end
-
 endtask
 
-
-
-`define DRAM(bk) Gen_dccm_enable.dccm_loop[bk].dccm.dccm_bank.ram_core
-`define IRAM(bk) Gen_iccm_enable.iccm_loop[bk].iccm.iccm_bank.ram_core
-
-
-task slam_dccm_ram(input [31:0] addr, input[38:0] data);
-int bank, indx;
-bank = get_dccm_bank(addr, indx);
+task automatic write_dccm_ram_bank_indx(input int bank, input int indx, input [38:0] data);
 `ifdef RV_DCCM_ENABLE
-case(bank)
-0: `DRAM(0)[indx] = data;
-1: `DRAM(1)[indx] = data;
+    case (bank)
+        0: `DRAM(0)[indx] = data;
+        1: `DRAM(1)[indx] = data;
 `ifdef RV_DCCM_NUM_BANKS_4
-2: `DRAM(2)[indx] = data;
-3: `DRAM(3)[indx] = data;
+        2: `DRAM(2)[indx] = data;
+        3: `DRAM(3)[indx] = data;
 `endif
 `ifdef RV_DCCM_NUM_BANKS_8
-2: `DRAM(2)[indx] = data;
-3: `DRAM(3)[indx] = data;
-4: `DRAM(4)[indx] = data;
-5: `DRAM(5)[indx] = data;
-6: `DRAM(6)[indx] = data;
-7: `DRAM(7)[indx] = data;
+        2: `DRAM(2)[indx] = data;
+        3: `DRAM(3)[indx] = data;
+        4: `DRAM(4)[indx] = data;
+        5: `DRAM(5)[indx] = data;
+        6: `DRAM(6)[indx] = data;
+        7: `DRAM(7)[indx] = data;
 `endif
-endcase
-`endif
-//$display("Writing bank %0d indx=%0d A=%h, D=%h",bank, indx, addr, data);
-endtask
-
-
-task slam_iccm_ram( input[31:0] addr, input[38:0] data);
-int bank, idx;
-
-bank = get_iccm_bank(addr, idx);
-`ifdef RV_ICCM_ENABLE
-case(bank) // {
-  0: `IRAM(0)[idx] = data;
-  1: `IRAM(1)[idx] = data;
- `ifdef RV_ICCM_NUM_BANKS_4
-  2: `IRAM(2)[idx] = data;
-  3: `IRAM(3)[idx] = data;
- `endif
- `ifdef RV_ICCM_NUM_BANKS_8
-  2: `IRAM(2)[idx] = data;
-  3: `IRAM(3)[idx] = data;
-  4: `IRAM(4)[idx] = data;
-  5: `IRAM(5)[idx] = data;
-  6: `IRAM(6)[idx] = data;
-  7: `IRAM(7)[idx] = data;
- `endif
-
- `ifdef RV_ICCM_NUM_BANKS_16
-  2: `IRAM(2)[idx] = data;
-  3: `IRAM(3)[idx] = data;
-  4: `IRAM(4)[idx] = data;
-  5: `IRAM(5)[idx] = data;
-  6: `IRAM(6)[idx] = data;
-  7: `IRAM(7)[idx] = data;
-  8: `IRAM(8)[idx] = data;
-  9: `IRAM(9)[idx] = data;
-  10: `IRAM(10)[idx] = data;
-  11: `IRAM(11)[idx] = data;
-  12: `IRAM(12)[idx] = data;
-  13: `IRAM(13)[idx] = data;
-  14: `IRAM(14)[idx] = data;
-  15: `IRAM(15)[idx] = data;
- `endif
-endcase // }
+        default: ;
+    endcase
 `endif
 endtask
 
-task init_iccm;
-`ifdef RV_ICCM_ENABLE
-    `IRAM(0) = '{default:39'h0};
-    `IRAM(1) = '{default:39'h0};
-`ifdef RV_ICCM_NUM_BANKS_4
-    `IRAM(2) = '{default:39'h0};
-    `IRAM(3) = '{default:39'h0};
+function automatic bit is_dccm_cell_different(input int bank, input int indx, input logic [38:0] new_codeword);
+    logic [38:0] cur_val;
+    cur_val = '0;
+`ifdef RV_DCCM_ENABLE
+    case (bank)
+        0: cur_val = `DRAM(0)[indx];
+        1: cur_val = `DRAM(1)[indx];
+`ifdef RV_DCCM_NUM_BANKS_4
+        2: cur_val = `DRAM(2)[indx];
+        3: cur_val = `DRAM(3)[indx];
 `endif
-`ifdef RV_ICCM_NUM_BANKS_8
-    `IRAM(4) = '{default:39'h0};
-    `IRAM(5) = '{default:39'h0};
-    `IRAM(6) = '{default:39'h0};
-    `IRAM(7) = '{default:39'h0};
+`ifdef RV_DCCM_NUM_BANKS_8
+        2: cur_val = `DRAM(2)[indx];
+        3: cur_val = `DRAM(3)[indx];
+        4: cur_val = `DRAM(4)[indx];
+        5: cur_val = `DRAM(5)[indx];
+        6: cur_val = `DRAM(6)[indx];
+        7: cur_val = `DRAM(7)[indx];
 `endif
-
-`ifdef RV_ICCM_NUM_BANKS_16
-    `IRAM(4) = '{default:39'h0};
-    `IRAM(5) = '{default:39'h0};
-    `IRAM(6) = '{default:39'h0};
-    `IRAM(7) = '{default:39'h0};
-    `IRAM(8) = '{default:39'h0};
-    `IRAM(9) = '{default:39'h0};
-    `IRAM(10) = '{default:39'h0};
-    `IRAM(11) = '{default:39'h0};
-    `IRAM(12) = '{default:39'h0};
-    `IRAM(13) = '{default:39'h0};
-    `IRAM(14) = '{default:39'h0};
-    `IRAM(15) = '{default:39'h0};
- `endif
+        default: cur_val = '0;
+    endcase
 `endif
-endtask
-
-
-function[6:0] riscv_ecc32(input[31:0] data);
-reg[6:0] synd;
-synd[0] = ^(data & 32'h56aa_ad5b);
-synd[1] = ^(data & 32'h9b33_366d);
-synd[2] = ^(data & 32'he3c3_c78e);
-synd[3] = ^(data & 32'h03fc_07f0);
-synd[4] = ^(data & 32'h03ff_f800);
-synd[5] = ^(data & 32'hfc00_0000);
-synd[6] = ^{data, synd[5:0]};
-return synd;
+    return (cur_val != new_codeword);
 endfunction
 
-function int get_dccm_bank(input[31:0] addr,  output int bank_idx);
-`ifdef RV_DCCM_NUM_BANKS_2
-    bank_idx = int'(addr[`RV_DCCM_BITS-1:3]);
-    return int'( addr[2]);
-`elsif RV_DCCM_NUM_BANKS_4
-    bank_idx = int'(addr[`RV_DCCM_BITS-1:4]);
-    return int'(addr[3:2]);
-`elsif RV_DCCM_NUM_BANKS_8
-    bank_idx = int'(addr[`RV_DCCM_BITS-1:5]);
-    return int'( addr[4:2]);
+always_comb begin
+    chaos_wren_skip_active = 1'b0;
+    chaos_fdata_flip_mask  = 39'h0;
+    if (chaos_inject_active) begin
+        case (fuzz_fault_lfsr[4:3])
+            2'b00: begin
+                // Write-enable (`dccm_wren`) skip when existing SRAM cell differs, else invert all bits
+                if (is_dccm_cell_different(int'(chaos_target_bank),
+                                           int'(el2_mem_export.dccm_addr_bank[chaos_target_bank]),
+                                           {el2_mem_export.dccm_wr_ecc_bank[chaos_target_bank],
+                                            el2_mem_export.dccm_wr_data_bank[chaos_target_bank]})) begin
+                    chaos_wren_skip_active = 1'b1;
+                end else begin
+                    chaos_fdata_flip_mask  = 39'h7F_FFFF_FFFF;
+                end
+            end
+            2'b01: begin
+                // Single-bit data flip in [31:0]
+                chaos_fdata_flip_mask = (39'h1 << fuzz_fault_lfsr[9:5]);
+            end
+            2'b10: begin
+                // Multi-bit data flip in [31:0]
+                chaos_fdata_flip_mask = {7'h0, (fuzz_fault_lfsr[31:16] | 16'h0003), (fuzz_fault_lfsr[15:0] ^ 16'hA5A5)};
+            end
+            2'b11: begin
+                // ECC syndrome bit flip in [38:32]
+                chaos_fdata_flip_mask = (39'h1 << (32 + (fuzz_fault_lfsr[7:5] % 7)));
+            end
+        endcase
+    end
+end
 `endif
-endfunction
-
-function int get_iccm_bank(input[31:0] addr,  output int bank_idx);
-`ifdef RV_DCCM_NUM_BANKS_2
-    bank_idx = int'(addr[`RV_DCCM_BITS-1:3]);
-    return int'( addr[2]);
-`elsif RV_ICCM_NUM_BANKS_4
-    bank_idx = int'(addr[`RV_ICCM_BITS-1:4]);
-    return int'(addr[3:2]);
-`elsif RV_ICCM_NUM_BANKS_8
-    bank_idx = int'(addr[`RV_ICCM_BITS-1:5]);
-    return int'( addr[4:2]);
-`elsif RV_ICCM_NUM_BANKS_16
-    bank_idx = int'(addr[`RV_ICCM_BITS-1:6]);
-    return int'( addr[5:2]);
-`endif
-endfunction
 
 task dump_signature ();
     integer fp, i;
 
-    $display("Dumping memory signature (0x%08X - 0x%08X)...",
+    $display("[%0t ns] Dumping memory signature (0x%08X - 0x%08X)...",$time,
         mem_signature_begin,
         mem_signature_end
     );
@@ -1951,6 +4677,13 @@ task dump_signature ();
             `endif
             endcase
 
+`ifdef RV_DCCM_ADDR_XOR
+            // DCCM address infection (see el2_lsu_dccm_ctl.sv): the RAM stores
+            // (data ^ mask(word_addr)) and the core undoes it on read. This
+            // backdoor read bypasses the core datapath, so un-XOR the same
+            // mask here to recover the plain data for the signature.
+            data[pt.DCCM_DATA_WIDTH-1:0] = data[pt.DCCM_DATA_WIDTH-1:0] ^ {{(pt.DCCM_DATA_WIDTH-2*(pt.DCCM_BITS-2)){1'b0}}, i[pt.DCCM_BITS-1:2], i[pt.DCCM_BITS-1:2]};
+`endif
             $fwrite(fp, "%08X\n", data[31:0]);
         end else
 `endif
@@ -1983,6 +4716,9 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
                                             .BC2     (1'b0   ), \
 
     logic [pt.DCCM_NUM_BANKS-1:0] [pt.DCCM_FDATA_WIDTH-1:0] dccm_wdata_bitflip;
+    logic [pt.DCCM_NUM_BANKS-1:0] dccm_clken_eff;
+    logic [pt.DCCM_NUM_BANKS-1:0] dccm_wren_eff;
+    logic [pt.DCCM_NUM_BANKS-1:0] [pt.DCCM_BITS-1:(pt.DCCM_BANK_BITS+2)] dccm_addr_eff;
     int ii;
     localparam DCCM_INDEX_DEPTH = ((pt.DCCM_SIZE)*1024)/((pt.DCCM_BYTE_WIDTH)*(pt.DCCM_NUM_BANKS));  // Depth of memory bank
     // 8 Banks, 16KB each (2048 x 72)
@@ -1995,18 +4731,49 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
             end
         end
     end
+`ifdef RV_DCCM_WR_READBACK
+    wire [pt.DCCM_NUM_BANKS-1:0] dccm_wren_bank_masked =
+        dccm_wr_skip_active ? '0 :
+        (el2_mem_export.dccm_wren_bank &
+         ~(chaos_wren_skip_active ? (pt.DCCM_NUM_BANKS'(1'b1) << chaos_target_bank) : '0));
+`else
+    wire [pt.DCCM_NUM_BANKS-1:0] dccm_wren_bank_masked = el2_mem_export.dccm_wren_bank;
+`endif
+
+    for (genvar i=0; i<pt.DCCM_NUM_BANKS; i++) begin: dccm_eff_signals
+        // Single-port SRAM macros share ME (clken) for both read and write accesses.
+        // Gating clken via access_fault disables all memory access (reads and writes) to the bank.
+        assign dccm_clken_eff[i] = error_injection_mode.dccm_access_fault ? 1'b0 : el2_mem_export.dccm_clken[i];
+        assign dccm_wren_eff[i] = error_injection_mode.dccm_wren_fault ? 1'b0 : dccm_wren_bank_masked[i];
+`ifdef RV_DCCM_WR_READBACK
+        assign dccm_addr_eff[i] = (error_injection_mode.dccm_addr_fault ||
+                                   (rdbk_addr_flip_active && el2_mem_export.dccm_wren_bank[i])) ?
+                                  (el2_mem_export.dccm_addr_bank[i] ^ 1'b1) : el2_mem_export.dccm_addr_bank[i];
+`else
+        assign dccm_addr_eff[i] = error_injection_mode.dccm_addr_fault ? (el2_mem_export.dccm_addr_bank[i] ^ 1'b1) : el2_mem_export.dccm_addr_bank[i];
+`endif
+    end
     for (genvar i=0; i<pt.DCCM_NUM_BANKS; i++) begin: dccm_loop
+        // Only sanitize uninitialized SRAM 'X' bits when fault injection has been activated,
+        // preserving standard 4-state X-propagation checks during normal operation.
+        wire [38:0] dccm_bank_fdout_clean = x_sanitizer_en ? sanitize_x(dccm_bank_fdout[i]) : dccm_bank_fdout[i];
+`ifdef RV_DCCM_WR_READBACK
+        assign dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0] = {el2_mem_export.dccm_wr_ecc_bank[i], el2_mem_export.dccm_wr_data_bank[i]} ^ dccm_wdata_bitflip[i] ^
+                                                                ((rdbk_ecc_snoop_flip_active && el2_mem_export.dccm_wren_bank[i]) ? 39'h1 : 39'h0) ^
+                                                                ((chaos_inject_active && (i == chaos_target_bank)) ? chaos_fdata_flip_mask : 39'h0);
+`else
         assign dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0] = {el2_mem_export.dccm_wr_ecc_bank[i], el2_mem_export.dccm_wr_data_bank[i]} ^ dccm_wdata_bitflip[i];
-        assign el2_mem_export.dccm_bank_dout[i] = dccm_bank_fdout[i][31:0];
-        assign el2_mem_export.dccm_bank_ecc[i] = dccm_bank_fdout[i][38:32];
+`endif
+        assign el2_mem_export.dccm_bank_dout[i] = dccm_bank_fdout_clean[31:0];
+        assign el2_mem_export.dccm_bank_ecc[i] = dccm_bank_fdout_clean[38:32];
 
         if (DCCM_INDEX_DEPTH == 32768) begin : dccm
             ram_32768x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2018,10 +4785,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 16384) begin : dccm
             ram_16384x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2033,10 +4800,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 8192) begin : dccm
             ram_8192x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2048,10 +4815,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 4096) begin : dccm
             ram_4096x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2063,10 +4830,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 3072) begin : dccm
             ram_3072x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2078,10 +4845,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 2048) begin : dccm
             ram_2048x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2093,10 +4860,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 1024) begin : dccm
             ram_1024x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2108,10 +4875,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 512) begin : dccm
             ram_512x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2123,10 +4890,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 256) begin : dccm
             ram_256x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2138,10 +4905,10 @@ if (pt.DCCM_ENABLE == 1) begin: Gen_dccm_enable
         else if (DCCM_INDEX_DEPTH == 128) begin : dccm
             ram_128x39  dccm_bank (
                                     // Primary ports
-                                    .ME(el2_mem_export.dccm_clken[i]),
+                                    .ME(dccm_clken_eff[i]),
                                     .CLK(el2_mem_export.clk),
-                                    .WE(el2_mem_export.dccm_wren_bank[i]),
-                                    .ADR(el2_mem_export.dccm_addr_bank[i]),
+                                    .WE(dccm_wren_eff[i]),
+                                    .ADR(dccm_addr_eff[i]),
                                     .D(dccm_wr_fdata_bank[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .Q(dccm_bank_fdout[i][pt.DCCM_FDATA_WIDTH-1:0]),
                                     .ROP ( ),
@@ -2159,6 +4926,9 @@ end :Gen_dccm_enable
 if (pt.ICCM_ENABLE) begin : Gen_iccm_enable
 
 logic [pt.ICCM_NUM_BANKS-1:0] [38:0] iccm_wdata_bitflip;
+logic [pt.ICCM_NUM_BANKS-1:0] iccm_clken_eff;
+logic [pt.ICCM_NUM_BANKS-1:0] iccm_wren_eff;
+logic [pt.ICCM_NUM_BANKS-1:0] [pt.ICCM_BITS-1:pt.ICCM_BANK_INDEX_LO] iccm_addr_eff;
 int jj;
 always_ff @(el2_mem_export.clk) begin : inject_iccm_ecc_error
     if (~error_injection_mode.iccm_single_bit_error && ~error_injection_mode.iccm_double_bit_error) begin
@@ -2169,18 +4939,28 @@ always_ff @(el2_mem_export.clk) begin : inject_iccm_ecc_error
         end
     end
 end
+for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_eff_signals
+    // Single-port SRAM macros share ME (clken) for both read and write accesses.
+    // Gating clken via access_fault disables all memory access (reads and writes) to the bank.
+    assign iccm_clken_eff[i] = error_injection_mode.iccm_access_fault ? 1'b0 : el2_mem_export.iccm_clken[i];
+    assign iccm_wren_eff[i] = error_injection_mode.iccm_wren_fault ? 1'b0 : el2_mem_export.iccm_wren_bank[i];
+    assign iccm_addr_eff[i] = error_injection_mode.iccm_addr_fault ? (el2_mem_export.iccm_addr_bank[i] ^ 1'b1) : el2_mem_export.iccm_addr_bank[i];
+end
 for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
+    // Only sanitize uninitialized SRAM 'X' bits when fault injection has been activated,
+    // preserving standard 4-state X-propagation checks during normal operation.
+    wire [38:0] iccm_bank_fdout_clean = x_sanitizer_en ? sanitize_x(iccm_bank_fdout[i]) : iccm_bank_fdout[i];
     assign iccm_bank_wr_fdata[i][32+pt.ICCM_ECC_WIDTH-1:0] = {el2_mem_export.iccm_bank_wr_ecc[i], el2_mem_export.iccm_bank_wr_data[i]} ^ iccm_wdata_bitflip[i];
-    assign el2_mem_export.iccm_bank_dout[i] = iccm_bank_fdout[i][31:0];
-    assign el2_mem_export.iccm_bank_ecc[i] = iccm_bank_fdout[i][32+pt.ICCM_ECC_WIDTH-1:32];
+    assign el2_mem_export.iccm_bank_dout[i] = iccm_bank_fdout_clean[31:0];
+    assign el2_mem_export.iccm_bank_ecc[i] = iccm_bank_fdout_clean[32+pt.ICCM_ECC_WIDTH-1:32];
 
      if (pt.ICCM_INDEX_BITS == 6 ) begin : iccm
                ram_64x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2202,9 +4982,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_128x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2226,9 +5006,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_256x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2249,9 +5029,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_512x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2272,9 +5052,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_1024x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2295,9 +5075,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_2048x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2318,9 +5098,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_4096x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2341,9 +5121,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_8192x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2364,9 +5144,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_16384x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2387,9 +5167,9 @@ for (genvar i=0; i<pt.ICCM_NUM_BANKS; i++) begin: iccm_loop
                ram_32768x39 iccm_bank (
                                      // Primary ports
                                      .CLK(el2_mem_export.clk),
-                                     .ME(el2_mem_export.iccm_clken[i]),
-                                     .WE(el2_mem_export.iccm_wren_bank[i]),
-                                     .ADR(el2_mem_export.iccm_addr_bank[i]),
+                                     .ME(iccm_clken_eff[i]),
+                                     .WE(iccm_wren_eff[i]),
+                                     .ADR(iccm_addr_eff[i]),
                                      .D(iccm_bank_wr_fdata[i][38:0]),
                                      .Q(iccm_bank_fdout[i][38:0]),
                                      .ROP ( ),
@@ -2413,6 +5193,7 @@ end : Gen_iccm_enable
 
 // ICACHE DATA
  if (pt.ICACHE_WAYPACK == 0 ) begin : PACKED_0
+    `EL2_TIE_OFF_PACKED
     for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: WAYS
       for (genvar k=0; k<pt.ICACHE_BANKS_WAY; k++) begin: BANKS_WAY   // 16B subbank
       if (pt.ICACHE_ECC) begin : ECC1
@@ -2476,6 +5257,7 @@ end : Gen_iccm_enable
  // WAY PACKED
  else begin : PACKED_10
 
+ `EL2_TIE_OFF_NON_PACKED
  // generate IC DATA PACKED SRAMS for 2/4 ways
   for (genvar k=0; k<pt.ICACHE_BANKS_WAY; k++) begin: BANKS_WAY   // 16B subbank
      if (pt.ICACHE_ECC) begin : ECC1
@@ -2835,8 +5617,5 @@ jtagdpi #(
   assign jtag_trst_n = 1'b0;
 `endif
 
-/* verilator lint_off CASEINCOMPLETE */
-`include "dasm.svi"
-/* verilator lint_on CASEINCOMPLETE */
 
 endmodule

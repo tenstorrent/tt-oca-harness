@@ -437,34 +437,26 @@ ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
-CHECKSUM: "486751003 1618864423"
+CHECKSUM: "1128996424 4088580422"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_guard at lines 102, 110 belong to the SMC elaboration and are dead here."
-Branch 0 "4169860434" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,-"
-Branch 1 "4285556711" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-"
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:896). The HAS_LC_STATE=0 arm of the token-lock branch at hw/ip/efuse/rtl/efuse_guard.sv:150 belongs to the SMC elaboration and is dead here. NOT waived: the HAS_LC_STATE=1 arms, and both arms of the index-0 exemptions at :165 and :168."
+Branch 2 "2899559061" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,-"
 
-CHECKSUM: "3937190293 4074944007"
+CHECKSUM: "2626761805 811069603"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_interface_controller at lines 273, 291, 403 belong to the SMC elaboration and are dead here."
-Branch 0 "3458527583" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
-Branch 0 "3458527583" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,0"
-Branch 1 "221850953" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
-Branch 1 "221850953" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,0"
-Branch 2 "1075115012" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-,-,1,-"
-Branch 2 "1075115012" "HAS_LC_STATE" (5) "HAS_LC_STATE 0,-,-,-,0,1"
-Branch 2 "1075115012" "HAS_LC_STATE" (6) "HAS_LC_STATE 0,-,-,-,0,0"
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:896). The HAS_LC_STATE=0 arms of the APB decode branch at hw/ip/efuse/rtl/efuse_interface_controller.sv:357 (the HasSupplementaryFuses arm at :370-379 and the plain arm at :380-389) belong to the SMC elaboration and are dead here. NOT waived: the four HAS_LC_STATE=1 arms at :358-369."
+Branch 0 "3780862264" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-,-,1,1,-,-,-,-"
+Branch 0 "3780862264" "HAS_LC_STATE" (5) "HAS_LC_STATE 0,-,-,-,1,0,1,-,-,-"
+Branch 0 "3780862264" "HAS_LC_STATE" (6) "HAS_LC_STATE 0,-,-,-,1,0,0,1,-,-"
+Branch 0 "3780862264" "HAS_LC_STATE" (7) "HAS_LC_STATE 0,-,-,-,1,0,0,0,-,-"
+Branch 0 "3780862264" "HAS_LC_STATE" (8) "HAS_LC_STATE 0,-,-,-,0,-,-,-,1,-"
+Branch 0 "3780862264" "HAS_LC_STATE" (9) "HAS_LC_STATE 0,-,-,-,0,-,-,-,0,1"
+Branch 0 "3780862264" "HAS_LC_STATE" (10) "HAS_LC_STATE 0,-,-,-,0,-,-,-,0,0"
 
-CHECKSUM: "3804881079 3321935136"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_shadow_reg_access_control at lines 146 belong to the SMC elaboration and are dead here."
-Branch 1 "465878905" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-"
-
-CHECKSUM: "1922851758 222844965"
+CHECKSUM: "2474030945 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:506 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (efuse_interface_controller.sv:692), efuse_guard (efuse_interface_controller.sv:896) and on to efuse_shadow_reg_access_control (efuse_shadow_regs.sv:299). The HAS_LC_STATE=0 arms of efuse_shadow_regs at lines 218, 336 belong to the SMC elaboration and are dead here."
-Branch 2 "3908413232" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
-Branch 2 "3908413232" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,0"
-Branch 4 "379866125" "HAS_LC_STATE" (14) "HAS_LC_STATE 0,-,-,-,-,-,-,-,-,-,-,-,-"
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:896). The HAS_LC_STATE=0 arm of the lifecycle-state branch at hw/ip/efuse/rtl/efuse_shadow_regs.sv:441 belongs to the SMC elaboration and is dead here. NOT waived: the HAS_LC_STATE=1 arms."
+Branch 6 "4218812127" "HAS_LC_STATE" (13) "HAS_LC_STATE 0,-,-,-,-,-,-,-,-,-,-,-"
 
 CHECKSUM: "1667695154 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
@@ -662,8 +654,13 @@ Branch 9 "598101187" "(rd_mux_addr == 4'b0)" (1) "(rd_mux_addr == 4'b0) 0"
 
 CHECKSUM: "2196427632 1402944094"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-AW-ZERO: the VeeR IFU drives awaddr = '0 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1087), and region_size_i is the literal 0x3000_0000 (hw/sys/sep/rtl/sep_cpu.sv:544, hw/sys/sep/rtl/sep_pkg.sv:539). With addr 0, addr >= base holds only for base 0, and then 0 < base + size holds (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37,42-43), so the (1 0) vector cannot occur. NOT waived: the (0 1) and (1 1) vectors, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-CPU-IFU-AW-ZERO: the VeeR IFU drives awaddr = '0 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1217), and region_size_i is the literal 0x3000_0000 (hw/sys/sep/rtl/sep_cpu.sv:566, hw/sys/sep/rtl/sep_pkg.sv:539). With addr 0, addr >= base holds only for base 0, and then 0 < base + size holds (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37,42-43), so the (1 0) vector cannot occur. NOT waived: the (0 1) and (1 1) vectors, which SEP_LOCAL_BASE_ADDR moves."
 Condition 1 "1033715818" "((slv_req_i.aw.addr >= local_alias_base_i) && ({1'b0, slv_req_i.aw.addr} < local_alias_end)) 1 -1" (2 "10")
+
+CHECKSUM: "3607713892 3030289238"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
+ANNOTATION: "SEP-CPU-DCCM-WR-READBACK-OFF: this build does not define RV_DCCM_WR_READBACK, so vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_dccm_ctl.sv:544 assigns dccm_wr_readback_error to 0 and el2_veer_wrapper_dccm_write_readback_error is 0 (hw/sys/sep/rtl/sep_cpu.sv:271). The (0 1) vector of the OR at hw/sys/sep/rtl/sep_cpu.sv:445-446 cannot occur. NOT waived: the (0 0) and (1 0) vectors."
+Condition 7 "3728746853" "(el2_veer_wrapper_dccm_ecc_double_error | el2_veer_wrapper_dccm_write_readback_error) 1 -1" (2 "01")
 
 CHECKSUM: "2905179362 3747101343"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
@@ -697,14 +694,22 @@ Branch 70 "553878654" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 72 "2747625622" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 74 "430094635" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "3937190293 1840328202"
+CHECKSUM: "2626761805 1438720203"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:366 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:666), efuse_guard (:760) and on to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:289). The statements in the HAS_LC_STATE=0 arms at hw/ip/efuse/rtl/efuse_interface_controller.sv:282-286, :300-304 and :413-419 belong to the SMC elaboration and do not execute here. NOT waived: the HAS_LC_STATE=1 address-decode statements at :276-280, :294-298 and :404-412."
-Block 23 "1518193479" "if ((apb_mux_req.paddr inside {[EFUSE_MAP_REG_MAP_BASE_ADDR:EfuseMapRegMapEndAddr]}))"
-Block 24 "3333382630" "efuse_reg_select = SHADOW_REG_MAP;"
-Block 25 "2891404597" "if ((apb_mux_req.paddr inside {[EFUSE_CTRL_REG_MAP_BASE_ADDR:EfuseCtrlRegMapEndAddr]}))"
-Block 26 "357504973" "efuse_reg_select = EFUSE_CSR_REG_MAP;"
-Block 27 "3360606802" "efuse_reg_select = ERR_DECODE;"
+ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:896). The statements in the HAS_LC_STATE=0 arms of the APB decode at hw/ip/efuse/rtl/efuse_interface_controller.sv:370-389 belong to the SMC elaboration and do not execute here. NOT waived: the HAS_LC_STATE=1 address-decode statements at :358-369."
+Block 9 "784689045" "if (HasSupplementaryFuses)"
+Block 10 "2389562709" "if ((apb_mux_req.paddr inside {[EFUSE_MAP_REG_MAP_BASE_ADDR:EfuseMapRegMapEndAddr]}))"
+Block 11 "34845944" "efuse_reg_select = SHADOW_REG_MAP;"
+Block 12 "1851970861" "if ((apb_mux_req.paddr inside {[EFUSE_CTRL_REG_MAP_BASE_ADDR:EfuseCtrlRegMapEndAddr]}))"
+Block 13 "899169261" "efuse_reg_select = EFUSE_CSR_REG_MAP;"
+Block 14 "2307960249" "if ((apb_mux_req.paddr inside {[SUPPLEMENTARY_REG_MAP_BASE_ADDR:SupplementaryRegMapEndAddr]}))"
+Block 15 "847984905" "efuse_reg_select = SUPPLEMENTARY_SHADOW_REG_MAP;"
+Block 16 "1361747537" "efuse_reg_select = ERR_DECODE;"
+Block 17 "2689611509" "if (((apb_mux_req.paddr >= EFUSE_MAP_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseMapRegMapEndAddr)))"
+Block 18 "1265735017" "efuse_reg_select = SHADOW_REG_MAP;"
+Block 19 "4201260865" "if (((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseCtrlRegMapEndAddr)))"
+Block 20 "906343543" "efuse_reg_select = EFUSE_CSR_REG_MAP;"
+Block 21 "2080360702" "efuse_reg_select = ERR_DECODE;"
 
 CHECKSUM: "1800326492 906278174"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.gen_mmr_reg.u_efuse_token_processing
