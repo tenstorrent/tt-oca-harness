@@ -104,6 +104,18 @@
   - TEC_RV_ICG / USER_EC_RV_ICG: snapshot values naming the behavioural gate
     (`clockhdr`) and overlay (`user_clock_gate`). Not command-line selectors.
     Do not restate.
+  - TECH_SPECIFIC_EC_RV_TMR: Bender `sep_el2` source group. Drops the
+    behavioural `tmr` voter from beh_lib.sv. rvtmr then names user_tmr, which
+    OCAH does not provide; only the TMR complex instantiates rvtmr, and it is
+    not compiled. This header must not define it.
+  - TEC_RV_TMR / USER_EC_RV_TMR: snapshot values naming the behavioural voter
+    (`tmr`) and the technology voter (`user_tmr`). Not command-line selectors.
+    Do not restate.
+  - RV_MCYCLE_STOP_MPC_DEBUG_HALT: snapshot value; the core reads the
+    el2_param_t field, not this name. Do not restate.
+  - RV_DCCM_WR_READBACK: DCCM write read-back check. Snapshot generated with
+    dccm_wr_readback=0. sep_cpu.sv folds its mismatch into the DCCM
+    uncorrectable-error output. Leave unset.
   - RV_ASSERT_ON: opt-in VeeR concurrent SVA (el2_veer.sv, el2_lsu.sv, tlu).
     Independent of OCAH_INC_ASSERT; a global set would elaborate those asserts
     on Verilator too. Leave unset.

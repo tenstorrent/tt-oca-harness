@@ -7,8 +7,9 @@ SepRegBitBashCfg is the single source of truth for which registers get a reset
 check, which take a write bash, and the seed-selected walk order.
 
 Exclusions are data: one reason string per entry. A silent skip is a bug.
-``iter_register_walk`` counts OFFSET symbols that lack DEFAULT/struct
-(``nometa``) instead of dropping them without a tally.
+``iter_register_walk`` takes one row per register instance of the shared
+register model and counts what it cannot bind (``nometa``) instead of
+dropping it without a tally.
 Inbound-filter START/END stay in the write sweep under the full export
 mask. ``axi_filter_wrap`` rewrites a same-beat window only
 (``START[2:0]->0``, ``END[2:0]->1``; END reset ``0x7``). Solo bash keeps
@@ -257,6 +258,23 @@ _TOUCH_DENY_NAME: dict[str, str] = {
     "ENTROPY_PERIOD": "needs KMAC cfg",
     "ENTROPY_REFRESH_HASH_CNT": "read-only hw counter",
     "ENTROPY_REFRESH_THRESHOLD_SHADOWED": "needs KMAC cfg",
+    # ABR key-vault read controls (kv_def.rdl `kv_read_ctrl_reg`, `swwe` on
+    # every field). `read_en` is `hwclr` and "initiates copying of data from the
+    # key vault"; abr_ctrl.sv drives the software write enables: `read_en` and
+    # `read_entry` only while the engine is ready and no key-vault data is
+    # present, `pcr_hash_extend` and `rsvd` never. A written value does not
+    # read back, and a set `read_en` locks the API registers under the rest of
+    # the sweep. KV_MLKEM_SHAREDKEY_WR_CTRL is refused as key material above.
+    "KV_MLDSA_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
+    "KV_MLKEM_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
+    "KV_MLKEM_MSG_RD_CTRL": "starts a key-vault read; hw-gated write enable",
+    # ABR interrupt block (abr_reg.rdl `intr_block_rf`). The INTERNAL_INTR_R
+    # status bits are `woclr` and set by hardware; the INTR_TRIG_R bits are
+    # `woset` with `singlepulse`, so a written 1 pulses and reads back 0.
+    "INTR_BLOCK_RF_ERROR_INTERNAL_INTR_R": "W1C status",
+    "INTR_BLOCK_RF_NOTIF_INTERNAL_INTR_R": "W1C status",
+    "INTR_BLOCK_RF_ERROR_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
+    "INTR_BLOCK_RF_NOTIF_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
 }
 
 # Remap / outbound-filter writes are reset-checked only: an unprogrammed
@@ -333,7 +351,7 @@ def touch_reason(info: RegInfo) -> str | None:
 
     Mirrors reset_reason/write_reason: every exclusion carries a reason the
     cfg tallies, so the summary accounts for every inventory register.
-    Export symbols that lack DEFAULT/struct are counted by
+    Export symbols the register model cannot bind are counted by
     ``iter_register_walk`` (``nometa``), not here.
 
     Not a complete gate on its own. It answers "is the storage plain?", not

@@ -48,7 +48,7 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   ``mcause`` 5 and the denied word does not reach its register; the
   allowed-region load of the same run returns the stored word (control). Each
   2-bit region field of a draw is 0b00, 0b01 or 0b10, a legal value of a R/W
-  WARL field, so it reads back as written (VeeR EL2 PRM at 07a51d81,
+  WARL field, so it reads back as written (VeeR EL2 PRM at bff44253,
   ``memory-map.md``, Region Access Control Register: fields "R/W", registers
   "WARL", "'11' ... is illegal"). A field with both bits set is not drawn. A
   draw equal to the start-up value ``MRAC_BOOT`` is redrawn, so a core that

@@ -35,7 +35,13 @@ A resume request and the system-bus write it must overlap travel in consecutive 
 the write lands inside the responder's bounded hold of the CPU's load.
 
 S1  SETUP: aperture, egress filter, system-bus SW_RESET_N precondition read.
-S2  DRAIN: five domains x two cells: four held reads, the system-bus 0 write, RREADY released
+S2  DRAIN: entered 32768 ``clk_smu_i`` plus a margin after S1 with ``sep_reset_n_o`` high, so the
+    scratch-SRAM zeroing that follows a ``sep_reset_n`` release is over
+    (``hw/sys/sep/doc/reset_controller.adoc``, sep_reset_no) and no cell is measured inside it:
+    no cell reads the SRAM, but in this bench the SMC harts fetch through the reset aperture,
+    whose offset 0 is the SRAM, and inbound reads issued while those fetches wait for the
+    zeroing were seen to return only after it ended;
+    five domains x two cells: four held reads, the system-bus 0 write, RREADY released
     before (cell a) or after (cell b) the write reports complete; SW_RESET_N is read back after
     the 0 write and after the 1 write.
 S3  ISOLATED: new 64/32-bit reads and a write during the drain and with the reset held.
@@ -297,6 +303,11 @@ STORE_BYTE = 0xA5
 
 # Bounds, in clk_smu_i cycles unless named otherwise.
 EXT_IN_BOUND = 4000
+# After sep_reset_n releases, the SRAM interface zeroes the scratch SRAM, one word per clock for
+# 32768 clocks (hw/sys/sep/doc/reset_controller.adoc, sep_reset_no); the margin covers the
+# 2-flop release synchronizer and the first write.
+SRAM_ZERO_WORDS = 32768
+SRAM_ZERO_MARGIN = 1024
 HS_BOUND = 400
 RESPONDER_HOLD = 4000
 # The responder's own repeating stall guard; the graded hold is RESPONDER_HOLD from the AR edge.
@@ -1278,6 +1289,15 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     async def _domains(self, jtag) -> None:
         cells = {}
         self._enter("DRAIN", "S2", "drain cells, five domains x two cells")
+        if sample(self.dut.sep_reset_n_o, "sep_reset_n_o") != 1:
+            raise AssertionError("S2 needs sep_reset_n_o released before the SRAM zeroing wait")
+        wait = SRAM_ZERO_WORDS + SRAM_ZERO_MARGIN
+        await ClockCycles(self.dut.clk_smu_i, wait)
+        self._log(
+            f"OBSERVATION S2 SRAM zeroing wait: {wait} clk_smu_i cycles with sep_reset_n_o high "
+            f"(sep_reset_n_o={sample(self.dut.sep_reset_n_o, 'sep_reset_n_o')}) before the first "
+            "ext_in access"
+        )
         for dom, bit, local in DOMAINS:
             cells[dom] = await self._cells(jtag, dom, bit, local)
         self.r["drain_cells"] = sum(c["cells"] for c in cells.values())

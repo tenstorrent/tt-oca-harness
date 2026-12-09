@@ -4,6 +4,17 @@
 
 Spec sources: fabric.adoc Outbound Filtering and Fabric Topology, alias_remap.rdl,
 output_remap.rdl, filter_ctrl.rdl, axi_filter index.adoc Blocked Transactions.
+
+Every word this sequence sends leaves non-secure: the remap targets and the DMA
+addresses have bit 55 clear, and both the M-mode remap and the direct path set NS
+to the inverse of bit 55 while the Xvisor remap sets NS 1 (fabric.adoc, "Each
+path also sets the NS bit"). An outbound entry matches only a transaction whose
+AxPROT[1] equals its allow_ns (axi_filter index.adoc, "Match, Then Permit"), so
+the deny entries set allow_ns. S2 first shows the same deny entry with allow_ns 0
+over the M-mode target does not match the word, which then takes the SMC outbound
+filter's unmatched-traffic policy, Permitted (index.adoc, "Traffic filter
+instances"; sep-smc-common.adoc: "On the SMC outbound filter the same entry does
+not block non-secure traffic, because unmatched traffic passes").
 """
 
 from __future__ import annotations
@@ -61,10 +72,14 @@ _MMODE_WINDOW = smc_addr("SMC_TOP_MMODE_REGION_BASE_ADDR")
 _XVISOR_WINDOW = smc_addr("SMC_TOP_XVISOR_REGION_BASE_ADDR")
 
 # filter_ctrl.rdl FILTER_CONFIG field layout: the test-chosen DENY_B1 word enables the
-# entry with allow_burst (4 KiB granule) and no read or write permission; its readback
-# carries data_bus_width = 3.
-_DENY_B1 = 0x0000_0000_0100_0010
-_DENY_B1_READBACK = 0x0000_0000_0100_3010
+# entry with allow_burst (4 KiB granule), allow_ns (it matches the non-secure words this
+# sequence sends) and no read or write permission; its readback carries
+# data_bus_width = 3. DENY_B1_SECURE is the same entry with allow_ns 0, which matches
+# secure transactions only.
+_DENY_B1 = 0x0000_0000_0100_0110
+_DENY_B1_READBACK = 0x0000_0000_0100_3110
+_DENY_B1_SECURE = 0x0000_0000_0100_0010
+_DENY_B1_SECURE_READBACK = 0x0000_0000_0100_3010
 _GRANULE = 0x1000
 
 _OUT = "SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_{reg}_BASE_ADDR"
@@ -447,9 +462,13 @@ class smc_outstage_order_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"FILTER_CONFIG reset 0x{resets['FILTER_CONFIG']:x}"
         )
         deny_encoded = reg_field_encode(
-            _FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", entry_enabled=1, allow_burst=1
+            _FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", entry_enabled=1, allow_burst=1, allow_ns=1
         )
         assert deny_encoded == _DENY_B1, f"DENY_B1 encodes as 0x{deny_encoded:x}"
+        secure_encoded = reg_field_encode(
+            _FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", entry_enabled=1, allow_burst=1
+        )
+        assert secure_encoded == _DENY_B1_SECURE, f"DENY_B1_SECURE encodes as 0x{secure_encoded:x}"
         m_attrs = smc_reg_addr(_REMAP_ATTRS.format(unit="MMODE"))
         x_attrs = smc_reg_addr(_REMAP_ATTRS.format(unit="XVISOR"))
         alias = {
@@ -483,6 +502,15 @@ class smc_outstage_order_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._mark_step("S1")
 
         # S2: the outbound filter decides on the post-remap address.
+        # A secure-only deny entry over the M-mode target misses the M-mode word,
+        # which leaves with NS 1 (fabric.adoc, "M-mode remap: NS is the inverse of
+        # bit 55 of the remapped address"), so the word lands.
+        await self._program_entry(
+            1, _M0_TARGET, _M0_TARGET + _GRANULE - 1, _DENY_B1_SECURE, _DENY_B1_SECURE_READBACK
+        )
+        word_s = 0xA2A2_5EC0_0000_0040
+        wc_s = await self._write_lands("SECURE_ONLY_M", _DENIED_M_WORD_ADDR, word_s, m_word)
+        self._seed(_DENIED_M_WORD_ADDR, m_word)
         for entry, target in ((1, _M0_TARGET), (2, _X0_TARGET)):
             await self._program_entry(
                 entry, target, target + _GRANULE - 1, _DENY_B1, _DENY_B1_READBACK
@@ -519,7 +547,9 @@ class smc_outstage_order_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"M-mode word decided on 0x{m_word:x} (refused, awvalid {refused_m['aw']} wvalid "
             f"{refused_m['w']} cycles, then landed once only the window entry existed) and Xvisor "
             f"word decided on 0x{x_word:x} (refused, awvalid {refused_x['aw']} wvalid "
-            f"{refused_x['w']}, then landed); probes resolvable over {self._watch.samples} samples",
+            f"{refused_x['w']}, then landed); the same entry with allow_ns 0 over 0x{_M0_TARGET:x} "
+            f"did not match the NS M-mode word, which landed at 0x{m_word:x} (write_count {wc_s}); "
+            f"probes resolvable over {self._watch.samples} samples",
         )
 
         # S3: alias remap then output remap.
