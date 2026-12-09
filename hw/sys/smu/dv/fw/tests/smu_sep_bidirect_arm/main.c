@@ -27,7 +27,11 @@
 #define SMC_SCRATCH(n) (SMC_SCRATCH_BASE + ((n)*SMC_SCRATCH_STRIDE))
 
 #define SMC_SCRATCH12 SMC_SCRATCH(12)
-#define SEP_COLD_SCRATCH0 ((uintptr_t)0x10802000u)
+// SEP cold scratch word 0 (SEP-local 0x1080_2000) through the SEP aperture: the
+// SEP side places the aperture at 0x5000_0000, and offset n of the aperture
+// reaches SEP-local 0x1000_0000 + n (sep_cpu_ctrl.rdl, SEP_REGION_SIZE).
+#define SEP_APERTURE_GLOBAL_BASE ((uintptr_t)0x50000000u)
+#define SEP_COLD_SCRATCH0 (SEP_APERTURE_GLOBAL_BASE + (uintptr_t)0x00802000u)
 
 #define SEP_READY_PATTERN 0x51EAD001u
 #define SEP_TO_SMC_ACK_PATTERN 0x5E9ACCE5u

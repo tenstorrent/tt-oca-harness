@@ -1,31 +1,32 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""SMC aperture walk: the crossbar decodes every programmed base and size.
+"""SMC aperture walk: the crossbar decodes every programmed base at the fixed size.
 
-``smc_base_config`` (``hw/sys/smc/regs/gen/c/blocks/smc_base_config.h``) holds
-the SMC aperture: a 56-bit GLOBAL_BASE and a 32-bit REGION_SIZE that "must be a
-non-zero power of two" with GLOBAL_BASE "aligned to this size". The SMU
-crossbar turns the pair into its SMC rule ``[GLOBAL_BASE, GLOBAL_BASE +
-REGION_SIZE)``, and an inbound transfer that misses every rule has no default
-port, so the crossbar answers it DECERR without forwarding it.
+``smc_base_config`` (``hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl``)
+holds the SMC aperture: a 56-bit GLOBAL_BASE, read-write, and a 32-bit
+REGION_SIZE that is read-only ("16MB (0x100_0000), fixed"), "so GLOBAL_BASE must
+be aligned to it". The SMU crossbar turns the pair into its SMC rule
+``[GLOBAL_BASE, GLOBAL_BASE + REGION_SIZE)``, and an inbound transfer that misses
+every rule has no default port, so the crossbar answers it DECERR without
+forwarding it.
 
 REGION_SIZE also sizes the SMC local alias window, and JTAG2AXI reaches
-BASE_CONFIG and the inbound filter through that window. The smallest size the
-walk programs is therefore the smallest power of two above the inbound filter
-registers, so every setting can be followed by the next. The RDL requires
-LOCAL_BASE to be aligned to REGION_SIZE as well, and LOCAL_BASE is fixed at
-0xC000_0000, so the largest size is 1 GiB. The SEP aperture sits
+BASE_CONFIG and the inbound filter through that window. The SEP aperture sits
 at its reset ``[0, 16 MiB)``; every base the walk programs lies above it, which
 the crossbar's overlap assertion requires.
 
-S1: REGION_SIZE walks every power of two from that floor to 1 GiB, and
-    GLOBAL_BASE alternates between the 0xAA.. and 0x55.. patterns aligned to
-    the size, so every GLOBAL_BASE bit the alignment leaves free and every
-    REGION_SIZE bit walked is set in one setting and clear in the next. A last
-    setting puts the smallest window at the top of the 56-bit space, where the
+S1: GLOBAL_BASE takes the 0xAA.. and the 0x55.. pattern aligned to REGION_SIZE,
+    so every GLOBAL_BASE bit the alignment leaves free is set in one setting
+    and clear in the next, and then the top of the 56-bit space, where the
     rule's end carries into bit 56 and has no address past it to probe. Each
-    setting reaches ``smc_global_base_o`` / ``smc_region_size_o`` and reads
-    back over JTAG2AXI.
+    base reaches ``smc_global_base_o`` and reads back over JTAG2AXI. At each
+    base REGION_SIZE is written with every power of two from the smallest that
+    still covers the registers JTAG2AXI uses to 1 GiB, the largest LOCAL_BASE
+    is aligned to, except the reset value: ``smc_region_size_o`` and the
+    JTAG2AXI readback stay at the RDL reset value after every write, and each
+    write completes with the JTAG2AXI SUCCESS status: a write to a read-only
+    register of ``smc_base_config`` "answers ``OKAY`` and has no effect on
+    those bits" (``hw/sys/smc/doc/memmap.adoc``, "Generated Register Blocks").
 S2: at each setting an inbound read of VERSION_LO and a write and readback of
     SCRATCH_COLD at the rebased addresses complete OKAY with the RDL reset
     value and the written word, the ARID/AWID alternating between 0xAA and 0x55.
@@ -35,12 +36,8 @@ S3: at each setting the first address of the window is forwarded to the SMC,
     and not at all for each outside, and the outside reads return DECERR. The
     window's last word is not read: its local offset, REGION_SIZE - 8, lands
     in SMC memories whose unwritten contents read X on a four-state simulator.
-S4: GLOBAL_BASE and REGION_SIZE written back to LOCAL_BASE and the RDL reset
-    reach the ports and read back.
-
-A zero REGION_SIZE is not programmed here: it closes the local window JTAG2AXI
-needs to reopen the aperture. ``smu_xbar_zero_aperture_test`` drives the zero
-size of both apertures over the SEP debug bus.
+S4: GLOBAL_BASE written back to LOCAL_BASE reaches the port and reads back, and
+    REGION_SIZE is still at its RDL reset value on the port and over JTAG2AXI.
 """
 
 from __future__ import annotations
@@ -117,21 +114,42 @@ PORT_SETTLE_CYCLES = 64
 
 
 def walk_settings() -> list[tuple[int, int]]:
-    """(GLOBAL_BASE, REGION_SIZE) pairs, sizes ascending, bases alternating."""
-    out = []
-    for idx, log2 in enumerate(range(SIZE_FLOOR_LOG2, SIZE_CEIL_LOG2 + 1)):
-        size = 1 << log2
-        base = (PATTERN_A if idx % 2 == 0 else PATTERN_B) & ~(size - 1) & ADDR_MASK
-        out.append((base, size))
+    """(GLOBAL_BASE, REGION_SIZE) pairs: the two base patterns, then the top of the space.
+
+    REGION_SIZE is read-only (``smc_base_config.rdl``), so every pair carries its reset value.
+    """
+    size = REGION_SIZE_RESET
+    out = [(pattern & ~(size - 1) & ADDR_MASK, size) for pattern in (PATTERN_A, PATTERN_B)]
     # The top of the 56-bit space, where the rule's end carries into bit 56.
-    out.append(((1 << 56) - (1 << SIZE_FLOOR_LOG2), 1 << SIZE_FLOOR_LOG2))
+    out.append(((1 << 56) - size, size))
     return out
+
+
+def refused_sizes() -> list[int]:
+    """REGION_SIZE values a write offers and the read-only register does not take.
+
+    Every power of two from the smallest that covers the registers JTAG2AXI needs to the
+    largest LOCAL_BASE is aligned to, except the reset value. Each was a legal setting while
+    the register was writable, so a register that takes one keeps JTAG2AXI in reach and the
+    readback check fails.
+    """
+    return [
+        1 << log2
+        for log2 in range(SIZE_FLOOR_LOG2, SIZE_CEIL_LOG2 + 1)
+        if (1 << log2) != REGION_SIZE_RESET
+    ]
 
 
 def _require_walk() -> None:
     bad = []
     if VERSION_OFF % 8 or SCRATCH_OFF % 8:
         bad.append("probe registers are not 8-byte aligned")
+    if REGION_SIZE_RESET & (REGION_SIZE_RESET - 1) or not REGION_SIZE_RESET:
+        bad.append(f"REGION_SIZE reset 0x{REGION_SIZE_RESET:x} is not a power of two")
+    if not SIZE_FLOOR_LOG2 <= REGION_SIZE_RESET.bit_length() - 1 <= SIZE_CEIL_LOG2:
+        bad.append("REGION_SIZE reset lies outside the sizes JTAG2AXI can follow")
+    if len(refused_sizes()) < 2:
+        bad.append("fewer than two REGION_SIZE values to offer the read-only register")
     for base, size in walk_settings():
         if base % size:
             bad.append(f"base 0x{base:x} not aligned to 0x{size:x}")
@@ -250,7 +268,6 @@ class smu_aperture_map_walk_test_seq:
         )
         await self._j2a_wr(jtag, smc_indexed_addr(_IN_CFG, FILTER_ENTRY), CFG_WINDOW, f"{tag}_CFG")
         await self._j2a_wr(jtag, GLOBAL_BASE_REG, base, f"{tag}_GLOBAL_BASE")
-        await self._j2a_wr32(jtag, REGION_SIZE_REG, size, f"{tag}_REGION_SIZE")
         await ClockCycles(self.dut.clk_smu_i, PORT_SETTLE_CYCLES)
         rb_base = await self._j2a_rd(jtag, GLOBAL_BASE_REG, f"{tag}_GLOBAL_BASE_RB") & ADDR_MASK
         rb_size = await self._j2a_rd32(jtag, REGION_SIZE_REG, f"{tag}_REGION_SIZE_RB")
@@ -260,6 +277,22 @@ class smu_aperture_map_walk_test_seq:
             rb_base,
             rb_size,
         )
+
+    async def _offer_sizes(self, jtag, tag: str) -> dict:
+        """Write each refused size to REGION_SIZE; return what the port and the readback hold.
+
+        Each write has to complete with the JTAG2AXI SUCCESS status (``_j2a_wr``): the write
+        answers OKAY and has no effect (``memmap.adoc``, "Generated Register Blocks").
+        """
+        held = {}
+        for size in refused_sizes():
+            await self._j2a_wr32(jtag, REGION_SIZE_REG, size, f"{tag}_REGION_SIZE_0x{size:x}")
+            await ClockCycles(self.dut.clk_smu_i, PORT_SETTLE_CYCLES)
+            held[size] = (
+                self._pin("smc_region_size_o"),
+                await self._j2a_rd32(jtag, REGION_SIZE_REG, f"{tag}_REGION_SIZE_0x{size:x}_RB"),
+            )
+        return held
 
     async def run(self) -> None:
         dut = self.dut
@@ -277,13 +310,18 @@ class smu_aperture_map_walk_test_seq:
         master = await make_smu_axi_master(dut, dut.clk_smu_i, smc_primary_reset(dut))
         settings = walk_settings()
 
-        ports, readback, inside, edges = {}, {}, {}, {}
+        ports, readback, inside, edges, sizes_held = {}, {}, {}, {}, {}
         for idx, (base, size) in enumerate(settings):
             tag = f"W{idx:02d}"
             ident = ID_A if idx % 2 == 0 else ID_B
             gb, rs, rb_base, rb_size = await self._program(jtag, base, size, tag)
             ports[tag] = (gb, rs)
             readback[tag] = (rb_base, rb_size)
+            sizes_held[tag] = await self._offer_sizes(jtag, tag)
+            self._log(
+                f"CHK-SMCMAP-SIZE-RO {tag} {len(sizes_held[tag])} REGION_SIZE writes completed "
+                "with JTAG2AXI SUCCESS"
+            )
 
             rd_resp, rd_data = await self._read(
                 master, base + VERSION_OFF, f"{tag}_version", arid=ident
@@ -336,6 +374,17 @@ class smu_aperture_map_walk_test_seq:
             readback,
             want_ports,
         )
+        offered = refused_sizes()
+        sb.expect_eq(
+            f"CHK-SMCMAP-WALK-PORT {len(offered)} REGION_SIZE writes at each of {len(settings)} "
+            "bases answer SUCCESS and leave smc_region_size_o and the readback at the RDL reset value",
+            sizes_held,
+            {
+                f"W{i:02d}": {sz: (REGION_SIZE_RESET, REGION_SIZE_RESET) for sz in offered}
+                for i in range(len(settings))
+            },
+            evidence="CHK-SMCMAP-WALK-PORT",
+        )
         self.s1_ok = True
 
         sb.expect_eq(
@@ -363,7 +412,6 @@ class smu_aperture_map_walk_test_seq:
         self.s3_ok = True
 
         await self._j2a_wr(jtag, GLOBAL_BASE_REG, LOCAL_BASE, "RESTORE_GLOBAL_BASE")
-        await self._j2a_wr32(jtag, REGION_SIZE_REG, REGION_SIZE_RESET, "RESTORE_REGION_SIZE")
         await self._j2a_wr(jtag, smc_indexed_addr(_IN_CFG, FILTER_ENTRY), 0, "RESTORE_CFG")
         await ClockCycles(dut.clk_smu_i, PORT_SETTLE_CYCLES)
         restored = (
@@ -373,13 +421,14 @@ class smu_aperture_map_walk_test_seq:
             await self._j2a_rd32(jtag, REGION_SIZE_REG, "RESTORE_REGION_SIZE_RB"),
         )
         sb.expect_eq(
-            "CHK-SMCMAP-RESTORE GLOBAL_BASE and REGION_SIZE return to LOCAL_BASE and the RDL reset",
+            "CHK-SMCMAP-RESTORE GLOBAL_BASE returns to LOCAL_BASE and REGION_SIZE holds the RDL reset",
             restored,
             (LOCAL_BASE, REGION_SIZE_RESET, LOCAL_BASE, REGION_SIZE_RESET),
             evidence="CHK-SMCMAP-RESTORE",
         )
         self._log(
-            f"CHK-SMCMAP-WALK: {len(settings)} settings, sizes 2^{SIZE_FLOOR_LOG2}..2^"
-            f"{SIZE_CEIL_LOG2}, GLOBAL_BASE reset 0x{GLOBAL_BASE_RESET:x}"
+            f"CHK-SMCMAP-WALK: {len(settings)} bases at REGION_SIZE 0x{REGION_SIZE_RESET:x}, "
+            f"{len(offered)} refused sizes 2^{SIZE_FLOOR_LOG2}..2^{SIZE_CEIL_LOG2} at each, "
+            f"GLOBAL_BASE reset 0x{GLOBAL_BASE_RESET:x}"
         )
         self.s4_ok = True

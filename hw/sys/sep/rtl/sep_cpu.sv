@@ -96,7 +96,9 @@ module sep_cpu (
   output logic dccm_ecc_single_error_o,       // DCCM single-bit (corrected) ECC error indication
                                               // from the core.
   output logic dccm_ecc_double_error_o,       // DCCM double-bit (uncorrectable) ECC error
-                                              // indication from the core.
+                                              // indication from the core; also pulses on a
+                                              // DCCM write read-back mismatch when built with
+                                              // RV_DCCM_WR_READBACK.
 
   output logic dec_tlu_perfcnt0_o,            // Toggles when slot0 perf counter 0 has an event
                                               // increment.
@@ -176,6 +178,14 @@ module sep_cpu (
   // Core has no internal synchronizer for mpc_reset_run_req_i; sync it here.
   // dbg_rstb_i deasserts well before rst_ni, so the value is stable when sampled.
   logic mpc_reset_run_req_sync;
+
+  logic el2_veer_wrapper_dccm_ecc_double_error;
+  logic el2_veer_wrapper_dccm_write_readback_error;
+`ifdef RV_LOCKSTEP_ENABLE
+  el2_mubi_pkg::el2_mubi_t el2_veer_wrapper_disable_corruption_detection;
+  el2_mubi_pkg::el2_mubi_t el2_veer_wrapper_lockstep_err_injection_en;
+  el2_mubi_pkg::el2_mubi_t el2_veer_wrapper_corruption_detected;
+`endif
 
   prim_flop_2sync #(
     .Width(1)
@@ -257,7 +267,8 @@ module sep_cpu (
     .iccm_ecc_single_error (iccm_ecc_single_error_o),
     .iccm_ecc_double_error (iccm_ecc_double_error_o),
     .dccm_ecc_single_error (dccm_ecc_single_error_o),
-    .dccm_ecc_double_error (dccm_ecc_double_error_o),
+    .dccm_ecc_double_error (el2_veer_wrapper_dccm_ecc_double_error),
+    .dccm_write_readback_error (el2_veer_wrapper_dccm_write_readback_error),
 
     .dec_tlu_perfcnt0 (dec_tlu_perfcnt0_o), // toggles when slot0 perf counter 0 has an event inc
     .dec_tlu_perfcnt1 (dec_tlu_perfcnt1_o),
@@ -265,9 +276,9 @@ module sep_cpu (
     .dec_tlu_perfcnt3 (dec_tlu_perfcnt3_o),
 
 `ifdef RV_LOCKSTEP_ENABLE
-    .disable_corruption_detection_i (lockstep_ctrl_i.disable_corruption_detection),
-    .lockstep_err_injection_en_i    (lockstep_ctrl_i.err_injection_en),
-    .corruption_detected_o          (lockstep_status_o.corruption_detected),
+    .disable_corruption_detection_i (el2_veer_wrapper_disable_corruption_detection),
+    .lockstep_err_injection_en_i    (el2_veer_wrapper_lockstep_err_injection_en),
+    .corruption_detected_o          (el2_veer_wrapper_corruption_detected),
 `endif
 
     // Memory macro interfaces
@@ -431,11 +442,22 @@ module sep_cpu (
     .dma_axi_rlast   (cpu_tcm_axi_resp_o.r.last)
   );
 
-  //////////////////////////////
-  // Lockstep (when not built) //
-  //////////////////////////////
+  assign dccm_ecc_double_error_o = el2_veer_wrapper_dccm_ecc_double_error |
+                                   el2_veer_wrapper_dccm_write_readback_error;
 
-`ifndef RV_LOCKSTEP_ENABLE
+  //////////////
+  // Lockstep //
+  //////////////
+
+`ifdef RV_LOCKSTEP_ENABLE
+  assign el2_veer_wrapper_disable_corruption_detection =
+      el2_mubi_pkg::mubi_from_bool(lockstep_ctrl_i.disable_corruption_detection);
+  assign el2_veer_wrapper_lockstep_err_injection_en =
+      el2_mubi_pkg::mubi_from_bool(lockstep_ctrl_i.err_injection_en);
+  // An invalid multibit encoding of the status counts as a detected corruption.
+  assign lockstep_status_o.corruption_detected =
+      !el2_mubi_pkg::mubi_check_false(el2_veer_wrapper_corruption_detected);
+`else
   // No VeeR lockstep ports to bind to; keep this module's own ports well-defined.
   assign lockstep_status_o = '0;
 
