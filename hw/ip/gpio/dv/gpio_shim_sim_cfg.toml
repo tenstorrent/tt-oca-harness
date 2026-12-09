@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+schema_version = 1
+
+# Launch entry: selected by `--dut gpio_shim` (registered in
+# hw/common/dv/configs/duts.toml, because the hw/ip/<name>/dv convention
+# resolves this DV root to the name `gpio`). IP-level cocotb bench for the
+# GPIO pad shim: three gpio_shim instances, one per parameter set, sharing
+# stimulus and each with its own AXI4-Lite CSR port driven by the shared AXI
+# VIP's AXI4-Lite master on the pin-exposed ports of tb/gpio_shim_tb_top.sv.
+name = "gpio_shim"
+profile = "native"
+default_framework = "cocotb"
+description = "GPIO pad shim IP-level cocotb DV flow (three parameter sets)"
+default_tool = "verilator"
+tools = ["verilator", "vcs", "xcelium"]
+
+[testlist]
+path = "testlists/all.toml"
+format = "toml_list"
+
+[native.stages.clean]
+kind = "clean"
+paths = ["{run_dir}", "hw/ip/gpio/dv/build"]
+
+[build]
+top_module = "gpio_shim_tb_top"
+top_file = "hw/ip/gpio/dv/tb/gpio_shim_tb_top.sv"
+filelist = "hw/ip/gpio/dv/build/gpio_shim_dut_compile.f"
+bender_filelist = "hw/ip/gpio/dv/build/gpio_shim_bender.f"
+work_dir = "hw/ip/gpio/dv/build"
+# Shared dependency targets: the pulp AXI package, typedefs and the
+# axi_lite_demux / axi_lite_to_axi / axi_err_slv modules the shim's decode
+# uses, plus the common-cells closure the axi_rtl group parses against.
+common_bender_targets = [
+  "axi_rtl",
+  "common_cells_rtl",
+  "common_cell_sync_shim",
+]
+# No top-level Bender target selects the shim on its own: Bender.yml lists it
+# under the SMC and SMU wrapper targets, which pull in a whole subsystem. The
+# shim's closure is small, so it is listed here in compile order instead.
+bender_targets = []
+# hw/common/registers carries ocah_registers.svh, which the vendored common
+# cells include; a top-level Bender target would export it.
+incdirs = [
+  "hw/common/assert",
+  "hw/common/registers",
+  "vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl",
+]
+sources = [
+  "hw/ip/gpio/rtl/gpio_pkg.sv",
+  "hw/ip/gpio/rtl/gpio_shim_pkg.sv",
+  "hw/ip/gpio/regs/gen/sv/gpio_ctrl_reg_pkg.sv",
+  "hw/ip/gpio/regs/gen/sv/gpio_wrap_addrmap_pkg.sv",
+  "hw/common/ocah_prim_generic/rtl/prim_latch_n.sv",
+  "hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv",
+  "hw/ip/gpio/regs/gen/sv/gpio_ctrl_reg.sv",
+  "hw/ip/gpio/rtl/gpio_shim.sv",
+  "hw/ip/gpio/dv/tb/gpio_shim_tb_unit.sv",
+]
+
+[frameworks.cocotb]
+python_root = "hw/ip/gpio/dv/cocotb"
+test_dir = "hw/ip/gpio/dv/cocotb/tests"
+python_paths = [
+  "hw/common/dv/vip",
+  "hw/ip/gpio/regs/gen/py",
+]
+results_dir = "{run_dir}/{item}/results"
+cocotb_log = "{run_dir}/{item}/logs/{item}.log"
+
+[run_modes.smoke]
+description = "CONTROL reset value and write/read law, primary data path"
+timeout_sec = 600
+args = []
+
+[run_modes.functional]
+description = "Strap latch, electrical-control priority, secondary-function mux"
+timeout_sec = 900
+args = []
+
+[targets.default]
+description = "GPIO pad shim IP-level cocotb target"
+build_dir = "hw/ip/gpio/dv/build/cocotb"
+
+[targets.default.tools.verilator]
+flags = [
+  "-Wno-BLKLOOPINIT",
+  "+define+VERILATOR",
+]
