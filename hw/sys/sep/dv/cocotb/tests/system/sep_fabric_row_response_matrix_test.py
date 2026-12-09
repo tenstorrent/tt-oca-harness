@@ -64,9 +64,25 @@ CHK-ROW-KM-BASE: one SI read of the mailbox base word ``SEP_WRITE_DATA``
 (``hw/ip/key_manager/regs/km_mailbox_sep.rdl:37``) does not answer DECERR: the
 mailbox register block owns its whole page (``doc/trm/src/memory_map.adoc:89-91,
 100-101``). The response code and data of this read of a write-only register are
-not specified and are logged on ``INFO-ROW-KM-BASE``, not graded. The leaf never
-writes the word. The baseline is read before and after the read; CHK-ROW-KM fails
-if it moved. The read samples no FCOV bin.
+not specified and are logged on ``INFO-ROW-KM-BASE``, not graded.
+
+CHK-ROW-KM-PUSH: with the inbound FIFO empty (``SEP_STATUS`` ``INBOUND_EMPTY`` = 1,
+``INBOUND_DEPTH`` = 0 in the baseline), one SI write of a seeded word to
+``SEP_WRITE_DATA`` pushes it: ``SEP_STATUS`` then reads ``INBOUND_DEPTH`` = 1 and
+``INBOUND_EMPTY`` = 0 (``hw/ip/key_manager/regs/km_mailbox_sep.rdl:24-37, 90-96,
+122-128``). A write of ``SEP_CTRL`` with ``FLUSH`` = 1 and the other bits at their
+baseline value then empties it: ``FLUSH`` reads 0 within a bounded poll and
+``SEP_STATUS`` reads ``INBOUND_DEPTH`` = 0 and ``INBOUND_EMPTY`` = 1
+(``km_mailbox_sep.rdl:357-363``). The mailbox FIFOs are in the cold reset domain,
+so they work while the Key Manager is held in reset
+(``hw/ip/key_manager/doc/architecture.adoc:160-161``). The push answers a response
+other than DECERR; the response of a push to a FIFO that is not full is not
+specified and is logged on ``INFO-ROW-KM-PUSH``. A SEP flush sets only the flushed
+status of the Key Manager side (``architecture.adoc:237-238``), so the SEP baseline
+does not move.
+
+The baseline is read before the base read and after the flush; CHK-ROW-KM fails if
+it moved. The base read, the push and the flush sample no FCOV bin.
 
 CHK-ROW-BURST / CHK-ROW-BURST-CONTROL: an SI burst to the crypto region answers
 DECERR on its single B response, or on every one of its AxLEN + 1 R beats
@@ -221,7 +237,7 @@ from env.sep_filter_model import FilterEntry
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import KMAC, OTBN, sep_reg
+from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, sep_reg
 from seq_lib import sep_row_response_seq as rr
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_fabric_csr_bank_seq import (
@@ -303,6 +319,16 @@ _SYS_DIS = 0x00FF_00FF_00FF_00FF
 # allow_ns to AxPROT[1].
 SI_PROT = 0b010
 OKAY, DECERR, SLVERR = RESP_OKAY, RESP_DECERR, RESP_SLVERR
+# Key Manager mailbox, SEP side (hw/ip/key_manager/regs/km_mailbox_sep.rdl):
+# SEP_STATUS inbound FIFO fields and the SEP_CTRL FLUSH bit.
+KM_STATUS = sep_reg.KM_MAILBOX_SEP_SEP_STATUS_REG_ADDR
+KM_CTRL = sep_reg.KM_MAILBOX_SEP_SEP_CTRL_REG_ADDR
+KM_IN_EMPTY = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_empty")
+KM_IN_DEPTH = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_depth")
+KM_IN_DEPTH_LSB = KM_MAILBOX_SEP.field_lsb("SEP_STATUS", "inbound_depth")
+KM_FLUSH = KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush")
+# Poll limit for SEP_CTRL.FLUSH to clear; each poll is one SI read.
+KM_FLUSH_POLLS = 32
 AXI_INCR = 1
 # Request attributes of an SI address handshake that the attribute legs draw.
 # AxPROT[1] stays at SI_PROT[1], so inbound entry 0 admits every draw.
@@ -452,6 +478,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-CACHE",
         "CHK-ROW-KM",
         "CHK-ROW-KM-BASE",
+        "CHK-ROW-KM-PUSH",
         "CHK-ROW-BURST",
         "CHK-ROW-BURST-CONTROL",
         "CHK-ROW-POOL-W",
@@ -1179,12 +1206,82 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             baseline[a] = s.rdata & rr.reg_by_word()[a].word_mask(a)
         return baseline
 
+    @staticmethod
+    def _km_inbound(status: int) -> tuple[int, int]:
+        """(INBOUND_DEPTH, INBOUND_EMPTY) of a SEP_STATUS value."""
+        return (status & KM_IN_DEPTH) >> KM_IN_DEPTH_LSB, int(bool(status & KM_IN_EMPTY))
+
+    async def _km_status(self, step: str) -> int:
+        s = await self._si(SepAxiOp.READ, KM_STATUS)
+        if s.resp_code != OKAY:
+            self._abort(
+                "CHK-ROW-KM-PUSH", f"SEP_STATUS read {step} answered {_RN.get(s.resp_code)}"
+            )
+        return s.rdata & 0xFFFF_FFFF
+
+    async def _km_push_flush(self, status_before: int, ctrl_before: int) -> None:
+        """One SEP_WRITE_DATA write pushes the inbound FIFO; SEP_CTRL.FLUSH empties it."""
+        depth, empty = self._km_inbound(status_before)
+        if (depth, empty) != (0, 1):
+            self._abort(
+                "CHK-ROW-KM-PUSH",
+                f"inbound FIFO not empty before the push status=0x{status_before:08x} "
+                f"depth={depth} empty={empty} expect depth=0 empty=1",
+            )
+        wd = self.rng.getrandbits(32)
+        s = await self._si(SepAxiOp.WRITE, rr.KM_WRITE_DATA, wdata=wd)
+        self.logger.info("INFO-ROW-KM-PUSH LOG: wdata=0x%08x resp=%s", wd, _RN.get(s.resp_code))
+        errs = []
+        if s.resp_code == DECERR:
+            errs.append("push resp=DECERR expect=not DECERR")
+        status_pushed = await self._km_status("after the push")
+        if self._km_inbound(status_pushed) != (1, 0):
+            errs.append(
+                "pushed depth={} empty={} expect depth=1 empty=0".format(
+                    *self._km_inbound(status_pushed)
+                )
+            )
+        w = await self._si(SepAxiOp.WRITE, KM_CTRL, wdata=ctrl_before | KM_FLUSH)
+        if w.resp_code != OKAY:
+            self._abort("CHK-ROW-KM-PUSH", f"SEP_CTRL FLUSH write answered {_RN.get(w.resp_code)}")
+        for polls in range(1, KM_FLUSH_POLLS + 1):
+            r = await self._si(SepAxiOp.READ, KM_CTRL)
+            if r.resp_code != OKAY:
+                self._abort("CHK-ROW-KM-PUSH", f"SEP_CTRL poll answered {_RN.get(r.resp_code)}")
+            if not r.rdata & KM_FLUSH:
+                break
+        else:
+            self._abort(
+                "CHK-ROW-KM-PUSH",
+                f"SEP_CTRL.FLUSH did not clear after {KM_FLUSH_POLLS} polls: the mailbox "
+                f"flush handshake did not complete ctrl=0x{r.rdata & 0xFFFF_FFFF:08x}",
+            )
+        status_flushed = await self._km_status("after the flush")
+        if self._km_inbound(status_flushed) != (0, 1):
+            errs.append(
+                "flushed depth={} empty={} expect depth=0 empty=1".format(
+                    *self._km_inbound(status_flushed)
+                )
+            )
+        line = (
+            f"status_before=0x{status_before:08x} status_pushed=0x{status_pushed:08x} "
+            f"status_flushed=0x{status_flushed:08x} flush_polls={polls}"
+        )
+        if errs:
+            self._fail("CHK-ROW-KM-PUSH", f"{line} {'; '.join(errs)}")
+        else:
+            self.logger.info(
+                "CHK-ROW-KM-PUSH PASS: one SEP_WRITE_DATA write pushes the inbound FIFO and "
+                "SEP_CTRL.FLUSH empties it %s",
+                line,
+            )
+
     async def _km_leg(self) -> None:
         """Step 15: Key Manager mailbox window from SI with KM held in reset."""
         base = rr.ROW_BASE["km_mbox"]
         names = ("SEP_STATUS", "SEP_IRQ_STATUS", "SEP_CTRL", "SEP_IRQ_ENABLE")
-        # The _begin() drop after the base read removes its held sample, so the
-        # read fills no FCOV bin.
+        # The _begin() drop after the base read, push and flush removes their
+        # held samples, so they fill no FCOV bin.
         before = await self._km_baseline()
         s = await self._si(SepAxiOp.READ, rr.KM_WRITE_DATA)
         got = s.rdata & 0xFFFF_FFFF
@@ -1203,6 +1300,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 "by the decode %s",
                 line,
             )
+        await self._km_push_flush(before[KM_STATUS], before[KM_CTRL])
         # One instance: the CHK-ROW-KM lines pass only after the baseline
         # control, so the release follows that control.
         await self._begin()
@@ -1213,10 +1311,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             if baseline[a] != before[a]
         ]
         if moved:
-            self._fail("CHK-ROW-KM", f"baseline moved across the base read: {' '.join(moved)}")
+            self._fail(
+                "CHK-ROW-KM",
+                f"baseline moved across the base read, push and flush: {' '.join(moved)}",
+            )
         else:
             self.logger.info(
-                "CHK-ROW-KM PASS: baseline unchanged across the base read %s",
+                "CHK-ROW-KM PASS: baseline unchanged across the base read, push and flush %s",
                 " ".join(f"{n}=0x{before[a]:x}" for n, a in zip(names, rr.KM_BASELINE)),
             )
         s = await self._si(SepAxiOp.READ, rr.KM_SEPARATOR)
