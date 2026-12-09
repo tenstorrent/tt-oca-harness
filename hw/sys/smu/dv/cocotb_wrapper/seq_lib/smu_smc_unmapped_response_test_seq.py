@@ -21,8 +21,11 @@ of 2^28 to REGION_SIZE is then ignored: the register reads back 16 MiB, `smc_reg
 
 The seed draws the word probed inside each ranged cell (two words of the between-unit gap beside
 its pinned first word, and one word of each 8 MiB remap window) and whether each cell is read or
-written first. BASE + 0x200_0000, past both remap windows and below the PLIC, where the generated
-map places nothing, is probed as a pinned cell.
+written first. Three pinned cells pin the aperture edge: the last word inside it
+(BASE + 0xFF_FFFC, between unit apertures, so DECERR/0xBADCAB1E from the SMC with one smc_in read
+and one smc_in write request), the first word past it (BASE + 0x100_0000) and BASE + 0x200_0000,
+past both remap windows and below the PLIC, where the generated map places nothing; the last two
+answer DECERR with no smc_in read or write request.
 """
 
 from __future__ import annotations
@@ -132,6 +135,14 @@ assert PAST_WINDOWS_ADDR <= BAR_END, "BASE + 0x200_0000 lies inside the INBOUND0
 assert not any(row["base"] <= PAST_WINDOWS_ADDR <= row["end"] for row in _ROWS.values()), (
     "the generated component map places a unit at BASE + 0x200_0000"
 )
+# The last word inside the aperture: memmap.adoc routes a fixed 4 MiB to the external window
+# (BASE + 0x040_0000 to BASE + 0x07F_FFFF) and no unit sits above it below BASE + 16 MiB, so this
+# word lies between unit apertures and the SMC answers it.
+EDGE_IN_ADDR = PAST_APERTURE_ADDR - 4
+assert BASE + 0x080_0000 <= EDGE_IN_ADDR, "the edge word lies past the external window"
+assert not any(row["base"] <= EDGE_IN_ADDR <= row["end"] for row in _ROWS.values()), (
+    "the generated component map places a unit at BASE + 0xFF_FFFC"
+)
 DIRECTIONS = ("read_first", "write_first")
 
 
@@ -227,7 +238,7 @@ class smu_smc_unmapped_response_test_seq:
         self.xvisor_addr = self._word_in(XVISOR_ADDR, XVISOR_ADDR + REMAP_WINDOW_BYTES)
         names = ["gap0", "gap1", "gap2"]
         names += [name for name, _, _ in PAST_EXTENT_CELLS]
-        names += ["past_windows", "mmode", "xvisor"]
+        names += ["edge_in", "edge_out", "past_windows", "mmode", "xvisor"]
         self.direction = {name: self.rng.choice(DIRECTIONS) for name in names}
         self._log(
             f"SEED: RANDOM_SEED={self.seed} fixed region_size=0x{REGION_SIZE_RESET:08x} "
@@ -339,6 +350,12 @@ class smu_smc_unmapped_response_test_seq:
             raise AssertionError(f"X/Z on smc_xbar_in_ar_count_o: {val}")
         return int(val)
 
+    def _smc_in_writes(self) -> int:
+        val = self.dut.smc_xbar_in_aw_count_o.value
+        if not val.is_resolvable:
+            raise AssertionError(f"X/Z on smc_xbar_in_aw_count_o: {val}")
+        return int(val)
+
     async def _unit_reads(self, tag: str) -> tuple[dict, dict, int]:
         """Read the PLIC and CLINT bases from ext_in; return responses, data and smc_in reads."""
         resps = {}
@@ -371,6 +388,12 @@ class smu_smc_unmapped_response_test_seq:
             mask = 0xFFFF_FFFF if name == "BAR_CONFIG" else (1 << 56) - 1
             bar[name] = rb & mask
         self._log("CELL bar " + " ".join(f"{n}=0x{v:x}" for n, v in bar.items()))
+        sb.expect_eq(
+            "GUARD-UNMAP-INBOUND0 inbound entry 0 reads back the 2^28 window and its config "
+            "before any probe",
+            bar,
+            {"BAR_START": BAR_START, "BAR_END": BAR_END, "BAR_CONFIG": PASS_RW_CONFIG},
+        )
         # Positive control for the smc_in counter: an in-aperture read of REGION_SIZE itself.
         reads_before = self._smc_in_reads()
         ctl_resp, ctl_data = await self._read_cell(
@@ -403,15 +426,13 @@ class smu_smc_unmapped_response_test_seq:
         )
         decerr = {name: RESP_DECERR for name, _ in RESET_SIZE_UNITS}
         sb.expect_eq(
-            "CHK-UNMAP-RESET-SIZE-PLIC-CLINT inbound entry 0 reads back "
-            f"0x{BAR_START:x}..0x{BAR_END:x} config 0x{PASS_RW_CONFIG:08x}; the control ext_in read "
+            "CHK-UNMAP-RESET-SIZE-PLIC-CLINT the control ext_in read "
             f"of REGION_SIZE answers OKAY/0x{REGION_SIZE_RESET:08x} with one smc_in request; ext_in "
             "reads at the PLIC and CLINT bases answer DECERR and reach no smc_in request under the "
             f"fixed REGION_SIZE; a REGION_SIZE write of 0x{COVERING_REGION_SIZE:08x} is ignored "
             f"(readback and smc_region_size_o stay 0x{REGION_SIZE_RESET:08x}) and the reads still "
             "answer DECERR with no smc_in request",
             (
-                bar,
                 (ctl_resp, ctl_data, ctl_smc_in),
                 beyond,
                 beyond_smc_in,
@@ -421,7 +442,6 @@ class smu_smc_unmapped_response_test_seq:
                 after_smc_in,
             ),
             (
-                {"BAR_START": BAR_START, "BAR_END": BAR_END, "BAR_CONFIG": PASS_RW_CONFIG},
                 (RESP_OKAY, REGION_SIZE_RESET, 1),
                 decerr,
                 0,
@@ -488,12 +508,6 @@ class smu_smc_unmapped_response_test_seq:
             "S1b", "PLIC and CLINT from ext_in past the fixed REGION_SIZE, before and after a widen"
         )
         await self._fixed_size_units(sb)
-        st, cfg_rb = await self._j2a(False, INBOUND0_FILTER_CONFIG)
-        sb.expect_eq("JTAG2AXI BAR_CONFIG read", st, J2A_STATUS_SUCCESS)
-        sb.expect_eq("INBOUND0 FILTER_CONFIG readback", cfg_rb & 0xFFFF_FFFF, PASS_RW_CONFIG)
-        self._log(
-            f"CELL bar addr=0x{BAR_START:08x}..0x{BAR_END:08x} config=0x{cfg_rb & 0xFFFFFFFF:08x}"
-        )
 
         self._mark("S2", "between-unit reads and writes")
         gap_obs = {}
@@ -538,28 +552,37 @@ class smu_smc_unmapped_response_test_seq:
             evidence="CHK-UNMAP-PAST-EXTENT",
         )
 
-        self._mark("S4", "M-mode and Xvisor windows and a word past both from ext_in")
+        self._mark(
+            "S4", "aperture edge, M-mode and Xvisor windows and a word past both from ext_in"
+        )
         win_obs = {}
         win_exp = {}
-        reads_before = self._smc_in_reads()
-        for name, addr in (
-            ("past_windows", PAST_WINDOWS_ADDR),
-            ("mmode", self.mmode_addr),
-            ("xvisor", self.xvisor_addr),
+        for name, addr, want_rresp, want_bresp, want_reqs in (
+            ("edge_in", EDGE_IN_ADDR, (RESP_DECERR, GAP_RDATA), RESP_DECERR, (1, 1)),
+            ("edge_out", PAST_APERTURE_ADDR, RESP_DECERR, RESP_DECERR, (0, 0)),
+            ("past_windows", PAST_WINDOWS_ADDR, RESP_DECERR, RESP_DECERR, (0, 0)),
+            ("mmode", self.mmode_addr, RESP_DECERR, RESP_DECERR, (0, 0)),
+            ("xvisor", self.xvisor_addr, RESP_DECERR, RESP_DECERR, (0, 0)),
         ):
-            resp, _, bresp = await self._probe_cell(name, addr)
-            win_obs[f"{name}.read"] = resp
+            reads_before = self._smc_in_reads()
+            writes_before = self._smc_in_writes()
+            resp, data, bresp = await self._probe_cell(name, addr)
+            reqs = (self._smc_in_reads() - reads_before, self._smc_in_writes() - writes_before)
+            win_obs[f"{name}.read"] = (resp, data) if name == "edge_in" else resp
             win_obs[f"{name}.write"] = bresp
-            win_exp[f"{name}.read"] = RESP_DECERR
-            win_exp[f"{name}.write"] = RESP_DECERR
-        win_obs["smc_in_reads"] = self._smc_in_reads() - reads_before
-        win_exp["smc_in_reads"] = 0
+            win_obs[f"{name}.smc_in_ar_aw"] = reqs
+            win_exp[f"{name}.read"] = want_rresp
+            win_exp[f"{name}.write"] = want_bresp
+            win_exp[f"{name}.smc_in_ar_aw"] = want_reqs
         sb.expect_eq(
-            "CHK-UNMAP-MMODE-XVISOR the M-mode and Xvisor windows and the unmapped word past "
-            f"both (0x{PAST_WINDOWS_ADDR:08x}) answer DECERR to "
-            "ext_in with no smc_in read request "
-            f"drawn mmode=0x{self.mmode_addr:08x} xvisor=0x{self.xvisor_addr:08x} "
-            f"{self._drawn('past_windows', 'mmode', 'xvisor')}",
+            "CHK-UNMAP-MMODE-XVISOR the last word inside the aperture "
+            f"(0x{EDGE_IN_ADDR:08x}) reaches smc_in with one read and one write request and "
+            "answers DECERR/0xBADCAB1E and DECERR; the first word past it "
+            f"(0x{PAST_APERTURE_ADDR:08x}), the M-mode and Xvisor windows and the unmapped word "
+            f"0x{PAST_WINDOWS_ADDR:08x} answer DECERR to ext_in reads and writes with no smc_in "
+            f"read or write request drawn mmode=0x{self.mmode_addr:08x} "
+            f"xvisor=0x{self.xvisor_addr:08x} "
+            f"{self._drawn('edge_in', 'edge_out', 'past_windows', 'mmode', 'xvisor')}",
             win_obs,
             win_exp,
             evidence="CHK-UNMAP-MMODE-XVISOR",

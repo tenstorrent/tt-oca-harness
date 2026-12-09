@@ -3253,8 +3253,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
-            "with inbound entry 0 read back open to 2^28 and a control ext_in read of REGION_SIZE "
-            "answering OKAY with one smc_in request, ext_in reads at the PLIC and CLINT bases "
+            "with a control ext_in read of REGION_SIZE answering OKAY with one smc_in request, "
+            "ext_in reads at the PLIC and CLINT bases "
             "answer DECERR and reach no smc_in request under the fixed 16 MiB REGION_SIZE; a "
             "REGION_SIZE write of 2^28 is ignored and the reads still answer DECERR",
         ),
@@ -3275,9 +3275,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-MMODE-XVISOR",
             "CHK-UNMAP-MMODE-XVISOR",
-            "reads and writes from ext_in at a seed-drawn word of the M-mode and Xvisor windows "
-            "and at the unmapped word BASE + 0x200_0000 past both answer DECERR with no smc_in "
-            "read, in the drawn order",
+            "a read and a write at BASE + 0xFF_FFFC each reach smc_in once and answer "
+            "DECERR/0xBADCAB1E and DECERR; reads and writes from ext_in at BASE + 0x100_0000, at a "
+            "seed-drawn word of the M-mode and Xvisor windows and at BASE + 0x200_0000 answer "
+            "DECERR with no smc_in read or write request, in the drawn order",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -3766,7 +3767,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-PERIPH-EXT-APERTURE",
             "CHK-PERIPH-EXT-APERTURE",
             "a REGION_SIZE write that would end the local aperture at the window is ignored: "
-            "the CSR and smc_region_size_o keep 16 MiB and the shim read after it stays on-chiplet",
+            "the CSR and smc_region_size_o keep 16 MiB and the shim read after it stays on-chiplet "
+            "with no outbound read, while a control access outside both apertures moves the "
+            "outbound read count by one",
         ),
     ],
     "smu_sep_smoke_test": [
