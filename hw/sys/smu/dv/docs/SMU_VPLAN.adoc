@@ -527,7 +527,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_otp_vs_fabric_map_race_test` |fabric |3 |OTP vs fabric MAP last-writer
 |`smu_sys_in_filter_program_jtag_test` |fabric |2 |inbound0 program then SMN OKAY
 |`smu_sys_in_filter_reprogram_shrink_test` |fabric |2 |wide, shrink, clear
-|`smu_sys_in_filter_window_edge_test` |fabric |2 |page interior OKAY; adjacent page each side DECERR
+|`smu_sys_in_filter_window_edge_test` |fabric |2 |START and END page OKAY; adjacent page each side DECERR after an OKAY control
 |`smu_xtrig_ctm_remap_test` |fabric |2 |product-pin CTM remap
 |`smu_axi_in_burst_outstanding_test` |fabric |3 |The inbound SMN port carries several transfers in flight and refuses the burst types the register targets do not support.
 |`smu_axi_in_attribute_sweep_test` |fabric |3 |Every AW/AR attribute the inbound SMN port carries is answered as the traffic-filter specification assigns, and one SMC write leaves the chiplet on `smu_axi_out`.
@@ -1325,15 +1325,16 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `fabric`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the window around the VERSION_LO page, the nearest registers below and above that page in the generated SMC map (`smc_addr.h`) as the probes one page either side, the window running from the page after the lower probe's page to the page before the upper probe's page, and the re-program of the window to the single page above the VERSION_LO page; nothing is drawn.
+*Randomization*: RAND-NONE: directed, every address comes from the register instances of the generated SMC map (`smc_addr.h`): the window starts at the VERSION_LO page and ends at the first page at or above it that holds a register and whose next page holds one too; the BELOW probe is the highest register in the page right below START and the ABOVE probe the lowest register in the page right above END; the END read is the lowest register in the END page; the wide control window covers the BELOW and ABOVE pages; the START-edge window is the single page above the VERSION_LO page; nothing is drawn.
 
-*Objective*: SMN OKAY on the filter page interior; DECERR one filter page either side.
+*Objective*: SMN OKAY on a register in the START page and in the END page of the filter window; DECERR on a mapped register one filter page either side, which answered OKAY earlier in the run under a window covering its page.
 
 *Test Coverage*:
 
-* SYS_IN inbound0: page interior OKAY, and the adjacent page each side DECERR.
+* SYS_IN inbound0: VERSION_LO (with its reset value) and SCRATCH_COLD in the START page and the lowest register of the END page read OKAY, and the register one page below START and the one one page above END read DECERR.
 * With `ALLOW_BURST` set, `traffic_filter.sv` compares `tx_addr[ADDR_WIDTH-1:12]`, so one filter page is the finest bound this configuration resolves.
-* The below-page probe re-reads an address that answered OKAY earlier in the same run, so its DECERR cannot be a dead bus or an unmapped hole.
+* The BELOW and ABOVE probes are first read OKAY under a window that covers both their pages, and are then re-read under the edge window, so their DECERR cannot be a dead bus or an unmapped hole.
+* VERSION_LO answers OKAY under the edge window and DECERR once the window is re-programmed to start one page above its page, so the START bound resolves to one page.
 
 *Test Procedure*:
 
@@ -1350,6 +1351,9 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 |`CHK-FILTER-EDGE-GATE-OPEN` |Evidence token, emitted only after the compares it names have held
 |`CHK-AXI-FILTER-OKAY` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-EDGE-SCRATCH` |Evidence token, emitted only after the compares it names have held
+|`CHK-FILTER-EDGE-END-OKAY` |the lowest register of the END page reads OKAY under the edge window
+|`CHK-FILTER-EDGE-BELOW-CTRL` |the BELOW probe reads OKAY under the wide control window
+|`CHK-FILTER-EDGE-ABOVE-CTRL` |the ABOVE probe reads OKAY under the wide control window
 |`CHK-FILTER-EDGE-BELOW` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-EDGE-ABOVE` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-EDGE-START-ADJ` |Evidence token, emitted only after the compares it names have held

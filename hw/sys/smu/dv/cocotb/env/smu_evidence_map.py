@@ -4855,6 +4855,21 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the scratch word inside the page returns OKAY",
         ),
         (
+            "CHK-FILTER-EDGE-END-OKAY",
+            "CHK-FILTER-EDGE-END-OKAY",
+            "a register in the END page of the window returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "the below probe returns OKAY under a window that covers its page",
+        ),
+        (
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "the above probe returns OKAY under a window that covers its page",
+        ),
+        (
             "CHK-FILTER-EDGE-BELOW",
             "CHK-FILTER-EDGE-BELOW",
             "the probe one page below the window returns DECERR",

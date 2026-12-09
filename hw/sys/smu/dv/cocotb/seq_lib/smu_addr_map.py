@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -198,20 +199,63 @@ def dfx_ctrl_status_u32(symbol: str) -> int:
     return c_header_u32(_DFX_CTRL_STATUS_H, symbol)
 
 
-def smc_register_addrs() -> dict[str, int]:
-    """Return {symbol: address} for every register of ``smc_addr.h``.
+# Any address define: #define NAME_BASE_ADDR[(idx_a, idx_b)] (0xBASE[ + (idx_a * 0xSTRIDE)...])
+_ANY_BASE_RE = re.compile(
+    r"^\s*#define\s+(SMC_TOP_\w+)_BASE_ADDR(?:\(([\w\s,]+)\))?\s+"
+    r"\(?\s*(0x[0-9A-Fa-f]+)((?:\s*\+\s*\(\w+\s*\*\s*0x[0-9A-Fa-f]+\))*)\s*\)?\s*$"
+)
+_STRIDE_TERM_RE = re.compile(r"\((\w+)\s*\*\s*(0x[0-9A-Fa-f]+)\)")
 
-    A register is a ``SMC_TOP_*_BASE_ADDR`` define that no other define extends, so the base of
-    a block or wrap that holds registers is left out.
+
+@lru_cache(maxsize=1)
+def smc_register_addrs() -> dict[str, int]:
+    """Return {name: address} for every register instance in ``smc_addr.h``.
+
+    The generated header gives every block (addrmap, regfile, array of blocks) a ``*_SIZE``
+    define beside its ``*_BASE_ADDR``; a register has no ``*_SIZE``. A register array, and a
+    register inside an array of blocks, has a ``*_BASE_ADDR(idx, ...)`` macro with one stride
+    term per index; each index runs over the ``*_NUM`` of the define that introduced it as its
+    own last index. Every element is returned, named ``SYMBOL[i, ...]``.
     """
+    text = _SMC_ADDR_H.read_text(encoding="utf-8")
     table = _smc_addr_table()
-    bases = {sym: addr for sym, addr in table.items() if sym.endswith("_BASE_ADDR")}
-    stems = {sym: sym[: -len("BASE_ADDR")] for sym in bases}
-    return {
-        sym: addr
-        for sym, addr in bases.items()
-        if not any(other != sym and other.startswith(stems[sym]) for other in bases)
-    }
+    parsed: list[tuple[str, list[str], int, list[int]]] = []
+    for line in text.splitlines():
+        m = _ANY_BASE_RE.match(line)
+        if not m:
+            continue
+        idx_names = [n.strip() for n in m.group(2).split(",")] if m.group(2) else []
+        terms = _STRIDE_TERM_RE.findall(m.group(4))
+        if [name for name, _ in terms] != idx_names:
+            raise RuntimeError(f"unexpected index terms in {_SMC_ADDR_H}: {line.strip()}")
+        parsed.append(
+            (m.group(1), idx_names, int(m.group(3), 16), [int(st, 16) for _, st in terms])
+        )
+    # Count of each index, keyed by (stem that introduced it, index name).
+    counts: dict[tuple[str, str], int] = {}
+    for stem, idx_names, _, _ in parsed:
+        if idx_names:
+            num = table.get(f"{stem}_NUM")
+            if num is None:
+                raise RuntimeError(f"{stem}_NUM missing from {_SMC_ADDR_H}")
+            counts[(stem, idx_names[-1])] = num
+    out: dict[str, int] = {}
+    for stem, idx_names, base, strides in parsed:
+        if f"{stem}_SIZE" in table:
+            continue
+        ranges = []
+        for name in idx_names:
+            owners = [s for (s, n) in counts if n == name and stem.startswith(s)]
+            if not owners:
+                raise RuntimeError(f"no *_NUM introduces index {name} of {stem}")
+            ranges.append(range(counts[(max(owners, key=len), name)]))
+        for combo in itertools.product(*ranges):
+            addr = base + sum(i * st for i, st in zip(combo, strides))
+            label = f"{stem}_BASE_ADDR" + (f"[{', '.join(map(str, combo))}]" if combo else "")
+            out[label] = addr
+    if not out:
+        raise RuntimeError(f"no registers parsed from {_SMC_ADDR_H}")
+    return out
 
 
 def smc_indexed_addr(symbol: str, idx: int = 0) -> int:
