@@ -2576,8 +2576,10 @@ extent and its declared error response past it.
   `INFLT`, `OUTFLT`) are read only.
 * Last decoded word of each island (last word of the last instance for arrays): reads answer OKAY,
   declared holes (`GPIO`, `ALIAS`, `INFLT`, `OUTFLT`) read 0, and read-write or hole words take the
-  identity write and read back unchanged; read-only or side-effect words (`ZEROER`,
-  `MISC`, `I2C`, `TELEM`) are read only; the watchdog state after the write is printed.
+  identity write and read back unchanged; the reset unit's last word, `ISOLATE_REQ_ACK_CAPTURE`
+  (`sw=r`), takes a write of the complement of the value read, answers OKAY and reads the value
+  read; read-only or side-effect words (`ZEROER`, `MISC`, `I2C`, `TELEM`) are read only; the
+  watchdog state after the write is printed.
 * First past-extent word and aperture-end word of every island: reads answer the island's RDL
   past-extent response, 46 of 46 words (`smc.rdl` `ocah_past_extent_resp`,
   `doc/trm/src/memory_map.adoc` Address Ownership): DECERR with data 0xBADCAB1E for the watchdogs,
@@ -17105,13 +17107,17 @@ states, and every declared past-extent and gap write is recorded beside its decl
 * The response of a write burst to a register unit is that of the last beat when that beat answers
   SLVERR or DECERR, else SLVERR when an earlier beat answered an error, else OKAY (`memmap.adoc`
   "Address Space Organization"): a two-beat INCR write from `DUMMY_ROM_NULL[3]`, the last register
-  of `smc_cpu_ctrl`, whose second beat the block answers SLVERR; a two-beat 32-bit INCR write
-  from `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`, the last register of `smc_reset_unit`, whose
-  second beat answers the generated row's past-extent SLVERR; a two-beat INCR write inside
-  `scratch_cold`. A two-beat WRAP write starting one word past
-  `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` and wrapping onto it is recorded (`OBS-MERGE-WRAP`), not
-  graded: `memmap.adoc` routes a burst by its start address and answers DECERR for every beat of
-  a burst that starts between unit apertures, and whether the word past a unit's last register
+  of `smc_cpu_ctrl`, whose second beat the block answers SLVERR; a two-beat 64-bit INCR write
+  from the word holding the last register of `smc_reset_unit` in the generated map
+  (`ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` low, `ISOLATE_REQ_ACK_CAPTURE` high, `sw=r`), whose
+  second beat answers the generated row's past-extent SLVERR and whose OKAY first beat lands in
+  the low half and leaves the high half held; a two-beat INCR write inside `scratch_cold`. A
+  two-beat WRAP write starting one word past the last register of the first unit in the generated
+  map whose last register is the low half of a bus word (today `smc_avsbus_controller` `AVS_CONFIG`;
+  the reset unit's last register is a high half, so the wrap window of its past word holds no
+  register) and wrapping onto that register is recorded (`OBS-MERGE-WRAP`), not graded:
+  `memmap.adoc` routes a burst by its start address and answers DECERR for every beat of a burst
+  that starts between unit apertures, and whether the word past a unit's last register
   counts as between apertures is a question for the document owner.
 * Every declared past-extent and hole address of the component rows and the first and last word of
   the five gaps between unit apertures, taken from the generated memory map, read and written at 32 and 64 bits, recorded beside the
@@ -17133,15 +17139,20 @@ states, and every declared past-extent and gap write is recorded beside its decl
   single beat and record its code, write the two-beat INCR burst and print the `OBS-BURST` line;
   live words are read back unchanged and scratch words restored.
 . Error injection. Point: the beat past the last register of `smc_cpu_ctrl` and the word past
-  the last register of `smc_reset_unit`. Kind: a two-beat INCR write burst whose second beat is
-  past the end (cpu_ctrl at 64 bits, reset_unit at 32 bits) and a two-beat INCR write inside
+  the last register of `smc_reset_unit`. Kind: a two-beat 64-bit INCR write burst whose second
+  beat is past the end (from `DUMMY_ROM_NULL[3]`, and from the reset unit's last word,
+  `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` with `ISOLATE_REQ_ACK_CAPTURE` above it) and a two-beat
+  INCR write inside
   `scratch_cold`. Expected response: the beat answers are taken from the per-beat RRESP of the
   same two-beat INCR read burst and must equal the declared codes; the merged BRESP must equal
   the stated rule over them: SLVERR (cpu_ctrl), SLVERR (reset_unit), OKAY (scratch_cold). Every
   beat writes a pattern inside its word's writable field; each beat the block answered OKAY
-  reads the pattern back and is then restored and read again.
-. Recorded, not graded: a two-beat WRAP write burst whose first beat is the word past the last
-  register of `smc_reset_unit` and whose last beat is that register. Its beat codes are taken
+  reads the pattern back in those bits, with the other bits held (the `sw=r`
+  `ISOLATE_REQ_ACK_CAPTURE` half), and is then restored and read again.
+. Recorded, not graded: a two-beat 32-bit WRAP write burst whose first beat is the word past the
+  last register of the first unit in the generated map whose last register is the low half of a
+  bus word (`smc_avsbus_controller` `AVS_CONFIG` today) and whose last beat is that register.
+  Its beat codes are taken
   from single-beat writes of the same words; the held words are then put back before the burst,
   so the readback after it shows only what the burst wrote. The `OBS-MERGE-WRAP` line carries
   the beat codes, the merged BRESP, the stated rule's value over the beats and whether the
@@ -17159,8 +17170,9 @@ states, and every declared past-extent and gap write is recorded beside its decl
 |`CHK-BURST-MERGE-RESP` |The beat answers of the three stated two-beat INCR writes equal the
   declared codes (OKAY for a register, SLVERR past the last register of `smc_cpu_ctrl`, the
   generated row's past-extent code for `smc_reset_unit`) and the merged BRESP equals the rule of
-  `memmap.adoc` over them: SLVERR (cpu_ctrl), SLVERR (the 32-bit INCR burst at reset_unit),
-  OKAY (scratch_cold); every beat answered OKAY reads its pattern back and restores.
+  `memmap.adoc` over them: SLVERR (cpu_ctrl), SLVERR (the 64-bit INCR burst at reset_unit),
+  OKAY (scratch_cold); every beat answered OKAY reads its pattern back in its writable bits with
+  the other bits held, and restores.
 |`CHK-BURST-LIVE-UNCHANGED` |Every live register a beat rewrote reads its earlier word and every
   scratch word a beat wrote is restored and read back.
 |`CHK-TIMEOUT-PATHS` |The fuse-sense sub-waits and every AXI access are bounded; the last probe
@@ -17173,7 +17185,7 @@ over the measured beat answers; live words are unchanged; both tables carry one 
 *Scope limit*: The merged response is graded for the three INCR cases whose beat answers the
 per-beat read burst establishes; the other ten two-beat cases are recorded with their single-beat
 codes, since a beat routed inside a unit may answer differently from the same address accessed
-alone. The WRAP burst starting at the word past the last register of `smc_reset_unit` is recorded
+alone. The WRAP burst starting at the word past the last register of the low-half unit is recorded
 (`OBS-MERGE-WRAP`), not graded: `memmap.adoc` routes a burst by its start address and answers
 DECERR for every beat of a burst that starts between unit apertures, and whether the word past a
 unit's last register counts as between apertures is a question for the document owner. The
@@ -17223,11 +17235,13 @@ pattern is pinned.
 * An offset past the end of the last register answers SLVERR when it reaches the block: the second
   beat of a two-beat INCR read from `DUMMY_ROM_NULL[3]` (`smc_cpu_ctrl`, selected by the start
   address) answers SLVERR with data 0 and the two-beat write answers SLVERR with the register
-  unchanged. A 64-bit read at the last 32-bit register of `smc_reset_unit` and of
-  `smc_base_config` is graded: the reset unit owns its 4 KiB page and its decoded extent ends
-  with the register, so the read answers the block's past-register response SLVERR; the decoded
-  extent of `smc_base_config` ends with the 64-bit word holding its last 32-bit register, so the
-  read answers OKAY with the low word and the upper word reads OKAY with 0.
+  unchanged. A 64-bit read at the last 32-bit register of two units is graded: the first unit in
+  map order whose last register sits in the low half of a bus word, whose decoded extent ends with
+  that register, whose past-register response is SLVERR and whose last register reads without a
+  side effect (all taken from the generated map; today `smc_avsbus_controller`
+  `AVS_CONFIG`), so the read answers the block's past-register response SLVERR; and
+  `smc_base_config`, whose decoded extent ends with the 64-bit word holding its last 32-bit
+  register, so the read answers OKAY with the low word and the upper word reads OKAY with 0.
 * The remap tables and filter controls answer OKAY in the padding between array entries: the
   slots between `REGION[0]` of the alias remap and `REGION[1]`, and between `FILTER_CTRL[0]` of
   the inbound filter and `FILTER_CTRL[1]`, read OKAY with 0 before and after a write of ones that
@@ -17252,7 +17266,8 @@ pattern is pinned.
 . Read `DUMMY_ROM_NULL[3]` and seed it with a pattern; two-beat INCR read from it, beat 0 OKAY
   with the pattern, beat 1 SLVERR with 0; two-beat INCR write (pattern, second pattern), BRESP
   SLVERR; read `DUMMY_ROM_NULL[3]` unchanged, then restore it. Read the last 32-bit register of
-  `smc_reset_unit` and of `smc_base_config` at 32 bits, then at 64 bits: where the block's decoded
+  the low-half unit chosen from the generated map and of `smc_base_config` at 32 bits, then at
+  64 bits: where the block's decoded
   extent ends with the register the 64-bit read answers the block's past-register response; where
   it ends with the 64-bit word holding the register the read answers OKAY with the low word.
 . For each array entry: read its registers and the next entry's first register; for each padding
