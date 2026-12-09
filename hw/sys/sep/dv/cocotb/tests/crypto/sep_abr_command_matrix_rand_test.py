@@ -68,7 +68,7 @@ Checkers:
                     8 words of ``MLKEM_SHARED_KEY`` equal their RDL reset value
                     (``abr_reg.rdl``:392-393, ``default resetsignal = reset_b``,
                     ``KEY[32] = 32'b0``; reset chain ``reset_controller.adoc``:103
-                    and ``abr_reg.rdl``:25), taken from the generated IP-XACT.
+                    and ``abr_reg.rdl``:25), taken from the generated register header.
                     ``CTRL-ABR-RESET-SK-PRE`` is its control: before the reset
                     the window holds a non-zero word, so a key that the
                     reset does not clear fails the check.
@@ -126,7 +126,12 @@ single-step cell), ``CTRL-ABR-VALID-PRE`` (VALID reads 0 at the READY read
 before each command write, so the VALID wait sees the VALID of that command),
 ``CTRL-ABR-INPUTS-READY`` (READY reads 1 and VALID 0 after the input writes and
 before the command write, so the inputs were written while the block takes
-them), ``CTRL-ABR-TAMPER`` (the ACVP accept case gives c~),
+them), ``CTRL-ABR-INPUT-LANDED`` (for each input write a graded case depends
+on and the leaf cannot read back before the command -- the KEYGEN key-window
+complements and the reject mu -- every word is OKAY-acked and STATUS reads
+READY 1 and VALID 0 right after the last word; ``MLDSA_EXTERNAL_MU`` stores
+a write only at READY 1, ``abr_reg.rdl``:194, ``swwe = abr_ready``), ``CTRL-ABR-TAMPER`` (the ACVP
+accept case gives c~),
 ``CTRL-ABR-TAMPER-INPUTS`` (at the reject VALID the public key and signature
 windows read back as the reject row written),
 ``CTRL-ABR-KEM-FLIP`` (the valid decapsulation case gives its K).
@@ -287,6 +292,19 @@ SECRET_WINDOWS = (
     ("MLKEM_DECAPS_KEY", MLKEM_DECAPS_KEY, KEM_DK_WORDS),
     ("MLKEM_SHARED_KEY", MLKEM_SHARED_KEY, KEM_K_WORDS),
 )
+
+# Input writes that a graded case depends on and that the leaf cannot read back
+# before the command (CTRL-ABR-INPUT-LANDED): the KEYGEN key-window complements,
+# which the windows return only at VALID = 1, and the reject mu, which is write
+# only (abr_reg.rdl:190).
+KEYGEN_SENTINELS: dict[str, dict[int, str]] = {
+    "dsa_keygen": {ABR_PUBKEY: "MLDSA_PUBKEY"},
+    "kem_keygen": {
+        MLKEM_ENCAPS_KEY: "MLKEM_ENCAPS_KEY",
+        MLKEM_DECAPS_KEY: "MLKEM_DECAPS_KEY",
+    },
+}
+REJECT_MU = {ABR_EXTERNAL_MU: "MLDSA_EXTERNAL_MU"}
 
 COMBINED = ("dsa_keygen_sign", "kem_keygen_decaps")
 SINGLE = ("dsa_keygen", "dsa_sign", "dsa_verify", "kem_keygen", "kem_encaps", "kem_decaps")
@@ -542,10 +560,13 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                 )
         self._win(was_open)
 
-    async def _command(self, blk: _Block, inputs, cmd: int) -> tuple[int | None, str]:
+    async def _command(
+        self, blk: _Block, inputs, cmd: int, landed: dict[int, str] | None = None
+    ) -> tuple[int | None, str]:
         """READY wait, input writes, command write, VALID wait.
 
-        Returns ``(STATUS, "")`` at the first read with VALID or ERROR set, or
+        Each input window named in ``landed`` gets a ``CTRL-ABR-INPUT-LANDED``
+        line right after its words are written. Returns ``(STATUS, "")`` at the first read with VALID or ERROR set, or
         ``(None, reason)`` when a bounded wait expired. ``self.cmd_clocks``
         holds the clocks from the end of the command write to that read.
         """
@@ -561,7 +582,10 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             ready=int(bool(st_pre & blk.ready)),
         )
         for addr, words in inputs:
-            await self.abr.write_words(addr, list(words))
+            if landed and addr in landed:
+                await self._write_landed(blk, cmd, landed[addr], addr, list(words))
+            else:
+                await self.abr.write_words(addr, list(words))
         if inputs:
             st_in = await self._status(blk)
             self._ctl(
@@ -578,6 +602,33 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
             return None, f"valid_timeout bound={VALID_POLLS}x{VALID_GAP}"
         self.cmd_clocks = self._clk_now() - t_b
         return st, ""
+
+    async def _write_landed(self, blk: _Block, cmd: int, name: str, addr: int, words) -> None:
+        """Write one input window and prove the block stored it, with no read-back.
+
+        The register driver raises on any write response other than OKAY, so
+        ``okay`` counts the OKAY-acked words. ``MLDSA_EXTERNAL_MU`` stores a
+        write only at READY 1 (``abr_reg.rdl``:194, ``swwe = abr_ready``).
+        READY reads 1 before the first word (the READY wait of ``_command``) and
+        1 with VALID 0 at the STATUS read right after the last word, with no
+        command, zeroize or reset written between, so every word was stored.
+        """
+        okay = 0
+        for i, w in enumerate(words):
+            await self.abr.wr32(addr + 4 * i, w)
+            okay += 1
+        st = await self._status(blk)
+        self._ctl(
+            "ABR-INPUT-LANDED",
+            okay == len(words) and bool(st & blk.ready) and not st & blk.valid,
+            block=blk.name,
+            cmd=f"0x{cmd:x}",
+            window=name,
+            words=len(words),
+            okay=okay,
+            sha=word_digest(words),
+            **self._fields(blk, st),
+        )
 
     async def _zeroize(self, blk: _Block) -> int | None:
         """ZEROIZE of ``blk`` and a bounded READY wait; STATUS at READY or None."""
@@ -848,7 +899,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
                 await self._sign_alt(cell)
         self.ops.append(cell)
 
-        st, why = await self._command(blk, inputs, cmd)
+        st, why = await self._command(blk, inputs, cmd, KEYGEN_SENTINELS.get(cell))
         if st is None:
             self._ok(owner, False, cell=cell, reason="timeout", detail=why, ops=self._ops())
             if not combined:
@@ -1108,12 +1159,15 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         )
 
     # --- after the trials ---------------------------------------------------
-    async def _verify(self, pk, mu, sig) -> tuple[list[int] | None, int | None, str]:
+    async def _verify(
+        self, pk, mu, sig, landed: dict[int, str] | None = None
+    ) -> tuple[list[int] | None, int | None, str]:
         """ML-DSA VERIFYING with external mu; returns (VERIFY_RES, STATUS, reason)."""
         st, why = await self._command(
             DSA,
             [(ABR_PUBKEY, pk), (ABR_EXTERNAL_MU, mu), (ABR_SIGNATURE, sig)],
             CMD_VERIFY | CTRL_EXTERNAL_MU,
+            landed,
         )
         if st is None:
             return None, None, why
@@ -1171,7 +1225,7 @@ class sep_abr_command_matrix_rand_test(sep_base_test):
         # set until the reject verify has ended, and is 0 for every other verify.
         set_abr_reject_class(REASON_CLASSES.index(self.plan.reason) + 1, self.logger)
         pk = list(_row(rej, "pk"))
-        res, st, why = await self._verify(pk, _row(rej, "mu"), sig)
+        res, st, why = await self._verify(pk, _row(rej, "mu"), sig, REJECT_MU)
         if res is None:
             self._ok("ABR-TAMPER", False, tcid=tcid, reason_class=self.plan.reason, reason=why)
             await self._recover("tamper/reject")

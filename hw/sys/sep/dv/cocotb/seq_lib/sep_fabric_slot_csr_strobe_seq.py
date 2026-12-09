@@ -8,7 +8,7 @@ filter entries -- is its own register block behind its own AXI-Lite port, so a
 strobe, lock or back-pressure rule has to hold at each slot, not at one.
 
 The expected value of every register comes from a per-register model built
-from the generated IP-XACT (``sep_reg_meta.register_fields``): each field's
+from the generated register header (``sep_reg_meta.register_fields``): each field's
 access, reset and write-once-set flag. Bits outside every field are reserved and
 read 0. Nothing is taken from the RTL.
 
