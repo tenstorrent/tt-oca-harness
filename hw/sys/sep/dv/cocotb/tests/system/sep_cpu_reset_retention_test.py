@@ -406,6 +406,8 @@ COPY_WORDS = COPY_BYTES // 4
 WIDTH_ENC = 2  # 4-byte beats
 
 _D = SECURE_DMA
+DMA_STATUS_MASK = _D.mask32("STATUS")
+DMA_STATUS_RESET = _D.reset32("STATUS") & DMA_STATUS_MASK
 DMA_REGS = [
     r for r in iter_registers() if r.block == "SECURE_DMA" and "write-only" not in r.access.access
 ]
@@ -2215,6 +2217,9 @@ class sep_cpu_reset_retention_test(sep_base_test):
         }
 
     async def _after_cold(self, c: dict) -> None:
+        # A copy that survives the reset reads BUSY or DONE here; the destination
+        # half cannot show it, because the SRAM is zeroed after the reset release.
+        st_post = await self.dma.read_status()
         r1 = await self.mem.read(COPY_DST, COPY_WORDS)
         graded, unmoved, mism = [], [], []
         for r in DMA_REGS:
@@ -2277,11 +2282,13 @@ class sep_cpu_reset_retention_test(sep_base_test):
             and (swv & SW_FIELDS) == SW_DEFAULT
             and (c["sw_pre"] & SW_FIELDS) == SW_HMAC_HELD
             and (unchanged or not dest_graded)
+            and (st_post.raw & DMA_STATUS_MASK) == DMA_STATUS_RESET
         )
         self._chk(
             "CHK-DMA-COLDRST",
             ok,
-            f"delay={self.copy_delay} regs={len(graded)} unmoved_logged={len(unmoved)} "
+            f"delay={self.copy_delay} STATUS=0x{st_post.raw & DMA_STATUS_MASK:02x} "
+            f"regs={len(graded)} unmoved_logged={len(unmoved)} "
             f"mismatch={len(mism)} ADDR_SPACE_ID=0x{asid & asid_r.mask:x} "
             f"bus_err_status_pre=0x{c['dst_pre'] & DMA_ST_MASK:02x} "
             f"bus_err_status=0x{dst_st & DMA_ST_MASK:02x} "
