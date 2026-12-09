@@ -1325,16 +1325,16 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `fabric`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, every address comes from the register instances of the generated SMC map (`smc_addr.h`): the window starts at the VERSION_LO page and ends at the first page at or above it that holds a register and whose next page holds one too; the BELOW probe is the lowest register in the page right below START and the ABOVE probe the lowest register in the page right above END; the END read is the lowest register in the END page; the wide control window covers the BELOW and ABOVE pages; the START-edge window is the single page above the VERSION_LO page; nothing is drawn.
+*Randomization*: RAND-NONE: directed, every address comes from the register instances of the generated SMC map (`smc_addr.h`): the END page is the first page above the VERSION_LO page that holds at least two registers and whose next page holds one too; the edge window is programmed unaligned, START at VERSION_LO and END at the lowest register of the END page; the END read is the highest register of the END page; the BELOW probe is the lowest register in the page right below the VERSION_LO page and the ABOVE probe the lowest register in the page right above the END page; the wide control window covers the BELOW and ABOVE pages; the START-edge window runs from the page above the VERSION_LO page to the same END bound; nothing is drawn.
 
-*Objective*: SMN OKAY on a register in the START page and in the END page of the filter window; DECERR on a mapped register one filter page either side, which answered OKAY earlier in the run under a window covering its page.
+*Objective*: with unaligned START and END bounds, SMN OKAY on a register below START in the START page and on a register above END in the END page of the filter window; DECERR on the first read of a mapped register one filter page either side, which answered OKAY earlier in the run under a window covering its page.
 
 *Test Coverage*:
 
-* SYS_IN inbound0: VERSION_LO (with its reset value) and SCRATCH_COLD in the START page and the lowest register of the END page read OKAY, and the register one page below START and the one one page above END read DECERR.
-* With `ALLOW_BURST` set, `traffic_filter.sv` compares `tx_addr[ADDR_WIDTH-1:12]`, so one filter page is the finest bound this configuration resolves.
+* SYS_IN inbound0, window programmed from VERSION_LO to the lowest register of the END page: VERSION_LO (with its reset value), SCRATCH_COLD (asserted to lie in the START page below VERSION_LO) and the highest register of the END page (asserted to lie above the END bound) read OKAY, and the register one page below the START page and the one one page above the END page read DECERR on their first read.
+* With `ALLOW_BURST` set, `traffic_filter.sv` compares `tx_addr[ADDR_WIDTH-1:12]`, so one filter page is the finest bound this configuration resolves; the OKAY of SCRATCH_COLD below START and of the END-page register above END shows both bounds widen to their page.
 * The BELOW and ABOVE probes are first read OKAY under a window that covers both their pages, and are then re-read under the edge window, so their DECERR cannot be a dead bus or an unmapped hole.
-* VERSION_LO answers OKAY under the edge window and DECERR once the window is re-programmed to start one page above its page, so the START bound resolves to one page.
+* VERSION_LO answers OKAY under the edge window and DECERR on its first read once the window is re-programmed to start one page above its page, while the highest register of the END page, inside the re-programmed window, answers OKAY; so the START bound resolves to one page and the window is in force when VERSION_LO is read.
 
 *Test Procedure*:
 
@@ -1351,11 +1351,12 @@ the narrow window by `CHK-FILTER-SHRINK-NARROW-VER` and `CHK-FILTER-SHRINK-NARRO
 |`CHK-FILTER-EDGE-GATE-OPEN` |Evidence token, emitted only after the compares it names have held
 |`CHK-AXI-FILTER-OKAY` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-EDGE-SCRATCH` |Evidence token, emitted only after the compares it names have held
-|`CHK-FILTER-EDGE-END-OKAY` |the lowest register of the END page reads OKAY under the edge window
+|`CHK-FILTER-EDGE-END-OKAY` |the highest register of the END page, above the END bound, reads OKAY under the edge window
 |`CHK-FILTER-EDGE-BELOW-CTRL` |the BELOW probe reads OKAY under the wide control window
 |`CHK-FILTER-EDGE-ABOVE-CTRL` |the ABOVE probe reads OKAY under the wide control window
 |`CHK-FILTER-EDGE-BELOW` |Evidence token, emitted only after the compares it names have held
 |`CHK-FILTER-EDGE-ABOVE` |Evidence token, emitted only after the compares it names have held
+|`CHK-FILTER-EDGE-START-ADJ-CTRL` |the highest register of the END page reads OKAY under the START-edge window
 |`CHK-FILTER-EDGE-START-ADJ` |Evidence token, emitted only after the compares it names have held
 |assertion |filter_window_edge incomplete s1=<value> s2=<value> s3=<value> s4=<value>
 |===

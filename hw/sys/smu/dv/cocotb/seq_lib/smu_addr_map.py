@@ -245,7 +245,9 @@ def smc_register_addrs() -> dict[str, int]:
             continue
         ranges = []
         for name in idx_names:
-            owners = [s for (s, n) in counts if n == name and stem.startswith(s)]
+            owners = [
+                s for (s, n) in counts if n == name and (stem == s or stem.startswith(s + "_"))
+            ]
             if not owners:
                 raise RuntimeError(f"no *_NUM introduces index {name} of {stem}")
             ranges.append(range(counts[(max(owners, key=len), name)]))
