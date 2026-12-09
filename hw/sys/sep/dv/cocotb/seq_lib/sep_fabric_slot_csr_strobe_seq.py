@@ -267,6 +267,16 @@ def random_access(rng: SepSeededRng) -> Access:
     return Access(rng.randrange(0, 8, nbytes), nbytes)
 
 
+def covering_access(rng: SepSeededRng, acc: Access) -> Access:
+    """A random aligned read that contains every byte lane of ``acc``."""
+    shapes = []
+    for nbytes in (1, 2, 4, 8):
+        offset = acc.offset // nbytes * nbytes
+        if offset + nbytes >= acc.offset + acc.nbytes:
+            shapes.append(Access(offset, nbytes))
+    return rng.choice(shapes)
+
+
 class SepFabricSlotCsrStrobe:
     """Drives the sweep and grades every readback against the RDL model."""
 
@@ -494,7 +504,7 @@ class SepFabricSlotCsrStrobe:
                     slot.settle()
                     self.stats["strobe_writes"] += 1
                     self.stats["strobe_writes_moved"] += reg.value != before
-                    await self._read(reg, random_access(self.rng), "CHK-SLOT-STROBE")
+                    await self._read(reg, covering_access(self.rng, acc), "CHK-SLOT-STROBE")
                 await self._read(reg, Access(0, 8), "CHK-SLOT-STROBE")
 
     async def _watch_pair(self, obs: dict) -> None:
