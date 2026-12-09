@@ -62,7 +62,7 @@ UART_COUNT = smc_addr(f"{_WRAP}_NUM")
 #: The instances this sequence grades; instance 0 is graded by `smc_uart_pad_mux_enable_test`.
 INSTANCES = tuple(range(1, UART_COUNT))
 PAD_ROLES = ("RX", "TX", "RTS", "CTS")
-#: Pads the issue names as undriven by default, by their function in the integrator pad table.
+#: Pads no function owns at reset, by their function in the integrator pad table.
 UNDRIVEN_FUNCTIONS = ("Thermal Emergency N", "OCCP Interface", "PWM[0]", "PWM[1]", "PWM[2]")
 UNDRIVEN_PADS = tuple(pad_index(function) for function in UNDRIVEN_FUNCTIONS)
 
