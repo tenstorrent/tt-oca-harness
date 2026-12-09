@@ -75,7 +75,7 @@ Checkers:
                    windows does; ``:26`` the cold-reset clear). The strap is
                    ``secure_tm_req_i`` (``test_mode.adoc:16-17``,
                    ``port_table.adoc:123``), driven by the bench pin
-                   ``test_en_strap_i`` (``tb_top.sv:687``). The text gives no
+                   ``test_en_strap_i`` (``tb_top.sv:667``). The text gives no
                    capture edge, so the edge is not graded. The strap at the
                    rise must read 1, so the captured value differs from the
                    cleared value; the line prints the strap, the expected
@@ -168,10 +168,12 @@ _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 # The token whose SHA-256 digest tb_top binds as SEP_SEC_DISABLE_TOKEN (32 zero bytes).
 _SEC_DIS_TOKEN = 0
-_SEC_DIS_TOKEN_I = tuple(sym(f"EFUSE_MMR_SEC_DISABLE_TOKEN_I_{i}__REG_ADDR") for i in range(8))
-_TOKEN_EOP = sym("EFUSE_MMR_TOKEN_EOP_REG_ADDR")
+_SEC_DIS_TOKEN_I = tuple(
+    sym(f"SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_{i}__REG_ADDR") for i in range(8)
+)
+_TOKEN_EOP = sym("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR")
 _EOP_SEC_DIS = EFUSE_MMR.field_mask("TOKEN_EOP", "secure_disable_token_go")
-_SEC_DIS_MATCH = sym("EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_ADDR")
+_SEC_DIS_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_ADDR")
 _MATCH_MASK = EFUSE_MMR.field_mask("TOKEN_MATCH", "token_match_status")
 _MATCH_LSB = EFUSE_MMR.field_lsb("TOKEN_MATCH", "token_match_status")
 
@@ -340,7 +342,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             f"bound={_STM_BOUND} "
             f"zero_before_rise={sum(1 for v in pre if v == 0)}/{len(pre)} "
             f"held={sum(1 for v in held if v == strap)}/{len(held)} next_rst_fall={nxt} "
-            f"strap_pin=secure_tm_req_i(tb_top.sv:687 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
+            f"strap_pin=secure_tm_req_i(tb_top.sv:667 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
         )
         assert (
             strap == 1

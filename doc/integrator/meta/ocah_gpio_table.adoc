@@ -71,11 +71,11 @@
 |64 |Cool Reset Out |PU |Not packaged out
 |65 |I3C[1] SCL |PU |Not packaged out
 |66 |I3C[1] SDA |PU |Not packaged out
-|67 |PTAP TCK | |No dedicated interface in harness
-|68 |PTAP TRST | |No dedicated interface in harness
-|69 |PTAP TDI | |No dedicated interface in harness
-|70 |PTAP TMS | |No dedicated interface in harness
-|71 |PTAP TDO | |No dedicated interface in harness
+|67 |PTAP TCK |PD |No dedicated interface in harness
+|68 |PTAP TRST |PU |No dedicated interface in harness. Add a board pull-down so that TRST_n stays low while no debugger drives it (IEEE 1149.1 Figure 4-5)
+|69 |PTAP TDI |PU |No dedicated interface in harness
+|70 |PTAP TMS |PU |No dedicated interface in harness
+|71 |PTAP TDO | |No dedicated interface in harness. Output enable from jtag_ptap_client_tdo_oen_o
 |72 |STAP TCK | |No dedicated interface in harness
 |73 |STAP TRST | |No dedicated interface in harness
 |74 |STAP TDI | |No dedicated interface in harness

@@ -65,9 +65,13 @@ from seq_lib.smu_otp_bridges_under_dbg_disable_seq import (
     SmuOtpBridgesUnderDbgDisableSeq,
 )
 
-SMC_PUBLIC_IDENTITY = smc_addr("SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR")
-SEP_MMR_WORD = _indexed_addr("SEP_TOP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_BASE_ADDR", 0)
-SEP_MMR_STATUS = c_header_u32(_SEP_ADDR_H, "SEP_TOP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR")
+SMC_PUBLIC_IDENTITY = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR"
+)
+SEP_MMR_WORD = _indexed_addr("SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_BASE_ADDR", 0)
+SEP_MMR_STATUS = c_header_u32(
+    _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR"
+)
 PATTERN = 0x0BAD_F00D
 SERIES_DEPTH = 3
 COOL_RESET_HOLD_REF_CYCLES = 256
@@ -91,8 +95,9 @@ def smc_public_identity_word_from_preload() -> int:
         for line in Path(path).read_text().splitlines()
         if line.split("//", 1)[0].strip()
     ]
-    base = smc_addr("SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR")
-    locks = words[(smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR") - base) // 4]
+    base = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
+    locks_addr = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+    locks = words[(locks_addr - base) // 4]
     word = words[(SMC_PUBLIC_IDENTITY - base) // 4]
     assert not locks & _SMC_LOCKS_READ_LOCK_BIT, (
         f"shadow preload {path}: HARNESS_LOCKS 0x{locks:08x} read-locks JTAG_PUBLIC_IDENTITY"
@@ -230,8 +235,8 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         self._log_chk("CHK-OTP-PROD-SMC-SERIES", series)
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-SERIES",
-            series[0],
-            J2A_STATUS_SUCCESS,
+            (series[0], int(series[1]) & 0xFFFF_FFFF),
+            (J2A_STATUS_SUCCESS, identity),
             evidence="CHK-OTP-PROD-SMC-SERIES",
         )
         self.steps["S4"] = True

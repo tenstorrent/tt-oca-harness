@@ -8,8 +8,8 @@ controller's GET_VERSION and its write of TEST_PASS into target scratch 0 must b
 and HART0_PARKED must stay clear.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      controller occp_sanity image        (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> controller occp_sanity image        (required)
     +rom_test_timeout=<ns>    completion bound in ns              (default: DEFAULT_POLL_ITERS)
 """
 
@@ -45,8 +45,8 @@ REQUIRED_EVIDENCE = ("CHK-ROM-PARK-ENTRY-CLEAR",)
 async def smc_rom_park_entry_clear_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
     case = "smc_rom_park_entry_clear_test"
-    required_plusarg("rom_bin64", case)
-    required_plusarg("bfm_rom_hex", case)
+    required_plusarg("smc_rom_image", case)
+    required_plusarg("smc_bfm_rom_image", case)
     poll_iters, poll_source = poll_iterations()
     cocotb.log.info("%s (RANDOM_SEED=%d): %s", case, random_seed(), poll_source)
 

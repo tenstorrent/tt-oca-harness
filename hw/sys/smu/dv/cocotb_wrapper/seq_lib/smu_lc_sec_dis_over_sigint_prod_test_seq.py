@@ -73,6 +73,7 @@ from seq_lib.smu_jtag_helpers import (
     J2A_STATUS_SUCCESS,
     PTAP_3DCR_WIDTH,
     SMC_OTP_AXSIZE_4B,
+    SMC_OTP_ERR_DECODE_DATA,
     otp_jtag2axi_single_read,
     pack_otp_single_op,
     ptap_3dcr_value,
@@ -88,6 +89,8 @@ from seq_lib.smu_lc_export_seq import (
     LAUNCHED_AR_AW_B,
     NOT_LAUNCHED,
     OTP_POLL_BOUND,
+    STAP_TMS_HOLD_WRITTEN,
+    STAP_TMS_PARKED,
     ExportSpec,
     _ReadCounter,
     smu_lc_export_seq,
@@ -243,7 +246,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
         )
         await self._scan_dr(sib_word, sib_width, f"open {name} SIB")
         stap_word, stap_width = stap_3dcr_scan_word(
-            name, config_hold=0, stap_sel=1, tms_hold=1, sib_en=0
+            name, config_hold=0, stap_sel=1, tms_hold=STAP_TMS_HOLD_WRITTEN, sib_en=0
         )
         value, width = ptap_prefixed(stap_word, stap_width, config_hold=0)
         await self._scan_dr(value, width, f"write {name} 3DCR select")
@@ -449,7 +452,7 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
                 *self._follows(sep_obs),
                 sep_obs["sep_edges"] > stap_edges,
             ),
-            ([0], 0, 0, True, True, True, True, True, True),
+            ([STAP_TMS_PARKED], 0, 0, True, True, True, True, True, True),
         )
 
         await self._mark("I/O, SMC and extra STAPs selected over the PTAP")
@@ -557,10 +560,10 @@ class smu_lc_sec_dis_over_sigint_prod_test_seq(smu_lc_export_seq):
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             f"SMC OTP JTAG_PUBLIC_IDENTITY read before={public_before} injected={public_inject} "
             f"(lc_sigint_err_o={sigint_inject} net={net_inject}) released={public_release}",
-            (public_before, public_inject[0], sigint_inject, net_inject, public_release),
+            (public_before, public_inject, sigint_inject, net_inject, public_release),
             (
                 (J2A_STATUS_SUCCESS, identity),
-                REFUSED,
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
                 SIGINT_RAISED,
                 (SECURITY_DISABLE_HIGH, SECURITY_DISABLE_HIGH),
                 (J2A_STATUS_SUCCESS, identity),

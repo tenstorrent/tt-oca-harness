@@ -7,7 +7,7 @@
 # *_REG_FIELDS entries are: field, lsb, msb, sw, hw, onwrite, onread, singlepulse,
 # volatile, reset (None when the field has no constant reset value).
 
-from ctypes import Structure, Union, c_uint32, c_uint8
+from ctypes import Structure, Union, c_uint16, c_uint32, c_uint8
 
 SYSTEM_TIMER_OCTS_REG_MAP_BASE_ADDR = 0x00000000
 SYSTEM_TIMER_OCTS_REG_MAP_SIZE = 0x00000024
@@ -41,16 +41,19 @@ TIMER_GPIO_ENABLE_REG_TYPE = 'SYSTEM_TIMER_OCTS_TIMER_GPIO_ENABLE'
 SYSTEM_TIMER_OCTS_TIMER_START_REG_DEFAULT = 0x00000000
 SYSTEM_TIMER_OCTS_TIMER_START_REG_FIELD_ACCESS = (
     ('START', 'rw', '', '', True),
+    ('RESYNC', 'rw', '', '', True),
 )
 
 SYSTEM_TIMER_OCTS_TIMER_START_REG_WIDTH = 32
 SYSTEM_TIMER_OCTS_TIMER_START_REG_FIELDS = (
     ('START', 0, 0, 'rw', 'r', '', '', True, True, 0),
+    ('RESYNC', 1, 1, 'rw', 'r', '', '', True, True, 0),
 )
 
 class SYSTEM_TIMER_OCTS_TIMER_START_reg_t(Structure):
     _fields_ = [
         ('start', c_uint8, 1),
+        ('resync', c_uint8, 1),
     ]
 
 SYSTEM_TIMER_OCTS_TIMER_START_REG_DEFAULT = 0x00000000
@@ -75,11 +78,12 @@ class SYSTEM_TIMER_OCTS_TIMER_START_reg_u(Union):
         instance.val = int.from_bytes(byte_seq, 'little')
         return instance
 
-SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0001020A
+SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0501020A
 SYSTEM_TIMER_OCTS_CTRL_REG_FIELD_ACCESS = (
     ('CREDIT_VAL', 'rw', '', '', False),
     ('PULSE_WIDTH', 'rw', '', '', False),
     ('STEP', 'rw', '', '', False),
+    ('LOAD_GUARD', 'rw', '', '', False),
 )
 
 SYSTEM_TIMER_OCTS_CTRL_REG_WIDTH = 32
@@ -87,6 +91,7 @@ SYSTEM_TIMER_OCTS_CTRL_REG_FIELDS = (
     ('CREDIT_VAL', 0, 7, 'rw', 'r', '', '', False, False, 10),
     ('PULSE_WIDTH', 8, 15, 'rw', 'r', '', '', False, False, 2),
     ('STEP', 16, 23, 'rw', 'r', '', '', False, False, 1),
+    ('LOAD_GUARD', 24, 31, 'rw', 'r', '', '', False, False, 5),
 )
 
 class SYSTEM_TIMER_OCTS_CTRL_reg_t(Structure):
@@ -94,9 +99,10 @@ class SYSTEM_TIMER_OCTS_CTRL_reg_t(Structure):
         ('credit_val', c_uint32, 8),
         ('pulse_width', c_uint32, 8),
         ('step', c_uint32, 8),
+        ('load_guard', c_uint32, 8),
     ]
 
-SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0001020A
+SYSTEM_TIMER_OCTS_CTRL_REG_DEFAULT = 0x0501020A
 
 class SYSTEM_TIMER_OCTS_CTRL_reg_u(Union):
     _fields_ = [
@@ -122,19 +128,23 @@ SYSTEM_TIMER_OCTS_STATUS_REG_DEFAULT = 0x00000000
 SYSTEM_TIMER_OCTS_STATUS_REG_FIELD_ACCESS = (
     ('MODE', 'r', '', '', False),
     ('RUNNING', 'r', '', '', False),
+    ('SYNCED', 'r', '', '', False),
 )
 
 SYSTEM_TIMER_OCTS_STATUS_REG_WIDTH = 32
 SYSTEM_TIMER_OCTS_STATUS_REG_FIELDS = (
     ('MODE', 0, 0, 'r', 'w', '', '', False, True, 0),
     ('RUNNING', 4, 4, 'r', 'w', '', '', False, True, 0),
+    ('SYNCED', 8, 8, 'r', 'w', '', '', False, True, 0),
 )
 
 class SYSTEM_TIMER_OCTS_STATUS_reg_t(Structure):
     _fields_ = [
-        ('mode', c_uint8, 1),
-        ('rsvd_0', c_uint8, 3),
-        ('running', c_uint8, 1),
+        ('mode', c_uint16, 1),
+        ('rsvd_0', c_uint16, 3),
+        ('running', c_uint16, 1),
+        ('rsvd_1', c_uint16, 3),
+        ('synced', c_uint16, 1),
     ]
 
 SYSTEM_TIMER_OCTS_STATUS_REG_DEFAULT = 0x00000000

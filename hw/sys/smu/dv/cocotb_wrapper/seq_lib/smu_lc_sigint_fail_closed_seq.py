@@ -246,13 +246,21 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
         ops = (
             await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_EFUSE_SPARE0),
             (await self._otp_op(jtag, SMC_OTP, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN_REFUSED))[0],
-            (await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
         )
         self.log.info("OBSERVATION CHK-LC-SIGINT-SMC-OTP-CLOSED status %s %s", ops, label)
         sb.expect_eq(
             f"CHK-LC-SIGINT-SMC-OTP-CLOSED {label}",
-            ((_verdict(ops[0][0]), ops[0][1]), _verdict(ops[1]), _verdict(ops[2])),
-            ((REFUSED, SMC_OTP_ERR_DECODE_DATA), REFUSED, REFUSED),
+            (
+                (_verdict(ops[0][0]), ops[0][1]),
+                _verdict(ops[1]),
+                (_verdict(ops[2][0]), ops[2][1]),
+            ),
+            (
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+                REFUSED,
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+            ),
             evidence="CHK-LC-SIGINT-SMC-OTP-CLOSED",
         )
 

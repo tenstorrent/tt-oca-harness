@@ -171,7 +171,7 @@ class smu_dtp_sep_dm_dmi_test_seq:
                 prev_sep = sep
         return {"ptap_edges": ptap_edges, "sep_edges": sep_edges}
 
-    async def _select_sep_stap(self, jtag) -> None:
+    async def _select_sep_stap(self, jtag, tms_hold: int = 1) -> None:
         await jtag.shift_ir(DTP_IR_TAP_3DCR, width=DTP_IR_WIDTH, back_to_rti=True)
         await jtag.shift_dr(
             ptap_3dcr_value(config_hold=1, select=1),
@@ -184,7 +184,7 @@ class smu_dtp_sep_dm_dmi_test_seq:
         sib_word, sib_width = ptap_prefixed(sib, len(SMU_SEP_STAP_ORDER))
         await jtag.shift_dr(sib_word, sib_width, back_to_rti=True)
         stap_word, stap_width = stap_3dcr_scan_word(
-            "sep", config_hold=1, stap_sel=1, tms_hold=1, sib_en=0
+            "sep", config_hold=1, stap_sel=1, tms_hold=tms_hold, sib_en=0
         )
         value, width = ptap_prefixed(stap_word, stap_width)
         await jtag.shift_dr(value, width, back_to_rti=True)
