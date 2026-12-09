@@ -23,9 +23,10 @@ S1: GLOBAL_BASE takes the 0xAA.. and the 0x55.. pattern aligned to REGION_SIZE,
     base REGION_SIZE is written with every power of two from the smallest that
     still covers the registers JTAG2AXI uses to 1 GiB, the largest LOCAL_BASE
     is aligned to, except the reset value: ``smc_region_size_o`` and the
-    JTAG2AXI readback stay at the RDL reset value after every write. The
-    JTAG2AXI status of those writes is logged and not graded: the RDL does not
-    state a response for a write to a read-only register.
+    JTAG2AXI readback stay at the RDL reset value after every write, and each
+    write completes with the JTAG2AXI SUCCESS status: a write to a read-only
+    register of ``smc_base_config`` "answers ``OKAY`` and has no effect on
+    those bits" (``hw/sys/smc/doc/memmap.adoc``, "Generated Register Blocks").
 S2: at each setting an inbound read of VERSION_LO and a write and readback of
     SCRATCH_COLD at the rebased addresses complete OKAY with the RDL reset
     value and the written word, the ARID/AWID alternating between 0xAA and 0x55.
@@ -277,28 +278,21 @@ class smu_aperture_map_walk_test_seq:
             rb_size,
         )
 
-    async def _offer_sizes(self, jtag, tag: str) -> tuple[dict, list[int]]:
-        """Write each refused size to REGION_SIZE; return what the port and the readback hold."""
-        held, statuses = {}, []
+    async def _offer_sizes(self, jtag, tag: str) -> dict:
+        """Write each refused size to REGION_SIZE; return what the port and the readback hold.
+
+        Each write has to complete with the JTAG2AXI SUCCESS status (``_j2a_wr``): the write
+        answers OKAY and has no effect (``memmap.adoc``, "Generated Register Blocks").
+        """
+        held = {}
         for size in refused_sizes():
-            word = size & 0xFFFF_FFFF
-            packed, wstrb = (word << 32, 0xF0) if REGION_SIZE_REG & 0x4 else (word, 0x0F)
-            st, _ = await jtag2axi_single_write(
-                jtag,
-                REGION_SIZE_REG,
-                packed,
-                require_complete=True,
-                wstrb=wstrb,
-                size=SMC_DBG_AXSIZE_4B,
-            )
-            require_jtag_tdo_resolved(f"J2A WR {tag}_REGION_SIZE_0x{size:x}")
-            statuses.append(int(st))
+            await self._j2a_wr32(jtag, REGION_SIZE_REG, size, f"{tag}_REGION_SIZE_0x{size:x}")
             await ClockCycles(self.dut.clk_smu_i, PORT_SETTLE_CYCLES)
             held[size] = (
                 self._pin("smc_region_size_o"),
                 await self._j2a_rd32(jtag, REGION_SIZE_REG, f"{tag}_REGION_SIZE_0x{size:x}_RB"),
             )
-        return held, statuses
+        return held
 
     async def run(self) -> None:
         dut = self.dut
@@ -323,10 +317,10 @@ class smu_aperture_map_walk_test_seq:
             gb, rs, rb_base, rb_size = await self._program(jtag, base, size, tag)
             ports[tag] = (gb, rs)
             readback[tag] = (rb_base, rb_size)
-            sizes_held[tag], statuses = await self._offer_sizes(jtag, tag)
+            sizes_held[tag] = await self._offer_sizes(jtag, tag)
             self._log(
-                f"OBS-SMCMAP-SIZE-RO {tag} JTAG2AXI status of {len(statuses)} REGION_SIZE writes: "
-                f"{sorted(set(statuses))} (SUCCESS is {J2A_STATUS_SUCCESS}); not graded"
+                f"CHK-SMCMAP-SIZE-RO {tag} {len(sizes_held[tag])} REGION_SIZE writes completed "
+                "with JTAG2AXI SUCCESS"
             )
 
             rd_resp, rd_data = await self._read(
@@ -383,7 +377,7 @@ class smu_aperture_map_walk_test_seq:
         offered = refused_sizes()
         sb.expect_eq(
             f"CHK-SMCMAP-WALK-PORT {len(offered)} REGION_SIZE writes at each of {len(settings)} "
-            "bases leave smc_region_size_o and the JTAG2AXI readback at the RDL reset value",
+            "bases answer SUCCESS and leave smc_region_size_o and the readback at the RDL reset value",
             sizes_held,
             {
                 f"W{i:02d}": {sz: (REGION_SIZE_RESET, REGION_SIZE_RESET) for sz in offered}
