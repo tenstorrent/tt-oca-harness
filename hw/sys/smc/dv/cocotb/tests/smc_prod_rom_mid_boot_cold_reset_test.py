@@ -19,8 +19,8 @@ domain, and fuse sensing restarts; rom.adoc: the core restarts at the cold-reset
 Scratch 15 is not required to clear: the ROM preserves it across resets by design.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      occp_sanity controller image        (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> occp_sanity controller image        (required)
 """
 
 from __future__ import annotations
@@ -156,8 +156,8 @@ async def _read_smc_ring(dut_csr: DualCsr) -> tuple[int, int, int, list[int]]:
 @dual_test(REQUIRED_EVIDENCE)
 async def smc_prod_rom_mid_boot_cold_reset_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
-    required_plusarg("rom_bin64", CASE)
-    required_plusarg("bfm_rom_hex", CASE)
+    required_plusarg("smc_rom_image", CASE)
+    required_plusarg("smc_bfm_rom_image", CASE)
     cocotb.log.info("%s (RANDOM_SEED=%d)", CASE, random_seed())
 
     await harness.bring_up(hold_dut_boot=True, hold_bfm_boot=True)

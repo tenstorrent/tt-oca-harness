@@ -4,7 +4,7 @@
 // Declare SMC local AXI crossbar types and configuration.
 //
 // Defines initiator/target counts and AXI typedefs for the local SMC xbar: three
-// initiators with 6-bit IDs, five targets whose IDs widen to 8 bits, and 21 address
+// initiators with 6-bit IDs, six targets whose IDs widen to 8 bits, and 18 address
 // rules on a 32-bit address and 64-bit data bus, with eight outstanding transactions per
 // port, every port cut and full connectivity. It also declares the AXI-Lite and APB
 // types of the converted CSR ports.
@@ -20,8 +20,8 @@ package smc_local_xbar_pkg;
   // Fabric Parameters
   // ===========================================================================
   localparam int unsigned NumInputs     = 3;
-  localparam int unsigned NumOutputs    = 5;
-  localparam int unsigned NumAddrRules  = 21;
+  localparam int unsigned NumOutputs    = 6;
+  localparam int unsigned NumAddrRules  = 18;
   localparam int unsigned MaxInputIdW   = 6;
   localparam int unsigned XbarOutputIdW = 8;
 
@@ -299,9 +299,9 @@ package smc_local_xbar_pkg;
   // Connectivity Matrix
   // ===========================================================================
   localparam bit [NumInputs-1:0][NumOutputs-1:0] Connectivity = '{
-    0: 5'b11111,  // system.
-    1: 5'b11111,  // sep_in.
-    2: 5'b11111  // local_in.
+    0: 6'b111111,  // system.
+    1: 6'b111111,  // sep_in.
+    2: 6'b111111  // local_in.
   };
 
 endpackage : smc_local_xbar_pkg

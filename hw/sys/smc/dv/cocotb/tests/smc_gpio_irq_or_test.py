@@ -14,7 +14,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_gpio_irq_or_test(smc_base_test):
-    """Wraps 4, 31, 32 and 60 drive the two OR-reduced interrupt lines."""
+    """Wraps 4, 31, 32, 60 and 61 to 64 drive the two OR-reduced interrupt lines."""
 
     required_evidence = (
         "CHK-NONVAC",
@@ -23,8 +23,9 @@ class smc_gpio_irq_or_test(smc_base_test):
         "CHK-OR-IDLE",
         "CHK-OR-LOWER",
         "CHK-OR-UPPER",
+        "CHK-OR-UPPER-TAIL",
     )
-    min_evidence = 6
+    min_evidence = 7
 
     auto_protocol_vip = False
 

@@ -418,8 +418,8 @@ class dtp_scan_base_test_seq(dtp_jtag_base_test_seq):
     ) -> None:
         """Reset the scan network and load TAP_3DCR over a zeroed chain.
 
-        TRST clears the PTAP 3DCR and every STAP SIB and 3DCR (a held
-        config_hold included) and parks the downstream TAPs on IDCODE. With
+        TRST clears the PTAP 3DCR and every STAP SIB, returns every STAP
+        3DCR to its reset image (a held config_hold included) and parks the downstream TAPs on IDCODE. With
         the PTAP select clear the chain holds through the TAP_3DCR load and
         the over-length zero scan, which leaves the PTAP 3DCR cleared.
         """

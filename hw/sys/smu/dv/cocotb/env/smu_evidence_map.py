@@ -556,7 +556,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-PROD",
             "CHK-LC-STAP-SEP-PARKED-PROD",
-            "the SEP STAP host TMS holds 1'b0 on every sample and its TDO enable stays low "
+            "the SEP STAP host TMS holds 1'b1 on every sample and its TDO enable stays low "
             "while the PTAP TMS toggles, and a 3DCR capture reads Select as 0 after Select was "
             "written as 1",
         ),
@@ -627,7 +627,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
-            "the SEP STAP host TMS holds 1'b0 on every sample and its TDO enable stays low "
+            "the SEP STAP host TMS holds 1'b1 on every sample and its TDO enable stays low "
             "while the PTAP TMS toggles, and a 3DCR capture reads Select as 0 after Select was "
             "written as 1",
         ),
@@ -781,7 +781,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-SECDIS-SEP-STAP-OPEN-PROD",
             "CHK-LC-SECDIS-SEP-STAP-OPEN-PROD",
-            "the SEP STAP host TMS is parked at 1'b0 with TDO enable low in the closed posture "
+            "the SEP STAP host TMS is parked at 1'b1 with TDO enable low in the closed posture "
             "and follows the PTAP TMS (equal edge count, more than while parked) with TDO "
             "enable asserted after the match",
         ),
@@ -922,14 +922,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SMC-PARKED-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-STAP-SMC-PARKED-SYS-DIS-CHIPLET-DBG",
-            "with the SMC debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SMC debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
         (
             "CHK-LC-STAP-EXTRA-PARKED-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-STAP-EXTRA-PARKED-SYS-DIS-CHIPLET-DBG",
-            "with the extra STAP selected over the PTAP its host TMS holds 1'b0 on every sample "
+            "with the extra STAP selected over the PTAP its host TMS holds 1'b1 on every sample "
             "while jtag_tms shows at least the minimum edge count, its host TDO-enable stays "
             "low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -943,7 +943,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-STAP-SEP-PARKED-SYS-DIS-CHIPLET-DBG",
-            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -1013,7 +1013,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-SIP-DIS-SEP-DBG",
             "CHK-LC-STAP-SEP-PARKED-SIP-DIS-SEP-DBG",
-            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -1146,7 +1146,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-CASE3-CLOSED-SEP-STAP-RMA-SIP",
             "CHK-LC-CASE3-CLOSED-SEP-STAP-RMA-SIP",
-            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -1962,7 +1962,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-STAP-IO-SELECT",
             "CHK-SMU-STAP-IO-SELECT",
             "an unselected I/O STAP drives no TDO enable and its host TMS holds the TMS-Hold "
-            "reset value 0 on every TCK of an IDCODE scan; selected over TAP_3DCR, a network "
+            "reset value 1 on every TCK of an IDCODE scan; selected over TAP_3DCR, a network "
             "IDCODE scan of 37 cells (the PTAP register, the I/O STAP's TDO and TDI lockup pair "
             "over the bare bench return, one TCK, and four SIBs) and an 8-bit tail returns four "
             "SIB bits of 0, the masked lockup bit, the IDCODE and the tail 37 bits late, "
@@ -1976,7 +1976,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-STAP-EXTRA-SELECT",
             "CHK-SMU-STAP-EXTRA-SELECT",
             "an unselected extra STAP drives no TDO enable and its host TMS holds the TMS-Hold "
-            "reset value 0 on every TCK of an IDCODE scan; selected over TAP_3DCR without "
+            "reset value 1 on every TCK of an IDCODE scan; selected over TAP_3DCR without "
             "Config-Hold, a network IDCODE scan of 36 cells (the PTAP register, three SIBs ahead, "
             "the bare bench return and its own SIB) and an 8-bit tail returns four SIB bits of 0, "
             "the IDCODE and the tail 36 bits late, tb_stap_extra0_tdo carries three SIB captures, "
@@ -3113,8 +3113,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-STAP-3DCR-RESET",
             "DBG_STAP_3DCR_RESET",
-            "the SEP STAP 3DCR reads 3'b111 before a TRST pulse and 0 after it, survives "
-            "Test-Logic-Reset with Config-Hold set and clears on it with Config-Hold clear",
+            "the SEP STAP 3DCR reads 3'b011 before a TRST pulse and the reset image 3'b100 "
+            "(TMS-Hold 1) after it with the host TMS parked at 1, survives Test-Logic-Reset "
+            "with Config-Hold set and returns from 3'b000 to 3'b100 on it with Config-Hold "
+            "clear; a DR scan with no instruction load reads IDCODE after each TMS walk",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -3266,10 +3268,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-PAST-EXTENT",
             "CHK-UNMAP-PAST-EXTENT",
-            "under the seed-drawn REGION_SIZE, past-extent reads answer DECERR/0xBADCAB1E and "
-            "DECERR-declared writes answer DECERR, in the drawn order; the writes the RDL and "
-            "memmap declare SLVERR are logged and answered DECERR in this run, a mismatch "
-            "recorded for the owner",
+            "under the seed-drawn REGION_SIZE, each past-extent read answers the response and "
+            "data, and each past-extent write the response, that the generated component map "
+            "gives its cell, in the drawn order",
         ),
         (
             "CHK-UNMAP-MMODE-XVISOR",
@@ -5185,7 +5186,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-EFUSE-SHADOW-SENSE",
             "CHK-SMU-EFUSE-SHADOW-SENSE",
             "with +skip_fuse_sense unset, smc_shadow_regs carries the whole "
-            "SMC_TOP_SMC_EFUSE_MAP_SIZE-wide sensed image, register slice by register "
+            "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE-wide sensed image, register slice by register "
             "slice at the byte offsets smc_addr.h gives them, and holds it after the sense",
         ),
         (
@@ -5789,7 +5790,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-J2A-SERIES-ERRSTATUS",
             "WITH_ERROR_STATUS scans are 33 bits wide, report status 0 on every OKAY beat, land "
             "P0, P2, P3 on words 0 to 2 by the increment bits with the counters up by 4, a "
-            "single-load read returns P0 with status 0, a read of 0xC0017000 followed by two "
+            "single-load read returns P0 with status 0, a read of 0xC000E000 followed by two "
             "scans with increment 0 shifts out status 1 on the second, and SERIES_CTRL.reset "
             "returns op from 2 to 0",
         ),
@@ -5806,7 +5807,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the mailbox STATUS read showing EMPTY, a series read of the empty mailbox "
             "READ_DATA returns 0xFEEDDEAD and SERIES_CTRL.op reads 1, stays 1 after an OKAY beat "
             "and after a DECERR gap read (0xBADCAB1E), and a single-load read of word 6 is clean;"
-            " the 0x1_7000 window write response is measured and logged only",
+            " the 0xE000 window write response is measured and logged only",
         ),
         (
             "CHK-DBG-J2A-STICKY-DECERR-FIRST",
@@ -5879,13 +5880,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-J2A-SINGLE-SLVERR",
             "STATUS reads EMPTY with op 0, the empty-mailbox READ_DATA read captures op 1 with "
             "0xFEEDDEAD and raises the AR counter by 1 after a capture of op 0, the SINGLE_OP "
-            "scan is 132 bits wide, and the response of the 0xC0017000 window write is measured "
+            "scan is 132 bits wide, and the response of the 0xC000E000 window write is measured "
             "and logged only",
         ),
         (
             "CHK-DBG-J2A-SINGLE-DECERR",
             "CHK-DBG-J2A-SINGLE-DECERR",
-            "a read at 0xC0017000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
+            "a read at 0xC000E000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
         ),
         (
             "CHK-DBG-J2A-SINGLE-OKAY",
@@ -5940,14 +5941,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-SEP-OTP-HOLE-SINGLE",
             "CHK-DBG-SEP-OTP-HOLE-SINGLE",
-            "a SINGLE_OP read at 0x1093041C captures op 1 and the SINGLE_OP read of SPARE0 word "
+            "a SINGLE_OP read at 0x10930024 captures op 1 and the SINGLE_OP read of SPARE0 word "
             "0 right after it captures op 0 with 0x13579BDF; the data word of the SLVERR read "
             "is measured and logged only",
         ),
         (
             "CHK-DBG-SEP-OTP-HOLE-SERIES",
             "CHK-DBG-SEP-OTP-HOLE-SERIES",
-            "SERIES_CTRL.op reads 0 before a series beat at 0x1093041C and 1 after it, the "
+            "SERIES_CTRL.op reads 0 before a series beat at 0x10930024 and 1 after it, the "
             "single-load read of SPARE0 word 0 after it returns 0x13579BDF with op 1, and op "
             "stays 1 beside a SINGLE_OP read that captures op 0; the first capture of the SPARE0 "
             "load after the series hole beat is measured and logged only",
@@ -5956,7 +5957,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-SEP-OTP-ISOLATION",
             "CHK-DBG-SEP-OTP-ISOLATION",
             "the AW, AR and B counters equal their baselines after all SEP OTP traffic, then "
-            "the SMC fabric SINGLE_OP read at 0xC0017000 captures op 2 and the read of "
+            "the SMC fabric SINGLE_OP read at 0xC000E000 captures op 2 and the read of "
             "0xC00390E8 captures op 0 with the AR counter up by 2 and the AW and B counters "
             "unchanged",
         ),
@@ -6583,7 +6584,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "under sep_efuse_shadow_lc_test_dev.preload LC_STATE and the two words of SIP_DIS and "
             "SYS_DIS read over the SEP debug system bus equal the file's words; under every other "
             "file the read-back's request scans over the shut SEP debug STAP reach no SEP TAP: no "
-            "host TMS edge, host TMS parked at 0, no TDO-enable high, the PTAP TMS moving",
+            "host TMS edge, host TMS parked at 1, no TDO-enable high, the PTAP TMS moving",
         ),
         (
             "CHK-LCVEC-SHUT",

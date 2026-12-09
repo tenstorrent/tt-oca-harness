@@ -41,7 +41,7 @@ coverage_off -file "*hw/sys/smc/dv/tb/tb_top.sv"
 coverage_off -file "*hw/sys/smc/dv/tb/smc_tb_if.sv"
 coverage_off -file "*hw/sys/smc/dv/tb/verilator_stubs/*"
 // DV collateral bound into smc_ip_integration: counters, FW mailbox, ECC
-// inject hook, image backdoors.
+// inject hook, scratch image backdoor.
 coverage_off -file "*hw/sys/smc/dv/models/*"
 // The SV-UVM environment, sequences and tests.
 coverage_off -file "*hw/sys/smc/dv/uvm/*"
