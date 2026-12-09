@@ -337,12 +337,14 @@ class smu_smc_warm_reset_register_retention_test_seq:
         await self._unlock()
         cmp_before = await self._write_readback(WDT_CMP, WDT_CMP_ARMED, "CORE0 WDT CMP")
         await self._unlock()
+        # The second timeout can rise before the CTRL readback completes, so the search for the
+        # event starts at the arming write.
+        arm_idx = len(self.trace)
+        at_arm = self.trace[-1]
         await self._wr32(WDT_CTRL, WDT_ARM_BITS, "CORE0 WDT CTRL")
         ctrl_before = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
         await self._mark("S4", "CORE0 armed with WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP")
 
-        arm_idx = len(self.trace)
-        at_arm = self.trace[-1]
         met_rise, rise_used = await self._wait(
             "event",
             "second timeout rise",

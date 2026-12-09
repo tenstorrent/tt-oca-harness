@@ -98,7 +98,7 @@ from __future__ import annotations
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from ocah_jtag_vip import OcahJtagMasterSequence, OcahJtagState
 
 from seq_lib.smu_boundary_regs import (
@@ -248,6 +248,23 @@ class smu_dtp_scan_chain_boundary_seq:
             raise AssertionError(f"X/Z on jtag_ptap_state: {val}")
         return int(val)
 
+    async def _ref_sample(self) -> None:
+        """The next clk_ref_i edge, read once its timestep has settled.
+
+        A TCK edge can share a timestep with a clk_ref_i edge, and a pin that
+        TCK edge updates reads its old value at the clock edge itself.
+        """
+        await RisingEdge(self.dut.clk_ref_i)
+        await ReadOnly()
+
+    async def _leave_read_only(self) -> None:
+        """Step out of the ReadOnly phase of the last sample.
+
+        A sequence that awaits a watcher drives pins as soon as it resumes, and
+        the ReadOnly phase refuses writes.
+        """
+        await RisingEdge(self.dut.clk_ref_i)
+
     async def _watch_tck(self) -> None:
         """Per TCK: TDO resolvability, and the Shift-DR samples the current shift asks for.
 
@@ -259,7 +276,7 @@ class smu_dtp_scan_chain_boundary_seq:
         prev_tck = self._bit("jtag_tck")
         shift_pending = False
         while True:
-            await RisingEdge(self.dut.clk_ref_i)
+            await self._ref_sample()
             tck = self._bit("jtag_tck")
             if tck == 1 and prev_tck == 0:
                 if self._bit("jtag_tdo_oen"):
@@ -321,13 +338,14 @@ class smu_dtp_scan_chain_boundary_seq:
         counts["tck_n"] = 0
         prev_tck = self._bit("jtag_tck")
         for _ in range(cycles):
-            await RisingEdge(self.dut.clk_ref_i)
+            await self._ref_sample()
             tck = self._bit("jtag_tck")
             if tck == 1 and prev_tck == 0:
                 counts["tck_n"] += 1
                 for name in pins:
                     counts[name] += self._bit(name)
             prev_tck = tck
+        await self._leave_read_only()
         return counts
 
     @staticmethod
@@ -681,7 +699,7 @@ class smu_dtp_scan_chain_boundary_seq:
         counts["oen_state_mismatch"] = 0
         prev_tck = self._bit("jtag_tck")
         for _ in range(cycles):
-            await RisingEdge(self.dut.clk_ref_i)
+            await self._ref_sample()
             tck = self._bit("jtag_tck")
             if tck == 1 and prev_tck == 0:
                 counts["tck_n"] += 1
@@ -695,4 +713,5 @@ class smu_dtp_scan_chain_boundary_seq:
                 if self._bit(oen_pin) != (self._state() in SHIFT_STATES):
                     counts["oen_state_mismatch"] += 1
             prev_tck = tck
+        await self._leave_read_only()
         return counts
