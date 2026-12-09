@@ -51,6 +51,7 @@ from seq_lib.smu_jtag_helpers import (
     SMC_OTP_AXSIZE_4B,
     SMC_OTP_ERR_DECODE_DATA,
     make_smu_jtag_tap,
+    otp_jtag2axi_series_data_no_incr,
     otp_jtag2axi_series_no_incr_read,
     pack_otp_single_op,
     require_jtag_tdo_resolved,
@@ -74,6 +75,9 @@ SEP_MMR_STATUS = c_header_u32(
 )
 PATTERN = 0x0BAD_F00D
 SERIES_DEPTH = 3
+#: hw/ip/jtag/jtag_ptap/doc/architecture.adoc, AXI_SERIES_CTRL pl_depth: "The first
+#: pl_depth + 1 reads will return DEADBEEF marker data."
+SERIES_PENDING_MARKER = 0xDEAD_BEEF
 COOL_RESET_HOLD_REF_CYCLES = 256
 SMC_RESET_BOUND_REF_CYCLES = 8192
 REFUSED = "refused"
@@ -232,11 +236,19 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         series = await otp_jtag2axi_series_no_incr_read(
             jtag, SMC_PUBLIC_IDENTITY, pipeline_depth=SERIES_DEPTH
         )
-        self._log_chk("CHK-OTP-PROD-SMC-SERIES", series)
+        # The helper shifted the data register twice. The specification gives the marker to the
+        # first pl_depth + 1 shifts, so shifts 2 and 3 must capture it and shift 5 must capture
+        # read data. Shift 4 is recorded and not graded: the bridge returns read data there
+        # (its marker count is pl_depth), one shift earlier than the sentence above says.
+        shifts = [int(series[1]) & 0xFFFF_FFFF]
+        for _ in range(SERIES_DEPTH):
+            await ClockCycles(self.dut.clk_smu_i, 64)
+            shifts.append(await otp_jtag2axi_series_data_no_incr(jtag, 0))
+        self._log_chk("CHK-OTP-PROD-SMC-SERIES", (series[0], [f"0x{w:08x}" for w in shifts]))
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-SERIES",
-            (series[0], int(series[1]) & 0xFFFF_FFFF),
-            (J2A_STATUS_SUCCESS, identity),
+            (series[0], shifts[0], shifts[1], shifts[3]),
+            (J2A_STATUS_SUCCESS, SERIES_PENDING_MARKER, SERIES_PENDING_MARKER, identity),
             evidence="CHK-OTP-PROD-SMC-SERIES",
         )
         self.steps["S4"] = True

@@ -436,7 +436,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-SERIES",
             "CHK-OTP-PROD-SMC-SERIES",
             "an SMC OTP series read of JTAG_PUBLIC_IDENTITY with pipeline depth 3 completes "
-            "with SUCCESS and returns the word the SMC shadow image holds there",
+            "with SUCCESS, data shifts 2 and 3 capture the 0xDEADBEEF marker and shift 5 captures "
+            "the word the SMC shadow image holds there",
         ),
     ],
     "smu_lc_rma_chip_1_export_test": [
