@@ -26,16 +26,18 @@ S6: a SEP read outside the SMC window takes the crossbar. SEP traffic that is
     secure reads and writes, a system-bus write and read of that page each
     cross ``smu_axi_out`` once at the address given, and the read returns the
     written word from the bench responder.
-S7: every bit of the SEP aperture moves both ways. SEP_GLOBAL_BASE_ADDR.addr
-    and SEP_REGION_SIZE.size are read-write fields of the widths the
-    generated description gives, with no alignment rule, so the walk sets
-    each to its all-ones value and back, passing through a base with every bit
-    above the region-size field set so the aperture's end carries those bits
-    too, choosing every intermediate window to be non-empty and disjoint from
-    the SMC window read off
+S7: every bit of the SEP aperture base moves both ways and the size holds.
+    SEP_GLOBAL_BASE_ADDR.addr is a read-write field of the width the generated
+    description gives, with no alignment rule, and SEP_REGION_SIZE.size is
+    read-only at 16 MiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``).
+    The walk moves the base through the 0xAA.. pattern with the bits below the
+    size clear, the 0x55.. pattern with those bits set, the last 16 MiB of the
+    address space and 4 GiB, every window disjoint from the SMC window read off
     ``smc_global_base_o`` / ``smc_region_size_o`` (the crossbar decodes both
-    rules at once). Each step is checked on the ports and by a 64-bit
-    system-bus readback, and the walk ends at the RDL reset values.
+    rules at once), and at each base writes SEP_REGION_SIZE with 1 and with its
+    all-ones value. Each step is checked on the ports and by a 64-bit
+    system-bus readback: the base is the one written and the size is the RDL
+    reset value after either write. The walk ends at the RDL reset values.
 S8: a cold reset undoes the demotion. Firmware can only set a demote bit (the
     field is write-one-to-set, ``sep_lifecycle_ctrl`` DEMOTE_1/DEMOTE_2), and
     SEP cold reset clears all four demote registers
@@ -339,45 +341,37 @@ class smu_dtp_sep_dm_sba_test_seq(smu_dtp_sep_dm_dmi_test_seq):
         return size != 0 and (base + size <= smc_base or smc_base + smc_size <= base)
 
     async def _aperture_walk(self, jtag, sb) -> None:
-        # (base, size) windows in order. The base moves only while the size is
-        # 1 and the size is all-ones only while the base sits at 4 GiB, so no
-        # window, intermediate ones included, reaches below 4 GiB with more
-        # than a byte; every write is checked against the live SMC window.
-        above_4g = SEP_SIZE_ONES + 1
-        steps = [
-            (SEP_GLOBAL_BASE_RESET, 1),
-            (SEP_BASE_ONES & ~SEP_SIZE_ONES, 1),
-            (SEP_BASE_ONES, 1),
-            (above_4g, 1),
-            (above_4g, SEP_SIZE_ONES),
-            (above_4g, SEP_REGION_SIZE_RESET),
-            (SEP_GLOBAL_BASE_RESET, SEP_REGION_SIZE_RESET),
+        # SEP_REGION_SIZE is read-only, so every window is 16 MiB wide. The bases set every
+        # base bit in one step and clear it in another: the two patterns are complements above
+        # the size, and the bits below it are set only under the second pattern.
+        fixed = SEP_REGION_SIZE_RESET
+        pattern_a = 0xAA_AAAA_AAAA_AAAA & SEP_BASE_ONES & ~(fixed - 1)
+        pattern_b = (0x55_5555_5555_5555 & SEP_BASE_ONES) | (fixed - 1)
+        bases = [
+            pattern_a,
+            pattern_b,
+            SEP_BASE_ONES + 1 - fixed,
+            SEP_SIZE_ONES + 1,
+            SEP_GLOBAL_BASE_RESET,
         ]
         observed, want = [], []
-        base, size = SEP_GLOBAL_BASE_RESET, SEP_REGION_SIZE_RESET
-        for new_base, new_size in steps:
-            for addr, value in (
-                (SEP_REGION_SIZE_ADDR, new_size) if new_size != size else (None, None),
-                (SEP_GLOBAL_BASE_ADDR, new_base) if new_base != base else (None, None),
-            ):
-                if addr is None:
-                    continue
-                if addr == SEP_REGION_SIZE_ADDR:
-                    size = value
-                else:
-                    base = value
-                if not self._disjoint_from_smc(base, size):
-                    raise AssertionError(
-                        f"walk window base=0x{base:x} size=0x{size:x} is empty or meets "
-                        "the SMC window"
-                    )
-                await self._sba_write64(jtag, addr, value)
-            port_base = await self._port_settles("sep_global_base_o", base)
-            port_size = await self._port_settles("sep_region_size_o", size)
-            rb_base = await self._sba_read64(jtag, SEP_GLOBAL_BASE_ADDR)
-            rb_size = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
-            observed.append((port_base, port_size, rb_base, rb_size))
-            want.append((base, size, base, size))
+        for base in bases:
+            if base + fixed > SEP_BASE_ONES + 1 or not self._disjoint_from_smc(base, fixed):
+                raise AssertionError(
+                    f"walk window base=0x{base:x} size=0x{fixed:x} leaves the address space "
+                    "or meets the SMC window"
+                )
+            await self._sba_write64(jtag, SEP_GLOBAL_BASE_ADDR, base)
+            for offered in (1, SEP_SIZE_ONES):
+                await self._sba_write64(jtag, SEP_REGION_SIZE_ADDR, offered)
+                port_base = await self._port_settles("sep_global_base_o", base)
+                rb_base = await self._sba_read64(jtag, SEP_GLOBAL_BASE_ADDR)
+                rb_size = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
+                # Sampled after the two system-bus reads, long after a write that took
+                # would have reached the port.
+                port_size = sample(self.dut.sep_region_size_o, "sep_region_size_o")
+                observed.append((port_base, port_size, rb_base, rb_size))
+                want.append((base, fixed, base, fixed))
         self._log(
             "CHK-SEP-SBA-APERTURE-WALK " + " ".join(f"(0x{b:x},0x{z:x})" for b, z, _, _ in observed)
         )
