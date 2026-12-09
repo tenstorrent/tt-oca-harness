@@ -5,9 +5,10 @@
 //
 // The input fabric alias-remaps the JTAG, CPU MMIO, log and data accelerator initiators and
 // filters system inbound AXI; SMC-window traffic, including SEP, goes to the local fabric
-// toward the CPU front port and SMC CSRs, and other traffic goes to the output fabric, which
-// applies the M-mode and Xvisor output remap and the outbound filter before the system AXI
-// output. Window decode uses the base-config global base, local base and region size.
+// toward the CPU front port, CPU control and SMC CSRs, and other traffic goes to the output
+// fabric, which applies the M-mode and Xvisor output remap and the outbound filter before the
+// system AXI output. Window decode uses the base-config global base, local base and region
+// size.
 
 `include "axi/assign.svh"
 
@@ -113,6 +114,11 @@ module smc_fabric #(
                                                                          // front port.
   input  smc_pkg::smc_local_32_64_8_12_axi_resp_t axi_front_port_rsp_i,  // AXI response from the CPU
                                                                          // cluster's front port.
+  output smc_pkg::smc_axil_32_64_req_t            axil_cpu_ctrl_req_o,  // AXI-Lite request from the local
+                                                                        // fabric for the CPU control
+                                                                        // registers.
+  input  smc_pkg::smc_axil_32_64_resp_t           axil_cpu_ctrl_resp_i,  // AXI-Lite response from the CPU
+                                                                         // control registers.
   output smc_pkg::smc_dfd_apb_req_t               apb_smc_dfd_reg_req_o,  // APB request from the local
                                                                           // fabric for the SMC CLA (DFD)
                                                                           // register window.
@@ -165,6 +171,11 @@ module smc_fabric #(
                                                              // register window.
   input  smc_pkg::smc_axil_32_64_resp_t axil_dfx_csr_resp_i,  // AXI-Lite response from the DFX
                                                               // control registers.
+  output smc_pkg::smc_axil_32_64_req_t  axil_zeroer_ctrl_req_o,  // AXI-Lite request for the memory
+                                                                 // zeroer control registers.
+  input  smc_pkg::smc_axil_32_64_resp_t axil_zeroer_ctrl_resp_i,  // AXI-Lite response from the
+                                                                  // memory zeroer control
+                                                                  // registers.
 
   output smc_pkg::smc_sys_out_56_64_8_12_axi_req_t  axi_filtered_remapped_req_o,  // System AXI output
                                                                                   // request from the
@@ -321,6 +332,8 @@ module smc_fabric #(
     .local_axi_rsp_o                    (axi_local_out_resp),
     .axi_front_port_req_o               (axi_front_port_req_o),
     .axi_front_port_rsp_i               (axi_front_port_rsp_i),
+    .axil_cpu_ctrl_req_o                (axil_cpu_ctrl_req_o),
+    .axil_cpu_ctrl_resp_i               (axil_cpu_ctrl_resp_i),
     .apb_smc_dfd_reg_req_o              (apb_smc_dfd_reg_req_o),
     .apb_smc_dfd_reg_resp_i             (apb_smc_dfd_reg_resp_i),
     .axi_data_accel_ctrl_req_o          (axi_data_accel_ctrl_req_o),
@@ -344,7 +357,9 @@ module smc_fabric #(
     .axil_smc_base_config_req_o         (axil_smc_base_config_req_o),
     .axil_smc_base_config_resp_i        (axil_smc_base_config_resp_i),
     .axil_dfx_csr_req_o                 (axil_dfx_csr_req_o),
-    .axil_dfx_csr_resp_i                (axil_dfx_csr_resp_i)
+    .axil_dfx_csr_resp_i                (axil_dfx_csr_resp_i),
+    .axil_zeroer_ctrl_req_o             (axil_zeroer_ctrl_req_o),
+    .axil_zeroer_ctrl_resp_i            (axil_zeroer_ctrl_resp_i)
   );
 
   ////////////////////////

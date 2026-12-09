@@ -4,7 +4,7 @@
 
 Spec: cpu_ctrl.rdl:11-18 (RESET_VECTOR), :21-88 (RESET_CTRL), :91-111 (CORE_RESET_PULSE_COUNT),
 :115-124 (RESET_TIMEOUT), :164-199 (WDT_TIMEOUT, WDT_TIMEOUT_RESET), :213-221 (SCRATCH),
-:224-261 (SMC_ATTRIBUTES), :300-352 (DUMMY_ROM), :358-390 (offsets); smc.rdl:89 (CPU_CTRL base);
+:224-261 (SMC_ATTRIBUTES), :300-352 (DUMMY_ROM), :358-390 (offsets); smc.rdl:86 (CPU_CTRL base);
 cpu.adoc:9-10, :88; periphs.adoc SMC Peripheral Parameter Overrides; port_table.adoc:67 and the
 chiplet_is_primary_i row.
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Output remaps leave AxPROT unchanged; each outbound path leaves with its own AxUSER source ID."""
+"""Each outbound path issues AxPROT 0x1 with its NS bit and leaves with its own AxUSER source ID."""
 
 from __future__ import annotations
 

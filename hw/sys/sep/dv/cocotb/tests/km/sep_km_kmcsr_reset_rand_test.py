@@ -583,8 +583,8 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
     async def _real_cause(self) -> None:
         to1 = pl.KM_SMP.value("CFG_REG", TIMEOUT=1, PREFETCH=0)
         bit = {n: 1 << pl.IRQ_NAMES.index(n) for n in pl.IRQ_NAMES}
-        # Goldens: hw/ip/key_manager/regs/key_manager.rdl (:191 past the KPV extent
-        # SLVERR, :176 the reserved span DECERR, :236-237 a ROM write completes without
+        # Goldens: hw/ip/key_manager/regs/key_manager.rdl (:192 past the KPV extent
+        # SLVERR, :176 the reserved span DECERR, :237-238 a ROM write completes without
         # an error response and sets ROM_WRITE_ERR); architecture.adoc "Errors and reset"
         # (a DRBG timeout completes with SLVERR and pulses the DRBG error source).
         causes = [
