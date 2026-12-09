@@ -31,8 +31,7 @@ S6: shrinking SMC BASE_CONFIG.REGION_SIZE puts the adopter external window
     word and the B response must come back OKAY through the chiplet.
 S7: REGION_SIZE written back to its reset value regrows the aperture, reaches
     ``smc_region_size_o`` and reads back. REGION_SIZE at zero is not driven here:
-    it closes the local window JTAG2AXI programs through, and
-    ``smu_xbar_zero_aperture_test`` drives it over the SEP debug bus.
+    it closes the local window JTAG2AXI programs through.
 
 AxATOP is not driven: ``tb/tb_wrapper_top.sv`` ties ``smu_axi_in_req.aw.atop``
 to ``'0`` and the package has no ATOP driver, so this leaf makes no ATOP

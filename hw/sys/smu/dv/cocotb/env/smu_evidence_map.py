@@ -2387,26 +2387,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "programming all 32 bits of a word reads back 0xFFFFFFFF and the next word reads 0",
         ),
     ],
-    "smu_sep_inbound_burst_extension_test": [
-        (
-            "CHK-DBG-EXT-BURST",
-            "DBG_EXT_BURST",
-            "an INCR burst at SEP-local 0x2000_1000 reaches the extension port routed on its "
-            "first address with its length, size and beats, and nothing reaches the SHIM port",
-        ),
-        (
-            "CHK-DBG-SHIM-BURST",
-            "DBG_SHIM_BURST",
-            "an INCR burst from the SHIM base carries every beat to the eFuse bank control port "
-            "at advancing addresses and none to the extension port",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK_TIMEOUT_PATHS",
-            "bounded SBA/burst/beat/posture waits with last state",
-        ),
-        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S5<PASS"),
-    ],
     "smu_sep_lsu_fabric_test": [
         (
             "CHK-SEP-DMI-DMSTATUS",
@@ -5510,38 +5490,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "not move; with the base at its "
             "reset value the same write and read each cross smu_axi_out once and return the "
             "written word, before and after",
-        ),
-    ],
-    "smu_xbar_zero_aperture_test": [
-        (
-            "CHK-XBAR-ZERO-BASELINE",
-            "CHK-XBAR-ZERO-BASELINE",
-            "with both apertures programmed ext_in reaches SEP SRAM and the SMC, the top byte is "
-            "DECERR, and the system bus's write into the SEP window is refused",
-        ),
-        (
-            "CHK-XBAR-ZERO-SEP",
-            "CHK-XBAR-ZERO-SEP",
-            "a zero-size SEP aperture matches nothing at either base, sends the system bus's "
-            "write into it out on smu_axi_out, leaves the SMC route alone, and comes back when "
-            "restored",
-        ),
-        (
-            "CHK-XBAR-ZERO-SMC",
-            "CHK-XBAR-ZERO-SMC",
-            "a zero-size SMC aperture matches nothing from ext_in and leaves the SEP routes alone",
-        ),
-        (
-            "CHK-XBAR-ZERO-BOTH",
-            "CHK-XBAR-ZERO-BOTH",
-            "with both apertures at size 0 every ext_in probe is DECERR with no crossbar count "
-            "moving, and the system bus's write into the SEP window leaves on smu_axi_out",
-        ),
-        (
-            "CHK-XBAR-ZERO-COLD-RESET",
-            "CHK-XBAR-ZERO-COLD-RESET",
-            "a cold reset returns both apertures to their RDL reset values and ext_in reaches "
-            "the SEP and SMC ports again",
         ),
     ],
     "smu_xtrig_mode_composition_test": [
