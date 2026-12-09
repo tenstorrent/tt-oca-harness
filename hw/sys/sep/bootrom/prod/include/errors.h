@@ -33,9 +33,13 @@
 // Generated from meta/status/status_values.tsv
 #include "status_values.h"
 
+// ROM_ERR_STACK_TOP_MISMATCH for vector.S: the assembler reads neither the enum
+// below nor a C integer suffix.
+#define ROM_ERR_STACK_TOP_MISMATCH_ASM 0xF00A
+
 #ifdef __ASSEMBLER__
-// Assembly cannot use inline functions — status writes are done with
-// literal STATUS_ENCODE values in vector.S.
+// Assembly cannot call report_status(): vector.S stores STATUS_ENCODE words to
+// cold_scratch[1] itself.
 #else
 
 #include <stdint.h>
@@ -76,7 +80,10 @@ enum {
     ROM_ERR_BL0_STATE_OVERLAPS_STACK = 0x0000F007u,
     ROM_ERR_SBOOT_DIS_RSVD_SET = 0x0000F008u,
     ROM_ERR_ENTROPY_INIT_FAILED = 0x0000F009u,
+    ROM_ERR_STACK_TOP_MISMATCH = 0x0000F00Au,
 };
+_Static_assert(ROM_ERR_STACK_TOP_MISMATCH == ROM_ERR_STACK_TOP_MISMATCH_ASM,
+               "vector.S raises a stack-top code that differs from errors.h");
 
 // Records error_code and halts; defined in rom_main.c.
 __attribute__((noreturn)) void rom_err_fail_ext(uint32_t error_code);
