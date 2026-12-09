@@ -60,6 +60,14 @@ SLVERR with 0, the Reserved row after the mailbox page answers DECERR with
 baseline register moves. The baseline control write of ``SEP_IRQ_ENABLE``
 reads back.
 
+CHK-ROW-KM-BASE: one SI read of the mailbox base word ``SEP_WRITE_DATA``
+(``hw/ip/key_manager/regs/km_mailbox_sep.rdl:37``) does not answer DECERR: the
+mailbox register block owns its whole page (``doc/trm/src/memory_map.adoc:89-91,
+100-101``). The response code and data of this read of a write-only register are
+not specified and are logged on ``INFO-ROW-KM-BASE``, not graded. The leaf never
+writes the word. The baseline is read before and after the read; CHK-ROW-KM fails
+if it moved. The read samples no FCOV bin.
+
 CHK-ROW-BURST / CHK-ROW-BURST-CONTROL: an SI burst to the crypto region answers
 DECERR on its single B response, or on every one of its AxLEN + 1 R beats
 (no early burst termination, IHI 0022 A3.4.1; the RRESP of each beat comes
@@ -443,6 +451,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-NOALIAS",
         "CHK-ROW-CACHE",
         "CHK-ROW-KM",
+        "CHK-ROW-KM-BASE",
         "CHK-ROW-BURST",
         "CHK-ROW-BURST-CONTROL",
         "CHK-ROW-POOL-W",
@@ -1160,19 +1169,51 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                     self._fail("CHK-ROW-SIZE3", line)
         await self._begin()
 
-    async def _km_leg(self) -> None:
-        """Step 15: Key Manager mailbox window from SI with KM held in reset."""
-        base = rr.ROW_BASE["km_mbox"]
-        names = ("SEP_STATUS", "SEP_IRQ_STATUS", "SEP_CTRL", "SEP_IRQ_ENABLE")
-        # One instance: the CHK-ROW-KM lines pass only after the baseline
-        # control, so the release follows that control.
-        await self._begin()
+    async def _km_baseline(self) -> dict[int, int]:
+        """SI read of the Key Manager mailbox baseline registers; each must answer OKAY."""
         baseline = {}
         for a in rr.KM_BASELINE:
             s = await self._si(SepAxiOp.READ, a)
             if s.resp_code != OKAY:
                 self._abort("CHK-ROW-KM", f"baseline 0x{a:08x} answered {_RN.get(s.resp_code)}")
             baseline[a] = s.rdata & rr.reg_by_word()[a].word_mask(a)
+        return baseline
+
+    async def _km_leg(self) -> None:
+        """Step 15: Key Manager mailbox window from SI with KM held in reset."""
+        base = rr.ROW_BASE["km_mbox"]
+        names = ("SEP_STATUS", "SEP_IRQ_STATUS", "SEP_CTRL", "SEP_IRQ_ENABLE")
+        # The _begin() drop after the base read removes its held sample, so the
+        # read fills no FCOV bin.
+        before = await self._km_baseline()
+        s = await self._si(SepAxiOp.READ, rr.KM_WRITE_DATA)
+        got = s.rdata & 0xFFFF_FFFF
+        self.logger.info(
+            "INFO-ROW-KM-BASE LOG: off=0x%x resp=%s data=0x%08x",
+            rr.KM_WRITE_DATA - base,
+            _RN.get(s.resp_code),
+            got,
+        )
+        line = f"addr=0x{rr.KM_WRITE_DATA:08x} reg=SEP_WRITE_DATA dir=R resp={_RN.get(s.resp_code)}"
+        if s.resp_code == DECERR:
+            self._fail("CHK-ROW-KM-BASE", f"{line} expect=not DECERR")
+        else:
+            self.logger.info(
+                "CHK-ROW-KM-BASE PASS: an SI read of the mailbox base is not refused "
+                "by the decode %s",
+                line,
+            )
+        # One instance: the CHK-ROW-KM lines pass only after the baseline
+        # control, so the release follows that control.
+        await self._begin()
+        baseline = await self._km_baseline()
+        moved = [
+            f"{n}=0x{before[a]:x}->0x{baseline[a]:x}"
+            for n, a in zip(names, rr.KM_BASELINE)
+            if baseline[a] != before[a]
+        ]
+        if moved:
+            self._fail("CHK-ROW-KM", f"baseline moved across the base read: {' '.join(moved)}")
         s = await self._si(SepAxiOp.READ, rr.KM_SEPARATOR)
         if s.resp_code != OKAY:
             self._abort("CHK-ROW-KM", f"separator answered {_RN.get(s.resp_code)}")

@@ -1234,13 +1234,15 @@ map states the same response.
 reads; 32-bit, 64-bit full-strobe, `WSTRB=0x0F`, `WSTRB=0xF0` and partial-word
 writes, including 64-bit beats that cover one word whole and the other in part;
 32-bit reads, word writes and partial-word writes at unpopulated offsets past
-the register map; 32-bit reads and writes at two in-extent hole words.
+the register map; 32-bit reads and writes at two in-extent hole words; one
+32-bit full-strobe write at offset 0x0, the read-only `MLDSA_NAME0`.
 Functional coverage: `sep_crypto_bus_access_cg` `x_abr_access` (15 bins), owner
 window 742. The window opens right before the first graded read and closes
 after `CHK-ABR-INMAP-HOLE`, or at the first failing check. Each check that
 passes writes the `x_abr_access` cells it graded to the `crypto_bus_pass` label,
 holds it two clocks and writes 0, so a cell never samples before its own check
-passes.
+passes. The `MLDSA_NAME0` write runs after the window closes, so it credits no
+cell.
 
 *Test Procedure*:
 
@@ -1270,6 +1272,7 @@ word (`env/sep_decode_resp.py`). The dead words are the first two past the end,
 the last word of the window, the `+0x4000` mirror of every graded register that
 lands past the end and inside the window, and two seeded words.
 . Inside the register map, at the upper neighbour of the counter (`+0x8204`) and at one seeded word that no generated register address and no memory window of the ABR block owns, read at AxSIZE=2, write all ones, read back, write zero, read back, and read every graded register against its primed or captured value. The all-ones write shows that the word stores nothing, and the zero write clears bits of a primed register that the word aliases onto.
+. After the graded window closes, read `MLDSA_NAME0` (offset 0x0) at AxSIZE=2 against its `CHK-ABR-ID-REF` capture, write the complement of that value at AxSIZE=2 with a full strobe, and read it back.
 . Every register written is restored to its entry value.
 . Around every access of the leaf, the identity capture, the entry reads and the restore included, read the bench AHB counters into `abr_top` (`abr_ahb_xfer_count_o`, `abr_ahb_wait_count_o`, `abr_ahb_err_count_o`, `SEP_TB_ARCH.adoc`) before the request and after the response. The error count must not move (CHK-ABR-AHB-HRESP); a full-word access with an OKAY response at a word that a generated ABR register address or memory window owns must raise the transfer count (CTRL-ABR-AHB-TAP); the transfer and wait-clock deltas of each access are logged (INFO-ABR-AHB-RESP).
 
@@ -1314,6 +1317,8 @@ lands past the end and inside the window, and two seeded words.
 |At each of the two in-extent hole words the read answers the response code, the read data (0) and the whole R beat that the SEP default hole response states, both writes answer the write code of that response, the readback returns the same code and data, exactly two AW handshakes at the word appear on the `s_axi` pins, and no graded register moves. A DUT that answers an error inside the extent, returns non-zero data or non-zero byte lanes, stores the written value, or aliases the word onto a graded register fails. The response class is `hw/sys/sep/doc/adams_bridge.adoc:112-113`; the codes and the data are `hw/sys/sep/regs/include/sep_memory_map.rdl:8,13` (see Objective). The leaf logs, per word, the response, the data and the R beat of the read, both write responses, the readback, the AW count and the moved registers.
 |CHK-ABR-SIZE-RESTORE
 |Every register written reads back its entry value.
+|CHK-ABR-NAME0-WRITE
+|Offset 0x0 lies inside the register map, so the wrapper forwards the access to ABR (`hw/sys/sep/doc/adams_bridge.adoc:86-88`), and a 32-bit access writes one register (`:67`) with no address or permission check (`:90-91`) and no AHB error response (`:104`). `MLDSA_NAME0` is read-only (`integration/rdl/sep/abr_reg.rdl:36-44`, `sw = r`). The identity read before the write answers OKAY with the `CHK-ABR-ID-REF` capture; the 32-bit full-strobe write of its complement answers B OKAY; the readback answers OKAY with the capture. A DUT that refuses the write (DECERR or SLVERR at offset 0x0) or stores the written value fails. Evidence: `CHK-ABR-NAME0-WRITE PASS: a 32-bit full-strobe write at offset 0x0 reaches the read-only MLDSA_NAME0, answers OKAY and leaves its value unchanged: resp=OKAY before=0x<v> wdata=0x<~v> after=OKAY 0x<v>`; failure (raises): `CHK-ABR-NAME0-WRITE FAIL: 32-bit full-strobe write at offset 0x0 (MLDSA_NAME0, 0x<a>): resp=<r> before=0x<v> wdata=0x<w> after=<r> 0x<d>; expected B OKAY and the identity unchanged`, or `CHK-ABR-NAME0-WRITE FAIL: identity read of MLDSA_NAME0 at 0x<a> returned <r> 0x<d>, expected OKAY with the captured 0x<v>`.
 |CHK-ABR-AHB-HRESP
 |"ABR never drives `hresp` to error, so the AHB error response its slave interface implements is unreachable" (`hw/sys/sep/doc/adams_bridge.adoc:104-105`). Over every access of the leaf (reads, full-word, partial-strobe and 64-bit writes, past-extent and in-extent hole accesses) the bench count of clocks with HRESP high on the AHB-lite bus into `abr_top` (`abr_ahb_err_count_o`) does not change. A DUT that answers any access with an AHB error response, the SLVERR of a partial strobe included, fails. Anchor: the monitor-only counter on the wrapper AHB nets. Control: CTRL-ABR-AHB-TAP. Evidence: `CHK-ABR-AHB-HRESP PASS: <n> accesses, the hresp error count did not move`; failure (raises): `CHK-ABR-AHB-HRESP FAIL: addr=0x<a> <rd or wr> bytes=<b> size=<s> hresp_err_clocks=<k> transfers=<t>, expected 0 (ABR never drives hresp to error)`.
 |CTRL-ABR-AHB-TAP
