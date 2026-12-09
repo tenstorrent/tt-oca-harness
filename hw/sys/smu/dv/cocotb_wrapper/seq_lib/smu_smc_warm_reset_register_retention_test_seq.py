@@ -102,9 +102,9 @@ WDT_CTRL_FIELDS = (
 WDT_CTRL_RESET = sum(
     wdt_u32(f"WDT__CTRL__{f}_reset") << wdt_u32(f"WDT__CTRL__{f}_bp") for f in WDT_CTRL_FIELDS
 )
-# A compare value different from the 0x1000 reset value, small enough for the first stage to
-# expire soon after arming.
-WDT_CMP_ARMED = 0x10
+# A compare value different from the 0x1000 reset value. The second timeout it sets must follow
+# the CTRL readback at the slowest TCK period the base test draws.
+WDT_CMP_ARMED = 0x40
 
 # clk_rst.adoc reset equations: every reset net is active low, so 1 is released and 0 asserted.
 NET_RELEASED = 1
@@ -337,12 +337,11 @@ class smu_smc_warm_reset_register_retention_test_seq:
         await self._unlock()
         cmp_before = await self._write_readback(WDT_CMP, WDT_CMP_ARMED, "CORE0 WDT CMP")
         await self._unlock()
-        # The second timeout can rise before the CTRL readback completes, so the search for the
-        # event starts at the arming write.
         arm_idx = len(self.trace)
         at_arm = self.trace[-1]
         await self._wr32(WDT_CTRL, WDT_ARM_BITS, "CORE0 WDT CTRL")
         ctrl_before = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
+        read_idx = len(self.trace)
         await self._mark("S4", "CORE0 armed with WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP")
 
         met_rise, rise_used = await self._wait(
@@ -361,9 +360,10 @@ class smu_smc_warm_reset_register_retention_test_seq:
         i_fall = self._first(lambda s: s.warm == NET_ASSERTED, arm_idx)
         self.log.info(
             "OBSERVATION second timeout rose %d samples and warm reset fell %d samples after "
-            "the arming access (-1 - arming sample when not seen); wait cycles used %d and %d",
-            i_rise - arm_idx,
-            i_fall - arm_idx,
+            "the CTRL readback (negative when before it, -1 - readback sample when not seen); "
+            "wait cycles used %d and %d",
+            i_rise - read_idx,
+            i_fall - read_idx,
             rise_used,
             fall_used,
         )
@@ -419,7 +419,7 @@ class smu_smc_warm_reset_register_retention_test_seq:
 
         self._check_retained(sb, retained, before, after)
         self._check_wdt_return(sb, cmp_before, ctrl_before, cmp_after, ctrl_after)
-        self._check_event(sb, at_arm, arm_idx, (met_rise, i_rise), (met_fall, i_fall))
+        self._check_event(sb, at_arm, read_idx, (met_rise, i_rise), (met_fall, i_fall))
         self._check_primary_stay(sb)
         self._check_no_resense(sb, sense_rises, commands_at_s1, commands_at_s10 - commands_at_s2)
         self._check_integrity(sb)
@@ -483,25 +483,34 @@ class smu_smc_warm_reset_register_retention_test_seq:
             evidence="CHK-WARM-RET-WDT-RETURN",
         )
 
-    def _check_event(self, sb, at_arm, arm_idx, rise, fall) -> None:
-        got = (at_arm.second, at_arm.warm, rise[0], fall[0])
-        want = (SECOND_TIMEOUT_IDLE, NET_RELEASED, True, True)
+    def _check_event(self, sb, at_arm, read_idx, rise, fall) -> None:
+        got = (
+            at_arm.second,
+            at_arm.warm,
+            rise[0],
+            fall[0],
+            rise[1] >= read_idx,
+            fall[1] >= read_idx,
+        )
+        want = (SECOND_TIMEOUT_IDLE, NET_RELEASED, True, True, True, True)
         self.log.info(
             "CHK-WARM-RET-EVENT: (second timeout, warm reset) before arming=%s expected=%s; "
-            "second timeout read %d within its bound after arming sample %d: %s (sample %d); "
-            "warm reset read %d within its bound: %s (sample %d)",
+            "second timeout read %d within its bound: %s (sample %d); warm reset read %d "
+            "within its bound: %s (sample %d); both after the CTRL readback at sample %d: %s",
             got[:2],
             want[:2],
             SECOND_TIMEOUT_RAISED,
-            arm_idx,
             rise[0],
             rise[1],
             NET_ASSERTED,
             fall[0],
             fall[1],
+            read_idx,
+            got[4:],
         )
         sb.expect_eq(
-            "CHK-WARM-RET-EVENT second timeout rises and warm reset falls after arming",
+            "CHK-WARM-RET-EVENT second timeout rises and warm reset falls after the armed "
+            "CTRL readback",
             got,
             want,
             evidence="CHK-WARM-RET-EVENT",
