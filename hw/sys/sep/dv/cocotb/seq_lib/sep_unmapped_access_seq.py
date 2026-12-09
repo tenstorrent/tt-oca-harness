@@ -60,7 +60,7 @@ A live word is read before its write, so the closing restore can write the
 pre-test value back. A word with a field that has no RDL reset (the eFuse token
 input words, ``hw/ip/efuse/regs/efuse_mmr.rdl`` RMA_TOKEN_I and
 SEC_DISABLE_TOKEN_I) has no value before its first write, so it is written
-first and is not restored. The generated IP-XACT states which fields carry a
+first and is not restored. The generated register header states which fields carry a
 reset (``sep_reg_meta.word_has_unreset_field``); the generated ``_REG_DEFAULT``
 reads 0 for a field without one and is not used for this.
 """
@@ -87,7 +87,7 @@ from sep_reg_meta import (
     block_names,
     block_size,
     indexed_block_count,
-    iter_ipxact_registers,
+    iter_register_fields,
     register_fields,
     sep_addr_define,
     sym,
@@ -671,9 +671,7 @@ class SepUnmappedCfg:
 
     def _self_check(self) -> None:
         backed = {
-            a + 4 * i
-            for a, width, _f in iter_ipxact_registers()
-            for i in range(max(1, width // 32))
+            a + 4 * i for a, width, _f in iter_register_fields() for i in range(max(1, width // 32))
         }
         for p in self.probes:
             e = self.expect[(p.addr, p.op)] = expected_unbacked(p.addr, p.op)

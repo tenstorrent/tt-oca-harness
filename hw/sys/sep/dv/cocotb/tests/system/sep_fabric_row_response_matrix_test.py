@@ -11,7 +11,7 @@ their own stream (the seed XOR a leg salt), so the cell walk keeps its draws.
 The expected cells come from the ``ocah_*`` annotations of
 ``hw/sys/sep/regs/include/sep_memory_map.rdl`` (hole and past-extent responses,
 through ``env.sep_decode_resp``) and the register allocation of the generated
-IP-XACT (``seq_lib.sep_row_response_seq``). The map states each cell for a
+register header (``seq_lib.sep_row_response_seq``). The map states each cell for a
 32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
 so every
 graded single beat uses AxSIZE 2 in both halves of the 64-bit data bus; an

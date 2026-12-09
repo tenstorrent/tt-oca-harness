@@ -136,7 +136,7 @@ def _shadow_write_masks() -> dict[int, tuple[int, int]]:
     """Byte offset of each shadow word -> (writable bits, write-1-to-set bits).
 
     From the RDL (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``, through
-    the generated IP-XACT): a field with ``sw = rw`` takes software writes, and one
+    the generated register header): a field with ``sw = rw`` takes software writes, and one
     with ``onwrite = woset`` also ORs the written ones into the word. The masks hold
     while the field's locks are clear and secure test mode is off.
     """
