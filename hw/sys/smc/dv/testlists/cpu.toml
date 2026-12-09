@@ -368,6 +368,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_dfd_ext_debug_bus_transport_test"
+module = "smc_dfd_ext_debug_bus_transport_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_dfd_trace_flush_corner_test"
 module = "smc_dfd_trace_flush_corner_test"
 seed = 1
