@@ -110,6 +110,9 @@ module efuse_interface_controller #(
 ) (
   input  logic                     clk_i,  // System clock.
   input  logic                     rst_ni,  // Active-low asynchronous reset.
+  input  logic                     pwr_on_rst_ni,  // Active-low power-on reset; clears the retained
+                                                   // token digest valid bits. Unused without
+                                                   // HAS_LC_STATE.
 
 
   input  efuse_axil_req_t       axil_req_i,  // AXI4-Lite functional-access request.
@@ -428,6 +431,7 @@ module efuse_interface_controller #(
     ) u_efuse_token_processing (
       .clk_i                      (clk_i),
       .rst_ni                     (rst_ni),
+      .pwr_on_rst_ni              (pwr_on_rst_ni),
       .test_en_i                  (test_en_i),
       .fuse_sense_done_i          (fuse_sense_done),
 

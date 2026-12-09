@@ -21,7 +21,7 @@ endif::backend-html5[]
 |`clk_i` |`logic` |Input |1 |Primary SEP clock for the fabric, CPU, cryptographic subsystem and register interfaces. The reference-counter, watchdog-timer, entropy-sample and JTAG clock domains are listed in clk_rst.adoc. |System clock |N/A
 |`clk_wdt_i` |`logic` |Input |1 |200 kHz clock for watchdog timer. |Low-frequency clock source |N/A
 |`rst_ni` |`logic` |Input |1 |Primary reset (active low). Asynchronous assertion, synchronous deassertion. |System reset |N/A
-|`dbg_rstb_i` |`logic` |Input |1 |EL2 debugger reset (active low). |JTAG debug infrastructure |N/A
+|`dbg_rstb_i` |`logic` |Input |1 |EL2 debugger reset (active low). Also clears the retained eFuse token digest valid bits; drive it from the power-on reset so that a SEC_DIS match survives cold reset. |JTAG debug infrastructure |N/A
 |`wdt_rst_ni` |`logic` |Input |1 |Aggregated SMC and SEP watchdog reset (active low). Resets the SEP CPU and the SEP watchdog. |SMC reset unit |N/A
 |`wdt_timer_rst_req_o` |`logic` |Output |1 |Watchdog bite reset request (active high). Holds until `wdt_rst_ni` resets the watchdog. |SMC reset unit |N/A
 

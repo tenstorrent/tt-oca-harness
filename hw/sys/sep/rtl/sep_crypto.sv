@@ -42,6 +42,8 @@ module sep_crypto #(
   input logic                           rst_ni,  // Active-low power-on reset for the interconnect,
                                                  // eFuse, lifecycle, alert receivers and post-mux
                                                  // EDN adapters.
+  input logic                           pwr_on_rst_ni,  // Active-low power-on reset; clears the
+                                                        // retained eFuse token digest valid bits.
 
   input logic                           entropy_rosc_sample_clk_i,  // Ring-oscillator sample clock for entropy_source; asynchronous to clk_i.
 
@@ -709,6 +711,7 @@ module sep_crypto #(
   ) u_sep_efuse_wrapper (
     .clk_i (clk_i),
     .rst_ni (rst_ni),
+    .pwr_on_rst_ni (pwr_on_rst_ni),
     .test_en_i    (test_en_i),
     .scan_rst_ni  (scan_rst_ni),
 

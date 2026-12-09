@@ -16,7 +16,9 @@
 module efuse_token_digest_sha256 (
   input logic clk_i,                    // System clock.
   input logic rst_ni,                   // Active-low asynchronous reset of the feeder and the SHA
-                                        // engine; the sticky digest and valid retention flops are not reset.
+                                        // engine; it does not reset the sticky digest or valid
+                                        // retention flops.
+  input logic pwr_on_rst_ni,            // Active-low power-on reset; clears digest_vld_sticky_o.
 
   input logic test_en_i,                // DFT test-enable: freeze the retained digest.
 
@@ -26,7 +28,8 @@ module efuse_token_digest_sha256 (
 
   output logic         digest_vld_sticky_o,  // High when the retained digest is valid; cleared on
                                              // the clock edge after start_i, set one cycle after
-                                             // hash_done_q, and held across reset.
+                                             // hash_done_q, held across cold reset, and cleared
+                                             // by pwr_on_rst_ni.
   output logic [255:0] sha_digest_sticky_o  // SHA-256 digest of the last hashed token, H0 in the
                                             // MSBs; retained across reset and frozen while
                                             // test_en_i is high.
@@ -192,14 +195,8 @@ module efuse_token_digest_sha256 (
     end
   end
 
-  // No reset: sticky valid for the retained digest.
-  always_ff @(posedge clk_i) begin
-    if (vld_latch_en) begin
-      digest_vld_sticky_n0_scan <= vld_latch_d;
-    end else begin
-      digest_vld_sticky_n0_scan <= digest_vld_sticky_n0_scan;
-    end
-  end
+  // Power-on reset only: retain the sticky valid across cold reset.
+  `OCAH_FFL(digest_vld_sticky_n0_scan, vld_latch_d, vld_latch_en, 1'b0, clk_i, pwr_on_rst_ni)
 
   assign sha_digest_sticky_o = sha_digest_sticky_n0_scan;
   assign digest_vld_sticky_o = digest_vld_sticky_n0_scan;
@@ -207,7 +204,7 @@ module efuse_token_digest_sha256 (
   `OCAH_OT_ASSERT(StickyDigestHold_A, (!digest_latch_en && $past(!digest_latch_en)) |-> $stable
                                       (sha_digest_sticky_n0_scan), clk_i, 1'b0)
   `OCAH_OT_ASSERT(StickyDigestValidHold_A, (!vld_latch_en && $past(!vld_latch_en)) |-> $stable
-                                           (digest_vld_sticky_n0_scan), clk_i, 1'b0)
+                                           (digest_vld_sticky_n0_scan), clk_i, !pwr_on_rst_ni)
   `OCAH_OT_ASSERT(StickyDigestCapture_A, digest_latch_en |=> sha_digest_sticky_n0_scan == $past
                                          (sha_digest_formatted), clk_i, !rst_ni)
   `OCAH_OT_ASSERT(StickyDigestValidCapture_A, vld_latch_en |=> digest_vld_sticky_n0_scan == $past

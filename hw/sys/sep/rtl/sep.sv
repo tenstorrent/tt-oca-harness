@@ -33,7 +33,9 @@ module sep #(
                                                  // at the base of the sep_external window, routed
                                                  // to the eFuse wrapper.
   parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0  // Netlist-embedded secure-disable token
-                                                        // digest; replace at synthesis.
+                                                        // digest; replace the default 0 with the
+                                                        // product token's SHA-256 digest at
+                                                        // synthesis.
 ) (
   input  logic clk_i,                         // System clock.
   input  logic clk_ref_i,                     // Free-running reference clock for REFERENCE_COUNTER.
@@ -42,7 +44,9 @@ module sep #(
   input  logic rst_ni,                        // Active-low reset. Unless the JTAG override forces
                                               // it, the SEP reset derived from it is released only
                                               // after fuse sensing and ext_boot_seq_done_i.
-  input  logic dbg_rstb_i,                    // EL2 debug-module reset, active-low.
+  input  logic dbg_rstb_i,                    // EL2 debug-module reset, active-low; also clears
+                                              // the retained eFuse token digest valid bits, so
+                                              // drive it from the power-on reset.
   input  logic wdt_rst_ni,                    // Watchdog reset, active-low: the SEP and SMC
                                               // watchdog requests combined. Resets the CPU and
                                               // the watchdog timer.
@@ -855,6 +859,7 @@ NumSramDemuxPorts
   ) u_sep_crypto (
     .clk_i                        (clk_i),
     .rst_ni                       (rst_ni),
+    .pwr_on_rst_ni                (dbg_rstb_i),
 
     .test_en_i                    (test_en_i),
     .scan_rst_ni                  (scan_rst_ni),

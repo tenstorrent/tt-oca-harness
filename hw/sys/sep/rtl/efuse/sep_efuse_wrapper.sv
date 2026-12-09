@@ -29,6 +29,9 @@ module sep_efuse_wrapper #(
 ) (
   input logic                                clk_i,  // System clock.
   input logic                                rst_ni,  // Active-low reset.
+  input logic                                pwr_on_rst_ni,  // Active-low power-on reset; clears
+                                                             // the retained token digest valid
+                                                             // bits.
 
   input  logic                               test_en_i,  // DFT test-enable (scan-enable).
   input  logic                               scan_rst_ni,  // DFT scan reset, active-low; bypasses
@@ -511,6 +514,7 @@ module sep_efuse_wrapper #(
     // Global Interface
     .clk_i                      (clk_i),
     .rst_ni                     (rst_ni),
+    .pwr_on_rst_ni              (pwr_on_rst_ni),
 
     .test_en_i                  (test_en_i),
     .scan_rst_ni                (scan_rst_ni),

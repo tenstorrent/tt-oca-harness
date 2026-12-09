@@ -59,7 +59,7 @@ While a SEC_DIS match holds:
 [[sec-dis-reset-persistence]]
 == Reset Persistence
 
-The token arrays, the computed digest and its valid bit survive reset, so a
+The token arrays, the computed digest and its valid bit survive cold reset, so a
 match established before a cold reset holds from cold-reset release. Fuse
 sensing then does not start, every shadow register keeps its reset value
 instead of the partial contents of an interrupted sense, and SEP samples the
@@ -74,6 +74,9 @@ ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#sep-sec-dis-recovery[SEC_DIS recovery sequence]
 endif::backend-pdf[]
 is in the Programmer's Guide.
+
+The power-on reset `dbg_rstb_i` clears the valid bit, so after power-up no
+match is present until a token is hashed.
 
 == Silicon Revision Scope
 
@@ -113,6 +116,8 @@ knowledge of it shall be strictly controlled: it shall be generated and
 stored in a secure database (HSM). Because only its integrity matters, the
 SEP_SEC_DISABLE_TOKEN_DIGEST may be bound at any convenient point in the
 implementation flow -- for example as an RTL parameter passed down the
-instance hierarchy (chiplet top to SMU to SEP to fuse controller). One member of the DV team
+instance hierarchy (chiplet top to SMU to SEP to fuse controller). Each product
+shall bind the digest of its own token and shall not keep the RTL default of 0.
+One member of the DV team
 shall perform final verification of the SEC_DIS_TOKEN functionality on the
 post-layout extracted netlist with *_gate-level simulation_*.

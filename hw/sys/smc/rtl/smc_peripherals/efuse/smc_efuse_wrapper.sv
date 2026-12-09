@@ -380,6 +380,7 @@ module smc_efuse_wrapper #(
   ) u_efuse_interface_controller (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
+    .pwr_on_rst_ni                      (1'b1), // Token processing (SEP only)
 
     .test_en_i                          (test_en_i),
     .scan_rst_ni                        (scan_rst_ni),

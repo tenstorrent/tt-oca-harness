@@ -79,8 +79,9 @@ Inside the watchdog, `u_rst_wdt_sync` synchronizes `sep_wdt_reset_no` into
 `clk_wdt_i` for the counter. The watchdog's bite leaves the SEP on
 `wdt_timer_rst_req_o`.
 
-`dbg_rstb_i` resets the EL2 debug module and `u_mpc_reset_run_req_sync`, and
-`jtag_trst_ni` resets the EL2 JTAG TAP. While `test_en_i` is high,
+`dbg_rstb_i` resets the EL2 debug module, `u_mpc_reset_run_req_sync` and the
+retained eFuse token digest valid bits, and `jtag_trst_ni` resets the EL2 JTAG
+TAP. While `test_en_i` is high,
 `scan_rst_ni` replaces the outputs of `u_sep_reset_sync`, each scan bypass mux,
 `u_rst_wdt_sync` and both Key Manager reset conditioner paths.
 

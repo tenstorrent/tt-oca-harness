@@ -49,7 +49,8 @@ match = (SHA256(token[255:0]) == expected_digest[255:0])
 ----
 
 Hashing is sequential; the digest comparison is combinational. The computed
-digest and its valid bit survive reset. A new start clears validity; hash
+digest and its valid bit survive cold reset; the power-on reset `dbg_rstb_i`
+clears the valid bit. A new start clears validity; hash
 completion replaces the digest. Test enable freezes those retained latches. The presented token
 and expected digest must not enter scannable storage.
 
@@ -121,10 +122,10 @@ previous result or launch a comparison.
 |Error |`0x3f` (`111111`) |A differential-pair or comparator-agreement fault is present
 |===
 
-Reset clears the registered result and sticky fault flags, but does not erase
+Cold reset clears the registered result and sticky fault flags, but does not erase
 the input arrays, retained digest or digest-valid state. A retained digest can
-therefore produce a result again after reset once its comparison prerequisites
-hold, so reset alone does not revoke a prior token authorization.
+therefore produce a result again after cold reset once its comparison prerequisites
+hold, so cold reset alone does not revoke a prior token authorization.
 
 [[token-matching-countermeasures]]
 == Matching Logic Countermeasures

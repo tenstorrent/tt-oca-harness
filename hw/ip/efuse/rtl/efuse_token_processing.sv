@@ -40,6 +40,8 @@ module efuse_token_processing #(
   input  logic                     rst_ni,  // Active-low reset: asynchronous for the MMR registers,
                                             // synchronous for the match and fault flops; the token
                                             // words are not reset.
+  input  logic                     pwr_on_rst_ni,  // Active-low power-on reset; clears the
+                                                   // retained token digest valid bits.
 
   input  logic                     test_en_i,  // DFT test enable; freezes the retained token
                                                // digests.
@@ -215,6 +217,7 @@ module efuse_token_processing #(
   efuse_token_digest_sha256 u_sha256_rma_sip_token (
     .clk_i               (clk_i),
     .rst_ni              (rst_ni),
+    .pwr_on_rst_ni       (pwr_on_rst_ni),
     .test_en_i           (test_en_i),
     .start_i             (rma_sip_token_go),
     .token_i             (sip_rma_token),
@@ -225,6 +228,7 @@ module efuse_token_processing #(
   efuse_token_digest_sha256 u_sha256_rma_chiplet_token (
     .clk_i               (clk_i),
     .rst_ni              (rst_ni),
+    .pwr_on_rst_ni       (pwr_on_rst_ni),
     .test_en_i           (test_en_i),
     .start_i             (rma_chiplet_token_go),
     .token_i             (chiplet_rma_token),
@@ -235,6 +239,7 @@ module efuse_token_processing #(
   efuse_token_digest_sha256 u_sha256_sec_disable_token (
     .clk_i               (clk_i),
     .rst_ni              (rst_ni),
+    .pwr_on_rst_ni       (pwr_on_rst_ni),
     .test_en_i           (test_en_i),
     .start_i             (secure_disable_token_go),
     .token_i             (sec_disable_token),
