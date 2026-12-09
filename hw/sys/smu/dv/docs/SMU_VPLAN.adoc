@@ -3166,7 +3166,7 @@ operation in flight at a reset, so the op-2 status of a discarded operation is n
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `depth`, `no_sep`, `octs`, `smc`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, the stimulus is the fixed PRESET and TIMER_START register sequence (preset `0x10000`, a larger reload preset derived from the sampled pin, then the all-bits-13-up and zero presets) with the count read over J2A and on the pin; nothing is drawn.
+*Randomization*: RAND-NONE: directed, the stimulus is the fixed PRESET and TIMER_START register sequence (preset `0x10000`, a second preset 2^40 above the sampled pin, then the all-bits-13-up and zero presets, each after a pulse on `rst_cold_ni`) with the count read over J2A and on the pin; nothing is drawn.
 
 *Objective*: SYS-TIMER-OCTS via J2A + tb_timer_count; no Force / no sep_in.
 
@@ -3175,8 +3175,8 @@ operation in flight at a reset, so the op-2 status of a discarded operation is n
 * SYS-TIMER-OCTS: primary strap + free-run COUNT via product pin.
 * S1: SMC_ATTRIBUTES.chiplet_is_primary vs tb_top hardwire.
 * S2: PRESET + TIMER_START → STATUS.RUNNING; tb_timer_count advances.
-* S3: Larger PRESET + START; pin reloads to the new PRESET then advances.
-* S4: TIMER_PRESET_HI/LO is a read-write 64-bit preset (generated `system_timer_octs` description), so START loads it whole: a preset with every bit from 13 up set, 8192 counts short of the wrap, then a preset of zero, each followed by START, put `timer_count_o` at the preset within the reload slack, so bits 13..63 rise and fall on the pin. The count then free-runs from zero, and `timer_count_o` updates every cycle while the timer runs (`hw/ip/system_timer_octs/doc/interface.adoc`); it is sampled every clock until each of bits 0..12 has been seen at 0 and at 1.
+* S3: only the first TIMER_START after reset loads the preset; later writes have no effect and only a reset restarts the timer (`system_timer_octs.rdl` TIMER_START.START). A new PRESET and a second START on the running primary leave the pin on its free run (at most one count per `clk_smu_i` edge, the timer clock, past the value sampled before them). A pulse on `rst_cold_ni` then resets the SMC primary domain the OCTS block sits on; the pin and STATUS.RUNNING read 0, and the first START after it loads the new preset, after which the pin advances.
+* S4: TIMER_PRESET_HI/LO is a read-write 64-bit preset (generated `system_timer_octs` description), so START loads it whole: a preset with every bit from 13 up set, a whole number of 8192-count spans short of the wrap (the S3 reload preset), then a preset of zero after a second cold reset, each loaded by the first START after its reset, put `timer_count_o` at the preset within the reload slack, so bits 13..63 rise and fall on the pin. The count then free-runs from zero, and `timer_count_o` updates every cycle while the timer runs (`hw/ip/system_timer_octs/doc/interface.adoc`); it is sampled every clock until each of bits 0..12 has been seen at 0 and at 1.
 * TIMER_COUNT_{HI,LO} is read over J2A and required to land between two samples of the product pin `tb_timer_count` (`timer_count_o`) taken either side of that read, so the CSR view and the pin view of the same counter are compared. The bracket is as tight as the J2A read latency allows; a COUNT CSR left at its reset value, or one aliasing another register, falls below the lower sample.
 * 32-bit CSRs at addr[2]=1 use the upper 64b J2A lane (wstrb=0xF0), matching `wdt_unlock`.
 
@@ -3196,9 +3196,10 @@ operation in flight at a reset, so the op-2 status of a discarded operation is n
 |`CHK-OCTS-PRIMARY-STRAP` |Evidence token, emitted only after the compares it names have held
 |`CHK-OCTS-COUNT-MONOTONIC` |Evidence token, emitted only after the compares it names have held
 |`CHK-OCTS-CSR-COUNT` |Evidence token, emitted only after the compares it names have held
-|`CHK-OCTS-PRESET-RELOAD` |Evidence token, emitted only after the compares it names have held
+|`CHK-OCTS-SECOND-START-IGNORED` |a new PRESET and a second START on the running primary leave `tb_timer_count` on its free run, past the value sampled before them by at most one per `clk_smu_i` edge
+|`CHK-OCTS-PRESET-RELOAD` |after a cold reset `tb_timer_count` and STATUS.RUNNING read 0, and the first START puts the pin between the new preset and the preset plus the reload slack
 |`CHK-OCTS-PRESET-RELOAD-ADVANCE` |Evidence token, emitted only after the compares it names have held
-|`CHK-OCTS-PRESET-EXTREMES` |after each extreme PRESET and START, `tb_timer_count` sits between the preset and the preset plus the reload slack, and in the free run after the zero preset each of its bits 0..12 is seen at 0 and at 1
+|`CHK-OCTS-PRESET-EXTREMES` |after each extreme PRESET and the first START after its cold reset, `tb_timer_count` sits between the preset and the preset plus the reload slack, and in the free run after the zero preset each of its bits 0..12 is seen at 0 and at 1
 |assertion |octs incomplete s1=<value> s2=<value> s3=<value> s4=<value>
 |assertion |tb_timer_count pin observe missing or not advancing
 |===
