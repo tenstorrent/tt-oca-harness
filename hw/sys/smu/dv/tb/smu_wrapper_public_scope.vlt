@@ -37,3 +37,6 @@ public_flat_rw -module "spi_host" -var "rx_*"
 // observes.
 public_flat_rw -module "sep_cpu" -var "extintsrc_req_i"
 public_flat_rw -module "el2_pic_ctrl" -var "extintsrc_req_gw"
+// The crypto isolate request of the SEP reset controller, which smu_sep_reset_inflight_test
+// watches while a reset is requested.
+public_flat_rw -module "sep_reset_ctrl" -var "sep_crypto_isolate_req_o"
