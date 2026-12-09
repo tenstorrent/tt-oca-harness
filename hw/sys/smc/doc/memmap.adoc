@@ -18,9 +18,9 @@ be either the local alias (`LOCAL_BASE`, fixed read-only at
 `0xC000_0000`) or the global system address (`GLOBAL_BASE`,
 programmable by firmware). The fabric routes transactions to SMC
 resources identically regardless of which base is used, as long as the
-access falls inside the relevant local or global aperture. Both
-apertures are sized by the SMC `REGION_SIZE` CSR, which resets to
-16 MiB and may be reprogrammed by firmware.
+access falls inside the relevant local or global aperture. Both apertures
+are 16 MiB (`REGION_SIZE`, read-only), so `GLOBAL_BASE` must be 16 MiB
+aligned.
 Address ranges include both endpoints.
 Addresses are 32-bit aligned and follow standard AXI4-Lite addressing
 conventions. For details on how `LOCAL_BASE` and `GLOBAL_BASE` relate
@@ -64,7 +64,9 @@ The local crossbar routes a burst by its start address, so a burst that starts
 between unit apertures answers `DECERR` for every beat. A write burst to a
 register unit is split into single-beat writes. Its write response is that of
 the last beat when the last beat answers `SLVERR` or `DECERR`; otherwise it is
-`SLVERR` when an earlier beat answered an error, and `OKAY` when none did.
+`SLVERR` when an earlier beat answered an error, and `OKAY` when none did. The
+DMA registers are the exception: they accept single-beat accesses only and
+answer a burst `SLVERR` on every beat.
 
 The SMC does not check AXI4 burst encodings on its inbound ports. An illegal
 burst -- a WRAP burst with `AxLEN` 0, the reserved `AxBURST` encoding 2'b11,
@@ -77,13 +79,9 @@ An address inside neither the local nor the global aperture answers `DECERR`
 to reads and writes. The M-mode and Xvisor remap regions forward accesses from
 SMC initiators only; an access to them from the inbound port answers `DECERR`.
 
-An inbound access at or above `BASE + REGION_SIZE` answers `DECERR`; the limit
-applies per address, not per unit. A unit that extends past the limit stays
-reachable below it: at a `REGION_SIZE` of 1 MiB the scratchpad RAM answers
-below `BASE + 0x10_0000` and `DECERR` above it. Firmware should pick a
-`REGION_SIZE` that no unit straddles. At the reset value the PLIC, CLINT and
-bus-error units lie wholly beyond the limit and answer `DECERR`. The SMC harts reach the PLIC and CLINT inside the
-CPU cluster regardless of `REGION_SIZE`.
+An inbound access at or above `BASE + REGION_SIZE` answers `DECERR`, so the
+PLIC, CLINT and bus-error units are unreachable inbound; the SMC harts reach
+the PLIC and CLINT inside the CPU cluster.
 
 The I2C, UART, I3C, AVSBus and Telemetry Receiver windows answer `SLVERR`, with
 read data `0xBADCAB1E`, while the peripheral's `CLOCK_GATE_CONTROL` enable in
@@ -125,7 +123,7 @@ how the adopter captures them is implementation-defined. Both boot ROMs read the
 The eFuse SHIM control block is the exception. Its placement is fixed at the
 base of the window, `BASE + 0x040_0000`, and its size is the
 `EFUSE_SHIM_SIZE` parameter (`CFG.SMC_EFUSE_SHIM_SIZE` at the SMU). The peripheral
-crossbar routes that range to the eFuse controller,
+crossbar routes that range to the eFuse wrapper,
 which forwards it unchanged on `efuse_bank_ctrl` to the adopter's SHIM. It
 never appears on the external port. The adopter defines the SHIM's control
 registers at offset `0x0` of its own `smc_external` map.
@@ -197,10 +195,10 @@ follows:
   raises no interrupt.
 * An offset inside the block that no register occupies answers `OKAY`. A read
   returns 0, and a write has no effect.
-* An offset past the end of the block's last register answers `SLVERR` if it
-  reaches the block, including the part of a wider access that runs past that
-  end. The remap tables and filter controls answer `OKAY` there instead: each
-  is an array, and the padding between its entries is a hole.
+* An offset past the end of the block's last register but inside its window
+  answers `SLVERR`, including the part of a wider access that runs past that
+  end. The alias remap table and filter controls answer `OKAY` there instead:
+  each is an array, and the padding between its entries is a hole.
 * Exclusive access is not supported. The AXI-to-AXI-Lite conversion in front
   of each block discards `AxLOCK`, so an exclusive read or write is performed
   as a normal access and answers `OKAY`, never `EXOKAY`.

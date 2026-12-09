@@ -102,22 +102,6 @@ package sep_pkg;
   `AXI_TYPEDEF_ALL(sep_56_64_7_12_axi, sep_56_64_7_12_axi_addr_t, sep_56_64_7_12_axi_id_t,
                    sep_56_64_7_12_axi_data_t, sep_56_64_7_12_axi_strb_t, sep_56_64_7_12_axi_user_t)
 
-  // 32/64/7/1 (system peripherals xbar slave 32-bit addr)
-  parameter int unsigned SEP_32_64_7_12_ADDR_WIDTH = 32;
-  parameter int unsigned SEP_32_64_7_12_DATA_WIDTH = 64;
-  parameter int unsigned SEP_32_64_7_12_STRB_WIDTH = SEP_32_64_7_12_DATA_WIDTH / 8;
-  parameter int unsigned SEP_32_64_7_12_USER_WIDTH = 12;
-  parameter int unsigned SEP_32_64_7_12_ID_WIDTH = 7;
-
-  typedef logic [SEP_32_64_7_12_ADDR_WIDTH-1:0] sep_32_64_7_12_axi_addr_t;
-  typedef logic [SEP_32_64_7_12_DATA_WIDTH-1:0] sep_32_64_7_12_axi_data_t;
-  typedef logic [SEP_32_64_7_12_STRB_WIDTH-1:0] sep_32_64_7_12_axi_strb_t;
-  typedef logic [SEP_32_64_7_12_USER_WIDTH-1:0] sep_32_64_7_12_axi_user_t;
-  typedef logic [SEP_32_64_7_12_ID_WIDTH-1:0] sep_32_64_7_12_axi_id_t;
-
-  `AXI_TYPEDEF_ALL(sep_32_64_7_12_axi, sep_32_64_7_12_axi_addr_t, sep_32_64_7_12_axi_id_t,
-                   sep_32_64_7_12_axi_data_t, sep_32_64_7_12_axi_strb_t, sep_32_64_7_12_axi_user_t)
-
   // 56/64/8/1 (system peripherals outbound)
   parameter int unsigned SEP_56_64_8_12_ADDR_WIDTH = 56;
   parameter int unsigned SEP_56_64_8_12_DATA_WIDTH = 64;
@@ -285,7 +269,7 @@ OutboundFilterMuxPorts
   localparam int unsigned MailboxSize = sep_top_addrmap_pkg::SEP_TOP_AXIL_MAILBOX_INBOUND_MAILBOX_0_BASE_ADDR - sep_top_addrmap_pkg::SEP_TOP_AXIL_MAILBOX_OUTBOUND_MAILBOX_0_BASE_ADDR; // 0x800 -> 2kb.
 
   // System CSRs
-  localparam int unsigned SystemCsrDemuxPorts = 9;
+  localparam int unsigned SystemCsrDemuxPorts = 8;
 
   typedef enum logic [$clog2(
 SystemCsrDemuxPorts
@@ -297,8 +281,7 @@ SystemCsrDemuxPorts
     INBOUND_FILTER = 4,
     SEP_CPU_CTRL = 5,
     SEP_SCRATCH_COLD = 6,
-    SEP_SCRATCH_WARM = 7,
-    ERR_SLV = 8
+    SEP_SCRATCH_WARM = 7
   } system_csr_demux_select_e;
 
   //////////
@@ -543,7 +526,7 @@ SEP_ROM_MUX_NUM_PORTS
   parameter int unsigned STEE_OUTPUT_REMAP_IDX_START = 19;  // 512KB region granularity.
 
   // Fixed size of the SEP local alias remap window. This is decoupled from the
-  // SMU-programmable SEP_REGION_SIZE CSR (exported as sep_region_size_o to size the
+  // SEP_REGION_SIZE CSR (exported as sep_region_size_o to size the
   // SMU-visible aperture); the local alias window is a fixed architectural constant.
   localparam logic [55:0] SepLocalAliasRegionSize = 56'h3000_0000;  // 768 MiB.
   localparam logic [55:0] SepLocalAliasRegionBase = 56'h1000_0000;  // 0x1000_0000 - 0x3FFF_FFFF.

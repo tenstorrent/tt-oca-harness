@@ -3,11 +3,12 @@
 """Illegal AXI encodings on SEP_IN and SYS_IN, the checkers' view masked by the inject hook.
 
 Per port, a write and a read with AxBURST WRAP and AxLEN 0, with the reserved
-AxBURST 2'b11, and as an INCR of full-width beats from the misc_wrap
-scratch_cold island across one 4 KiB boundary. Each request must be answered
+AxBURST 2'b11, and as an INCR of full-width beats from the reset unit's page,
+past its registers, across the 4 KiB boundary into the GPIO interface page. Each request must be answered
 (one B, or AxLEN+1 R beats with RLAST last), registers outside its footprint
 must keep their values, and the port must answer a fresh legal read afterwards.
-The response codes are observations.
+The single-beat write codes of the crossing burst's beat addresses are compared with the
+declared codes; the merged burst responses are recorded.
 
 Requires +smc_axi_wrap_len1_inject (the SEP_IN and SYS_IN checkers and the
 checkers of the two fabric links the requests are forwarded on see each

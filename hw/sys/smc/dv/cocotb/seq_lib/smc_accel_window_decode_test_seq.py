@@ -4,8 +4,11 @@
 
 Specs hw/sys/smc/doc/{memmap,dma,zeroer}.adoc, vendor idma overlay dma_ctrl.rdl, zeroer_ctrl.rdl.
 
-Hole and past-extent responses are compared with the generated memory map; the effect of
-writes to read-only registers is measured and printed, not asserted.
+Each window is its own 4 KiB page. Hole and past-extent responses and read data are compared
+with the generated memory map, per window; the word on either side of each page is compared
+with the response the map gives the neighbouring unit; the effect of writes to the read-only
+DMA and zeroer status registers is measured and printed, not asserted. `REGION_SIZE`,
+read-only as well, has to keep its reset value after a write.
 """
 
 from __future__ import annotations
@@ -15,25 +18,34 @@ from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import (
+    _ALIAS_REMAP_H,
+    _CPU_CTRL_H,
     DMA_CG_EN,
     LOCAL_BASE_RESET,
     REGION_SIZE_RESET,
     ZEROER_CG_EN,
     _component_row,
     dma_ctrl_holes,
+    generated_aperture_at,
     generated_decoded_extent,
     generated_past_extent_resp,
     generated_window,
+    reg_reset_word,
     smc_addr,
+    smc_indexed_addr,
 )
 from .smc_base_test_seq import wait_fuse_sense_done
 from .smc_csr_seq_utils import SmcCsrSeq
 
 AXI_RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+AXI_RESP_OKAY = 0
 AXI_RESP_DECERR = 3
 AXI_RESP_CODE = {name: code for code, name in AXI_RESP_NAME.items()}
 _DMA_ROW = _component_row("dma_ctrl")
-ERR_DATA = _DMA_ROW["past_response"]["rdata"]
+_ZEROER_ROW = _component_row("zeroer_ctrl")
+# Read data of an access past each window's registers, as its generated row states it.
+DMA_PAST_RDATA = _DMA_ROW["past_response"]["rdata"]
+ZEROER_PAST_RDATA = _ZEROER_ROW["past_response"]["rdata"]
 
 CLOCK_GATE_CONTROL = smc_addr("SMC_TOP_SMC_BASE_CONFIG_CLOCK_GATE_CONTROL_BASE_ADDR")
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
@@ -54,9 +66,51 @@ ZEROER_APERTURE_END = LOCAL_BASE_RESET + generated_window("zeroer_ctrl")[1]
 assert LOCAL_BASE_RESET + generated_window("dma_ctrl")[0] == DMA_BASE
 assert LOCAL_BASE_RESET + generated_window("zeroer_ctrl")[0] == ZEROER_BASE
 DMA_APERTURE_LAST_WORD = DMA_APERTURE_END - 3
+_PAGE = 0x1000
+assert DMA_APERTURE_END + 1 - DMA_BASE == _PAGE and DMA_BASE % _PAGE == 0, "DMA page"
+assert ZEROER_APERTURE_END + 1 - ZEROER_BASE == _PAGE and ZEROER_BASE % _PAGE == 0, "zeroer page"
+
+# The word on either side of each page belongs to another unit of the generated map: the
+# mailbox wrapper below the DMA page and CPU control above it, base configuration below the
+# zeroer page and the alias remap wrapper above it.
 BELOW_DMA = DMA_BASE - 4
+ABOVE_DMA = DMA_APERTURE_END + 1
+BELOW_ZEROER = ZEROER_BASE - 4
 ABOVE_ZEROER = ZEROER_APERTURE_END + 1
-REDUCED_REGION_SIZE = 0x2_0000
+_MAILBOX_ROW = _component_row("smc_mailbox")
+_BASE_CFG_ROW = _component_row("smc_base_config")
+for _addr, _row in (
+    (BELOW_DMA, _MAILBOX_ROW),
+    (ABOVE_DMA, _component_row("smc_cpu_ctrl")),
+    (BELOW_ZEROER, _BASE_CFG_ROW),
+    (ABOVE_ZEROER, _component_row("smc_alias_remap_wrap")),
+):
+    assert generated_aperture_at(_addr - LOCAL_BASE_RESET) == _row["label"], (
+        f"0x{_addr:08x} is not in the aperture of {_row['label']}"
+    )
+# BELOW_DMA lies past the registers of the last mailbox sub-block, where the mailbox row's
+# hole response applies; a read or a write there reaches no mailbox FIFO.
+assert BELOW_DMA > smc_addr("SMC_TOP_SMC_MAILBOX_INBOUND_MAILBOX_31_CTRL_BASE_ADDR")
+((_MBX_HOLE_NAME, _MBX_HOLE),) = _MAILBOX_ROW["hole_responses"]
+assert _MBX_HOLE_NAME == "past sub-block registers"
+BELOW_DMA_RRESP = AXI_RESP_CODE[_MBX_HOLE["rresp"]]
+BELOW_DMA_RDATA = _MBX_HOLE["rdata"]
+BELOW_DMA_BRESP = AXI_RESP_CODE[_MBX_HOLE["bresp"]]
+# ABOVE_DMA is RESET_VECTOR_0 of CPU control and ABOVE_ZEROER is REGION_START of alias remap
+# region 0; this leaf writes neither, so each reads its RDL reset word.
+assert ABOVE_DMA == smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_RESET_VECTOR_BASE_ADDR", 0)
+assert ABOVE_ZEROER == smc_addr("SMC_TOP_SMC_ALIAS_REMAP_WRAP_BASE_ADDR")
+ABOVE_DMA_RDATA = reg_reset_word(_CPU_CTRL_H, "CPU_CTRL", "RESET_VECTOR")
+ABOVE_ZEROER_RDATA = reg_reset_word(_ALIAS_REMAP_H, "ALIAS_REMAP", "REMAP_REGION__REGION_START")
+# BELOW_ZEROER is the last word of the base configuration page, past its registers.
+assert BELOW_ZEROER >= _BASE_CFG_ROW["base"] + _BASE_CFG_ROW["occupied_size"]
+BELOW_ZEROER_RRESP, BELOW_ZEROER_BRESP = (
+    AXI_RESP_CODE[name] for name in generated_past_extent_resp("smc_base_config")
+)
+BELOW_ZEROER_RDATA = _BASE_CFG_ROW["past_response"]["rdata"]
+
+WRITTEN_REGION_SIZE = 0x1_0000
+assert LOCAL_BASE_RESET + WRITTEN_REGION_SIZE <= min(ZEROER_BASE, DMA_BASE)
 
 (_DMA_HOLE_ROW,) = (resp for _, resp in _DMA_ROW["hole_responses"])
 DMA_HOLE_RRESP = AXI_RESP_CODE[_DMA_HOLE_ROW["rresp"]]
@@ -80,7 +134,7 @@ CHK_ORDER = (
     ("S2", "CHK-ACCEL-WIN-NO-ALIAS"),
     ("S3", "CHK-ACCEL-WIN-FIRST-LAST"),
     ("S4", "CHK-ACCEL-WIN-HOLES"),
-    ("S5", "CHK-ACCEL-WIN-DECERR-NEIGHBOURS"),
+    ("S5", "CHK-ACCEL-WIN-NEIGHBOURS"),
     ("S6", "CHK-ACCEL-WIN-REGION-SIZE"),
     ("S7", "CHK-ACCEL-WIN-RO-WRITES"),
 )
@@ -148,28 +202,32 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         assert not item.timed_out and item.resp_code is not None, f"{label} @ 0x{addr:08x} hung"
         return item.resp_code
 
-    async def _read_decerr(self, label: str, addr: int, length: int = 4) -> int:
+    async def _read_err(self, label: str, addr: int, resp: int, length: int = 4) -> int:
+        """Read ``addr`` requiring exactly the error code ``resp``; return the read data."""
+        assert resp != AXI_RESP_OKAY, f"{label}: _read_err called for OKAY"
         item = SmcSysAxiItem(f"rd_{label}")
         item.op = SmcSysAxiOp.READ
         item.addr = addr
         item.length = length
         item.allow_error = True
         item.expect_error = True
-        item.expected_resp = AXI_RESP_DECERR
+        item.expected_resp = resp
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code == AXI_RESP_DECERR, (
-            f"{label} @ 0x{addr:08x}: expected DECERR, got resp={item.resp_code} "
+        assert item.resp_code == resp, (
+            f"{label} @ 0x{addr:08x}: expected {AXI_RESP_NAME[resp]}, got resp={item.resp_code} "
             f"rdata=0x{item.rdata:x}"
         )
         return item.rdata
 
-    async def _write_decerr(self, label: str, addr: int, data: int, length: int = 4) -> None:
-        resp = await self.csr_write_expect_error(
-            label, addr, data, length=length, resp=AXI_RESP_DECERR
-        )
-        assert resp == AXI_RESP_DECERR, f"{label} @ 0x{addr:08x}: resp={resp}"
+    async def _write_err(
+        self, label: str, addr: int, data: int, resp: int, length: int = 4
+    ) -> None:
+        """Write ``addr`` requiring exactly the error code ``resp``."""
+        assert resp != AXI_RESP_OKAY, f"{label}: _write_err called for OKAY"
+        got = await self.csr_write_expect_error(label, addr, data, length=length, resp=resp)
+        assert got == resp, f"{label} @ 0x{addr:08x}: resp={got}, expected {AXI_RESP_NAME[resp]}"
 
     async def _s1(self) -> str:
         await wait_fuse_sense_done()
@@ -228,10 +286,13 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         first_zer = await self.csr_read("ZER_FIRST_RD", ZER_DEST, expected=zer_pat, length=8)
         last_zer = await self.csr_read("ZER_LAST_RD", ZER_CTRL_STATUS, expected=0, length=8)
         dma_dst = await self.csr_read("DMA_DST_LO_RD", DMA_DST_LO, expected=dma_pat)
-        self._expect_decerr_at([DMA_APERTURE_LAST_WORD])
-        below = await self._read_decerr("DMA_LAST_WORD", DMA_APERTURE_LAST_WORD)
-        above = await self.csr_read("ZER_BOUNDARY_RD", ZEROER_BASE, expected=zer_pat, length=8)
-        assert below == ERR_DATA, f"DMA word past its extent reads 0x{below:x}, not 0x{ERR_DATA:x}"
+        if DMA_PAST_RRESP == AXI_RESP_DECERR:
+            self._expect_decerr_at([DMA_APERTURE_LAST_WORD])
+        past = await self._read_err("DMA_LAST_WORD", DMA_APERTURE_LAST_WORD, DMA_PAST_RRESP)
+        zer_base = await self.csr_read("ZER_BASE_RD", ZEROER_BASE, expected=zer_pat, length=8)
+        assert past == DMA_PAST_RDATA, (
+            f"DMA page last word reads 0x{past:x}, not 0x{DMA_PAST_RDATA:x}"
+        )
         await self.csr_write("DMA_CONFIG_RESTORE", DMA_CONFIG, self.saved["DMA_CONFIG"])
         await self.csr_write(
             "DMA_SCALE_STRIDE_HI_RESTORE", DMA_SCALE_STRIDE_HI, self.saved["DMA_SCALE_STRIDE_HI"]
@@ -243,9 +304,9 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
             f"DMA first CONFIG=0x{first_dma:x} and last SCALE_STRIDE_HI=0x{last_dma:x} and "
             f"zeroer first DEST_ADDR=0x{first_zer:x} and last CTRL_STATUS=0x{last_zer:x} "
             f"answered OKAY with their own content; DST_ADDRESS_LO=0x{dma_dst:x}; "
-            f"DMA word past its extent (0x{DMA_APERTURE_LAST_WORD:08x}) answered "
-            f"DECERR/0x{below:x}; "
-            f"BASE+0x3_8200 (0x{ZEROER_BASE:08x}) read zeroer DEST_ADDR 0x{above:x}"
+            f"last word of the DMA page (0x{DMA_APERTURE_LAST_WORD:08x}) answered "
+            f"{AXI_RESP_NAME[DMA_PAST_RRESP]}/0x{past:x}; "
+            f"zeroer page base 0x{ZEROER_BASE:08x} read DEST_ADDR 0x{zer_base:x}"
         )
 
     async def _sweep(
@@ -266,13 +327,16 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         return reads, writes
 
     async def _s4(self) -> str:
-        self._expect_decerr_at(DMA_PAST + ZEROER_PAST)
+        zer_past = (ZEROER_PAST_RRESP, ZEROER_PAST_RDATA, ZEROER_PAST_BRESP)
         parts = []
         for window, addrs, length, rresp, rdata, bresp in (
             ("DMA in-extent hole", DMA_HOLES, 4, DMA_HOLE_RRESP, DMA_HOLE_RDATA, DMA_HOLE_BRESP),
-            ("DMA past-extent", DMA_PAST, 4, DMA_PAST_RRESP, ERR_DATA, DMA_PAST_BRESP),
-            ("ZEROER past-extent", ZEROER_PAST, 8, ZEROER_PAST_RRESP, ERR_DATA, ZEROER_PAST_BRESP),
+            ("DMA past-extent", DMA_PAST, 4, DMA_PAST_RRESP, DMA_PAST_RDATA, DMA_PAST_BRESP),
+            ("ZEROER past-extent", ZEROER_PAST, 8, *zer_past),
         ):
+            # The monitor takes the addresses only for a DECERR: it fails on an unlisted one.
+            if AXI_RESP_DECERR in (rresp, bresp):
+                self._expect_decerr_at(addrs)
             reads, writes = await self._sweep(addrs, length, rresp, rdata, bresp)
             parts.append(
                 f"{window} {len(addrs)} words reads[{_runs(reads)}] "
@@ -284,52 +348,79 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
             + "; ".join(parts)
         )
 
+    async def _neighbour(
+        self, label: str, addr: int, length: int, rresp: int, rdata: int, bresp: int | None
+    ) -> str:
+        """Read (and, for an error word, write) one word of a neighbouring unit."""
+        if AXI_RESP_DECERR in (rresp, bresp):
+            self._expect_decerr_at([addr])
+        if rresp == AXI_RESP_OKAY:
+            data = await self.csr_read(f"{label}_RD", addr, expected=rdata, length=length)
+        else:
+            data = await self._read_err(f"{label}_RD", addr, rresp, length=length)
+            assert data == rdata, f"{label} @ 0x{addr:08x}: data 0x{data:x}, expected 0x{rdata:x}"
+        text = f"read 0x{addr:08x} {AXI_RESP_NAME[rresp]}/0x{data:x}"
+        if bresp is not None:
+            await self._write_err(f"{label}_WR", addr, 0, bresp, length=length)
+            text += f", write {AXI_RESP_NAME[bresp]}"
+        return text
+
     async def _s5(self) -> str:
-        self._expect_decerr_at([BELOW_DMA, ABOVE_ZEROER])
-        below = await self._read_decerr("BELOW_DMA_RD", BELOW_DMA)
-        above = await self._read_decerr("ABOVE_ZEROER_RD", ABOVE_ZEROER)
-        await self._write_decerr("ABOVE_ZEROER_WR", ABOVE_ZEROER, 0)
-        assert below == ERR_DATA and above == ERR_DATA, (
-            f"neighbour data 0x{below:x} / 0x{above:x}, expected 0x{ERR_DATA:x}"
-        )
+        # The live neighbour registers are read only; the two past-register words are also
+        # written, a write there having no register to land in.
+        parts = [
+            "mailbox word below the DMA page: "
+            + await self._neighbour(
+                "BELOW_DMA", BELOW_DMA, 4, BELOW_DMA_RRESP, BELOW_DMA_RDATA, BELOW_DMA_BRESP
+            ),
+            "CPU control RESET_VECTOR_0 above the DMA page: "
+            + await self._neighbour(
+                "ABOVE_DMA", ABOVE_DMA, 8, AXI_RESP_OKAY, ABOVE_DMA_RDATA, None
+            ),
+            "base configuration word below the zeroer page: "
+            + await self._neighbour(
+                "BELOW_ZEROER",
+                BELOW_ZEROER,
+                4,
+                BELOW_ZEROER_RRESP,
+                BELOW_ZEROER_RDATA,
+                BELOW_ZEROER_BRESP,
+            ),
+            "alias remap REGION_START above the zeroer page: "
+            + await self._neighbour(
+                "ABOVE_ZEROER", ABOVE_ZEROER, 8, AXI_RESP_OKAY, ABOVE_ZEROER_RDATA, None
+            ),
+        ]
         self._mark("S5")
-        return (
-            f"read 0x{BELOW_DMA:08x} DECERR/0x{below:08x}; read 0x{ABOVE_ZEROER:08x} "
-            f"DECERR/0x{above:08x}; write 0x{ABOVE_ZEROER:08x} DECERR"
+        return "each neighbouring word answered as the generated map gives its unit; " + "; ".join(
+            parts
         )
 
     async def _s6(self) -> str:
         dma_pat, zer_pat = 0x0BAD_F00D, 0x5555_AAAA_3333_CCCC
+        dma_pat2, zer_pat2 = 0x600D_CAFE, 0xAAAA_5555_CCCC_3333
         await self.csr_write("PRE_DMA_WR", DMA_DST_LO, dma_pat)
         await self.csr_write("PRE_ZER_WR", ZER_DEST, zer_pat, length=8)
-        self._expect_decerr_at([DMA_DST_LO, ZER_DEST])
-        await self.csr_write("REGION_SIZE_REDUCE", REGION_SIZE, REDUCED_REGION_SIZE, length=8)
-        try:
-            await self.csr_read(
-                "REGION_SIZE_REDUCED_RB", REGION_SIZE, expected=REDUCED_REGION_SIZE, length=8
-            )
-            dma_red = await self._read_decerr("REDUCED_DMA_RD", DMA_DST_LO)
-            zer_red = await self._read_decerr("REDUCED_ZER_RD", ZER_DEST, length=8)
-            await self._write_decerr("REDUCED_DMA_WR", DMA_DST_LO, 0xDEAD_0001)
-            await self._write_decerr("REDUCED_ZER_WR", ZER_DEST, 0xDEAD_0002, length=8)
-        finally:
-            await self.csr_write(
-                "REGION_SIZE_RESTORE", REGION_SIZE, self.saved["REGION_SIZE"], length=8
-            )
-        await self.csr_read(
-            "REGION_SIZE_RESTORED_RB", REGION_SIZE, expected=self.saved["REGION_SIZE"], length=8
+        await self.csr_write("REGION_SIZE_WRITE", REGION_SIZE, WRITTEN_REGION_SIZE, length=8)
+        region = await self.csr_read("REGION_SIZE_AFTER_WRITE_RB", REGION_SIZE, length=8)
+        assert region == REGION_SIZE_RESET, (
+            f"REGION_SIZE reads 0x{region:x} after a write of 0x{WRITTEN_REGION_SIZE:x}; it is "
+            f"read-only and has to stay at 0x{REGION_SIZE_RESET:x}"
         )
-        dma = await self.csr_read("RESTORED_DMA_RD", DMA_DST_LO, expected=dma_pat)
-        zer = await self.csr_read("RESTORED_ZER_RD", ZER_DEST, expected=zer_pat, length=8)
+        dma = await self.csr_read("AFTER_WRITE_DMA_RD", DMA_DST_LO, expected=dma_pat)
+        zer = await self.csr_read("AFTER_WRITE_ZER_RD", ZER_DEST, expected=zer_pat, length=8)
+        await self.csr_write("AFTER_WRITE_DMA_WR", DMA_DST_LO, dma_pat2)
+        await self.csr_write("AFTER_WRITE_ZER_WR", ZER_DEST, zer_pat2, length=8)
+        dma2 = await self.csr_read("AFTER_WRITE_DMA_RB", DMA_DST_LO, expected=dma_pat2)
+        zer2 = await self.csr_read("AFTER_WRITE_ZER_RB", ZER_DEST, expected=zer_pat2, length=8)
         await self.csr_write("DMA_DST_LO_RESTORE", DMA_DST_LO, self.saved["DMA_DST_LO"])
         await self.csr_write("ZER_DEST_RESTORE", ZER_DEST, self.saved["ZER_DEST"], length=8)
         self._mark("S6")
         return (
-            f"REGION_SIZE 0x{self.saved['REGION_SIZE']:x} reduced to 0x{REDUCED_REGION_SIZE:x}: "
-            f"DMA read DECERR/0x{dma_red:x}, zeroer read DECERR/0x{zer_red:x}, both writes "
-            f"DECERR; restored to 0x{self.saved['REGION_SIZE']:x}: DMA OKAY/0x{dma:x}, "
-            f"zeroer OKAY/0x{zer:x} (patterns written before the reduction, writes during it "
-            f"did not land)"
+            f"REGION_SIZE reads 0x{region:x} after a write of 0x{WRITTEN_REGION_SIZE:x} (write "
+            f"ignored); both windows, which lie above 0x{WRITTEN_REGION_SIZE:x}, still decode: "
+            f"DMA read OKAY/0x{dma:x}, zeroer read OKAY/0x{zer:x}, then writes landed as "
+            f"0x{dma2:x} and 0x{zer2:x}"
         )
 
     async def _s7(self) -> str:
@@ -372,7 +463,7 @@ class smc_accel_window_decode_test_seq(SmcCsrSeq):
         self._chk("S2", "CHK-ACCEL-WIN-NO-ALIAS", await self._s2())
         self._chk("S3", "CHK-ACCEL-WIN-FIRST-LAST", await self._s3())
         self._chk("S4", "CHK-ACCEL-WIN-HOLES", await self._s4())
-        self._chk("S5", "CHK-ACCEL-WIN-DECERR-NEIGHBOURS", await self._s5())
+        self._chk("S5", "CHK-ACCEL-WIN-NEIGHBOURS", await self._s5())
         self._chk("S6", "CHK-ACCEL-WIN-REGION-SIZE", await self._s6())
         self._chk("S7", "CHK-ACCEL-WIN-RO-WRITES", await self._s7())
         self._nonvac()

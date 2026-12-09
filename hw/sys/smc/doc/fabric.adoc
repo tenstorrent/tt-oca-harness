@@ -51,7 +51,7 @@ bits, and every other address receives DECERR. The SEP input is not filtered.
 
 [[smc-local-fabric-diagram]]
 .SMC local fabric and peripheral islands
-image::smc-local-fabric.svg[alt="SMC local fabric: three rebased initiators into the 3 by 5 local crossbar, which serves the CPU front port, the data accelerator control port, the internal CSR crossbar, the CLA over APB and the 12-target peripheral crossbar",width=100%,pdfwidth=100%]
+image::smc-local-fabric.svg[alt="SMC local fabric: three rebased initiators into the 3 by 6 local crossbar, which serves the CPU front port, the data accelerator control port, the CPU control registers, the internal CSR crossbar, the CLA over APB and the 12-target peripheral crossbar",width=100%,pdfwidth=100%]
 
 <<smc-local-fabric-diagram>> shows `smc_local_fabric` in the upper left, the
 `smc_internal_regs` island on the right and the `smc_peripherals` island along
@@ -63,9 +63,12 @@ crossbar `u_smc_local_xbar` connects every initiator to every target, widens the
 ID to 8 bits, registers every port and answers unmapped addresses with DECERR,
 as do the internal CSR and peripheral crossbars. Its targets, in port order, are
 the CPU cluster front port, the data accelerator control port, the internal CSR
-crossbar, the peripheral crossbar and the CLA register window of the DFD block,
-which is reached over APB. The converters in front of the last three belong to
-`smc_local_xbar`. In the peripheral island, the AVSBus, I2C, UART, I3C and PWM
+crossbar, the peripheral crossbar, the CLA register window of the DFD block,
+which is reached over APB, and the CPU control registers in `smc_cpu_wrapper`.
+The converters in front of the last four belong to `smc_local_xbar`. The
+internal CSR crossbar's last target is the zeroer's control port in the data
+accelerator; the DMA's control page arrives on the data accelerator control
+port. In the peripheral island, the AVSBus, I2C, UART, I3C and PWM
 register ports cross to the peripheral clock, the DTP CSR window is rebased to
 zero, and the eFuse registers have a second AXI-Lite port for JTAG access. The
 PWM register window is the last peripheral crossbar target. The one before it
@@ -718,16 +721,9 @@ system components. Local resources can be addressed using either their
 global address or a local alias address.
 
 The `GLOBAL_BASE`, `LOCAL_BASE`, and `REGION_SIZE` CSRs describe the SMC
-aperture. `REGION_SIZE` resets to `0x0100_0000` (16 MiB), and firmware
-may reprogram it during early boot to match the chiplet address
-assignment.
-
-The SMC input fabric's local/global split is sized by the same
-`REGION_SIZE` CSR used by SMU-level routing and SEP-to-SMC decode, so
-the internal local-alias window and the chiplet-facing global aperture
-stay the same size by construction. A `REGION_SIZE` of zero collapses
-both windows and routes SMC CPU accesses to its own resources out
-through the output fabric.
+aperture. SMU-level routing and SEP-to-SMC decode use the same `REGION_SIZE`
+as the input fabric, so the local window and the chiplet-facing aperture are
+the same size.
 
 After global-aperture reconfiguration, software may use global addresses
 for accesses that leave the local SMC view. Global address derivation

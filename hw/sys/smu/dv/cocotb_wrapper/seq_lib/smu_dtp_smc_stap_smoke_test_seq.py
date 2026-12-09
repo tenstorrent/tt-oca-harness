@@ -243,7 +243,7 @@ class smu_dtp_smc_stap_smoke_test_seq:
         )
 
         # Unselected-scan control: same IDCODE while stap_sel is still 0.
-        # Host TMS must stay at tms_hold (0) while PTAP TMS executes the scan.
+        # Host TMS must show no edge (it is parked at tms_hold) while PTAP TMS executes the scan.
         unsel_mon = cocotb.start_soon(self._observe_scan(EDGE_SAMPLE_CYCLES))
         await self._scan_idcode(jtag)
         unsel = await unsel_mon

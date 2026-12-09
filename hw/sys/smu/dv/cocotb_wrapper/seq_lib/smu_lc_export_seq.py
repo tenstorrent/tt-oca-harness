@@ -109,7 +109,7 @@ NOT_LAUNCHED = (0, 0, 0)
 
 #: hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl, SPARE0: a writable word nothing else
 #: reads. The marker image (hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_marker.preload)
-#: sets it at the offset sep_addr.h gives SEP_TOP_SEP_EFUSE_MAP_SPARE0_BASE_ADDR.
+#: sets it at the offset sep_addr.h gives SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_BASE_ADDR.
 SPARE0_MARKER = 0xA5C3_5A3C
 #: SEC_DISABLE_TOKEN_I[7] from the generated sep_addr.h map. The register is sw = rw
 #: (hw/ip/efuse/regs/efuse_mmr.rdl); no TOKEN_EOP write follows, so no token match is triggered.
@@ -117,9 +117,12 @@ SEP_EFUSE_SEC_DISABLE_TOKEN_I7 = TOKEN_WORDS[7]
 #: Non-zero pattern written to and read back from SEC_DISABLE_TOKEN_I[7].
 TOKEN_I7_PATTERN = 0x5A3C_A5C3
 
-#: hw/ip/jtag/jtag_stap/doc/architecture.adoc, "3DCR Register": TMS-Hold resets to 0, the value a
-#: disabled STAP drives on its host TMS.
-STAP_TMS_PARKED = 0
+#: hw/ip/jtag/jtag_stap/doc/architecture.adoc, "3DCR Register": TMS-Hold resets to 1, the value a
+#: disabled STAP drives on its host TMS (its 3DCR takes no update).
+STAP_TMS_PARKED = 1
+#: TMS-Hold written to the 3DCR of the probed STAP: the complement of the reset value, so a
+#: 3DCR update that a disabled STAP let through moves the parked host TMS level.
+STAP_TMS_HOLD_WRITTEN = STAP_TMS_PARKED ^ 1
 #: Same page: Select resets to 0 and a capture reads it as 0 while the STAP is disabled.
 STAP_SELECT_CAPTURED = 0
 #: Select written to the SEP STAP 3DCR; bit 1 of the 3-bit payload.
@@ -617,10 +620,14 @@ class smu_lc_export_seq:
         await self._ensure_tap()
         oen = hier(self.dut, "u_dut.u_smu.u_dtp.jtag_stap_sep_host_tdo_oen_o")
         sel_write = stap_3dcr_scan_word(
-            "sep", config_hold=0, stap_sel=STAP_SELECT_WRITTEN, tms_hold=STAP_TMS_PARKED, sib_en=1
+            "sep",
+            config_hold=0,
+            stap_sel=STAP_SELECT_WRITTEN,
+            tms_hold=STAP_TMS_HOLD_WRITTEN,
+            sib_en=1,
         )
         sel_off = stap_3dcr_scan_word(
-            "sep", config_hold=0, stap_sel=0, tms_hold=STAP_TMS_PARKED, sib_en=0
+            "sep", config_hold=0, stap_sel=0, tms_hold=STAP_TMS_HOLD_WRITTEN, sib_en=0
         )
         scans = [
             ("TAP_3DCR IR", lambda: self._scan_ir(DTP_IR_TAP_3DCR, DTP_IR_WIDTH, "TAP_3DCR")),
@@ -688,7 +695,8 @@ class smu_lc_export_seq:
         levels, sep_edges, oen_highs, ptap_edges, select_read = await self._stap_parked_probe()
         self._check(
             self._chk("LC-STAP-SEP-PARKED"),
-            f"host TMS levels={levels} want=[{STAP_TMS_PARKED}] sep_edges={sep_edges} "
+            f"host TMS levels={levels} want=[{STAP_TMS_PARKED}] "
+            f"(3DCR written with TMS-Hold {STAP_TMS_HOLD_WRITTEN}) sep_edges={sep_edges} "
             f"tdo_enable_highs={oen_highs} ptap_tms_edges={ptap_edges} "
             f"(witness want >={MIN_PTAP_TMS_EDGES}) select_capture={select_read} "
             f"want={STAP_SELECT_CAPTURED}",

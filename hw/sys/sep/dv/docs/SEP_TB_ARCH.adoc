@@ -343,6 +343,14 @@ Observation probe groups:
   error slave holds the burst at the reset. On Verilator
   `sep_public_scope.vlt` makes these four nets readable (`public_flat_rd`).
   Owner: `sep_sram_axi_shape_matrix_test` (CTRL-SRAM-OTF-REFUSE).
+* CPU register file read (`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.dec.arf.gpr_out`,
+  `vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_gpr_ctl.sv`):
+  x1 to x31, read by hierarchy at the retirement after a watched compare, so
+  every write older than the compare has landed. It is monitor-only: it drives
+  nothing and adds no force. On Verilator `sep_public_scope.vlt` makes this one
+  net readable (`public_flat_rd`). Owners: `sep_rom_selfcheck_ret_skip_test`
+  (a0 at the per-check compare) and `sep_rom_selfcheck_compare_forced_test` (a0
+  at every per-check compare and both operands of the accumulator compare).
 * Core JTAG and DMI outputs: `jtag_tdo_o` (core TAP TDO), `dmi_uncore_en_o`
   and `dmi_uncore_wr_en_o` (wrapper ports `dmi_uncore_en`,
   `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`.
@@ -1550,7 +1558,9 @@ Exceptions (a closed set):
   in place. Software cannot store a word with a wrong ECC, so a stored-bit
   error has no frontdoor. The response, the counters and the trap state the
   checkers read are not forced. Driver: `env/sep_tcm_flip.py`. Owners:
-  `sep_tcm_dma_aperture_ecc_test`, `sep_tcm_ecc_cpu_trap_test`.
+  `sep_tcm_dma_aperture_ecc_test`, `sep_tcm_ecc_cpu_trap_test`,
+  `sep_rom_selfcheck_locus_addr_test`, `sep_rom_selfcheck_locus_len_test`,
+  `sep_rom_selfcheck_locus_first_eval_test`.
 * *Single-beat WRAP inject* — `+sep_axi_wrap_len1_inject` lets a master drive
   a WRAP burst with AxLEN = 0, which AXI4 does not allow. The `ocah_axi_sva`
   checker of `m_axi` and of `s_axi` sees AxBURST = INCR on such an AW or AR, so
@@ -1586,8 +1596,17 @@ Exceptions (a closed set):
   flips the parity bit of each byte with an odd number of flipped data bits
   keeps the word parity-valid (`rom_parity_keeping_mask`). The ROM has no write
   path, so a changed stored bit has no frontdoor. Driver: `env/sep_rom_image.py`.
-  Owners: `sep_boot_rom_aperture_sweep_test` (parity-valid flips) and
-  `sep_boot_rom_parity_test` (parity errors).
+  Owners: `sep_boot_rom_aperture_sweep_test` (parity-valid flips),
+  `sep_boot_rom_parity_test` (parity errors) and the gate-ledger fault leaves
+  `sep_rom_gate_skip_*_test`, `sep_rom_gate_ok_withheld_test`,
+  `sep_rom_gate_inv_withheld_test`, `sep_rom_gate_failover_reset_test`,
+  `sep_rom_gate_hash_bypass_test`, `sep_rom_selfcheck_locks_unset_test`,
+  `sep_rom_selfcheck_iter_skip_test`, `sep_rom_selfcheck_early_exit_test`,
+  `sep_rom_selfcheck_first_eval_test`, `sep_rom_selfcheck_locus_first_eval_test`,
+  `sep_rom_selfcheck_call_skip_test`, `sep_rom_selfcheck_fail_call_skip_test`,
+  `sep_rom_selfcheck_ledger_forced_test`, `sep_rom_selfcheck_token_jump_test`,
+  `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`
+  (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
@@ -1750,7 +1769,7 @@ Exceptions (a closed set):
   `ocah_axi_sva` on `cpu_axil_*` / `rst_warm_sync_n`, with
   `MASTER_SYNC_RESET` = 1: the AR, AW and W valids may be high on the first
   edge that samples the reset low and must be low from the next edge on (AXI
-  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:185-191`,
+  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:182-188`,
   "Reset Conditioning"). No TB master can reach that port.
   Protocol, not data.
 * *VeeR CPU AXI SVA* — four observation-only `ocah_axi_sva` instances in
@@ -1986,13 +2005,14 @@ paths and from the secure DMA; the initiator's AxUSER on the SMC path) does
 not use this record.
 
 |Approved against
-|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` at commit `566ac589f`,
-`hw/ip/axi_filter/doc/index.adoc` at commit `ebd7951f8` and
-`hw/sys/sep/doc/fabric.adoc` at commit `ea25c9b44`. Recorded 2026-10-19; the
-dated record is the approval.
+|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` with blob `05a7a2ac6`,
+`hw/ip/axi_filter/doc/index.adoc` with blob `b5ec812dd` and
+`hw/sys/sep/doc/fabric.adoc` with blob `170262961` (`git hash-object`, which a
+squash merge does not change). Reviewed 2026-11-25; the approver is named in
+the pull request that changed this row.
 
 |Review and expiry
-|Review again when a later commit changes any of the three files above.
+|Review again when the blob of any of the three files above changes.
 Remove the record, and grade the source ID on the bits that the sentence
 names, when a TRM sentence (`.adoc` or RDL) states the carrier of the source
 ID.
@@ -2019,9 +2039,9 @@ then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_e
 |`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=1 inventory=1 missing=0 class_mismatch=0`.
 
 |Source ID carrier
-|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git log -1 --format=%h -- $f; done`,
+|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
 then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
-|`566ac589f`, `ebd7951f8` and `ea25c9b44` (a different hash is the review
+|`05a7a2ac6`, `b5ec812dd` and `170262961` (a different hash is the review
 trigger of the entry), and the `axi_filter_wrap` description names
 AxUSER[3:0].
 |===

@@ -35,7 +35,7 @@ technology-specific fuse interface.
 
 [[sep-efuse-interface-diagram]]
 .eFuse controller and technology-specific interface shim
-image::sep-efuse-interface.svg[alt="eFuse wrapper front end, efuse_interface_controller with its register windows, command path and guard, and the interface shim in front of the fuse bank, with the SEP-only logic outlined dashed",width=100%,pdfwidth=100%]
+image::sep-efuse-interface.svg[alt="eFuse wrapper front end with the JTAG demultiplexer and the shim multiplexer, efuse_interface_controller with its register windows, command path and guard, and the interface shim in front of the fuse bank, with the SEP-only logic outlined dashed",width=100%,pdfwidth=100%]
 
 The figure reads from the bus ports on the left to the fuse bank at the
 bottom. Thick arrows are AXI4, AXI-Lite or APB, and thin double-headed arrows
@@ -43,16 +43,16 @@ carry a fuse command and its response. The dashed line separates the OCAH
 controller from the interface shim, which an adopter replaces with one for its
 fuse technology.
 
-Both `sep_efuse_wrapper` and `smc_efuse_wrapper` pass the OTP JTAG port through
-a lifecycle filter that answers a blocked access with SLVERR and read data
-`0xBADCAB1E`. Inside the controller, an AXI-Lite
-multiplexer merges the functional and JTAG ports. Addresses from the MAP window
-to the end of the last register window go through the AXI-Lite to APB bridge,
-and all others go to the shim's bank control registers. The APB decode answers
-any address in that span outside the register windows with SLVERR. The command
-multiplexer gives automatic sensing priority until it completes, then gives
-programming priority over reading, and `efuse_guard` filters every command
-before it reaches the shim.
+Both `sep_efuse_wrapper` and `smc_efuse_wrapper` decode the OTP JTAG port
+behind a lifecycle filter. The eFuse register page and, in the SMC, the supplementary fuse
+window go to the controller, the shim CSR window to the shim's bank control registers
+through a multiplexer shared with the functional shim port, and any other or blocked access
+answers SLVERR with read data `0xBADCAB1E`. In the controller, an AXI-Lite multiplexer
+merges the functional and JTAG ports into the AXI-Lite to APB bridge. The
+control and MMR blocks answer SLVERR with read data 0 past their last register,
+and the APB decode answers SLVERR with `0xBADCAB1E` elsewhere in the page. The
+command multiplexer gives automatic sensing priority until it completes, then
+programming over reading, and `efuse_guard` filters every command before the shim.
 
 The SMC reuses the controller in `smc_efuse_wrapper` with `HAS_LC_STATE=0`, so
 the logic with a dashed outline is absent there:
@@ -178,7 +178,11 @@ implements two 256-bit registers, RMA_SIP_TOKEN_I and RMA_CHIPLET_TOKEN_I.
 These two registers can be populated by both SEP software and JTAG. Each input
 is hashed (SHA-256) and compared with the stored RMA_SIP_TOKEN_DIGEST and
 RMA_CHIPLET_TOKEN_DIGEST, respectively. Only on a match can LC_STATE[1] and
-LC_STATE[2] be programmed; the
+LC_STATE[2] be programmed. A program of LC_STATE[2] additionally requires
+LC_STATE[1] to have been set in the fuses at the last sense; a shadow write or a
+program of LC_STATE[1] does not satisfy this until a chiplet cold reset senses
+the fuses again. While security disable holds off fuse sensing, a program of
+LC_STATE[2] is always refused. The
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#sep-token-matching[token matching section]
 endif::backend-html5[]
@@ -281,8 +285,10 @@ in bits [7:0]; the bit numbers below refer to the logical state.
 *_LC_STATE shall never be write-locked or read-locked by the
 corresponding LOCKS bits_*. LC_STATE[3] and LC_STATE[0] are set-only.
 LC_STATE[2:1] shall be set-only when the corresponding *_TOKEN has a
-match. Setting bit 2 also requires bit 1 to be set in the pre-write state;
-one write cannot establish both RMA stages. Invalid lifecycle encodings are
+match. A shadow write of bit 2 also requires bit 1 to be set in the shadow
+before the write; one write cannot establish both RMA stages. A fuse program
+of bit 2 requires bit 1 as sensed from the fuses, so bit 1 and bit 2 cannot be
+burned in the same boot. Invalid lifecycle encodings are
 terminal. Otherwise, LC_STATE[2:1] cannot be updated.
 
 |SBOOT_DIS |1 |32 (use only 1 bit) |true |true |Disables secure boot when
@@ -572,6 +578,20 @@ mode, not by the detailed map; no register RTL is generated from it for these
 shadow registers.
 
 === Detailed Register Map
+
+The eFuse control registers, the security-token registers and the shadow
+registers share one 4 KiB page, placed by the wrapper below. The section that
+follows defines each shadow register and its fields.
+
+ifdef::backend-html5[]
+++++
+include::partial$sep/regs/gen/html/blocks/sep_efuse_wrap.html[]
+++++
+endif::backend-html5[]
+
+ifdef::backend-pdf[]
+include::../regs/gen/adoc/blocks/sep_efuse_wrap.adoc[leveloffset=+2]
+endif::backend-pdf[]
 
 ifdef::backend-html5[]
 ++++

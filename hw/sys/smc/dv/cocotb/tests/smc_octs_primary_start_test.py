@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""A never-run PRIMARY OCTS timer started from zero, and started again during its sync pulse."""
+"""A never-run PRIMARY OCTS timer started from zero, and a second START that it ignores."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_octs_primary_start_test(smc_base_test):
-    """Start the PRIMARY OCTS timer from reset, then again while its sync pulse is out."""
+    """Start the PRIMARY OCTS timer from reset, then write a START that it ignores."""
 
     required_evidence = ("CHK-OCTS-PRIMARY-START",)
     min_evidence = 1
