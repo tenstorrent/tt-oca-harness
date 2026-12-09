@@ -3,6 +3,9 @@
 """PRIMARY OCTS count progression and 64-bit COUNT readout over timer_count_o.
 
 Sources: system_timer_octs architecture.adoc and interface.adoc, system_timer_octs.rdl.
+
+"A primary ignores every START after the first, so only a reset restarts it": the carry
+and the wrap each start from their own preset after a cool reset.
 """
 
 from __future__ import annotations
@@ -10,9 +13,11 @@ from __future__ import annotations
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from cocotb.utils import get_sim_time
+from env.smc_reset_item import SmcResetItem, SmcResetOp
 
 from .smc_addr_map import smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_reset_seq_base import SmcResetSeqBase
 
 _P = "SMC_TOP_SMC_SYSTEM_TIMER_OCTS_"
 _TIMER_START = smc_addr(_P + "TIMER_START_BASE_ADDR")
@@ -30,12 +35,17 @@ _RUNNING = 0x10
 _M64 = (1 << 64) - 1
 _RELOAD_SPAN = 0x40
 _WRAP_RISE_BOUND = 48 + 64
+#: clk_ref_i edges a cool reset may take to assert and to release at the timer's domain.
+_COOL_ASSERT_BOUND_REF = 400
+_COOL_RECOVER_BOUND_REF = 4000
+_RESET_LEVELS = ("rst_primary_smc_clk_no", "tb_rst_warm_smc_clk_n")
 _STEP_IDS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")
 _CHK_ORDER = (
     ("CHK-OCTS-NEVER-RUN", "S1"),
-    ("CHK-OCTS-PRESET-LOAD-COUNT", "S3"),
+    ("CHK-OCTS-START-ONCE", "S3"),
     ("CHK-OCTS-NO-STOP", "S6"),
     ("CHK-OCTS-COUNT-PORT-REGISTER", "S7"),
+    ("CHK-OCTS-PRESET-LOAD-COUNT", "S8"),
     ("CHK-OCTS-COUNT-CARRY", "S8"),
     ("CHK-OCTS-COUNT-WRAP", "S9"),
     ("CHK-OCTS-ZERO-PRESET-START", "S10"),
@@ -44,7 +54,7 @@ _CHK_ORDER = (
 )
 
 
-class smc_octs_primary_count_test_seq(SmcCsrSeq):
+class smc_octs_primary_count_test_seq(SmcResetSeqBase, SmcCsrSeq):
     """Sample timer_count_o at every clk_smc_i rise while the PRIMARY runs, and read COUNT."""
 
     def __init__(self, name: str) -> None:
@@ -52,6 +62,38 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
         self.samples: list[int] = []
         self.steps: list[tuple[str, int]] = []
         self.chk_lines: list[tuple[str, int]] = []
+        self.dispatch_reset = None
+        self.restarts: list[str] = []
+
+    async def _dispatch_reset_item(self, item: SmcResetItem) -> None:
+        """Reset items travel on the reset agent's sequencer, not the SEP_IN one."""
+        await self.dispatch_reset(item)
+
+    async def _await_levels(self, want: int, bound: int, label: str) -> None:
+        """Bounded poll until every `_RESET_LEVELS` signal reads `want`; expiry fails."""
+        dut = cocotb.top
+        last: dict[str, str] = {}
+        for _ in range(bound):
+            last = {name: str(getattr(dut, name).value) for name in _RESET_LEVELS}
+            if all(level == str(want) for level in last.values()):
+                return
+            await RisingEdge(dut.clk_ref_i)
+        raise AssertionError(f"{label}: {last} never all read {want} within {bound} clk_ref_i")
+
+    async def _restart(self, label: str) -> None:
+        """Pulse the cool reset and check the timer is back in its never-run state."""
+        await self._send(SmcResetOp.COOL_RST_LO, item_name=f"{label}_cool_rst_lo")
+        await self._await_levels(0, _COOL_ASSERT_BOUND_REF, f"{label} cool reset assert")
+        await self._send(SmcResetOp.COOL_RST_HI, item_name=f"{label}_cool_rst_hi")
+        await self._await_levels(1, _COOL_RECOVER_BOUND_REF, f"{label} cool reset release")
+        await self.wait_fuse_sense_done()
+        count = await self._count(f"{label}_COUNT_RESET")
+        status = await self._read(f"{label}_STATUS_RESET", _STATUS)
+        assert count == 0 and not status & (_RUNNING | _MODE), (
+            f"{label}: COUNT 0x{count:x} and STATUS 0x{status:08x} after the cool reset; the "
+            f"restart needs a never-run PRIMARY"
+        )
+        self.restarts.append(f"{label}: COUNT 0x{count:x} STATUS 0x{status:08x}")
 
     async def _monitor(self) -> None:
         clk = cocotb.top.clk_smc_i
@@ -185,23 +227,20 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
         modes.append(("S2", status_s2 & _MODE))
         self._stamp("S2")
 
-        # S3: reload on the running timer.
+        # S3: a START on the running timer.
+        before = len(self.samples)
         start = await self._preset_start(0x1000, None)
-        await self._until(start + 64, "S3 window")
-        win = self.samples[start : start + 64]
-        reload_idx = self._reload_idx(start, win, 0x1000, "S3")
-        checked = self._diffs_from(reload_idx, start + 64 - reload_idx, "S3 reload run")
+        await self._stepping(before, start, 64, "S3 after a second START")
         status_s3 = await self._read("STATUS_S3", _STATUS)
         modes.append(("S3", status_s3 & _MODE))
         self._stamp("S3")
         self._chk(
-            "CHK-OCTS-PRESET-LOAD-COUNT",
-            "PRESET 0x1000 then START on a running timer: first sample in [0x1000, 0x1040] is "
-            "0x%x at rise index %d of 64, %d consecutive differences all exactly 1 (not specified, "
-            "measured)",
-            win[reload_idx - start],
-            reload_idx - start,
-            checked,
+            "CHK-OCTS-START-ONCE",
+            "PRESET_LO 0x1000 then START on a running timer: the count net stepped by exactly 1 "
+            "at every rise from the last one before the PRESET_LO write (0x%x) through 64 rises "
+            "after the START write returned (0x%x); the preset was not loaded",
+            self.samples[before - 1],
+            self.samples[start + 63],
         )
 
         # S4: COUNT_LO reads bracketed by count net samples.
@@ -264,7 +303,8 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
             [hex(c) for c in triples],
         )
 
-        # S8: carry across 2**32.
+        # S8: preset load and carry across 2**32, from a reset.
+        await self._restart("S8")
         start = await self._preset_start(0xFFFF_FFF0, 0)
         await self._until(start + 48, "S8 window")
         win = self.samples[start : start + 48]
@@ -285,6 +325,15 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
         modes.append(("S8", status_s8 & _MODE))
         self._stamp("S8")
         self._chk(
+            "CHK-OCTS-PRESET-LOAD-COUNT",
+            "PRESET 0xFFFFFFF0 then the first START after a reset: first sample in "
+            "[0xFFFFFFF0, 0x100000030] is 0x%x at rise index %d of 48, %d consecutive "
+            "differences all exactly 1",
+            win[reload_idx - start],
+            reload_idx - start,
+            checked,
+        )
+        self._chk(
             "CHK-OCTS-COUNT-CARRY",
             "preset 0xFFFFFFF0: the count net crossed 0x100000000 at rise index %d with %d "
             "consecutive differences all exactly 1; COUNT_HI read 0x%x/0x%x and COUNT_LO "
@@ -296,7 +345,8 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
             lo,
         )
 
-        # S9: wrap through 2**64 with STATUS reads on the way.
+        # S9: wrap through 2**64 with STATUS reads on the way, from a reset.
+        await self._restart("S9")
         await self.csr_write("PRESET_LO", _PRESET_LO, 0xFFFF_FFF0)
         await self.csr_write("PRESET_HI", _PRESET_HI, 0xFFFF_FFFF)
         await self.csr_write("START", _TIMER_START, 1)
@@ -356,9 +406,10 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
         )
         self._chk(
             "CHK-OCTS-ROLE-PERSISTS",
-            "STATUS.MODE read 0 after 4 of 4 starts %s; final STATUS 0x%08x MODE %d (not "
-            "specified, measured)",
+            "STATUS.MODE read 0 after 4 of 4 START writes %s and after 2 of 2 cool resets %s; "
+            "final STATUS 0x%08x MODE %d (not specified, measured)",
             modes,
+            self.restarts,
             final,
             final & _MODE,
         )
@@ -388,7 +439,7 @@ class smc_octs_primary_count_test_seq(SmcCsrSeq):
             assert printed_after >= step_pos[step], f"{chk_id} printed before its step {step}"
         cocotb.log.info(
             "CHK-NONVAC: ordered fence %s; checker lines %s; stamps %s",
-            "NEVER-RUN, PRESET-LOAD-COUNT, NO-STOP, COUNT-PORT-REGISTER, COUNT-CARRY, "
+            "NEVER-RUN, START-ONCE, NO-STOP, COUNT-PORT-REGISTER, PRESET-LOAD-COUNT, COUNT-CARRY, "
             "COUNT-WRAP, ZERO-PRESET-START, ROLE-PERSISTS, EXPIRED-PRIMARY-ZERO in step order",
             order,
             [(s, t) for s, t in self.steps],

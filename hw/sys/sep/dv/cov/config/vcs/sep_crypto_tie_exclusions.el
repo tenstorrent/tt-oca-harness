@@ -779,7 +779,7 @@ Toggle endpoint_cancel_i "net endpoint_cancel_i[0:0]"
 
 CHECKSUM: "3937190293 4128385299"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:534 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:521), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:304). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -951,7 +951,7 @@ Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
 CHECKSUM: "486751003 4222255782"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:534 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:521), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:304). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -1123,7 +1123,7 @@ Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
 CHECKSUM: "171941408 2841630040"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:534 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:521), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:304). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -1295,7 +1295,7 @@ Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
 CHECKSUM: "3595078827 4037587957"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:534 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:521), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). NOT waived: the field lookup results and lock outputs that the live APB address selects."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:304). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -1465,10 +1465,10 @@ Toggle efuse_field_map_i[41].start_addr "logic efuse_field_map_i[41].start_addr[
 Toggle efuse_field_map_i[41].lock "logic efuse_field_map_i[41].lock[3:0]"
 Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
-CHECKSUM: "3595078827 3812065443"
+CHECKSUM: "2313142805 539202550"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:534 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:521), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:300). No entry of the constant map has an out-of-range idx, so the statement at hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:74 never executes. NOT waived: the other statements of field_map_idx_in_range at :70-77."
-Block 3 "301284989" "in_range = 1'b0;"
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:525), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :912) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:304). No entry of the constant map has an out-of-range idx, so the statement at hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:74 never executes. NOT waived: the other statements of field_map_idx_in_range at :70-77."
+Block 3 "1175359921" "in_range = 1'b0;"
 
 CHECKSUM: "1383645957 3878295570"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
@@ -1539,7 +1539,7 @@ Toggle token_expected_i "logic token_expected_i[255:0]"
 
 CHECKSUM: "2089434843 2770224500"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
-ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:289-290 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 after the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
+ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:289-290 drive dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 in the always_comb block that bypasses the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 

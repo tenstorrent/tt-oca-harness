@@ -107,8 +107,8 @@ reserved lanes, read 0. No lane carries the SMC CPU program counter.
 |6 |AXI lane: `axi_data_accel`
 |7 |AXI-Lite lane: `axil_peripherals`
 |8 |AXI-Lite lane: `axil_log_engine`
-|9 |[2:0] zeroer FSM, [5:3] CPU scratch RAM zero-fill FSM, [7:6] OCTS pulse
-FSM, [8] iDMA frontend busy, [9] iDMA backend busy
+|9 |[2:0] zeroer FSM, [5:3] CPU scratch RAM zero-fill FSM, [6] OCTS sync-load
+pulse, [7] OCTS credit pulse, [8] iDMA frontend busy, [9] iDMA backend busy
 |10 to 12 |I2C 0 to 2, one lane each: [4:0] controller FSM, [9:5] target
 FSM, [11:10] bus monitor
 |13 |eFuse: [1:0] read FSM, [3:2] program FSM, [5:4] sense FSM

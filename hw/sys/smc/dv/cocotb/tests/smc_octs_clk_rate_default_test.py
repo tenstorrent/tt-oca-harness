@@ -20,6 +20,6 @@ class smc_octs_clk_rate_default_test(smc_octs_clk_rate_test):
     required_evidence = (
         "CHK-NONVAC",
         "CHK-OCTS-RATE-DEFAULT",
-        "CHK-OCTS-START-RELOAD",
+        "CHK-OCTS-START-ONCE",
         "CHK-TIMEOUT-PATHS",
     )

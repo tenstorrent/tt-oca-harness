@@ -1392,11 +1392,15 @@ signals that a literal in the generated RTL holds constant:
   `hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv`. A block with external
   registers drives the stall from `external_pending` (`efuse_mmr_reg`,
   `entropy_source_reg`, `km_kpv_reg`), so its stall stays graded.
-* No-error: a register space that decodes no error holds `is_valid_addr` and
-  `is_valid_rw` high and every error net low, so its AXI-Lite `bresp`/`rresp`
-  and its APB `pslverr` hold OKAY. Two entries carry this response one level
-  up: `efuse_token_processing` `apb_resp_o.pslverr` and the B/R response
-  outputs of the eFuse interface shim. The copies of the shim response inside
+* No-error: a register space whose decode has no error condition, or whose
+  every SEP instance receives only offsets below the block end, never loads
+  an error into its response buffer, so its AXI-Lite `bresp`/`rresp` hold
+  OKAY. Each entry cites the decode or the upstream bound. A block that checks
+  the address and can see an offset past its registers returns SLVERR, so its
+  error nets stay graded. `efuse_shim_ctrl_reg` is one of these through the
+  unfiltered OTP JTAG port: only its response bit 0, which the generator holds
+  at 0, is excluded, and so is bit 0 of the B/R response outputs of the eFuse
+  interface shim. The copies of the shim response inside
   `u_sep` arrive through an integrator input port and stay graded.
 * Other literals: `sep_cpu_ctrl_reg` and `filter_ctrl_reg` `load_next` nets
   that the generator assigns `'1` in both arms, the reserved
@@ -1455,8 +1459,8 @@ CSR (`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl`). Bit 28 of those
 direct copy of an IFU, debug or DMA field that the master list excludes, a
 `cpu_tcm` target field that the DMA ties, the DMA AxPROT, the `cpu_tcm`
 response `rlast` and USER, the `reset_ctrl` read data bits [63:7], mailbox
-response bit 0, the external ID bit that `axi_id_remap` holds at 0, the tied
-`test_i` input and the OTBN AxCACHE bit that the interconnect forces to 1.
+response bit 0, the external ID bit that `axi_id_remap` holds at 0 and the
+OTBN AxCACHE bit that the interconnect forces to 1.
 A field that the inbound SoC port, an integrator-driven target, the no_cpu
 bench force on the LSU port or a free CPU or DMA field can reach stays graded.
 An address bit that only a decode range bounds stays graded.
