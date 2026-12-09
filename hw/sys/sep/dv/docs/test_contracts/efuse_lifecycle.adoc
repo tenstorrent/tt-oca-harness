@@ -2388,3 +2388,58 @@ hook and blocks no check.
 *Scope limit*: The test does not claim the lifecycle effect of an RMA match with `TRANSIENT_RMA_EN` set, the effect of a token on `LC_STATE`, the response of a token word read, or the result of a second submission to the SiP engine. Those belong to `sep_efuse_rma_token_rand_test` and `sep_efuse_transient_rma_rand_test`.
 
 '''''
+
+[[sep_efuse_policy_lock_test]]
+===== 6.32 `sep_efuse_policy_lock_test`
+
+*Phase*: 3
+
+*Area*: eFuse, lifecycle, SEC_DIS, locked-field
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), real fuse sense, 1 seed; tool: Verilator and VCS; testlist `testlists/efuse_lcc.toml`, groups `all`, `cpu_stub` and `phase3_efuse_lifecycle`.
+
+*Source Module*: `sep_efuse_policy_lock_test`
+
+*BFM / Model*: Frontdoor master, the CPU-side bench master of `lsu_stub_all_live`, with the response code of every access. OTP image preload, the direct OTP word read through `EFUSE_READ_CTRL`, and the program interface (`sep_efuse_otp_program_seq`).
+
+*Randomization*: None beyond the seeded image fill. The t=0 image (`env/sep_efuse_policy_lock.py`) pins `LC_STATE` to TEST_DEV, both lock bits of the six policy slots (8, 21, 22, 32, 41, 42) and of the control slots `ROM_CTL` (17) and `SPARE0` (33) to 1, the six policy fields to 1, and `SPARE1` (slot 34) and its lock bits to 0; the seed draws every other field.
+
+*Objective*: The lock pair of `PUBK_REVOKE`, `REQUIRED_SIGNERS`, `REQUIRED_ALGS`, `SIGNATURE_REVOKE`, `VERIFIER_REVOKE` and `VERIFIER_VERSION` ignores the fuse: sensing loads both bits as 0, the read-lock bit reads 0 whatever firmware writes, and the write-lock bit holds only what firmware sets until cold reset. A set write-lock blocks programming of all six fields and shadow writes of all but `REQUIRED_SIGNERS` and `REQUIRED_ALGS`, and a write of 0 does not clear it (`hw/sys/sep/doc/otp_fuse_controller.adoc`, sections Shadow Register and JTAG Access Control and Fuse Fields; `hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_wrap.adoc`, registers `LOCKS` and `LOCKS_SPARE`).
+
+*Test Coverage*: The sensed lock words with every policy lock fuse burned; a firmware read-lock write on all six policy slots; one program and one shadow write per policy field with no lock and with the firmware write-lock set; a write of 0 to each lock word; a cold reset and resense. `ROM_CTL` and `SPARE0` (fuse-locked) and `SPARE1` (firmware-locked) are the controls.
+
+*Test Procedure*:
+
+[arabic]
+. Stage the image, preload, release reset and wait for sense done.
+. Read `LOCKS` and `LOCKS_SPARE` through the direct read and the frontdoor. Read each policy field through both paths; read `ROM_CTL` and `SPARE0` through both paths.
+. Write 1 to the read-lock bits of the six policy slots and of `SPARE1`. Read the lock words, then each policy field through both paths, then `SPARE1` through both paths.
+. For each policy field, program bit 1 and read the OTP word back; write bit 2 into the shadow and read it back.
+. Write 1 to the write-lock bits of the six policy slots and of `SPARE1`; read the lock words. Write 0 to each lock word and read the lock words again.
+. Error injection. Point: `EFUSE_PROGRAM_CTRL` go on bit 4 of each policy field and bit 0 of `SPARE1`. Kind: a program that a write-lock blocks. Expected response: `efuse_req_error` = 1. Then write bit 3 into each policy shadow and a bit into `SPARE1`; read each back.
+. Restage the image with the programmed bits, cold reset and resense. Read the lock words and each policy field.
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CHK-POLICY-SENSE
+|The OTP lock words read the staged fuse value; the shadow lock words equal it with the twelve policy lock bits at 0. Each policy field reads its staged word through the shadow and the direct read. `ROM_CTL` and `SPARE0` refuse both reads (SLVERR on the shadow, `read_status` 1 and `efuse_req_error` 1 on the direct read).
+|CHK-POLICY-READ-LOCK
+|After the read-lock writes the shadow lock words hold the `SPARE1` read lock and not the six policy read locks, so a firmware write of 1 to a policy read-lock bit reads back 0. Every policy field still reads through both paths; `SPARE1` refuses both reads.
+|CHK-POLICY-UNLOCKED
+|With no write-lock set, each program lands in the OTP word and each shadow write lands with OKAY.
+|CHK-POLICY-WRITE-LOCK
+|The shadow lock words hold the seven firmware write locks and the `SPARE1` read lock. Every program of step 6 is refused; the shadow writes of `PUBK_REVOKE`, `SIGNATURE_REVOKE`, `VERIFIER_REVOKE`, `VERIFIER_VERSION` and `SPARE1` answer SLVERR and leave the shadow unchanged; those of `REQUIRED_SIGNERS` and `REQUIRED_ALGS` answer OKAY and land.
+|CHK-POLICY-LOCK-CLEAR
+|After the writes of 0 the shadow lock words are unchanged: the lock registers are set-only, so firmware cannot clear a write lock it set. The write response is logged (`INFO-POLICY-LOCK-CLEAR`), not graded.
+|CHK-POLICY-RESENSE
+|After the cold reset the shadow lock words again hold the fuse value without the policy lock bits, and each policy field reads its staged word with the programmed bit 1.
+|===
+
+*Pass Criteria*: All six checkers PASS. UVM_ERROR == 0.
+
+*Scope limit*: The test does not drive JTAG, does not claim the lifecycle gating of policy programs (`lifecycle_controller.adoc`, Policy Fuse Updates) and does not program the ignored lock fuse bits.
+
+'''''

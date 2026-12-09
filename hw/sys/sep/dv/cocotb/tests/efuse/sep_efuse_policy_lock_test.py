@@ -24,10 +24,13 @@ write and read lock fuses of the six policy slots and of ``ROM_CTL`` and ``SPARE
   CHK-POLICY-UNLOCKED   with no write lock set, a 0 bit of each policy field programs
                         and a shadow write of each sets a bit.
   CHK-POLICY-WRITE-LOCK firmware sets the write locks of the policy slots and of
-                        ``SPARE1``; each policy field refuses a program, the four
-                        revocation and version fields refuse a shadow write, and
-                        ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` take one. Control:
-                        ``SPARE1`` refuses the program and the shadow write.
+                        ``SPARE1``, and they read back set.
+  CHK-POLICY-LOCK-CLEAR a write of 0 to each ``LOCKS``/``LOCKS_SPARE`` word leaves
+                        every lock bit set. After it each policy field refuses a
+                        program, the four revocation and version fields refuse a
+                        shadow write, and ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS``
+                        take one (CHK-POLICY-WRITE-LOCK). Control: ``SPARE1``
+                        refuses the program and the shadow write.
   CHK-POLICY-RESENSE    after a cold reset the policy locks read 0 again and each
                         policy field holds its programmed bit.
 """
@@ -213,6 +216,13 @@ class sep_efuse_policy_lock_test(sep_base_test):
         await self._check_lock_words(
             "CHK-POLICY-WRITE-LOCK", golden, control_read_lock | write_locks
         )
+        for name, w in _LOCK_WORDS:
+            resp = await self._shadow_write(name, 0, w)
+            self.logger.info("INFO-POLICY-LOCK-CLEAR %s[%d] write 0 resp=%s", name, w, resp)
+        await self._check_lock_words(
+            "CHK-POLICY-LOCK-CLEAR", golden, control_read_lock | write_locks
+        )
+        self.logger.info("CHK-POLICY-LOCK-CLEAR PASS: a write of 0 leaves the lock words set")
         for f in POLICY_FIELDS:
             refused = sep_efuse_otp_program_seq(
                 bit_address(f, 0, _PROGRAM_BIT + 3), expect_err=True

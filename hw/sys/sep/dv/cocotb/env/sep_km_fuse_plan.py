@@ -44,7 +44,9 @@ _EFUSE_MAP = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP")
 # two disable vectors (sep_efuse_map.adoc; the VPLAN rule that a draw never sets
 # a disable-vector bit).
 FIXED_FIELDS = ("LOCKS", "LOCKS_SPARE", "LC_STATE", "SIP_DIS", "SYS_DIS")
-SPARE_FIELDS = tuple(f.name for f in SepEfuseImage.fields if re.fullmatch(r"SPARE\d+", f.name))
+SPARE_FIELDS = tuple(
+    f.name for f in SepEfuseImage.fields if re.fullmatch(r"SPARE\d+(_HI)?", f.name)
+)
 POLICY_FIELDS = frozenset(name for name, _slot, _shadow in POLICY_LOCK_FIELDS)
 # Lockable fields of the eFuse-window plan: every field with a lock slot, less
 # the fixed fields and the spares, which keep both lock bits clear, and the
