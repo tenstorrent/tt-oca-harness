@@ -72,6 +72,14 @@ class dtp_stap_3dcr_model;
     trst();
   endfunction
 
+  // STAP 3DCR reset image: TMS-Hold 1 with Select and Config-Hold 0
+  // (jtag_stap architecture.adoc, 3DCR Register table and the STAP interface
+  // paragraph: power-on, TRST, and Test-Logic-Reset while Config-Hold is 0),
+  // so a deselected port parks its downstream TAP in Test-Logic-Reset.
+  static function dtp_stap_3dcr_state_t reset_image();
+    return '{1'b0, 1'b0, 1'b1};  // config_hold, stap_sel, tms_hold
+  endfunction
+
   // --- extended STAP host segment ---------------------------------------------
   // Place the bench's host segment behind the extended STAP host scan
   // interface.
@@ -334,13 +342,15 @@ class dtp_stap_3dcr_model;
   // segment latched to zero.
   function void flush_scan(sep_lifecycle_ctrl_pkg::dbg_disable_t d = '0);
     int unsigned spliced_list[$];
+    bit g[DtpStapCount];
     if (chain_live(d)) begin
       spliced_downstream(d, spliced_list);
       foreach (spliced_list[i]) ds[spliced_list[i]].latch('0);
       latch_host_segment(host_segment_in_chain(d), 0);
+      gates(d, g);
       for (int unsigned s = 0; s < DtpStapCount; s++) begin
+        if (sib_en[s] && !g[s]) staps[s] = '{1'b0, 1'b0, 1'b0};
         sib_en[s] = 1'b0;
-        staps[s]  = '{1'b0, 1'b0, 1'b0};
       end
     end
     ptap_select      = 1'b0;
@@ -419,21 +429,20 @@ class dtp_stap_3dcr_model;
   endfunction
 
   // SIB bits have no config_hold protection and clear in Test-Logic-Reset;
-  // a 3DCR survives when its config_hold is set. A downstream TAP that
-  // follows the live TMS (selected) or is parked high reaches
-  // Test-Logic-Reset as well and re-selects IDCODE. The host segment's
-  // update register resets on the host scan control's rst_n, which the
-  // stap_host gate leaves live.
+  // a 3DCR survives when its config_hold is set and otherwise returns to its
+  // reset image (deselected, parked high). A downstream TAP that follows the
+  // live TMS (selected), is parked high, or sits behind a 3DCR that resets
+  // reaches Test-Logic-Reset as well and re-selects IDCODE. The host
+  // segment's update register resets on the host scan control's rst_n,
+  // which the stap_host gate leaves live.
   function void tlr();
     for (int unsigned s = 0; s < DtpStapCount; s++)
-    if (ds[s] != null && (staps[s].stap_sel || staps[s].tms_hold)) ds[s].reset_instruction();
+    if (ds[s] != null && (staps[s].stap_sel || staps[s].tms_hold || !staps[s].config_hold))
+      ds[s].reset_instruction();
     if (!ptap_config_hold) ptap_select = 1'b0;
     for (int unsigned s = 0; s < DtpStapCount; s++) begin
       sib_en[s] = 1'b0;
-      if (!staps[s].config_hold) begin
-        staps[s].stap_sel = 1'b0;
-        staps[s].tms_hold = 1'b0;
-      end
+      if (!staps[s].config_hold) staps[s] = reset_image();
     end
     host_segment = '0;
   endfunction
@@ -445,7 +454,7 @@ class dtp_stap_3dcr_model;
     ptap_select      = 1'b0;
     for (int unsigned s = 0; s < DtpStapCount; s++) begin
       sib_en[s] = 1'b0;
-      staps[s]  = '{1'b0, 1'b0, 1'b0};
+      staps[s]  = reset_image();
       if (ds[s] != null) ds[s].reset_instruction();
     end
     host_segment = '0;

@@ -201,7 +201,7 @@ class smc_cpu_firmware_boot_test_seq(SmcCsrSeq):
         assert vec0 == CPU_RESET_VECTOR_ROM
         assert rom_reads > baseline_rom
         self._log(
-            "CHK-ROM-IS-TARGET: +smc_rom_hex only (no +smc_scratch_ram_hex); "
+            "CHK-ROM-IS-TARGET: +smc_rom_image only (no +smc_scratch_ram_hex); "
             f"programmed vector=={CPU_RESET_VECTOR_ROM:#x}; "
             f"tb_cpu_rom_read_count {baseline_rom}->{rom_reads} before PASS"
         )

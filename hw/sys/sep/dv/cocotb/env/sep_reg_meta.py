@@ -26,7 +26,6 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -39,13 +38,20 @@ _GEN_PY = Path(__file__).resolve().parents[3] / "regs" / "gen" / "py"
 if _GEN_PY.is_dir() and str(_GEN_PY) not in sys.path:
     sys.path.insert(0, str(_GEN_PY))
 
-import sep_reg  # noqa: E402  (path bootstrap must precede the import)
+# The shared register model lives with the common VIPs. A sim has that directory on
+# `python_paths`; the standalone self-test does not.
+_VIP = Path(__file__).resolve().parents[5] / "common" / "dv" / "vip"
+if _VIP.is_dir() and str(_VIP) not in sys.path:
+    sys.path.insert(0, str(_VIP))
 
-# The Python header carries addresses, DEFAULTs and field structs, but not the
-# `sw`/`hw` access of a field and not whether the RDL declared a reset at all.
-# Both are in the IP-XACT emitted by the same generator run, so they are read
-# from there rather than retyped into a table that an RDL edit would not update.
-_GEN_IPXACT = Path(__file__).resolve().parents[3] / "regs" / "gen" / "ipxact" / "sep.xml"
+import sep_reg  # noqa: E402  (path bootstrap must precede the import)
+from ocah_regwalk import load_model  # noqa: E402
+
+# The field contract of every register (software access, write and read side
+# effects, volatility, and whether the RDL declared a reset at all) is read from
+# the same generated header through the shared `ocah_regwalk` model, the one
+# representation the SMC and SEP register walks have in common. Nothing here
+# parses a second export of the RDL.
 
 # RDL reserved-field names as emitted by the generator: `rsvd`, `rsvd_<n>`,
 # `reserved`, `reserved_<n>`. Anchored so real fields that merely contain the
@@ -79,15 +85,15 @@ _TYPE_ALIAS = {
 # ambiguous (more than one ``*_REG_DEFAULT`` ends with the register name).
 _TYPE_KEY_OVERRIDE = {
     ("AXIL_MAILBOX_OUTBOUND_MAILBOX_0", "ERROR_FLAGS"): "AXIL_MAILBOX_ERROR",
-    ("LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0_", "REGION_REGION_ATTRS"): (
+    ("SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0_", "REGION_REGION_ATTRS"): (
         "REMAP_REGION_REGION_ATTRS"
     ),
     (
-        "AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0_",
+        "SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0_",
         "REGION_REGION_ATTRS",
     ): "OUTPUT_REMAP_REGION_REGION_ATTRS",
     (
-        "STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0_",
+        "SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0_",
         "REGION_REGION_ATTRS",
     ): "OUTPUT_REMAP_REGION_REGION_ATTRS",
 }
@@ -441,31 +447,40 @@ _HW_ROOT = Path(__file__).resolve().parents[5]
 _REPO_ROOT = Path(__file__).resolve().parents[6]
 
 
-_IPXACT_NS = "{*}"
+# RDL software access, in the words the access-shaped exclusions were written in.
+_SW_ACCESS = {
+    "r": "read-only",
+    "w": "write-only",
+    "rw": "read-write",
+    "rw1": "read-writeOnce",
+    "w1": "writeOnce",
+}
 
-
-def ipxact_num(text: str | None) -> int | None:
-    """One IP-XACT numeric literal: ``'h1094_0000``, ``0x…``, or decimal."""
-    if text is None:
-        return None
-    text = text.strip().replace("_", "")
-    verilog = re.match(r"^'h([0-9a-fA-F]+)$", text)
-    if verilog is not None:
-        return int(verilog.group(1), 16)
-    return int(text, 0)
+# RDL `onwrite`, in the same vocabulary.
+_WRITE_MODIFIER = {
+    "woclr": "oneToClear",
+    "woset": "oneToSet",
+    "wot": "oneToToggle",
+    "wzc": "zeroToClear",
+    "wzs": "zeroToSet",
+    "wzt": "zeroToToggle",
+    "wclr": "clear",
+    "wset": "set",
+    "wuser": "modify",
+}
 
 
 @dataclass(frozen=True)
 class RegAccess:
     """What the RDL says software may do with a register, and its reset."""
 
-    # Every distinct IP-XACT field access in the register: `read-only`,
-    # `write-only`, `read-write`. A register mixing them is neither pure shape
-    # and is left to the caller.
+    # Every distinct field access in the register: `read-only`, `write-only`,
+    # `read-write`. A register mixing them is neither pure shape and is left to
+    # the caller.
     access: frozenset[str]
-    # Whether any field carries an IP-XACT reset element. A register with none
-    # has no declared POR value: the generated `_REG_DEFAULT` is the RDL field
-    # default (0 when the field omits one), and hardware drives the pins.
+    # Whether any field declares a reset value. A register with none has no
+    # declared POR value: the generated `_REG_DEFAULT` is the RDL field default
+    # (0 when the field omits one), and hardware drives the pins.
     declared_reset: bool
 
     @property
@@ -478,85 +493,111 @@ class RegAccess:
         return self.access == frozenset({"read-only"}) and not self.declared_reset
 
 
-def iter_ipxact_registers():
-    """Yield ``(address, width_bits, field_nodes)`` for every register element.
+@dataclass(frozen=True)
+class FieldMeta:
+    """One RDL field of a register, as the generated header declares it."""
 
-    An array (``dim``) yields one tuple per element, at its absolute address.
+    name: str
+    lsb: int
+    width: int
+    # Software access: `read-write`, `read-only` or `write-only`.
+    access: str
+    # RDL reset value, or None when the field declares none.
+    reset: int | None
+    # RDL `onwrite = woset`: a written 1 sets the bit and a written 0 leaves it.
+    one_to_set: bool
+    # The write side effect (`oneToSet`, `oneToClear`, ...), or None when the
+    # field has none and takes the written value.
+    write_modifier: str | None = None
+    # RDL `volatile`: hardware may change the value while the design runs.
+    volatile: bool = False
+    # Whether a read has a side effect (RDL `onread`).
+    read_action: bool = False
+
+    @property
+    def mask(self) -> int:
+        return ((1 << self.width) - 1) << self.lsb
+
+
+@lru_cache(maxsize=1)
+def _reg_fields() -> dict[int, tuple[int, tuple[FieldMeta, ...]]]:
+    """Absolute address -> ``(width_bits, fields)``, from the shared register model.
+
+    Keyed by address: an element of a register array is one instance at its own
+    address, and the address is what every caller already holds.
     """
-
-    def text(node: ET.Element, child: str) -> str | None:
-        found = node.find(_IPXACT_NS + child)
-        return None if found is None else found.text
-
-    def walk(node: ET.Element, base: int):
-        for child in node:
-            kind = child.tag.split("}")[-1]
-            if kind == "registerFile":
-                offset = ipxact_num(text(child, "addressOffset")) or 0
-                stride = ipxact_num(text(child, "range")) or 0
-                for index in range(ipxact_num(text(child, "dim")) or 1):
-                    yield from walk(child, base + offset + index * stride)
-            elif kind == "register":
-                offset = ipxact_num(text(child, "addressOffset")) or 0
-                width = ipxact_num(text(child, "size")) or 32
-                fields = child.findall(_IPXACT_NS + "field")
-                for index in range(ipxact_num(text(child, "dim")) or 1):
-                    yield base + offset + index * (width // 8), width, fields
-            elif kind == "addressBlock":
-                # Once sep_top has no array child, peakrdl-ipxact exports each unit as its own
-                # addressBlock, memories included; a memory holds no registers.
-                if text(child, "usage") == "memory":
-                    continue
-                yield from walk(child, base + (ipxact_num(text(child, "baseAddress")) or 0))
-            else:
-                yield from walk(child, base)
-
-    yield from walk(ET.parse(_GEN_IPXACT).getroot(), 0)
-
-
-def _ipxact_access() -> dict[int, RegAccess]:
-    """Absolute address -> access shape, from the generated IP-XACT.
-
-    Keyed by address because the IP-XACT spells an array as one ``register``
-    with a ``dim`` while the Python header spells it as one symbol per element
-    (``MLDSA_NAME`` vs ``ABR_MLDSA_NAME_0_``). The address is what both agree
-    on, so the join cannot be broken by a naming convention change.
-    """
-    out: dict[int, RegAccess] = {}
-    for addr, _width, fields in iter_ipxact_registers():
-        out[addr] = RegAccess(
-            frozenset((one.findtext(_IPXACT_NS + "access") or "read-write") for one in fields),
-            any(one.find(_IPXACT_NS + "resets") is not None for one in fields),
-        )
+    out: dict[int, tuple[int, tuple[FieldMeta, ...]]] = {}
+    for reg in load_model(sep_reg).registers:
+        if reg.addr in out:
+            raise RuntimeError(
+                f"two registers at 0x{reg.addr:08x} ({reg.symbol}); an address-keyed "
+                "lookup would return the fields of only one of them"
+            )
+        metas = []
+        for one in reg.fields:
+            if one.sw not in _SW_ACCESS:
+                raise RuntimeError(f"{reg.symbol}.{one.name}: unknown sw access {one.sw!r}")
+            if one.onwrite and one.onwrite not in _WRITE_MODIFIER:
+                raise RuntimeError(f"{reg.symbol}.{one.name}: unknown onwrite {one.onwrite!r}")
+            modifier = _WRITE_MODIFIER[one.onwrite] if one.onwrite else None
+            metas.append(
+                FieldMeta(
+                    name=one.name,
+                    lsb=one.lsb,
+                    width=one.width,
+                    access=_SW_ACCESS[one.sw],
+                    reset=one.reset,
+                    one_to_set=modifier == "oneToSet",
+                    write_modifier=modifier,
+                    volatile=one.volatile,
+                    read_action=bool(one.onread),
+                )
+            )
+        out[reg.addr] = (reg.width, tuple(metas))
     if not out:
         raise RuntimeError(
-            f"{_GEN_IPXACT} yielded no registers; the IP-XACT schema changed and "
+            f"{sep_reg.__name__} yielded no registers; the header schema changed and "
             "every access-shaped exclusion would silently exclude nothing"
         )
     return out
 
 
+def iter_register_fields():
+    """Yield ``(address, width_bits, fields)`` for every register, by address.
+
+    An array yields one tuple per element, at its absolute address.
+    """
+    for addr, (width, fields) in sorted(_reg_fields().items()):
+        yield addr, width, fields
+
+
+def _reg_access() -> dict[int, RegAccess]:
+    """Absolute address -> access shape."""
+    return {
+        addr: RegAccess(
+            frozenset(one.access for one in fields),
+            any(one.reset is not None for one in fields),
+        )
+        for addr, _width, fields in iter_register_fields()
+    }
+
+
 @lru_cache(maxsize=1)
-def _ipxact_unreset_words() -> dict[int, int]:
+def _unreset_words() -> dict[int, int]:
     """32-bit word address -> bits of that word held by fields with no RDL reset.
 
-    PeakRDL IP-XACT emits a ``resets`` element exactly for a field that the RDL
-    gives a reset value. The generated ``_REG_DEFAULT`` reads 0 for a field with
-    none (``tools/regs/common/regcollect.py``), so it cannot answer this.
+    The generated ``_REG_DEFAULT`` reads 0 for a field with no reset
+    (``tools/regs/common/regcollect.py``), so it cannot answer this; the field
+    record carries ``None`` for exactly those fields.
     """
     out: dict[int, int] = {}
-    for addr, width, fields in iter_ipxact_registers():
+    for addr, width, fields in iter_register_fields():
         bits = 0
         for one in fields:
-            if one.find(_IPXACT_NS + "resets") is not None:
-                continue
-            lsb = ipxact_num(one.findtext(_IPXACT_NS + "bitOffset")) or 0
-            width_f = ipxact_num(one.findtext(_IPXACT_NS + "bitWidth")) or 1
-            bits |= ((1 << width_f) - 1) << lsb
+            if one.reset is None:
+                bits |= one.mask
         for word in range(max(width // 32, 1)):
             out[addr + 4 * word] = (bits >> (32 * word)) & 0xFFFF_FFFF
-    if not out:
-        raise RuntimeError(f"{_GEN_IPXACT} yielded no registers")
     return out
 
 
@@ -565,11 +606,11 @@ def word_unreset_mask(addr: int) -> int:
 
     Those bits have no defined value before their first write, and the generated
     ``_REG_DEFAULT`` holds a 0 placeholder for them, so a reset compare must leave
-    them out. Raises ``KeyError`` for an address the IP-XACT gives no register.
+    them out. Raises ``KeyError`` for an address the header gives no register.
     """
-    words = _ipxact_unreset_words()
+    words = _unreset_words()
     if addr not in words:
-        raise KeyError(f"0x{addr:08x} is not a register word in {_GEN_IPXACT.name}")
+        raise KeyError(f"0x{addr:08x} is not a register word in {sep_reg.__name__}")
     return words[addr]
 
 
@@ -578,79 +619,27 @@ def word_has_unreset_field(addr: int) -> bool:
 
     Such a word has no defined value before its first write, so a read before
     that write grades nothing and reads X on a 4-state simulator. Raises
-    ``KeyError`` for an address the IP-XACT gives no register.
+    ``KeyError`` for an address the header gives no register.
     """
     return word_unreset_mask(addr) != 0
 
 
-@dataclass(frozen=True)
-class FieldMeta:
-    """One RDL field of a register, as the generated IP-XACT declares it."""
-
-    name: str
-    lsb: int
-    width: int
-    # IP-XACT access: `read-write`, `read-only` or `write-only`.
-    access: str
-    # RDL reset value, or None when the field declares none.
-    reset: int | None
-    # IP-XACT modifiedWriteValue `oneToSet` (RDL `onwrite = woset`): a written
-    # 1 sets the bit and a written 0 leaves it.
-    one_to_set: bool
-    # IP-XACT modifiedWriteValue as written (`oneToSet`, `oneToClear`, ...), or
-    # None when the field has none and takes the written value.
-    write_modifier: str | None = None
-
-    @property
-    def mask(self) -> int:
-        return ((1 << self.width) - 1) << self.lsb
-
-
 @lru_cache(maxsize=1)
-def _ipxact_fields() -> dict[int, tuple[int, tuple[FieldMeta, ...]]]:
-    out: dict[int, tuple[int, tuple[FieldMeta, ...]]] = {}
-    for addr, width, fields in iter_ipxact_registers():
-        metas = []
-        for one in fields:
-            reset = one.find(f"{_IPXACT_NS}resets/{_IPXACT_NS}reset/{_IPXACT_NS}value")
-            metas.append(
-                FieldMeta(
-                    name=one.findtext(_IPXACT_NS + "name") or "",
-                    lsb=ipxact_num(one.findtext(_IPXACT_NS + "bitOffset")) or 0,
-                    width=ipxact_num(one.findtext(_IPXACT_NS + "bitWidth")) or 1,
-                    access=one.findtext(_IPXACT_NS + "access") or "read-write",
-                    reset=None if reset is None else ipxact_num(reset.text),
-                    one_to_set=(one.findtext(_IPXACT_NS + "modifiedWriteValue") == "oneToSet"),
-                    write_modifier=one.findtext(_IPXACT_NS + "modifiedWriteValue"),
-                )
-            )
-        out[addr] = (width, tuple(metas))
-    if not out:
-        raise RuntimeError(f"{_GEN_IPXACT} yielded no registers")
-    return out
-
-
-@lru_cache(maxsize=1)
-def _ipxact_reset_words() -> dict[int, int]:
-    """32-bit word address -> reset value assembled from the IP-XACT field resets.
+def _reset_words() -> dict[int, int]:
+    """32-bit word address -> reset value assembled from the field resets.
 
     Covers registers wider than 32 bits word by word, which the generated
     ``_REG_DEFAULT`` symbols do not (a 256-bit field has none). A field with no
-    ``resets`` element contributes 0; ``word_reset`` refuses such a word.
+    reset contributes 0; ``word_reset`` refuses such a word.
     """
     out: dict[int, int] = {}
-    for addr, width, fields in iter_ipxact_registers():
+    for addr, width, fields in iter_register_fields():
         value = 0
         for one in fields:
-            lsb = ipxact_num(one.findtext(_IPXACT_NS + "bitOffset")) or 0
-            width_f = ipxact_num(one.findtext(_IPXACT_NS + "bitWidth")) or 1
-            node = one.find(f"{_IPXACT_NS}resets/{_IPXACT_NS}reset/{_IPXACT_NS}value")
-            if node is not None:
-                value |= (ipxact_num(node.text) & ((1 << width_f) - 1)) << lsb
+            if one.reset is not None:
+                value |= (one.reset << one.lsb) & one.mask
         for word in range(max(width // 32, 1)):
             out[addr + 4 * word] = (value >> (32 * word)) & 0xFFFF_FFFF
-    if not out:
-        raise RuntimeError(f"{_GEN_IPXACT} yielded no registers")
     return out
 
 
@@ -658,23 +647,23 @@ def register_fields(addr: int) -> tuple[int, tuple[FieldMeta, ...]]:
     """``(width_bits, fields)`` of the register at absolute ``addr``.
 
     Bits outside every field are reserved. Raises ``KeyError`` for an address
-    the IP-XACT gives no register.
+    the header gives no register.
     """
-    regs = _ipxact_fields()
+    regs = _reg_fields()
     if addr not in regs:
-        raise KeyError(f"0x{addr:08x} is not a register in {_GEN_IPXACT.name}")
+        raise KeyError(f"0x{addr:08x} is not a register in {sep_reg.__name__}")
     return regs[addr]
 
 
 def word_reset(addr: int) -> int:
-    """RDL reset value of the 32-bit word at ``addr``, from the IP-XACT.
+    """RDL reset value of the 32-bit word at ``addr``.
 
-    Raises ``KeyError`` for an address the IP-XACT gives no register, and
+    Raises ``KeyError`` for an address the header gives no register, and
     ``ValueError`` for a word with a field that has no RDL reset.
     """
     if word_has_unreset_field(addr):
         raise ValueError(f"0x{addr:08x} holds a field with no RDL reset value")
-    return _ipxact_reset_words()[addr]
+    return _reset_words()[addr]
 
 
 # The shape of ordinary read-write storage, and the default for a hand-built
@@ -693,7 +682,7 @@ class RegInfo:
     reset: int
     mask: int
     mask_all: int
-    # Access shape from the IP-XACT; see _STORAGE_ACCESS for the default.
+    # Access shape from the field contract; see _STORAGE_ACCESS for the default.
     access: RegAccess = _STORAGE_ACCESS
     # Bits held by fields with no RDL reset (word_unreset_mask). ``reset`` is a
     # 0 placeholder on these bits, not a POR value.
@@ -926,7 +915,7 @@ def iter_register_walk() -> RegisterWalk:
     The three causes are counted apart; ``nometa`` sums them.
     """
     names = block_names()
-    access = _ipxact_access()
+    access = _reg_access()
     found: list[RegInfo] = []
     unjoined: list[str] = []
     seen: set[tuple[str, str]] = set()
@@ -971,9 +960,9 @@ def iter_register_walk() -> RegisterWalk:
         )
     if unjoined:
         raise RuntimeError(
-            f"{len(unjoined)} inventory register(s) have no IP-XACT entry at their "
-            f"address: {unjoined[:5]}; the two exports came from different generator "
-            "runs, and an access-shaped exclusion would be decided on missing data"
+            f"{len(unjoined)} inventory register(s) have no field record at their "
+            f"address: {unjoined[:5]}; the symbol walk and the register model disagree, "
+            "and an access-shaped exclusion would be decided on missing data"
         )
     found.sort(key=lambda info: (info.addr, info.block, info.name))
     return RegisterWalk(tuple(found), export, no_default, unknown_block, duplicate)
@@ -1080,16 +1069,18 @@ WDT_TIMER = RegBlock("WDT_TIMER")
 SPI_CONTROLLER = RegBlock("SPI_CONTROLLER")
 CSRNG = CHeaderRegBlock("CSRNG", ot_c_header("csrng"))
 EDN = CHeaderRegBlock("EDN", ot_c_header("edn"))
-EFUSE_INTERFACE_CTRL = RegBlock("EFUSE_INTERFACE_CTRL")
-EFUSE_MMR = RegBlock("EFUSE_MMR")
+EFUSE_INTERFACE_CTRL = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
+EFUSE_MMR = RegBlock("SEP_EFUSE_WRAP_EFUSE_MMR")
 AXIL_MAILBOX_OUTBOUND_0 = RegBlock("AXIL_MAILBOX_OUTBOUND_MAILBOX_0")
 SEP_LIFECYCLE_CTRL = RegBlock("SEP_LIFECYCLE_CTRL")
 KM_MAILBOX_SEP = RegBlock("KM_MAILBOX_SEP")
 INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0 = RegBlock("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_")
-LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0 = RegBlock(
-    "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0_"
+SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0 = RegBlock(
+    "SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0_"
 )
-AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0 = RegBlock("AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0_")
+SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0 = RegBlock(
+    "SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0_"
+)
 
 
 def _selftest() -> int:
@@ -1163,7 +1154,7 @@ def _selftest() -> int:
         (AES, "CTRL_SHADOWED", 0x1091_0074, 0x0000_11FD),
         (WDT_TIMER, "WKUP_CTRL", 0x1080_1004, 0x0),
         (SPI_CONTROLLER, "CONTROL", 0x10B0_0010, 0x0000_007F),
-        (EFUSE_INTERFACE_CTRL, "EFUSE_PROGRAM_CTRL", 0x1093_0404, 0x0),
+        (EFUSE_INTERFACE_CTRL, "EFUSE_PROGRAM_CTRL", 0x1093_0004, 0x0),
         (AXIL_MAILBOX_OUTBOUND_0, "WRITE_DATA", 0x10A0_0000, 0x0),
         (SEP_LIFECYCLE_CTRL, "FEAT_CTRL", 0x1091_8000, 0x0),
     ]
@@ -1225,7 +1216,7 @@ def _selftest() -> int:
     nmi = by_key.get(("SEP_CPU_CTRL", "SEP_NMI_VEC"))
     if nmi is None or nmi.addr != 0x10A3_0180 or nmi.reset != 0xC000_0100:
         failures.append(f"iter_registers missed SEP_NMI_VEC: {nmi}")
-    scratch = by_key.get(("SEP_SCRATCH_COLD", "SCRATCH_0_"))
+    scratch = by_key.get(("SEP_SCRATCH_WRAP_SCRATCH_COLD", "SCRATCH_0_"))
     if scratch is None or scratch.addr != 0x1080_2000 or scratch.reset != 0:
         failures.append(f"iter_registers missed scratch[0]: {scratch}")
     filt = by_key.get(("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_", "FILTER_CONFIG"))
@@ -1238,7 +1229,9 @@ def _selftest() -> int:
     if AXIL_MAILBOX_OUTBOUND_0.field_mask("ERROR_FLAGS", "read_error") != 0x1:
         failures.append("mailbox ERROR_FLAGS.read_error mask is not bit 0")
     if (
-        LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0.field_lsb("REGION_REGION_ATTRS", "valid")
+        SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.field_lsb(
+            "REGION_REGION_ATTRS", "valid"
+        )
         != 63
     ):
         failures.append("alias-remap REGION_ATTRS.valid is not bit 63")
@@ -1252,8 +1245,8 @@ def _selftest() -> int:
         failures.append(f"entropy_source size {hex(ot_reg_map_size('entropy_source'))} != 0x17c")
 
     # Pin the access shapes, not just the OFFSET join. The join counts stay
-    # green if the IP-XACT changes the name of its `access` or `resets` child: a
-    # missing access reads as read-write and a missing resets makes every read-only
+    # green if the header changes how it spells `sw` or a missing reset: a
+    # wrong access reads as read-write and a missing reset makes every read-only
     # look hardware-driven, so a sweep filtering on either one silently
     # filters the wrong set. Without these four the next generator change can
     # walk those rows back into a reset compare against a DEFAULT the RDL never
@@ -1297,8 +1290,8 @@ def _selftest() -> int:
         failures.append(
             f"hardware-driven registers: {len(hw_driven)} found, "
             f"{len(expect_hw_driven)} expected; {len(extra)} unexpected "
-            f"{extra[:5]}, {len(absent)} absent {absent[:5]}; the IP-XACT reset "
-            "elements moved and a reset sweep would skip or admit the wrong rows"
+            f"{extra[:5]}, {len(absent)} absent {absent[:5]}; the field resets "
+            "moved and a reset sweep would skip or admit the wrong rows"
         )
     write_only = [i for i in shapes if i.access.write_only]
     if len(write_only) != 555:
@@ -1315,7 +1308,7 @@ def _selftest() -> int:
         if shape is None or shape.access != frozenset({"read-only"}) or not shape.declared_reset:
             failures.append(f"{name} is no longer read-only with a declared reset: {shape}")
 
-    # Unreset-field masks, read off the IP-XACT `resets` elements. HMAC CFG
+    # Unreset-field masks, read off the field records. HMAC CFG
     # leaves hmac_en/sha_en without a reset and resets its other fields;
     # DIGEST_0 is one 32-bit field with none. A reset sweep masks the first and
     # skips the second, so a generator change that moves either fails here.

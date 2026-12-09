@@ -46,6 +46,7 @@ _REFUSED_SRC_ID = 5
 _R1 = (0x0200_8000, 0x0200_8FFF)
 _R2 = (0x0200_9000, 0x0200_9FFF)
 _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
+_SLVERR = 2
 _DECERR = 3
 _AXI_BOUND_NS = 50_000
 _FUSE_BOUND = 200_000
@@ -76,7 +77,7 @@ def _write(tag: str, addr: int, data: int, refused: bool) -> SmcSysAxiItem:
     if refused:
         item.allow_error = True
         item.expect_error = True
-        item.expected_resp = _DECERR
+        item.expected_resp = _SLVERR
     return item
 
 
@@ -97,12 +98,8 @@ class smc_filter_lock_scope_test_seq(SmcCsrSeq):
         cocotb.log.info("%s: %s", chk_id, text)
         self._chk_marks.append((chk_id, int(get_sim_time("ps"))))
 
-    def _expect_decerr(self, *addrs: int) -> None:
-        self.env.axi_monitor.expected_decerr_addrs.update(addrs)
-
     async def _refuse(self, tag: str, addr: int, data: int) -> int:
-        self._expect_decerr(addr)
-        resp = await self.csr_write_expect_error(tag, addr, data, length=8, resp=_DECERR)
+        resp = await self.csr_write_expect_error(tag, addr, data, length=8, resp=_SLVERR)
         return resp
 
     async def _read_locked(self, bank: str, entry: int, tag: str) -> tuple[int, int, int]:
@@ -121,6 +118,11 @@ class smc_filter_lock_scope_test_seq(SmcCsrSeq):
 
     async def _lock_and_refuse(self, bank: str, entry: int) -> str:
         cfg = _reg(bank, "FILTER_CONFIG", entry)
+        # The unused word after END_ADDR, last word of the entry's 32-byte slot: a write
+        # to it completes OKAY while the entry is unlocked and is refused once it is locked.
+        unused = _reg(bank, "END_ADDR", entry) + 8
+        assert unused == cfg + 0x18 and unused + 8 == _reg(bank, "FILTER_CONFIG", entry + 1)
+        await self.csr_write(f"{bank}{entry}_UNUSED_UNLOCKED", unused, _SENTINEL, length=8)
         await self.csr_write(f"{bank}{entry}_LOCK", cfg, _LOCKED_CFG, length=8)
         resp = [
             await self._refuse(
@@ -130,6 +132,7 @@ class smc_filter_lock_scope_test_seq(SmcCsrSeq):
                 f"{bank}{entry}_START", _reg(bank, "START_ADDR", entry), _REFUSED_START
             ),
             await self._refuse(f"{bank}{entry}_END", _reg(bank, "END_ADDR", entry), _REFUSED_END),
+            await self._refuse(f"{bank}{entry}_UNUSED", unused, _SENTINEL),
         ]
         return f"{bank} {entry} BRESP {resp}"
 
@@ -141,14 +144,13 @@ class smc_filter_lock_scope_test_seq(SmcCsrSeq):
             _write(f"{bank}{entry}_Q{n}", a, d, refused=True)
             for n, (a, d) in enumerate(zip(addrs, data))
         ]
-        self._expect_decerr(*addrs)
         group = SmcSysAxiGroupItem(f"{bank}{entry}_queued", [lock, *behind])
         await self.start_item(group)
         await self.finish_item(group)
         self.accesses += 4
         assert lock.resp_code == 0, f"{bank} {entry} lock write BRESP {lock.resp_code}"
         refused = [item.resp_code for item in behind]
-        assert refused == [_DECERR] * 3, f"{bank} {entry} queued writes answered {refused}"
+        assert refused == [_SLVERR] * 3, f"{bank} {entry} queued writes answered {refused}"
         await self._read_locked(bank, entry, "Q")
         return f"{bank} {entry} lock {lock.resp_code} queued {refused}"
 
@@ -273,7 +275,8 @@ class smc_filter_lock_scope_test_seq(SmcCsrSeq):
         self._mark_step("S2")
         self._log_chk(
             "CHK-LOCK-WRITES-REFUSED",
-            f"lock write OKAY then FILTER_CONFIG/START_ADDR/END_ADDR writes DECERR ({_DECERR}) on "
+            f"lock write OKAY then FILTER_CONFIG/START_ADDR/END_ADDR/unused-word writes SLVERR "
+            f"({_SLVERR}) on "
             f"{'; '.join(refused)}; entries 14 locked here only, entry 0 untouched",
         )
         self._log_chk(
@@ -309,19 +312,18 @@ class smc_filter_lock_scope_test_seq(SmcCsrSeq):
         self._mark_step("S4")
         self._log_chk(
             "CHK-LOCK-FROZEN-PERMIT",
-            f"locked permit entry 5 over R1 admits JTAG writes {permit}, disable write DECERR "
+            f"locked permit entry 5 over R1 admits JTAG writes {permit}, disable write SLVERR "
             f"{disable5}, unlocked deny entry 6 covers the same range; SYS_OUT write/read counts "
             f"{counts}; entry 5 locked here only",
         )
         self._log_chk(
             "CHK-LOCK-FROZEN-DENY",
-            f"locked deny entry 3 over R2 blocks JTAG writes {deny}, disable write DECERR "
+            f"locked deny entry 3 over R2 blocks JTAG writes {deny}, disable write SLVERR "
             f"{disable3}, unlocked permit entry 4 covers the same range; entry 3 locked here only",
         )
 
         # S5: observe-only, the document does not state the combined-write outcome.
         cfg12 = _reg("outbound", "FILTER_CONFIG", 12)
-        self._expect_decerr(cfg12)
         item = _write("OB12_COMBINED", cfg12, _COMBINED, refused=False)
         item.allow_error = True
         await self.start_item(item)

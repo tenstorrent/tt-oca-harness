@@ -146,7 +146,7 @@ shape by the `SEP_TB_*` macros; see <<sep-uvm-realization>>.
 |CPU lockstep control |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` input `lockstep_ctrl_i` (`err_injection_en`, `disable_corruption_detection`) from the `tb_top` variable `lockstep_ctrl_i`, 0 from time 0, and observes `lockstep_status_o` in the variable of the same name. A leaf writes the variable through the `tb_top` handle. Owner: `sep_cpu_isa_pmp_csr_test`.
 |DMI enables |Added hook (top-port drive). `tb_top` drives the `sep` inputs `dmi_core_enable_i` and `dmi_uncore_enable_i` (wrapper ports `dmi_core_enable`, `dmi_uncore_enable`) from the TB inputs of the same name; a value other than 1 drives 0. `dmi_uncore_rdata` is held at 0. Owner: `sep_debug_master_target_matrix_test`.
 |Core JTAG TAP pins |Added hook (top-port drive). With `jtag_bench_own_i` = 1 the TB inputs `jtag_tck_i`, `jtag_tms_i`, `jtag_tdi_i` and `jtag_trst_n_i` drive the core TAP, and cocotb shifts it (`env/sep_jtag_dmi.py` on `OcahJtagMasterDriver`). Any other value keeps the pins on the `tb_top` registers that the `+cpu_boot` reset-vector TDR task drives. TRST of those registers starts high and falls at 1 ps, so the TAP and its reset-vector TDR take their reset values on a four-state simulator, and stays low outside that task. Owners: `sep_cpu_reset_entry_test`, `sep_debug_master_target_matrix_test`.
-|JTAG reset overrides and IC_RESET TDR |Existing bench hook. The TB inputs `jtag_<ip>_rst_hold_i` (OTBN, AES, HMAC, KMAC, TRNG, Adams Bridge), `jtag_sep_reset_n_ovrd_i` and `jtag_sep_reset_n_val_i` drive the override and value fields of `jtag_sep_reset_ctrl_i` while `jtag_ic_reset_tdr_en_i` is 0. With `jtag_ic_reset_tdr_en_i` = 1 the IC_RESET TDR `jtag_ic_reset_reg` of `tb_top` drives every field, shifted through the `jtag_ic_reset_*` inputs by `env/sep_ic_reset_tdr.py`. Users: `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_crypto_per_ip_reset_isolation_test`.
+|JTAG reset overrides and IC_RESET TDR |Existing bench hook. The TB inputs `jtag_<ip>_rst_hold_i` (OTBN, AES, HMAC, KMAC, TRNG, Adams Bridge), `jtag_sep_reset_n_ovrd_i` and `jtag_sep_reset_n_val_i` drive the override and value fields of `jtag_sep_reset_ctrl_i` while `jtag_ic_reset_tdr_en_i` is 0. With `jtag_ic_reset_tdr_en_i` = 1 the IC_RESET TDR `jtag_ic_reset_reg` of `tb_top` drives every field, shifted through the `jtag_ic_reset_*` inputs by `env/sep_ic_reset_tdr.py`. Users: `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_crypto_per_ip_reset_isolation_test`, `sep_efuse_transient_rma_rand_test`.
 |Reset vector |Existing bench hook. `rst_vec_i` drives the wrapper input `rst_vec`, which `sep_wrapper` does not connect further. At a non-zero value under `+cpu_boot`, `tb_top` also shifts the value into the reset-vector TDR (IR 0x18) while `rst_ni` is low. User: `sep_cpu_reset_entry_test`.
 |JTAG ID |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` input `jtag_id` (`jtag_id_i[31:1]` of `sep`) from the TB input `jtag_id_i`; an undriven or unknown value drives 0. Readback: `jtag_id_probe_o`. Owner: `sep_efuse_field_layout_rand_test` (CHK-JTAGID).
 |Bench plusargs |Existing bench hooks. `+sep_smc_fuse_sense_hold` holds the bench SMC fuse-sense model at "not done" from time 0 for the whole leaf; user `sep_boot_release_terms_test` (entry `sep_boot_release_terms_test_smc_hold`). `+sep_edn_jtag_reset_waive` turns off the crypto EDN arbiter and adapter request-hold assertions for a leaf that drives a JTAG reset override; users `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_sec_dis_override_test`, `sep_sec_dis_reset_reach_test`, `sep_scan_reset_override_test`, `sep_scan_mode_state_hold_test`. `+sep_lsu_demux_underflow_waive` turns off the CPU LSU demux assertions from each `wdt_rst_ni_i` fall to the next `rst_ni` fall: the watchdog reset does not drain transactions, and the cold reset that follows every watchdog timeout clears that state (`doc/trm/src/reset.adoc:44-53`). Full-CPU build only; user `sep_cpu_reset_retention_test` (both entries; the stub entry runs the full-CPU build on VCS). `+sep_trng_errslv_assert_waive` turns off every assertion of the wrapper TRNG error slave `u_ext_trng_axil_err_slv`, among them the AXI-Lite valid-stable assertions `AwValidStable_A`, `WValidStable_A` and `ArValidStable_A`, from the clock where the TRNG AXI-Lite passthrough responder turns on (first clock with `ext_trng_axil_rsp_en_i` at 1 under `+sep_ext_trng_axil_responder`) to the end of the run; before that clock they stay on. The responder replaces the error slave on the port, so the error slave sees requests whose handshake it does not complete, and its assertions grade a handshake that does not occur. VCS only: Verilator compiles these assertions out. User: `sep_fabric_deadspace_decode_test`. `+sep_edn_ack_sm_inject` arms the EDN adapter ack state machine inject (inject exceptions below). `+sep_edn_ack_sm_assert_waive` turns off the two assertions that an injected illegal `edn_ack_sm` state violates by design: `AxisEdnAllAckSmHealthy_A` of both EDN adapters and `FpvSecCmErrorStEscalate_A` of each of their `edn_ack_sm` instances (the state reaches Error while `local_escalate_i` is tied 0). They go off only for the injected adapter, in the time step in which `edn_ack_sm_inj_sel` selects one of its endpoints (1 to 4 crypto, 5 pool), before the force starts on the next falling edge of `clk_i`, and come back on at the next rise of `rst_ni`, because Error holds until `rst_ni`. The other adapter keeps them on the whole time. `AckSmErrTriggersErr_A`, which checks that the fault reaches the adapter `err_o`, stays on. VCS only: Verilator compiles these assertions out. User of both: `sep_pic_pending_map_walk_rand_test`. `+sep_esrc_cc_assert_waive` turns off `IncrDnCnt_A` of the one `prim_count` that the ESRC health-test counter-copy inject forces: it takes the held copy as a counter step whenever the held value and the primary still sum to the maximum, which the copy-mismatch error does not disable. It is killed, attempts in flight included, on the falling edge of `clk_i` where the force starts, and comes back on where it is released, after which the disagreeing copies disable it. The other assertions of that `prim_count`, `CntErrReported_A` among them, and the error-to-alert assertion of `entropy_source.sv` stay on. VCS only: Verilator compiles these assertions out. User: `sep_esrc_persistent_alert_rand_test` (shard 2 and the entry without a shard).
@@ -1769,7 +1769,7 @@ Exceptions (a closed set):
   `ocah_axi_sva` on `cpu_axil_*` / `rst_warm_sync_n`, with
   `MASTER_SYNC_RESET` = 1: the AR, AW and W valids may be high on the first
   edge that samples the reset low and must be low from the next edge on (AXI
-  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:185-191`,
+  A3.1.2 gives no reset-entry timing; `hw/ip/key_manager/doc/architecture.adoc:182-188`,
   "Reset Conditioning"). No TB master can reach that port.
   Protocol, not data.
 * *VeeR CPU AXI SVA* — four observation-only `ocah_axi_sva` instances in
@@ -1843,8 +1843,7 @@ The CPU is held off (`mpc_reset_run_req=0`). Two masters can drive the DUT:
 
 `sep_axi_smoke_test` is the smallest no_cpu test. It reads
 `sep_cpu_ctrl.SEP_LOCAL_BASE_ADDR` (`+0x0C8`) for its reset value, then walks a
-masked write and readback of `SEP_SW_DEBUG`, `SEP_NMI_VEC`, `PKA_CTRL` and
-`SEP_REGION_SIZE`.
+masked write and readback of `SEP_SW_DEBUG`, `SEP_NMI_VEC` and `PKA_CTRL`.
 
 ==== CPU firmware boot (`run_modes.cpu`)
 
@@ -1985,7 +1984,12 @@ the inbound and outbound source-ID cells (CHK-FILTER-SRC) of
 `sep_fabric_filter_match_priority_rand_test`, through the filter reference
 model `cocotb/env/sep_filter_model.py`; the source-ID driver of
 `sep_mailbox_filter_type_matrix_test`, which sets AxUSER[3:0] of the external
-master to the admitted or refused source ID; and the SMU-path source-ID grade
+master to the admitted or refused source ID; the source-ID match and mismatch
+cells (CHK-SRC-ID) and their control CTRL-SRC-ID-CFG of
+`sep_fabric_inbound_filter_rule_matrix_test`, with the source-ID driver of
+`cocotb/seq_lib/sep_inbound_filter_rule_seq.py` that sets AxUSER[3:0] of the
+external master to the programmed or mismatched source ID; and the SMU-path
+source-ID grade
 `SepSrcIdGrade` (`cocotb/env/sep_fabric_common.py`) in
 `sep_fabric_filter_match_priority_rand_test`,
 `sep_fabric_outbound_route_attr_test`, `sep_fabric_dma_endpoint_matrix_test`,
@@ -2005,13 +2009,14 @@ paths and from the secure DMA; the initiator's AxUSER on the SMC path) does
 not use this record.
 
 |Approved against
-|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` at commit `566ac589f`,
-`hw/ip/axi_filter/doc/index.adoc` at commit `ebd7951f8` and
-`hw/sys/sep/doc/fabric.adoc` at commit `ea25c9b44`. Recorded 2026-10-19; the
-dated record is the approval.
+|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` with blob `05a7a2ac6`,
+`hw/ip/axi_filter/doc/index.adoc` with blob `b5ec812dd` and
+`hw/sys/sep/doc/fabric.adoc` with blob `170262961` (`git hash-object`, which a
+squash merge does not change). Reviewed 2026-11-25; the approver is named in
+the pull request that changed this row.
 
 |Review and expiry
-|Review again when a later commit changes any of the three files above.
+|Review again when the blob of any of the three files above changes.
 Remove the record, and grade the source ID on the bits that the sentence
 names, when a TRM sentence (`.adoc` or RDL) states the carrier of the source
 ID.
@@ -2038,9 +2043,9 @@ then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_e
 |`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=1 inventory=1 missing=0 class_mismatch=0`.
 
 |Source ID carrier
-|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git log -1 --format=%h -- $f; done`,
+|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
 then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
-|`566ac589f`, `ebd7951f8` and `ea25c9b44` (a different hash is the review
+|`05a7a2ac6`, `b5ec812dd` and `170262961` (a different hash is the review
 trigger of the entry), and the `axi_filter_wrap` description names
 AxUSER[3:0].
 |===
@@ -2208,27 +2213,38 @@ core. The TB does not back those ports with responders.
 
 ==== Memory macros
 
-Real `prim_ram_1p` / `prim_rom` / EL2 TCM (`ram_16384x39`) macros. They have no
-runtime init, so `tb_backdoor_mem` (in `tb/tb_top.sv`) pre-fills correct
-power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid parity, OTBN and SEP
-SRAM SECDED-valid zero, SEP boot ROM parity-valid zero `{8'hFF, 64'h0}`) and
-backdoor-loads images:
+Real `prim_ram_1p` / `prim_rom` / EL2 TCM (`ram_16384x39`) macros.
 
-* boot-ROM / SEP-SRAM / KM-ROM via the `+sep_boot_rom_hex` / `+sep_sram_hex` /
-  `+km_rom_hex` plusargs, with a CWD-default fallback to `sep_boot_rom.hex` /
-  `sep_sram.hex` / `km_rom.parhex`. The boot ROM and KM ROM images load at
-  t=0. The SRAM interface zeroes the SEP SRAM after each SEP reset, so the SEP
-  SRAM image loads on the falling `clk_i` edge after that zeroing ends, and
-  again after each later SEP reset (`backdoor_sram_image_load`). An access that
-  waited for the zeroing reaches the macro on the next rising edge, so it sees
-  the image. A SEP boot ROM image holds 72-bit words,
-  64 data bits with the odd parity bit of byte i at bit 64+i, and loads as-is:
-  `env/sep_rom_image.py` (`rom_word_with_parity`) and
+The boot ROM (`u_sep_boot_rom`) loads its contents only from its `prim_rom` init
+file: `sep_wrapper` passes `BOOT_ROM_INIT_FILE` to `sep_ip_integration`, and the
+cocotb shape of `tb/tb_top.sv` sets it to `sep_boot_rom_init.hex` in the sim
+directory. The pre-sim hook `cocotb/dv_sim_prestage.py` writes that file for every
+cocotb leaf before the simulator starts: the image `+sep_boot_rom_image=<path>`
+selects (a relative path resolves against the sim directory), or the committed
+stub `cocotb/tests/sep_boot_rom.hex` when the test selects none, expanded under
+`$readmemh` rules and padded to the ROM depth with zero data words of valid parity. A selector that names no
+readable file fails the stage. The hook records the source and staged sha256 in
+`sep_boot_rom_init.sha256`, which the leaf log repeats as `RUN-IDENTITY-BOOT-ROM`.
+The bench ends a run at time 0 when the init file is absent or when the retired
+`+sep_boot_rom_hex` plusarg is present. The SV-UVM shape sets no init file, since no
+SV-UVM test fetches or reads the boot ROM.
+
+The other macros have no runtime init, so `tb_backdoor_mem` (in `tb/tb_top.sv`)
+pre-fills correct power-up patterns (KM ROM NOP+parity, KM SRAM zero+valid
+parity, OTBN and SEP SRAM SECDED-valid zero) and backdoor-loads images:
+
+* KM-ROM via the `+km_rom_hex` plusarg, with a CWD-default fallback to
+  `km_rom.parhex`, loaded at t=0. The SRAM interface zeroes the SEP SRAM after
+  each SEP reset, so the SEP SRAM image (`+sep_sram_hex`, default `sep_sram.hex`)
+  loads on the falling `clk_i` edge after that zeroing ends, and again after each
+  later SEP reset (`backdoor_sram_image_load`). An access that waited for the
+  zeroing reaches the macro on the next rising edge, so it sees the image. A SEP
+  boot ROM image holds 72-bit words, 64 data bits with the odd parity bit of byte
+  i at bit 64+i: `env/sep_rom_image.py` (`rom_word_with_parity`) and
   `hw/sys/sep/bootrom/prod/tools/elf-to-vmem.py` write the parity bits. A SEP
-  SRAM image holds 64-bit data words;
-  after the load `tb_top` adds the SECDED check bits of each word
-  (`sram_add_ecc`). A named `+km_rom_hex` file must exist at
-  t=0 (`$fatal`); `rom_main` tests declare
+  SRAM image holds 64-bit data words; after the load `tb_top` adds the SECDED
+  check bits of each word (`sram_add_ecc`). A named `+km_rom_hex` file must exist
+  at t=0 (`$fatal`); `rom_main` tests declare
   `firmware = { name = "rom_main", mode = "km_rom_main" }` so `c_compile` builds
   it.
 * the ICCM/DCCM firmware on `tcm_load_i`, de-interleaved with per-word Hsiao ECC.
@@ -2682,7 +2698,7 @@ so `--items <name>` selects the same scenario in either realization. The
 xref:SEP_VPLAN.adoc#sep-dv-verification-plan[SEP_VPLAN] lists the bound scenarios. For `sep_axi_smoke_test` a
 pass covers fuse-sense release, the
 `SEP_LOCAL_BASE_ADDR` reset-value read, directed and seeded-random
-write/readback of `SEP_SW_DEBUG`, `SEP_NMI_VEC`, `PKA_CTRL` and `SEP_REGION_SIZE` through
+write/readback of `SEP_SW_DEBUG`, `SEP_NMI_VEC` and `PKA_CTRL` through
 their generated field masks, and a restore to reset
 values, with the non-vacuity count of real CPU-LSU CSR accesses as
 evidence. Every looped UVM test runs at least 16 scenario passes

@@ -9,17 +9,18 @@ memory_map.adoc component rows (ocah_past_extent_resp and ocah_hole_resp of ever
 smc_memory_map.rdl ocah_gap_resp.
 
 CHK-BURST-MERGE-RESP grades the merged response of two-beat INCR writes whose beat answers
-are declared: the last beat past the last register of smc_cpu_ctrl (SLVERR, from the block)
-and of smc_reset_unit (DECERR, the generated row's past-extent code), and a burst inside
-scratch_cold. The beat answers are the per-beat RRESP of the same burst read and must equal
+are declared: the last beat past the last register of smc_cpu_ctrl and of smc_reset_unit (each
+the generated row's past-extent code, answered by the block that owns the page), and a burst
+inside scratch_cold. The beat answers are the per-beat RRESP of the same burst read and must equal
 the declared codes. A WRAP burst whose first beat is the word past the last register of
 smc_reset_unit and whose last beat is that register is recorded (OBS-MERGE-WRAP) with its
 single-beat codes, merged BRESP and whether the register took the burst's word, and is not
 graded: memmap.adoc routes a burst by its start address and answers DECERR for every beat of
 a burst that starts between unit apertures, and whether the word past a unit's last register
-counts as between apertures is open with the document owner. The OBS-BRESP and OBS-BURST
-tables record every declared past-extent and gap address and every other two-beat case beside
-the declared codes.
+counts as between apertures is open with the document owner. The OBS-BRESP table
+compares the read and write codes of every declared past-extent, hole and gap address the port
+reaches at the reset REGION_SIZE with the declared codes (CHK-OBS-BRESP-TABLE), and the
+OBS-BURST table records every other two-beat case beside the declared codes.
 """
 
 from __future__ import annotations
@@ -37,7 +38,9 @@ from .smc_addr_map import (
     LOCAL_BASE_RESET,
     REGION_SIZE_RESET,
     cpu_ctrl_u32,
+    generated_aperture_at,
     generated_past_extent_resp,
+    generated_unit_at,
     reset_unit_u32,
     smc_addr,
     smc_indexed_addr,
@@ -64,6 +67,7 @@ _INTERNAL_XBAR = {
     "smc_outbound_filter_ctrl_wrap",
     "smc_mailbox",
     "dfx_ctrl",
+    "zeroer_ctrl",
 }
 _PERIPH_XBAR = {
     "smc_reset_unit",
@@ -72,8 +76,7 @@ _PERIPH_XBAR = {
     "smc_avsbus_controller",
     "smc_i2c_wrap",
     "smc_uart_wrap",
-    "smc_efuse_map",
-    "efuse_interface_ctrl",
+    "smc_efuse_wrap",
     "smc_telemetry_receiver_wrap",
     "smc_system_timer_octs",
     "dtp_ctrl_reg",
@@ -82,39 +85,110 @@ _PERIPH_XBAR = {
     "smc_external",
 }
 
-# Offsets from LOCAL_BASE of the first and last 8-byte word of every address range between
-# unit apertures that the inbound port reaches at the reset REGION_SIZE.
-_UNIT_GAPS = (
-    ("gap_after_debug_module", 0x1868, 0x1FF8, "local"),
-    ("gap_D000", 0xD000, 0xFFF8, "local"),
-    ("gap_17000", 0x1_7000, 0x1_7FF8, "internal"),
-    ("gap_38300", 0x3_8300, 0x3_8FF8, "local"),
-    ("gap_after_cla", 0x16_4000, 0x3F_FFF8, "local"),
-    ("gap_after_external", 0x40_6548, 0xFF_FFF8, "local"),
-)
 
-# (unit, point, offset32, offset64) of the sub-block gaps whose hole row declares an error.
-_SUBBLOCK_GAPS = (
-    ("smc_misc_wrap", "GAP1_FIRST", 0x2820, 0x2820),
-    ("smc_misc_wrap", "GAP1_LAST", 0x287C, 0x2878),
-    ("smc_misc_wrap", "GAP2_FIRST", 0x28A0, 0x28A0),
-    ("smc_misc_wrap", "GAP2_LAST", 0x28FC, 0x28F8),
-    ("smc_misc_wrap", "GAP3_FIRST", 0x2910, 0x2910),
-    ("smc_misc_wrap", "GAP3_LAST", 0x29FC, 0x29F8),
-    ("smc_i2c_wrap", "GAP_I2C0_FIRST", 0x5084, 0x5088),
-    ("smc_i2c_wrap", "GAP_I2C0_LAST", 0x51FC, 0x51F8),
-    ("smc_i2c_wrap", "GAP_I2C1_FIRST", 0x5284, 0x5288),
-    ("smc_i2c_wrap", "GAP_I2C1_LAST", 0x53FC, 0x53F8),
-    ("smc_i2c_wrap", "GAP_I2C2_FIRST", 0x5484, 0x5488),
-    ("smc_i2c_wrap", "GAP_I2C2_LAST", 0x5DFC, 0x5DF8),
-    ("smc_uart_wrap", "W0_GAP_AFTER_CTRL", 0x6004, 0x6008),
-    ("smc_uart_wrap", "W0_PAST_UART", 0x6140, 0x6140),
-    ("smc_uart_wrap", "W0_PAST_LOG_ENGINE", 0x6280, 0x6280),
-    ("smc_uart_wrap", "W0_TOP", 0x63FC, 0x63F8),
-    ("smc_uart_wrap", "W3_TOP", 0x6FFC, 0x6FF8),
-    ("smc_mailbox", "HOLE_OUT0_FIRST", 0x1_8050, 0x1_8050),
-    ("smc_mailbox", "HOLE_OUT0_LAST", 0x1_87FC, 0x1_87F8),
-)
+def _unit_gaps() -> tuple[tuple[str, int, int, str], ...]:
+    """First and last 8-byte word of every address range between unit apertures.
+
+    Offsets are from LOCAL_BASE. A range counts when the inbound port reaches it at the
+    reset REGION_SIZE and the generated memory map reserves it for no unit.
+    """
+    reach_end = LOCAL_BASE_RESET + REGION_SIZE_RESET
+    rows = sorted(_COMPONENT_ROWS, key=lambda row: row["base"])
+    gaps = []
+    for below, above in zip(rows, rows[1:] + [{"base": reach_end}]):
+        first = (below["end"] + 8) & ~0x7
+        last = min(above["base"], reach_end) - 8
+        if below["end"] >= reach_end or first > last:
+            continue
+        first -= LOCAL_BASE_RESET
+        last -= LOCAL_BASE_RESET
+        assert generated_aperture_at(first) is None and generated_aperture_at(last) is None
+        gaps.append((f"gap_{first:X}", first, last, "local"))
+    return tuple(gaps)
+
+
+_UNIT_GAPS = _unit_gaps()
+assert len(_UNIT_GAPS) >= 4, f"only {len(_UNIT_GAPS)} ranges between unit apertures"
+
+
+def _off(symbol: str, idx: int | None = None) -> int:
+    addr = smc_addr(symbol) if idx is None else smc_indexed_addr(symbol, idx)
+    return addr - LOCAL_BASE_RESET
+
+
+def _subblock_points() -> tuple[tuple[str, str, str, int, int], ...]:
+    """(unit, hole row, point, offset32, offset64) inside wrapper pages, from ``smc_addr.h``.
+
+    A point past a sub-block's registers and inside its window takes the wrapper's
+    ``past sub-block registers`` row; a point in no sub-block's window takes its
+    ``between sub-blocks`` row.
+    """
+    past = "past sub-block registers"
+    points = []
+
+    def span(unit: str, kind: str, name: str, first: int, end: int) -> None:
+        points.append((unit, kind, f"{name}_FIRST", (first + 3) & ~0x3, (first + 7) & ~0x7))
+        points.append((unit, kind, f"{name}_LAST", end - 4, end - 8))
+
+    misc = "SMC_TOP_SMC_MISC_WRAP_"
+    subs = ("SCRATCH_COLD", "SCRATCH_COLD_WARM", "CHIP_CONFIG", "NDM_RESET")
+    for sub, nxt in zip(subs, subs[1:]):
+        first = _off(f"{misc}{sub}_BASE_ADDR") + smc_addr(f"{misc}{sub}_SIZE")
+        span("smc_misc_wrap", past, f"PAST_{sub}", first, _off(f"{misc}{nxt}_BASE_ADDR"))
+    i2c = "SMC_TOP_SMC_I2C_WRAP_"
+    i2c_num = smc_addr(f"{i2c}I2C_NUM")
+    stride = smc_addr(f"{i2c}I2C_STRIDE")
+    for idx in (0, i2c_num - 1):
+        base = _off(f"{i2c}I2C_BASE_ADDR", idx)
+        span(
+            "smc_i2c_wrap", past, f"PAST_I2C{idx}", base + smc_addr(f"{i2c}I2C_SIZE"), base + stride
+        )
+    span(
+        "smc_i2c_wrap",
+        "between sub-blocks",
+        "GAP_I2C_CTRL",
+        _off(f"{i2c}I2C_BASE_ADDR", 0) + smc_addr(f"{i2c}I2C_TOTAL_SIZE"),
+        _off(f"{i2c}I2C_CTRL_REGS_BASE_ADDR"),
+    )
+    uart = "SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_"
+    uart_stride = smc_addr(f"{uart}STRIDE")
+    w0 = _off(f"{uart}BASE_ADDR", 0)
+    ctrl_end = _off(f"{uart}UART_LOG_ENGINE_CTRL_BASE_ADDR", 0) + smc_addr(
+        f"{uart}UART_LOG_ENGINE_CTRL_SIZE"
+    )
+    span("smc_uart_wrap", past, "W0_PAST_CTRL", ctrl_end, _off(f"{uart}UART_BASE_ADDR", 0))
+    span(
+        "smc_uart_wrap",
+        past,
+        "W0_PAST_UART",
+        _off(f"{uart}UART_BASE_ADDR", 0) + smc_addr(f"{uart}UART_SIZE"),
+        _off(f"{uart}LOG_ENGINE_BASE_ADDR", 0),
+    )
+    span(
+        "smc_uart_wrap",
+        past,
+        "W0_PAST_LOG_ENGINE",
+        _off(f"{uart}LOG_ENGINE_BASE_ADDR", 0) + smc_addr(f"{uart}LOG_ENGINE_SIZE"),
+        w0 + uart_stride,
+    )
+    last = smc_addr(f"{uart}NUM") - 1
+    top = _off(f"{uart}BASE_ADDR", last) + uart_stride
+    points.append(("smc_uart_wrap", past, f"W{last}_TOP", top - 4, top - 8))
+    mbox = "SMC_TOP_SMC_MAILBOX_"
+    span(
+        "smc_mailbox",
+        past,
+        "PAST_OUT0",
+        _off(f"{mbox}OUTBOUND_MAILBOX_0_BASE_ADDR") + smc_addr(f"{mbox}OUTBOUND_MAILBOX_0_SIZE"),
+        _off(f"{mbox}INBOUND_MAILBOX_0_BASE_ADDR"),
+    )
+    for unit, _kind, point, off32, off64 in points:
+        for off in (off32, off64):
+            assert generated_aperture_at(off) == _row(unit)["label"], (
+                f"{unit} {point}: offset {off:#x} lies outside the unit's aperture"
+            )
+    return tuple(points)
+
 
 _CHECKERS = (
     "CHK-OBS-BRESP-TABLE",
@@ -159,12 +233,44 @@ def _hole(unit: str, kind: str) -> dict:
     raise KeyError(f"{unit}: no '{kind}' hole row")
 
 
+_SUBBLOCK_GAPS = _subblock_points()
+# Rows whose past-extent response the SMC does not give: the probe table leaves them out.
+_FORWARDED_PAST = tuple(
+    row["key"].rsplit(":", 1)[-1]
+    for row in _COMPONENT_ROWS
+    if row["past_response"] is not None
+    and row["past_response"]["bresp"] not in ("SLVERR", "DECERR")
+)
+assert _FORWARDED_PAST == ("dtp_ctrl_reg",), f"rows without an SMC past response: {_FORWARDED_PAST}"
+
+
 def _xbar(unit: str) -> str:
     if unit in _INTERNAL_XBAR:
         return "internal"
     if unit in _PERIPH_XBAR:
         return "periph"
     return "local"
+
+
+_GATED_NOTE = "region_gated_at_reset"
+
+
+def _declares_decerr(addr: int) -> bool:
+    """Whether the generated memory map gives DECERR to any undecoded word at ``addr``'s place.
+
+    True between unit apertures (the fabric answers) and inside a unit whose past-extent or
+    hole rows state DECERR.
+    """
+    off = addr - LOCAL_BASE_RESET
+    if generated_aperture_at(off) is None:
+        return True
+    for row in _COMPONENT_ROWS:
+        if row["base"] <= addr <= row["end"]:
+            resps = [resp for _kind, resp in row["hole_responses"]]
+            if row["past_response"] is not None:
+                resps.append(row["past_response"])
+            return any("DECERR" in (r["rresp"], r["bresp"]) for r in resps)
+    return False
 
 
 class _Probe:
@@ -184,9 +290,11 @@ def build_probes() -> list[_Probe]:
     for row in _COMPONENT_ROWS:
         unit = row["key"].rsplit(":", 1)[-1]
         xbar = _xbar(unit)
-        note = "region_gated_at_reset" if row["base"] >= reach_end else ""
+        note = _GATED_NOTE if row["base"] >= reach_end else ""
         past = row["past_response"]
-        if past is not None:
+        # A `Forwarded` row is passed on undecoded and answered outside the SMC
+        # (doc/trm/src/memory_map.adoc, Decode Response Codes): it declares no SMC response.
+        if past is not None and past["bresp"] in ("SLVERR", "DECERR"):
             first_past = row["base"] + row["occupied_size"]
             top = row["end"] & ~0x7
             probes.append(_Probe(unit, "PAST", first_past, 32, past, xbar, note))
@@ -200,8 +308,8 @@ def build_probes() -> list[_Probe]:
                 probes.append(_Probe(unit, "HOLE_FIRST", row["base"], 64, hole, xbar, note))
                 probes.append(_Probe(unit, "HOLE_LAST", top, 32, hole, xbar, note))
                 probes.append(_Probe(unit, "HOLE_LAST", top, 64, hole, xbar, note))
-    for unit, point, off32, off64 in _SUBBLOCK_GAPS:
-        hole = _hole(unit, "between sub-blocks")
+    for unit, kind, point, off32, off64 in _SUBBLOCK_GAPS:
+        hole = _hole(unit, kind)
         probes.append(_Probe(unit, point, LOCAL_BASE_RESET + off32, 32, hole, _xbar(unit)))
         probes.append(_Probe(unit, point, LOCAL_BASE_RESET + off64, 64, hole, _xbar(unit)))
     gap = _rdl_gap_resp()
@@ -220,6 +328,7 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         self.chk_seen: set[str] = set()
         self.fuse_state = "not waited"
         self.obs_bresp = 0
+        self.cmp_bresp = 0
         self.obs_burst = 0
         self.bresp_tally: Counter = Counter()
         self.live_results: list[str] = []
@@ -259,11 +368,29 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         return item.resp_code
 
     async def _probe(self, p: _Probe) -> None:
-        self.env.axi_monitor.expected_decerr_addrs.add(p.addr)
+        # A row above the reset REGION_SIZE is not reached by the port: its probes are
+        # recorded beside the row's declaration and not compared with it.
+        compared = p.note != _GATED_NOTE
+        if not compared or "DECERR" in (p.resp["rresp"], p.resp["bresp"]):
+            self.env.axi_monitor.expected_decerr_addrs.add(p.addr)
         label = f"{p.unit}_{p.point}_{p.width}"
         rresp, rdata = await self._rd(label, p.addr, p.width)
         pattern = WRITE_PATTERN if p.width == 32 else WRITE_PATTERN64
         bresp = await self._wr(label, p.addr, p.width, pattern)
+        if compared:
+            want = (_RESP_CODES[p.resp["rresp"]], _RESP_CODES[p.resp["bresp"]])
+            assert (rresp, bresp) == want, (
+                f"CHK-OBS-BRESP-TABLE FAIL: {label} @ 0x{p.addr:08x} answers rresp "
+                f"{_rname(rresp)} bresp {_rname(bresp)}, the generated memory map declares "
+                f"rresp {p.resp['rresp']} bresp {p.resp['bresp']}"
+            )
+            # A 32-bit refused read carries the declared word; a 64-bit one is recorded.
+            if p.width == 32 and want[0] != _RESP_CODES["OKAY"]:
+                assert rdata == p.resp["rdata"], (
+                    f"CHK-OBS-BRESP-TABLE FAIL: {label} @ 0x{p.addr:08x} refused read returns "
+                    f"0x{rdata:08x}, the generated memory map declares 0x{p.resp['rdata']:08x}"
+                )
+            self.cmp_bresp += 1
         self.obs_bresp += 1
         self.bresp_tally[_rname(bresp)] += 1
         cocotb.log.info(
@@ -306,7 +433,13 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         """
         nbytes = width // 8
         assert beat1 == beat0 + nbytes, f"{label}: beats 0x{beat0:x}/0x{beat1:x} not adjacent"
-        self.env.axi_monitor.expected_decerr_addrs.update((beat0, beat1))
+        # A live register (kind None or "W") never answers DECERR; a word that decodes to no
+        # register may, where the generated memory map states DECERR for its place.
+        self.env.axi_monitor.expected_decerr_addrs.update(
+            addr
+            for addr, kind in zip((beat0, beat1), kinds)
+            if kind == "P" and _declares_decerr(addr)
+        )
         pattern = WRITE_PATTERN64 if width == 64 else WRITE_PATTERN
         mask = (1 << width) - 1
         before = []
@@ -323,7 +456,15 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         for i, (addr, data) in enumerate(zip((beat0, beat1), beat_words)):
             singles.append(await self._wr(f"{label}_single{i}", addr, width, data))
         payload = (beat_words[0] & mask) | ((beat_words[1] & mask) << width)
+        # The monitor keys a B beat on its AW address: a burst whose second beat may answer
+        # DECERR carries that code at beat 0's address, for the burst only.
+        allowed = self.env.axi_monitor.expected_decerr_addrs
+        burst_only = beat1 in allowed and beat0 not in allowed
+        if burst_only:
+            allowed.add(beat0)
         bresp = await self._wr(f"{label}_burst", beat0, width, payload, beats=2)
+        if burst_only:
+            allowed.discard(beat0)
         self.obs_burst += 1
         cocotb.log.info(
             "OBS-BURST case=%s addr=0x%08x len=2 bresp=%s width=%d beat0=0x%08x:%s "
@@ -390,13 +531,13 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         ru_last = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR")
         scratch_2 = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", 2)
         assert cpu_last + 8 == base + 0x3_92C0
-        assert ru_last + 4 == base + 0x20CC and scratch_2 == base + 0x2808
+        assert ru_last + 4 == base + 0x20CC and scratch_2 == base + 0xD008
         rows = []
         okay = _RESP_CODES["OKAY"]
         # Declared beat answers: a live register OKAY; the beat past the last register of
         # smc_cpu_ctrl SLVERR (memmap.adoc, Generated Register Blocks); the word past the
         # decoded extent of smc_reset_unit the generated row's past_response, answered by
-        # the crossbar.
+        # the block, which owns its whole page.
         ru_past = _RESP_CODES[generated_past_extent_resp("smc_reset_unit")[1]]
         assert ru_past == _RESP_CODES[generated_past_extent_resp("smc_reset_unit")[0]]
         slverr = _RESP_CODES["SLVERR"]
@@ -458,7 +599,9 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         for label, start, width, burst, fields, declared, evidence, graded in cases:
             nbytes = width // 8
             addrs = (start, start - nbytes) if burst == BURST_WRAP else (start, start + nbytes)
-            self.env.axi_monitor.expected_decerr_addrs.update(addrs)
+            self.env.axi_monitor.expected_decerr_addrs.update(
+                a for a, code in zip(addrs, declared) if code == _RESP_CODES["DECERR"]
+            )
             pattern = WRITE_PATTERN64 if width == 64 else WRITE_PATTERN
             mask = (1 << width) - 1
             before = [await self._rd(f"{label}_pre{i}", a, width) for i, a in enumerate(addrs)]
@@ -560,12 +703,19 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         assert self.obs_bresp == len(probes), (
             f"CHK-OBS-BRESP-TABLE FAIL: {self.obs_bresp} OBS-BRESP lines for {len(probes)} probes"
         )
+        reachable = sum(1 for p in probes if p.note != _GATED_NOTE)
+        assert self.cmp_bresp == reachable and reachable > 0, (
+            f"CHK-OBS-BRESP-TABLE FAIL: {self.cmp_bresp} probes compared, {reachable} lie below "
+            f"the reset REGION_SIZE"
+        )
         self._log_chk(
             "CHK-OBS-BRESP-TABLE",
             f"{self.obs_bresp} OBS-BRESP lines recorded, one per probe, over SEP_IN at LOCAL_BASE "
             f"0x{LOCAL_BASE_RESET:08X} (REGION_SIZE reset 0x{REGION_SIZE_RESET:X}); observed "
-            f"bresp tally {dict(self.bresp_tally)}; the responses are not graded against the "
-            f"declaration",
+            f"bresp tally {dict(self.bresp_tally)}; {self.cmp_bresp} probes answered the read "
+            f"and write codes the generated memory map declares, the 32-bit refused reads with "
+            f"the declared word; {self.obs_bresp - self.cmp_bresp} probes of rows above the "
+            f"reset REGION_SIZE are recorded only",
         )
 
         base = LOCAL_BASE_RESET
@@ -574,8 +724,8 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         scratch_warm_0 = smc_indexed_addr(
             "SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_SCRATCH_BASE_ADDR", 0
         )
-        assert scratch_cold_7 == base + 0x281C and scratch_cold_6 == base + 0x2818
-        assert scratch_warm_0 == base + 0x2880
+        assert scratch_cold_7 == base + 0xD01C and scratch_cold_6 == base + 0xD018
+        assert scratch_warm_0 == base + 0xD080
         gpio_last = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR", 66)
         assert gpio_last == base + 0x3428
         outfilt_last = (
@@ -594,6 +744,18 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
         assert gpio_0 == base + 0x3000
         mb_wd = smc_addr("SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_WRITE_DATA_BASE_ADDR")
         assert mb_wd == base + 0x1_8000
+        # The page after the misc wrapper's, which no unit owns.
+        misc_gap = _row("smc_misc_wrap")["end"] + 1
+        assert generated_aperture_at(misc_gap - base) is None
+        assert generated_aperture_at(misc_gap - base - 8) == _row("smc_misc_wrap")["label"]
+        # The word below each case b unit lies in the page of the unit named in the label.
+        for unit, first in (
+            ("zeroer_ctrl", alias_0),
+            ("smc_reset_unit", gpio_0),
+            ("dfx_ctrl", mb_wd),
+        ):
+            assert generated_aperture_at(first - base - 8) == _row(unit)["label"], unit
+            assert generated_unit_at(first - base - 8) is None, unit
 
         # case a: beat0 is the last decoded word of a unit or sub-block, beat1 lies past it.
         # case b: beat0 lies in a gap, beat1 is the first decoded word of the next unit or
@@ -623,11 +785,11 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
                 "P",
                 "-",
             ),
-            ("b", "B2_base_config_past_alias_remap", "internal", alias_0, "P", None, "-"),
-            ("b", "B3_misc_top_gpio_intf", "periph", gpio_0, "P", None, "-"),
+            ("b", "B2_zeroer_top_alias_remap", "internal", alias_0, "P", None, "-"),
+            ("b", "B3_reset_unit_top_gpio_intf", "periph", gpio_0, "P", None, "-"),
             (
                 "b",
-                "B4_gap_17FF8_mailbox_write_data",
+                "B4_dfx_top_mailbox_write_data",
                 "internal",
                 mb_wd,
                 "P",
@@ -636,12 +798,12 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
             ),
             (
                 "b",
-                "C1_outfilt_top_gap_17000",
-                "internal",
-                base + 0x1_7000,
+                "C1_misc_top_gap_past_misc",
+                "local",
+                misc_gap,
                 "P",
                 "P",
-                "both_beats_past_every_rule",
+                "beat1_in_a_page_no_unit_owns",
             ),
             (
                 "b",

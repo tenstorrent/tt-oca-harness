@@ -104,7 +104,7 @@ sources = [
   "hw/common/dv/vip/ocah_axi_vip/interface/ocah_axi_if.sv",
   "hw/common/dv/vip/ocah_axi_vip/interface/ocah_axi_struct_bridge.sv",
   # DV collateral for the CPU memory macros: counters, FW mailbox, the ECC
-  # inject hook and the image backdoors, bound into smc_ip_integration.
+  # inject hook and the scratch image backdoor, bound into smc_ip_integration.
   # Not in the Bender wrapper target -- only this TB binds it. The map package
   # holds the scratch bank/entry decode both it and tb_top.sv use.
   "hw/sys/smc/dv/models/smc_scratch_map_pkg.sv",
@@ -312,8 +312,8 @@ argv = [
   "set -e; EFUSE=hw/sys/smc/dv/efuse_preload; PY=.venv/bin/python3; if [ ! -x \"$PY\" ]; then PY=python3; fi; \"$PY\" $EFUSE/generate_efuse_preload.py $EFUSE/configurations/default_efuse.toml --output_file hw/sys/smc/dv/build/efuse/smc_efuse_generated.hex; ROM_DIR=hw/sys/smc/bootrom/prod; make -C \"$ROM_DIR\" I3C_CORE=chipsalliance ENABLE_RELEASE_PRINTS=1",
 ]
 # prod_rom.bin64 is exactly 16384 64-bit lines, matching the CPU ROM array
-# (prim_rom Width=64 Depth=16384 in OCAH4CORECluster_rom_ext), so it loads via
-# +rom_bin64 / $readmemb with no truncation. The .preload.hex form is staged
+# (prim_rom Width=64 Depth=16384 in OCAH4CORECluster_rom_ext); +smc_rom_image
+# selects it and the pre-sim hook stages it whole. The .preload.hex form is staged
 # alongside it for inspection.
 outputs = [
   "hw/sys/smc/dv/build/efuse/smc_efuse_generated.hex",
@@ -408,32 +408,18 @@ description = "SMC functional smoke (smc_wrapper under tb_top)"
 timeout_sec = 1800
 args = [
   "+smc_efuse_hex={repo_root}/hw/sys/smc/dv/assets/smc_efuse_default.hex",
-  "+rom_hex={repo_root}/hw/sys/smc/dv/assets/smc_rom_default.hex",
 ]
 
 [run_modes.prod_rom]
-# Production boot ROM runs. Carries NO +rom_hex.
-#
-# `smoke` is the default run mode for any test that does not name one, and its
-# +rom_hex points at assets/smc_rom_default.hex -- 16 lines of zeros. Two
-# separate loaders consume it: OCAH4CORECluster_rom_ext at #0.1 (which prefers
-# +rom_bin64, so the production image wins there) and
-# smc_cpu_mem_integration's backdoor at #0.2 (which only knows +smc_rom_hex /
-# +rom_hex). The later one would therefore zero ROM words 0-15 -- the reset
-# vector and first instructions -- on top of a correctly loaded production ROM,
-# leaving the CPU to fetch all-zero opcodes. Keeping +rom_hex out of this mode
-# is what makes +rom_bin64 the single ROM image for these tests.
-description = "SMC boot from the real production ROM (+rom_bin64 only)"
+# Production boot ROM runs; each test selects the image with +smc_rom_image.
+description = "SMC boot from the real production ROM (+smc_rom_image)"
 timeout_sec = 3600
 args = [
   "+smc_efuse_hex={repo_root}/hw/sys/smc/dv/assets/smc_efuse_default.hex",
 ]
 
 [run_modes.dual]
-# No +rom_hex here, for the same reason [run_modes.prod_rom] above omits it:
-# smc_cpu_mem_integration's #0.2 backdoor would apply it on top of the
-# production ROM loaded at #0.1 and zero its entry point.
-description = "Dual-SMC OCCP boot (+rom_bin64 target, +bfm_rom_hex controller)"
+description = "Dual-SMC OCCP boot (+smc_rom_image target, +smc_bfm_rom_image controller)"
 timeout_sec = 7200
 args = [
   # c_build generates the base image from configurations/default_efuse.toml,

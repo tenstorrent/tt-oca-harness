@@ -29,7 +29,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
-  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-399``); the register
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-407``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
@@ -91,7 +91,7 @@ Checkers:
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
                   it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
-                  ``sep_cpu_ctrl.rdl:395-399`` "a partial write: a byte strobe
+                  ``sep_cpu_ctrl.rdl:403-407`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
@@ -142,17 +142,17 @@ Checkers:
                   after the host-path fault, a write of 1 to DMA STATUS.ERROR
                   reads ERROR = 0 and leaves host_path_err = 1 and source 42
                   (vector bit 41) high. Sources:
-                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:349-351``
+                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:357-359``
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
                   ``hw/sys/sep/doc/interrupts.adoc:245-246`` source 42 "DMA
                   host-path integrity/bus fault";
-                  ``hw/sys/sep/doc/dma.adoc:133-134`` "Status completion and
+                  ``hw/sys/sep/doc/dma.adoc:135-136`` "Status completion and
                   error bits are write-one-to-clear". Control: the next cell
                   (``cell=host_only`` of CHK-DMA-CLR) writes 1 to
                   DMA_BUS_ERR_CLEAR and needs host_path_err = 0 and source 42
-                  low (``sep_cpu_ctrl.rdl:380-381`` "Writing 1 emits a single-cycle
+                  low (``sep_cpu_ctrl.rdl:388-389`` "Writing 1 emits a single-cycle
                   clear pulse to both latches").
   CHK-RACE        a same-cycle fault and clear leaves the latch set. The
                   whole status register is graded: for a peripheral latch,
@@ -167,10 +167,10 @@ Checkers:
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
-                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:32``, the HMAC
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:33``, the HMAC
                   hole response; the response is the answer at the inbound
                   AXI port,
-                  ``hw/sys/sep/doc/memory_map.adoc:68-71``). The read runs with
+                  ``hw/sys/sep/doc/memory_map.adoc:69-72``). The read runs with
                   the owner window closed.
 
 FCOV: the owner window is open over each graded instance. The pass label
@@ -193,7 +193,7 @@ the DMA register-bridge fault, a level sticky until DMA_BUS_ERR_CLEAR;
 ``periph_bus_err[i]`` is the register-bridge fault of block ``i`` of
 ``periph_bus_err_e`` (aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6), a
 level sticky until its PERIPH_BUS_ERR_CLEAR bit. A write of 1 is the clear
-(``sep_cpu_ctrl.rdl:380-381``, ``:398-399``, ``:465-466``). The leaf compares the bench tap
+(``sep_cpu_ctrl.rdl:388-389``, ``:406-407``, ``:473-474``). The leaf compares the bench tap
 ``sep_ras_probe_o`` (``env/sep_ras_map``) on every clock with its latch model
 (the faults it drove minus the bits it cleared), per field and per block bit
 of ``periph_bus_err_e``, never through the PERIPH_BUS_ERR_STATUS field mask.
@@ -245,7 +245,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import pic_vector_watch
-from env.sep_decode_resp import sep_map_row
+from env.sep_decode_resp import expected_unbacked, sep_map_row
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     close_graded_window,
@@ -300,7 +300,7 @@ from seq_lib.sep_irq_aggregator_seq import (
 TEST = "sep_cpu_bridge_fault_matrix_rand_test"
 RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
 # HMAC hole response: SLVERR, read data 0xFFFFFFFF
-# (hw/sys/sep/regs/include/sep_memory_map.rdl:32).
+# (hw/sys/sep/regs/include/sep_memory_map.rdl:33).
 SI_HOLE_RDATA = 0xFFFF_FFFF
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
@@ -379,7 +379,7 @@ WDT_CLK_RATIO = 8
 OTHER_BLOCKS = (
     ("esrc", "ENTROPY_SOURCE"),
     ("km", "KM_MAILBOX_SEP"),
-    ("otp", "EFUSE_INTERFACE_CTRL"),
+    ("otp", "SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL"),
     ("lc", "SEP_LIFECYCLE_CTRL"),
     ("abr", "ABR"),
 )
@@ -1227,7 +1227,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._pass("CHK-OR", orl)
             await self._release()
 
-    async def _info_hole(self, init: str, block: str, addr: int, access) -> tuple[int, int]:
+    async def _info_hole(
+        self, init: str, block: str, addr: int, access, expect: str = ""
+    ) -> tuple[int, int]:
         """INFO-BRIDGE-HOLE: one unbacked-word read and the fault latch state around it.
 
         No line states whether a fault in a block outside the
@@ -1246,7 +1248,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             pulse |= v
         self.logger.info(
             "INFO-BRIDGE-HOLE init=%s block=%s addr=0x%08x resp=%s rdata=0x%08x "
-            "periph_status=0x%x vec42=%d err_pulse=0x%x%s",
+            "periph_status=0x%x vec42=%d err_pulse=0x%x%s%s",
             init,
             block,
             addr,
@@ -1255,6 +1257,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             st & PERIPH_MASK,
             self._b(vec, 42),
             pulse,
+            f" map={expect}" if expect else "",
             " chk=CHK-BRIDGE-HOLE-SI" if init == "si" else "",
         )
         new = st & PERIPH_MASK & ~before
@@ -1270,15 +1273,20 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.ras.suspend(hole_off)
         mon = self.env.axi_monitor
         for name, (_kind, addr) in self.c.other.items():
+            exp = expected_unbacked(addr, "r")
 
-            async def _lsu(addr: int = addr) -> tuple[int, int]:
-                mon.arm_expected_decerr(1)
+            # A DECERR credit only where the map states DECERR, so a DECERR
+            # elsewhere fails on the bus monitor.
+            async def _lsu(addr: int = addr, decerr: bool = exp.resp == RESP_DECERR):
+                if decerr:
+                    mon.arm_expected_decerr(1)
                 resp, rdata = await self._acc(SepAxiOp.READ, addr)
-                if resp != RESP_DECERR:
+                if decerr and resp != RESP_DECERR:
                     mon.release_expected_decerr(1)
                 return resp, rdata
 
-            await self._info_hole("lsu", name, addr, _lsu)
+            expect = f"{RESP_NAME[exp.resp]}/0x{exp.rdata:08x}"
+            await self._info_hole("lsu", name, addr, _lsu, expect)
         ibank = SepFilterBank(self, "in")
         await ibank.program(
             0,

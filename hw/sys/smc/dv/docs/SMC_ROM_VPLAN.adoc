@@ -41,8 +41,8 @@ the target memory.
 The ROM image is the production build. A test changes the inputs of the ROM,
 never the ROM itself.
 
-* *ROM image.* Every build stage of these tests builds `hw/sys/smc/bootrom/prod` with `I3C_CORE=chipsalliance` and `ENABLE_RELEASE_PRINTS=1` (virtual console only) into `prod_rom.bin64`, and `+rom_bin64` loads it into both instances.
-* *Controller.* `+bfm_rom_hex` replaces the controller ROM with a DV image from `hw/sys/smc/dv/fw/tests/<name>/`, linked with the OCCP controller library in `hw/sys/smc/dv/fw/common/occp/`. The image sends the OCCP sequence of the test.
+* *ROM image.* Every build stage of these tests builds `hw/sys/smc/bootrom/prod` with `I3C_CORE=chipsalliance` and `ENABLE_RELEASE_PRINTS=1` (virtual console only) into `prod_rom.bin64`. `+smc_rom_image=prod_rom.bin64` selects it for `u_dut`, and `u_bfm` takes the same image unless `+smc_bfm_rom_image` names another. The pre-sim hook `cocotb/dv_sim_prestage.py` stages each selected image as the init file of that instance's ROM.
+* *Controller.* `+smc_bfm_rom_image` selects a DV image for the controller ROM from `hw/sys/smc/dv/fw/tests/<name>/`, linked with the OCCP controller library in `hw/sys/smc/dv/fw/common/occp/`. The image sends the OCCP sequence of the test.
 * *Straps and lifecycle.* `smc_dual_base_test` forces the per-instance straps before strap capture. `+BOOT_I3C` selects I3C and `+lc_state` sets the target lifecycle. `STATUS_RPT_DISABLE` is drawn from the seed: when it is set, every GetStatus must return error 0x07 (Unsupported_StatusID), and the status-value checks run only when it is clear. `+FORCE_STATUS_REPORTING` clears it and `+STATUS_RPT_DISABLE` sets it; `smc_occp_boot_sequence_status_test` and `smc_sep_ring_buffer_test` pass `+FORCE_STATUS_REPORTING` because they read entries back. `+MEM_REPAIR_BYPASS` and `+MEM_BIST_BYPASS` set the target bypass straps. `bring_up(dut_primary=, dut_recovery=)` sets the target `PRIMARY_CHIPLET` and `BOOT_RECOVERY` straps, and `chiplet_is_primary` follows `PRIMARY_CHIPLET`; the controller stays primary.
 * *eFuse.* `env/smc_efuse_stimulus.py` regenerates the eFuse image for the run seed before cold reset, on both targets. `+fuse_transport_timeout` pins the OCCP transport timeout, `+fuse_i2c_ids` programs I2C ID slots 6 and 7 with two distinct seeded addresses, `+fuse_i3c_static_addr` programs I3C ID slots 0, 1 and 3 with one seeded static address from 0x10 to 0x3D, and `+fuse_dft_ignore_error=0|1` sets `SMC_CONFIG.dft_ignore_error`. On the single-SMC target the `ej_axi` AXI-Lite manager drives the JTAG-facing eFuse port.
 * *DFT status.* `+dft_scenario` (terminal) or `+dft_continue_case` (continuation) drives the target memory-repair and MBIST status lines to a failure pattern. Without either, the lines are tied to passing.
@@ -92,7 +92,7 @@ cells.
 |ROM boot-check test |`smc_rom_<scenario>_test`, for example `smc_rom_mbist_fail_test`
 |Harness test |`smc_dual_<scenario>_test`
 |SEP ring-buffer test |`smc_sep_ring_buffer_<case>_test`, for example `smc_sep_ring_buffer_overflow_test`
-|Controller image |`hw/sys/smc/dv/fw/tests/<image>/`, loaded through `+bfm_rom_hex=<image>.rom.hex`
+|Controller image |`hw/sys/smc/dv/fw/tests/<image>/`, selected with `+smc_bfm_rom_image=<image>.rom.hex`
 |Testlist entry |`name` is the test, `module` is the cocotb module under `cocotb/tests/`
 |===
 

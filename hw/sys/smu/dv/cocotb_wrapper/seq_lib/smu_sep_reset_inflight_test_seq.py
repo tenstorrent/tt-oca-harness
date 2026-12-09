@@ -6,11 +6,10 @@
 """SEP-side resets with crossbar traffic in flight, on the SEP=1 wrapper.
 
 Bring-up is ``smu_dtp_sep_dm_dmi_test`` (TEST_DEV posture, SEP STAP, dmactive); the SEP debug
-module's system bus then programs the SEP aperture base (SEP_GLOBAL_BASE_ADDR 0x0400_0000; the
-size is read-only at 16 MiB and offset n of the aperture reaches SEP-local 0x1000_0000 + n,
-``hw/sys/sep/doc/fabric.adoc``, so global = 0x0400_0000 + SEP-local - 0x1000_0000) and SEP
-outbound filter entry 1 over the egress page, as ``smu_dtp_sep_dm_sba_test`` does. Every ext_in
-target of this leaf lies in SEP-local 0x1000_0000 through 0x10FF_FFFF.
+module's system bus then programs the SEP aperture (SEP_GLOBAL_BASE_ADDR 0x1400_0000,
+SEP_REGION_SIZE at its read-only 16 MiB, so global = 0x1400_0000 + SEP-local - 0x1000_0000) and
+SEP outbound filter entry 1
+over the egress page, as ``smu_axi_in_sep_aperture_test`` and ``smu_dtp_sep_dm_sba_test`` do.
 
 The SEP fabric connects the Reset Controller register block to the lsu, dbg and dma initiators
 only (``hw/sys/sep/doc/fabric.adoc``), so every SW_RESET_N access is a debug-module system-bus
@@ -89,7 +88,12 @@ from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name, worst_r
 
 from seq_lib.smu_addr_map import SMC_CHIP_CONFIG_VERSION_LO, c_header_u32
 from seq_lib.smu_axi_helpers import make_smu_axi_master
-from seq_lib.smu_axi_in_sep_aperture_test_seq import smu_axi_in_sep_aperture_test_seq
+from seq_lib.smu_axi_in_sep_aperture_test_seq import (
+    WIN_BASE,
+    WIN_SIZE,
+    sep_global,
+    smu_axi_in_sep_aperture_test_seq,
+)
 from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_dtp_sep_dm_dmi_test_seq import (
     DMI_DR_WIDTH,
@@ -158,9 +162,9 @@ def _a(symbol: str) -> int:
     return c_header_u32(_SEP_ADDR_H, symbol)
 
 
-# hw/sys/sep/doc/reset_controller.adoc:141-143: the isolation response word.
+# hw/sys/sep/doc/reset_controller.adoc:140-142: the isolation response word.
 ISO_WORD = 0x1501A7ED
-# hw/sys/sep/regs/gen/adoc/memory_map.adoc:41, :94: the DECERR read word.
+# hw/sys/sep/regs/gen/adoc/memory_map.adoc:41, :93: the DECERR read word.
 DECERR_WORD = 0xBADCAB1E
 _SWRST_FIELDS = ("KM", "OTBN", "AES", "HMAC", "KMAC", "TRNG", "ABR")
 
@@ -181,16 +185,9 @@ APERTURE_RESET = (
     c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_reset"),
 )
 
-# hw/sys/sep/doc/fabric.adoc: SEP_REGION_SIZE is read-only at 16 MiB and offset n of the
-# aperture at SEP_GLOBAL_BASE_ADDR reaches SEP-local 0x1000_0000 + n. The base is this leaf's
-# stimulus; the window is the register's reset size.
-WIN_BASE = 0x0400_0000
-WIN_SIZE = APERTURE_RESET[1]
-SEP_LOCAL_ALIAS_BASE = 0x1000_0000
-
 SWRST_LOCAL = _a("SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR")
 SRAM_LOCAL = _a("SEP_TOP_SEP_SRAM_BASE_ADDR")
-WSCRATCH_LOCAL = _a("SEP_TOP_SEP_SCRATCH_WARM_BASE_ADDR")
+WSCRATCH_LOCAL = _a("SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_WARM_BASE_ADDR")
 BOOT_ROM_LOCAL = _a("SEP_TOP_SEP_BOOT_ROM_BASE_ADDR")
 BOOT_ROM_END = BOOT_ROM_LOCAL + _a("SEP_TOP_SEP_BOOT_ROM_SIZE")
 ICCM_BASE = _a("SEP_TOP_SEP_ICCM_BASE_ADDR")
@@ -218,13 +215,13 @@ KM_WRITE_LOCAL = KM_MAILBOX_LOCAL
 # The eFuse MMR token-input words at the window base have no reset value (efuse_mmr.adoc), so
 # the MMR read targets RMA_SIP_TOKEN_MATCH, which has one.
 EFUSE_LOCALS = (
-    _a("SEP_TOP_SEP_EFUSE_MAP_BASE_ADDR"),
-    _a("SEP_TOP_EFUSE_INTERFACE_CTRL_BASE_ADDR"),
-    _a("SEP_TOP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_BASE_ADDR"),
+    _a("SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BASE_ADDR"),
+    _a("SEP_TOP_SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR"),
+    _a("SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_BASE_ADDR"),
 )
 LC_LOCAL = _a("SEP_TOP_SEP_LIFECYCLE_CTRL_BASE_ADDR")
 EXT_TRNG_LOCAL = _a("SEP_TOP_TRNG_BASE_ADDR")
-# memory_map.adoc:41: the reserved SEP-local range the DMA reads to latch its bus fault.
+# memory_map.adoc:42: the reserved SEP-local range the DMA reads to latch its bus fault.
 DMA_RESERVED_SRC = 0x1005_0000
 DMA_DST = SRAM_LOCAL + 0x3000
 DMA_REGS = {
@@ -570,10 +567,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             self.failures.append(str(exc))
 
     def _g(self, local: int) -> int:
-        offset = local - SEP_LOCAL_ALIAS_BASE
-        if not 0 <= offset < WIN_SIZE:
-            raise AssertionError(f"SEP-local 0x{local:08x} is outside the 16 MiB aperture")
-        return WIN_BASE + offset
+        return sep_global(local)
 
     async def _tap(self) -> None:
         """Every ext_in handshake and the outbound AR/R activity, stamped with a cycle count."""

@@ -98,6 +98,7 @@ from seq_lib.smu_axi_in_sep_aperture_test_seq import (
     SRAM_LOCAL,
     WIN_BASE,
     WIN_SIZE,
+    sep_global,
     smu_axi_in_sep_aperture_test_seq,
 )
 from seq_lib.smu_boundary_regs import smc_base_config_u32
@@ -201,7 +202,7 @@ GLOBAL_BASE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 WDT = {
     core: {
-        reg: smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_{reg}_BASE_ADDR")
+        reg: smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_{reg}_BASE_ADDR")
         for reg in ("CTRL", "COUNT", "KEY", "CMP")
     }
     for core in range(4)
@@ -283,7 +284,9 @@ WDT_TIMEOUT_PAT = 0x2000
 RT_PAT = 0x0001_0100
 RC_PAT = 0x0100_010D
 ISO_PAT = 0xA5A5_A5A5
-RS_PAT = 0x0200_0000
+# REGION_SIZE is read-only at its reset value (16 MiB): its image is that value, and the
+# write of it is the write a register image restore would issue.
+RS_PAT = RS_RESET
 GB_PAT = 0x6000_0000
 WDT_CMP_ARMED = 0x10
 WDT_CMP_KEPT = 0x0800
@@ -302,7 +305,7 @@ WDOG_BITE = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_BITE_THOLD_BASE_AD
 WDOG_COUNT = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_COUNT_BASE_ADDR")
 WDOG_ENABLE = c_header_u32(_AON_H, "AON_TIMER__WDOG_CTRL__ENABLE_bm")
 WDOG_BITE_TICKS = 0x20
-SRAM_GLOBAL = WIN_BASE + SRAM_LOCAL
+SRAM_GLOBAL = sep_global(SRAM_LOCAL)
 EGRESS_WORDS = {
     "warm_post": (EGRESS_ADDR + 0x100, 0x5EB0_0C12_0000_0A01),
     "trial1": (EGRESS_ADDR + 0x200, 0x5EB0_0C12_0000_0B01),
