@@ -5000,9 +5000,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-OCTS-PRESET-EXTREMES",
             "CHK-OCTS-PRESET-EXTREMES",
-            "an all-high and a zero PRESET, each loaded by the first START after its own cold "
-            "reset, put timer_count_o within the reload slack, and the free run shows each of "
-            "bits 0..12 at 0 and at 1",
+            "the all-high PRESET loaded by the first START after a cold reset puts timer_count_o "
+            "within the reload slack; after a second cold reset the pin reads 0 and the first "
+            "START with a zero preset leaves it within the slack of 0, and the free run shows "
+            "each of bits 0..12 at 0 and at 1",
         ),
     ],
     # --- P0 composition and bring-up leaves on the production wrapper ---

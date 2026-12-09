@@ -8,14 +8,15 @@ S3: a new PRESET and a second START on the running primary have no effect on
     the count: only the first START after reset loads the preset, later writes
     are ignored and only a reset restarts the timer (system_timer_octs.rdl
     TIMER_START.START). The pin keeps counting from where it was, by at most
-    one per clk_smu_i edge, and does not jump to the new preset. A pulse on
-    rst_cold_ni then resets the SMC primary domain; the count and
-    STATUS.RUNNING read 0, and the first START after that reset loads a preset
+    one per clk_smu_i edge, and does not jump to the new preset (whose low and
+    high words both differ from the count). A pulse on rst_cold_ni then resets
+    the timer: the count and STATUS.RUNNING read 0, and the first START after that reset loads a preset
     above the count reached before it, so the pin sits at that preset and
     advances.
 S4: the 64-bit PRESET (TIMER_PRESET_HI/LO, read-write) at a value with every
-    bit from 13 up set is the preset of the S3 reload, and a second cold reset
-    and START load zero, so bits 13..63 of the count output rise and fall. The
+    bit from 13 up set is the preset of the S3 reload, so bits 13..63 of the
+    count output rise. A second cold reset brings them back to 0, and the first
+    START after it, with a zero preset, starts the free run from zero; the
     count output then free-runs from zero, updating every cycle while the timer
     runs (``hw/ip/system_timer_octs/doc/interface.adoc``), and is sampled every
     clock until each of bits 0..12 has been seen at 0 and at 1.
@@ -77,8 +78,9 @@ PRESET_HIGH = ((1 << 64) - 1) & ~((1 << 13) - 1)
 LOW_BITS = 13
 LOW_BIT_BOUND = 1 << 18
 # The preset written before the second START lies this far above the running
-# count, so a load would put the pin far outside the free-run bound.
-SECOND_START_OFFSET = 1 << 40
+# count, in both 32-bit halves, so a load of either half alone or of both would
+# put the pin far outside the free-run bound.
+SECOND_START_OFFSET = (1 << 40) + (1 << 31)
 # rst_cold_ni is held low this many clk_ref edges after the SMC primary reset
 # is seen low; both waits on the primary reset are bounded.
 RESET_LOW_CLK_REF = 64
@@ -405,8 +407,10 @@ class smu_system_timer_octs_test_seq:
             evidence="CHK-OCTS-PRESET-RELOAD-ADVANCE",
         )
 
-        # S4 zero extreme: a second cold reset and START load zero, so bits 13..63
-        # fall on the pin; the count then free-runs from zero.
+        # S4 zero extreme: a second cold reset brings bits 13..63 back to 0 and the
+        # first START after it, with a zero preset, starts the free run from zero.
+        # A zero preset equals the reset count, so this leg shows the restart, not
+        # a load; the load is shown by the all-high preset above.
         _, _, pin_zero = await self._reset_and_start(jtag, 0, "S4")
         pins.append((0, pin_zero))
         self._log(
