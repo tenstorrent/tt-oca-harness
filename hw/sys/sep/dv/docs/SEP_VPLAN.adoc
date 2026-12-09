@@ -3111,8 +3111,8 @@ the test does.
 |`sep_efuse_transient_rma_rand_test` writes the `TRANSIENT_RMA_EN` shadow to 1 with a match held and logs the state before and after as `OBS-TRMA-EN-RISE-HELD`, as an open question (`CTRL-TRMA-EN-RISE` is its reach control).
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |Program-request outcome at the program timeout
-|What does the next program report and write after a program timeout, and when does `program_busy` clear? A program timeout ends the request with `program_done` 1 and `program_status` 1 (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96`, `doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811`). The SHIM must abandon the command it had started when the timeout expires (`doc/integrator/src/smu-smc.adoc:447-449`). The next program after the timeout completes with `program_status` set and without programming its bit, which differs from that duty. No text states when `program_busy` clears relative to the timeout. Source: `hw/ip/efuse/regs/efuse_interface_ctrl.rdl:84`, `doc/integrator/src/smu-smc.adoc:447-449`.
-|`sep_efuse_shim_response_fault_test` grades busy 1 and done 0 of the held request T-1 clocks after busy rises (`CHK-PROG-TIMEOUT-WAIT`) and done 1 with status 1 after the timeout (`CHK-PROG-TIMEOUT-STATUS`, control `CTRL-PROG-TIMEOUT-PRE`), and logs, without a grade, the busy bit after T (`OBS-PROG-TIMEOUT`) and the next unheld program request after it (`OBS-PROG-AFTER-TIMEOUT`)
+|What does the next program report and write after a program timeout, and when does `program_busy` clear? A program timeout ends the request with `program_done` 1 and `program_status` 1 (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96`, `doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811`). The SHIM must abandon the command it had started when the timeout expires (`doc/integrator/src/smu-smc.adoc:447-449`). The SHIM is adopter-owned, and the reference SHIM is a worked example (`smu-smc.adoc:322-327,352-354`). With the reference SHIM, the next program after the timeout completes with `program_status` set and without programming its bit, which differs from that duty (GITHUB: #4263). No text states when `program_busy` clears relative to the timeout. Source: `hw/ip/efuse/regs/efuse_interface_ctrl.rdl:84`, `doc/integrator/src/smu-smc.adoc:447-449`.
+|`sep_efuse_shim_response_fault_test` grades busy 1 and done 0 of the held request T-1 clocks after busy rises (`CHK-PROG-TIMEOUT-WAIT`) and done 1 with status 1 after the timeout (`CHK-PROG-TIMEOUT-STATUS`, controls `CTRL-PROG-TIMEOUT-PRE` and `CTRL-PROG-TIMEOUT-HELD`), and logs, without a grade, the busy bit after T (`OBS-PROG-TIMEOUT`) and the next unheld program request after it (`OBS-PROG-AFTER-TIMEOUT`)
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |Read data after a bank error on a read
 |What does `EFUSE_READ_INTERFACE_READ_DATA` show after a post-sense READ whose bank response carries an error? A read that fails completes with its done bit and `read_status` set, and an error from the eFuse macro is such a failure (`doc/programmer/src/smc-programming.adoc:1787-1788,1809-1811`), so the status is stated. No text gives the read data after an error.
@@ -3995,7 +3995,7 @@ item is blocked (<<sep-vplan-credit-rules>>).
 |Program interface under a withheld shim response
 |A hold of the shim response of a program request while the input is high (`efuse_shim_resp_hold_i`)
 |ADD-PORT
-|The hold is an error inject, an added hook. CHK-PROG-LIFE, CHK-PROG-TIMEOUT-WAIT, CHK-PROG-TIMEOUT-STATUS, CTRL-PROG-TIMEOUT-PRE and OBS-PROG-TIMEOUT of `sep_efuse_shim_response_fault_test` and CHK-VERIFY-INFLIGHT-LOCK of `sep_efuse_program_verify_test` use it.
+|The hold is an error inject, an added hook. CHK-PROG-LIFE, CHK-PROG-TIMEOUT-WAIT, CHK-PROG-TIMEOUT-STATUS, CTRL-PROG-TIMEOUT-PRE, CTRL-PROG-TIMEOUT-HELD and OBS-PROG-TIMEOUT of `sep_efuse_shim_response_fault_test` and CHK-VERIFY-INFLIGHT-LOCK of `sep_efuse_program_verify_test` use it.
 |<<sep-vplan-phase3-key-manager,Key Manager>>
 |Cold-path reset synchronizer
 |The reset synchronizer structure of the cold path (asynchronous assert, synchronous release, no hold counter)
@@ -4780,7 +4780,7 @@ use it" names the entries whose checks need the hook.
 |Error inject
 |Withholds the shim response of a program request while the input is high.
 |`efuse_shim_command_resp_i`
-|`sep_efuse_shim_response_fault_test` (CHK-PROG-LIFE, CHK-PROG-TIMEOUT-WAIT, CHK-PROG-TIMEOUT-STATUS, CTRL-PROG-TIMEOUT-PRE, OBS-PROG-TIMEOUT), `sep_efuse_program_verify_test` (CHK-VERIFY-INFLIGHT-LOCK)
+|`sep_efuse_shim_response_fault_test` (CHK-PROG-LIFE, CHK-PROG-TIMEOUT-WAIT, CHK-PROG-TIMEOUT-STATUS, CTRL-PROG-TIMEOUT-PRE, CTRL-PROG-TIMEOUT-HELD, OBS-PROG-TIMEOUT), `sep_efuse_program_verify_test` (CHK-VERIFY-INFLIGHT-LOCK)
 |<<sep-vplan-phase3-efuse-lifecycle,eFuse, lifecycle>>
 |`lc_sigint_inject_i`
 |Existing bench hook, listed (error inject)

@@ -115,7 +115,11 @@ Checkers:
                     ``program_done`` and ``program_status`` 0 before the go, so a done or
                     status bit left from before the go cannot pass. A refused go also
                     sets both bits; ``CHK-PROG-TIMEOUT-WAIT`` shows that the go was
-                    accepted.
+                    accepted. Control (``CTRL-PROG-TIMEOUT-HELD``): from the go to the
+                    clock ``efuse_program_done_o`` rises, at least T clocks pass and no
+                    shim response strobe or response status bit reaches the ``sep``
+                    input, so the done and status come from the timeout and not from a
+                    response or a bank error.
   CHK-READ-BANK-ERR  after a reset, a frontdoor READ of word r with the READ bank
                     error on: the first ``EFUSE_READ_CTRL`` read with ``read_done`` 1,
                     inside the poll bound, shows ``read_busy`` 0. No done fails.
@@ -1010,12 +1014,43 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             wait["busy"] = self.rd_known(dut.efuse_program_busy_o) & 1
             wait["done"] = self.rd_known(dut.efuse_program_done_o) & 1
 
+        held: dict = {"clks": 0, "resp_n": 0, "status_n": 0, "done_clk": None}
+
+        async def _held_sample() -> None:
+            # Every clock until efuse_program_done_o rises, including the clock that
+            # decides the done: shim response strobes and status bits at the sep input.
+            for _ in range(m * t_cyc + poll_bound):
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                if self.rd_known(dut.efuse_program_done_o) & 1:
+                    held["done_clk"] = self.clk
+                    return
+                held["clks"] += 1
+                held["resp_n"] += self.rd_known(dut.efuse_shim_resp_valid_o) & 1
+                held["status_n"] += self.rd_known(dut.efuse_shim_resp_status_o) & 1
+
         wait_task = cocotb.start_soon(_wait_sample())
+        held_task = cocotb.start_soon(_held_sample())
         await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(c["addr"]))
         await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
         await ClockCycles(dut.clk_i, m * t_cyc)
         if not wait_task.done():
             wait_task.cancel()
+        if not held_task.done():
+            held_task.cancel()
+        self._ctrl(
+            "PROG-TIMEOUT-HELD",
+            held["done_clk"] is not None
+            and held["clks"] >= t_cyc
+            and held["resp_n"] == 0
+            and held["status_n"] == 0,
+            cycles=t_cyc,
+            held=f"{m}x",
+            clks=held["clks"],
+            done_clk="none" if held["done_clk"] is None else held["done_clk"],
+            resp_n=held["resp_n"],
+            status_n=held["status_n"],
+        )
         v = await self._rd(PROGRAM_CTRL_ADDR)
         self._grade(
             "PROG-TIMEOUT-STATUS",
