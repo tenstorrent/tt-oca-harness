@@ -22,6 +22,7 @@ from enum import IntEnum
 import cross_trigger_matrix_reg as _ctm_reg
 import cross_trigger_network_reg as _ctn_reg
 import cross_trigger_port_reg as _ctp_reg
+from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR
 
 from .dtp_dv_cfg import (
     DTP_CT_DST_LATENCY,
@@ -89,6 +90,7 @@ __all__ = [
     "project_internal_mask",
     "xtrig_csr_decode",
     "xtrig_csr_default",
+    "xtrig_csr_resp",
     "xtrig_csr_word",
 ]
 
@@ -341,7 +343,8 @@ class DtpXtrigCsrKind(IntEnum):
     """What a CSR word holds.
 
     A register, a HOLE (a word inside the matrix register extent or a port
-    window that no register backs), or nothing any block decodes (UNMAPPED).
+    window that no register backs), a word of the matrix aperture past its
+    register extent (CTM_UNMAPPED), or nothing any block decodes (UNMAPPED).
     """
 
     UNMAPPED = 0
@@ -350,6 +353,7 @@ class DtpXtrigCsrKind(IntEnum):
     CTP_STATUS = 3
     CTP_STRETCH = 4
     HOLE = 5
+    CTM_UNMAPPED = 6
 
 
 _CSR_DEFAULTS = {
@@ -380,16 +384,18 @@ def xtrig_csr_decode(addr: int) -> tuple[DtpXtrigCsrKind, int]:
     """Classify the word a CSR access addresses, with the readback mask of its register.
 
     The classes follow the cross-trigger network memory map: a HOLE completes
-    OKAY, reads 0, and ignores writes; the matrix aperture past its register
-    extent and every address past the last port window are UNMAPPED and
-    complete DECERR.
+    OKAY, reads 0, and ignores writes; the matrix answers the rest of its
+    aperture (CTM_UNMAPPED) with SLVERR, and every address past the last port
+    window is UNMAPPED and completes DECERR.
     """
     word = xtrig_csr_word(addr)
     if word < XTRIG_CTM_END:
         if (word - XTRIG_CTM_BASE) % XTRIG_CTM_STRIDE >= XTRIG_CT_SRC_SIZE:
             return DtpXtrigCsrKind.HOLE, 0
         return DtpXtrigCsrKind.CTM_SELECT, XTRIG_CTM_SELECT_MASK
-    if word < XTRIG_CTP_BASE or word >= XTRIG_UNMAPPED_BASE:
+    if word < XTRIG_CTP_BASE:
+        return DtpXtrigCsrKind.CTM_UNMAPPED, 0
+    if word >= XTRIG_UNMAPPED_BASE:
         return DtpXtrigCsrKind.UNMAPPED, 0
     offset = (word - XTRIG_CTP_BASE) % XTRIG_CTP_STRIDE
     if offset == XTRIG_CTP_CONFIG_OFFSET:
@@ -399,3 +405,12 @@ def xtrig_csr_decode(addr: int) -> tuple[DtpXtrigCsrKind, int]:
     if offset == XTRIG_CTP_STRETCH_MULT_OFFSET:
         return DtpXtrigCsrKind.CTP_STRETCH, XTRIG_CTP_STRETCH_MASK
     return DtpXtrigCsrKind.HOLE, 0
+
+
+def xtrig_csr_resp(kind: DtpXtrigCsrKind) -> int:
+    """The response an access to a word of the given class completes with."""
+    if kind is DtpXtrigCsrKind.CTM_UNMAPPED:
+        return RESP_SLVERR
+    if kind is DtpXtrigCsrKind.UNMAPPED:
+        return RESP_DECERR
+    return RESP_OKAY

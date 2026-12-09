@@ -332,18 +332,18 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
     end
     // The matrix aperture past its register extent and every word past the
     // last CTP window decode to no register: a write and a read of a seeded
-    // word of each complete with DECERR.
+    // word of the aperture complete with SLVERR, and of a word past the
+    // windows with DECERR.
     unmapped[0] = DtpXtrigCtmEnd + 64'($urandom_range((DtpXtrigCtpBase - DtpXtrigCtmEnd) / 4 - 1)) * 4;
     unmapped[1] = XtrigUnmappedBase + 64'($urandom_range('h3F)) * 4;
     foreach (unmapped[k]) begin
       string name = (k == 0) ? "ctm_unmapped" : "unmapped";
       string ctx = $sformatf("addr=0x%03h", unmapped[k]);
+      ocah_axi_resp_e expected = (k == 0) ? OCAH_AXI_RESP_SLVERR : OCAH_AXI_RESP_DECERR;
       write_skewed_result(unmapped[k], 64'(FullWord), res, .check_response(1'b0));
-      check_evidence(ChkCsr, {name, ".bresp"}, 64'(res.worst_resp()), 64'(OCAH_AXI_RESP_DECERR),
-                     ctx);
+      check_evidence(ChkCsr, {name, ".bresp"}, 64'(res.worst_resp()), 64'(expected), ctx);
       read_hold_result(unmapped[k], 0, res, .check_response(1'b0));
-      check_evidence(ChkCsr, {name, ".rresp"}, 64'(res.worst_resp()), 64'(OCAH_AXI_RESP_DECERR),
-                     ctx);
+      check_evidence(ChkCsr, {name, ".rresp"}, 64'(res.worst_resp()), 64'(expected), ctx);
     end
     `uvm_info(get_type_name(),
               "Two swept output registers route a selected input and ignore an unselected one",
@@ -702,8 +702,7 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
                         vip_stall[2]), UVM_LOW)
     foreach (ops[i]) begin
       direction = (ops[i].direction == OCAH_AXI_DIR_WRITE) ? "write" : "read";
-      expected = (dtp_xtrig_csr_decode(ops[i].addr, mask) == DTP_XTRIG_CSR_UNMAPPED) ?
-          OCAH_AXI_RESP_DECERR : OCAH_AXI_RESP_OKAY;
+      expected = dtp_xtrig_csr_resp(dtp_xtrig_csr_decode(ops[i].addr, mask));
       check_evidence(ChkAxil, $sformatf("%s.%s%0d.resp", label, direction, i),
                      64'(op_results[i].worst_resp()), 64'(expected), $sformatf(
                      "addr=0x%08h", ops[i].addr[31:0]));

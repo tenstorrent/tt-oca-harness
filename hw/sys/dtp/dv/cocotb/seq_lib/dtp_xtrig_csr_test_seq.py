@@ -33,7 +33,6 @@ from env.dtp_xtrig_types import (
     XTRIG_NUM_CTP,
     XTRIG_NUM_INT_CT,
     XTRIG_UNMAPPED_BASE,
-    DtpXtrigCsrKind,
     apply_wstrb,
     ctm_config_addr,
     ctm_hole_addr,
@@ -45,8 +44,15 @@ from env.dtp_xtrig_types import (
     internal_ct_port,
     pack_ctp_config,
     xtrig_csr_decode,
+    xtrig_csr_resp,
 )
-from ocah_axi_vip import RESP_DECERR, RESP_OKAY, OcahAxiPipelineOp, OcahAxiWritePairResult
+from ocah_axi_vip import (
+    RESP_DECERR,
+    RESP_OKAY,
+    RESP_SLVERR,
+    OcahAxiPipelineOp,
+    OcahAxiWritePairResult,
+)
 
 from .dtp_xtrig_base_test_seq import FULL_WORD, dtp_xtrig_base_test_seq
 
@@ -782,7 +788,7 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
         )
         for index, (op, res) in enumerate(zip(ops, result.results)):
             kind, _ = xtrig_csr_decode(op.address)
-            expected = RESP_DECERR if kind is DtpXtrigCsrKind.UNMAPPED else RESP_OKAY
+            expected = xtrig_csr_resp(kind)
             self.check_evidence(
                 self.CHK_AXIL,
                 f"{label}.{op.direction}{index}.resp",
@@ -1063,24 +1069,26 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
             )
         # The matrix aperture past its register extent and every word past the
         # last CTP window decode to no register: a write and a read of a seeded
-        # word of each complete with DECERR.
-        for name, addr in (
+        # word of the aperture complete with SLVERR, and of a word past the
+        # windows with DECERR.
+        for name, addr, expected in (
             (
                 "ctm_unmapped",
                 XTRIG_CTM_END + rng.randrange((XTRIG_CTP_BASE - XTRIG_CTM_END) // 4) * 4,
+                RESP_SLVERR,
             ),
-            ("unmapped", XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4),
+            ("unmapped", XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4, RESP_DECERR),
         ):
             resp = await self.axil.write(addr, FULL_WORD)
             self.check_evidence(
-                self.CHK_CSR, f"{name}.bresp", resp, RESP_DECERR, context=f"addr=0x{addr:03x}"
+                self.CHK_CSR, f"{name}.bresp", resp, expected, context=f"addr=0x{addr:03x}"
             )
             result = await self.axil.read_result(addr)
             self.check_evidence(
                 self.CHK_CSR,
                 f"{name}.rresp",
                 result.resp,
-                RESP_DECERR,
+                expected,
                 context=f"addr=0x{addr:03x}",
             )
         self.log_step(
