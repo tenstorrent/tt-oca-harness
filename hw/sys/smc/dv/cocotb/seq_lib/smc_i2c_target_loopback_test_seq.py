@@ -26,8 +26,9 @@ empty.
 The legs after those run on I2C instance 1 through its own pads, which the bench
 resolves onto `tb_i2c1_scl` / `tb_i2c1_sda` under `+smc_i2c1_pads`. A bench
 controller, an EEPROM target at 0x50 preset to 0x00..0xFF and a pad injector share
-that pair. Expected values come from the generated `i2c.adoc` field text and from
-the stimulus:
+that pair; the OVRD leg's write changes one EEPROM byte, so the overflow leg compares
+against the EEPROM contents read just before its read. Expected values come from the
+generated `i2c.adoc` field text and from the stimulus:
 
 * `CTRL.LLPBK` in target mode: every SDA level sampled at the SCL high of each
   written data bit equals the bit driven, and a read of the target that follows
@@ -38,9 +39,17 @@ the stimulus:
 * `OVRD.TXOVRDEN` with each `SCLVAL` / `SDAVAL` pair: the pads follow the values
   (0 pulls low, 1 releases) and `VAL` bit 0 (`SCL_RX`) and bit 16 (`SDA_RX`) follow
   the pads, also while the bench pulls each line low; an ordinary write then lands.
-* A 256-byte `READB` with no `RDATA` pops sets `STATUS.RXFULL`; the popped bytes are
-  one in-order run of consecutive EEPROM bytes, and a written 1 clears
-  `INTR_STATE.RX_OVERFLOW`; `FIFO_CTRL.RXRST` empties the refilled FIFO.
+* A 256-byte `READB` with no `RDATA` pops sets `STATUS.RXFULL` with `RXLVL` at the
+  64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`:
+  a FIFO is full when its level reads its depth). The I2C document defers controller behaviour to the OpenTitan
+  theory of operation: "a full RX FIFO does not stop command processing", and a byte
+  that arrives while the FIFO is full is dropped and raises `rx_overflow`. So, still
+  with no pops, `INTR_STATE.RX_OVERFLOW` sets and `RXLVL` stays 64; the bytes popped
+  after that are the EEPROM bytes in order with at least one omitted, every omission
+  at offset 64 or above; the EEPROM saw 255 read bytes acknowledged, so all 256 were
+  clocked; and a written 1 clears `RX_OVERFLOW`. `FIFO_CTRL.RXRST`
+  empties the refilled FIFO. LINKED-ISSUE #4222 asks for SCL to be held low while the
+  RX FIFO is full, which that sentence does not allow.
 * An external pull of SCL inside a controller-driven SCL high raises
   `INTR_STATE.SCL_INTERFERENCE`, and an SDA edge inside the SCL high of a read data
   bit raises `INTR_STATE.SDA_UNSTABLE`; a clean transfer raises neither and a
@@ -176,6 +185,9 @@ IDLE_POLLS = 2000
 ACQ_POLLS = 400
 RXFULL_POLLS = 3000
 RXFULL_GAP_CYCLES = 100
+#: Controller RX FIFO depth (`hw/sys/smc/doc/periphs.adoc`: the SMC instances keep the IP
+#: default of 64 entries given in `hw/ip/i2c/doc/index.adoc`).
+RX_FIFO_DEPTH = 64
 INTR_POLLS = 400
 DRAIN_LIMIT = 1200
 EDGE_WAIT_CYCLES = 200_000
@@ -211,6 +223,22 @@ def _timing_words(t: tuple[int, ...]) -> tuple[int, int, int, int, int]:
 
 def _rxlvl(word: int) -> int:
     return (word & I2C_HOST_FIFO_STATUS_RXLVL_BM) >> I2C_HOST_FIFO_STATUS_RXLVL_BP
+
+
+def _omitted(source: list[int], got: list[int]) -> list[int] | None:
+    """Indices of `source` left out when `got` is `source` in order with some bytes omitted.
+
+    None when `got` is not such a subsequence. Matching is greedy: each popped byte takes the
+    first unused source byte equal to it.
+    """
+    omitted = []
+    j = 0
+    for i, b in enumerate(source):
+        if j < len(got) and got[j] == b:
+            j += 1
+        else:
+            omitted.append(i)
+    return omitted if j == len(got) else None
 
 
 def _level(handle) -> int:
@@ -743,12 +771,29 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
         await self._program("S5_FAST", FAST_TIMING)
         await self.csr_write("S5_ENABLEHOST", _reg("CTRL"), I2C_CTRL_ENABLEHOST)
         mem = self.eeprom.read_mem(0, 256)
+        acks_before = self.eeprom.read_acks
         await self._push("S5_READ256", self._read_words(0, 0))
         full = await self._poll_reg(
             "S5_RXFULL", "STATUS", lambda v: v & I2C_STATUS_RXFULL, RXFULL_POLLS, RXFULL_GAP_CYCLES
         )
         level_at_full = _rxlvl(await self.csr_read("S5_LEVEL_FULL", _reg("HOST_FIFO_STATUS")))
         intr_full = await self.csr_read("S5_INTR_FULL", _reg("INTR_STATE"))
+        assert level_at_full == RX_FIFO_DEPTH, (
+            f"S5: RXLVL at RXFULL is {level_at_full}, expected the depth {RX_FIFO_DEPTH} "
+            f"(STATUS=0x{full:08x})"
+        )
+        intr_ovf = await self._poll_reg(
+            "S5_RX_OVERFLOW",
+            "INTR_STATE",
+            lambda v: v & INTR_RX_OVERFLOW,
+            RXFULL_POLLS,
+            RXFULL_GAP_CYCLES,
+        )
+        level_at_ovf = _rxlvl(await self.csr_read("S5_LEVEL_OVF", _reg("HOST_FIFO_STATUS")))
+        assert level_at_ovf == RX_FIFO_DEPTH, (
+            f"S5: RXLVL is {level_at_ovf} after RX_OVERFLOW set with no pops, expected "
+            f"{RX_FIFO_DEPTH}"
+        )
         popped: list[int] = []
         empty_status = 0
         for i in range(DRAIN_LIMIT):
@@ -777,17 +822,38 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
                 f"S5: the controller did not return to idle with RX empty in {DRAIN_LIMIT} reads; "
                 f"late bytes {len(late)}; last STATUS 0x{status:08x}"
             )
-        assert popped, f"S5: RXFULL was set (STATUS=0x{full:08x}) but nothing was popped"
-        starts = [
-            k
-            for k in range(256)
-            if all(popped[j] == mem[(k + j) % 256] for j in range(len(popped)))
-        ]
-        assert starts, (
-            f"S5: the {len(popped)} popped bytes are not one in-order run of consecutive EEPROM "
-            f"bytes: {bytes(popped).hex()}"
+        assert len(popped) >= RX_FIFO_DEPTH, (
+            f"S5: {len(popped)} bytes popped before RXEMPTY, fewer than the {RX_FIFO_DEPTH} the "
+            f"FIFO held at RXFULL"
         )
+        kept = popped[:RX_FIFO_DEPTH]
+        assert kept == list(mem[:RX_FIFO_DEPTH]), (
+            f"S5: the {RX_FIFO_DEPTH} bytes held at RXFULL are not the EEPROM bytes at offsets "
+            f"0x00.. in order: "
+            f"popped {bytes(kept).hex()}, EEPROM {bytes(mem[:RX_FIFO_DEPTH]).hex()}"
+        )
+        read_acks = self.eeprom.read_acks - acks_before
+        assert read_acks == 255, (
+            f"S5: the EEPROM saw {read_acks} read bytes acknowledged, expected 255 for a 256-byte "
+            f"read whose last byte is not acknowledged"
+        )
+        received = popped + late
+        assert len(received) < 256, (
+            f"S5: {len(received)} bytes popped from a 256-byte read after RX_OVERFLOW set"
+        )
+        lost = 256 - len(received)
+        rest = received[RX_FIFO_DEPTH:]
+        omitted = _omitted(list(mem[RX_FIFO_DEPTH:]), rest)
+        assert omitted is not None, (
+            f"S5: the {len(rest)} bytes popped past the first {RX_FIFO_DEPTH} are not the EEPROM "
+            f"bytes from offset 0x{RX_FIFO_DEPTH:02x} in order with dropped bytes omitted: "
+            f"popped {bytes(rest).hex()}"
+        )
+        dropped = [RX_FIFO_DEPTH + i for i in omitted]
         intr_end = await self.csr_read("S5_INTR_END", _reg("INTR_STATE"))
+        assert intr_end & INTR_RX_OVERFLOW, (
+            f"S5: INTR_STATE.RX_OVERFLOW cleared without a write (0x{intr_end:08x})"
+        )
         await self.csr_write("S5_INTR_CLR", _reg("INTR_STATE"), INTR_RX_OVERFLOW)
         intr_clr = await self.csr_read("S5_INTR_CLR_RB", _reg("INTR_STATE"))
         assert intr_clr & INTR_RX_OVERFLOW == 0, (
@@ -796,15 +862,17 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-I2C1-RX-OVERFLOW",
             f"a READB of 256 bytes (FBYTE=0) with no RDATA pops set STATUS.RXFULL "
-            f"(STATUS=0x{full:08x}); the {len(popped)} bytes popped until STATUS.RXEMPTY=1 "
-            f"(STATUS=0x{empty_status:08x}) are one in-order run of consecutive EEPROM bytes "
-            f"from offset 0x{starts[0]:02x}; writing 0x8 left INTR_STATE=0x{intr_clr:08x} with "
-            f"RX_OVERFLOW=0. Measured, not compared (LINKED-ISSUE: the RX FIFO level, flag and "
-            f"bytes kept on overflow): RXLVL at RXFULL="
-            f"{level_at_full}, INTR_STATE at RXFULL=0x{intr_full:08x} (RX_OVERFLOW="
-            f"{int(bool(intr_full & INTR_RX_OVERFLOW))}), INTR_STATE before the clear=0x"
-            f"{intr_end:08x}, {len(late)} further bytes popped after the first RXEMPTY until "
-            f"HOSTIDLE ({bytes(late[:8]).hex()}{'...' if len(late) > 8 else ''})",
+            f"(STATUS=0x{full:08x}) with RXLVL={level_at_full}, the depth; still with no pops "
+            f"INTR_STATE=0x{intr_ovf:08x} set RX_OVERFLOW with RXLVL={level_at_ovf}; the first "
+            f"{RX_FIFO_DEPTH} of the {len(popped)} bytes popped until STATUS.RXEMPTY=1 "
+            f"(STATUS=0x{empty_status:08x}) are the EEPROM bytes at offsets "
+            f"0x00..0x{RX_FIFO_DEPTH - 1:02x} in order; with the {len(late)} bytes popped after "
+            f"that until HOSTIDLE, the {len(received)} popped bytes are the EEPROM bytes in order "
+            f"with {lost} dropped at offsets {', '.join(f'0x{o:02x}' for o in dropped)}; "
+            f"the EEPROM acknowledged-read count moved by {read_acks}, so all 256 bytes were "
+            f"clocked; INTR_STATE=0x{intr_end:08x} before the clear has RX_OVERFLOW=1; writing "
+            f"0x8 left INTR_STATE=0x{intr_clr:08x} with RX_OVERFLOW=0. Measured, not compared: "
+            f"INTR_STATE at RXFULL=0x{intr_full:08x}",
         )
 
         await self.csr_write("S5_CTRL_OFF2", _reg("CTRL"), 0)
