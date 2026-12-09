@@ -311,11 +311,9 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 // a verifier that cannot check it.
 //
 // The fuse-bank addresses are the generated SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_* symbols.
-// The RDL's description text spans the full octets, [7:0] and [15:8]. This ROM
-// narrows each: the top two slots of both ROM octets are reserved, so the
-// classical band is [5:0] and the PQC band is [13:8]. The narrowing lives here
-// because the key model is defined by this file -- the fuse gives 32 bits and
-// the manifest gives a bitmap, and nothing but this code assigns them meaning.
+// The top two slots of both ROM octets are reserved, so the classical band is
+// [5:0] and the PQC band is [13:8]; the PUBK_REVOKE description in the RDL gives
+// the same bands, with [7:6] and [15:14] reserved. Both must change together.
 // A reserved slot is refused as reserved rather than as unprovisioned: the two
 // are different statements, one about the format and one about this part.
 #define OCA_KEY_SLOT_ROM_CLASSICAL_LAST 5u          // [5:0]

@@ -462,7 +462,9 @@ module sep_efuse_wrapper #(
         (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) < int'(sep_efuse_pkg::NumEfuseFields - 1)))
   end
 
+  // A policy slot outside the lock vector would leave its fuse lock pair sensed.
   function automatic bit lock_slot_mapped(int unsigned slot);
+    if (slot >= sep_efuse_pkg::NumEfuseFields - 1) return 1'b0;
     for (int i = 0; i < sep_efuse_pkg::NumEfuseFields; i++) begin
       if ((sep_efuse_pkg::EfuseFieldMap[i].idx != '1) &&
           (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) == int'(slot))) begin
