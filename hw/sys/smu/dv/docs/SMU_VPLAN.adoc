@@ -733,7 +733,15 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_filter_match_priority_rand_test` |wrapper |3 |Extends `smu_sys_in_filter_src_id_rule_test`, `smu_out_filter_rule_matrix_test` and `smu_sep_out_filter_rule_matrix_test` with drawn cells only: on each of the three instances on every seed, two drawn entry indices outside the indices that hold the fixed cells of the entries it extends (above 0 on the SYS_IN instance, above 1 on the SMC outbound instance, 2 to 14 or 17 to 29 on the SEP outbound instance), drawn range edges at both granules, the drawn priority pair in both programming orders, both permission pairs, and drawn match terms on the SYS_IN instance.
 |`smu_remap_attr_rand_test` |wrapper |3 |Extends `smu_sep_output_remap_region_matrix_test`, `smu_alias_priority_overflow_test`, `smu_remap_cfg_register_map_test` and the AxCACHE legs of `smu_alias_cache_reset_test` with drawn cells only, on every table on every seed: a drawn alias region index with drawn 4 KB-granule edges and a drawn `cacheable` value beside a pinned one, a drawn output region index of each table with a drawn offset in independent draws, the hit and the miss at the drawn edges, and `valid` cleared at the drawn region.
 |`smu_lc_disable_vector_matrix_test` |wrapper |3 |With the image and disable-vector pair of the entry's preload file, over a preload set of ten files that covers both images and every pair class, `lcc_feat_ctrl_o` and four gated debug paths take the posture the lifecycle profile table states, and, under the TEST_DEV file whose pair leaves `SEP_DBG` and `CHIPLET_DBG` clear, `LC_STATE`, `SIP_DIS` and `SYS_DIS` read back the file's words.
+|`smu_cpu_ctrl_core_reset_access_test` |wrapper |development |SEP accesses to SMC `CPU_CTRL` and SMC SRAM complete while SMC hart 0 is held in reset and while it is pulsed.
+|`smu_secure_boot_bl1_smc_sram_test` |wrapper |development |Both production Boot ROMs boot a signed image from SMC SRAM under PROD fuses; SEP BL1 parks hart 0 on request, stages, measures and releases SMC BL1 and receives its confirmation.
+|`smu_bl1_already_parked_test` |wrapper |development |The SMC Boot ROM parks hart 0 with the manifest, and SEP BL1 releases it with a single pulse.
+|`smu_bl1_park_forced_test` |wrapper |development |The park request never reaches the SMC Boot ROM, and SEP BL1 forces the park, warns and completes the boot.
+|`smu_bl1_confirm_timeout_test` |wrapper |development |SMC BL1 never confirms; SEP BL1 times out, holds hart 0 in reset and records the failure in slot 2.
 |===
+
+The last five rows are the development tests of the `secure_boot` group, outside `all`: no
+regression schedules them and they earn no credit. Their Phase column reads "development".
 
 [[smu-test-procedures]]
 === Test Procedures
@@ -12790,6 +12798,177 @@ grade.
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
 
 *Scope limit*: None stated.
+
+'''''
+
+[[sec-229-smu_cpu_ctrl_core_reset_access_test]]
+===== 229 `smu_cpu_ctrl_core_reset_access_test`
+
+*Phase*: development
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_cpu_ctrl_core_reset_access_test` (sequence `smu_cpu_ctrl_core_reset_access_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: the SEP DV image `hw/sys/sep/dv/fw/tests/sep_smu_cpu_ctrl_core_reset_access`, which addresses the SMC through the SMU first-stage boot contract (`hw/sys/smu/bl1/include/smu_bl1_contract.h`); the SMC arm ROM `smu_sep_arm`; SEP `cold_scratch[1..3]` and the mailbox verdict as observables
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `sep_smu_cpu_ctrl_core_reset_access` (mode `sep_dv_fw`); seed 1; Verilator.
+
+*Randomization*: RAND-NONE: directed.
+
+*Objective*: SEP BL1 holds SMC hart 0 in reset, and later pulses it, while it reads `RESET_CTRL` and `CORE_RESET_PULSE_COUNT` and reads and writes SMC SRAM. Every one of those accesses completes in both states.
+
+*Test Procedure*:
+
+[arabic]
+. The image opens the SEP outbound filter over the SMC window and the mailbox.
+. It writes `RESET_CTRL` = `0x10E` (hart 0 held), then reads `RESET_CTRL` (`0x10E`), both words of `CORE_RESET_PULSE_COUNT`, a word of the SMC BL1 image window, and writes and reads back a word of the writable window.
+. It writes `RESET_CTRL` = `0x10F` and reads it back.
+. It writes `RESET_CTRL` = `0x11F` (a hart 0 pulse) and repeats the accesses of step 2; `RESET_CTRL` reads `0x11F` or `0x10F`.
+. It polls, bounded, until `RESET_CTRL` reads `0x10F` and `core_resets_done[0]` is set, then writes the PASS verdict.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-CORE-RESET-ACCESS` |every step the image posts to `cold_scratch[1]` gives way to the next within the per-step bound (20000 `clk_smu_i` cycles; 300000 before the first step); a stall names the step and the last value read; every step is posted, the mailbox verdict is PASS, and a wrong value names its step from `cold_scratch[3]`
+|===
+
+*Pass Criteria*: the checker holds. Evidence token: `SMU_CPU_CTRL_CORE_RESET_ACCESS_OK`. Enrolled in: `secure_boot`.
+
+*Scope limit*: the access paths only; the boot that uses them is <<sec-230-smu_secure_boot_bl1_smc_sram_test>>.
+
+'''''
+
+[[sec-230-smu_secure_boot_bl1_smc_sram_test]]
+===== 230 `smu_secure_boot_bl1_smc_sram_test`
+
+*Phase*: development
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_secure_boot_bl1_smc_sram_test` (checks in `cocotb_wrapper/seq_lib/smu_bl1_boot_checks.py`)
+
+*BFM / Model*: the production SEP Boot ROM (`+sep_boot_rom_hex=boot_rom.vmem`, no TCM preload) and the production SMC Boot ROM with the OCA I3C core (`+rom_bin64=prod_rom.bin64`); the signed boot image `smu_bl1_image` from `make -C hw/sys/smu/bl1 BL1_PLATFORM=rtl images`, staged at SMC SRAM offset `0x10000` (`+smc_scratch_ram_hex`); the bench stand-in for the OCCP host (`+smc_manifest_ready_offset=11000`, `SMU_DEFERRED_DISPOSITION.adoc`); `SmuEsrcNoiseDriver` (`+esrc_noise_force`); the PROD SEP eFuse image and the default SMC eFuse image, sensed
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); group `secure_boot` only; `timeout_sec` 21600; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_image` (mode `smu_bl1_boot`); seed 1; Verilator.
+
+*Randomization*: RAND-NONE: directed.
+
+*Objective*: The secure SMU boot of the SMU Boot Specification, from SMC SRAM: the SEP Boot ROM authenticates the image and hands SEP BL1 off; SEP BL1 parks SMC hart 0 on request, stages SMC BL1 into its window, measures it into slot 2, releases hart 0 into it, and receives its confirmation; SMC BL1 parks in its own image.
+
+*Test Procedure*:
+
+[arabic]
+. Bring the wrapper up with the ESRC lanes driven and record every SEP BL1 status word written to `cold_scratch[1]` and every `RESET_CTRL` value.
+. Wait, bounded, for SEP BL1's verdict in `cold_scratch[0]`.
+. Read `bl1_state` and `bl0_state` from DCCM through the bench backdoor.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-BL1-BOOT` |the verdict is `0xACAFACA1`; SEP BL1 posts every step from `STARTED` through `SMC_PARK_REQUESTED`, `SMC_PARKED`, `STAGED_VERIFIED`, `MEASURED`, `RELEASED` and `CONFIRMED` to `DONE`, in order, with no error, no `WARN_NOT_SECURE` or `WARN_LIFECYCLE` and no forced or pre-existing park; one hart 0 reset pulse; `RESET_CTRL` ends `0x10F`; the SMC POST word is `SMC_BL1_DONE`; three words pushed each way through SEP mailbox 0, tagged `SEP1` outbound and `SMC1` inbound; hart 0's last PC in the SMC BL1 window and harts 1 to 3 in the ROM park loop; `bl1_state` slot 2 equals the extension of the staged-image record computed from the image, and slots 0 and 1 equal `bl0_state`'s
+|===
+
+*Pass Criteria*: the checker holds. Evidence token: `SMU_BL1_SECURE_BOOT_OK`. Enrolled in: `secure_boot`.
+
+*Scope limit*: no OCCP host delivers the image, so the SMC Boot ROM's own authentication of it is not exercised; the SPI-flash boot is a separate test.
+
+'''''
+
+[[sec-231-smu_bl1_already_parked_test]]
+===== 231 `smu_bl1_already_parked_test`
+
+*Phase*: development
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_bl1_already_parked_test` (checks in `cocotb_wrapper/seq_lib/smu_bl1_boot_checks.py`)
+
+*BFM / Model*: as <<sec-230-smu_secure_boot_bl1_smc_sram_test>>, with the non-secure image `smu_bl1_non_secure_image`, the TEST_DEV SEP eFuse image, and `+smc_park_with_manifest`, which has the bench write the park request with the manifest
+
+*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
+
+*Randomization*: RAND-NONE: directed.
+
+*Objective*: The SMC Boot ROM parks hart 0 when it sees the manifest; SEP BL1 finds it parked, does not ask, and resets hart 0 only to release it.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-BL1-BOOT` |as <<sec-230-smu_secure_boot_bl1_smc_sram_test>>, with `SMC_ALREADY_PARKED` in place of `SMC_PARK_REQUESTED`, which is forbidden, and exactly one hart 0 reset pulse; the lifecycle warnings are expected on TEST_DEV fuses and not graded
+|===
+
+*Pass Criteria*: the checker holds. Evidence token: `SMU_BL1_ALREADY_PARKED_OK`. Enrolled in: `secure_boot`.
+
+*Scope limit*: the park path only.
+
+'''''
+
+[[sec-232-smu_bl1_park_forced_test]]
+===== 232 `smu_bl1_park_forced_test`
+
+*Phase*: development
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_bl1_park_forced_test` (checks in `cocotb_wrapper/seq_lib/smu_bl1_boot_checks.py`)
+
+*BFM / Model*: as <<sec-231-smu_bl1_already_parked_test>>, with the image `smu_bl1_park_short_non_secure_image`, whose SEP BL1 has a 200 µs park limit, and `+smc_drop_park_request` in place of `+smc_park_with_manifest`
+
+*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_park_short_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
+
+*Randomization*: RAND-NONE: directed.
+
+*Objective*: The park request never reaches the SMC Boot ROM; SEP BL1 holds hart 0 in reset from the park limit to the release, warns, and completes the boot.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-BL1-BOOT` |as <<sec-230-smu_secure_boot_bl1_smc_sram_test>>, with `WARN_PARK_FORCED` before `SMC_PARKED`, no `SMC_ALREADY_PARKED`, and no hart 0 reset pulse: the release ends the hold
+|===
+
+*Pass Criteria*: the checker holds. Evidence token: `SMU_BL1_PARK_FORCED_OK`. Enrolled in: `secure_boot`.
+
+*Scope limit*: the forced park only; why the ROM did not park is not under test.
+
+'''''
+
+[[sec-233-smu_bl1_confirm_timeout_test]]
+===== 233 `smu_bl1_confirm_timeout_test`
+
+*Phase*: development
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_bl1_confirm_timeout_test` (checks in `cocotb_wrapper/seq_lib/smu_bl1_boot_checks.py`)
+
+*BFM / Model*: as <<sec-231-smu_bl1_already_parked_test>> without `+smc_park_with_manifest`, with the image `smu_bl1_silent_non_secure_image`: an SMC BL1 fixture that never answers, and a SEP BL1 with a 200 µs confirmation limit
+
+*Run mode*: one testlist entry; group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl_fuse_sense`; firmware `smu_bl1_silent_non_secure_image` (mode `smu_bl1_boot`); seed 1; Verilator.
+
+*Randomization*: RAND-NONE: directed.
+
+*Objective*: After the release SMC BL1 never confirms; SEP BL1 times out, holds hart 0 in reset and extends a failure record into slot 2.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-BL1-FAIL` |the verdict is `0xDEADBEEF`; SEP BL1 posts `RELEASED`, `CHALLENGE_SENT` and `ERR_CONFIRM_TIMEOUT` in order; `bl1_state.error` is `ERR_CONFIRM_TIMEOUT`; `RESET_CTRL` ends `0x10E`; slot 2 equals the staged-image record extended by the failure record that carries the error; slots 0 and 1 equal `bl0_state`'s
+|===
+
+*Pass Criteria*: the checker holds. Evidence token: `SMU_BL1_CONFIRM_TIMEOUT_OK`. Enrolled in: `secure_boot`.
+
+*Scope limit*: the confirmation timeout on a non-secure image; the secure-image timeout is a final verification run.
 
 '''''
 

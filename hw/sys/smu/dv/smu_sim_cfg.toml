@@ -606,6 +606,23 @@ outputs = [
   "hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
 ]
 
+# The SMU first-stage boot: both production Boot ROMs, and a boot image carrying SEP BL1 and
+# SMC BL1 that the bench stages in SMC SRAM. Tests select it with `firmware = { name = "<image>",
+# mode = "smu_bl1_boot" }`, where <image> names one of the images hw/sys/smu/bl1 packs for the
+# RTL bench. The script lets each Makefile choose its own toolchain.
+[c_build.smu_bl1_boot]
+cwd = "."
+argv = ["bash", "hw/sys/smu/dv/fw/build_bl1_boot.sh"]
+outputs = [
+  "hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "hw/sys/smc/bootrom/prod/build/release_hci/hex/prod_rom.bin64",
+  "hw/sys/smc/bootrom/prod/build/release_hci/hex/prod_rom.sym",
+  "hw/sys/smu/bl1/build/rtl/debug/images/{fw_target}.ecc.hex",
+  "hw/sys/smu/dv/build/firmware/bl1_boot/sep_efuse_lc_prod.hex",
+  "hw/sys/smu/dv/build/firmware/bl1_boot/sep_efuse_lc_test_dev.hex",
+  "hw/sys/smu/dv/build/firmware/bl1_boot/smc_efuse_generated.hex",
+]
+
 # Run modes carry no eFuse plusargs. `+skip_fuse_sense` and the shadow-register
 # preloads are declared per test in testlists/all.toml, next to the reason
 # each claim tolerates the skip; the boot-stall leaves carry none and sense

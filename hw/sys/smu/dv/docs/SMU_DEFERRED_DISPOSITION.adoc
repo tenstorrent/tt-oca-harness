@@ -671,7 +671,8 @@ A stand-in is anything that answers in place of the mechanism a claim is
 about: a testbench force, a simulation-only path selected by a plusarg, a
 configuration waiver, a loopback where a chain would be, a compiled-in
 substitute for a product cell, or a model inside the product composition.
-Twelve sit on proof paths of enrolled SMU tests. Each has one entry of three
+Twelve sit on proof paths of enrolled SMU tests, and two more on the development
+tests of the `secure_boot` group, which no regression schedules. Each has one entry of three
 fields, filled from the tree: the claim that is accepted with the stand-in in
 place, why the real path cannot be used, and the exact scope. Who approved an
 entry, against which revision, and when it is next reviewed are recorded in
@@ -689,9 +690,11 @@ run.
 [cols="2,3,3",options="header"]
 |===
 |Stand-in |Where it is |Tests on its scope
-|`+esrc_noise_force` |`tb/tb_wrapper_top.sv` (the `force` block in the SEP observation section), driver `cocotb_wrapper/seq_lib/esrc_noise.py` |`smu_sep_entropy_test`, `smu_sep_modules_test`, `smu_sep_aes_test`
+|`+esrc_noise_force` |`tb/tb_wrapper_top.sv` (the `force` block in the SEP observation section), driver `cocotb_wrapper/seq_lib/esrc_noise.py` |`smu_sep_entropy_test`, `smu_sep_modules_test`, `smu_sep_aes_test`, and the four first-stage boot tests of the `secure_boot` group
+|`+smc_manifest_ready_offset`, with `+smc_park_with_manifest` |`tb/tb_wrapper_top.sv` (the `smc_manifest_ready_deposit` block in the "SMU first-stage boot" section) |`smu_secure_boot_bl1_smc_sram_test`, `smu_bl1_already_parked_test`, `smu_bl1_park_forced_test`, `smu_bl1_confirm_timeout_test`
+|`+smc_drop_park_request` |`tb/tb_wrapper_top.sv` (the `smc_drop_park_request` block in the same section) |`smu_bl1_park_forced_test`
 |`+lc_sigint_inject` LC_STATE pair fault inject |`tb/tb_wrapper_top.sv` (the "LC_STATE pair fault inject" block), driven by `lc_sigint_inject_i` from `cocotb_wrapper/seq_lib/smu_lc_sigint_fail_closed_seq.py` and `smu_lc_sec_dis_over_sigint_prod_test_seq.py` |`smu_lc_sigint_fail_closed_test`, `smu_lc_sec_dis_over_sigint_prod_test`
-|`+skip_fuse_sense` with the shadow preload |per-test `args` of 197 of the 218 `testlists/all.toml` entries; live only under the `SIMULATION` define |every `--dut smu` leaf except the twenty-one that carry no `+skip_fuse_sense`: the five boot-stall leaves (`smu_boot_stall_jtag_cold_reset_matrix_test`, `smu_boot_stall_vs_ic_reset_priority_test`, `smu_clock_stop_coordination_test`, `smu_dft_dtp_boot_stall_test`, `smu_dft_gpio_boot_stall_test`), `smu_sep_lcc_flow_test`, the eight `sep_rtl_fuse_sense` leaves (`smu_sep_fuse_sense_done_test`, `smu_smc_fuse_sense_sequence_test`, `smu_smc_efuse_shadow_sense_reset_test`, `smu_smc_efuse_shadow_map_readback_test`, `smu_smc_efuse_supplementary_shadow_test`, `smu_secure_tm_real_sense_window_test`, `smu_sep_cold_reassert_during_sense_test` and `smu_smc_warm_reset_register_retention_test`), and the seven composition leaves that carry no `+skip_fuse_sense` (`smu_boundary_port_composition_test`, `smu_clock_domain_composition_test`, `smu_composition_parameter_test`, `smu_reset_release_sync_test`, `smu_sram_auto_init_done_test`, `smu_xbar_connectivity_matrix_test`, `smu_xtrig_mode_composition_test`); load-bearing for the reset, boot-gate and OTP leaves named below
+|`+skip_fuse_sense` with the shadow preload |per-test `args` of 198 of the 223 `testlists/all.toml` entries; live only under the `SIMULATION` define |every `--dut smu` leaf except the twenty-five that carry no `+skip_fuse_sense`: the five boot-stall leaves (`smu_boot_stall_jtag_cold_reset_matrix_test`, `smu_boot_stall_vs_ic_reset_priority_test`, `smu_clock_stop_coordination_test`, `smu_dft_dtp_boot_stall_test`, `smu_dft_gpio_boot_stall_test`), `smu_sep_lcc_flow_test`, the eight `sep_rtl_fuse_sense` leaves (`smu_sep_fuse_sense_done_test`, `smu_smc_fuse_sense_sequence_test`, `smu_smc_efuse_shadow_sense_reset_test`, `smu_smc_efuse_shadow_map_readback_test`, `smu_smc_efuse_supplementary_shadow_test`, `smu_secure_tm_real_sense_window_test`, `smu_sep_cold_reassert_during_sense_test` and `smu_smc_warm_reset_register_retention_test`), and the seven composition leaves that carry no `+skip_fuse_sense` (`smu_boundary_port_composition_test`, `smu_clock_domain_composition_test`, `smu_composition_parameter_test`, `smu_reset_release_sync_test`, `smu_sram_auto_init_done_test`, `smu_xbar_connectivity_matrix_test`, `smu_xtrig_mode_composition_test`), and the four first-stage boot tests of the `secure_boot` group; load-bearing for the reset, boot-gate and OTP leaves named below
 |`abr_reg.sv` external-ack waiver |`smu_sim_cfg.toml` `[pass_fail] extra_ignore_patterns` |every `--dut smu` leaf
 |SEP assertion-ignore patterns |`smu_sim_cfg.toml` `[pass_fail] extra_ignore_patterns`, the six entries under `u_dut.u_smu.gen_sep.u_sep`, three of them paired with an `extra_hard_fail_patterns` guard that fails the run on a firing of the same hierarchy outside the window the class fires in |every `--dut smu` leaf on a four-state simulator
 |`+define+ASSERTS_OFF` / `COMMON_CELLS_ASSERTS_OFF` |every Verilator target of `smu_sim_cfg.toml` and `hw/common/dv/configs/profiles/native.toml` |every leaf on Verilator
@@ -700,7 +703,7 @@ run.
 |`noXOnCsI` hold-off window |`tb/tb_wrapper_top.sv` (the `$assertoff` / `$asserton` block on the three `prim_rom` instances), four-state simulators only |every `--dut smu` leaf on a four-state simulator; load-bearing for `smu_jtag_reset_override_test`, whose Key Manager ROM part only `noXOnCsI` grades
 |Crypto EDN request-hold window |`tb/tb_wrapper_top.sv` (the `crypto_edn_request_hold_window` block), four-state simulators, cocotb shape only |every `--dut smu` cocotb leaf on a four-state simulator compiles it in; it opens only on a leaf whose IC_RESET write clears the `reset_enable` of `sep_reset_n`, `aes_jtag_rst_n`, `kmac_jtag_rst_n` or `otbn_jtag_rst_n` with that port's `reset_control` low, which is `smu_jtag_reset_override_test` alone (its SS/SEP walk, every SEP port). No other IC_RESET writer can open it: `smu_jtag_ic_reset_layout_caps_test` clears `reset_control` bits only, `smu_jtag_ic_reset_ext_override_test` writes the external port and `reset_hold` only, and `smu_ic_reset_dual_domain_illegal_test`, `smu_ic_reset_smc_multi_domain_test`, `smu_ic_reset_ss_domain_matrix_test`, `smu_boot_stall_vs_ic_reset_priority_test`, `smu_clock_domain_composition_test` and `smu_clock_stop_coordination_test` write SMC ports only. The release side is outside the window: a write that clears a release-type override (`ovrd` set with `val` high) while the sequenced reset is low re-asserts that engine's reset with no window open
 |`prim_sync2` / `prim_sync3` stand-ins |`[build].stubs` of `smu_sim_cfg.toml`, from `hw/sys/smc/dv/tb/verilator_stubs/` |every leaf on Verilator; reset and boot-gate observes downstream
-|eFuse models in the product composition |`hw/top/smc_ip_integration.sv`, `hw/top/sep_ip_integration.sv` |the OTP JTAG2AXI leaves, `smu_sep_efuse_test`, the lifecycle and chain leaves, and the fourteen leaves whose real sense they answer: the five boot-stall leaves, `smu_sep_lcc_flow_test`, `smu_sep_fuse_sense_done_test`, `smu_smc_fuse_sense_sequence_test`, `smu_smc_efuse_shadow_sense_reset_test`, `smu_smc_efuse_shadow_map_readback_test`, `smu_smc_efuse_supplementary_shadow_test`, `smu_secure_tm_real_sense_window_test`, `smu_sep_cold_reassert_during_sense_test` and `smu_smc_warm_reset_register_retention_test`
+|eFuse models in the product composition |`hw/top/smc_ip_integration.sv`, `hw/top/sep_ip_integration.sv` |the OTP JTAG2AXI leaves, `smu_sep_efuse_test`, the lifecycle and chain leaves, and the fourteen leaves whose real sense they answer: the five boot-stall leaves, `smu_sep_lcc_flow_test`, `smu_sep_fuse_sense_done_test`, `smu_smc_fuse_sense_sequence_test`, `smu_smc_efuse_shadow_sense_reset_test`, `smu_smc_efuse_shadow_map_readback_test`, `smu_smc_efuse_supplementary_shadow_test`, `smu_secure_tm_real_sense_window_test`, `smu_sep_cold_reassert_during_sense_test` and `smu_smc_warm_reset_register_retention_test`; also the four first-stage boot tests of the `secure_boot` group
 |===
 
 [[smu-standin-recheck]]
@@ -708,7 +711,7 @@ run.
 
 Each row names one command and the string it prints when the entry above is
 still true of the tree in front of you. None of them needs a stored run: the
-first nine are static reads of the tree, and the last three pair a static read
+first nine are static reads of the tree, and the last five pair a static read
 with a line a run prints. A row that prints nothing is an entry that has gone
 stale, and the entry -- not the run -- is what needs the edit.
 
@@ -718,7 +721,7 @@ stale, and the entry -- not the run -- is what needs the edit.
 
 |`+esrc_noise_force`
 |`grep -c '\"+esrc_noise_force\",' hw/sys/smu/dv/testlists/all.toml`
-|`3` -- the three entries the *Scope* field names, and no fourth.
+|`7` -- the seven entries the *Scope* field names, and no eighth.
 
 |`+lc_sigint_inject` LC_STATE pair fault inject
 |`grep -c '\"+lc_sigint_inject\",' hw/sys/smu/dv/testlists/all.toml` and `grep -n 'force u_dut\|release u_dut' hw/sys/smu/dv/tb/tb_wrapper_top.sv`
@@ -762,7 +765,15 @@ stale, and the entry -- not the run -- is what needs the edit.
 
 |eFuse models in the product composition
 |`grep -n 'u_efuse_bank_model' hw/top/smc_ip_integration.sv hw/top/sep_ip_integration.sv`, `grep -c 'Real fuse sense (no +skip_fuse_sense)' hw/sys/smu/dv/testlists/all.toml` and `grep -c 'run_modes = \[\"sep_rtl_fuse_sense\"\]' hw/sys/smu/dv/testlists/all.toml`, then `grep -n 'fuse sense'` in any leaf's test log
-|One instantiation in each file; `7` (the six `sep_rtl` entries that carry the reason line and the comment above the `smu_smc_warm_reset_register_retention_test` entry) and `8` (the `sep_rtl_fuse_sense` entries), the fourteen sensing leaves the *Scope* field names; `Not skipping fuse sense` at time zero on every leaf that carries no `+skip_fuse_sense` -- those fourteen and the seven composition leaves -- and `Skipping fuse sense` on the other 197, which says which path the run took.
+|One instantiation in each file; `7` (the six `sep_rtl` entries that carry the reason line and the comment above the `smu_smc_warm_reset_register_retention_test` entry) and `12` (the `sep_rtl_fuse_sense` entries: the eight sensing leaves of that run mode and the four first-stage boot tests of the `secure_boot` group), the fourteen sensing leaves and the four boot tests the *Scope* field names; `Not skipping fuse sense` at time zero on every leaf that carries no `+skip_fuse_sense` -- those eighteen and the seven composition leaves -- and `Skipping fuse sense` on the other 198, which says which path the run took.
+
+|`+smc_manifest_ready_offset`, with `+smc_park_with_manifest`
+|`grep -c '\"+smc_manifest_ready_offset=11000\",' hw/sys/smu/dv/testlists/all.toml` and `grep -c '\"+smc_park_with_manifest\",' hw/sys/smu/dv/testlists/all.toml`, then `grep -n 'SMC manifest published'` in any of those tests' logs
+|`4` and `1`, the entries the *Scope* field names; one `SMC manifest published at SMC SRAM offset 0x00011000` line per run, ending `with a park request` only on `smu_bl1_already_parked_test`.
+
+|`+smc_drop_park_request`
+|`grep -c '\"+smc_drop_park_request\",' hw/sys/smu/dv/testlists/all.toml`, then `grep -n 'held at 0'` in that test's log
+|`1`, `smu_bl1_park_forced_test`; one `SMC scratch 3 held at 0 (+smc_drop_park_request)` line at time zero.
 |===
 
 === `+esrc_noise_force`
@@ -774,7 +785,7 @@ stale, and the entry -- not the run -- is what needs the edit.
 |Why the real path cannot be used
 |The ESRC ring oscillators rely on `#delay` feedback, which Verilator ignores, so the twelve noise lanes never toggle and no entropy is produced. The SEP DV bench takes the same exception at the same node.
 |Scope
-|Only under `+esrc_noise_force`; only the twelve `dcor.noise_i` lanes (`gen_ecmplx[0..11].u_generator.u_decorrelator.noise_i`), re-forced every `clk_smu_i` edge from `esrc_noise_ext_i`, which `SmuEsrcNoiseDriver` drives with twelve 16-bit LFSRs from the fixed seed `0xACE1`; every downstream tap is observe-only. The plusarg is carried by three `testlists/all.toml` entries: `smu_sep_entropy_test` (its verdict requires `esrc_noise_took_o`), `smu_sep_modules_test` (its `entropy` stage), and `smu_sep_aes_test` (a prerequisite outside its AES-128 known-answer claim). Neither the SEP nor SMU bench forces downstream EDN responses.
+|Only under `+esrc_noise_force`; only the twelve `dcor.noise_i` lanes (`gen_ecmplx[0..11].u_generator.u_decorrelator.noise_i`), re-forced every `clk_smu_i` edge from `esrc_noise_ext_i`, which `SmuEsrcNoiseDriver` drives with twelve 16-bit LFSRs from the fixed seed `0xACE1`; every downstream tap is observe-only. The plusarg is carried by seven `testlists/all.toml` entries: `smu_sep_entropy_test` (its verdict requires `esrc_noise_took_o`), `smu_sep_modules_test` (its `entropy` stage), `smu_sep_aes_test` (a prerequisite outside its AES-128 known-answer claim), and the four first-stage boot tests of the `secure_boot` group, where the SEP Boot ROM and SEP BL1 draw on it and no check grades the entropy itself. Neither the SEP nor SMU bench forces downstream EDN responses.
 |===
 
 === `+lc_sigint_inject` LC_STATE pair fault inject
@@ -906,5 +917,29 @@ stale, and the entry -- not the run -- is what needs the edit.
 |Why the real path cannot be used
 |The eFuse macro is a technology cell outside the open-source tree; the composition instantiates the model in its place for every simulator.
 |Scope
-|`hw/top/smc_ip_integration.sv` instantiates `u_efuse_interface_shim` (`efuse_interface_shim`) and `u_efuse_bank_model` (`efuse_bank_model`); `hw/top/sep_ip_integration.sv` instantiates the same pair for the SEP. Both are part of the DUT compile on every profile, so every wrapper leaf elaborates them; they are load-bearing for `smu_dtp_otp_smc_map_rw_test`, `smu_dtp_otp_smc_complete_rw_test`, `smu_otp_vs_fabric_map_race_test`, `smu_sep_efuse_test`, and the `sep_lifecycle` and `sep_chain` leaves, and they answer the real sense on the fourteen wrapper leaves whose entry declares one: the five boot-stall leaves (`smu_boot_stall_jtag_cold_reset_matrix_test`, `smu_boot_stall_vs_ic_reset_priority_test`, `smu_clock_stop_coordination_test`, `smu_dft_dtp_boot_stall_test`, `smu_dft_gpio_boot_stall_test`) and `smu_sep_lcc_flow_test` on `sep_rtl`, each above a `Real fuse sense (no +skip_fuse_sense)` reason line, and `smu_sep_fuse_sense_done_test`, `smu_smc_fuse_sense_sequence_test`, `smu_smc_efuse_shadow_sense_reset_test`, `smu_smc_efuse_shadow_map_readback_test`, `smu_smc_efuse_supplementary_shadow_test`, `smu_secure_tm_real_sense_window_test`, `smu_sep_cold_reassert_during_sense_test` and `smu_smc_warm_reset_register_retention_test` on `sep_rtl_fuse_sense`. On those fourteen the `smc_fuse_reset_n_delayed_o` release, the SEP `lc_state` and `dbg_disable` posture and the sense-completion ordering they observe are the controllers' own sense of the model-held image. The BFM table in `hw/sys/smu/dv/docs/SMU_TB_ARCH.adoc` names both models.
+|`hw/top/smc_ip_integration.sv` instantiates `u_efuse_interface_shim` (`efuse_interface_shim`) and `u_efuse_bank_model` (`efuse_bank_model`); `hw/top/sep_ip_integration.sv` instantiates the same pair for the SEP. Both are part of the DUT compile on every profile, so every wrapper leaf elaborates them; they are load-bearing for `smu_dtp_otp_smc_map_rw_test`, `smu_dtp_otp_smc_complete_rw_test`, `smu_otp_vs_fabric_map_race_test`, `smu_sep_efuse_test`, and the `sep_lifecycle` and `sep_chain` leaves, and they answer the real sense on the fourteen wrapper leaves whose entry declares one: the five boot-stall leaves (`smu_boot_stall_jtag_cold_reset_matrix_test`, `smu_boot_stall_vs_ic_reset_priority_test`, `smu_clock_stop_coordination_test`, `smu_dft_dtp_boot_stall_test`, `smu_dft_gpio_boot_stall_test`) and `smu_sep_lcc_flow_test` on `sep_rtl`, each above a `Real fuse sense (no +skip_fuse_sense)` reason line, and `smu_sep_fuse_sense_done_test`, `smu_smc_fuse_sense_sequence_test`, `smu_smc_efuse_shadow_sense_reset_test`, `smu_smc_efuse_shadow_map_readback_test`, `smu_smc_efuse_supplementary_shadow_test`, `smu_secure_tm_real_sense_window_test`, `smu_sep_cold_reassert_during_sense_test` and `smu_smc_warm_reset_register_retention_test` on `sep_rtl_fuse_sense`. On those fourteen the `smc_fuse_reset_n_delayed_o` release, the SEP `lc_state` and `dbg_disable` posture and the sense-completion ordering they observe are the controllers' own sense of the model-held image. The four first-stage boot tests of the `secure_boot` group also run on `sep_rtl_fuse_sense`: the PROD or TEST_DEV image they sense decides the SEP Boot ROM's secure-boot decision and SEP BL1's lifecycle warnings. The BFM table in `hw/sys/smu/dv/docs/SMU_TB_ARCH.adoc` names both models.
+|===
+
+=== `+smc_manifest_ready_offset`, with `+smc_park_with_manifest`
+
+[cols="1,4"]
+|===
+|Claim accepted
+|From an image already in SMC SRAM, the production SEP and SMC Boot ROMs boot together and SEP BL1 stages, measures and releases SMC BL1: the SEP Boot ROM's wait for `MANIFEST_READY`, its read of the manifest offset, the SMC Boot ROM's wait in its OCCP loop and both park paths through the interlock are the ROMs' own. How the image reaches SMC SRAM and who announces it are not: no OCCP host delivers the image or sends `AuthenticateImage`, so the SMC Boot ROM never authenticates the image itself.
+|Why the real path cannot be used
+|The SMU bench has no I3C host. The image is preloaded into SMC SRAM through the existing `+smc_scratch_ram_hex` backdoor, and the bench writes what the SMC Boot ROM's OCCP handler would have written once the host announced it.
+|Scope
+|Only under `+smc_manifest_ready_offset=<hex>`: once SMC scratch 9 reads `SRAM_INIT` and `BUFFER_READY`, the bench writes the offset into scratch 8 and sets `MANIFEST_READY` (bit 1) in scratch 9, once, by direct assignment to the register block's field storage on Verilator and by a one-cycle `force` on VCS. `+smc_park_with_manifest` also writes the park request `PRK1` into scratch 3 in the same step, so the SMC Boot ROM parks hart 0 before SEP BL1 asks. The plusarg is carried by the four first-stage boot tests of the `secure_boot` group, each with the offset `0x11000`: the image at `0x10000` and its primary manifest at image offset `0x1000`. Only `smu_bl1_already_parked_test` carries `+smc_park_with_manifest`.
+|===
+
+=== `+smc_drop_park_request`
+
+[cols="1,4"]
+|===
+|Claim accepted
+|When the SMC Boot ROM never parks hart 0, SEP BL1 forces the park after its limit: it holds hart 0 in reset until the release, warns `SEP_BL1_WARN_PARK_FORCED`, and completes the boot. Why the ROM did not park is not under test.
+|Why the real path cannot be used
+|The SMC Boot ROM honours the park request on every path the bench can drive, so no stimulus leaves the request unanswered.
+|Scope
+|Only under `+smc_drop_park_request`: SMC scratch 3 is held at 0 for the whole run, re-zeroed on every falling edge of the SMC CPU-control clock on Verilator and held by a `force` on VCS, so the ROM never reads SEP BL1's request. Carried by `smu_bl1_park_forced_test` alone, which also runs a SEP BL1 built with a 200 µs park limit.
 |===
