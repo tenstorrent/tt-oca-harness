@@ -1214,6 +1214,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         ]
         if moved:
             self._fail("CHK-ROW-KM", f"baseline moved across the base read: {' '.join(moved)}")
+        else:
+            self.logger.info(
+                "CHK-ROW-KM PASS: baseline unchanged across the base read %s",
+                " ".join(f"{n}=0x{before[a]:x}" for n, a in zip(names, rr.KM_BASELINE)),
+            )
         s = await self._si(SepAxiOp.READ, rr.KM_SEPARATOR)
         if s.resp_code != OKAY:
             self._abort("CHK-ROW-KM", f"separator answered {_RN.get(s.resp_code)}")
