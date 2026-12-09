@@ -81,10 +81,10 @@ GATED_WINDOW_ENABLES = (
 )
 
 # The rows and gaps the walk visits are counted from the generated component map at setup,
-# so a unit added, resized or removed there (#3971 gave the debug module a 4 KiB aperture)
-# moves the walk with it. A row whose Past Extent column forwards the access to another
-# subsystem states no SMC response; the walk leaves it out. The rows beyond BASE +
-# REGION_SIZE are named, since the inbound window, not the row, answers them.
+# so a unit added, resized or removed there moves the walk with it. A row whose Past Extent
+# column forwards the access to another subsystem states no SMC response; the walk leaves it
+# out. The rows beyond BASE + REGION_SIZE are named, since the inbound window, not the row,
+# answers them.
 PAST_ROWS_FORWARDED = ("dtp_ctrl_reg",)
 PAST_ROWS_BEYOND = (
     "smc_cluster_plic",

@@ -6,7 +6,8 @@ Spec sources: memmap.adoc Address Space Organization (gaps, outside both apertur
 REGION_SIZE, gated windows); fabric.adoc Traffic Subordinates; clk_rst.adoc peripheral
 access gates; doc/trm memory_map.adoc Decode Response Codes; the generated SMC memory map
 (apertures, decoded extents, sub-block placement); smc_base_config, reset_unit,
-avsbus_controller and misc_wrap register descriptions; the AXI rules transcribed in the ocah_axi_sva header.
+avsbus_controller and misc_wrap register descriptions; the AXI rules transcribed in the
+ocah_axi_sva header.
 
 Every response is graded from a passive per-port sampler of the tb_top R, B, AR, AW and
 W handshakes, because the bench item carries one merged response code. Every beat of a
@@ -14,8 +15,9 @@ read burst that starts in a gap is graded DECERR (memmap.adoc, a burst routed by
 address); a word past the registers of a unit that owns its page, or inside a misc-wrapper
 sub-block window past that sub-block's registers, is graded with the code and word of the
 generated map row; the fixed window end BASE + REGION_SIZE is graded DECERR, and the
-scratchpad below it is graded OKAY with its word landed. Values the contract leaves open (second words, other burst beats, narrow
-lanes, merged split-slot answers) are printed as OBS lines and are never compared.
+scratchpad below it is graded OKAY with its word landed. Values the contract leaves open
+(second words, other burst beats, narrow lanes, merged split-slot answers) are printed as OBS
+lines and are never compared.
 """
 
 from __future__ import annotations
@@ -99,9 +101,9 @@ AXI_ID = {"SEP_IN": 0x15, "SYS_IN": 0x2A, "JTAG_IN": 0x2}
 LOCAL_BASE_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_LOCAL_BASE_BASE_ADDR")
 REGION_SIZE_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 
-# AXIFAB-ERR-REGIONSIZE.S3: REGION_SIZE is read-only at its 16 MiB reset since #3916
-# (smc_base_config.rdl, sw=r), so the leaf can no longer move the limit into the scratchpad
-# RAM aperture (BASE+0x6_0000..0x15_FFFF). A write of 1 MiB must be ignored: the scratchpad
+# AXIFAB-ERR-REGIONSIZE.S3: REGION_SIZE is read-only at its 16 MiB reset
+# (smc_base_config.rdl, sw=r), so the limit cannot be moved into the scratchpad RAM
+# aperture (BASE+0x6_0000..0x15_FFFF). A write of 1 MiB must be ignored: the scratchpad
 # word at BASE + 1 MiB stays reachable, and the limit point is the fixed window end
 # BASE + REGION_SIZE, which answers DECERR. No unit straddles that end (checked against the
 # generated map), so memmap.adoc's "a unit that extends past the limit stays reachable below
@@ -122,10 +124,10 @@ STRADDLE_D2 = {"SEP_IN": 0x0D2D_2D2D_5EED_0002, "SYS_IN": 0x0D2D_2D2D_5EED_0012}
 # response inside the misc wrapper). Reset values come from the generated block headers.
 # NDMRESET_CLUSTER_COUNT is read-only and reports the connected clusters
 # (misc_wrap.adoc:117), a value no pinned source states: None marks it OBS-only.
-# The reset unit no longer has such a slot: since #3985 its last register
-# ISOLATE_REQ_ACK_CAPTURE is the high half of its last bus word. The page-owning slot is
-# the AVS bus controller, whose last register AVS_CONFIG is a low half with the decoded
-# extent ending 4 bytes above it (checked against the generated map below).
+# The page-owning slot is the AVS bus controller, whose last register AVS_CONFIG is a low
+# half with the decoded extent ending 4 bytes above it (checked against the generated map
+# below); the reset unit's last register ISOLATE_REQ_ACK_CAPTURE is the high half of its
+# last bus word, so the reset unit has no such slot.
 _AVSBUS_H = _REPO / "hw" / "ip" / "avsbus_controller" / "regs" / "gen" / "c" / "avsbus_controller.h"
 _AVS_CONFIG_ADDR = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CONFIG_BASE_ADDR")
 assert _AVS_CONFIG_ADDR % 8 == 0, "AVS_CONFIG is not the low half of a 64-bit word"
