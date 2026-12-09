@@ -416,7 +416,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-REFUSED",
             "CHK-OTP-PROD-SMC-REFUSED",
             "under PROD an SMC OTP read and write of MAP SPARE[0] are refused, the read "
-            "with 0xBADCAB1E, and a JTAG_PUBLIC_IDENTITY read returns SUCCESS",
+            "with 0xBADCAB1E, and a JTAG_PUBLIC_IDENTITY read returns SUCCESS with the word the "
+            "SMC shadow image holds there",
         ),
         (
             "CHK-OTP-PROD-SEP-REFUSED",
@@ -428,13 +429,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-RESET",
             "CHK-OTP-PROD-SMC-RESET",
             "the SMC is in reset while the cool reset pin is held, and after it a "
-            "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS",
+            "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS with the word the "
+            "SMC shadow image holds there",
         ),
         (
             "CHK-OTP-PROD-SMC-SERIES",
             "CHK-OTP-PROD-SMC-SERIES",
             "an SMC OTP series read of JTAG_PUBLIC_IDENTITY with pipeline depth 3 completes "
-            "with SUCCESS",
+            "with SUCCESS, data shifts 2 and 3 capture the 0xDEADBEEF marker and shift 5 captures "
+            "the word the SMC shadow image holds there",
         ),
     ],
     "smu_lc_rma_chip_1_export_test": [
@@ -816,9 +819,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             "with the match held, an SMC OTP bridge read of JTAG_PUBLIC_IDENTITY word 0 "
-            "returns SUCCESS before the inject, is refused while lc_sigint_inject_i is high "
+            "returns SUCCESS with the word the SMC shadow image holds there before the inject, "
+            "is refused with 0xBADCAB1E while lc_sigint_inject_i is high "
             "with lc_sigint_err_o at 1 and the security-disable net at 1'b1 at the SMU and the "
-            "SMC, and returns SUCCESS again after the release",
+            "SMC, and returns SUCCESS with that word again after the release",
         ),
         (
             "CHK-NONVAC",
@@ -1232,7 +1236,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-LEGAL-PAIR",
             "CHK-LC-SIGINT-LEGAL-PAIR",
             "with the legal TEST_DEV pair lc_sigint_err_o is 0, an SMC OTP write and "
-            "readback of MAP SPARE[0] and a JTAG_PUBLIC_IDENTITY read return SUCCESS, and a "
+            "readback of MAP SPARE[0] and a JTAG_PUBLIC_IDENTITY read return SUCCESS, the last "
+            "with the word the SMC shadow image holds there, and a "
             "SEP OTP write of a non-zero pattern to SPARE0 reads back that pattern",
         ),
         (
@@ -1248,7 +1253,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-SMC-OTP-CLOSED",
             "in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under "
             "the drawn broken pair the SMC OTP read of SPARE[0] is refused with 0xBADCAB1E, the "
-            "write is refused, and the JTAG_PUBLIC_IDENTITY read is refused; the three refusals "
+            "write is refused, and the JTAG_PUBLIC_IDENTITY read is refused with 0xBADCAB1E; the "
+            "three refusals "
             "are the integrity error's under an n-rail flip and under a p-rail flip of bit 2 or 3 "
             "(a nibble outside the state table, PROD_END: Other States, all three accesses "
             "allowed), and the identity read's refusal is the integrity error's under a p-rail "
@@ -1266,7 +1272,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-RELEASED",
             "with the legal pair restored after the pinned window (hold 0) and after the "
             "seed-drawn hold, lc_sigint_err_o is 0, SPARE[0] reads back the pattern written before "
-            "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS, and SEP SPARE0 still reads the S1 "
+            "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS with the word the SMC shadow image "
+            "holds there, and SEP SPARE0 still reads the S1 "
             "pattern",
         ),
     ],
@@ -3290,14 +3297,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "locked reads 1 on entry 5 of both filter instances after the locking write",
         ),
         (
-            "CHK-LOCK-CONFIG-DECERR",
-            "LOCK_CONFIG_DECERR",
-            "FILTER_CONFIG writes to the locked entry return DECERR and the value stays",
+            "CHK-LOCK-CONFIG-SLVERR",
+            "LOCK_CONFIG_SLVERR",
+            "FILTER_CONFIG writes to the locked entry return SLVERR and the value stays",
         ),
         (
-            "CHK-LOCK-ADDR-DECERR",
-            "LOCK_ADDR_DECERR",
-            "START_ADDR and END_ADDR writes to the locked entry return DECERR, values unchanged",
+            "CHK-LOCK-ADDR-SLVERR",
+            "LOCK_ADDR_SLVERR",
+            "START_ADDR and END_ADDR writes to the locked entry return SLVERR, values unchanged",
         ),
         (
             "CHK-LOCK-READBACK",
@@ -4852,22 +4859,42 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-FILTER-EDGE-SCRATCH",
             "CHK-FILTER-EDGE-SCRATCH",
-            "the scratch word inside the page returns OKAY",
+            "the scratch word below the unaligned START bound in the START page returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-END-OKAY",
+            "CHK-FILTER-EDGE-END-OKAY",
+            "the highest register of the END page, above the END bound, returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "the below probe returns OKAY under a window that covers its page",
+        ),
+        (
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "the above probe returns OKAY under a window that covers its page",
         ),
         (
             "CHK-FILTER-EDGE-BELOW",
             "CHK-FILTER-EDGE-BELOW",
-            "the probe one page below the window returns DECERR",
+            "the first read of the probe one page below the window returns DECERR",
         ),
         (
             "CHK-FILTER-EDGE-ABOVE",
             "CHK-FILTER-EDGE-ABOVE",
-            "the probe one page above the window returns DECERR",
+            "the first read of the probe one page above the window returns DECERR",
+        ),
+        (
+            "CHK-FILTER-EDGE-START-ADJ-CTRL",
+            "CHK-FILTER-EDGE-START-ADJ-CTRL",
+            "the END-page register reads OKAY under the window re-programmed one page up",
         ),
         (
             "CHK-FILTER-EDGE-START-ADJ",
             "CHK-FILTER-EDGE-START-ADJ",
-            "VERSION_LO returns DECERR one page below the adjusted START",
+            "the first read of VERSION_LO returns DECERR one page below the adjusted START",
         ),
     ],
     "smu_telemetry_atb_capture_test": [
@@ -4981,21 +5008,29 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "samples taken either side of the read",
         ),
         (
+            "CHK-OCTS-SECOND-START-IGNORED",
+            "CHK-OCTS-SECOND-START-IGNORED",
+            "a new PRESET and a second START on the running primary leave the pin count on its "
+            "free run, at most one count per clk_smu edge past the value sampled before them",
+        ),
+        (
             "CHK-OCTS-PRESET-RELOAD",
             "CHK-OCTS-PRESET-RELOAD",
-            "after the reload PRESET the pin count sits between the preset and the preset plus the "
-            "slack",
+            "after a cold reset the pin count and STATUS.RUNNING read 0, and the first START puts "
+            "the pin between the new preset and the preset plus the slack",
         ),
         (
             "CHK-OCTS-PRESET-RELOAD-ADVANCE",
             "CHK-OCTS-PRESET-RELOAD-ADVANCE",
-            "the pin count advances after the reload preset",
+            "the pin count advances after the preset loaded by the first START after reset",
         ),
         (
             "CHK-OCTS-PRESET-EXTREMES",
             "CHK-OCTS-PRESET-EXTREMES",
-            "an all-high and a zero PRESET each load timer_count_o within the reload slack, "
-            "and the free run shows each of bits 0..12 at 0 and at 1",
+            "the all-high PRESET loaded by the first START after a cold reset puts timer_count_o "
+            "within the reload slack; after a second cold reset the pin reads 0 and the first "
+            "START with a zero preset leaves it within the slack of 0, and the free run shows "
+            "each of bits 0..12 at 0 and at 1",
         ),
     ],
     # --- P0 composition and bring-up leaves on the production wrapper ---

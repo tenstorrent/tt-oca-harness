@@ -13071,7 +13071,7 @@ module sep_fcov (
       bins mie0_released = {3'b1_10};
     }
     // A tie at the highest effective priority goes to the lowest source ID
-    // (VeeR EL2 PRM section 8.3.3).
+    // (VeeR EL2 PRM section 9.3.3).
     cp_winner: coverpoint s.win iff (s.win_v) {
       bins n2 = {4'b0_1_00};
       bins n3 = {4'b0_1_01};
@@ -13385,12 +13385,12 @@ module sep_fcov (
       bins mie1_taken = {2'b11};
     }
     cp_deferred_release: coverpoint s.dr_v iff (s.dr_v) {bins delivered = {1'b1};}
-    // Threshold meipt (VeeR EL2 PRM section 8.12.5): a source delivers only
+    // Threshold meipt (VeeR EL2 PRM section 9.12.5): a source delivers only
     // at an effective priority strictly above the threshold.
     cp_threshold: coverpoint s.th iff (s.th_v) {
       bins p_eq_t_held = {1'b0}; bins p_eq_t1_delivered = {1'b1};
     }
-    // Nesting through meicurpl (PRM section 8.8): inside a handler a source
+    // Nesting through meicurpl (PRM section 9.8): inside a handler a source
     // at the current level stays pending and a higher level preempts once.
     cp_nest: coverpoint s.ns iff (s.ns_v) {
       bins same_level_blocked = {1'b0}; bins higher_level_nested = {1'b1};

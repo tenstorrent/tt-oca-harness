@@ -113,6 +113,8 @@ POLICY_LOCK_FIELDS = (
     ("VERIFIER_VERSION", 42, False),
 )
 POLICY_LOCK_MASK = sum(0b11 << (2 * slot) for _, slot, _ in POLICY_LOCK_FIELDS)
+# Read-lock bits of the policy slots, which always read 0, over LOCKS then LOCKS_SPARE.
+POLICY_READ_LOCK_MASK = sum(1 << (2 * slot + 1) for _, slot, _ in POLICY_LOCK_FIELDS)
 
 NUM_FUSE_BITS = 8192
 SECRET_REGS = ("CHIPLET_UID", "SIP_UID", "SYS_UID", "CLASS_KEY")
@@ -158,17 +160,18 @@ def spec_lock_walk() -> tuple[tuple[str, int, int, int, int], ...]:
     Each cell is ``(rdl_name, used_mask, word_idx, sensed_mask, set_mask)``.
     Assigned slots stay 0 at sense. ``LOCKS_SPARE`` stages ones only in the
     unassigned half; the assigned half is set from zero after the other
-    rows finish.
+    rows finish. The policy read-lock bits are not walked.
     """
+    w0, w1, spare = (~(POLICY_READ_LOCK_MASK >> (32 * i)) & 0xFFFF_FFFF for i in range(3))
     return (
-        ("LOCKS", 0xFFFF_FFFF, 0, 0, 0xFFFF_FFFF),
-        ("LOCKS", 0xFFFF_FFFF, 1, 0, 0xFFFF_FFFF),
+        ("LOCKS", w0, 0, 0, w0),
+        ("LOCKS", w1, 1, 0, w1),
         (
             "LOCKS_SPARE",
-            0xFFFF_FFFF,
+            spare,
             0,
             _LOCK_UNASSIGNED,
-            _LOCK_ASSIGNED,
+            _LOCK_ASSIGNED & spare,
         ),
     )
 
@@ -222,7 +225,12 @@ def _selftest() -> None:
     assert [n for n, *_ in lock] == ["LOCKS", "LOCKS", "LOCKS_SPARE"]
     assert {n for n, *_ in lock} == {"LOCKS", "LOCKS_SPARE"}
     assert lock[0][2] == 0 and lock[1][2] == 1
-    assert lock[2][3] == _LOCK_UNASSIGNED and lock[2][4] == _LOCK_ASSIGNED
+    assert lock[2][3] == _LOCK_UNASSIGNED
+    assert [(c[1], c[4]) for c in lock] == [
+        (~(1 << 17) & 0xFFFF_FFFF,) * 2,
+        (~(0b101 << 11) & 0xFFFF_FFFF,) * 2,
+        (~0x28_0002 & 0xFFFF_FFFF, _LOCK_ASSIGNED & ~0x28_0002),
+    ]
     writable = spec_writable_shadow_walk()
     assert len(writable) == 33
     assert dict(writable)["REQUIRED_SIGNERS"] == 0xFFFF_FFFF
