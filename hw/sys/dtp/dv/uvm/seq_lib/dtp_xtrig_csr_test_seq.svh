@@ -18,9 +18,11 @@
 //                    then one routed stretched pulse
 //   ctm_csr_sweep    full-word CT_DST_SELECT patterns, every byte strobe, and
 //                    a write to the slot's hole on every CTM source register,
-//                    a write and a read answered DECERR in the matrix
-//                    aperture past its registers and past the last CTP
-//                    window, then two swept selects routing a selected input
+//                    a write and a read answered SLVERR with zero read data
+//                    at both ends of the matrix aperture past its registers
+//                    and at a seeded word of it, and answered DECERR past
+//                    the last CTP window, every select unchanged by those
+//                    writes, then two swept selects routing a selected input
 //                    and ignoring an unselected one
 //   ctm_all_source_select  per-source select masks with neighbor
 //                    no-aliasing reads
@@ -47,9 +49,9 @@
 //                    its block; every AxPROT value, a high unmapped word,
 //                    unaligned reads and writes, a late W and back-to-back
 //                    matrix ARs, with drawn CT_SRC masks held throughout.
-//                    Every access answers DECERR exactly when its word is
-//                    unmapped, and the port stall counters match the VIP's
-//                    stall cycles
+//                    Every access answers the response of its word's class,
+//                    and the port stall counters match the VIP's stall
+//                    cycles
 
 class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
   `uvm_object_utils(dtp_xtrig_csr_test_seq)
@@ -68,9 +70,10 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
   // first response: long enough for the burst to back up to the port.
   localparam int unsigned OutstandingHoldMin = 12;
   localparam int unsigned OutstandingHoldMax = 16;
-  // Crossbar subordinates a burst's third access visits in turn: the matrix,
-  // every CTP, and the decode-error subordinate.
-  localparam int unsigned OutstandingTargets = XtrigNumCtp + 2;
+  // Targets a burst's third access visits in turn: a matrix register, every
+  // CTP, the matrix aperture past its registers, and the decode-error
+  // subordinate.
+  localparam int unsigned OutstandingTargets = XtrigNumCtp + 3;
   // An unmapped word with every address bit above the CSR map set.
   localparam bit [63:0] XtrigHighUnmapped = 64'hFFFF_FC00;
   // Cycles a write waits behind two held reads and a third read to its
@@ -289,7 +292,10 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
     bit [31:0] random_mask = $urandom_range(CtmSelectMask, 1);
     bit [3:0] strobes[4] = '{4'h1, 4'h2, 4'h4, 4'h8};
     bit [31:0] old_mask, new_mask, held, observed;
-    bit [63:0] unmapped[2];
+    bit [63:0] error_words[4];
+    bit [31:0] final_selects[$];
+    ocah_axi_resp_e error_resp[4] = '{OCAH_AXI_RESP_SLVERR, OCAH_AXI_RESP_SLVERR,
+                                     OCAH_AXI_RESP_SLVERR, OCAH_AXI_RESP_DECERR};
     int unsigned outputs[$];
     ocah_axi_item res;
     `uvm_info(get_type_name(), "CTM deterministic CSR byte-strobe and mask sweep", UVM_LOW)
@@ -329,21 +335,33 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
       csr_read(ctm_config_addr(src_idx), observed, $sformatf("ctm%0d.hole_after", src_idx));
       check_evidence(ChkCsr, $sformatf("ctm%0d.hole_no_alias", src_idx), 64'(observed), 64'(held),
                      $sformatf("src=%0d", src_idx));
+      final_selects.push_back(held);
     end
     // The matrix aperture past its register extent and every word past the
-    // last CTP window decode to no register: a write and a read of a seeded
-    // word of the aperture complete with SLVERR, and of a word past the
-    // windows with DECERR.
-    unmapped[0] = DtpXtrigCtmEnd + 64'($urandom_range((DtpXtrigCtpBase - DtpXtrigCtmEnd) / 4 - 1)) * 4;
-    unmapped[1] = XtrigUnmappedBase + 64'($urandom_range('h3F)) * 4;
-    foreach (unmapped[k]) begin
-      string name = (k == 0) ? "ctm_unmapped" : "unmapped";
-      string ctx = $sformatf("addr=0x%03h", unmapped[k]);
-      ocah_axi_resp_e expected = (k == 0) ? OCAH_AXI_RESP_SLVERR : OCAH_AXI_RESP_DECERR;
-      write_skewed_result(unmapped[k], 64'(FullWord), res, .check_response(1'b0));
-      check_evidence(ChkCsr, {name, ".bresp"}, 64'(res.worst_resp()), 64'(expected), ctx);
-      read_hold_result(unmapped[k], 0, res, .check_response(1'b0));
-      check_evidence(ChkCsr, {name, ".rresp"}, 64'(res.worst_resp()), 64'(expected), ctx);
+    // last CTP window decode to no register: a write and a read of either end
+    // of the aperture and of a seeded word inside it complete with SLVERR and
+    // read zero, and those of a word past the windows complete with DECERR.
+    error_words[0] = DtpXtrigCtmEnd;
+    error_words[1] = DtpXtrigCtmEnd +
+        64'($urandom_range((DtpXtrigCtpBase - DtpXtrigCtmEnd) / 4 - 2, 1)) * 4;
+    error_words[2] = DtpXtrigCtpBase - 4;
+    error_words[3] = XtrigUnmappedBase + 64'($urandom_range('h3F)) * 4;
+    foreach (error_words[k]) begin
+      bit aperture = (error_resp[k] == OCAH_AXI_RESP_SLVERR);
+      string name = aperture ? $sformatf("ctm_unmapped%0d", k) : "unmapped";
+      string ctx = $sformatf("addr=0x%03h", error_words[k]);
+      write_skewed_result(error_words[k], 64'(FullWord), res, .check_response(1'b0));
+      check_evidence(ChkCsr, {name, ".bresp"}, 64'(res.worst_resp()), 64'(error_resp[k]), ctx);
+      read_hold_result(error_words[k], 0, res, .check_response(1'b0));
+      check_evidence(ChkCsr, {name, ".rresp"}, 64'(res.worst_resp()), 64'(error_resp[k]), ctx);
+      if (aperture) check_evidence(ChkCsr, {name, ".rdata"}, res.first_data(), 64'd0, ctx);
+    end
+    // A refused write changes no CT_SRC select: each keeps the word the sweep
+    // left in it.
+    foreach (final_selects[src_idx]) begin
+      csr_read(ctm_config_addr(src_idx), observed, $sformatf("ctm%0d.error_after", src_idx));
+      check_evidence(ChkCsr, $sformatf("ctm%0d.error_no_alias", src_idx), 64'(observed),
+                     64'(final_selects[src_idx]), $sformatf("src=%0d", src_idx));
     end
     `uvm_info(get_type_name(),
               "Two swept output registers route a selected input and ignore an unselected one",
@@ -640,10 +658,11 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
     check_evidence(ChkArStall, "read_decode.ar_accepted", 64'(arvalid_delta - stall_delta), 64'd2);
   endtask
 
-  // A word of crossbar subordinate `target`: 0 the matrix, 1 to XtrigNumCtp a
-  // CTP, XtrigNumCtp + 1 none. Writes land on a CT_SRC select or a
-  // STRETCH_MULT, which change no pad while no trigger is pulsed; reads may
-  // also land on CONFIG and STATUS.
+  // A word of target `target`: 0 a matrix register, 1 to XtrigNumCtp a CTP,
+  // XtrigNumCtp + 1 the matrix aperture past its registers, XtrigNumCtp + 2
+  // no subordinate. Writes land on a CT_SRC select or a STRETCH_MULT, which
+  // change no pad while no trigger is pulsed, or on a word that answers an
+  // error; reads may also land on CONFIG and STATUS.
   protected function bit [63:0] outstanding_word(int unsigned target, bit write);
     bit [63:0] words[3];
     int unsigned ctp;
@@ -654,6 +673,8 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
       words = '{ctp_config_addr(ctp), ctp_stretch_addr(ctp), ctp_status_addr(ctp)};
       return words[$urandom_range(2)];
     end
+    if (target == XtrigNumCtp + 1)
+      return DtpXtrigCtmEnd + 64'($urandom_range((DtpXtrigCtpBase - DtpXtrigCtmEnd) / 4 - 1)) * 4;
     return XtrigUnmappedBase + 64'($urandom_range('h3F)) * 4;
   endfunction
 
@@ -665,8 +686,9 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
   endfunction
 
   // Issue `ops` through the VIP pipeline and judge responses, spill contract
-  // and stalls: every access answers DECERR exactly when no subordinate
-  // decodes its word, every CSR port spill register keeps READY and VALID
+  // and stalls: every access answers DECERR where no subordinate decodes its
+  // word, SLVERR in the matrix aperture past its registers and OKAY
+  // elsewhere, every CSR port spill register keeps READY and VALID
   // matched to the beats it holds, and the port's stall counters agree with
   // the stall cycles the VIP saw on each request channel. `delta` is the
   // advance of each judged counter.
@@ -825,13 +847,15 @@ class dtp_xtrig_csr_test_seq extends dtp_xtrig_base_test_seq;
     check_evidence(ChkAwLock, "outstanding.aw_lock_engaged",
                    64'(window_activity["xtrig_demux_aw_lock"]), 64'd1);
 
-    // Two reads parked behind the RREADY hold, a third read stuck at a
-    // register block, and a write to the same block, swept so it lands while
-    // that read's response waits: the block holds two accesses.
+    // Two reads parked behind the RREADY hold at two other subordinates, a
+    // third read stuck at a register block, and a write to the same block,
+    // swept so it lands while that read's response waits: the block holds two
+    // accesses. The parked reads skip the aperture target, which the matrix
+    // serves as it does target 0.
     foreach (block_targets[b]) begin
       others.delete();
       for (int unsigned t = 0; t < OutstandingTargets; t++)
-      if (t != block_targets[b]) others.push_back(t);
+      if (t != block_targets[b] && t != XtrigNumCtp + 1) others.push_back(t);
       foreach (OutstandingInFlightDelays[d]) begin
         pick_distinct(others.size(), 2, picks);
         ops.delete();

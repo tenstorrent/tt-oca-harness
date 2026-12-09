@@ -105,8 +105,8 @@ module dtp_xtrig_fcov (
   // verilog_format: on
 
   // CSR word classes of the network memory map. The mapped classes answer
-  // OKAY; the matrix aperture past its register extent and every word past
-  // the last CTP window answer DECERR.
+  // OKAY, the matrix aperture past its register extent SLVERR, and every word
+  // past the last CTP window DECERR.
   localparam logic [2:0] RegionCtmSelect = 3'd0;
   localparam logic [2:0] RegionCtmHole = 3'd1;
   localparam logic [2:0] RegionCtpConfig = 3'd2;
@@ -855,7 +855,8 @@ module dtp_xtrig_fcov (
       bins okay = {RespOkay};
       bins slverr = {RespSlvErr};
       bins decerr = {RespDecErr};
-      // The network's register blocks answer OKAY or SLVERR and its crossbar DECERR.
+      // The register blocks answer OKAY, the matrix SLVERR past its registers, and the
+      // crossbar DECERR.
       illegal_bins other = {RespExOkay};
     }
     // A mapped word answers OKAY, a word of the matrix aperture past its
@@ -914,7 +915,8 @@ module dtp_xtrig_fcov (
       bins okay = {RespOkay};
       bins slverr = {RespSlvErr};
       bins decerr = {RespDecErr};
-      // The network's register blocks answer OKAY or SLVERR and its crossbar DECERR.
+      // The register blocks answer OKAY, the matrix SLVERR past its registers, and the
+      // crossbar DECERR.
       illegal_bins other = {RespExOkay};
     }
     // A mapped word answers OKAY, a word of the matrix aperture past its

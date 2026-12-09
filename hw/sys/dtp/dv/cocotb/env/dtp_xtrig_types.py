@@ -144,7 +144,7 @@ XTRIG_CTP_BASE = _ctn_reg.CTP_0__REG_MAP_BASE_ADDR
 XTRIG_CTP_STRIDE = _ctn_reg.CTP_1__REG_MAP_BASE_ADDR - _ctn_reg.CTP_0__REG_MAP_BASE_ADDR
 XTRIG_CSR_END = XTRIG_CTP_BASE + (XTRIG_NUM_CTP * XTRIG_CTP_STRIDE)
 XTRIG_UNMAPPED_BASE = XTRIG_CSR_END
-# The matrix aperture's register extent; the aperture past it is unmapped.
+# The matrix aperture's register extent; the matrix refuses the rest of the aperture.
 XTRIG_CTM_END = XTRIG_CTM_BASE + _ctn_reg.CTM_REG_MAP_SIZE
 # Bytes the registers of one CT_SRC slot and of one port window back.
 XTRIG_CT_SRC_SIZE = _ctn_reg.CTM_CT_SRC_0__REG_FILE_SIZE

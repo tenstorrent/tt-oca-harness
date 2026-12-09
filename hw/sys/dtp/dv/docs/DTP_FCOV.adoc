@@ -833,7 +833,7 @@ once with fanout `none`.
 |`x_register_strobe` |every byte strobe on every read-write register
 |`cp_order` |`same_cycle`, `aw_first`, `w_first`
 |`cp_resp` |`okay`, `slverr`, `decerr`; EXOKAY is an illegal bin
-|`cp_region_resp` |`<region>_okay` on the six mapped classes, `ctm_unmapped_slverr`, and `unmapped_decerr`; any other response on a class is an illegal bin
+|`cp_region_resp` |`<region>_okay` on the six mapped classes, `ctm_unmapped_slverr`, and `unmapped_decerr`; SLVERR or DECERR on a mapped class, and OKAY or the other error code on either unmapped class, are illegal bins
 |`cp_wait` |`ready`, `held`
 |===
 
