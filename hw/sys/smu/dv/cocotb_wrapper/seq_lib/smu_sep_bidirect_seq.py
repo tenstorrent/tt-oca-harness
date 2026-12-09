@@ -4,7 +4,7 @@
 
 Two firmwares run against each other:
 
-  * SEP: hw/sys/sep/dv/fw/tests/sep_smu_bidirect -- programs the SMU xbar SEP
+  * SEP: hw/sys/sep/dv/fw/tests/sep_smu_bidirect -- places the SMU xbar SEP
     aperture, opens its outbound/inbound filter windows, read/write-checks SMC
     scratch8..11 across the crossbar, then trades four patterns with the SMC.
   * SMC: hw/sys/smu/dv/fw/tests/smu_sep_bidirect_arm -- the counterpart half,
@@ -41,6 +41,13 @@ SMC_PHASES = {
     0x5CBAD002: "SMC timed out waiting for SEP_ACK",
 }
 SMC_PHASE_DONE = 0x5C000004
+#: Where the SEP firmware places the SEP aperture (sep_smu_bidirect.c,
+#: SEP_APERTURE_GLOBAL_BASE), and the global address the SMC firmware writes for SEP cold
+#: scratch word 0, SEP-local 0x1080_2000 (smu_sep_bidirect_arm/main.c, SEP_COLD_SCRATCH0):
+#: offset n of the aperture reaches SEP-local 0x1000_0000 + n
+#: (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, SEP_REGION_SIZE).
+SEP_APERTURE_GLOBAL_BASE = 0x5000_0000
+SEP_COLD_SCRATCH0_GLOBAL = SEP_APERTURE_GLOBAL_BASE + 0x0080_2000
 #: clk_smu_i cycles allowed between the SEP parking in its pass loop and the SMC
 #: writing SMC_PHASE_DONE; the SMC issues that store right after the SMC_DONE
 #: reply the SEP was waiting on.
@@ -82,11 +89,14 @@ class SmuSepBidirectSeq(SepTerminalLoopSeq):
     def _route_state(self) -> str:
         """SEP aperture as the crossbar sees it.
 
-        SMC->SEP writes land at 0x1080_2000, which only falls inside the SEP
-        aperture once the SEP firmware has widened SEP_REGION_SIZE to
-        0x2000_0000. At the 0x0100_0000 reset value the address misses every
-        rule and the crossbar sends it to ext_out instead of the SEP, so the
-        reply is silently delivered to the wrong target.
+        SMC->SEP writes land at SEP_COLD_SCRATCH0_GLOBAL, which only falls
+        inside the SEP aperture once the SEP firmware has moved
+        SEP_GLOBAL_BASE_ADDR to SEP_APERTURE_GLOBAL_BASE: SEP_REGION_SIZE is
+        read-only at 16 MiB and offset n of the aperture reaches SEP-local
+        0x1000_0000 + n (``sep_cpu_ctrl.rdl``). With the base at its 0x0 reset
+        value the address misses every rule and the crossbar sends it to
+        ext_out instead of the SEP, so the reply is silently delivered to the
+        wrong target.
         """
         base = self.test.read_int(
             cocotb.top.sep_xbar_global_base_o, "sep_xbar_global_base_o", allow_xz=True
@@ -94,12 +104,12 @@ class SmuSepBidirectSeq(SepTerminalLoopSeq):
         size = self.test.read_int(
             cocotb.top.sep_xbar_region_size_o, "sep_xbar_region_size_o", allow_xz=True
         )
-        covered = base <= 0x1080_2000 < base + size
+        covered = base <= SEP_COLD_SCRATCH0_GLOBAL < base + size
         arrived = self.test.read_int(
             cocotb.top.sep_xbar_in_aw_count_o, "sep_xbar_in_aw_count_o", allow_xz=True
         )
         return (
-            f"SEP aperture=[0x{base:x} +0x{size:x}] covers 0x10802000: {covered}; "
+            f"SEP aperture=[0x{base:x} +0x{size:x}] covers 0x{SEP_COLD_SCRATCH0_GLOBAL:x}: {covered}; "
             f"xbar->SEP inbound AW count={arrived} "
             f"addr=0x{self.test.read_int(cocotb.top.sep_xbar_in_aw_addr_o, 'a', allow_xz=True):x} "
             f"awuser=0x{self.test.read_int(cocotb.top.sep_xbar_in_aw_user_o, 'u', allow_xz=True):03x} "
