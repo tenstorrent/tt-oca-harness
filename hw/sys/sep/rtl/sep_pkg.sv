@@ -285,7 +285,7 @@ OutboundFilterMuxPorts
   localparam int unsigned MailboxSize = sep_top_addrmap_pkg::SEP_TOP_AXIL_MAILBOX_INBOUND_MAILBOX_0_BASE_ADDR - sep_top_addrmap_pkg::SEP_TOP_AXIL_MAILBOX_OUTBOUND_MAILBOX_0_BASE_ADDR; // 0x800 -> 2kb.
 
   // System CSRs
-  localparam int unsigned SystemCsrDemuxPorts = 9;
+  localparam int unsigned SystemCsrDemuxPorts = 10;
 
   typedef enum logic [$clog2(
 SystemCsrDemuxPorts
@@ -298,7 +298,8 @@ SystemCsrDemuxPorts
     SEP_CPU_CTRL = 5,
     SEP_SCRATCH_COLD = 6,
     SEP_SCRATCH_WARM = 7,
-    ERR_SLV = 8
+    ERR_SLV = 8,
+    SEP_SCRATCH_WARM_ERR_SLV = 9
   } system_csr_demux_select_e;
 
   //////////
