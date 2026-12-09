@@ -572,6 +572,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_ss_reset_ctrl_sweep_test` |reset |3 |The seven SMC reset-unit registers that own the fields of `ss_reset_ctrl_o` drive the 32 subsystem elements lane for lane, every field bit is driven both ways, and a `SS_COLD_RESET_LOCK` bit blocks its own cold-reset lane while the rest of the write lands.
 |`smu_dtp_sysreset_stop_clks_test` |reset |3 |`dtp_stop_clks_o` reads 0 inside a primary reset with the JTAG clock-stop request still programmed and returns to 1 on the third `clk_smu_i` edge after the release (the documented request latency, applied by inference).
 |`smu_isolation_retention_test` |reset |3 |The isolation registers and both FLR counters keep their values across a cool reset and return to their reset values across a cold reset, with the pin-enable register clearing only while the isolation pin is low.
+|`smu_isolation_ack_exit_test` |reset |3 |An isolation sequence ends on the acknowledges when every enabled subsystem answers `isolate_req_o` on `isolate_req_ack_i`, and on its timeout when one does not; `cool_reset_cause` and `ISOLATE_REQ_ACK_CAPTURE` record which and who.
 |`smu_ndm_reset_handshake_test` |reset |2 |`NDMRESET_REQUEST` mirrors the four cluster request pins, `NDMRESET_CLUSTER_COUNT` reads 4, and `NDMRESET_PROCESS` stores 32 bits while only bits 3:0 reach `smc_ndmreset_process_o`.
 |`smu_reset_csr_access_test` |reset |3 |The reset-unit and NDM registers read their reset values, mask random writes, keep their value under writes to read-only and unmapped offsets, and `SYNC_REG.sync` drives `sync_irq_o`.
 |`smu_reset_retention_matrix_rand_test` |reset |3 |Extends `smu_isolation_retention_test`, `smu_smc_warm_reset_register_retention_test` and `smu_reset_csr_access_test` with drawn cells only: the three reset kinds on every seed in a drawn order, a drawn pattern per register that differs from its reset value, a drawn JTAG2AXI operation issued before the reset, `SS_WARM_RESET_N` all ones after a cold reset, and `isolate_req_o` of a drawn set `ISOLATE_REQ_REG` bit held across a cool reset.
@@ -13062,6 +13063,53 @@ grade.
 
 '''''
 
+[[sec-223-smu_isolation_ack_exit_test]]
+===== 223 `smu_isolation_ack_exit_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smu_isolation_ack_exit_test` (`cocotb_wrapper/tests/`; the sequence `smu_isolation_ack_exit_test_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` on the DTP TAP with the SMC JTAG2AXI frontdoor (`tb_smc_jtag2axi_security_disable` read low before any access); TB pins `tb_isolate_sequence_trigger`, `tb_isolate_req_ack` (the wrapper input `isolate_req_ack_i`, added to the signal list for this leaf and idle at 0 in every other test) and `tb_gpio_drive_en` / `tb_gpio_drive_val` bit 53 for the isolation pin, held low; observation of `tb_isolate_req` (`isolate_req_o`) on `clk_smu_i` and of `obs_smc_rst_n_o` on `clk_ref_i`; the SMC reset-unit registers `ISOLATE_REQ_SMCEN_REG`, `ISOLATE_REQ_SMC_REG`, `ISOLATE_REQ_VIS`, `ISOLATE_REQ_ACK_CAPTURE`, `ISOLATE_REQ_FLR_COUNTER_VALUE` and `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`. No signal is forced.
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `no_sep`, `reset`, `smc`, `isolation`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
+
+*Randomization*: RAND-NONE: directed, one enable mask (0x8001_0005, lanes 0, 2, 16 and 31), the timeouts 20000 and 600, the hold count 64 and the acknowledge delays 256 and 1 are fixed in every run; nothing is drawn from the seed.
+
+*Objective*: At the SMU boundary the isolation sequence ends on the acknowledges of the enabled subsystems when all of them answer `isolate_req_o`, and on its timeout when one does not, and the SMC records which of the two happened and which subsystems had answered.
+
+*Test Coverage*:
+
+* The sequence asserts the cool reset when every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` raises `isolate_req_ack_i`, or when `ISOLATE_REQ_FLR_COUNTER_VALUE` expires, whichever is first (`hw/sys/smc/doc/clk_rst.adoc`, "Isolation Sequence and Cool Reset"); `isolate_req_ack_i` is the SMU wrapper input of that name and `isolate_req_o` carries the request to each subsystem (`hw/sys/smu/doc/port_table.adoc`).
+* The bench answers the way a subsystem does: it waits until `isolate_req_o` carries the enabled lanes after the trigger and then drives the acknowledge lanes from the `isolate_req_o` it sampled, masked by the lanes that answer in the leg.
+* `ISOLATE_REQ_VIS.cool_reset_cause` reads 2, seq_ack, or 3, seq_timeout, and `ISOLATE_REQ_ACK_CAPTURE` reads `isolate_req_ack_i` as captured when the sequence asserted the cool reset (`hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl`); both are read over JTAG2AXI after the reset released, with the acknowledges driven back to 0.
+* The cool reset is observed as the fall of the SMC primary reset `obs_smc_rst_n_o`, counted in `clk_ref_i` cycles from the first edge on which `isolate_req_o` carried the enabled lanes. The acknowledges are driven by the bench, not by a partner subsystem: this leaf proves the SMU port reaches the sequencer and the record is readable through the SMU. The hold length and the same-cycle arbitration of acknowledge and timeout are not graded here.
+
+*Test Procedure*:
+
+[arabic]
+. S1: wait for the reset-done event, reset the TAP, require the IDCODE and the `tb_smc_jtag2axi_security_disable` gate open; hold GPIO 53, the trigger and the acknowledges low; read `ISOLATE_REQ_VIS` and `ISOLATE_REQ_ACK_CAPTURE` and require the cause none and the capture 0.
+. S2: write `ISOLATE_REQ_SMCEN_REG` 0x8001_0005, `ISOLATE_REQ_FLR_COUNTER_VALUE` 20000 and `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` 64, each read back; require `isolate_req_o` 0 and the primary reset high; raise the trigger and require `isolate_req_o` equal to the mask within 64 `clk_smu_i` edges; count `clk_ref_i` cycles from the first edge after that; on cycle 256 drive `isolate_req_ack_i` with every lane of `isolate_req_o`; count the cycles to the fall of `obs_smc_rst_n_o`; drive the acknowledges to 0, wait for the release (bound 8192 `clk_ref_i` cycles), drop the trigger, reopen the TAP, read both registers and clear `ISOLATE_REQ_SMC_REG`.
+. S3: the same with `ISOLATE_REQ_FLR_COUNTER_VALUE` 600 and the acknowledges of lanes 0, 2 and 31 only, driven on the first `clk_ref_i` cycle; lane 16 never answers.
+. Write the mask and both counters to 0 and read them back; check the step order S1, S2, S3.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-ISO-ACK-EARLY-EXIT` |with every enabled lane acknowledged 256 `clk_ref_i` cycles after `isolate_req_o` carried the enabled lanes and a timeout of 20000, the SMC primary reset falls 1 to 64 cycles after the acknowledge and before cycle 20000 of that count (a reset that falls before the acknowledge fails the checker), `cool_reset_cause` reads seq_ack and `ISOLATE_REQ_ACK_CAPTURE` reads 0x8001_0005
+|`CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE` |with lane 16 unanswered and a timeout N of 600, the SMC primary reset falls within 32 cycles of N+1 (`reset_unit.rdl`, ISOLATE_REQ_FLR_COUNTER_VALUE), counted from the first `clk_ref_i` edge on which `isolate_req_o` carried the enabled lanes, `cool_reset_cause` reads seq_timeout, `ISOLATE_REQ_ACK_CAPTURE` reads 0x8000_0005 and `ISOLATE_REQ_SMCEN_REG & ~ISOLATE_REQ_ACK_CAPTURE` is lane 16 alone
+|===
+
+*Pass Criteria*: both checkers hold and the scoreboard reports zero errors. Enrolled in: `hosted`, `all`.
+
+*Scope limit*: one mask, one acknowledged and one timed-out sequence. The 64-cycle allowance from the acknowledge to the reset and the 32-cycle window around N+1 are the bench's bounds on the synchronizers between the SMU pins and the SMC sequencer, not specified latencies. The pin cool reset, the cause pin and the retention of the record across warm and cold resets are not driven by this leaf.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -13079,8 +13127,8 @@ An entry whose test does not exist yet carries `*Status*: planned (no test yet)`
 |12, 17, 18, 129 to 133, 205, 217, 218, 220, 221
 |Last writer on one map word over two bridges; several inbound transfers in flight and the refusal of unsupported burst types; DECERR on an address no aperture claims; alias remap transparency after reset and the AxCACHE of a hit and a miss; the filter and remap register sweeps; filter entry lock; past-extent, gap and remap-window responses of the SMC map. Responder error codes returned to the initiator on a pinned or drawn beat. Three initiators against a stalling `ext_out` with interleaved IDs, the forwarding and DECERR cells, and the aperture edges and programming limits from the crossbar ports; the SEP debug-module initiator (the hart's load/store unit and the system bus) on `sep_out` among them, with the per-link content of every checked link and the zero-size apertures.
 |RESET
-|21, 25, 30, 32, 134, 135, 137, 206, 222
-|Boot-stall precedence over IC_RESET; two IC_RESET domains in one data register; reset release on a domain clock edge; SRAM auto-initialisation held off; the clock-stop output under a primary reset; isolation and FLR retention across cool and cold resets; the reset-unit register sweep with random data, read-only and unmapped cells; register retention across cool, cold and warm resets; the SEP-facing crossbar links across one JTAG IC_RESET hold of `sep_reset_n` with SEP, `ext_in` and JTAG2AXI traffic in flight, and every route live again after the release and a TAP test-logic reset, the JTAG2AXI read after the hold observed only.
+|21, 25, 30, 32, 134, 135, 137, 206, 222, 223
+|Boot-stall precedence over IC_RESET; two IC_RESET domains in one data register; reset release on a domain clock edge; SRAM auto-initialisation held off; the clock-stop output under a primary reset; isolation and FLR retention across cool and cold resets; the reset-unit register sweep with random data, read-only and unmapped cells; register retention across cool, cold and warm resets; the SEP-facing crossbar links across one JTAG IC_RESET hold of `sep_reset_n` with SEP, `ext_in` and JTAG2AXI traffic in flight, and every route live again after the release and a TAP test-logic reset, the JTAG2AXI read after the hold observed only; the isolation sequence ended by the acknowledges on `isolate_req_ack_i` and by its timeout.
 |MISC
 |36, 138 to 150
 |JTAG2AXI against SMN on one CSR; the DEBUG_CONTROL data register; OCTS reset state and the secondary-mode hold; SEP mailbox thresholds and SMC scratch words over the bridges; SMC aperture, telemetry and cross-trigger reset states; SS_CONFIG lanes; telemetry queue ends and threshold; the cross-trigger register sweeps, select walk, cold-reset clear and CTP status and reset corners.
@@ -13173,6 +13221,10 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |RESET
 |RAND-NONE
 |none; directed: the registers are programmed with fixed patterns (0xA5A5_A5A5, 0x5A5A_5A5A and 0x3C3C_3C3C under their field masks, the FLR counters 5 and 7) and walked through the same cool-reset, cold-reset and GPIO 53 low/high legs in every run; nothing is drawn from the seed.
+|`smu_isolation_ack_exit_test` (223)
+|RESET
+|RAND-NONE
+|none; directed: one enable mask, two timeouts, one hold count and two acknowledge delays are fixed, and the two legs (every enabled lane answers; one lane never answers) run in the same order in every run; nothing is drawn from the seed.
 |`smu_reset_csr_access_test` (137)
 |RESET
 |RAND-REP
@@ -13836,6 +13888,11 @@ Each item is an added hook (an error inject or a top-port drive the bench did no
 |Top-port drive (added through the signal list)
 |The wrapper input `sep_ext_interrupts_i`, one lane at a time.
 |`smu_sep_external_irq_pins_test`
+|RESET
+|`tb_isolate_req_ack`
+|Top-port drive (added through the signal list)
+|The wrapper input `isolate_req_ack_i`, 32 lanes; `smu_base_test` drives it 0 at bring-up.
+|`smu_isolation_ack_exit_test`
 |SMU_WRAPPER
 |`tb_fcov_gate`
 |Added hook (bench input through the signal list; no wrapper port)
