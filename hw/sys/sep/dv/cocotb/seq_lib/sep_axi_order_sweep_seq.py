@@ -186,8 +186,8 @@ M_AXI_ALLOW_WINDOWS: tuple[tuple[str, int, int], ...] = (
     ),
 )
 
-# A floor on the m_axi walk, set to the count the walk presents: 97 registers
-# over 11 blocks, three orderings each. BLOCK_EXCLUDE_M_AXI is the only
+# A floor on the m_axi walk, set to the count the walk presents: 97 cells per
+# ordering over 65 registers in 11 blocks. BLOCK_EXCLUDE_M_AXI is the only
 # reduction the path justifies, so a map or routing change that removes even one
 # register must fail here rather than let a shrinking walk report a clean pass.
 M_AXI_CELL_FLOOR = 291
