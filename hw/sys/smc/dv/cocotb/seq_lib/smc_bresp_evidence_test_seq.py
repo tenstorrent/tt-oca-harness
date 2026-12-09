@@ -697,8 +697,8 @@ class smc_bresp_evidence_test_seq(SmcCsrSeq):
                         "(the complement in the writable bits, the rest held)"
                     )
                 landed.append(
-                    f"0x{a:08x}=0x{word:x}"
-                    if after == word
+                    f"0x{a:08x}=0x{after:x}"
+                    if after == want_word
                     else f"0x{a:08x} not written (reads 0x{after:x})"
                 )
                 await self._wr(f"{label}_restore{i}", a, width, orig)
