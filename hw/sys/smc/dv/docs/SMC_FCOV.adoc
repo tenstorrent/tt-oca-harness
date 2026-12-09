@@ -1894,10 +1894,15 @@ cocotb bench instantiates it:
   response idle, the eFuse security-disable input low (except under
   `+smc_sep_security_disable`, which two leaves carry), the SRAM auto-init
   bypass high, the BISR and MBIST status inputs done, successful and passed,
-  the scan reset released, the cross-trigger, TDR clock-stop and external debug inputs at
+  the scan reset released, the cross-trigger and TDR clock-stop inputs at
   zero, the external interrupts above the bench's seventeen pins low, AW.ATOP
   zero on every inbound manager, the telemetry receivers above the bench's
   three idle and the CPU JTAG identity at the bench's constants;
+* the external debug input at zero, which is how the bench tied `ext_debug_bus_i` when the list
+  was generated. The bench now drives that input through `tb_ext_debug_bus`, and
+  `smc_dfd_ext_debug_bus_transport_test` toggles every bit of it, so the
+  `ext_debug_bus_smc_clk` toggle and the `u_ext_debug_bus_sync3` entries of the list predate
+  the knob and are reachable; the list needs regenerating with this input free;
 * the three domain clocks have no fixed ratio or phase between them, since
   under `+pll_osc_bench` each follows a bench clock whose period the leaf
   chooses; the PLL model is left out of the formal model, and the telemetry

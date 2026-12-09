@@ -36,7 +36,7 @@ records, the trace events, the pulse counts and the field record:
                   not graded: a word can be fetched ahead and counted before
                   the sample of the slot before it, and fetched and counted
                   more than once (VeeR EL2 PRM
-                  ``docs/source/error-protection.md:311`` and ``:365``, ``:369``:
+                  ``docs/source/error-protection.md:375`` and ``:429``, ``:433``:
                   the count rises for each correctable error detected on a fetch
                   or on a retired load; ``:247``: every fetch error is counted,
                   independent of execution; ``hw/sys/sep/doc/interrupts.adoc:426-428``:
