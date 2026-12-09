@@ -48,11 +48,24 @@ region and a word a granule above it. The copy inside has to leave its
 destination holding the sentinel it was seeded with; the copy outside has to
 land, which is what shows the first was refused rather than the DMA idle.
 
+The entry's `allow_ns` decides whether it sees the DMA at all. The input fabric
+issues every DMA request with AxPROT `0x1` (`fabric.adoc`, table "AxPROT of the
+SMC initiators"), and the direct output path then sets NS to the inverse of
+address bit 55 (`fabric.adoc`: "Direct path: NS is the inverse of address bit
+55"), so these writes leave NS 1. An entry matches only when AxPROT[1] equals
+its `allow_ns` (`hw/ip/axi_filter/doc/index.adoc`, "Match, Then Permit"). The
+leg therefore first enables the write-denying entry with `allow_ns` 0: the DMA
+write inside the region misses it and lands, as unmatched outbound traffic
+(`doc/programmer/src/sep-smc-common.adoc`: "On the SMC outbound filter the same
+entry does not block non-secure traffic, because unmatched traffic passes").
+Only then does it set `allow_ns` and require the refusal.
+
 The observable there is memory rather than the response: the backend is
 elaborated with `ErrorCap(idma_pkg::NO_ERROR_HANDLING)`, so a refused write
 raises no error the DMA reports. The JTAG2AXI bridge seeds and reads those
-addresses; it enters the fabric on the inbound side rather than the outbound
-side this entry sits on, so it cannot be the master under test.
+addresses and is not the master under test: its writes take the direct path
+with NS 1 and are issued only while the entry does not match them, and its
+reads pass because the entry sets read_allowed.
 
 **Nothing is left behind.** The entry under test is restored to its RDL reset,
 `FILTER_CONFIG.locked` is never written, and the inbound entry this leaf reads
@@ -234,6 +247,7 @@ class smc_filter_region_span_test_seq(SmcCsrSeq):
         self.rounded = 0
         self.denied = 0
         self.allowed = 0
+        self.ns_missed = 0
         self.jtag_accesses = 0
         self.sys_in_accesses = 0
         self._fence: list[tuple[str, int, int]] = []
@@ -376,7 +390,6 @@ class smc_filter_region_span_test_seq(SmcCsrSeq):
         for addr in (_INSIDE_ADDR, _OUTSIDE_ADDR):
             await self._jtag(SmcSysAxiOp.WRITE, addr, data=_SENTINEL)
 
-        deny_write = masks["entry_enabled"] | masks["read_allowed"] | masks["allow_burst"]
         await self._program_region(
             groups["START_ADDR"][index],
             groups["END_ADDR"][index],
@@ -384,11 +397,41 @@ class smc_filter_region_span_test_seq(SmcCsrSeq):
             _REGION_END,
             f"OUT{index}_TRAFFIC",
         )
+
+        # The same entry with allow_ns 0 matches secure traffic only; the DMA
+        # write leaves on the direct path with NS 1 (fabric.adoc, "Initiator
+        # Protection Bits" and "Direct path: NS is the inverse of address bit
+        # 55"), misses it, and passes as unmatched outbound traffic.
+        secure_deny = masks["entry_enabled"] | masks["read_allowed"] | masks["allow_burst"]
+        await self.csr_write(f"OUT{index}_CFG_SECURE_DENY", cfg.addr, secure_deny, length=8)
+        held_cfg = await self.csr_read(f"OUT{index}_CFG_SECURE_RB", cfg.addr, length=8)
+        assert held_cfg & masks["entry_enabled"] and not held_cfg & (
+            masks["write_allowed"] | masks["allow_ns"]
+        ), (
+            f"outbound entry {index} reads 0x{held_cfg:x} after being programmed to deny "
+            f"secure writes only; the leg below would not be measuring what it claims"
+        )
+        await self._dma_transfer(_DMA_SRC_ADDR, _INSIDE_ADDR, "secure_only")
+        missed = await self._jtag(SmcSysAxiOp.READ, _INSIDE_ADDR)
+        assert missed.rdata.to_bytes(8, "little") == _PAYLOAD_INSIDE, (
+            f"0x{_INSIDE_ADDR:x} holds 0x{missed.rdata:016x} after a DMA write into an "
+            f"outbound entry with allow_ns 0; the DMA write leaves with NS 1, misses the "
+            f"entry, and the outbound filter permits unmatched traffic"
+        )
+        self.ns_missed += 1
+        # Reseed; the JTAG write is NS 1 too and misses the same entry.
+        await self._jtag(SmcSysAxiOp.WRITE, _INSIDE_ADDR, data=_SENTINEL)
+
+        deny_write = secure_deny | masks["allow_ns"]
         await self.csr_write(f"OUT{index}_CFG_DENY_WRITE", cfg.addr, deny_write, length=8)
         held_cfg = await self.csr_read(f"OUT{index}_CFG_DENY_RB", cfg.addr, length=8)
-        assert held_cfg & masks["entry_enabled"] and not held_cfg & masks["write_allowed"], (
+        assert (
+            held_cfg & masks["entry_enabled"]
+            and held_cfg & masks["allow_ns"]
+            and not held_cfg & masks["write_allowed"]
+        ), (
             f"outbound entry {index} reads 0x{held_cfg:x} after being programmed to deny "
-            f"writes; the leg below would not be measuring what it claims"
+            f"NS writes; the leg below would not be measuring what it claims"
         )
 
         await self._dma_transfer(_DMA_SRC_ADDR, _INSIDE_ADDR, "inside")
@@ -714,9 +757,9 @@ class smc_filter_region_span_test_seq(SmcCsrSeq):
                 f"restored it; its RDL reset is 0x{inst.reg.reset_word:x}"
             )
 
-        assert self.denied == 1 and self.allowed == 1, (
-            f"{self.denied} refused and {self.allowed} permitted writes; the traffic leg "
-            f"drives one of each"
+        assert self.denied == 1 and self.allowed == 1 and self.ns_missed == 1, (
+            f"{self.denied} refused, {self.allowed} permitted and {self.ns_missed} "
+            f"secure-only-missed writes; the traffic leg drives one of each"
         )
         sb = getattr(getattr(self, "env", None), "scoreboard", None)
         assert sb is not None, "no scoreboard on this sequence's env"
@@ -731,11 +774,12 @@ class smc_filter_region_span_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-FILTER-REGION-ENFORCED: with outbound entry %d enabled over a "
-            "two-granule region with write_allowed clear, a write inside the region was "
-            "refused with an error response and left the address holding the sentinel it "
-            "was seeded with, while a write a granule above the region completed and "
-            "landed; every entry was restored to its RDL reset and read back, and the "
-            "write-once lock was never written",
+            "two-granule region with write_allowed clear and allow_ns 0, a DMA write "
+            "inside the region (NS 1 on the direct path) missed the entry and landed; "
+            "with allow_ns 1 the same write was refused and left the address holding the "
+            "sentinel it was seeded with, while a write a granule above the region "
+            "completed and landed; every entry was restored to its RDL reset and read "
+            "back, and the write-once lock was never written",
             _TRAFFIC_ENTRY,
         )
 

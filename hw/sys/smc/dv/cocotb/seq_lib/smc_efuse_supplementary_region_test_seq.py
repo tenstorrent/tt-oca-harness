@@ -30,6 +30,7 @@ from .smc_efuse_vip_utils import EFUSE_BLOCKED_READ_DATA
 _WORD_MASK = 0xFFFF_FFFF
 _LOCKED_DATA = EFUSE_BLOCKED_READ_DATA
 _RESP_OKAY = 0
+_RESP_SLVERR = 2
 _RESP_DECERR = 3
 _STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 _SENSE_BOUND_CYCLES = 200_000
@@ -549,9 +550,9 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
                     self._wr_any(f"S5_WLOCKED_{word}", supp_addr(word), self._fresh()),
                 )
                 assert edges >= 1, f"S5: no locked-access interrupt on the write to word {word}"
-                assert self._last_result == _RESP_OKAY, (
+                assert self._last_result == _RESP_SLVERR, (
                     f"S5: the write to write-locked word {word} answered resp="
-                    f"{self._last_result}, expected OKAY"
+                    f"{self._last_result}, expected SLVERR"
                 )
                 irq_edges += edges
                 await self._rd(f"S5_HELD_{word}", supp_addr(word), self.shadow[word])
@@ -582,9 +583,9 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
                 )
                 data, resp = self._last_result
                 assert edges >= 1, f"S5: no locked-access interrupt on the read of word {word}"
-                assert resp == _RESP_OKAY and data == _LOCKED_DATA, (
+                assert resp == _RESP_SLVERR and data == _LOCKED_DATA, (
                     f"S5: read-locked word {word} reads 0x{data:08x} resp={resp}, expected "
-                    f"0x{_LOCKED_DATA:08x} with OKAY"
+                    f"0x{_LOCKED_DATA:08x} with SLVERR"
                 )
                 irq_edges += edges
                 hidden += 1
@@ -603,8 +604,8 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-SUPP-WRITE-LOCK",
             "SUPPLEMENTARY_LOCKS=0x%x: the first and last word of each region (%s) rejected a new "
-            "pattern and kept their value, %d words; the next region's first word accepted a "
-            "write while its neighbour was locked",
+            "pattern with SLVERR and kept their value, %d words; the next region's first word "
+            "accepted a write while its neighbour was locked",
             self.locks_model,
             REGION_WORDS,
             rejected,
@@ -612,7 +613,7 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-SUPP-READ-LOCK",
             "SUPPLEMENTARY_LOCKS=0x%x: the first and last word of each region read 0x%08x with "
-            "OKAY, %d words; the next region's first word still read its value while its "
+            "SLVERR, %d words; the next region's first word still read its value while its "
             "neighbour was read-locked",
             self.locks_model,
             _LOCKED_DATA,
