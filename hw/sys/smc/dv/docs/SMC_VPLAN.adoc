@@ -1222,9 +1222,9 @@ window unless the lowest-numbered matching entry has the permission bit of that 
 answer a denied request DECERR, with the reset words of the entries logged as a control.
 |`smc_map_row_response_matrix_test` |3 |Seeded offsets, AxSIZE, direction and order over
 every row of the SMC component address map answer DECERR on every drawn access, with read data
-0xBADCAB1E on the 4-byte reads, in each of the 5 gaps between unit apertures inside the window,
+0xBADCAB1E on the 4-byte reads, in each gap between unit apertures inside the window,
 the response and read data the row's Past Extent cell states on the drawn 4-byte accesses past the
-decoded extent of each of the 18 rows inside the window whose Past Extent cell states an SMC
+decoded extent of each row inside the window whose Past Extent cell states an SMC
 response (the other sizes printed), DECERR
 alone at the 6 rows and the gap beyond `BASE + REGION_SIZE` at its reset value, and DECERR outside
 both inbound apertures.
@@ -12627,9 +12627,10 @@ count, IDs and data word, and the port stays live afterwards.
 
 * Nine error families, each on the port cells its scenarios list: outside both apertures
   (`GLOBAL_BASE + REGION_SIZE`, `GLOBAL_BASE - 0x1000`; SEP_IN, SYS_IN), units past the reset
-  `REGION_SIZE` (PLIC, CLINT, core-0 BEU bases; SEP_IN, SYS_IN), the five reserved gaps between unit
-  apertures of the generated memory map (+0x1868, +0x8000, +0xE000, +0x16_4000, +0x40_B000) at the
-  local and the global base, the Debug Module window (+0x1000, +0x1400, +0x1860), the first slot past
+  `REGION_SIZE` (PLIC, CLINT, core-0 BEU bases; SEP_IN, SYS_IN), the reserved gaps between unit
+  apertures that the generated memory map gives inside the window (four on this map: +0x8000,
+  +0xE000, +0x16_4000, +0x40_B000) at the local and the global base, the Debug Module window
+  (+0x1000, +0x1400, +0x1FF8), the first slot past
   the extent and the last slot of the seven 64-bit islands and of the reset unit and misc wrapper,
   the four misc-wrapper holes, the two GPIO past-slot words, and the first register of the five
   gated peripheral windows with every `CLOCK_GATE_CONTROL` enable set from SEP_IN for that family.
@@ -12658,21 +12659,25 @@ count, IDs and data word, and the port stays live afterwards.
   each family's single writes and write bursts.
 * A fresh 64-bit read of `LOCAL_BASE` on the same port and ID answers OKAY 0x0000_0000_C000_0000
   after each family location.
-* Straddling unit, graded per address: at `REGION_SIZE` 0x10_0000 the scratchpad aperture
-  (`BASE + 0x6_0000` to `BASE + 0x15_FFFF`) straddles the limit; a 64-bit read and a 64-bit write at
-  `BASE + 0x10_0000` (at the limit, scratchpad offset 0xA_0000) on SYS_IN and SEP_IN answer DECERR
-  with one beat and one B, and the word seeded there is unchanged after the restore to 0x100_0000;
-  after the restore a written word at `BASE + 0x6_0000` reads back with OKAY. The 64-bit read and
-  write at `BASE + 0x6_0000`, below the limit, answer OKAY and the words land (the unit stays
-  reachable below the limit).
+* Limit point, graded per address: `REGION_SIZE` is read-only at its 16 MiB reset since #3916
+  (`smc_base_config.rdl`, `sw=r`), so a write of 0x10_0000 is ignored and reads back 0x100_0000.
+  The limit stays at the window end `BASE + 0x100_0000`, which no unit of the generated map
+  straddles (checked). A 64-bit read and a 64-bit write at the window end on SYS_IN and SEP_IN
+  answer DECERR with one beat and one B. The scratchpad word at `BASE + 0x10_0000`, which the
+  ignored write would have put at the limit, answers OKAY with the word seeded there, before and
+  after the other accesses. The 64-bit read and write at `BASE + 0x6_0000` answer OKAY and the
+  words land; a later written word there reads back with OKAY.
 * Gate redirect: for each gated peripheral and port, the first read after the B of the enabling
   `CLOCK_GATE_CONTROL` write answers SLVERR with 0xBADCAB1E and the first read after the B of the
   clearing write answers OKAY.
-* Split slots (reset unit `+0x20C8`, misc wrapper `+0xD208`, base config `+0x1_0048`): the 32-bit
-  +0 read answers OKAY, with the documented reset for the reset unit
-  (`ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` 0x0) and the base config
-  (`HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD` 0x1000); the 32-bit +4 read answers what the generated
-  map row states for that word, in lanes 63:32: SLVERR with 0x0 past the reset unit registers and
+* Split slots (AVS bus controller `+0x4058`, misc wrapper `+0xD208`, base config `+0x1_0048`): the
+  32-bit +0 read answers OKAY, with the documented reset for the AVS bus controller (`AVS_CONFIG`
+  0x1) and the base config (`HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD` 0x1000). The AVS bus controller
+  slot is taken because its last register is the low half of a bus word with the decoded extent
+  ending 4 bytes above it (checked against the generated map); since #3985 the reset unit's last
+  register is a high half and it has no such slot. The 32-bit +4 read answers what the generated
+  map row states for that word, in lanes 63:32: SLVERR with 0x0 past the AVS bus controller
+  registers and
   past the NDM reset registers inside their misc-wrapper window, and OKAY with 0x0 for the base
   config, whose decoded extent ends at the bus word holding its last register. The 64-bit read
   returns one beat with RLAST and the 64-bit write one B.
@@ -12701,15 +12706,16 @@ count, IDs and data word, and the port stays live afterwards.
   the stated beat and B counts and IDs, the stated data word; the bystanders and responder counters
   unchanged after each family's writes.
 . STRADDLE: from SEP_IN seed D0 at `BASE + 0x6_0000` and D0' at `BASE + 0x10_0000` and write
-  `REGION_SIZE` 0x10_0000 (read back). On SYS_IN and SEP_IN: a 64-bit read and a 64-bit write at
-  `BASE + 0x10_0000`, graded DECERR with one beat and one B; a 64-bit read and a 64-bit write of D1
+  `REGION_SIZE` 0x10_0000 (read back: 0x100_0000, the write is ignored). On SYS_IN and SEP_IN: a
+  64-bit read and a 64-bit write at `BASE + 0x100_0000`, graded DECERR with one beat and one B; a
+  64-bit read at `BASE + 0x10_0000`, graded OKAY with D0'; a 64-bit read and a 64-bit write of D1
   at `BASE + 0x6_0000`, graded OKAY with the read returning a word the leaf stored and the write
   landing (`INFO-STRADDLE-BELOW`).
-  Restore `REGION_SIZE` 0x100_0000 (read back), re-read `BASE + 0x10_0000` (graded OKAY, still D0')
+  Read `REGION_SIZE` again (graded 0x100_0000), re-read `BASE + 0x10_0000` (graded OKAY, still D0')
   and `BASE + 0x6_0000` (OKAY, word recorded), write D2 at `BASE + 0x6_0000` and read it back
   (graded OKAY, D2), then a `LOCAL_BASE` read on each port.
 . GATE_REDIRECT: the set and clear sequence per gated peripheral and port.
-. SPLIT_SLOTS: the four accesses per split slot and port, restoring the reset unit and base config
+. SPLIT_SLOTS: the four accesses per split slot and port, restoring the AVS bus controller and base config
   +0 registers from SEP_IN with a 32-bit write of their reset value (the read-only misc wrapper +0
   is not written), then a `LOCAL_BASE` read per port.
 . Print one `INFO-CELL` line per planned cell, compare the cell count of each family with the
@@ -12725,11 +12731,12 @@ count, IDs and data word, and the port stays live afterwards.
 narrow and write-burst answer, one beat or AxLEN+1 beats with RID and RLAST as stated, one B with
 BID per write, bystanders and responder counters unchanged, liveness OKAY; read data is OBS
 |`CHK-ERRC-REGIONSIZE` |PLIC, CLINT and BEU0 at the reset `REGION_SIZE` answer DECERR as stated;
-at `REGION_SIZE` 0x10_0000 the read and write at `BASE + 0x10_0000` answer DECERR with one beat and
-one B on SYS_IN and SEP_IN and the word there keeps D0'; D2 reads back OKAY at 0x100_0000. The
-read and write at `BASE + 0x6_0000` below the limit answer OKAY, the read returns a stored word
-and the written word lands
-|`CHK-ERRC-GAP` |The five reserved gaps at both bases on the three ports answer DECERR with
+a write of 0x10_0000 to `REGION_SIZE` is ignored (it reads 0x100_0000 after it); the read and
+write at `BASE + 0x100_0000` answer DECERR with one beat and one B on SYS_IN and SEP_IN; the word
+at `BASE + 0x10_0000` answers OKAY with D0'; D2 reads back OKAY. The read and write at
+`BASE + 0x6_0000` below the limit answer OKAY, the read returns a stored word and the written word
+lands
+|`CHK-ERRC-GAP` |The reserved gaps of the generated map inside the window at both bases on the three ports answer DECERR with
 `RDATA[31:0]` = 0xBADCAB1E and the word in the addressed half of each 32-bit read; every beat of
 an INCR read burst starting in a gap answers DECERR with 0xBADCAB1E in both halves
 |`CHK-ERRC-DEBUGWIN` |The Debug Module window answers DECERR with 0xBADCAB1E on the three ports
@@ -12744,9 +12751,9 @@ sub-block's registers, answer SLVERR with 0x0
 |`CHK-ERRC-CLKGATE` |The five gated windows answer SLVERR with 0xBADCAB1E while their enable is
 set, the first read after the enabling B answers SLVERR and the first read after the clearing B
 answers OKAY
-|`CHK-ERRC-SPLITSLOT` |Each split slot: +0 OKAY (reset unit 0x0 and base config 0x1000 compared;
-misc wrapper word on `OBS-ERRC-SPLITSLOT-NDMCOUNT`), +4 the generated map row's answer in lanes
-63:32 (SLVERR with 0x0 for the reset unit and the misc wrapper, OKAY with 0x0 for the base config),
+|`CHK-ERRC-SPLITSLOT` |Each split slot: +0 OKAY (AVS bus controller 0x1 and base config 0x1000
+compared; misc wrapper word on `OBS-ERRC-SPLITSLOT-NDMCOUNT`), +4 the generated map row's answer in
+lanes 63:32 (SLVERR with 0x0 for the AVS bus controller and the misc wrapper, OKAY with 0x0 for the base config),
 one beat for the 64-bit read, one B for the 64-bit write, liveness OKAY
 |`CHK-NONVAC` |Ordered fence ADMIT < SINGLE_READS < WORD_PAIRS < SINGLE_WRITES < READ_BURSTS <
 WRITE_BURSTS < NARROW < LIVENESS < STRADDLE < GATE_REDIRECT < SPLIT_SLOTS, each term with its time
@@ -16573,9 +16580,9 @@ Receiver windows; the row table read from the generated component map
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
-*Randomization*: RAND-REP; every seed walks all 24 rows whose Past Extent cell states an SMC
-response (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, is left out),
-all 6 gaps between consecutive unit apertures (5 inside the window and the one after the
+*Randomization*: RAND-REP; every seed walks every row whose Past Extent cell states an SMC
+response in the generated component map (25 on this map) (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, is left out),
+all gaps between consecutive unit apertures (5 on this map: 4 inside the window and the one after the
 Xvisor region) and 8 classes of address outside both inbound apertures; the seed selects offset,
 size, direction, port and order only. Per row: one 4-byte point at a drawn offset inside the
 past-extent span (from the decoded extent to the end of the aperture) and one point of drawn AxSIZE
@@ -16589,7 +16596,7 @@ word of the Xvisor region, at each base). Every point is a read and a write in a
 first or write first), and the walk order inside each of the three steps is a drawn permutation.
 `CHK-MRR-PAST-EXTENT` grades the row points, `CHK-MRR-GAP` the gap points and
 `CHK-MRR-OUTSIDE-WINDOWS` the outside points; each prints the drawn table (`drawn=` with address,
-size, port and order per point). On the 18 past-extent rows inside the window the response code and
+size, port and order per point). On the past-extent rows inside the window the response code and
 the read data of a drawn 1-, 2- or 8-byte point are printed, not compared, because the Past Extent
 column states the answer to a 32-bit access only (`memmap.adoc`, Address Space Organization); the
 pinned 4-byte point keeps a compared cell on every row. Filters: a drawn offset is aligned to its
@@ -16598,15 +16605,15 @@ AxSIZE and no access crosses the end of its cell (asserted at the draw). 3 seeds
 
 *Objective*: Seeded offsets, AxSIZE, direction and order over every row of the SMC component address
 map answer DECERR on every drawn access, with read data 0xBADCAB1E on the 4-byte reads, in each of
-the 5 gaps between unit apertures inside the window, the response and read data the row's Past
+the gaps between unit apertures inside the window, the response and read data the row's Past
 Extent cell states (SLVERR or DECERR) on the drawn 4-byte accesses past the decoded extent of each
-of the 18 rows inside the window whose Past Extent cell states an SMC response (the other sizes
+of the rows inside the window whose Past Extent cell states an SMC response (the other sizes
 printed), DECERR alone at the 6 rows and the gap beyond
 `BASE + REGION_SIZE` at its reset value, and DECERR outside both inbound apertures.
 
 *Test Coverage*:
 
-* Past extent: for each of the 18 rows inside the window whose Past Extent (R / W) cell states an
+* Past extent: for each of the rows inside the window whose Past Extent (R / W) cell states an
   SMC response, a 4-byte read inside the span between the decoded extent and the end of the aperture
   answers the read code and read data of that cell and a 4-byte write answers its write code:
   SLVERR with data 0 for a generated register block alone in its page, SLVERR with 0xBADCAB1E for
@@ -16623,12 +16630,12 @@ point is compared like the pinned one). The PLIC, CLINT and four
   no leaf grades it.
 * Gaps: an address between unit apertures reaches no unit; a read answers DECERR, with 0xBADCAB1E as
   the read data of a 4-byte read, and a write answers DECERR (`memmap.adoc`, Address Space
-  Organization), at each of the 5 gaps between consecutive rows of the map inside the window. The
+  Organization), at each of the gaps between consecutive rows of the map inside the window. The
   gap after the Xvisor region lies beyond `BASE + REGION_SIZE` at the reset value and answers under
   the window rule, DECERR alone (`memmap.adoc`, Address Space Organization): the read data there is
   printed, not compared.
 * Response and read data by AxSIZE (`memmap.adoc`, Address Space Organization): the Hole in Extent
-  and Past Extent columns state how the SMC answers a 32-bit access, so on the 18 past-extent rows
+  and Past Extent columns state how the SMC answers a 32-bit access, so on the past-extent rows
   inside the window the response-code compare and the read-data compare apply to the drawn 4-byte accesses
   and the response code and the read data of a drawn 1-, 2- or 8-byte access are printed, not
   compared; the gap and outside-window sentences carry no size, so there the DECERR response code is
@@ -16647,23 +16654,25 @@ point is compared like the pinned one). The PLIC, CLINT and four
 probes; read `REGION_SIZE`, `LOCAL_BASE` and `GLOBAL_BASE` and require their reset words; read
 `CLOCK_GATE_CONTROL` and require the five peripheral enables clear for the walk; program inbound
 filter entry 0 pass-all over SEP_IN, read it back, and require a SYS_IN read of `LOCAL_BASE` to
-answer OKAY; read the generated component map into the row list and require 24 rows with a stated
-SMC Past Extent response (18 inside the window, the PLIC, CLINT and four bus-error units beyond it;
-the forwarded `dtp_ctrl_reg` row left out), 5
-gaps inside the window and 1 beyond it, the one after the Xvisor region.
+answer OKAY; read the generated component map into the row list and take every row with a stated
+SMC Past Extent response (25 on this map: 19 inside the window, the PLIC, CLINT and four bus-error
+units beyond it; the forwarded `dtp_ctrl_reg` row left out) and every gap (4 inside the window and 1
+beyond it, the one after the Xvisor region), require at least one row and one gap inside the window,
+and print the row counts (`INFO-MAP-ROWS`) and the gaps (`INFO-MAP-GAPS`); the generated map, not the leaf, sets the
+counts, so #3971's 4 KiB Debug Module aperture moved them with the map.
 . Draw the points of every row, gap and outside class with their AxSIZE, order and port, shuffle
 the walk of each step, print `RAND-SEED` with the drawn table, and register every address whose
 expected answer is DECERR, or whose answer is printed, not compared, in `expected_decerr_addrs`
 before it is accessed.
-. Error injection. Point: each of the 24 rows with a stated SMC Past Extent response, at a drawn offset
+. Error injection. Point: each row with a stated SMC Past Extent response, at a drawn offset
 past the decoded extent, with `REGION_SIZE` at its reset value. Kind: a read and a write in the
-drawn order on the drawn port. Expected response: on the 18 rows inside the window a 4-byte read
+drawn order on the drawn port. Expected response: on the rows inside the window a 4-byte read
 answers the row's stated read code and data and a 4-byte write answers its stated write code, while the response
 code and the data of a 1-, 2- or 8-byte access are printed; on the PLIC, CLINT and four
 bus-error-unit rows beyond `BASE + REGION_SIZE` the read and the write answer DECERR and the read
 data is printed per row.
 . Error injection. Point: each gap between consecutive unit apertures at a drawn offset. Kind: a
-read and a write in the drawn order on the drawn port. Expected response: in the 5 gaps inside the
+read and a write in the drawn order on the drawn port. Expected response: in the gaps inside the
 window the read answers DECERR, with 0xBADCAB1E as the data of a 4-byte read and the data of another
 size printed, and the write answers DECERR; in the gap after the Xvisor region, beyond `BASE +
 REGION_SIZE`, the read and the write answer DECERR and the read data is printed.
@@ -16674,7 +16683,7 @@ first word of the M-mode region on that base (`memory_map.adoc`, `mmode_region` 
 Xvisor region, at each base. Kind: a read and a write in the drawn order on SEP_IN and on SYS_IN.
 Expected response: DECERR on every access, the read data printed.
 . Restore inbound filter entry 0 to its reset words (`filter_ctrl.rdl`) and read them back; require
-the walk's access count to equal the drawn table's (152: 2 accesses per point); print
+the walk's access count to equal the drawn table's (2 accesses per drawn point); print
 `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
 
 *Checkers*:
@@ -16682,18 +16691,18 @@ the walk's access count to equal the drawn table's (152: 2 accesses per point); 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-MRR-PAST-EXTENT` |For each of the 18 rows inside the window with a stated SMC Past Extent
+|`CHK-MRR-PAST-EXTENT` |For each of the rows inside the window with a stated SMC Past Extent
 response, the drawn 4-byte read answers the row's Past Extent read code and read data and
 the drawn 4-byte write answers its write code (the pinned 4-byte point and a second point drawn at 4
 bytes), and the response code and the read data of a drawn 1-, 2- or 8-byte point are printed, not
 compared; for the PLIC, CLINT and four bus-error-unit rows beyond `BASE + REGION_SIZE`
 at its reset value the drawn read and write answer DECERR on every size and the read data is
-printed, not compared; all 24 rows visited, the line carrying every drawn point.
-|`CHK-MRR-GAP` |At each of the 5 gaps inside the window the drawn read answers DECERR, with
+printed, not compared; every row of the map list visited, the line carrying every drawn point.
+|`CHK-MRR-GAP` |At each of the gaps inside the window the drawn read answers DECERR, with
 read data 0xBADCAB1E when its AxSIZE is 4 bytes and the read data printed, not compared, when it is
 1, 2 or 8 bytes, and the drawn write answers DECERR; at the gap after the Xvisor region, beyond
 `BASE + REGION_SIZE`, the drawn read and write answer DECERR and the read data is printed, not
-compared; all 6 gaps visited, the line carrying every drawn point.
+compared; every gap of the map list visited, the line carrying every drawn point.
 |`CHK-MRR-OUTSIDE-WINDOWS` |Every access of the 8 outside classes (below both apertures, between
 them, above both, above 4 GiB, `BASE + REGION_SIZE` at each base, which is the first word of the
 M-mode region there, and the first word of the Xvisor region at each base) answers DECERR on
@@ -16703,8 +16712,8 @@ Receiver windows read before the walk is clear, so the SLVERR rule of the gated 
 apply to a compared cell; printed first, after the setup step.
 |`CHK-NONVAC` |The stamps of steps 1 and 3 to 6 (S1, S3, S4, S5, S6) are in increasing time
 order (step 2, the draw, takes no simulation time and is not stamped), the 4 checker lines above
-were printed in step order each after its own step (`CHK-MRR-GATE-CLEAR` after S1), every one of
-the 24 rows with a past-extent span, all 6 gaps and the 8 outside classes on both ports were probed,
+were printed in step order each after its own step (`CHK-MRR-GATE-CLEAR` after S1), every row
+with a past-extent span, every gap and the 8 outside classes on both ports were probed,
 and the walk issued exactly the drawn table's accesses; a control-flow invariant, not a DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of
 200000 `clk_smc_i` rises and the 50 us driver guard per access); it is a printed report with no
@@ -16717,10 +16726,10 @@ window answers DECERR on a read, with 0xBADCAB1E as the data of a 4-byte read, a
 write, every stated past-extent cell inside the window answers its stated read code and data on a 4-byte
 read and its stated write code on a 4-byte write with the response code and the data of its other sizes printed,
 the six rows and the gap beyond `BASE + REGION_SIZE` at its reset value answer DECERR on both with
-their read data printed, every outside-window address answers DECERR on both, and every one of the
-24 rows is walked on every seed. Enrolled in: `all`, `hosted`.
+their read data printed, every outside-window address answers DECERR on both, and every row of the
+map list is walked on every seed. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The 11 rows whose Decoded Extent equals their Size have no past-extent span; their
+*Scope limit*: The 12 rows whose Decoded Extent equals their Size have no past-extent span; their
 in-aperture answers are the Hole in Extent cells, which stay with
 `smc_reg_island_boundary_sweep_test` and `smc_register_boundary_depth_test`. The SLVERR answer of a
 clock-gated peripheral window and the live-register retention after a refused write are not graded
@@ -16731,7 +16740,7 @@ under the window rule, which states DECERR alone, and the 0xBADCAB1E past a unit
 reachable from the inbound ports, `REGION_SIZE` being read-only at 16 MiB. The response
 of an address that lies inside a unit's register extent is not drawn. The read data of a drawn 1-,
 2- or 8-byte read is printed, not compared, because `memmap.adoc` states the 0xBADCAB1E read data
-for a 32-bit access only, and on the 18 past-extent rows inside the window the response code of such
+for a 32-bit access only, and on the past-extent rows inside the window the response code of such
 an access is printed too, because the Past Extent column states the response of a 32-bit access
 only. The first address past the `SCRATCH_COLD` block lies between the sub-blocks of the SMC
 miscellaneous wrapper, not in a row or gap of the map this entry walks; the component map that
@@ -53519,7 +53528,7 @@ entry's `*Randomization*` field.
 |`smc_map_row_response_matrix_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RAND-REP
-|every seed walks the 24 past-extent rows, the 6 gaps and 8 outside classes; the seed draws per row and gap a 4-byte point and a point of drawn AxSIZE (1, 2, 4 or 8) at aligned offsets inside the cell, the inbound port, the read/write order of each point, the address of four outside classes and the walk order; the row's stated response compared on every 4-byte row point, DECERR on every size in the gaps, beyond `BASE + REGION_SIZE` and outside the apertures, the stated read data compared on 4-byte reads inside the window, the response code and read data of 1-, 2- or 8-byte points on the 18 inside rows printed
+|every seed walks every past-extent row and gap of the generated map and 8 outside classes; the seed draws per row and gap a 4-byte point and a point of drawn AxSIZE (1, 2, 4 or 8) at aligned offsets inside the cell, the inbound port, the read/write order of each point, the address of four outside classes and the walk order; the row's stated response compared on every 4-byte row point, DECERR on every size in the gaps, beyond `BASE + REGION_SIZE` and outside the apertures, the stated read data compared on 4-byte reads inside the window, the response code and read data of 1-, 2- or 8-byte points on the past-extent rows inside the window printed
 |`smc_alias_remap_attr_rand_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RANDCFG

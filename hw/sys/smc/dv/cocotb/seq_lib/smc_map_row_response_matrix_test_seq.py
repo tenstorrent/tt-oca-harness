@@ -80,12 +80,12 @@ GATED_WINDOW_ENABLES = (
     ("TELEMETRY", TELEMETRY_CG_EN),
 )
 
-# Row counts of the generated component map the walk is written against.
-# A row whose Past Extent column forwards the access to another subsystem states no SMC
-# response; the walk leaves it out.
+# The rows and gaps the walk visits are counted from the generated component map at setup,
+# so a unit added, resized or removed there (#3971 gave the debug module a 4 KiB aperture)
+# moves the walk with it. A row whose Past Extent column forwards the access to another
+# subsystem states no SMC response; the walk leaves it out. The rows beyond BASE +
+# REGION_SIZE are named, since the inbound window, not the row, answers them.
 PAST_ROWS_FORWARDED = ("dtp_ctrl_reg",)
-PAST_ROWS = 24
-PAST_ROWS_INSIDE = 18
 PAST_ROWS_BEYOND = (
     "smc_cluster_plic",
     "smc_cluster_clint",
@@ -94,7 +94,7 @@ PAST_ROWS_BEYOND = (
     "smc_cluster_core2_beu",
     "smc_cluster_core3_beu",
 )
-GAPS_INSIDE = 5
+# The one gap beyond the window is the space after the Xvisor region.
 GAPS_BEYOND = 1
 
 # Step 2, the draw, takes no simulation time and is not stamped.
@@ -151,6 +151,7 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         self.out_cells: list[_Cell] = []
         self.past_rows: list[dict] = []
         self.gaps: list[tuple[str, int, int, bool]] = []
+        self.n_past_inside = 0
         self.region_size = REGION_SIZE_RESET
 
     # -- plumbing ---------------------------------------------------------
@@ -237,13 +238,18 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         forwarded = tuple(_unit(r) for r in stated if r["past_response"]["rresp"] == "FORWARD")
         assert forwarded == PAST_ROWS_FORWARDED, f"rows whose Past Extent forwards: {forwarded}"
         self.past_rows = [r for r in stated if _unit(r) not in PAST_ROWS_FORWARDED]
-        assert len(self.past_rows) == PAST_ROWS, (
-            f"{len(self.past_rows)} rows state a Past Extent response, the walk expects {PAST_ROWS}"
-        )
         beyond = [_unit(r) for r in self.past_rows if r["end"] >= window_end]
         assert tuple(beyond) == PAST_ROWS_BEYOND, f"rows beyond BASE + REGION_SIZE: {beyond}"
         inside = [r for r in self.past_rows if r["end"] < window_end]
-        assert len(inside) == PAST_ROWS_INSIDE, f"{len(inside)} past-extent rows inside the window"
+        assert inside, "no past-extent row inside the window"
+        self.n_past_inside = len(inside)
+        cocotb.log.info(
+            "INFO-MAP-ROWS: %d rows state an SMC Past Extent response (%d inside the window, "
+            "%d beyond BASE + REGION_SIZE), from the generated component map",
+            len(self.past_rows),
+            len(inside),
+            len(beyond),
+        )
         for row in self.past_rows:
             past = row["past_response"]
             assert past["rresp"] in _RESP_CODES and past["bresp"] in _RESP_CODES, (
@@ -262,8 +268,15 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
                 name = f"GAP_{_unit(prev)}_{_unit(nxt)}"
                 gaps.append((name, first, last, last < window_end))
         n_in = sum(1 for g in gaps if g[3])
-        assert n_in == GAPS_INSIDE, f"{n_in} gaps inside the window, the walk expects {GAPS_INSIDE}"
+        assert n_in, "no gap between unit apertures inside the window"
         assert len(gaps) - n_in == GAPS_BEYOND, f"{len(gaps) - n_in} gaps beyond the window"
+        cocotb.log.info(
+            "INFO-MAP-GAPS: %d gaps between unit apertures inside the window, %d beyond, "
+            "from the generated component map: %s",
+            n_in,
+            len(gaps) - n_in,
+            " ".join(f"{g[0]}@0x{g[1]:x}-0x{g[2]:x}" for g in gaps),
+        )
         assert all(g[1] >= window_end for g in gaps if not g[3]), "a gap straddles the window"
         beyond_gap = next(g for g in gaps if not g[3])
         assert beyond_gap[1] == LOCAL_BASE_RESET + REMAP_END_OFFSET, (
@@ -418,9 +431,11 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
                 else:
                     parts.append(f"{cell.drawn()} {want} rdata=0x{cell.rdata:x} printed")
             self.visited["ROW"].add(unit)
-        assert len(self.visited["ROW"]) == PAST_ROWS, f"{len(self.visited['ROW'])} rows visited"
+        assert len(self.visited["ROW"]) == len(self.past_rows), (
+            f"{len(self.visited['ROW'])} rows visited, the map states {len(self.past_rows)}"
+        )
         return (
-            f"{len(self.visited['ROW'])} rows visited ({PAST_ROWS_INSIDE} inside the window, "
+            f"{len(self.visited['ROW'])} rows visited ({self.n_past_inside} inside the window, "
             f"{len(PAST_ROWS_BEYOND)} beyond BASE + REGION_SIZE); compared drawn="
             + "; ".join(parts)
             + "; printed, not compared drawn="
@@ -440,7 +455,7 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
                     f"{cell.drawn()} DECERR/DECERR ({where}) rdata=0x{cell.rdata:x} printed"
                 )
             self.visited["GAP"].add(cell.name.rsplit(".", 1)[0])
-        want = GAPS_INSIDE + GAPS_BEYOND
+        want = len(self.gaps)
         assert len(self.visited["GAP"]) == want, f"{len(self.visited['GAP'])} gaps visited"
         return f"{want} gaps visited; drawn=" + "; ".join(parts)
 
@@ -522,8 +537,8 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         stamp_of = dict(self._stamps)
         for (chk_id, when), (_, step) in zip(self._chk_marks, _CHECKERS):
             assert when >= stamp_of[step], f"{chk_id} printed before its step {step} stamp"
-        assert len(self.visited["ROW"]) == PAST_ROWS
-        assert len(self.visited["GAP"]) == GAPS_INSIDE + GAPS_BEYOND
+        assert len(self.visited["ROW"]) == len(self.past_rows)
+        assert len(self.visited["GAP"]) == len(self.gaps)
         assert len(self.visited["OUT"]) == 16
         assert self.walk_accesses == self.expected_walk
         cocotb.log.info(

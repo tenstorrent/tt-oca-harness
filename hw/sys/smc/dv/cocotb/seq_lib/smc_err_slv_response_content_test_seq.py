@@ -5,16 +5,16 @@
 Spec sources: memmap.adoc Address Space Organization (gaps, outside both apertures,
 REGION_SIZE, gated windows); fabric.adoc Traffic Subordinates; clk_rst.adoc peripheral
 access gates; doc/trm memory_map.adoc Decode Response Codes; the generated SMC memory map
-(apertures, decoded extents, sub-block placement); smc_base_config, reset_unit and
-misc_wrap register descriptions; the AXI rules transcribed in the ocah_axi_sva header.
+(apertures, decoded extents, sub-block placement); smc_base_config, reset_unit,
+avsbus_controller and misc_wrap register descriptions; the AXI rules transcribed in the ocah_axi_sva header.
 
 Every response is graded from a passive per-port sampler of the tb_top R, B, AR, AW and
 W handshakes, because the bench item carries one merged response code. Every beat of a
 read burst that starts in a gap is graded DECERR (memmap.adoc, a burst routed by its start
 address); a word past the registers of a unit that owns its page, or inside a misc-wrapper
 sub-block window past that sub-block's registers, is graded with the code and word of the
-generated map row; the straddling scratchpad below the REGION_SIZE limit is graded OKAY with its
-word landed. Values the contract leaves open (second words, other burst beats, narrow
+generated map row; the fixed window end BASE + REGION_SIZE is graded DECERR, and the
+scratchpad below it is graded OKAY with its word landed. Values the contract leaves open (second words, other burst beats, narrow
 lanes, merged split-slot answers) are printed as OBS lines and are never compared.
 """
 
@@ -31,7 +31,7 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from ._one_shot import _OneShot
 from .smc_addr_map import (
-    _RESET_UNIT_H,
+    _REPO,
     _SMC_BASE_CFG_H,
     AVS_CG_EN,
     CLOCK_GATE_CONTROL,
@@ -99,11 +99,15 @@ AXI_ID = {"SEP_IN": 0x15, "SYS_IN": 0x2A, "JTAG_IN": 0x2}
 LOCAL_BASE_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_LOCAL_BASE_BASE_ADDR")
 REGION_SIZE_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 
-# AXIFAB-ERR-REGIONSIZE.S3: at REGION_SIZE 1 MiB the scratchpad RAM aperture
-# (BASE+0x6_0000..0x15_FFFF) straddles BASE+REGION_SIZE. BASE+REGION_SIZE itself is
-# outside the aperture (DECERR) and the part of the unit below the limit stays
-# reachable (memmap.adoc, "A unit that extends past the limit stays reachable below it").
+# AXIFAB-ERR-REGIONSIZE.S3: REGION_SIZE is read-only at its 16 MiB reset since #3916
+# (smc_base_config.rdl, sw=r), so the leaf can no longer move the limit into the scratchpad
+# RAM aperture (BASE+0x6_0000..0x15_FFFF). A write of 1 MiB must be ignored: the scratchpad
+# word at BASE + 1 MiB stays reachable, and the limit point is the fixed window end
+# BASE + REGION_SIZE, which answers DECERR. No unit straddles that end (checked against the
+# generated map), so memmap.adoc's "a unit that extends past the limit stays reachable below
+# it" has no instance at the fixed size; the scratchpad below the end is graded reachable.
 REGION_SIZE_STRADDLE = 0x10_0000
+WINDOW_END_ADDR = LOCAL_BASE_RESET + REGION_SIZE_RESET
 STRADDLE_ADDR = SPM_MEMORY_BASE
 STRADDLE_LIMIT_ADDR = LOCAL_BASE_RESET + REGION_SIZE_STRADDLE
 STRADDLE_D0 = 0x0D0D_0D0D_5EED_0000
@@ -118,11 +122,21 @@ STRADDLE_D2 = {"SEP_IN": 0x0D2D_2D2D_5EED_0002, "SYS_IN": 0x0D2D_2D2D_5EED_0012}
 # response inside the misc wrapper). Reset values come from the generated block headers.
 # NDMRESET_CLUSTER_COUNT is read-only and reports the connected clusters
 # (misc_wrap.adoc:117), a value no pinned source states: None marks it OBS-only.
+# The reset unit no longer has such a slot: since #3985 its last register
+# ISOLATE_REQ_ACK_CAPTURE is the high half of its last bus word. The page-owning slot is
+# the AVS bus controller, whose last register AVS_CONFIG is a low half with the decoded
+# extent ending 4 bytes above it (checked against the generated map below).
+_AVSBUS_H = _REPO / "hw" / "ip" / "avsbus_controller" / "regs" / "gen" / "c" / "avsbus_controller.h"
+_AVS_CONFIG_ADDR = smc_addr("SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CONFIG_BASE_ADDR")
+assert _AVS_CONFIG_ADDR % 8 == 0, "AVS_CONFIG is not the low half of a 64-bit word"
+assert _AVS_CONFIG_ADDR + 4 == _component_row("smc_avsbus_controller")[
+    "base"
+] + generated_decoded_extent("smc_avsbus_controller"), "AVS_CONFIG is not the last register"
 SPLIT_SLOTS = (
     (
-        "reset_unit",
-        smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR"),
-        reg_reset_word(_RESET_UNIT_H, "RESET_UNIT", "ISOLATE_REQ_FLR_RESET_COUNTER_VALUE"),
+        "avsbus_controller",
+        _AVS_CONFIG_ADDR,
+        reg_reset_word(_AVSBUS_H, "AVSBUS_CONTROLLER", "AVS_CONFIG"),
     ),
     (
         "misc_wrap",
@@ -170,7 +184,7 @@ def _plus4_resp(cell: str, unit: str) -> tuple[int, int]:
 
 # The word at +4 of each split slot.
 SPLIT_PLUS4 = {
-    "reset_unit": _plus4_resp("reset_unit", "smc_reset_unit"),
+    "avsbus_controller": _plus4_resp("avsbus_controller", "smc_avsbus_controller"),
     "misc_wrap": _misc_window_resp(),
     "base_config": _plus4_resp("base_config", "smc_base_config"),
 }
@@ -185,7 +199,8 @@ assert _NDM_PLUS4 < smc_addr("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR") + generated_deco
 PLANNED_CELLS = {
     "OUTSIDE": 56,
     "REGIONSIZE": 26,
-    "GAP": 210,
+    # 42 cells per gap between unit apertures; the gaps come from the generated map.
+    "GAP": None,
     "DEBUGWIN": 108,
     "PASTEXT64": 294,
     "PASTEXT32": 84,
@@ -256,6 +271,9 @@ def _gap_offsets() -> tuple[int, ...]:
         if below["end"] < reach_end and first + BEAT <= min(above["base"], reach_end):
             offsets.append(first - LOCAL_BASE_RESET)
     return tuple(offsets)
+
+
+PLANNED_CELLS["GAP"] = 42 * len(_gap_offsets())
 
 
 def _past_extent(unit: str) -> tuple[int, int, int]:
@@ -406,7 +424,7 @@ def _families() -> list[Family]:
 
     gap_locs = []
     gap_offsets = _gap_offsets()
-    assert len(gap_offsets) == 5, f"{len(gap_offsets)} gaps between unit apertures: {gap_offsets}"
+    assert gap_offsets, "no gap between unit apertures below the reset REGION_SIZE"
     for off in gap_offsets:
         lo, hi = _gap_range(off)
         targets = tuple(
@@ -1302,6 +1320,8 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
         assert STRADDLE_ADDR < STRADDLE_LIMIT_ADDR < SPM_MEMORY_BASE + SPM_MEMORY_SIZE, (
             f"0x{STRADDLE_LIMIT_ADDR:x} is not in the scratchpad above 0x{STRADDLE_ADDR:x}"
         )
+        straddling = [r["key"] for r in _rows() if r["base"] < WINDOW_END_ADDR <= r["end"]]
+        assert not straddling, f"units straddle BASE + REGION_SIZE: {straddling}"
         n = 0
         for label, addr, value in (
             ("STRADDLE_D0", STRADDLE_ADDR, STRADDLE_D0),
@@ -1309,25 +1329,33 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
         ):
             await self.csr_write(label, addr, value, length=8)
             await self.csr_read(f"{label}_RB", addr, expected=value, length=8)
+        # The 1 MiB write is ignored: REGION_SIZE keeps reading its reset value.
         await self.csr_write("REGION_SIZE_1M", REGION_SIZE_REG, REGION_SIZE_STRADDLE)
-        await self.csr_read("REGION_SIZE_1M_RB", REGION_SIZE_REG, expected=REGION_SIZE_STRADDLE)
+        await self.csr_read("REGION_SIZE_1M_RB", REGION_SIZE_REG, expected=REGION_SIZE_RESET)
         below: list[tuple[str, str, int | None, int | None]] = []
         for port in ("SYS_IN", "SEP_IN"):
-            cell = f"{port}/spm/rs1M"
-            where = f"{cell} 0x{STRADDLE_LIMIT_ADDR:x}"
-            item, hs = await self._issue(
-                port, "STRADDLE_LIMIT_RD", STRADDLE_LIMIT_ADDR, write=False
-            )
+            cell = f"{port}/spm/rs16M-end"
+            where = f"{cell} 0x{WINDOW_END_ADDR:x}"
+            item, hs = await self._issue(port, "STRADDLE_LIMIT_RD", WINDOW_END_ADDR, write=False)
             r = self._check_read(fam, f"{where} 64-bit read", port, item, hs, 1, DECERR)
             if r:
                 self._word(fam, f"{where} 64-bit read", r[0].data, upper=False)
-            self._obs_beats(fam, cell, STRADDLE_LIMIT_ADDR, r)
+            self._obs_beats(fam, cell, WINDOW_END_ADDR, r)
             item, hs = await self._issue(
-                port, "STRADDLE_LIMIT_WR", STRADDLE_LIMIT_ADDR, write=True, wdata=WRITE_WORD
+                port, "STRADDLE_LIMIT_WR", WINDOW_END_ADDR, write=True, wdata=WRITE_WORD
             )
             self._check_write(fam, f"{where} 64-bit write", port, item, hs, 1, DECERR)
             fam.cells[f"S3 {cell}"] = 1
             n += 2
+            # The word the ignored write would have put past the limit is still reached.
+            ctx = f"{cell} 0x{STRADDLE_LIMIT_ADDR:x} after the ignored 1 MiB write"
+            item, hs = await self._issue(
+                port, "STRADDLE_PAST1M_RD", STRADDLE_LIMIT_ADDR, write=False
+            )
+            r = self._check_read(fam, f"{ctx} 64-bit read", port, item, hs, 1, OKAY)
+            if r and r[0].data != STRADDLE_D0_LIMIT:
+                fam.findings.append(f"{ctx}: {_hl(r[0].data)}, want D0' 0x{STRADDLE_D0_LIMIT:016x}")
+            n += 1
             ctx = f"{cell} 0x{STRADDLE_ADDR:x} below the limit"
             item, hs = await self._issue(port, "STRADDLE_BELOW_RD", STRADDLE_ADDR, write=False)
             r = self._check_read(fam, f"{ctx} 64-bit read", port, item, hs, 1, OKAY)
@@ -1339,8 +1367,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
             b = hs["b"]
             below.append((port, "wr", b[0].resp if b else None, None))
             n += 2
-        await self.csr_write("REGION_SIZE_RESTORE", REGION_SIZE_REG, REGION_SIZE_RESET)
-        await self.csr_read("REGION_SIZE_RESTORE_RB", REGION_SIZE_REG, expected=REGION_SIZE_RESET)
+        await self.csr_read("REGION_SIZE_FIXED_RB", REGION_SIZE_REG, expected=REGION_SIZE_RESET)
         seen: set[int] = set()
         for port in ("SYS_IN", "SEP_IN"):
             cell = f"{port}/spm/rs16M"
@@ -1376,8 +1403,8 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                 landed = STRADDLE_D1[port] in seen
             if not landed:
                 fam.findings.append(
-                    f"{port} {op} at 0x{STRADDLE_ADDR:x} below the REGION_SIZE 0x{REGION_SIZE_STRADDLE:X} "
-                    f"limit did not reach the scratchpad: resp {_rname(resp)}, "
+                    f"{port} {op} at 0x{STRADDLE_ADDR:x} below the REGION_SIZE limit "
+                    f"0x{WINDOW_END_ADDR:x} did not reach the scratchpad: resp {_rname(resp)}, "
                     f"rdata {_hl(data) if op == 'rd' else 'none'}"
                 )
             cocotb.log.info(
@@ -1501,7 +1528,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                 _item, rhs = await self._issue(
                     "SEP_IN", f"SPLIT_{cell}_RESTORE", addr, write=True, length=4, wdata=reset
                 )
-                restored = await self.csr_read(f"SPLIT_{cell}_RESTORE_RB", addr)
+                restored = await self.csr_read(f"SPLIT_{cell}_RESTORE_RB", addr, expected=reset)
                 cocotb.log.info(
                     "INFO-SPLIT-RESTORE: %s +0 written 0x%x from SEP_IN, bresp %s, reads 0x%x",
                     base,
@@ -1526,7 +1553,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
                             start, _ = self._place(t, ln + 1)
                             if start is not None:
                                 addrs.add(start)
-        addrs.update((STRADDLE_ADDR, STRADDLE_LIMIT_ADDR))
+        addrs.update((STRADDLE_ADDR, STRADDLE_LIMIT_ADDR, WINDOW_END_ADDR))
         for _cell, addr, _reset in SPLIT_SLOTS:
             addrs.update((addr, addr + 4))
         return addrs
@@ -1594,7 +1621,7 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
             self._mark(term, count, planned)
 
         straddle = await self._straddle()
-        self._mark("STRADDLE", straddle, 2 * 4 + 2 * 2 + 2 * 3)
+        self._mark("STRADDLE", straddle, 2 * 5 + 2 * 2 + 2 * 3)
         redirect = await self._gate_redirect()
         self._mark("GATE_REDIRECT", redirect, 2 * len(GATED_UNITS) * len(PORTS))
         split = await self._split_slots()
@@ -1662,10 +1689,11 @@ class smc_err_slv_response_content_test_seq(SmcCsrSeq):
             extra = ""
             if fam.key == "REGIONSIZE":
                 extra = (
-                    f"; REGION_SIZE 0x{REGION_SIZE_STRADDLE:X}: SYS_IN and SEP_IN read and write at "
-                    f"0x{STRADDLE_LIMIT_ADDR:x} DECERR one beat and one B, D0' kept at "
-                    f"0x{REGION_SIZE_RESET:X}; 0x{STRADDLE_ADDR:x} below the limit answers OKAY "
-                    f"and its words land, D2 written and read OKAY"
+                    f"; a REGION_SIZE write of 0x{REGION_SIZE_STRADDLE:X} ignored (reads "
+                    f"0x{REGION_SIZE_RESET:X}); SYS_IN and SEP_IN read and write at the window end "
+                    f"0x{WINDOW_END_ADDR:x} DECERR one beat and one B; 0x{STRADDLE_LIMIT_ADDR:x} "
+                    f"reads D0' OKAY; 0x{STRADDLE_ADDR:x} below the limit answers OKAY and its "
+                    f"words land, D2 written and read OKAY"
                 )
             if fam.key == "CLKGATE":
                 extra = (
