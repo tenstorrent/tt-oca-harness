@@ -17,10 +17,11 @@ IP-XACT.
 (`hw/sys/sep/dv/cocotb/env/sep_reg_meta.py`) reads every field contract from it:
 access shape, reset and unreset words, write and read side effects. The SEP
 bit-bash and dead-space walks and the tests built on `register_fields` are graded
-on that data. The SEP walk still takes its inventory, reset default and masks
-from the header's symbols, and the SMC RDL sweeps do not consume the model yet.
-It is promoted when both source their inventory from it and their regressions
-gate it.
+on that data. The SEP walk takes its inventory, reset values and masks from the
+model as well: one row per register instance, with no lookup of the header's
+`_REG_DEFAULT` symbols or ctypes structs. The SMC RDL sweeps do not consume the
+model yet. It is promoted when both source their inventory from it and their
+regressions gate it.
 
 ## Public API
 
@@ -116,7 +117,9 @@ uv run --locked --group dv python -m unittest discover -s hw/common/dv/vip/ocah_
 `tests/fixture_reg.py` is a hand-written header covering every field class and
 every reason arm. `tests/test_inventory.py` loads the committed SMC and SEP
 headers, checks the model's register count against the header's `_REG_ADDR`
-symbols and every `_REG_DEFAULT`, and reproduces the SEP partition
-`hw/sys/sep/dv/cocotb/env/sep_reg_meta.py` prints (export, inventory,
-nometa), stating why the model binds every instance where that walk binds
-fewer.
+symbols and every `_REG_DEFAULT`, and checks the SEP walk of
+`hw/sys/sep/dv/cocotb/env/sep_reg_meta.py` against the header: the counts it
+prints (export, inventory, nometa), each walked reset value against the
+type's `_REG_DEFAULT`, and each walked mask against the type's ctypes struct.
+A register wider than 64 bits has neither symbol; the count of those is
+pinned.

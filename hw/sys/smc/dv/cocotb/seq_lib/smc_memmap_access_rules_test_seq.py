@@ -28,6 +28,7 @@ from cocotb.triggers import RisingEdge
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import (
+    _COMPONENT_ROWS,
     _SMC_ADDR_H,
     HANG_DET_THR_VALUE,
     LOCAL_BASE_RESET,
@@ -43,6 +44,7 @@ from .smc_addr_map import (
     smc_indexed_addr,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_reg_island_boundary_sweep_test_seq import REG_FIELDS
 from .smc_sep_in_resp_sampler import SepInRespSampler
 
 OKAY, EXOKAY, SLVERR, DECERR = 0, 1, 2, 3
@@ -131,6 +133,25 @@ def block_registers(unit: str) -> dict[int, str]:
     assert occupied, f"{unit}: no register symbol in {_SMC_ADDR_H}"
     assert all(base <= a < base + size for a in occupied), f"{unit}: register outside the extent"
     return occupied
+
+
+def low_half_last_unit() -> str:
+    """First unit, in generated-map order, whose last register is the low half of a 64-bit
+    word, whose decoded extent ends 4 bytes above it with an SLVERR past-extent read, and whose
+    last register reads without a side effect (`regs/gen/py/smc_reg.py` field table)."""
+    for row in _COMPONENT_ROWS:
+        unit = row["key"].rsplit(":", 1)[-1]
+        past = row["past_response"]
+        if past is None or past["rresp"] != "SLVERR":
+            continue
+        # A unit with an SLVERR past-extent row is a generated register block: its registers
+        # must all lie inside its decoded extent, and block_registers fails the leaf otherwise.
+        last = max(block_registers(unit))
+        rows = REG_FIELDS.get(last)
+        quiet = rows is not None and all("r" in r[3] and not r[6] for r in rows)
+        if last % 8 == 0 and row["base"] + row["occupied_size"] - last == 4 and quiet:
+            return unit
+    raise AssertionError("no unit ends with its last register at the low half of a word")
 
 
 def block_holes(unit: str, width: int) -> list[int]:
@@ -420,19 +441,12 @@ class smc_memmap_access_rules_test_seq(SmcCsrSeq):
         # holds the register the upper word is inside it and reads OKAY 0.
         codes = {"OKAY": OKAY, "SLVERR": SLVERR, "DECERR": DECERR}
         rows = []
-        for unit, sym in (
-            (
-                "smc_reset_unit",
-                "SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR",
-            ),
-            (
-                "smc_base_config",
-                "SMC_TOP_SMC_BASE_CONFIG_HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD_BASE_ADDR",
-            ),
-        ):
-            addr = smc_addr(sym)
+        # The unit of the extent-ends-at-+4 case comes from the generated map, since adding a
+        # register at the end of a block moves its last register to the other half of a word.
+        for unit in (low_half_last_unit(), "smc_base_config"):
+            addr = max(block_registers(unit))
             end = smc_addr(f"SMC_TOP_{unit.upper()}_BASE_ADDR") + generated_decoded_extent(unit)
-            assert addr == max(block_registers(unit)) and addr % 8 == 0, (
+            assert addr % 8 == 0, (
                 f"{unit}: 0x{addr:08x} is not the last register at the low half of a 64-bit word"
             )
             assert end - addr in (4, 8), (
