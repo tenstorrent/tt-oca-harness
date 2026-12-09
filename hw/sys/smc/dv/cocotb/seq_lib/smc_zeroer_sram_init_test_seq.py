@@ -8,6 +8,16 @@ The 128 KiB SRAM aperture is filled with a non-zero pattern over SEP_IN and clea
 programmer's sequence, then read back whole. Partial ranges, an egress region with INT_EN, an
 unmapped local destination, a destination covered by an outbound-filter write block entry and
 two DMA copies follow. Values the documents leave open are measured and printed.
+
+The zeroer's egress writes leave on the direct output path, which sets NS to the inverse of
+address bit 55 (fabric.adoc, "Each path also sets the NS bit"); the destinations here have
+bit 55 clear, so the writes are non-secure. An outbound entry matches only when AxPROT[1]
+equals its allow_ns (hw/ip/axi_filter/doc/index.adoc, "Match, Then Permit"), so the
+write-block entry sets allow_ns. The same entry with allow_ns 0 over another destination
+matches nothing the zeroer sends, and the SMC outbound filter permits unmatched traffic
+(index.adoc, "Traffic filter instances"; doc/programmer/src/sep-smc-common.adoc: "On the SMC
+outbound filter the same entry does not block non-secure traffic, because unmatched traffic
+passes"), so that destination is cleared.
 """
 
 from __future__ import annotations
@@ -85,6 +95,9 @@ _EGRESS_BYTES = 0x800
 _DENIED_DEST = OUTPUT_FABRIC_ADDR + 0x4000
 _DENIED_BYTES = 0x400
 _DENIED_END = _DENIED_DEST + 0xFFF
+_SECURE_ONLY_DEST = OUTPUT_FABRIC_ADDR + 0x6000
+_SECURE_ONLY_BYTES = 0x100
+_SECURE_ONLY_END = _SECURE_ONLY_DEST + 0xFFF
 _DMA_SRC = OUTPUT_FABRIC_ADDR + 0x3000
 _DMA_BYTES = 64
 _DMA_DST = _SRAM_BASE + 0x8000
@@ -98,8 +111,20 @@ _PARTIAL_LEGS = (
 
 _FILTER_CTRL_H = _REPO / "hw" / "ip" / "axi_filter" / "regs" / "gen" / "c" / "filter_ctrl.h"
 _FILTER_DATA_BUS_WIDTH_8B = 3
-# Reads pass, writes (single beat or burst) are blocked.
+# Reads pass, writes (single beat or burst) are blocked, for non-secure traffic: allow_ns 1
+# matches the zeroer's direct-path writes, which leave with NS 1 (see the module docstring).
 WRITE_BLOCK_CONFIG = reg_field_encode(
+    _FILTER_CTRL_H,
+    "FILTER_CTRL",
+    "FILTER_CONFIG",
+    read_allowed=1,
+    entry_enabled=1,
+    allow_ns=1,
+    data_bus_width=_FILTER_DATA_BUS_WIDTH_8B,
+    allow_burst=1,
+)
+# The same entry with allow_ns 0: it matches secure traffic only.
+WRITE_BLOCK_SECURE_CONFIG = reg_field_encode(
     _FILTER_CTRL_H,
     "FILTER_CTRL",
     "FILTER_CONFIG",
@@ -339,6 +364,9 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
             )
         self._egress_poison("EGRESS", _EGRESS_DEST - _GUARD, _EGRESS_BYTES + 2 * _GUARD, 0xA5)
         self._egress_poison("DENIED", _DENIED_DEST - _GUARD, _DENIED_BYTES + 2 * _GUARD, 0x5A)
+        self._egress_poison(
+            "SECURE_ONLY", _SECURE_ONLY_DEST - _GUARD, _SECURE_ONLY_BYTES + 2 * _GUARD, 0x3C
+        )
 
     async def _step_full(self) -> None:
         obs = await self._zeroer_job("FULL", _SRAM_BASE, _SRAM_BYTES, False)
@@ -436,6 +464,29 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
     async def _step_unmapped_denied(self) -> None:
         unm = await self._zeroer_job("UNMAPPED", _UNMAPPED_LOCAL, 0x100, True)
         self._check_done(unm)
+        # Secure-only write-block entry: the zeroer's NS writes miss it and pass.
+        await self.csr_write(
+            "OUTBOUND0_START_SECURE_ONLY", OUTBOUND0_START, _SECURE_ONLY_DEST, length=8
+        )
+        await self.csr_write("OUTBOUND0_END_SECURE_ONLY", OUTBOUND0_END, _SECURE_ONLY_END, length=8)
+        await self.csr_write(
+            "OUTBOUND0_FILTER_CONFIG_SECURE_ONLY",
+            OUTBOUND0_FILTER_CONFIG,
+            WRITE_BLOCK_SECURE_CONFIG,
+            length=8,
+        )
+        sec = await self._zeroer_job("SECURE_ONLY", _SECURE_ONLY_DEST, _SECURE_ONLY_BYTES, True)
+        self._check_done(sec)
+        sec_nonzero = self._egress_nonzero(_SECURE_ONLY_DEST, _SECURE_ONLY_BYTES)
+        sec_below = self._responder.read(_SECURE_ONLY_DEST - _GUARD, _GUARD)
+        sec_above = self._responder.read(_SECURE_ONLY_DEST + _SECURE_ONLY_BYTES, _GUARD)
+        assert sec_nonzero == 0, (
+            f"SECURE_ONLY: {sec_nonzero} byte(s) at 0x{_SECURE_ONLY_DEST:08x} still non-zero; an "
+            f"entry with allow_ns 0 does not match the zeroer's NS writes, which pass unmatched"
+        )
+        assert sec_below == sec_above == bytes([0x3C]) * _GUARD, (
+            f"SECURE_ONLY guard words changed: below {sec_below.hex()} above {sec_above.hex()}"
+        )
         await self.csr_write("OUTBOUND0_START_DENY", OUTBOUND0_START, _DENIED_DEST, length=8)
         await self.csr_write("OUTBOUND0_END_DENY", OUTBOUND0_END, _DENIED_END, length=8)
         await self.csr_write(
@@ -455,7 +506,9 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
             "%d interrupt pulse(s), %d AW handshakes, %d B cycles; denied DEST 0x%08x SIZE 0x%x "
             "under a write-block entry: STATUS 0 after %d polls, CTRL_STATUS bits outside STATUS "
             "0x%x, %d interrupt pulse(s), %d AW handshakes, %d B cycles, egress region and guards "
-            "unchanged, SYS_OUT write count delta %d; the response codes are not on a tb probe",
+            "unchanged, SYS_OUT write count delta %d; the response codes are not on a tb probe; "
+            "the same entry with allow_ns 0 over DEST 0x%08x SIZE 0x%x did not match the NS "
+            "writes: %d AW handshakes, %d non-zero bytes left, guards unchanged",
             _UNMAPPED_LOCAL,
             unm["polls"],
             unm["other_bits"],
@@ -470,6 +523,10 @@ class smc_zeroer_sram_init_test_seq(output_fabric_pass_all_cfg_seq):
             len(den["aw"]),
             den["b_cycles"],
             writes_after - writes_before,
+            _SECURE_ONLY_DEST,
+            _SECURE_ONLY_BYTES,
+            len(sec["aw"]),
+            sec_nonzero,
         )
 
     async def _program_dma(self, tag: str, src: int, dst: int, length: int) -> None:

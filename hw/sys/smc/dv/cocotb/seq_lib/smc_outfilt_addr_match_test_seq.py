@@ -10,6 +10,15 @@ around its range follow. Entry 1 denies reads and writes (`read_allowed` and `wr
 clear), so a match is a DECERR that leaves the SYS_OUT word at its sentinel and the SYS_OUT write
 counter unchanged; a miss is an OKAY that lands the word and advances the counter by one. Every
 case disables the entry again, and the cleanup writes the entry's reset words back.
+
+An entry matches only a transaction whose AxPROT[1] equals its `allow_ns` (index.adoc, Match
+Then Permit: "an entry with `allow_ns = 0` matches secure transactions only"), and the direct
+output path sets NS to the inverse of address bit 55 (fabric.adoc, Privilege-Controlled
+Remapping: "Direct path: NS is the inverse of address bit 55"). Every probe here, C4's high
+address bits included, has bit 55 clear and leaves non-secure, so the deny entries set
+`allow_ns`. C8 programs the C1 range with `allow_ns` clear: the non-secure probe misses it and
+passes, because unmatched traffic on the SMC outbound filter is Permitted (index.adoc, Traffic
+filter instances).
 """
 
 from __future__ import annotations
@@ -39,28 +48,31 @@ _AXI_TIMEOUT_NS = 50_000
 _HOLD_CYCLES = 64
 _OBS_CYCLES = 200
 _SEP_FLOOR = 52
-_JTAG_FLOOR = 26
+_JTAG_FLOOR = 27
 
 
 def _config(**fields: int) -> int:
     return reg_field_encode(_FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", **fields)
 
 
+# Secure-only deny entries (allow_ns 0) and non-secure deny entries (allow_ns 1).
 DENY_B1 = _config(entry_enabled=1, allow_burst=1)
 DENY_B0 = _config(entry_enabled=1)
+DENY_NS_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
+DENY_NS_B0 = _config(entry_enabled=1, allow_ns=1)
 DISABLED_B1 = _config(allow_burst=1)
 DISABLED = 0
 
-_C1 = (0x0200_4000, 0x0200_4FFF, DENY_B1)
-_C2 = (0x0200_6040, 0x0200_6047, DENY_B0)
+_C1 = (0x0200_4000, 0x0200_4FFF, DENY_NS_B1)
+_C2 = (0x0200_6040, 0x0200_6047, DENY_NS_B0)
 # (address, denied)
 _C1_PROBES = ((0x0200_4800, True), (0x0200_3FF8, False), (0x0200_5000, False))
 _C2_PROBES = ((0x0200_6040, True), (0x0200_6038, False), (0x0200_6048, False))
 _C3 = (0x0200_4000, 0x0200_4FFF, DISABLED_B1)
 _C3_PROBES = ((0x0200_4800, False),)
-_C4 = (0x00AB_0200_4000, 0x00AB_0200_4FFF, DENY_B1)
+_C4 = (0x00AB_0200_4000, 0x00AB_0200_4FFF, DENY_NS_B1)
 _C4_PROBES = ((0x00AB_0200_4800, True), (0x0000_0200_4800, False), (0x00CD_0200_4800, False))
-_C5 = (0x0200_8000, 0x0200_BFFF, DENY_B1)
+_C5 = (0x0200_8000, 0x0200_BFFF, DENY_NS_B1)
 _C5_PROBES = (
     (0x0200_8000, True),
     (0x0200_9FF8, True),
@@ -68,9 +80,9 @@ _C5_PROBES = (
     (0x0200_7FF8, False),
     (0x0200_C000, False),
 )
-_C6A = (0x0200_C008, 0x0200_C008, DENY_B0)
+_C6A = (0x0200_C008, 0x0200_C008, DENY_NS_B0)
 _C6A_PROBES = ((0x0200_C008, True), (0x0200_C000, False), (0x0200_C010, False))
-_C6B = (0x0200_D123, 0x0200_D123, DENY_B1)
+_C6B = (0x0200_D123, 0x0200_D123, DENY_NS_B1)
 _C6B_PROBES = (
     (0x0200_D000, True),
     (0x0200_DFF8, True),
@@ -84,12 +96,15 @@ _C7_PROBES = (
     (0x01FF_FFF8, False),
     (0x0200_2000, False),
 )
+# The C1 range with a secure-only deny entry: the non-secure probe misses it and lands.
+_C8 = (0x0200_4000, 0x0200_4FFF, DENY_B1)
+_C8_PROBES = ((0x0200_4800, False),)
 _ALL_PROBES = (
     _C1_PROBES + _C2_PROBES + _C3_PROBES + _C4_PROBES + _C5_PROBES
-    + _C6A_PROBES + _C6B_PROBES + _C7_PROBES
+    + _C6A_PROBES + _C6B_PROBES + _C7_PROBES + _C8_PROBES
 )  # fmt: skip
 
-FENCE_ORDER = ("SENTINELS_SEEDED", "C1_C2", "C3", "C4", "C5", "C6", "C7", "CLEANED")
+FENCE_ORDER = ("SENTINELS_SEEDED", "C1_C2", "C3", "C4", "C5", "C6", "C7", "C8", "CLEANED")
 CHK_ORDER = (
     ("CHK-OUT-ADDR-GRANULE", "C1_C2"),
     ("CHK-OUT-DISABLED-NO-MATCH", "C3"),
@@ -97,6 +112,7 @@ CHK_ORDER = (
     ("CHK-OUT-SPAN-WHOLE", "C5"),
     ("CHK-OUT-START-EQ-END", "C6"),
     ("CHK-GRANULE-MULTI-ADMIT", "C7"),
+    ("CHK-OUT-NS-EQUALITY", "C8"),
 )
 
 
@@ -307,7 +323,7 @@ class smc_outfilt_addr_match_test_seq(SmcCsrSeq):
         assert (start_rb, end_rb) == (_C7_START, _C7_END), (
             f"START/END read back 0x{start_rb:x}/0x{end_rb:x}, want 0x{_C7_START:x}/0x{_C7_END:x}"
         )
-        await self._enable("C7", DENY_B1)
+        await self._enable("C7", DENY_NS_B1)
         c7 = [await self._probe(addr, denied) for addr, denied in _C7_PROBES]
         await self.csr_write("C7_OFF_END", _outbound("FILTER_CONFIG"), DISABLED, length=_WORD)
         self._stamp("C7")
@@ -315,6 +331,15 @@ class smc_outfilt_addr_match_test_seq(SmcCsrSeq):
             "CHK-GRANULE-MULTI-ADMIT",
             f"START 0x{start_rb:x} END 0x{end_rb:x} read back unchanged; span "
             f"0x{_C7_START & ~0xFFF:x}..0x{(_C7_END | 0xFFF):x}: {' '.join(c7)}",
+        )
+
+        c8 = await self._case("C8", _C8, _C8_PROBES)
+        self._stamp("C8")
+        self._chk(
+            "CHK-OUT-NS-EQUALITY",
+            f"secure-only deny (allow_ns 0) over 0x{_C8[0]:x}..0x{_C8[1]:x}, non-secure "
+            f"direct-path probe (bit 55 clear): {' '.join(c8)}; the non-secure deny entries "
+            f"(allow_ns 1) of C1, C2 and C4 to C7 matched the same kind of probe",
         )
 
         restored = await self._restore()
