@@ -162,7 +162,7 @@ _SEEDED = """
 name = "seeded"
 family = "platform_gating"
 classification = "partial"
-init_writes = [{ address = 0x4000B800, value = 0x112 }]
+init_writes = [{ address = 0x40017000, value = 0x112 }]
 expect = ["GO!"]
 expect_verdict = "PASSED"
 """
@@ -171,7 +171,7 @@ _BOOT = "[SIM_OUT] - GO!\n[VP] SIMULATION OF THE TEST PASSED\n"
 
 @pytest.mark.parametrize(
     "output, passes",
-    [(f"[init_writes] 0x4000b800 = 0x112\n{_BOOT}", True), (_BOOT, False)],
+    [(f"[init_writes] 0x40017000 = 0x112\n{_BOOT}", True), (_BOOT, False)],
 )
 def test_a_complete_run_needs_the_init_write_witness(tmp_path, output, passes):
     path = tmp_path / "platform_gating.toml"

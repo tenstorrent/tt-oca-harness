@@ -59,11 +59,11 @@ async def peek_target_sram(dut, addr: int) -> int:
 
 def park_loop_pcs() -> frozenset[int]:
     """The two addresses a parked hart 0 retires, from the staged production ROM symbols."""
-    rom = cocotb.plusargs.get("rom_bin64")
-    sym = symbol_file_for_image("rom_bin64", str(rom)) if rom is not None else None
+    rom = cocotb.plusargs.get("smc_rom_image")
+    sym = symbol_file_for_image("smc_rom_image", str(rom)) if rom is not None else None
     if sym is None or not Path(sym).exists():
         raise AssertionError(
-            f"no symbol file for +rom_bin64={rom!r}; cannot locate {PARK_LOOP_SYMBOL}"
+            f"no symbol file for +smc_rom_image={rom!r}; cannot locate {PARK_LOOP_SYMBOL}"
         )
     # `nm -B -n` lines: "<addr> <type> <name>".
     for line in Path(sym).read_text().splitlines():

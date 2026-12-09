@@ -20,6 +20,6 @@ class smc_octs_clk_rate_periph3_test(smc_octs_clk_rate_test):
     required_evidence = (
         "CHK-NONVAC",
         "CHK-OCTS-RATE-OTHER-CLOCKS",
-        "CHK-OCTS-START-RELOAD",
+        "CHK-OCTS-START-ONCE",
         "CHK-TIMEOUT-PATHS",
     )
