@@ -63,9 +63,7 @@ def _stage_sep_boot_rom(item: str, cwd, sim_args) -> None:
     if any(a == SEP_BOOT_ROM_SELECTOR or a.startswith(SEP_BOOT_ROM_SELECTOR + "=") for a in args):
         src = _sep._boot_rom_source(args, cwd)
         data = src.read_bytes()
-        words = _sep.readmemh_words(
-            data.decode("ascii"), rom.ROM_WORDS, width, rom.ROM_ZERO_WORD
-        )
+        words = _sep.readmemh_words(data.decode("ascii"), rom.ROM_WORDS, width, rom.ROM_ZERO_WORD)
         source = f"source={src} source_sha256={hashlib.sha256(data).hexdigest()}"
     else:
         words = [rom.ROM_ZERO_WORD] * rom.ROM_WORDS
