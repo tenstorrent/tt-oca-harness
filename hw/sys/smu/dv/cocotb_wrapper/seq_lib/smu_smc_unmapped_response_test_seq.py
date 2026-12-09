@@ -8,9 +8,12 @@ generated component map (hw/sys/smc/regs/gen/py/smc_memory_map.py), whose rows g
 response, read data and write response of each past-extent cell.
 
 REGION_SIZE is read-only and fixed at 16 MiB (smc_base_config.rdl REGION_SIZE: "An inbound access
-at or above BASE + this size answers DECERR"; smc.rdl places the PLIC, the CLINT and the M-mode and
-Xvisor remap windows past it, so inbound initiators never reach them). The INBOUND0 window is opened
-up to 2^28 so the filter passes every probe and a DECERR can only come from the aperture.
+at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at
+BASE + 0x100_0000, just past the window"); the PLIC and CLINT bases of the generated map lie past it
+too. Inbound entry 0 is opened up to 2^28 and read back (START, END and CONFIG) before any probe, so
+the filter admits every probe and a DECERR can only come from the aperture. A positive control comes
+first: an `ext_in` read of REGION_SIZE itself, inside the aperture, answers OKAY with 16 MiB and
+moves the `smc_in` read count by exactly one, so the zero counts below are not a stuck counter.
 `ext_in` reads at the PLIC and CLINT bases answer DECERR without a request at `smc_in` (the
 crossbar's own response, whose read data no document states and which is logged). A JTAG2AXI write
 of 2^28 to REGION_SIZE is then ignored: the register reads back 16 MiB, `smc_region_size_o` holds
@@ -18,7 +21,8 @@ of 2^28 to REGION_SIZE is then ignored: the register reads back 16 MiB, `smc_reg
 
 The seed draws the word probed inside each ranged cell (two words of the between-unit gap beside
 its pinned first word, and one word of each 8 MiB remap window) and whether each cell is read or
-written first. The first word past the aperture (BASE + 16 MiB) is probed as a pinned cell.
+written first. BASE + 0x200_0000, past both remap windows and below the PLIC, where the generated
+map places nothing, is probed as a pinned cell.
 """
 
 from __future__ import annotations
@@ -119,6 +123,15 @@ PAST_APERTURE_ADDR = BASE + REGION_SIZE_RESET
 assert PAST_APERTURE_ADDR <= MMODE_ADDR and XVISOR_ADDR + REMAP_WINDOW_BYTES <= BAR_END + 1, (
     "the remap windows lie past the fixed REGION_SIZE and inside the INBOUND0 window"
 )
+# Past both remap windows and below the PLIC, inside the INBOUND0 window; no unit is there.
+PAST_WINDOWS_ADDR = BASE + 0x200_0000
+assert (
+    XVISOR_ADDR + REMAP_WINDOW_BYTES <= PAST_WINDOWS_ADDR < min(a for _, a in RESET_SIZE_UNITS)
+), "BASE + 0x200_0000 lies past the remap windows and below the PLIC and CLINT"
+assert PAST_WINDOWS_ADDR <= BAR_END, "BASE + 0x200_0000 lies inside the INBOUND0 window"
+assert not any(row["base"] <= PAST_WINDOWS_ADDR <= row["end"] for row in _ROWS.values()), (
+    "the generated component map places a unit at BASE + 0x200_0000"
+)
 DIRECTIONS = ("read_first", "write_first")
 
 
@@ -180,7 +193,7 @@ assert BASE <= _GAP_START and _GAP_END <= PAST_APERTURE_ADDR, (
 
 J2A_POLL_LIMIT = 128
 REGION_POLL_CYCLES = 64
-SITES = ("j2a", "region_poll", "axi_rd", "axi_wr")
+SITES = ("j2a", "axi_rd", "axi_wr")
 
 
 class smu_smc_unmapped_response_test_seq:
@@ -214,7 +227,7 @@ class smu_smc_unmapped_response_test_seq:
         self.xvisor_addr = self._word_in(XVISOR_ADDR, XVISOR_ADDR + REMAP_WINDOW_BYTES)
         names = ["gap0", "gap1", "gap2"]
         names += [name for name, _, _ in PAST_EXTENT_CELLS]
-        names += ["past_aperture", "mmode", "xvisor"]
+        names += ["past_windows", "mmode", "xvisor"]
         self.direction = {name: self.rng.choice(DIRECTIONS) for name in names}
         self._log(
             f"SEED: RANDOM_SEED={self.seed} fixed region_size=0x{REGION_SIZE_RESET:08x} "
@@ -315,8 +328,8 @@ class smu_smc_unmapped_response_test_seq:
             last = str(val)
             if not val.is_resolvable or int(val) != want:
                 off += 1
-        self._site(
-            "region_poll", f"sampled={REGION_POLL_CYCLES} off={off} smc_region_size_o={last}"
+        self._log(
+            f"OBS region_size pin sampled={REGION_POLL_CYCLES} off={off} smc_region_size_o={last}"
         )
         return off
 
@@ -345,6 +358,7 @@ class smu_smc_unmapped_response_test_seq:
             (st, size),
             (J2A_STATUS_SUCCESS, REGION_SIZE_RESET),
         )
+        bar = {}
         for addr, data, name in (
             (INBOUND0_START, BAR_START, "BAR_START"),
             (INBOUND0_END, BAR_END, "BAR_END"),
@@ -352,6 +366,17 @@ class smu_smc_unmapped_response_test_seq:
         ):
             st, _ = await self._j2a(True, addr, data)
             sb.expect_eq(f"JTAG2AXI {name} write", st, J2A_STATUS_SUCCESS)
+            st, rb = await self._j2a(False, addr)
+            sb.expect_eq(f"JTAG2AXI {name} read", st, J2A_STATUS_SUCCESS)
+            mask = 0xFFFF_FFFF if name == "BAR_CONFIG" else (1 << 56) - 1
+            bar[name] = rb & mask
+        self._log("CELL bar " + " ".join(f"{n}=0x{v:x}" for n, v in bar.items()))
+        # Positive control for the smc_in counter: an in-aperture read of REGION_SIZE itself.
+        reads_before = self._smc_in_reads()
+        ctl_resp, ctl_data = await self._read_cell(
+            "control.region_size", SMC_APERTURE_REGION_SIZE_REG
+        )
+        ctl_smc_in = self._smc_in_reads() - reads_before
         beyond, beyond_data, beyond_smc_in = await self._unit_reads("fixed_size")
         st = await self._j2a_wr32(SMC_APERTURE_REGION_SIZE_REG, COVERING_REGION_SIZE)
         sb.expect_eq("JTAG2AXI WIDEN REGION_SIZE write", st, J2A_STATUS_SUCCESS)
@@ -368,7 +393,8 @@ class smu_smc_unmapped_response_test_seq:
             + " ".join(f"{n}=0x{d:08x}" for n, d in beyond_data.items())
         )
         self._log(
-            f"CHK-UNMAP-RESET-SIZE-PLIC-CLINT: under REGION_SIZE 0x{REGION_SIZE_RESET:08x} "
+            f"CHK-UNMAP-RESET-SIZE-PLIC-CLINT: control {resp_name(ctl_resp)}/0x{ctl_data:08x} "
+            f"smc_in_reads={ctl_smc_in}; under REGION_SIZE 0x{REGION_SIZE_RESET:08x} "
             + " ".join(f"{n}={resp_name(r)}" for n, r in beyond.items())
             + f" smc_in_reads={beyond_smc_in}; REGION_SIZE write 0x{COVERING_REGION_SIZE:08x} "
             + f"reads back 0x{widen_rb:08x} pin_off_samples={pin_off}; then "
@@ -377,13 +403,33 @@ class smu_smc_unmapped_response_test_seq:
         )
         decerr = {name: RESP_DECERR for name, _ in RESET_SIZE_UNITS}
         sb.expect_eq(
-            "CHK-UNMAP-RESET-SIZE-PLIC-CLINT ext_in reads at the PLIC and CLINT bases answer DECERR "
-            f"and reach no smc_in request under the fixed REGION_SIZE 0x{REGION_SIZE_RESET:08x}; "
-            f"a REGION_SIZE write of 0x{COVERING_REGION_SIZE:08x} is ignored (readback and "
-            f"smc_region_size_o stay 0x{REGION_SIZE_RESET:08x}) and the reads still answer DECERR "
-            "with no smc_in request",
-            (beyond, beyond_smc_in, widen_rb, pin_off, after, after_smc_in),
-            (decerr, 0, REGION_SIZE_RESET, 0, decerr, 0),
+            "CHK-UNMAP-RESET-SIZE-PLIC-CLINT inbound entry 0 reads back "
+            f"0x{BAR_START:x}..0x{BAR_END:x} config 0x{PASS_RW_CONFIG:08x}; the control ext_in read "
+            f"of REGION_SIZE answers OKAY/0x{REGION_SIZE_RESET:08x} with one smc_in request; ext_in "
+            "reads at the PLIC and CLINT bases answer DECERR and reach no smc_in request under the "
+            f"fixed REGION_SIZE; a REGION_SIZE write of 0x{COVERING_REGION_SIZE:08x} is ignored "
+            f"(readback and smc_region_size_o stay 0x{REGION_SIZE_RESET:08x}) and the reads still "
+            "answer DECERR with no smc_in request",
+            (
+                bar,
+                (ctl_resp, ctl_data, ctl_smc_in),
+                beyond,
+                beyond_smc_in,
+                widen_rb,
+                pin_off,
+                after,
+                after_smc_in,
+            ),
+            (
+                {"BAR_START": BAR_START, "BAR_END": BAR_END, "BAR_CONFIG": PASS_RW_CONFIG},
+                (RESP_OKAY, REGION_SIZE_RESET, 1),
+                decerr,
+                0,
+                REGION_SIZE_RESET,
+                0,
+                decerr,
+                0,
+            ),
             evidence="CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
         )
 
@@ -492,12 +538,12 @@ class smu_smc_unmapped_response_test_seq:
             evidence="CHK-UNMAP-PAST-EXTENT",
         )
 
-        self._mark("S4", "first word past the aperture, M-mode and Xvisor windows from ext_in")
+        self._mark("S4", "M-mode and Xvisor windows and a word past both from ext_in")
         win_obs = {}
         win_exp = {}
         reads_before = self._smc_in_reads()
         for name, addr in (
-            ("past_aperture", PAST_APERTURE_ADDR),
+            ("past_windows", PAST_WINDOWS_ADDR),
             ("mmode", self.mmode_addr),
             ("xvisor", self.xvisor_addr),
         ):
@@ -509,11 +555,11 @@ class smu_smc_unmapped_response_test_seq:
         win_obs["smc_in_reads"] = self._smc_in_reads() - reads_before
         win_exp["smc_in_reads"] = 0
         sb.expect_eq(
-            "CHK-UNMAP-MMODE-XVISOR the first word past the fixed REGION_SIZE "
-            f"(0x{PAST_APERTURE_ADDR:08x}) and the M-mode and Xvisor windows answer DECERR to "
+            "CHK-UNMAP-MMODE-XVISOR the M-mode and Xvisor windows and the unmapped word past "
+            f"both (0x{PAST_WINDOWS_ADDR:08x}) answer DECERR to "
             "ext_in with no smc_in read request "
             f"drawn mmode=0x{self.mmode_addr:08x} xvisor=0x{self.xvisor_addr:08x} "
-            f"{self._drawn('past_aperture', 'mmode', 'xvisor')}",
+            f"{self._drawn('past_windows', 'mmode', 'xvisor')}",
             win_obs,
             win_exp,
             evidence="CHK-UNMAP-MMODE-XVISOR",
@@ -526,7 +572,6 @@ class smu_smc_unmapped_response_test_seq:
         self._mark("S6", "TIMEOUT: bounded waits and last state")
         bounds = {
             "j2a": f"{J2A_POLL_LIMIT} polls",
-            "region_poll": f"{REGION_POLL_CYCLES} clk",
             "axi_rd": f"{AXI_TIMEOUT_NS}ns",
             "axi_wr": f"{AXI_TIMEOUT_NS}ns",
         }

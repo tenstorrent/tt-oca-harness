@@ -294,8 +294,8 @@ class smu_periph_ext_window_test_seq:
         )
 
         # Inside the aperture the shim read is answered on-chiplet, so the
-        # outbound boundary sees nothing. This is the control for the two
-        # legs below.
+        # outbound boundary sees nothing. The same read is repeated after the
+        # ignored REGION_SIZE write below and must behave the same way.
         inside_base = self._egress_reads()
         _, inside_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME inside")
         await ClockCycles(self.dut.clk_smu_i, 64)

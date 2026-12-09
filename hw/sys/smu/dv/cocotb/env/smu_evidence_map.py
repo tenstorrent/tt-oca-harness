@@ -3253,9 +3253,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
-            "ext_in reads at the PLIC and CLINT bases answer DECERR and reach no smc_in request "
-            "under the fixed 16 MiB REGION_SIZE (the crossbar's read data is logged); a REGION_SIZE "
-            "write of 2^28 is ignored and the reads still answer DECERR with no smc_in request",
+            "with inbound entry 0 read back open to 2^28 and a control ext_in read of REGION_SIZE "
+            "answering OKAY with one smc_in request, ext_in reads at the PLIC and CLINT bases "
+            "answer DECERR and reach no smc_in request under the fixed 16 MiB REGION_SIZE; a "
+            "REGION_SIZE write of 2^28 is ignored and the reads still answer DECERR",
         ),
         (
             "CHK-UNMAP-BETWEEN",
@@ -3274,9 +3275,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-MMODE-XVISOR",
             "CHK-UNMAP-MMODE-XVISOR",
-            "reads and writes from ext_in at the first word past the aperture and at a seed-drawn "
-            "word of the M-mode and Xvisor windows answer DECERR with no smc_in read, in the "
-            "drawn order",
+            "reads and writes from ext_in at a seed-drawn word of the M-mode and Xvisor windows "
+            "and at the unmapped word BASE + 0x200_0000 past both answer DECERR with no smc_in "
+            "read, in the drawn order",
         ),
         (
             "CHK-TIMEOUT-PATHS",
