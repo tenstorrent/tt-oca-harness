@@ -6,8 +6,9 @@
 """SEP-side resets with crossbar traffic in flight, on the SEP=1 wrapper.
 
 Bring-up is ``smu_dtp_sep_dm_dmi_test`` (TEST_DEV posture, SEP STAP, dmactive); the SEP debug
-module's system bus then programs the SEP aperture (SEP_GLOBAL_BASE_ADDR 0x0400_0000,
-SEP_REGION_SIZE 0x1100_0000, so global = 0x0400_0000 + SEP-local) and SEP outbound filter entry 1
+module's system bus then programs the SEP aperture (SEP_GLOBAL_BASE_ADDR 0x1400_0000,
+SEP_REGION_SIZE at its read-only 16 MiB, so global = 0x1400_0000 + SEP-local - 0x1000_0000) and
+SEP outbound filter entry 1
 over the egress page, as ``smu_axi_in_sep_aperture_test`` and ``smu_dtp_sep_dm_sba_test`` do.
 
 The SEP fabric connects the Reset Controller register block to the lsu, dbg and dma initiators
@@ -84,6 +85,7 @@ from seq_lib.smu_axi_helpers import make_smu_axi_master
 from seq_lib.smu_axi_in_sep_aperture_test_seq import (
     WIN_BASE,
     WIN_SIZE,
+    sep_global,
     smu_axi_in_sep_aperture_test_seq,
 )
 from seq_lib.smu_compose_helpers import hier, sample
@@ -554,7 +556,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             self.failures.append(str(exc))
 
     def _g(self, local: int) -> int:
-        return WIN_BASE + local
+        return sep_global(local)
 
     async def _tap(self) -> None:
         """Every ext_in handshake and the outbound AR/R activity, stamped with a cycle count."""

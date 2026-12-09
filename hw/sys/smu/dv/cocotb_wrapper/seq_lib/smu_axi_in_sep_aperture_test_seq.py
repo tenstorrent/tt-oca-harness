@@ -8,17 +8,19 @@ enabled the SEP inbound filter admits all inbound traffic
 (``hw/sys/sep/doc/fabric.adoc``, "Traffic Filter Decode").
 
 S4: the system bus writes SEP_REGION_SIZE 0x1100_0000 and SEP_GLOBAL_BASE_ADDR
-    0x0400_0000. SEP_REGION_SIZE is read-only at 16 MiB (``sep_cpu_ctrl.rdl``),
-    so the size write is ignored: the aperture ports settle at base
-    0x0400_0000 and the fixed size 0x0100_0000, clear of the SMC window at its
-    reset values. Offset n of the aperture reaches SEP-local 0x1000_0000 + n
+    0x1400_0000. SEP_REGION_SIZE is read-only at 16 MiB (``sep_cpu_ctrl.rdl``),
+    so the size write is ignored: the register reads back 0x0100_0000 over the
+    system bus and the aperture ports settle at base 0x1400_0000 and the fixed
+    size 0x0100_0000, clear of the SMC window at its reset values. Offset n of the aperture reaches SEP-local 0x1000_0000 + n
     (``fabric.adoc``, "Fabric Topology"), so it covers SEP-local 0x1000_0000
     .. 0x10FF_FFFF. The scratch SRAM is zeroed for 32768 clocks after the SEP
     reset release and an SRAM access in that time waits
     (``hw/sys/sep/doc/reset_controller.adoc``), so the leaf waits that long,
     requires ``sep_reset_n_o`` high in every cycle of the wait, and then reads
     the first and the last SRAM word over ext_in, each OKAY and zero, before
-    any access writes the SRAM.
+    any access writes the SRAM. This is a guard on the state S5 starts from,
+    not a check of the zeroing: the wait starts well after the reset release,
+    and an SRAM model whose array starts at zero reads the same.
 S5: ext_in round trips into SEP SRAM (local 0x1000_0000, 256 KiB,
     ``sep_addr.h``, offset 0 of the aperture) through the crossbar's SEP port: write-then-read under
     AxID 0x00, 0xFF, 0x55 and 0xAA, under AxCACHE, AxQOS and AxREGION at 0x0
@@ -38,7 +40,7 @@ S7: a write to the entropy pool drain aperture terminates SLVERR
     answers every other address in 0x10A0_8000 to 0x10A4_FFFF with DECERR on
     reads and writes).
 S8: every aperture address bit reaches the crossbar's SEP port on both
-    channels. With the base at 0x0400_0000 a byte is read and written back
+    channels. With the base at 0x1400_0000 a byte is read and written back
     unchanged at offset 0 and at offset 2^k for each k below 24; then the base
     alone moves to 2^k for each k from 24 to 55 (2^30 + 2^24 for k = 30, clear
     of the SMC window at 0x4000_0000) and to 2^56 - 2^24, and a byte is
@@ -54,11 +56,12 @@ S8: every aperture address bit reaches the crossbar's SEP port on both
     offset 0 still returns the pattern byte, so a dropped offset bit shows as
     a byte in the wrong place. Offsets 2^18 to 2^23 are outside the SRAM;
     their arrival at the SEP port is checked and their responses are
-    recorded. With the base at each 2^k, the address with that base bit
+    recorded; the write-back there lands on live SEP targets, which is why
+    S8 is the last step. With the base at each 2^k, the address with that base bit
     cleared is DECERR on read and write and does not arrive at the SEP port,
     so a decode that ignores the bit fails. Three more addresses outside the
     16 MiB window, the byte below the S4 base, the byte past its end and
-    0x1400_0000 (inside a 0x1100_0000 window, which the fixed size rules
+    0x2400_0000 (inside a 0x1100_0000 window, which the fixed size rules
     out), are DECERR and do not arrive either (``hw/sys/smu/doc/index.adoc``:
     an ``ext_in`` request that matches neither aperture returns DECERR and
     reaches no subordinate).
@@ -218,13 +221,16 @@ SEP_EGRESS = (
 )
 DMA_POLLS = 64
 
-WIN_BASE = 0x0400_0000
-# The value S4 writes to SEP_REGION_SIZE. The register is read-only at 16 MiB
-# (sep_cpu_ctrl.rdl), so the write is ignored. Other leaves import this name.
-WIN_SIZE = 0x1100_0000
-# Offset n of the aperture reaches SEP-local 0x1000_0000 + n
-# (hw/sys/sep/doc/fabric.adoc, "Fabric Topology").
-APERTURE_LOCAL = 0x1000_0000
+# Offset n of the aperture reaches SEP-local SEP_INBOUND_LOCAL_BASE + n
+# (hw/sys/sep/doc/fabric.adoc, "Fabric Topology"), and SEP_REGION_SIZE is
+# read-only at its reset value, 16 MiB (sep_cpu_ctrl.rdl). The base is 16 MiB
+# aligned, so the window is [WIN_BASE, WIN_BASE + 16 MiB) onto SEP-local
+# 0x1000_0000 .. 0x10FF_FFFF. Other leaves import these names.
+SEP_INBOUND_LOCAL_BASE = 0x1000_0000
+WIN_BASE = 0x1400_0000
+WIN_SIZE = SEP_REGION_SIZE_RESET
+# The value S4 writes to SEP_REGION_SIZE, which has to be ignored.
+SIZE_WRITE = 0x1100_0000
 # The first address past the mailbox pages, which the peripheral crossbar
 # answers with DECERR on reads and writes (fabric.adoc, "Fabric Topology").
 UNOWNED_LOCAL = 0x10A0_8000
@@ -334,6 +340,22 @@ def _split_bursts(
     return bursts, errors
 
 
+def sep_global(local: int) -> int:
+    """The global address at which the WIN_BASE aperture reaches SEP-local ``local``.
+
+    A SEP-local address outside the 16 MiB the aperture covers has no global address: it is
+    refused here, so that a request meant for the SEP cannot be answered by the SMU crossbar
+    instead and still be graded.
+    """
+    offset = local - SEP_INBOUND_LOCAL_BASE
+    if not 0 <= offset < WIN_SIZE:
+        raise AssertionError(
+            f"SEP-local 0x{local:x} is not reachable inbound: the aperture covers "
+            f"0x{SEP_INBOUND_LOCAL_BASE:x} .. 0x{SEP_INBOUND_LOCAL_BASE + WIN_SIZE - 1:x}"
+        )
+    return WIN_BASE + offset
+
+
 class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
     """Inbound SMN traffic across the SEP aperture, programmed over the SEP debug bus."""
 
@@ -342,10 +364,7 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         self.steps: dict[str, bool] = {}
 
     def _global(self, local: int) -> int:
-        offset = local - APERTURE_LOCAL
-        if not 0 <= offset < SEP_REGION_SIZE_RESET:
-            raise AssertionError(f"SEP-local 0x{local:x} is outside the 16 MiB SEP aperture")
-        return WIN_BASE + offset
+        return sep_global(local)
 
     async def _ax(self, master, *, write: bool, addr: int, payload, label: str, **attrs):
         if write:
@@ -363,9 +382,25 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         return resp, data, rid
 
     async def _window(self, jtag, base: int, size: int | None = None) -> None:
-        """Program the aperture base; a ``size`` is written first and has to be ignored."""
-        if size is not None:
+        """Program the aperture base; a ``size`` other than the fixed one is written first.
+
+        SEP_REGION_SIZE is read-only, so such a write has to be ignored: the register has to
+        read back its reset value over the system bus and the size port has to stay there.
+        The fixed size itself is not written.
+        """
+        size_written = size is not None and size != SEP_REGION_SIZE_RESET
+        if size_written:
             await self._sba_write64(jtag, SEP_REGION_SIZE_ADDR, size)
+            readback = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
+            self._log(
+                f"SEP_REGION_SIZE reads back 0x{readback:x} over the system bus after the "
+                f"write of 0x{size:x}"
+            )
+            if readback != SEP_REGION_SIZE_RESET:
+                raise AssertionError(
+                    f"SEP_REGION_SIZE reads back 0x{readback:x} after the write of 0x{size:x}, "
+                    f"want the read-only 0x{SEP_REGION_SIZE_RESET:x}"
+                )
         await self._sba_write64(jtag, SEP_GLOBAL_BASE_ADDR, base)
         # The base port follows the later write, so the size port is sampled
         # after any effect of the size write would have reached it.
@@ -375,7 +410,7 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         )
         self._log(
             f"SEP aperture ports base=0x{settled[0]:x} size=0x{settled[1]:x} after base "
-            f"0x{base:x}" + ("" if size is None else f" and size write 0x{size:x}")
+            f"0x{base:x}" + (f" and size write 0x{size:x}" if size_written else "")
         )
         if settled != (base, SEP_REGION_SIZE_RESET):
             raise AssertionError(
@@ -384,7 +419,13 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
             )
 
     async def _sram_zero_wait(self, master) -> None:
-        """Wait out the scratch SRAM zeroing that follows the SEP reset release."""
+        """Guard the state S5 starts from: SEP out of reset and the SRAM ends reading zero.
+
+        The wait is as long as the scratch SRAM zeroing that follows the SEP reset release.
+        It starts well after that release, and an SRAM model whose array starts at zero
+        reads the same, so this does not grade the zeroing; it stops the leaf when the SEP
+        reset falls in the wait or the SRAM is not in the state the later steps assume.
+        """
         wait = SRAM_ZERO_WORDS + SRAM_ZERO_MARGIN
         low = 0
         for _ in range(wait):
@@ -410,7 +451,7 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         )
         if low or zeroed != dict.fromkeys(zeroed, (RESP_OKAY, bytes(8).hex())):
             raise AssertionError(
-                f"S4 SRAM zeroing: sep_reset_n_o low in {low} samples of the wait, SRAM words "
+                f"GUARD S4 SRAM start state: sep_reset_n_o low in {low} samples of the wait, SRAM words "
                 f"{zeroed}, want OKAY and zero"
             )
 
@@ -1113,7 +1154,7 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         await smu_dtp_sep_dm_dmi_test_seq.run(self)
         sb = self.test.env.scoreboard
         jtag = self.jtag
-        await self._window(jtag, WIN_BASE, WIN_SIZE)
+        await self._window(jtag, WIN_BASE, SIZE_WRITE)
         master = await make_smu_axi_master(
             cocotb.top, self.dut.clk_smu_i, smc_primary_reset(self.dut)
         )
