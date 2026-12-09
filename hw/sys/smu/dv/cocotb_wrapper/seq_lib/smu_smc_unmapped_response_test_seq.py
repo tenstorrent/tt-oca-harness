@@ -15,15 +15,17 @@ the filter admits every probe and a DECERR can only come from the aperture. A po
 first: an `ext_in` read of REGION_SIZE itself, inside the aperture, answers OKAY with 16 MiB and
 moves the `smc_in` read count by exactly one, so the zero counts below are not a stuck counter.
 `ext_in` reads at the PLIC and CLINT bases answer DECERR without a request at `smc_in` (the
-crossbar's own response, whose read data no document states and which is logged). A JTAG2AXI write
+crossbar's own response; its read data, which no document states, is logged and is observed to be
+0xBADCAB1E, the same as the SMC's between-unit data, so only the smc_in count tells the two apart). A JTAG2AXI write
 of 2^28 to REGION_SIZE is then ignored: the register reads back 16 MiB, `smc_region_size_o` holds
 16 MiB, and the PLIC and CLINT reads still answer DECERR with no `smc_in` request.
 
 The seed draws the word probed inside each ranged cell (two words of the between-unit gap beside
 its pinned first word, and one word of each 8 MiB remap window) and whether each cell is read or
 written first. Three pinned cells pin the aperture edge: the last word inside it
-(BASE + 0xFF_FFFC, between unit apertures, so DECERR/0xBADCAB1E from the SMC with one smc_in read
-and one smc_in write request), the first word past it (BASE + 0x100_0000) and BASE + 0x200_0000,
+(BASE + 0xFF_FFFC, between unit apertures: DECERR/0xBADCAB1E and DECERR, with one smc_in read and
+one smc_in write request, the counts being what shows the SMC answered, since the crossbar's own
+DECERR also returns 0xBADCAB1E), the first word past it (BASE + 0x100_0000) and BASE + 0x200_0000,
 past both remap windows and below the PLIC, where the generated map places nothing; the last two
 answer DECERR with no smc_in read or write request.
 """

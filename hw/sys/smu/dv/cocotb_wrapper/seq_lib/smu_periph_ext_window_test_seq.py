@@ -111,8 +111,11 @@ SEP_REGION_SIZE_RESET = c_header_u32(
 # hw/sys/smu/doc/index.adoc ("AXI Crossbar"): ext_out has no address rule and takes
 # every smc_out request the SEP and SMC aperture rules do not claim. This word lies
 # outside the SEP aperture [SEP_GLOBAL_BASE_ADDR, + SEP_REGION_SIZE) and outside the
-# SMC global [GLOBAL_BASE, + REGION_SIZE) and local alias windows at their resets,
-# so a JTAG2AXI access to it leaves on smu_axi_out.
+# SMC global [GLOBAL_BASE, + REGION_SIZE) and local alias windows at their resets.
+# No SMC document states how the JTAG2AXI bridge decodes it (fabric.adoc gives the
+# bridge only "Alias remap, filtering, destination"); that it leaves on smu_axi_out
+# is shown in the run by the outbound counts of the egress control, as in
+# smu_xbar_self_route_smc_test.
 EGRESS_ADDR = 0x0200_0000
 EGRESS_WORD = 0x5E1F_0C1D
 
@@ -352,9 +355,12 @@ class smu_periph_ext_window_test_seq:
 
         # Inside the aperture the shim read is answered on-chiplet, so the
         # outbound boundary sees nothing. The same read is repeated after the
-        # ignored REGION_SIZE write below and must behave the same way. An
-        # egressed read would return the responder's unwritten memory (zero),
-        # not the shim's reset value.
+        # ignored REGION_SIZE write below and must behave the same way. The
+        # outbound read count is the primary discriminator; in addition, an
+        # egressed read would return the responder's unwritten memory, which
+        # reads zero (the responder is a cocotbext SparseMemory sized in
+        # smu_env_cfg.py, and unwritten bytes read back as zero), not the
+        # shim's reset value.
         inside_base = self._egress_reads()
         _, inside_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME inside")
         await ClockCycles(self.dut.clk_smu_i, 64)
