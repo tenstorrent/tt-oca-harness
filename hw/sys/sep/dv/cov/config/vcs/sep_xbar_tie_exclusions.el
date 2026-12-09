@@ -21,9 +21,8 @@
 //   * the reset_ctrl read data bits [63:7], which its register block ties to 0;
 //   * the mailbox response bit 0, which every mailbox response literal holds
 //     at 0;
-//   * the ext ID bit that axi_id_remap holds at 0, the tied test_i input, the
-//     tied cpu_tcm response USER, and the OTBN AxCACHE bit that the
-//     interconnect forces to 1.
+//   * the ext ID bit that axi_id_remap holds at 0, the tied cpu_tcm response
+//     USER, and the OTBN AxCACHE bit that the interconnect forces to 1.
 //
 // Three rules keep this file honest:
 //   * A field that the SMN inbound port, an integrator-driven target, the no_cpu
@@ -137,9 +136,7 @@ Toggle xbar_slv_req[3].ar.qos "logic xbar_slv_req[3].ar.qos[3:0]"
 Toggle xbar_slv_req[3].ar.region "logic xbar_slv_req[3].ar.region[3:0]"
 Toggle xbar_slv_req[3].ar.user "logic xbar_slv_req[3].ar.user[11:0]"
 Toggle xbar_slv_req[3].w.user "logic xbar_slv_req[3].w.user[11:0]"
-ANNOTATION: "SEP-XBAR-TEST-TIED: sep_local_axi_xbar_wrapper.sv:221 drives test_i with 1'b0; no other driver exists."
-Toggle test_i "logic test_i"
-ANNOTATION: "SEP-XBAR-EXT-ID-ADDR: the ext initiator is the sep_system_peripherals forward path only (sep.sv:449). Its ID passes axi_id_remap with 4 table entries, which drives mst aw/ar id as {1'b0, 2-bit index} (vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:198-200; MAX_INFLIGHT_IDS=4 at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:691), so id[2] is constant 0. NOT waived: id[1:0], every address bit (a decode-range argument only), and every other field, which the SMN inbound port drives."
+ANNOTATION: "SEP-XBAR-EXT-ID-ADDR: the ext initiator is the sep_system_peripherals forward path only (sep.sv:449). Its ID passes axi_id_remap with 4 table entries, which drives mst aw/ar id as {1'b0, 2-bit index} (vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:198-200; MAX_INFLIGHT_IDS=4 at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:710), so id[2] is constant 0. NOT waived: id[1:0], every address bit (a decode-range argument only), and every other field, which the SMN inbound port drives."
 Toggle ext_req_i.aw.id [2] "logic ext_req_i.aw.id[2:0]"
 Toggle ext_req_i.ar.id [2] "logic ext_req_i.ar.id[2:0]"
 Toggle xbar_slv_req[4].aw.id [2] "logic xbar_slv_req[4].aw.id[2:0]"
@@ -189,7 +186,7 @@ Toggle xbar_mst_resp[0].b.user "logic xbar_mst_resp[0].b.user[11:0]"
 
 CHECKSUM: "366726899 3902493086"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper
-ANNOTATION: "SEP-XBAR-EXT-ID-ADDR: the ext initiator is the sep_system_peripherals forward path only (sep.sv:449). Its ID passes axi_id_remap with 4 table entries, which drives mst aw/ar id as {1'b0, 2-bit index} (vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:198-200; MAX_INFLIGHT_IDS=4 at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:691), so id[2] is constant 0. NOT waived: id[1:0], every address bit (a decode-range argument only), and every other field, which the SMN inbound port drives."
+ANNOTATION: "SEP-XBAR-EXT-ID-ADDR: the ext initiator is the sep_system_peripherals forward path only (sep.sv:449). Its ID passes axi_id_remap with 4 table entries, which drives mst aw/ar id as {1'b0, 2-bit index} (vendor/pulp-platform/axi/upstream/src/axi_id_remap.sv:198-200; MAX_INFLIGHT_IDS=4 at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:710), so id[2] is constant 0. NOT waived: id[1:0], every address bit (a decode-range argument only), and every other field, which the SMN inbound port drives."
 Toggle ext_axi_req_i.aw.id [2] "logic ext_axi_req_i.aw.id[2:0]"
 Toggle ext_axi_req_i.ar.id [2] "logic ext_axi_req_i.ar.id[2:0]"
 Toggle ext_req.aw.id [2] "logic ext_req.aw.id[2:0]"

@@ -30,8 +30,8 @@ release on is checked, so a ROM that halts fails at once instead of at the end o
 budget.
 
 Plusargs:
-    +rom_bin64=<image>            target production ROM               (required)
-    +bfm_rom_hex=<image>          occp_sanity controller image        (required)
+    +smc_rom_image=<image>        target production ROM               (required)
+    +smc_bfm_rom_image=<image>    occp_sanity controller image        (required)
     +dft_continue_case=<name>     row of the table above              (required)
     +fuse_dft_ignore_error=0|1    must match the row                  (required)
     +MEM_REPAIR_BYPASS, +MEM_BIST_BYPASS  must match the row

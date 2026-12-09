@@ -17,8 +17,8 @@ not change.
 Distinct from sep_rom_sanity_test (which proves the IFU *executes* from
 ROM): this test covers the LSU *data* read port and the write-ignored negative contract.
 
-The boot ROM responder is preloaded with the known image via
-+sep_boot_rom_hex=mem_rom_test_rom.hex (committed alongside this test, same
+The boot ROM loads the known image, selected with
++sep_boot_rom_image=mem_rom_test_rom.hex (committed alongside this test, same
 staging path as rom_sanity_rom.hex). Firmware-self-checking: main() returns its
 error count and fw/startup/crt0.s emits the PASS (0xCAFEBABE) / FAIL (0xDEADBEEF) magic on
 the 0x8000_0000 mailbox, which the boot scoreboard gates on (plus banner + ICCM

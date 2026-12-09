@@ -357,6 +357,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_dfd_ext_debug_bus_transport_test"
+module = "smc_dfd_ext_debug_bus_transport_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_dfd_trace_flush_corner_test"
 module = "smc_dfd_trace_flush_corner_test"
 seed = 1
@@ -425,13 +433,10 @@ run_modes = ["smoke"]
 # +smc_hold_cpu_boot: keep pad57 boot_stall from t=0 until the sequence
 # programs RESET_VECTOR then releases (prevents fetch before revector).
 # min_pass.rom.hex: sync-free RV64 stub at ROM window (writes 0xACAFACA1).
-# Both +rom_hex and +smc_rom_hex point at min_pass so the smoke-mode
-# default smc_rom_default.hex cannot remain the sole identity (OCAH loads
-# the first +rom_hex; smc_cpu_mem_dv then prefers +smc_rom_hex).
+# +smc_rom_image selects min_pass in place of the all-zero default ROM image.
 args = [
     "+smc_hold_cpu_boot",
-    "+smc_rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
-    "+rom_hex={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
+    "+smc_rom_image={repo_root}/hw/sys/smc/dv/assets/min_pass.rom.hex",
 ]
 
 [[tests]]
@@ -501,14 +506,10 @@ timeout_sec = 1800
 tags = ["cpu", "isolate_flush", "pyuvm"]
 run_modes = ["smoke"]
 # The force-mode reset withdraws the R beat the CPU is presenting without
-# `ready` (README_cpu_isolate_flush.md); the front-port R arbiter's
-# request-stability assertions report that withdrawal, and this leaf alone asks
-# tb_top to hold off that one arbiter instance's checks.
-# The isolate flush then discards the CPU's stale read response above the
-# demux, and the SYS_IN path presents an R beat with no open AR; the bound AXI
-# checkers report it on every simulator and the leaf fails on that fire. On
-# Verilator the fire stops the simulation before the leaf's later checks run.
-args = ["+smc_front_port_r_arb_assertoff"]
+# `ready` (README_cpu_isolate_flush.md). The AXI checker on the CPU front port
+# reports that withdrawal, so this leaf alone asks tb_top to hold the two
+# CPU-port checkers off. The SYS_IN checker stays on.
+args = ["+smc_cpu_port_axi_sva_off"]
 
 [[tests]]
 name = "smc_cpu_l2_write_wedge_test"
@@ -526,14 +527,13 @@ seed = 1
 timeout_sec = 3600
 tags = ["ci", "cpu"]
 run_modes = ["smoke"]
-# Both ROM loaders take smc_rom_reconnect.hex in place of the smoke-mode zero image, so the
+# The ROM holds smc_rom_reconnect.hex in place of the all-zero default image, so the
 # boot-ROM words the blocked reads return are non-zero.
 args = [
     "+axi_sva_need_sep_in",
     "+axi_sva_need_sys_in",
     "+axi_sva_need_jtag_in",
-    "+smc_rom_hex={repo_root}/hw/sys/smc/dv/assets/smc_rom_reconnect.hex",
-    "+rom_hex={repo_root}/hw/sys/smc/dv/assets/smc_rom_reconnect.hex",
+    "+smc_rom_image={repo_root}/hw/sys/smc/dv/assets/smc_rom_reconnect.hex",
 ]
 
 [[tests]]

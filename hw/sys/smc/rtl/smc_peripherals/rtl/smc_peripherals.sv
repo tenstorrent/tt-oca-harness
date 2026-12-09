@@ -174,8 +174,8 @@ module smc_peripherals #(
                                                           // count.
   output logic        system_timer_octs_credits_left_debug_o,  // High while system timer
                                                                // credits remain.
-  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulse FSM
-                                                              // state.
+  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulses:
+                                                              // [1] credit, [0] sync load.
 
   output smc_pkg::smc_axil_32_32_req_t  fuse_bank_ctrl_req_o,  // Request to the vendor eFuse
                                                                // shim CSRs.
@@ -1122,10 +1122,7 @@ module smc_peripherals #(
     .INPUT_DELAY_CYCLES       (smc_config_pkg::I2cInputDelayCycles),
 
     .I2C_CTRL_REG_MAP_BASE_ADDR (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_BASE_ADDR)),
-    .I2C_CTRL_REG_MAP_SIZE      (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_SIZE)),
-    .I2C_0__REG_MAP_BASE_ADDR   (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0))),
-    .I2C_0__REG_MAP_SIZE        (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_SIZE)),
-    .I2C_INSTANCE_SPACING       (i2c_wrap_pkg::I2cInstanceSpacing)
+    .I2C_0__REG_MAP_BASE_ADDR   (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0)))
   ) u_i2c_wrap (
     .clk_i                    (gated_clk_periph_i2c),
     .rst_ni                   (rst_primary_periph_clk_n),
@@ -1206,15 +1203,11 @@ module smc_peripherals #(
     .LOG_ENGINE_FIFO_DEPTH (smc_config_pkg::LogEngineFifoDepth),
 
     .UART_LOG_ENGINE_WRAP_0__REG_MAP_BASE_ADDR (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_BASE_ADDR(0))),
-    .UART_LOG_ENGINE_WRAP_0__REG_MAP_SIZE      (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_SIZE)),
-    .UART_LOG_ENGINE_WRAP_SPACING              (uart_wrap_pkg::UartLogEngineWrapSpacing),
+    .UART_LOG_ENGINE_WRAP_SPACING              (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_STRIDE)),
 
     .UART_REG_MAP_BASE_ADDR                    (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_BASE_ADDR(0))),
-    .UART_REG_MAP_SIZE                         (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_SIZE)),
     .LOG_ENGINE_REG_MAP_BASE_ADDR              (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_BASE_ADDR(0))),
-    .LOG_ENGINE_REG_MAP_SIZE                   (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_SIZE)),
-    .UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR    (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_BASE_ADDR(0))),
-    .UART_LOG_ENGINE_CTRL_REG_MAP_SIZE         (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_SIZE))
+    .UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR    (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_BASE_ADDR(0)))
   ) u_uart_wrap (
     .clk_i                  (gated_clk_periph_uart),
     .rst_ni                 (rst_primary_periph_clk_n),
