@@ -15,7 +15,10 @@ and the text after it); ``hw/ip/efuse/doc/interface.adoc`` (256 words of 32 bits
 
 Image: prestaged from ``plan(test, seed)`` of ``env/sep_efuse_plan.py`` (narrow values
 by class, vector choice, ``LOCKS`` and ``LOCKS_SPARE`` write-lock sets, filter-legal
-pair, adjacent-equal redraws); the same plan gives the drawn ``jtag_id_i``. The leaf
+pair, adjacent-equal redraws); the same plan gives the drawn ``jtag_id_i``. The words
+of ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``, ``STATUS_RPT``, ``REQUIRED_SIGNERS`` and
+``REQUIRED_ALGS`` hold a reach marker in the RDL reserved field, distinct per
+register (``FIELD_LAYOUT_REACH``), so their used value 0 is read from that word. The leaf
 makes no program, no shadow write and no lock write.
 
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
@@ -29,6 +32,10 @@ tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit ma
 Checkers:
   CHK-FIELD-USED  the used bits of each graded narrow register equal the staged value
                   in a 32-bit read at its table offset; reserved bits are logged.
+                  Reach control: the same read of each marked word returns its
+                  own marker as its whole reserved field, once per marked word
+                  (``CTRL-REACH``). A used value 0 of ``CHIPLET_PUBK_REVOKE``,
+                  which has no marker, proves only that no used bit reads 1.
   CHK-JTAGID      no sensed shadow word (probe and frontdoor) equals a 32-bit form of
                   the drawn ID; the same compare finds all 256 probe words equal to
                   the staged words, and all 256 frontdoor reads answer OKAY with the
@@ -47,6 +54,8 @@ from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_image import SHADOW_BASE, SepEfuseImage
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
+    FIELD_LAYOUT_REACH,
+    FIELD_LAYOUT_REACH_FIELD,
     SECRET_FIELDS,
     T_FIELD_LAYOUT,
     field_used_masks,
@@ -191,6 +200,7 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
         offs = {n: off for n, off, _nw in table}
         open_graded_window(TEST, self.logger)
         n_lines = 0
+        n_reach = 0
         for name in _GRADED:
             off = offs[name]
             mask = _USED_MASK[name]
@@ -215,9 +225,23 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
                 resp_ok=int(ok),
             )
             n_lines += 1
+            if name in FIELD_LAYOUT_REACH:
+                marker = FIELD_LAYOUT_REACH[name]
+                field = FIELD_LAYOUT_REACH_FIELD[name]
+                self.chk.ctrl(
+                    "REACH",
+                    ok and (got & field) == marker,
+                    field=name,
+                    marker=f"0x{marker:08x}",
+                    rsvd_mask=f"0x{field:08x}",
+                    got=f"0x{got:08x}",
+                )
+                n_reach += 1
         close_graded_window(self.logger)
         if n_lines != len(_GRADED):
             self.chk.ok("FIELD-USED", False, lines=n_lines, need=len(_GRADED))
+        if n_reach != len(FIELD_LAYOUT_REACH):
+            self.chk.ctrl("REACH", False, lines=n_reach, need=len(FIELD_LAYOUT_REACH))
 
         # Step 8: the port, and the 256 sensed words against the three ID forms.
         hook = self._hook_ok(self._port(), "probe_sample") and hook

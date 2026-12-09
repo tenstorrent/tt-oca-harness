@@ -35566,8 +35566,8 @@ module sep_fcov (
     logic pv_v;  // cp_prog_visibility
     logic [2:0] rc;
     logic rc_v;  // cp_round_count
-    logic [2:0] lp;
-    logic lp_v;  // x_lc_prog_gate: {bit 2, other channel only, landed}
+    logic [3:0] lp;
+    logic lp_v;  // x_lc_prog_gate: {bit 2, other channel only, bit 1 not sensed, landed}
     logic [1:0] xw;
     logic xw_v;  // x_exempt_write
     logic [2:0] lf;
@@ -35629,10 +35629,11 @@ module sep_fcov (
     cp_round_count: coverpoint s.rc iff (s.rc_v) {bins k[] = {[3'd1 : 3'd4]};}
     // (bit 2, other channel matched only) is not a bin.
     x_lc_prog_gate: coverpoint s.lp iff (s.lp_v) {
-      bins bit1_own_landed = {3'b0_0_1};
-      bins bit1_other_refused = {3'b0_1_0};
-      bins bit2_own_landed = {3'b1_0_1};
-      illegal_bins wrong_outcome = {3'b0_0_0, 3'b0_1_1, 3'b1_0_0};
+      bins bit1_own_landed = {4'b0_0_0_1};
+      bins bit1_other_refused = {4'b0_1_0_0};
+      bins bit2_own_landed = {4'b1_0_0_1};
+      bins bit2_own_unsensed_refused = {4'b1_0_1_0};
+      illegal_bins wrong_outcome = {4'b0_0_0_0, 4'b0_1_0_1, 4'b1_0_0_0, 4'b1_0_1_1};
     }
     // LC_STATE bit 0 or bit 3 programmed from TEST_DEV with every lock bit
     // burned: the program lands and the resensed LC_STATE reads PROD or
@@ -36909,7 +36910,7 @@ module sep_fcov (
         e.lf_v = 1'b1;
       end
       default: begin
-        e.lp = v[2:0];
+        e.lp = v[3:0];
         e.lp_v = 1'b1;
       end
     endcase
@@ -37551,6 +37552,15 @@ module sep_fcov (
   logic ef_pg_stmk = 1'b0;  // secure_tm_i known at the go
   logic ef_pg_clean = 1'b0;  // the four status flags known and 0 at the AW of the go
   logic [1:0] ef_pg_tok = '0;  // {RMA_CHIPLET, RMA_SIP} matched at the go
+  logic ef_pg_unsensed = 1'b0;  // LC_STATE bit 1 not set at the last sense, at the go
+  // LC_STATE bit 1 as the last sense loaded it: taken at the sense-done rise and
+  // cleared by reset. A shadow write or a transient update does not change it, and
+  // with the sense held off it stays clear.
+  logic ef_sip_sensed = 1'b0;
+  always @(posedge clk_i) begin
+    if (in_reset) ef_sip_sensed <= 1'b0;
+    else if (ef_sensed && !ef_sensed_q) ef_sip_sensed <= (efuse_lc_raw_i[1] === 1'b1);
+  end
   logic ef_pg_seen = 1'b0;
   logic [31:0] ef_pg_pre = '0;  // sensed word of the target before the program
   logic ef_pg_lock_open = 1'b0;  // waits for the STATUS read that ends it
@@ -37621,7 +37631,7 @@ module sep_fcov (
   int unsigned ef_xw_req = 0;
   logic ef_xw_req_bit3 = 1'b0;
   // Pending legal cells of x_lc_prog_gate (see ef_prog_lock_end).
-  logic [2:0] ef_lp_pend = '0;
+  logic [3:0] ef_lp_pend = '0;
   // Lock policy, if-status and secure test mode sampling of a program end.
   task automatic ef_prog_lock_end();
     logic [5:0] s, sn;
@@ -37650,26 +37660,29 @@ module sep_fcov (
       if (landed && !ef_pg_pre[ef_pg_addr[4:0]] && (ef_word(off) === ef_pg_pre)) ef_lk(8, 8'd0);
     end
     // x_lc_prog_gate: LC_STATE bit 1 is gated by the RMA_SIP match, bit 2 by
-    // the RMA_CHIPLET match (otp_fuse_controller.adoc, Fuse Programming and
-    // RMA Authorization).
-    // The same qualification: only the token gate can refuse the program.
+    // the RMA_CHIPLET match and by bit 1 set at the last sense
+    // (otp_fuse_controller.adoc, Fuse Programming and RMA Authorization).
+    // The same qualification: only the token gate and, for bit 2, the sensed
+    // bit 1 can refuse the program.
     // A legal cell is held as pending (bit 0 bit 1 own landed, bit 1 bit 1
-    // other refused, bit 2 bit 2 own landed) and samples on the rise of tr_pass
-    // bit 3; a wrong outcome samples at once.
+    // other refused, bit 2 bit 2 own landed, bit 3 bit 2 own with bit 1 not
+    // sensed refused) and samples on the rise of tr_pass bit 3; a wrong outcome
+    // samples at once.
     if (ef_own_tr && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
         !ef_pg_stm) begin
       if (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 1)) begin
         if (ef_pg_tok[0]) begin
           if (landed) ef_lp_pend[0] <= 1'b1;
-          else ef_lk(10, {5'd0, 1'b0, 1'b0, landed});
+          else ef_lk(10, {4'd0, 1'b0, 1'b0, 1'b0, landed});
         end else if (ef_pg_tok[1]) begin
           if (!landed) ef_lp_pend[1] <= 1'b1;
-          else ef_lk(10, {5'd0, 1'b0, 1'b1, landed});
+          else ef_lk(10, {4'd0, 1'b0, 1'b1, 1'b0, landed});
         end
       end else if (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 2)) begin
         if (ef_pg_tok[1]) begin
-          if (landed) ef_lp_pend[2] <= 1'b1;
-          else ef_lk(10, {5'd0, 1'b1, 1'b0, landed});
+          if (!ef_pg_unsensed && landed) ef_lp_pend[2] <= 1'b1;
+          else if (ef_pg_unsensed && !landed) ef_lp_pend[3] <= 1'b1;
+          else ef_lk(10, {4'd0, 1'b1, 1'b0, ef_pg_unsensed, landed});
         end
       end
     end
@@ -37706,8 +37719,9 @@ module sep_fcov (
       ef_lp_pend <= '0;
     end else if (tr_pass_rise[3] && (ef_lp_pend != '0)) begin
       if (ef_lp_pend[0]) ef_lk(10, 8'b0000_0001);
-      if (ef_lp_pend[1]) ef_lk(10, 8'b0000_0010);
-      if (ef_lp_pend[2]) ef_lk(10, 8'b0000_0101);
+      if (ef_lp_pend[1]) ef_lk(10, 8'b0000_0100);
+      if (ef_lp_pend[2]) ef_lk(10, 8'b0000_1001);
+      if (ef_lp_pend[3]) ef_lk(10, 8'b0000_1010);
       ef_lp_pend <= '0;
     end
     if (in_reset) begin
@@ -37735,6 +37749,7 @@ module sep_fcov (
         ef_pg_rqe <= ef_aw_flags[0] || ef_aw_flx;
         ef_pg_clean <= !ef_aw_flx && !ef_aw_rderr && (ef_aw_flags == 3'b000);
         ef_pg_tok <= {tok_chp_i == EfCodeMatch, tok_sip_i == EfCodeMatch};
+        ef_pg_unsensed <= !ef_sip_sensed;
         ef_pg_seen <= ef_aw_pcmd_v && (13'(ef_pg_addr_q) == ef_aw_pcmd_addr) &&
             (ef_pg_addr_q < 32'(EfFuseBits));
         ef_pg_pre <= ef_aw_shadow[32*(ef_pg_addr_q[12:5])+:32];
