@@ -95,6 +95,12 @@ root = "hw/ip/uart/uart_log_engine_wrap/dv"
 [duts.uart_wrap]
 root = "hw/ip/uart/uart_wrap/dv"
 
+# GPIO pad shim IP-level bench. Its sim config lives in the GPIO DV root,
+# which the hw/ip/<name>/dv convention resolves to the name `gpio`, so the
+# shim bench is registered under its own name.
+[duts.gpio_shim]
+root = "hw/ip/gpio/dv"
+
 # AoU bridge benches, vendored outside the conventions: `aou` is the T1 bench,
 # and the register bench and the DUT-free L3 and AXI self-tests are further sim
 # configs in its root.
