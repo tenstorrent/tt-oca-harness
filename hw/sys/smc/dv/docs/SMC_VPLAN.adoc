@@ -1137,7 +1137,8 @@ completes alongside a denial, and an entry reprogrammed under load never reverse
 not an allowlist, the lowest-numbered matching entry decides, and each channel follows its own
 permission bit and entry.
 |`smc_outremap_prot_srcid_test` |2 |AxPROT leaves as 0x3 (initiator 0x1 with NS set) whatever the JTAG bridge drives, through the M-mode remap, the Xvisor remap,
-the direct path and an alias remap hit, and the AxUSER source ID of each path is compared over all
+the direct path and an alias remap hit, and as 0x1 (NS 0) through an M-mode region whose offset
+sets bit 55, and the AxUSER source ID of each path is compared over all
 12 bits on every request (0x3 direct, 0xC M-mode, 0x0 Xvisor).
 |`smc_outremap_window_translate_test` |2 |Each programmed region of the M-mode and Xvisor output remaps
 replaces the upper address bits of its 1 MiB slot and keeps the low 20 bits, regions stay
@@ -11366,7 +11367,7 @@ after both exact access counts. Enrolled in: `all`, `hosted`.
 
 *BFM / Model*: `ocah_axi_vip` (AXI, JTAG) for the 8-byte writes and reads with each AxPROT value 0
 to 7 and `ocah_axi_vip` (AXI, SEP_IN) for programming and restoring the M-mode output remap regions
-1 and 4, the Xvisor output remap region 1 and alias remap region 6 (`REGION_START`, `REGION_END`,
+1, 2 and 4, the Xvisor output remap region 1 and alias remap region 6 (`REGION_START`, `REGION_END`,
 `REGION_ATTRS`); SYS_OUT responder memory (`sys_out_mem` backdoor) and the `tb_top` probes
 `tb_output_axi_write_count`, `tb_output_axi_read_count`, `tb_output_axi_last_addr` and
 `tb_output_axi_last_wdata`; `u_output_axi_if` members `awvalid`, `awready`, `awaddr`, `awprot`,
@@ -11384,7 +11385,8 @@ draws nothing from the seed.
 *Objective*: A request from the JTAG-to-AXI bridge leaves with AxPROT 0x3, the SMC initiator
 value 0x1 with the NS bit its output path sets, whatever AxPROT the bridge drives, through the
 M-mode remap, the Xvisor remap,
-the direct path and an alias remap hit, and each path leaves with its own AxUSER source ID
+the direct path and an alias remap hit, leaves with AxPROT 0x1, NS clear, through an M-mode region
+whose remapped address has bit 55 set, and each path leaves with its own AxUSER source ID
 (`SMC_ID` 0x3, `MMODE_ID` 0xC, `OTHER_ID` 0x0) in the whole 12-bit AWUSER and ARUSER.
 
 *Test Coverage*:
@@ -11393,7 +11395,11 @@ the direct path and an alias remap hit, and each path leaves with its own AxUSER
 included, issues AxPROT 0x1, set in the input fabric. (Output Remapping): each output path sets the
 NS bit, AxPROT[1], and passes the other bits: NS is 1 through the Xvisor remap and the inverse of
 bit 55 of the outgoing address through the M-mode remap and on the direct path. Every landing
-address here has bit 55 clear, so the expected output value is 0x3 on all three paths. A JTAG write
+address but those of M-mode region 2 has bit 55 clear, so the expected output value there is 0x3 on
+all three paths. M-mode region 2 (window 0xC120_0000, `REGION_ATTRS` 0x8080_0000_0260_0000) carries
+an offset with bit 55 set: a JTAG write with each prot value 0 to 7 lands at 0x0080_0000_0260_0040 +
+8p and a read returns its seed from 0x0080_0000_0260_0140, each with `awprot` or `arprot` 0x1, NS
+0, the inverse of bit 55 of the remapped address. A JTAG write
 with each prot value 0 to 7 through the M-mode window
 (0xC110_0000, region 1 programmed with `REGION_ATTRS` 0x8000_0000_0250_0000) lands at 0x0250_0040 +
 8p and presents `awprot` 0x3 at the SYS_OUT AW handshake; the same sweep through the Xvisor
@@ -11424,13 +11430,17 @@ the end.
 [arabic]
 . Wait for `tb_fuse_sense_done` (200000 `clk_smc_i` cycles bound), require the three fuse and reset
 probes resolvable and start the AW and AR handshake sampler.
-. Read M-mode regions 1 and 4, Xvisor region 1 and alias `REGION_ATTRS` of region 6 at their reset
-words; write the six programmed words (M-mode 1 0x8000_0000_0250_0000, M-mode 4
+. Read M-mode regions 1, 2 and 4, Xvisor region 1 and alias `REGION_ATTRS` of region 6 at their
+reset words; write the seven programmed words (M-mode 1 0x8000_0000_0250_0000, M-mode 2
+0x8080_0000_0260_0000, M-mode 4
 0x0000_0000_02B0_0000, Xvisor 1 0x8000_0000_02A0_0000, alias START 0x0203_0000, END 0x0203_1000 and
 ATTRS 0x8000_0000_0010_0000) and read each back; take the SYS_OUT write and read counts.
 . JTAG-write 0xC110_0040 + 8p with prot p for p = 0 to 7; each must be OKAY, raise the write count
 by one with the remapped address and data, land at 0x0250_0040 + 8p, not land at the window address,
 present exactly one AW handshake at the remapped address and carry `awprot` 0x3.
+. Repeat the sweep through the M-mode window 0xC120_0040 + 8p into 0x0080_0000_0260_0040 + 8p and
+require `awprot` 0x1; JTAG-read 0xC120_0140 with prot 0 and AxUSER 0xFFF, require the seed from
+0x0080_0000_0260_0140, `arprot` 0x1 and `aruser` 0x00C.
 . Repeat the sweep through the Xvisor window 0xC190_0040 + 8p into 0x02A0_0040 + 8p.
 . JTAG-write 0x0200_0040 + 8p and JTAG-read 0x0200_0140 + 8p with prot p for p = 0 to 7; each must
 land or return its seed at its own address with `awprot` or `arprot` 0x3.
@@ -11441,8 +11451,8 @@ AxUSER 0xFFF at the JTAG ingress handshake of each, and `awuser` and `aruser` eq
 and 0x000 on every request of the path.
 . JTAG-write and JTAG-read 0xC140_0100 with AxUSER 0xFFF through the clear M-mode region 4, require
 the address unchanged and `awuser` and `aruser` equal to 0x00C.
-. Restore the six registers to their reset words and read each back, require at least 81 SEP_IN and
-JTAG accesses in total, then print the wait record and the ordered-fence line.
+. Restore the seven registers to their reset words and read each back, require at least 95 SEP_IN
+and JTAG accesses in total, then print the wait record and the ordered-fence line.
 
 *Checkers*:
 
@@ -11452,6 +11462,10 @@ JTAG accesses in total, then print the wait record and the ordered-fence line.
 |`CHK-PROT-MMODE` |The eight JTAG writes with prot 0 to 7 through the M-mode window land at the
 remapped addresses 0x0250_0040 + 8p and present `awprot` 0x3 at the SYS_OUT AW handshake for every
 driven value: the initiator value 0x1 with NS set for an address with bit 55 clear
+|`CHK-PROT-MMODE-BIT55-SECURE` |The eight JTAG writes with prot 0 to 7 through M-mode region 2,
+whose offset sets bit 55, land at 0x0080_0000_0260_0040 + 8p and present `awprot` 0x1, and the read
+at 0xC120_0140 with AxUSER 0xFFF returns its seed with `arprot` 0x1 and `aruser` `MMODE_ID`
+0x00C: NS 0, the inverse of bit 55 of the remapped address, against 0x3 through region 1
 |`CHK-PROT-XVISOR` |The eight JTAG writes with prot 0 to 7 through the Xvisor window land at
 0x02A0_0040 + 8p and present `awprot` 0x3 for every driven value
 |`CHK-PROT-DIRECT` |Eight writes and eight reads with prot 0 to 7 outside the remap windows land or
@@ -11467,9 +11481,9 @@ remap with AxUSER 0xFFF driven equal `MMODE_ID` 0x00C on every request, bits [11
 Xvisor remap with AxUSER 0xFFF driven equal `OTHER_ID` 0x000 on every request, bits [11:4] zero
 |`CHK-VALID0-SRCID-MMODE-0XC` |The write and read through the clear M-mode region 4 land at their
 own address and carry `awuser` and `aruser` equal to `MMODE_ID` 0x00C with AxUSER 0xFFF driven
-|`CHK-NONVAC` |The step stamps S1 to S8 are recorded in order with strictly increasing time, each
-checker line is printed after its step in the fixed order, and the SEP_IN plus JTAG access count
-reaches the floor of 81; a control-flow invariant, not a DUT compare
+|`CHK-NONVAC` |The step stamps S1, S2, S2B and S3 to S8 are recorded in order with strictly
+increasing time, each checker line is printed after its step in the fixed order, and the SEP_IN plus
+JTAG access count reaches the floor of 95; a control-flow invariant, not a DUT compare
 |`CHK-TIMEOUT-PATHS` |Records the fuse-sense bounds, the 50 us per-access bound, the 200-cycle
 SYS_OUT responder poll of each JTAG access and the passive handshake sampler as a line; the compares
 are the bounded accesses themselves, so an expired bound raises before this line
@@ -11477,15 +11491,17 @@ are the bounded accesses themselves, so an expired bound raises before this line
 
 *Pass Criteria*: `CHK-PROT-MMODE`, `CHK-PROT-XVISOR`, `CHK-PROT-DIRECT` and `CHK-PROT-AFTER-REMAPS`
 hold: every access lands at its remapped or direct address, returns or lands its word and presents
-AxPROT 0x3 whatever value was driven. `CHK-SRCID-DIRECT-0X3`, `CHK-SRCID-MMODE-0XC`, `CHK-SRCID-XVISOR-0X0` and
+AxPROT 0x3 whatever value was driven. `CHK-PROT-MMODE-BIT55-SECURE` holds: every access through
+M-mode region 2 presents AxPROT 0x1. `CHK-SRCID-DIRECT-0X3`, `CHK-SRCID-MMODE-0XC`,
+`CHK-SRCID-XVISOR-0X0` and
 `CHK-VALID0-SRCID-MMODE-0XC` hold: every captured `awuser` and `aruser` equals the path's source ID
-over all 12 bits. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access floor of 81.
+over all 12 bits. `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are printed after the access floor of 95.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Only the JTAG initiator drives the three paths; the SMC CPU and the DMA engine share
-the output fabric but run under firmware. Every landing address has bit 55 clear, so NS is 1 on
-all three paths; the secure case, NS 0 for an M-mode or direct address with bit 55 set, is not
-driven here. WUSER is compared by `smc_output_remap_window_test`
+the output fabric but run under firmware. The secure case is driven through the M-mode remap only
+(region 2); NS 0 on the direct path for an address with bit 55 set is not driven here. WUSER is
+compared by `smc_output_remap_window_test`
 (`CHK-AXUSER-WHOLE-REPLACED`).
 
 '''''
