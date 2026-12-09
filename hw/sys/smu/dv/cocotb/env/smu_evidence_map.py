@@ -3290,14 +3290,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "locked reads 1 on entry 5 of both filter instances after the locking write",
         ),
         (
-            "CHK-LOCK-CONFIG-DECERR",
-            "LOCK_CONFIG_DECERR",
-            "FILTER_CONFIG writes to the locked entry return DECERR and the value stays",
+            "CHK-LOCK-CONFIG-SLVERR",
+            "LOCK_CONFIG_SLVERR",
+            "FILTER_CONFIG writes to the locked entry return SLVERR and the value stays",
         ),
         (
-            "CHK-LOCK-ADDR-DECERR",
-            "LOCK_ADDR_DECERR",
-            "START_ADDR and END_ADDR writes to the locked entry return DECERR, values unchanged",
+            "CHK-LOCK-ADDR-SLVERR",
+            "LOCK_ADDR_SLVERR",
+            "START_ADDR and END_ADDR writes to the locked entry return SLVERR, values unchanged",
         ),
         (
             "CHK-LOCK-READBACK",
@@ -4852,22 +4852,42 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-FILTER-EDGE-SCRATCH",
             "CHK-FILTER-EDGE-SCRATCH",
-            "the scratch word inside the page returns OKAY",
+            "the scratch word below the unaligned START bound in the START page returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-END-OKAY",
+            "CHK-FILTER-EDGE-END-OKAY",
+            "the highest register of the END page, above the END bound, returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "the below probe returns OKAY under a window that covers its page",
+        ),
+        (
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "the above probe returns OKAY under a window that covers its page",
         ),
         (
             "CHK-FILTER-EDGE-BELOW",
             "CHK-FILTER-EDGE-BELOW",
-            "the probe one page below the window returns DECERR",
+            "the first read of the probe one page below the window returns DECERR",
         ),
         (
             "CHK-FILTER-EDGE-ABOVE",
             "CHK-FILTER-EDGE-ABOVE",
-            "the probe one page above the window returns DECERR",
+            "the first read of the probe one page above the window returns DECERR",
+        ),
+        (
+            "CHK-FILTER-EDGE-START-ADJ-CTRL",
+            "CHK-FILTER-EDGE-START-ADJ-CTRL",
+            "the END-page register reads OKAY under the window re-programmed one page up",
         ),
         (
             "CHK-FILTER-EDGE-START-ADJ",
             "CHK-FILTER-EDGE-START-ADJ",
-            "VERSION_LO returns DECERR one page below the adjusted START",
+            "the first read of VERSION_LO returns DECERR one page below the adjusted START",
         ),
     ],
     "smu_telemetry_atb_capture_test": [
