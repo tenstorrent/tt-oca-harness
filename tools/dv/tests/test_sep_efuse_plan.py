@@ -160,6 +160,8 @@ class ImageRuleTest(unittest.TestCase):
                         img.words[P.field_word("LC_STATE")], ((~p.lc_raw & 0xF) << 4) | p.lc_raw
                     )
                     for name, used in P.NARROW_USED.items():
+                        if test == P.T_FIELD_LAYOUT:
+                            used |= P.FIELD_LAYOUT_REACH.get(name, 0)
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
@@ -205,8 +207,11 @@ class ImageRuleTest(unittest.TestCase):
                 self.assertFalse(forms & set(w))
                 self.assertNotEqual(jid, 0)
                 self.assertEqual(
-                    p.image.field_int("TRANSIENT_RMA_EN"), 1 - p.image.field_int("SBOOT_DIS")
+                    p.image.field_int("TRANSIENT_RMA_EN") & 1,
+                    1 - (p.image.field_int("SBOOT_DIS") & 1),
                 )
+                for name, marker in P.FIELD_LAYOUT_REACH.items():
+                    self.assertEqual(p.image.field_int(name) & marker, marker, name)
 
     def test_field_layout_has_no_setup_fail_over_4000_seeds(self) -> None:
         fails = [s for s in range(1, 4001) if P.plan(P.T_FIELD_LAYOUT, s).setup_fail]

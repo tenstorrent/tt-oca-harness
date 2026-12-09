@@ -1212,6 +1212,20 @@ _FIELD_LAYOUT_N_CLASSES = {
 _FIELD_LAYOUT_GROUP = {"TRANSIENT_RMA_EN": "SBOOT_DIS"}
 # Bound of the redraws of one adjacent pair before SETUP FAIL.
 FIELD_LAYOUT_PAIR_TRIES = 32
+# Reach marker of each graded narrow word whose used value a leaf can draw 0: the top
+# bit of the RDL reserved field of the register, staged over the drawn value. A read
+# that returns the marker reached the sensed word. CHIPLET_PUBK_REVOKE has no marker:
+# the revoke class of sep_efuse_field_value_cg is taken from the whole word.
+FIELD_LAYOUT_REACH: dict[str, int] = {
+    reg: 1 << (_rdl_mask(reg, fld).bit_length() - 1)
+    for reg, fld in (
+        ("SBOOT_DIS", "rsvd"),
+        ("TRANSIENT_RMA_EN", "rsvd"),
+        ("STATUS_RPT", "reserved"),
+        ("REQUIRED_SIGNERS", "reserved"),
+        ("REQUIRED_ALGS", "reserved"),
+    )
+}
 
 
 def _revoke_multi(rng: SepSeededRng) -> int:
@@ -1230,7 +1244,8 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
     the three ``REQUIRED_ALGS`` nibbles; ``SYSCLK_FREQ_MHZ``; ``CHIPLET_PUBK_REVOKE``);
     the vector of each 256-bit field (no two alike); the ``LOCKS`` set; the
     ``LOCKS_SPARE`` set; the pair; the adjacent-equal redraws (procedure step 3);
-    ``jtag_id_i[31:1]`` (procedure step 4).
+    ``jtag_id_i[31:1]`` (procedure step 4). Each word of ``FIELD_LAYOUT_REACH``
+    holds its marker over the drawn value.
 
     Adjacent-equal redraw: while two adjacent staged words are equal, one word of the
     first equal pair is redrawn and every pair is checked again. A 256-bit field takes
@@ -1323,6 +1338,7 @@ def plan_field_layout(seed: int) -> SepEfusePlan:
             vectors=vectors,
             narrow=narrow,
             lock_bits=locks | spare,
+            pins={n: narrow[n] | m for n, m in FIELD_LAYOUT_REACH.items()},
         )
 
     img = build()

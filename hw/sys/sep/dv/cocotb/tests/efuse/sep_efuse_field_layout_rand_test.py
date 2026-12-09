@@ -15,7 +15,10 @@ and the text after it); ``hw/ip/efuse/doc/interface.adoc`` (256 words of 32 bits
 
 Image: prestaged from ``plan(test, seed)`` of ``env/sep_efuse_plan.py`` (narrow values
 by class, vector choice, ``LOCKS`` and ``LOCKS_SPARE`` write-lock sets, filter-legal
-pair, adjacent-equal redraws); the same plan gives the drawn ``jtag_id_i``. The leaf
+pair, adjacent-equal redraws); the same plan gives the drawn ``jtag_id_i``. The words
+of ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``, ``STATUS_RPT``, ``REQUIRED_SIGNERS`` and
+``REQUIRED_ALGS`` hold a reach marker, the top bit of the RDL reserved field
+(``FIELD_LAYOUT_REACH``), so their used value 0 is read from a reached word. The leaf
 makes no program, no shadow write and no lock write.
 
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
@@ -29,6 +32,9 @@ tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit ma
 Checkers:
   CHK-FIELD-USED  the used bits of each graded narrow register equal the staged value
                   in a 32-bit read at its table offset; reserved bits are logged.
+                  Reach control: the same read of each marked word returns its
+                  marker (``CTRL-REACH``). A used value 0 of ``CHIPLET_PUBK_REVOKE``,
+                  which has no marker, proves only that no used bit reads 1.
   CHK-JTAGID      no sensed shadow word (probe and frontdoor) equals a 32-bit form of
                   the drawn ID; the same compare finds all 256 sensed words equal to
                   the staged words. Hook control: the DUT port ``jtag_id_i`` equals the
@@ -46,6 +52,7 @@ from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_image import SHADOW_BASE, SepEfuseImage
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
+    FIELD_LAYOUT_REACH,
     SECRET_FIELDS,
     T_FIELD_LAYOUT,
     field_used_masks,
@@ -212,6 +219,15 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
                 resp_ok=int(ok),
             )
             n_lines += 1
+            if name in FIELD_LAYOUT_REACH:
+                marker = FIELD_LAYOUT_REACH[name]
+                self.chk.ctrl(
+                    "REACH",
+                    ok and (got & marker) == marker,
+                    field=name,
+                    marker=f"0x{marker:08x}",
+                    got=f"0x{got:08x}",
+                )
         close_graded_window(self.logger)
         if n_lines != len(_GRADED):
             self.chk.ok("FIELD-USED", False, lines=n_lines, need=len(_GRADED))
