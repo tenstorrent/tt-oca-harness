@@ -12809,7 +12809,8 @@ IHI 0022 burst footprint unchanged.
   space inside a window is allowed. The islands are alias remap slot 2, the base-config
   hang-detector window (`HANG_DET_SYS_AXI_*`, `HANG_DET_SEP_AXI_*`), CPU-control `SCRATCH[4..7]`,
   misc `SCRATCH_COLD[0..7]` and `SCRATCH_COLD_WARM[0..7]`, and the reset-unit FLR counters
-  (`ISOLATE_REQ_VIS`, `ISOLATE_REQ_FLR_COUNTER_VALUE`, `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`).
+  (`ISOLATE_REQ_VIS`, `ISOLATE_REQ_FLR_COUNTER_VALUE`, `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` and
+  the read-only `ISOLATE_REQ_ACK_CAPTURE`, read against its reset value).
   The neighbours of each window are the nearest register of the generated map below and above it:
   alias slot 1 `REGION_ATTRS` and slot 3 `REGION_START`; `CLOCK_GATE_CONTROL` and
   `HANG_DET_DATA_ACCEL_CTRL`; CPU-control `SCRATCH[3]` and `SCRATCH[8]`;
@@ -12859,7 +12860,9 @@ IHI 0022 burst footprint unchanged.
   k, first beat at slot k + 0x10).
 * Extent edges: INCR read and write (AxLEN=3) starting on the last live register of the CPU
   control (+0x2B8), alias slot 7, inbound filter entry 15 (written with its current value), misc
-  wrapper (+0x208), reset unit (+0xC8) and GPIO slot 66, with the registers below each start read
+  wrapper (+0x208), reset unit (the 64-bit word holding its last register `ISOLATE_REQ_ACK_CAPTURE`,
+  written with the value read because `ISOLATE_REQ_ACK_CAPTURE` is `sw=r`, and that value read back
+  after the burst) and GPIO slot 66, with the registers below each start read
   before and after. At setup every writable one is seeded with a distinct non-zero value that no
   beat of its burst carries: `DUMMY_ROM_NULL[1]`/`[2]`; alias slot 7 `REGION_START`/`REGION_END`
   with `valid`=0; inbound filter entry 15 `START_ADDR` (4 KiB aligned) and `FILTER_CONFIG`
@@ -12875,13 +12878,15 @@ IHI 0022 burst footprint unchanged.
   `BASE + REGION_SIZE` (SYS_IN at the global base).
 * Last leg: core-0 watchdog registers read and its `KEY` written 0x51F15E (read back 1, printed as
   `CTRL-BT-WDT-UNLOCKED`, so a write beat landing on `CTRL` or `COUNT` would change it and relock the
-  watchdog), `REGION_SIZE` written 0x400 and its value taken from
-  the DUT output `smc_region_size_o` before and after the write (0x0100_0000, then 0x400, printed
-  as `CTRL-BT-REGION-SIZE-1K`; once the window is 1 KiB the CSR lies beyond it and no inbound port
-  can read it back), INCR read and write (AxLEN=3) from `BASE + 0x3F0` across the window end on
-  each port, a SEP_IN `REGION_SIZE` restore write, the watchdog registers re-read, a primary reset
-  through `rst_cool_ni`, inbound entry 0 re-programmed, `REGION_SIZE` read and a `LOCAL_BASE` read
-  per port.
+  watchdog), `REGION_SIZE` written 0x400: `REGION_SIZE` is `sw=r` at its 0x0100_0000 reset
+  (`smc_base_config.rdl`), so the DUT output `smc_region_size_o` before and after the write and a
+  SEP_IN read of the CSR all read 0x0100_0000 (printed as `CTRL-BT-REGION-SIZE-RO`, and any other
+  value fails the leaf). Then INCR read and write (AxLEN=3) starting at the fixed window end
+  `BASE + REGION_SIZE` on each port (SYS_IN at the global base): the window end is 4 KiB aligned,
+  so no legal INCR burst crosses it, and a beat that wrapped modulo the window would land on the
+  watchdog at `BASE`. Then a SEP_IN `REGION_SIZE` reset-value write, the watchdog registers
+  re-read, a primary reset through `rst_cool_ni`, inbound entry 0 re-programmed, `REGION_SIZE`
+  read and a `LOCAL_BASE` read per port.
 * A fresh 64-bit read of `LOCAL_BASE` on the same port after each island, the GPIO, scratchpad,
   slot-edge and extent-edge families, after the rule ends and after the recovery.
 * Observation only, never compared: `OBS-BT-ISLAND64`,
@@ -12889,8 +12894,9 @@ IHI 0022 burst footprint unchanged.
   `OBS-BT-SPM`, `OBS-BT-SLOTEDGE`, `OBS-BT-EXTENTEDGE`,
   `OBS-BT-RULEEDGE` and `OBS-BT-REGIONEDGE`: response
   codes, per-beat read data and beat addresses, the values in the footprint, the scratchpad
-  landing of each WRAP and FIXED beat and the response of the restore write at 1 KiB. Every island
-  write line carries `landed=all|none|some|n/a` (whether the footprint registers took a beat), and
+  landing of each WRAP and FIXED beat and the response of the `REGION_SIZE` reset-value write.
+  Every island write line carries `landed=all|none|some|n/a` (whether the footprint registers took
+  a beat), and
   every write whose response is left open, at an island, a GPIO FIXED or WRAP slot or the slot
   edge, carries `stated_bresp=open issue=#3598`. `OBS-BT-WRAP-LANDING` (#3598) records,
   for each WRAP write at a 64-bit island, the IHI 0022 beat addresses, which beat each footprint
@@ -12908,7 +12914,7 @@ IHI 0022 burst footprint unchanged.
 . ISLAND64, ISLAND32: the six shapes per port and island, then `LOCAL_BASE` on that port.
 . STROBES, GPIO, SPM, SLOT_EDGE, EXTENT_EDGE, RULE_ENDS per port, each family followed by a
   `LOCAL_BASE` read; LIVENESS closes with one `LOCAL_BASE` read per port.
-. WINDOW_1K: the last leg above, with the reset waits bounded (primary asserted within 400
+. WINDOW_END: the last leg above, with the reset waits bounded (primary asserted within 400
   `clk_ref_i` cycles, all reset observables released within 2000).
 . Print one `INFO-CELL` line per planned cell and each family checker only when it has no
   finding. Print `CHK-TIMEOUT-PATHS` and the `CHK-NONVAC` fence, and only then fail the leaf on any
@@ -12952,13 +12958,14 @@ reports the number of compares that can fail; the read-only `NDMRESET_REQUEST` a
 `ISOLATE_REQ_VIS` are printed as `INFO-PROTOCOL-ONLY`
 |`CHK-BT-RULEEDGE` |The scratchpad-end burst answers OKAY with the written data and the first CLA
 word is unchanged; the CPU-control-end read returns AxLEN+1 beats with RLAST on the last only
-|`CHK-BT-REGIONEDGE` |Window-end burst protocol at the reset `REGION_SIZE` and at 0x400 (the 1 KiB
-legs run only once `smc_region_size_o` reads 0x400 after the write and read 0x0100_0000 before
-it), the unlocked core-0 watchdog registers unchanged and its `KEY` still reading 1 after the bursts,
+|`CHK-BT-REGIONEDGE` |Window-end burst protocol for the bursts ending at and starting at
+`BASE + REGION_SIZE` (the bursts at the window end run only once `smc_region_size_o` and the CSR
+read 0x0100_0000 after the 0x400 write), the unlocked core-0 watchdog registers unchanged and its
+`KEY` still reading 1 after the bursts,
 `REGION_SIZE` reads 0x0100_0000 after the primary reset and the
 `LOCAL_BASE` read on each port answers OKAY
 |`CHK-NONVAC` |Ordered fence ADMIT < ISLAND64 < ISLAND32 < STROBES < GPIO < SPM < SLOT_EDGE <
-EXTENT_EDGE < RULE_ENDS < LIVENESS < WINDOW_1K, each term with its time and a count no lower than
+EXTENT_EDGE < RULE_ENDS < LIVENESS < WINDOW_END, each term with its time and a count no lower than
 the planned count
 |`CHK-TIMEOUT-PATHS` |Every access is bounded at 100 000 ns, its expiry printing `INFO-CLASSIFY`
 with the last handshake of each channel and `rst_primary_smc_clk_no` and failing the leaf; the

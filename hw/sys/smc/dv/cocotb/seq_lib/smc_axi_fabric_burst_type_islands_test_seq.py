@@ -40,6 +40,7 @@ from .smc_addr_map import (
     SPM_MEMORY_BASE,
     _field_mask,
     _parse_indexed_bases,
+    generated_decoded_extent,
     generated_window,
     reg_reset_word,
     smc_addr,
@@ -68,8 +69,12 @@ ACCESS_BOUND_NS = 100_000
 DRIVER_TIMEOUT_NS = 2 * ACCESS_BOUND_NS
 RESET_ASSERT_BOUND_REF_CYCLES = 400
 RESET_RELEASE_BOUND_REF_CYCLES = 2000
+# REGION_SIZE is read-only at its 16 MiB reset (smc_base_config.rdl, sw=r): a write of 1 KiB
+# must be ignored. The fixed limit BASE + REGION_SIZE is 4 KiB aligned, so no legal INCR burst
+# crosses it: the window-end leg starts its bursts at the limit. A beat that wrapped modulo the
+# window would land on the core-0 watchdog at BASE + 0.
 REGION_SIZE_1K = 0x400
-WINDOW_1K_OFFSET = 0x3F0
+WINDOW_END_PAST_OFFSET = REGION_SIZE_RESET
 
 PORTS = ("SEP_IN", "SYS_IN", "JTAG_IN")
 PREFIX = {"SEP_IN": "s_axi", "SYS_IN": "sys_axi", "JTAG_IN": "jtag_axi"}
@@ -138,6 +143,9 @@ GPIO_DATA_CTRL_HW = _field_mask(_GPIO_INTF_H, "GPIO_INTF__DATA_CTRL__PAD2CORE_bm
 GPIO_ENABLE_SEED = GPIO_USE_REG_CORE2PAD | GPIO_USE_REG_TX | GPIO_USE_REG_RX
 GPIO_ACCESS_SEED = GPIO_AWPROT_REQ | GPIO_ARPROT_REQ
 ISOLATE_REQ_VIS_RESET = reg_reset_word(_RESET_UNIT_H, "RESET_UNIT", "ISOLATE_REQ_VIS")
+ISOLATE_REQ_ACK_CAPTURE_RESET = reg_reset_word(
+    _RESET_UNIT_H, "RESET_UNIT", "ISOLATE_REQ_ACK_CAPTURE"
+)
 ALL64 = (1 << 64) - 1
 BEAT_TAG = 0x0EE0
 
@@ -175,7 +183,7 @@ FENCE = (
     "EXTENT_EDGE",
     "RULE_ENDS",
     "LIVENESS",
-    "WINDOW_1K",
+    "WINDOW_END",
 )
 FENCE_STEP = dict(zip(FENCE, ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")))
 
@@ -593,6 +601,13 @@ def _islands32() -> tuple[Island, ...]:
             smc_addr(ru.format("ISOLATE_REQ_FLR_RESET_COUNTER_VALUE")),
             FLR_RESET_MASK,
         ),
+        # sw=r, written only by the isolation sequence (reset_unit.rdl): reads its reset value.
+        _r32(
+            "ISOLATE_REQ_ACK_CAPTURE",
+            smc_addr(ru.format("ISOLATE_REQ_ACK_CAPTURE")),
+            stated=ISOLATE_REQ_ACK_CAPTURE_RESET,
+            ro=True,
+        ),
     )
     version_lo = _r32(
         "CHIP_CONFIG.VERSION_LO",
@@ -749,7 +764,7 @@ def _fams() -> dict[str, Fam]:
         "alias_remap-slot7",
         "ib_filter-entry15",
         "misc_wrap-0x208",
-        "reset_unit-0xC8",
+        "reset_unit-last",
         "gpio-slot64",
     )
     for port in PORTS:
@@ -782,8 +797,8 @@ def _fams() -> dict[str, Fam]:
         region += [
             ("S1", f"{port}/rs16M-end/rd"),
             ("S1", f"{port}/rs16M-end/wr"),
-            ("S2", f"{port}/rs1K-cross/rd"),
-            ("S2", f"{port}/rs1K-cross/wr"),
+            ("S2", f"{port}/rs16M-past/rd"),
+            ("S2", f"{port}/rs16M-past/wr"),
             ("S4", f"{port}/after-regionedge"),
         ]
         strb += [
@@ -849,7 +864,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         self.serial = 0
         self.ref: dict[Reg, int] = {}
         self.live_reads = 0
-        self.rs_1k: tuple[int | None, int | None] = (None, None)
+        self.rs_out: tuple[int | None, int | None] = (None, None)
         self.setup_compares = 0
         self.last_access = "none"
         self.expired = 0
@@ -1903,6 +1918,17 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         assert cpu_last + 8 == LOCAL_BASE_RESET + cpu_first + cpu_extent, (
             "DUMMY_ROM_NULL[3] is not the last CPU-control register"
         )
+        ru_first, _ru_end = generated_window("smc_reset_unit")
+        ru_last = LOCAL_BASE_RESET + ru_first + generated_decoded_extent("smc_reset_unit") - 4
+        assert ru_last == smc_addr(ru.format("ISOLATE_REQ_ACK_CAPTURE")), (
+            "ISOLATE_REQ_ACK_CAPTURE is not the last reset-unit register"
+        )
+        # The bursts are full 64-bit beats, so the edge starts on the word holding the last
+        # register: ISOLATE_REQ_FLR_RESET_COUNTER_VALUE (+0) and ISOLATE_REQ_ACK_CAPTURE (+4).
+        ru_word = ru_last & ~(BEAT - 1)
+        assert ru_word == smc_addr(ru.format("ISOLATE_REQ_FLR_RESET_COUNTER_VALUE")), (
+            "the last reset-unit word does not start with ISOLATE_REQ_FLR_RESET_COUNTER_VALUE"
+        )
         # (key, live register, width, prot, registers below, distinct live value, beats 1..3)
         return (
             (
@@ -1951,13 +1977,10 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                 (0, 0, 0),
             ),
             (
-                "reset_unit-0xC8",
-                _r32(
-                    "ISOLATE_REQ_FLR_RESET_COUNTER_VALUE",
-                    smc_addr(ru.format("ISOLATE_REQ_FLR_RESET_COUNTER_VALUE")),
-                    FLR_RESET_MASK,
-                ),
-                4,
+                "reset_unit-last",
+                # Written with the value read: ISOLATE_REQ_ACK_CAPTURE is sw=r.
+                _r64("FLR_RESET_COUNTER_VALUE|ACK_CAPTURE", ru_word),
+                8,
                 0,
                 (
                     _r32(
@@ -1967,7 +1990,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                     ),
                     _r32("ISOLATE_REQ_VIS", smc_addr(ru.format("ISOLATE_REQ_VIS")), ro=True),
                 ),
-                True,
+                False,
                 (0, 0, 0),
             ),
             (
@@ -2067,6 +2090,11 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                 taken = "y" if post_live == live_value else "n"
             else:
                 taken = "same-value"
+            if not distinct and pre_live is not None and post_live != pre_live:
+                fam.findings.append(
+                    f"{ctx}: {live.name} written with the value read ({_hx(pre_live)}) "
+                    f"reads {_hx(post_live)} after the burst"
+                )
             self._obs(
                 fam,
                 port=port,
@@ -2156,7 +2184,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         n += 2
         return n
 
-    # --------------------------------------------------------------- 1K window
+    # -------------------------------------------------------------- window end
 
     async def _reset_item(self, op: SmcResetOp, label: str, bound: int = 0, **expect: int):
         item = SmcResetItem(label)
@@ -2181,12 +2209,12 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
     def _region_size_out() -> int | None:
         """The REGION_SIZE CSR value on the DUT output ``smc_region_size_o``.
 
-        Once the window is 1 KiB the CSR lies beyond it, so no inbound port can read it back.
+        Read beside the inbound CSR read so the ignored write is seen on both.
         """
         value = cocotb.top.smc_region_size.value
         return int(value) if value.is_resolvable else None
 
-    async def _window_1k(self) -> int:
+    async def _window_end(self) -> int:
         fam = self.fams["REGIONEDGE"]
         n = 0
         wdt_pre = {
@@ -2204,44 +2232,43 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             WDT_KEY,
         )
         assert key == 1, (
-            f"core-0 WDT KEY reads {_hx(key)} after the 0x{WDT_KEY:x} write: the 1 KiB window "
+            f"core-0 WDT KEY reads {_hx(key)} after the 0x{WDT_KEY:x} write: the window-end "
             f"legs would run against a locked watchdog"
         )
         wdt_pre["KEY"] = key
         before = self._region_size_out()
         await self._wr(fam, "SEP_IN", "REGION_SIZE_1K", REGION_SIZE_REG, REGION_SIZE_1K)
         after = self._region_size_out()
-        self.rs_1k = (before, after)
-        fam.compares += 2
-        if before != REGION_SIZE_RESET or after != REGION_SIZE_1K:
-            fam.findings.append(
-                f"REGIONEDGE smc_region_size_o reads {_hx(before)} before and {_hx(after)} after "
-                f"the REGION_SIZE write, want 0x{REGION_SIZE_RESET:x} then 0x{REGION_SIZE_1K:x}"
-            )
+        csr = await self._rd(fam, "SEP_IN", "REGION_SIZE_1K_RB", REGION_SIZE_REG)
+        self.rs_out = (before, after)
+        fam.compares += 3
         cocotb.log.info(
-            "CTRL-BT-REGION-SIZE-1K: smc_region_size_o %s before, %s after the REGION_SIZE write "
-            "(want 0x%x then 0x%x)",
+            "CTRL-BT-REGION-SIZE-RO: smc_region_size_o %s before, %s after the 0x%x write, the "
+            "CSR reads %s (want 0x%x on all three)",
             _hx(before),
             _hx(after),
-            REGION_SIZE_RESET,
             REGION_SIZE_1K,
+            _hx(csr),
+            REGION_SIZE_RESET,
         )
-        assert after == REGION_SIZE_1K, (
-            f"REGION_SIZE output reads {_hx(after)} after the 0x{REGION_SIZE_1K:x} write: the 1 KiB "
-            f"window legs would run at the reset size"
+        assert before == after == csr == REGION_SIZE_RESET, (
+            f"REGION_SIZE took the 0x{REGION_SIZE_1K:x} write: smc_region_size_o {_hx(before)} "
+            f"before, {_hx(after)} after, CSR {_hx(csr)}; want 0x{REGION_SIZE_RESET:x} (sw=r)"
         )
         rows = []
         for pidx, port in enumerate(PORTS):
             base = GLOBAL_BASE_RESET if port == "SYS_IN" else LOCAL_BASE_RESET
-            start = base + WINDOW_1K_OFFSET
-            ctx = f"REGIONEDGE {port}/rs1K-cross 0x{start:x}"
-            item, hs = await self._issue(port, "RS1K_RD", start, write=False, beats=4)
+            start = base + WINDOW_END_PAST_OFFSET
+            ctx = f"REGIONEDGE {port}/rs16M-past 0x{start:x}"
+            item, hs = await self._issue(port, "RS16M_P_RD", start, write=False, beats=4)
             r = self._check_read(fam, ctx + " read", port, item, hs)
-            self._cell(fam, "S2", f"{port}/rs1K-cross/rd")
+            self._cell(fam, "S2", f"{port}/rs16M-past/rd")
             payload = _pack([((0xE0 + pidx) << 56) | 0x1_0000 | i for i in range(4)])
-            item, hs = await self._issue(port, "RS1K_WR", start, write=True, beats=4, wdata=payload)
+            item, hs = await self._issue(
+                port, "RS16M_P_WR", start, write=True, beats=4, wdata=payload
+            )
             bresp = self._check_write(fam, ctx + " write", port, item, hs)
-            self._cell(fam, "S2", f"{port}/rs1K-cross/wr")
+            self._cell(fam, "S2", f"{port}/rs16M-past/wr")
             rows.append((port, r, bresp))
             fam.bursts += 2
             n += 2
@@ -2249,13 +2276,13 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             "SEP_IN", "REGION_SIZE_RESTORE", REGION_SIZE_REG, write=True, wdata=REGION_SIZE_RESET
         )
         restore = self._check_write(
-            fam, "REGIONEDGE SEP_IN REGION_SIZE restore at 1 KiB", "SEP_IN", item, hs
+            fam, "REGIONEDGE SEP_IN REGION_SIZE reset-value write", "SEP_IN", item, hs
         )
         for port, r, bresp in rows:
             self._obs(
                 fam,
                 port=port,
-                rs=hex(REGION_SIZE_1K),
+                rs=hex(REGION_SIZE_RESET),
                 rresp=self._codes(r),
                 rdata=self._datas(r),
                 bresp=_rname(bresp),
@@ -2268,7 +2295,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                 what = "relocked (a write landed)" if name == "KEY" else "changed"
                 fam.findings.append(
                     f"REGIONEDGE unlocked core-0 watchdog {name} {what}: {_hx(wdt_pre[name])} -> "
-                    f"{_hx(got)} after the 1 KiB window bursts"
+                    f"{_hx(got)} after the window-end bursts"
                 )
         for port in PORTS:
             assert not self.sampler.pending(port), f"{port} has a transaction outstanding"
@@ -2347,7 +2374,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
 
     def _decerr_addrs(self) -> set[int]:
         """Start addresses of the bursts whose response code the contract leaves open."""
-        addrs: set[int] = {REGION_SIZE_REG}
+        addrs: set[int] = set()
         for isl in self.i64 + self.i32:
             addrs.update(self._shape_start(isl, b) for _s, b, _w, _c in SHAPES)
         stride = smc_addr("SMC_TOP_SMC_ALIAS_REMAP_WRAP_ALIAS_REMAP_STRIDE")
@@ -2360,7 +2387,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         _first, cpu_last = generated_window("smc_cpu_ctrl")
         addrs.add(LOCAL_BASE_RESET + (cpu_last & ~(BEAT - 1)) - 7 * BEAT)
         addrs.add(LOCAL_BASE_RESET + REGION_SIZE_RESET - 16 * BEAT)
-        addrs.add(LOCAL_BASE_RESET + WINDOW_1K_OFFSET)
+        addrs.add(LOCAL_BASE_RESET + WINDOW_END_PAST_OFFSET)
         for pidx in range(len(PORTS)):
             region = SPM_MEMORY_BASE + 0x2_0000 + pidx * 0x1_0000
             for j, ln in enumerate(SPM_WRAP_LENS):
@@ -2465,8 +2492,8 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             await self._live(self.fams["RULEEDGE"], port, None, f"{port}/after-rule-ends")
         self._mark("LIVENESS", self.live_reads, 11 * len(PORTS))
 
-        count = await self._window_1k()
-        self._mark("WINDOW_1K", count, 3 * len(PORTS))
+        count = await self._window_end()
+        self._mark("WINDOW_END", count, 3 * len(PORTS))
         self._report(self.fams["REGIONEDGE"])
 
         self.sampler.stop = True
@@ -2555,8 +2582,9 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             f"out-of-footprint slots unchanged, liveness OKAY",
             "RULEEDGE": "scratchpad-end burst OKAY with data, CLA word unchanged, CPU-control-end "
             "read protocol held",
-            "REGIONEDGE": f"window-end bursts protocol held, 1 KiB legs run with "
-            f"smc_region_size_o {_hx(self.rs_1k[1])} (was {_hx(self.rs_1k[0])}), watchdog "
+            "REGIONEDGE": f"window-end bursts protocol held, the 0x{REGION_SIZE_1K:x} write "
+            f"ignored (smc_region_size_o {_hx(self.rs_out[0])} before, "
+            f"{_hx(self.rs_out[1])} after), bursts starting at the fixed limit, watchdog "
             f"unchanged, REGION_SIZE 0x{REGION_SIZE_RESET:08X} and liveness after recovery",
         }[fam.key]
         cocotb.log.info(
