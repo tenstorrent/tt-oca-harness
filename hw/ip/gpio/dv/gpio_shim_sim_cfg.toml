@@ -38,9 +38,10 @@ common_bender_targets = [
   "common_cells_rtl",
   "common_cell_sync_shim",
 ]
-# No top-level Bender target selects the shim on its own: Bender.yml lists it
-# under the SMC and SMU wrapper targets, which pull in a whole subsystem. The
-# shim's closure is small, so it is listed here in compile order instead.
+# No Bender target gives the shim and its closure without the smc target:
+# Bender.yml lists the shim in the SMC and SMU wrapper group, and gpio_pkg and
+# prim_latch_n in subsystem groups. The shim's closure is small, so it is
+# listed here in compile order instead.
 bender_targets = []
 # hw/common/registers carries ocah_registers.svh, which the vendored common
 # cells include; a top-level Bender target would export it.
