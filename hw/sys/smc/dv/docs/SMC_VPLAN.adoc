@@ -325,6 +325,18 @@ Bus terminators answer a port that a real integration fills with the
 adopter's CSRs. They are declared as terminators, never presented as
 verifying the block behind the port.
 
+The shared Debug Module system bus access helper (`seq_lib/smc_dm_sba_utils.py`)
+and the scratchpad leaf `smc_jtag_dm_sba_scratchpad_test` set `sbautoincrement`
+on every read and require `sbaddress0` to hold the address past the access after
+each read that answers `sberror` 0. `cpu.adoc` (Debug) states that an access the
+system bus engine does not start reads `sbbusy` 0 and `sberror` 0 and leaves
+`sbaddress0` in place. Without the check such a read would return the word
+`sbdata0` already held, which after a write is the word just written, so a
+read-back would match its own write. The check proves that a read was started,
+not that `sbdata0` took the bus data; a leaf that reads back its own write also
+reads another register in between. Sequences that drive `sbcs` themselves do not
+make this check.
+
 [[smc-vplan-scope]]
 === Verification Scope
 

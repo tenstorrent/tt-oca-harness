@@ -158,7 +158,7 @@ class SmcDmSba:
         """Read ``length`` bytes at ``addr``; return ``(value, sberror)``."""
         access = _ACCESS_BY_LENGTH[length]
         assert addr >> 32 == 0, f"{label}: address 0x{addr:x} above 4 GiB (sbaddress1 is held at 0)"
-        assert addr + length <= 1 << 32, (
+        assert addr + length < 1 << 32, (
             f"{label}: a read at 0x{addr:x} would carry sbautoincrement into sbaddress1"
         )
         await self._dmi_write(
