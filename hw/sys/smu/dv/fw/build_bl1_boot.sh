@@ -6,6 +6,7 @@
 #   - the SEP production Boot ROM (boot_rom.vmem);
 #   - the SMC production Boot ROM with the OCA I3C core (release_hci/hex/prod_rom.bin64), and
 #     the disassembly in which the checks find its park loop;
+#   - the debug SMC production Boot ROM (build/debug/bin/prod_rom.bin) that smu-vp loads;
 #   - the SEP BL1 and SMC BL1 boot images;
 #   - the PROD and TEST_DEV SEP eFuse images and the default SMC eFuse image.
 # Each Makefile picks its own toolchain: RISCV_TOOLCHAIN when its gcc has picolibc, otherwise the
@@ -22,6 +23,7 @@ fi
 
 make -C hw/sys/sep/bootrom/prod toolchain-images
 make -C hw/sys/smc/bootrom/prod I3C_CORE=chipsalliance ENABLE_RELEASE_PRINTS=1
+make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1 toolchain-images
 make -C hw/sys/smu/bl1 toolchain-images images
 
 out=hw/sys/smu/dv/build/firmware/bl1_boot
