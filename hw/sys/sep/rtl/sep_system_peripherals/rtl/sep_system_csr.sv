@@ -849,7 +849,7 @@ module sep_system_csr (
 
   // The warm scratch bank completes AXI-Lite handshakes in reset and returns no response, so
   // its accesses go to a SLVERR slave until the warm reset release is seen on clk_i. A request
-  // that reaches the bank in the two cycles after the asynchronous assertion is still lost.
+  // that reaches the bank in the two or three cycles after the asynchronous assertion is lost.
   prim_flop_2sync #(
     .Width(1)
   ) u_rst_warm_sync (

@@ -57,7 +57,7 @@ Reset scope determines which state survives a restart. In normal operation
 |Boot-qualified SEP reset (`sep_reset_n`)
 |The OTP controller qualifies release with fuse sensing complete, cold reset released and `ext_boot_seq_done_i` asserted. The SEP Reset Controller applies the SEP JTAG override and synchronizes release to `clk_i`. This reset feeds system peripherals, including every `sep_cpu_ctrl` register, and the reset-controller registers, and qualifies the software-controlled engine resets. After each release the SRAM interface zeroes the scratch SRAM, one word per clock for 32768 clocks, and an SRAM access in that time waits until the zeroing is done. Only cold reset and the JTAG `sep_reset_n` override assert it; a watchdog reset and a debugger `ndmreset` do not.
 |CPU reset (`sep_cpu_reset_n`)
-|Combines `sep_reset_n` with the aggregated SMC/SEP watchdog reset input, `wdt_rst_ni`. A watchdog reset restarts the CPU without asserting the boot-qualified SEP reset or the software-controlled cryptographic resets. It also clears the warm scratch register bank through the system CSR warm-reset input; while that input is asserted, an access to the warm scratch registers returns SLVERR.
+|Combines `sep_reset_n` with the aggregated SMC/SEP watchdog reset input, `wdt_rst_ni`. A watchdog reset restarts the CPU without asserting the boot-qualified SEP reset or the software-controlled cryptographic resets. It also clears the warm scratch register bank through the system CSR warm-reset input.
 |Watchdog reset (`sep_wdt_reset_n`)
 |Asserted by cold reset and by `wdt_rst_ni`. It resets the watchdog timer and its registers, so a SEP bite clears itself. Release to the timer domain is synchronized to `clk_wdt_i`.
 |Software-controlled engine resets
@@ -80,6 +80,12 @@ ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#sep-software-reset[software reset section]
 endif::backend-pdf[]
 of the Programmer's Guide.
+
+While the watchdog reset holds the warm scratch registers in reset, an access
+to them completes with SLVERR and read data 0. An access in the first two or
+three `clk_i` cycles after the reset asserts, or one in progress at that
+moment, can receive no response. System CSR accesses then stall until a cold
+reset, which the Platform Reset chapter requires after every watchdog reset.
 
 JTAG can override the SEP and individual engine resets. These overrides do
 not perform the software-request isolation sequence. Scan test enable selects
