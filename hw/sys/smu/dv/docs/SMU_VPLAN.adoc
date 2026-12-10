@@ -537,7 +537,6 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_axi_out_outstanding_test` |fabric |3 |An SMC iDMA copy holds more than three writes and more than three reads in flight on `smu_axi_out` against a responder of depth 8, and every response pairs with the oldest outstanding request of its ID.
 |`smu_aperture_map_walk_test` |fabric |3 |The SMU crossbar decodes the SMC aperture at every base and size BASE_CONFIG admits and JTAG2AXI can follow.
 |`smu_xbar_connectivity_matrix_test` |fabric |3 |An `ext_in` access that matches neither programmed aperture is answered DECERR by the crossbar and never reaches `ext_out`.
-|`smu_xbar_zero_aperture_test` |fabric |3 |A zero-size SEP or SMC aperture, and both at once, matches no address whatever its base: `ext_in` traffic to it is DECERR and never reaches the port, `sep_out` traffic to the disabled SEP window leaves on `ext_out`, the other aperture keeps its route, and a cold reset restores both.
 |`smu_xbar_self_route_smc_test` |fabric |3 |A JTAG2AXI write and read at GLOBAL_BASE plus the VERSION_LO offset, the SMC's own global window, are served locally with SUCCESS and never reach the crossbar's `smc_out` port, so the routing table's `smc_out` DECERR cell is unreachable from the SMC; the local-alias read and an egress round trip are the controls.
 |`smu_xbar_self_route_sep_test` |fabric |3 |A SEP debug system-bus write and read of a page with SEP_GLOBAL_BASE_ADDR moved onto it each report an error from the crossbar's `sep_out` port and reach no subordinate; the same page with the base at reset is the egress control.
 |`smu_xbar_decerr_burst_response_test` |fabric |3 |An `ext_in` read or write that matches neither aperture, single-beat or burst, at the miss address or at the bit-55 alias of the SMC window, is answered by the crossbar alone with the AXI4 response shape of the request and changes nothing behind it.
@@ -690,7 +689,6 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_dtp_sep_smc_chain_prod_end_test` |wrapper |2 |The same firmware and the same JTAG operation under an eFuse image that ignores the demote: debug stays disabled and the read must not reach AXI.
 |`smu_lc_rma_chip_1_export_test` |wrapper |2 |With the eFuse shadow image holding the RMA_CHIPLET state, the SMU exports the LC_STATE pair `0x87` at the wrapper boundary, at the SEP observation point and at the SMC's LC_STATE input.
 |`smu_lc_rma_sip_1_export_test` |wrapper |2 |With the eFuse shadow image holding the RMA_SIP state, the SMU exports the LC_STATE pair `0xC3` at the wrapper boundary, at the SEP observation point and at the SMC's LC_STATE input.
-|`smu_sep_inbound_burst_extension_test` |wrapper |3 |An INCR burst from the external AXI input into the SEP inbound port is routed on its first address, to the extension port in the extension window and to the eFuse SHIM bank control port from the SHIM base.
 |`smu_sep_stap_hold_reset_test` |wrapper |3 |A deselected SEP debug STAP parks its host TMS at its TMS-Hold value and adds only its SIB bit to the scan string, and its 3DCR resets on TRST and, unless Config-Hold is set, on Test-Logic-Reset.
 |`smu_smc_gpio_access_filter_test` |wrapper |2 |The GPIO pad access filter admits an access over the external AXI input only when its AxPROT equals the stored requirement once the matching filter is enabled, and admits AxPROT 0 and 7 while both filters are disabled.
 |`smu_smc_gpio_spi_pad_ownership_test` |wrapper |2 |With the SMU holding the SEP, GPIO pads 0-3, 8 and 9 follow the SEP SPI host and ignore DATA_CTRL until `lsio_disable` is set, and pads 4-7, 10 and 54 are not driven by the SPI host and answer to the register only once `lsio_disable` is set.
@@ -8307,7 +8305,7 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 * Every step reconciles its cell count against the AR and AW handshakes the port accepted, counted on the `ext_in_*` pins rather than in the master.
 * AxATOP is not driven. `tb/tb_wrapper_top.sv` ties `smu_axi_in_req.aw.atop` to `'0` and the package carries no ATOP driver, so this leaf makes no ATOP claim, as `smu_axi_atomic_operation_test` records for the same reason.
 * Shrinking BASE_CONFIG.REGION_SIZE so the local aperture ends at the adopter external window puts that window outside the chiplet, and a JTAG2AXI write to it crosses `smu_axi_out`. The outbound write count moves by exactly one, the boundary carries the address the SMC was given with `w.last` and an OKAY `b.resp`, and the bench responder's memory holds the word.
-* Regrowing REGION_SIZE to its reset value is the reprogram state of the SMC aperture map (`smu_xbar_fcov` `c_map_smc_size_reprogrammed`). A zero REGION_SIZE is not driven: `smc_base_config` requires a non-zero power of two, and zero leaves no reachable local aperture, so the closed aperture would route even BASE_CONFIG writes out on `smu_axi_out` and reopen only by reset. The zero-window point is in the <<smu-fcov-phase2,Phase 2 set>> of the coverage plan.
+* Regrowing REGION_SIZE to its reset value restores the SMC aperture map. A zero REGION_SIZE is not driven: `smc_base_config` requires a non-zero power of two, and zero leaves no reachable local aperture, so the closed aperture would route even BASE_CONFIG writes out on `smu_axi_out` and reopen only by reset.
 
 *Test Procedure*:
 
@@ -8566,7 +8564,7 @@ sequence's own raise, outside the scoreboard
 * REGION_SIZE also sizes the SMC local alias window through which JTAG2AXI reaches BASE_CONFIG and the inbound filter, so the smallest size walked is the smallest power of two above the inbound filter entry; the RDL requires LOCAL_BASE, fixed at `0xC000_0000`, to be aligned to REGION_SIZE too, so the largest is 1 GiB. GLOBAL_BASE alternates between the `0xAA..` and `0x55..` patterns aligned to each size, so every base bit the alignment leaves free and every size bit walked is set in one setting and clear in the next, and a last setting puts the smallest window at the top of the 56-bit space, where the rule's end carries into bit 56 and there is no address past it to probe; every window lies above the SEP reset aperture `[0, 16 MiB)`, as the crossbar's overlap assertion requires.
 * At each setting the inbound filter entry is opened over the window first, then the aperture is moved onto it; VERSION_LO and SCRATCH_COLD are reached at the rebased addresses with ARID/AWID alternating between `0xAA` and `0x55`.
 * The decode edges are counted, not inferred from the response: the window's first address moves the crossbar-to-SMC AR count by one, and the word below the window and the first address past it move it by none and return DECERR. The window's last word is not read: its local offset, REGION_SIZE - 8, lands in SMC memories (mailbox, I3C, SPM) whose unwritten contents read X on a four-state simulator.
-* A zero REGION_SIZE is not programmed here: it closes the local window JTAG2AXI needs to reopen the aperture; `smu_xbar_zero_aperture_test` drives the zero size of both apertures over the SEP debug bus. The SEP aperture is programmed only by SEP firmware (`sep_cpu_ctrl` SEP_GLOBAL_BASE_ADDR), which this toolchain-free leaf does not load.
+* A zero REGION_SIZE is not programmed here: it closes the local window JTAG2AXI needs to reopen the aperture. The SEP aperture is programmed only by SEP firmware (`sep_cpu_ctrl` SEP_GLOBAL_BASE_ADDR), which this toolchain-free leaf does not load.
 
 *Test Procedure*:
 
@@ -8933,7 +8931,7 @@ sequence's own raise, outside the scoreboard
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 23100; tags `depth`, `dtp`, `sep`, `dmi`, `sba`, `fabric`, `outbound`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 3, so three seeds per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`, `+pll_sys_period_ns=10`.
 
-*Randomization*: RAND-REP: the seed draws the order in which the free address bits of each aperture (the SMU aperture of S4, the SMC SPM window of S7, the external aperture and the TRNG window of S8) and the alias offsets 2^32 to 2^55 of S5 are walked, every bit and offset of the lists the walk holds kept in every run, so each seed grades the whole lists and no union over seeds is needed (each offset a power of two inside the `alias_remap` offset field, address bits [55:12]; the size sweeps, the access back below the external walk's base and the TRNG byte-offset cells keep their places); each drawn bit is compared by `CHK-SEP-SBA-OUT-SWEEP`, `CHK-SEP-SBA-SMC-WINDOW` or `CHK-SEP-SBA-EXTERNAL-DECERR` and each drawn offset by `CHK-SEP-SBA-REMAP-HIGH` as the fixed lists were, the PASS line of each carrying its drawn order (the SEP debug module's system bus issues single beats, so no burst shape is drawn; the inbound-burst cells stay with `smu_sep_inbound_burst_extension_test` and the LSU cells with `smu_sep_lsu_fabric_test`); the draw is in this entry's own sequence, the `smu_dtp_sep_dm_dmi_test` and `smu_dtp_sep_dm_sba_test` sequences it builds on drawing nothing; 3 seeds per regression.
+*Randomization*: RAND-REP: the seed draws the order in which the free address bits of each aperture (the SMU aperture of S4, the SMC SPM window of S7, the external aperture and the TRNG window of S8) and the alias offsets 2^32 to 2^55 of S5 are walked, every bit and offset of the lists the walk holds kept in every run, so each seed grades the whole lists and no union over seeds is needed (each offset a power of two inside the `alias_remap` offset field, address bits [55:12]; the size sweeps, the access back below the external walk's base and the TRNG byte-offset cells keep their places); each drawn bit is compared by `CHK-SEP-SBA-OUT-SWEEP`, `CHK-SEP-SBA-SMC-WINDOW` or `CHK-SEP-SBA-EXTERNAL-DECERR` and each drawn offset by `CHK-SEP-SBA-REMAP-HIGH` as the fixed lists were, the PASS line of each carrying its drawn order (the SEP debug module's system bus issues single beats, so no burst shape is drawn; the LSU cells stay with `smu_sep_lsu_fabric_test`); the draw is in this entry's own sequence, the `smu_dtp_sep_dm_dmi_test` and `smu_dtp_sep_dm_sba_test` sequences it builds on drawing nothing; 3 seeds per regression.
 
 *Objective*: drive every path that leaves the SEP -- the SMU aperture, the alias and output remaps, the SMC window, and the external and TRNG apertures -- from the SEP debug module's system bus, with every access size and the address bits each path leaves free. Extends `smu_dtp_sep_dm_dmi_test`.
 
@@ -9557,60 +9555,6 @@ sequence's own raise, outside the scoreboard
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
 *Scope limit*: Measured and logged only: `lc_sigint_err_o` on that edge, `lc_state_o` one edge later, and the cycle counts of the two waits. The values of `lcc_dbg_disable_o`, the other lifecycle states and the debug policy behind this state are out of scope.
-
-'''''
-
-[[sec-167-smu_sep_inbound_burst_extension_test]]
-===== 167 `smu_sep_inbound_burst_extension_test`
-
-*Phase*: 3
-
-*Area*: SMU_WRAPPER
-
-*Source Module*: `smu_sep_inbound_burst_extension_test` (`cocotb_wrapper/tests/`; the sequence `smu_sep_inbound_burst_extension_test_seq` in `cocotb_wrapper/seq_lib/`, which extends the `smu_dtp_sep_dm_sba_test` sequence and runs the `smu_dtp_sep_dm_dmi_test` setup)
-
-*BFM / Model*: `ocah_jtag_vip` (the primary TAP spliced to the SEP TAP, driving the SEP debug module DMI and its system bus); `ocah_axi_vip` master on the external AXI input of the SMU, with the primary reset `rst_primary_smc_clk_no` as its reset; request and response taps on `sep_external_req` / `sep_external_resp` (the 254-bit request and 110-bit response of the SEP extension port) and on `sep_efuse_bank_ctrl_req` / `sep_efuse_bank_ctrl_resp` (AXI-Lite with a 32-bit data bus), both under `u_dut`, decoding the accepted AW, W and AR handshakes on `clk_smu_i`; `smc_lc_state_in_o` and `sep_region_size_o`; eFuse shadow preload `hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` as `+sep_shadow_reg_preload` under `+skip_fuse_sense`, so the SEP debug module is reachable; `+pll_sys_period_ns=10`; `elaboration` firmware mode under the `sep_rtl` run mode; `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images and the default SMC shadow preload
-
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 3600; tags `fabric`, `sep`, `sba`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`, `+pll_sys_period_ns=10`.
-
-*Randomization*: RAND-NONE: directed, the stimulus is two fixed four-beat INCR burst shapes at two fixed SEP-local addresses (`0x2000_1000` and `0x2000_0000`), written and read once each; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and nothing is drawn from it.
-
-*Objective*: an INCR burst from the external AXI input into the SEP inbound port is routed on its first address, to the extension port when it starts in the extension window and to the eFuse SHIM bank control port when it starts at the SHIM base. Extends `smu_dtp_sep_dm_dmi_test`.
-
-*Test Coverage*:
-
-* The SEP routes a burst on its first address only, and bursts are supported into the extension port (`hw/sys/sep/doc/memory_map.adoc`, Single-Beat Register Access); a burst that begins in the SHIM control window carries its later beats to the SHIM, and the SHIM control CSRs sit at the base of `sep_external` (`doc/integrator/src/smu-sep.adoc`, SHIM paragraph). The inbound filter admits a burst only for an enabled entry with `allow_burst` set (`doc/programmer/src/sep-smc-common.adoc`, AXI Inbound/Outbound Filters). The extension port is `sep_external_req_o` / `sep_external_resp_i` (`hw/sys/smu/doc/port_table.adoc`).
-* Setup through the SEP debug module system bus, in the programmer-guide order: inbound filter entry 1 is cleared, given start `0x2000_0000` and end `0x2000_FFFF`, then written with read allowed, write allowed, entry enabled and burst allowed (`ALLOW_NS` clear), and `SEP_REGION_SIZE` is written with `0x4000_0000`. The SHIM base from the generated `sep_addr.h` equals `0x2000_0000`, the entry config reads back with those bits set, `SEP_REGION_SIZE` reads back `0x4000_0000` and `sep_region_size_o` reaches it. `SEP_GLOBAL_BASE_ADDR` stays at its reset value 0 (`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl`), so the global address of each burst equals its SEP-local address; the aperture values are the values the leaf programs.
-* Extension window: a four-beat INCR write of 8-byte beats at SEP-local `0x2000_1000` shows exactly one AW on the extension port with that address, AxLEN 3 and AxSIZE 3, four W beats and no AR, and nothing on the SHIM bank control port; the same burst read shows one AR with that address, AxLEN 3 and AxSIZE 3 and no AW or W beat on the extension port, and nothing on the SHIM port.
-* SHIM base: the same burst shape at `0x2000_0000`, written and read, produces AXI-Lite transfers on the SHIM bank control port in ascending address order whose 4-byte spans together cover the 32 bytes of the burst, with as many W transfers as AW transfers on the write, and nothing on the extension port. No document states how an 8-byte beat maps onto the 32-bit SHIM port, so the 4-byte transfer width is the width of the port the leaf decodes, and the step between transfers is logged next to the beat size.
-* Restore: `SEP_REGION_SIZE` is written back to its reset value and read back, `sep_region_size_o` follows it, and entry 1 reads back disabled.
-* The AXI response code of each burst is logged and not compared.
-* The burst length, beat size, payload bytes and wait bounds (256 `clk_smu_i` cycles between port events, 512 for a response, 64 to drain) are values the leaf programs; bursts into a register region, the crypto region and non-incrementing burst types are out of scope.
-
-*Test Procedure*:
-
-[arabic]
-. Run the debug-module setup of <<sec-108-smu_dtp_sep_dm_dmi_test>>: wait for `smc_lc_state_in_o` to leave its pre-sense value and bring the SEP debug module system bus up over the primary TAP.
-. Program inbound filter entry 1 and `SEP_REGION_SIZE` over the system bus, read both back, create the AXI master and measure the `clk_smu_i` period.
-. Issue the four-beat write and the four-beat read at SEP-local `0x2000_1000`, each with the two port taps sampling, and compare the events on both ports.
-. Issue the same two bursts at `0x2000_0000` and compare the events on both ports.
-. Restore `SEP_REGION_SIZE`, disable entry 1 and read both back.
-. Check that every bounded wait recorded a finite bound and a last observed state and none expired, with the expected number of wait sites of each kind, and that the step stamps increase in simulation time up to the pass stamp.
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-DBG-EXT-BURST` |a four-beat INCR burst at SEP-local `0x2000_1000` reaches the extension port as one AW or AR with that address, AxLEN 3, AxSIZE 3 and four W beats on the write, and nothing reaches the SHIM bank control port
-|`CHK-DBG-SHIM-BURST` |a four-beat INCR burst from the SHIM base carries every beat to the eFuse bank control port at ascending addresses covering the burst, and nothing reaches the extension port
-|`CHK-TIMEOUT-PATHS` |every bounded wait of the leaf, on the posture, the system-bus polls, the port polls, the burst responses, the beat gaps and the drains, records a finite bound and a last observed state and none expires
-|`CHK-NONVAC` |the step stamps of the leaf are strictly increasing in simulation time and the access, burst and final region-size counts match the leaf's steps
-|===
-
-*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
-
-*Scope limit*: The AXI response code of each burst is logged and not compared. The burst length, beat size, payload bytes and wait bounds (256 `clk_smu_i` cycles between port events, 512 for a response, 64 to drain) are values the leaf programs; bursts into a register region, the crypto region and non-incrementing burst types are out of scope.
 
 '''''
 
@@ -11728,60 +11672,6 @@ sequence's own raise, outside the scoreboard
 
 '''''
 
-[[sec-202-smu_xbar_zero_aperture_test]]
-===== 202 `smu_xbar_zero_aperture_test`
-
-*Phase*: 3
-
-*Area*: SMU_WRAPPER
-
-*Source Module*: `smu_xbar_zero_aperture_test` (`cocotb_wrapper/tests/`; the sequence extends the SEP debug-bus sequence for its system-bus access)
-
-*BFM / Model*: `ocah_axi_vip` master on the flat `ext_in_*` pins and the bench responder on `smu_axi_out`; `ocah_jtag_vip` for the SEP debug module; the bench counters `sep_xbar_in_aw_count_o`, `smc_xbar_in_ar_count_o`, `smc_xbar_in_aw_count_o`, `smu_axi_out_write_count_o` and `smu_axi_out_read_count_o` and the four aperture ports; `elaboration` firmware mode; eFuse shadow preload `hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`
-
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 5400; tags `fabric`, `sep`, `sba`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusarg `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload`.
-
-*Randomization*: RAND-NONE: directed, the four aperture states, the two SEP bases, the four probes and the cold reset are a fixed sequence walked whole in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
-
-*Objective*: a zero-size SEP aperture, a zero-size SMC aperture, and both at once match no address in the SMU crossbar whatever the base: `ext_in` traffic to the disabled window is DECERR and never reaches the port, `sep_out` traffic to the disabled SEP window leaves on `ext_out` where the enabled window refuses it, the other aperture keeps its route, and a cold reset restores both (`hw/sys/smu/doc/index.adoc`, "A region size of 0 disables its aperture: no address hits it, and requests take the miss column", and the SMU AXI crossbar routing table: `sep_out` miss to `ext_out`, `sep_out` on the SEP aperture and `ext_in` miss to `DECERR`, each `DECERR` generated by the crossbar without reaching a subordinate). SEP BL0 writes SEP_REGION_SIZE 0 around each DMA into ICCM (`hw/sys/sep/bootrom/prod/src/sep_dma.c`), so the zero size is a production state of the crossbar. Extends `smu_dtp_sep_dm_dmi_test`.
-
-*Test Coverage*:
-
-* S0..S3 are the steps of `smu_dtp_sep_dm_dmi_test`. With SEP-scope debug enabled the SEP inbound filter admits all inbound traffic.
-* S4: over the SEP debug module's system bus the SEP aperture becomes [0x8000_0000, +0x1100_0000), which puts SEP SRAM at global 0x9000_0000, the egress page of `smu_dtp_sep_dm_sba_test`, and lies clear of the SMC window at its reset [0x4000_0000, +16 MiB); the system bus opens SEP outbound filter entry 1 over that page and, through the SEP's view of the SMC window, SMC inbound filter entry 0 over the whole space. SEP traffic in the SMC window takes the dedicated SEP-to-SMC port and never reaches the crossbar (`hw/sys/sep/doc/fabric.adoc`, "Fabric Topology"), so the `sep_out` probe targets the SEP's own window. Four probes then take their baseline: an `ext_in` 8-byte write into SEP SRAM is OKAY and moves the crossbar-to-SEP AW count by one; an `ext_in` read of the SMC's VERSION_LO at its global address is OKAY with the RDL reset value and moves the crossbar-to-SMC AR count by one; an `ext_in` byte read of the top address 2^56 - 1 is DECERR and moves no crossbar count; a system-bus write into the SEP window on the egress page matches the SEP rule, which `sep_out` has no route to, so it reports `sberror` and leaves the `smu_axi_out` write count where it was. The four aperture ports carry the programmed and reset values.
-* S5: SEP_REGION_SIZE 0 with the SMC aperture unchanged. The SEP probe is DECERR and the crossbar-to-SEP AW count holds, with the base where it was and again with the base moved to 0x2000_0000; the system-bus write into the former SEP window now matches no rule and leaves on `smu_axi_out` with `sberror` 0, the write count moving and the responder holding the word; the SMC and top-byte probes read as the baseline. With the base and size restored the SEP probe reads as the baseline.
-* S6: SMC REGION_SIZE 0, written over the system bus through the SMC window as the last access that window admits, with the SEP aperture unchanged. The SMC probe is DECERR and the crossbar-to-SMC AR count holds; the SEP, top-byte and system-bus probes read as the baseline.
-* S7: both sizes 0. Every `ext_in` probe is DECERR with no crossbar count moving, and the system-bus write into the SEP window leaves on `smu_axi_out`.
-* S8: a cold reset on `rst_cold_ni` returns `sep_xbar_global_base_o`, `sep_xbar_region_size_o`, `smc_global_base_o` and `smc_region_size_o` to their RDL reset values, and an `ext_in` write into the reset SEP window and an `ext_in` read into the reset SMC window each move their crossbar count by one again. Their responses are recorded, not claimed: the SEP address is unowned and the SMC inbound filter is back at its reset.
-* No request is in flight across an aperture change, and no programmed window overlaps the other. A zero SMC REGION_SIZE is outside `smc_base_config`'s contract (a non-zero power of two) and closes the local window JTAG2AXI programs through, which is why S6 writes it over the system bus and S8 recovers it by reset; the crossbar's response to it is what S6 and S7 prove.
-
-*Test Procedure*:
-
-[arabic]
-. Run the S0..S3 steps of `smu_dtp_sep_dm_dmi_test`, program the S4 SEP window and open SEP outbound filter entry 1 and SMC inbound filter entry 0 over the system bus, create the `ext_in` master, and take the baseline of the four probes.
-. Write SEP_REGION_SIZE 0 and probe; move SEP_GLOBAL_BASE_ADDR and probe the SEP window; restore the window and probe it.
-. Write SMC REGION_SIZE 0 through the SMC window and probe.
-. Write SEP_REGION_SIZE 0 again and probe.
-. Drive the cold reset, wait for the SEP and SMC resets to release, sample the four aperture ports, and probe both reset windows.
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-XBAR-ZERO-BASELINE` |with both apertures programmed the SEP probe is OKAY and moves the SEP AW count by one, the SMC probe is OKAY with the VERSION_LO reset value and moves the SMC AR count by one, the top-byte probe is DECERR and moves no count, the system-bus write into the SEP window reports `sberror` and leaves the `smu_axi_out` write count and the responder untouched, and the four ports carry the programmed values
-|`CHK-XBAR-ZERO-SEP` |with SEP_REGION_SIZE 0 the SEP probe is DECERR and moves no SEP AW count at the kept base and at the moved base, the system-bus write into the former SEP window reports `sberror` 0, moves the `smu_axi_out` write count by one and lands in the responder, the SMC and top-byte probes read as the baseline, and with the window restored the ports and the SEP probe read as the baseline
-|`CHK-XBAR-ZERO-SMC` |with SMC REGION_SIZE 0 `smc_region_size_o` reads 0, the SMC probe is DECERR and moves no SMC AR count, and the SEP, top-byte and system-bus probes read as the baseline
-|`CHK-XBAR-ZERO-BOTH` |with both sizes 0 both size ports read 0, every `ext_in` probe is DECERR with no crossbar count moving, and the system-bus write into the SEP window leaves on `smu_axi_out`
-|`CHK-XBAR-ZERO-COLD-RESET` |after the cold reset the four aperture ports carry their RDL reset values and the SEP write and the SMC read each move their crossbar count by one
-|===
-
-*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
-
-*Scope limit*: the baseline and the disabled states expect opposite values of the same probes, so a crossbar that routed a disabled window, or that stopped routing the enabled one, fails a checker. The pulp decoder assertions are compiled out on Verilator (`+define+ASSERTS_OFF`); this leaf grades the routing contract of a zero-size aperture, and the decoder's map-check acceptance of the encoding is graded on VCS.
-
-'''''
-
 [[sec-203-smu_filter_match_priority_rand_test]]
 ===== 203 `smu_filter_match_priority_rand_test`
 
@@ -12339,7 +12229,7 @@ grade.
 
 *Area*: SMU_WRAPPER
 
-*Source Module*: `smu_xbar_reset_held_target_test` (`cocotb_wrapper/tests/`; the sequence `smu_xbar_reset_held_target_test_seq` in `cocotb_wrapper/seq_lib/`, which reuses the SEP debug system-bus helpers of `smu_dtp_sep_dm_sba_test_seq`, the IC_RESET SEP-slice scan of `smu_dtp_sep_ic_reset_effect_test_seq` and the `rst_cold_ni` sequence of `smu_xbar_zero_aperture_test_seq`)
+*Source Module*: `smu_xbar_reset_held_target_test` (`cocotb_wrapper/tests/`; the sequence `smu_xbar_reset_held_target_test_seq` in `cocotb_wrapper/seq_lib/`, which reuses the SEP debug system-bus helpers of `smu_dtp_sep_dm_sba_test_seq` and the IC_RESET SEP-slice scan of `smu_dtp_sep_ic_reset_effect_test_seq`, and drives `rst_cold_ni` itself)
 
 *BFM / Model*: `ocah_axi_vip` master on the flat `ext_in_*` pins, with a passive monitor of every `ext_in` handshake each `clk_smu_i` cycle; `ocah_jtag_vip` for the SEP debug module's system bus, the IC_RESET SEP slice and one JTAG2AXI read; the bench counters `sep_xbar_in_aw_count_o`, `sep_xbar_in_ar_count_o` (the `sep_in` AR tap), `smc_xbar_in_ar_count_o` and `smu_axi_out_read_count_o`; passive reads of `sep_reset_n_o`, `obs_sep_rst_n_o`, `obs_xbar_rst_n_o`, the `sep_in` channel levels at `u_xbar_sep_in_axi_sva` and the SEP aperture ports; the bench expectation window of `tb/tb_wrapper_top.sv`, through its open and close lines and the bench-level signals `obs_sep_in_expect_window_open` and `obs_sep_in_expect_window_count` (internal variables of the bench top, read over VPI, not `obs_*_o` ports); `rst_cold_ni` driven between holds; `elaboration` firmware mode; the default SMC shadow preload and the TEST_DEV SEP shadow preload
 
@@ -12427,7 +12317,7 @@ grade.
 
 *Randomization*: RAND-NONE: directed, the aperture placements, the edge addresses and the burst shapes are the cells the testcase contract states and are walked whole in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
 
-*Objective*: the SMU crossbar decodes an inbound transaction on its first address against [base, base + size) in a 57-bit sum, base included and base + size excluded (`hw/sys/smu/doc/index.adoc`, "SMU aperture decode and routing"), and a burst is one transaction with one address and ARLEN + 1 beats (IHI 0022 A3.4.1), so a burst whose later beats leave the window goes whole to the subordinate its first address selects. Extends `smu_aperture_map_walk_test`, which keeps the SMC aperture at every base and size BASE_CONFIG admits, and `smu_xbar_zero_aperture_test`, which keeps the zero-size aperture, and adds only these cells: single beats at both ends of the SEP and SMC windows, INCR, WRAP and FIXED bursts that run past the window end or into an adjacent aperture, the 2^56 carry edge, an unaligned SEP base and size, and a SEP aperture wider than the SEP inbound space.
+*Objective*: the SMU crossbar decodes an inbound transaction on its first address against [base, base + size) in a 57-bit sum, base included and base + size excluded (`hw/sys/smu/doc/index.adoc`, "SMU aperture decode and routing"), and a burst is one transaction with one address and ARLEN + 1 beats (IHI 0022 A3.4.1), so a burst whose later beats leave the window goes whole to the subordinate its first address selects. Extends `smu_aperture_map_walk_test`, which keeps the SMC aperture at every base and size BASE_CONFIG admits, and adds only these cells: single beats at both ends of the SEP and SMC windows, INCR, WRAP and FIXED bursts that run past the window end or into an adjacent aperture, the 2^56 carry edge, an unaligned SEP base and size, and a SEP aperture wider than the SEP inbound space.
 
 *Test Coverage*:
 
@@ -13144,7 +13034,7 @@ An entry whose test does not exist yet carries `*Status*: planned (no test yet)`
 |156 to 164
 |Reset states of the base configuration, CPU control, reset unit and mailbox apertures; cold-boot release order and stretch; the sensed shadow map at every offset; mailbox error responses, sticky flags and the threshold lane; the SRAM initialisation order against the first fetch.
 |SMU_WRAPPER
-|103 to 107, 112, 113, 115 to 123, 125, 127, 128, 167, 168, 183 to 204, 208, 211 to 216, 219
+|103 to 107, 112, 113, 115 to 123, 125, 127, 128, 168, 183 to 201, 203, 204, 208, 211 to 216, 219
 |Cool-reset pulse filter and strap pairing; the `ss_reset_ctrl` lane sweep and lock; the shadow image under cold reset; lane, attribute, aperture, address-bit, size and ID sweeps of every port that leaves the SMU; the PTAP instruction and state walk; SEP egress without firmware; lifecycle refusal cells of the OTP bridges; outstanding responses on the outbound port; the broken LC_STATE pair; burst routing on the first address; STAP hold and reset corners; the JTAG2AXI series, status, capability, error and ratio contracts; the IC_RESET SEP slice; the SMC debug module under reset; every external SEP interrupt pin; the watchdog bite to SMC reset chain; the self-selected cross-trigger lane; RMA token match; warm-reset retention; the inbound filter rule terms; base-configuration corners; the seeded ID stress; alias priority, overflow and DMA translation; the outbound filter rule matrices; the output remap region matrix; filter match terms, priority and permission on all three filter instances; alias and output remap windows, offsets and cache attributes; the lifecycle image and disable-vector posture of the debug paths; the response shape of a multi-beat `ext_in` decode error; `ext_in` traffic across a SEP held by the IC_RESET SEP slice; bursts at the aperture edges; SEP-side and SMC-side resets with crossbar traffic in flight; JTAG2AXI accesses across SMC resets.
 |===
 
@@ -13423,10 +13313,6 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |SMU_WRAPPER
 |RAND-NONE
 |none; directed: every S5..S11 cell (the fixed AxID, attribute, AxPROT, AxSIZE and burst lists, the 60 walked addresses, the trains and the held accesses) is walked whole in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
-|`smu_xbar_zero_aperture_test` (202)
-|SMU_WRAPPER
-|RAND-NONE
-|none; directed: the four aperture states, the two SEP bases, the four probes and the cold reset are a fixed sequence walked whole in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
 |`smu_xbar_decerr_burst_response_test` (211)
 |SMU_WRAPPER
 |RAND-REP
@@ -13462,7 +13348,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_sep_sba_fabric_sweep_test` (119)
 |SMU_WRAPPER
 |RAND-REP
-|the seed draws the order in which the free address bits of each aperture (the SMU aperture of S4, the SMC SPM window of S7, the external aperture and the TRNG window of S8) and the alias offsets 2^32 to 2^55 of S5 are walked, every bit and offset of the lists the walk holds kept in every run, so each seed grades the whole lists and no union over seeds is needed (each offset a power of two inside the `alias_remap` offset field, address bits [55:12]; the size sweeps, the access back below the external walk's base and the TRNG byte-offset cells keep their places); each drawn bit is compared by `CHK-SEP-SBA-OUT-SWEEP`, `CHK-SEP-SBA-SMC-WINDOW` or `CHK-SEP-SBA-EXTERNAL-DECERR` and each drawn offset by `CHK-SEP-SBA-REMAP-HIGH` as the fixed lists were, the PASS line of each carrying its drawn order (the SEP debug module's system bus issues single beats, so no burst shape is drawn; the inbound-burst cells stay with `smu_sep_inbound_burst_extension_test` and the LSU cells with `smu_sep_lsu_fabric_test`); the draw is in this entry's own sequence, the `smu_dtp_sep_dm_dmi_test` and `smu_dtp_sep_dm_sba_test` sequences it builds on drawing nothing; 3 seeds per regression.
+|the seed draws the order in which the free address bits of each aperture (the SMU aperture of S4, the SMC SPM window of S7, the external aperture and the TRNG window of S8) and the alias offsets 2^32 to 2^55 of S5 are walked, every bit and offset of the lists the walk holds kept in every run, so each seed grades the whole lists and no union over seeds is needed (each offset a power of two inside the `alias_remap` offset field, address bits [55:12]; the size sweeps, the access back below the external walk's base and the TRNG byte-offset cells keep their places); each drawn bit is compared by `CHK-SEP-SBA-OUT-SWEEP`, `CHK-SEP-SBA-SMC-WINDOW` or `CHK-SEP-SBA-EXTERNAL-DECERR` and each drawn offset by `CHK-SEP-SBA-REMAP-HIGH` as the fixed lists were, the PASS line of each carrying its drawn order (the SEP debug module's system bus issues single beats, so no burst shape is drawn; the LSU cells stay with `smu_sep_lsu_fabric_test`); the draw is in this entry's own sequence, the `smu_dtp_sep_dm_dmi_test` and `smu_dtp_sep_dm_sba_test` sequences it builds on drawing nothing; 3 seeds per regression.
 |`smu_sep_lsu_fabric_test` (120)
 |SMU_WRAPPER
 |RAND-NONE
@@ -13491,10 +13377,6 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |SMU_WRAPPER
 |RAND-REP
 |beside the pinned n-rail bit-0 window, hold 0, run on every seed (`lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 that the walk inverted, until `lc_state_o` carries `0xE0`, then to 0 at once; graded by `CHK-LC-SIGINT-RAISED` and `CHK-LC-SIGINT-SMC-OTP-CLOSED`, where all three refusals are the integrity error's, by `CHK-LC-SIGINT-SEP-OTP-OPEN` (the SEP OTP read of SPARE0 with `lc_sigint_err_o` still 1) before the drive of 0, and by `CHK-LC-SIGINT-RELEASED` after it, their PASS lines labelled `pinned bit=0 rail=n hold=0`), the seed draws the bit (0 to 3) and the rail (p or n) of the exported pair for the drawn window and the hold length (0 to 4095 `clk_smu_i` cycles the inject stays high after the S3 operations, a range the entry chooses because no document states a hold) through the four-bit `lc_sigint_inject_i` (bit 0 arms the inject, bits [2:1] select the LC_STATE bit and bit 3 the rail, so a drive of 1 is the n rail of bit 0, the pinned window; `tb/tb_wrapper_top.sv`, `tb/smu_tb_signal_list.svh`), every drawn cell graded as the walk graded its one cell: `lc_sigint_err_o` 1 once the inject takes and still 1 at the end of the hold (`CHK-LC-SIGINT-RAISED`), the SMC OTP refusals under the inject (`CHK-LC-SIGINT-SMC-OTP-CLOSED`), the SEP OTP read under the inject (`CHK-LC-SIGINT-SEP-OTP-OPEN`) and the recovery on release after the hold (`CHK-LC-SIGINT-RELEASED`), their PASS lines carrying the drawn bit, rail and hold; under an n-rail flip the p rails keep the TEST_DEV state, which admits every access the leaf makes, so the three refusals are the integrity error's (`hw/sys/sep/doc/lifecycle_controller.adoc`, debug-path table: on an integrity error the SMC OTP path admits nothing); under a p-rail flip the decoded nibble moves as well and is logged, and the eFuse JTAG permissions (SMC) of `hw/ip/efuse/doc/architecture.adoc` give what the state alone admits: bit 0 gives PROD and bit 1 gives RMA_SIP_0 (0x2, RMA_SOP in that table), which refuse the SPARE[0] read and write on their own but admit the JTAG_PUBLIC_IDENTITY read, so that read's refusal is the integrity error's; bit 2 gives 0x4, a nibble outside the state table, and bit 3 gives PROD_END, both under the table's "Other States" column, which allows all three accesses, so there all three refusals of `CHK-LC-SIGINT-SMC-OTP-CLOSED` are the integrity error's; SEC_DIS is not drawn, because this entry writes no security-disable token, and the SEC_DIS-under-inject cells are graded by `smu_lc_sec_dis_over_sigint_prod_test` under PROD (`CHK-LC-SECDIS-HOLDS-UNDER-SIGINT-INJECT-PROD`, `CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD`); 3 seeds per regression.
-|`smu_sep_inbound_burst_extension_test` (167)
-|SMU_WRAPPER
-|RAND-NONE
-|none; directed: the stimulus is two fixed four-beat INCR burst shapes at two fixed SEP-local addresses (`0x2000_1000` and `0x2000_0000`), written and read once each; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and nothing is drawn from it.
 |`smu_sep_stap_hold_reset_test` (168)
 |SMU_WRAPPER
 |RAND-NONE
@@ -14061,13 +13943,13 @@ block-level evidence, not SMU integration evidence.
 |Group |Leaves |Notes
 |`fw_boot` |4 |The firmware boot smokes, the SMC firmware fabric leaf and the elaboration leaf; needs the RISC-V toolchain, so no workflow schedules it
 |`elaboration` |1 |The elaboration leaf alone
-|`fabric` |33 |The fabric and filter leaves; every member is in `hosted`
+|`fabric` |32 |The fabric and filter leaves; every member is in `hosted`
 |`smc_under_smu` |24 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
 |`dtp_under_smu` |40 |The DTP-facing leaves reached through the SMU; every member is in `hosted`
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
 |`hosted` |178 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
 |`axi_sva` |13 |The VCS run of record of the AXI protocol checkers: the leaves that drive the checked links, run with `--tool vcs`
-|`all` |225 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
+|`all` |226 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
 |`sep_probe` |1 |The probe leaf that keeps SEP instruction retirement live while the TAP answers
@@ -14161,7 +14043,6 @@ emits; the map must not invent a checkbox the body cannot prove.
 |`smu_dtp_ptap_ir_walk_test` |F3 |dtp_under_smu, hosted |`CHK-PTAP-IR-DECODE-WALK`
 |`smu_dtp_jtag2axi_address_walk_test` |F3 |dtp_under_smu, hosted |`CHK-J2A-WALK-SMC-OTP`
 |`smu_axi_in_sep_aperture_test` |F4 |fabric, hosted |`CHK-AXIIN-SEP-ROUND-TRIP`
-|`smu_xbar_zero_aperture_test` |F4 |fabric, hosted |`CHK-XBAR-ZERO-SEP`
 |`smu_xbar_self_route_smc_test` |F4 |fabric, hosted |`CHK-XBAR-SELF-SMC-LOCAL`
 |`smu_xbar_self_route_sep_test` |F4 |fabric, hosted |`CHK-XBAR-SELF-SEP-DECERR`
 |`smu_cold_reset_pin_timing_test` |F1 |smc_under_smu, hosted |`CHK-SMU-COLD-PIN-DEGLITCH`

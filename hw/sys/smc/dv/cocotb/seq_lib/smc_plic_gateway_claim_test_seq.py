@@ -8,7 +8,9 @@ while one request is in flight"; Interrupt Control: "Completion releases the sou
 so a still-asserted source pends again; claim and complete do not clear a peripheral's own
 sticky status"), hw/sys/smc/regs/blocks/plic/plic.rdl, hw/ip/axi_lite_mailbox_unit axil_mailbox.rdl.
 
-Context 0 claims and completes over SEP_IN. External input 0 (raw bit 0, PLIC source 1) is the
+The PLIC lies above the fixed 16 MiB local window (hw/sys/smc/doc/memmap.adoc), so context 0
+claims and completes, and the PLIC is programmed, through the Debug Module's system bus access
+(hw/sys/smc/doc/cpu.adoc); the mailbox and CLOCK_GATE_CONTROL stay on SEP_IN. External input 0 (raw bit 0, PLIC source 1) is the
 level source the bench pulses while a claim is open; inbound mailbox 0 (raw bit 288, PLIC source
 289) is the peripheral whose `IRQS.wtirq` is the sticky status read back after the claim and the
 completion.
@@ -22,6 +24,7 @@ from cocotb.utils import get_sim_time
 
 from .smc_addr_map import REGION_SIZE_RESET, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 from .smc_mbx_inbound_irq_vector_test_seq import (
     CLOCK_GATE_CONTROL,
     IRQ_ALL,
@@ -38,9 +41,15 @@ MBX_RAW_BIT = 288
 PULSES = 8
 PULSE_RISES = 8
 RISE_BOUND = 64
+# A system bus access reaches the PLIC thousands of clk_smc_i rises after it is issued over JTAG;
+# the claim and completion strobes are awaited within this many rises of the issue.
+STROBE_BOUND = 200_000
 MAILBOX_BOUND = 128
 QUIET_RISES = 128
-REGION_SIZE_256M = 0x1000_0000
+# System bus accesses the sequence issues at least: S2 5 saves, 5 writes and the idle claim 11,
+# S3 claim, complete and claim 3, S4 complete and claim 2, S5 ENABLE, PENDING reads, claims and
+# completes 9, S6 5 restores and the THRESHOLD0 read-back 6.
+SBA_ACCESS_FLOOR = 11 + 3 + 2 + 9 + 6
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 PLIC = "SMC_TOP_SMC_CLUSTER_PLIC_"
 CTX0 = "CORE0_MEIP"
@@ -80,6 +89,7 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         self._stamps: list[tuple[str, int]] = []
         self._chk_order: list[tuple[str, int]] = []
         self._waits: list[str] = []
+        self._sba: SmcDmSba | None = None
 
     def _stamp(self, step: str) -> None:
         self._stamps.append((step, int(get_sim_time("ps"))))
@@ -128,6 +138,31 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"(raw bit 0 = {self._raw0()})"
         )
 
+    async def _await_strobe(self, strobe: str, label: str) -> int:
+        """Rises until the PLIC strobe ``strobe`` (claim or completion of context 0) pulses."""
+        clk = cocotb.top.clk_smc_i
+        for n in range(1, STROBE_BOUND + 1):
+            await RisingEdge(clk)
+            if self._probe(strobe) & 1:
+                self._waits.append(f"{label}: bound={STROBE_BOUND} rises {strobe} at {n}")
+                return n
+        raise AssertionError(f"{label}: {strobe} did not pulse within {STROBE_BOUND} rises")
+
+    async def _meip_fall_after_claim(self, label: str) -> int:
+        """Rises from the PLIC's claim strobe until context 0 MEIP reads 0.
+
+        Started before the system bus claim is issued, so the count starts where the claim
+        reached the PLIC and not where the access returned over JTAG.
+        """
+        await self._await_strobe("tb_plic_claim0", f"{label}_claim_strobe")
+        return await self._wait_meip0(f"{label}_meip_claimed", 0)
+
+    async def _repend_after_complete(self, label: str) -> tuple[int, int]:
+        """Rises from the PLIC's completion strobe until pending bit 0, then MEIP, read 1."""
+        await self._await_strobe("tb_plic_complete0", f"{label}_complete_strobe")
+        repend = await self._wait_pending1(f"{label}_repend_after_complete", 1)
+        return repend, await self._wait_meip0(f"{label}_meip_repend", 1)
+
     async def _wait_raw(self, label: str, bit: int, want: int) -> int:
         clk = cocotb.top.clk_smc_i
         for n in range(1, MAILBOX_BOUND + 1):
@@ -170,13 +205,26 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             edges += await self._hold_pending1_zero(label, PULSE_RISES)
         return edges
 
+    async def _plic_read(self, name: str, addr: int, expected: int | None = None) -> int:
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr)
+        if expected is not None:
+            assert value == expected, (
+                f"{name}@0x{addr:08x} read 0x{value:x} expected 0x{expected:x}"
+            )
+        return value
+
+    async def _plic_write(self, name: str, addr: int, data: int) -> None:
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data)
+
     async def _claim(self, label: str, expected: int) -> int:
-        claim = await self.csr_read(f"CLAIM0_{label}", CLAIM0)
+        claim = await self._plic_read(f"CLAIM0_{label}", CLAIM0)
         assert claim == expected, f"{label}: context 0 claim read {claim}, expected {expected}"
         return claim
 
     async def _complete(self, label: str, source: int) -> None:
-        await self.csr_write(f"COMPLETE0_{label}", CLAIM0, source)
+        await self._plic_write(f"COMPLETE0_{label}", CLAIM0, source)
 
     async def _mbx(self, label: str, reg: str, data: int | None = None, expected=None) -> int:
         if data is None:
@@ -189,6 +237,8 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         for sig in (
             "tb_plic_pending_low",
             "tb_plic_meip",
+            "tb_plic_claim0",
+            "tb_plic_complete0",
             "tb_cpu_interrupts",
             "tb_ext_interrupt_0_i",
         ):
@@ -205,24 +255,25 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         self._stamp("S1")
 
         # S2
-        await self.csr_write("REGION_SIZE_256M", REGION_SIZE, REGION_SIZE_256M)
-        await self.csr_read("REGION_SIZE_256M_RB", REGION_SIZE, expected=REGION_SIZE_256M)
+        await self.csr_read("REGION_SIZE_FIXED", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, "smc_plic_gateway_claim_sba")
+        await self._sba.open()
         cg = await self.csr_read("CLOCK_GATE_CONTROL", CLOCK_GATE_CONTROL)
         await self.csr_write("CLOCK_GATE_CONTROL_EN", CLOCK_GATE_CONTROL, cg | MAILBOX_CG_EN)
         ext_word, ext_bit = divmod(EXT_SOURCE, 32)
         mbx_word, mbx_bit = divmod(MBX_SOURCE, 32)
         saved = {
-            "prio_ext": await self.csr_read("PRIORITY_EXT_SAVE", _priority_addr(EXT_SOURCE)),
-            "prio_mbx": await self.csr_read("PRIORITY_MBX_SAVE", _priority_addr(MBX_SOURCE)),
-            "en_ext": await self.csr_read("ENABLE_EXT_SAVE", _enable_addr(ext_word)),
-            "en_mbx": await self.csr_read("ENABLE_MBX_SAVE", _enable_addr(mbx_word)),
-            "threshold": await self.csr_read("THRESHOLD0_SAVE", THRESHOLD0),
+            "prio_ext": await self._plic_read("PRIORITY_EXT_SAVE", _priority_addr(EXT_SOURCE)),
+            "prio_mbx": await self._plic_read("PRIORITY_MBX_SAVE", _priority_addr(MBX_SOURCE)),
+            "en_ext": await self._plic_read("ENABLE_EXT_SAVE", _enable_addr(ext_word)),
+            "en_mbx": await self._plic_read("ENABLE_MBX_SAVE", _enable_addr(mbx_word)),
+            "threshold": await self._plic_read("THRESHOLD0_SAVE", THRESHOLD0),
         }
-        await self.csr_write("PRIORITY_EXT_7", _priority_addr(EXT_SOURCE), 7)
-        await self.csr_write("PRIORITY_MBX_7", _priority_addr(MBX_SOURCE), 7)
-        await self.csr_write("ENABLE_EXT_ON", _enable_addr(ext_word), 1 << ext_bit)
-        await self.csr_write("ENABLE_MBX_OFF", _enable_addr(mbx_word), 0)
-        await self.csr_write("THRESHOLD0_ZERO", THRESHOLD0, 0)
+        await self._plic_write("PRIORITY_EXT_7", _priority_addr(EXT_SOURCE), 7)
+        await self._plic_write("PRIORITY_MBX_7", _priority_addr(MBX_SOURCE), 7)
+        await self._plic_write("ENABLE_EXT_ON", _enable_addr(ext_word), 1 << ext_bit)
+        await self._plic_write("ENABLE_MBX_OFF", _enable_addr(mbx_word), 0)
+        await self._plic_write("THRESHOLD0_ZERO", THRESHOLD0, 0)
         await self._claim("IDLE", 0)
         self._stamp("S2")
 
@@ -230,30 +281,31 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         pin.value = 1
         rise = await self._wait_pending1("ext0_pending", 1)
         meip_rise = await self._wait_meip0("ext0_meip", 1)
+        fall = cocotb.start_soon(self._meip_fall_after_claim("ext0"))
         await self._claim("FIRST", EXT_SOURCE)
         assert self._pending1() == 0, (
             f"CHK-PLIC-GATEWAY-ONE-IN-FLIGHT: pending bit 0 still 1 after the claim of source "
             f"{EXT_SOURCE}"
         )
-        meip_fall = await self._wait_meip0("ext0_meip_claimed", 0)
+        meip_fall = await fall
         edges_a = await self._pulse_pin0("pulses with the first claim open", end_high=True)
         edges_a += await self._hold_pending1_zero("held high before completion", RISE_BOUND)
         assert edges_a == PULSES, (
             f"CHK-PLIC-GATEWAY-ONE-IN-FLIGHT: raw bit 0 rose {edges_a} times during {PULSES} "
             "pulses (positive control: the pulses reach the raw vector)"
         )
+        again = cocotb.start_soon(self._repend_after_complete("ext0"))
         await self._complete("FIRST", EXT_SOURCE)
-        repend = await self._wait_pending1("repend_after_complete", 1)
-        meip_again = await self._wait_meip0("ext0_meip_repend", 1)
+        repend, meip_again = await again
         await self._claim("SECOND", EXT_SOURCE)
         self._stamp("S3")
         self._chk(
             "CHK-PLIC-REPEND-AFTER-COMPLETE",
             f"input 0 held high: source {EXT_SOURCE} pended at rise {rise} and context 0 MEIP rose "
-            f"at rise {meip_rise}, claim read {EXT_SOURCE} and MEIP fell at rise {meip_fall}, "
-            f"pending stayed 0 through {PULSES} pulses and {RISE_BOUND} held rises, and after the "
-            f"completion it pended again at rise {repend}, MEIP rose at rise {meip_again} and the "
-            f"claim read {EXT_SOURCE} again",
+            f"at rise {meip_rise}, claim read {EXT_SOURCE} and MEIP fell at rise {meip_fall} after "
+            f"the PLIC's claim strobe, pending stayed 0 through {PULSES} pulses and {RISE_BOUND} "
+            f"held rises, and after the completion strobe it pended again at rise {repend}, MEIP "
+            f"rose at rise {meip_again} and the claim read {EXT_SOURCE} again",
         )
 
         # S4
@@ -276,11 +328,11 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         )
 
         # S5
-        await self.csr_write("ENABLE_MBX_ON", _enable_addr(mbx_word), 1 << mbx_bit)
+        await self._plic_write("ENABLE_MBX_ON", _enable_addr(mbx_word), 1 << mbx_bit)
         await self._mbx("IRQEN_WTIRQ", "IRQEN", WTIRQ)
         await self._mbx("PUSH", "WRITE_DATA", WORD)
         await self._wait_raw("mbx0_raw288", MBX_RAW_BIT, 1)
-        pend = await self.csr_read("PENDING_MBX_SET", _pending_addr(mbx_word))
+        pend = await self._plic_read("PENDING_MBX_SET", _pending_addr(mbx_word))
         assert (pend >> mbx_bit) & 1 == 1, (
             f"CHK-PLIC-STICKY-STATUS: PENDING[{mbx_word}] 0x{pend:x} lacks bit {mbx_bit} (source "
             f"{MBX_SOURCE}) with raw bit {MBX_RAW_BIT} high"
@@ -295,7 +347,7 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
             f"completion of source {MBX_SOURCE}, wtirq cleared (was 0x{irqs_before:x})"
         )
         raw288 = (self._probe("tb_cpu_interrupts") >> MBX_RAW_BIT) & 1
-        pend_again = await self.csr_read("PENDING_MBX_AGAIN", _pending_addr(mbx_word))
+        pend_again = await self._plic_read("PENDING_MBX_AGAIN", _pending_addr(mbx_word))
         assert (pend_again >> mbx_bit) & 1 == 1, (
             f"CHK-PLIC-STICKY-STATUS: PENDING[{mbx_word}] 0x{pend_again:x} after the completion "
             f"with IRQS 0x{irqs_after:x} still set, expected source {MBX_SOURCE} pending again"
@@ -306,7 +358,7 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         await self._wait_raw("mbx0_raw288_clear", MBX_RAW_BIT, 0)
         await self._complete("MBX_AGAIN", MBX_SOURCE)
         irqs_cleared = await self._mbx("IRQS_CLEARED", "IRQS")
-        pend_clear = await self.csr_read("PENDING_MBX_CLEAR", _pending_addr(mbx_word))
+        pend_clear = await self._plic_read("PENDING_MBX_CLEAR", _pending_addr(mbx_word))
         assert (pend_clear >> mbx_bit) & 1 == 0 and irqs_cleared & WTIRQ == 0, (
             f"after the write-one-to-clear IRQS 0x{irqs_cleared:x} PENDING[{mbx_word}] "
             f"0x{pend_clear:x}, expected wtirq and bit {mbx_bit} clear"
@@ -324,22 +376,30 @@ class smc_plic_gateway_claim_test_seq(SmcCsrSeq):
         )
 
         # S6
-        await self.csr_write("PRIORITY_EXT_RESTORE", _priority_addr(EXT_SOURCE), saved["prio_ext"])
-        await self.csr_write("PRIORITY_MBX_RESTORE", _priority_addr(MBX_SOURCE), saved["prio_mbx"])
-        await self.csr_write("ENABLE_EXT_RESTORE", _enable_addr(ext_word), saved["en_ext"])
-        await self.csr_write("ENABLE_MBX_RESTORE", _enable_addr(mbx_word), saved["en_mbx"])
-        await self.csr_write("THRESHOLD0_RESTORE", THRESHOLD0, saved["threshold"])
-        await self.csr_read("THRESHOLD0_RESTORE_RB", THRESHOLD0, expected=saved["threshold"])
+        await self._plic_write(
+            "PRIORITY_EXT_RESTORE", _priority_addr(EXT_SOURCE), saved["prio_ext"]
+        )
+        await self._plic_write(
+            "PRIORITY_MBX_RESTORE", _priority_addr(MBX_SOURCE), saved["prio_mbx"]
+        )
+        await self._plic_write("ENABLE_EXT_RESTORE", _enable_addr(ext_word), saved["en_ext"])
+        await self._plic_write("ENABLE_MBX_RESTORE", _enable_addr(mbx_word), saved["en_mbx"])
+        await self._plic_write("THRESHOLD0_RESTORE", THRESHOLD0, saved["threshold"])
+        await self._plic_read("THRESHOLD0_RESTORE_RB", THRESHOLD0, expected=saved["threshold"])
         await self.csr_write("CLOCK_GATE_CONTROL_RESTORE", CLOCK_GATE_CONTROL, cg)
-        await self.csr_write("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
-        await self.csr_read("REGION_SIZE_RESTORE_RB", REGION_SIZE, expected=REGION_SIZE_RESET)
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         self._stamp("S6")
         self.assert_all_reachable(self.accesses, "PLIC and mailbox")
         self._chk(
             "CHK-TIMEOUT-PATHS",
             f"fuse sense wait bound 200000 clk_smc_i rises (AssertionError on expiry); "
             f"{len(self._waits)} bounded waits: {'; '.join(self._waits)}; SEP_IN accesses "
-            f"x{self.accesses} bound={self.cfg.axi_timeout_ns} ns allow_timeout False",
+            f"x{self.accesses} bound={self.cfg.axi_timeout_ns} ns allow_timeout False; system bus "
+            f"accesses x{self._sba.accesses} bound={SBBUSY_BOUND} sbcs reads each, at most "
+            f"{self._sba.max_polls} read; Debug Module bring-up {OPEN_WAITS}",
         )
         self._fence()
 

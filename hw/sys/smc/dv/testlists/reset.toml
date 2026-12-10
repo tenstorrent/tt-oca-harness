@@ -407,6 +407,7 @@ tests = [
     "smc_isolate_ack_exit_test",
     "smc_cool_reset_cause_record_test",
     "smc_flr_sequencer_single_pulse_test",
+    "smc_scan_rst_test_mode_test",
 ]
 
 [[tests]]
@@ -507,4 +508,12 @@ module = "smc_reset_sync_async_assert_test"
 seed = 1
 timeout_sec = 1800
 tags = ["ci", "reset", "sync"]
+run_modes = ["smoke"]
+
+[[tests]]
+name = "smc_scan_rst_test_mode_test"
+module = "smc_scan_rst_test_mode_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "dft"]
 run_modes = ["smoke"]
