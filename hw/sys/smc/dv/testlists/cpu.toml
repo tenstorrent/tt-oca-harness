@@ -55,8 +55,19 @@ run_modes = ["smoke"]
 name = "smc_beu_register_test"
 module = "smc_beu_register_test"
 seed = 1
-timeout_sec = 1800
+timeout_sec = 3600
 tags = ["ci"]
+run_modes = ["smoke"]
+
+# The PHYS_ADDR walking ones of BEUs 1 to 3, split from smc_beu_register_test: every BEU access
+# is a Debug Module system bus access over JTAG and the four walks together are too long for one
+# CI leaf. Not tagged `ci`; the nightly `hosted` group runs it.
+[[tests]]
+name = "smc_beu_register_phys_walk_test"
+module = "smc_beu_register_phys_walk_test"
+seed = 1
+timeout_sec = 2200
+tags = ["cpu"]
 run_modes = ["smoke"]
 
 [[tests]]

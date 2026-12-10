@@ -1225,13 +1225,17 @@ Toggle ext_trng_axil_req_o.b_ready "logic ext_trng_axil_req_o.b_ready"
 ANNOTATION: "SMU-TGL-BENCH-SMC-EXTERNAL-DEPTH: bench scope: AWREADY of the SMC external window, the AW spill-register ready of the window demux in the adopter IP integration (hw/top/smc_ip_integration.sv 211-237: MaxTrans 1, SpillAw 1), which falls only with two write requests queued behind the one the demux is serving (spill_register_flushable.sv 90; axi_lite_demux.sv 250-285, 308-327: a request waits for the previous one's data, and that data for the previous response). The window's responders, the PLL and PVT models, the straps register block and the error slave, take each request as it comes, so the queue forms only behind a held response. The one initiator on this bench that keeps writes in flight toward the window is ext_in, and with its responses held (smu_smc_inbound_window_sweep_test S4) the SMC local crossbar admits eight writes to its peripheral port (smc_local_xbar_pkg.sv 285-288), whose own cut and the peripheral crossbar's two port cuts (smc_periph_axi_lite_xbar_pkg.sv 100-103) hold six of their responses, leaving two writes at the window: one response waiting and one request waiting for its data slot. Retired by an adopter responder in the window that holds a request or a response, or an initiator that reaches the window with more writes in flight than the SMC local crossbar admits."
 Toggle smc_external_resp_i.aw_ready "logic smc_external_resp_i.aw_ready"
 
-ANNOTATION: "SMU-TGL-APERTURE-ALIGNMENT: SMC aperture bits no programmable setting reaches. smc_base_config.rdl (38) requires GLOBAL_BASE and LOCAL_BASE to be aligned to REGION_SIZE; JTAG2AXI reaches BASE_CONFIG through the local window, so no size below 128 KiB can be followed by another setting and base and end bits [16:0] stay 0; LOCAL_BASE is fixed at 0xC000_0000, so REGION_SIZE[31] is never legal. Retired by a programmable LOCAL_BASE or a BASE_CONFIG path outside the local window."
+ANNOTATION: "SMU-TGL-APERTURE-ALIGNMENT: SMC aperture base bits no legal setting reaches. smc_base_config.rdl requires GLOBAL_BASE to be aligned to REGION_SIZE, which is read-only at 16 MiB (0x0100_0000), so a legal base keeps bits [16:0] at 0 and the aperture start and end carry the same zero bits. Retired by a REGION_SIZE that software can set below 128 KiB."
 Toggle smc_global_base_o [16:0] "logic smc_global_base_o[55:0]"
-Toggle smc_region_size_o [16:0] "logic smc_region_size_o[31:0]"
-Toggle smc_region_size_o [31] "logic smc_region_size_o[31:0]"
+
+ANNOTATION: "SMU-TGL-REGISTER-FIXED: SMC region-size port. smc_base_config REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl: 16MB, fixed), so every bit of the port is a constant and no stimulus moves it. Retired by REGION_SIZE.size becoming software-writable."
+Toggle smc_region_size_o "logic smc_region_size_o[31:0]"
 
 ANNOTATION: "SMU-TGL-REGISTER-WIDTH: SEP region-size bits above the register field. sep_cpu_ctrl SEP_REGION_SIZE carries its size in bits [31:0] and reserves [63:32] (the generated register description), so the 56-bit port is that field zero-extended and bits [55:32] cannot move; smu.sv hands the crossbar only [31:0]. Retired by SEP_REGION_SIZE.size widening past bit 31."
 Toggle sep_region_size_o [55:32] "logic sep_region_size_o[55:0]"
+
+ANNOTATION: "SMU-TGL-REGISTER-FIXED: SEP region-size bits of the register field. sep_cpu_ctrl SEP_REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl; hw/sys/sep/doc/fabric.adoc, Address Remapping: read-only at 16 MiB), so bits [31:0] of the port are a constant and no stimulus moves them. Retired by SEP_REGION_SIZE.size becoming software-writable."
+Toggle sep_region_size_o [31:0] "logic sep_region_size_o[55:0]"
 
 CHECKSUM: "2930932474 3844207666"
 MODULE: smu_wrapper
@@ -2054,10 +2058,11 @@ Toggle ext_trng_axil_req.b_ready "logic ext_trng_axil_req.b_ready"
 ANNOTATION: "SMU-TGL-BENCH-SMC-EXTERNAL-DEPTH: bench scope: AWREADY of the SMC external window, the AW spill-register ready of the window demux in the adopter IP integration (hw/top/smc_ip_integration.sv 211-237: MaxTrans 1, SpillAw 1), which falls only with two write requests queued behind the one the demux is serving (spill_register_flushable.sv 90; axi_lite_demux.sv 250-285, 308-327: a request waits for the previous one's data, and that data for the previous response). The window's responders, the PLL and PVT models, the straps register block and the error slave, take each request as it comes, so the queue forms only behind a held response. The one initiator on this bench that keeps writes in flight toward the window is ext_in, and with its responses held (smu_smc_inbound_window_sweep_test S4) the SMC local crossbar admits eight writes to its peripheral port (smc_local_xbar_pkg.sv 285-288), whose own cut and the peripheral crossbar's two port cuts (smc_periph_axi_lite_xbar_pkg.sv 100-103) hold six of their responses, leaving two writes at the window: one response waiting and one request waiting for its data slot. Retired by an adopter responder in the window that holds a request or a response, or an initiator that reaches the window with more writes in flight than the SMC local crossbar admits."
 Toggle smc_external_resp.aw_ready "logic smc_external_resp.aw_ready"
 
-ANNOTATION: "SMU-TGL-APERTURE-ALIGNMENT: SMC aperture bits no programmable setting reaches. smc_base_config.rdl (38) requires GLOBAL_BASE and LOCAL_BASE to be aligned to REGION_SIZE; JTAG2AXI reaches BASE_CONFIG through the local window, so no size below 128 KiB can be followed by another setting and base and end bits [16:0] stay 0; LOCAL_BASE is fixed at 0xC000_0000, so REGION_SIZE[31] is never legal. Retired by a programmable LOCAL_BASE or a BASE_CONFIG path outside the local window."
+ANNOTATION: "SMU-TGL-APERTURE-ALIGNMENT: SMC aperture base bits no legal setting reaches. smc_base_config.rdl requires GLOBAL_BASE to be aligned to REGION_SIZE, which is read-only at 16 MiB (0x0100_0000), so a legal base keeps bits [16:0] at 0 and the aperture start and end carry the same zero bits. Retired by a REGION_SIZE that software can set below 128 KiB."
 Toggle smc_global_base_o [16:0] "logic smc_global_base_o[55:0]"
-Toggle smc_region_size_o [16:0] "logic smc_region_size_o[31:0]"
-Toggle smc_region_size_o [31] "logic smc_region_size_o[31:0]"
+
+ANNOTATION: "SMU-TGL-REGISTER-FIXED: SMC region-size port. smc_base_config REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl: 16MB, fixed), so every bit of the port is a constant and no stimulus moves it. Retired by REGION_SIZE.size becoming software-writable."
+Toggle smc_region_size_o "logic smc_region_size_o[31:0]"
 
 CHECKSUM: "1230605037 2958128844"
 MODULE: smu_axi_xbar
@@ -2306,13 +2311,17 @@ Toggle xbar_slv_resp[0].w_ready "logic xbar_slv_resp[0].w_ready"
 Toggle xbar_slv_resp[0].ar_ready "logic xbar_slv_resp[0].ar_ready"
 Toggle xbar_slv_resp[0].aw_ready "logic xbar_slv_resp[0].aw_ready"
 
-ANNOTATION: "SMU-TGL-APERTURE-ALIGNMENT: SMC aperture bits no programmable setting reaches. smc_base_config.rdl (38) requires GLOBAL_BASE and LOCAL_BASE to be aligned to REGION_SIZE; JTAG2AXI reaches BASE_CONFIG through the local window, so no size below 128 KiB can be followed by another setting and base and end bits [16:0] stay 0; LOCAL_BASE is fixed at 0xC000_0000, so REGION_SIZE[31] is never legal. Retired by a programmable LOCAL_BASE or a BASE_CONFIG path outside the local window."
+ANNOTATION: "SMU-TGL-APERTURE-ALIGNMENT: SMC aperture base bits no legal setting reaches. smc_base_config.rdl requires GLOBAL_BASE to be aligned to REGION_SIZE, which is read-only at 16 MiB (0x0100_0000), so a legal base keeps bits [16:0] at 0 and the aperture start and end carry the same zero bits. Retired by a REGION_SIZE that software can set below 128 KiB."
 Toggle smc_global_base_addr_i [16:0] "net smc_global_base_addr_i[55:0]"
 Toggle addr_map[1].end_addr [16:0] "logic addr_map[1].end_addr[56:0]"
 Toggle addr_map[1].start_addr [16:0] "logic addr_map[1].start_addr[55:0]"
 Toggle smc_end [16:0] "logic smc_end[56:0]"
-Toggle smc_region_size_i [16:0] "net smc_region_size_i[31:0]"
-Toggle smc_region_size_i [31] "net smc_region_size_i[31:0]"
+
+ANNOTATION: "SMU-TGL-REGISTER-FIXED: SMC region-size port. smc_base_config REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl: 16MB, fixed), so every bit of the port is a constant and no stimulus moves it. Retired by REGION_SIZE.size becoming software-writable."
+Toggle smc_region_size_i "net smc_region_size_i[31:0]"
+
+ANNOTATION: "SMU-TGL-REGISTER-FIXED: SEP region-size port. sep_cpu_ctrl SEP_REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl; hw/sys/sep/doc/fabric.adoc, Address Remapping: read-only at 16 MiB), and smu.sv hands the crossbar bits [31:0] of it, so every bit of the port is a constant and no stimulus moves it. Retired by SEP_REGION_SIZE.size becoming software-writable."
+Toggle sep_region_size_i "net sep_region_size_i[31:0]"
 
 CHECKSUM: "3127009390 626445231"
 MODULE: smu
