@@ -15,6 +15,15 @@ the time to the flag is logged (INFO-POOL-STALL-TIME). CHK-STALL-DURATION holds
 the same stall STALL_THRESH * 3 clocks after the flag rose and requires [37]
 and the fill-stall cause to stay set. Drain-under-fill is not claimed.
 
+CHK-STALL-EDGE (hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS fill_stall is
+also raised to the PIC): every STATUS read from the read at empty to the read
+after the drain returns fill_stall equal to [37] sampled before and after it; a
+read whose two samples differ is counted and not graded. At least one graded read
+has both 0 and one has both 1. No document states a point where fill_stall
+clears; CHK-STALL-CLEAR grades the [37] fall after the EDN and ESRC re-enable,
+and the STATUS read after it must have [37] 0 before and after the read and
+fill_stall 0, by the equality.
+
 CHK-POP-DATA: each accepted pop after CHK-HALF-READ, the drain pops included,
 returns the next packed word of the captured pool EDN beats, in the packing
 order that CHK-HALF-READ found.
@@ -344,10 +353,55 @@ class _LevelStep:
         return ", ".join(f"{c}={self.counts[c]} {sorted(self.steps[c])}" for c in STEP_CLASSES)
 
 
+class _StallEdge:
+    """CHK-STALL-EDGE: STATUS fill_stall equals aggregate [37] at every STATUS read.
+
+    hw/sys/sep/doc/entropy_pool.adoc:34-37: STATUS reports the EDN fill stall
+    (``fill_stall``), and the same condition is also raised to the PIC, which is
+    aggregate bit [37]. [37] is sampled before the read issues and after it
+    returns. A read whose two samples differ spans a [37] transition and is
+    counted, not graded; every other read must return fill_stall equal to both
+    samples. ``counts`` holds the graded reads per value; CHK-STALL-EDGE needs
+    at least one graded read with both 0 and one with both 1.
+    """
+
+    def __init__(self, sample) -> None:
+        self.sample = sample
+        self.counts = {0: 0, 1: 0}
+        self.spanned = 0
+        self.last: tuple[int, int, int] | None = None  # ([37] before, fill_stall, [37] after)
+
+    async def status(self, read) -> int:
+        pre = await self.sample(IRQ_FILL_STALL)
+        st = await read()
+        post = await self.sample(IRQ_FILL_STALL)
+        flag = pool_flag(st, ST_FILL_STALL)
+        self.last = (pre, flag, post)
+        if pre != post:
+            self.spanned += 1
+            return st
+        if flag != post:
+            raise AssertionError(
+                f"CHK-STALL-EDGE FAIL: STATUS fill_stall={flag} but [37]={post} before and "
+                f"after the read (status=0x{st:x} level={pool_level(st)})"
+            )
+        self.counts[flag] += 1
+        return st
+
+
 class _LevelStepPool(SepEntropyPool):
-    """``SepEntropyPool`` whose every aperture access feeds ``_LevelStep``."""
+    """``SepEntropyPool`` whose every aperture access feeds ``_LevelStep``.
+
+    With ``edge`` set, every STATUS read is also graded by ``_StallEdge``.
+    """
 
     step: _LevelStep | None = None
+    edge: _StallEdge | None = None
+
+    async def status(self) -> int:
+        if self.edge is None:
+            return await super().status()
+        return await self.edge.status(super().status)
 
     async def access(self, addr: int, **kw) -> SepAxiAccessSeq:
         step = self.step
@@ -788,6 +842,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
 
         await self.bring_up_no_cpu()
         pool = _LevelStepPool(self)
+        self._edge = pool.edge = _StallEdge(self._irq)
         check_tap_width(cocotb.top.sep_ras_probe_o)
         self._ras_lines = RasChkLines(self.logger, self.random_seed())
         self._ras = SepBitWatch(
@@ -1139,7 +1194,19 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         await pool.enable_edn()
         await pool.enable_esrc()
         await self._wait_irq(IRQ_FILL_STALL, 0, cycles=STALL_CLEAR_CAP)
-        self.logger.info("CHK-STALL-CLEAR PASS: [37]=0 after EDN/ESRC re-enable")
+        # The STATUS read after the [37] fall: CHK-STALL-EDGE grades fill_stall
+        # equal to [37] there, so both read 0.
+        st_clr = await pool.status()
+        assert self._edge.last == (0, 0, 0), (
+            f"CHK-STALL-CLEAR FAIL: ([37] before, STATUS fill_stall, [37] after) = "
+            f"{self._edge.last} at the STATUS read after the [37] fall "
+            f"(status=0x{st_clr:x}), expected (0, 0, 0)"
+        )
+        self.logger.info(
+            "CHK-STALL-CLEAR PASS: [37]=0 after EDN/ESRC re-enable, next STATUS=0x%x "
+            "fill_stall=0 with [37]=0 before and after the read",
+            st_clr,
+        )
         await self._ras_hold_clear(m_dis, m_en, a_en)
 
         await pool.disable_edn()
@@ -1247,6 +1314,21 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             self._step.graded,
             self._step.skipped,
             self._step.summary(),
+        )
+        edge = self._edge
+        if edge.counts[0] == 0 or edge.counts[1] == 0:
+            raise AssertionError(
+                f"CHK-STALL-EDGE FAIL: graded STATUS reads with fill_stall=[37]=0: "
+                f"{edge.counts[0]}, with fill_stall=[37]=1: {edge.counts[1]}; each needs "
+                f"at least one ({edge.spanned} reads spanned a [37] transition)"
+            )
+        self.logger.info(
+            "CHK-STALL-EDGE PASS: STATUS fill_stall equal to [37] before and after the read "
+            "on every graded STATUS read: %d with both 0, %d with both 1, %d spanned a "
+            "[37] transition and were not graded",
+            edge.counts[0],
+            edge.counts[1],
+            edge.spanned,
         )
         await self._ras.stop()
         await self._ack.stop()
