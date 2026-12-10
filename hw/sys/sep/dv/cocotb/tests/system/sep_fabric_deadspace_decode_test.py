@@ -21,7 +21,10 @@ block may change. Each write probe is issued with all ones and then all zeros,
 and each issue is graded on its own, so a refused write that stores shows on a
 read-write bit whatever that bit holds. INFO-DEADSPACE-PATTERN logs, per
 window, the armed registers and how many of them hold all ones or all zeros on
-their read-write bits (not graded). CHK-DEADSPACE-REFUSE grades the response
+their read-write bits (not graded). An armed register is a compared register
+with a read-write bit, not shadowed (a ``_SHADOWED`` register changes only on
+a second write), and not one the block ignores writes to in the state its
+snapshot shows. CHK-DEADSPACE-REFUSE grades the response
 exactly in every window except TRNG. Up to the end of the block's row the cell
 is the block's Past Extent response
 (``hw/sys/sep/regs/include/sep_memory_map.rdl``,
@@ -104,9 +107,16 @@ four-beat INCR read burst and a four-beat INCR write burst, across the extent
 where the window allows it and at the window base otherwise. In AES and
 entropy_src the words of the extent that such a write burst reaches cannot show
 a store (read-only, or shadowed and so stored only on a second write), so the
-write burst there starts at an armed read-write register: AES ``IV_0`` (the
-burst covers ``IV_0`` to ``IV_3``) and entropy_src ``NOISE_OBS_CTRL`` (the
-burst still crosses the extent).
+write burst there starts at a read-write register: AES ``IV_0`` (the burst
+covers ``IV_0`` to ``IV_3``) and entropy_src ``NOISE_OBS_CTRL`` (the burst
+still crosses the extent). AES ignores writes to ``IV_0..3``,
+``CTRL_SHADOWED`` and ``CTRL_GCM_SHADOWED`` while ``STATUS.IDLE`` is 0
+(aes.hjson), and nothing in this test feeds the unit the entropy it needs to
+go idle after reset. When the AES snapshot shows ``STATUS.IDLE`` = 0, those
+registers do not count as armed, in CHK-WINDOW-LIVE or for the write burst.
+The AES write burst then covers no armed register: it logs
+OBS-DEADSPACE-BURST-UNARMED with the ``STATUS`` value and grades its BRESP
+only, and its no-store compare is not graded.
 
 CTRL-DEADSPACE-BURST-ARMED (bench control, before each write burst): the write
 burst lies in the crypto region inside its window and within one 4 KiB page,
@@ -114,11 +124,13 @@ and at least one beat lands on an armed register whose snapshot value a stored
 all-ones or all-zeros beat would change (a read-write bit, not
 hardware-updating, not shadowed; in the TRNG window the ESRC register at the
 same offset). The PASS line names each covered word per window; a window whose
-write burst covers none fails the leaf (CTRL-MISSING). In AES and entropy_src
-each covered register is also written with the complement of the burst word on
-its read-write bits and read back before each issue (the read-write bits must
-hold the written value), and the snapshot value is written back after the
-change compare; a read-back that differs fails the leaf.
+write burst covers none fails the leaf (CTRL-MISSING), except the AES burst
+while the AES snapshot shows the unit not idle (OBS-DEADSPACE-BURST-UNARMED).
+In AES and entropy_src each covered register is also written with the
+complement of the burst word on its read-write bits and read back before each
+issue (the read-write bits must hold the written value), and the snapshot
+value is written back after the change compare; a read-back that differs fails
+the leaf.
 
 CHK-DEADSPACE-BEAT: the bus monitor's per-beat RRESP vector of every read
 burst is DECERR on every beat, inside the extent as well as past it.
@@ -204,6 +216,7 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import register_fields, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_deadspace_seq import (
+    AES_STATUS_ADDR,
     BURST_BEATS,
     BURST_WRITE_START,
     CRYPTO_HI,
@@ -452,6 +465,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         beat_fails: list[str] = []
         burst_graded: list[str] = []
         controlled: list[str] = []
+        unarmed: list[str] = []
         not_graded: list[str] = []
         for win in cfg.windows.values():
             if not in_crypto_region(win.base):
@@ -510,6 +524,9 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 controlled.append(win.name)
             wr_start = BURST_WRITE_START.get(win.name, start)
             arm = self._ctrl_burst_armed(cfg, win, wr_start, snaps[win.name])
+            if arm is None:
+                unarmed.append(win.name)
+                arm = ()
             for word in WRITE_PATTERNS:
                 bresp, wr_timed_out, moved, arm_fails = await dead.burst_write(
                     win, wr_start, snaps[win.name], word, arm
@@ -652,10 +669,13 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self.logger.info(
             "CHK-DEADSPACE-BURST PASS: in %d crypto-region window(s) no read-burst beat "
             "returned a live value, every write burst answered DECERR and moved no armed "
-            "register; a single beat at a burst address answered OKAY in %s. Not graded, "
-            "outside the crypto region (memory_map.adoc, Single-Beat Register Access): %s",
+            "register; a single beat at a burst address answered OKAY in %s. Write burst "
+            "with no armed register, BRESP graded only (OBS-DEADSPACE-BURST-UNARMED): %s. "
+            "Not graded, outside the crypto region (memory_map.adoc, Single-Beat Register "
+            "Access): %s",
             len(burst_graded),
             ", ".join(controlled),
+            ", ".join(unarmed) or "none",
             ", ".join(not_graded) or "none",
         )
 
@@ -699,11 +719,16 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
 
     def _ctrl_burst_armed(
         self, cfg: SepDeadspaceCfg, win, start: int, snap: dict[int, int]
-    ) -> tuple[int, ...]:
+    ) -> tuple[int, ...] | None:
         """CTRL-DEADSPACE-BURST-ARMED: the write burst lies in the crypto region
         inside the window and at least one beat lands on an armed single-write
         read-write register. Returns the registers the burst arms first: the
-        covered registers of a window with its own write-burst start."""
+        covered registers of a window with its own write-burst start.
+
+        Returns None, with an OBS-DEADSPACE-BURST-UNARMED line, when no beat is
+        armed only because the snapshot shows the unit not idle and the unit
+        ignores writes to the burst's registers in that state: no stored beat
+        can show there, so only the BRESP of that burst is graded."""
         end = start + 4 * BURST_BEATS - 1
         alias_base = cfg.windows[win.watch_from].base if win.adopter else None
         cover = win.burst_armed(start, snap, alias_base)
@@ -721,6 +746,19 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             + " ".join(f"0x{b:08x}->{n or '?'}@0x{r:08x}" for b, r, n in cover)
             + f"] armed_before_burst={len(arm)}"
         )
+        ignored = win.write_ignored(snap)
+        beats = range(start, end + 1, 4)
+        if place and not cover and any(b in ignored for b in beats):
+            status = snap.get(AES_STATUS_ADDR)
+            self.logger.info(
+                "OBS-DEADSPACE-BURST-UNARMED: %s; STATUS=%s shows the unit not idle, and it "
+                "ignores writes to %s (aes.hjson), so a stored beat cannot show and the "
+                "write burst grades its BRESP only",
+                line,
+                "n/a" if status is None else f"0x{status:08x}",
+                " ".join(f"0x{b:08x}" for b in beats if b in ignored),
+            )
+            return None
         if not (place and cover):
             msg = f"CTRL-DEADSPACE-BURST-ARMED FAIL: CTRL-MISSING {line}"
             self.logger.error(msg)

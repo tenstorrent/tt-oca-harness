@@ -74,6 +74,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import expected_unbacked, sep_map_row, sep_map_rows
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import (
+    AES,
     block_size,
     iter_addrs,
     ot_reg_map_size,
@@ -167,13 +168,34 @@ class DeadWindow:
         A 32-bit word qualifies when the generated register header gives it at least one
         ``read-write`` bit. A ``read-only`` field has no bus write path and a
         ``write-only`` field reads back nothing, so a word made only of those is
-        compared but cannot show a store.
+        compared but cannot show a store. A ``_SHADOWED`` register needs two
+        subsequent writes to change its content (aes.hjson, ``CTRL_SHADOWED``),
+        so one stored write cannot show there either.
         """
         return _store_visible(self.watch)
 
+    def write_ignored(self, snap: dict[int, int]) -> frozenset[int]:
+        """Watched registers whose writes the block ignores in the state the
+        snapshot read shows.
+
+        AES ignores writes to ``AES_IDLE_ONLY`` while ``STATUS.IDLE`` is 0. A
+        ``STATUS`` left out of the snapshot does not show the unit idle.
+        """
+        if AES_STATUS_ADDR not in self.watch:
+            return frozenset()
+        status = snap.get(AES_STATUS_ADDR)
+        if status is not None and (status >> AES_STATUS_IDLE) & 1:
+            return frozenset()
+        return AES_IDLE_ONLY
+
     def armed(self, snap: dict[int, int]) -> int:
         """Snapshot registers the change compare reads that can show a store."""
-        return sum(1 for a in snap if a not in self.hw_updating and a in self.store_visible)
+        ignored = self.write_ignored(snap)
+        return sum(
+            1
+            for a in snap
+            if a not in self.hw_updating and a in self.store_visible and a not in ignored
+        )
 
     def burst_armed(
         self, start: int, snap: dict[int, int], alias_base: int | None = None
@@ -193,6 +215,7 @@ class DeadWindow:
         window at ``alias_base`` with the same offset.
         """
         names = _reg_names()
+        ignored = self.write_ignored(snap)
         out = []
         for i in range(BURST_BEATS):
             beat = start + 4 * i
@@ -208,6 +231,7 @@ class DeadWindow:
             if (
                 reg in snap
                 and reg not in self.hw_updating
+                and reg not in ignored
                 and not name.endswith("_SHADOWED")
                 and _word_store_mask(reg, snap[reg])
             ):
@@ -217,8 +241,9 @@ class DeadWindow:
     def rw_pattern(self, snap: dict[int, int]) -> tuple[int, int]:
         """Armed registers whose snapshot is all ones / all zeros on their RW bits."""
         ones = zeros = 0
+        ignored = self.write_ignored(snap)
         for addr, val in snap.items():
-            if addr in self.hw_updating or addr not in self.store_visible:
+            if addr in self.hw_updating or addr not in self.store_visible or addr in ignored:
                 continue
             mask = _word_rw_mask(addr)
             ones += val & mask == mask
@@ -235,7 +260,23 @@ class DeadWindow:
 
 
 def _store_visible(watch: tuple[int, ...]) -> frozenset[int]:
-    return frozenset(addr for addr in watch if _word_rw_mask(addr))
+    names = _reg_names()
+    return frozenset(
+        addr
+        for addr in watch
+        if _word_rw_mask(addr) and not names.get(addr, "").endswith("_SHADOWED")
+    )
+
+
+AES_STATUS_ADDR = AES.addr("STATUS")
+AES_STATUS_IDLE = AES.field_lsb("STATUS", "idle")
+# While STATUS.IDLE is 0 the AES unit ignores writes to these registers
+# (vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson, IV,
+# CTRL_SHADOWED and CTRL_GCM_SHADOWED).
+AES_IDLE_ONLY: frozenset[int] = frozenset(
+    [sym(f"AES_IV_{i}__REG_ADDR") for i in range(4)]
+    + [AES.addr("CTRL_SHADOWED"), AES.addr("CTRL_GCM_SHADOWED")]
+)
 
 
 def _word_store_mask(addr: int, val: int) -> int:
@@ -545,7 +586,8 @@ TRNG_ALIAS_LOCK_OFFSET = dict(ot_reg_offsets("entropy_source"))["FIPS_LOCK"]
 # Write-burst start of the windows whose extent-crossing burst lands on no armed
 # single-write read-write register. AES: the last words of the extent are
 # STATUS (read-only) and CTRL_GCM_SHADOWED (shadowed), so the burst covers
-# IV_0..IV_3 (read-write, aes.hjson IV). entropy_src: NOISE_OBS_STATUS and
+# IV_0..IV_3 (read-write, aes.hjson IV), which store only while STATUS.IDLE
+# is 1 (DeadWindow.write_ignored). entropy_src: NOISE_OBS_STATUS and
 # NOISE_OBS_RDATA are read-only, so the burst starts one word lower at
 # NOISE_OBS_CTRL (read-write, hw/ip/entropy_source/regs/entropy_source.rdl) and
 # still crosses the extent. Both starts lie in the crypto region.
