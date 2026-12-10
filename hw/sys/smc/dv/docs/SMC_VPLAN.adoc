@@ -333,9 +333,13 @@ system bus engine does not start reads `sbbusy` 0 and `sberror` 0 and leaves
 `sbaddress0` in place. Without the check such a read would return the word
 `sbdata0` already held, which after a write is the word just written, so a
 read-back would match its own write. The check proves that a read was started,
-not that `sbdata0` took the bus data; a leaf that reads back its own write also
-reads another register in between. Sequences that drive `sbcs` themselves do not
-make this check.
+not that `sbdata0` took the bus data. Where that matters, the read must follow an
+access to another word: `smc_region_gated_units_decode_test` reads another
+register between each write and its read-back, and step S4 of the scratchpad leaf
+reads `WORD_A` after the write of `WORD_B`. The scratchpad leaf's S5 narrow reads
+and S6 read back their own write directly, so for them the data path rests on S4.
+Writes are not checked this way, and sequences that drive `sbcs` themselves do
+not make this check.
 
 [[smc-vplan-scope]]
 === Verification Scope

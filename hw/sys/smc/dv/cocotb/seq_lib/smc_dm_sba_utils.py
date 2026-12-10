@@ -75,7 +75,6 @@ class SmcDmSba:
         self._abits = 7
         self._idle = 5
         self.accesses = 0
-        self.reads_started = 0
         self.max_polls = 0
         self.last = "none"
 
@@ -179,7 +178,6 @@ class SmcDmSba:
                 f"reads 0x{after:08x}, not 0x{addr + length:08x}: the read was not started and "
                 f"0x{value:x} is what sbdata0 already held"
             )
-            self.reads_started += 1
         return value, error
 
     async def write(self, label: str, addr: int, data: int, length: int = 4) -> None:
