@@ -80,11 +80,6 @@ XBAR_OUTPUT_ID_WIDTH = 10
 # hw/sys/sep/doc/security_disable.adoc: the security-disable token is a
 # 256-bit value.
 SEP_SEC_DISABLE_TOKEN_WIDTH = 256
-# doc/integrator/src/smu.adoc "Pipeline Depth Parameters": the SEP OTP depths
-# are fixed to 2'h3 in the SMU; the SMC OTP depths default to 2'h3 and pass
-# through to the DTP.
-SEP_OTP_PL_DEPTH = 3
-SMC_OTP_PL_DEPTH = 3
 # doc/integrator/src/smu.adoc "JTAG Configuration Parameters": one extra STAP,
 # and the extra-STAP port arrays are as wide as the parameter.
 JTAG_NUM_EXTRA_STAPS = 1
