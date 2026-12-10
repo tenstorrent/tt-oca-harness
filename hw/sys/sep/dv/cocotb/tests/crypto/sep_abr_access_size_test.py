@@ -55,8 +55,8 @@ where the map answers a word write OKAY the write reaches ABR, and a partial
 strobe is refused with SLVERR (``[[abr-access-size]]``). The probes are the
 directed end words, the high-bit mirrors of the graded registers that fall past
 the end, and seeded dead words. Every live register is primed with a nonzero
-value first, so a read that aliases returns data and a write that aliases moves
-a readback.
+value first, and each dead word is written with all ones and then with zero, so a
+read that aliases returns data and a write that aliases moves a readback.
 
 Inside the extent, ``[[abr-aperture-decode]]`` states that a malformed register
 address returns no bus error. ``CHK-ABR-INMAP-HOLE`` reads and writes, at
@@ -921,23 +921,30 @@ class sep_abr_access_size_test(sep_base_test):
         # --- CHK-ABR-UNPOP-WR -------------------------------------------------
         for addr in dead:
             exp_wr, exp_rd = _unbacked(addr, "w"), _unbacked(addr, "r")
+            # All ones moves a counter primed with no 0xFF byte; zero moves an
+            # enable register primed with its whole mask.
             acc = await self._wr(addr, 0xFFFF_FFFF, expect=exp_wr.resp)
             back = await self._rd(addr, expect=exp_rd.resp)
+            zero = await self._wr(addr, 0, expect=exp_wr.resp)
             moved = await self._live_image(primes, chk="CHK-ABR-UNPOP-WR")
             assert (
-                acc.resp == exp_wr.resp and back.resp == exp_rd.resp and back.data == exp_rd.rdata
+                acc.resp == exp_wr.resp
+                and back.resp == exp_rd.resp
+                and back.data == exp_rd.rdata
+                and zero.resp == exp_wr.resp
             ), (
-                f"CHK-ABR-UNPOP-WR FAIL: word write at unpopulated 0x{addr:08x} answered "
-                f"{acc.resp_name} and reads back {back.resp_name} 0x{back.data:08x}; the SEP "
-                f"memory map states {exp_wr.cell} ({exp_wr.row}, {exp_wr.column})"
+                f"CHK-ABR-UNPOP-WR FAIL: word writes of 0xffffffff and 0x0 at unpopulated "
+                f"0x{addr:08x} answered {acc.resp_name} and {zero.resp_name}, and the word "
+                f"reads back {back.resp_name} 0x{back.data:08x}; the SEP memory map states "
+                f"{exp_wr.cell} ({exp_wr.row}, {exp_wr.column})"
             )
             assert not moved, (
-                f"CHK-ABR-UNPOP-WR FAIL: word write at unpopulated 0x{addr:08x} moved "
+                f"CHK-ABR-UNPOP-WR FAIL: word writes at unpopulated 0x{addr:08x} moved "
                 f"live register(s): {', '.join(moved)}"
             )
         self.logger.info(
-            "CHK-ABR-UNPOP-WR PASS: %d word writes past the register map answered and read "
-            "back as the SEP memory map states, and left all %d read-write and %d identity "
+            "CHK-ABR-UNPOP-WR PASS: all-ones and zero word writes at %d words past the register "
+            "map answered and read back as the SEP memory map states, and left all %d read-write and %d identity "
             "registers unchanged",
             len(dead),
             len(RW_WORDS),
@@ -993,11 +1000,11 @@ class sep_abr_access_size_test(sep_base_test):
         # hw/sys/sep/doc/adams_bridge.adoc:112-113: a malformed ABR register
         # address inside the extent returns no bus error. The response codes
         # and the read data (0x0) are the default hole response of the SEP
-        # register description, hw/sys/sep/regs/include/sep_memory_map.rdl:8,13
-        # (ocah_hole_resp, which the abr lines :51-53 do not override), read through
-        # env/sep_decode_resp.py. Each word is read, written with all ones (the readback
-        # shows no storage at the word), written with zero (an aliased write
-        # clears bits of a primed register), read back, and every graded
+        # register description, hw/sys/sep/regs/include/sep_memory_map.rdl:11,16
+        # (ocah_hole_resp, which the abr lines :38-39 do not override), read through
+        # env/sep_decode_resp.py. Each word is read, written with all ones and read
+        # back (no storage at the word), written with zero (an aliased write
+        # clears bits of a primed register), and every graded
         # register is read against its primed or captured value. Positive
         # probe: one AW handshake at the word on the s_axi pins per write.
         rec = self.watch.rec[BUS]
@@ -1030,13 +1037,13 @@ class sep_abr_access_size_test(sep_base_test):
                 and not moved
             ), (
                 f"CHK-ABR-INMAP-HOLE FAIL: {line}; the SEP memory map states {exp_rd.cell} "
-                f"(memory_map.adoc:63, {exp_rd.row}, {exp_rd.column}), R beat "
+                f"(sep_memory_map.rdl:11,16, {exp_rd.row}, {exp_rd.column}), R beat "
                 f"0x{want_beat:016x}, two AW handshakes, no graded register moved"
             )
             lines.append(line)
         self.logger.info(
             "CHK-ABR-INMAP-HOLE PASS: AxSIZE=2 accesses at %d in-extent words no register "
-            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:63) "
+            "or memory owns answered as the SEP memory map states (%s, sep_memory_map.rdl:11,16) "
             "and moved no graded register: %s",
             len(lines),
             _unbacked(INMAP_COUNTER_HOLE, "r").cell,
