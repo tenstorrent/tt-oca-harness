@@ -277,9 +277,10 @@ module smc_cpu_mmio_epoch_sva #(
       if (any_cur_rd || any_cur_wr) n_cluster_rst_busy <= n_cluster_rst_busy + 1;
       // One line per cluster-only reset, for a bench whose log does not show
       // the final block's output.
-      $display({"%0t: [%m] INFO-SMC-MMIO-EPOCH: cluster-only reset, in flight rd=%0b",
-                " wr=%0b, already stale rd=%0b wr=%0b"},
-               $time, any_cur_rd, any_cur_wr, any_stale_rd, any_stale_wr);
+      // A format string is one literal: $write the head, $display the rest.
+      $write("%0t: [%m] INFO-SMC-MMIO-EPOCH: cluster-only reset,", $time);
+      $display(" in flight rd=%0b wr=%0b, already stale rd=%0b wr=%0b",
+               any_cur_rd, any_cur_wr, any_stale_rd, any_stale_wr);
     end
     if (stale_after_release && (rst_isolate_ni === 1'b1)) begin
       n_stale_beats_released <= n_stale_beats_released + 1;
@@ -304,9 +305,9 @@ module smc_cpu_mmio_epoch_sva #(
   end
 
   final begin
-    $display({"CHK-SMC-MMIO-EPOCH: cluster_resets=%0d with_traffic=%0d",
-              " stale_beats_after_release=%0d cleared=%0d"},
-             n_cluster_rst, n_cluster_rst_busy, n_stale_beats_released, n_cleared);
+    $write("CHK-SMC-MMIO-EPOCH: cluster_resets=%0d with_traffic=%0d", n_cluster_rst,
+           n_cluster_rst_busy);
+    $display(" stale_beats_after_release=%0d cleared=%0d", n_stale_beats_released, n_cleared);
   end
 
 endmodule : smc_cpu_mmio_epoch_sva

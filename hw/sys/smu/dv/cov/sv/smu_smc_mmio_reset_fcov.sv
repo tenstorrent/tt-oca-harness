@@ -137,9 +137,10 @@ module smu_smc_mmio_reset_fcov (
       if (rd_out_e && (rd_rec_q === 1'b1)) begin
         if (rd_clr_e) begin
           u_cg_smc_mmio_reset.sample(rd_kind_q, OpRd, OutNoStaleResponse);
-          $display({"%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd",
-                    " outcome=no_stale_response by=%0s"}, $time,
-                   (rd_kind_q == KindFuse) ? "fuse" : "warm", mech_name(cleared_by_i));
+          // A format string is one literal: $write the head, $display the rest.
+          $write("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd", $time,
+                 (rd_kind_q == KindFuse) ? "fuse" : "warm");
+          $display(" outcome=no_stale_response by=%0s", mech_name(cleared_by_i));
         end else begin
           $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd outcome=answered",
                    $time, (rd_kind_q == KindFuse) ? "fuse" : "warm");
@@ -148,9 +149,10 @@ module smu_smc_mmio_reset_fcov (
       if (wr_out_e && (wr_rec_q === 1'b1)) begin
         if (wr_clr_e) begin
           u_cg_smc_mmio_reset.sample(wr_kind_q, OpWr, OutNoStaleResponse);
-          $display({"%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr",
-                    " outcome=no_stale_response by=%0s"}, $time,
-                   (wr_kind_q == KindFuse) ? "fuse" : "warm", mech_name(cleared_by_i));
+          // A format string is one literal: $write the head, $display the rest.
+          $write("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr", $time,
+                 (wr_kind_q == KindFuse) ? "fuse" : "warm");
+          $display(" outcome=no_stale_response by=%0s", mech_name(cleared_by_i));
         end else begin
           $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr outcome=answered",
                    $time, (wr_kind_q == KindFuse) ? "fuse" : "warm");
