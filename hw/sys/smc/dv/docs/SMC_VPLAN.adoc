@@ -325,6 +325,24 @@ Bus terminators answer a port that a real integration fills with the
 adopter's CSRs. They are declared as terminators, never presented as
 verifying the block behind the port.
 
+The shared Debug Module system bus access helper (`seq_lib/smc_dm_sba_utils.py`)
+and the scratchpad leaf `smc_jtag_dm_sba_scratchpad_test` set `sbautoincrement`
+on every read and require `sbaddress0` to hold the address past the access after
+each read that answers `sberror` 0. `cpu.adoc` (Debug) states that an access the
+system bus engine does not start reads `sbbusy` 0 and `sberror` 0 and leaves
+`sbaddress0` in place. Without the check such a read would return the word
+`sbdata0` already held, which after a write is the word just written, so a
+read-back would match its own write. The check proves that a read was started,
+not that `sbdata0` took the bus data. Where that matters, the read must follow an
+access to another word: `smc_region_gated_units_decode_test` reads another
+register between the write of each flipped word and its read-back, and step S4 of
+the scratchpad leaf reads `WORD_A` after the write of `WORD_B`. The region-gated
+leaf's read-back after restoring the saved word, the scratchpad leaf's S5 narrow
+reads and its S6 read back their own write directly, so for them the data path
+rests on those earlier reads.
+Writes are not checked this way, and sequences that drive `sbcs` themselves do
+not make this check.
+
 [[smc-vplan-scope]]
 === Verification Scope
 
@@ -30986,8 +31004,11 @@ and the SEP_IN AXI driver sees the same words.
   the first word address, write `sbdata0` to start the access, read `sbcs` until `sbbusy` is 0
   (sixteen reads at most) and require `sberror` 0; read `sbaddress0` back. Repeat at the second
   word address with a different pattern and read `sbaddress0` and `sbaddress1`.
-. Write `sbcs` with `sbreadonaddr` and `sbaccess` 2, write `sbaddress0` with each word address in
-  turn, wait for `sbbusy` 0 and `sberror` 0, read `sbdata0` and require the written pattern.
+. Write `sbcs` with `sbreadonaddr`, `sbautoincrement` and `sbaccess` 2, write `sbaddress0` with
+  each word address in turn, wait for `sbbusy` 0 and `sberror` 0, read `sbdata0` and require the
+  written pattern. Every system bus read of this leaf also requires `sbaddress0` to read the
+  address past the access, so a read the engine did not start cannot pass on the word `sbdata0`
+  already held (`cpu.adoc`, Debug).
 . For each of `sbaccess` 0, 1, 2 and 3 write a known 64-bit background into a doubleword, write
   the width-specific pattern at a byte lane inside it, read it at the same width and read the
   doubleword at 64 bits; require the pattern at the width and the background with only the written
