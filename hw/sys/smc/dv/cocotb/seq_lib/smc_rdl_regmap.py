@@ -41,6 +41,7 @@ from functools import lru_cache
 from ocah_regwalk import (
     FieldSpec,
     PathEntry,
+    RegInst,
     ipxact_access,
     ipxact_modified_write,
     ipxact_read_action,
@@ -277,6 +278,28 @@ def _ipxact_paths() -> tuple[tuple[str, tuple[str, ...], int, int, int | None], 
 
 
 @lru_cache(maxsize=1)
+def _joined() -> dict[str, RegInst]:
+    """Every IP-XACT path joined to the model register at its address."""
+    model = load_model(_smc_reg_module())
+    return join_paths(
+        model, (PathEntry(path, addr, 8 * size) for path, _, addr, size, _ in _ipxact_paths())
+    )
+
+
+def rdl_inst(path: str) -> RegInst:
+    """The shared-model register instance behind one IP-XACT path.
+
+    A walk hands it to ``ocah_regwalk.reset_reason`` / ``write_reason`` /
+    ``ExclusionSet``, so an exclusion is decided on the same record the SEP
+    walks use.
+    """
+    try:
+        return _joined()[path]
+    except KeyError as exc:
+        raise KeyError(f"{path} is not a register in {_IPXACT}") from exc
+
+
+@lru_cache(maxsize=1)
 def _registers() -> dict[str, RdlReg]:
     """Every IP-XACT path joined to its model register, in IP-XACT order.
 
@@ -287,8 +310,7 @@ def _registers() -> dict[str, RdlReg]:
     the model register whose symbol ends in it.
     """
     rows = _ipxact_paths()
-    model = load_model(_smc_reg_module())
-    joined = join_paths(model, (PathEntry(path, addr, 8 * size) for path, _, addr, size, _ in rows))
+    joined = _joined()
     fields: dict[str, tuple[RdlField, ...]] = {}
     out: dict[str, RdlReg] = {}
     for path, parts, addr, width_bytes, index in rows:

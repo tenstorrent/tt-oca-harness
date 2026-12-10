@@ -382,7 +382,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             f"at their RDL reset, mailbox OKAY",
         )
 
-        # S7: DMA and zeroer last registers with distinct patterns in their first registers.
+        # S7: DMA and zeroer last registers with distinct patterns in DST_ADDRESS_LO and DEST_ADDR.
         await self.csr_write_readback("DMA_DST_ADDRESS_LO", DMA_DST_ADDRESS_LO, DMA_PATTERN)
         await self.csr_write_readback("ZEROER_DEST_ADDR", ZEROER_DEST_ADDR, ZEROER_PATTERN)
         dma_last = await self.csr_read(

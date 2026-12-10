@@ -163,7 +163,8 @@ rest on a relation the configuration builder or the simulator already
 guarantees. `smc_5agent_observability_test` states the case: a SAMPLE gated
 only on `item.resolvable` has no FAIL path, because `resolvable` cannot be
 false under the 2-state simulator every retained run uses, so the GPIO leg is
-a pair of SAMPLEs whose expectation is stated on the raw pad-bus vectors.
+a pair of SAMPLEs whose expectation is stated on the raw pad-bus enable vector
+`tb_core2pad_en_o`.
 
 *A stimulus with no fan-out.* Driving a pin that nothing reads in the
 configuration under test and asserting that an observable did not move is a
@@ -398,9 +399,9 @@ Executable membership is resolved from the testlists; the groups and their
 |===
 |Group |Role
 |`smoke` |PR gate (`sim.yml`): canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly (`regress.yml`): `all` minus the twenty leaves that need the RISC-V toolchain (fifteen `fw` leaves, three dual-target leaves that run a ROM or firmware image, and the two `mmio_wedge` leaves of `cpu`) and the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`)
+|`hosted` |Nightly and weekly (`regress.yml`): `all` minus 24 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
 |`sanity` |The three dual-target leaves, held out of `all`
-|`occp_rom` |33 of the 34 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
+|`occp_rom` |49 of the 50 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no feature credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -597,8 +598,7 @@ behaviour has no canonical scenario
 |F15
 |ECC on the local memories
 |`cpu.adoc` Local Memory
-|`smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_fault_inject_test`,
-`smc_cpu_ecc_lint_pint_depth_test`, `smc_ecc_scratch_bank_ded_test`,
+|`smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`,
 `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`
 |none; the local-memory read-with-error cell of `cg_map_access` is Phase 2 in `SMC_FCOV.adoc`
 |`NO POINT`
@@ -1575,7 +1575,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_sanity_test` |1 |Run diagnostic CSR reads as the public DFD bounded checker.
 |`smc_dfx_status_abort_test` |3 |mem_repair_abort / mbist_abort → STATUS_SMU sticky bits.
 |`smc_ijtag_basic_test` |2 |Run the SMC OSS iJTAG-adjacent CSR and CPU JTAG pin scenario.
-|`smc_jtag_dm_cmderr_command_test` |3 |Debug Module `command` writes over the DMI while `abstractcs.cmderr` is nonzero: the stored command is replaced, a Quick Access write replaces cmderr 4 with 2, and nothing executes.
+|`smc_jtag_dm_cmderr_command_test` |3 |Debug Module `command` writes over the DMI while `abstractcs.cmderr` is nonzero: the stored command is replaced and a Quick Access write replaces cmderr 4 with 2. That the written command does not execute is graded by `CHK-DM-CMDERR-NOEXEC` of `smc_jtag_dm_abstractcs_lifecycle_test`, not here.
 |`smc_jtag_dmi_smoke_test` |1 |DTMCS, then a DMI read of `dmstatus.version` == 2 after `dmactive`.
 |`smc_dfd_csr_field_access_test` |3 |DST field and scratch storage and same-offset block independence.
 |`smc_dfx_aperture_extent_test` |3 |`dfx_ctrl` addresses, SLVERR past the extent and the gap at 0xC.
@@ -1611,7 +1611,7 @@ controls.
 |===
 |Testcase |Phase |Objective
 |`smc_efuse_boundary_signals_test` |3 |Sense completes under ext_boot hold; delayed fuse_reset_n waits release.
-|`smc_efuse_chip_config_read_test` |2 |Run eFuse-derived chip-config read checks.
+|`smc_efuse_chip_config_read_test` |2 |Read `VERSION_LO`, `VERSION_HI` and `CHIPLET_TYPE` against their `chip_config.rdl` reset constants, and read `LC_STATE` without a compare.
 |`smc_efuse_jtag_lc_access_matrix_test` |2 |Drive lc_state_i + JTAG eFuse accesses; assert the block/allow matrix.
 |`smc_efuse_jtag_otp_data_walk_test` |3 |The eFuse interface control registers written from the JTAG eFuse port read back over SEP_IN: an RW-field walk of the program, read and timeout registers, a partial-strobe write, the program and read-back of one fuse bit, and a data-0 program that leaves its bit unchanged.
 |`smc_efuse_jtag_lc_negative_test` |3 |PROD JTAG eFuse deny paths + identity-read exception.
@@ -1925,7 +1925,7 @@ states.
 |`smc_uart_extremes_misc_test` |3 |UART0 SCR R/W + idle LSR.DR quiet check.
 |`smc_uart_irq_sources_priority_test` |2 |UART0 IER gating, natural clears, and multi-source IIR priority.
 |`smc_uart_fifo_integrity_fault_test` |3 |A flipped parity bit of a queued TX entry and a flipped read-pointer copy of UART0 reach `err_o`, the RAS bit and IIR id 7 under IER.EFEI, persist across IIR reads, and clear on the pop and on FCR.XMIT_FIFO_RESET.
-|`smc_uart_log_engine_error_boundary_test` |3 |Run log-engine CSR R/W depth as the error/boundary checker.
+|`smc_uart_log_engine_error_boundary_test` |3 |Run the log-engine CSR write, readback and restore sweep; no error response and no boundary value is driven.
 |`smc_log_engine_abort_test` |2 |A log-engine transfer on all four wrapper instances halted part-way by clearing CTRL.EN, then a shorter entry re-triggered and delivered in full.
 |`smc_log_engine_transfer_test` |2 |A real log-engine transfer on all four wrapper instances: four logs fetched from the SPM log region and written to the wrapper UART in loopback, read back byte for byte.
 |`smc_log_engine_region_size_test` |3 |Wrapper 0 log-engine slot start, capacity clamp, zero-capacity completion and LOG_LEN resubmission over region sizes 0x80, 0x200, 135, 143, 144, 271 and 127.
@@ -2016,6 +2016,8 @@ must be answered the way `i2c_controller_fsm` specifies for that point.
 buffer, and check what the register documentation says happens at each bound.
 |`smc_i2c_controller_queue_shapes_test` |3 |Six shapes of the controller's format queue that no other leaf writes. Every other controller leaf
 queues one transaction at a time, gives it a STOP, and drains the receive FIFO while the read runs.
+|`smc_i2c_controller_rx_hold_test` |3 |Reads longer than the controller's receive FIFO, left undrained: the controller holds SCL low
+before the ACK or NACK of a byte the full FIFO cannot take, and no byte is lost.
 |`smc_i2c_controller_edge_timing_test` |3 |Test the controller's decisions that depend on how SCL and SDA move relative to each other. It
 samples the two lines through matching synchronisers, so some decisions arise only when both lines
 move on the same clock, or when SCL falls after the controller has already seen a stretch.
@@ -2097,7 +2099,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * A bare idle IRQ sample, whose `sync_irq` / `gpio_irq_any` / `uart_irq_any` == 0 compares also pass on a stuck-at-0 or mis-bound probe, proves nothing on its own. The SAMPLE is therefore preceded by a **positive control**: GPIO0 is armed over the real SEP_IN AXI frontdoor and driven low at the pad until `tb_gpio_irq_any` is observed at 1, and an IRQ item carrying `expect_gpio_irq_any = 1` is sampled inside that window (`[NEGATIVE-NEEDS-POSITIVE-CONTROL]`).
-* A single SAMPLE gated only on `item.resolvable` gives `CHK-5AGENT-GPIO` no FAIL-ON path, because `resolvable` cannot be False under the 2-state simulator every retained run uses. The GPIO leg is therefore a *pair* of SAMPLEs whose expectation is stated on the **raw pad-bus vectors** (`tb_core2pad_o` / `tb_core2pad_en_o`), backed in the same run by `ensure_gpio_pad_bus_control`. The three `tb_gpio_*_any` aggregates are unbackable in this TB and stay OBSERVED-ONLY -- the scoreboard refuses a stated expectation on them (`[EVIDENCE-TOKEN-CONDITIONAL]`, `[NEGATIVE-NEEDS-POSITIVE-CONTROL]`).
+* A single SAMPLE gated only on `item.resolvable` gives `CHK-5AGENT-GPIO` no FAIL-ON path, because `resolvable` cannot be False under the 2-state simulator every retained run uses. The GPIO leg is therefore a *pair* of SAMPLEs whose expectation is stated on the **raw pad-bus enable vector** `tb_core2pad_en_o` (`tb_core2pad_o` is sampled and logged, not compared), backed in the same run by `ensure_gpio_pad_bus_control`. The three `tb_gpio_*_any` aggregates are unbackable in this TB and stay OBSERVED-ONLY -- the scoreboard refuses a stated expectation on them (`[EVIDENCE-TOKEN-CONDITIONAL]`, `[NEGATIVE-NEEDS-POSITIVE-CONTROL]`).
 * The 5-agent composition claim is gated on the **per-type** scoreboard counters, not on the aggregate `total > 0` gate, so a missing item type is a composition failure instead of an invisible hole (`[EXACT-EXPECTATION]`).
 
 *Test Procedure*:
@@ -13693,9 +13695,11 @@ draws nothing from the seed.
 * Runs of 1, 32 and 33 back-to-back DECERR probes, alternating read and write, from SEP_IN and
   SYS_IN at addresses outside both windows (`memmap.adoc`, Address Space Organization): every probe
   answers DECERR, and the next three reads of `GLOBAL_BASE` 0x4000_0000, `LOCAL_BASE` 0xC000_0000
-  and `REGION_SIZE` 0x0100_0000 (`smc_base_config.rdl` resets) answer OKAY with those values. The
-  run lengths straddle the 32-transaction limit of the error subordinate (`fabric.adoc`, SMC Fabric
-  Transaction Limits).
+  and `REGION_SIZE` 0x0100_0000 (`smc_base_config.rdl` resets) answer OKAY with those values. Each
+  probe completes before the next starts, so one transaction at most is outstanding at the error
+  subordinate; its 32-transaction limit (`fabric.adoc`, SMC Fabric Transaction Limits) is not
+  exercised here. `CHK-ERRSLV-33RD-WAITS-FOR-RETIRE` of `smc_fabric_errslv_axil_limits_test`
+  grades it: a peak of exactly 32 outstanding, the next request withheld, and a retire first.
 * The same runs from SEP_IN, SYS_IN and JTAG at addresses inside the window but in a gap or past a
   unit's decoded extent, followed by a `CLOCK_GATE_CONTROL` read that answers OKAY with its
   register description reset value 0x1F00_0000 (`smc_base_config.rdl`).
@@ -15944,7 +15948,8 @@ bases, and the last register of five units answers over SEP_IN at `LOCAL_BASE`.
   inbound mailbox 31 `CTRL` answers OKAY and is printed; the last register of the DMA control
   (`SCALE_STRIDE_HI`, reset 0) and of the zeroer control (`CTRL_STATUS`, reset 0) read their
   resets while distinct patterns written to `DST_ADDRESS_LO` and `DEST_ADDR` stay in place, so a
-  decode that collapsed onto the first register would show.
+  decode that collapsed onto `DST_ADDRESS_LO` or `DEST_ADDR` would show. `DST_ADDRESS_LO` is
+  not the first DMA register (`CONFIG` is), so a collapse onto `CONFIG` is not shown.
 
 *Test Procedure*:
 
@@ -17587,7 +17592,8 @@ pattern is pinned.
 |`CHK-REGBLOCK-PAST-END-SLVERR` |The beat past `DUMMY_ROM_NULL[3]` in a two-beat INCR read
   answers SLVERR with 0 after an OKAY first beat that returns the seeded pattern, the two-beat
   write answers SLVERR and the register keeps the pattern; the 64-bit read at the last 32-bit
-  register answers SLVERR on `smc_reset_unit` and OKAY with the low word on `smc_base_config`,
+  register answers SLVERR on the unit the leaf selects from the generated map (see Test
+  Coverage) and OKAY with the low word on `smc_base_config`,
   whose upper word reads OKAY with 0 at 32 bits.
 |`CHK-ARRAY-PADDING-OKAY` |The padding slots of alias remap `REGION[0]` and inbound
   `FILTER_CTRL[0]` read OKAY with 0 before and after a write of ones that answers OKAY; the
@@ -17602,8 +17608,9 @@ cpu_ctrl past-end beat SLVERR, and every other register of the hole blocks uncha
 
 *Scope limit*: The past-end beat of a burst is graded only through `smc_cpu_ctrl`, whose window
 is selected by the burst's start address. The 64-bit read at the last 32-bit register of
-`smc_reset_unit` is graded on its response code; its read data is recorded, not compared. The
-64-bit write at the last register of `smc_reset_unit` and `smc_base_config` is not driven.
+the selected unit is graded on its response code; its read data is recorded, not compared. The
+64-bit write at the last register of the selected unit and `smc_base_config` is not driven.
+`smc_reset_unit` is not that unit: its last register does not sit in the low half of a bus word.
 `smc_base_config` and `dfx_ctrl` have no unoccupied slot. One gap, one exclusive target per
 crossbar path and the first entry of each array are driven. The before-and-after compare of the hole blocks' registers shows an aliased hole write only on a register whose word a write of ones can change; a read-only register, one that resets to all ones, a write-one-to-clear register holding 0 and a single-pulse field read the same word either way, and a side effect of such an alias (a `RESET_CTRL` pulse) would go unseen. The check that a hole takes no write is the OKAY/0 readback of the hole itself.
 
@@ -28048,8 +28055,10 @@ draws nothing from the seed.
   isolate-request pin) OR (`ISOLATE_REQ_SMCEN_REG[3]` AND `ISOLATE_REQ_SMC_REG`); clearing one
   source does not cancel a request held by another (`clk_rst.adoc` "Isolation Controls").
 * The synchronized FLR rising edge sets `ISOLATE_REQ_SMC_REG`; a write of 1 to bit 0 with byte 0
-  strobed clears the latch, and a write of 0 leaves it set; an FLR edge in the same cycle takes priority (`clk_rst.adoc`
-  "Function Level Reset and Isolation"). The flow does not assert the cool reset because the FLR
+  strobed clears the latch; an FLR edge in the same cycle takes priority (`clk_rst.adoc`
+  "Function Level Reset and Isolation"). That a write of 0 leaves the latch set is graded by
+  `CHK-ISOLATE-REQ-SMC-LANE` of `smc_isolate_req_smc_lane_test` and `CHK-ISOLATE-SMC-W1C-STROBE` of
+  `smc_axil_narrow_zero_strobe_write_test`, not by this leaf. The flow does not assert the cool reset because the FLR
   counters stay at their reset value.
 * `skip_mem_repair_o` is asserted by the synchronized isolation pin or the FLR-set
   `ISOLATE_REQ_SMC_REG` latch, not by a request through `ISOLATE_REQ_REG` (`cpu.adoc` "Memory
@@ -28883,14 +28892,14 @@ Drive `smc_jtag_dmi_smoke_test_seq`. Each checker below is a named compare the D
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Debug Module `command` writes over the DMI while `abstractcs.cmderr` is nonzero: the stored command is replaced, a Quick Access write replaces cmderr 4 with 2, and nothing executes.
+*Objective*: Debug Module `command` writes over the DMI while `abstractcs.cmderr` is nonzero: the stored command is replaced and a Quick Access write replaces cmderr 4 with 2. That the written command does not execute is graded by `CHK-DM-CMDERR-NOEXEC` of `smc_jtag_dm_abstractcs_lifecycle_test`, not here.
 
 *Test Coverage*:
 
 * The RISC-V debug specification ignores `command` writes while `cmderr` is nonzero. This Debug Module stores the written value and, for a command type other than Access Register, sets `cmderr` to 2. The leaf holds the Debug Module to that behaviour, which the Debug section of `hw/sys/smc/doc/cpu.adoc` ("Abstract Command Writes While cmderr Is Set") documents, so a regenerated Debug Module that changes it fails here.
 * An Access Register command (`0x00321000`, 64-bit read of x0) to a hart that is not halted ends with `busy` 0 and `cmderr` 4 (halt/resume); `command` reads back the written value.
 * A Quick Access write (`0x01000000`) while `cmderr` is 4 leaves `cmderr` 2 and `command` reading back `0x01000000`.
-* An Access Register write (`0x00321001`) while `cmderr` is 2 leaves `cmderr` 2 and `busy` 0, so nothing executed, and `command` reads back `0x00321001`.
+* An Access Register write (`0x00321001`) while `cmderr` is 2 leaves `cmderr` 2 and `command` reads back `0x00321001`; `busy` reads 0 because the leaf polls for it.
 * Writing 1s to `cmderr` clears it to 0.
 
 *Test Procedure*:
@@ -31853,11 +31862,11 @@ consolidated entries. This entry consolidates the cells of `smc_dfd_cla_mmr_swee
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Run eFuse-derived chip-config read checks.
+*Objective*: Read `VERSION_LO`, `VERSION_HI` and `CHIPLET_TYPE` against their `chip_config.rdl` reset constants, and read `LC_STATE` without a compare.
 
 *Test Coverage*:
 
-* eFuse-derived chip-config read depth test.
+* The three compared registers carry a metal-cell or constant reset in `chip_config.rdl`; none is loaded from a fuse. `LC_STATE` is read for its response only, because the eFuse model presents a different word on Verilator and on VCS.
 
 *Test Procedure*:
 
@@ -34896,9 +34905,9 @@ handshake).
 . Have the `STATUS` stream issue one read of R after the first strobe and wait for it;
   require sense done 0 at its completion and a resolvable response, and log the strobe index at
   issue, the response and the data.
-. Count `tb_efuse_shim_resp_valid` strobes until 256 are seen, requiring sense done 0 on every
+. Count `tb_efuse_shim_resp_valid` strobes until 192 are seen, requiring sense done 0 on every
   edge on the way, then wait for the rise of `tb_fuse_sense_done`; require the rise after the last
-  strobe and exactly 256 strobes before it, and record the strobe gaps.
+  strobe and exactly 192 strobes before it, and record the strobe gaps.
 . Wait for a `STATUS` read to complete after the rise; require sense done 0 from the reset to the
   last strobe, every read completed before the rise to read `efuse_sense_done` 0 with at least one
   completed during the stream, and the first read after the release to read 0.
@@ -34922,13 +34931,13 @@ handshake).
 |`CHK-SENSE-REQ-LATENCY` |`tb_efuse_shim_cmd_valid` rises exactly once between the reset release
 and the first strobe; the number of cycles from the release to the first request is measured and
 printed without a bound.
-|`CHK-SENSE-STROBE-COUNT` |Exactly 256 `tb_efuse_shim_resp_valid` strobes occur before
-`tb_fuse_sense_done` rises, and sense done is 0 on the cycle of the 256th strobe; the strobe gap
+|`CHK-SENSE-STROBE-COUNT` |Exactly 192 `tb_efuse_shim_resp_valid` strobes occur before
+`tb_fuse_sense_done` rises, and sense done is 0 on the cycle of the 192nd strobe; the strobe gap
 is logged only.
 |`CHK-SENSE-DONE-LOW` |`tb_fuse_sense_done` is 0 on every sampled edge from the cold reset
 assertion to the last strobe, and every `STATUS` read that completes before the rise reads
 `efuse_sense_done` 0, with at least one read completing during the strobe stream.
-|`CHK-SENSE-DONE-OFFSET` |`tb_fuse_sense_done` rises at least one cycle after the 256th strobe, the
+|`CHK-SENSE-DONE-OFFSET` |`tb_fuse_sense_done` rises at least one cycle after the 192nd strobe, the
 offset is measured and printed, and four or more `STATUS` reads issued after the rise all read
 `efuse_sense_done` 1; reads straddling the rise are printed without a compare.
 |`CHK-SENSE-REQ-HANDOVER` |`tb_efuse_shim_cmd_valid` falls exactly two cycles after the last strobe
@@ -34946,12 +34955,12 @@ FIRST-STROBE < PRESENSE-READ < LAST-STROBE < SENSE-DONE \<= REQ-VALID-LOW < QUIE
 POSTSENSE-READ with each term's edge, sim time and count.
 |`CHK-TIMEOUT-PATHS` |Every wait is named and bounded and fails on expiry: the bring-up sense-done
 waits, the cold-reset assert and release state waits, each `STATUS` read, the first-request,
-first-strobe, 256-strobe, sense-done, request-valid-fall and quiet-window waits, and the three
+first-strobe, 192-strobe, sense-done, request-valid-fall and quiet-window waits, and the three
 reads of R. Each logs the bound in force, its expiry outcome and the last state read from its
 own mechanism; none expires on a passing run.
 |===
 
-*Pass Criteria*: all nine checkers hold: one request after the release, exactly 256 strobes
+*Pass Criteria*: all nine checkers hold: one request after the release, exactly 192 strobes
 before sense done, `STATUS.efuse_sense_done` 0 before the rise and 1 after it, the request
 valid falling two cycles after the last strobe with a quiet interface afterwards, a read of R
 completing during the sense, and R reading its non-zero image word before the cold reset and,
@@ -40472,7 +40481,7 @@ Drive `smc_smbus_pmbus_test_seq`. Each checker below is a named compare the DUT 
 |===
 |Checker |Description
 |`CHK-SMBUS-ARA` |The ARA read to 0x0C puts at least one START on the wire that the slave monitor sees, collects no ACK, and returns the unclaimed-address default 0xFF, on a bus the PEC write in the same run proved alive (slave ACKs > 0) (`smc_smbus_pmbus_test_seq.py`)
-|`CHK-SMBUS-PEC-REF` |The VIP's SMBus PEC for the frame `[0xA0, 0x10, 0xA5]` equals the CRC-8/0x07 reference 0x6D computed independently, so the bus compare that follows does not grade its own arithmetic (`smc_smbus_pmbus_test_seq.py`)
+|`CHK-SMBUS-PEC-REF` |The VIP's SMBus PEC for the frame `[0xA0, 0x10, 0xA5]` equals the CRC-8/0x07 reference 0x6D computed independently, so the bus compare that follows does not grade its own arithmetic (`smc_smbus_pmbus_test_seq.py`). A bench self-check: both operands come from the bench and no DUT signal is read
 |===
 
 
@@ -46504,15 +46513,15 @@ Drive `smc_uart_irq_sources_priority_test_seq`. Each checker below is a named co
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Run log-engine CSR R/W depth as the error/boundary checker.
+*Objective*: Run the log-engine CSR write, readback and restore sweep; no error response and no boundary value is driven.
 
 *Test Coverage*:
 
-* SMC OSS UART log-engine error/boundary bounded test.
+* The same register write, readback and restore sweep as `smc_uart_log_engine_reg_rw_test`.
 
 *Test Procedure*:
 
-Drive `smc_uart_log_engine_error_boundary_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_uart_log_engine_reg_rw_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 
 *Checkers*:
@@ -49077,7 +49086,7 @@ the register description.
 * Each register is read at reset, written half at a time with its software-writable bits set and then with the low pattern, read back after every half, and restored to its RDL reset. Writing one half at a time deasserts the byte lanes over the other half, so every readback also checks that the untouched half kept its value.
 * A register array gets a phased pass: all elements take an index-derived signature, all are read back while the signatures are co-resident, and only then are they restored, so an array folded onto one physical register fails instead of returning the value just written through the same address.
 * Fields whose readback the contract does not pin -- hardware-driven, `singlepulse`, `oneToSet`, read-side-effect -- are never written by the generic cycle. The four CPU_CTRL registers that carry a contract of their own (`WDT_TIMEOUT_RESET`, `MUTEX`, `SEMA`, `REFERENCE_COUNTER`) are driven against that contract instead.
-* `_EXCLUDED` in the sequence names every remaining software-writable register of those blocks and what driving it here would do; `_assert_partition` fails when a register of the blocks is in neither list, so a regenerated map cannot add one silently.
+* Every remaining register of those blocks is left alone for a stated reason. Where the RDL field contract is the reason (no field is software-writable with a pinned readback), the shared register model gives it and `_RDL_REFUSED` in the sequence says where the register is graded; `_EXCLUDED` names the registers that hold plain storage and what driving each here would do. `_assert_partition` accounts for every register of the blocks and fails on one with no reason, on a hand entry the RDL already covers and on a stale entry, so a regenerated map cannot add or move one silently.
 * The adopter strap capture registers are the `sw = r` half: `hw/sys/smc/doc/memmap.adoc` places `STRAPS_LO` / `STRAPS_HI` at BASE + 0x040_3000 / 0x040_3004 in the mandatory region of the adopter external window, and straps.rdl makes both `sw = r; hw = w`. What they captured at cold reset is read once and held against the write, not predicted from the integration; the contract proven is that every undeclared bit reads 0 and a software write changes nothing.
 * CHIP_CONFIG (`VERSION_LO`, `VERSION_HI`, `CHIPLET_TYPE`, `LC_STATE`, all `R` in chip_config.adoc) takes a 0xFFFFFFFF write with WSTRB 0xF and then 0xFF in each single byte lane (WSTRB 1<<b), each followed by a readback; every BRESP is logged, not compared, and `CHIPLET_TYPE` / `LC_STATE` are logged against their documented resets 0x0 / 0xF.
 * `NDMRESET_PROCESS` (`RW` 31:0 in ndm_reset.adoc) stores 0xFFFFFFFF and 0, and from 0 a 0xA5 written in lane b alone changes only byte b (compared); `NDMRESET_REQUEST` and `NDMRESET_CLUSTER_COUNT` (`R`) take the same all-ones and single-lane writes with BRESP logged.
@@ -50271,7 +50280,7 @@ Drive `smc_cpu_ctrl_read_only_write_test_seq`. Each checker below is a named com
 |===
 |Checker |Description
 |`CHK-CPU-CTRL-READ-ONLY-WRITE` |All six CPU_CTRL registers every field of which the RDL makes `sw = r` read the same word after a write of all ones at their address as before it
-|`CHK-CPU-CTRL-WDT-ZERO-WRITE` |A full-width write of 0 into the four singlepulse reset fields of WDT_TIMEOUT_RESET left the register reading 0, so nothing it carried was stored, and CORE_RESET_PULSE_COUNT read the same word either side with no core reset in progress when the second read landed
+|`CHK-CPU-CTRL-WDT-ZERO-WRITE` |A full-width write of 0 into the four singlepulse reset fields of WDT_TIMEOUT_RESET completed and the register reads 0 (the payload is 0, so the read does not show whether a written bit is stored), and CORE_RESET_PULSE_COUNT read the same word either side with no core reset in progress when the second read landed
 |`CHK-CPU-CTRL-MUTEX-HALF-WRITE` |Each of the four CPU_CTRL mutexes took four-byte writes at the half its bit occupies and at the half it does not, both while held and while free, and a full-width write carrying a one on its bit's lane while held; every write while held gave the mutex back, shown by the next read taking it again, the writes while free left it free, and the leg's last release was shown the same way, by the read after it taking the mutex
 |===
 
@@ -52832,7 +52841,7 @@ draws nothing from the seed.
 ** The handler timeout must not run while the controller is disabled.
 ** Re-enabled with the NACK still set, the timeout runs out, but with no transaction open nothing reaches the pads. Clearing `NACK` alone must then leave `UNHANDLED_NACK_TIMEOUT` set on its own, since each field clears only on its own written one. The disable waits a fixed settle after the NACK is seen, because the controller reaches IDLE only after the hold that follows the acknowledge.
 * `CTRL.LLPBK` in controller mode, which `i2c.rdl` limits to the SMBus alert input. A transfer made with it set must reach the target unchanged.
-* A read longer than the receive FIFO, with no `RDATA` reads until it ends.
+* A read longer than the receive FIFO, made with `CTRL.RX_FULL_DROP_EN = 1` and no `RDATA` reads until it ends.
 ** `INTR_STATE.RX_OVERFLOW` and `STATUS.RXFULL` must be raised.
 ** The FIFO, whose depth is read off `HOST_FIFO_STATUS.RXLVL`, must hold the first bytes read, in order.
 ** `RX_OVERFLOW` must clear on a written one.
@@ -52853,13 +52862,70 @@ draws nothing from the seed.
 |`CHK-I2C-CTRL-PARK-CONTINUE` |A parked transaction held SCL low with `HOSTIDLE` clear, raised no `BUS_TIMEOUT` with the timeout disabled, and the later entry finished it as one transaction
 |`CHK-I2C-CTRL-NACK-DISABLED` |A NACKed transaction closed with one STOP on disable, the handler timeout did not run while disabled, once re-enabled it ran out with nothing on the pads, and clearing NACK alone left the timeout flag set
 |`CHK-I2C-CTRL-LOOPBACK-HOST` |A write made with `LLPBK` set in controller mode reached the target unchanged, with no event
-|`CHK-I2C-CTRL-RX-OVERFLOW` |An undrained over-long read raised `RX_OVERFLOW` and `RXFULL`, the FIFO held the first bytes in order, and the interrupt cleared on a written one
+|`CHK-I2C-CTRL-RX-OVERFLOW` |An undrained over-long read made with `CTRL.RX_FULL_DROP_EN = 1` raised `RX_OVERFLOW` and `RXFULL`, the FIFO held the first bytes in order, and the interrupt cleared on a written one
 |===
 
 *Pass Criteria*: all six checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
+
+'''''
+
+[[sec-628-smc_i2c_controller_rx_hold_test]]
+===== 628 `smc_i2c_controller_rx_hold_test`
+
+*Phase*: 3
+
+*Area*: FIRMWARE
+
+*Source Module*: `smc_i2c_controller_rx_hold_test`
+
+*BFM / Model*: `SmcI2cEepromSlave` on the `tb_i2c0_*` pads, a pad watcher that counts SCL rises and STOPs, and a recorder of the SDA level at each SCL rise; observation on `STATUS`, `HOST_FIFO_STATUS`, `INTR_STATE`, `CONTROLLER_EVENTS`, `RDATA` and the target's memory
+
+*Run mode*: one testlist entry in `testlists/i2c.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`, `i2c`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: Reads longer than the controller's receive FIFO, left undrained. With `CTRL.RX_FULL_DROP_EN = 0`, its reset value, `i2c.rdl` says the controller holds SCL low after a read byte's eighth bit, before its ACK or NACK, until the RX FIFO has space for it, so no read byte is lost.
+
+*Test Coverage*:
+
+* A 100-byte read with no `RDATA` reads until `STATUS.RXFULL`.
+** For more than 10 byte times after that, SCL must not rise and must read low, `STATUS.HOSTIDLE` must be clear, and `INTR_STATE.RX_OVERFLOW` and `CONTROLLER_RX_FIFO_ERROR` must be clear.
+** A slow reader must then get all 100 bytes in order, the target must see one STOP, and `RX_OVERFLOW` must stay clear.
+** The FIFO depth for the later legs is read off `HOST_FIFO_STATUS.RXLVL` at the hold.
+* A read one byte longer than the FIFO, left undrained. Its last byte is held before the NACK: SCL does not rise and the target sees no STOP. One `RDATA` read releases it; SDA must read high at the next SCL rise, one STOP must follow, and all the bytes must arrive in order.
+* Three read entries of 40 bytes, the first two carrying `FDATA.RCONT` and the last `STOP`, read by a reader slower than the bus. Every byte must arrive in order, SDA must read low at the acknowledge clock of every byte but the last and high at the last, and the read must end in one STOP with no controller event.
+* `TIMEOUT_CTRL` in stretch mode with `EN = 1` and a `VAL` above the few cycles a released SCL takes to read back high. A hold of many times `VAL`, and the read around it, must raise no `INTR_STATE.STRETCH_TIMEOUT` and no controller event, since the stretch timeout counts only a target stretching SCL.
+* `TIMEOUT_CTRL` in bus mode with `EN = 1`, armed once `STATUS.RXFULL` is set, with a `VAL` well below the hold.
+** The hold must end with `CONTROLLER_EVENTS.BUS_TIMEOUT`, SCL and SDA released, `STATUS.HOSTIDLE` set and `INTR_STATE.CONTROLLER_HALT` raised.
+** After `FIFO_CTRL.FMTRST`, a written one to the event and a drain of the bytes read before the hold, which must be the first bytes in order, a four-byte read must complete with one STOP and no event.
+
+*Test Procedure*:
+
+[arabic]
+. Bring up I2C0 as a host with the bench EEPROM target on the pads and the fast bit timing.
+. For each leg, re-enable the controller, load the target's memory, queue the read, and check the result above.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-I2C-CTRL-RX-HOLD` |An undrained 100-byte read held SCL low with no rise at `RXFULL`, `HOSTIDLE` clear and neither `RX_OVERFLOW` nor `CONTROLLER_RX_FIFO_ERROR` raised; a slow reader then got all 100 bytes in order with one STOP and `RX_OVERFLOW` clear
+|`CHK-I2C-CTRL-RX-HOLD-LAST` |A read one byte longer than the FIFO held its last byte before the NACK with no STOP; one `RDATA` read released the NACK and one STOP, and all the bytes arrived in order
+|`CHK-I2C-CTRL-RX-HOLD-RCONT` |Three chained read entries read by a slow reader returned every byte in order, acknowledged all but the last, and ended in one STOP
+|`CHK-I2C-CTRL-RX-HOLD-STRETCH-TIMEOUT` |With the stretch timeout armed, a hold of many times `VAL` raised no `STRETCH_TIMEOUT` and no controller event
+|`CHK-I2C-CTRL-RX-HOLD-BUS-TIMEOUT` |With the bus timeout armed, the hold ended in `BUS_TIMEOUT` with both lines released and the controller halted; after `FMTRST`, the event's written one and a drain, the next read completed
+|===
+
+*Pass Criteria*: all five checkers hold after their compares and every sequence assert holds.
+Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Clearing `CTRL.ENABLEHOST` during a hold is not driven.
 
 '''''
 
@@ -52947,7 +53013,7 @@ whether `INTR_STATE.STRETCH_TIMEOUT` is set are recorded, not compared.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: `CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "sends all received SDA data back out", driven against a transmit FIFO with one free entry; then the I2C1 core line controls on its own pads: `LLPBK`, `OVRD` / `VAL`, controller RX overflow and `RXRST`, `SCL_INTERFERENCE` and `SDA_UNSTABLE`.
+*Objective*: `CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "sends all received SDA data back out", driven against a transmit FIFO with one free entry; then the I2C1 core line controls on its own pads: `LLPBK`, `OVRD` / `VAL`, the controller's hold on a full receive FIFO, its drop with `RX_FULL_DROP_EN` set, and `RXRST`, `SCL_INTERFERENCE` and `SDA_UNSTABLE`.
 
 *Test Coverage*:
 
@@ -52967,7 +53033,10 @@ draws nothing from the seed.
   the target "sends all received SDA data back out"). With `LLPBK=0` the DUT pulls SDA low on no
   written data bit and the acquisition FIFO must hold START with 0x26 << 1, 0x5A, 0xC3 and STOP.
 * I2C1 with `OVRD.TXOVRDEN=1` and each (`SCLVAL`, `SDAVAL`) pair: the pads must read the values (0 low, 1 released) and `VAL` bit 0 and bit 16 must equal the pads, also while the bench pulls each line low with both released. After `TXOVRDEN=0` an ordinary write of 0x20, 0x5C must land with `HOSTIDLE=1`. The full `VAL` is logged.
-* A `READB` of 256 bytes from EEPROM offset 0 with no `RDATA` pops must set `STATUS.RXFULL` with `HOST_FIFO_STATUS.RXLVL` equal to the 64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`: a FIFO is full when its level reads its depth). The I2C document defers controller behaviour to the OpenTitan theory of operation, which says "a full RX FIFO does not stop command processing" and that a byte arriving while the FIFO is full is dropped and asserts `rx_overflow`. So, still with no pops, `RX_OVERFLOW` must set (`i2c.rdl`: "asserted when the Controller RX FIFO overflows") with `RXLVL` still 64. `INTR_STATE` is read before `STATUS` on every `RXFULL` poll; at least one such read must come while the EEPROM model has counted fewer than 64 acknowledged read bytes, and no read taken then may show the flag, since no byte can arrive at a full FIFO before the 64 that fill it. This does not reliably tell a flag raised at FIFO-full from one raised at the first drop: a `STATUS` read that shows `RXFULL` normally already sees 64 acknowledged bytes (the count at that read is logged), and the documents do not order the 65th byte's ACK against its FIFO write. The first 64 bytes popped must be the EEPROM bytes at offsets 0 to 63 in order. Only a byte that arrives while the FIFO is full may be dropped, and the first such byte is offset 64, so all bytes popped until the controller is idle must be the EEPROM bytes in order with one run of at least one byte dropped starting at offset 64 and every byte after that run, through offset 255, received in order. The first `RDATA` pop frees a slot, so the run must end no later than the offset of the byte in flight at that pop, the count of acknowledged read bytes when it returns, and that pop must come before the read reaches its last two bytes. The EEPROM model must count 255 acknowledged read bytes so all 256 were clocked; the comparison uses the EEPROM contents read before the read (the OVRD leg's write changes one byte). The dropped offsets are printed. `RX_OVERFLOW` must still read 1 after the drain, and a written 0x8 must clear it. LINKED-ISSUE #4222 asks for SCL to be held low while the RX FIFO is full, which the quoted sentence does not allow. `FIFO_CTRL.RXRST` after a four-byte refill must leave `RXEMPTY=1` and `RXLVL=0`.
+* Two `READB` reads of 256 bytes from EEPROM offset 0 with no `RDATA` pops, against the 64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`: a FIFO is full when its level reads its depth). `INTR_STATE` is read before `STATUS` on every `RXFULL` poll and kept with the count of acknowledged read bytes from the EEPROM model. Each compares against the EEPROM contents read before it (the OVRD leg's write changes one byte).
+** With `CTRL.RX_FULL_DROP_EN = 0`, its reset value, `i2c.rdl` says the controller "holds SCL low after the byte's eighth bit, before its ACK or NACK, until the RX FIFO has space for it". `STATUS.RXFULL` must set with `HOST_FIFO_STATUS.RXLVL` at 64. 2000 cycles later, still with no pops, SCL must read low, `RXLVL` must be 64, `STATUS.HOSTIDLE` must be clear and the EEPROM model must have counted exactly 64 acknowledged read bytes, so the byte at offset 64 is held before its ACK. The bytes popped until `RXEMPTY=1` and those popped after it until `HOSTIDLE` must be the 256 EEPROM bytes in order, and the EEPROM model must count 255 acknowledged read bytes, every byte but the last. No `INTR_STATE` read, during the read, during the hold or after it, may show `RX_OVERFLOW`, and it must read 0 after a written 0x8. The acknowledged count at the `RXFULL` read is logged.
+** With `CTRL.RX_FULL_DROP_EN = 1`, the controller "drops the byte, raises `INTR_STATE.RX_OVERFLOW` and continues the transfer". `RXFULL` must set with `RXLVL` at 64, and, still with no pops, `RX_OVERFLOW` must set with `RXLVL` still 64. At least one `INTR_STATE` read must come while the EEPROM model has counted fewer than 64 acknowledged read bytes, and no read taken then may show the flag, since no byte can arrive at a full FIFO before the 64 that fill it. This does not reliably tell a flag raised at FIFO-full from one raised at the first drop: a `STATUS` read that shows `RXFULL` normally already sees 64 acknowledged bytes (the count at that read is logged), and the documents do not order the 65th byte's ACK against its FIFO write. The first 64 bytes popped must be the EEPROM bytes at offsets 0 to 63 in order. Only a byte that arrives while the FIFO is full may be dropped, and the first such byte is offset 64, so all bytes popped until the controller is idle must be the EEPROM bytes in order with one run of at least one byte dropped starting at offset 64 and every byte after that run, through offset 255, received in order. The first `RDATA` pop frees a slot, so the run must end no later than the offset of the byte in flight at that pop, the count of acknowledged read bytes when it returns, and that pop must come before the read reaches its last two bytes. The EEPROM model must count 255 acknowledged read bytes so all 256 were clocked. The dropped offsets are printed. `RX_OVERFLOW` must still read 1 after the drain, and a written 0x8 must clear it.
+* `FIFO_CTRL.RXRST` after a four-byte refill must leave `RXEMPTY=1` and `RXLVL=0`.
 * A clean write must leave `SCL_INTERFERENCE` clear; SCL pulled low for 100 ns inside the controller-driven high of the address acknowledge pulse must set it, and a written 0x20 must clear it.
 * A clean four-byte read must leave `SDA_UNSTABLE` clear; SDA pulled low inside the SCL high of a released read data bit must set it, and a written 0x100 must clear it.
 * The controller-mode half of `LLPBK`, which masks `smbalert_ni`, is not exercised: with `+smc_i2c1_pads` the bench has no driver for the I2C1 alert pad.
@@ -52981,7 +53050,8 @@ draws nothing from the seed.
 . Set `I2C_CTRL[1]` for target mode, select the I2C1 pads for LSIO, start the EEPROM, the bench controller and the injector on the I2C1 pads, wait for both pads high and program the I2C1 bring-up timing.
 . Program `TARGET_ID` with 0x26, write 0x5A, 0xC3 with `LLPBK=1` sampling SDA per bit, wait for `TARGETIDLE` and drain `ACQDATA`; repeat with `LLPBK=0` and compare the four entries.
 . Set `I2C_CTRL[1]` for controller mode, enable the host, write each `OVRD` pair and read `VAL` once the pads follow; with both released pull SCL, then SDA, low from the bench and read `VAL`; clear `OVRD` and write 0x20, 0x5C to the EEPROM.
-. Program a fast timing set, queue a 256-byte read, poll `RXFULL`, read `HOST_FIFO_STATUS` and `INTR_STATE`, pop `RDATA` until `RXEMPTY`, wait for `HOSTIDLE`, write 0x8 to `INTR_STATE`; restore the bring-up timing, read four bytes, write `RXRST` and read `STATUS` and `HOST_FIFO_STATUS`.
+. Program a fast timing set, queue a 256-byte read, poll `INTR_STATE` and `STATUS` until `RXFULL`, read `HOST_FIFO_STATUS`, wait 2000 cycles and read `HOST_FIFO_STATUS`, `STATUS` and `INTR_STATE`, pop `RDATA` until `RXEMPTY`, keep popping until `HOSTIDLE` with the FIFO empty, read `INTR_STATE`, write 0x8 to it and read it again.
+. Set `RX_FULL_DROP_EN`, queue a 256-byte read, poll `INTR_STATE` and `STATUS` until `RXFULL`, read `HOST_FIFO_STATUS` and poll `INTR_STATE` until `RX_OVERFLOW`, read `HOST_FIFO_STATUS`, pop `RDATA` until `RXEMPTY`, keep popping until `HOSTIDLE` with the FIFO empty, read `INTR_STATE`, write 0x8 to it and read it again; restore the bring-up timing with `RX_FULL_DROP_EN` clear, read four bytes, write `RXRST` and read `STATUS` and `HOST_FIFO_STATUS`.
 . Write to the EEPROM cleanly, then again with the SCL pull; read `INTR_STATE`, write 0x20 and read it again.
 . Read four bytes cleanly, then again with the SDA pull; read `INTR_STATE`, write 0x100 and read it again. Print the bounded waits.
 
@@ -52999,12 +53069,13 @@ pull-down on the written bits, the acknowledge bits and the acquisition entries 
 |`CHK-I2C1-LLPBK-OFF` |With `LLPBK=0` the acquisition FIFO holds START/0x26 << 1, 0x5A, 0xC3, STOP (`SIGNAL` 0x1, 0x0, 0x0, 0x2) and the DUT SDA pull-down is 0 on all 16 data bits
 |`CHK-I2C1-OVRD-PADS` |For each (`SCLVAL`, `SDAVAL`) the pads read exactly those values; after `TXOVRDEN=0` the EEPROM receives 0x20, 0x5C and `STATUS.HOSTIDLE=1`
 |`CHK-I2C1-OVRD-VAL` |`VAL` bit 0 (`SCL_RX`) and bit 16 (`SDA_RX`) equal the pads for every override and each bench-driven low; the full `VAL` is logged
-|`CHK-I2C1-RX-OVERFLOW` |A 256-byte read without pops sets `RXFULL` with `RXLVL`=64, then `RX_OVERFLOW` with `RXLVL` still 64, and no `INTR_STATE` read taken with fewer than 64 read bytes acknowledged (at least one is) shows it; the first 64 popped bytes are EEPROM offsets 0 to 63 in order, all popped bytes are the EEPROM bytes in order with one run of at least one byte dropped from offset 64, ending no later than the byte in flight at the first pop, and every byte after it through offset 255 kept, the EEPROM acknowledged 255 read bytes, `RX_OVERFLOW` reads 1 after the drain, and a written 0x8 leaves `RX_OVERFLOW=0`
+|`CHK-I2C1-RX-FULL-HOLD` |With `RX_FULL_DROP_EN=0` a 256-byte read without pops sets `RXFULL` with `RXLVL`=64; 2000 cycles later SCL is low, `RXLVL` is 64, `HOSTIDLE` is clear and the EEPROM has acknowledged exactly 64 read bytes; the bytes popped across the hold are the 256 EEPROM bytes in order, the EEPROM acknowledged 255 read bytes, no `INTR_STATE` read shows `RX_OVERFLOW`, and it reads 0 after a written 0x8
+|`CHK-I2C1-RX-OVERFLOW` |With `RX_FULL_DROP_EN=1` a 256-byte read without pops sets `RXFULL` with `RXLVL`=64, then `RX_OVERFLOW` with `RXLVL` still 64, and no `INTR_STATE` read taken with fewer than 64 read bytes acknowledged (at least one is) shows it; the first 64 popped bytes are EEPROM offsets 0 to 63 in order, all popped bytes are the EEPROM bytes in order with one run of at least one byte dropped from offset 64, ending no later than the byte in flight at the first pop, and every byte after it through offset 255 kept, the EEPROM acknowledged 255 read bytes, `RX_OVERFLOW` reads 1 after the drain, and a written 0x8 leaves `RX_OVERFLOW=0`
 |`CHK-I2C1-RXRST` |After `FIFO_CTRL.RXRST=1` on a refilled FIFO `STATUS.RXEMPTY=1` and `HOST_FIFO_STATUS.RXLVL=0`
 |`CHK-I2C1-SCL-INTERFERENCE` |A clean write leaves `SCL_INTERFERENCE=0`, the SCL pull inside a controller high sets it, and a written 0x20 clears it
 |`CHK-I2C1-SDA-UNSTABLE` |A clean read leaves `SDA_UNSTABLE=0`, the SDA edge inside the SCL high of a read data bit sets it, and a written 0x100 clears it
-|`CHK-NONVAC` |The ordered terms BRINGUP < I2C1_LLPBK_TGT < I2C1_OVRD < I2C1_RX_OVERFLOW < I2C1_SCL_INTERFERENCE < I2C1_SDA_UNSTABLE, after the I2C0 legs, each stamped after its own step and after its checker lines with increasing sim time
-|`CHK-TIMEOUT-PATHS` |One entry per bounded wait of the leaf, each with its bound, fail-on-expiry path and the last state its expiry reports: the SEP_IN access bound, and from the I2C0 legs the LSIO-ready poll, the `TXFULL` fill and the VIP SCL-release bound (in `smc_i2c_protocol_vip`). The I2C1 legs add pad level, pad edge, target idle, acquisition drain and level, transfer completion, `RXFULL`, RX drain and idle, `INTR_STATE`, bus recovery and their own VIP SCL-release bound. The fixed waits of the I2C0 legs are listed as fixed waits with no expiry
+|`CHK-NONVAC` |The ordered terms BRINGUP < I2C1_LLPBK_TGT < I2C1_OVRD < I2C1_RX_FULL_HOLD_DROP < I2C1_SCL_INTERFERENCE < I2C1_SDA_UNSTABLE, after the I2C0 legs, each stamped after its own step and after its checker lines with increasing sim time
+|`CHK-TIMEOUT-PATHS` |One entry per bounded wait of the leaf, each with its bound, fail-on-expiry path and the last state its expiry reports: the SEP_IN access bound, and from the I2C0 legs the LSIO-ready poll, the `TXFULL` fill and the VIP SCL-release bound (in `smc_i2c_protocol_vip`). The I2C1 legs add pad level, pad edge, target idle, acquisition drain and level, transfer completion, `RXFULL`, RX drain and idle, `INTR_STATE`, bus recovery and their own VIP SCL-release bound. The fixed waits of the I2C0 legs and the 2000-cycle wait before the S5 hold is read are listed as fixed waits with no expiry
 |===
 
 *Pass Criteria*: every checker holds after its compare and every sequence assert holds.
@@ -56296,6 +56367,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-firmware,FIRMWARE>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_i2c_controller_rx_hold_test`
+|<<smc-vplan-area-firmware,FIRMWARE>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
 |`smc_i2c_controller_edge_timing_test`
 |<<smc-vplan-area-firmware,FIRMWARE>>
 |RAND-NONE
@@ -56938,6 +57013,11 @@ names them for their Phase 3 users.
 |Monitor (`ocah_axi_sva`)
 |The AXI4-Lite rules of `ocah_axi_sva` (reset, handshake, X and response rules) on the 32/64 AXI-Lite link from the local crossbar into the CPU control registers (`cpu_axil_cpu_ctrl_req` / `cpu_axil_cpu_ctrl_resp`), read hierarchically inside `smc`. `aclk` is `clk_smc` and `aresetn` is the primary SMC reset `rst_primary_smc_clk_no`. Enabled in every single-instance build and run mode once the primary reset is known, ANDed with `smc_tb_if.axi_sva_en` under SV-UVM; the CPU-port hold-off (`+smc_cpu_port_axi_sva_off`) does not turn it off. `+axi_sva_need_cpu_ctrl` fails a test whose checker graded no AW or AR handshake; the final block prints `CHK-AXI-SVA-CPU-CTRL: aw_ar_handshakes=<n> instance=u_cpu_ctrl_axil_sva`, the stall counters of the link as `CHK-AXI-STALL-CPU-CTRL` (`+axi_sva_need_stall_cpu_ctrl`) and the beats of its data-known instance `u_cpu_ctrl_data_sva` as `INFO-AXI-DATA-KNOWN-CPU-CTRL`. Protocol, not data. The two-state rules grade on both simulators (the SMC Verilator targets pass `--assert`); the X-hygiene rules grade on VCS only.
 |Every test; the link is driven by `smc_fw_hello_world_test` (`+axi_sva_need_cpu_ctrl`)
+|<<smc-vplan-area-cpu,CPU>>
+|CPU_CTRL mutex grant rule (`u_smc_cpu_ctrl_mutex_sva`: `SMC_MUTEX_ONE_GRANT_PER_RELEASE`, `SMC_MUTEX_GRANT_WHEN_FREE`, `SMC_MUTEX_SVA_QUEUE`)
+|Monitor (`OCAH_SVA_ASSERT`)
+|`hw/sys/smc/dv/tb/smc_cpu_ctrl_mutex_sva.sv`, one instance in the single-instance body of `tb_top`, on the AXI-Lite port of the cpu_ctrl register block (`cpu_axil_cpu_ctrl_req` / `cpu_axil_cpu_ctrl_resp`). cpu_ctrl.rdl, `MUTEX`: "Reads will attempt to acquire mutex, 1 on success. If the mutex is already acquired, the read will return 0. To release the mutex, write any value to the register." An R beat of `MUTEX[i]` with bit 0 set is a grant; `MUTEX[i]` is held from a grant until the next B beat of a write to `MUTEX[i]`, and free after reset. `SMC_MUTEX_ONE_GRANT_PER_RELEASE` (one per mutex) fails a grant of a held mutex, whatever the managers, IDs or spacing; `SMC_MUTEX_GRANT_WHEN_FREE` (one per mutex) fails a read of a free mutex that answers 0. The register block answers reads and writes from one in-order response buffer, so the AR and AW addresses are queued at their handshakes and taken off at the R and B handshakes; `SMC_MUTEX_SVA_QUEUE` fails a queue overflow and an R or B beat with nothing queued. On `clk_smc`, disabled while `rst_primary_smc_clk_no` is low, enabled with the AXI checkers' enable; while the enable is low no beat is graded or counted. Two-state. Graded on Verilator; the files are also in the SV-UVM source list, so a VCS build compiles them, but no VCS run has graded them yet. The Verilator coverage scope leaves the file out (bench code; instrumenting it stops Verilator 5.050 on an internal error), which removes only its coverage counters. The final block prints `CHK-MUTEX-SVA: MUTEX[<i>] grants=<n> releases=<n> refusals=<n>` per mutex (a refusal is a read of a held `MUTEX[i]`, the case that arms `SMC_MUTEX_ONE_GRANT_PER_RELEASE`); `+smc_mutex_sva_need_grant_release` fails a run that graded no grant, no release or no refusal.
+|Every single-instance test; `smc_mutex_semaphore_test` (`+smc_mutex_sva_need_grant_release`) drives grants, releases and refusals. The rule fails `smc_cpu_ctrl_mutex_all_test` at its back-to-back reads of `MUTEX[0]` until the lock fault of #4245 is fixed.
 |<<smc-vplan-area-fabric,FABRIC>>
 |AXI-Lite protocol checkers (`u_otp_jtag_axil_sva`, `u_dtp_csr_axil_sva`, `u_log_engine_axil_sva`, `u_periph_axil_sva`)
 |Monitor (`ocah_axi_sva`)
@@ -57040,9 +57120,9 @@ top-port drive and the point of an error inject.
 |<<smc-vplan-area-cpu,CPU>>
 |`tb_cpu_ecc_inject_*`, `tb_cpu_ecc_poke_*`
 |Existing bench hook
-|Flips one or two stored bits of a word of a scratch bank, an L1 cache tag or data array or the ROM, or pokes an entry through the ECC mask, so the CPU reads a corrupted word.
+|`tb_cpu_ecc_poke_*` flips one or two stored bits of a word of a scratch bank, an L1 cache tag or data array or the ROM, or pokes an entry through the ECC mask, so the CPU reads a corrupted word. `tb_cpu_ecc_inject_*` corrupts nothing: it counts the scratch bank 0 reads taken while it is armed.
 |The CPU memory collateral bound in `hw/sys/smc/dv/tb/tb_top.sv`
-|`smc_ecc_fault_inject_test`, `smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`
+|`smc_ecc_fault_inject_test` (the `inject` counter only); the poke: `smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`
 |<<smc-vplan-area-efuse,EFUSE>>
 |`tb_efuse_read_state_inject*`, `tb_efuse_program_state_inject*`, `tb_zeroer_state_inject*`, `tb_efuse_read_error_inject`
 |Existing bench hook
@@ -57379,10 +57459,10 @@ counts as evidence.
 |`smoke` |CI gate on every pull request and push (`sim.yml`): three toolchain-free bring-up leaves
 |`all` |Every test this plan grades and the coverage set; `expected_count` is the membership gate. `hosted`, `fw` and `sanity` select by what a leaf builds and do not between them cover it
 |`hosted` |Toolchain-free class of `all`, single-instance model; the nightly and weekly tiers on the hosted runners, one seed per leaf (`reseed: 1` in `regress.yml`)
-|`fw` |Firmware class of `all`: the fifteen CPU-boot leaves whose image the `c_compile` stage builds with a picolibc-enabled RISC-V GCC or the toolchain container
-|`sanity` |SMC_DUAL class of `all`: the three `target = "dual"` leaves, each loading a ROM or firmware image
+|`fw` |Firmware class of `all`: the seventeen CPU-boot leaves whose image the `c_compile` stage builds with a picolibc-enabled RISC-V GCC or the toolchain container
+|`sanity` |SMC_DUAL class, outside `all`: the three `target = "dual"` leaves, each loading a ROM or firmware image
 |`axil`, `clock`, `combined`, `cpu`, `gpio`, `i2c`, `irq`, `reset`, `uart` |Feature subsets of `all` for a local run of one area; each lives in its feature testlist
-|`occp_rom` |33 of the 34 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
+|`occp_rom` |49 of the 50 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
 |`occp_boot` |Runtime hold-out run on demand: the production ROM to its OCCP loop. Not in `all`
 |`held_out` |Leaves waiting on an RTL fix or ruling, run on demand to re-measure. Not in `all`
 |===
@@ -57472,7 +57552,7 @@ the `expected_count` guards in `hw/sys/smc/dv/testlists/all.toml`.
 |===
 |Group |Role
 |`smoke` |PR gate: canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly: `all` minus the twenty leaves that need the RISC-V toolchain (fifteen `fw` leaves, three dual-target leaves that run a ROM or firmware image, and the two `mmio_wedge` leaves of `cpu`) and the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`)
+|`hosted` |Nightly and weekly: `all` minus 24 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the three VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no bring-up credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -60044,7 +60124,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |Intent already proven under smc_ext_interrupts_pin_test; catalog-only.
 |dual_i2c
 |waived
-|Intent already proven under smc_i2c_multi_instance_test (I2C_1/2 reset and per-instance TARGET_ID co-residence) and smc_i2c_p0_multictrl_test (I2C0 and I2C2 hosts both writing the I2C1 target); catalog-only.
+|Intent already proven under smc_i2c_multi_instance_test (I2C_1/2 reset and per-instance TARGET_ID co-residence) and smc_i2c_p0_multictrl_test (a ring of three writes: I2C0 to the I2C1 target, I2C1 to the I2C2 target, I2C2 to the I2C0 target); catalog-only.
 |dual_i2c_slave
 |waived
 |Intent already proven under smc_i2c_p0_multictrl_test; catalog-only.
@@ -60404,7 +60484,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |No RERI register or leaf exists in the SMC DV tree, so there is no scenario input to enrol.
 |smc_l1_ecc_fault_injection
 |adopter-pending OUT
-|The bench's ECC injection acts on the scratch bank0 array (`smc_ecc_fault_inject_test`, `smc_ecc_codeword_sec_test`); no enrolled leaf injects into the L1 arrays.
+|The bench's inject pins count scratch bank 0 reads and corrupt no word (`smc_ecc_fault_inject_test`). Stored bits of the L1 cache arrays are flipped by the codeword poke in `smc_ecc_icache_parity_beu_test` and `smc_ecc_dcache_secded_beu_test`, which are in `all`, run on VCS only and are on no scheduled tier.
 |smc_efuse_oob_addr_test
 |adopter-pending OUT
 |The raw OTP window has no responder on `smc_wrapper`, so an out-of-range eFuse address has no bank to answer or refuse it; `smc_efuse_permission_boundary_test` stays on the CSR side of the eFuse boundary. Restore with a raw-OTP responder on the bench.
@@ -60468,7 +60548,7 @@ Kinds used in the leaf tables:
 |Height-3 control: the `reset`, `clock` and `irq` groups run on VCS with the product cells, `python3 tools/dv/run_dv.py --dut smc --items reset clock irq --tool vcs --regress`; the VCS compile list carries the product `prim_sync2.sv` / `prim_sync3.sv` from `smc_bender.f` and no stub. The PeakRDL immediate assertions `assert_bad_ext_wr_ack` / `assert_bad_ext_rd_ack` in `cpu_ctrl_reg`, `reset_unit_reg` and `system_timer_octs_reg` (six sites) each report once `at time 0 fs`, before any reset, while `arst_n` and the ack strobes are still X. That class is waived in `smc_sim_cfg.toml` `[pass_fail]` in the form SEP uses for `abr_reg`: an ignore pattern naming exactly these six assertions together with the `at time 0 fs` text, paired with a hard-fail pattern that turns a later firing of the same assertions into an error. One product assertion fires at a non-zero time and is not waived: `prim_ag_clk_mux.sv` `CheckMutualExclusionClk1` in `avsbus_controller.u_refclk_apbclk_mux` under `smc_cg_dft_reset_bringup_test`, the DFT `test_en_i` bypass leaf, on VCS; whether it fires depends on the seed. Verilator compiles assertions out. Neither observation depends on the synchroniser cells. The group selection excludes five entries of the three testlist files (named above the reset-group leaf table); `python3 tools/dv/run_dv.py --dut smc --items <the five names> --tool vcs --regress` covers those five on the same VCS build.
 |Either the stand-ins leave the build, or the `CheckMutualExclusionClk1` firing in `avsbus_controller.u_refclk_apbclk_mux` under the DFT `test_en_i` bypass is resolved (a defect, or an assertion that must be disabled while `test_en_i` is high) and a repeat of this control is graded green by the runner.
 |`axil_okay_slv`
-|None beyond the live consumer's own positive control (below): the only enrolled claim behind it is reachability, which the DUT drives (`smc_external_req_o.ar_valid` observed high, then idle). No enrolled leaf compares a value the stand-in authors as evidence.
+|None beyond the live consumer's own positive control (below): the enrolled claim behind it is reachability, which the DUT drives (`smc_external_req_o.ar_valid` observed high, then idle). One enrolled leaf reads a value the stand-in authors: `smc_peripheral_instance_decode_test` reads `PVT_WRAP_BASE` with `expected = PVT_MODEL_RDATA`, the stand-in's constant 0. That compare holds on any RTL behind the window; the leaf's evidence for the PVT cell is the read request counted on `smc_external_req_o`.
 |Real PLL / PVT IP lands on the wrapper; the six retired consumers are then restored from git history per their rows above and re-graded against the real blocks.
 |===
 
@@ -60695,19 +60775,25 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_fw_uart_log_engine_fetch_err_test` |`fw`, `all` |`firmware = "uart_log_engine_fetch_err"`, same build path |As above
 |`smc_fw_narrow_store_lane_test` |`fw`, `all` |`firmware = "narrow_store_lane"`, same build path |As above
 |`smc_fw_i3c5_csr_access_test` |`fw`, `all` |`firmware = "i3c5_csr_access"`, same build path |As above
+|`smc_axi_partial_reset_open_txn_test` |`fw`, `all` |`firmware = "hello_world"` (`testlists/reset.toml`), same build path |As above
 |`smc_prod_rom_occp_ready_test` |`occp_boot` |`firmware = { name = "prod_rom", mode = "bootrom" }` builds `hw/sys/smc/bootrom/prod` with RISC-V GCC; `run_modes = ["prod_rom"]`, 3600 s |As above, plus a weekly `items: occp_boot` row (one seed, about one hour)
-|`smc_dual_elaboration_test` |`all`, `sanity` |`target = "dual"` and `firmware = prod_rom`: the leaf selects the production ROM with `+smc_rom_image=prod_rom.bin64`, so it is not toolchain-free. |Toolchain as above; then covered by the weekly `all` row.
-|`smc_dual_axi_sram_probe_test` |`all`, `sanity` |`target = "dual"` and `firmware = prod_rom` |Toolchain as above; the same zero-ROM re-pointing applies
-|`smc_occp_sanity_test` |`all`, `sanity` |`target = "dual"` and `firmware = occp_sanity` (the production ROM plus one DV controller image); genuinely needs the built images |Toolchain as above
-|`smc_occp_dual_unsecure_boot_test` |`occp_rom` |`target = "dual"`, `firmware = dual_occp` (three images), `timeout_sec = 21600`: hours of wall clock while a full sram image crosses a ~2.6 MHz serial bus |Toolchain as above and a runner budget that fits the complete 33-case `items: occp_rom` group, including this hours-long member
+|`smc_dual_elaboration_test` |`sanity` |`target = "dual"` and `firmware = prod_rom`: the leaf selects the production ROM with `+smc_rom_image=prod_rom.bin64`, so it is not toolchain-free. |Toolchain as above, and a scheduled row that selects `sanity`: the group is outside `all`, so a weekly `all` row does not run it.
+|`smc_dual_axi_sram_probe_test` |`sanity` |`target = "dual"` and `firmware = prod_rom` |Toolchain as above; the same zero-ROM re-pointing applies
+|`smc_occp_sanity_test` |`sanity`, `occp_rom` |`target = "dual"` and `firmware = occp_sanity` (the production ROM plus one DV controller image); genuinely needs the built images |Toolchain as above
+|`smc_occp_dual_unsecure_boot_test` |`occp_rom` |`target = "dual"`, `firmware = dual_occp` (three images), `timeout_sec = 21600`: hours of wall clock while a full sram image crosses a ~2.6 MHz serial bus |Toolchain as above and a runner budget that fits the complete 49-case `items: occp_rom` group, including this hours-long member
 |`smc_cpu_mmio_read_wedge_test` |`cpu`, `all` |`firmware = "mmio_wedge"`: the wedge image is built with RISC-V GCC and picolibc, so no hosted-runner tier can run it. The two `smc_cpu_l2_*_wedge_test` leaves beside it in `cpu.toml` need no image and are enrolled in `hosted`; these two are not |Toolchain as above; the leaf then joins `hosted` alongside the L2 pair and this row closes
 |`smc_cpu_mmio_write_wedge_test` |`cpu`, `all` |`firmware = "mmio_wedge"`, the same image and the same build path |As above
+|`smc_ecc_scratch_bank_ded_test` |`all` |`tools = ["vcs"]` (`testlists/cpu.toml`): the per-bank stored-word poke is not compiled under Verilator, and no scheduled tier has VCS |A scheduled licensed tier selects this leaf, or the poke compiles under Verilator, the `tools` key is dropped and the leaf joins `hosted`
+|`smc_ecc_icache_parity_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
+|`smc_ecc_dcache_secded_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
+|`smc_uart_pad_bus_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only. Its entry carries no `tools` key, so nothing but the group list keeps it off the hosted runners |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
+|`smc_isolate_pad_lsio_disable_idle_test` |`all` |Outside `hosted` by the same note, for the same reason; no `tools` key |As the row above
 |`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It measures the FLR pre-delay and hold on `clk_ref_i` and grades nothing about them; #3423 asks `reset_unit.rdl` to name the clock and the offset |#3423 is ruled: the `OBS-FLR` lines become `CHK-FLR-PRE-DELAY-CYCLES` and `CHK-FLR-HOLD-CYCLES` grades and the leaf joins `reset`
 |===
 
 `smc_rom.toml` is in the toolchain bucket: every leaf in it declares
-`firmware`. `sanity` is the class group
-of the three leaves in `all`; `--items occp_rom` selects 33 of the 34 ROM cases,
+`firmware`. `sanity` holds the three dual-target
+leaves and is outside `all`; `--items occp_rom` selects 49 of the 50 ROM cases,
 including the hours-long unsecure-boot leaf.
 
 `rtl_issue` reproducers are not hold-outs. Such an entry carries
@@ -60868,10 +60954,10 @@ point at it. SMU's record of the tests that stage SMC images is
 |Kept for a consumer outside this repository; not counted toward this tree's coverage. No DUT property. Closes when the external consumer drops the image or it gains a consumer in this repository.
 |ecc_lint
 |external-consumer
-|Kept for a consumer outside this repository; not counted toward this tree's coverage. This tree's coverage of the objective: `smc_ecc_fault_inject_test` (samples `cluster_ded_o`) and `smc_cpu_ecc_lint_pint_depth_test`; the alias `smc_cpu_ecc_lint_test` is waived. Closes when the external consumer drops the image or it gains a consumer in this repository.
+|Kept for a consumer outside this repository; not counted toward this tree's coverage. The leaves of this tree named for the objective inject no ECC fault: `smc_ecc_fault_inject_test` counts the scratch bank 0 reads taken while the bench hook is armed, corrupts no word and makes no claim on `cluster_ded_o`, and `smc_cpu_ecc_lint_pint_depth_test` reads the NDM-reset and DFX debug CSRs; the leaves that corrupt a stored codeword are in the feature row "ECC on the local memories". The alias `smc_cpu_ecc_lint_test` is waived. Closes when the external consumer drops the image or it gains a consumer in this repository.
 |ecc_pint
 |external-consumer
-|Kept for a consumer outside this repository; not counted toward this tree's coverage. This tree's coverage of the objective: `smc_ecc_fault_inject_test` and `smc_cpu_ecc_lint_pint_depth_test`; the alias `smc_cpu_ecc_pint_test` is waived. Closes when the external consumer drops the image or it gains a consumer in this repository.
+|Kept for a consumer outside this repository; not counted toward this tree's coverage. The leaves of this tree named for the objective inject no ECC fault: `smc_ecc_fault_inject_test` counts the scratch bank 0 reads taken while the bench hook is armed and corrupts no word, and `smc_cpu_ecc_lint_pint_depth_test` reads the NDM-reset and DFX debug CSRs; the leaves that corrupt a stored codeword are in the feature row "ECC on the local memories". The alias `smc_cpu_ecc_pint_test` is waived. Closes when the external consumer drops the image or it gains a consumer in this repository.
 |gpio_sanity
 |external-consumer
 |Kept for a consumer outside this repository; not counted toward this tree's coverage. This tree's coverage of the objective: `smc_gpio_intf_full_sweep_test` and `smc_gpio_ctrl_full_sweep_test`; the alias `smc_gpio_sanity_test` is waived. Closes when the external consumer drops the image or it gains a consumer in this repository.

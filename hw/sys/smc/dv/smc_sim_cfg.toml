@@ -124,6 +124,8 @@ sources = [
   # Reset-epoch rule of the cluster's MMIO port, bound into smc_4core_cpu by
   # tb_top in either shape; two-state, live on both simulators.
   "hw/sys/smc/dv/tb/smc_cpu_mmio_epoch_sva.sv",
+  # CPU_CTRL.MUTEX grant rule, instantiated beside smc_reset_sva.
+  "hw/sys/smc/dv/tb/smc_cpu_ctrl_mutex_sva.sv",
   # Flow-shared functional-coverage modules (cov/sv/): compiled in BOTH flows --
   # this list feeds the cocotb/Verilator filelist, and the
   # [frameworks.uvm.build] sources list (which replaces this one) repeats the
@@ -151,6 +153,7 @@ sources = [
   "hw/sys/smc/dv/cov/sv/smc_zeroer_fcov.sv",
   "hw/sys/smc/dv/cov/sv/smc_iso_fcov.sv",
   "hw/sys/smc/dv/cov/sv/smc_filt_fcov.sv",
+  "hw/sys/smc/dv/cov/sv/smc_mutex_fcov.sv",
 ]
 
 [build.verilator]
@@ -559,6 +562,7 @@ sources = [
   "hw/sys/smc/dv/tb/smc_axi_data_known_sva.sv",
   "hw/sys/smc/dv/tb/smc_reset_sva.sv",
   "hw/sys/smc/dv/tb/smc_cpu_mmio_epoch_sva.sv",
+  "hw/sys/smc/dv/tb/smc_cpu_ctrl_mutex_sva.sv",
   # Flow-shared functional-coverage modules; the same entries the [build]
   # sources list carries for the cocotb/Verilator flow.
   "hw/sys/smc/dv/cov/sv/smc_reset_fcov.sv",
@@ -584,6 +588,7 @@ sources = [
   "hw/sys/smc/dv/cov/sv/smc_zeroer_fcov.sv",
   "hw/sys/smc/dv/cov/sv/smc_iso_fcov.sv",
   "hw/sys/smc/dv/cov/sv/smc_filt_fcov.sv",
+  "hw/sys/smc/dv/cov/sv/smc_mutex_fcov.sv",
   "hw/sys/smc/dv/tb/smc_tb_if.sv",
   "hw/sys/smc/dv/uvm/env/smc_env_pkg.sv",
   "hw/sys/smc/dv/uvm/seq_lib/smc_seq_lib_pkg.sv",

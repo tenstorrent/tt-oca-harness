@@ -169,9 +169,12 @@ set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  
 set_output_delay [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {xtrig_ctp_ack_out_din_en_o*}] -add_delay
 
 # DFT
-# `scan_rst_ni` is a real `dtp` top-level port; constrained on JTAG_TCK,
-# matching the pattern used for the equivalent DFT port on the SMC block.
-set_input_delay 0 -clock [get_clock JTAG_TCK] [get_ports scan_rst_ni] -add_delay
+# `test_en_i`/`scan_rst_ni` are real `dtp` top-level ports; constrained on
+# JTAG_TCK, matching the pattern used for the equivalent DFT ports on the
+# SMC block. The functional CDC/RDC scenario pins both by case analysis
+# (dtp.case_analysis.tcl) and skips these delays.
+cdc_pinned_port_delay set_input_delay 0 -clock [get_clock JTAG_TCK] [get_ports test_en_i] -add_delay
+cdc_pinned_port_delay set_input_delay 0 -clock [get_clock JTAG_TCK] [get_ports scan_rst_ni] -add_delay
 
 }
 # end of block-top-only input and output delays

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""SMC OSS UART log-engine error/boundary bounded test."""
+"""SMC OSS UART log-engine register write, readback and restore test."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_uart_log_engine_error_boundary_test(smc_base_test):
-    """Run log-engine CSR R/W depth as the error/boundary checker."""
+    """Run the log-engine CSR write, readback and restore sweep; no error or boundary is driven."""
 
     required_evidence = (
         "CHK-UART-LOG-ENGINE-REG-RESTORE",

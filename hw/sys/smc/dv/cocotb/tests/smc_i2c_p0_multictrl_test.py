@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""I2C0 and I2C2 hosts both write I2C1 target."""
+"""A ring of three writes: I2C0 to the I2C1 target, I2C1 to I2C2, I2C2 to I2C0."""
 
 from __future__ import annotations
 

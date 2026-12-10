@@ -32,7 +32,7 @@ This project incorporates code from the following third-party sources:
    v0.51 or v2.1. The Solderpad Hardware License permits use under the Apache License,
    Version 2.0, and Tenstorrent distributes this material under Apache-2.0.
    Packages: axi, apb, axi_stream, common_cells, common_verification, idma, obi,
-   register_interface, unbent
+   register_interface, riscv-dbg, unbent
    Vendored under vendor/pulp-platform/
    Individual files outside vendor/:
    hw/common/tc_sync.sv (Copyright 2018 ETH Zurich and University of Bologna;
@@ -40,6 +40,12 @@ This project incorporates code from the following third-party sources:
    Individual files inside vendor/:
    vendor/pulp-platform/common_cells/upstream/src/cc_read.sv (Copyright 2022 EPFL;
    Solderpad Hardware License v2.1, tagged "Apache-2.0 WITH SHL-2.1")
+   vendor/pulp-platform/riscv-dbg/upstream/ comes from the fork
+   https://github.com/tenstorrent/tt-riscv-dbg. Its src/dm_pkg.sv, src/dm_csrs.sv
+   and src/dm_sba.sv are under the Solderpad Hardware License v0.51. Its
+   src/tdr2axi/ (Copyright 2026 Tenstorrent USA, Inc.) is under the Apache
+   License, Version 2.0, and its doc/tdr2axi.md (Copyright 2026 Tenstorrent USA,
+   Inc.) is under CC-BY-4.0.
 
 3. VeeR-EL2 (CHIPS Alliance)
    Copyright (c) Antmicro and contributors
@@ -85,14 +91,7 @@ This project incorporates code from the following third-party sources:
    Vendored under
    vendor/chipsalliance/i3c-core/upstream/third_party/cocotbext-i3c/
 
-10. axi-vip
-    Copyright (C) 2020 The Symbiflow Authors
-    Licensed under the ISC License
-    Project: https://github.com/antmicro/axi-vip
-    Vendored under
-    vendor/chipsalliance/i3c-core/upstream/third_party/axi-vip/
-
-11. Freedom Metal
+10. Freedom Metal
     Copyright (c) 2017-2018 SiFive Inc.
     Distributed under the FreeBSD License terms retained in the source file.
     Files that combine these terms with Tenstorrent's Apache-2.0 header, such as
@@ -102,12 +101,12 @@ This project incorporates code from the following third-party sources:
     hw/sys/smc/dv/fw/drivers/, hw/sys/smc/dv/fw/startup/, and
     hw/sys/smc/bootrom/prod/
 
-12. EEMBC CoreMark
+11. EEMBC CoreMark
     Copyright (c) 2018 Embedded Microprocessor Benchmark Consortium (EEMBC)
     Licensed under the Apache License, Version 2.0
     Source: hw/sys/smc/dv/fw/tests/coremark/
 
-13. Rocket Chip and Chipyard
+12. Rocket Chip and Chipyard
     Copyright 2016-2017 SiFive, Inc. and Rocket Chip contributors
     Licensed under the Apache License, Version 2.0
     Project: https://github.com/chipsalliance/rocket-chip
@@ -117,7 +116,7 @@ This project incorporates code from the following third-party sources:
     hw/sys/smc/rtl/smc_cpu/chipyard_generated_files/4core/ are CIRCT output
     generated from Rocket Chip sources and contain material derived from them.
 
-14. Antora default UI and Antora Lunr Extension
+13. Antora default UI and Antora Lunr Extension
     Copyright their respective contributors
     Licensed under the Mozilla Public License, Version 2.0
     Projects: https://gitlab.com/antora/antora-ui-default and
@@ -125,13 +124,13 @@ This project incorporates code from the following third-party sources:
     The default UI is used to build the documentation site. A bundled Lunr UI
     source file is retained at doc/ui-supplemental/js/search-ui.js.
 
-15. axe-core and @axe-core/playwright
+14. axe-core and @axe-core/playwright
     Copyright Deque Systems, Inc. and contributors
     Licensed under the Mozilla Public License, Version 2.0
     Project: https://github.com/dequelabs/axe-core
     Development-only dependencies declared under tools/a11y/.
 
-16. Apache ECharts
+15. Apache ECharts
     Copyright 2017-2026 The Apache Software Foundation
     Licensed under the Apache License, Version 2.0
     Project: https://github.com/apache/echarts
@@ -140,14 +139,14 @@ This project incorporates code from the following third-party sources:
     d3.js excerpts (BSD-3-Clause, Copyright 2010-2016 Mike Bostock),
     and tslib (0BSD, Copyright (c) Microsoft Corporation).
 
-17. Viewer.js 1.11.7
+16. Viewer.js 1.11.7
    Copyright 2015-present Chen Fengyuan
    Licensed under the MIT License
    Project: https://github.com/fengyuanchen/viewerjs
    Vendored under doc/ui-supplemental/js/vendor/ and
    doc/ui-supplemental/css/vendor/
 
-18. MathJax 3.2.2
+17. MathJax 3.2.2
     Copyright 2009-2023 The MathJax Consortium
     Licensed under the Apache License, Version 2.0
     Project: https://github.com/mathjax/MathJax
@@ -156,14 +155,14 @@ This project incorporates code from the following third-party sources:
 
 ================================================================================
 
-19. OpenTitan OTBN RSA-3072 modular multiplication (dcrypto)
+18. OpenTitan OTBN RSA-3072 modular multiplication (dcrypto)
     Copyright lowRISC Contributors; Copyright 2016 The Chromium OS Authors
     Licensed under the BSD 3-Clause License (LICENSE.dcrypto in the upstream source)
     Derived from
     https://chromium.googlesource.com/chromiumos/platform/ec/+/refs/heads/cr50_stab/chip/g/dcrypto/dcrypto_bn.c
     Source: hw/sys/sep/dv/fw/tests/otbn_rsa_3072_verify_test/otbn_src/montmul.s
 
-20. Accellera UVM reference implementation (IEEE 1800.2)
+19. Accellera UVM reference implementation (IEEE 1800.2)
     Copyright Accellera Systems Initiative and the contributors its NOTICE.txt lists
     Licensed under the Apache License, Version 2.0
     Project: https://www.accellera.org/downloads/standards/uvm

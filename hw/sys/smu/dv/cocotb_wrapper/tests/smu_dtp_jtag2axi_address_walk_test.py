@@ -5,10 +5,10 @@
 The DTP's three JTAG2AXI bridges reach the SMC fabric, the SMC OTP controller
 and the SEP OTP controller through nets the SMU wires between u_dtp, u_smc and
 u_sep, and the SMC fabric bridge also reaches the adopter AXI-Lite window and
-the DTP CSR window through the SMC. A single-op carries its own write strobe,
-and a strobe of zero is a legal AXI write that changes no byte, so every
-walked write that could land on a live register or fuse carries a zero
-strobe.
+the DTP CSR window through the SMC. A System Bus Access write strobes every
+byte of its access, so each write of the off-map, DTP CSR and OTP walks
+writes back the bytes that a read of the same address and size returned just
+before it.
 
 Each walk records the address handshakes on the AXI-Lite link at the far end
 of the path, and every address issued has to arrive there, in order, on the
@@ -17,9 +17,9 @@ channel it was issued on:
 S1: SMC fabric bridge: a distinct byte written at byte offsets 1, 2 and 3 of
     SCRATCH_COLD, a read-write register (smc_misc_wrap register description),
     reads back at its offset, and the word read afterwards holds all three
-    bytes over the byte at offset 0; the register is then restored. A
-    zero-strobe write to 0x1000, outside the SMC map and inside the SEP
-    aperture, completes.
+    bytes over the byte at offset 0; the register is then restored. A 4-byte
+    read of 0x1000, outside the SMC map and inside the SEP aperture, and the
+    write-back of the word it returned both complete.
 S2: adopter window (smc_addr.h SMC_EXTERNAL, at 0xC040_0000):
     the SMC forwards every access to its AXI-Lite external bus except the
     eFuse SHIM range at the window base, which it diverts to the eFuse
@@ -27,15 +27,17 @@ S2: adopter window (smc_addr.h SMC_EXTERNAL, at 0xC040_0000):
     (``doc/integrator/src/smu.adoc``, "AXI-Lite External Window"). A write
     and a read at the base plus 2^k for every k below 22 each arrive, in
     order, on one of those two links at their window offset.
-S3: DTP CSR window (DTP_CTRL_REG, 2 KiB at 0xC000_B000): a read and a
-    zero-strobe write at the base plus 2^k for every k below 11 each arrive,
-    in order, on the SMC-to-DTP CSR link at their window offset. The
-    responses are recorded: the SMC forwards the window to the DTP
-    undecoded, and the cross-trigger network answers offsets 0x100 and 0x400,
-    which fall outside its matrix registers and port windows, with an error
+S3: DTP CSR window (DTP_CTRL_REG, 2 KiB at 0xC000_B000): a read and its
+    write-back at the base plus 2^k for every k below 11, a byte below offset
+    4 and a 4-byte word from it, each arrive, in order, on the SMC-to-DTP CSR
+    link at their window offset. The responses are recorded: the SMC forwards
+    the window to the DTP undecoded, and the cross-trigger network answers
+    offsets 0x100 and 0x400, which fall outside its matrix registers and port
+    windows, with an error
     (``hw/ip/cross_trigger/cross_trigger_network/doc/memmap.adoc``).
-S4, S5: the SMC and SEP OTP bridges: a read and a zero-strobe write at 0,
-    2^k for every k below 32 and 0xFFFF_FFFF each complete and arrive on the
+S4, S5: the SMC and SEP OTP bridges: a read and its write-back at 0, 2^k for
+    every k below 32 and 0xFFFF_FFFF, each the widest access of at most 4
+    bytes that the address is aligned to, complete and arrive on the
     DTP-to-OTP link with the address issued.
 S6: a cold reset on rst_cold_ni takes the primary SMC reset low and releases
     it again.
@@ -54,13 +56,14 @@ from seq_lib.smu_jtag_helpers import (
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
     J2A_STATUS_SUCCESS,
+    SMC_OTP_AXSIZE_4B,
     axi64_unpack32,
     jtag2axi_single_read,
     jtag2axi_single_write,
+    jtag2axi_start,
+    jtag2axi_wait,
     make_smu_jtag_tap,
-    pack_otp_single_op,
     require_jtag_tdo_resolved,
-    unpack_otp_single_op,
 )
 from seq_lib.smu_tb_pins import smu_scope
 from smu_base_test import smu_base_test
@@ -89,6 +92,15 @@ S1_BYTES = {1: 0x5A, 2: 0xC3, 3: 0x96}
 
 def _bits_below(size: int) -> list[int]:
     return [1 << k for k in range(size.bit_length() - 1)]
+
+
+def _aligned_size(addr: int, max_size: int) -> int:
+    """The largest access size, as log2 of its bytes and at most ``max_size``, that ``addr``
+    is aligned to."""
+    size = 0
+    while size < max_size and addr % (2 << size) == 0:
+        size += 1
+    return size
 
 
 class _AxilTap:
@@ -158,19 +170,14 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
             raise AssertionError(f"read @0x{addr:x} status={st}")
         return axi64_unpack32(addr, rdata)
 
-    async def _otp(self, jtag, tdr: str, write: bool, addr: int) -> int:
-        op = J2A_OP_WRITE if write else J2A_OP_READ
-        await jtag.write(tdr, pack_otp_single_op(op, addr, 0, wstrb=0))
-        require_jtag_tdo_resolved(f"{tdr} issue @0x{addr:x}")
-        await ClockCycles(cocotb.top.clk_smu_i, 32)
-        status = J2A_STATUS_BUSY
-        for _ in range(POLLS):
-            capt = await jtag.read(tdr, shift_value=0)
-            status, _ = unpack_otp_single_op(capt)
-            if status != J2A_STATUS_BUSY:
-                break
-            await ClockCycles(cocotb.top.clk_smu_i, 16)
-        return status
+    async def _read_write_back(self, jtag, target: str, addr: int, size: int) -> list[int]:
+        """Read ``size`` bytes at ``addr`` through ``target``'s bridge, then write the bytes
+        read back to the same lanes; returns the two statuses."""
+        read = await jtag2axi_start(jtag, J2A_OP_READ, addr, target=target, size=size)
+        st_r, rdata = await jtag2axi_wait(jtag, read, poll_limit=POLLS)
+        write = await jtag2axi_start(jtag, J2A_OP_WRITE, addr, rdata, target=target, size=size)
+        st_w, _ = await jtag2axi_wait(jtag, write, poll_limit=POLLS)
+        return [st_r, st_w]
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
@@ -197,12 +204,12 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         await self._fab_data(
             jtag, True, SCRATCH, before << (8 * (SCRATCH & 4)), size=2, wstrb=0x0F << (SCRATCH & 4)
         )
-        outside = await self._fab(jtag, True, SEP_APERTURE_ADDR, size=2, wstrb=0)
+        outside = await self._read_write_back(jtag, "smc_axi", SEP_APERTURE_ADDR, 2)
         want_after = (before & 0xFF) | sum(b << (8 * o) for o, b in S1_BYTES.items())
         self.logger.info(f"CHK-J2A-WALK-FABRIC bytes={s1} word=0x{after:08x} outside_map={outside}")
         sb.expect_eq(
             "CHK-J2A-WALK-FABRIC",
-            (s1, after, outside != J2A_STATUS_BUSY),
+            (s1, after, J2A_STATUS_BUSY not in outside),
             (
                 [(J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, b) for b in S1_BYTES.values()],
                 want_after,
@@ -246,10 +253,8 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         )
         s3, issued = [], []
         for bit in _bits_below(DTP_SIZE):
-            addr = DTP_BASE + bit
             size = 0 if bit < 4 else 2
-            s3.append(await self._fab(jtag, False, addr, size=size))
-            s3.append(await self._fab(jtag, True, addr, size=size, wstrb=0))
+            s3 += await self._read_write_back(jtag, "smc_axi", DTP_BASE + bit, size)
             issued += [("r", bit), ("w", bit)]
         arrived = [(ch, a & (DTP_SIZE - 1)) for ch, a in tap.take()]
         tap.stop()
@@ -263,15 +268,15 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         )
 
         otp_addrs = [0] + [1 << k for k in range(32)] + [0xFFFF_FFFF]
-        for tdr, net, token in (
-            ("SMC_OTP_AXI_SINGLE_OP", "dtp_axil_smc_otp_jtag", "CHK-J2A-WALK-SMC-OTP"),
-            ("SEP_OTP_AXI_SINGLE_OP", "dtp_axil_sep_otp_jtag", "CHK-J2A-WALK-SEP-OTP"),
+        for target, net, token in (
+            ("smc_otp", "dtp_axil_smc_otp_jtag", "CHK-J2A-WALK-SMC-OTP"),
+            ("sep_otp", "dtp_axil_sep_otp_jtag", "CHK-J2A-WALK-SEP-OTP"),
         ):
             tap = _AxilTap(hier(smu, f"{net}_req"), hier(smu, f"{net}_resp"), dut.clk_smu_i)
             statuses, issued = [], []
             for addr in otp_addrs:
-                statuses.append(await self._otp(jtag, tdr, False, addr))
-                statuses.append(await self._otp(jtag, tdr, True, addr))
+                size = _aligned_size(addr, SMC_OTP_AXSIZE_4B)
+                statuses += await self._read_write_back(jtag, target, addr, size)
                 issued += [("r", addr), ("w", addr)]
             arrived = tap.take()
             tap.stop()

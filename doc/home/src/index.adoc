@@ -128,6 +128,12 @@ instantiate an OBI bus
 |AXI-to-register bridge (`axi_to_reg_v2`) and register-bus types; OCA Harness
 does not instantiate them
 
+|RISC-V Debug
+|PULP Platform
+|https://github.com/tenstorrent/tt-riscv-dbg[tenstorrent/tt-riscv-dbg]
+|`tdr2axi` bridge with the Debug Module registers and System Bus Access engine,
+used by the DTP JTAG2AXI bridges
+
 |Adams Bridge
 |CHIPS Alliance
 |https://github.com/chipsalliance/adams-bridge[chipsalliance/adams-bridge]

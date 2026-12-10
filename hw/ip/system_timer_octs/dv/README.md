@@ -69,6 +69,9 @@ Tests
 * `system_timer_octs_clock_ratio_test` — the secondary at twice and at half
   the primary's clock period: tracking within tolerance, and `CREDIT_EXPIRED`
   accumulating and clearing on the fast secondary.
+* `system_timer_octs_step_test` — a secondary with a STEP that does not
+  divide CREDIT_VAL, and one larger than it: the last step of each credit
+  window adds only the credits left, and the count never decreases.
 
 Expected behavior is taken from `../doc/architecture.adoc`,
 the System Timer section of `doc/programmer/src/smc-programming.adoc` and
