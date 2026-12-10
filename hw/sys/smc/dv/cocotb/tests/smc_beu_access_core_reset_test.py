@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""A core's bus error unit answers SEP_IN with SLVERR, not a hang, while the core is in reset.
+"""A core's BEU answers a system bus access with an error, not a hang, while the core is in reset.
 
-Each core is held alone; its BEU must refuse a read and a write with SLVERR while
-the next core's BEU still answers, and must answer again once the core is released.
+Each core is held alone; its BEU must refuse a Debug Module system bus read and write
+with `sberror` 7 while the next core's BEU still answers, and must answer again once the
+core is released.
 """
 
 from __future__ import annotations
