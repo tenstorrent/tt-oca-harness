@@ -20,7 +20,6 @@
 //     filter_ctrl_reg).
 //   - KM CPU virtual-ROM decode, tied off without the simulation-only define,
 //     and the KM ROM base compare against RomBase = 0.
-//   - Elaboration-only constant functions (entropy_generator_complex, KM xbar).
 //   - The else arms of integrity-generation, ACK_ZERO_STROBE_WRITE and
 //     HAS_LC_STATE parameters that SEP fixes.
 //   - Literal input ties inside SEP: entropy_source observe and entropy FIFO
@@ -395,36 +394,6 @@ Branch 2 "545521854" "(!rst_ni)" (3) "(!rst_ni) 0,1,0,0,1"
 Branch 3 "952348547" "current_read_complete" (2) "current_read_complete 1,0,0,1"
 Branch 4 "2625712567" "mem_rdata_sel" (2) "mem_rdata_sel MEM_RDATA_SEL_VROM "
 
-CHECKSUM: "3423857386 4188862500"
-MODULE: entropy_generator_complex
-ANNOTATION: "ENTROPY-GEN-ELAB-ONLY-FUNC: get_total_length/get_tapped_length (hw/ip/entropy_source/rtl/entropy_generator_complex.sv:148-182) are called only in the parameter override list of the generate loop (hw/ip/entropy_source/rtl/entropy_generator_complex.sv:275-276), so they are evaluated at elaboration and never execute at run time; no arm can be hit by any stimulus."
-Branch 0 "844865755" "idx" (0) "idx 0 "
-Branch 0 "844865755" "idx" (1) "idx 1 "
-Branch 0 "844865755" "idx" (2) "idx 2 "
-Branch 0 "844865755" "idx" (3) "idx 3 "
-Branch 0 "844865755" "idx" (4) "idx 4 "
-Branch 0 "844865755" "idx" (5) "idx 5 "
-Branch 0 "844865755" "idx" (6) "idx 6 "
-Branch 0 "844865755" "idx" (7) "idx 7 "
-Branch 0 "844865755" "idx" (8) "idx 8 "
-Branch 0 "844865755" "idx" (9) "idx 9 "
-Branch 0 "844865755" "idx" (10) "idx 10 "
-Branch 0 "844865755" "idx" (11) "idx 11 "
-Branch 0 "844865755" "idx" (12) "idx default"
-Branch 1 "844865755" "idx" (0) "idx 0 "
-Branch 1 "844865755" "idx" (1) "idx 1 "
-Branch 1 "844865755" "idx" (2) "idx 2 "
-Branch 1 "844865755" "idx" (3) "idx 3 "
-Branch 1 "844865755" "idx" (4) "idx 4 "
-Branch 1 "844865755" "idx" (5) "idx 5 "
-Branch 1 "844865755" "idx" (6) "idx 6 "
-Branch 1 "844865755" "idx" (7) "idx 7 "
-Branch 1 "844865755" "idx" (8) "idx 8 "
-Branch 1 "844865755" "idx" (9) "idx 9 "
-Branch 1 "844865755" "idx" (10) "idx 10 "
-Branch 1 "844865755" "idx" (11) "idx 11 "
-Branch 1 "844865755" "idx" (12) "idx default"
-
 CHECKSUM: "1667695154 3047409790"
 MODULE: axi_lite_to_tlul
 ANNOTATION: "AXI2TLUL-INTG-GEN-PARAM: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN default to 1 (hw/common/axi/axi_lite_to_tlul.sv:29-30); every SEP instance keeps the default or passes 1 (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1155), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 are elaboration-dead. NOT waived: the generate-on arms at :245/:261."
@@ -553,38 +522,6 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/ip/drbg/rtl/drbg.sv:279-284), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
-
-CHECKSUM: "3423857386 1328081594"
-MODULE: entropy_generator_complex
-ANNOTATION: "ENTROPY-GEN-ELAB-ONLY-FUNC: get_total_length and get_tapped_length (hw/ip/entropy_source/rtl/entropy_generator_complex.sv:148-182) are called only in the parameter override list of the generate loop (hw/ip/entropy_source/rtl/entropy_generator_complex.sv:275-276), so they run only at elaboration and no statement in them executes at run time. NOT waived: every other line of entropy_generator_complex."
-Block 1 "2710796142" "case (idx)"
-Block 2 "195841642" "return TotalLength0;"
-Block 3 "2656002457" "return TotalLength1;"
-Block 4 "11027621" "return TotalLength2;"
-Block 5 "2504747862" "return TotalLength3;"
-Block 6 "1953196368" "return TotalLength4;"
-Block 7 "3783804579" "return TotalLength5;"
-Block 8 "2138006431" "return TotalLength6;"
-Block 9 "3935063148" "return TotalLength7;"
-Block 10 "3170355988" "return TotalLength8;"
-Block 11 "689235175" "return TotalLength9;"
-Block 12 "2703422086" "return TotalLength10;"
-Block 13 "885120373" "return TotalLength11;"
-Block 14 "1203358040" "return 29;"
-Block 15 "2710796142" "case (idx)"
-Block 16 "2345854153" "return TappedLength0;"
-Block 17 "506579770" "return TappedLength1;"
-Block 18 "2161569286" "return TappedLength2;"
-Block 19 "355844597" "return TappedLength3;"
-Block 20 "4095067123" "return TappedLength4;"
-Block 21 "1643572224" "return TappedLength5;"
-Block 22 "4279355708" "return TappedLength6;"
-Block 23 "1794303695" "return TappedLength7;"
-Block 24 "1015636407" "return TappedLength8;"
-Block 25 "2842316356" "return TappedLength9;"
-Block 26 "2609245752" "return TappedLength10;"
-Block 27 "241615307" "return TappedLength11;"
-Block 28 "1320563001" "return 19;"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
@@ -728,11 +665,3 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
 ANNOTATION: "SEP-KM-ROMBASE-ZERO: RomBase is km_intf_pkg::RomBaseAddr = 32'h0 (hw/ip/key_manager/rtl/picorv32_wrapper.sv:145; hw/ip/key_manager/rtl/km_intf_pkg.sv:136), so the unsigned compares mem_addr >= RomBase (:316) and mem_la_addr >= RomBase (:322) are always true and row 01 cannot occur. NOT waived: the <= RomEnd term."
 Condition 6 "2153538183" "((mem_addr >= RomBase) && (mem_addr <= RomEnd)) 1 -1" (1 "01")
 Condition 9 "2824659452" "((mem_la_addr >= RomBase) && (mem_la_addr <= RomEnd)) 1 -1" (1 "01")
-
-CHECKSUM: "483690867 2268580589"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_xbar
-ANNOTATION: "SEP-KM-XBAR-ELAB-ONLY-FUNC: km_addr_map_aligned and km_addr_map_disjoint read only the elaborated localparams XbarCfg and AddrMap (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:109-169) and run only in the init assertions at :208-209, so the return 1'b0 statements at :188-190 and :201 never execute while those assertions pass. NOT waived: the loop, compare and return 1'b1 statements."
-Block 3 "697137630" "return 1'b0;"
-Block 6 "3483238939" "return 1'b0;"
-Block 9 "2621016357" "return 1'b0;"
-Block 15 "1275860279" "return 1'b0;"

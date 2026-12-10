@@ -32,16 +32,8 @@
 //==================================================
 
 CHECKSUM: "3163693320 1642766038"
-ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:271,294-301"
+ANNOTATION: "SEP-KVSHIM-IRQ-NEXT-UNASSIGNED: sep_abr_kv_shim sets hwif_o to '{default: '0} (hw/sys/sep/rtl/sep_abr_kv_shim.sv:165) and drives MLKEM_SHARED_KEY.IRQ_STATUS.key_valid only through hwset (:192), so IRQ_STATUS.key_valid.next holds 0. NOT waived: KEY[*].data.hwclr, which wipe_pulse_i drives (:179-181), and every other hwif_o field."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_sep_abr_kv_shim
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[0].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[0].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[1].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[1].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[2].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[2].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[3].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[3].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[4].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[4].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[5].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[5].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[6].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[6].data.hwclr"
-Toggle hwif_o.MLKEM_SHARED_KEY.KEY[7].data.hwclr "logic hwif_o.MLKEM_SHARED_KEY.KEY[7].data.hwclr"
 Toggle hwif_o.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next "logic hwif_o.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next"
 
 CHECKSUM: "3163693320 1642766038"
@@ -57,16 +49,8 @@ Toggle kv_read_i[2].read_offset [3] "logic kv_read_i[2].read_offset[3:0]"
 Toggle kv_write_i.write_offset [3] "logic kv_write_i.write_offset[3:0]"
 
 CHECKSUM: "692244178 3042302331"
-ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:271,294-301"
+ANNOTATION: "SEP-KVSHIM-IRQ-NEXT-UNASSIGNED: abr_key_hwif_in is driven only by u_sep_abr_kv_shim hwif_o (hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:299), which sets it to '{default: '0} (hw/sys/sep/rtl/sep_abr_kv_shim.sv:165) and drives MLKEM_SHARED_KEY.IRQ_STATUS.key_valid only through hwset (:192), so IRQ_STATUS.key_valid.next holds 0. NOT waived: KEY[*].data.hwclr, which wipe_pulse_i drives (sep_abr_kv_shim.sv:179-181; sep_crypto_abr_wrapper.sv:300)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[2].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[2].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[3].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[3].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[4].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[4].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[5].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[5].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[6].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[6].data.hwclr"
-Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr "logic abr_key_hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr"
 Toggle abr_key_hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next "logic abr_key_hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next"
 
 CHECKSUM: "692244178 3042302331"
@@ -119,16 +103,8 @@ Toggle abr_mem_req_o.mem_inst1_masked.waddr [10:6] "logic abr_mem_req_o.mem_inst
 Toggle abr_mem_req_o.mem_inst1_masked.raddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.raddr[10:0]"
 
 CHECKSUM: "2662093143 2179785762"
-ANNOTATION: "SEP-KVSHIM-HWIF-DEFAULT: sep_abr_kv_shim drives hwif_o to '{default: 0} and assigns only KEY[*].data.next/we, KEY_CTRL.key_valid.hwset and IRQ_STATUS.key_valid.hwset; KEY[*].data.hwclr and IRQ_STATUS.key_valid.next are never assigned and hold 0. The wrapper wires hwif_o straight into abr_wrapper_key_reg hwif_in. hw/sys/sep/rtl/sep_abr_kv_shim.sv:156-166, hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:271,294-301"
+ANNOTATION: "SEP-KVSHIM-IRQ-NEXT-UNASSIGNED: hwif_in is abr_key_hwif_in (hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:274), driven only by u_sep_abr_kv_shim hwif_o (:299), which sets it to '{default: '0} (hw/sys/sep/rtl/sep_abr_kv_shim.sv:165) and drives MLKEM_SHARED_KEY.IRQ_STATUS.key_valid only through hwset (:192), so IRQ_STATUS.key_valid.next holds 0. NOT waived: KEY[*].data.hwclr, which wipe_pulse_i drives (sep_abr_kv_shim.sv:179-181)."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[0].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[1].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[2].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[2].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[3].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[3].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[4].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[4].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[5].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[5].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[6].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[6].data.hwclr"
-Toggle hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr "logic hwif_in.MLKEM_SHARED_KEY.KEY[7].data.hwclr"
 Toggle hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next "logic hwif_in.MLKEM_SHARED_KEY.IRQ_STATUS.key_valid.next"
 
 CHECKSUM: "2662093143 2179785762"

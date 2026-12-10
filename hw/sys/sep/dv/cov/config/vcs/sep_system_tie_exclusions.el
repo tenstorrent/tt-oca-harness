@@ -303,7 +303,7 @@ Toggle mst_req_o.r_ready "logic mst_req_o.r_ready"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:317-318 feed cache 4'b0000; the upsizer and the remap pass them unchanged. NOT waived: addr, size, prot and the W data/strobe."
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:328-329 feed cache 4'b0000; the upsizer and the remap pass them unchanged. NOT waived: addr, size, prot and the W data/strobe."
 Toggle slv_req_i.aw.id "logic slv_req_i.aw.id[2:0]"
 Toggle slv_req_i.aw.len "logic slv_req_i.aw.len[7:0]"
 Toggle slv_req_i.aw.burst "logic slv_req_i.aw.burst[1:0]"
@@ -489,7 +489,7 @@ Toggle sep_io_axi_resp_o.b.user "logic sep_io_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "3519459534 3972236298"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:317-318 feed cache 4'b0000; the upsizer and the remap pass them unchanged. NOT waived: addr, prot and the W data/strobe."
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:328-329 feed cache 4'b0000; the upsizer and the remap pass them unchanged. NOT waived: addr, prot and the W data/strobe."
 Toggle axi32_mst_req.aw.id "logic axi32_mst_req.aw.id[2:0]"
 Toggle axi32_mst_req.aw.len "logic axi32_mst_req.aw.len[7:0]"
 Toggle axi32_mst_req.aw.burst "logic axi32_mst_req.aw.burst[1:0]"
@@ -3235,11 +3235,11 @@ Toggle slv_req_i.aw.id [2] "logic slv_req_i.aw.id[2:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-DMA-MASTER-TIED: hw/common/axi/tlul_to_axi_lite.sv:156 zeroes axi_lite_req_o and never sets prot; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:43,57, the upsizer and the window remap copy it, so DMA AxPROT is 0. NOT waived: the DMA address, data, strobe and handshake nets."
-Toggle slv_req_i.ar.prot "logic slv_req_i.ar.prot[2:0]"
-Toggle slv_req_i.aw.prot "logic slv_req_i.aw.prot[2:0]"
-Toggle mst_req_o.ar.prot "logic mst_req_o.ar.prot[2:0]"
-Toggle mst_req_o.aw.prot "logic mst_req_o.aw.prot[2:0]"
+ANNOTATION: "SEP-DMA-PROT-HIGH-ZERO: hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :313-315 set the DMA AR/AW prot to DmaAxProt = 3'b001; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy it, vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load it or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it, so prot[2:1] is 0. NOT waived: prot[0], which the upsizer moves between 0 and 1, and the DMA address, data, strobe and handshake nets."
+Toggle slv_req_i.ar.prot [2:1] "logic slv_req_i.ar.prot[2:0]"
+Toggle slv_req_i.aw.prot [2:1] "logic slv_req_i.aw.prot[2:0]"
+Toggle mst_req_o.ar.prot [2:1] "logic mst_req_o.ar.prot[2:0]"
+Toggle mst_req_o.aw.prot [2:1] "logic mst_req_o.aw.prot[2:0]"
 
 CHECKSUM: "637028774 3305483671"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_ap_remap
@@ -3482,7 +3482,7 @@ Toggle host_tl_h_i.d_user.rsp_intg [6] "logic host_tl_h_i.d_user.rsp_intg[6:0]"
 
 CHECKSUM: "3037710887 3972236298"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:240); hw/common/axi/tlul_to_axi_lite.sv:174,197,220 copy it (reset :101); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:317-318), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
+ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:240); hw/common/axi/tlul_to_axi_lite.sv:174,197,220 copy it (reset :101); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:328-329), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
 Toggle axi_lite_mst_req.ar.addr [1:0] "logic axi_lite_mst_req.ar.addr[31:0]"
 Toggle axi_lite_mst_req.aw.addr [1:0] "logic axi_lite_mst_req.aw.addr[31:0]"
 Toggle axi32_mst_req.ar.addr [1:0] "logic axi32_mst_req.ar.addr[31:0]"
@@ -3506,19 +3506,19 @@ Toggle req_addr_d [1:0] "logic req_addr_d[31:0]"
 
 CHECKSUM: "3037710887 3972236298"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-PROT-ZERO: hw/common/axi/tlul_to_axi_lite.sv:156 sets axi_lite_req_o to '0 and :169-273 never assign prot; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy it; vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,447,702 copy the channel under burst FIXED; hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it to dma_req_o. No TB force reaches this path. NOT waived: addr, size[1], valid and ready on the same channels."
+ANNOTATION: "SEP-DMA-PROT-CONST: hw/common/axi/tlul_to_axi_lite.sv:140 sets axi_lite_req_o to '0 and no branch assigns prot, so axi_lite_mst_req prot is 0. hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :313-315 override it with DmaAxProt = 3'b001, which vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy to axi32_mst_req. vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load that value or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it to dma_req_o, so prot[2:1] of dma_axi_req_raw and dma_req_o is 0. No TB force reaches this path. NOT waived: prot[0] of dma_axi_req_raw and dma_req_o, which the upsizer moves, and addr, size[1], valid and ready on the same channels."
 Toggle axi_lite_mst_req.ar.prot "logic axi_lite_mst_req.ar.prot[2:0]"
 Toggle axi_lite_mst_req.aw.prot "logic axi_lite_mst_req.aw.prot[2:0]"
 Toggle axi32_mst_req.ar.prot "logic axi32_mst_req.ar.prot[2:0]"
 Toggle axi32_mst_req.aw.prot "logic axi32_mst_req.aw.prot[2:0]"
-Toggle dma_axi_req_raw.ar.prot "logic dma_axi_req_raw.ar.prot[2:0]"
-Toggle dma_axi_req_raw.aw.prot "logic dma_axi_req_raw.aw.prot[2:0]"
-Toggle dma_req_o.ar.prot "logic dma_req_o.ar.prot[2:0]"
-Toggle dma_req_o.aw.prot "logic dma_req_o.aw.prot[2:0]"
+Toggle dma_axi_req_raw.ar.prot [2:1] "logic dma_axi_req_raw.ar.prot[2:0]"
+Toggle dma_axi_req_raw.aw.prot [2:1] "logic dma_axi_req_raw.aw.prot[2:0]"
+Toggle dma_req_o.ar.prot [2:1] "logic dma_req_o.ar.prot[2:0]"
+Toggle dma_req_o.aw.prot [2:1] "logic dma_req_o.aw.prot[2:0]"
 
 CHECKSUM: "265092213 1152219882"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-PROT-ZERO: hw/common/axi/tlul_to_axi_lite.sv:156 sets axi_lite_req_o to '0 and :169-273 never assign prot. NOT waived: axi_lite_req_o addr, data, strb, valid and ready fields."
+ANNOTATION: "SEP-DMA-PROT-ZERO: hw/common/axi/tlul_to_axi_lite.sv:140 sets axi_lite_req_o to '0 and no branch assigns prot. NOT waived: axi_lite_req_o addr, data, strb, valid and ready fields."
 Toggle axi_lite_req_o.ar.prot "logic axi_lite_req_o.ar.prot[2:0]"
 Toggle axi_lite_req_o.aw.prot "logic axi_lite_req_o.aw.prot[2:0]"
 
