@@ -51,11 +51,14 @@ timeout_sec = 1800
 tags = ["ci"]
 run_modes = ["smoke"]
 
+# Every BEU access is a Debug Module system bus access over JTAG, and each read also reads
+# sbaddress0 back. Measured on LSF: 2011, 2407 and 2570 s without that read-back, 2925 s with it.
+# The timeout keeps the slowest measured run at no more than 60% of it, rounded up to 100 s.
 [[tests]]
 name = "smc_beu_register_test"
 module = "smc_beu_register_test"
 seed = 1
-timeout_sec = 3600
+timeout_sec = 4900
 tags = ["ci"]
 run_modes = ["smoke"]
 
