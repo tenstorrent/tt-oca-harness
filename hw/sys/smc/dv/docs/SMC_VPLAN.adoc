@@ -495,7 +495,8 @@ module, DMA and zeroer gates have no canonical scenario
 |`clk_rst.adoc` Isolation Sequence and Cool Reset
 |`smc_flr_sanity_test`, `smc_flr_isolation_sources_test`, `smc_cool_reset_pin_flr_overlap_test`,
 `smc_isolate_pinen_cold_test`, `smc_isolate_ack_exit_test`, `smc_cool_reset_cause_record_test`,
-`smc_isolate_pad_lsio_disable_idle_test`, `smc_flr_sequencer_single_pulse_test`
+`smc_isolate_ack_carry_over_test`, `smc_isolate_pad_lsio_disable_idle_test`,
+`smc_flr_sequencer_single_pulse_test`
 |`smc_iso_fcov` (`c_flr_isolate_enabled`, `c_flr_isolate_disabled`, `c_seq_exit_on_ack`,
 `c_seq_exit_on_timeout`, `c_ack_high_at_trigger_edge`, `c_ack_dropped_mid_wait`, `cg_seq_exit`,
 `cg_cool_reset_cause`); `smc_reset_fcov` (`c_reset_op_flr_pf_active`, `c_reset_op_cool_from_flr`)
@@ -1334,6 +1335,7 @@ with the latency of the combinational `isolate_req_o` path and the JTAG override
 |`smc_isolate_pinen_cold_test` |2 |`ISOLATE_REQ_PINEN_REG` and the pin request hold across a cold pulse with the isolation pin high and the register clears across one with the pin low.
 |`smc_isolate_ack_exit_test` |3 |The acknowledges of every enabled subsystem end the isolation sequence's pre-reset wait early; a missing lane runs it to the timeout and `ISOLATE_REQ_ACK_CAPTURE` names the lane; an acknowledge walked across the expiry cycle finds the boundary between the two.
 |`smc_cool_reset_cause_record_test` |3 |`ISOLATE_REQ_VIS.cool_reset_cause` and `ISOLATE_REQ_ACK_CAPTURE` after pin, sequence, warm, JTAG-override and cold resets, with a pin fall and a second trigger edge inside the hold.
+|`smc_isolate_ack_carry_over_test` |3 |Acknowledges left high through an isolation sequence and its cool reset, and low when the next sequence runs, do not shorten it: it runs the full count and captures 0; raised again or left high they end the wait early.
 |`smc_isolate_pad_lsio_disable_idle_test` |3 |The pin isolate request reads 0, the idle level, while `DATA_CTRL.lsio_disable` blocks the Isolate Request pad driven high, and follows the pad again once it is cleared.
 |`smc_flr_sequencer_single_pulse_test` |2 |The `BP_COOL_RESET_N_O` pad follows the FLR cool reset open-drain on every sample; `ISOLATE_REQ_VIS` follows the pin with no isolation request.
 |`smc_flr_hold_edge_requeue_test` |3 |Trigger edges inside the pre-reset count and inside the hold are ignored: one cool pulse of the single-request width and none after it.
@@ -20210,7 +20212,8 @@ acknowledge and the cool-reset fall is the bench's bound on the synchronizer, no
 latency; the sweep finds the expiry cycle by walking the drive edge, it does not assume which
 edge that is. An acknowledge left high across the cool reset into the next sequence is the
 subject of the held leg only as far as the next trigger edge: the leaf drives the input low
-between legs.
+between legs. Entry 627 (<<sec-627-smc_isolate_ack_carry_over_test>>) carries the acknowledges
+across the cool reset.
 
 '''''
 
@@ -20327,6 +20330,112 @@ Programmer's Guide has the next cool reset overwrite both. The two `OBS-` record
 a change of either does not fail the leaf. The warm reset is the SEP watchdog
 input; the SMC watchdog's own timeout is not driven here. The pin fall inside the hold is the
 external `BP_COOL_RESET_N_I` only. One mask and one counter pair.
+
+'''''
+
+[[sec-627-smc_isolate_ack_carry_over_test]]
+===== 627 `smc_isolate_ack_carry_over_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_isolate_ack_carry_over_test`
+
+*BFM / Model*: the bench of entry 625 (<<sec-625-smc_isolate_ack_exit_test>>): ocah_axi_vip (AXI)
+on SEP_IN for ISOLATE_REQ_SMCEN_REG, the two counters, ISOLATE_REQ_SMC_REG, ISOLATE_REQ_VIS and
+ISOLATE_REQ_ACK_CAPTURE; bench drives `tb_top.tb_isolate_sequence_trigger` and
+`tb_top.tb_isolate_req_ack` (`isolate_req_ack_i`) on `clk_ref_i` edges; bench probes
+`tb_top.tb_rst_cool_from_flr`, `tb_top.tb_flr_posedge_ref` and `tb_top.tb_rst_warm_smc_clk_n`,
+sampled on `clk_ref_i`.
+
+*Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
+`run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: Acknowledges that were high through one isolation sequence and its cool reset, and
+are low when the next sequence runs, do not end the wait of that next sequence; the same
+acknowledges raised again, or left high into the next trigger, do.
+
+*Test Coverage*:
+
+* The sequence asserts the cool reset when every subsystem enabled in `ISOLATE_REQ_SMCEN_REG`
+  raises `isolate_req_ack_i`, or when `ISOLATE_REQ_FLR_COUNTER_VALUE` expires, whichever is first,
+  and with the acknowledges low the delay is the full count (`clk_rst.adoc` "Isolation Sequence
+  and Cool Reset"); the delay is N+1 reference-clock cycles and the hold M (`reset_unit.rdl`,
+  ISOLATE_REQ_FLR_COUNTER_VALUE and ISOLATE_REQ_FLR_RESET_COUNTER_VALUE);
+  `ISOLATE_REQ_ACK_CAPTURE` is `isolate_req_ack_i` as captured when the sequence asserted the
+  cool reset and is overwritten by the next isolation sequence (`reset_unit.rdl`).
+* After an acknowledged sequence: with the mask 0x80010005 the enabled lanes are raised 40 edges
+  into a wait of N = 2000 and stay on the input through the cool-reset fall, the hold of 32, the
+  recovery and the programming of the next sequence. They go low 64 `clk_ref_i` edges before the
+  next trigger. That sequence, with the same mask and N = 96, must run the full delay, read
+  seq_timeout and capture 0, so every enabled lane reads as missing.
+* After a timed-out sequence: with the mask 0x80010005 the lanes 0x80000005 are raised on edge 10
+  of a wait of N = 96 and stay on the input the same way; the sequence times out and captures
+  0x80000005. The next sequence enables exactly the lanes 0x80000005, which were high until 64
+  edges before its trigger, and must run the full delay, read seq_timeout and capture 0.
+* The acknowledge path is live after the sequence that timed out: the enabled lanes raised 40
+  edges into the next wait end it early as seq_ack, and a sequence that starts with them still
+  high from the one before, across its cool reset, ends 1 to 8 edges after its trigger edge as
+  seq_ack.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for `tb_fuse_sense_done`; hold the trigger and the acknowledges low, `rst_cool_ni` high and
+  the isolation pin low; read ISOLATE_REQ_PINEN_REG and ISOLATE_REQ_SMC_REG expecting 0, and
+  ISOLATE_REQ_VIS and ISOLATE_REQ_ACK_CAPTURE expecting the cause none and 0.
+. One leg is the leg of entry 625, with three options. A leg that carries its acknowledges leaves
+  the input unchanged from the cool-reset fall to its return, and the sequence requires the value
+  the leg last drove at the fall and the value read back from the input after the pulse to be the
+  carried value; the recovery that follows writes only the trigger and the request latch, not the
+  input. A leg that starts from carried acknowledges does not write them: it reads the input
+  before it writes anything, and again after the mask is programmed, and requires the carried
+  value both times. A leg that drops them then drives the input to 0 and waits 64 `clk_ref_i`
+  edges before it raises the trigger.
+. CARRY_ACK (N = 2000, M = 32, mask 0x80010005): 0x80010005 on edge 40, carried.
+. NEXT_AFTER_ACK (N = 96, M = 32, mask 0x80010005): starts from the carried 0x80010005, no
+  acknowledge driven in the wait.
+. REDRIVE (N = 2000, M = 32, mask 0x80010005): 0x80010005 on edge 40, carried.
+. HELD (N = 2000, M = 32, mask 0x80010005): the carried 0x80010005 stays on the input up to the
+  trigger and through the wait; it goes to 0 at the cool-reset fall.
+. CARRY_TIMEOUT (N = 96, M = 32, mask 0x80010005): 0x80000005 on edge 10, carried.
+. NEXT_AFTER_TIMEOUT (N = 96, M = 32, mask 0x80000005): starts from the carried 0x80000005, no
+  acknowledge driven in the wait.
+. Write the mask and both counters to 0 and read them back.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ISO-ACK-CARRY-HELD-EXIT` |In HELD the cool reset must fall 1 to 8 `clk_ref_i` edges after
+  the trigger edge and before N+1, hold M edges, `cool_reset_cause` must read seq_ack and
+  `ISOLATE_REQ_ACK_CAPTURE` the mask.
+|`CHK-ISO-ACK-CARRY-NEXT-TIMEOUT` |In NEXT_AFTER_ACK and NEXT_AFTER_TIMEOUT the delay must be
+  N+1, the hold M, the cause seq_timeout, `ISOLATE_REQ_ACK_CAPTURE` 0 and
+  `ISOLATE_REQ_SMCEN_REG & ~ISOLATE_REQ_ACK_CAPTURE` the whole mask.
+|`CHK-ISO-ACK-CARRY-REDRIVE-EXIT` |In CARRY_ACK and REDRIVE the cool reset must fall 1 to 8
+  `clk_ref_i` edges after edge 40 and before N+1, hold M edges, `cool_reset_cause` must read
+  seq_ack and `ISOLATE_REQ_ACK_CAPTURE` the mask.
+|===
+
+*Pass Criteria*: The three checkers are emitted and the sequence asserts hold; 6 isolation
+sequences run, each with exactly one cool pulse. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: One hold count, two timeout values and one gap of 64 edges between the input going
+low and the next trigger; the gap and the 8-edge allowance are the bench's bounds on the
+acknowledge synchronizer, not specified latencies. The leaf observes the delay and the two
+registers only: it shows that a carried acknowledge that has gone low does not shorten the next
+sequence, and does not show at which point of the cool reset the synchronizer lost it. CARRY_TIMEOUT
+is a precondition of its pair and is compared by sequence asserts, not by a checker. The carrying
+legs and HELD keep `isolate_req_ack_i` high outside the window the integrator guide allows
+(`smu-smc.adoc`: a subsystem raises the acknowledge only while `isolate_req_o[i]` is high and
+lowers it before the request falls); that stimulus is the scenario under test, not a supported
+use.
 
 '''''
 
@@ -20604,8 +20713,8 @@ draws nothing from the seed.
 *Objective*: After the `rst_cool_ni` pin collides with the FLR cool-reset hold, both primary resets
 release after the last source ends, the warm reset follows the primary reset, the cold resets never
 assert, the reset-unit registers split into those the primary reset clears and those the cold reset
-retains, `ISOLATE_REQ_VIS` reads its reset levels, and the FLR isolation latch sets, holds, clears
-and sets again with a zero hold count.
+retains, `ISOLATE_REQ_VIS` reads the cause seq_timeout, and the FLR isolation latch sets, holds,
+clears and sets again with a zero hold count.
 
 *Test Coverage*:
 
@@ -20621,9 +20730,10 @@ and sets again with a zero hold count.
   window, with primary reset asserted in the same window as the positive control.
 * After recovery `SS_CONFIG` and `SS_COLD_RESET_N` read their reset value 0 while
   `ISOLATE_REQ_SMCEN_REG` and both FLR counters read the programmed values.
-* `ISOLATE_REQ_VIS.cool_reset_n_i` and `cool_reset_n_o` read their reset value 1 with `rst_cool_ni`
-  and the cool-reset output high; the pin bit, the I2C timing field, `CPU_CTRL.SCRATCH[0]` and
-  `CPU_CTRL.RESET_VECTOR[0]` are printed as measured.
+* `ISOLATE_REQ_VIS.cool_reset_cause` reads 3, seq_timeout, with `rst_cool_ni` and the cool-reset
+  output high: the acknowledges stay low, so the sequence asserted the cool reset at its timeout
+  before the pin fell inside the hold. The pin bit, the I2C timing field, `CPU_CTRL.SCRATCH[0]`
+  and `CPU_CTRL.RESET_VECTOR[0]` are printed as measured.
 * `ISOLATE_REQ_SMC_REG` reads 0 before the FLR edge, 1 after it and 1 after the cool reset ended,
   then 0 after a write of 0xFFFFFFFF with byte strobe 0x1.
 * With the hold counter at 0 an FLR edge sets the latch while no reset output asserts in a 384-cycle
@@ -20663,8 +20773,8 @@ and sets again with a zero hold count.
   the programmed values; a readback mismatch, a nonzero primary-reset register, a changed retained
   register or an X read fails it
 |`CHK-COOLRST-ISOLATE-VIS` |After recovery with `rst_cool_ni` and the cool-reset output high,
-  `ISOLATE_REQ_VIS` bits 4 and 8 read 1, equal to their reset value, and bit 0 is printed as
-  measured; a 0 in either bit, a failed read or an X read fails it
+  `ISOLATE_REQ_VIS.cool_reset_cause` reads 3, seq_timeout, and bit 0 is printed as measured;
+  another cause, a failed read or an X read fails it
 |`CHK-COOLRST-LATCH-CLEAR` |With the latch reading 1, a write of 0xFFFFFFFF with byte strobe 0x1
   leaves it reading 0, and both words are printed; a latch reading 0 before the write or 1 after it
   fails it
@@ -54953,6 +55063,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_isolate_ack_carry_over_test`
+|<<smc-vplan-area-reset,RESET>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
 |`smc_isolate_pad_lsio_disable_idle_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
@@ -60428,6 +60542,7 @@ member defined in `combined.toml`.
 |`smc_jtag_reset_ctrl_test` |`u_isolate_sequence_trigger_sync_smc` / `_ref` |downstream: pin-mux outcome on `tb_rst_cool_from_flr`; the card excludes the FLR and `rst_cool_ni` proxy claims
 |`smc_isolate_ack_exit_test` |`u_isolate_sequence_trigger_sync_ref`, `u_isolate_req_ack_sync_ref` |downstream: the pre-reset delay on `tb_rst_cool_from_flr` counted from `tb_flr_posedge_ref`, and the cause and capture CSRs
 |`smc_cool_reset_cause_record_test` |`u_isolate_sequence_trigger_sync_ref`, `u_isolate_req_ack_sync_ref`, `u_isolate_req_pin_sync` |CSR side: `ISOLATE_REQ_VIS` and `ISOLATE_REQ_ACK_CAPTURE` after each reset kind
+|`smc_isolate_ack_carry_over_test` |`u_isolate_sequence_trigger_sync_ref`, `u_isolate_req_ack_sync_ref` |downstream: the pre-reset delay on `tb_rst_cool_from_flr` of the sequence after one whose acknowledges stayed high across its cool reset, and the cause and capture CSRs
 |`smc_cool_reset_x_cold_reset_test` |`u_isolate_sequence_trigger_sync_smc` / `_ref` |downstream: FLR and cold-reset interaction on `isolate_req_o`, `rst_cool_no`
 |`smc_reset_unit_lock_test` |none |CSR lock semantics
 |`smc_jtag_reset_proxy_test` |none |CSR health across a cool reset, CPU JTAG pins

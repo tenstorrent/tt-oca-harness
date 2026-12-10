@@ -109,27 +109,50 @@ class SmcIsoAckSeq(SmcFlrLegSeq):
         events: dict[int, int],
         *,
         pre_ack: int = 0,
+        pre_ack_drop: int | None = None,
+        carried: bool = False,
         in_hold=None,
+        keep_ack: bool = False,
         watch: int = 16,
     ) -> dict:
         """Run one sequence; ``events[k]`` is driven on the k-th edge after the trigger edge.
 
         ``pre_ack`` is on the input from before the counts are programmed, so it has crossed
-        into the reference domain when the trigger rises. ``in_hold`` runs once the cool reset
-        has asserted and owns the acknowledge input until the leg ends; without it the input
-        goes to 0 there.
+        into the reference domain when the trigger rises. With ``carried`` the leg does not
+        write ``pre_ack``: it reads the input before it writes anything and requires it to be
+        ``pre_ack`` already, left there by the leg before. With ``pre_ack_drop`` the input is
+        driven to 0 that many ``clk_ref_i`` edges before the trigger rises. ``in_hold`` runs once the cool reset has asserted
+        and owns the acknowledge input until the leg ends; without it the input goes to 0
+        there. ``keep_ack`` leaves the input as ``in_hold`` left it when the leg returns, so the
+        next leg starts with it; without it the input is 0 from the end of the pulse.
         """
         dut = cocotb.top
         mon = self.mon
+        ack_seen = _int(dut.tb_isolate_req_ack)
+        if carried:
+            assert ack_seen == pre_ack, (
+                f"{label}: the acknowledge input reads 0x{ack_seen:08x} when the leg starts, "
+                f"want the 0x{pre_ack:08x} the leg before left on it"
+            )
         await self.csr_write(f"SMCEN_{label}", SMCEN_REG, smcen)
         await self.csr_read(f"SMCEN_RB_{label}", SMCEN_REG, expected=smcen)
-        dut.tb_isolate_req_ack.value = pre_ack
+        if carried:
+            assert _int(dut.tb_isolate_req_ack) == pre_ack, (
+                f"{label}: the acknowledge input changed to 0x{_int(dut.tb_isolate_req_ack):08x} "
+                f"while the enable mask was programmed, want 0x{pre_ack:08x}"
+            )
+        else:
+            dut.tb_isolate_req_ack.value = pre_ack
         await self.program(label, n, m)
+        ack_now = pre_ack
+        if pre_ack_drop is not None:
+            ack_now = 0
+            dut.tb_isolate_req_ack.value = 0
+            await self.ref(pre_ack_drop)
         mon.arm()
         dut.tb_isolate_sequence_trigger.value = 1
         edge = 0
         pos = fall = None
-        ack_now = pre_ack
         driven: list[tuple[int, int]] = []
         for _ in range(n + 2 * SYNC_ALLOWANCE):
             await RisingEdge(dut.clk_ref_i)
@@ -155,7 +178,9 @@ class SmcIsoAckSeq(SmcFlrLegSeq):
         await self.await_cool(1, m + SYNC_ALLOWANCE, f"{label}_COOL_RELEASE")
         await self.ref(watch)
         pre, hold = self.pulse(label)
-        dut.tb_isolate_req_ack.value = 0
+        if not keep_ack:
+            dut.tb_isolate_req_ack.value = 0
+        ack_left = _int(dut.tb_isolate_req_ack) if keep_ack else 0
         posedges = list(mon.posedges)
         falls, rises = list(mon.falls), list(mon.rises)
         await self.recover(label)
@@ -170,6 +195,11 @@ class SmcIsoAckSeq(SmcFlrLegSeq):
             "cause": cause,
             "capture": capture,
             "ack_at_fall": ack_now,
+            "ack_left": ack_left,
+            "pre_ack": pre_ack,
+            "pre_ack_drop": pre_ack_drop,
+            "carried": carried,
+            "ack_seen": ack_seen,
             "driven": driven,
             "posedges": posedges,
             "falls": falls,

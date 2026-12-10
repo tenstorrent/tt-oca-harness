@@ -2882,7 +2882,7 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 . Wait for the bench reset, open the TAP, require the SMC JTAG2AXI path to be enabled and drive GPIO 53 low.
 . Read the four isolation registers and both FLR counters and require each to read its reset value.
 . Read `NDMRESET_REQUEST`, `NDMRESET_PROCESS` and `NDMRESET_CLUSTER_COUNT` with the request pins low and require 0, 0 and 4.
-. Read `SYNC_REG` and require 0, then read `ISOLATE_REQ_VIS` and require bit 0 to equal the pin level and bits 4 and 8 to read 1.
+. Read `SYNC_REG` and require 0, then read `ISOLATE_REQ_VIS` and require bit 0 to equal the pin level and `cool_reset_cause` (bits 5:4) to read 0, none.
 . Read `SS_CONFIG_LOCK` and require it unlocked; write random data to each writable register, read it back, require the masked data, and restore the reset value.
 . Error injection. Point: the read-only registers `SS_RESET_COMPLETE`, `ISOLATE_REQ_VIS`, `NDMRESET_REQUEST` and `NDMRESET_CLUSTER_COUNT`, written over the SMC JTAG2AXI frontdoor. Kind: a write of all ones to each read-only register (and of the inverse of its value to `SS_RESET_COMPLETE`). Expected response: each register reads the value it held before the write; the AXI response of each write is logged as measured, not compared.
 . Read every defined reset-unit register. Error injection. Point: the unmapped reset-unit offsets 0x28, 0x2C, 0x3C and 0xCC, where `reset_unit.rdl` places no register. Kind: a read and a write at each unmapped offset. Expected response: every defined reset-unit register, read again afterwards, holds the value it held before; the AXI response of each access is logged as measured, not compared.
@@ -2896,7 +2896,7 @@ TAP resets it observes, and the always-on scoreboard pairs the two.
 |Checker |Description
 |`CHK-CSR-RESET-VALUES-S2` |The isolation registers and both FLR counters read their reset values after the bring-up cold reset.
 |`CHK-CSR-RESET-VALUES-S3` |`NDMRESET_REQUEST` and `NDMRESET_PROCESS` read 0 and `NDMRESET_CLUSTER_COUNT` reads 4.
-|`CHK-CSR-RESET-VALUES-S4` |`SYNC_REG` reads 0 and `ISOLATE_REQ_VIS` reads the pin level on bit 0 and 1 on bits 4 and 8.
+|`CHK-CSR-RESET-VALUES-S4` |`SYNC_REG` reads 0 and `ISOLATE_REQ_VIS` reads the pin level on bit 0 and `cool_reset_cause` 0, none, before any cool reset.
 |`CHK-CSR-ACCESS-S1` |Random data reads back masked to the register field from `SS_CONFIG`, `SS_WARM_RESET_N`, `NDMRESET_PROCESS` and `ISOLATE_REQ_FLR_COUNTER_VALUE`.
 |`CHK-CSR-ACCESS-S2` |Read-only registers keep their value after a write of all ones.
 |`CHK-CSR-ACCESS-S3` |Defined reset-unit registers keep their value across accesses to unmapped offsets.
@@ -6731,9 +6731,9 @@ completion the bus returned. The cocotb TDO-resolved checks run on cocotb only.
 * SS_CONFIG at +0x20, SS_CONFIG_LOCK at +0x24, SS_COLD_RESET_N at +0x40, SS_COLD_RESET_LOCK at +0x70 and SS_FORCE_TO_REF_CLK at +0x80 read 0, and SS_WARM_RESET_N at +0x44 reads `0xFFFFFFFF`.
 * SS_CONFIG_HOLD at +0x48, SS_SRAM_HOLD at +0x4C, SS_CRITICAL_HOLD at +0x50 and SS_DEBUG_HOLD at +0x54 read 0.
 * ISOLATE_REQ_REG at +0xB0, ISOLATE_REQ_PINEN_REG at +0xB4, ISOLATE_REQ_SMC_REG at +0xB8, ISOLATE_REQ_SMCEN_REG at +0xBC, ISOLATE_REQ_FLR_COUNTER_VALUE at +0xC4, ISOLATE_REQ_FLR_RESET_COUNTER_VALUE at +0xC8 and SYNC_REG at +0xA8 read 0.
-* ISOLATE_REQ_VIS at +0xC0 reads `cool_reset_n_i` (bit 4) and `cool_reset_n_o` (bit 8) at 1 with the cool-reset and FLR inputs idle.
+* ISOLATE_REQ_VIS at +0xC0 reads `cool_reset_cause` (bits 5:4) at its RDL reset value 0, none, with the cool-reset and FLR inputs idle.
 * With those inputs idle, `isolate_req_o` reads `0x0` as the OR of three requests that are all clear (`hw/sys/smc/doc/clk_rst.adoc`, Isolation Controls), `skip_mem_repair_o` reads 0 as the OR of the synchronized isolation pin and the FLR isolation latch (`clk_rst.adoc`, Timing and Recovery) and `sync_irq_o` reads 0 as `SYNC_REG.sync` (`hw/sys/smu/doc/port_table.adoc`, `isolate_req_o`, `skip_mem_repair_o` and `sync_irq_o` rows).
-* Measured and logged only: the `isolate_req_pin` field, bit 0 of ISOLATE_REQ_VIS. Bit 0 reads the idle pin level 0, which differs from the RDL reset value 1 of this hardware-written field; logged, not compared. The leaf compares only bits 4 and 8.
+* Measured and logged only: the `isolate_req_pin` field, bit 0 of ISOLATE_REQ_VIS. Bit 0 reads the idle pin level 0, which differs from the RDL reset value 1 of this hardware-written field; logged, not compared. The leaf compares only `cool_reset_cause`.
 * Writes, the FLR and cool-reset sequences, the SS_RESET_COMPLETE register and the reset behaviour behind the registers are out of scope: the leaf proves reset state and idle outputs only.
 
 *Test Procedure*:
@@ -6743,7 +6743,7 @@ completion the bus returned. The cocotb TDO-resolved checks run on cocotb only.
 . Read SS_CONFIG, SS_CONFIG_LOCK, SS_COLD_RESET_N, SS_COLD_RESET_LOCK, SS_FORCE_TO_REF_CLK and SS_WARM_RESET_N and compare them with their reset values.
 . Read the four hold registers and compare them with their reset values.
 . Read the four isolation registers, the two FLR counter registers and SYNC_REG and compare them with their reset values.
-. Read ISOLATE_REQ_VIS, log bit 0 and compare bits 4 and 8.
+. Read ISOLATE_REQ_VIS, log bit 0 and compare `cool_reset_cause`.
 . Sample `tb_isolate_req`, `tb_skip_mem_repair` and `tb_sync_irq` on a `clk_smu_i` edge and compare them with 0.
 . Check that the reset-done wait and every JTAG2AXI poll finished inside their bounds.
 
@@ -6755,7 +6755,7 @@ completion the bus returned. The cocotb TDO-resolved checks run on cocotb only.
 |`CHK-BOOT-RSTUNIT-CONFIG` |SS_CONFIG, the two locks, SS_COLD_RESET_N and SS_FORCE_TO_REF_CLK read 0 and SS_WARM_RESET_N reads `0xFFFFFFFF`
 |`CHK-BOOT-RSTUNIT-HOLDS` |the four hold registers read 0
 |`CHK-BOOT-RSTUNIT-ISOLATION` |the four isolation registers, the two FLR counter registers and SYNC_REG read 0
-|`CHK-BOOT-RSTUNIT-VIS` |ISOLATE_REQ_VIS bits 4 and 8 read 1
+|`CHK-BOOT-RSTUNIT-VIS` |ISOLATE_REQ_VIS `cool_reset_cause` reads its reset value 0, none
 |`CHK-BOOT-RSTUNIT-IDLE-OUTPUTS` |`isolate_req_o`, `skip_mem_repair_o` and `sync_irq_o` are 0 with the pins idle
 |`CHK-TIMEOUT-PATHS` |the reset-done wait and every JTAG2AXI poll finish inside their bounds and no wait record shows an expiry
 |===

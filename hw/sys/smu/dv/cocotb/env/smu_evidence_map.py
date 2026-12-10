@@ -3992,7 +3992,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CSR-RESET-VALUES-S4",
             "CSR_RESET_VALUES_S4",
-            "SYNC_REG reads 0 and ISOLATE_REQ_VIS reads the pin level and 1 on bits 4 and 8",
+            "SYNC_REG reads 0 and ISOLATE_REQ_VIS reads the pin level on bit 0 and cool_reset_cause 0, "
+            "none, before any cool reset",
         ),
         (
             "CHK-CSR-ACCESS-S1",
@@ -4357,7 +4358,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-BOOT-RSTUNIT-VIS",
             "BOOT_RSTUNIT_VIS",
-            "ISOLATE_REQ_VIS bits 4 and 8 read their RDL reset value 1; bit 0 reads the idle pin "
+            "ISOLATE_REQ_VIS cool_reset_cause reads its RDL reset value 0, none; bit 0 reads the idle pin "
             "level 0, which differs from the RDL reset value 1 of this hardware-written field; "
             "logged, not compared",
         ),
