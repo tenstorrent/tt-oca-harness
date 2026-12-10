@@ -79,11 +79,14 @@ timeout_sec = 2500
 tags = ["cpu"]
 run_modes = ["smoke"]
 
+# Every PLIC register access is a Debug Module system bus access over JTAG, and each read also reads
+# sbaddress0 back. Measured on LSF with that read-back: 998, 1015 and 1159 s. The timeout keeps
+# the slowest measured run at no more than 60% of it, rounded up to 100 s.
 [[tests]]
 name = "smc_plic_register_test"
 module = "smc_plic_register_test"
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2000
 tags = ["ci"]
 run_modes = ["smoke"]
 
