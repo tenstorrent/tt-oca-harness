@@ -10,10 +10,12 @@ selects the width and clears `sberror`, a write of `sbdata0` starts a write, a w
 `sbaddress0` with `sbreadonaddr` starts a read.
 
 Every read is made with `sbautoincrement` set, and after a read that answered OKAY `sbaddress0` is
-read back: it has to hold the address past the access. cpu.adoc (Debug) states that an access the
-system bus engine does not start leaves `sbaddress0` where it was under `sbautoincrement` and reads
-`sbbusy` 0 and `sberror` 0. Without the check such a read would return whatever `sbdata0` held, which
-after a write is the word just written, so a read-back would match its own write.
+read back: it has to hold the address past the access. cpu.adoc (Debug): "A system bus access
+requested while the uncore reset is applied is not started and is not replayed after the release.
+No DMI register reports it: `sbcs` reads `sbbusy` 0 and `sberror` 0, as after a completed access,
+`sbaddress0` does not advance under `sbautoincrement`, and a write leaves its target unchanged."
+Without the check such a read would return whatever `sbdata0` held, which after a write is the word
+just written, so a read-back would match its own write.
 """
 
 from __future__ import annotations
