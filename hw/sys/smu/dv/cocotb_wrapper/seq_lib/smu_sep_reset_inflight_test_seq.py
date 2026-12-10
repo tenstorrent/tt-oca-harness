@@ -417,7 +417,9 @@ def _site_plan() -> dict[str, Counter]:
     n_cells = len(CELLS)
     cell = Counter(handshake=1, sba_busy=4, ext_in=len(DRAIN_IDS))
     plan = {
-        "S1": Counter(sba_busy=2 + 3 + 1, port_settle=2),
+        # The window helper writes only the base: WIN_SIZE is the fixed SEP_REGION_SIZE, which
+        # the helper does not write. One base write, three filter writes, one more.
+        "S1": Counter(sba_busy=1 + 3 + 1, port_settle=2),
         "S2": Counter({k: v * n_dom * n_cells for k, v in cell.items()}),
         # Per domain: the 0 write, two cells of three, SRAM write and read; two cross reads.
         "S3": Counter(sba_busy=n_dom, ext_in=n_dom * (3 + 3 + 2) + 2),
@@ -439,7 +441,7 @@ def _site_plan() -> dict[str, Counter]:
             ext_in=len(EARLY_DOMAINS) * len(GAPS) * (len(EARLY_IDS) + 1),
         ),
         "S9": Counter(
-            sba_busy=1 + 1 + 2 + 3 + 1 + 2,
+            sba_busy=1 + 1 + 1 + 3 + 1 + 2,
             abstract=2,
             ext_in=2,
             egress_ar=1,
