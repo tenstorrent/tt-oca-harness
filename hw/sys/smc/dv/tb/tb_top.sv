@@ -822,6 +822,11 @@ module smc_uvm_top
     assign tb_i3c0_sda_oe     = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad[0];
     assign tb_i3c0_sda_out    = u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad[0];
 
+    assign tb_i3c_scl_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_scl_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_scl_to_pad;
+    assign tb_i3c_sda_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad;
+
     for (genvar i = 0; i < smc_config_pkg::NumI3c; i++) begin : gen_i3c_csr_count
         logic [31:0] reads_q;
         logic [31:0] writes_q;

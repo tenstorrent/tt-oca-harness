@@ -728,7 +728,8 @@ sources)
 |I3C (6 instances)
 |`periphs.adoc` SMC Peripheral Summary, I3C
 |`smc_i3c_to_fabric_test`, `smc_i3c_csr_sweep_core_test`, `smc_i3c_csr_sweep_ext_test`,
-`smc_i3c_dxt_table_test`, `smc_i3c_private_write_test`, `smc_i3c_clock_gate_window_test`
+`smc_i3c_dxt_table_test`, `smc_i3c_private_write_test`, `smc_i3c_clock_gate_window_test`,
+`smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`
 |`smc_map_fcov` (`c_i3c_decode`, `c_i3c_instance_0`, `c_i3c_instance_5`, `c_i3c_count_6`);
 `smc_periph_fcov` (`c_i3c0_scl_falling`, `c_i3c0_sda_driven_by_dut`)
 |`NO`: the I3C window-decode and CCC/IBI rows; DAT/DCT state is `OUT` (<<smc-idle-boundaries>>)
@@ -1842,6 +1843,11 @@ not move with `TIMING4.T_BUF`, as the `T_BUF` description states.
 |Testcase |Phase |Objective
 |`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table, and read the Device Characteristic Table, of all six I3C instances through their CSR windows.
 |`smc_i3c_to_fabric_test` |1 |Run the I3C CSR decode smoke through the SMC SEP_IN AXI input.
+|`smc_i3c_entdaa_multi_target_test` |2 |Dynamic address assignment on I3C0 with two targets on the bus: ENTDAA gives them two different
+addresses in arbitration order, the DCT holds what each sent, and each then answers at its own
+address only.
+|`smc_i3c_six_controller_test` |2 |All six I3C controllers inside a transfer at the same time: I3C0 completes a two-target ENTDAA
+while I3C1 to I3C5 each hold a write on their own bus, and none disturbs another.
 |`smc_i3c_clock_gate_window_test` |3 |Each I3C window answers SLVERR with the error pattern while
 i3c_cg_en is set and decodes again once it is cleared.
 |`smc_i3c_csr_sweep_core_test` |3 |Every I3C base, PIO, standby and config register shows its RDL
@@ -43985,6 +43991,112 @@ registers only and their effect on any pad is not observed. The TTI queue ports 
 `INDIRECT_FIFO_DATA` port are excluded because their accesses have side effects, and the action
 registers and fields are left at reset and not claimed. Zero reset words cannot fail on an unknown
 value under the two-state simulator.
+'''''
+
+
+[[sec-623-smc_i3c_entdaa_multi_target_test]]
+===== 623 `smc_i3c_entdaa_multi_target_test`
+
+*Phase*: 2
+
+*Area*: I3C
+
+*Source Module*: `smc_i3c_entdaa_multi_target_test`
+
+*BFM / Model*: `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the I3C0 bus through `tb_i3c0_sda_ext_low`, sampling `tb_i3c0_scl` and `tb_i3c0_sda` on every `clk_periph_i` rise; the wrapper's SDA pad gate (`tb_i3c0_sda_pp_sel`, `tb_i3c0_sda_oe`, `tb_i3c0_sda_out`) sampled on the same clock; observation on the PIO response queue and the DCT
+
+*Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
+specification states.
+
+*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target, and every transfer the single-build I3C leaves queue ends in an address NACK because nothing answers.
+
+*Test Coverage*:
+
+* I3C0 is brought up as the active controller the way `smc_i3c_private_write_test` does it. DAT entries 0 and 1 are preloaded with dynamic addresses 0x32 and 0x4B, one with each value of the parity bit, and DAT entry 2 with 0x55, which the assignment never hands out.
+* The two targets have Provisional IDs that differ only in their low four bits, so both drive the bus through most of the first round and the open-drain bus decides the arbitration. Each target follows the MIPI I3C Basic specification: it acknowledges `7'h7E` with RnW = 0, enters the procedure on ENTDAA (0x07), acknowledges `7'h7E` with RnW = 1 while it has no address, sends its 48-bit PID, BCR and DCR most significant bit first, goes silent when it reads a 0 where it released a 1, and acknowledges the address it is given only when the odd parity bit is correct.
+* One HCI Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0, `dev_count` 2) is queued. The response must report success, the command's TID and, as the MIPI I3C HCI specification defines for this command, a data length of zero: no requested device is left without an address.
+* The lower Provisional ID must win the first round and take the address of DAT entry 0; the other target must take the address of DAT entry 1; the third `7'h7E` read header must go unanswered. The controller must not pull SDA low on any of the 64 bits a target sends.
+* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_LO` holds the first two PID bytes and `PID_HI` the next four, and `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must hold each target's PID, BCR, DCR and address.
+* A one-byte Immediate Data Transfer to DAT entry 0 must be acknowledged and deliver its byte to the first target only, one to DAT entry 1 to the second target only, each byte with a correct T bit, and one to DAT entry 2 must come back as an address NACK (0x5).
+* The same document states that SDA is driven in both directions while push-pull mode is selected (`sda_oe_o` is `sel_od_pp_o` OR the inverse of `sda_o`). `smc_i3c_private_write_test` grades the same gate on a transfer that ends at the address header. Here the two acknowledged writes go on to a data phase: between the end of the assignment and the last response the SDA output enable must be sampled asserted with the SDA level high while push-pull is selected, and over the whole leaf it must never be asserted with the level high while push-pull is not selected and must equal that OR on every sample.
+
+*Test Procedure*:
+
+[arabic]
+. Check `HC_CONTROL` at reset, bring I3C0 up as the active controller, start the two targets and the pad-gate sampler.
+. Program and read back DAT entries 0 to 2, write the two words of the Address Assignment command, poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT`.
+. Compare the response, the targets' addresses, the assignment rounds and the answered headers, then read DCT entries 0 and 1 and compare every declared field.
+. Queue the three one-byte writes one after another, compare each response and what each target received.
+. Stop the sampler and the targets, compare the pad-gate counts, clear the DAT entries and restore `PIO_CONTROL`, `HC_CONTROL` and `STBY_CR_CONTROL`.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-I3C-ENTDAA-UNIQUE-ADDR` |ENTDAA with `dev_count` 2 answered success with its TID and data length 0; the lower Provisional ID won the first round and holds the address of DAT entry 0, the other target holds that of DAT entry 1, the third round went unanswered, the controller never pulled SDA low on an ID bit, and DCT entries 0 and 1 hold each target's PID, BCR, DCR and address with its odd parity
+|`CHK-I3C-ENTDAA-OWN-ADDR` |A private write to each assigned address was acknowledged and delivered its byte, with a correct T bit, to the target that holds the address and to no other, and a write to an address no target holds reported NACK with its own TID
+|`CHK-I3C-SDA-PP-DRIVE` |During the private writes, after the assignment, the SDA output enable was asserted with the SDA level high on at least one sample with push-pull selected; over the whole leaf it was never asserted with the level high without push-pull and equalled the push-pull select OR the inverse of the SDA level on every sample
+|===
+
+*Pass Criteria*: all three checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Two targets and `dev_count` 2 only: a `dev_count` above or below the number of targets, a target that refuses its address, and a Hot-Join are not driven. The targets do not issue an In-Band Interrupt, serve no read and take no direct CCC. Only DAT and DCT entries 0 to 2 are used; the entries beyond the sixteen that are backed are not part of this leaf.
+
+'''''
+
+[[sec-624-smc_i3c_six_controller_test]]
+===== 624 `smc_i3c_six_controller_test`
+
+*Phase*: 2
+
+*Area*: I3C
+
+*Source Module*: `smc_i3c_six_controller_test`
+
+*BFM / Model*: `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the I3C0 bus; nothing on the I3C1 to I3C5 buses; every instance's open-drain pull at the pad boundary (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`) sampled on every `clk_periph_i` rise; observation on the six PIO response queues and the I3C0 DCT
+
+*Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
+specification states.
+
+*Objective*: All six I3C controllers inside a transfer at the same time. Every other leaf that queues an I3C command has one controller on its bus at a time, and the IP bench instantiates two controllers and compares register isolation only.
+
+*Test Coverage*:
+
+* All six instances are brought up as the active controller. I3C1 to I3C5 get an open-drain SCL high and low time of 1000 core clocks, a stimulus choice within the 20-bit timing registers, so that one address header lasts thousands of peripheral clocks whatever the CSR writes that queue the six commands take.
+* I3C1 to I3C5 each get a one-byte Immediate Data Transfer to a different address (0x50 plus the instance number) with a different TID. Nothing answers on those buses.
+* While those five headers are on the wire, I3C0 runs the complete two-target ENTDAA of `smc_i3c_entdaa_multi_target_test`, with the same compares on the response, the targets, the rounds and the DCT.
+* Per instance the leaf takes the span from the first to the last peripheral clock with SCL pulled low. The six spans must have a common part, and the span of I3C0, its whole ENTDAA, must lie inside the span of each of the other five.
+* The first header each of I3C1 to I3C5 puts on its own bus, decoded from that instance's own pad pulls, must be its own address with RnW = 0. That header must be the only one on the bus, the bus must carry exactly ten SCL low phases (one before each of the nine header bits and one in which SDA is taken low for the STOP), and each response must be an address NACK (0x5) with that instance's own TID. All six controllers must pull SCL low on the same clock at least once.
+
+*Test Procedure*:
+
+[arabic]
+. Bring I3C1 to I3C5 up with the slow open-drain clock and program DAT entry 0 of each; bring I3C0 up and start the two targets and the pad sampler.
+. Write the two command words of I3C1 to I3C5 without waiting for a response.
+. Run the ENTDAA on I3C0 and its compares.
+. Poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT` on I3C1 to I3C5.
+. Stop the sampler, compare the spans, the headers, the SCL low phase counts and the responses, clear the DAT entries and restore the six instances.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-I3C-SIX-OVERLAP` |The spans in which each of the six controllers pulled SCL low have a common part, the span of I3C0, its whole two-target ENTDAA, lies inside the span of each of I3C1 to I3C5, and all six pulled SCL low on the same clock at least once
+|`CHK-I3C-SIX-NO-INTERFERENCE` |With all six controllers busy, I3C0 assigned both targets their addresses and filled DCT entries 0 and 1 correctly, and each of I3C1 to I3C5 put its own address header, and no other, on its own bus, pulled SCL low exactly ten times and answered NACK with its own TID
+|===
+
+*Pass Criteria*: both checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Only I3C0 has a target; the other five transfers end at the address header. The six controllers run one command each; queues with several commands, In-Band Interrupts and the six interrupt lines under concurrent traffic are not driven here (`smc_i3c_irq_route_test` grades the interrupt routing one instance at a time).
+
 '''''
 
 

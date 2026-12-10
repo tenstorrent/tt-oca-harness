@@ -12,6 +12,24 @@ tags = ["ci", "fabric", "i3c"]
 run_modes = ["smoke"]
 
 [[tests]]
+# ENTDAA on I3C0 with two pin-level targets: two different addresses, the DCT, a write to each.
+name = "smc_i3c_entdaa_multi_target_test"
+module = "smc_i3c_entdaa_multi_target_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "fabric", "i3c"]
+run_modes = ["smoke"]
+
+[[tests]]
+# All six I3C controllers with a transfer on the bus at the same time.
+name = "smc_i3c_six_controller_test"
+module = "smc_i3c_six_controller_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "fabric", "i3c"]
+run_modes = ["smoke"]
+
+[[tests]]
 # Each I3C instance's forced PIO interrupt on its own peripheral-interrupt bit, 12 to 17.
 name = "smc_i3c_irq_route_test"
 module = "smc_i3c_irq_route_test"
