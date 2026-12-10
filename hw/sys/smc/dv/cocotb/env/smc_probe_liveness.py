@@ -14,8 +14,9 @@ rename passes every one of them exactly as a live, genuinely quiet DUT does
 This module records, **per run and from the DUT itself**, which of those probes
 was actually observed at 1 at some point in the run.  A passive watcher started
 by ``smc_base_test._bring_up`` samples each probe on every ``clk_smc_i`` rising
-edge; the first resolved 1 credits the probe with the simulation time at which
-it was seen.  No force, no deposit, no write -- the watcher only reads.
+edge; the first resolved 1 that follows a resolved 0, both with the cold reset
+released, credits the probe with the simulation time at which it was seen.  No
+force, no deposit, no write -- the watcher only reads.
 
 ``SmcScoreboard`` consults :func:`probe_alive` to decide, for every idle leg it
 is asked to book, which of exactly **two** categories the leg falls in:
@@ -226,7 +227,7 @@ def alive_probes() -> dict[str, str]:
 
 
 async def watch_probe_liveness(dut=None) -> None:
-    """Passive per-cycle watcher: credit every probe the DUT drives to 1.
+    """Passive per-cycle watcher: credit every probe the DUT raises from 0 to 1.
 
     Reads only. Samples all not-yet-credited probes on each ``clk_smc_i``
     rising edge and returns as soon as every watched probe has been credited,
@@ -235,6 +236,13 @@ async def watch_probe_liveness(dut=None) -> None:
     Only :data:`WATCHED_PROBES` are eligible: a probe that idles non-zero would
     be credited on the first edge, which would certify nothing and would turn the
     ledger into a rubber stamp.
+
+    A credit needs the probe to read a resolved 0 and then a resolved 1, both
+    with ``powergood_i`` and ``rst_cold_ni`` high. A 1 sampled while the cold
+    reset is asserted, or a 1 with no 0 before it after the release, is a reset
+    or power-up level and not an observation of the running DUT: it is logged
+    once and credits nothing. An assertion of the cold reset later in the run
+    asks for a new 0 first.
 
     A watched probe whose ``tb_top`` handle is missing raises immediately, so
     an RTL rename fails by naming the absent signal rather than as an
@@ -253,18 +261,39 @@ async def watch_probe_liveness(dut=None) -> None:
         (probe, getattr(dut, PROBE_SIGNALS[probe]), PROBE_SIGNALS[probe])
         for probe in WATCHED_PROBES
     ]
+    seen_zero: set[str] = set()
+    refused: set[str] = set()
     while pending:
         await RisingEdge(clk)
+        released = all(
+            pin.value.is_resolvable and int(pin.value) == 1
+            for pin in (dut.powergood_i, dut.rst_cold_ni)
+        )
+        if not released:
+            seen_zero.clear()
         still: list[tuple[str, object, str]] = []
         for probe, handle, sig in pending:
             value = handle.value
-            if value.is_resolvable and int(value):
+            high = value.is_resolvable and int(value) != 0
+            if released and high and probe in seen_zero:
                 credit_probe(
                     probe,
-                    f"{sig} observed at 1 at "
+                    f"{sig} observed at 1, after a 0 with the cold reset released, at "
                     f"{int(get_sim_time(unit='ns'))}ns by the passive "
                     f"probe-liveness watcher",
                 )
-            else:
-                still.append((probe, handle, sig))
+                continue
+            if high and probe not in refused:
+                refused.add(probe)
+                cocotb.log.info(
+                    "probe-liveness: %s reads 1 at %dns %s; not credited",
+                    sig,
+                    int(get_sim_time(unit="ns")),
+                    "with the cold reset released but no 0 before it"
+                    if released
+                    else "with the cold reset asserted",
+                )
+            if released and value.is_resolvable and int(value) == 0:
+                seen_zero.add(probe)
+            still.append((probe, handle, sig))
         pending = still
