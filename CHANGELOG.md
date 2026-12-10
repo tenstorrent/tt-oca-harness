@@ -10,52 +10,6 @@ minor release it updates.
 
 ## [Unreleased]
 
-### Added
-
-- DTP JTAG2AXI bridges are RISC-V Debug Modules: each bridge has a DTMCS and a
-  DMI instruction (`SMC_OTP_DTMCS` `0x1B`, `SMC_OTP_DMI` `0x1C`, `SEP_OTP_DTMCS`
-  `0x1D`, `SEP_OTP_DMI` `0x1E`, `SMC_DTMCS` `0x1F`, `SMC_DMI` `0x20`), and the
-  System Bus Access registers issue the AXI transfers.
-- `vendor/pulp-platform/riscv-dbg` vendors `tdr2axi` and the Debug Module
-  sources it uses from `tenstorrent/tt-riscv-dbg`.
-- `jtag_ptap` and `jtag_intf_unit` gain a `scan_rst_ni` port, which the DTP
-  drives from its `scan_rst_ni` for the test-mode reset of the bridges.
-- ROM init-file parameters name the `$readmemh` image a ROM holds from time 0:
-  `BOOT_ROM_INIT_FILE` on `sep_wrapper` and `sep_ip_integration` for the SEP
-  boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
-  SMC CPU ROM, and `SEP_BOOT_ROM_INIT_FILE` and `SMC_ROM_INIT_FILE` on
-  `smu_wrapper`. Each defaults to `""`, which loads nothing (#2748).
-
-### Changed
-
-- A JTAG2AXI bridge that its `dbg_disable_i` field disables answers each AXI
-  access from an error slave with DECERR (`sbcs.sberror` = 2) and sends no
-  request to its target. Its registers stay accessible. The three bridge fields
-  of `dbg_disable_i` are synchronized to `clk_i`.
-- The JTAG2AXI bridges reset from `rst_n_i` only; TRST and Test-Logic-Reset
-  reset their DTMCS and DMI registers.
-- The default of `JTAG_OCH_VER`, which the `och_ver` field of JTAG_CAPS
-  reports, is `8'h01`. This value identifies the PTAP instruction map with the
-  DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
-  before it has `8'h00`.
-
-### Removed
-
-- PTAP instructions `0x1B` to `0x2C` of the previous JTAG2AXI bridge: the
-  `*_JTAG2AXI_CAPS` registers and the `*_AXI_SINGLE_OP`, `*_AXI_SERIES_CTRL`,
-  `*_AXI_SERIES_DATA_INCR`, `*_AXI_SERIES_DATA_NO_INCR` and
-  `*_AXI_SERIES_DATA_WITH_ERROR_STATUS` registers. Instructions `0x21` to `0x2C`
-  select BYPASS.
-- The `*_RD_PL_DEPTH` and `*_WR_PL_DEPTH` parameters of `jtag_ptap`,
-  `jtag_intf_unit` and `dtp`, and the `SMC_OTP_RD_PL_DEPTH`,
-  `SMC_OTP_WR_PL_DEPTH`, `SMC_RD_PL_DEPTH` and `SMC_WR_PL_DEPTH` fields of
-  `smu_pkg::smu_cfg_t`.
-- The simulation-only `+rom_bin64` / `+rom_hex` loader and zero fill of the SMC
-  CPU ROM in `OCAH4CORECluster_rom_ext`. An integration that preloaded the ROM
-  with those plusargs sets `ROM_INIT_FILE` (`SMC_ROM_INIT_FILE` on
-  `smu_wrapper`) to a `$readmemh` image instead. With the default `""` nothing
-  writes the ROM, so a four-state simulator reads X from it (#2748).
-
 ## [0.8.0] - 2026-12-08 (Beta)
 
 ### Added
@@ -86,6 +40,34 @@ minor release it updates.
   at `0x138`-`0x14C`, and the `CONFIG` fields `SRC_PROTOCOL` and
   `DST_PROTOCOL`. They only store their values: the SMC implements no compute
   operation and no protocol but AXI (#4123).
+- DTP JTAG2AXI bridges are RISC-V Debug Modules: each bridge has a DTMCS and a
+  DMI instruction (`SMC_OTP_DTMCS` `0x1B`, `SMC_OTP_DMI` `0x1C`, `SEP_OTP_DTMCS`
+  `0x1D`, `SEP_OTP_DMI` `0x1E`, `SMC_DTMCS` `0x1F`, `SMC_DMI` `0x20`), and the
+  System Bus Access registers issue the AXI transfers (#3918).
+- `vendor/pulp-platform/riscv-dbg` vendors `tdr2axi` and the Debug Module
+  sources it uses from `tenstorrent/tt-riscv-dbg` (#3918).
+- `jtag_ptap` and `jtag_intf_unit` gain a `scan_rst_ni` port, which the DTP
+  drives from its `scan_rst_ni` for the test-mode reset of the bridges (#3918).
+- ROM init-file parameters name the `$readmemh` image a ROM holds from time 0:
+  `BOOT_ROM_INIT_FILE` on `sep_wrapper` and `sep_ip_integration` for the SEP
+  boot ROM, `ROM_INIT_FILE` on `smc_wrapper` and `smc_ip_integration` for the
+  SMC CPU ROM, and `SEP_BOOT_ROM_INIT_FILE` and `SMC_ROM_INIT_FILE` on
+  `smu_wrapper`. Each defaults to `""`, which loads nothing (#4141).
+- OCTS system timer fields `TIMER_START.RESYNC` (bit 1), `STATUS.SYNCED` (bit
+  8) and `CTRL.LOAD_GUARD` (`[31:24]`, reset value 5), so `CTRL` resets to
+  `0x0501_020A` (#4116).
+- I2C `CTRL.RX_FULL_DROP_EN`, bit 8, reset value 0. At its reset value the
+  controller holds SCL low while the RX FIFO is full and loses no read byte.
+  Set to 1, it drops a read byte that finds the RX FIFO full and raises
+  `INTR_STATE.RX_OVERFLOW`, as the controller did before (#4273).
+- SEP Boot ROM pre-hand-off gate ledger and self-check (SEP-ROM-HOFF-040 and
+  SEP-ROM-HOFF-050). Each slot attempt stamps the MANIFEST, CRYPTO, HASH and
+  FUSELOCK gates in ROM-private DCCM. After the BL1 copy, and before the
+  `EXEC_IMAGE` and `STARTING_BL1` reports and the PMP release, the ROM compares
+  the ledger with `BOOT_GATE_EXPECT` (`0xF`), checks the manifest locus and the
+  fuse-secret locks again, and halts with `ROM_ERR_HANDOFF_SELFCHECK_FAILED`
+  (`0xF004`) on a mismatch. The self-check token enters the BL1 jump address,
+  so a skipped check faults on the first BL1 fetch (#4067).
 
 ### Changed
 
@@ -197,6 +179,111 @@ minor release it updates.
   from `REQUIRED_ALGS` onward; lock slots 0-31 do not move. The Life Cycle
   Controller chapter adds Secure-Boot Signing Model, Signature Algorithm
   Revocation and Policy Fuse Updates (#2921).
+- A JTAG2AXI bridge that its `dbg_disable_i` field disables answers each AXI
+  access from an error slave with DECERR (`sbcs.sberror` = 2) and sends no
+  request to its target. Its registers stay accessible. The three bridge fields
+  of `dbg_disable_i` are synchronized to `clk_i` (#3918).
+- The JTAG2AXI bridges reset from `rst_n_i` only; TRST and Test-Logic-Reset
+  reset their DTMCS and DMI registers (#3918).
+- The default of `JTAG_OCH_VER`, which the `och_ver` field of JTAG_CAPS
+  reports, is `8'h01`. This value identifies the PTAP instruction map with the
+  DTMCS and DMI instructions of the JTAG2AXI bridges. The instruction map
+  before it has `8'h00` (#3918).
+- SMC and SEP register targets own whole 4 KiB pages, so an AXI burst reaches
+  one target. An access past the last register of a target alone in its page
+  answers `SLVERR` with read data 0, or `0xBADCAB1E` from the wrapper of a
+  vendored block, where the crossbar answered `DECERR`. Where register blocks
+  share a page, each owns an aligned power-of-two window, and an address
+  outside every window answers `DECERR` with read data `0xBADCAB1E`. A write to
+  a locked SMC or SEP filter entry answers `SLVERR`, where it answered
+  `DECERR`, at every word of the entry's 32-byte slot. The SMC DMA registers
+  answer a burst with `SLVERR` and read data `0xBADCAB1E` on every beat, and
+  the cross-trigger matrix answers `SLVERR` past its last `CT_Src` register.
+  The TRM memory map chapter gives the rules (#3864).
+- SMC and SEP register moves (#3864). In the SMC, the misc blocks (cold and
+  cold-and-warm scratch, `chip_config`, `ndm_reset`) move from `0xC000_2800` to
+  `0xC000_D000`, `DFX_CTRL_STATUS` from `0xC000_B800` to `0xC001_7000`,
+  `zeroer_ctrl` from `0xC003_8200` to `0xC001_1000`, the eFuse controller
+  registers from `0xC000_8000` to `0xC000_7000` and the eFuse shadow registers
+  from `0xC000_7000` to `0xC000_7800`. In the SEP, EDN moves from SEP-local
+  `0x1091_5800` to `0x1091_4000`. In the SEP eFuse page at `0x1093_0000`, the
+  controller registers move from offset `0x400` to `0x000`, the security-token
+  registers from `0x500` to `0x400` and the shadow registers from `0x000` to
+  `0x800`; the Key Manager OTP window at `0x1_1000` takes the same order. The
+  SMC core watchdogs are in `smc_cluster_wdt_wrap`, the SMC eFuse blocks in
+  `smc_efuse_wrap`, and the SEP scratch banks, eFuse blocks and remap controls
+  in `sep_scratch_wrap`, `sep_efuse_wrap` and `sep_remap_wrap`. Their addresses
+  do not change, but the generated names carry the wrapper name, for example
+  `SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR`.
+- Register generation: `make regen-regs` sizes the decode window of every unit
+  from the map that places it, and writes the windows, the responses of each
+  generated block and the address widths to `hw/common/regs/gen/windows.json`.
+  The crossbar rules take the windows from the generated packages
+  `smc_top_window_pkg` and `sep_top_window_pkg`, which the Bender sources list.
+  Regeneration fails when a block placed directly in the SMC or SEP map does
+  not start on a 4 KiB boundary, or when a window is not a power of two with a
+  base that is a multiple of its size (#3971).
+- OCTS system timer, as the OCA System Architecture Specification states. A
+  primary takes only the first `TIMER_START.START` write after reset; a later
+  write has no effect. A running primary also pulses sync-load when its count
+  reaches the preset that the last `TIMER_PRESET_HI` write committed, once for
+  each write, and keeps its count and credit interval. Write `TIMER_PRESET_LO`
+  first. A secondary loads its preset on a sync-load pulse only while
+  `STATUS.SYNCED` is 0, and `TIMER_START.RESYNC` clears that bit, so a
+  secondary can join a running primary and the time of the primary and of the
+  other secondaries does not change. After a load, a secondary ignores credit
+  pulses for `CTRL.LOAD_GUARD` cycles of its own clock. `pulse_state_debug_o`
+  carries the credit pulse in bit 1 and the sync-load pulse in bit 0, where it
+  carried the pulse state machine state, and so do bits 7:6 of SMC debug bus
+  lane 9 (#4116).
+- I2C controller reads: while the RX FIFO is full, the controller holds SCL low
+  after the eighth bit of the next read byte, before its ACK or NACK, until the
+  FIFO has space, so no read byte is lost. Before, it dropped the byte and
+  raised `INTR_STATE.RX_OVERFLOW`; `CTRL.RX_FULL_DROP_EN` set to 1 restores
+  that. A hold has no time limit of its own. A bus timeout (`TIMEOUT_CTRL` in
+  bus mode, reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`) or a clear of
+  `CTRL.ENABLEHOST` also ends it, and both drop the held byte. On a bus with
+  SMBus or PMBus targets, which can reset their interface when SCL stays low
+  for 25 ms or more, enable the bus timeout below 25 ms or set
+  `CTRL.RX_FULL_DROP_EN` (#4273).
+- JTAG STAP 3DCR reset value is `3'b100` (`{tms_hold, stap_sel, config_hold}`),
+  where it was 0: TMS-Hold resets to 1, as IEEE 1838-2019 requires. After
+  power-on, after TRST and on Test-Logic-Reset with Config-Hold 0, a deselected
+  STAP holds its host TAP in Test-Logic-Reset, where the host TAP went to
+  Run-Test/Idle on the first TCK. The host TAPs are the next die through the
+  I/O STAP, the SMC CPU debug transport, the SEP CPU debug TAP and the extra
+  STAP ports. The scan that selects a parked STAP must go from Update-DR
+  directly to Run-Test/Idle. A deselect with TMS-Hold 1 resets the host TAP and
+  drops a pending DMI request of the SMC debug transport (#4183).
+- Integrator Guide requirements for the JTAG pads, which the power-on release
+  of the TAPs relies on. `pwr_on_rst_ni` releases asynchronously to TCK, so
+  while no debugger drives the PTAP pins, hold TRST_n low with a board
+  pull-down, TMS high, TCK low and TDI high. A design that bonds no JTAG pins
+  ties TRST_n to 0, TMS to 1, TCK to 0 and TDI to 1. The output enable of the
+  TDO pad comes from `jtag_ptap_client_tdo_oen_o`. The GPIO Pin Requirements
+  table gives the recommended pulls of the PTAP pins (#4177).
+- SEP synthesis constraints: `sep_entropy_clocks.sdc` breaks the timing loop of
+  each entropy ring oscillator with `set_disable_timing` on the feedback input
+  of its enable NAND, and takes the ring and divider-tap counts from the
+  netlist. SMU synthesis applies that file under the SEP instance, defines
+  `ENTROPY_ROSC_CLK` on `entropy_rosc_sample_clk_i` and makes the entropy
+  clocks asynchronous to the other SMU clocks. Before, the timing tool broke
+  the loops at arcs of its own choice, and the divider flops had no clock in
+  SMU synthesis (#4160).
+- Vendored VeeR EL2 pins tt-Cores-VeeR-EL2 `bff44253`, the fork's merge of
+  upstream main, and the SEP configuration snapshot is regenerated. The
+  `sep_el2` Bender target and the SMU integration filelists set
+  `TECH_SPECIFIC_EC_RV_TMR`, so `beh_lib.sv` does not define its behavioural
+  `tmr` module. With `RV_LOCKSTEP_ENABLE`, `sep_cpu` drives the
+  multibit-encoded lockstep ports of the core and reports every status value
+  other than the encoded false as a detected corruption. With
+  `RV_DCCM_WR_READBACK`, which the snapshot leaves unset, a DCCM write
+  read-back mismatch is reported on `sep_ras_o.dccm_ecc_ue` (#4191).
+- Vendored i3c-core pins tt-i3c-core `c8d06d4b`, which carries the five OCAH
+  patches as commits, so its `patches/` directory is empty, and takes upstream
+  `e38442b8` (#4292). Its I3C verification model, cocotbext-i3c, moves to
+  upstream main `60747c90`, with a patch that restores the T-bit parity check
+  that upstream disabled (#4271).
 - Documentation: the SEP releases its own reset once its fuse sensing completes
   and `ext_boot_seq_done_i` is set, where the Integrator Guide said the SMC
   releases it; the SEP ROM boot flow orders the canary check and the fuse lock
@@ -224,6 +311,23 @@ minor release it updates.
   (#4123).
 - `SMU_BL1_SEP_REGION_SIZE` in `smu_bl1_contract.h`. The SMU BL1 contract no
   longer gives a `SEP_REGION_SIZE`, which it set to `0x2000_0000` (#3916).
+- PTAP instructions `0x1B` to `0x2C` of the previous JTAG2AXI bridge: the
+  `*_JTAG2AXI_CAPS` registers and the `*_AXI_SINGLE_OP`, `*_AXI_SERIES_CTRL`,
+  `*_AXI_SERIES_DATA_INCR`, `*_AXI_SERIES_DATA_NO_INCR` and
+  `*_AXI_SERIES_DATA_WITH_ERROR_STATUS` registers. Instructions `0x21` to `0x2C`
+  select BYPASS (#3918).
+- The `*_RD_PL_DEPTH` and `*_WR_PL_DEPTH` parameters of `jtag_ptap`,
+  `jtag_intf_unit` and `dtp`, and the `SMC_OTP_RD_PL_DEPTH`,
+  `SMC_OTP_WR_PL_DEPTH`, `SMC_RD_PL_DEPTH` and `SMC_WR_PL_DEPTH` fields of
+  `smu_pkg::smu_cfg_t` (#3918).
+- The simulation-only `+rom_bin64` / `+rom_hex` loader and zero fill of the SMC
+  CPU ROM in `OCAH4CORECluster_rom_ext`. An integration that preloaded the ROM
+  with those plusargs sets `ROM_INIT_FILE` (`SMC_ROM_INIT_FILE` on
+  `smu_wrapper`) to a `$readmemh` image instead. With the default `""` nothing
+  writes the ROM, so a four-state simulator reads X from it (#4141).
+- The generated register modules and packages of `i2c_wrap`, `uart_wrap`,
+  `uart_log_engine_wrap` and `telemetry_receiver_wrap`, which no design
+  instantiated (#3971).
 
 ### Fixed
 
@@ -236,6 +340,33 @@ minor release it updates.
   treats them (#3674).
 - The SMC `BL0_PLLCLK` strap description was inverted: BL0 uses the PLL clock
   when the strap is asserted and the reference clock when it is clear (#3674).
+- SMU elaboration in a synthesis front end that accepts only the synthesizable
+  subset of SystemVerilog stopped at three constructs. The string parameter
+  `PRELOAD_PLUSARG` of `efuse_shadow_regs` is declared only under `SIMULATION`
+  without `EMULATION`, `smc_base` derives a debug bus bit from a count of set
+  bits instead of `$onehot()`, and the eFuse controller cuts the APB address to
+  `MIN_ADDR_WIDTH` of its register package before the narrower `s_apb_paddr`
+  port. The simulation view is unchanged (#4134).
+- A constraints read on a synthesized SEP or SMU netlist defined no TCM macro
+  clock `SEPCLK_CPU_TCM`, and the clock bit took a data output delay: once
+  `sep_cpu_tcm_req_o` flattens to a plain bus, `sep_cpu_tcm_req_o*clk` matches
+  nothing. The constraints find the bit with `packed_clk_ports`, so the clock
+  must stay the first member of `sep_cpu_tcm_req_t` (#4282).
+- The Programmer's Guide, the SMC CPU description and the `RESET_VECTOR`
+  description said that a warm reset restarts every SMC core at
+  `0xC004_0000`. A warm reset keeps every `RESET_VECTOR`, so a core that
+  `RESET_CTRL` releases when the warm reset ends, or later, starts at its
+  programmed vector (#4189).
+- The SMU boot failure table and the SMC ROM section said that SMC scratch
+  register 15 keeps the first memory-health failure code for the rest of the
+  boot. With `SMC_CONFIG.dft_ignore_error` set, the boot continues, and a later
+  failure code, the `MEM_REPAIR_BYPASS` code or a ROM padding trap replaces it.
+  The guides give the write order, and read the complete result from
+  `DFX_CTRL_STATUS_SMU`, the `MEM_BIST_BYPASS` and `MEM_REPAIR_BYPASS` straps
+  and `SMC_CONFIG.dft_ignore_error` (#4190).
+- `NOTICE` listed antmicro/axi-vip as vendored, but the vendored i3c-core
+  subset leaves it out. The entry and its empty patch directory are removed
+  (#4272).
 
 ### RTL bugs
 
@@ -259,6 +390,28 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   token match alone, so a PROD part could be burned from `4'b0001` to
   `4'b0101`, which senses as an invalid lifecycle state on the next reset
   (#4074).
+- A request that the isolated SMC L2 frontend held during a software uncore
+  reset also held the cluster front port, which `CPU_CTRL` shared. A held read
+  stalled every `RESET_TIMEOUT` read, and a held write stalled the `RESET_CTRL`
+  write that releases the reset, from every manager, so only a cold reset
+  recovered. `CPU_CTRL` is a local crossbar target of its own, and a held
+  request blocks only the later accesses of the manager that sent it. Software
+  must not access the L2 frontend while the uncore is held in reset (#4131).
+- Entropy source: a clear of `CTRL.SHA256_WHITENING_ENABLE` while the whitener
+  accumulated or hashed a block left the whitener busy, so no digest came out
+  after whitening was set again, until a reset. A clear drops that block, and
+  the first digest after whitening is set again covers 16 new words (#4241).
+- Entropy source: with `CTRL.BYPASS_ENTROPY_COMPRESSOR` set, the 32-bit health
+  test, which is off in that mode, reported adaptive-proportion, Markov and
+  repetition failures from its held counts. They set `HEALTH_TEST_STATUS` and
+  `INTR_STATUS.HEALTH_TEST_FAILED` and incremented the total and alert failure
+  counters (#4241).
+- An OCTS secondary whose `CTRL.STEP` does not divide `CREDIT_VAL` took its
+  count up to `STEP` - 1 past the end of each credit window, and the next
+  credit pulse moved the count back. The last step of a window adds only the
+  credits left (#4293).
+- The vendored I3C target ACKed every supported direct CCC sent to its static
+  address before it had a dynamic address. It ACKs only SETDASA there (#4292).
 
 ## [0.7.0] - 2026-12-01 (Beta)
 
