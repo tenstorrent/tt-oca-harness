@@ -36,6 +36,11 @@ The same one-hot check runs on the two resets that do carry the strong claim:
 `FMTRST` must leave the target transmit level untouched, and `TXRST` is pulsed
 last, with the controller FIFO already emptied, so each reset is shown to reach
 its own FIFO and no other.
+
+`FIFO_CTRL` is write-only, so its readback cannot show that a field self-clears.
+The release of `FMTRST` and `TXRST` is shown by pushing one byte into each FIFO
+after the pulses and requiring both levels to read 1. The release of `RXRST` and
+`ACQRST` is not observable from the CSR port.
 """
 
 from __future__ import annotations
@@ -67,9 +72,10 @@ _TX_FILL = (0x11, 0x22, 0x44, 0x88, 0xF0)
 
 # SEP_IN accesses one instance needs: the two baseline status reads, the eight
 # fills, the two status reads that measure them, four pulses with both status
-# registers read after each, and the FIFO_CTRL readback. The read after the
-# last pulse is the final one, so it is counted once.
-_ACCESSES_PER_INSTANCE = 2 + len(_FMT_FILL) + len(_TX_FILL) + 2 + 4 * 3 + 1
+# registers read after each, then the release proof: one push into each
+# software-fillable FIFO, the two status reads that measure it, and the two
+# pulses with their status reads that empty the FIFOs again.
+_ACCESSES_PER_INSTANCE = 2 + len(_FMT_FILL) + len(_TX_FILL) + 2 + 4 * 3 + 2 + 2 + 2 * 3
 
 
 def _field_mask(inst: RegInstance, name: str) -> tuple[int, int]:
@@ -87,6 +93,7 @@ class smc_i2c_fifo_reset_pulse_test_seq(SmcCsrSeq):
         self.instances = 0
         self.emptied = 0
         self.undisturbed = 0
+        self.released = 0
 
     # -- primitives ------------------------------------------------------
 
@@ -176,11 +183,31 @@ class smc_i2c_fifo_reset_pulse_test_seq(SmcCsrSeq):
             self._require(await self._levels(host, target, "after_TXRST"), empty, index, "TXRST")
             self.emptied += 1
 
-            held = await self.csr_read(f"I2C{index}:FIFO_CTRL:readback", ctrl.addr)
-            assert held == 0, (
-                f"I2C instance {index}: FIFO_CTRL reads 0x{held:08x} after four pulses; "
-                f"the RDL makes every field of it `sw = w` and `singlepulse`, so none of "
-                f"them stays set and the register reads 0"
+            # FIFO_CTRL is write-only, so a read of it returns 0 whether or not a
+            # field self-clears. The release of FMTRST and TXRST is shown by their
+            # effect: a FIFO whose reset stayed asserted takes no byte.
+            await self.csr_write(f"I2C{index}:FDATA:after_reset", fdata.addr, _FMT_FILL[0] & fbyte)
+            await self.csr_write(f"I2C{index}:TXDATA:after_reset", txdata.addr, _TX_FILL[0] & data)
+            one_each = dict(empty, FMTLVL=1, TXLVL=1)
+            self._require(
+                await self._levels(host, target, "push_after_reset"),
+                one_each,
+                index,
+                "one byte pushed after the FMTRST and TXRST pulses",
+            )
+            self.released += 2
+
+            # Leave the instance as it was found.
+            await self._pulse(ctrl, "FMTRST", index)
+            self._require(
+                await self._levels(host, target, "restore_FMTRST"),
+                dict(empty, TXLVL=1),
+                index,
+                "FMTRST restore",
+            )
+            await self._pulse(ctrl, "TXRST", index)
+            self._require(
+                await self._levels(host, target, "restore_TXRST"), empty, index, "TXRST restore"
             )
             self.instances += 1
 
@@ -188,6 +215,9 @@ class smc_i2c_fifo_reset_pulse_test_seq(SmcCsrSeq):
         assert self.emptied == 2 * count and self.undisturbed == 2 * count, (
             f"{self.emptied} FIFOs emptied and {self.undisturbed} left undisturbed over "
             f"{count} instances; each instance does two of each"
+        )
+        assert self.released == 2 * count, (
+            f"{self.released} resets shown released over {count} instances; each instance shows two"
         )
         floor = count * _ACCESSES_PER_INSTANCE
         assert self.accesses >= floor, (
@@ -219,7 +249,10 @@ class smc_i2c_fifo_reset_pulse_test_seq(SmcCsrSeq):
             "its own FIFO and no other -- RXRST and ACQRST left both measured levels "
             "exactly where they were, FMTRST left the target transmit level untouched "
             "while clearing the controller one, and TXRST cleared the target level with "
-            "the controller FIFO already empty; FIFO_CTRL read 0 afterwards, which is the "
-            "`singlepulse` contract for all four",
+            "the controller FIFO already empty; one byte pushed after the FMTRST and TXRST "
+            "pulses raised FMTLVL and TXLVL to 1, so neither reset stayed asserted (%d "
+            "releases observed); the release of RXRST and ACQRST is not observable from the "
+            "CSR port",
             self.instances,
+            self.released,
         )
