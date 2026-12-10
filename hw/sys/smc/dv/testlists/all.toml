@@ -56,12 +56,13 @@ includes = [
 # list and the count diverge, so a leaf cannot be added to a feature testlist
 # and silently miss the regression.
 name = "all"
-expected_count = 636
+expected_count = 637
 tests = [
     "smc_dfd_csr_field_access_test",
     "smc_dfx_aperture_extent_test",
     "smc_dfx_debug_ctrl_noeffect_gate_test",
     "smc_beu_register_test",
+    "smc_beu_register_phys_walk_test",
     "smc_plic_register_test",
     "smc_flr_isolation_sources_test",
     "smc_ext_window_aperture_test",
@@ -707,7 +708,7 @@ name = "hosted"
 # The three stored-word flip leaves (smc_ecc_scratch_bank_ded_test,
 # smc_ecc_icache_parity_beu_test, smc_ecc_dcache_secded_beu_test) stay out:
 # they have run on VCS only.
-expected_count = 614
+expected_count = 615
 tests = [
     "smc_5agent_observability_test",
     "smc_6agent_observability_test",
@@ -1067,6 +1068,7 @@ tests = [
     "smc_dfx_aperture_extent_test",
     "smc_dfx_debug_ctrl_noeffect_gate_test",
     "smc_beu_register_test",
+    "smc_beu_register_phys_walk_test",
     "smc_plic_register_test",
     "smc_flr_isolation_sources_test",
     "smc_ext_window_aperture_test",
