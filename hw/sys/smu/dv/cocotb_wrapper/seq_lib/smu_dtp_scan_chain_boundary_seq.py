@@ -69,10 +69,10 @@ S4  I/O STAP select. Unselected, it drives no host TDO enable and holds its
     37 bits late above the IDCODE, the lockup bit and four SIB bits of 0; the
     lockup pair holds at Capture-DR whatever it last held, so that bit is
     masked. Its TDO enable covers exactly the IR and DR shift TCKs, its host
-    TMS follows the primary TAP on every TCK, the pad pin ``tb_stap_io_tdo``
-    carries the IDCODE bits LSB first on the first 32 Shift-DR TCKs and the
-    tail and the zero fill behind it after, and the extra STAP drives no TDO
-    enable.
+    TMS follows the pad TMS on every clk_ref_i sample, the pad pin
+    ``tb_stap_io_tdo`` carries the IDCODE bits LSB first on the first 32
+    Shift-DR TCKs and the tail and the zero fill behind it after, and the
+    extra STAP drives no TDO enable.
 
 S5  The extra STAP, the same way (run before S4). Its network IDCODE scan is
     the PTAP register, the three SIBs of the STAPs ahead of it, its bare
