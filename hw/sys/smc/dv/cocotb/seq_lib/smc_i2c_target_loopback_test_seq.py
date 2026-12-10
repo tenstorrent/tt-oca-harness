@@ -44,15 +44,18 @@ generated `i2c.adoc` field text and from the stimulus:
   a FIFO is full when its level reads its depth). The I2C document defers controller behaviour to the OpenTitan
   theory of operation: "a full RX FIFO does not stop command processing", and a byte
   that arrives while the FIFO is full is dropped and raises `rx_overflow`. So, still
-  with no pops, `INTR_STATE.RX_OVERFLOW` sets and `RXLVL` stays 64, and the read that
-  first shows the flag comes when the EEPROM has acknowledged at least 64 read bytes.
-  That proves the flag is not credited before the 64 bytes that fill the FIFO; it cannot
-  tell a flag raised at FIFO-full from one raised at the first drop, because the first
-  STATUS read that shows RXFULL already sees 64 acknowledged bytes and the documents do
-  not order the 65th byte's ACK against its FIFO write.
+  with no pops, `INTR_STATE.RX_OVERFLOW` sets and `RXLVL` stays 64. `INTR_STATE` is read
+  before `STATUS` on every RXFULL poll, and no read taken while the EEPROM has
+  acknowledged fewer than 64 read bytes shows the flag. That proves the flag is not
+  credited before the 64 bytes that fill the FIFO; it cannot tell a flag raised at
+  FIFO-full from one raised at the first drop, because the first STATUS read that shows
+  RXFULL already sees 64 acknowledged bytes and the documents do not order the 65th
+  byte's ACK against its FIFO write.
   Only a byte that arrives while the FIFO is full is dropped, so the bytes popped after
   that are the EEPROM bytes in order with one run of at least one byte dropped from
-  offset 64 and every byte after the run, through offset 255, kept; the EEPROM saw 255
+  offset 64 and every byte after the run, through offset 255, kept. The first `RDATA` pop
+  frees a slot, so the run ends no later than the offset of the byte in flight at that
+  pop, the count of read bytes acknowledged when it returns; the EEPROM saw 255
   read bytes acknowledged, so all 256 were clocked; and a written 1 clears
   `RX_OVERFLOW`. `FIFO_CTRL.RXRST`
   empties the refilled FIFO. LINKED-ISSUE #4222 asks for SCL to be held low while the
@@ -780,51 +783,71 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
         mem = self.eeprom.read_mem(0, 256)
         acks_before = self.eeprom.read_acks
         await self._push("S5_READ256", self._read_words(0, 0))
-        full = await self._poll_reg(
-            "S5_RXFULL", "STATUS", lambda v: v & I2C_STATUS_RXFULL, RXFULL_POLLS, RXFULL_GAP_CYCLES
-        )
+        # Every INTR_STATE read is kept with the acknowledged-read count taken when it returns.
+        # INTR_STATE is read ahead of STATUS on each RXFULL poll, so reads taken while fewer
+        # than the depth's bytes are acknowledged exist and the RX_OVERFLOW bound can fail.
+        samples: list[tuple[int, int]] = []
+
+        def _sampled(v: int) -> int:
+            samples.append((self.eeprom.read_acks - acks_before, v))
+            return v
+
+        full = 0
+        for i in range(RXFULL_POLLS):
+            _sampled(await self.csr_read(f"S5_PRE_INTR{i}", _reg("INTR_STATE")))
+            full = await self.csr_read(f"S5_RXFULL_STATUS{i}", _reg("STATUS"))
+            if full & I2C_STATUS_RXFULL:
+                break
+            await ClockCycles(cocotb.top.clk_periph_i, RXFULL_GAP_CYCLES)
+        else:
+            raise AssertionError(
+                f"S5_RXFULL: STATUS.RXFULL not set within {RXFULL_POLLS} polls "
+                f"{RXFULL_GAP_CYCLES} cycles apart; last 0x{full:08x}; {self._pad_state()}"
+            )
         acks_at_full = self.eeprom.read_acks - acks_before
         level_at_full = _rxlvl(await self.csr_read("S5_LEVEL_FULL", _reg("HOST_FIFO_STATUS")))
-        intr_full = await self.csr_read("S5_INTR_FULL", _reg("INTR_STATE"))
-        acks_at_intr_full = self.eeprom.read_acks - acks_before
+        intr_full = _sampled(await self.csr_read("S5_INTR_FULL", _reg("INTR_STATE")))
         assert level_at_full == RX_FIFO_DEPTH, (
             f"S5: RXLVL at RXFULL is {level_at_full}, expected the depth {RX_FIFO_DEPTH} "
             f"(STATUS=0x{full:08x})"
         )
-        # Acknowledged-read count at the INTR_STATE read that first shows RX_OVERFLOW: the flag
-        # marks a byte arriving at a full FIFO, so at least the depth's bytes are acknowledged.
-        acks_at_ovf: list[int] = []
-
-        def _ovf_seen(v: int) -> bool:
-            if v & INTR_RX_OVERFLOW:
-                acks_at_ovf.append(self.eeprom.read_acks - acks_before)
-                return True
-            return False
-
-        if intr_full & INTR_RX_OVERFLOW:
-            acks_at_ovf.append(acks_at_intr_full)
-            intr_ovf = intr_full
-        else:
-            intr_ovf = await self._poll_reg(
-                "S5_RX_OVERFLOW", "INTR_STATE", _ovf_seen, RXFULL_POLLS, RXFULL_GAP_CYCLES
+        if not intr_full & INTR_RX_OVERFLOW:
+            await self._poll_reg(
+                "S5_RX_OVERFLOW",
+                "INTR_STATE",
+                lambda v: _sampled(v) & INTR_RX_OVERFLOW,
+                RXFULL_POLLS,
+                RXFULL_GAP_CYCLES,
             )
-        assert acks_at_ovf[0] >= RX_FIFO_DEPTH, (
-            f"S5: INTR_STATE=0x{intr_ovf:08x} showed RX_OVERFLOW when the EEPROM had "
-            f"{acks_at_ovf[0]} read bytes acknowledged, fewer than the {RX_FIFO_DEPTH} the FIFO "
-            f"holds, so no byte had yet arrived at a full FIFO"
+        # The flag marks a byte arriving at a full FIFO, so no INTR_STATE read may show it
+        # before the depth's bytes are acknowledged.
+        before_depth = [(a, v) for a, v in samples if a < RX_FIFO_DEPTH]
+        assert before_depth, (
+            f"S5: no INTR_STATE read came before {RX_FIFO_DEPTH} read bytes were acknowledged "
+            f"(first at {samples[0][0]}), so the RX_OVERFLOW bound was not exercised"
         )
+        early = [(a, f"0x{v:08x}") for a, v in before_depth if v & INTR_RX_OVERFLOW]
+        assert not early, (
+            f"S5: INTR_STATE showed RX_OVERFLOW when the EEPROM had fewer than the "
+            f"{RX_FIFO_DEPTH} read bytes acknowledged that fill the FIFO, (acks, INTR_STATE) "
+            f"{early}, so no byte had yet arrived at a full FIFO"
+        )
+        acks_at_ovf, intr_ovf = next((a, v) for a, v in samples if v & INTR_RX_OVERFLOW)
         level_at_ovf = _rxlvl(await self.csr_read("S5_LEVEL_OVF", _reg("HOST_FIFO_STATUS")))
         assert level_at_ovf == RX_FIFO_DEPTH, (
             f"S5: RXLVL is {level_at_ovf} after RX_OVERFLOW set with no pops, expected "
             f"{RX_FIFO_DEPTH}"
         )
         popped: list[int] = []
+        acks_at_first_pop = 0
         empty_status = 0
         for i in range(DRAIN_LIMIT):
             empty_status = await self.csr_read(f"S5_DRAIN_STATUS{i}", _reg("STATUS"))
             if empty_status & I2C_STATUS_RXEMPTY:
                 break
             popped.append(await self.csr_read(f"S5_RDATA{i}", _reg("RDATA")) & RDATA_DATA)
+            if len(popped) == 1:
+                acks_at_first_pop = self.eeprom.read_acks - acks_before
         else:
             raise AssertionError(
                 f"S5: RXEMPTY not reached in {DRAIN_LIMIT} reads; popped {len(popped)}; last "
@@ -884,6 +907,16 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
             )
         )
         dropped = list(range(RX_FIFO_DEPTH, RX_FIFO_DEPTH + lost))
+        # The first RDATA pop frees a slot, so a byte written after it is kept. When that pop
+        # returned, the EEPROM had acknowledged acks_at_first_pop read bytes, and only the byte
+        # at that offset, whose ACK follows its eighth bit, can have been written before the pop.
+        # So the dropped run ends no later than that offset.
+        assert RX_FIFO_DEPTH + lost - 1 <= acks_at_first_pop, (
+            f"S5: the dropped run 0x{RX_FIFO_DEPTH:02x}..0x{RX_FIFO_DEPTH + lost - 1:02x} ends "
+            f"past offset 0x{acks_at_first_pop:02x}, the byte in flight at the first RDATA pop "
+            f"({acks_at_first_pop} read bytes acknowledged): a byte that arrived after a pop "
+            f"freed a slot was dropped"
+        )
         intr_end = await self.csr_read("S5_INTR_END", _reg("INTR_STATE"))
         assert intr_end & INTR_RX_OVERFLOW, (
             f"S5: INTR_STATE.RX_OVERFLOW cleared without a write (0x{intr_end:08x})"
@@ -897,15 +930,18 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
             "CHK-I2C1-RX-OVERFLOW",
             f"a READB of 256 bytes (FBYTE=0) with no RDATA pops set STATUS.RXFULL "
             f"(STATUS=0x{full:08x}) with RXLVL={level_at_full}, the depth; still with no pops "
-            f"INTR_STATE=0x{intr_ovf:08x} set RX_OVERFLOW with RXLVL={level_at_ovf}, read when "
-            f"the EEPROM had {acks_at_ovf[0]} read bytes acknowledged, at least {RX_FIFO_DEPTH}; "
-            f"the first "
+            f"INTR_STATE=0x{intr_ovf:08x} set RX_OVERFLOW with RXLVL={level_at_ovf}, first read "
+            f"when the EEPROM had {acks_at_ovf} read bytes acknowledged, at least {RX_FIFO_DEPTH}, "
+            f"and none of the {len(before_depth)} INTR_STATE reads taken with fewer than "
+            f"{RX_FIFO_DEPTH} acknowledged (the last at {before_depth[-1][0]}) showed it; the first "
             f"{RX_FIFO_DEPTH} of the {len(popped)} bytes popped until STATUS.RXEMPTY=1 "
             f"(STATUS=0x{empty_status:08x}) are the EEPROM bytes at offsets "
             f"0x00..0x{RX_FIFO_DEPTH - 1:02x} in order; with the {len(late)} bytes popped after "
             f"that until HOSTIDLE, the {len(received)} popped bytes are the EEPROM bytes in order "
             f"with {lost} dropped at offsets {', '.join(f'0x{o:02x}' for o in dropped)}, one run "
-            f"from 0x{RX_FIFO_DEPTH:02x}, and every byte after it through offset 0xff kept; "
+            f"from 0x{RX_FIFO_DEPTH:02x} ending no later than offset 0x{acks_at_first_pop:02x}, the "
+            f"byte in flight at the first RDATA pop ({acks_at_first_pop} read bytes acknowledged), "
+            f"and every byte after it through offset 0xff kept; "
             f"the EEPROM acknowledged-read count moved by {read_acks}, so all 256 bytes were "
             f"clocked; INTR_STATE=0x{intr_end:08x} before the clear has RX_OVERFLOW=1; writing "
             f"0x8 left INTR_STATE=0x{intr_clr:08x} with RX_OVERFLOW=0. Measured, not compared: "
