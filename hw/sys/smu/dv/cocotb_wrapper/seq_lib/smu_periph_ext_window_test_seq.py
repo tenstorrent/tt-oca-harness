@@ -17,12 +17,16 @@ S2: the straps pair answers, and the first word past it, which no block claims,
     returns DECERR. The pair is what separates "the window is
     decoded" from "nothing is behind it": a default slave returning zeros
     would answer the straps read too.
-S3: the SMC aperture decides whether any of that is reachable at all. Shrink
-    BASE_CONFIG.REGION_SIZE so LOCAL_BASE + size ends at the window and the
-    same read leaves the chiplet through the output fabric instead. S3 is last
-    because it takes the window away. REGION_SIZE zero is not driven:
-    fabric.adoc forbids it, and the crossbar's address decoder assumes every
-    rule spans at least one byte.
+S3: the SMC aperture keeps the window local. BASE_CONFIG.REGION_SIZE is
+    read-only and fixed at 16 MiB (smc_base_config.rdl), so a write of the
+    size that would end the aperture at the window is ignored: REGION_SIZE
+    and smc_region_size_o keep the reset value, and the shim read after the
+    write is still answered on-chiplet with nothing leaving through the
+    output fabric. The outbound path is opened first, and a JTAG2AXI write
+    and read at 0x0200_0000, outside both the SEP and the SMC aperture, leave
+    on smu_axi_out (one outbound write, one outbound read, the written word
+    returned by the bench responder): that is the positive control for the
+    outbound read count the S3 checks require to stay still.
 
 32-bit CSRs at addr[2]=1 use the upper 64b J2A lane (wstrb=0xF0), matching
 ``wdt_unlock``.
@@ -33,7 +37,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -41,6 +45,7 @@ from seq_lib.smu_addr_map import (
     smc_addr,
 )
 from seq_lib.smu_boundary_regs import smc_base_config_u32
+from seq_lib.smu_filter_helpers import program_outbound0_pass_all
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_STATUS_DECERR,
@@ -88,12 +93,31 @@ EXT_UNMAPPED = EXT_STRAPS_HI + 4
 REGION_SIZE_ADDR = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 REGION_SIZE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset")
 LOCAL_BASE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__LOCAL_BASE__BASE_reset")
-# smc_base_config.rdl: REGION_SIZE.size is a non-zero power of two that
-# LOCAL_BASE is aligned to. This size ends the local aperture exactly at the
-# window, so the shim is the first address outside it.
+# smc_base_config.rdl: REGION_SIZE is read-only, 16 MiB, fixed. This size would
+# end the local aperture exactly at the window; the write of it must be ignored.
 REGION_SIZE_SHRUNK = EXTERNAL_BASE - LOCAL_BASE_RESET
-# Cycles allowed for an outbound-boundary counter to move after a J2A op.
-EGRESS_POLL_CYCLES = 2000
+# clk_smu_i cycles over which smc_region_size_o and the outbound read counter
+# are sampled after the ignored write and after the shim read.
+HOLD_CYCLES = 64
+GLOBAL_BASE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__GLOBAL_BASE__BASE_reset")
+SEP_GLOBAL_BASE_RESET = c_header_u32(
+    _REPO_ROOT / "hw" / "sys" / "sep" / "regs" / "gen" / "c" / "blocks" / "sep_cpu_ctrl.h",
+    "SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_reset",
+)
+SEP_REGION_SIZE_RESET = c_header_u32(
+    _REPO_ROOT / "hw" / "sys" / "sep" / "regs" / "gen" / "c" / "blocks" / "sep_cpu_ctrl.h",
+    "SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_reset",
+)
+# hw/sys/smu/doc/index.adoc ("AXI Crossbar"): ext_out has no address rule and takes
+# every smc_out request the SEP and SMC aperture rules do not claim. This word lies
+# outside the SEP aperture [SEP_GLOBAL_BASE_ADDR, + SEP_REGION_SIZE) and outside the
+# SMC global [GLOBAL_BASE, + REGION_SIZE) and local alias windows at their resets.
+# No SMC document states how the JTAG2AXI bridge decodes it (fabric.adoc gives the
+# bridge only "Alias remap, filtering, destination"); that it leaves on smu_axi_out
+# is shown in the run by the outbound counts of the egress control, as in
+# smu_xbar_self_route_smc_test.
+EGRESS_ADDR = 0x0200_0000
+EGRESS_WORD = 0x5E1F_0C1D
 
 
 def _require_window_map() -> None:
@@ -124,6 +148,12 @@ def _require_window_map() -> None:
         (
             0 < REGION_SIZE_SHRUNK < REGION_SIZE_RESET,
             "shrunk REGION_SIZE does not shrink the reset",
+        ),
+        (
+            not SEP_GLOBAL_BASE_RESET <= EGRESS_ADDR < SEP_GLOBAL_BASE_RESET + SEP_REGION_SIZE_RESET
+            and not GLOBAL_BASE_RESET <= EGRESS_ADDR < GLOBAL_BASE_RESET + REGION_SIZE_RESET
+            and not LOCAL_BASE_RESET <= EGRESS_ADDR < LOCAL_BASE_RESET + REGION_SIZE_RESET,
+            "egress control address lies inside an aperture",
         ),
     )
     bad = [msg for ok, msg in facts if not ok]
@@ -269,21 +299,43 @@ class smu_periph_ext_window_test_seq:
     def _egress_reads(self) -> int:
         return self._sample_int("smu_axi_out_read_count_o")
 
-    async def _await_egress_read(self, baseline: int, label: str) -> int:
-        """Bounded poll for the outbound read counter to move past ``baseline``."""
-        last = baseline
-        for _ in range(EGRESS_POLL_CYCLES):
-            await RisingEdge(self.dut.clk_smu_i)
-            last = self._egress_reads()
-            if last > baseline:
-                return last
-        raise AssertionError(
-            f"TIMEOUT {label}: smu_axi_out_read_count_o stayed at {last} "
-            f"(baseline {baseline}) for {EGRESS_POLL_CYCLES} clk_smu cycles"
+    def _egress_writes(self) -> int:
+        return self._sample_int("smu_axi_out_write_count_o")
+
+    async def _egress_control(self, jtag, sb) -> None:
+        """A write and read outside both apertures leave on smu_axi_out, one each."""
+        await program_outbound0_pass_all(jtag, scoreboard=sb)
+        reads_before = self._egress_reads()
+        writes_before = self._egress_writes()
+        st_wr = await self._j2a_wr32(jtag, EGRESS_ADDR, EGRESS_WORD, "egress control")
+        st_rd, word = await self._j2a_rd32(jtag, EGRESS_ADDR, "egress control")
+        await ClockCycles(self.dut.clk_smu_i, HOLD_CYCLES)
+        deltas = (self._egress_writes() - writes_before, self._egress_reads() - reads_before)
+        backdoor = self.cfg.axi_out_mem.read32(EGRESS_ADDR)
+        self._log(
+            f"CHK-PERIPH-EXT-EGRESS-CONTROL: addr=0x{EGRESS_ADDR:08x} wr_status={st_wr} "
+            f"rd_status={st_rd} word=0x{word:08x} out_writes,reads={deltas} "
+            f"responder=0x{backdoor:08x}"
+        )
+        sb.expect_eq(
+            f"CHK-PERIPH-EXT-EGRESS-CONTROL a JTAG2AXI write and read at 0x{EGRESS_ADDR:08x}, "
+            "outside both apertures, answer SUCCESS, return the written word, land it in the "
+            "bench responder and move the outbound write and read counts by exactly one each",
+            (st_wr, st_rd, word, backdoor, deltas),
+            (J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, EGRESS_WORD, EGRESS_WORD, (1, 1)),
         )
 
+    async def _region_size_off_samples(self, want: int) -> int:
+        """Sample smc_region_size_o on HOLD_CYCLES clk_smu_i edges; count samples off ``want``."""
+        off = 0
+        for _ in range(HOLD_CYCLES):
+            await ClockCycles(self.dut.clk_smu_i, 1)
+            if self._sample_int("smc_region_size_o") != want:
+                off += 1
+        return off
+
     async def _step_aperture(self, jtag, sb) -> None:
-        """S3: REGION_SIZE decides whether the window stays inside the chiplet."""
+        """S3: the fixed REGION_SIZE keeps the window inside the chiplet."""
         st_sz, size_at_reset = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE reset")
         sb.expect_eq("CHK-PERIPH-EXT-APERTURE-RD status", st_sz, J2A_STATUS_SUCCESS)
         sb.expect_eq(
@@ -297,9 +349,18 @@ class smu_periph_ext_window_test_seq:
             REGION_SIZE_RESET,
         )
 
+        # The outbound path is open and counts (positive control), so a shim
+        # read that left the chiplet would move the outbound read count.
+        await self._egress_control(jtag, sb)
+
         # Inside the aperture the shim read is answered on-chiplet, so the
-        # outbound boundary sees nothing. This is the control for the two
-        # legs below.
+        # outbound boundary sees nothing. The same read is repeated after the
+        # ignored REGION_SIZE write below and must behave the same way. The
+        # outbound read count is the primary discriminator; in addition, an
+        # egressed read would return the responder's unwritten memory, which
+        # reads zero (the responder is a cocotbext SparseMemory sized in
+        # smu_env_cfg.py, and unwritten bytes read back as zero), not the
+        # shim's reset value.
         inside_base = self._egress_reads()
         _, inside_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME inside")
         await ClockCycles(self.dut.clk_smu_i, 64)
@@ -314,33 +375,33 @@ class smu_periph_ext_window_test_seq:
             EFUSE_BANK_INIT_TIME_RESET,
         )
 
-        # LOCAL_BASE + REGION_SIZE_SHRUNK ends at the window: the shim is no
-        # longer local.
+        # LOCAL_BASE + REGION_SIZE_SHRUNK would end at the window. REGION_SIZE
+        # is read-only, so the write is ignored and the shim stays local.
         st_wr = await self._j2a_wr32(
             jtag, REGION_SIZE_ADDR, REGION_SIZE_SHRUNK, "REGION_SIZE shrink"
         )
-        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-SHRINK status", st_wr, J2A_STATUS_SUCCESS)
-        _, size_shrunk = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE shrunk")
-        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-SHRINK readback", size_shrunk, REGION_SIZE_SHRUNK)
-        sb.expect_eq(
-            "CHK-PERIPH-EXT-APERTURE-SHRINK broadcast",
-            self._sample_int("smc_region_size_o"),
-            REGION_SIZE_SHRUNK,
-        )
+        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-FIXED write status", st_wr, J2A_STATUS_SUCCESS)
+        st_rb, size_after = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE after write")
+        sb.expect_eq("CHK-PERIPH-EXT-APERTURE-FIXED read status", st_rb, J2A_STATUS_SUCCESS)
+        pin_off = await self._region_size_off_samples(REGION_SIZE_RESET)
 
-        outside_base = self._egress_reads()
-        _, outside_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME outside")
-        outside_count = await self._await_egress_read(outside_base, "s3_shrunk_egress")
+        after_base = self._egress_reads()
+        st_sh, after_word = await self._j2a_rd32(jtag, EFUSE_BANK_INIT_TIME, "INIT_TIME after")
+        await ClockCycles(self.dut.clk_smu_i, HOLD_CYCLES)
+        after_egress = self._egress_reads() - after_base
         sb.expect_eq(
-            "CHK-PERIPH-EXT-APERTURE-SHRINK the shim read left the chiplet",
-            outside_count,
-            outside_base + 1,
+            f"CHK-PERIPH-EXT-APERTURE-FIXED a REGION_SIZE write of 0x{REGION_SIZE_SHRUNK:08x} is "
+            f"ignored: the CSR and smc_region_size_o stay 0x{REGION_SIZE_RESET:08x}, and the "
+            "shim read after it is answered on-chiplet with no outbound read",
+            (size_after, pin_off, st_sh, after_word, after_egress),
+            (REGION_SIZE_RESET, 0, J2A_STATUS_SUCCESS, EFUSE_BANK_INIT_TIME_RESET, 0),
             evidence="CHK-PERIPH-EXT-APERTURE",
         )
 
         self._log(
             f"CHK-PERIPH-EXT-APERTURE: reset=0x{size_at_reset:08x} inside=0x{inside_word:08x} "
-            f"shrunk=0x{size_shrunk:08x} outside=0x{outside_word:08x}"
+            f"wrote=0x{REGION_SIZE_SHRUNK:08x} after=0x{size_after:08x} "
+            f"pin_off_samples={pin_off} after_word=0x{after_word:08x} egress={after_egress}"
         )
         self.s3_ok = True
 

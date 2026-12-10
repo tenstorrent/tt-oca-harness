@@ -2,11 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """The model over the committed SMC and SEP headers, against the headers and the SEP walk.
 
-The SEP walk in ``hw/sys/sep/dv/cocotb/env/sep_reg_meta.py`` binds an instance to
-its type by guessing the type name from the instance name, and takes access from
-the IP-XACT by address. The model binds through ``_REG_TYPE``. The two are
-compared here register by register, and the registers the walk drops are
-accounted for by cause.
+The SEP walk in ``hw/sys/sep/dv/cocotb/env/sep_reg_meta.py`` takes its inventory,
+resets and masks from the model, which binds an instance to its type through
+``_REG_TYPE``. The walk is held here to the two exports of the same header it does
+not read: the ctypes bitfield structs and the ``_REG_DEFAULT`` symbols.
 """
 
 import importlib.util
@@ -18,7 +17,7 @@ REPO = Path(__file__).resolve().parents[6]
 sys.path.insert(0, str(REPO / "hw" / "common" / "dv" / "vip"))
 sys.path.insert(0, str(REPO / "hw" / "sys" / "sep" / "dv" / "cocotb" / "env"))
 
-from ocah_regwalk import load_model, reg_masks, reset_reason, word_view  # noqa: E402
+from ocah_regwalk import load_model, reg_masks, reset_reason  # noqa: E402
 
 SMC = REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "py" / "smc_reg.py"
 SEP = REPO / "hw" / "sys" / "sep" / "regs" / "gen" / "py" / "sep_reg.py"
@@ -77,18 +76,23 @@ class HeaderAgreement(unittest.TestCase):
         self.assertEqual(model.array_count("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL"), 16)
         self.assertEqual(model.array_count("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL"), 32)
         attrs = model.by_symbol(
-            "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_ATTRS"
+            "SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_ATTRS"
         )
         self.assertEqual(
             (attrs.block, attrs.name, attrs.index),
-            ("LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3_", "REGION_REGION_ATTRS", None),
+            ("SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3_", "REGION_REGION_ATTRS", None),
         )
         self.assertEqual(attrs.field("valid").lsb, 63)
         self.assertEqual(model.block("KM_MAILBOX_SEP").size, 0x1C)
 
 
-class SepWalkPartition(unittest.TestCase):
-    """The model against the walk sep_reg_meta.py performs today."""
+class SepWalkInventory(unittest.TestCase):
+    """The walk sep_reg_meta.py builds from the model, against the header's other exports.
+
+    The walk takes every row from the field records. The same header also emits
+    a ctypes bitfield struct and a ``_REG_DEFAULT`` per register type, generated
+    on their own path, so they are the second source these tests hold the walk to.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -98,80 +102,96 @@ class SepWalkPartition(unittest.TestCase):
         cls.walk = sep_reg_meta.iter_register_walk()
         cls.model = load_model(SEP)
         cls.by_addr = {reg.addr: reg for reg in cls.model.registers}
+        cls.ns = vars(sep_reg_meta.sep_reg)
 
     def test_counts(self):
+        """Every instance of the header is in the inventory; nothing is dropped."""
         walk = self.walk
-        self.assertEqual((walk.export, walk.inventory, walk.nometa), (2128, 1954, 174))
+        self.assertEqual((walk.export, walk.inventory, walk.nometa), (2128, 2128, 0))
         self.assertEqual(len(self.model.registers), walk.export)
         self.assertEqual(len(self.by_addr), walk.export)
+        self.assertEqual({info.addr for info in walk.regs}, set(self.by_addr))
 
-    def test_inventory_rows_agree(self):
-        """Every register the walk keeps has the same block, name, reset and masks here.
+    def test_masks_agree_with_the_ctypes_structs(self):
+        """Storage and software-usable masks equal the ones the bitfield struct gives.
 
-        The walk's storage mask comes from the generated ctypes struct, whose
-        ``rsvd_N`` fillers occupy every gap below the highest field, so it equals
-        every bit up to that field; the model reports the gaps as
-        ``unimplemented`` instead. ENTROPY_SOURCE.CTRL names its bit 0 ``RSVD0``,
-        which the walk's case-sensitive reserved-name match keeps software-usable
-        and ``RESERVED_NAME`` does not.
+        The struct lists the fields from bit 0 up and fills every gap below the
+        highest field with an ``rsvd_N`` member, so its storage mask is every bit
+        up to that field and its usable mask leaves out the reserved names. The
+        header emits no struct for a register wider than 64 bits.
+        """
+        reserved = self.meta._RESERVED_FIELD_RE
+        differ = []
+        without = []
+        for info in self.walk.regs:
+            reg = self.by_addr[info.addr]
+            struct = self.ns.get(reg.type_name + "_reg_t")
+            if struct is None:
+                without.append(reg)
+                continue
+            storage = usable = 0
+            lsb = 0
+            for name, _ctype, width in struct._fields_:
+                bits = ((1 << width) - 1) << lsb
+                storage |= bits
+                if not reserved.match(name):
+                    usable |= bits
+                lsb += width
+            got = (info.mask_all, info.mask)
+            want = (storage & WORD, usable & WORD)
+            if got != want:
+                differ.append((f"{info.block}.{info.name}", got, want))
+        self.assertEqual(differ, [])
+        self.assertEqual(len(without), 30)
+        self.assertTrue(all(reg.width > 64 for reg in without))
+
+    def test_usable_masks_agree_with_the_shared_reserved_rule(self):
+        """The walk's usable mask equals ``reg_masks`` except where the reserved rules differ.
+
+        The ctypes comparison above applies the walk's own reserved-name rule to
+        both sides, so it cannot catch a field that rule misses. ``reg_masks``
+        applies ``RESERVED_NAME``, which also matches a numbered name such as
+        ENTROPY_SOURCE.CTRL ``RSVD0`` (bit 0) that the walk keeps software-usable.
         """
         differ = []
         for info in self.walk.regs:
-            reg = self.by_addr[info.addr]
-            word = word_view(reg, 0)
-            filled = ((1 << reg_masks(reg).storage.bit_length()) - 1) & WORD
-            got = (
-                reg.block,
-                reg.name,
-                word.reset,
-                filled,
-                word.masks.sw_usable,
-                word.masks.unreset,
-            )
-            want = (info.block, info.name, info.reset, info.mask_all, info.mask, info.unreset)
-            if got != want:
-                differ.append((f"{info.block}.{info.name}", got, want))
+            want = reg_masks(self.by_addr[info.addr]).sw_usable & WORD
+            if info.mask != want:
+                differ.append((f"{info.block}.{info.name}", info.mask, want))
         self.assertEqual([d[0] for d in differ], ["ENTROPY_SOURCE.CTRL"])
-        got, want = differ[0][1:]
-        self.assertEqual(got[4] | 1, want[4])
-        self.assertEqual(got[:4] + got[5:], want[:4] + want[5:])
+        _name, got, want = differ[0]
+        self.assertEqual(got, want | 1)
 
-    def test_dropped_rows_by_cause(self):
-        """The 174 registers the walk drops all have a type binding here.
+    def test_resets_agree_with_reg_default(self):
+        """The assembled field resets equal ``_REG_DEFAULT`` wherever the header emits one.
 
-        30 are 256 bits wide, for which the header emits no ``_REG_DEFAULT`` and
-        the walk has no reset to compare. The other 144 have a ``_REG_DEFAULT``
-        under their type name; the walk cannot find it from the instance name,
-        the model reads ``_REG_TYPE``.
+        The header emits none for a register wider than 64 bits; those 30 take
+        their reset from the field records alone.
         """
-        kept = {info.addr for info in self.walk.regs}
-        dropped = [reg for reg in self.model.registers if reg.addr not in kept]
-        self.assertEqual(len(dropped), self.walk.nometa)
-        wide = [reg for reg in dropped if reg.width > 64]
-        named = [reg for reg in dropped if reg.width <= 64]
-        self.assertEqual((len(wide), len(named)), (30, 144))
-        ns = vars(self.meta.sep_reg)
-        for reg in wide:
-            self.assertNotIn(reg.type_name + "_REG_DEFAULT", ns, reg.symbol)
-        for reg in named:
-            self.assertEqual(reg.reset, ns[reg.type_name + "_REG_DEFAULT"], reg.symbol)
-            self.assertFalse(
-                hasattr(self.meta.sep_reg, f"{reg.block}_{reg.name}_REG_DEFAULT"), reg.symbol
-            )
+        without = []
+        for info in self.walk.regs:
+            reg = self.by_addr[info.addr]
+            default = self.ns.get(reg.type_name + "_REG_DEFAULT")
+            if default is None:
+                without.append(reg)
+                continue
+            self.assertEqual(info.reset, default & WORD, reg.symbol)
+        self.assertEqual(len(without), 30)
+        self.assertTrue(all(reg.width > 64 for reg in without))
 
-    def test_access_shapes_match_the_ipxact_join(self):
-        """The reset arms reproduce the IP-XACT access shapes the walk pins."""
-        kept = [self.by_addr[info.addr] for info in self.walk.regs]
+    def test_access_shapes_match_the_reset_arms(self):
+        """The access shapes the walk pins are the ones the shared reset arms give."""
+        regs = [self.by_addr[info.addr] for info in self.walk.regs]
         hw_driven = sorted(
             f"{r.block}.{r.name}"
-            for r in kept
+            for r in regs
             if reset_reason(r) == "sw=r with no declared reset; hardware drives the value"
         )
         expected = sorted(f"{i.block}.{i.name}" for i in self.walk.regs if i.access.hw_driven)
         self.assertEqual(hw_driven, expected)
-        self.assertEqual(len(expected), 29)
-        write_only = [r for r in kept if reset_reason(r) == "sw=w; a read does not return storage"]
-        self.assertEqual(len(write_only), 555)
+        self.assertEqual(len(expected), 30)
+        write_only = [r for r in regs if reset_reason(r) == "sw=w; a read does not return storage"]
+        self.assertEqual(len(write_only), 556)
         self.assertEqual(len(write_only), sum(i.access.write_only for i in self.walk.regs))
 
 

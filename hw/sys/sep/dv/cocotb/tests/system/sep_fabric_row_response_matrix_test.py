@@ -11,8 +11,8 @@ their own stream (the seed XOR a leg salt), so the cell walk keeps its draws.
 The expected cells come from the ``ocah_*`` annotations of
 ``hw/sys/sep/regs/include/sep_memory_map.rdl`` (hole and past-extent responses,
 through ``env.sep_decode_resp``) and the register allocation of the generated
-IP-XACT (``seq_lib.sep_row_response_seq``). The map states each cell for a
-32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:68-71``),
+register header (``seq_lib.sep_row_response_seq``). The map states each cell for a
+32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
 so every
 graded single beat uses AxSIZE 2 in both halves of the 64-bit data bus; an
 AxSIZE 3 access is logged (``INFO-ROW-SIZE3``) and not graded, except the
@@ -54,9 +54,35 @@ both channels (``hw/sys/sep/doc/otbn.adoc``, OCAH Modifications). The AxCACHE of
 each address handshake is captured on the LSU port and must equal the value of
 the instance, so a request that does not carry the value fails the check.
 
-CHK-ROW-KM: every Key Manager mailbox offset past its seven registers, and the
-reserved span after it, answers DECERR with 0xBADCAB1E, and no baseline register
-moves. The baseline control write of ``SEP_IRQ_ENABLE`` reads back.
+CHK-ROW-KM: every Key Manager mailbox offset past its seven registers answers
+SLVERR with 0, the Reserved row after the mailbox page answers DECERR with
+0xBADCAB1E (``hw/sys/sep/regs/gen/adoc/memory_map.adoc:58-59``), and no
+baseline register moves. The baseline control write of ``SEP_IRQ_ENABLE``
+reads back.
+
+CHK-ROW-KM-BASE: one SI read of the mailbox base word ``SEP_WRITE_DATA``
+(``hw/ip/key_manager/regs/km_mailbox_sep.rdl:37``) does not answer DECERR: the
+mailbox register block owns its whole page (``doc/trm/src/memory_map.adoc:89-91,
+100-101``). The response code and data of this read of a write-only register are
+not specified and are logged on ``INFO-ROW-KM-BASE``, not graded.
+
+CHK-ROW-KM-PUSH: with the inbound FIFO empty (``SEP_STATUS`` ``INBOUND_EMPTY`` = 1,
+``INBOUND_DEPTH`` = 0 in the baseline), one SI write of a seeded word to
+``SEP_WRITE_DATA`` pushes it: ``SEP_STATUS`` then reads ``INBOUND_DEPTH`` = 1 and
+``INBOUND_EMPTY`` = 0 (``hw/ip/key_manager/regs/km_mailbox_sep.rdl:24-37, 90-96,
+122-128``). A write of ``SEP_CTRL`` with ``FLUSH`` = 1 and the other bits at their
+baseline value then empties it: ``FLUSH`` reads 0 within a bounded poll and
+``SEP_STATUS`` reads ``INBOUND_DEPTH`` = 0 and ``INBOUND_EMPTY`` = 1
+(``km_mailbox_sep.rdl:357-363``). The mailbox FIFOs are in the cold reset domain,
+so they work while the Key Manager is held in reset
+(``hw/ip/key_manager/doc/architecture.adoc:160-161``). The push answers a response
+other than DECERR; the response of a push to a FIFO that is not full is not
+specified and is logged on ``INFO-ROW-KM-PUSH``. A SEP flush sets only the flushed
+status of the Key Manager side (``architecture.adoc:237-238``), so the SEP baseline
+does not move.
+
+The baseline is read before the base read and after the flush; CHK-ROW-KM fails if
+it moved. The base read, the push and the flush sample no FCOV bin.
 
 CHK-ROW-BURST / CHK-ROW-BURST-CONTROL: an SI burst to the crypto region answers
 DECERR on its single B response, or on every one of its AxLEN + 1 R beats
@@ -78,8 +104,8 @@ RDL reset of ``ERROR_STATUS``); every beat past the extent answers the code and
 data of its generated memory-map cell (``rr.expected_cell``) and carries none of
 the staged non-zero register values. A write burst lands its in-extent beats,
 answers the B code of the map cell of the first past-extent word, and changes no
-other stable SPI host register (``hw/sys/sep/doc/peripheral_subsystem.adoc``:
-the error responder of ``sep_io`` answers only the beats past the extent). The
+other stable SPI host register (``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``:
+``sep_io`` answers the rest of the SPI host page with SLVERR). The
 past-beat codes and data are also logged as ``INFO-ROW-SPI-BURST-CODE``.
 CHK-ROW-SPI-BURST-CONTROL: the same burst shape wholly inside the extent answers
 OKAY on every beat and lands every beat.
@@ -115,8 +141,8 @@ at byte offset 2 of the watchdog ``WKUP_THOLD_LO`` word answer OKAY, and the
 writes of the same shapes answer SLVERR. "A narrow read inside a register
 returns OKAY"; a partial write, "a byte strobe that misses a byte the register
 owns", gets a TL-UL error and "the faulting access also received SLVERR
-synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-400``;
-the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:450``). The word after the
+synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408``;
+the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:458``). The word after the
 write and the other sub-word targets are logged (``INFO-REG-SUBWORD``). Control
 CTRL-REG-SUBWORD-SHAPE: the LSU (``s_axi``) read address handshake of each shape
 carries the byte address and AxSIZE 0 or 1, since a 32-bit read also answers
@@ -173,9 +199,9 @@ drawn address.
 CHK-ROW-SIZE3: an SI AxSIZE 3 read and write at the last register of the
 entropy source block (its register extent is 4 mod 8, so the upper half of the
 beat lies past the extent) answer SLVERR on RRESP and on BRESP
-(``hw/sys/sep/doc/memory_map.adoc:80-82``: a generated register block answers
+(``hw/sys/sep/doc/memory_map.adoc:81-83``: a generated register block answers
 SLVERR past its last register, "a 64-bit access to the last register of a
-block with 32-bit registers" included; ``doc/trm/src/memory_map.adoc:93-96``).
+block with 32-bit registers" included; ``doc/trm/src/memory_map.adoc:138-145``).
 The leaf derives the cell from the generated register allocation and fails
 when that extent is not 4 mod 8. The 64-bit read data has no stated value and
 is logged on ``INFO-ROW-SIZE3 kind=straddle``, as is an AES straddle read at its
@@ -211,7 +237,7 @@ from env.sep_filter_model import FilterEntry
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import KMAC, OTBN, sep_reg
+from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, SEP_RESET_CTRL, sep_reg
 from seq_lib import sep_row_response_seq as rr
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_fabric_csr_bank_seq import (
@@ -260,10 +286,10 @@ POOL_WRITE_RESP = RESP_SLVERR
 POOL_UNMAPPED_RESP = RESP_SLVERR
 POOL_UNMAPPED_RDATA = 0x0
 
-# SPI host (hw/sys/sep/doc/peripheral_subsystem.adoc:43-46): the local crossbar
-# sends only the SPI host register extent to sep_io, and the error responder of
-# sep_io answers only the beats of a burst that run past the extent. The extent
-# is the SPI host register map size (56 B; hw/sys/sep/regs/sep.rdl:152,
+# SPI host (hw/sys/sep/doc/peripheral_subsystem.adoc:43-45): the local crossbar
+# sends the 4 KiB page of the SPI host to sep_io, which passes the SPI host only
+# its register window and answers the rest of the page with SLVERR. The extent
+# is the SPI host register map size (56 B; hw/sys/sep/regs/sep.rdl:136,
 # vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl).
 SPI_BASE = sep_reg.SPI_CONTROLLER_REG_MAP_BASE_ADDR
 SPI_END = SPI_BASE + sep_reg.SPI_CONTROLLER_REG_MAP_SIZE
@@ -293,6 +319,17 @@ _SYS_DIS = 0x00FF_00FF_00FF_00FF
 # allow_ns to AxPROT[1].
 SI_PROT = 0b010
 OKAY, DECERR, SLVERR = RESP_OKAY, RESP_DECERR, RESP_SLVERR
+# Key Manager mailbox, SEP side (hw/ip/key_manager/regs/km_mailbox_sep.rdl):
+# SEP_STATUS inbound FIFO fields and the SEP_CTRL FLUSH bit.
+KM_STATUS = sep_reg.KM_MAILBOX_SEP_SEP_STATUS_REG_ADDR
+KM_CTRL = sep_reg.KM_MAILBOX_SEP_SEP_CTRL_REG_ADDR
+KM_IN_EMPTY = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_empty")
+KM_IN_DEPTH = KM_MAILBOX_SEP.field_mask("SEP_STATUS", "inbound_depth")
+KM_IN_DEPTH_LSB = KM_MAILBOX_SEP.field_lsb("SEP_STATUS", "inbound_depth")
+KM_FLUSH = KM_MAILBOX_SEP.field_mask("SEP_CTRL", "flush")
+KM_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "km_sw_rst_n")
+# Poll limit for SEP_CTRL.FLUSH to clear; each poll is one SI read.
+KM_FLUSH_POLLS = 32
 AXI_INCR = 1
 # Request attributes of an SI address handshake that the attribute legs draw.
 # AxPROT[1] stays at SI_PROT[1], so inbound entry 0 admits every draw.
@@ -303,7 +340,7 @@ _ATTR_SALT = 0x524F_5741
 _STRADDLE_SALT = 0x5354_5244
 # Straddle cells: an AxSIZE 3 access at the last 32-bit register of a block whose
 # register extent is 4 mod 8, so the upper half lies past that extent.
-# hw/sys/sep/doc/memory_map.adoc:80-82 states SLVERR for a block generated from
+# hw/sys/sep/doc/memory_map.adoc:81-83 states SLVERR for a block generated from
 # SystemRDL (entropy source); the AES block is bridged to TL-UL, so its read is
 # logged only and it takes no write (its last register is shadowed).
 STRADDLE_GRADED = ("esrc",)
@@ -319,20 +356,24 @@ BURST_PAST_ROWS = (
 # Sub-word LSU targets: (name, word address, whether a changed value is written
 # and the word restored after). A target without restore takes its own value.
 SUBWORD_TARGETS = (
-    ("scratch", sep_reg.SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR, True),
+    ("scratch", sep_reg.SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR, True),
     ("wdt_wkup_thold_lo", sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR, True),
     ("cpu_ctrl_nmi_vec", sep_reg.SEP_CPU_CTRL_SEP_NMI_VEC_REG_ADDR, True),
     ("spi_csid", sep_reg.SPI_CONTROLLER_CSID_REG_ADDR, True),
     ("spi_configopts", sep_reg.SPI_CONTROLLER_CONFIGOPTS_REG_ADDR, True),
     ("km_mbox_irq_enable", rr.KM_IRQ_ENABLE, True),
     ("otbn_imem", sep_reg.OTBN_IMEM_MEM_BASE_ADDR, True),
-    ("efuse_shadow", sep_reg.SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, False),
-    ("efuse_program_ctrl", sep_reg.EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR, False),
+    ("efuse_shadow", sep_reg.SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, False),
+    (
+        "efuse_program_ctrl",
+        sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR,
+        False,
+    ),
     ("sw_reset_n", rr.SW_RESET_N, False),
 )
 # A narrow read inside a peripheral register answers OKAY and a partial write
-# answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-400;
-# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :450).
+# answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408;
+# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :458).
 SUBWORD_GRADED = "wdt_wkup_thold_lo"
 # Sub-word targets whose unstrobed lanes are not graded: the word holds fields
 # that hardware writes, or the RDL properties do not state the access.
@@ -437,6 +478,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-NOALIAS",
         "CHK-ROW-CACHE",
         "CHK-ROW-KM",
+        "CHK-ROW-KM-BASE",
+        "CHK-ROW-KM-PUSH",
         "CHK-ROW-BURST",
         "CHK-ROW-BURST-CONTROL",
         "CHK-ROW-POOL-W",
@@ -905,7 +948,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 self._fail("CHK-ROW-CACHE", line + f" written=0x{w:x}")
 
     async def _reserved_leg(self) -> None:
-        """Step 10: the 8 Reserved rows from SI."""
+        """Step 10: every Reserved row of the SEP Local region from SI."""
         bases = list(rr.RESERVED_BASES)
         self.rng.shuffle(bases)
         for base in bases:
@@ -1031,18 +1074,26 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 await self._lsu_write_reg(nb, before, "abr neighbour restore")
 
     async def _past_leg(self) -> None:
-        """Step 13: past-extent cells from SI."""
+        """Step 13: past-extent cells from SI.
+
+        A row whose Past Extent note bounds the unit's own decode (``C`` > ``E``)
+        also takes the last word of the note's span and the first word past it,
+        and the drawn pair lies past the span."""
         rows = list(rr.PAST_ROWS)
         self.rng.shuffle(rows)
         for key in rows:
             row = rr.map_row(key)
             e = row.base + row.extent
-            lo = (e + 8 + 7) & ~7
+            c = row.past_from
+            lo = (c + 8 + 7) & ~7
             drawn = lo + 8 * self.rng.randrange(0, (row.end - 7 - lo) // 8 + 1)
-            self.logger.info("INFO-ROW-RAND LOG: %s past E=0x%08x drawn 0x%08x", key, e, drawn)
+            self.logger.info(
+                "INFO-ROW-RAND LOG: %s past E=0x%08x C=0x%08x drawn 0x%08x", key, e, c, drawn
+            )
+            pinned = (e, e + 4) if c == e else (e, e + 4, c - 4, c)
             for op in (SepAxiOp.READ, SepAxiOp.WRITE):
                 d = "R" if op is SepAxiOp.READ else "W"
-                for a in (e, e + 4, drawn, drawn + 4):
+                for a in dict.fromkeys((*pinned, drawn, drawn + 4)):
                     wd = self.rng.getrandbits(32) if op is SepAxiOp.WRITE else None
                     await self._begin()
                     s = await self._si(op, a, wdata=wd or 0)
@@ -1146,19 +1197,146 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                     self._fail("CHK-ROW-SIZE3", line)
         await self._begin()
 
-    async def _km_leg(self) -> None:
-        """Step 15: Key Manager mailbox window from SI with KM held in reset."""
-        base = rr.ROW_BASE["km_mbox"]
-        names = ("SEP_STATUS", "SEP_IRQ_STATUS", "SEP_CTRL", "SEP_IRQ_ENABLE")
-        # One instance: the CHK-ROW-KM lines pass only after the baseline
-        # control, so the release follows that control.
-        await self._begin()
+    async def _km_baseline(self) -> dict[int, int]:
+        """SI read of the Key Manager mailbox baseline registers; each must answer OKAY."""
         baseline = {}
         for a in rr.KM_BASELINE:
             s = await self._si(SepAxiOp.READ, a)
             if s.resp_code != OKAY:
                 self._abort("CHK-ROW-KM", f"baseline 0x{a:08x} answered {_RN.get(s.resp_code)}")
             baseline[a] = s.rdata & rr.reg_by_word()[a].word_mask(a)
+        return baseline
+
+    @staticmethod
+    def _km_inbound(status: int) -> tuple[int, int]:
+        """(INBOUND_DEPTH, INBOUND_EMPTY) of a SEP_STATUS value."""
+        return (status & KM_IN_DEPTH) >> KM_IN_DEPTH_LSB, int(bool(status & KM_IN_EMPTY))
+
+    async def _km_status(self, step: str) -> int:
+        s = await self._si(SepAxiOp.READ, KM_STATUS)
+        if s.resp_code != OKAY:
+            self._abort(
+                "CHK-ROW-KM-PUSH", f"SEP_STATUS read {step} answered {_RN.get(s.resp_code)}"
+            )
+        return s.rdata & 0xFFFF_FFFF
+
+    async def _km_held_in_reset(self, step: str) -> int:
+        """LSU read of SW_RESET_N; the Key Manager reset bit must be 0 so that no
+        Key Manager access pops the inbound FIFO between the push and the reads."""
+        _resp, rst = await self._lsu(SepAxiOp.READ, rr.SW_RESET_N)
+        rst &= 0xFFFF_FFFF
+        if rst & KM_SW_RST_N:
+            self._abort(
+                "CHK-ROW-KM-PUSH",
+                f"Key Manager not held in reset {step} sw_reset_n=0x{rst:08x} "
+                f"km_sw_rst_n=1 expect=0",
+            )
+        return rst
+
+    async def _km_push_flush(self, status_before: int, ctrl_before: int) -> None:
+        """One SEP_WRITE_DATA write pushes the inbound FIFO; SEP_CTRL.FLUSH empties it."""
+        depth, empty = self._km_inbound(status_before)
+        if (depth, empty) != (0, 1):
+            self._abort(
+                "CHK-ROW-KM-PUSH",
+                f"inbound FIFO not empty before the push status=0x{status_before:08x} "
+                f"depth={depth} empty={empty} expect depth=0 empty=1",
+            )
+        rst_before = await self._km_held_in_reset("before the push")
+        wd = self.rng.getrandbits(32)
+        s = await self._si(SepAxiOp.WRITE, rr.KM_WRITE_DATA, wdata=wd)
+        self.logger.info("INFO-ROW-KM-PUSH LOG: wdata=0x%08x resp=%s", wd, _RN.get(s.resp_code))
+        errs = []
+        if s.resp_code == DECERR:
+            errs.append("push resp=DECERR expect=not DECERR")
+        status_pushed = await self._km_status("after the push")
+        if self._km_inbound(status_pushed) != (1, 0):
+            errs.append(
+                "pushed depth={} empty={} expect depth=1 empty=0".format(
+                    *self._km_inbound(status_pushed)
+                )
+            )
+        w = await self._si(SepAxiOp.WRITE, KM_CTRL, wdata=ctrl_before | KM_FLUSH)
+        if w.resp_code != OKAY:
+            self._abort("CHK-ROW-KM-PUSH", f"SEP_CTRL FLUSH write answered {_RN.get(w.resp_code)}")
+        for polls in range(1, KM_FLUSH_POLLS + 1):
+            r = await self._si(SepAxiOp.READ, KM_CTRL)
+            if r.resp_code != OKAY:
+                self._abort("CHK-ROW-KM-PUSH", f"SEP_CTRL poll answered {_RN.get(r.resp_code)}")
+            if not r.rdata & KM_FLUSH:
+                break
+        else:
+            self._abort(
+                "CHK-ROW-KM-PUSH",
+                f"SEP_CTRL.FLUSH did not clear after {KM_FLUSH_POLLS} polls: the mailbox "
+                f"flush handshake did not complete ctrl=0x{r.rdata & 0xFFFF_FFFF:08x}",
+            )
+        status_flushed = await self._km_status("after the flush")
+        rst_after = await self._km_held_in_reset("after the flush")
+        if self._km_inbound(status_flushed) != (0, 1):
+            errs.append(
+                "flushed depth={} empty={} expect depth=0 empty=1".format(
+                    *self._km_inbound(status_flushed)
+                )
+            )
+        line = (
+            f"status_before=0x{status_before:08x} status_pushed=0x{status_pushed:08x} "
+            f"status_flushed=0x{status_flushed:08x} flush_polls={polls} "
+            f"sw_reset_n_before=0x{rst_before:08x} sw_reset_n_after=0x{rst_after:08x}"
+        )
+        if errs:
+            self._fail("CHK-ROW-KM-PUSH", f"{line} {'; '.join(errs)}")
+        else:
+            self.logger.info(
+                "CHK-ROW-KM-PUSH PASS: one SEP_WRITE_DATA write pushes the inbound FIFO and "
+                "SEP_CTRL.FLUSH empties it %s",
+                line,
+            )
+
+    async def _km_leg(self) -> None:
+        """Step 15: Key Manager mailbox window from SI with KM held in reset."""
+        base = rr.ROW_BASE["km_mbox"]
+        names = ("SEP_STATUS", "SEP_IRQ_STATUS", "SEP_CTRL", "SEP_IRQ_ENABLE")
+        # The _begin() drop after the base read, push and flush removes their
+        # held samples, so they fill no FCOV bin.
+        before = await self._km_baseline()
+        s = await self._si(SepAxiOp.READ, rr.KM_WRITE_DATA)
+        got = s.rdata & 0xFFFF_FFFF
+        self.logger.info(
+            "INFO-ROW-KM-BASE LOG: off=0x%x resp=%s data=0x%08x",
+            rr.KM_WRITE_DATA - base,
+            _RN.get(s.resp_code),
+            got,
+        )
+        line = f"addr=0x{rr.KM_WRITE_DATA:08x} reg=SEP_WRITE_DATA dir=R resp={_RN.get(s.resp_code)}"
+        if s.resp_code == DECERR:
+            self._fail("CHK-ROW-KM-BASE", f"{line} expect=not DECERR")
+        else:
+            self.logger.info(
+                "CHK-ROW-KM-BASE PASS: an SI read of the mailbox base is not refused "
+                "by the decode %s",
+                line,
+            )
+        await self._km_push_flush(before[KM_STATUS], before[KM_CTRL])
+        # One instance: the CHK-ROW-KM lines pass only after the baseline
+        # control, so the release follows that control.
+        await self._begin()
+        baseline = await self._km_baseline()
+        moved = [
+            f"{n}=0x{before[a]:x}->0x{baseline[a]:x}"
+            for n, a in zip(names, rr.KM_BASELINE)
+            if baseline[a] != before[a]
+        ]
+        if moved:
+            self._fail(
+                "CHK-ROW-KM",
+                f"baseline moved across the base read, push and flush: {' '.join(moved)}",
+            )
+        else:
+            self.logger.info(
+                "CHK-ROW-KM PASS: baseline unchanged across the base read, push and flush %s",
+                " ".join(f"{n}=0x{before[a]:x}" for n, a in zip(names, rr.KM_BASELINE)),
+            )
         s = await self._si(SepAxiOp.READ, rr.KM_SEPARATOR)
         if s.resp_code != OKAY:
             self._abort("CHK-ROW-KM", f"separator answered {_RN.get(s.resp_code)}")
@@ -1188,9 +1366,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                         sb = await self._si(SepAxiOp.READ, b)
                         v = sb.rdata & rr.reg_by_word()[b].word_mask(b)
                         same = same and sb.resp_code == OKAY and v == baseline[b]
+                    want = SLVERR if a < nxt else DECERR
                     ok = (
-                        s.resp_code == DECERR
-                        and exp.resp == DECERR
+                        s.resp_code == exp.resp == want
                         and (exp.rdata is None or got == exp.rdata)
                         and same
                     )

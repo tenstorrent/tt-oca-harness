@@ -3,7 +3,7 @@
 //
 // dtp_3dcr_config_hold_test — per-STAP PTAP and STAP 3DCR CONFIG_HOLD
 // sub-cases in a seeded order (hold=1 across TLR preserves, hold=0 across TLR
-// clears, TRST clears), each read back through composed chain scans (looped
+// resets, TRST resets), each read back through composed chain scans (looped
 // runner with per-pass family evidence).
 
 class dtp_3dcr_config_hold_test extends dtp_base_test;

@@ -416,7 +416,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-REFUSED",
             "CHK-OTP-PROD-SMC-REFUSED",
             "under PROD an SMC OTP read and write of MAP SPARE[0] are refused, the read "
-            "with 0xBADCAB1E, and a JTAG_PUBLIC_IDENTITY read returns SUCCESS",
+            "with 0xBADCAB1E, and a JTAG_PUBLIC_IDENTITY read returns SUCCESS with the word the "
+            "SMC shadow image holds there",
         ),
         (
             "CHK-OTP-PROD-SEP-REFUSED",
@@ -428,13 +429,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-PROD-SMC-RESET",
             "CHK-OTP-PROD-SMC-RESET",
             "the SMC is in reset while the cool reset pin is held, and after it a "
-            "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS",
+            "JTAG_PUBLIC_IDENTITY read over the SMC OTP bridge returns SUCCESS with the word the "
+            "SMC shadow image holds there",
         ),
         (
             "CHK-OTP-PROD-SMC-SERIES",
             "CHK-OTP-PROD-SMC-SERIES",
             "an SMC OTP series read of JTAG_PUBLIC_IDENTITY with pipeline depth 3 completes "
-            "with SUCCESS",
+            "with SUCCESS, data shifts 2 and 3 capture the 0xDEADBEEF marker and shift 5 captures "
+            "the word the SMC shadow image holds there",
         ),
     ],
     "smu_lc_rma_chip_1_export_test": [
@@ -551,12 +554,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "an SMC fabric SINGLE_OP read and write leave the AR, AW and B counters unchanged "
             "with lcc_dbg_disable_smc_jtag2axi_o at 1'b1, and in the same leaf a SEP OTP bridge "
             "write of 0x5A3CA5C3 to SEC_DISABLE_TOKEN_I[7] and a read back both complete with "
-            "op 0 and the read returns 0x5A3CA5C3",
+            "op 0 and the read returns 0x5A3CA5C3, a MAP SPARE0 read between them returning "
+            "another word",
         ),
         (
             "CHK-LC-STAP-SEP-PARKED-PROD",
             "CHK-LC-STAP-SEP-PARKED-PROD",
-            "the SEP STAP host TMS holds 1'b0 on every sample and its TDO enable stays low "
+            "the SEP STAP host TMS holds 1'b1 on every sample and its TDO enable stays low "
             "while the PTAP TMS toggles, and a 3DCR capture reads Select as 0 after Select was "
             "written as 1",
         ),
@@ -627,7 +631,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
             "CHK-LC-STAP-SEP-PARKED-PROD-END",
-            "the SEP STAP host TMS holds 1'b0 on every sample and its TDO enable stays low "
+            "the SEP STAP host TMS holds 1'b1 on every sample and its TDO enable stays low "
             "while the PTAP TMS toggles, and a 3DCR capture reads Select as 0 after Select was "
             "written as 1",
         ),
@@ -781,7 +785,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-SECDIS-SEP-STAP-OPEN-PROD",
             "CHK-LC-SECDIS-SEP-STAP-OPEN-PROD",
-            "the SEP STAP host TMS is parked at 1'b0 with TDO enable low in the closed posture "
+            "the SEP STAP host TMS is parked at 1'b1 with TDO enable low in the closed posture "
             "and follows the PTAP TMS (equal edge count, more than while parked) with TDO "
             "enable asserted after the match",
         ),
@@ -816,9 +820,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             "CHK-LC-SMC-OTP-CLOSED-UNDER-SECDIS-SIGINT-PROD",
             "with the match held, an SMC OTP bridge read of JTAG_PUBLIC_IDENTITY word 0 "
-            "returns SUCCESS before the inject, is refused while lc_sigint_inject_i is high "
+            "returns SUCCESS with the word the SMC shadow image holds there before the inject, "
+            "is refused with 0xBADCAB1E while lc_sigint_inject_i is high "
             "with lc_sigint_err_o at 1 and the security-disable net at 1'b1 at the SMU and the "
-            "SMC, and returns SUCCESS again after the release",
+            "SMC, and returns SUCCESS with that word again after the release",
         ),
         (
             "CHK-NONVAC",
@@ -922,14 +927,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SMC-PARKED-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-STAP-SMC-PARKED-SYS-DIS-CHIPLET-DBG",
-            "with the SMC debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SMC debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
         (
             "CHK-LC-STAP-EXTRA-PARKED-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-STAP-EXTRA-PARKED-SYS-DIS-CHIPLET-DBG",
-            "with the extra STAP selected over the PTAP its host TMS holds 1'b0 on every sample "
+            "with the extra STAP selected over the PTAP its host TMS holds 1'b1 on every sample "
             "while jtag_tms shows at least the minimum edge count, its host TDO-enable stays "
             "low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -943,7 +948,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-SYS-DIS-CHIPLET-DBG",
             "CHK-LC-STAP-SEP-PARKED-SYS-DIS-CHIPLET-DBG",
-            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -1013,7 +1018,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-STAP-SEP-PARKED-SIP-DIS-SEP-DBG",
             "CHK-LC-STAP-SEP-PARKED-SIP-DIS-SEP-DBG",
-            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -1146,7 +1151,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-CASE3-CLOSED-SEP-STAP-RMA-SIP",
             "CHK-LC-CASE3-CLOSED-SEP-STAP-RMA-SIP",
-            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b0 on every "
+            "with the SEP debug STAP selected over the PTAP its host TMS holds 1'b1 on every "
             "sample while jtag_tms shows at least the minimum edge count, its host TDO-enable "
             "stays low and a 3DCR capture reads Select as 0 after 1 was written",
         ),
@@ -1232,7 +1237,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-LEGAL-PAIR",
             "CHK-LC-SIGINT-LEGAL-PAIR",
             "with the legal TEST_DEV pair lc_sigint_err_o is 0, an SMC OTP write and "
-            "readback of MAP SPARE[0] and a JTAG_PUBLIC_IDENTITY read return SUCCESS, and a "
+            "readback of MAP SPARE[0] and a JTAG_PUBLIC_IDENTITY read return SUCCESS, the last "
+            "with the word the SMC shadow image holds there, and a "
             "SEP OTP write of a non-zero pattern to SPARE0 reads back that pattern",
         ),
         (
@@ -1248,7 +1254,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-SMC-OTP-CLOSED",
             "in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under "
             "the drawn broken pair the SMC OTP read of SPARE[0] is refused with 0xBADCAB1E, the "
-            "write is refused, and the JTAG_PUBLIC_IDENTITY read is refused; the three refusals "
+            "write is refused, and the JTAG_PUBLIC_IDENTITY read is refused with 0xBADCAB1E; the "
+            "three refusals "
             "are the integrity error's under an n-rail flip and under a p-rail flip of bit 2 or 3 "
             "(a nibble outside the state table, PROD_END: Other States, all three accesses "
             "allowed), and the identity read's refusal is the integrity error's under a p-rail "
@@ -1266,7 +1273,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-SIGINT-RELEASED",
             "with the legal pair restored after the pinned window (hold 0) and after the "
             "seed-drawn hold, lc_sigint_err_o is 0, SPARE[0] reads back the pattern written before "
-            "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS, and SEP SPARE0 still reads the S1 "
+            "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS with the word the SMC shadow image "
+            "holds there, and SEP SPARE0 still reads the S1 "
             "pattern",
         ),
     ],
@@ -1962,7 +1970,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-STAP-IO-SELECT",
             "CHK-SMU-STAP-IO-SELECT",
             "an unselected I/O STAP drives no TDO enable and its host TMS holds the TMS-Hold "
-            "reset value 0 on every TCK of an IDCODE scan; selected over TAP_3DCR, a network "
+            "reset value 1 on every TCK of an IDCODE scan; selected over TAP_3DCR, a network "
             "IDCODE scan of 37 cells (the PTAP register, the I/O STAP's TDO and TDI lockup pair "
             "over the bare bench return, one TCK, and four SIBs) and an 8-bit tail returns four "
             "SIB bits of 0, the masked lockup bit, the IDCODE and the tail 37 bits late, "
@@ -1976,7 +1984,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-STAP-EXTRA-SELECT",
             "CHK-SMU-STAP-EXTRA-SELECT",
             "an unselected extra STAP drives no TDO enable and its host TMS holds the TMS-Hold "
-            "reset value 0 on every TCK of an IDCODE scan; selected over TAP_3DCR without "
+            "reset value 1 on every TCK of an IDCODE scan; selected over TAP_3DCR without "
             "Config-Hold, a network IDCODE scan of 36 cells (the PTAP register, three SIBs ahead, "
             "the bare bench return and its own SIB) and an 8-bit tail returns four SIB bits of 0, "
             "the IDCODE and the tail 36 bits late, tb_stap_extra0_tdo carries three SIB captures, "
@@ -2271,6 +2279,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "tdo_oen quiet",
         ),
         (
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            "CHK-DTP-SMC-STAP-TRST-PTAP-3DCR",
+            "after TRST and before any re-select, a marker shifted through the TAP_3DCR DR "
+            "returns two TCKs late: the DR is the 2-bit PTAP 3DCR alone, its select bit clear",
+        ),
+        (
             "CHK-DTP-SMC-STAP-IDCODE-BFM",
             "CHK-DTP-SMC-STAP-IDCODE-BFM",
             "the re-selected payload scan gives the SMC STAP the PTAP TMS edge count",
@@ -2319,21 +2333,24 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIIN-SEP-ERRORS",
             "CHK-AXIIN-SEP-ERRORS",
-            "an entropy pool write is SLVERR and SEP-local 0x0 is not OKAY",
+            "an entropy pool write is SLVERR and SEP-local 0x10A0_8000 is DECERR",
         ),
         (
             "CHK-AXIIN-SEP-ADDRESS-BITS",
             "CHK-AXIIN-SEP-ADDRESS-BITS",
             "every walked SEP aperture address arrives at the SEP inbound port on both "
-            "channels and no other address does",
+            "channels and no other address does, offset 0 of every window is the SEP SRAM "
+            "base, each SRAM offset returns its own byte, and addresses outside the 16 MiB "
+            "window or with a base bit cleared are DECERR and do not arrive",
         ),
         (
             "CHK-AXIIN-SEP-EXTERNAL",
             "CHK-AXIIN-SEP-EXTERNAL",
-            "inbound writes to the SEP external aperture end in error responses and, per R "
-            "beat tapped on ext_in and paired with its AR, no external-aperture read beat is "
-            "OKAY and every TRNG-window read beat is DECERR; TRNG-window writes are recorded, "
-            "not graded",
+            "per R beat tapped on ext_in and paired with its AR, every TRNG-window read beat "
+            "is DECERR, every TRNG-window write response is DECERR, the 8-byte "
+            "non-modifiable single beat is refused with its code recorded and not graded, "
+            "and a system-bus read and write of a closed window of the SEP external "
+            "aperture return sberror",
         ),
         (
             "CHK-AXIIN-SEP-ID-TRAIN",
@@ -2345,13 +2362,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-SEP-SMC-DMA",
             "an ext_in read of the SMC returns VERSION_LO, an SMC iDMA copy from SEP SRAM to "
             "ext_out lands, a copy back into SEP SRAM reads back, and a SEP egress follows",
-        ),
-        (
-            "CHK-AXIIN-SEP-SHIM",
-            "CHK-AXIIN-SEP-SHIM",
-            "the eFuse shim word reads and writes back OKAY under every AxPROT, in held "
-            "trains and in a read-against-lagged-write sweep, and a system-bus read and "
-            "write of a closed window return sberror",
         ),
     ],
     "smu_efuse_command_test": [
@@ -2386,26 +2396,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-EFUSE-CMD-WORD",
             "programming all 32 bits of a word reads back 0xFFFFFFFF and the next word reads 0",
         ),
-    ],
-    "smu_sep_inbound_burst_extension_test": [
-        (
-            "CHK-DBG-EXT-BURST",
-            "DBG_EXT_BURST",
-            "an INCR burst at SEP-local 0x2000_1000 reaches the extension port routed on its "
-            "first address with its length, size and beats, and nothing reaches the SHIM port",
-        ),
-        (
-            "CHK-DBG-SHIM-BURST",
-            "DBG_SHIM_BURST",
-            "an INCR burst from the SHIM base carries every beat to the eFuse bank control port "
-            "at advancing addresses and none to the extension port",
-        ),
-        (
-            "CHK-TIMEOUT-PATHS",
-            "CHK_TIMEOUT_PATHS",
-            "bounded SBA/burst/beat/posture waits with last state",
-        ),
-        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S5<PASS"),
     ],
     "smu_sep_lsu_fabric_test": [
         (
@@ -3113,8 +3103,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-STAP-3DCR-RESET",
             "DBG_STAP_3DCR_RESET",
-            "the SEP STAP 3DCR reads 3'b111 before a TRST pulse and 0 after it, survives "
-            "Test-Logic-Reset with Config-Hold set and clears on it with Config-Hold clear",
+            "the SEP STAP 3DCR reads 3'b011 before a TRST pulse and the reset image 3'b100 "
+            "(TMS-Hold 1) after it with the host TMS parked at 1, survives Test-Logic-Reset "
+            "with Config-Hold set and returns from 3'b000 to 3'b100 on it with Config-Hold "
+            "clear; a DR scan with no instruction load reads IDCODE after each TMS walk",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -3153,8 +3145,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-APERTURE-WALK",
             "CHK-SEP-SBA-APERTURE-WALK",
-            "SEP_GLOBAL_BASE_ADDR and SEP_REGION_SIZE walk to all-ones and back through "
-            "windows clear of the SMC window, each step on the ports and by readback",
+            "every SEP_GLOBAL_BASE_ADDR bit walks to 1 and back through 16 MiB windows clear of "
+            "the SMC window while SEP_REGION_SIZE, written twice at each base, stays at its reset "
+            "value, each step on the ports and by readback",
         ),
         (
             "CHK-SEP-SBA-DEMOTE-COLD-RESET",
@@ -3251,30 +3244,32 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
             "CHK-UNMAP-RESET-SIZE-PLIC-CLINT",
-            "ext_in reads at the PLIC and CLINT bases answer DECERR and reach no smc_in request "
-            "under the reset REGION_SIZE (the crossbar's read data is logged), and answer OKAY, "
-            "each counted at smc_in, under 2^28",
+            "with a control ext_in read of REGION_SIZE answering OKAY with one smc_in request, "
+            "ext_in reads at the PLIC and CLINT bases "
+            "answer DECERR and reach no smc_in request under the fixed 16 MiB REGION_SIZE; a "
+            "REGION_SIZE write of 2^28 is ignored and the reads still answer DECERR",
         ),
         (
             "CHK-UNMAP-BETWEEN",
             "CHK-UNMAP-BETWEEN",
-            "under the seed-drawn REGION_SIZE, between-unit ext_in reads at the gap's pinned "
+            "under the fixed REGION_SIZE, between-unit ext_in reads at the gap's pinned "
             "first word and at two drawn words of the gap answer DECERR/0xBADCAB1E and writes "
             "there DECERR, in the drawn order",
         ),
         (
             "CHK-UNMAP-PAST-EXTENT",
             "CHK-UNMAP-PAST-EXTENT",
-            "under the seed-drawn REGION_SIZE, past-extent reads answer DECERR/0xBADCAB1E and "
-            "DECERR-declared writes answer DECERR, in the drawn order; the writes the RDL and "
-            "memmap declare SLVERR are logged and answered DECERR in this run, a mismatch "
-            "recorded for the owner",
+            "under the fixed REGION_SIZE, each past-extent read answers the response and "
+            "data, and each past-extent write the response, that the generated component map "
+            "gives its cell, in the drawn order",
         ),
         (
             "CHK-UNMAP-MMODE-XVISOR",
             "CHK-UNMAP-MMODE-XVISOR",
-            "M-mode and Xvisor window reads and writes from ext_in at a seed-drawn word of each "
-            "window answer DECERR, in the drawn order",
+            "a read and a write at BASE + 0xFF_FFFC each reach smc_in once and answer "
+            "DECERR/0xBADCAB1E and DECERR; reads and writes from ext_in at BASE + 0x100_0000, at a "
+            "seed-drawn word of the M-mode and Xvisor windows and at BASE + 0x200_0000 answer "
+            "DECERR with no smc_in read or write request, in the drawn order",
         ),
         (
             "CHK-TIMEOUT-PATHS",
@@ -3289,14 +3284,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "locked reads 1 on entry 5 of both filter instances after the locking write",
         ),
         (
-            "CHK-LOCK-CONFIG-DECERR",
-            "LOCK_CONFIG_DECERR",
-            "FILTER_CONFIG writes to the locked entry return DECERR and the value stays",
+            "CHK-LOCK-CONFIG-SLVERR",
+            "LOCK_CONFIG_SLVERR",
+            "FILTER_CONFIG writes to the locked entry return SLVERR and the value stays",
         ),
         (
-            "CHK-LOCK-ADDR-DECERR",
-            "LOCK_ADDR_DECERR",
-            "START_ADDR and END_ADDR writes to the locked entry return DECERR, values unchanged",
+            "CHK-LOCK-ADDR-SLVERR",
+            "LOCK_ADDR_SLVERR",
+            "START_ADDR and END_ADDR writes to the locked entry return SLVERR, values unchanged",
         ),
         (
             "CHK-LOCK-READBACK",
@@ -3762,8 +3757,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-PERIPH-EXT-APERTURE",
             "CHK-PERIPH-EXT-APERTURE",
-            "REGION_SIZE shrunk so the local aperture ends at the window sends the "
-            "same shim read out of the chiplet instead",
+            "a REGION_SIZE write that would end the local aperture at the window is ignored: "
+            "the CSR and smc_region_size_o keep 16 MiB and the shim read after it stays on-chiplet "
+            "with no outbound read, while a control access outside both apertures moves the "
+            "outbound read count by one",
         ),
     ],
     "smu_sep_smoke_test": [
@@ -3995,7 +3992,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CSR-RESET-VALUES-S4",
             "CSR_RESET_VALUES_S4",
-            "SYNC_REG reads 0 and ISOLATE_REQ_VIS reads the pin level and 1 on bits 4 and 8",
+            "SYNC_REG reads 0 and ISOLATE_REQ_VIS reads the pin level on bit 0 and cool_reset_cause 0, "
+            "none, before any cool reset",
         ),
         (
             "CHK-CSR-ACCESS-S1",
@@ -4360,7 +4358,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-BOOT-RSTUNIT-VIS",
             "BOOT_RSTUNIT_VIS",
-            "ISOLATE_REQ_VIS bits 4 and 8 read their RDL reset value 1; bit 0 reads the idle pin "
+            "ISOLATE_REQ_VIS cool_reset_cause reads its RDL reset value 0, none; bit 0 reads the idle pin "
             "level 0, which differs from the RDL reset value 1 of this hardware-written field; "
             "logged, not compared",
         ),
@@ -4851,22 +4849,42 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-FILTER-EDGE-SCRATCH",
             "CHK-FILTER-EDGE-SCRATCH",
-            "the scratch word inside the page returns OKAY",
+            "the scratch word below the unaligned START bound in the START page returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-END-OKAY",
+            "CHK-FILTER-EDGE-END-OKAY",
+            "the highest register of the END page, above the END bound, returns OKAY",
+        ),
+        (
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "CHK-FILTER-EDGE-BELOW-CTRL",
+            "the below probe returns OKAY under a window that covers its page",
+        ),
+        (
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "CHK-FILTER-EDGE-ABOVE-CTRL",
+            "the above probe returns OKAY under a window that covers its page",
         ),
         (
             "CHK-FILTER-EDGE-BELOW",
             "CHK-FILTER-EDGE-BELOW",
-            "the probe one page below the window returns DECERR",
+            "the first read of the probe one page below the window returns DECERR",
         ),
         (
             "CHK-FILTER-EDGE-ABOVE",
             "CHK-FILTER-EDGE-ABOVE",
-            "the probe one page above the window returns DECERR",
+            "the first read of the probe one page above the window returns DECERR",
+        ),
+        (
+            "CHK-FILTER-EDGE-START-ADJ-CTRL",
+            "CHK-FILTER-EDGE-START-ADJ-CTRL",
+            "the END-page register reads OKAY under the window re-programmed one page up",
         ),
         (
             "CHK-FILTER-EDGE-START-ADJ",
             "CHK-FILTER-EDGE-START-ADJ",
-            "VERSION_LO returns DECERR one page below the adjusted START",
+            "the first read of VERSION_LO returns DECERR one page below the adjusted START",
         ),
     ],
     "smu_telemetry_atb_capture_test": [
@@ -4980,21 +4998,29 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "samples taken either side of the read",
         ),
         (
+            "CHK-OCTS-SECOND-START-IGNORED",
+            "CHK-OCTS-SECOND-START-IGNORED",
+            "a new PRESET and a second START on the running primary leave the pin count on its "
+            "free run, at most one count per clk_smu edge past the value sampled before them",
+        ),
+        (
             "CHK-OCTS-PRESET-RELOAD",
             "CHK-OCTS-PRESET-RELOAD",
-            "after the reload PRESET the pin count sits between the preset and the preset plus the "
-            "slack",
+            "after a cold reset the pin count and STATUS.RUNNING read 0, and the first START puts "
+            "the pin between the new preset and the preset plus the slack",
         ),
         (
             "CHK-OCTS-PRESET-RELOAD-ADVANCE",
             "CHK-OCTS-PRESET-RELOAD-ADVANCE",
-            "the pin count advances after the reload preset",
+            "the pin count advances after the preset loaded by the first START after reset",
         ),
         (
             "CHK-OCTS-PRESET-EXTREMES",
             "CHK-OCTS-PRESET-EXTREMES",
-            "an all-high and a zero PRESET each load timer_count_o within the reload slack, "
-            "and the free run shows each of bits 0..12 at 0 and at 1",
+            "the all-high PRESET loaded by the first START after a cold reset puts timer_count_o "
+            "within the reload slack; after a second cold reset the pin reads 0 and the first "
+            "START with a zero preset leaves it within the slack of 0, and the free run shows "
+            "each of bits 0..12 at 0 and at 1",
         ),
     ],
     # --- P0 composition and bring-up leaves on the production wrapper ---
@@ -5184,7 +5210,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-EFUSE-SHADOW-SENSE",
             "CHK-SMU-EFUSE-SHADOW-SENSE",
             "with +skip_fuse_sense unset, smc_shadow_regs carries the whole "
-            "SMC_TOP_SMC_EFUSE_MAP_SIZE-wide sensed image, register slice by register "
+            "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE-wide sensed image, register slice by register "
             "slice at the byte offsets smc_addr.h gives them, and holds it after the sense",
         ),
         (
@@ -5511,38 +5537,6 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "written word, before and after",
         ),
     ],
-    "smu_xbar_zero_aperture_test": [
-        (
-            "CHK-XBAR-ZERO-BASELINE",
-            "CHK-XBAR-ZERO-BASELINE",
-            "with both apertures programmed ext_in reaches SEP SRAM and the SMC, the top byte is "
-            "DECERR, and the system bus's write into the SEP window is refused",
-        ),
-        (
-            "CHK-XBAR-ZERO-SEP",
-            "CHK-XBAR-ZERO-SEP",
-            "a zero-size SEP aperture matches nothing at either base, sends the system bus's "
-            "write into it out on smu_axi_out, leaves the SMC route alone, and comes back when "
-            "restored",
-        ),
-        (
-            "CHK-XBAR-ZERO-SMC",
-            "CHK-XBAR-ZERO-SMC",
-            "a zero-size SMC aperture matches nothing from ext_in and leaves the SEP routes alone",
-        ),
-        (
-            "CHK-XBAR-ZERO-BOTH",
-            "CHK-XBAR-ZERO-BOTH",
-            "with both apertures at size 0 every ext_in probe is DECERR with no crossbar count "
-            "moving, and the system bus's write into the SEP window leaves on smu_axi_out",
-        ),
-        (
-            "CHK-XBAR-ZERO-COLD-RESET",
-            "CHK-XBAR-ZERO-COLD-RESET",
-            "a cold reset returns both apertures to their RDL reset values and ext_in reaches "
-            "the SEP and SMC ports again",
-        ),
-    ],
     "smu_xtrig_mode_composition_test": [
         (
             "CHK-SMU-XTRIG-MODE-S1",
@@ -5788,7 +5782,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-J2A-SERIES-ERRSTATUS",
             "WITH_ERROR_STATUS scans are 33 bits wide, report status 0 on every OKAY beat, land "
             "P0, P2, P3 on words 0 to 2 by the increment bits with the counters up by 4, a "
-            "single-load read returns P0 with status 0, a read of 0xC0017000 followed by two "
+            "single-load read returns P0 with status 0, a read of 0xC000E000 followed by two "
             "scans with increment 0 shifts out status 1 on the second, and SERIES_CTRL.reset "
             "returns op from 2 to 0",
         ),
@@ -5805,7 +5799,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the mailbox STATUS read showing EMPTY, a series read of the empty mailbox "
             "READ_DATA returns 0xFEEDDEAD and SERIES_CTRL.op reads 1, stays 1 after an OKAY beat "
             "and after a DECERR gap read (0xBADCAB1E), and a single-load read of word 6 is clean;"
-            " the 0x1_7000 window write response is measured and logged only",
+            " the 0xE000 window write response is measured and logged only",
         ),
         (
             "CHK-DBG-J2A-STICKY-DECERR-FIRST",
@@ -5878,13 +5872,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-J2A-SINGLE-SLVERR",
             "STATUS reads EMPTY with op 0, the empty-mailbox READ_DATA read captures op 1 with "
             "0xFEEDDEAD and raises the AR counter by 1 after a capture of op 0, the SINGLE_OP "
-            "scan is 132 bits wide, and the response of the 0xC0017000 window write is measured "
+            "scan is 132 bits wide, and the response of the 0xC000E000 window write is measured "
             "and logged only",
         ),
         (
             "CHK-DBG-J2A-SINGLE-DECERR",
             "CHK-DBG-J2A-SINGLE-DECERR",
-            "a read at 0xC0017000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
+            "a read at 0xC000E000 captures op 2 with 0xBADCAB1E and raises the AR counter by 1",
         ),
         (
             "CHK-DBG-J2A-SINGLE-OKAY",
@@ -5939,14 +5933,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-SEP-OTP-HOLE-SINGLE",
             "CHK-DBG-SEP-OTP-HOLE-SINGLE",
-            "a SINGLE_OP read at 0x1093041C captures op 1 and the SINGLE_OP read of SPARE0 word "
+            "a SINGLE_OP read at 0x10930024 captures op 1 and the SINGLE_OP read of SPARE0 word "
             "0 right after it captures op 0 with 0x13579BDF; the data word of the SLVERR read "
             "is measured and logged only",
         ),
         (
             "CHK-DBG-SEP-OTP-HOLE-SERIES",
             "CHK-DBG-SEP-OTP-HOLE-SERIES",
-            "SERIES_CTRL.op reads 0 before a series beat at 0x1093041C and 1 after it, the "
+            "SERIES_CTRL.op reads 0 before a series beat at 0x10930024 and 1 after it, the "
             "single-load read of SPARE0 word 0 after it returns 0x13579BDF with op 1, and op "
             "stays 1 beside a SINGLE_OP read that captures op 0; the first capture of the SPARE0 "
             "load after the series hole beat is measured and logged only",
@@ -5955,7 +5949,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-DBG-SEP-OTP-ISOLATION",
             "CHK-DBG-SEP-OTP-ISOLATION",
             "the AW, AR and B counters equal their baselines after all SEP OTP traffic, then "
-            "the SMC fabric SINGLE_OP read at 0xC0017000 captures op 2 and the read of "
+            "the SMC fabric SINGLE_OP read at 0xC000E000 captures op 2 and the read of "
             "0xC00390E8 captures op 0 with the AR counter up by 2 and the AW and B counters "
             "unchanged",
         ),
@@ -6223,8 +6217,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WARM-RET-EVENT",
             "CHK-WARM-RET-EVENT",
-            "after arming, the second timeout reads 1 and the warm reset probe reads 0 "
-            "within their bounded waits, with both at idle just before arming",
+            "after the CTRL arming write, the second timeout reads 1 no earlier than CMP + "
+            "WDT_TIMEOUT (65552) clk_smu_i cycles after that write began and the warm reset "
+            "probe reads 0 no earlier than that rise, within their bounded waits, with both at "
+            "idle at the last sample before that write",
         ),
         (
             "CHK-WARM-RET-PRIMARY-STAY",
@@ -6582,7 +6578,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "under sep_efuse_shadow_lc_test_dev.preload LC_STATE and the two words of SIP_DIS and "
             "SYS_DIS read over the SEP debug system bus equal the file's words; under every other "
             "file the read-back's request scans over the shut SEP debug STAP reach no SEP TAP: no "
-            "host TMS edge, host TMS parked at 0, no TDO-enable high, the PTAP TMS moving",
+            "host TMS edge, host TMS parked at 1, no TDO-enable high, the PTAP TMS moving",
         ),
         (
             "CHK-LCVEC-SHUT",

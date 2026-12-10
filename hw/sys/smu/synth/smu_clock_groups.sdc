@@ -18,6 +18,9 @@ set smu_periph_async_grp {PERIPHERALCLK PERIPHERALCLK_I3C_*}
 # Asynchronous groups, declared with `-allow_paths` plus a loose default bound
 # on every inter-group clock pair. The per-instance bounds sourced at the end of
 # this file refine that default; without `-allow_paths` they would be masked.
+# The two SEP entropy sample-clock families are already `-logically_exclusive`
+# where SEP defines them, so `-exclude` keeps that pair out of the asynchronous
+# declaration -- a clock pair cannot carry both relationships.
 source [file normalize [file join [file dirname [info script]] \
     ../../../../flows/synth/constraints/async_clock_groups.tcl]]
 
@@ -56,6 +59,11 @@ if {!$smu_inherit_children} {
         {TELEMETRYCLK} \
         {JTAG_TCK JTAG_STAP_IO_TCK JTAG_STAP_EXTRA_TCK JTAG_BSR_TCK JTAG_STAP_SCAN_TCK JTAG_DFD_TCK JTAG_DFT_SECURE_TCK JTAG_DFT_TCK JTAG_TCK_*} \
         {SEP_WDT_CLK} \
+        {ENTROPY_ROSC_CLK ENTROPY_SCLK_FROM_ROSC_*} \
+        {ENTROPY_SHARED_RO ENTROPY_SCLK_FROM_SHARED_RO_*} \
+        {ENTROPY_DBG_MON_*} \
         {ck_feedthru} \
-    ]
+    ] -exclude {
+        {ENTROPY_*ROSC* ENTROPY_*SHARED_RO*}
+    }
 }

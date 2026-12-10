@@ -40,7 +40,7 @@ module avsbus_strobe_gen (
   assign high_cycles = divider_times_duty_cycle[15:8] == 8'd0 ? 8'd1 :
                                                                  divider_times_duty_cycle[15:8];
 
-  assign period_last = count_q == period_q - 8'd1;
+  assign period_last = count_q == (period_q - 8'd1);
 
   always_ff @(posedge clk_i) begin
     if (~rst_ni) begin

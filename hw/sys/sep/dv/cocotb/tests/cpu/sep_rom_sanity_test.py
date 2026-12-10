@@ -15,8 +15,8 @@ Checks:
                    names per iteration, the same names in every iteration), no
                    CHK-IFU-TYPES FAIL line, and the firmware summary ``PASS: 21/21``.
 
-``+sep_boot_rom_hex=rom_sanity_rom.hex`` preloads the boot-ROM responder with the committed ROM
-image. fw/startup/crt0.s emits PASS/FAIL magic from main()'s error count, which the boot
+``+sep_boot_rom_image=rom_sanity_rom.hex`` selects the committed ROM image, which the boot ROM
+loads from its init file. fw/startup/crt0.s emits PASS/FAIL magic from main()'s error count, which the boot
 scoreboard gates on with the banner and ICCM-execution checks.
 
 No fuse data is read, so the testlist entry uses ``+skip_fuse_sense``.

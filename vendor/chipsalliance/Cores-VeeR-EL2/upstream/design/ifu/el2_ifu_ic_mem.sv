@@ -32,22 +32,18 @@ import el2_pkg::*;
       input logic [31:1]                            ic_rw_addr,
       input logic [pt.ICACHE_NUM_WAYS-1:0]          ic_wr_en  ,         // Which way to write
       input logic                                   ic_rd_en  ,         // Read enable
-      input logic [pt.ICACHE_INDEX_HI:3]            ic_debug_addr,      // Read/Write addresss to the Icache.
+      input logic [pt.ICACHE_INDEX_HI:3]            ic_debug_addr,      // Read/Write address to the Icache.
       input logic                                   ic_debug_rd_en,     // Icache debug rd
       input logic                                   ic_debug_wr_en,     // Icache debug wr
       input logic                                   ic_debug_tag_array, // Debug tag array
       input logic [pt.ICACHE_NUM_WAYS-1:0]          ic_debug_way,       // Debug way. Rd or Wr.
-      input logic [63:0]                            ic_premux_data,     // Premux data to be muxed with each way of the Icache.
-      input logic                                   ic_sel_premux_data, // Select the pre_muxed data
 
       input  logic [pt.ICACHE_BANKS_WAY-1:0][70:0]  ic_wr_data,         // Data to fill to the Icache. With ECC
-      output logic [63:0]                           ic_rd_data ,        // Data read from Icache. 2x64bits + parity bits. F2 stage. With ECC
+      output logic [141:0]                          ic_rd_data ,        // Raw way-muxed 142-bit ECC-protected word pair, physical bank order {bank1, bank0}. F2 stage.
       output logic [70:0]                           ic_debug_rd_data ,  // Data read from Icache. 2x64bits + parity bits. F2 stage. With ECC
       output logic [25:0]                           ictag_debug_rd_data,// Debug icache tag.
       input logic  [70:0]                           ic_debug_wr_data,   // Debug wr cache.
 
-      output logic [pt.ICACHE_BANKS_WAY-1:0]        ic_eccerr,          // ecc error per bank
-      output logic [pt.ICACHE_BANKS_WAY-1:0]        ic_parerr,          // ecc error per bank
       input logic [pt.ICACHE_NUM_WAYS-1:0]          ic_tag_valid,       // Valid from the I$ tag valid outside (in flops).
 
       el2_mem_if.veer_icache_src icache_export,
@@ -126,18 +122,14 @@ import el2_pkg::*;
       input logic                          ic_rd_en,           // Read enable
 
       input  logic [pt.ICACHE_BANKS_WAY-1:0][70:0]    ic_wr_data,         // Data to fill to the Icache. With ECC
-      output logic [63:0]                             ic_rd_data ,                                 // Data read from Icache. 2x64bits + parity bits. F2 stage. With ECC
+      output logic [141:0]                            ic_rd_data ,        // Raw way-muxed 142-bit ECC-protected word pair, physical bank order {bank1, bank0}. F2 stage.
       input  logic [70:0]                             ic_debug_wr_data,   // Debug wr cache.
       output logic [70:0]                             ic_debug_rd_data ,  // Data read from Icache. 2x64bits + parity bits. F2 stage. With ECC
-      output logic [pt.ICACHE_BANKS_WAY-1:0] ic_parerr,
-      output logic [pt.ICACHE_BANKS_WAY-1:0] ic_eccerr,    // ecc error per bank
-      input logic [pt.ICACHE_INDEX_HI:3]     ic_debug_addr,     // Read/Write addresss to the Icache.
+      input logic [pt.ICACHE_INDEX_HI:3]     ic_debug_addr,     // Read/Write address to the Icache.
       input logic                            ic_debug_rd_en,      // Icache debug rd
       input logic                            ic_debug_wr_en,      // Icache debug wr
       input logic                            ic_debug_tag_array,  // Debug tag array
       input logic [pt.ICACHE_NUM_WAYS-1:0]   ic_debug_way,        // Debug way. Rd or Wr.
-      input logic [63:0]                     ic_premux_data,      // Premux data to be muxed with each way of the Icache.
-      input logic                            ic_sel_premux_data,  // Select the pre_muxed data
 
       input logic [pt.ICACHE_NUM_WAYS-1:0]ic_rd_hit,
       el2_mem_if.veer_icache_data         icache_export,
@@ -158,12 +150,9 @@ import el2_pkg::*;
    logic [pt.ICACHE_BANKS_WAY-1:0]                                                ic_debug_sel_sb;
 
    logic [pt.ICACHE_NUM_WAYS-1:0][pt.ICACHE_BANKS_WAY-1:0][70:0]                  wb_dout ;       //  ways x bank
-   logic [pt.ICACHE_BANKS_WAY-1:0][70:0]                                          ic_sb_wr_data, ic_bank_wr_data, wb_dout_ecc_bank;
-   logic [pt.ICACHE_NUM_WAYS-1:0] [141:0]                                         wb_dout_way_pre;
-   logic [pt.ICACHE_NUM_WAYS-1:0] [63:0]                                          wb_dout_way, wb_dout_way_with_premux;
+   logic [pt.ICACHE_BANKS_WAY-1:0][70:0]                                          ic_sb_wr_data, ic_bank_wr_data;
+   logic [pt.ICACHE_NUM_WAYS-1:0] [70:0]                                          wb_dout_way_pre;
    logic [141:0]                                                                  wb_dout_ecc;
-
-   logic [pt.ICACHE_BANKS_WAY-1:0]                                                bank_check_en;
 
    logic [pt.ICACHE_BANKS_WAY-1:0][pt.ICACHE_NUM_WAYS-1:0]                        ic_bank_way_clken;
    logic [pt.ICACHE_BANKS_WAY-1:0]                                                ic_bank_way_clken_final;
@@ -213,7 +202,7 @@ import el2_pkg::*;
 
 
    logic                                                                          ic_rd_en_with_debug;
-   logic                                                                          ic_rw_addr_wrap, ic_cacheline_wrap_ff;
+   logic                                                                          ic_rw_addr_wrap;
    logic                                                                          ic_debug_rd_en_ff;
 
    // Use exported ICache interface. Some signals are assigned here, some in the blocks below.
@@ -265,7 +254,6 @@ import el2_pkg::*;
 
    assign ic_rw_addr_q_inc[pt.ICACHE_TAG_LO-1:pt.ICACHE_DATA_INDEX_LO] = ic_rw_addr_q[pt.ICACHE_TAG_LO-1 : pt.ICACHE_DATA_INDEX_LO] + 1 ;
    assign ic_rw_addr_wrap                                        = ic_rw_addr_q[pt.ICACHE_BANK_HI] & (ic_rw_addr_q[2:1] == 2'b11) & ic_rd_en_with_debug & ~(|ic_wr_en[pt.ICACHE_NUM_WAYS-1:0]);
-   assign ic_cacheline_wrap_ff                                   = ic_rw_addr_ff[pt.ICACHE_TAG_INDEX_LO-1:pt.ICACHE_BANK_LO] == {(pt.ICACHE_TAG_INDEX_LO - pt.ICACHE_BANK_LO){1'b1}};
 
 
    assign ic_rw_addr_bank_q[0] = ~ic_rw_addr_wrap ? ic_rw_addr_q[pt.ICACHE_INDEX_HI:pt.ICACHE_DATA_INDEX_LO] : {ic_rw_addr_q[pt.ICACHE_INDEX_HI: pt.ICACHE_TAG_INDEX_LO] , ic_rw_addr_q_inc[pt.ICACHE_TAG_INDEX_LO-1: pt.ICACHE_DATA_INDEX_LO] } ;
@@ -278,6 +266,15 @@ import el2_pkg::*;
              .dout({ic_b_rden_ff[pt.ICACHE_BANKS_WAY-1:0],ic_rw_addr_ff[pt.ICACHE_TAG_INDEX_LO-1:1],ic_debug_rd_way_en_ff[pt.ICACHE_NUM_WAYS-1:0],ic_debug_rd_en_ff})
              );
 
+   // Deliberately unused: the read data rotate select (ic_rw_addr_ff[2:1]) and the
+   // bank check enables (derived from ic_b_rden_ff and the cache line wrap, i.e.,
+   // ic_rw_addr_ff[ICACHE_TAG_INDEX_LO-1:ICACHE_BANK_HI+1]) are computed core-side
+   // in el2_ifu_mem_ctl.
+   logic unused_sigs;
+   assign unused_sigs = ^{ic_b_rden_ff,
+                          ic_rw_addr_ff[pt.ICACHE_TAG_INDEX_LO-1:pt.ICACHE_BANK_HI+1],
+                          ic_rw_addr_ff[2:1]};
+
  if (pt.ICACHE_WAYPACK == 0 ) begin : PACKED_0
 
 
@@ -289,7 +286,10 @@ import el2_pkg::*;
     logic [pt.ICACHE_NUM_WAYS-1:0][pt.ICACHE_BANKS_WAY-1:0]                                 any_bypass_up;
     logic [pt.ICACHE_NUM_WAYS-1:0][pt.ICACHE_BANKS_WAY-1:0]                                 any_addr_match_up;
 
-   for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: WAYS
+    assign ic_bank_way_clken_final = '0;
+    assign icache_export.ic_b_sb_bit_en_vec = '0;
+
+    for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: WAYS
       for (genvar k=0; k<pt.ICACHE_BANKS_WAY; k++) begin: BANKS_WAY   // 16B subbank
       if (pt.ICACHE_ECC) begin : ECC1
         logic                            [71-1:0]  wb_dout_pre_up;    // data and its bit enables
@@ -299,7 +299,7 @@ import el2_pkg::*;
         always_comb begin
           wb_dout_pre_up = icache_export.wb_dout_pre_up[i][k];
         end
-        if (pt.ICACHE_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_BYPASS_ENABLE == 1) begin : IC_BYP_EN
           assign wrptr_in_up[i][k] = (wrptr_up[i][k] == (pt.ICACHE_NUM_BYPASS-1)) ? '0 : (wrptr_up[i][k] + 1'd1);
           rvdffs  #(pt.ICACHE_NUM_BYPASS_WIDTH)  wrptr_ff(
               .*, .clk(active_clk),  .en(|write_bypass_en_up[i][k]), .din (wrptr_in_up[i][k]), .dout(wrptr_up[i][k])
@@ -360,7 +360,7 @@ import el2_pkg::*;
         always_comb begin
            wb_dout_pre_up[k][68-1:0] = icache_export.wb_dout_pre_up[i][k][68-1:0];
         end
-        if (pt.ICACHE_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_BYPASS_ENABLE == 1) begin : IC_BYP_EN
           assign wrptr_in_up[i][k] = (wrptr_up[i][k] == (pt.ICACHE_NUM_BYPASS-1)) ? '0 : (wrptr_up[i][k] + 1'd1);
           rvdffs  #(pt.ICACHE_NUM_BYPASS_WIDTH)  wrptr_ff(
               .*, .clk(active_clk),  .en(|write_bypass_en_up[i][k]), .din (wrptr_in_up[i][k]), .dout(wrptr_up[i][k])
@@ -393,7 +393,7 @@ import el2_pkg::*;
                .*, .en(write_bypass_en_up[i][k][l]), .din(ic_b_rw_addr_up[i][k]), .dout(wb_index_hold_up[i][k][l])
             );
             rvdffe #(68) rd_data_hold_ff (
-               .*, .en(write_bypass_en_ff_up[i][k][l]), .din(wb_dout_pre_up[k]), .dout(wb_dout_hold_up[k][l])
+               .*, .en(write_bypass_en_ff_up[i][k][l]), .din(wb_dout_pre_up[k]), .dout(wb_dout_hold_up[l])
             );
           end
           always_comb begin
@@ -401,7 +401,7 @@ import el2_pkg::*;
             sel_bypass_data_up[i][k] = '0;
             for (int l=0; l<pt.ICACHE_NUM_BYPASS; l++) begin
               any_bypass_up[i][k]      |=  sel_bypass_ff_up[i][k][l];
-              sel_bypass_data_up[i][k] |= (sel_bypass_ff_up[i][k][l]) ? wb_dout_hold_up[k][l] : '0;
+              sel_bypass_data_up[i][k] |= (sel_bypass_ff_up[i][k][l]) ? wb_dout_hold_up[l] : '0;
             end
             wb_dout[i][k]   =   any_bypass_up[i][k] ?  sel_bypass_data_up[i][k] :  wb_dout_pre_up[k];
           end
@@ -449,7 +449,7 @@ import el2_pkg::*;
         end
 
         // SRAMS with ECC (single/double detect; no correct)
-        if (pt.ICACHE_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_BYPASS_ENABLE == 1) begin : IC_BYP_EN
           assign wrptr_in[k] = (wrptr[k] == (pt.ICACHE_NUM_BYPASS-1)) ? '0 : (wrptr[k] + 1'd1);
 
           rvdffs  #(pt.ICACHE_NUM_BYPASS_WIDTH)  wrptr_ff(
@@ -529,7 +529,7 @@ import el2_pkg::*;
         end
 
         // SRAMs with parity
-        if (pt.ICACHE_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_BYPASS_ENABLE == 1) begin : IC_BYP_EN
           assign wrptr_in[k] = (wrptr[k] == (pt.ICACHE_NUM_BYPASS-1)) ? '0 : (wrptr[k] + 1'd1);
 
           rvdffs  #(pt.ICACHE_NUM_BYPASS_WIDTH)  wrptr_ff(
@@ -602,51 +602,31 @@ import el2_pkg::*;
    assign ic_bank_wr_data[1] = ic_wr_data[1][70:0];
    assign ic_bank_wr_data[0] = ic_wr_data[0][70:0];
 
+    // Bank select for the debug read data only. The fetch read data below keeps
+    // the physical bank order; the bank select is applied core-side.
     always_comb begin : rd_mux
       wb_dout_way_pre[pt.ICACHE_NUM_WAYS-1:0] = '0;
 
       for ( int i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : num_ways
         for ( int j=0; j<pt.ICACHE_BANKS_WAY; j++) begin : banks
          wb_dout_way_pre[i][70:0]      |=  ({71{(ic_rw_addr_ff[pt.ICACHE_BANK_HI : pt.ICACHE_BANK_LO] == (pt.ICACHE_BANK_BITS)'(j))}}   &  wb_dout[i][j]);
-         wb_dout_way_pre[i][141 : 71]  |=  ({71{(ic_rw_addr_ff[pt.ICACHE_BANK_HI : pt.ICACHE_BANK_LO] == (pt.ICACHE_BANK_BITS)'(j-1))}} &  wb_dout[i][j]);
         end
       end
     end
 
-    for ( genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : num_ways_mux1
-      assign wb_dout_way[i][63:0] = (ic_rw_addr_ff[2:1] == 2'b00) ? wb_dout_way_pre[i][63:0]   :
-                                    (ic_rw_addr_ff[2:1] == 2'b01) ?{wb_dout_way_pre[i][86:71], wb_dout_way_pre[i][63:16]} :
-                                    (ic_rw_addr_ff[2:1] == 2'b10) ?{wb_dout_way_pre[i][102:71],wb_dout_way_pre[i][63:32]} :
-                                                                   {wb_dout_way_pre[i][118:71],wb_dout_way_pre[i][63:48]};
-
-      assign wb_dout_way_with_premux[i][63:0]  =  ic_sel_premux_data ? ic_premux_data[63:0] : wb_dout_way[i][63:0] ;
-   end
-
    always_comb begin : rd_out
       ic_debug_rd_data[70:0]     = '0;
-      ic_rd_data[63:0]           = '0;
       wb_dout_ecc[141:0]         = '0;
       for ( int i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : num_ways_mux2
-         ic_rd_data[63:0]       |= ({64{ic_rd_hit_q[i] | ic_sel_premux_data}}) &  wb_dout_way_with_premux[i][63:0];
          ic_debug_rd_data[70:0] |= ({71{ic_rd_hit_q[i]}}) & wb_dout_way_pre[i][70:0];
-         wb_dout_ecc[141:0]     |= {142{ic_rd_hit_q[i]}}  & wb_dout_way_pre[i];
+         wb_dout_ecc[141:0]     |= {142{ic_rd_hit_q[i]}}  & {wb_dout[i][1], wb_dout[i][0]};
       end
    end
 
-
- for (genvar i=0; i < pt.ICACHE_BANKS_WAY ; i++) begin : ic_ecc_error
-    assign bank_check_en[i]    = |ic_rd_hit[pt.ICACHE_NUM_WAYS-1:0] & ((i==0) | (~ic_cacheline_wrap_ff & (ic_b_rden_ff[pt.ICACHE_BANKS_WAY-1:0] == {pt.ICACHE_BANKS_WAY{1'b1}})));  // always check the lower address bank, and drop the upper address bank on a CL wrap
-    assign wb_dout_ecc_bank[i] = wb_dout_ecc[(71*i)+70:(71*i)];
-
-   rvecc_decode_64  ecc_decode_64 (
-                           .en               (bank_check_en[i]),
-                           .din              (wb_dout_ecc_bank[i][63 : 0]),                // [134:71],  [63:0]
-                           .ecc_in           (wb_dout_ecc_bank[i][70 : 64]),               // [141:135] [70:64]
-                           .ecc_error        (ic_eccerr[i]));
-
-   // or the sb and db error detects into 1 signal called aligndataperr[i] where i corresponds to 2B position
-  assign  ic_parerr[i]  = '0 ;
-  end // block: ic_ecc_error
+   // Expose the raw way-muxed 142-bit ECC-protected word pair to the core, in
+   // physical bank order {bank1, bank0}. Bank select, byte-rotate and ECC decode
+   // are performed core-side (in el2_ifu_mem_ctl).
+   assign ic_rd_data                = wb_dout_ecc;
 
 end // if ( pt.ICACHE_ECC )
 
@@ -654,57 +634,31 @@ else  begin : ECC0_MUX
    assign ic_bank_wr_data[1] = ic_wr_data[1][70:0];
    assign ic_bank_wr_data[0] = ic_wr_data[0][70:0];
 
+   // Bank select for the debug read data only. The fetch read data below keeps
+   // the physical bank order; the bank select is applied core-side.
    always_comb begin : rd_mux
       wb_dout_way_pre[pt.ICACHE_NUM_WAYS-1:0] = '0;
 
    for ( int i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : num_ways
      for ( int j=0; j<pt.ICACHE_BANKS_WAY; j++) begin : banks
          wb_dout_way_pre[i][67:0]         |=  ({68{(ic_rw_addr_ff[pt.ICACHE_BANK_HI : pt.ICACHE_BANK_LO] == (pt.ICACHE_BANK_BITS)'(j))}}   &  wb_dout[i][j][67:0]);
-         wb_dout_way_pre[i][135 : 68]     |=  ({68{(ic_rw_addr_ff[pt.ICACHE_BANK_HI : pt.ICACHE_BANK_LO] == (pt.ICACHE_BANK_BITS)'(j-1))}} &  wb_dout[i][j][67:0]);
       end
      end
    end
-   // When we straddle the banks like this - the ECC we capture is not correct ??
-   for ( genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : num_ways_mux1
-      assign wb_dout_way[i][63:0] = (ic_rw_addr_ff[2:1] == 2'b00) ? wb_dout_way_pre[i][63:0]   :
-                                    (ic_rw_addr_ff[2:1] == 2'b01) ?{wb_dout_way_pre[i][83:68],  wb_dout_way_pre[i][63:16]} :
-                                    (ic_rw_addr_ff[2:1] == 2'b10) ?{wb_dout_way_pre[i][99:68],  wb_dout_way_pre[i][63:32]} :
-                                                                   {wb_dout_way_pre[i][115:68], wb_dout_way_pre[i][63:48]};
-
-      assign wb_dout_way_with_premux[i][63:0]      =  ic_sel_premux_data ? ic_premux_data[63:0]  : wb_dout_way[i][63:0] ;
-   end
-
    always_comb begin : rd_out
-      ic_rd_data[63:0]   = '0;
       ic_debug_rd_data[70:0]   = '0;
-      wb_dout_ecc[135:0] = '0;
+      wb_dout_ecc[141:0] = '0;
 
       for ( int i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : num_ways_mux2
-         ic_rd_data[63:0]   |= ({64{ic_rd_hit_q[i] | ic_sel_premux_data}} &  wb_dout_way_with_premux[i][63:0]);
          ic_debug_rd_data[70:0] |= ({71{ic_rd_hit_q[i]}}) & {3'b0,wb_dout_way_pre[i][67:0]};
-         wb_dout_ecc[135:0] |= {136{ic_rd_hit_q[i]}}  & wb_dout_way_pre[i][135:0];
+         wb_dout_ecc[135:0] |= {136{ic_rd_hit_q[i]}}  & {wb_dout[i][1][67:0], wb_dout[i][0][67:0]};
       end
    end
 
-   assign wb_dout_ecc_bank[0] =  wb_dout_ecc[67:0];
-   assign wb_dout_ecc_bank[1] =  wb_dout_ecc[135:68];
-
-   logic [pt.ICACHE_BANKS_WAY-1:0][3:0] ic_parerr_bank;
-
-  for (genvar i=0; i < pt.ICACHE_BANKS_WAY ; i++) begin : ic_par_error
-    assign bank_check_en[i]    = |ic_rd_hit[pt.ICACHE_NUM_WAYS-1:0] & ((i==0) | (~ic_cacheline_wrap_ff & (ic_b_rden_ff[pt.ICACHE_BANKS_WAY-1:0] == {pt.ICACHE_BANKS_WAY{1'b1}})));  // always check the lower address bank, and drop the upper address bank on a CL wrap
-     for (genvar j=0; j<4; j++)  begin : parity
-      rveven_paritycheck pchk (
-                           .data_in   (wb_dout_ecc_bank[i][16*(j+1)-1: 16*j]),
-                           .parity_in (wb_dout_ecc_bank[i][64+j]),
-                           .parity_err(ic_parerr_bank[i][j] )
-                           );
-        end
-     assign ic_eccerr [i] = '0 ;
-  end
-
-     assign ic_parerr[1] = (|ic_parerr_bank[1][3:0]) & bank_check_en[1];
-     assign ic_parerr[0] = (|ic_parerr_bank[0][3:0]) & bank_check_en[0];
+   // Expose the raw way-muxed 136-bit parity-protected word pair to the core, in
+   // physical bank order {bank1, bank0}. Bank select, byte-rotate and parity check
+   // are performed core-side (in el2_ifu_mem_ctl).
+   assign ic_rd_data          = wb_dout_ecc;
 
 end // else: !if( pt.ICACHE_ECC )
 
@@ -894,16 +848,17 @@ end // block: OTHERS
     logic [pt.ICACHE_NUM_WAYS-1:0]        any_addr_match;
     logic [pt.ICACHE_NUM_WAYS-1:0]        ic_tag_clken_final;
 
-    for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: WAYS
     // Use exported ICache interface.
-      always_comb begin
-        icache_export.ic_tag_clken_final[i] = ic_tag_clken_final[i];
-      end
+    always_comb begin
+      icache_export.ic_tag_clken_final = ic_tag_clken_final;
+      icache_export.ic_tag_wren_biten_vec = '0;
+    end
+    for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: WAYS
 
       if (pt.ICACHE_ECC) begin  : ECC1
         logic [pt.ICACHE_TAG_NUM_BYPASS-1:0][25 :0] wb_dout_hold;
 
-        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin : IC_TAG_BYP_EN
           assign wrptr_in[i] = (wrptr[i] == (pt.ICACHE_TAG_NUM_BYPASS-1)) ? '0 : (wrptr[i] + 1'd1);
           rvdffs #(pt.ICACHE_TAG_NUM_BYPASS_WIDTH) wrptr_ff(
               .*, .clk(active_clk), .en(|write_bypass_en[i]), .din (wrptr_in[i]), .dout(wrptr[i])
@@ -977,9 +932,8 @@ end // block: OTHERS
       end
       else  begin : ECC0
         logic [pt.ICACHE_TAG_NUM_BYPASS-1:0][21 :0] wb_dout_hold;
-        assign ic_tag_data_raw_pre[i][25:22] = '0 ;
 
-        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin : IC_TAG_BYP_EN
           assign wrptr_in[i] = (wrptr[i] == (pt.ICACHE_TAG_NUM_BYPASS-1)) ? '0 : (wrptr[i] + 1'd1);
           rvdffs #(pt.ICACHE_TAG_NUM_BYPASS_WIDTH) wrptr_ff(
               .*, .clk(active_clk), .en(|write_bypass_en[i]), .din (wrptr_in[i]), .dout(wrptr[i])
@@ -1075,8 +1029,7 @@ end // block: OTHERS
     logic [(26*pt.ICACHE_NUM_WAYS)-1:0]  sel_bypass_data;
     logic                                any_bypass;
     logic                                any_addr_match;
-    logic [pt.ICACHE_NUM_WAYS-1:0]       ic_tag_clken_final;
-
+    logic                                ic_tag_clken_final;
 
    if (pt.ICACHE_ECC) begin  : ECC1
     logic [(26*pt.ICACHE_NUM_WAYS)-1 :0]  ic_tag_data_raw_packed, ic_tag_wren_biten_vec, ic_tag_data_raw_packed_pre;           // data and its bit enables
@@ -1092,12 +1045,12 @@ end // block: OTHERS
       assign ic_tag_wren_biten_vec[(26*i)+25:26*i] = {26{ic_tag_wren_q[i]}};
       // Use exported ICache interface.
       always_comb begin
-        icache_export.ic_tag_clken_final[i] = ic_tag_clken_final[i];
+        icache_export.ic_tag_clken_final[i] = ic_tag_clken_final;
       end
     end
 
-    if (pt.ICACHE_NUM_WAYS == 4) begin : WAYS
-      if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin
+    if (pt.ICACHE_NUM_WAYS == 4) begin : FOUR_WAYS
+      if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin : IC_TAG_BYP_EN
         assign wrptr_in = (wrptr == (pt.ICACHE_TAG_NUM_BYPASS-1)) ? '0 : (wrptr + 1'd1);
         rvdffs  #(pt.ICACHE_TAG_NUM_BYPASS_WIDTH)  wrptr_ff(
              .*, .clk(active_clk), .en(|write_bypass_en), .din (wrptr_in), .dout(wrptr)
@@ -1155,9 +1108,9 @@ end // block: OTHERS
       end
 
 
-    end // block: WAYS
+    end // block: FOUR_WAYS
     else begin : WAYS
-      if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin
+      if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin : IC_TAG_BYP_EN
         assign wrptr_in = (wrptr == (pt.ICACHE_TAG_NUM_BYPASS-1)) ? '0 : (wrptr + 1'd1);
         rvdffs  #(pt.ICACHE_TAG_NUM_BYPASS_WIDTH)  wrptr_ff(
              .*, .clk(active_clk), .en(|write_bypass_en), .din (wrptr_in), .dout(wrptr)
@@ -1166,9 +1119,7 @@ end // block: OTHERS
         assign ic_b_sram_en              = |ic_tag_clken;
         assign ic_b_read_en              =  ic_b_sram_en &   (|ic_tag_rden_q);
         assign ic_b_write_en             =  ic_b_sram_en &   (|ic_tag_wren_q);
-        for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: CLK_FINAL_BYPASS_ENABLE
-          assign ic_tag_clken_final[i]        =  ic_b_sram_en &    ~(|sel_bypass);
-        end
+        assign ic_tag_clken_final        =  ic_b_sram_en &    ~(|sel_bypass);
 
         // LSB is pt.ICACHE_TAG_INDEX_LO]
         assign ic_b_rw_addr = {ic_rw_addr_q};
@@ -1213,14 +1164,12 @@ end // block: OTHERS
       end // if (pt.ICACHE_BYPASS_ENABLE == 1)
       else begin
           assign ic_tag_data_raw_packed   =   ic_tag_data_raw_packed_pre;
-          for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: CLK_FINAL_BYPASS_DISABLE
-            assign ic_tag_clken_final[i]     =   |ic_tag_clken;
-          end;
+          assign ic_tag_clken_final       =   |ic_tag_clken;
       end
 
     end // block: WAYS
 
-        for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin
+        for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : GEN_WAYS
           assign ic_tag_data_raw[i]  = ic_tag_data_raw_packed[(26*i)+25:26*i];
           assign w_tout[i][31:pt.ICACHE_TAG_LO] = ic_tag_data_raw[i][31-pt.ICACHE_TAG_LO:0] ;
           assign w_tout[i][36:32]              = ic_tag_data_raw[i][25:21] ;
@@ -1243,11 +1192,22 @@ end // block: OTHERS
    else  begin : ECC0
     logic [(22*pt.ICACHE_NUM_WAYS)-1 :0]  ic_tag_data_raw_packed, ic_tag_wren_biten_vec, ic_tag_data_raw_packed_pre;           // data and its bit enables
     logic [pt.ICACHE_TAG_NUM_BYPASS-1:0][(22*pt.ICACHE_NUM_WAYS)-1 :0] wb_packeddout_hold;
+
+    // Use exported ICache interface.
+    always_comb begin
+      icache_export.ic_tag_wren_biten_vec = ic_tag_wren_biten_vec;
+      ic_tag_data_raw_packed_pre = icache_export.ic_tag_data_raw_packed_pre;
+    end
+
     for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: BITEN
         assign ic_tag_wren_biten_vec[(22*i)+21:22*i] = {22{ic_tag_wren_q[i]}};
+        // Use exported ICache interface.
+        always_comb begin
+          icache_export.ic_tag_clken_final[i] = ic_tag_clken_final;
+        end
      end
-      if (pt.ICACHE_NUM_WAYS == 4) begin : WAYS
-        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin
+      if (pt.ICACHE_NUM_WAYS == 4) begin : FOUR_WAYS
+        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin : IC_TAG_BYP_EN
           assign wrptr_in = (wrptr == (pt.ICACHE_TAG_NUM_BYPASS-1)) ? '0 : (wrptr + 1'd1);
           rvdffs  #(pt.ICACHE_TAG_NUM_BYPASS_WIDTH)  wrptr_ff(
                .*, .clk(active_clk), .en(|write_bypass_en), .din (wrptr_in), .dout(wrptr)
@@ -1256,9 +1216,7 @@ end // block: OTHERS
           assign ic_b_sram_en              = |ic_tag_clken;
           assign ic_b_read_en              =  ic_b_sram_en &   (|ic_tag_rden_q);
           assign ic_b_write_en             =  ic_b_sram_en &   (|ic_tag_wren_q);
-          for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: CLK_FINAL_BYPASS_ENABLE_WAYS
-            assign ic_tag_clken_final[i]       =  ic_b_sram_en &    ~(|sel_bypass);
-          end
+          assign ic_tag_clken_final        =  ic_b_sram_en &    ~(|sel_bypass);
 
           // LSB is pt.ICACHE_TAG_INDEX_LO]
           assign ic_b_rw_addr = {ic_rw_addr_q};
@@ -1303,14 +1261,12 @@ end // block: OTHERS
         end // if (pt.ICACHE_BYPASS_ENABLE == 1)
         else begin
             assign ic_tag_data_raw_packed   =   ic_tag_data_raw_packed_pre; 
-            for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: CLK_FINAL_BYPASS_ENABLE_NOWAYS
-              assign ic_tag_clken_final[i]       =   |ic_tag_clken;
-            end
+            assign ic_tag_clken_final       =   |ic_tag_clken;
         end
 
-      end // block: WAYS
+      end // block: FOUR_WAYS
       else begin : WAYS
-        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin
+        if (pt.ICACHE_TAG_BYPASS_ENABLE == 1) begin : IC_TAG_BYP_EN
           assign wrptr_in = (wrptr == (pt.ICACHE_TAG_NUM_BYPASS-1)) ? '0 : (wrptr + 1'd1);
           rvdffs  #(pt.ICACHE_TAG_NUM_BYPASS_WIDTH)  wrptr_ff(
                .*, .clk(active_clk), .en(|write_bypass_en), .din (wrptr_in), .dout(wrptr)
@@ -1319,9 +1275,7 @@ end // block: OTHERS
           assign ic_b_sram_en              = |ic_tag_clken;
           assign ic_b_read_en              =  ic_b_sram_en &   (|ic_tag_rden_q);
           assign ic_b_write_en             =  ic_b_sram_en &   (|ic_tag_wren_q);
-          for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: CLK_FINAL_BYPASS_ENABLE_TAG_BYPASS
-            assign ic_tag_clken_final[i]      =  ic_b_sram_en &    ~(|sel_bypass);
-          end
+          assign ic_tag_clken_final        =  ic_b_sram_en &    ~(|sel_bypass);
 
           // LSB is pt.ICACHE_TAG_INDEX_LO]
           assign ic_b_rw_addr = {ic_rw_addr_q};
@@ -1366,13 +1320,11 @@ end // block: OTHERS
         end // if (pt.ICACHE_BYPASS_ENABLE == 1)
         else begin
             assign ic_tag_data_raw_packed   =   ic_tag_data_raw_packed_pre;
-            for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin: CLK_FINAL_BYPASS_ENABLE_NO_TAG_BYPASS
-              assign ic_tag_clken_final[i]    =   |ic_tag_clken;
-            end
+            assign ic_tag_clken_final       =   |ic_tag_clken;
         end
       end // block: WAYS
 
-      for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin
+      for (genvar i=0; i<pt.ICACHE_NUM_WAYS; i++) begin : GEN_WAYS
           assign ic_tag_data_raw[i]  = ic_tag_data_raw_packed[(22*i)+21:22*i];
           assign w_tout[i][31:pt.ICACHE_TAG_LO] = ic_tag_data_raw[i][31-pt.ICACHE_TAG_LO:0] ;
           assign w_tout[i][32]                 = ic_tag_data_raw[i][21] ;

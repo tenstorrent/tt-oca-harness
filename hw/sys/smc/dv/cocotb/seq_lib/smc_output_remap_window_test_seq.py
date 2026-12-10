@@ -41,7 +41,13 @@ While the words go out, outbound filter entry 0 allows reads and writes to the
 M-mode targets for source `MMODE_ID`. Entry 1 matches the hypervisor target for
 the same source and allows nothing. The hypervisor words carry `OTHER_ID`, so
 entry 1 must not match them: if source-ID matching were ignored, entry 1 would
-deny them and those legs would fail. Entry 0 is then re-armed to deny the
+deny them and those legs would fail. Both entries set `allow_ns`: an entry
+matches only a transaction whose AxPROT[1] equals its `allow_ns`
+(`hw/ip/axi_filter/doc/index.adoc`, "Match, Then Permit"), the M-mode remap
+issues NS as the inverse of bit 55 of the remapped address and the Xvisor remap
+issues NS 1 (`fabric.adoc`, "Each path also sets the NS bit"), and every remap
+target here has bit 55 clear, so every word is non-secure and the source ID is
+the only field that tells the two windows apart. Entry 0 is then re-armed to deny the
 M-mode targets for `MMODE_ID`, and a further M-mode word must be refused with
 DECERR (`fabric.adoc`: a matching deny entry routes the transaction to an error
 slave that returns a decode error) and leave its target untouched, which only
@@ -81,9 +87,15 @@ regions are at their reset. Write-then-read pairs at `D` and `W0` carry:
 * an 8-byte single beat at `D` (AW and AR address `D`);
 * INCR bursts of 1, 2, 4, 8 and 16 beats at `D`, every beat read back with
   RLAST on the last; the output AxLEN is logged;
-* AxPROT 0..7 and AxCACHE 0xF..0x0, each equal on output_axi to the value
-  issued (`fabric.adoc`: AxPROT passes unchanged; a transaction that hits no
-  alias region keeps its initiator's AxCACHE);
+* AxPROT 0..7 driven by the JTAG manager, each leaving on output_axi as `0x3`:
+  the input fabric issues every SMC initiator's request, the JTAG-to-AXI
+  bridge included, with AxPROT `0x1` whatever the bridge drives (`fabric.adoc`,
+  "Initiator Protection Bits": "Every SMC initiator issues AxPROT `0x1`"), and
+  the output paths set only NS, the inverse of bit 55 of the direct address at
+  `D` and of the remapped address at `W0`, both clear (`fabric.adoc`, "Each path
+  also sets the NS bit");
+* AxCACHE 0xF..0x0, each equal on output_axi to the value issued (`fabric.adoc`:
+  a transaction that hits no alias region keeps its initiator's AxCACHE);
 * AxQOS, AxREGION and AxLOCK varied one at a time, the AxLOCK = 1 pair an
   exclusive read then exclusive write; output values and the exclusive
   response are logged;
@@ -145,7 +157,7 @@ from smc_reg import (  # noqa: E402
     SMC_XVISOR_REMAP_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR,
 )
 
-_REG_WINDOW_BASE = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_BASE_ADDR")
+_REG_WINDOW_BASE = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR")
 _MMODE_BASE = smc_addr("SMC_TOP_MMODE_REGION_BASE_ADDR")
 _MMODE_SIZE = smc_addr("SMC_TOP_MMODE_REGION_SIZE")
 _XVISOR_BASE = smc_addr("SMC_TOP_XVISOR_REGION_BASE_ADDR")
@@ -212,8 +224,13 @@ def _filter_bp(field: str) -> int:
     return _field_mask(_FILTER_H, f"FILTER_CTRL__FILTER_CONFIG__{field.upper()}_bp")
 
 
+# allow_ns 1: the remap targets have bit 55 clear, so the M-mode words leave
+# non-secure (fabric.adoc, "M-mode remap: NS is the inverse of bit 55 of the
+# remapped address"), and an entry matches only when AxPROT[1] equals allow_ns
+# (axi_filter index.adoc, "Match, Then Permit").
 _FILTER_BASE = (
     _filter("entry_enabled")
+    | _filter("allow_ns")
     | _filter("allow_burst")
     | (3 << _filter_bp("data_bus_width"))
     | (MMODE_ID << _filter_bp("src_id"))
@@ -285,6 +302,22 @@ _T0 = 0x0600_0000
 _W0 = LOCAL_BASE_RESET + _MMODE_OFFSET
 _BURST_BEATS = (1, 2, 4, 8, 16)
 _PROTS = range(8)
+# fabric.adoc, "Initiator Protection Bits": every SMC initiator, the JTAG-to-AXI
+# bridge included, issues AxPROT 0x1 (data, secure, privileged), set in the input
+# fabric whatever the bridge drives.
+_SMC_INITIATOR_PROT = 0x1
+_PROT_NS = 0b010
+
+
+def _out_prot(landing: int) -> int:
+    """AxPROT output_axi carries for an SMC-initiated word that leaves at ``landing``.
+
+    fabric.adoc, "Each path also sets the NS bit": the direct path and the
+    M-mode remap set NS to the inverse of bit 55 of the address that leaves,
+    and the other AxPROT bits pass unchanged."""
+    return _SMC_INITIATOR_PROT | (0 if (landing >> 55) & 1 else _PROT_NS)
+
+
 _CACHES = range(0xF, -1, -1)
 # (label, item attributes) of the AxQOS / AxREGION / AxLOCK pairs; n is the index.
 _QRL = (
@@ -1073,9 +1106,11 @@ class smc_output_remap_window_test_seq(SmcCsrSeq):
             for place, addr, landing in self._places(0x1000 + _WORD * p):
                 got = await self._pair(f"PROT{p}_{place}", addr, landing, {"prot": p})
                 aw, ar = got["aw"]["prot"], got["ar"]["prot"]
-                assert aw == p and ar == p, (
-                    f"[PROT{p}_{place}] output_axi AWPROT {aw} ARPROT {ar}, issued {p} "
-                    f"(fabric.adoc: AxPROT passes unchanged)"
+                want = _out_prot(landing)
+                assert aw == want and ar == want, (
+                    f"[PROT{p}_{place}] output_axi AWPROT {aw} ARPROT {ar}, JTAG drove {p}; "
+                    f"want {want} (fabric.adoc: the input fabric issues AxPROT 0x1 for every "
+                    f"SMC initiator and the output path sets NS to ~addr[55] of 0x{landing:x})"
                 )
                 compares += 2
                 data += 1
@@ -1083,7 +1118,8 @@ class smc_output_remap_window_test_seq(SmcCsrSeq):
         self._mark("PROT", data)
         self._chk(
             "CHK-OUT-PROT",
-            f"p=0..7 x {{D,W0}}, AWPROT=ARPROT=p {compares}/32, data {data}/16, OKAY",
+            f"JTAG p=0..7 x {{D,W0}}, AWPROT=ARPROT={_out_prot(_D)}/{_out_prot(_T0)} (initiator "
+            f"0x1 with NS 1; both landings have bit 55 clear) {compares}/32, data {data}/16, OKAY",
         )
 
     async def _cache(self) -> None:

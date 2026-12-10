@@ -13,24 +13,20 @@ from seq_lib.smc_past_extent_decerr_units_test_seq import (
 )
 from smc_base_test import smc_base_test
 
-# Accesses the sequence issues: 4 single-register units x 7 plus DMA and zeroer x 10 each.
-STIMULUS_FLOOR = 48
+# Accesses the sequence issues: 4 watchdog units x 7.
+STIMULUS_FLOOR = 28
 
 
 @pyuvm.test()
 class smc_past_extent_decerr_units_test(smc_base_test):
-    """Exact DECERR and 0xBADCAB1E past the extent of six DECERR write units."""
+    """Exact DECERR and 0xBADCAB1E past the extent of the four DECERR write units."""
 
     required_evidence = (
         "CHK-NONVAC",
-        "CHK-PAST-EXTENT-CPU-CTRL",
-        "CHK-PAST-EXTENT-DFX",
-        "CHK-PAST-EXTENT-DMA-ZEROER",
-        "CHK-PAST-EXTENT-MAILBOX",
         "CHK-PAST-EXTENT-WDT",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 7
+    min_evidence = 3
 
     auto_protocol_vip = False
 

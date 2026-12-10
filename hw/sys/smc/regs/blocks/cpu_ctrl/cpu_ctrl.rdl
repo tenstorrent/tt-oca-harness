@@ -13,11 +13,10 @@ addrmap cpu_ctrl {
         accesswidth = 64;
 
         field {
-            desc = "Boot address of core n, one register per core. Core n starts fetching here when
-                    its reset releases, so a write takes effect at that core's next reset release;
-                    bit 0 is ignored. While the warm reset is asserted every core takes 0xC004_0000
-                    instead. The register is on the primary reset and keeps its value across a warm
-                    reset.";
+            desc = "Boot address of core n, one register per core. Core n starts fetching here each
+                    time its reset releases, including the release when a warm reset ends, so a
+                    write takes effect at that core's next reset release; bit 0 is ignored. The
+                    register is on the primary reset and keeps its value across a warm reset.";
             sw=rw;
             hw=r;
         } vector [55:0] = 0xc004_0000;
