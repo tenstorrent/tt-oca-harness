@@ -61,10 +61,11 @@ the value of a neighbouring ESRC register, and no ESRC register moved.
 window ends in a DECERR slave, so a single-beat read or write answers DECERR,
 refuses the access and never aliases onto a live register. Each TRNG probe is
 graded against that code, and each TRNG read against the read word
-``0xBADCAB1E``. The TRNG note in ``hw/sys/sep/regs/include/sep_memory_map.rdl:42``
-("With no TRNG fitted, the reference integration answers DECERR, 0xBADCAB1E /
-DECERR") states code and word, and ``sep_memory_map.rdl:10`` defines the same
-DECERR response. The leaf reads code and word from that note through the
+``0xBADCAB1E``. The TRNG note in ``hw/sys/sep/regs/include/sep_memory_map.rdl``
+(``trng->ocah_hole_note``: "With no TRNG fitted, the reference integration
+answers DECERR, 0xBADCAB1E / DECERR") states code and word, and the
+``OCAH_SEP_DECERR`` define of the same file states the same DECERR response.
+The leaf reads code and word from that note through the
 generated ``regs/gen/py/sep_memory_map.py`` and checks that the code agrees with
 ``memory_map.adoc:89-91``.
 
@@ -100,7 +101,24 @@ region is the exception: ``crypto.adoc`` ("Single-Beat Access Only") answers
 every access whose AxLEN is non-zero with DECERR on every beat, and no beat
 reaches an accelerator. For each block window in that region the test issues a
 four-beat INCR read burst and a four-beat INCR write burst, across the extent
-where the window allows it and at the window base otherwise.
+where the window allows it and at the window base otherwise. In AES and
+entropy_src the words of the extent that such a write burst reaches cannot show
+a store (read-only, or shadowed and so stored only on a second write), so the
+write burst there starts at an armed read-write register: AES ``IV_0`` (the
+burst covers ``IV_0`` to ``IV_3``) and entropy_src ``NOISE_OBS_CTRL`` (the
+burst still crosses the extent).
+
+CTRL-DEADSPACE-BURST-ARMED (bench control, before each write burst): the write
+burst lies in the crypto region inside its window and within one 4 KiB page,
+and at least one beat lands on an armed register whose snapshot value a stored
+all-ones or all-zeros beat would change (a read-write bit, not
+hardware-updating, not shadowed; in the TRNG window the ESRC register at the
+same offset). The PASS line names each covered word per window; a window whose
+write burst covers none fails the leaf (CTRL-MISSING). In AES and entropy_src
+each covered register is also written with the complement of the burst word on
+its read-write bits and read back before each issue (the read-write bits must
+hold the written value), and the snapshot value is written back after the
+change compare; a read-back that differs fails the leaf.
 
 CHK-DEADSPACE-BEAT: the bus monitor's per-beat RRESP vector of every read
 burst is DECERR on every beat, inside the extent as well as past it.
@@ -145,23 +163,27 @@ receives SLVERR.
 
 CHK-TRNG-BURST: a read burst and a write burst (AxLEN above 0) with the port set
 to answer OKAY answer DECERR on every R beat and on the B, and no handshake of
-any channel occurs on the port.
+any channel occurs on the port from the burst issue until the initiator issues
+its next TRNG access, where the port record of the burst closes.
 
 INFO-TRNG-SPLIT-PREC (logged only): the code the initiator receives for a 64-bit
 write whose last fragment errs and for a 64-bit read whose two halves answer
 different codes. The specification does not state that code.
 
 FCOV window. The passthrough checks above run with the window closed. After
-they pass, the leaf issues the first-word, last-word and interior singles, the
-split write and the two bursts once more inside the graded window of this test,
-grades each access as it completes, and closes the window on the first FAIL.
+they pass, the leaf issues the two bursts, the first-word, last-word and
+interior singles and the split write once more inside the graded window of this
+test, grades each single as it completes and each burst together with the
+single that follows it (whose issue closes the burst port record), and closes
+the window on the first FAIL.
 The sampler holds the legal ``cp_trng_port_reply`` and ``cp_trng_forward``
 sample of each repeated access and samples it only on the pass label
 ``row_pass`` (4), which the leaf writes after CTRL-TRNG-RSP-DRIVE and the
 CHK-TRNG-REPLY, CHK-TRNG-SPLIT-WR or CHK-TRNG-BURST compare of that access
 passed: those checks grade the W-beat count, the beats on the other channels,
 X on the port reply and the code the responder drove, which the sampler does
-not compare. The leaf drops held samples (2) before each access and on a FAIL;
+not compare. The leaf drops held samples (2) before each access that does not
+follow a burst and on a FAIL;
 a rise to 4 samples no row cell, so the TRNG accesses fill no ``cp_row_cell``
 bin. An illegal reply value samples at once.
 """
@@ -182,6 +204,8 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import register_fields, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_deadspace_seq import (
+    BURST_BEATS,
+    BURST_WRITE_START,
     CRYPTO_HI,
     CRYPTO_LO,
     DEADSPACE_ANCHORS,
@@ -211,8 +235,8 @@ _TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
 # port address carries the window offset in these low bits.
 _TRNG_SIZE = sym("TRNG_REG_MAP_SIZE")
 _TRNG_OFF_MASK = _TRNG_SIZE - 1
-# Response with no TRNG fitted: the TRNG note of
-# hw/sys/sep/regs/include/sep_memory_map.rdl:42 ("DECERR, 0xBADCAB1E / DECERR"),
+# Response with no TRNG fitted: trng->ocah_hole_note of
+# hw/sys/sep/regs/include/sep_memory_map.rdl ("DECERR, 0xBADCAB1E / DECERR"),
 # read through the generated sep_memory_map.py.
 _TRNG_NOTE_RE = re.compile(
     r"answers (OKAY|SLVERR|DECERR), 0x([0-9A-Fa-f]{8}) / (OKAY|SLVERR|DECERR)\."
@@ -278,8 +302,9 @@ _SPLIT_PREC_WR = (
 _SPLIT_PREC_RD = tuple((a, b) for a in _TRNG_CODES for b in _TRNG_CODES if a != b)
 # Handshake k of a channel answers entry k modulo 8 of the responder vectors.
 _TRNG_SLOTS = 8
-# Clocks after an access completes before its port record is read, so a beat
-# that leaks after the initiator response is still counted.
+# Clocks after a single access completes before its port record is read. A beat
+# that leaks later falls in the record of the next access, whose check counts
+# its port beats exactly.
 _TRNG_SETTLE_CYCLES = 32
 # Clocks after the enable rises before the responder state is read.
 _TRNG_EN_CYCLES = 4
@@ -469,25 +494,34 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         break
             if any(sresp == RESP_OKAY for sresp, _ in singles):
                 controlled.append(win.name)
+            wr_start = BURST_WRITE_START.get(win.name, start)
+            arm = self._ctrl_burst_armed(cfg, win, wr_start, snaps[win.name])
             for word in WRITE_PATTERNS:
-                bresp, wr_timed_out, moved = await dead.burst_write(
-                    win, start, snaps[win.name], word
+                bresp, wr_timed_out, moved, arm_fails = await dead.burst_write(
+                    win, wr_start, snaps[win.name], word, arm
                 )
+                if arm_fails:
+                    msg = (
+                        f"CTRL-DEADSPACE-BURST-ARMED FAIL: CTRL-MISSING {win.name} write burst "
+                        f"0x{wr_start:08x} wdata=0x{word:08x}: {'; '.join(arm_fails)}"
+                    )
+                    self.logger.error(msg)
+                    raise AssertionError(msg)
                 self.logger.info(
                     "deadspace burst-audit: %s write burst 0x%08x wdata=0x%08x BRESP=%s",
                     win.name,
-                    start,
+                    wr_start,
                     word,
                     _RESP_NAME.get(bresp, str(bresp)),
                 )
                 if wr_timed_out:
                     burst_fails.append(
-                        f"{win.name} write burst at 0x{start:08x} wdata=0x{word:08x} timed out"
+                        f"{win.name} write burst at 0x{wr_start:08x} wdata=0x{word:08x} timed out"
                     )
                     break
                 if bresp != RESP_DECERR:
                     burst_fails.append(
-                        f"{win.name} write burst at 0x{start:08x} wdata=0x{word:08x} answered "
+                        f"{win.name} write burst at 0x{wr_start:08x} wdata=0x{word:08x} answered "
                         f"{_RESP_NAME.get(bresp, str(bresp))}; the crypto demux answers DECERR"
                     )
                 burst_fails.extend(moved)
@@ -636,6 +670,37 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             op_text,
         )
 
+    def _ctrl_burst_armed(
+        self, cfg: SepDeadspaceCfg, win, start: int, snap: dict[int, int]
+    ) -> tuple[int, ...]:
+        """CTRL-DEADSPACE-BURST-ARMED: the write burst lies in the crypto region
+        inside the window and at least one beat lands on an armed single-write
+        read-write register. Returns the registers the burst arms first: the
+        covered registers of a window with its own write-burst start."""
+        end = start + 4 * BURST_BEATS - 1
+        alias_base = cfg.windows[win.watch_from].base if win.adopter else None
+        cover = win.burst_armed(start, snap, alias_base)
+        place = (
+            in_crypto_region(start)
+            and in_crypto_region(end)
+            and win.base <= start
+            and end < win.window_end
+            and start // 0x1000 == end // 0x1000
+        )
+        arm = tuple(reg for _b, reg, _n in cover) if win.name in BURST_WRITE_START else ()
+        line = (
+            f"{win.name} write burst 0x{start:08x}-0x{end:08x} in_crypto_region={int(place)} "
+            f"covers {len(cover)} armed word(s) ["
+            + " ".join(f"0x{b:08x}->{n or '?'}@0x{r:08x}" for b, r, n in cover)
+            + f"] armed_before_burst={len(arm)}"
+        )
+        if not (place and cover):
+            msg = f"CTRL-DEADSPACE-BURST-ARMED FAIL: CTRL-MISSING {line}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-DEADSPACE-BURST-ARMED PASS: %s", line)
+        return arm
+
     def _ctrl_trng_alias_armed(self, cfg: SepDeadspaceCfg, snap: dict[int, int]) -> None:
         """CTRL-TRNG-ALIAS-ARMED: a TRNG write anchor lands on the bit-12 alias of
         an ESRC register that the change compare can see a store on."""
@@ -669,7 +734,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         exp_d = "" if want_d is None else f" rdata=0x{want_d:08x}"
         return (
             f"{op} 0x{addr:08x} answered {_rname(resp)}{got_d}, the memory map states "
-            f"{_rname(want)}{exp_d} (hw/sys/sep/regs/include/sep_memory_map.rdl:42)"
+            f"{_rname(want)}{exp_d} (hw/sys/sep/regs/include/sep_memory_map.rdl, "
+            "trng->ocah_hole_note)"
         )
 
     def _grade(self, ok: bool, chk: str, line: str, graded: bool) -> None:
@@ -763,6 +829,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         top.ext_trng_axil_rsp_bresp_i.value = 0
         top.ext_trng_axil_rsp_rresp_i.value = 0
         top.ext_trng_axil_rsp_rdata_i.value = 0
+        # Burst records whose port window is still open: (record, tap marks).
+        self._trng_open: list[tuple[dict, dict]] = []
         self._trng_b = [RESP_OKAY] * _TRNG_SLOTS
         self._trng_r = [RESP_OKAY] * _TRNG_SLOTS
         self._trng_d = [0] * _TRNG_SLOTS
@@ -810,7 +878,13 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         wdata: int = 0,
         beats: int = 1,
     ) -> dict:
-        """One access to the TRNG window; returns the initiator and port record."""
+        """One access to the TRNG window; returns the initiator and port record.
+
+        The port record of a burst stays open until the next access is issued,
+        which closes it (``sealed``) before its own mark; the record of a
+        single access closes ``_TRNG_SETTLE_CYCLES`` after it completes.
+        """
+        self._trng_seal()
         first, drive_c, drive_d = self._trng_load(op, codes, words)
         mon = self.env.axi_monitor
         marks = {n: t.mark() for n, t in self.trng_taps.items()}
@@ -846,10 +920,9 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             used = 1 if (not seq.timed_out and seq.resp_code == RESP_DECERR) else 0
         if n_resp > used:
             mon.release_expected_decerr(n_resp - used)
-        await ClockCycles(cocotb.top.clk_i, _TRNG_SETTLE_CYCLES)
-        req = self.trng_taps["PR-TRNG"].since(marks["PR-TRNG"])
-        rsp = self.trng_taps["PR-TRNG-RSP"].since(marks["PR-TRNG-RSP"])
-        return {
+        if beats == 1:
+            await ClockCycles(cocotb.top.clk_i, _TRNG_SETTLE_CYCLES)
+        c = {
             "leg": leg,
             "op": op,
             "d": "r" if is_rd else "w",
@@ -865,12 +938,30 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             "rdata": seq.rdata,
             "timed_out": seq.timed_out,
             "beat_resps": beat_resps,
-            "req": req,
-            "rsp": rsp,
-            "addr_beats": [b for b in req if b.ch == ("ar" if is_rd else "aw")],
-            "w_beats": [b for b in req if b.ch == "w"],
-            "rep": [b for b in rsp if b.ch == ("r" if is_rd else "b")],
+            "sealed": beats == 1,
         }
+        self._trng_fill(c, marks)
+        if beats > 1:
+            self._trng_open.append((c, marks))
+        return c
+
+    def _trng_fill(self, c: dict, marks: dict) -> None:
+        """Set the port record of ``c``: every tap handshake since ``marks``."""
+        req = self.trng_taps["PR-TRNG"].since(marks["PR-TRNG"])
+        rsp = self.trng_taps["PR-TRNG-RSP"].since(marks["PR-TRNG-RSP"])
+        is_rd = c["d"] == "r"
+        c["req"] = req
+        c["rsp"] = rsp
+        c["addr_beats"] = [b for b in req if b.ch == ("ar" if is_rd else "aw")]
+        c["w_beats"] = [b for b in req if b.ch == "w"]
+        c["rep"] = [b for b in rsp if b.ch == ("r" if is_rd else "b")]
+
+    def _trng_seal(self) -> None:
+        """Close the port record of every open burst at the issue of the next access."""
+        for c, marks in self._trng_open:
+            self._trng_fill(c, marks)
+            c["sealed"] = True
+        self._trng_open = []
 
     @staticmethod
     def _trng_tag(c: dict) -> str:
@@ -1021,15 +1112,19 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         return []
 
     def _chk_burst(self, c: dict) -> list[str]:
-        """CHK-TRNG-BURST: DECERR on every beat, no handshake on the port."""
+        """CHK-TRNG-BURST: DECERR on every beat, no handshake on the port from the
+        burst issue until the next access is issued."""
         tag = self._trng_tag(c)
         if c["timed_out"]:
             return [f"{tag} timed out; port: {self._trng_port_fmt(c)}"]
+        if not c["sealed"]:
+            return [f"{tag} port record not closed by a later access"]
         fails: list[str] = []
         if c["req"] or c["rsp"]:
             fails.append(
                 f"{tag} {len(c['req'])} request and {len(c['rsp'])} reply handshake(s) "
-                f"reached the port, expected 0: {self._trng_port_fmt(c)}"
+                f"reached the port before the next access was issued, expected 0: "
+                f"{self._trng_port_fmt(c)}"
             )
         if c["d"] == "r":
             br = c["beat_resps"] or []
@@ -1042,7 +1137,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             fails.append(f"{tag} BRESP={_rname(c['resp'])}, expected DECERR")
         if not fails:
             self.logger.info(
-                "CHK-TRNG-BURST PASS: %s answered %s with the port set to OKAY; port handshakes=%d",
+                "CHK-TRNG-BURST PASS: %s answered %s with the port set to OKAY; port handshakes=%d "
+                "from the burst issue to the next access issue",
                 tag,
                 "[" + ",".join(_rname(r) for r in c["beat_resps"] or []) + "]"
                 if c["d"] == "r"
@@ -1201,7 +1297,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self._trng_raise("CHK-TRNG-BURST", burst_fails, "TRNG burst finding(s)")
 
         # One more graded instance of each sampled shape inside the FCOV window.
-        await self._trng_window_pass(edge_plan + [split_spec, burst_rd_spec, burst_wr_spec])
+        await self._trng_window_pass([burst_rd_spec, burst_wr_spec, *edge_plan, split_spec])
 
         # INFO-TRNG-SPLIT-PREC: halves that differ in a way the spec does not resolve.
         wr_pair = rng.choice(_SPLIT_PREC_WR)
@@ -1245,25 +1341,36 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         Every spec already passed its check with the window closed. The window
         closes on the first FAIL, so no later access samples.
         """
+        if specs[-1].get("beats", 1) > 1:
+            raise ValueError("the last access of the graded window must not be a burst")
         port_codes: dict[str, set[int]] = {"r": set(), "w": set()}
         open_graded_window(TEST, self.logger)
+        # A burst is graded once the next access has been issued, which closes
+        # its port record; its held sample waits for that grade.
+        held: list[dict] = []
         for spec in specs:
-            await self._label(ROW_PASS_DROP)
+            if not held:
+                await self._label(ROW_PASS_DROP)
             c = await self._trng_access(**{**spec, "leg": "win_" + spec["leg"]})
-            fails: list[str] = []
-            self._trng_ctl(c, fails)
-            chk = "CTRL-TRNG-RSP-DRIVE"
-            if not fails:
-                if c["beats"] > 1:
-                    chk, fails = "CHK-TRNG-BURST", self._chk_burst(c)
-                elif c["size"] == 3:
-                    chk, fails = "CHK-TRNG-SPLIT-WR", self._chk_split(c)
-                else:
-                    chk, fails = "CHK-TRNG-REPLY", self._chk_reply(c, port_codes)
-            if fails:
-                close_graded_window(self.logger)
-                set_row_pass(ROW_PASS_DROP, self.logger)
-                self._trng_raise(chk, fails, "finding(s) in the graded window")
+            held.append(c)
+            if c["beats"] > 1:
+                continue
+            for h in held:
+                fails: list[str] = []
+                self._trng_ctl(h, fails)
+                chk = "CTRL-TRNG-RSP-DRIVE"
+                if not fails:
+                    if h["beats"] > 1:
+                        chk, fails = "CHK-TRNG-BURST", self._chk_burst(h)
+                    elif h["size"] == 3:
+                        chk, fails = "CHK-TRNG-SPLIT-WR", self._chk_split(h)
+                    else:
+                        chk, fails = "CHK-TRNG-REPLY", self._chk_reply(h, port_codes)
+                if fails:
+                    close_graded_window(self.logger)
+                    set_row_pass(ROW_PASS_DROP, self.logger)
+                    self._trng_raise(chk, fails, "finding(s) in the graded window")
+            held = []
             await self._label(ROW_PASS_RELEASE_TRNG)
         cover = self._reply_cover(port_codes)
         if cover:
