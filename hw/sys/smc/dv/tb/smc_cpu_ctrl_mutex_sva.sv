@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+//
+// CPU_CTRL.MUTEX[i] grant rule, graded on every clk_smc_i edge of every single-instance run.
+//
+// cpu_ctrl.rdl, MUTEX: "Reads will attempt to acquire mutex, 1 on success. If the mutex is
+// already acquired, the read will return 0. To release the mutex, write any value to the
+// register." A read of any size acquires; only a read that includes byte 0 sees the 1 at its
+// initiator. This module therefore grades at the AXI-Lite port of the cpu_ctrl register block,
+// where every read returns the whole 64-bit word and bit 0 is the grant.
+//
+// Order: the register block answers reads and writes from one in-order response buffer, so the
+// order of its R and B beats is the order in which it decoded the requests, which is the order in
+// which the lock sees them. The AR and AW addresses are queued at their handshakes and taken off
+// at the R and B handshakes of the same direction.
+//
+// The rule, SMC_MUTEX_ONE_GRANT_PER_RELEASE: an R beat of MUTEX[i] with bit 0 set is a grant;
+// no grant of MUTEX[i] while an earlier grant of MUTEX[i] has had no B beat of a write to
+// MUTEX[i] after it. Two grants with no release between them fail it, whatever their managers,
+// IDs or spacing.
+//
+// Bookkeeping checks: an address queue that would overflow, and an R or B beat with nothing
+// queued, fail the run (SMC_MUTEX_SVA_QUEUE); the grant rule would otherwise read the wrong
+// address.
+//
+// Non-vacuity: the final block prints CHK-MUTEX-SVA with the grants and releases graded per
+// mutex. It does not fail a run that touches no mutex.
+//
+// Clock and disable: clk_smc_i; disabled while rst_primary_ni (the reset of the lock flops and
+// the register block) is low or en_i is low. en_i is the bench's checker enable.
+
+`include "ocah_sva_macros.svh"
+
+module smc_cpu_ctrl_mutex_sva #(
+  parameter int unsigned NUM_MUTEX  = 4,
+  parameter logic [11:0] MUTEX_BASE = 12'h240,
+  parameter int unsigned QDEPTH     = 4
+) (
+  input wire logic        clk_smc_i,
+  input wire logic        rst_primary_ni,
+  input wire logic        en_i,
+  // AXI-Lite port of the cpu_ctrl register block.
+  input wire logic        ar_valid_i,
+  input wire logic        ar_ready_i,
+  input wire logic [11:0] ar_addr_i,
+  input wire logic        aw_valid_i,
+  input wire logic        aw_ready_i,
+  input wire logic [11:0] aw_addr_i,
+  input wire logic        r_valid_i,
+  input wire logic        r_ready_i,
+  input wire logic        r_data0_i,
+  input wire logic        b_valid_i,
+  input wire logic        b_ready_i
+);
+
+  localparam int unsigned PW = $clog2(QDEPTH);
+
+  wire ar_hs = ar_valid_i && ar_ready_i;
+  wire aw_hs = aw_valid_i && aw_ready_i;
+  wire r_hs  = r_valid_i && r_ready_i;
+  wire b_hs  = b_valid_i && b_ready_i;
+  wire off   = !rst_primary_ni || !en_i;
+
+  logic [11:0] ar_q[QDEPTH];
+  logic [11:0] aw_q[QDEPTH];
+  logic [PW:0] ar_wp, ar_rp, aw_wp, aw_rp;
+
+  wire [PW:0]  ar_fill = ar_wp - ar_rp;
+  wire [PW:0]  aw_fill = aw_wp - aw_rp;
+  wire [11:0]  r_addr  = ar_q[ar_rp[PW-1:0]];
+  wire [11:0]  b_addr  = aw_q[aw_rp[PW-1:0]];
+
+  logic [NUM_MUTEX-1:0] held;
+  logic [NUM_MUTEX-1:0] r_is_mutex, b_is_mutex, grant;
+
+  always_comb begin
+    for (int i = 0; i < NUM_MUTEX; i++) begin
+      r_is_mutex[i] = r_hs && (ar_fill != '0)
+                      && (r_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
+      b_is_mutex[i] = b_hs && (aw_fill != '0)
+                      && (b_addr[11:3] == (MUTEX_BASE[11:3] + 9'(i)));
+      grant[i]      = r_is_mutex[i] && r_data0_i;
+    end
+  end
+
+  int unsigned grants[NUM_MUTEX];
+  int unsigned releases[NUM_MUTEX];
+
+  always_ff @(posedge clk_smc_i or negedge rst_primary_ni) begin
+    if (!rst_primary_ni) begin
+      ar_wp <= '0;
+      ar_rp <= '0;
+      aw_wp <= '0;
+      aw_rp <= '0;
+      held  <= '0;
+    end else begin
+      if (ar_hs) begin
+        ar_q[ar_wp[PW-1:0]] <= ar_addr_i;
+        ar_wp <= ar_wp + 1'b1;
+      end
+      if (aw_hs) begin
+        aw_q[aw_wp[PW-1:0]] <= aw_addr_i;
+        aw_wp <= aw_wp + 1'b1;
+      end
+      if (r_hs && ar_fill != '0) ar_rp <= ar_rp + 1'b1;
+      if (b_hs && aw_fill != '0) aw_rp <= aw_rp + 1'b1;
+      for (int i = 0; i < NUM_MUTEX; i++) begin
+        if (b_is_mutex[i]) begin
+          held[i] <= 1'b0;
+          if (en_i) releases[i] <= releases[i] + 1;
+        end else if (grant[i]) begin
+          held[i] <= 1'b1;
+          if (en_i) grants[i] <= grants[i] + 1;
+        end
+      end
+    end
+  end
+
+  for (genvar i = 0; i < NUM_MUTEX; i++) begin : g_mutex
+    wire second_grant = grant[i] && held[i];
+    `OCAH_SVA_ASSERT(SMC_MUTEX_ONE_GRANT_PER_RELEASE, !second_grant, clk_smc_i, off)
+  end
+
+  wire q_bad = (r_hs && ar_fill == '0) || (b_hs && aw_fill == '0)
+               || (ar_hs && !r_hs && ar_fill == (PW+1)'(QDEPTH))
+               || (aw_hs && !b_hs && aw_fill == (PW+1)'(QDEPTH));
+  `OCAH_SVA_ASSERT(SMC_MUTEX_SVA_QUEUE, !q_bad, clk_smc_i, off)
+
+  final begin
+    for (int i = 0; i < NUM_MUTEX; i++) begin
+      $display("CHK-MUTEX-SVA: MUTEX[%0d] grants=%0d releases=%0d", i, grants[i], releases[i]);
+    end
+  end
+
+endmodule : smc_cpu_ctrl_mutex_sva
