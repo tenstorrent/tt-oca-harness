@@ -483,18 +483,21 @@ class sep_abr_access_size_test(sep_base_test):
         beats = rec.r[seen:]
         return acc, beats[0][3] if len(beats) == 1 else None
 
-    async def _word(self, reg: AbrWord) -> int:
+    async def _word(self, reg: AbrWord, *, chk: str) -> int:
         acc = await self._rd(reg.addr)
-        assert acc.resp == RESP_OKAY, f"readback of {reg.name} returned {acc.resp_name}"
+        assert acc.resp == RESP_OKAY, (
+            f"{chk} FAIL: readback of {reg.name} returned {acc.resp_name}, expected OKAY"
+        )
         data: int = acc.data
         return data
 
-    async def _set(self, reg: AbrWord, value: int) -> None:
-        """Write one register at full width and require it to read back."""
+    async def _set(self, reg: AbrWord, value: int, *, chk: str) -> None:
+        """Write one register at full width and require it to read back; ``chk``
+        names the checker a mismatch fails."""
         acc = await self._wr(reg.addr, value)
-        got = await self._word(reg)
+        got = await self._word(reg, chk=chk)
         assert acc.resp == RESP_OKAY and got == value & reg.mask, (
-            f"{reg.name}: 32-bit write of 0x{value:08x} answered {acc.resp_name} and read "
+            f"{chk} FAIL: {reg.name}: 32-bit write of 0x{value:08x} answered {acc.resp_name} and read "
             f"back 0x{got:08x}, expected 0x{value & reg.mask:08x}"
         )
 
@@ -512,7 +515,9 @@ class sep_abr_access_size_test(sep_base_test):
         self.watch.start()
 
         try:
-            entry = {reg.addr: await self._word(reg) for reg in RW_WORDS}
+            entry = {
+                reg.addr: await self._word(reg, chk="CHK-ABR-SIZE-RESTORE") for reg in RW_WORDS
+            }
             self.logger.info(
                 "INFO-ABR-SIZE entry values: %s",
                 " ".join(f"{r.name}=0x{entry[r.addr]:08x}" for r in RW_WORDS),
@@ -537,7 +542,7 @@ class sep_abr_access_size_test(sep_base_test):
 
         # --- CHK-ABR-SIZE-RESTORE ---------------------------------------------
         for reg in RW_WORDS:
-            await self._set(reg, entry[reg.addr])
+            await self._set(reg, entry[reg.addr], chk="CHK-ABR-SIZE-RESTORE")
         self.logger.info(
             "CHK-ABR-SIZE-RESTORE PASS: %d registers read back their entry values",
             len(RW_WORDS),
@@ -659,10 +664,10 @@ class sep_abr_access_size_test(sep_base_test):
         # Each register walked to its all-ones mask and back to zero, so a
         # register that stores nothing cannot pass.
         for reg in (GLOBAL_INTR_EN, ERROR_INTR_EN):
-            await self._set(reg, reg.mask)
-            await self._set(reg, 0)
+            await self._set(reg, reg.mask, chk="CHK-ABR-SIZE-WR32")
+            await self._set(reg, 0, chk="CHK-ABR-SIZE-WR32")
         for word in cfg.count_words:
-            await self._set(ERROR_COUNT, word)
+            await self._set(ERROR_COUNT, word, chk="CHK-ABR-SIZE-WR32")
         self.logger.info(
             "CHK-ABR-SIZE-WR32 PASS: 32-bit writes land on %s, %s and %s",
             GLOBAL_INTR_EN.name,
@@ -671,9 +676,11 @@ class sep_abr_access_size_test(sep_base_test):
         )
         await self._passed("wr32")
 
-    async def _pair(self) -> tuple[int, int]:
+    async def _pair(self, *, chk: str) -> tuple[int, int]:
         acc = await self._rd(GLOBAL_INTR_EN.addr, nbytes=8, size=3)
-        assert acc.resp == RESP_OKAY, f"64-bit read of the pair returned {acc.resp_name}"
+        assert acc.resp == RESP_OKAY, (
+            f"{chk} FAIL: 64-bit read of the pair returned {acc.resp_name}, expected OKAY"
+        )
         return acc.data & 0xFFFF_FFFF, acc.data >> 32
 
     async def _wide_writes(self, cfg: SepAbrAccessSizeCfg) -> None:
@@ -681,11 +688,12 @@ class sep_abr_access_size_test(sep_base_test):
         base = lo_reg.addr
 
         # --- CHK-ABR-SIZE-WR64-FULL -------------------------------------------
-        await self._set(lo_reg, 0)
-        await self._set(hi_reg, 0)
+        await self._set(lo_reg, 0, chk="CHK-ABR-SIZE-WR64-FULL")
+        await self._set(hi_reg, 0, chk="CHK-ABR-SIZE-WR64-FULL")
         acc = await self._wr(base, (hi_reg.mask << 32) | lo_reg.mask, nbytes=8, size=3)
-        lo, hi = await self._word(lo_reg), await self._word(hi_reg)
-        pair = await self._pair()
+        lo = await self._word(lo_reg, chk="CHK-ABR-SIZE-WR64-FULL")
+        hi = await self._word(hi_reg, chk="CHK-ABR-SIZE-WR64-FULL")
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR64-FULL")
         assert acc.resp == RESP_OKAY and (lo, hi) == (lo_reg.mask, hi_reg.mask) == pair, (
             f"CHK-ABR-SIZE-WR64-FULL FAIL: 64-bit write of {{0x{hi_reg.mask:x},"
             f"0x{lo_reg.mask:x}}} at 0x{base:08x} answered {acc.resp_name}; words read "
@@ -696,7 +704,7 @@ class sep_abr_access_size_test(sep_base_test):
         acc = await self._wr(
             ERROR_COUNT.addr, (cfg.upper_junk << 32) | cfg.count_prime, nbytes=8, size=3
         )
-        cnt = await self._word(ERROR_COUNT)
+        cnt = await self._word(ERROR_COUNT, chk="CHK-ABR-SIZE-WR64-FULL")
         wide = await self._rd(ERROR_COUNT.addr, nbytes=8, size=3)
         assert acc.resp == RESP_OKAY and cnt == cfg.count_prime and wide.data == cnt, (
             f"CHK-ABR-SIZE-WR64-FULL FAIL: 64-bit write of 0x{cfg.count_prime:08x} to "
@@ -716,7 +724,7 @@ class sep_abr_access_size_test(sep_base_test):
         # AxSIZE=3, WSTRB=0x0F: the upper word's half of the split beat has no
         # byte enabled and must complete without touching that register.
         acc = await self._wr(base, 0, nbytes=4, size=3)
-        pair = await self._pair()
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR64-LO")
         assert acc.resp == RESP_OKAY and pair == (0, hi_reg.mask), (
             f"CHK-ABR-SIZE-WR64-LO FAIL: AxSIZE=3 WSTRB=0x0F write of 0 answered "
             f"{acc.resp_name}; pair reads lo=0x{pair[0]:x} hi=0x{pair[1]:x}, expected "
@@ -730,9 +738,9 @@ class sep_abr_access_size_test(sep_base_test):
         await self._passed("wr64_one_word", "rd64_aligned")
 
         # --- CHK-ABR-SIZE-WR64-HI ---------------------------------------------
-        await self._set(lo_reg, lo_reg.mask)
+        await self._set(lo_reg, lo_reg.mask, chk="CHK-ABR-SIZE-WR64-HI")
         acc = await self._wr(hi_reg.addr, 0, nbytes=4, size=3)
-        pair = await self._pair()
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR64-HI")
         assert acc.resp == RESP_OKAY and pair == (lo_reg.mask, 0), (
             f"CHK-ABR-SIZE-WR64-HI FAIL: AxSIZE=3 WSTRB=0xF0 write of 0 at "
             f"0x{hi_reg.addr:08x} answered {acc.resp_name}; pair reads lo=0x{pair[0]:x} "
@@ -747,13 +755,13 @@ class sep_abr_access_size_test(sep_base_test):
 
         # --- CHK-ABR-SIZE-WR32-HI ---------------------------------------------
         acc = await self._wr(hi_reg.addr, hi_reg.mask, nbytes=4, size=2)
-        pair = await self._pair()
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR32-HI")
         assert acc.resp == RESP_OKAY and pair == (lo_reg.mask, hi_reg.mask), (
             f"CHK-ABR-SIZE-WR32-HI FAIL: AxSIZE=2 WSTRB=0xF0 write at 0x{hi_reg.addr:08x} "
             f"answered {acc.resp_name}; pair reads lo=0x{pair[0]:x} hi=0x{pair[1]:x}"
         )
         await self._wr(hi_reg.addr, 0, nbytes=4, size=2)
-        pair = await self._pair()
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR32-HI")
         assert pair == (lo_reg.mask, 0), (
             f"CHK-ABR-SIZE-WR32-HI FAIL: clearing {hi_reg.name} left pair {pair}"
         )
@@ -776,12 +784,12 @@ class sep_abr_access_size_test(sep_base_test):
         )
         cells = 0
         for reg, prime, data in targets:
-            await self._set(reg, prime)
+            await self._set(reg, prime, chk="CHK-ABR-SIZE-WR-PARTIAL")
             for off, nbytes, size in PARTIAL_RUNS:
                 addr = reg.addr + off
                 chunk = (data >> (8 * off)) & ((1 << (8 * nbytes)) - 1)
                 acc = await self._wr(addr, chunk, nbytes=nbytes, size=size, expect=RESP_SLVERR)
-                got = await self._word(reg)
+                got = await self._word(reg, chk="CHK-ABR-SIZE-WR-PARTIAL")
                 assert acc.resp == RESP_SLVERR and got == prime, (
                     f"CHK-ABR-SIZE-WR-PARTIAL FAIL: {nbytes}-byte write at 0x{addr:08x} "
                     f"(WSTRB=0x{_strobe(addr, nbytes):02x}) answered {acc.resp_name}, "
@@ -802,18 +810,18 @@ class sep_abr_access_size_test(sep_base_test):
         # part: two 32-bit accesses, low first. The whole word lands, the
         # partial one is refused, and the one response is the error.
         lo_reg, hi_reg = GLOBAL_INTR_EN, ERROR_INTR_EN
-        await self._set(lo_reg, 0)
-        await self._set(hi_reg, hi_reg.mask)
+        await self._set(lo_reg, 0, chk="CHK-ABR-SIZE-WR64-MIXED")
+        await self._set(hi_reg, hi_reg.mask, chk="CHK-ABR-SIZE-WR64-MIXED")
         acc = await self._wr(lo_reg.addr, lo_reg.mask, nbytes=7, size=3, expect=RESP_SLVERR)
-        pair = await self._pair()
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR64-MIXED")
         assert acc.resp == RESP_SLVERR and pair == (lo_reg.mask, hi_reg.mask), (
             f"CHK-ABR-SIZE-WR64-MIXED FAIL: WSTRB=0x7F write answered {acc.resp_name}, "
             f"expected SLVERR; pair reads lo=0x{pair[0]:x} hi=0x{pair[1]:x}, expected "
             f"lo=0x{lo_reg.mask:x} (whole word written) hi=0x{hi_reg.mask:x} (refused)"
         )
-        await self._set(lo_reg, lo_reg.mask)
+        await self._set(lo_reg, lo_reg.mask, chk="CHK-ABR-SIZE-WR64-MIXED")
         acc = await self._wr(lo_reg.addr + 2, 0, nbytes=6, size=3, expect=RESP_SLVERR)
-        pair = await self._pair()
+        pair = await self._pair(chk="CHK-ABR-SIZE-WR64-MIXED")
         assert acc.resp == RESP_SLVERR and pair == (lo_reg.mask, 0), (
             f"CHK-ABR-SIZE-WR64-MIXED FAIL: WSTRB=0xFC write answered {acc.resp_name}, "
             f"expected SLVERR; pair reads lo=0x{pair[0]:x} hi=0x{pair[1]:x}, expected "
@@ -827,7 +835,7 @@ class sep_abr_access_size_test(sep_base_test):
 
     async def _narrow_rw_reads(self, cfg: SepAbrAccessSizeCfg) -> None:
         # --- CHK-ABR-SIZE-RD-NARROW-RW ----------------------------------------
-        await self._set(ERROR_COUNT, cfg.count_prime)
+        await self._set(ERROR_COUNT, cfg.count_prime, chk="CHK-ABR-SIZE-RD-NARROW-RW")
         cells = 0
         for size, nbytes in ((0, 1), (1, 2)):
             for off in range(0, 4, nbytes):
@@ -850,15 +858,15 @@ class sep_abr_access_size_test(sep_base_test):
         )
         await self._passed("rd_narrow_b", "rd_narrow_h")
 
-    async def _live_image(self, primes: dict[int, int]) -> list[str]:
+    async def _live_image(self, primes: dict[int, int], *, chk: str) -> list[str]:
         """Every graded register against its primed or captured value."""
         moved = []
         for reg in RW_WORDS:
-            got = await self._word(reg)
+            got = await self._word(reg, chk=chk)
             if got != primes[reg.addr]:
                 moved.append(f"{reg.name} 0x{primes[reg.addr]:08x}->0x{got:08x}")
         for w in IDENTITY_WORDS:
-            got = await self._word(w)
+            got = await self._word(w, chk=chk)
             if got != w.value:
                 moved.append(f"{w.name} 0x{w.value:08x}->0x{got:08x}")
         return moved
@@ -878,7 +886,7 @@ class sep_abr_access_size_test(sep_base_test):
             NOTIF_COUNT.addr: ~cfg.count_prime & 0xFFFF_FFFF,
         }
         for reg in RW_WORDS:
-            await self._set(reg, primes[reg.addr])
+            await self._set(reg, primes[reg.addr], chk="CHK-ABR-UNPOP-RD")
         self.logger.info(
             "INFO-ABR-UNPOP live control: %d read-write registers primed and read back; "
             "probing %d dead words past +0x%x (%s)",
@@ -915,7 +923,7 @@ class sep_abr_access_size_test(sep_base_test):
             exp_wr, exp_rd = _unbacked(addr, "w"), _unbacked(addr, "r")
             acc = await self._wr(addr, 0xFFFF_FFFF, expect=exp_wr.resp)
             back = await self._rd(addr, expect=exp_rd.resp)
-            moved = await self._live_image(primes)
+            moved = await self._live_image(primes, chk="CHK-ABR-UNPOP-WR")
             assert (
                 acc.resp == exp_wr.resp and back.resp == exp_rd.resp and back.data == exp_rd.rdata
             ), (
@@ -949,7 +957,7 @@ class sep_abr_access_size_test(sep_base_test):
                 acc = await self._wr(
                     addr, (1 << (8 * nbytes)) - 1, nbytes=nbytes, size=size, expect=want
                 )
-                moved = await self._live_image(primes)
+                moved = await self._live_image(primes, chk="CHK-ABR-UNPOP-PARTIAL")
                 cells += 1
                 self.logger.info(
                     "INFO-ABR-UNPOP-PARTIAL %d-byte write at 0x%08x WSTRB=0x%02x -> %s",
@@ -1003,7 +1011,7 @@ class sep_abr_access_size_test(sep_base_test):
             back = await self._rd(addr, expect=exp_rd.resp)
             wr_zero = await self._wr(addr, 0, expect=exp_wr.resp)
             aw_hits = sum(1 for _cyc, _id, a in rec.aw[aw_mark:] if a == addr)
-            moved = await self._live_image(primes)
+            moved = await self._live_image(primes, chk="CHK-ABR-INMAP-HOLE")
             line = (
                 f"0x{addr:08x}: rd {rd.resp_name} 0x{rd.data:08x} {_beat_txt(beat)}; "
                 f"wr 0xffffffff {wr_ones.resp_name}; readback {back.resp_name} "

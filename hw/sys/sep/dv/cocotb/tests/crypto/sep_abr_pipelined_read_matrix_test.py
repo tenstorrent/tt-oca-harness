@@ -108,9 +108,10 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
         await self.abr.capture_identity("s_axi")
         await self.abr.open_m_axi_window(write=False)
 
-        self.failures: list[str] = []
-        self.rid_problems: list[str] = []
-        self.overlap_problems: list[str] = []
+        # Each checker's problems, graded and reported on its own.
+        self.problems: dict[str, list[str]] = {
+            chk: [] for chk in self.required_evidence if chk.startswith("CHK-ABR-PIPE-")
+        }
 
         # --- CHK-ABR-PIPE-CTRL ----------------------------------------------
         # One read at a time is the case every bridge gets right, so a failure
@@ -134,12 +135,11 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
             ("m_axi", "CHK-ABR-PIPE-DEPTH-M-AXI"),
             ("s_axi", "CHK-ABR-PIPE-DEPTH-S-AXI"),
         ):
-            ok = True
             for depth in DEPTHS:
-                ok &= await self._leg(
-                    f"{bus} VERSION1 x{depth}", {bus: [(V1, i) for i in range(depth)]}
+                await self._leg(
+                    chk, f"{bus} VERSION1 x{depth}", {bus: [(V1, i) for i in range(depth)]}
                 )
-            if ok:
+            if not self.problems[chk]:
                 self.logger.info(
                     "%s PASS: %s depths %s of concurrent MLDSA_VERSION1 reads each "
                     "returned 0x%08x OKAY",
@@ -150,11 +150,14 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
                 )
 
         # --- CHK-ABR-PIPE-MIXED -----------------------------------------------
-        ok = True
         for bus in ("m_axi", "s_axi"):
             for name, order in MIXED_ORDERS:
-                ok &= await self._leg(f"{bus} {name}", {bus: [(a, i) for i, a in enumerate(order)]})
-        if ok:
+                await self._leg(
+                    "CHK-ABR-PIPE-MIXED",
+                    f"{bus} {name}",
+                    {bus: [(a, i) for i, a in enumerate(order)]},
+                )
+        if not self.problems["CHK-ABR-PIPE-MIXED"]:
             self.logger.info(
                 "CHK-ABR-PIPE-MIXED PASS: %d address orders on each master; every read "
                 "returned the identity word it named",
@@ -165,15 +168,15 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
         # One ID orders the responses, so the k-th response belongs to the
         # k-th request: a path that reorders same-ID reads hands each request
         # a neighbour's word.
-        ok = True
         for bus in ("m_axi", "s_axi"):
             same = (1 << ID_WIDTH[bus]) - 1
-            ok &= await self._leg(
+            await self._leg(
+                "CHK-ABR-PIPE-SAME-ID",
                 f"{bus} same-id",
                 {bus: [(a, same) for a in SAME_ID_ORDER]},
                 need=SAME_ID_FLOOR,
             )
-        if ok:
+        if not self.problems["CHK-ABR-PIPE-SAME-ID"]:
             self.logger.info(
                 "CHK-ABR-PIPE-SAME-ID PASS: %d reads on one ARID per master returned "
                 "their own words in request order",
@@ -186,37 +189,50 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
             "m_axi": [(a, 8 + i) for i, a in enumerate(order)],
             "s_axi": [(a, i) for i, a in enumerate(reversed(order))],
         }
-        if await self._leg("dual interleaved-8", both):
+        await self._leg("CHK-ABR-PIPE-DUAL", "dual interleaved-8", both)
+        if not self.problems["CHK-ABR-PIPE-DUAL"]:
             self.logger.info(
                 "CHK-ABR-PIPE-DUAL PASS: m_axi and s_axi pipelining %d reads each at the "
                 "same time; every read returned its own word",
                 len(order),
             )
 
-        if not self.rid_problems:
+        if not self.problems["CHK-ABR-PIPE-RID"]:
             self.logger.info(
                 "CHK-ABR-PIPE-RID PASS: on every leg each R beat carried the RID of an "
                 "outstanding request, once per request"
             )
-        if not self.overlap_problems:
+        if not self.problems["CHK-ABR-PIPE-OVERLAP"]:
             self.logger.info(
                 "CHK-ABR-PIPE-OVERLAP PASS: every read of each distinct-ID leg, and %d "
-                "of each single-ARID leg, was accepted before the first response; both "
-                "masters were in flight together on the dual leg",
+                "of each single-ARID leg, was accepted before the first response",
                 SAME_ID_FLOOR,
             )
 
-        problems = self.failures + self.rid_problems + self.overlap_problems
+        problems = [f"{chk}: {p}" for chk, ps in self.problems.items() for p in ps]
         assert not problems, (
             f"ABR-PIPE FAIL: {len(problems)} problem(s) across the pipelined legs: "
             + " | ".join(problems)
         )
 
-    async def _leg(
-        self, leg: str, plan: dict[str, list[tuple[int, int]]], *, need: int | None = None
-    ) -> bool:
-        """Issue every read in ``plan`` at once and grade it. True when clean.
+    def _fail(self, chk: str, problem: str) -> None:
+        self.logger.error("%s FAIL: %s", chk, problem)
+        self.problems[chk].append(problem)
 
+    async def _leg(
+        self,
+        chk: str,
+        leg: str,
+        plan: dict[str, list[tuple[int, int]]],
+        *,
+        need: int | None = None,
+    ) -> None:
+        """Issue every read in ``plan`` at once and grade it.
+
+        The read data of the leg, and on a two-master leg that both masters
+        were outstanding in the same cycle, are graded under ``chk``; its RIDs
+        under CHK-ABR-PIPE-RID and its per-master overlap under
+        CHK-ABR-PIPE-OVERLAP.
         ``need`` is how many reads per master must be accepted before the first
         response; all of them when omitted.
         """
@@ -232,7 +248,6 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
         finally:
             watch.stop()
 
-        clean = True
         for bus, bus_accs in accs.items():
             rec = watch.rec[bus]
             data_bad = self._grade_data(leg, bus, bus_accs)
@@ -240,11 +255,10 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
             if data_bad:
                 got = ", ".join(f"0x{a.data:08x}" for a in bus_accs)
                 exp = ", ".join(f"0x{IDENTITY[a.addr].value:08x}" for a in bus_accs)
-                self.logger.error(
-                    "ABR-PIPE FAIL [%s] %s: returned [%s], expected [%s]", leg, bus, got, exp
+                self._fail(
+                    chk,
+                    f"[{leg}] {bus}: {data_bad[0]}; returned [{got}], expected [{exp}]",
                 )
-                self.failures.append(f"[{leg}] {bus}: {data_bad[0]}")
-                clean = False
             floor = len(bus_accs) if need is None else min(need, len(bus_accs))
             self.logger.info(
                 "INFO-ABR-PIPE [%s] %s concurrency: %d AR accepted before the first R "
@@ -256,12 +270,12 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
                 rec.max_rd_outstanding,
             )
             if rec.ar_before_first_r < floor:
-                self.overlap_problems.append(
+                self._fail(
+                    "CHK-ABR-PIPE-OVERLAP",
                     f"[{leg}] {bus}: only {rec.ar_before_first_r} of {len(bus_accs)} reads "
                     f"accepted before the first response, need {floor}; the leg did not "
-                    "pipeline and its data compare proves nothing about pipelining"
+                    "pipeline and its data compare proves nothing about pipelining",
                 )
-                clean = False
         if len(accs) > 1:
             self.logger.info(
                 "INFO-ABR-PIPE [%s] cycles with every master outstanding: %d",
@@ -269,11 +283,10 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
                 watch.all_busy_cycles,
             )
             if watch.all_busy_cycles == 0:
-                self.overlap_problems.append(
-                    f"[{leg}] the masters were never outstanding in the same cycle"
+                self._fail(
+                    chk,
+                    f"[{leg}] the masters were never outstanding in the same cycle",
                 )
-                clean = False
-        return clean
 
     def _grade_data(self, leg: str, bus: str, accs: list[AbrAccess]) -> list[str]:
         """What the VIP handed each request against the word it named."""
@@ -317,9 +330,10 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
         for cyc, rid, rresp, rdata in rec.r:
             queue = pending.get(rid)
             if not queue:
-                self.rid_problems.append(
+                self._fail(
+                    "CHK-ABR-PIPE-RID",
                     f"[{leg}] {bus}: R beat at cycle {cyc} carried RID {rid}, which no "
-                    "outstanding request of this leg used"
+                    "outstanding request of this leg used",
                 )
                 continue
             a = queue.pop(0)
@@ -346,8 +360,9 @@ class sep_abr_pipelined_read_matrix_test(sep_base_test):
         r_ids = sorted(rid for _c, rid, _resp, _data in rec.r)
         issued = sorted(a.axi_id for a in accs)
         if r_ids != issued or ar_ids != issued:
-            self.rid_problems.append(
+            self._fail(
+                "CHK-ABR-PIPE-RID",
                 f"[{leg}] {bus}: issued ARIDs {issued}, accepted {ar_ids}, responses "
-                f"carried RIDs {r_ids}"
+                f"carried RIDs {r_ids}",
             )
         return bad
