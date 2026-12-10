@@ -27,7 +27,7 @@
 //       are written with CONFIG_HOLD=1 or 0 through composed chain scans,
 //       reset (TLR or TRST), reloaded with a composed IR scan, and read
 //       back against the model: hold=1 keeps the PTAP select and the STAP
-//       select/tms_hold across TLR, hold=0 lets TLR clear them, TRST clears
+//       select/tms_hold across TLR, hold=0 lets TLR reset them, TRST resets
 //       them at either hold; a PTAP whose select cleared is read over the
 //       TDR return path with a marker that proves the path;
 //   tms_hold       per STAP and polarity (seeded order): select the STAP
@@ -315,10 +315,13 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
   endtask
 
   // Program the PTAP 3DCR (select=1, config_hold=hold) and one STAP's 3DCR
-  // (config_hold=hold, seeded select, tms_hold=1), apply the reset, and
-  // read every field back through composed chain scans against the model:
-  // with hold=1 a Test-Logic-Reset keeps the PTAP select and the STAP
-  // select/tms_hold, with hold=0 it clears them, and TRST clears them all.
+  // (config_hold=hold, seeded select, tms_hold=0, the value a reset does not
+  // leave), read the written fields back, apply the reset, and read every
+  // field back through composed chain scans against the model: with hold=1 a
+  // Test-Logic-Reset keeps the PTAP select and the STAP select/tms_hold, with
+  // hold=0 it restores the reset image (select 0, tms_hold 1; jtag_stap
+  // architecture.adoc, 3DCR Register table), and TRST restores it at either
+  // hold.
   protected task config_hold_case(int unsigned stap, bit hold, bit use_trst);
     string ctx = $sformatf("config_hold.%s.hold%0d.%s", stap_name(stap), hold,
                            use_trst ? "trst" : "tlr");
@@ -329,13 +332,16 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
     bit [63:0] no_ir[int];
     bit [63:0] captured, unused, marker;
     sib_en[stap]   = 1;
-    payloads[stap] = '{hold, bit'($urandom_range(1)), 1'b1};
+    payloads[stap] = '{hold, bit'($urandom_range(1)), 1'b0};
     marker = random_pattern(DtpScanMarkerWidth) | (64'h1 << (DtpScanMarkerWidth - 1));
-    `uvm_info(get_type_name(), $sformatf("%s STAP payload config_hold=%0d stap_sel=%0d tms_hold=1",
+    `uvm_info(get_type_name(), $sformatf("%s STAP payload config_hold=%0d stap_sel=%0d tms_hold=0",
                                          ctx, hold, payloads[stap].stap_sel), UVM_LOW)
     stap_chain_flush({ctx, ".flush"});
     stap_chain_write('0, 1, int'(hold), sib_en, no_pl, {ctx, ".open_sib"}, unused);
     stap_chain_write('0, -1, -1, no_sib, payloads, {ctx, ".write_3dcr"}, unused);
+    // The reset result is judged against what the 3DCRs held before it.
+    stap_chain_maintain('0, {ctx, ".written_readback"}, captured);
+    check_stap_chain_readback(captured, '0, {ctx, ".written_readback"});
     if (use_trst) apply_trst();
     else apply_tlr();
     // The reset leaves IDCODE in the IR. While the PTAP select is set every
@@ -505,12 +511,16 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
   // Scan under IDCODE and BYPASS with the PTAP 3DCR select clear and
   // all-ones data, which would open every SIB and select every STAP were the
   // chain clocked. No host scan control pulses, no STAP forwards (tdo_oen
-  // quiet, tms parked at the reset tms_hold of 0), and once the select is
-  // set on its own the chain reads back with every SIB closed.
+  // quiet, tms parked high at the reset tms_hold of 1; jtag_stap
+  // architecture.adoc, 3DCR Register table), and once the select is set on
+  // its own the chain reads back with every SIB closed.
   protected task run_stap_chain_hold();
     int unsigned widths[$] = {3, 4, 8};
     string watch[$];
+    string quiet[$];
     string none[$];
+    int unsigned edges;
+    int unsigned counts[string];
     int no_sib[int];
     dtp_stap_3dcr_state_t no_pl[int];
     bit [63:0] captured, unused;
@@ -520,10 +530,8 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
     watch.push_back("jtag_stap_host_shift_en");
     watch.push_back("jtag_stap_host_capture_en");
     watch.push_back("jtag_stap_host_update_en");
-    for (int unsigned s = 0; s < DtpStapCount; s++) begin
-      watch.push_back({stap_prefix(s), "_tdo_oen"});
-      watch.push_back({stap_prefix(s), "_tms"});
-    end
+    quiet = watch;
+    for (int unsigned s = 0; s < DtpStapCount; s++) stap_forwarding_watch(s, watch);
     stap_chain_flush("hold.flush");
     start_scan_window(watch);
     log_step("1", $sformatf("IDCODE DR scans of %p bits", widths));
@@ -532,7 +540,10 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
     log_step("2", $sformatf("BYPASS IR and DR scans of all ones, %p bits", widths));
     ir_scan_raw(bit_mask(DtpPtapIrWidth), DtpPtapIrWidth, unused);
     foreach (widths[i]) shift_dr(bit_mask(widths[i]), widths[i], unused);
-    check_scan_window(watch, none, "hold.window");
+    stop_scan_window(edges, counts);
+    check_window_counts(edges, counts, quiet, none, "hold.window");
+    for (int unsigned s = 0; s < DtpStapCount; s++)
+      check_stap_forwarding(edges, counts, s, 1'b0, {"hold.window.", stap_name(s)});
     log_step("3", "Set the PTAP select alone, then read the chain back");
     load_ir(6'(TAP_3DCR_INSTR));
     stap_chain_write('0, 1, 0, no_sib, no_pl, "hold.select", unused);

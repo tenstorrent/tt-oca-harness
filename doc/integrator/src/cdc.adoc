@@ -61,9 +61,14 @@ following files:
 
 Two blocks carry an extra file. SEP adds `sep_entropy_clocks.sdc`, whose
 ripple-divider clocks are built from the RTL hierarchy and are skipped when the
-entropy source is blackboxed. SMC adds `smc_gpio_io_delays.sdc` for the GPIO
-padring; SMU passes the same padring through, so its `smu_io_delays.sdc`
-sources that file rather than keeping a second copy of it.
+entropy source is blackboxed. The same file breaks the timing loop of each
+ring oscillator it finds with `set_disable_timing` on the feedback input of
+the ring's enable NAND (`prim_clock_nand2`), and skips that when
+`entropy_rosc_array` is a stub or a hard macro. The SMU `constraints.sdc`
+replays the file under the SEP instance when the SEP is elaborated. SMC adds
+`smc_gpio_io_delays.sdc` for the GPIO padring; SMU passes the same padring
+through, so its `smu_io_delays.sdc` sources that file rather than keeping a
+second copy of it.
 
 == Why crossings are bounded rather than timed
 

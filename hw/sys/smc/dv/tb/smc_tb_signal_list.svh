@@ -74,6 +74,9 @@
 // exempt ARs and beats for the sequence to compare with its declarations.
 `SMC_TB_IN(logic, tb_rdata_known_hold)
 `SMC_TB_IN(logic, tb_test_en_i)
+// Scan reset pin of the single-instance DUT (active-low). Idle is 1; a leaf drives it to grade
+// the test-mode reset substitution of clk_rst.adoc.
+`SMC_TB_IN(logic, tb_scan_rst_ni)
 `SMC_TB_IN(logic, tb_i2c0_scl_ext_low)
 `SMC_TB_IN(logic, tb_i2c0_sda_ext_low)
 `SMC_TB_OUT(logic, tb_i2c0_scl)
@@ -104,6 +107,10 @@
 `SMC_TB_OUT(logic, tb_i3c0_sda_pp_sel)
 `SMC_TB_OUT(logic, tb_i3c0_sda_oe)
 `SMC_TB_OUT(logic, tb_i3c0_sda_out)
+// Every I3C instance's open-drain pull at the pad boundary, one bit per instance:
+// output enable asserted with the output level low.
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_scl_dut_low_all)
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_sda_dut_low_all)
 // Completed CSR accesses at each I3C core's AXI-Lite port, after the wrapper's
 // instance decode: R handshakes and B handshakes, 32 bits per instance.
 `SMC_TB_OUT(logic [smc_config_pkg::NumI3c*32-1:0], tb_i3c_csr_read_count)
@@ -145,6 +152,16 @@
 `SMC_TB_IN(logic [6:0], tb_telemetry2_atid)
 `SMC_TB_IN(logic, tb_telemetry2_atvalid)
 `SMC_TB_OUT(logic, tb_telemetry2_atready)
+// Telemetry-only reset. The bench drives rst_telemetry_ni from the cold reset,
+// and holds it low on its own while tb_rst_telemetry_hold is 1; any other
+// level, an undriven port included, leaves the port following the cold reset.
+// tb_rst_telemetry_n is the level the DUT port sees.
+`SMC_TB_IN(logic, tb_rst_telemetry_hold)
+`SMC_TB_OUT(logic, tb_rst_telemetry_n)
+// External debug bus. tb_ext_debug_bus drives ext_debug_bus_i bit for bit; a
+// bit at any level other than 1, an undriven port included, reaches the DUT
+// as 0, which is the idle level of the port.
+`SMC_TB_IN(logic [511:0], tb_ext_debug_bus)
 
 // SPI octal-flash pad lift (U2-1/U2-2). Cocotb drives tb_spi_* as the
 // external SPI host into the padring mux; flash MISO returns via
@@ -210,11 +227,11 @@
 `SMC_TB_OUT(logic, tb_uart_irq_any)
 // The UART line the PLIC actually sees: smc_peripherals_cdc.sv:309 ORs the
 // 16550 IRQ, the UART error line and the log-engine IRQ into one bit per
-// instance, and smc_peripherals.sv:1159 routes them to
+// instance, and smc_peripherals.sv:1164 routes them to
 // peripheral_interrupts[21:18]. `tb_uart_irq_any` above is the 16550 half
 // only, so the log engine is not observable through it.
 `SMC_TB_OUT(logic [3:0], tb_uart_irq_combined)
-// The three I2C instances' PLIC lines (smc_peripherals.sv:1161,
+// The three I2C instances' PLIC lines (smc_peripherals.sv:1166,
 // peripheral_interrupts[25:23]). tb_i2c_cg_en is the clock gate, not the IRQ.
 `SMC_TB_OUT(logic [2:0], tb_i2c_irq)
 // The six I3C instances' PLIC lines (smc_peripherals.sv peripheral_interrupts[17:12]).
@@ -597,11 +614,20 @@
 `SMC_TB_IN(logic, tb_cpu_ecc_inject_sbe)
 `SMC_TB_IN(logic, tb_cpu_ecc_inject_dbe)
 `SMC_TB_IN(logic, tb_cpu_ecc_inject_probe)
-// Scratch codeword poke: XOR mask into bank0 entry on a rising poke_en.
-// One bit is a correctable error, two are not.
+// Codeword poke: XOR mask into a stored word on a rising poke_en. One bit is
+// a correctable error, two are not. target picks the array (0 scratch, 1 and 2
+// D-cache data and tag, 3 and 4 I-cache data and tag, 5 ROM), bank its bank,
+// entry the word and bit the position of mask bit 0; an all-ones bank or
+// entry means every one. See models/smc_cpu_mem_dv.sv.
 `SMC_TB_IN(logic, tb_cpu_ecc_poke_en)
 `SMC_TB_IN(logic [31:0], tb_cpu_ecc_poke_entry)
 `SMC_TB_IN(logic [1:0], tb_cpu_ecc_poke_mask)
+`SMC_TB_IN(logic [2:0], tb_cpu_ecc_poke_target)
+`SMC_TB_IN(logic [5:0], tb_cpu_ecc_poke_bank)
+`SMC_TB_IN(logic [7:0], tb_cpu_ecc_poke_bit)
+// Codeword width of the array tb_cpu_ecc_poke_target selects (a row of a cache
+// array holds two codewords).
+`SMC_TB_OUT(logic [7:0], tb_cpu_ecc_poke_codeword_bits)
 // CPU cluster double-error detect (live + sticky).
 `SMC_TB_OUT(logic, tb_cluster_ded)
 `SMC_TB_OUT(logic, tb_cluster_ded_seen)
@@ -869,6 +895,14 @@
 `SMC_TB_OUT(logic, tb_flr_sync_ref)
 `SMC_TB_OUT(logic, tb_flr_posedge_ref)
 `SMC_TB_OUT(logic [1:0], tb_flr_counter_state)
+// Isolation acknowledges and the enable mask as the sequencer sees them on
+// clk_ref_i, the cycle in which it asserts the cool reset, whether the hold
+// count on clk_ref_i is not 0, and the recorded cool-reset cause on clk_smc_i.
+`SMC_TB_OUT(logic [31:0], tb_iso_ack_sync_ref)
+`SMC_TB_OUT(logic [31:0], tb_iso_smcen_ref)
+`SMC_TB_OUT(logic, tb_flr_counter_expire)
+`SMC_TB_OUT(logic, tb_flr_hold_count_nonzero)
+`SMC_TB_OUT(logic [1:0], tb_cool_reset_cause)
 
 // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
 // the UART TX lines and one AXI-Lite CDC bridge on its peripheral-clock side.

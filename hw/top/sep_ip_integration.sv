@@ -32,7 +32,8 @@ module sep_ip_integration
   import sep_crypto_pkg::ext_trng_axis_rsp_t;
 #(
   parameter int unsigned EXT_TRNG_NUM_AXIS = sep_crypto_pkg::SepCryptoEdnEndpointCount,
-  parameter bit          ABR_MASKING_EN    = 1'b1
+  parameter bit          ABR_MASKING_EN    = 1'b1,
+  parameter              BOOT_ROM_INIT_FILE = ""  // $readmemh image u_sep_boot_rom loads at time 0; "" loads none
 ) (
   input logic clk_i,
   input logic rst_ni,
@@ -185,7 +186,7 @@ module sep_ip_integration
   prim_rom #(
     .Width       (sep_pkg::SEP_BOOT_ROM_WORD_WIDTH),
     .Depth       (RomNEntries),
-    .MemInitFile ("")
+    .MemInitFile (BOOT_ROM_INIT_FILE)
   ) u_sep_boot_rom (
     .clk_i   (sep_boot_rom_req.clk),
     .rst_ni  (rst_ni),

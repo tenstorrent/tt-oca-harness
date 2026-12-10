@@ -14,10 +14,6 @@
 // disabled while the stable cold reset of that domain is low. en_i is the
 // bench's checker enable and is ANDed into every antecedent.
 //
-// Hold-off knob: +smc_flr_requeue_assertoff turns SMC_FLR_ONE_PULSE_PER_EDGE
-// off for the leaf that reproduces the FLR requeue defect, whose own check
-// line the fire would preempt on Verilator.
-//
 // Non-vacuity: a counter per rule group counts the clock edges at which its
 // antecedent held; the final block prints each as
 // CHK-RESET-SVA-<GROUP>: antecedent_edges=<n>, and
@@ -89,6 +85,7 @@ module smc_reset_sva #(
   // FLR sequencer, reference clock domain.
   input  wire logic                       flr_posedge_ref_i,
   input  wire logic [1:0]                 flr_counter_state_i,
+  input  wire logic [1:0]                 flr_hold_state_i,
   input  wire logic                       flr_cool_reset_ni,
   input  wire logic [FLR_CNT_WIDTH-1:0]   flr_hold_count_ref_i,
   // Cool reset after the JTAG override, and the cool-reset-out pad it drives.
@@ -99,8 +96,6 @@ module smc_reset_sva #(
 );
 
   localparam logic [1:0] RespSlvErr = 2'b10;
-
-  bit flr_requeue_assertoff = $test$plusargs("smc_flr_requeue_assertoff");
 
   logic force_apply, withheld, warm_ovrd_idle, cluster_ready, flush_active, mmio_flush;
   assign force_apply    = cpu_reset_timeout_i && cpu_timeout_mode_i;
@@ -277,14 +272,19 @@ module smc_reset_sva #(
   // ------------------------------------------------------------------
   // A9: one FLR edge taken with the sequencer idle starts at most one cool
   // reset pulse, and no pulse starts from a zero hold count
-  // (clk_rst.adoc 410-414, 418-419). An edge arriving with the sequencer idle
-  // and the cool reset high is the one the sequencer judges: its hold count is
-  // latched, and flr_edge_pending is set when that count is nonzero and
-  // cleared by the fall of the cool reset.
+  // (clk_rst.adoc "Timing and Recovery": the hold count must be nonzero to
+  // start the timed flow, and the sequencer is not a queue of overlapping
+  // trigger edges). An edge arriving with the pre-reset counter and the hold
+  // counter both idle and the cool reset high is the one the sequencer
+  // judges: its hold count is latched, and flr_edge_pending is set when that
+  // count is nonzero and cleared by the fall of the cool reset. The hold
+  // counter returns to idle one cycle after the cool reset rises, so an edge on
+  // that cycle is not taken.
   // ------------------------------------------------------------------
   logic flr_edge_pending, flr_cool_reset_q, flr_edge_taken;
   logic [FLR_CNT_WIDTH-1:0] flr_hold_at_edge;
-  assign flr_edge_taken = flr_posedge_ref_i && flr_cool_reset_ni && flr_counter_state_i == '0;
+  assign flr_edge_taken = flr_posedge_ref_i && flr_cool_reset_ni && flr_counter_state_i == '0 &&
+                          flr_hold_state_i == '0;
   always_ff @(posedge clk_ref_i or negedge rst_cold_stable_ref_clk_ni) begin
     if (!rst_cold_stable_ref_clk_ni) begin
       flr_edge_pending <= 1'b0;
@@ -304,8 +304,7 @@ module smc_reset_sva #(
   logic a9_fall_ant;
   assign a9_fall_ant = en_i && !flr_cool_reset_ni && flr_cool_reset_q;
 
-  `OCAH_SVA_ASSERT(SMC_FLR_ONE_PULSE_PER_EDGE,
-                   (a9_fall_ant && !flr_requeue_assertoff) |-> flr_edge_pending, clk_ref_i,
+  `OCAH_SVA_ASSERT(SMC_FLR_ONE_PULSE_PER_EDGE, a9_fall_ant |-> flr_edge_pending, clk_ref_i,
                    cold_reset_ref_active)
   `OCAH_SVA_ASSERT(SMC_FLR_HOLD_ZERO_NO_PULSE, a9_fall_ant |-> (flr_hold_at_edge != '0), clk_ref_i,
                    cold_reset_ref_active)
@@ -313,7 +312,7 @@ module smc_reset_sva #(
   // ------------------------------------------------------------------
   // A10: the cool-reset-out pad (BP_COOL_RESET_N_O) is driven low while the
   // cool reset is asserted and left undriven otherwise, while the pad is on
-  // its LSIO function (clk_rst.adoc 440-442).
+  // its LSIO function (clk_rst.adoc "Isolation Connections").
   // ------------------------------------------------------------------
   logic a10_low_ant;
   assign a10_low_ant = en_i && cool_pad_lsio_pin_i && !cool_reset_ni;

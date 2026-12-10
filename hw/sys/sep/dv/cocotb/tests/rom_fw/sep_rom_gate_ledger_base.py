@@ -32,7 +32,7 @@ retirement outside the Boot ROM, and the compare that raised it; or, for a trap 
 trap, the trap handler's report and its FAIL verdict.
 
 Flip targets, the check table and its pass constants come from the image the run loads
-(+sep_boot_rom_hex) and the symbol list the ROM build writes beside it, decoded here; nothing
+(+sep_boot_rom_image) and the symbol list the ROM build writes beside it, decoded here; nothing
 is a hand-typed address or constant.
 """
 
@@ -88,7 +88,7 @@ STATUS_EXEC_IMAGE = 0x0101_0054
 STATUS_PRESTART_DONE = 0x8001_0056
 STATUS_START_PAYLOAD_VALIDATION = 0x8001_0052
 STATUS_PAYLOAD_VALIDATED = 0x0101_0055
-SCRATCH_STATUS = sym("SEP_SCRATCH_COLD_SCRATCH_1__REG_ADDR")
+SCRATCH_STATUS = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_ADDR")
 BOOT_GATE_EXPECT = 0xF
 GATES = ("manifest", "crypto", "hash", "fuselock")
 GATE_BIT = {g: 1 << i for i, g in enumerate(GATES)}
@@ -591,7 +591,7 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
         from env.sep_chk_log import SepChkLog
 
         self.chk = SepChkLog(self, self.get_type_name(), self.random_seed())
-        rom_hex = cocotb.plusargs.get("sep_boot_rom_hex")
+        rom_hex = cocotb.plusargs.get("sep_boot_rom_image")
         self.img = RomImage(rom_hex)
         self.log_image_identity("boot_rom", rom_hex)
         self.write_efuse_image(self.build_efuse_image())

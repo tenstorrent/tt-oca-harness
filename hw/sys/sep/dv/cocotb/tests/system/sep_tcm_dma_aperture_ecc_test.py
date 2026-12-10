@@ -4,7 +4,7 @@
 
 ICCM (256 KiB at 0xC000_0000) and DCCM (128 KiB at 0xC004_0000) hold 32-bit
 words with 7 ECC bits and do not alias (``hw/sys/sep/doc/cpu.adoc``, Local
-Memory; ``hw/sys/sep/regs/sep.rdl:177,180``, ICCM and DCCM bases). On an
+Memory; ``hw/sys/sep/regs/sep.rdl:161,164``, ICCM and DCCM bases). On an
 externally initiated (DMA-path) read, a single-bit error returns the corrected
 data and a two-bit error returns an error response; the error is not a CPU trap
 (``hw/sys/sep/doc/interrupts.adoc``, Memory ECC Errors). A non-OKAY response to a
@@ -37,9 +37,9 @@ Checkers:
   CHK-TCM-SBE-WB after each CHK-TCM-SBE read, the PR-TCM tap shows a write of
                  the flipped word whose 39-bit word (data and ECC bits) equals
                  the word of the original write
-                 (VeeR EL2 PRM at tt-Cores-VeeR-EL2@07a51d817,
+                 (VeeR EL2 PRM at tt-Cores-VeeR-EL2@bff442536,
                  ``docs/source/memory-map.md``, "Correctable Ecc/Parity Errors"
-                 ``:638-639`` ICCM, ``:646-647`` DCCM: a DMA read error is
+                 ``:644-645`` ICCM, ``:652-653`` DCCM: a DMA read error is
                  corrected in line and
                  the corrected data is written back). No write, or another
                  data or ECC value, fails.
@@ -68,13 +68,13 @@ Checkers:
   CHK-TCM-SUBWORD-WR a 1- or 2-byte DMA copy into one drawn word of each
                  memory ends with STATUS.error at 1, the BUS_ERROR bit of
                  ERROR_CODE set and ``host_path_err`` set
-                 (``hw/sys/sep/doc/dma.adoc:120-123``: ICCM and DCCM take only
+                 (``hw/sys/sep/doc/dma.adoc:122-125``: ICCM and DCCM take only
                  whole 32-bit words from the DMA, any other write ends in
-                 BUS_ERROR and sets the host-path fault; ``:97-98``: error
+                 BUS_ERROR and sets the host-path fault; ``:99-100``: error
                  reporting is the same for a copy; VeeR EL2 PRM at
-                 tt-Cores-VeeR-EL2@07a51d817, ``docs/source/memory-map.md``,
-                 "Write Alignment Rules" ``:1203-1204`` and "Misaligned
-                 Accesses" ``:422-427``). The spec states no other bit of
+                 tt-Cores-VeeR-EL2@bff442536, ``docs/source/memory-map.md``,
+                 "Write Alignment Rules" ``:1209-1210`` and "Misaligned
+                 Accesses" ``:428-433``). The spec states no other bit of
                  ERROR_CODE, so the whole code is logged (INFO-TCM-SUBWORD-CODE)
                  and only its BUS_ERROR bit is graded; that line and the
                  ``dir=write`` INFO-TCM-SUBWORD line name CHK-TCM-SUBWORD-WR in
@@ -85,15 +85,15 @@ Checkers:
                  "is cleared by writing the RW1C STATUS.error register",
                  ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/
                  dma.hjson:671-672``; the faults are "cleared through
-                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:69-71``), so
+                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:71-73``), so
                  a stale code or flag cannot pass the check.
   CHK-TCM-DMA-T2T one multi-word DMA copy ICCM -> DCCM and one DCCM -> ICCM
                  (4 to 16 words, 4-byte width, one chunk, 8-byte aligned)
                  end with DONE at 1, ERROR at 0 and ``host_path_err`` at 0, and
                  each destination word, read back by a DMA copy to an SRAM
                  staging word that holds its complement, equals its source
-                 word (``hw/sys/sep/doc/dma.adoc:60-61``: the TCM backdoor
-                 range is available to the DMA; ``:120-123``: whole 32-bit
+                 word (``hw/sys/sep/doc/dma.adoc:62-63``: the TCM backdoor
+                 range is available to the DMA; ``:122-125``: whole 32-bit
                  words; ``hw/sys/sep/doc/cpu.adoc:46-47``). The source words
                  are written by single-word DMA copies from the SRAM. Controls
                  (else CTRL-MISSING): before each copy, every destination word
@@ -743,8 +743,8 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         self.n_checks += 1
         wb = self._written_word(mem, addr, mark)
         line = (
-            f"contract=PRM tt-Cores-VeeR-EL2@07a51d817 memory-map.md 'Correctable Ecc/Parity Errors' "
-            f":638-639,646-647 mem={mem} addr=0x{addr:08x} k={k} "
+            f"contract=PRM tt-Cores-VeeR-EL2@bff442536 memory-map.md 'Correctable Ecc/Parity Errors' "
+            f":644-645,652-653 mem={mem} addr=0x{addr:08x} k={k} "
             f"written_data={'X' if wb is None else hex(wb & M32)} "
             f"written_ecc={'X' if wb is None else hex(wb >> DATA_BITS)} expect=0x{data:08x} "
             f"expect_ecc={'X' if written is None else hex(written >> DATA_BITS)}"
@@ -821,7 +821,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         pre_berr = await self._clear_bus_err()
         pre_ecode = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
         pre = (
-            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:69-71 src=0x{src:08x} "
+            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:71-73 src=0x{src:8x} "
             f"dst=0x{dst:08x} bytes={nbytes} error_code=0x{pre_ecode:x} "
             f"dma_bus_err_status=0x{pre_berr:x} expect=0x0/0x0"
         )
@@ -853,7 +853,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             code & ~EC_BUS_ERROR & EC_MASK,
         )
         line = (
-            f"contract=hw/sys/sep/doc/dma.adoc:120-123 mem={mem} dir=write addr=0x{addr:08x} bytes={nbytes} "
+            f"contract=hw/sys/sep/doc/dma.adoc:122-125 mem={mem} dir=write addr=0x{addr:8x} bytes={nbytes} "
             f"error={st.error} bus_error={bus_error} bus_error_mask=0x{EC_BUS_ERROR:x} "
             f"host_path_err={hpe}"
         )
@@ -978,7 +978,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             close_graded_window(self.logger)
             hpe = int(bool(berr & DMA_HOST_PATH_BIT))
             line = (
-                f"contract=hw/sys/sep/doc/dma.adoc:60-61,120-123 dir={smem}->{dmem} "
+                f"contract=hw/sys/sep/doc/dma.adoc:62-63,122-125 dir={smem}->{dmem} "
                 f"src=0x{src:08x} dst=0x{dst:08x} words={n} done={st.done} error={st.error} "
                 f"error_code=0x{ecode:x} host_path_err={hpe} iccm_rose={int(rose['ICCM'])} "
                 f"dccm_rose={int(rose['DCCM'])} mismatches={len(bad)} first={bad[:2]}"

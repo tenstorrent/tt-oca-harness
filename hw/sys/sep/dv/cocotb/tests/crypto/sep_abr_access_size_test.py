@@ -44,9 +44,9 @@ read-write register in each half, and the 32-bit ``error_internal_intr_count_r``
 counter, whose upper neighbour owns no register. Every register written here is
 restored to the value it held on entry.
 
-``[[abr-aperture-decode]]`` states how the 64 KB window decodes past the
+``[[abr-aperture-decode]]`` states how the ABR aperture decodes past the
 register map: the map ends 4 bytes past the last register ``abr_reg.rdl``
-places, and the crypto demux refuses every access past that end. The SEP
+places, and the ABR wrapper refuses every access past that end. The SEP
 memory map (``hw/sys/sep/regs/gen/py/sep_memory_map.py``, read through
 ``env/sep_decode_resp.py``) states the response for a word access there, and
 ``CHK-ABR-UNPOP-RD`` / ``-WR`` grade against it. ``CHK-ABR-UNPOP-PARTIAL``
@@ -67,7 +67,7 @@ there must leave every graded register unchanged.
 
 ``CHK-ABR-AHB-HRESP`` grades the AHB-lite bus into ``abr_top`` on every access
 of the leaf: "ABR never drives ``hresp`` to error" (``adams_bridge.adoc``
-lines 99-100), so the bench count of clocks with ``hresp`` high
+lines 104-105), so the bench count of clocks with ``hresp`` high
 (``abr_ahb_err_count_o``) does not move across any access, the refused ones
 included. Control ``CTRL-ABR-AHB-TAP``: each full-word access with an OKAY
 response at a word that an ABR register or memory window owns raises the
@@ -75,6 +75,16 @@ bench transfer count (``abr_ahb_xfer_count_o``) by at least 1, so the tap
 watches a live bus. ``INFO-ABR-AHB-RESP`` logs, per access, the transfer count
 and the wait clocks (``abr_ahb_wait_count_o``) it added: no text states the
 wait states of an ABR access.
+
+``CHK-ABR-NAME0-WRITE`` grades a write at offset 0x0 of the aperture, the
+read-only ``MLDSA_NAME0`` (``abr_reg.rdl`` lines 36-44, ``sw = r``). The
+offset lies inside the extent, so the wrapper forwards it to ABR
+(``[[abr-aperture-decode]]``), and a 32-bit access writes one register
+(``[[abr-access-size]]``) with no permission check and no ``hresp`` error. One
+32-bit full-strobe write of the complement of the identity read just before it
+must answer OKAY, and ``MLDSA_NAME0`` must then read back that identity. The
+write runs after the graded window closes, so it credits no ``x_abr_access``
+cell.
 
 FCOV: the graded window of this test opens right before the first graded read
 and closes after ``CHK-ABR-INMAP-HOLE``, or at the first failing check. Each
@@ -181,8 +191,9 @@ if ABR_MAP_END != sep_map_row(ABR_BASE).extent:
         f"abr_reg.rdl map ends at +0x{ABR_MAP_END:x}; the SEP memory map's ABR extent is "
         f"0x{sep_map_row(ABR_BASE).extent:x}"
     )
-# A decode that drops this offset bit folds the upper quarter onto the populated
-# map, so every graded register at or above 0x8000 has a mirror past the end.
+# A decode that drops this offset bit folds the window above 0xC000 onto the
+# populated map, so a graded register at or above 0x8000 can have a mirror past
+# the end.
 _MIRROR_BIT = 0x4000
 
 
@@ -190,7 +201,13 @@ def _dead_words() -> tuple[int, ...]:
     """Directed unpopulated word addresses past the map end, every seed."""
     ends = (ABR_MAP_END, ABR_MAP_END + 4, ABR_WINDOW_SIZE - 4)
     graded = [w.addr - ABR_BASE for w in (*RW_WORDS, *IDENTITY_WORDS)]
-    mirrors = sorted({off | _MIRROR_BIT for off in graded if (off | _MIRROR_BIT) >= ABR_MAP_END})
+    mirrors = sorted(
+        {
+            off | _MIRROR_BIT
+            for off in graded
+            if ABR_MAP_END <= (off | _MIRROR_BIT) < ABR_WINDOW_SIZE
+        }
+    )
     return tuple(ABR_BASE + off for off in (*ends, *mirrors))
 
 
@@ -219,6 +236,7 @@ INMAP_HOLES: tuple[int, ...] = tuple(
 # the seed draws one hole from.
 INMAP_COUNTER_HOLE = ERROR_COUNT.addr + 4
 INMAP_DRAW: tuple[int, ...] = tuple(a for a in INMAP_HOLES if a != INMAP_COUNTER_HOLE)
+MLDSA_NAME0 = IDENTITY_WORDS[0]
 
 
 def _strobe(addr: int, nbytes: int) -> int:
@@ -268,6 +286,7 @@ def _selftest() -> None:
     assert INMAP_COUNTER_HOLE in INMAP_HOLES and INMAP_DRAW
     assert all(_unbacked(a, "r").column == "Hole in Extent" for a in INMAP_HOLES)
     assert not {w.addr for w in (*RW_WORDS, *IDENTITY_WORDS)} & set(INMAP_HOLES)
+    assert MLDSA_NAME0.name == "MLDSA_NAME0" and MLDSA_NAME0.addr == ABR_BASE
 
 
 _selftest()
@@ -334,8 +353,36 @@ class sep_abr_access_size_test(sep_base_test):
         "CHK-ABR-UNPOP-PARTIAL",
         "CHK-ABR-INMAP-HOLE",
         "CHK-ABR-SIZE-RESTORE",
+        "CHK-ABR-NAME0-WRITE",
         "CHK-ABR-AHB-HRESP",
     )
+
+    async def _name0_write(self) -> None:
+        # --- CHK-ABR-NAME0-WRITE ----------------------------------------------
+        reg = MLDSA_NAME0
+        before = await self._rd(reg.addr)
+        assert before.resp == RESP_OKAY and before.data == reg.value, (
+            f"CHK-ABR-NAME0-WRITE FAIL: identity read of {reg.name} at 0x{reg.addr:08x} "
+            f"returned {before.resp_name} 0x{before.data:08x}, expected OKAY with the "
+            f"captured 0x{reg.value:08x}"
+        )
+        data = ~before.data & 0xFFFF_FFFF
+        wr = await self._wr(reg.addr, data)
+        after = await self._rd(reg.addr)
+        line = (
+            f"resp={wr.resp_name} before=0x{before.data:08x} wdata=0x{data:08x} "
+            f"after={after.resp_name} 0x{after.data:08x}"
+        )
+        assert wr.resp == RESP_OKAY and after.resp == RESP_OKAY and after.data == before.data, (
+            f"CHK-ABR-NAME0-WRITE FAIL: 32-bit full-strobe write at offset 0x0 ({reg.name}, "
+            f"0x{reg.addr:08x}): {line}; expected B OKAY and the identity unchanged"
+        )
+        self.logger.info(
+            "CHK-ABR-NAME0-WRITE PASS: a 32-bit full-strobe write at offset 0x0 reaches the "
+            "read-only %s, answers OKAY and leaves its value unchanged: %s",
+            reg.name,
+            line,
+        )
 
     async def _passed(self, *cells: str) -> None:
         """Write the x_abr_access cells a passed check graded to crypto_bus_pass.
@@ -458,7 +505,7 @@ class sep_abr_access_size_test(sep_base_test):
         self._ahb_accesses = 0
         self._ahb_live = 0
         self.abr = SepAbrBus(self)
-        await self.abr.capture_identity(BUS)
+        await self.abr.capture_identity(BUS, lambda acc: self._one(acc, RESP_OKAY))
         top: Any = cocotb.top
         self.clk = top.clk_i
         self.watch = AbrBusWatch((BUS,))
@@ -485,6 +532,8 @@ class sep_abr_access_size_test(sep_base_test):
         finally:
             close_graded_window(self.logger)
             self.watch.stop()
+
+        await self._name0_write()
 
         # --- CHK-ABR-SIZE-RESTORE ---------------------------------------------
         for reg in RW_WORDS:
@@ -933,11 +982,11 @@ class sep_abr_access_size_test(sep_base_test):
     async def _inmap_holes(self, cfg: SepAbrAccessSizeCfg, primes: dict[int, int]) -> None:
         """In-extent words that no register or memory owns, per [[abr-aperture-decode]]."""
         # --- CHK-ABR-INMAP-HOLE -----------------------------------------------
-        # hw/sys/sep/doc/adams_bridge.adoc:107-108: a malformed ABR register
+        # hw/sys/sep/doc/adams_bridge.adoc:112-113: a malformed ABR register
         # address inside the extent returns no bus error. The response codes
         # and the read data (0x0) are the default hole response of the SEP
         # register description, hw/sys/sep/regs/include/sep_memory_map.rdl:8,13
-        # (ocah_hole_resp, which the abr lines :54-56 do not override), read through
+        # (ocah_hole_resp, which the abr lines :51-53 do not override), read through
         # env/sep_decode_resp.py. Each word is read, written with all ones (the readback
         # shows no storage at the word), written with zero (an aliased write
         # clears bits of a primed register), read back, and every graded
@@ -973,13 +1022,13 @@ class sep_abr_access_size_test(sep_base_test):
                 and not moved
             ), (
                 f"CHK-ABR-INMAP-HOLE FAIL: {line}; the SEP memory map states {exp_rd.cell} "
-                f"(memory_map.adoc:68, {exp_rd.row}, {exp_rd.column}), R beat "
+                f"(memory_map.adoc:63, {exp_rd.row}, {exp_rd.column}), R beat "
                 f"0x{want_beat:016x}, two AW handshakes, no graded register moved"
             )
             lines.append(line)
         self.logger.info(
             "CHK-ABR-INMAP-HOLE PASS: AxSIZE=2 accesses at %d in-extent words no register "
-            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:68) "
+            "or memory owns answered as the SEP memory map states (%s, memory_map.adoc:63) "
             "and moved no graded register: %s",
             len(lines),
             _unbacked(INMAP_COUNTER_HOLE, "r").cell,

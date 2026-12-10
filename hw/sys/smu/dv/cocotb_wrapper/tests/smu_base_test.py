@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import re
@@ -27,6 +28,7 @@ for _path in (
     if _path_text not in sys.path:
         sys.path.insert(0, _path_text)
 
+from dv_sim_prestage import SEP_BOOT_ROM_RECORD_FILE  # noqa: E402
 from env.smu_axi_monitor import SmuAxiMonitor  # noqa: E402
 from env.smu_env import SmuEnv  # noqa: E402
 from env.smu_env_cfg import SmuEnvCfg, check_pll_clock_periods  # noqa: E402
@@ -36,15 +38,19 @@ from ocah_axi_vip import OcahAxiSlaveAgent  # noqa: E402
 from ocah_lib import require_file_plusargs  # noqa: E402
 from seq_lib.sep_fw_common import load_syms  # noqa: E402
 
+# The SMC CPU ROM init-file staging and record check, shared with the SMC bench.
+_ROM_INIT_SPEC = importlib.util.spec_from_file_location(
+    "smc_rom_init", _OSS_HW_ROOT / "sys" / "smc" / "dv" / "cocotb" / "smc_rom_init.py"
+)
+smc_rom_init = importlib.util.module_from_spec(_ROM_INIT_SPEC)
+_ROM_INIT_SPEC.loader.exec_module(smc_rom_init)
+
 # Every file-path plusarg the SMU bench and its models consume, the
 # path_plusarg_guard list of tb/tb_wrapper_top.sv.
 FILE_PLUSARGS: tuple[str, ...] = (
-    "rom_bin64",
-    "rom_hex",
     "smc_scratch_ram_hex",
     "smc_efuse_hex",
     "sep_efuse_hex",
-    "sep_boot_rom_hex",
     "sep_itcm_hex",
     "sep_dtcm_hex",
     "smc_shadow_reg_preload",
@@ -190,6 +196,17 @@ class smu_base_test(uvm_test):
 
     def build_phase(self) -> None:
         require_file_plusargs(FILE_PLUSARGS)
+        # The pre-sim hook records the source and the staged init file of the SEP boot ROM.
+        record = Path.cwd() / SEP_BOOT_ROM_RECORD_FILE
+        if record.is_file():
+            for line in record.read_text().splitlines():
+                self.logger.info("RUN-IDENTITY-SEP-BOOT-ROM: %s", line)
+        else:
+            self.logger.info("RUN-IDENTITY-SEP-BOOT-ROM: %s missing", record)
+        for line in smc_rom_init.check_record(
+            cocotb.plusargs, Path.cwd(), smc_rom_init.SMU_INSTANCES
+        ):
+            self.logger.info(line)
         self._evidence = _EvidenceRecorder()
         self._evidence.install()
         self._declared_evidence: list[str] = []
@@ -332,6 +349,7 @@ class smu_base_test(uvm_test):
         "tb_sep_ext_interrupts",
         "tb_smc_ndmreset_request",
         "tb_isolate_sequence_trigger",
+        "tb_isolate_req_ack",
         "tb_mem_repair_abort",
         "tb_mbist_abort",
         "tb_mem_repair_hold",

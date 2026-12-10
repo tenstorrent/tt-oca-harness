@@ -50,7 +50,7 @@ firmware = "hello_world"
 args = [
     "+smc_hold_cpu_boot",
     "+smc_scratch_ram_hex=hello_world.ecc.hex",
-    "+axi_sva_need_cpu_front",
+    "+axi_sva_need_cpu_ctrl",
     "+axi_sva_need_cpu_mmio",
 ]
 
