@@ -56,7 +56,7 @@ includes = [
 # list and the count diverge, so a leaf cannot be added to a feature testlist
 # and silently miss the regression.
 name = "all"
-expected_count = 636
+expected_count = 638
 tests = [
     "smc_dfd_csr_field_access_test",
     "smc_dfx_aperture_extent_test",
@@ -270,6 +270,7 @@ tests = [
     "smc_efuse_map_reset_persistence_test",
     "smc_efuse_map_locks_register_test",
     "smc_efuse_map_sep_write_test",
+    "smc_rom_flip_endianness_test",
     "smc_efuse_map_read_test",
     "smc_efuse_map_sense_image_test",
     "smc_efuse_otp_burn_shadow_test",
@@ -466,6 +467,7 @@ tests = [
     "smc_reset_mid_transaction_rand_test",
     "smc_reset_pin_deglitch_test",
     "smc_reset_sync_async_assert_test",
+    "smc_scan_rst_test_mode_test",
     "smc_reset_sync_edge_test",
     "smc_reset_unit_lock_test",
     "smc_reset_unit_sanity_test",
@@ -709,7 +711,7 @@ name = "hosted"
 # they have run on VCS only.
 # smc_uart_pad_bus_idle_test and smc_isolate_pad_lsio_disable_idle_test stay
 # out for the same reason.
-expected_count = 612
+expected_count = 614
 tests = [
     "smc_5agent_observability_test",
     "smc_6agent_observability_test",
@@ -1133,6 +1135,7 @@ tests = [
     "smc_efuse_map_reset_persistence_test",
     "smc_efuse_map_locks_register_test",
     "smc_efuse_map_sep_write_test",
+    "smc_rom_flip_endianness_test",
     "smc_efuse_map_sense_image_test",
     "smc_i2c_fmtrst_repro_test",
     "smc_jtag_dm_sbcs_haltsum_test",
@@ -1148,6 +1151,7 @@ tests = [
     "smc_octs_csr_access_test",
     "smc_reset_pin_deglitch_test",
     "smc_reset_sync_async_assert_test",
+    "smc_scan_rst_test_mode_test",
     "smc_scratch_banks_test",
     "smc_spm_aperture_region_size_test",
     "smc_telemetry_address_map_test",

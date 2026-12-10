@@ -1523,10 +1523,11 @@ module smc_uvm_top
         .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
-        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up).
-        // scan reset deasserted -- matches smc.sv port names (test_en_i / scan_rst_ni).
+        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
+        // tb_scan_rst_ni (default 1, scan reset deasserted) -- matches smc.sv port
+        // names (test_en_i / scan_rst_ni).
         .test_en_i                  (tb_test_en_i),
-        .scan_rst_ni                (1'b1),
+        .scan_rst_ni                (tb_scan_rst_ni),
         // Without an external BISR/MBIST agent the boot sequencer would wait
         // forever if these stayed low (CPU never fetches ROM) -- same fix as
         // hw/sys/smu/dv/tb/tb_wrapper_top.sv's smu_wrapper instance.
@@ -6244,6 +6245,7 @@ module smc_uvm_top
     // DFT functional mode; open-drain I2C0/I3C0 lines released; CPU JTAG TAP
     // parked (TMS high, reset asserted); UART0 RX idle-high.
     assign tb_test_en_i        = 1'b0;
+    assign tb_scan_rst_ni      = 1'b1;
     assign tb_i2c0_scl_ext_low = 1'b0;
     assign tb_i2c0_sda_ext_low = 1'b0;
     assign tb_i2c1_scl_ext_low = 1'b0;

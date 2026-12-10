@@ -1332,6 +1332,9 @@ class smc_base_test(uvm_test):
             dut.tb_rst_telemetry_hold.value = 0
         if hasattr(dut, "tb_ext_debug_bus"):
             dut.tb_ext_debug_bus.value = 0
+        # Scan reset defaults deasserted; only the scan-reset leaf drives it.
+        if hasattr(dut, "tb_scan_rst_ni"):
+            dut.tb_scan_rst_ni.value = 1
         for name in (
             "tb_zeroer_state_inject_en",
             "tb_efuse_program_state_inject_en",
