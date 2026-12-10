@@ -674,8 +674,9 @@ typedef union {
 // ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
 // * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
 // continues the transfer.
-// A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
-// `ENABLEHOST` is cleared, which drops the byte.
+// A hold also ends, and the byte is dropped, on a bus timeout (`TIMEOUT_CTRL`
+// in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
+// `ENABLEHOST` is cleared, reported as `INTR_STATE.RX_OVERFLOW`.
 #define I2C__CTRL__RX_FULL_DROP_EN_bm 0x100
 #define I2C__CTRL__RX_FULL_DROP_EN_bp 8
 #define I2C__CTRL__RX_FULL_DROP_EN_bw 1
@@ -766,8 +767,9 @@ typedef union {
         // ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
         // * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
         // continues the transfer.
-        // A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
-        // `ENABLEHOST` is cleared, which drops the byte.
+        // A hold also ends, and the byte is dropped, on a bus timeout (`TIMEOUT_CTRL`
+        // in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
+        // `ENABLEHOST` is cleared, reported as `INTR_STATE.RX_OVERFLOW`.
         uint32_t RX_FULL_DROP_EN :1;
         uint32_t :23;
     } f;

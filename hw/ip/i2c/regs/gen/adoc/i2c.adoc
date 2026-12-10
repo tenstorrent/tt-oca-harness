@@ -199,8 +199,9 @@ ACK or NACK, until the RX FIFO has space for it. No read byte is lost.
 * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
 continues the transfer.
 
-A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
-`ENABLEHOST` is cleared, which drops the byte.
+A hold also ends, and the byte is dropped, on a bus timeout (`TIMEOUT_CTRL`
+in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
+`ENABLEHOST` is cleared, reported as `INTR_STATE.RX_OVERFLOW`.
 | 7 | `ACQ_START_STOP_EN` | RW | 0x0 a| ACQ FIFO Start/Stop Enable (Target Mode only):
 * `0` - Start/Stop symbols are NOT written into the ACQ FIFO. The firmware
 should rely on `TARGET_EVENTS.START_DETECT` and `TARGET_EVENTS.STOP_DETECT`

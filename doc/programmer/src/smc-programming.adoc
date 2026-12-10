@@ -2709,7 +2709,7 @@ PMBus target may reset its interface when SCL stays low longer than its
 tTIMEOUT, 25 ms at the least, and a target that resets mid-read is then read as
 all ones with no error reported. On a bus with such targets, either enable
 `TIMEOUT_CTRL` in bus mode with a `VAL` shorter than 25 ms of the I2C clock, so
-the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT`, or set
-`CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full is dropped with
-`INTR_STATE.RX_OVERFLOW` instead.
+the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT` and drops
+the held byte, or set `CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full
+is dropped with `INTR_STATE.RX_OVERFLOW` instead.
 ====

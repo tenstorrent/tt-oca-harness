@@ -606,8 +606,9 @@ addrmap i2c {
                      * `1` - The controller drops the byte, raises `INTR_STATE.RX_OVERFLOW` and
                              continues the transfer.
 
-                    A hold also ends on a bus timeout (`TIMEOUT_CTRL` in bus mode), or when
-                    `ENABLEHOST` is cleared, which drops the byte.";
+                    A hold also ends, and the byte is dropped, on a bus timeout (`TIMEOUT_CTRL`
+                    in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
+                    `ENABLEHOST` is cleared, reported as `INTR_STATE.RX_OVERFLOW`.";
         } RX_FULL_DROP_EN[8:8] = 0x0;
     };
 
