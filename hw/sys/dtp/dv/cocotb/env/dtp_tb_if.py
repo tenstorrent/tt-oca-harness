@@ -18,6 +18,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import FallingEdge
 from ocah_axi_vip import OcahAxiBus, OcahAxiConfig, OcahAxiProtocol
 
 from .dtp_dbg_disable import DBG_DISABLE_FIELDS, full_dbg_disable, validate_dbg_disable
@@ -81,6 +84,7 @@ class DtpTbIf:
     def __init__(self, top: Any) -> None:
         self.top = top
         self.ctrl = top.u_tb_if
+        self._clk_driver: Clock | None = None
         self.scan = top.u_scan_if
         self.xtrig = top.u_xtrig_if
         self.jtag = top.u_jtag_if
@@ -103,6 +107,29 @@ class DtpTbIf:
     @property
     def clk(self) -> Any:
         return self.ctrl.clk
+
+    def start_clk(self, period_ns: int) -> None:
+        """Start clk with a period of ``period_ns``. ``tb_top`` generates clk once
+        ``clk_period_ns`` is set: on VCS every clock edge cocotb drives through VPI leaks
+        simulator memory. On Verilator cocotb drives clk instead, because cocotb's edge
+        triggers see a clock the design toggles only after the design has evaluated that edge.
+        """
+        if "verilator" in cocotb.SIM_NAME.lower():
+            self._clk_driver = Clock(self.clk, period_ns, unit="ns")
+            self._clk_driver.start()
+        else:
+            self.ctrl.clk_period_ns.value = period_ns
+
+    async def retime_clk(self, period_ns: int) -> None:
+        """Give clk a period of ``period_ns`` from its next falling edge, so no phase is
+        shorter than half the shorter of the two periods."""
+        await FallingEdge(self.clk)
+        if self._clk_driver is None:
+            self.ctrl.clk_period_ns.value = period_ns
+            return
+        self._clk_driver.stop()
+        self._clk_driver = Clock(self.clk, period_ns, unit="ns")
+        self._clk_driver.start(start_high=False)
 
     @property
     def sys_rst_n(self) -> Any:
@@ -189,27 +216,7 @@ class DtpTbIf:
                 f"dtp_dv_cfg.py disagrees with dtp_dv_cfg_pkg.sv (observed, expected): {mismatches}"
             )
 
-    # --- JTAG2AXI bridge state --------------------------------------------------
-    def bridge_fsm_idle(self, target: str) -> int:
-        """1 while the bridge's AXI state machine is idle."""
-        return self.sample(f"{target}_fsm_idle")
-
-    def bridge_fsm_on_path(self, target: str, *, read: bool) -> int:
-        """1 while the bridge's AXI state machine is on the read or the write path."""
-        return self.sample(f"{target}_fsm_{'read' if read else 'write'}_path")
-
-    def bridge_op_pending(self, target: str) -> int:
-        """1 while the bridge holds a launched SINGLE_OP."""
-        return self.sample(f"{target}_op_pending")
-
-    def cdc_clear_seen(self, target: str) -> int:
-        """1 once the bridge's CDC has run its TCK-side isolate-and-clear since the last clear."""
-        return self.sample(f"{target}_cdc_clear_seen")
-
-    def set_cdc_clear_seen_clear(self, value: int) -> None:
-        """Hold ``cdc_clear_seen_clear``: 1 clears every bridge's sticky clear-seen flag."""
-        self.handle("cdc_clear_seen_clear").value = value
-
+    # --- JTAG2AXI bridge ports --------------------------------------------------
     def arm_reset_on_read(self, target: str, *, cycles: int = 1) -> None:
         """Arm one system-reset pulse of ``cycles`` clocks on ``target``'s next AR handshake."""
         self.ctrl.sys_rst_on_ar_cycles.value = cycles
@@ -218,6 +225,18 @@ class DtpTbIf:
     def disarm_reset_on_read(self) -> None:
         """Clear the read-armed system reset of every bridge."""
         self.ctrl.sys_rst_on_ar_arm.value = 0
+
+    def set_dis_race(self, target: str, race: bool) -> None:
+        """Set or clear ``target``'s bit of ``j2a_dis_race``; the other bridges keep theirs."""
+        bit = 1 << JTAG2AXI_TARGETS[target].reset_arm_bit
+        self.ctrl.j2a_dis_race.value = (self.sample("j2a_dis_race") & ~bit) | (bit if race else 0)
+
+    def hold_responses(self, target: str, *, b: bool, r: bool) -> None:
+        """Set ``target``'s write (``b``) and read (``r``) response holds; the other bridges
+        keep theirs. Set a hold only while its channel shows the bridge no response."""
+        bit = 1 << JTAG2AXI_TARGETS[target].reset_arm_bit
+        for name, hold in (("j2a_b_hold", b), ("j2a_r_hold", r)):
+            self.handle(name).value = (self.sample(name) & ~bit) | (bit if hold else 0)
 
     # --- shared AXI VIP binding -----------------------------------------------
     def axi_bus(self, target: str, *, passive: bool = False) -> OcahAxiBus:
