@@ -1984,10 +1984,9 @@ timeout_sec = 1800
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
@@ -2712,10 +2711,9 @@ timeout_sec = 1800
 tags = ["depth", "dtp", "smc", "sep", "jtag", "stap"]
 run_modes = ["sep_rtl"]
 args = [
-  "+rom_hex=smc_rom_default.hex",
   "+smc_efuse_hex=smc_efuse_default.hex",
   "+sep_efuse_hex=sep_efuse_default.hex",
-  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.

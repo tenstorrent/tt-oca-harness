@@ -6217,8 +6217,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WARM-RET-EVENT",
             "CHK-WARM-RET-EVENT",
-            "after arming, the second timeout reads 1 and the warm reset probe reads 0 "
-            "within their bounded waits, with both at idle just before arming",
+            "after the CTRL arming write, the second timeout reads 1 no earlier than CMP + "
+            "WDT_TIMEOUT (65552) clk_smu_i cycles after that write began and the warm reset "
+            "probe reads 0 no earlier than that rise, within their bounded waits, with both at "
+            "idle at the last sample before that write",
         ),
         (
             "CHK-WARM-RET-PRIMARY-STAY",
