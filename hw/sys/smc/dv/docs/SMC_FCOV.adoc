@@ -755,7 +755,9 @@ one per SYS_OUT address handshake of an admitted probe, while the owner
 `smc_outfilt_rule_matrix_rand_test` holds `tb_fcov_gate` high over its step 2, from the first table
 write of its first rule set to the last restore of its last, and while an outbound entry has been
 written since the gate rose). Owner's draw: "the seed draws 4 rule sets, each of 2 to
-6 outbound entries at distinct indices 0 to 15, and 10 JTAG probes per set"; the field goes on to
+6 outbound entries at distinct indices 0 to 15, and 10 JTAG probes per set"; two of the four sets
+are secure, with address bit 55 set on every window edge and every probe, so their probes reach the
+filter with NS 0, and the other two sit below bit 55 with NS 1; the field goes on to
 the terms and the window of each entry (a two-page `allow_burst` 1 window with its edges inside its
 granules), the overlap placement, per probe the cell kind, the address, AxPROT[1], AxLEN and the
 direction, a 2-beat burst against `allow_burst` 0 pinned in every set, one probe pinned one
@@ -766,7 +768,7 @@ one such probe in the other direction; filter: every `src_id` is 0.
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_rule` |entry (0 to 15: 16) x `allow_ns` (0, 1: 2) x `allow_burst` (0, 1: 2) x direction of the probe (read, write: 2) x the entry's permission bit for that direction (clear, set: 2); 256 cells, one tuple coverpoint with one bin per cell; the verdict is the stated function of the cell (a matching lowest entry with the bit clear answers DECERR through the error subordinate, every other probe passes) (`fabric.adoc`, Outbound Filtering; `filter_ctrl.rdl`, read and write permission) |`jtag_axi_in_req_i` AxADDR, AxPROT[1], AxUSER[3:0], AxLEN at the AW and AR handshakes, matched by the sampler against its shadow of the outbound table (the last SEP_IN write that completed OKAY at each entry register, decoded as for `smc_infilt_rule_cg`) under the rule of `axi_filter` `index.adoc`, which gives the lowest matching entry and its permission bit for the direction; `jtag_axi_in_resp_o` B and R response at the completing handshake, DECERR for a matching lowest entry with the bit clear and OKAY otherwise, a probe with another response sampling no cell |`smc_outfilt_rule_matrix_rand_test` |live
+|`cp_rule` |entry (0 to 15: 16) x `allow_ns` (0, 1: 2) x `allow_burst` (0, 1: 2) x direction of the probe (read, write: 2) x the entry's permission bit for that direction (clear, set: 2); 256 cells, one tuple coverpoint with one bin per cell; the verdict is the stated function of the cell (a matching lowest entry with the bit clear answers DECERR through the error subordinate, every other probe passes) (`fabric.adoc`, Outbound Filtering; `filter_ctrl.rdl`, read and write permission) |`jtag_axi_in_req_i` AxADDR, AxUSER[3:0], AxLEN at the AW and AR handshakes, with the NS the direct output path gives the request, the inverse of AxADDR bit 55 (`fabric.adoc`, Initiator Protection Bits and Output Remapping), not the AxPROT[1] the JTAG bridge drives, matched by the sampler against its shadow of the outbound table (the last SEP_IN write that completed OKAY at each entry register, decoded as for `smc_infilt_rule_cg`) under the rule of `axi_filter` `index.adoc`, which gives the lowest matching entry and its permission bit for the direction; `jtag_axi_in_resp_o` B and R response at the completing handshake, DECERR for a matching lowest entry with the bit clear and OKAY otherwise, a probe with another response sampling no cell |`smc_outfilt_rule_matrix_rand_test` |live
 |`cp_priority` |lowest matching entry is deny, lowest matching entry is allow with a higher-numbered deny, no match: 3 bins, the verdict the stated function (DECERR, pass, pass) (`axi_filter` `index.adoc`, Match, Then Permit; `fabric.adoc`, Outbound Filtering, unmatched requests pass) |as above |`smc_outfilt_rule_matrix_rand_test` |live
 |`cp_probe` |AxLEN (0, non-zero: 2) x AxPROT[1] (0, 1: 2); 4 cells, one tuple coverpoint with one bin per cell (`filter_ctrl.rdl`, `allow_burst`, `allow_ns`) |`u_output_axi_if` `awprot`, `arprot`, `awlen` and `arlen` at the AW and AR handshakes (`tb_output_axi_awvalid`, `tb_output_axi_awready`, `tb_output_axi_arvalid`, `tb_output_axi_arready`) while a JTAG probe of the owner is outstanding on that channel |`smc_outfilt_rule_matrix_rand_test` |live
 |===
@@ -781,9 +783,11 @@ cell); a lowest matching entry that allows with no higher-numbered deny in `cp_p
 `cp_rule` cell alone); a probe outside the owner's window or issued before an outbound entry has
 been written since the gate rose (the gate and the shadow qualifier: a SEP_IN write completed at an
 outbound entry register, the flag cleared on every rise of the gate, so the DMA and reset owners,
-which program entry 0 before their gates, open no cell); the output remaps, the
-56-bit address leg and the AxCACHE carriage (the owner's Scope limit); the responder's response to
-an admitted request (not graded by the owner; `cp_rule` takes OKAY as the pass).
+which program entry 0 before their gates, open no cell); the output remaps (the sampler models
+the direct path, where the filter sees the probe's own address; the owner's probes sit outside the
+M-mode and Xvisor windows), the 56-bit address leg (the owner drives bit 55 only, and every
+window of a set carries the same bit 55) and the AxCACHE carriage (the owner's Scope limit); the responder's
+response to an admitted request (not graded by the owner; `cp_rule` takes OKAY as the pass).
 
 ==== `smc_map_row_response_cg`
 *Description*: Memory-map row, gap and outside-window class, direction, size and inbound port
