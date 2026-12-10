@@ -8,8 +8,8 @@ decode and routing"), so a multi-beat burst whose later beats leave the window
 goes whole to the subordinate its first address selects. On the ``--dut smu``
 production wrapper built with compile_smu_chiplet the 16 MiB SEP aperture is
 placed over the SEP debug system bus at an unaligned base, at the carry edge of
-the address space and on either side of the SMC window; the sizes the leaf once
-programmed are offered to the read-only SEP_REGION_SIZE and REGION_SIZE and
+the address space and on either side of the SMC window; sizes other than the
+reset one are offered to the read-only SEP_REGION_SIZE and REGION_SIZE and
 graded as ignored. The ext_in master issues single beats and INCR, WRAP and
 FIXED bursts at each edge, and the leaf grades the port each one is counted at,
 the beat count, RLAST, the write beats and the single write response. The leaf
