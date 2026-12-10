@@ -2,35 +2,38 @@
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
 // SMC cluster MMIO accesses in flight at a cluster-only reset that an
-// IC_RESET override applies, and what becomes of them. The events come from
+// IC_RESET override applies, and how they end. The events come from
 // smc_cpu_mmio_epoch_sva, which tb_wrapper_top.sv binds into the SMC's
 // smc_4core_cpu; the reset kind comes from the SMU's IC_RESET override word
 // jtag_smc_reset_ctrl.
 //
-// smu_smc_mmio_reset_cg: {kind, op, outcome}, 2 cells: fuse_rd_answered and
-// fuse_rd_flushed.
-//   kind    the warm or the fuse IC_RESET override held asserted (ovrd 1,
-//           val 0) at the cluster-only reset, the uncore reset falling while
-//           the primary reset is high;
-//   op      a CPU MMIO read or write outstanding at that reset;
-//   outcome answered after release (the first R or B beat for the stale
-//           transaction reaching the cluster after the uncore reset rose,
-//           which smc_cpu_mmio_epoch_sva also fails) or flushed by primary
-//           (the primary reset asserting with the stale transaction still
-//           unanswered).
-// A reset with both ops in flight records each op apart. A reset with
-// neither, or one no IC_RESET override of the two kinds applies, records
-// nothing. The record of an op is the earliest reset that left it stale, and
-// a later cluster-only reset before the outcome does not replace it.
+// A record opens when the uncore reset falls with the primary reset high,
+// the warm or the fuse IC_RESET override held asserted (ovrd 1, val 0), and
+// a CPU MMIO read or write outstanding. It closes at the outcome:
+//   no stale response  the stale transactions end with no R or B beat of
+//                      theirs reaching the cluster after the uncore reset
+//                      rose (the primary reset clears them, the isolate flush
+//                      discards them, or their beats all return before the
+//                      release);
+//   answered           the first stale beat reaches the cluster after the
+//                      release, the event smc_cpu_mmio_epoch_sva fails on.
+// A reset with both ops in flight opens a record for each op. A reset with
+// neither, or one no IC_RESET override of the two kinds applies, opens
+// none. A record keeps the earliest reset that left its op stale; a later
+// cluster-only reset before the outcome does not replace it.
 //
-// The cells no stimulus reaches are not bins. A warm-kind cell needs a CPU
-// MMIO read outstanding at the warm leg's reset that no earlier fuse leg
-// left stale: the owner runs the fuse leg first, and its stale boot fetches
-// stay unanswered until the SEP scratch SRAM zeroing ends, after the warm
-// leg at every JTAG period the bench draws. A write cell needs a CPU MMIO
-// store from the cluster, which the all-zero SMC ROM does not issue. Every
-// sample still prints INFO-SMU-SMC-MMIO-RESET-CG with its kind, op and
-// outcome, a cell outside the two bins included.
+// smu_smc_mmio_reset_cg: {kind, op, outcome}, sampled at a no-stale-response
+// outcome, one goal cell: fuse_rd_no_stale_response. The answered outcome is
+// not sampled: the check fails on it, so it is no goal. Every outcome, the
+// answered one included, prints INFO-SMU-SMC-MMIO-RESET-CG with the kind, the
+// op, the outcome and, for no stale response, the mechanism.
+//
+// Cells no stimulus reaches are not bins. A warm-kind cell needs a CPU MMIO
+// read outstanding at the warm leg's reset that no earlier fuse leg left
+// stale: the owner runs the fuse leg first, and its stale boot fetches stay
+// unanswered until the SEP scratch SRAM zeroing ends, after the warm leg at
+// every JTAG period the bench draws. A write cell needs a CPU MMIO store from
+// the cluster, which the all-zero SMC ROM does not issue.
 //
 // DISABLE CONVENTION, as in smu_rst_fcov: the gate is powergood, so the
 // resets themselves stay observable. Every leaf samples; the owner is
@@ -51,21 +54,23 @@ module smu_smc_mmio_reset_fcov (
   input wire warm_reset_n_val_i,
 
   // smc_cpu_mmio_epoch_sva events, one clk_smc_i pulse each.
-  input wire cluster_rst_e_i,
-  input wire rd_inflight_i,
-  input wire wr_inflight_i,
-  input wire rd_answered_e_i,
-  input wire wr_answered_e_i,
-  input wire rd_flushed_e_i,
-  input wire wr_flushed_e_i
+  input wire       cluster_rst_e_i,
+  input wire       rd_inflight_i,
+  input wire       wr_inflight_i,
+  input wire       rd_answered_e_i,
+  input wire       wr_answered_e_i,
+  input wire       rd_cleared_e_i,
+  input wire       wr_cleared_e_i,
+  // 0 primary reset, 1 isolate flush, 2 before release; valid with a cleared
+  // pulse.
+  input wire [1:0] cleared_by_i
 );
 
   localparam logic KindWarm = 1'b0;
   localparam logic KindFuse = 1'b1;
   localparam logic OpRd = 1'b0;
   localparam logic OpWr = 1'b1;
-  localparam logic OutAnswered = 1'b0;
-  localparam logic OutFlushed = 1'b1;
+  localparam logic OutNoStaleResponse = 1'b1;
 
   wire not_powered = (powergood_i !== 1'b1);
 
@@ -76,10 +81,12 @@ module smu_smc_mmio_reset_fcov (
   wire kind_now = fuse_held ? KindFuse : KindWarm;
 
   wire rst_e = (cluster_rst_e_i === 1'b1) && kind_known;
-  wire rd_out_e = (rd_answered_e_i === 1'b1) || (rd_flushed_e_i === 1'b1);
-  wire wr_out_e = (wr_answered_e_i === 1'b1) || (wr_flushed_e_i === 1'b1);
-  wire rd_outcome = (rd_answered_e_i === 1'b1) ? OutAnswered : OutFlushed;
-  wire wr_outcome = (wr_answered_e_i === 1'b1) ? OutAnswered : OutFlushed;
+  wire rd_ans_e = (rd_answered_e_i === 1'b1);
+  wire wr_ans_e = (wr_answered_e_i === 1'b1);
+  wire rd_clr_e = (rd_cleared_e_i === 1'b1);
+  wire wr_clr_e = (wr_cleared_e_i === 1'b1);
+  wire rd_out_e = rd_ans_e || rd_clr_e;
+  wire wr_out_e = wr_ans_e || wr_clr_e;
 
   logic rd_rec_q, wr_rec_q;
   logic rd_kind_q, wr_kind_q;
@@ -109,28 +116,45 @@ module smu_smc_mmio_reset_fcov (
       logic kind, logic op, logic outcome
   );
     option.per_instance = 1;
-    // The two cells today's stimulus reaches; see the header for the others.
     cp_kind_op_outcome: coverpoint {kind, op, outcome} {
-      bins fuse_rd_answered = {3'b100};
-      bins fuse_rd_flushed = {3'b101};
+      // {kind fuse, op rd, outcome no stale response}.
+      bins fuse_rd_no_stale_response = {3'b101};
     }
   endgroup
 
   smu_smc_mmio_reset_cg u_cg_smc_mmio_reset = new();
 
+  function automatic string mech_name(input logic [1:0] code);
+    case (code)
+      2'd0: return "primary_reset";
+      2'd1: return "isolate_flush";
+      default: return "before_release";
+    endcase
+  endfunction
+
   always_ff @(posedge clk_smc_i) begin
     if (!not_powered) begin
       if (rd_out_e && (rd_rec_q === 1'b1)) begin
-        u_cg_smc_mmio_reset.sample(rd_kind_q, OpRd, rd_outcome);
-        $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd outcome=%0s", $time,
-                 (rd_kind_q == KindFuse) ? "fuse" : "warm",
-                 (rd_outcome == OutFlushed) ? "flushed" : "answered");
+        if (rd_clr_e) begin
+          u_cg_smc_mmio_reset.sample(rd_kind_q, OpRd, OutNoStaleResponse);
+          $display({"%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd",
+                    " outcome=no_stale_response by=%0s"}, $time,
+                   (rd_kind_q == KindFuse) ? "fuse" : "warm", mech_name(cleared_by_i));
+        end else begin
+          $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=rd outcome=answered",
+                   $time, (rd_kind_q == KindFuse) ? "fuse" : "warm");
+        end
       end
       if (wr_out_e && (wr_rec_q === 1'b1)) begin
-        u_cg_smc_mmio_reset.sample(wr_kind_q, OpWr, wr_outcome);
-        $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr outcome=%0s", $time,
-                 (wr_kind_q == KindFuse) ? "fuse" : "warm",
-                 (wr_outcome == OutFlushed) ? "flushed" : "answered");
+        if (wr_clr_e) begin
+          u_cg_smc_mmio_reset.sample(wr_kind_q, OpWr, OutNoStaleResponse);
+          $display({"%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr",
+                    " outcome=no_stale_response by=%0s"}, $time,
+                   (wr_kind_q == KindFuse) ? "fuse" : "warm", mech_name(cleared_by_i));
+        end else begin
+          $display("%0t: [%m] INFO-SMU-SMC-MMIO-RESET-CG: kind=%0s op=wr outcome=answered",
+                   $time, (wr_kind_q == KindFuse) ? "fuse" : "warm");
+        end
       end
     end
   end

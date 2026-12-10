@@ -483,22 +483,28 @@ request reach the cross-trigger network, and the halt releases.
 
 *Description*: A CPU MMIO read or write of the SMC cluster is outstanding
 when an IC_RESET fuse or warm override resets the cluster's uncore without
-the primary reset, and the transaction is then either answered after the
-uncore reset releases or cleared by a later primary reset. The events come
-from `smc_cpu_mmio_epoch_sva`, which `tb/tb_wrapper_top.sv` binds into the
-SMC's `smc_4core_cpu` on the cluster side of `u_mmio_axi_isolate`. The
-"answered after release" outcome is the event that check fails on
-(`SMC_MMIO_STALE_RESPONSE_AFTER_CLUSTER_RESET`): `hw/sys/smc/doc/cpu.adoc`,
-"CPU AXI Isolation", has the isolate drain the outstanding transactions
-before the reset takes effect. Owner: `smu_ic_reset_smc_multi_domain_test`.
-Its in-flight reads are the line fetches the four harts issue to 0x0 after
-trapping on the all-zero SMC ROM the leaf stages (its testlist entry gives
-no `+smc_rom_image`).
+the primary reset, and the stale transaction then ends with no response of
+its own reaching the cluster after the uncore reset releases: the primary
+reset clears it, the isolate flush discards it, or its beats all return
+before the release. `hw/sys/smc/doc/cpu.adoc`, "CPU AXI Isolation", has the
+isolate drain the outstanding transactions before the reset takes effect.
+The events come from `smc_cpu_mmio_epoch_sva`, which `tb/tb_wrapper_top.sv`
+binds into the SMC's `smc_4core_cpu` on the cluster side of
+`u_mmio_axi_isolate`. A stale beat that does reach the cluster after the
+release is the event that check fails on
+(`SMC_MMIO_STALE_RESPONSE_AFTER_CLUSTER_RESET`); it is not sampled, and
+prints `INFO-SMU-SMC-MMIO-RESET-CG` with `outcome=answered`. Owner:
+`smu_ic_reset_smc_multi_domain_test`. Its in-flight reads are the line
+fetches the four harts issue to 0x0 after trapping on the all-zero SMC ROM
+the leaf stages (its testlist entry gives no `+smc_rom_image`). At a JTAG
+period of 48 ns the owner fails on the check and samples nothing; the goal
+cell is hit at the 32 ns and 40 ns draws, where the cool leg's primary
+reset clears the stale reads.
 
 [cols="2,5",options="header",]
 |===
 |Point / covergroup |What it sees
-|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (the first R, or B, beat for a stale transaction the cluster takes after the uncore reset rose; or the primary reset asserting with the stale transaction unanswered). Two cells: `fuse_rd_answered` and `fuse_rd_flushed`. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every sample also prints `INFO-SMU-SMC-MMIO-RESET-CG` with its kind, op and outcome
+|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (no stale response reached the cluster after the release). One cell: `fuse_rd_no_stale_response`. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every outcome prints `INFO-SMU-SMC-MMIO-RESET-CG` with its kind, op, outcome and, for no stale response, the mechanism (`by=primary_reset`, `isolate_flush` or `before_release`)
 |===
 
 Cells no stimulus reaches, and so not in the covergroup:
@@ -510,9 +516,6 @@ Cells no stimulus reaches, and so not in the covergroup:
   at the warm leg's reset.
 * Write op: the all-zero SMC ROM issues no CPU MMIO store. A write cell needs
   an SMC ROM image that stores over MMIO before an IC_RESET leg.
-
-The `fuse_rd_answered` cell is the event `SMC_MMIO_STALE_RESPONSE_AFTER_CLUSTER_RESET`
-fails on, so only a failing run hits it.
 
 [[smu-fcov-phase2]]
 === Phase 2 (not collected)

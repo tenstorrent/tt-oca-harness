@@ -37,8 +37,13 @@
 //                        outstanding at it;
 //   rd_answered_e_o,     the first stale R beat, or B beat, the cluster takes
 //   wr_answered_e_o      after the release, once per reset epoch;
-//   rd_flushed_e_o,      the primary reset falling with stale reads, or
-//   wr_flushed_e_o       writes, still recorded.
+//   rd_cleared_e_o,      the stale reads, or writes, of an epoch ending
+//   wr_cleared_e_o       with no stale beat after the release: the primary
+//                        reset falls with them recorded, the isolate flush
+//                        discards them, or their beats all come back while
+//                        the uncore reset is still asserted;
+//   cleared_by_o         which of the three, valid with a cleared pulse:
+//                        0 primary reset, 1 isolate flush, 2 before release.
 // Each cluster-only reset prints an INFO-SMC-MMIO-EPOCH line with what it
 // found in flight, and the final block prints CHK-SMC-MMIO-EPOCH with the
 // counts, so a run shows whether the rule had anything to judge.
@@ -74,12 +79,17 @@ module smc_cpu_mmio_epoch_sva #(
   output logic                     wr_inflight_o,
   output logic                     rd_answered_e_o,
   output logic                     wr_answered_e_o,
-  output logic                     rd_flushed_e_o,
-  output logic                     wr_flushed_e_o
+  output logic                     rd_cleared_e_o,
+  output logic                     wr_cleared_e_o,
+  output logic [1:0]               cleared_by_o
 );
 
   localparam int unsigned NumIds = 1 << ID_WIDTH;
   localparam int unsigned CntW = 4;
+  // cleared_by_o codes.
+  localparam logic [1:0] ClearedByPrimary = 2'd0;
+  localparam logic [1:0] ClearedByFlush = 2'd1;
+  localparam logic [1:0] ClearedBeforeRelease = 2'd2;
 
   // Handshakes, two-state.
   wire ar_hs = (ar_valid_i === 1'b1) && (ar_ready_i === 1'b1);
@@ -208,7 +218,7 @@ module smc_cpu_mmio_epoch_sva #(
                    !rst_isolate_ni)
 
   // Coverage events. The primary fall resets the records asynchronously, so
-  // the flushed events read shadows the last clk_i edge with the primary high
+  // the cleared events read shadows the last clk_i edge with the primary high
   // left; the shadows themselves take no reset.
   logic stale_rd_sh_q, stale_wr_sh_q, primary_sh_q;
   always_ff @(posedge clk_i) begin
@@ -220,6 +230,26 @@ module smc_cpu_mmio_epoch_sva #(
   end
   wire primary_fall = (primary_sh_q === 1'b1) && (rst_isolate_ni !== 1'b1);
 
+  // A stale record that empties with the primary high and no stale beat taken
+  // after the release in this epoch: the isolate flush discarded it, or its
+  // beats all came back while the uncore reset was still asserted.
+  logic stale_rd_was_q, stale_wr_was_q, flush_was_q;
+  always_ff @(posedge clk_i or negedge rst_isolate_ni) begin
+    if (!rst_isolate_ni) begin
+      stale_rd_was_q <= 1'b0;
+      stale_wr_was_q <= 1'b0;
+      flush_was_q <= 1'b0;
+    end else begin
+      stale_rd_was_q <= any_stale_rd;
+      stale_wr_was_q <= any_stale_wr;
+      flush_was_q <= flush;
+    end
+  end
+  wire rd_dropped = (rst_isolate_ni === 1'b1) && stale_rd_was_q && !any_stale_rd
+      && (rd_told_q !== 1'b1);
+  wire wr_dropped = (rst_isolate_ni === 1'b1) && stale_wr_was_q && !any_stale_wr
+      && (wr_told_q !== 1'b1);
+
   assign cluster_rst_e_o = cluster_rst && (rst_isolate_ni === 1'b1);
   assign rd_inflight_o = any_cur_rd;
   assign wr_inflight_o = any_cur_wr;
@@ -227,17 +257,19 @@ module smc_cpu_mmio_epoch_sva #(
       && (rst_isolate_ni === 1'b1);
   assign wr_answered_e_o = b_stale && uncore_released && (wr_told_q !== 1'b1)
       && (rst_isolate_ni === 1'b1);
-  assign rd_flushed_e_o = primary_fall && (stale_rd_sh_q === 1'b1);
-  assign wr_flushed_e_o = primary_fall && (stale_wr_sh_q === 1'b1);
+  assign rd_cleared_e_o = (primary_fall && (stale_rd_sh_q === 1'b1)) || rd_dropped;
+  assign wr_cleared_e_o = (primary_fall && (stale_wr_sh_q === 1'b1)) || wr_dropped;
+  assign cleared_by_o = primary_fall ? ClearedByPrimary
+                      : (flush_was_q ? ClearedByFlush : ClearedBeforeRelease);
 
   // Non-vacuity counts, kept across every reset: an initial block zeroes
   // them, so the process that counts is a plain always, not always_ff.
-  int unsigned n_cluster_rst, n_cluster_rst_busy, n_stale_beats_released, n_flushed;
+  int unsigned n_cluster_rst, n_cluster_rst_busy, n_stale_beats_released, n_cleared;
   initial begin
     n_cluster_rst = 0;
     n_cluster_rst_busy = 0;
     n_stale_beats_released = 0;
-    n_flushed = 0;
+    n_cleared = 0;
   end
   always @(posedge clk_i) begin
     if (cluster_rst_e_o) begin
@@ -254,23 +286,27 @@ module smc_cpu_mmio_epoch_sva #(
       $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale %0s beat after release, id=%0d",
                $time, r_stale ? "R" : "B", r_stale ? r_id_i : b_id_i);
     end
-    if (rd_flushed_e_o || wr_flushed_e_o) n_flushed <= n_flushed + 1;
+    if (rd_cleared_e_o || wr_cleared_e_o) n_cleared <= n_cleared + 1;
     if (rd_answered_e_o) begin
       $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale R beat after release", $time);
     end
     if (wr_answered_e_o) begin
       $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale B beat after release", $time);
     end
-    if (rd_flushed_e_o || wr_flushed_e_o) begin
-      $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: primary reset with stale rd=%0b wr=%0b", $time,
-               stale_rd_sh_q, stale_wr_sh_q);
+    if (rd_cleared_e_o || wr_cleared_e_o) begin
+      $display("%0t: [%m] INFO-SMC-MMIO-EPOCH: stale records cleared by %0s, rd=%0b wr=%0b",
+               $time,
+               (cleared_by_o == ClearedByPrimary) ? "the primary reset"
+               : (cleared_by_o == ClearedByFlush) ? "the isolate flush"
+               : "responses before the release",
+               rd_cleared_e_o, wr_cleared_e_o);
     end
   end
 
   final begin
     $display({"CHK-SMC-MMIO-EPOCH: cluster_resets=%0d with_traffic=%0d",
-              " stale_beats_after_release=%0d primary_flushes=%0d"},
-             n_cluster_rst, n_cluster_rst_busy, n_stale_beats_released, n_flushed);
+              " stale_beats_after_release=%0d cleared=%0d"},
+             n_cluster_rst, n_cluster_rst_busy, n_stale_beats_released, n_cleared);
   end
 
 endmodule : smc_cpu_mmio_epoch_sva

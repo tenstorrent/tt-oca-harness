@@ -399,8 +399,9 @@ module smu_wrapper_uvm_top
       .wr_inflight_o   (),
       .rd_answered_e_o (),
       .wr_answered_e_o (),
-      .rd_flushed_e_o  (),
-      .wr_flushed_e_o  ()
+      .rd_cleared_e_o  (),
+      .wr_cleared_e_o  (),
+      .cleared_by_o    ()
   );
 
   wire [smc_pkg::NumGpioWraps-1:0] gpio_pad_io;
@@ -2075,8 +2076,9 @@ module smu_wrapper_uvm_top
     .wr_inflight_i       (`SMU_TB_MMIO_EPOCH.wr_inflight_o),
     .rd_answered_e_i     (`SMU_TB_MMIO_EPOCH.rd_answered_e_o),
     .wr_answered_e_i     (`SMU_TB_MMIO_EPOCH.wr_answered_e_o),
-    .rd_flushed_e_i      (`SMU_TB_MMIO_EPOCH.rd_flushed_e_o),
-    .wr_flushed_e_i      (`SMU_TB_MMIO_EPOCH.wr_flushed_e_o)
+    .rd_cleared_e_i      (`SMU_TB_MMIO_EPOCH.rd_cleared_e_o),
+    .wr_cleared_e_i      (`SMU_TB_MMIO_EPOCH.wr_cleared_e_o),
+    .cleared_by_i        (`SMU_TB_MMIO_EPOCH.cleared_by_o)
   );
   `undef SMU_TB_MMIO_EPOCH
 

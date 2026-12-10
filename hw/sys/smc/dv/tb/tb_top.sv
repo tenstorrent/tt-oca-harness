@@ -5975,8 +5975,9 @@ module smc_uvm_top
         .wr_inflight_o   (),
         .rd_answered_e_o (),
         .wr_answered_e_o (),
-        .rd_flushed_e_o  (),
-        .wr_flushed_e_o  ()
+        .rd_cleared_e_o  (),
+        .wr_cleared_e_o  (),
+        .cleared_by_o    ()
     );
 
     assign clk_smc_o    = clk_smc;
