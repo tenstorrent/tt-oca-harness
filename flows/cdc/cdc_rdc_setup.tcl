@@ -105,7 +105,7 @@ configure_ip_block -names [cdc_mod {cc_cdc_2phase_clearable}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_2phase_src_clearable}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_2phase_dst_clearable}] -type {cdc}
 
-# Handshake-based data synchronizer, used in AVS Bus
+# Handshake-based data synchronizer
 configure_ip_block -names [cdc_mod {prim_sync_data_autohs}] -type {cdc}
 
 ################################################################################

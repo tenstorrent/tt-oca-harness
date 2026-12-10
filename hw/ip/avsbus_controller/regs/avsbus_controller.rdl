@@ -346,7 +346,7 @@ addrmap avsbus_controller {
       field {
          sw = r;
          hw = w;
-         desc = "Indicates the AVS slave has signaled an interrupt ";
+         desc = "Indicates the AVS slave has signaled an interrupt. The slave signals one by holding sdata low on two consecutive AVS clock falling edges while the bus is idle or in a slave resync, or by driving the first two sdata bits low in the first subframe of a frame or of a retry.";
       } AVS_SLAVE_ISSUED_INTERRUPT[0:0] = 0;
    };
 
@@ -492,45 +492,37 @@ addrmap avsbus_controller {
       field {
          sw = rw;
          hw = r;
-         desc = "Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resulting request then crosses a 3-stage AVS clock synchronizer, and the resync starts once any frame in flight has completed.";
+         desc = "Interval between periodic slave resync operations on the AVS bus, in APB clock cycles counted from the end of the previous resync. The resync starts at the next AVS clock period once any frame in flight has completed. A new value applies to the interval already being counted, so a value at or below the cycles counted since the previous resync requests a resync at once.";
       } RESYNC_INTERVAL[15:0] = 0x1000;
    };
 
 
    reg AVS_CFG_1 {
-      desc = "Configuration register for APB2AVS bridge block" ;
+      desc = "Configuration register for APB2AVS bridge block. Bits 7:0 and 15:10 are reserved: they read as 0 and writes to them are ignored." ;
 
       field {
          sw = rw;
          hw = r;
-         desc = "Determines the desired duty cycle of the divided clock (when avs_clock_select is set to select the divided APB clock or refclk clock).
-                  This value will be divided by 256 to determine the high-pulse percentage of the divided clock period. Depending on the clk_divider_value,
+         desc = "Determines the desired duty cycle of the AVS clock.
+                  This value will be divided by 256 to determine the high-pulse percentage of the AVS clock period. Depending on the clk_divider_value,
                   it may not be possible to precisely achieve the desired duty cycle - in that case, the closest possible fit is used. If this is set to 0,
-                  a value of 1 will be assumed. Out of reset the divider uses a numerator of 0x80 (50%), not this field's reset value of 0. A write that
-                  changes this field or clk_divider_value loads both fields into the divider, so program both together.";
-      } CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24] = 0;
+                  a value of 1 will be assumed. A new value takes effect at the start of the next AVS clock period.";
+      } CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24] = 0x80;
 
       field {
          sw = rw;
          hw = r;
-         desc = "Determines the divisor value used to generate the AVS clock (when avs_clock_select is set to select the divided APB clock or divided refclk clock).
-                  The duty cycle of the divided clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%
+         desc = "Determines the divisor applied to the APB clock to generate the AVS clock.
+                  The duty cycle of the AVS clock depends both on the clk_divider_value together with the clk_divider_duty_cycle_numerator value. A 50%
                   duty cycle is only possible on even clk_divider_values with clk_divider_duty_cycle_numerator set to 128. This field requires a minimum value of
-                  2 - for lower values, 2 will be assumed. Out of reset the divider uses a ratio of 4, not this field's reset value of 0. A write that
-                  changes this field or clk_divider_duty_cycle_numerator loads both fields into the divider, so program both together.";
-      } CLK_DIVIDER_VALUE[23:16] = 0;
-
-      field {
-         sw = rw;
-         hw = r;
-         desc = "Gate off all clocks entering the AVS clock mux - do this before changing the mux selection or changing the clock divider settings, then turn back on afterwards";
-      } TURN_OFF_ALL_PREMUX_CLOCKS[10:10] = 0;
+                  2 - for lower values, 2 will be assumed. A new value takes effect at the start of the next AVS clock period.";
+      } CLK_DIVIDER_VALUE[23:16] = 8;
 
       field {
          sw = rw;
          hw = r;
          singlepulse = true;
-         desc = "Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity. The request crosses a 3-stage AVS clock synchronizer before the master sees it.";
+         desc = "Force master to issue a slave resync (35 AVS clock cycles of holding the mdata signal high) at the next possible opportunity.";
       } FORCE_SLAVE_RESYNC_OPERATION[9:9] = 0;
 
       field {
@@ -539,17 +531,6 @@ addrmap avsbus_controller {
          desc = "When the AVS bus is idle, gate the avs_clock from running. Restart it when there are new commands to be run.
                   The master always issues a slave resync first when the clock restarts.";
       } STOP_AVS_CLOCK_ON_IDLE[8:8] = 0;
-
-      field {
-         sw = rw;
-         hw = r;
-         desc = "Selects which clock to use for AVS Clock: [list]
-                     [*] 00: Use the APB clock directly as the AVS clock
-                     [*] 01: Use a divided version of APB clock as the AVS Clock. The clock divider settings are determined by AVS_CFG_1:clk_divider_value and AVS_CFG_1:clk_divider_duty_cycle_numerator
-                     [*] 10: Use the refclk clock directly as the AVS clock
-                     [*] 11: Use a divided version of refclk clock as the AVS Clock. The clock divider settings are determined by AVS_CFG_1:clk_divider_value and AVS_CFG_1:clk_divider_duty_cycle_numerator
-                  [/list]";
-      } AVS_CLOCK_SELECT[1:0] = 3;
    };
 
    reg AVS_CONFIG {

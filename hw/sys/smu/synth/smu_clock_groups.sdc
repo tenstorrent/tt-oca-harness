@@ -12,24 +12,15 @@ if {![info exists smu_owns_child_copies]} {
     error "smu_clock_groups.sdc: source smu_clocks.sdc before this file"
 }
 
-# under a SAM flow they are not defined here, and under a flat replay the child
-# that defines them registers them itself.
 set smu_refclk_async_grp {REFCLK}
 set smu_periph_async_grp {PERIPHERALCLK PERIPHERALCLK_I3C_*}
-if {$smu_owns_child_copies} {
-    set smu_refclk_async_grp {REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLK_FROM_REFCLK AVS_CLK_DIV_CLK_O_FROM_REFCLK AVS_DIV_TOGGLE_FROM_REFCLK AVS_DIV_CLK_Q_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO AVS_CLK_FROM_REFCLK_GPIO}
-    set smu_periph_async_grp {PERIPHERALCLK PERIPHERALCLK_I3C_* AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK AVS_CLK_FROM_PERIPHERALCLK AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK AVS_DIV_TOGGLE_FROM_PERIPHERALCLK AVS_DIV_CLK_Q_FROM_PERIPHERALCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO AVS_CLK_FROM_PERIPHERALCLK_GPIO}
-}
 
 # Asynchronous groups, declared with `-allow_paths` plus a loose default bound
 # on every inter-group clock pair. The per-instance bounds sourced at the end of
 # this file refine that default; without `-allow_paths` they would be masked.
-# Under the SAM flow the AVS groups collapse to the bare parents and the
-# `-exclude` matches nothing, which is harmless. With full hierarchy the two AVS
-# families are already `-logically_exclusive` above, so `-exclude` keeps them out
-# of the asynchronous declaration -- a clock pair cannot carry both
-# relationships. Their async relationship with every other clock is unaffected.
-# The two SEP entropy sample-clock families are excluded for the same reason.
+# The two SEP entropy sample-clock families are already `-logically_exclusive`
+# where SEP defines them, so `-exclude` keeps that pair out of the asynchronous
+# declaration -- a clock pair cannot carry both relationships.
 source [file normalize [file join [file dirname [info script]] \
     ../../../../flows/synth/constraints/async_clock_groups.tcl]]
 
@@ -73,7 +64,6 @@ if {!$smu_inherit_children} {
         {ENTROPY_DBG_MON_*} \
         {ck_feedthru} \
     ] -exclude {
-        {AVS_*_FROM_REFCLK* AVS_*_FROM_PERIPHERALCLK*}
         {ENTROPY_*ROSC* ENTROPY_*SHARED_RO*}
     }
 }

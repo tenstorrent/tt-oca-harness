@@ -11002,7 +11002,7 @@ localparam longint unsigned AVSBUS_CONTROLLER_AVS_INTERRUPT_REG_DEFAULT         
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_INTERRUPT_MASK_REG_DEFAULT                                      = 32'h000001FF;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_INTERRUPT_CLEAR_REG_DEFAULT                                     = 32'h00000000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_CFG_0_REG_DEFAULT                                               = 32'h00051000;
-localparam longint unsigned AVSBUS_CONTROLLER_AVS_CFG_1_REG_DEFAULT                                               = 32'h00000003;
+localparam longint unsigned AVSBUS_CONTROLLER_AVS_CFG_1_REG_DEFAULT                                               = 32'h80080000;
 localparam longint unsigned AVSBUS_CONTROLLER_AVS_CONFIG_REG_DEFAULT                                              = 32'h00000001;
 localparam longint unsigned I2C_INTR_STATE_REG_DEFAULT                                                            = 32'h00000000;
 localparam longint unsigned I2C_INTR_ENABLE_REG_DEFAULT                                                           = 32'h00000000;
@@ -11870,17 +11870,11 @@ localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_0_RESYNC_INTERVAL_SHIFT       
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_0_MAX_RETRIES_MASK                                              = 32'hFF0000;
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_0_MAX_RETRIES_SHIFT                                             = 16;
 
-localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_AVS_CLOCK_SELECT_MASK                                         = 32'h3;
-localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_AVS_CLOCK_SELECT_SHIFT                                        = 0;
-
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_STOP_AVS_CLOCK_ON_IDLE_MASK                                   = 32'h100;
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_STOP_AVS_CLOCK_ON_IDLE_SHIFT                                  = 8;
 
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_FORCE_SLAVE_RESYNC_OPERATION_MASK                             = 32'h200;
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_FORCE_SLAVE_RESYNC_OPERATION_SHIFT                            = 9;
-
-localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_TURN_OFF_ALL_PREMUX_CLOCKS_MASK                               = 32'h400;
-localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_TURN_OFF_ALL_PREMUX_CLOCKS_SHIFT                              = 10;
 
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_CLK_DIVIDER_VALUE_MASK                                        = 32'hFF0000;
 localparam int unsigned AVSBUS_CONTROLLER_AVS_CFG_1_CLK_DIVIDER_VALUE_SHIFT                                       = 16;
@@ -17880,12 +17874,10 @@ typedef struct packed {
 typedef struct packed {
     logic [7:0]   clk_divider_duty_cycle_numerator ;
     logic [7:0]   clk_divider_value ;
-    logic [4:0]   rsvd_1 ;
-    logic [0:0]   turn_off_all_premux_clocks ;
+    logic [5:0]   rsvd_1 ;
     logic [0:0]   force_slave_resync_operation ;
     logic [0:0]   stop_avs_clock_on_idle ;
-    logic [5:0]   rsvd_0 ;
-    logic [1:0]   avs_clock_select ;
+    logic [7:0]   rsvd_0 ;
 } avsbus_controller_avs_cfg_1_reg_t;
 
 

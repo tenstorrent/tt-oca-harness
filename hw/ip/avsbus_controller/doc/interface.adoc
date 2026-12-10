@@ -14,6 +14,9 @@ ifdef::backend-html5[]
 <span id="avsbus-protocol-signals-table"></span>
 <span id="avsbus-clock-reset-and-dft-signals-table"></span>
 <span id="avsbus-interrupt-and-debug-signals-table"></span>
+<span id="avsbus-clock-select-diagram"></span>
+<span id="avs-clock-select-table"></span>
+<span id="avsbus-reset-domains-table"></span>
 ++++
 endif::backend-html5[]
 
@@ -115,45 +118,20 @@ status is visible without waiting for the FIFO to drain.
 
 === Clock Architecture
 
-The AVS clock is derived from one of two sources, optionally divided, and
-optionally gated while the bus is idle.
+The controller runs entirely on `clk_reg_i`. The AVS clock is `clk_reg_i`
+divided by `AVS_CFG_1.CLK_DIVIDER_VALUE`, high for
+`CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`/256 of each period, and optionally stopped
+while the bus is idle.
 
-`AVS_CFG_1.AVS_CLOCK_SELECT[1:0]` selects both the source and whether the
-divider is used: bit 1 picks the source (0 = `clk_reg_i`, 1 = `clk_ref_i`) and
-bit 0 picks the divider (0 = bypass, 1 = divided). The reset value is `2'b11`,
-so the controller comes up on a divided `clk_ref_i`.
+A counter on `clk_reg_i` produces a rise strobe at the start of each AVS period
+and a fall strobe at the end of its high time. The protocol state machine and
+`avs_mdata_o` advance on the rise strobe and `avs_sdata_i` is sampled on the
+fall strobe. `avs_clock_o` is a `clk_reg_i` flop, set by the rise strobe and
+cleared by the fall strobe. Out of reset the AVS clock is `clk_reg_i` divided
+by 8 at a 50% duty cycle.
 
-<<avsbus-clock-select-diagram>> shows the clock path. Each source passes a clock gate that
-`TURN_OFF_ALL_PREMUX_CLOCKS` closes, then the anti-glitch mux `u_refclk_apbclk_mux`
-selects one of them, choosing `clk_ref_i` while in reset. The test mux substitutes
-`clk_test_i` in test mode. Inside `u_clk_div`, the glitch-free post-divider mux selects
-either the undivided clock or the divider output. The result, `avs_clk`, clocks the AVS
-domain and reaches `avs_clock_o` through `u_avs_bus_clkgate`, which the protocol FSM closes
-while the bus is idle if `STOP_AVS_CLOCK_ON_IDLE` is set. Each mux passes its input 0 when
-its select is 0. <<avs-clock-select-table>> lists the four settings.
-
-[[avsbus-clock-select-diagram]]
-.AVSBus clock selection
-image::avsbus-clock-select.svg[alt="clk_reg_i and clk_ref_i through their clock gates into the anti-glitch source mux, the test mux for clk_test_i, the programmable divider with its bypass and post-divider mux, and the AVS clock gate driving avs_clock_o",width=100%,pdfwidth=100%]
-
-[[avs-clock-select-table]]
-.AVS_CLOCK_SELECT settings
-[width="100%",cols="20%,20%,20%,40%",options="header",]
-|=====================================================================================
-|AVS_CLOCK_SELECT |Source mux |Post-divider mux |AVS clock
-
-|2'b00 |0 |0, bypass |`clk_reg_i`
-
-|2'b01 |0 |1, divided |`clk_reg_i` divided by `CLK_DIVIDER_VALUE`
-
-|2'b10 |1 |0, bypass |`clk_ref_i`
-
-|2'b11 (reset) |1 |1, divided |`clk_ref_i` divided by `CLK_DIVIDER_VALUE`, by 4 until
-software writes a non-zero value
-|=====================================================================================
-
-<<avs-clock-configuration-fields-table>> defines the source-selection and divider
-configuration fields.
+<<avs-clock-configuration-fields-table>> defines the divider configuration
+fields.
 
 [[avs-clock-configuration-fields-table]]
 .AVS Clock Configuration Fields
@@ -161,60 +139,28 @@ configuration fields.
 |=====================================================================================
 |Field |Reset |Description
 
-|AVS_CFG_1.AVS_CLOCK_SELECT[1:0] |0x3 |Clock source and divider bypass
+|AVS_CFG_1.CLK_DIVIDER_VALUE[23:16] |0x8 |Division ratio. A value below 2 is
+treated as 2
 
-|AVS_CFG_1.CLK_DIVIDER_VALUE[23:16] |0x0 |Division ratio. A value below 2 is
-treated as 2. Out of reset the divider runs at its hardware default of 4, not
-the reset value. A change to this field or to the numerator loads both fields
-into the divider, so write them together
+|AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24] |0x80 |High-pulse fraction
+in 1/256 units, so 128 is 50%. The high time is rounded down to a whole number
+of `clk_reg_i` cycles, at least one, so a 50% duty cycle is only reachable with
+an even divider. A value of 0 is treated as 1
 
-|AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR[31:24] |0x0 |High-pulse fraction
-in 1/256 units, so 128 is 50%. A 50% duty cycle is only reachable with an even
-divider. A value of 0 is treated as 1. Out of reset the divider runs at its
-hardware default of 0x80, not the reset value. A change to this field or to
-`CLK_DIVIDER_VALUE` loads both fields into the divider, so writing
-`CLK_DIVIDER_VALUE` alone applies a numerator of 0
-
-|AVS_CFG_1.STOP_AVS_CLOCK_ON_IDLE[8] |0x0 |Gate the AVS clock while the bus is
-idle. The master issues a slave resync whenever the clock restarts
-
-|AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS[10] |0x0 |Gate both clocks feeding the
-source mux
+|AVS_CFG_1.STOP_AVS_CLOCK_ON_IDLE[8] |0x0 |Hold the AVS clock low while the bus
+is idle. The master issues a slave resync whenever the clock restarts
 |=====================================================================================
 
-Gate the clocks with `TURN_OFF_ALL_PREMUX_CLOCKS` before changing
-`AVS_CLOCK_SELECT`, `CLK_DIVIDER_VALUE` or
-`CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`, then release the gate afterwards.
-
-While `test_en_i` is high the source and divider-bypass muxes ignore
-`AVS_CLOCK_SELECT`, and `clk_test_i` drives the AVS clock directly.
+A new value in either divider field takes effect at the start of the next AVS
+clock period.
 
 === Reset Architecture
 
-<<avsbus-reset-domains-table>> identifies the logic reset by each AVSBus reset input.
-
-[[avsbus-reset-domains-table]]
-.AVSBus Reset Domains
-[width="100%",cols="25%,75%",options="header",]
-|=====================================================================================
-|Reset |Scope
-
-|rst_clk_div_ni |The programmable clock divider
-
-|rst_reg_ni |The `clk_reg_i` leg of the anti-glitch source mux, the register
-file, the protocol FSM and the reset synchronizers for the register,
-pre-divider and AVS clock domains
-
-|rst_ref_ni |The `clk_ref_i` leg of the anti-glitch source mux
-|=====================================================================================
-
-`rst_clk_div_ni` must be deasserted before `rst_reg_ni`. The divider has to be
-producing a clock before the logic it feeds leaves reset, otherwise the AVS
-clock domain never starts.
-
-`rst_reg_ni` and `rst_ref_ni` reset their legs of the source mux directly, so
-each must assert asynchronously and deassert synchronously to its own clock:
-`clk_reg_i` for `rst_reg_ni` and `clk_ref_i` for `rst_ref_ni`.
+`rst_reg_ni` resets the whole controller through a reset synchronizer on
+`clk_reg_i`, so it must assert asynchronously and deassert synchronously to
+`clk_reg_i`. While `test_en_i` is high, `scan_rst_ni` replaces the
+synchronized reset. During reset `avs_clock_o` is low and `avs_mdata_o` is
+high.
 
 === Interrupt Interface
 
@@ -279,18 +225,18 @@ because the protocol FSM begins running as soon as reset is deasserted.
 
 |Subframe length |32 `avs_clock_o` cycles
 
-|Slave resync |35 `avs_clk` cycles in `AVS_SLAVE_RESYNC` with `avs_mdata_o`
+|Slave resync |35 AVS clock cycles in `AVS_SLAVE_RESYNC` with `avs_mdata_o`
 held high; the pin stays high for longer, through the cycles around that state
 
-|Minimum AVS clock division |2, when the divider is selected
+|Minimum AVS clock division |2
 
 |Resync interval |`AVS_CFG_0.RESYNC_INTERVAL` `clk_reg_i` cycles, counted from
-when the register domain observes the end of the previous resync, plus one
-`clk_reg_i` cycle to register the request, three `avs_clk` cycles to
-synchronize it, and the time for any frame in flight to complete
+the end of the previous resync, plus one `clk_reg_i` cycle to register the
+request, then up to one AVS clock period and the time for any frame in flight
+to complete
 |=====================================================================================
 
-The resync counts are `avs_clk` cycles at the protocol FSM's state register.
+The resync counts are AVS clock periods at the protocol FSM's state register.
 Pin-level setup, hold and propagation figures are a function of the
 implementation and are not specified by this IP.
 
@@ -305,11 +251,8 @@ avsbus_controller #(
     .READBACK_FIFO_DEPTH (8)
 ) u_avs_ctrl (
     // Clocks and resets
-    .clk_reg_i      (reg_clk),
-    .clk_ref_i      (ref_clk),
-    .rst_ref_ni     (ref_rst_n),
-    .rst_reg_ni     (reg_rst_n),
-    .rst_clk_div_ni (clk_div_rst_n),  // deassert before rst_reg_ni
+    .clk_reg_i  (reg_clk),
+    .rst_reg_ni (reg_rst_n),
 
     // AVSBus interface
     .avs_sdata_i       (avs_sdata),
@@ -326,7 +269,6 @@ avsbus_controller #(
     // DFT
     .scan_rst_ni (scan_rst_n),
     .test_en_i   (test_en),
-    .clk_test_i  (test_clk),
 
     .cur_state_debug_o (avs_fsm_state)
 );

@@ -2656,14 +2656,13 @@ alone does not acknowledge this sticky interrupt.
 [[smc-avsbus]]
 ==== AVSBus Controller
 
-The controller starts issuing slave resync operations as soon as its resets
-are released, using a divide-by-4 AVS clock, so configuration adjusts defaults
-rather than enabling the block:
+The controller starts issuing slave resync operations as soon as its reset
+is released, with the AVS clock at the peripheral clock divided by 8, so
+configuration adjusts defaults rather than enabling the block:
 
-. If the default AVS clock is not wanted, set
-  `AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS`, write `AVS_CLOCK_SELECT`,
-  `CLK_DIVIDER_VALUE` and `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`, then clear
-  `TURN_OFF_ALL_PREMUX_CLOCKS`.
+. If the default AVS clock is not wanted, write
+  `AVS_CFG_1.CLK_DIVIDER_VALUE` and `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`. A new
+  setting takes effect at the start of the next AVS clock period.
 . Set `AVS_CFG_0.MAX_RETRIES` and `AVS_CFG_0.RESYNC_INTERVAL`.
 . Clear the `AVS_INTERRUPT_MASK` bits for the sources of interest. The register
   is a disable mask and resets to all ones, so every source starts masked.

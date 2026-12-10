@@ -9,7 +9,7 @@
 # constraints that SMC and SEP apply only at their own top (smc.pad_boundary.tcl,
 # the GPIO clocks in smc_clocks.sdc, ENTROPY_ROSC_CLK in sep_clocks.sdc). This file
 # states them on SMU's ports. smu.cdc_rdc.tcl sources it after the SMC and SEP
-# replays, whose AVS and SPI clocks these generated clocks derive from, and before
+# replays, whose SPI clock these generated clocks derive from, and before
 # the async grouping. A parent of SMU constrains its own pads instead.
 ################################################################################
 
@@ -17,40 +17,6 @@ if { ![cdc_is_block_top] } {
     puts "INFO: smu.pad_boundary: skipped under prefix '$::cdc_hier_prefix'; the parent\
           constrains the pad boundary"
     return
-}
-
-set avs_hier u_smc/u_smc_peripherals/u_avsbus_controller
-
-# The AVS clock leaves the chip on core2pad_o[49].
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO \
-    -master_clock AVS_CLKMUX_OUTPUT_FROM_REFCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-create_generated_clock -add -name AVS_CLK_FROM_REFCLK_GPIO \
-    -master_clock AVS_CLK_FROM_REFCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-create_generated_clock -add -name AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO \
-    -master_clock AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_refclk_apbclk_mux/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-create_generated_clock -add -name AVS_CLK_FROM_PERIPHERALCLK_GPIO \
-    -master_clock AVS_CLK_FROM_PERIPHERALCLK \
-    -divide_by 1 \
-    -source [get_pins "${avs_hier}/u_clk_div/u_div_clk_buf/clk_o"] \
-    [get_ports {core2pad_o[49]}]
-
-# The AVS source families stay logically exclusive with the GPIO stamps included.
-set avs_refclk_family [get_clocks -quiet {AVS_CLKMUX_OUTPUT_FROM_REFCLK AVS_CLK_FROM_REFCLK AVS_CLK_DIV_CLK_O_FROM_REFCLK AVS_DIV_TOGGLE_FROM_REFCLK AVS_DIV_CLK_Q_FROM_REFCLK AVS_CLKMUX_OUTPUT_FROM_REFCLK_GPIO AVS_CLK_FROM_REFCLK_GPIO}]
-set avs_periph_family [get_clocks -quiet {AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK AVS_CLK_FROM_PERIPHERALCLK AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK AVS_DIV_TOGGLE_FROM_PERIPHERALCLK AVS_DIV_CLK_Q_FROM_PERIPHERALCLK AVS_CLKMUX_OUTPUT_FROM_PERIPHERALCLK_GPIO AVS_CLK_FROM_PERIPHERALCLK_GPIO}]
-if { [sizeof_collection $avs_refclk_family] && [sizeof_collection $avs_periph_family] } {
-    set_clock_groups -logically_exclusive -group $avs_refclk_family -group $avs_periph_family
 }
 
 # SPI.CLK is the SEP SPI host's SCK, a flop output toggled on SMUCLK, so it and the

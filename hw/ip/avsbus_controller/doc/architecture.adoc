@@ -4,25 +4,29 @@
 [[avsbus-controller-architecture]]
 == Architecture
 
+// Retain bookmarks for replaced tables.
+ifdef::backend-html5[]
+++++
+<span id="avsbus-clock-sources-table"></span>
+++++
+endif::backend-html5[]
+
 The AVSBus Controller implements an Adaptive Voltage Scaling Bus (AVSBus)
 controller, as specified in PMBus Specification Version 1.3, Part III, for
 dynamic voltage and frequency scaling (DVFS) in single-target systems,
 communicating with one AVS target device over a two-wire protocol interface.
 
-The design is a register file, a pair of asynchronous FIFOs that carry
-commands and responses between the register and AVS clock domains, a protocol
+The design is a register file, a command FIFO and a readback FIFO, a protocol
 FSM that serializes and deserializes subframes, a CRC-3 engine shared between
-transmit and receive, and the AVS clock generation logic.
+transmit and receive, and a strobe generator that sets the AVS bit rate. All of
+it runs on `clk_reg_i`.
 
-<<avsbus-controller-diagram>> shows the FIFO, protocol-engine, and clock-generation
-paths. The two clock-domain boxes hold the logic clocked by `clk_reg_i` and by the
-generated `avs_clk`; the FIFOs and synchronizers that straddle the gap between them carry
-every crossing. The clock generation is drawn in full in <<avsbus-clock-select-diagram>>,
-and the protocol FSM in <<avsbus-protocol-fsm-diagram>>.
+<<avsbus-controller-diagram>> shows the FIFO, protocol-engine and
+strobe-generation paths, and <<avsbus-protocol-fsm-diagram>> the protocol FSM.
 
 [[avsbus-controller-diagram]]
 .AVSBus controller block diagram
-image::avsbus-controller.svg[alt="AVSBus controller with the AXI-Lite to APB bridge, register file and interrupts in the register clock domain, command and readback FIFOs and synchronizers crossing to the AVS clock domain, the protocol FSM and CRC-3 engines, and the AVS clock generation and output clock gate",width=100%,pdfwidth=100%]
+image::avsbus-controller.svg[alt="AVSBus controller on clk_reg_i with the AXI-Lite to APB bridge, register file and interrupts, the command and readback FIFOs, the protocol FSM and CRC-3 engines, and the strobe generator driving the FSM and the avs_clock_o flop",width=100%,pdfwidth=100%]
 
 === AVS Protocol Engine
 
@@ -47,56 +51,36 @@ same way, and a reply delivered to software with the bit still set reads 1 in
 programmable response timeout.
 
 The master also issues periodic slave resync operations. The FSM stays in
-`AVS_SLAVE_RESYNC` for 35 `avs_clk` cycles, while its resync counter runs from
+`AVS_SLAVE_RESYNC` for 35 AVS clock cycles, while its resync counter runs from
 0 to 34, and holds `avs_mdata_o` high throughout. `avs_mdata_o` is also high in
 the cycles around that state, through idle or the receive half of a retry
 beforehand and through the launch cycle afterwards, so the high period on the
 pin is longer than the resync state itself.
 
-`AVS_CFG_0.RESYNC_INTERVAL` is the number of `clk_reg_i` cycles the register
-domain counts, from when it observes the end of the previous resync, before it
-requests the next one. `AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION` requests one
-immediately. Either request is registered in the `clk_reg_i` domain and
-crosses into the AVS domain through a three-stage `avs_clk` synchronizer. The
-master stops launching new commands once it sees the request, and starts the
+`AVS_CFG_0.RESYNC_INTERVAL` is the number of `clk_reg_i` cycles the controller
+counts, from the end of the previous resync, before it requests the next one.
+`AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION` requests one immediately. Either
+request is registered on `clk_reg_i` and seen by the FSM at the next rise
+strobe. The master stops launching new commands once it sees the request, and starts the
 resync from idle after the frame in flight and its reply complete.
 
 === Clock Generation and Management
 
-<<avsbus-clock-sources-table>> identifies the register, reference, and generated AVS
-clocks.
+The controller runs entirely on `clk_reg_i`, the register interface clock. The
+`avsbus_strobe_gen` counter divides it by `AVS_CFG_1.CLK_DIVIDER_VALUE` into a
+rise strobe at the start of each AVS period and a fall strobe
+`CLK_DIVIDER_DUTY_CYCLE_NUMERATOR`/256 of the period later, rounded down to a
+whole number of `clk_reg_i` cycles and at least one. The protocol FSM advances
+on the rise strobe and samples `avs_sdata_i` on the fall strobe, and
+`avs_clock_o` is a flop set by the rise strobe and cleared by the fall strobe.
+Out of reset the fields hold 8 and 0x80, so the AVS clock is `clk_reg_i`
+divided by 8 at a 50% duty cycle.
 
-[[avsbus-clock-sources-table]]
-[width="100%",cols="30%,70%",options="header",]
-.AVSBus clock sources
-|=====================================================================================
-|Clock Source |Description
+A change to either field takes effect at the start of the next AVS period.
+The fields only move the strobes, so a change cannot glitch `avs_clock_o`.
 
-|clk_reg_i |Register interface clock, synchronous with register access
-
-|clk_ref_i |Reference clock, independent of AVS bus timing
-
-|Selection |Software-configurable via `AVS_CFG_1.AVS_CLOCK_SELECT`
-|=====================================================================================
-
-The selected source passes through an anti-glitch mux and then a programmable
-divider, whose ratio and duty cycle are both 8-bit values in `AVS_CFG_1`. Out
-of reset the controller runs on `clk_ref_i` divided by 4 at a 50% duty cycle.
-Both divider fields reset to 0, and the divider keeps its hardware defaults
-until software changes either field. A change to either field loads both into
-the divider, so software writes the numerator (0x80 for 50%) together with the
-ratio. Writing `CLK_DIVIDER_VALUE` alone applies a numerator of 0, which is
-treated as 1 and gives a high pulse of one source-clock cycle.
-
-Changing the clock configuration is not glitch-free on its own. Set
-`AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS` to gate both source clocks before
-changing the source selection or the divider settings, then clear it
-afterwards.
-
-Power is saved at two levels: `AVS_CFG_1.STOP_AVS_CLOCK_ON_IDLE` gates the AVS
-clock whenever the bus is idle, and `TURN_OFF_ALL_PREMUX_CLOCKS` gates the
-clocks entering the mux. Restarting a gated AVS clock always begins with a
-slave resync.
+`AVS_CFG_1.STOP_AVS_CLOCK_ON_IDLE` holds `avs_clock_o` low whenever the bus is
+idle. Restarting the clock always begins with a slave resync.
 
 === CRC Verification Engine
 
@@ -129,8 +113,7 @@ and operation.
 |Depth |`COMMAND_FIFO_DEPTH`, 8 entries by default |`READBACK_FIFO_DEPTH`, 8
 entries by default
 
-|Direction |Register clock domain to AVS clock domain |AVS clock domain to
-register clock domain
+|Direction |Register file to protocol FSM |Protocol FSM to register file
 
 |Occupancy |`AVS_FIFOS_STATUS.CMD_FIFO_*` |`AVS_FIFOS_STATUS.READBACK_FIFO_*`
 
@@ -139,9 +122,8 @@ an error response and raises `CMD_FIFO_OVERFLOW_INT` |A response received when f
 `READBACK_OVERFLOW_INT`
 |=====================================================================================
 
-Both are instances of `avsbus_async_fifo`, which requires a power-of-two
-depth. Pointers cross between the two clock domains as Gray codes through
-three-stage synchronizers.
+Both are `prim_fifo_sync` instances on `clk_reg_i`, and both depths must be
+powers of two.
 
 While the readback FIFO is full the master launches no further commands, but
 replies to commands already launched are still pushed as they arrive. A reply
@@ -151,18 +133,12 @@ lose the responses to commands already on the bus.
 
 === Reset and Initialization
 
-The controller takes three resets. `rst_clk_div_ni` resets the programmable
-clock divider, `rst_reg_ni` resets the `clk_reg_i` leg of the anti-glitch
-clock mux, the register file and the protocol logic, and `rst_ref_ni` resets
-the `clk_ref_i` leg of the mux. Because each mux leg takes its reset directly,
-`rst_reg_ni` and `rst_ref_ni` must each assert asynchronously and deassert
-synchronously to their own clock.
+The controller takes one functional reset. `rst_reg_ni` passes through a
+six-stage reset synchronizer on `clk_reg_i`, so it must assert asynchronously
+and deassert synchronously to `clk_reg_i`. While `test_en_i` is high,
+`scan_rst_ni` replaces the synchronized reset.
 
-*`rst_clk_div_ni` must be deasserted before `rst_reg_ni`*. The divider has to
-be producing a clock before the logic it feeds leaves reset, otherwise the AVS
-clock domain never starts.
-
-Because the divider defaults to divide-by-4 on `clk_ref_i` and the protocol
+Because the divider resets to divide-by-8 on `clk_reg_i` and the protocol
 FSM starts as soon as reset is released, the controller begins issuing slave
 resync operations without any software configuration. Configuration is
 therefore a matter of adjusting defaults rather than enabling the block. The
@@ -204,23 +180,16 @@ several commands ago.
 
 === Clock Domain Architecture
 
-Two domains carry functional logic. The register domain, clocked by
-`clk_reg_i`, holds the AXI4-Lite bridge, the register file, the command FIFO
-write side, the readback FIFO read side and interrupt generation. The AVS
-domain, clocked by the generated `avs_clk`, holds the protocol FSM, the shift
-registers and the CRC engines. `avs_clock_o` is `avs_clk` after the idle clock
-gate, so the FSM keeps running while `STOP_AVS_CLOCK_ON_IDLE` holds the pin
-clock stopped.
-
-FIFO pointers cross between the domains as Gray codes. Individual control and
-status bits cross through `prim_sync3` three-stage synchronizers, and pulses
-through `prim_sync3_pulse`. The reset synchronizers are six stages deep and
-take their scan bypass from `scan_rst_ni`.
+All functional logic is clocked by `clk_reg_i`. The protocol FSM, the shift
+registers and the CRC engines are enabled by the AVS strobes rather than
+clocked by an AVS clock, so no signal inside the controller crosses a clock
+domain. The strobes keep running while `STOP_AVS_CLOCK_ON_IDLE` holds
+`avs_clock_o` low, so the FSM keeps running too.
 
 === Protocol State Machine
 
-`cur_state_debug_o` exposes the FSM state as a 17-bit one-hot vector,
-resynchronized to `clk_reg_i`. The states, in bit order from 0, are (<<avsbus-protocol-state-encodings-table>>).
+`cur_state_debug_o` exposes the FSM state as a 17-bit one-hot vector on
+`clk_reg_i`. The states, in bit order from 0, are (<<avsbus-protocol-state-encodings-table>>).
 
 [[avsbus-protocol-state-encodings-table]]
 [width="100%",cols="10%,45%,45%",options="header",]

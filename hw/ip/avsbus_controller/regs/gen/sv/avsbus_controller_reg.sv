@@ -271,10 +271,6 @@ module avsbus_controller_reg (
         } AVS_CFG_0;
         struct {
             struct {
-                logic [1:0] next;
-                logic load_next;
-            } AVS_CLOCK_SELECT;
-            struct {
                 logic next;
                 logic load_next;
             } STOP_AVS_CLOCK_ON_IDLE;
@@ -282,10 +278,6 @@ module avsbus_controller_reg (
                 logic next;
                 logic load_next;
             } FORCE_SLAVE_RESYNC_OPERATION;
-            struct {
-                logic next;
-                logic load_next;
-            } TURN_OFF_ALL_PREMUX_CLOCKS;
             struct {
                 logic [7:0] next;
                 logic load_next;
@@ -373,17 +365,11 @@ module avsbus_controller_reg (
         } AVS_CFG_0;
         struct {
             struct {
-                logic [1:0] value;
-            } AVS_CLOCK_SELECT;
-            struct {
                 logic value;
             } STOP_AVS_CLOCK_ON_IDLE;
             struct {
                 logic value;
             } FORCE_SLAVE_RESYNC_OPERATION;
-            struct {
-                logic value;
-            } TURN_OFF_ALL_PREMUX_CLOCKS;
             struct {
                 logic [7:0] value;
             } CLK_DIVIDER_VALUE;
@@ -896,29 +882,6 @@ module avsbus_controller_reg (
         end
     end
     assign hwif_out.AVS_CFG_0.MAX_RETRIES.value = field_storage.AVS_CFG_0.MAX_RETRIES.value;
-    // Field: avsbus_controller.AVS_CFG_1.AVS_CLOCK_SELECT
-    always_comb begin
-        automatic logic [1:0] next_c;
-        automatic logic load_next_c;
-        next_c = field_storage.AVS_CFG_1.AVS_CLOCK_SELECT.value;
-        load_next_c = '0;
-        if(decoded_reg_strb.AVS_CFG_1 && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.AVS_CFG_1.AVS_CLOCK_SELECT.value & ~decoded_wr_biten[1:0]) | (decoded_wr_data[1:0] & decoded_wr_biten[1:0]);
-            load_next_c = '1;
-        end
-        field_combo.AVS_CFG_1.AVS_CLOCK_SELECT.next = next_c;
-        field_combo.AVS_CFG_1.AVS_CLOCK_SELECT.load_next = load_next_c;
-    end
-    always_ff @(posedge clk or negedge arst_n) begin
-        if(~arst_n) begin
-            field_storage.AVS_CFG_1.AVS_CLOCK_SELECT.value <= 2'h3;
-        end else begin
-            if(field_combo.AVS_CFG_1.AVS_CLOCK_SELECT.load_next) begin
-                field_storage.AVS_CFG_1.AVS_CLOCK_SELECT.value <= field_combo.AVS_CFG_1.AVS_CLOCK_SELECT.next;
-            end
-        end
-    end
-    assign hwif_out.AVS_CFG_1.AVS_CLOCK_SELECT.value = field_storage.AVS_CFG_1.AVS_CLOCK_SELECT.value;
     // Field: avsbus_controller.AVS_CFG_1.STOP_AVS_CLOCK_ON_IDLE
     always_comb begin
         automatic logic [0:0] next_c;
@@ -968,29 +931,6 @@ module avsbus_controller_reg (
         end
     end
     assign hwif_out.AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION.value = field_storage.AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION.value;
-    // Field: avsbus_controller.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS
-    always_comb begin
-        automatic logic [0:0] next_c;
-        automatic logic load_next_c;
-        next_c = field_storage.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value;
-        load_next_c = '0;
-        if(decoded_reg_strb.AVS_CFG_1 && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value & ~decoded_wr_biten[10:10]) | (decoded_wr_data[10:10] & decoded_wr_biten[10:10]);
-            load_next_c = '1;
-        end
-        field_combo.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.next = next_c;
-        field_combo.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.load_next = load_next_c;
-    end
-    always_ff @(posedge clk or negedge arst_n) begin
-        if(~arst_n) begin
-            field_storage.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value <= 1'h0;
-        end else begin
-            if(field_combo.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.load_next) begin
-                field_storage.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value <= field_combo.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.next;
-            end
-        end
-    end
-    assign hwif_out.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value = field_storage.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value;
     // Field: avsbus_controller.AVS_CFG_1.CLK_DIVIDER_VALUE
     always_comb begin
         automatic logic [7:0] next_c;
@@ -1006,7 +946,7 @@ module avsbus_controller_reg (
     end
     always_ff @(posedge clk or negedge arst_n) begin
         if(~arst_n) begin
-            field_storage.AVS_CFG_1.CLK_DIVIDER_VALUE.value <= 8'h0;
+            field_storage.AVS_CFG_1.CLK_DIVIDER_VALUE.value <= 8'h8;
         end else begin
             if(field_combo.AVS_CFG_1.CLK_DIVIDER_VALUE.load_next) begin
                 field_storage.AVS_CFG_1.CLK_DIVIDER_VALUE.value <= field_combo.AVS_CFG_1.CLK_DIVIDER_VALUE.next;
@@ -1029,7 +969,7 @@ module avsbus_controller_reg (
     end
     always_ff @(posedge clk or negedge arst_n) begin
         if(~arst_n) begin
-            field_storage.AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR.value <= 8'h0;
+            field_storage.AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR.value <= 8'h80;
         end else begin
             if(field_combo.AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR.load_next) begin
                 field_storage.AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR.value <= field_combo.AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR.next;
@@ -1163,10 +1103,8 @@ module avsbus_controller_reg (
             readback_data_var[23:16] = field_storage.AVS_CFG_0.MAX_RETRIES.value;
         end
         if(rd_mux_addr == 12'h54) begin
-            readback_data_var[1:0] = field_storage.AVS_CFG_1.AVS_CLOCK_SELECT.value;
             readback_data_var[8] = field_storage.AVS_CFG_1.STOP_AVS_CLOCK_ON_IDLE.value;
             readback_data_var[9] = field_storage.AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION.value;
-            readback_data_var[10] = field_storage.AVS_CFG_1.TURN_OFF_ALL_PREMUX_CLOCKS.value;
             readback_data_var[23:16] = field_storage.AVS_CFG_1.CLK_DIVIDER_VALUE.value;
             readback_data_var[31:24] = field_storage.AVS_CFG_1.CLK_DIVIDER_DUTY_CYCLE_NUMERATOR.value;
         end
