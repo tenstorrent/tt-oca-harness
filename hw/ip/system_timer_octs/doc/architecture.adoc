@@ -20,7 +20,7 @@ for the `CTRL.LOAD_GUARD` cycles after it. A dropped pulse changes nothing. A sy
 pulse loads the preset, a credit pulse moves the count to the expected count plus
 CREDIT_VAL, and between pulses the count advances by `CTRL.STEP`, which drives the core's
 `timer_cnt_step_i`, while credits are left. The block also holds the `cur_credits`
-accumulator, which adds STEP each cycle while it is below CREDIT_VAL (`credits_left`); the
+accumulator, which adds each cycle's step while it is below CREDIT_VAL (`credits_left`); the
 expected count, which `u_adder_expected_credit` advances by CREDIT_VAL on each credit
 pulse; and the `credit_expired_o` counter of cycles spent without credits. Both pulses
 reset `cur_credits` and `credit_expired_o`.
@@ -80,9 +80,10 @@ nothing in the timer.
 
 On each credit edge, a secondary advances its expected count by
 `CTRL.CREDIT_VAL` and replaces its actual count with that expected value.
-Between edges, it increments by `CTRL.STEP` while credits remain. This
-replacement is a correction, not just a diagnostic comparison: a secondary
-count can move backward if its previous increments overshot the boundary.
+Between edges, it increments by `CTRL.STEP` while credits remain, and by
+the credits left when they are fewer than STEP. The count therefore stops
+at the value the next credit edge sets, and a credit edge never moves it
+backward.
 
 [[octs-credit-management-table]]
 .OCTS credit management
@@ -94,12 +95,12 @@ count can move backward if its previous increments overshot the boundary.
 preset match does not.
 |Secondary |A 9-bit consumed-credit counter starts at zero on load or
 credit edges. While it is less than `CREDIT_VAL`, both it and the
-timer advance by `STEP`. Counting pauses once the credit limit is reached.
+timer advance by `STEP`, or by the credits left when fewer. Counting
+pauses once the credit limit is reached.
 |===
 
 Choose a nonzero secondary `STEP` appropriate to the clock ratio.
-The limit is checked before adding the step, so the last increment can
-cross it. A lost credit pulse also leaves the expected count behind the
+A lost credit pulse also leaves the expected count behind the
 primary; receiving a later credit does not recover the missing interval.
 To recover, synchronize the secondary again as <<octs-resync>> describes.
 

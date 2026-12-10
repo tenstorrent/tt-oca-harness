@@ -11,7 +11,8 @@
 // reg_preset_commit_i, once per capture; a match does not reload the count. The two pulses are
 // independent and can overlap.
 // A secondary ignores reg_start_i and loads the preset on a sync pulse. It then adds
-// timer_cnt_step_i each cycle until the steps since the last pulse reach reg_credit_val_i.
+// timer_cnt_step_i each cycle until the steps since the last pulse reach reg_credit_val_i;
+// the last step adds only the credits left.
 // On each credit pulse it jumps to the expected count, which grows by reg_credit_val_i per
 // pulse. After a load it ignores sync pulses until reset or reg_resync_i, and it ignores
 // credit pulses for reg_load_guard_i cycles. Inbound pulses are synchronized into clk_i and
@@ -134,8 +135,15 @@ module system_timer_octs_core
     // Credit counter signals (SECONDARY only)
     logic [8:0]                cur_credits; // 9 bits to handle the case where cur_credits = reg_credit_val_i
     logic                      credits_left;
+    logic [7:0]                credits_avail;
+    logic [7:0]                credit_step;
 
     assign credits_left = (cur_credits < {1'b0, reg_credit_val_i});
+
+    // A step larger than the credits left takes only those, so a credit pulse never moves the
+    // count back. credits_avail is meaningful only while credits_left is high.
+    assign credits_avail = reg_credit_val_i - cur_credits[7:0];
+    assign credit_step   = (timer_cnt_step_i < credits_avail) ? timer_cnt_step_i : credits_avail;
 
     // Carry-select adder outputs
     logic [63:0]               timer_count_plus_one;
@@ -246,7 +254,7 @@ module system_timer_octs_core
         .NUM_CHUNKS(2)
     ) u_adder_timer_step (
         .a_i   (timer_count_q),
-        .b_i   ({56'h0, timer_cnt_step_i}),
+        .b_i   ({56'h0, credit_step}),
         .sum_o (timer_count_plus_step),
         .c_o   ()  // unused
     );
@@ -352,7 +360,7 @@ module system_timer_octs_core
             if (credit_accept | sync_load_accept) begin
                 cur_credits <= 8'h0;
             end else if (credits_left) begin
-                cur_credits <= cur_credits[7:0] + timer_cnt_step_i;
+                cur_credits <= cur_credits[7:0] + credit_step;
             end
 
             if (credit_accept | sync_load_accept | credit_expired_clr_i) begin
