@@ -1219,7 +1219,7 @@ tests = [
 # Convenience group of the Key Manager hardware tests.
 # It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
 name = "phase3_key_manager"
-expected_count = 36
+expected_count = 37
 tests = [
     "sep_km_kmcsr_reset_rand_test",
     "sep_km_kmcsr_reset_rand_test_print_off",
