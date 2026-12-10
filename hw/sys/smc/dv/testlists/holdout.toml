@@ -90,28 +90,9 @@ firmware = { name = "prod_rom", mode = "bootrom" }
 # RESET_VECTOR before any core fetches (same first-boot path as SMC_002).
 # Real fuse sense (no +skip_fuse_sense): the ROM reads straps and fuses itself.
 args = [
-    "+rom_bin64=prod_rom.bin64",
+    "+smc_rom_image=prod_rom.bin64",
     "+smc_hold_cpu_boot",
 ]
-
-[[tests]]
-# An FLR edge that lands while the cool-reset hold counter is running restarts
-# the pre-reset counter (smc_cool_reset_wrap.sv: flr_counter_state is IDLE
-# during the hold), and when that count outlasts the hold rst_cool_no pulses a
-# second time; clk_rst.adoc states the sequencer is not a queue of overlapping
-# FLR requests. The arm leg measures the single-request pulse first.
-name = "smc_flr_hold_edge_requeue_test"
-module = "smc_flr_hold_edge_requeue_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "an FLR edge inside the cool-reset hold starts a second cool pulse after the first"
-expect_fail_match = "CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after the third edge"
-# The second cool pulse also fires the bench's one-pulse-per-FLR-edge
-# assertion, which on Verilator would stop the run before this leaf's own
-# check line; the plusarg holds that one assertion off here.
-args = ["+smc_flr_requeue_assertoff"]
 
 [[tests]]
 # Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
@@ -218,6 +199,26 @@ tags = ["rtl_issue"]
 run_modes = ["smoke"]
 expect_fail = "an SPM write cut by a watchdog warm reset receives no B after the release and later writes with its AXI ID bits [2:0] never complete"
 expect_fail_match = "CHK-SPM-WRITE-CUT-BY-WARM-RESET FAIL"
+
+[[tests]]
+# A one-bit flip in a D-cache data line that core 0 only loads (a clean line) is
+# met by the core, which fetches the line again, and the core's bus error unit
+# accrues no event. cpu.adoc (Bus Error Reporting) lists "data-cache correctable
+# errors" among the reported events with no condition. The same flip in a line
+# the core stores to is reported (smc_ecc_dcache_secded_beu_test).
+name = "smc_ecc_dcache_clean_line_sec_beu_test"
+module = "smc_ecc_dcache_clean_line_sec_beu_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["rtl_issue"]
+run_modes = ["smoke"]
+expect_fail = "a correctable D-cache data error in a clean line sets no bus error unit event"
+expect_fail_match = "CHK-DCACHE-CLEAN-LINE-SEC-BEU FAIL"
+args = [
+    "+smc_hold_cpu_boot",
+    "+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex",
+]
 
 [[groups]]
 # Register-clock gate mapping, traffic-bearing wakes and closure.
@@ -327,7 +328,7 @@ tests = [
     "smc_warm_domain_access_during_reset_test",
     "smc_dfd_cla_clock_halt_release_test",
     "smc_spm_write_cut_by_warm_reset_test",
-    "smc_flr_hold_edge_requeue_test",
+    "smc_ecc_dcache_clean_line_sec_beu_test",
 ]
 
 [[groups]]

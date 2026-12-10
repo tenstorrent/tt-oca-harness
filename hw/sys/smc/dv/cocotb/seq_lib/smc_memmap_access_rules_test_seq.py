@@ -8,7 +8,9 @@ offset answers OKAY with 0 and takes no write; an offset past the last register 
 SLVERR when it reaches the block; the remap and filter arrays answer OKAY in their padding;
 exclusive access answers OKAY, never EXOKAY) and the TRM memory_map.adoc "Decode Response
 Codes" (the error data word is what a 32-bit read returns in either half of a 64-bit read; an
-offset past a block's last register answers SLVERR with read data 0). The register inventory,
+offset past a block's last register answers SLVERR with read data 0; a block's registers end
+at the end of the word, as wide as its widest register access, that holds the last one; an
+access wider than the registers that runs past that end answers SLVERR). The register inventory,
 the block sizes, the array strides and the gap response word come from the generated
 smc_addr.h, smc_memory_map.py and smc_memory_map.rdl.
 
@@ -26,18 +28,23 @@ from cocotb.triggers import RisingEdge
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import (
+    _COMPONENT_ROWS,
     _SMC_ADDR_H,
     HANG_DET_THR_VALUE,
     LOCAL_BASE_RESET,
     _parse_indexed_bases,
     _parse_simple_defines,
     cpu_ctrl_u32,
+    generated_aperture_at,
     generated_decoded_extent,
+    generated_past_extent_resp,
     generated_unit_at,
+    generated_window,
     smc_addr,
     smc_indexed_addr,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_reg_island_boundary_sweep_test_seq import REG_FIELDS
 from .smc_sep_in_resp_sampler import SepInRespSampler
 
 OKAY, EXOKAY, SLVERR, DECERR = 0, 1, 2, 3
@@ -48,7 +55,11 @@ AXI_TIMEOUT_NS = 50_000
 ONES32 = 0xFFFF_FFFF
 ONES64 = 0xFFFF_FFFF_FFFF_FFFF
 EXCL_PATTERN = {4: 0x5EC0_A5A5, 8: 0x5EC0_A5A5_C3C3_1E1E}
-GAP_OFFSET = 0xD000
+# First word of the pages between the misc wrapper and smc_base_config, which no unit owns.
+GAP_OFFSET = generated_window("smc_misc_wrap")[1] + 1
+assert GAP_OFFSET < generated_window("smc_base_config")[0], (
+    "the misc wrapper and smc_base_config abut; no gap between them"
+)
 GAP_BURST_BEATS = (4, 16)
 
 # Generated blocks whose fabric decode is exact: (unit, register width in bytes). A hole is
@@ -122,6 +133,25 @@ def block_registers(unit: str) -> dict[int, str]:
     assert occupied, f"{unit}: no register symbol in {_SMC_ADDR_H}"
     assert all(base <= a < base + size for a in occupied), f"{unit}: register outside the extent"
     return occupied
+
+
+def low_half_last_unit() -> str:
+    """First unit, in generated-map order, whose last register is the low half of a 64-bit
+    word, whose decoded extent ends 4 bytes above it with an SLVERR past-extent read, and whose
+    last register reads without a side effect (`regs/gen/py/smc_reg.py` field table)."""
+    for row in _COMPONENT_ROWS:
+        unit = row["key"].rsplit(":", 1)[-1]
+        past = row["past_response"]
+        if past is None or past["rresp"] != "SLVERR":
+            continue
+        # A unit with an SLVERR past-extent row is a generated register block: its registers
+        # must all lie inside its decoded extent, and block_registers fails the leaf otherwise.
+        last = max(block_registers(unit))
+        rows = REG_FIELDS.get(last)
+        quiet = rows is not None and all("r" in r[3] and not r[6] for r in rows)
+        if last % 8 == 0 and row["base"] + row["occupied_size"] - last == 4 and quiet:
+            return unit
+    raise AssertionError("no unit ends with its last register at the low half of a word")
 
 
 def block_holes(unit: str, width: int) -> list[int]:
@@ -230,9 +260,10 @@ class smc_memmap_access_rules_test_seq(SmcCsrSeq):
         start = LOCAL_BASE_RESET + GAP_OFFSET
         for beats in GAP_BURST_BEATS:
             for off in range(0, beats * 8, 8):
-                assert generated_unit_at(GAP_OFFSET + off) is None, (
-                    f"0x{GAP_OFFSET + off:x} is inside a decoded extent"
-                )
+                assert (
+                    generated_unit_at(GAP_OFFSET + off) is None
+                    and generated_aperture_at(GAP_OFFSET + off) is None
+                ), f"0x{GAP_OFFSET + off:x} is owned by a generated-map row"
         rows = []
         for beats in GAP_BURST_BEATS:
             r, _, _ = await self._access("GAP_RBURST", SmcSysAxiOp.READ, start, 8, beats=beats)
@@ -259,7 +290,7 @@ class smc_memmap_access_rules_test_seq(SmcCsrSeq):
                 f"len={beats - 1}: {len(r)} R beats all {_rname(gap['rresp'])}/0x{want_word:016x}, "
                 f"B {_rname(b[0])}"
             )
-        # Positive control: the gap's neighbour below the same crossbar rule answers OKAY.
+        # Positive control: smc_base_config, the unit above the gap, answers OKAY.
         local_base = smc_addr("SMC_TOP_SMC_BASE_CONFIG_LOCAL_BASE_BASE_ADDR")
         got = await self._read_okay("GAP_CONTROL", local_base, 8)
         assert got == LOCAL_BASE_RESET, f"LOCAL_BASE read 0x{got:x}, want 0x{LOCAL_BASE_RESET:x}"
@@ -404,35 +435,65 @@ class smc_memmap_access_rules_test_seq(SmcCsrSeq):
         got = await self._read_okay("PAST_LAST_AFTER", last, 8)
         assert got == held, f"DUMMY_ROM_NULL[3] 0x{got:x} after the burst, was 0x{held:x}"
         await self._write_okay("PAST_LAST_RESTORE", last, 8, orig)
-        # The 32-bit blocks: a 64-bit read at the last 32-bit register has its upper word
-        # past the extent, and the fabric decodes that word.
+        # A 64-bit read at the last 32-bit register of a block. Where the block's decoded
+        # extent ends with that register the upper word is past the end and the read gets the
+        # block's past-register response; where the extent ends with the 64-bit word that
+        # holds the register the upper word is inside it and reads OKAY 0.
+        codes = {"OKAY": OKAY, "SLVERR": SLVERR, "DECERR": DECERR}
         rows = []
-        for unit, sym in (
-            (
-                "smc_reset_unit",
-                "SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR",
-            ),
-            (
-                "smc_base_config",
-                "SMC_TOP_SMC_BASE_CONFIG_HANG_DET_DATA_ACCEL_TIMEOUT_THRESHOLD_BASE_ADDR",
-            ),
-        ):
-            addr = smc_addr(sym)
-            size = generated_decoded_extent(unit)
-            assert addr + 4 == smc_addr(f"SMC_TOP_{unit.upper()}_BASE_ADDR") + size
+        # The unit of the extent-ends-at-+4 case comes from the generated map, since adding a
+        # register at the end of a block moves its last register to the other half of a word.
+        for unit in (low_half_last_unit(), "smc_base_config"):
+            addr = max(block_registers(unit))
+            end = smc_addr(f"SMC_TOP_{unit.upper()}_BASE_ADDR") + generated_decoded_extent(unit)
+            assert addr % 8 == 0, (
+                f"{unit}: 0x{addr:08x} is not the last register at the low half of a 64-bit word"
+            )
+            assert end - addr in (4, 8), (
+                f"{unit}: decoded extent ends at 0x{end:08x}, {end - addr} bytes above its last "
+                f"register 0x{addr:08x}"
+            )
             low = await self._read_okay(f"WIDE_LOW_{unit}", addr, 4)
             resp, data = await self._read(f"WIDE_{unit}", addr, 8)
-            rows.append(
-                f"{unit} 64-bit read at 0x{addr:08x} (extent ends at +4): {_rname(resp)} "
-                f"0x{data:016x}, 32-bit word there 0x{low:08x}"
-            )
+            if end - addr == 4:
+                want = codes[generated_past_extent_resp(unit)[0]]
+                assert want == SLVERR, f"{unit}: generated past-register response {_rname(want)}"
+                assert resp == want, (
+                    f"CHK-REGBLOCK-PAST-END-SLVERR FAIL: {unit} 64-bit read at its last register "
+                    f"0x{addr:08x}, upper word past the extent end 0x{end:08x}, answers "
+                    f"{_rname(resp)} 0x{data:016x}, want {_rname(want)}"
+                )
+                rows.append(
+                    f"{unit} 64-bit read at 0x{addr:08x} (extent ends at +4, upper word past "
+                    f"it): {_rname(resp)}, data 0x{data:016x} recorded, 32-bit word there "
+                    f"0x{low:08x}"
+                )
+            else:
+                assert (resp, data) == (OKAY, low), (
+                    f"CHK-REGBLOCK-PAST-END-SLVERR FAIL: {unit} 64-bit read at its last register "
+                    f"0x{addr:08x}, upper word inside the extent end 0x{end:08x}, answers "
+                    f"{_rname(resp)} 0x{data:016x}, want OKAY 0x{low:016x}"
+                )
+                up_resp, up_data = await self._read(f"WIDE_UPPER_{unit}", addr + 4, 4)
+                assert (up_resp, up_data) == (OKAY, 0), (
+                    f"CHK-REGBLOCK-PAST-END-SLVERR FAIL: {unit} upper half 0x{addr + 4:08x} of "
+                    f"the word holding its last register reads {_rname(up_resp)} "
+                    f"0x{up_data:x}, want OKAY 0"
+                )
+                rows.append(
+                    f"{unit} 64-bit read at 0x{addr:08x} (extent ends at +8, upper word inside "
+                    f"it): OKAY 0x{data:016x}, upper half alone OKAY 0x{up_data:x}"
+                )
             self.wide[unit] = (resp, data, low)
-        cocotb.log.info("INFO-WIDE-READ-PAST-END (recorded, not compared): %s", "; ".join(rows))
+        assert {end_resp for end_resp, _, _ in self.wide.values()} == {OKAY, SLVERR}, (
+            f"wide reads at the last register cover one extent shape only: {self.wide}"
+        )
         self._log_chk(
             "CHK-REGBLOCK-PAST-END-SLVERR",
             f"smc_cpu_ctrl: 2-beat INCR read from DUMMY_ROM_NULL[3] 0x{last:08x} seeded with "
             f"0x{held:x}: beat 0 OKAY 0x{held:x}, beat 1 at 0x{last + 8:08x} SLVERR 0x{d1:x}; "
-            f"2-beat INCR write BRESP {_rname(b[0])}, DUMMY_ROM_NULL[3] unchanged and restored",
+            f"2-beat INCR write BRESP {_rname(b[0])}, DUMMY_ROM_NULL[3] unchanged and restored; "
+            f"{'; '.join(rows)}",
         )
 
     async def _array_padding(self) -> None:

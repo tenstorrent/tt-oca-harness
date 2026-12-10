@@ -11,7 +11,7 @@ Full sweep of every sep_cpu_ctrl register (base 0x10A3_0000) over the CPU LSU bu
                   SEP_TEST_CTRL also gets a write of its complement and a
                   re-read that must leave its sw=r field bits unchanged.
   * REF_COUNTER — read both REFERENCE_COUNTER words; the low half must advance.
-  * BASE_ADDR_RW — write/read/restore SEP base/size CSRs used by the local remap.
+  * BASE_ADDR_RW — write/read/restore SEP base CSRs used by the local remap.
   * WRITE_READBACK — write a pattern to pure-RW scratch/threshold regs, read it
                      back masked to the register's implemented fields, then
                      restore the reset value (write-path coverage).
@@ -47,9 +47,9 @@ WRITE_READBACK register. Per-block CSR clocks are not gated in this RDL, so
 every walked block is unconditionally clocked.
 
 Most side-effecting registers are NOT written. The only address-aperture
-exception is the SEP local/global base/size triplet: it is written, read back
+exception is the SEP local/global base pair: it is written, read back
 and restored before the fabric walk runs, so the remap CSRs still get write-path
-coverage. SMU base/size remain reset-checked only. woset LOCK regs are never written
+coverage. SEP_REGION_SIZE and SMU base/size remain reset-checked only. woset LOCK regs are never written
 because they would latch permanently. The scoreboard checks the AXI response on
 every access except the SEP_TEST_CTRL complement write, whose response is
 logged, and the value on every checked read.
@@ -145,14 +145,13 @@ READ_ONLY = [
     ("SMC_FUSE_SENSE_STATUS", "hw-driven by the TB's SMC fuse-sense model"),
 ]
 
-# (name, pattern) — write/read/restore the SEP base/size CSRs early, before the
+# (name, pattern) — write/read/restore the SEP base CSRs early, before the
 # SEP-local fabric walk. Reset values come from the generated header. Patterns are
 # chosen distinct from the reset so the R/W check stays non-vacuous. Do not include
 # SMU_* here: those are system/outbound routing knobs and stay reset-value checks.
 BASE_ADDR_RW = [
     ("SEP_GLOBAL_BASE_ADDR", 0x1234_0000),
     ("SEP_LOCAL_BASE_ADDR", 0xE000_0000),
-    ("SEP_REGION_SIZE", 0x2000_0000),
 ]
 
 # (name, pattern) — pure-RW, no side effects. The readback is compared against
@@ -216,8 +215,8 @@ FABRIC_BLOCKS = [
         SECURE_DMA.reset32("HANDSHAKE_INTR_ENABLE"),
     ),
     ("WDT_TIMER", WDT_TIMER.addr("WDOG_REGWEN"), WDT_TIMER.reset32("WDOG_REGWEN")),
-    ("SEP_SCRATCH_COLD", sym("SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR"), None),
-    ("SEP_SCRATCH_WARM", sym("SEP_SCRATCH_WARM_REG_MAP_BASE_ADDR"), None),
+    ("SEP_SCRATCH_WRAP_SCRATCH_COLD", sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR"), None),
+    ("SEP_SCRATCH_WRAP_SCRATCH_WARM", sym("SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR"), None),
     # SW_RESET_N resets with KM[0]=0 and OTBN/AES/HMAC/KMAC/TRNG/ABR[6:1]=1. An external
     # AXI walk cannot reach it; a CPU LSU read is safe because only a write clears reset.
     (
@@ -247,7 +246,7 @@ FABRIC_BLOCKS = [
     # SEP_STATUS holds hw=w FIFO flags that move once the Key Manager uses the
     # mailbox after boot, so its RDL reset is not the read value.
     ("KM_MAILBOX", sym("KM_MAILBOX_SEP_SEP_STATUS_REG_ADDR"), None),
-    ("SEP_EFUSE_SHADOW", sym("SEP_EFUSE_MAP_LC_STATE_REG_ADDR"), None),
+    ("SEP_EFUSE_SHADOW", sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR"), None),
     # STATUS resets to the empty flag; nothing in this test writes the mailbox.
     (
         "AXIL_MAILBOX",
@@ -257,10 +256,14 @@ FABRIC_BLOCKS = [
     ("INBOUND_FILTER", _INFILT0, _INFILT0_CFG_RESET),
     (
         "ALIAS_REMAP",
-        sym("LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR"),
+        sym("SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR"),
         None,
     ),
-    ("AP_OUTPUT_REMAP", sym("AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR"), None),
+    (
+        "AP_OUTPUT_REMAP",
+        sym("SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR"),
+        None,
+    ),
     ("OT_SPI_HOST", SPI_CONTROLLER.addr("CONTROL"), SPI_CONTROLLER.reset32("CONTROL")),
 ]
 

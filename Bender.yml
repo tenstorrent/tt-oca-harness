@@ -292,7 +292,7 @@ vendor_package:
   # VeeR EL2 core; config snapshots live in overlay/.
   - name: veer_el2
     target_dir: "vendor/chipsalliance/Cores-VeeR-EL2/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-Cores-VeeR-EL2.git", rev: "07a51d817c5042f57850e931a1fb5e6a557a9333" }
+    upstream: { git: "https://github.com/tenstorrent/tt-Cores-VeeR-EL2.git", rev: "bff442536229078a8bc7ae8e0154b54834c9016d" }
     include_from_upstream:
       - "design"
       - "configs"
@@ -302,7 +302,7 @@ vendor_package:
 
   - name: picorv32
     target_dir: "vendor/tenstorrent/tt-picorv32/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-picorv32.git", rev: "9cc836f58580d59d90e8a764382aa78acb14d399" }
+    upstream: { git: "https://github.com/tenstorrent/tt-picorv32.git", rev: "194e7084245f3dcf72e1ad9eac0794a8a1eb49a0" }
     include_from_upstream:
       - "picorv32.sv"
       - "picorv32_axi.sv"
@@ -387,7 +387,7 @@ vendor_package:
 
   - name: i3c-core-cocotbext-i3c
     target_dir: "vendor/chipsalliance/i3c-core/upstream/third_party/cocotbext-i3c"
-    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "6456315697d980ba59ff09448b89941346a3ce16" }
+    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "60747c9067a92357e5745b04f6b52378b0e31155" }
     include_from_upstream:
       - "LICENSE"
       - "pyproject.toml"
@@ -490,6 +490,7 @@ sources:
   - target: smc
     files:
       - hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv
+      - hw/sys/smc/regs/gen/sv/smc_window_pkg.sv
   - target: any(sep, smc)
     files:
       - hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg_pkg.sv
@@ -648,6 +649,13 @@ sources:
   - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs, entropy_source)
     files:
       - hw/common/ocah_prim/rtl/prim_clkmux4.sv
+  # prim_axil_addr_demux and the error responder it uses compile inside the subsystems and
+  # standalone in the unit bench under hw/common/ocah_prim/dv (target
+  # `prim_axil_addr_demux`).
+  - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs, prim_axil_addr_demux)
+    files:
+      - hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
+      - hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
   - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs)
     files:
       - hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
@@ -661,7 +669,6 @@ sources:
       - hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
       - hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
       - hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
-      - hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
       - hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
       - hw/common/ocah_prim/rtl/prim_axi_user_override.sv
       - hw/common/ocah_prim/rtl/prim_axil_access_gate.sv

@@ -36,8 +36,8 @@ module entropy_source
 
     input       logic        s_axil_awvalid_i,  // AXI-Lite write-address valid.
     output      logic        s_axil_awready_o,  // AXI-Lite write-address ready.
-    input       logic [8:0]  s_axil_awaddr_i,  // AXI-Lite write byte address within the register
-                                               // map.
+    input       entropy_source_pkg::reg_addr_t s_axil_awaddr_i,  // AXI-Lite write byte address
+                                                                 // within the register map.
     input       logic [2:0]  s_axil_awprot_i,  // AXI-Lite write protection attributes.
 
     input       logic        s_axil_wvalid_i,  // AXI-Lite write-data valid.
@@ -51,8 +51,8 @@ module entropy_source
 
     input       logic        s_axil_arvalid_i,  // AXI-Lite read-address valid.
     output      logic        s_axil_arready_o,  // AXI-Lite read-address ready.
-    input       logic [8:0]  s_axil_araddr_i,  // AXI-Lite read byte address within the register
-                                               // map.
+    input       entropy_source_pkg::reg_addr_t s_axil_araddr_i,  // AXI-Lite read byte address
+                                                                 // within the register map.
     input       logic [2:0]  s_axil_arprot_i,  // AXI-Lite read protection attributes.
 
     output      logic        s_axil_rvalid_o,  // AXI-Lite read-data valid.
@@ -396,7 +396,10 @@ module entropy_source
         .rst_ni                       (rst_ni),
         .entropy_i                    (entropy_stream),
         .entropy_valid_i              (health_test_valid_gated),
-        .enable_i                     (reg_out.HEALTH_TEST_CTRL.ENABLE.value),
+        // The testers form their failure pulses combinationally from the held counts,
+        // so the stopped clock alone does not silence them.
+        .enable_i                     (reg_out.HEALTH_TEST_CTRL.ENABLE.value &
+                                       {3{health_test_enable}}),
         .repetition_limit_i           (reg_out.HEALTH_TEST_CTRL.REPETITION_LIMIT.value),
         .proportion_limit_1bit_i      (reg_out.APT_PROPORTION_1BIT.LIMIT.value),
         .proportion_limit_lo_i        (reg_out.APT_PROPORTION_LO.LIMIT.value),
@@ -736,7 +739,7 @@ module entropy_source
     ////////////////////
 
     axi4lite_intf #(
-        .ADDR_WIDTH (9),
+        .ADDR_WIDTH (entropy_source_pkg::RegAddrWidth),
         .DATA_WIDTH (32)
     ) s_axil ();
 
@@ -1022,9 +1025,9 @@ module entropy_source
         end
     end
 
-    // Qualify with health_test_enable: compressor-bypass mode freezes HT counters,
-    // causing spurious low-side failures at every window wrap. Also trip on a
-    // sticky mid-window failure, not just a failure present at the wrap cycle.
+    // Qualify with health_test_enable so a failure latched before compressor-bypass
+    // mode is not counted at a wrap in that mode. Also trip on a sticky mid-window
+    // failure, not just a failure present at the wrap cycle.
     assign ht_fail_pulse = window_wrap_pulse && health_test_enable &&
                            ((|health_status) || ht_fail_sticky_q);
 

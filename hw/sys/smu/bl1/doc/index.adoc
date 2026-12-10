@@ -52,8 +52,8 @@ The SEP reaches SMC-local address _a_ at `0x4000_0000 + (_a_ - 0xC000_0000)`.
 |`0x4003_9000`
 
 |SMC `CHIP_CONFIG.LC_STATE`
-|`0xC000_290C`
-|`0x4000_290C`
+|`0xC000_D10C`
+|`0x4000_D10C`
 
 |SEP mailbox 0, outbound port (the SEP pushes)
 |SEP aperture + `0x00A0_0000`
@@ -268,7 +268,6 @@ Debug builds may shorten either limit for timeout tests. Release builds reject a
 == State left for the next stage
 
 * **SEP inbound filter**: entry 15 admits the SMC to mailbox 0's inbound port, and is locked.
-* **SEP region size**: `SEP_REGION_SIZE` is `0x2000_0000`.
 * **SMC reset control**:
 ** `RESET_VECTOR[0]` holds the SMC Boot ROM base;
 ** the park request is cleared;

@@ -16,18 +16,21 @@ probe the refusal checkers grade is not a refusal there.
 CHK-UNMAPPED-LIVE is the positive control. Every programmed live word next to a
 probed hole is written with a distinct value and must read it back OKAY, so the
 bus reaches each block and a write or read alias is visible. A live word whose
-RDL field has no reset (the generated IP-XACT gives it no reset element) has no
+RDL field has no reset (the generated register header records none for it) has no
 value before its first write, so it is written before any read of it.
 
 CHK-SYSCSR-HOLE-REFUSE, CHK-SYS-RESERVED-REFUSE, CHK-MBOX-UPPER-REFUSE,
 CHK-EFUSE-CTRL-PAST-REFUSE, CHK-EFUSE-MMR-PAST-REFUSE and CHK-SPI-PAST-REFUSE:
 every read and write in that set is refused (never OKAY, never a timeout).
 
-CHK-SYSCSR-HOLE-DECODE: no system-CSR hole or reserved-row probe reaches the
-system-CSR AXI-Lite port. The system-peripherals crossbar refuses them itself,
-so a write answers DECERR rather than the SLVERR the AXI-Lite converter makes of
-any write error behind it. A watched write and read of SEP_NMI_VEC must each
-show their handshake at that port, so a watcher that sees nothing fails.
+CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
+system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
+CSR page. The peripheral crossbar sends those pages whole to the system CSR
+block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
+(hw/sys/sep/doc/fabric.adoc:145-150, hw/sys/sep/doc/memory_map.adoc:109-110).
+The page bounds are the unit rows of the generated map. The walk must watch
+probes of both kinds. A watched write and read of SEP_NMI_VEC must each show
+their handshake at that port, so a watcher that sees nothing fails.
 
 CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole or reserved-row probe arrives
 at the local crossbar's ext initiator. The peripheral crossbar forwards an
@@ -61,15 +64,15 @@ extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
 the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
-hw/sys/sep/doc/fabric.adoc:143-146 states the DECERR class between the
-register blocks of the system CSR windows. The eFuse token span past the
-efuse_mmr extent answers DECERR, 0xBADCAB1E
-(hw/sys/sep/regs/include/sep_memory_map.rdl:52; the sibling
-efuse_interface_ctrl answers SLVERR at :49).
-hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the end of
-the last register window", which can mean the last token register
-(0x1093_0573) or the aperture end (0x1093_05FF), so the leaf also logs each
-code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
+hw/sys/sep/doc/fabric.adoc:148-150 states DECERR for the
+addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
+The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
+(hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:29). The first two
+words past the SPI host extent answer SLVERR with read data 0xFFFFFFFF and the
+rest of its page SLVERR, 0xBADCAB1E (sep_memory_map.rdl:72-73, the past-extent
+response and its note). Those two words also
+latch PERIPH_BUS_ERR_STATUS.spi, which sep_irq_ip_to_aggregator_test grades; no
+other probe lies in a span whose note latches a bus-error flag.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
 again. The mailbox word answers the gap response of the mailbox wrapper
@@ -83,8 +86,8 @@ register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
 walk the leaf reads it, writes PROBE_WDATA and reads it again: each access
 completes with OKAY and both reads return 0x0. The golden is the SEP hole
 response, hw/sys/sep/regs/include/sep_memory_map.rdl:13 (OKAY, 0x0 / OKAY,
-defined at :8), and doc/trm/src/memory_map.adoc:80-81 (the Hole in Extent
-column covers an unbacked offset inside the decoded extent) with :114-115 (an
+defined at :8), and doc/trm/src/memory_map.adoc:171-172 (the Hole in Extent
+column covers an unbacked offset inside the decoded extent) with :83-84 (an
 OKAY read returns the listed data and a write has no effect). The word is not
 an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it.
 
@@ -135,6 +138,7 @@ from seq_lib.sep_unmapped_access_seq import (
     TOKEN_MATCH_FAULT_RESET,
     SepUnmappedAccess,
     SepUnmappedCfg,
+    reaches_syscsr,
 )
 
 TEST = "sep_unmapped_access_policy_test"
@@ -185,6 +189,7 @@ class _Walk:
     tail_codes: Counter = field(default_factory=Counter)
     n_code: int = 0
     n_watched: int = 0
+    n_lite_in: int = 0
     n_hole: int = 0
     n_in: int = 0
     n_past: int = 0
@@ -415,8 +420,9 @@ class sep_unmapped_access_policy_test(sep_base_test):
             counts[_CHK[g]] = f"all {n} {g} probe(s) were refused"
         counts["CHK-SYSCSR-HOLE-DECODE"] = (
             f"the watcher saw the {cfg.lite_ctrl.name} control write and read at the "
-            f"system-CSR AXI-Lite port, and none of the {w.n_watched} "
-            f"{' and '.join(LITE_WATCHED)} probe(s) reached it"
+            f"system-CSR AXI-Lite port; of the {w.n_watched} {' and '.join(LITE_WATCHED)} "
+            f"probe(s), the {w.n_lite_in} in the system CSR pages reached it and the "
+            f"{w.n_watched - w.n_lite_in} outside them did not"
         )
         counts["CHK-SYS-RESERVED-NO-LOOPBACK"] = (
             f"the watcher saw the 0x{EXT_LOOPBACK_CTRL:08x} control write and read at the "
@@ -490,8 +496,14 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 tally[0] += int(r.lite_reached)
                 tally[1] += 1
                 w.n_watched += 1
-                if r.lite_reached:
-                    w.decode.append(f"{where} reached the system-CSR AXI-Lite port")
+                in_page = reaches_syscsr(p.addr)
+                w.n_lite_in += int(in_page)
+                if r.lite_reached != in_page:
+                    w.decode.append(
+                        f"{where} {'did not reach' if in_page else 'reached'} the system-CSR "
+                        f"AXI-Lite port; it lies {'in' if in_page else 'outside'} the system "
+                        "CSR pages"
+                    )
                 if r.ext_reached:
                     w.loop.append(f"{where} arrived at the local crossbar's ext initiator")
             if p.group == GROUP_INEXTENT:
@@ -527,19 +539,6 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 r.rdata,
                 lite_note,
             )
-            if p.group == GROUP_EFUSE_MMR and not r.timed_out:
-                # The generated memory map (graded above) and the eFuse
-                # controller text differ on the code of this span.
-                e = cfg.expect[(p.addr, p.op)]
-                self.logger.info(
-                    "OBS-EFUSE-TOKEN-PAST-CODE: %s resp=%s rdata=%s map=%s/%s "
-                    "otp_fuse_controller_text=SLVERR",
-                    where,
-                    _code(r.resp),
-                    "-" if r.rdata is None else f"0x{r.rdata:08x}",
-                    _code(e.resp),
-                    "-" if e.rdata is None else f"0x{e.rdata:08x}",
-                )
             if p.addr == cfg.mmr_end and p.op == "r":
                 if r.timed_out or r.resp == RESP_OKAY:
                     w.tok.append(

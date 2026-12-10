@@ -7,8 +7,9 @@ SepRegBitBashCfg is the single source of truth for which registers get a reset
 check, which take a write bash, and the seed-selected walk order.
 
 Exclusions are data: one reason string per entry. A silent skip is a bug.
-``iter_register_walk`` counts OFFSET symbols that lack DEFAULT/struct
-(``nometa``) instead of dropping them without a tally.
+``iter_register_walk`` takes one row per register instance of the shared
+register model and counts what it cannot bind (``nometa``) instead of
+dropping it without a tally.
 Inbound-filter START/END stay in the write sweep under the full export
 mask. ``axi_filter_wrap`` rewrites a same-beat window only
 (``START[2:0]->0``, ``END[2:0]->1``; END reset ``0x7``). Solo bash keeps
@@ -54,9 +55,12 @@ RESET_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("PIC", None): "CPU-internal PIC, not on the CPU-LSU splice",
     ("SEP_EXTERNAL", None): "adopter extension window",
     ("SEP_EXTERNAL_EFUSE_SHIM_CTRL", None): "adopter extension window",
-    ("EFUSE_INTERFACE_CTRL", None): "OTP-trigger; a program/read hangs the command mux",
-    ("EFUSE_MMR", None): "OTP-trigger",
-    ("SEP_EFUSE_MAP", None): "hw-driven shadow under +skip_fuse_sense",
+    (
+        "SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL",
+        None,
+    ): "OTP-trigger; a program/read hangs the command mux",
+    ("SEP_EFUSE_WRAP_EFUSE_MMR", None): "OTP-trigger",
+    ("SEP_EFUSE_WRAP_SEP_EFUSE_MAP", None): "hw-driven shadow under +skip_fuse_sense",
     ("SEP_LIFECYCLE_CTRL", None): "hw-driven feat_ctrl / demote",
     ("SEP_CPU_CTRL", "REFERENCE_COUNTER"): "hw-driven free-running counter",
     ("SEP_CPU_CTRL", "SEP_TEST_CTRL"): "hw-driven straps",
@@ -153,8 +157,8 @@ SIDE_EFFECT_EXCLUDE: dict[tuple[str, str | None], str] = {
 # Write bash stays on blocks whose restore cannot redirect the LSU.
 # Inbound START/END stay in the sweep; inbound_addr_expected() models the wrap.
 WRITE_SAFE_PREFIXES = (
-    "SEP_SCRATCH_COLD",
-    "SEP_SCRATCH_WARM",
+    "SEP_SCRATCH_WRAP_SCRATCH_COLD",
+    "SEP_SCRATCH_WRAP_SCRATCH_WARM",
     "SEP_CPU_CTRL",
     "INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_",
 )
@@ -195,7 +199,7 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "ENTROPY_SEED": "key material",
     "LOAD_CHECKSUM": "hw-produced result",
     "INSN_CNT": "engine-updated",
-    # Labels follow the IP-XACT export (regs/gen/ipxact/sep.xml).
+    # Labels follow the access vocabulary of sep_reg_meta (read-write, read-only, ...).
     "ERR_BITS": "hw-updated status (read-write, volatile)",
     "FATAL_ALERT": "read-only hw status",
     "CTRL_SHADOWED": "shadowed control",
@@ -254,6 +258,23 @@ _TOUCH_DENY_NAME: dict[str, str] = {
     "ENTROPY_PERIOD": "needs KMAC cfg",
     "ENTROPY_REFRESH_HASH_CNT": "read-only hw counter",
     "ENTROPY_REFRESH_THRESHOLD_SHADOWED": "needs KMAC cfg",
+    # ABR key-vault read controls (kv_def.rdl `kv_read_ctrl_reg`, `swwe` on
+    # every field). `read_en` is `hwclr` and "initiates copying of data from the
+    # key vault"; abr_ctrl.sv drives the software write enables: `read_en` and
+    # `read_entry` only while the engine is ready and no key-vault data is
+    # present, `pcr_hash_extend` and `rsvd` never. A written value does not
+    # read back, and a set `read_en` locks the API registers under the rest of
+    # the sweep. KV_MLKEM_SHAREDKEY_WR_CTRL is refused as key material above.
+    "KV_MLDSA_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
+    "KV_MLKEM_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
+    "KV_MLKEM_MSG_RD_CTRL": "starts a key-vault read; hw-gated write enable",
+    # ABR interrupt block (abr_reg.rdl `intr_block_rf`). The INTERNAL_INTR_R
+    # status bits are `woclr` and set by hardware; the INTR_TRIG_R bits are
+    # `woset` with `singlepulse`, so a written 1 pulses and reads back 0.
+    "INTR_BLOCK_RF_ERROR_INTERNAL_INTR_R": "W1C status",
+    "INTR_BLOCK_RF_NOTIF_INTERNAL_INTR_R": "W1C status",
+    "INTR_BLOCK_RF_ERROR_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
+    "INTR_BLOCK_RF_NOTIF_INTR_TRIG_R": "write-one-to-set singlepulse trigger",
 }
 
 # Remap / outbound-filter writes are reset-checked only: an unprogrammed
@@ -261,9 +282,9 @@ _TOUCH_DENY_NAME: dict[str, str] = {
 # programmed under a random value drops live beats. No write path may enter
 # these banks, the masked storage touch included.
 SIDE_EFFECT_EXCLUDE_PREFIXES: dict[str, str] = {
-    "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_": "side-effect: alias remap rewrites LSU",
-    "AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_": "side-effect: outbound remap",
-    "STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_": "side-effect: outbound remap",
+    "SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_": "side-effect: alias remap rewrites LSU",
+    "SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_": "side-effect: outbound remap",
+    "SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_": "side-effect: outbound remap",
     "OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_": "side-effect: outbound filter drop",
 }
 
@@ -330,7 +351,7 @@ def touch_reason(info: RegInfo) -> str | None:
 
     Mirrors reset_reason/write_reason: every exclusion carries a reason the
     cfg tallies, so the summary accounts for every inventory register.
-    Export symbols that lack DEFAULT/struct are counted by
+    Export symbols the register model cannot bind are counted by
     ``iter_register_walk`` (``nometa``), not here.
 
     Not a complete gate on its own. It answers "is the storage plain?", not
@@ -890,7 +911,7 @@ def _selftest() -> None:
         mask_all=0xFFFF_FFFF,
     )
     scratch = RegInfo(
-        block="SEP_SCRATCH_COLD",
+        block="SEP_SCRATCH_WRAP_SCRATCH_COLD",
         name="SCRATCH_0_",
         addr=0,
         reset=0,

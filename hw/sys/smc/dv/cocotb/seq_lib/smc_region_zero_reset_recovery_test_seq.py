@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""REGION_SIZE zero collapse, the power-of-two size sweep and the reset-based recovery.
+"""Read-only REGION_SIZE under a write of 0 and of every power of two, and cold-reset recovery.
 
 Spec sources: fabric.adoc Local and Remote Resource Access, Fabric Topology, Outbound Traffic
-Flow; smc-programming.adoc Address Map; smc_base_config.rdl GLOBAL_BASE, REGION_SIZE;
-memmap.adoc (an inbound access at or above BASE + REGION_SIZE answers DECERR; a unit that
-straddles the limit stays reachable below it);
+Flow; smc-programming.adoc Address Map; smc_base_config.rdl GLOBAL_BASE, REGION_SIZE
+(read-only at 16 MiB: a write is accepted and ignored);
+memmap.adoc (an inbound access at or above BASE + REGION_SIZE answers DECERR);
 memory_map.adoc SMC Component Address Map (unit apertures).
 """
 
@@ -26,8 +26,6 @@ from .smc_output_fabric_vip_utils import (
     INBOUND0_START,
     OUTPUT_FABRIC_ADDR,
     PASS_ALL_CONFIG,
-    RESPONDER_OBS_TIMEOUT_CYCLES,
-    check_output_responder_delta,
     output_responder_counts,
 )
 from .smc_rdl_regmap import rdl_contract
@@ -37,7 +35,7 @@ _WORD = 8
 RESP_OKAY = 0
 RESP_DECERR = 3
 PASS_ALL_END = 0x00FF_FFFF_FFFF_FFFF
-_SCRATCH_OFFSET = 0x2800
+_SCRATCH_OFFSET = 0xD000
 
 _GLOBAL_BASE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
 _LOCAL_BASE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_LOCAL_BASE_BASE_ADDR")
@@ -53,9 +51,9 @@ _FILTER_RESET = {
 }
 _SCRATCH_RESET = rdl_contract("smc_misc_wrap/scratch_cold/SCRATCH[0]").reset_word
 
-# Test-chosen values for the reprogrammed window.
+# Test-chosen values: the reprogrammed GLOBAL_BASE and the size written next to it.
 _GLOBAL_BASE_PROGRAMMED = 0x8000_0000
-_REGION_SIZE_PROGRAMMED = 0x0200_0000
+_REGION_SIZE_WRITTEN = 0x0200_0000
 
 # TB ceilings in clk_smc_i / clk_ref_i edges, not latency claims. Expiry fails with the last state.
 HS_POLL_CYCLES = 200
@@ -70,112 +68,49 @@ AXI_TIMEOUT_NS = 50_000
 _OUTSTANDING_READS = 8
 _OUTSTANDING_WRITES = 4
 
-# Sequential SEP_IN accesses the stimulus issues (outstanding groups excluded): 44 in the
-# REGION_SIZE 0 and reset legs, 257 in the size sweep (32 writes, 32 readbacks, 66 beyond,
-# 9 straddle, 22 below, 96 post-reset reads).
-MIN_SEP_IN_ACCESSES = 301
+# Sequential SEP_IN accesses the stimulus issues (outstanding groups excluded): 56 in the
+# write-of-0 and reset legs, 91 in the size walk (32 writes, 32 readbacks, 11 reads between
+# the writes, 12 beyond, 4 below).
+MIN_SEP_IN_ACCESSES = 147
 
-# Contract steps: S2 is the six existing legs (S2a..S2f); the per-k terms are S3..S7, S3 closes
-# with k = 30 and S8 is the k = 31 top step.
-_STEPS = ("S1", "S2a", "S2b", "S2c", "S2d", "S2e", "S2f", "S3", "S8")
+_STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 _TERMS = (
     "SETUP",
-    "REGION_ZERO_DECERR",
-    "REGION_ZERO_JTAG",
-    "RESET_RECOVERY",
+    "ZERO_WRITE_IGNORED",
+    "ZERO_JTAG_LOCAL",
     "RESET_INBOUND",
     "RESET_OUTBOUND",
     "RESET_RESTORES",
-    "SIZE_SWEEP",
-    "TOP_STEP",
+    "SIZE_WALK",
 )
 _CHECKERS = (
-    ("CHK-REGION-ZERO-DECERR", "S2a"),
-    ("CHK-REGION-ZERO-JTAG-OUTBOUND", "S2b"),
-    ("CHK-REGION-ZERO-RESET-RECOVERY", "S2c"),
-    ("CHK-RESET-MID-INBOUND", "S2d"),
-    ("CHK-RESET-MID-OUTBOUND", "S2e"),
-    ("CHK-RESET-RESTORES-WINDOW", "S2f"),
-    ("CHK-REGION-SIZE-READBACK", "S8"),
-    ("CHK-REGION-SIZE-SELF-DECERR", "S8"),
-    ("CHK-REGION-SIZE-BEYOND", "S8"),
-    ("CHK-REGION-SIZE-STRADDLE", "S8"),
-    ("CHK-REGION-SIZE-BELOW", "S8"),
-    ("CHK-REGION-SIZE-RECOVERY", "S8"),
+    ("CHK-REGION-ZERO-WRITE-IGNORED", "S2"),
+    ("CHK-REGION-ZERO-JTAG-LOCAL", "S3"),
+    ("CHK-RESET-MID-INBOUND", "S4"),
+    ("CHK-RESET-MID-OUTBOUND", "S5"),
+    ("CHK-RESET-RESTORES-WINDOW", "S6"),
+    ("CHK-REGION-SIZE-WALK-IGNORED", "S7"),
+    ("CHK-REGION-SIZE-WALK-BEYOND", "S7"),
+    ("CHK-REGION-SIZE-WALK-BELOW", "S7"),
 )
 
-# REGION_SIZE = 1 << k for every k of the sweep; k = _K_TOP is measured, not compared (open:
-# the answer at REGION_SIZE 1 << 31).
-_K_TOP = 31
-_K_VALUES = tuple(range(_K_TOP + 1))
-_K_TERMS = ("WRITE", "READ", "BEYOND", "STRADDLE", "BELOW", "RESET")
-_K_TERM_STEP = {
-    "WRITE": "S3",
-    "READ": "S3",
-    "BEYOND": "S4",
-    "STRADDLE": "S5",
-    "BELOW": "S6",
-    "RESET": "S7",
-}
+# The size walk writes REGION_SIZE = 1 << k for every k.
+_K_VALUES = tuple(range(32))
+# Sizes that would put the external block outside the aperture, and sizes that would put the
+# PLIC inside it: the unit is read right after those writes.
+_WALK_BELOW_K = tuple(range(17, 23))
+_WALK_BEYOND_K = tuple(range(27, 32))
 
-# Probe-eligible units of the SMC Component Address Map: (name, smc_top instance, register at
-# the first offset or None). _UNITS adds each unit's first and last offset from the generated
-# map. The harts-only units (Debug Module Hart Interface, cluster error device) and the
-# forwarded regions (dtp_ctrl_reg, mmode_region, xvisor_region) are not probed.
+# Units read after the size walk: (name, smc_top instance, register at the first offset).
+# _UNITS adds each unit's first and last offset from the generated map.
 _PROBE_UNITS = (
-    ("WDT0", "smc_cluster_core0_wdt", "smc_cluster_core0_wdt/CTRL"),
-    ("WDT1", "smc_cluster_core1_wdt", "smc_cluster_core1_wdt/CTRL"),
-    ("WDT2", "smc_cluster_core2_wdt", "smc_cluster_core2_wdt/CTRL"),
-    ("WDT3", "smc_cluster_core3_wdt", "smc_cluster_core3_wdt/CTRL"),
-    ("RESET_UNIT", "smc_reset_unit", None),
-    ("MISC_WRAP", "smc_misc_wrap", "smc_misc_wrap/scratch_cold/SCRATCH[0]"),
-    ("GPIO", "gpio_intf_wrap", "gpio_intf_wrap/gpio_intf/DATA_CTRL"),
-    ("AVSBUS", "smc_avsbus_controller", "smc_avsbus_controller/AVS_CMD"),
-    ("I2C", "smc_i2c_wrap", "smc_i2c_wrap/i2c/INTR_STATE"),
-    ("UART", "smc_uart_wrap", "smc_uart_wrap/uart_log_engine_wrap/uart_log_engine_ctrl/CTRL"),
-    ("EFUSE_MAP", "smc_efuse_map", "smc_efuse_map/HARNESS_LOCKS"),
-    ("EFUSE_IF", "efuse_interface_ctrl", "efuse_interface_ctrl/EFUSE_INTERFACE_CTRL_STATUS"),
-    (
-        "TELEMETRY",
-        "smc_telemetry_receiver_wrap",
-        "smc_telemetry_receiver_wrap/telemetry_receiver/CTRL",
-    ),
-    ("OCTS_TIMER", "smc_system_timer_octs", "smc_system_timer_octs/TIMER_START"),
     ("DFX", "dfx_ctrl", "dfx_ctrl/STATUS_SMU"),
     ("BASE_CONFIG", "smc_base_config", "smc_base_config/GLOBAL_BASE"),
-    (
-        "ALIAS_REMAP",
-        "smc_alias_remap_wrap",
-        "smc_alias_remap_wrap/alias_remap/REGION/region_start",
-    ),
-    (
-        "MMODE_REMAP",
-        "smc_mmode_remap_wrap",
-        "smc_mmode_remap_wrap/output_remap/REGION/region_attrs",
-    ),
-    (
-        "XVISOR_REMAP",
-        "smc_xvisor_remap_wrap",
-        "smc_xvisor_remap_wrap/output_remap/REGION/region_attrs",
-    ),
     (
         "INBOUND_FILTER",
         "smc_inbound_filter_ctrl_wrap",
         "smc_inbound_filter_ctrl_wrap/filter_ctrl/FILTER_CONFIG",
     ),
-    (
-        "OUTBOUND_FILTER",
-        "smc_outbound_filter_ctrl_wrap",
-        "smc_outbound_filter_ctrl_wrap/filter_ctrl/FILTER_CONFIG",
-    ),
-    ("MAILBOX", "smc_mailbox", "smc_mailbox/outbound_mailbox_0/WRITE_DATA"),
-    ("IDMA", "dma_ctrl", "dma_ctrl/CONFIG"),
-    ("ZEROER", "zeroer_ctrl", "zeroer_ctrl/DEST_ADDR"),
-    ("CPU_CTRL", "smc_cpu_ctrl", "smc_cpu_ctrl/RESET_VECTOR[0]"),
-    ("I3C", "oca_i3c_wrap", "oca_i3c_wrap/i3c_csr/I3CBase/HCI_VERSION"),
-    ("SPM_ROM", "spm_rom_memory", None),
-    ("SPM_RAM", "spm_memory", None),
-    ("CLA", "smc_cla", "smc_cla/dst_sink/Trdstramcontrol"),
     ("EXTERNAL", "smc_external", "smc_external/mandatory/efuse_shim_ctrl/EFUSE_BANK_INIT_TIME"),
     ("PLIC", "smc_cluster_plic", "smc_cluster_plic/PRIORITY[0]"),
     ("CLINT", "smc_cluster_clint", "smc_cluster_clint/MSIP[0]"),
@@ -188,41 +123,12 @@ _UNITS = tuple(
     (name, *generated_window(instance), register) for name, instance, register in _PROBE_UNITS
 )
 _UNIT_BY_NAME = {u[0]: u for u in _UNITS}
-# Units whose register reset values the contract pins for the BELOW compare.
-_PINNED_UNITS = frozenset(
-    {
-        "BASE_CONFIG",
-        "ALIAS_REMAP",
-        "MMODE_REMAP",
-        "XVISOR_REMAP",
-        "INBOUND_FILTER",
-        "OUTBOUND_FILTER",
-        "CLA",
-        "DFX",
-    }
-)
-# Cluster units whose inbound answer at REGION_SIZE >= _CLUSTER_OPEN_MIN_SIZE is open:
-# measured and logged there, compared below it.
-_CLUSTER_UNITS = frozenset({"PLIC", "CLINT", "BEU0", "BEU1", "BEU2", "BEU3"})
-_CLUSTER_OPEN_MIN_SIZE = 0x1000_0000
-# Units probed in addition to the first unit beyond at the reset size, k = 24.
-_K_RESET = 24
-_RESET_SIZE_BEYOND = ("PLIC", "CLINT", "BEU0", "BEU1", "BEU2", "BEU3")
-# Straddle probes: (k, unit, readable register below BASE + 2^k, readable register at or above
-# it); None names the unit's first word and the word at BASE + 2^k. A readable register at the
-# limit separates the fabric's DECERR from the unit's own answer.
-_STRADDLE = (
-    (
-        17,
-        "MAILBOX",
-        "smc_mailbox/outbound_mailbox_0/STATUS",
-        "smc_mailbox/outbound_mailbox_8/STATUS",
-    ),
-    (19, "SPM_RAM", None, None),
-    (20, "SPM_RAM", None, None),
-)
-_BELOW_MIN_K = 10
-_RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR", None: "none"}
+# Units whose apertures start at or above BASE + 16 MiB.
+_BEYOND_UNITS = ("PLIC", "CLINT", "BEU0", "BEU1", "BEU2", "BEU3")
+# Units below BASE + 16 MiB read after the size walk, and those among them whose first
+# register has its non-volatile fields compared with the reset value.
+_BELOW_UNITS = ("BASE_CONFIG", "INBOUND_FILTER", "DFX", "EXTERNAL")
+_PINNED_UNITS = frozenset({"BASE_CONFIG", "INBOUND_FILTER"})
 
 
 def _scratch(n: int) -> int:
@@ -258,7 +164,7 @@ class _OutputWatch:
 
 
 class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
-    """Collapses the window over SEP_IN, then recovers the fabric only through cold resets."""
+    """Writes REGION_SIZE over SEP_IN, requires it unchanged, and resets with traffic open."""
 
     ASSERT_BOUND_REF_CYCLES = COLD_ASSERT_BOUND_REF
     RELEASE_BOUND_REF_CYCLES = COLD_RELEASE_BOUND_REF
@@ -272,16 +178,7 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._chk_marks: list[tuple[str, int]] = []
         self._waits: list[str] = []
         self._watch = _OutputWatch()
-        self._k_terms: list[tuple[int, str, int, int]] = []
-        self._sweep: dict[str, list[str]] = {
-            "readback": [],
-            "self_decerr": [],
-            "beyond": [],
-            "straddle": [],
-            "below": [],
-            "recovery": [],
-        }
-        self._top: list[str] = []
+        self._walk_stamps: list[tuple[int, int]] = []
 
     async def _dispatch_reset_item(self, item: SmcResetItem) -> None:
         await self.dispatch_reset(item)
@@ -466,7 +363,7 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
             for m in members
         )
 
-    def _inbound_members(self, port: str, tag: int) -> list[SmcSysAxiItem]:
+    def _inbound_members(self, tag: int) -> list[SmcSysAxiItem]:
         members = [
             self._item(SmcSysAxiOp.READ, _scratch(n), length=4) for n in range(_OUTSTANDING_READS)
         ]
@@ -515,83 +412,72 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
         await self._inbound_pass_all()
         self._mark_step("S1")
 
-        # S2: REGION_SIZE 0, then both ports decode LOCAL_BASE and GLOBAL_BASE to DECERR.
+        # S2: a write of 0 leaves REGION_SIZE at its reset; both inbound ports still reach a
+        # local register through the local and the global aperture.
         await self._wr("sep", _REGION_SIZE, 0)
-        self.env.axi_monitor.expected_decerr_addrs.update({local_base, global_base})
-        codes = []
+        size = await self._rd("sep", "REGION_SIZE_AFTER_0", _REGION_SIZE, _RESET["REGION_SIZE"])
+        reached = []
+        word = 0x5A00_0000
         for port in ("sep", "sys"):
             for base in (local_base, global_base):
-                await self._rd(port, f"{port}_RD_0x{base:x}", base, resp=RESP_DECERR)
-                await self._wr(port, base, 0xD0D0_0000_0000_0000 | base, resp=RESP_DECERR)
-                codes.append(f"{port}@0x{base:x}:R3,W3")
-        self._mark_step("S2a")
+                word += 1
+                addr = base + (_scratch(1) - local_base)
+                await self._wr(port, addr, word, length=4)
+                await self._rd(port, f"{port}_RB_0x{addr:x}", addr, expected=word, length=4)
+                reached.append(f"{port}@0x{addr:x}:W0,R0=0x{word:x}")
+        self._mark_step("S2")
         self._log_chk(
-            "CHK-REGION-ZERO-DECERR",
-            f"after REGION_SIZE=0 a read and a write at LOCAL_BASE 0x{local_base:x} and "
-            f"GLOBAL_BASE "
-            f"0x{global_base:x} answered DECERR (3) on sep_axi_in and sys_axi_in ({len(codes) * 2} "
-            f"cases: {' '.join(codes)}); inbound entry 0 held pass-all, hit probes "
+            "CHK-REGION-ZERO-WRITE-IGNORED",
+            f"a write of 0 to REGION_SIZE answered OKAY and the register read 0x{size:08x}; "
+            f"SCRATCH_COLD[1] written and read back OKAY through LOCAL_BASE 0x{local_base:x} and "
+            f"GLOBAL_BASE 0x{global_base:x} on sep_axi_in and sys_axi_in ({len(reached)} cases: "
+            f"{' '.join(reached)}); inbound entry 0 pass-all as read back in S1, hit probes "
             f"read_hit0={self._sig_bit('tb_inb_read_hit', 0)} "
             f"write_hit0={self._sig_bit('tb_inb_write_hit', 0)} (observed)",
         )
 
-        # S3: jtag at LOCAL_BASE+0x2800 and GLOBAL_BASE+0x2800 leaves through output_axi.
-        scratch0_pre = _scratch(0)
-        assert scratch0_pre == local_base + _SCRATCH_OFFSET
-        seen = []
-        for base, seed, word in (
-            (local_base, 0x3A3A_0000_0000_0001, 0x3B3B_0000_0000_0001),
-            (global_base, 0x3A3A_0000_0000_0002, 0x3B3B_0000_0000_0002),
-        ):
-            addr = base + _SCRATCH_OFFSET
-            responder.write_int(addr, seed, _WORD)
-            w0, r0 = output_responder_counts()
-            ar_base, aw_base = len(self._watch.ar_hs), len(self._watch.aw_hs)
-            got = await self._rd("jtag", f"JTAG_RD_0x{addr:x}", addr, expected=seed)
-            await self._await_hs("AR_at_output_axi", self._watch.ar_hs, ar_base, addr)
-            await self._wr("jtag", addr, word)
-            await self._await_hs("AW_at_output_axi", self._watch.aw_hs, aw_base, addr)
-            await check_output_responder_delta(
-                start_writes=w0, start_reads=r0, write_delta=1, read_delta=1
-            )
-            self._waits.append(
-                f"output_responder[0x{addr:x}] bound={RESPONDER_OBS_TIMEOUT_CYCLES} "
-                f"last write_count={output_responder_counts()[0]}"
-            )
-            held = responder.read_int(addr, _WORD)
-            assert held == word, f"SYS_OUT 0x{addr:x} holds 0x{held:016x}, want 0x{word:016x}"
-            seen.append(f"0x{addr:x}:read 0x{got:x} written 0x{word:x}")
-        self._mark_step("S2b")
+        # S3: jtag at LOCAL_BASE+0xD000 reaches the SMC register; nothing leaves on output_axi.
+        addr = _scratch(0)
+        assert addr == local_base + _SCRATCH_OFFSET
+        seed, word = 0x3A3A_0000_0000_0001, 0x3B3B_0001
+        responder.write_int(addr, seed, _WORD)
+        w0, r0 = output_responder_counts()
+        ar_base, aw_base = len(self._watch.ar_hs), len(self._watch.aw_hs)
+        got = await self._rd("jtag", "JTAG_RD_LOCAL", addr, expected=_SCRATCH_RESET, length=4)
+        await self._wr("jtag", addr, word, length=4)
+        seen = await self._rd("sep", "SCRATCH_COLD0_AFTER_JTAG", addr, expected=word, length=4)
+        for _ in range(QUIET_WINDOW_CYCLES):
+            await RisingEdge(top.clk_smc_i)
+        assert self._watch.error is None, self._watch.error
+        left = [hex(a) for a in self._watch.ar_hs[ar_base:] + self._watch.aw_hs[aw_base:]]
+        assert not left, f"output_axi address handshakes during the local jtag accesses: {left}"
+        counts = output_responder_counts()
+        assert counts == (w0, r0), (
+            f"SYS_OUT responder counts moved from {(w0, r0)} to {counts} during the local jtag "
+            f"accesses"
+        )
+        held = responder.read_int(addr, _WORD)
+        assert held == seed, f"SYS_OUT 0x{addr:x} holds 0x{held:016x}, want the seed 0x{seed:016x}"
+        self._waits.append(
+            f"jtag_local_quiet bound={QUIET_WINDOW_CYCLES} clk_smc_i window last "
+            f"write_count={counts[0]} read_count={counts[1]}"
+        )
+        self._mark_step("S3")
         self._log_chk(
-            "CHK-REGION-ZERO-JTAG-OUTBOUND",
-            f"with REGION_SIZE=0 jtag_axi_in reads and writes answered OKAY from the SYS_OUT "
-            f"responder with AR and AW on tb_output_axi_araddr/awaddr equal to the 56-bit "
-            f"address ({'; '.join(seen)}); the SMC register at 0x{scratch0_pre:x} is read after "
-            f"the reset in CHK-REGION-ZERO-RESET-RECOVERY",
+            "CHK-REGION-ZERO-JTAG-LOCAL",
+            f"after the write of 0 to REGION_SIZE a jtag_axi_in read at 0x{addr:x} returned "
+            f"SCRATCH_COLD[0] 0x{got:x} (reset word) and a jtag write of 0x{word:x} read back "
+            f"0x{seen:x} through sep_axi_in; no AR or AW handshake on output_axi and no SYS_OUT "
+            f"responder access in the accesses and {QUIET_WINDOW_CYCLES} cycles after, the "
+            f"responder word at that address kept its seed 0x{seed:x}",
         )
 
-        # S4: the reset is the recovery from REGION_SIZE 0.
-        await self._recover("ZERO")
-        size = await self._rd("sep", "REGION_SIZE_AFTER", _REGION_SIZE, _RESET["REGION_SIZE"])
-        base = await self._rd("sep", "GLOBAL_BASE_AFTER", _GLOBAL_BASE, _RESET["GLOBAL_BASE"])
-        lbase = await self._rd("sep", "LOCAL_BASE_AFTER", _LOCAL_BASE, _RESET["LOCAL_BASE"])
-        scratch0 = await self._rd(
-            "sep", "SCRATCH_COLD0_AFTER", _scratch(0), _SCRATCH_RESET, length=4
-        )
-        self._mark_step("S2c")
-        self._log_chk(
-            "CHK-REGION-ZERO-RESET-RECOVERY",
-            f"REGION_SIZE=0x{size:08X} GLOBAL_BASE=0x{base:08X} LOCAL_BASE=0x{lbase:08X} OKAY "
-            f"through sep_axi_in after the cold reset that follows REGION_SIZE 0, "
-            f"SCRATCH_COLD[0] read 0x{scratch0:x} (reset word)",
-        )
-
-        # S5: reset with 12 inbound accesses outstanding on each inbound port.
+        # S4: reset with 12 inbound accesses outstanding on each inbound port.
         await self._inbound_pass_all()
         for knob in ("tb_sep_axi_r_hold", "tb_sep_axi_b_hold", "tb_sys_axi_r_hold"):
             getattr(top, knob).value = 1
-        sep_task, sep_members = self._group("sep", self._inbound_members("sep", 0x5C))
-        sys_task, sys_members = self._group("sys", self._inbound_members("sys", 0x5D))
+        sep_task, sep_members = self._group("sep", self._inbound_members(0x5C))
+        sys_task, sys_members = self._group("sys", self._inbound_members(0x5D))
 
         def r_pending():
             raw = {n: self._sig(n) for n in ("tb_sep_axi_r_raw_valid", "tb_sys_axi_r_raw_valid")}
@@ -620,7 +506,7 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
         landed = [
             await self._rd("sep", f"SCRATCH_COLD{n}", _scratch(n), length=4) for n in range(4)
         ]
-        self._mark_step("S2d")
+        self._mark_step("S4")
         self._log_chk(
             "CHK-RESET-MID-INBOUND",
             f"after a cold reset with {_OUTSTANDING_READS} reads and {_OUTSTANDING_WRITES} writes "
@@ -632,7 +518,7 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"SCRATCH_COLD[0..3] read {[hex(v) for v in landed]} (observed)",
         )
 
-        # S6: reset with a jtag read and write pending at output_axi.
+        # S5: reset with a jtag read and write pending at output_axi.
         top.tb_output_axi_resp_hold.value = 1
         ar_base, aw_base = len(self._watch.ar_hs), len(self._watch.aw_hs)
         jtag_members = [
@@ -662,7 +548,7 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
         size = await self._rd(
             "sep", "REGION_SIZE_POST_OUTBOUND", _REGION_SIZE, _RESET["REGION_SIZE"]
         )
-        self._mark_step("S2e")
+        self._mark_step("S5")
         self._log_chk(
             "CHK-RESET-MID-OUTBOUND",
             f"after a cold reset with the output_axi response held, the jtag write and read at "
@@ -674,9 +560,16 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"(observe-only, not specified, measured) [{self._fates(jtag_members)}]",
         )
 
-        # S7: a reprogrammed window does not survive the reset.
+        # S6: a reprogrammed GLOBAL_BASE, inbound entry 0 and SCRATCH_COLD words do not survive
+        # the reset; REGION_SIZE never moved.
+        await self._inbound_pass_all()
+        for n in range(4):
+            word = 0x6C00_0000 | n
+            await self._wr("sep", _scratch(n), word, length=4)
+            await self._rd("sep", f"SCRATCH_COLD{n}_PROG", _scratch(n), expected=word, length=4)
         await self._program("GLOBAL_BASE_PROG", _GLOBAL_BASE, _GLOBAL_BASE_PROGRAMMED)
-        await self._program("REGION_SIZE_PROG", _REGION_SIZE, _REGION_SIZE_PROGRAMMED)
+        await self._wr("sep", _REGION_SIZE, _REGION_SIZE_WRITTEN)
+        kept = await self._rd("sep", "REGION_SIZE_KEPT", _REGION_SIZE, _RESET["REGION_SIZE"])
         await self._recover("RESTORES")
         base = await self._rd("sep", "GLOBAL_BASE_FINAL", _GLOBAL_BASE, _RESET["GLOBAL_BASE"])
         size = await self._rd("sep", "REGION_SIZE_FINAL", _REGION_SIZE, _RESET["REGION_SIZE"])
@@ -689,38 +582,20 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
             await self._rd("sep", f"{label}_FINAL", addr, _FILTER_RESET[reg])
         for n in range(4):
             await self._rd("sep", f"SCRATCH_COLD{n}_FINAL", _scratch(n), _SCRATCH_RESET, length=4)
-        self._mark_step("S2f")
+        self._mark_step("S6")
         self._log_chk(
             "CHK-RESET-RESTORES-WINDOW",
-            f"after GLOBAL_BASE=0x{_GLOBAL_BASE_PROGRAMMED:x} and "
-            f"REGION_SIZE=0x{_REGION_SIZE_PROGRAMMED:x} (both read back) and a cold reset, "
+            f"after inbound entry 0 pass-all, SCRATCH_COLD[0..3] and "
+            f"GLOBAL_BASE=0x{_GLOBAL_BASE_PROGRAMMED:x} (each read back), a write of "
+            f"0x{_REGION_SIZE_WRITTEN:x} to REGION_SIZE (read 0x{kept:08x}) and a cold reset, "
             f"GLOBAL_BASE read 0x{base:08x} and REGION_SIZE 0x{size:08x}; LOCAL_BASE, inbound "
             f"entry 0 and SCRATCH_COLD[0..3] read their reset words",
         )
-        await self._size_sweep(local_base)
+        await self._size_walk(local_base)
         self.finished = True
         self._nonvac_fence()
 
-    # -- REGION_SIZE sweep --------------------------------------------------
-
-    def _term(self, k: int, term: str, count: int) -> None:
-        self._k_terms.append((k, term, int(get_sim_time("ps")), count))
-
-    @staticmethod
-    def _beyond_units(k: int) -> tuple[str, ...]:
-        """The first probe-eligible unit whose aperture starts at or above BASE + 2^k."""
-        if k == _K_RESET:
-            return _RESET_SIZE_BEYOND
-        first = next((u[0] for u in _UNITS if u[1] >= 1 << k), None)
-        return () if first is None else (first,)
-
-    @staticmethod
-    def _below_unit(k: int) -> str | None:
-        """The highest probe-eligible unit whose last byte lies below BASE + 2^k."""
-        if k < _BELOW_MIN_K:
-            return None
-        below = [u[0] for u in _UNITS if u[2] < 1 << k]
-        return below[-1] if below else None
+    # -- REGION_SIZE walk ---------------------------------------------------
 
     @staticmethod
     def _first_word(local_base: int, name: str) -> tuple[int, int, int, int]:
@@ -731,219 +606,94 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
         """
         _, offset, _, reg = _UNIT_BY_NAME[name]
         addr = local_base + offset
-        if reg is None:
-            return addr, 0, 0, _WORD
+        assert reg is not None, f"{name} has no register at its first word"
         contract = rdl_contract(reg)
         assert contract.addr == addr, (
             f"{name}: register {reg} at 0x{contract.addr:x}, memory map first word 0x{addr:x}"
         )
         return addr, contract.reset_word, contract.static_mask, contract.width_bytes
 
-    async def _measure(self, op, addr, data=None, length=_WORD) -> SmcSysAxiItem:
-        """One SEP_IN access whose response is recorded, not compared."""
-        item = self._item(op, addr, data, length=length)
-        item.allow_error = True
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        assert item.resp_code is not None, f"{op.value} at 0x{addr:x} completed with no response"
-        return item
+    async def _size_walk(self, local_base: int) -> None:
+        reset_size = _RESET["REGION_SIZE"]
+        for name in _BEYOND_UNITS:
+            assert _UNIT_BY_NAME[name][1] >= reset_size, f"{name} starts below 0x{reset_size:x}"
+        for name in _BELOW_UNITS:
+            assert _UNIT_BY_NAME[name][2] < reset_size, f"{name} ends at or above 0x{reset_size:x}"
 
-    def _excuse(self, excused: set[int], *addrs: int) -> None:
+        # Every power of two is written; each readback is the generated reset. The external
+        # block still answers OKAY after a size that would exclude it, and the PLIC still
+        # answers DECERR after a size that would include it.
+        ext_addr, _, _, ext_len = self._first_word(local_base, "EXTERNAL")
+        plic_addr, _, _, plic_len = self._first_word(local_base, "PLIC")
+        assert ext_addr - local_base >= 1 << _WALK_BELOW_K[-1], "EXTERNAL inside the walk sizes"
+        assert plic_addr - local_base < 1 << _WALK_BEYOND_K[0], "PLIC outside the walk sizes"
+        excused: set[int] = set()
         decerr = self.env.axi_monitor.expected_decerr_addrs
-        for addr in addrs:
+        if plic_addr not in decerr:
+            excused.add(plic_addr)
+            decerr.add(plic_addr)
+        kept = []
+        inside = []
+        outside = []
+        for k in _K_VALUES:
+            await self._wr("sep", _REGION_SIZE, 1 << k)
+            got = await self._rd("sep", f"REGION_SIZE_K{k}", _REGION_SIZE, expected=reset_size)
+            kept.append(f"k={k}:0x{got:x}")
+            self._walk_stamps.append((k, int(get_sim_time("ps"))))
+            if k in _WALK_BELOW_K:
+                await self._rd("sep", f"WALK_EXTERNAL_K{k}", ext_addr, length=ext_len)
+                inside.append(k)
+            if k in _WALK_BEYOND_K:
+                await self._rd(
+                    "sep", f"WALK_PLIC_K{k}", plic_addr, resp=RESP_DECERR, length=plic_len
+                )
+                outside.append(k)
+        assert tuple(inside) == _WALK_BELOW_K and tuple(outside) == _WALK_BEYOND_K
+
+        # The aperture after the walk is the reset aperture: the units above 16 MiB answer
+        # DECERR to a read and a write, the units below it answer OKAY.
+        beyond = []
+        for name in _BEYOND_UNITS:
+            addr, reset, _, length = self._first_word(local_base, name)
             if addr not in decerr:
                 excused.add(addr)
                 decerr.add(addr)
-
-    async def _size_sweep(self, local_base: int) -> None:
-        assert _RESET["REGION_SIZE"] == 1 << _K_RESET, (
-            f"REGION_SIZE reset 0x{_RESET['REGION_SIZE']:x} is not 1<<{_K_RESET}"
-        )
-        for k in _K_VALUES:
-            await self._size_step(k, local_base)
-            if k == _K_TOP - 1:
-                self._mark_step("S3")
-        self._mark_step("S8")
-        self._log_sweep()
-
-    async def _size_step(self, k: int, local_base: int) -> None:
-        size = 1 << k
-        top = k == _K_TOP
-        excused: set[int] = set()
-        base_cfg = _UNIT_BY_NAME["BASE_CONFIG"]
-        self_reachable = base_cfg[2] < size
-
-        # WRITE: REGION_SIZE = 1 << k with its BRESP recorded.
-        if top:
-            self._excuse(excused, _REGION_SIZE)
-            wr = await self._measure(SmcSysAxiOp.WRITE, _REGION_SIZE, size)
-            self._top.append(f"wr={_RESP_NAME[wr.resp_code]}")
-        else:
-            await self._wr("sep", _REGION_SIZE, size)
-        self._term(k, "WRITE", 1)
-
-        # READ: REGION_SIZE readback, DECERR while the base configuration lies past 2^k.
-        if top:
-            rd = await self._measure(SmcSysAxiOp.READ, _REGION_SIZE)
-            self._top.append(f"rd={_RESP_NAME[rd.resp_code]}/0x{rd.rdata:x}")
-            self._sweep["readback"].append(
-                f"k={k} wr={_RESP_NAME[wr.resp_code]} rd={_RESP_NAME[rd.resp_code]}/0x{rd.rdata:x}"
-            )
-        elif self_reachable:
-            got = await self._rd("sep", f"REGION_SIZE_K{k}", _REGION_SIZE, expected=size)
-            self._sweep["readback"].append(f"k={k} wr OKAY rb=0x{got:x}")
-        else:
-            self._excuse(excused, _REGION_SIZE)
-            got = await self._rd("sep", f"REGION_SIZE_K{k}", _REGION_SIZE, resp=RESP_DECERR)
-            self._sweep["self_decerr"].append(f"k={k} wr OKAY rd DECERR rdata=0x{got:x}")
-        self._term(k, "READ", 1)
-
-        # BEYOND: the first unit wholly beyond BASE + 2^k answers DECERR to a read and a write.
-        units = self._beyond_units(k)
-        for name in units:
-            addr, reset, _, length = self._first_word(local_base, name)
-            self._excuse(excused, addr)
-            if top:
-                rd = await self._measure(SmcSysAxiOp.READ, addr, length=length)
-                wr = await self._measure(SmcSysAxiOp.WRITE, addr, reset, length=length)
-                self._top.append(
-                    f"beyond {name} rresp={_RESP_NAME[rd.resp_code]} "
-                    f"bresp={_RESP_NAME[wr.resp_code]}"
-                )
-                continue
-            rdata = await self._rd(
-                "sep", f"BEYOND_K{k}_{name}", addr, resp=RESP_DECERR, length=length
-            )
+            rdata = await self._rd("sep", f"BEYOND_{name}", addr, resp=RESP_DECERR, length=length)
             await self._wr("sep", addr, reset, resp=RESP_DECERR, length=length)
-            self._sweep["beyond"].append(
-                f"k={k} unit={name}@0x{addr:x} rresp=DECERR bresp=DECERR "
-                f"(wdata 0x{reset:x}, rdata 0x{rdata:x})"
-            )
-        self._term(k, "BEYOND", 2 * len(units))
-
-        # STRADDLE: the unit's aperture crosses BASE + 2^k; the limit applies per address, so a
-        # word below it answers OKAY and the word at BASE + 2^k inside the unit answers DECERR.
-        straddle = [(name, lo, hi) for sk, name, lo, hi in _STRADDLE if sk == k]
-        for name, lo, hi in straddle:
-            _, first, last, _ = _UNIT_BY_NAME[name]
-            assert first < size <= last, f"{name} does not straddle 0x{size:x}"
-            below = local_base + first if lo is None else rdl_contract(lo).addr
-            limit = local_base + size if hi is None else rdl_contract(hi).addr
-            assert local_base + first <= below < local_base + size <= limit <= local_base + last, (
-                f"{name}: probes 0x{below:x} and 0x{limit:x} do not bracket BASE + 0x{size:x}"
-            )
-            self._excuse(excused, limit)
-            rdata = await self._rd("sep", f"STRADDLE_K{k}_{name}_BELOW", below)
-            refused = await self._rd("sep", f"STRADDLE_K{k}_{name}_LIMIT", limit, resp=RESP_DECERR)
-            await self._wr("sep", limit, 0, resp=RESP_DECERR)
-            self._sweep["straddle"].append(
-                f"k={k} unit={name} below@0x{below:x} rresp=OKAY rdata=0x{rdata:x}; "
-                f"limit@0x{limit:x} rresp=DECERR bresp=DECERR rdata=0x{refused:x}"
-            )
-        self._term(k, "STRADDLE", 3 * len(straddle))
-
-        # BELOW: the highest unit wholly below BASE + 2^k is reached.
-        name = self._below_unit(k)
-        if name is not None:
+            beyond.append(f"{name}@0x{addr:x} rresp=DECERR bresp=DECERR (rdata 0x{rdata:x})")
+        below = []
+        for name in _BELOW_UNITS:
             addr, reset, static, length = self._first_word(local_base, name)
-            if top or (name in _CLUSTER_UNITS and size >= _CLUSTER_OPEN_MIN_SIZE):
-                self._excuse(excused, addr)
-                rd = await self._measure(SmcSysAxiOp.READ, addr, length=length)
-                text = (
-                    f"k={k} unit={name}@0x{addr:x} rresp={_RESP_NAME[rd.resp_code]} "
-                    f"rdata=0x{rd.rdata:x} (measured, LINKED-ISSUE: the answer at REGION_SIZE "
-                    f"{'1 << 31' if top else '0x1000_0000 and above for the cluster units'})"
+            rdata = await self._rd("sep", f"BELOW_{name}", addr, length=length)
+            if name in _PINNED_UNITS:
+                assert static, f"{name}: no non-volatile field in its first register"
+                assert rdata & static == reset & static, (
+                    f"BELOW_{name}: static fields 0x{rdata & static:x} under mask "
+                    f"0x{static:x}, want reset 0x{reset & static:x}"
                 )
-                if top:
-                    self._top.append(text)
-                else:
-                    self._sweep["below"].append(text)
+                note = f"static fields == reset 0x{reset & static:x} under mask 0x{static:x}"
             else:
-                rdata = await self._rd("sep", f"BELOW_K{k}_{name}", addr, length=length)
-                if name in _PINNED_UNITS and static:
-                    assert rdata & static == reset & static, (
-                        f"BELOW_K{k}_{name}: static fields 0x{rdata & static:x} under mask "
-                        f"0x{static:x}, want reset 0x{reset & static:x}"
-                    )
-                    note = f"static fields == reset 0x{reset & static:x} under mask 0x{static:x}"
-                elif name in _PINNED_UNITS:
-                    note = "pinned unit, every field volatile: logged"
-                else:
-                    note = "logged"
-                self._sweep["below"].append(
-                    f"k={k} unit={name}@0x{addr:x} rresp=OKAY rdata=0x{rdata:x} ({note})"
-                )
-        self._term(k, "BELOW", 0 if name is None else 1)
-
-        # RESET: the cold reset restores the window registers.
-        await self._recover(f"K{k}")
-        self.env.axi_monitor.expected_decerr_addrs.difference_update(excused)
-        size_rb = await self._rd(
-            "sep", f"REGION_SIZE_RST_K{k}", _REGION_SIZE, _RESET["REGION_SIZE"]
-        )
-        gbase = await self._rd("sep", f"GLOBAL_BASE_RST_K{k}", _GLOBAL_BASE, _RESET["GLOBAL_BASE"])
-        lbase = await self._rd("sep", f"LOCAL_BASE_RST_K{k}", _LOCAL_BASE, _RESET["LOCAL_BASE"])
-        self._sweep["recovery"].append(f"k={k}:0x{size_rb:x}/0x{gbase:x}/0x{lbase:x}")
-        self._term(k, "RESET", 3)
-
-    def _log_sweep(self) -> None:
-        sw = self._sweep
-        n_rb = len(sw["readback"]) - 1
+                note = "logged"
+            below.append(f"{name}@0x{addr:x} rresp=OKAY rdata=0x{rdata:x} ({note})")
+        decerr.difference_update(excused)
+        self._mark_step("S7")
         self._log_chk(
-            "CHK-REGION-SIZE-READBACK",
-            f"k=17..30 wr OKAY rb=1<<k ({n_rb} exact compares: "
-            f"{'; '.join(sw['readback'][:-1])}); {sw['readback'][-1]} "
-            f"(measured, LINKED-ISSUE: the answer at REGION_SIZE 1 << 31)",
+            "CHK-REGION-SIZE-WALK-IGNORED",
+            f"{len(kept)} writes of 1<<k, k=0..{_K_VALUES[-1]}, answered OKAY and REGION_SIZE "
+            f"read 0x{reset_size:08x} after each ({len(kept)} exact compares: {' '.join(kept)}); "
+            f"EXTERNAL@0x{ext_addr:x} read OKAY after k={inside[0]}..{inside[-1]} and "
+            f"PLIC@0x{plic_addr:x} read DECERR after k={outside[0]}..{outside[-1]}",
         )
         self._log_chk(
-            "CHK-REGION-SIZE-SELF-DECERR",
-            f"k=0..16 wr OKAY, rd DECERR ({len(sw['self_decerr'])} exact; rdata logged, "
-            f"open: the read data of a DECERR answer): {'; '.join(sw['self_decerr'])}",
+            "CHK-REGION-SIZE-WALK-BEYOND",
+            f"after the walk {len(beyond)} units at or above BASE + 0x{reset_size:x} answered "
+            f"DECERR to a read and a write (exact; rdata logged): {'; '.join(beyond)}",
         )
         self._log_chk(
-            "CHK-REGION-SIZE-BEYOND",
-            f"{len(sw['beyond'])} units read and written DECERR (exact; rdata logged, "
-            f"open: the read data of a DECERR answer); "
-            f"k=24 PLIC/CLINT/BEU0..3 DECERR: {'; '.join(sw['beyond'])}",
+            "CHK-REGION-SIZE-WALK-BELOW",
+            f"after the walk {len(below)} units below BASE + 0x{reset_size:x} answered OKAY: "
+            f"{'; '.join(below)}",
         )
-        self._log_chk(
-            "CHK-REGION-SIZE-STRADDLE",
-            f"{len(sw['straddle'])} straddling units read OKAY below BASE+2^k and answered "
-            f"DECERR to a read and a write at BASE+2^k (exact; rdata logged): "
-            f"{'; '.join(sw['straddle'])}",
-        )
-        self._log_chk(
-            "CHK-REGION-SIZE-BELOW",
-            f"{len(sw['below'])} probes for k=10..30, rresp=OKAY exact except the cluster "
-            f"units at REGION_SIZE >= 0x{_CLUSTER_OPEN_MIN_SIZE:08X}, reset compare where pinned: "
-            f"{'; '.join(sw['below'])}; top step "
-            f"{'; '.join(t for t in self._top if t.startswith('k='))}",
-        )
-        self._log_chk(
-            "CHK-REGION-SIZE-RECOVERY",
-            f"{len(sw['recovery'])}/{len(_K_VALUES)} resets, REGION_SIZE="
-            f"0x{_RESET['REGION_SIZE']:08X} GLOBAL_BASE=0x{_RESET['GLOBAL_BASE']:08X} "
-            f"LOCAL_BASE=0x{_RESET['LOCAL_BASE']:08X} OKAY after each, fuse sense within "
-            f"{FUSE_SENSE_BOUND} clk_smc_i edges (REGION_SIZE/GLOBAL_BASE/LOCAL_BASE per k: "
-            f"{' '.join(sw['recovery'])}); top step {', '.join(self._top)}",
-        )
-
-    def _k_fence(self) -> None:
-        want = [(k, t) for k in _K_VALUES for t in _K_TERMS]
-        got = [(k, t) for k, t, _, _ in self._k_terms]
-        assert got == want, f"per-k terms {got}, want {want}"
-        times = [ps for _, _, ps, _ in self._k_terms]
-        assert all(b >= a for a, b in zip(times, times[1:])), f"per-k stamps decrease: {times}"
-        resets = [ps for _, t, ps, _ in self._k_terms if t == "RESET"]
-        writes = [ps for _, t, ps, _ in self._k_terms if t == "WRITE"]
-        assert all(w > r for r, w in zip(resets, writes[1:])), "a WRITE precedes the prior RESET"
-        stamp_of = dict(self._stamps)
-        assert times[0] > stamp_of["S2f"], "the sweep started before the existing legs ended"
-        assert stamp_of["S3"] >= resets[_K_TOP - 1] and stamp_of["S8"] >= resets[_K_TOP]
-        for t in _K_TERMS:
-            total = sum(c for _, term, _, c in self._k_terms if term == t)
-            assert total > 0, f"term {t} issued no access over the sweep"
 
     def _sig_bit(self, name: str, bit: int) -> int:
         return (self._sig(name) >> bit) & 1
@@ -958,7 +708,15 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert chk_ids == tuple(c for c, _ in _CHECKERS), f"checker lines {chk_ids}"
         for (chk_id, when), (_, step) in zip(self._chk_marks, _CHECKERS):
             assert when >= stamp_of[step], f"{chk_id} printed before its step {step} stamp"
-        self._k_fence()
+        ks = tuple(k for k, _ in self._walk_stamps)
+        assert ks == _K_VALUES, f"size walk wrote k={ks}, want {_K_VALUES}"
+        walk_times = [ps for _, ps in self._walk_stamps]
+        assert all(b > a for a, b in zip(walk_times, walk_times[1:])), (
+            f"size walk stamps not increasing: {walk_times}"
+        )
+        assert stamp_of["S6"] < walk_times[0] and walk_times[-1] < stamp_of["S7"], (
+            "the size walk is not between the S6 and S7 stamps"
+        )
         assert self._watch.error is None, self._watch.error
         self._waits.append(
             f"axi_access bound={AXI_TIMEOUT_NS} ns allow_timeout=False (outstanding groups: allow_reset_abort=True) "
@@ -972,19 +730,14 @@ class smc_region_zero_reset_recovery_test_seq(SmcResetSeqBase, SmcCsrSeq):
             len(self._waits),
             " | ".join(self._waits),
         )
-        counts = {t: sum(c for _, term, _, c in self._k_terms if term == t) for t in _K_TERMS}
         cocotb.log.info(
-            "CHK-NONVAC: ordered fence %s, SIZE_SWEEP = per-k(%s) x%d; per-term access counts "
-            "%s; per-k stamps %s; checker lines %s; stamps %s; SEP_IN accesses %d "
+            "CHK-NONVAC: ordered fence %s; size walk k=%d..%d, %d writes and readbacks; "
+            "checker lines %s; stamps %s; SEP_IN accesses %d "
             "(floor %d), SYS_IN accesses %d, JTAG accesses %d, output_axi samples %d",
             "<".join(f"{t}@{s}" for t, s in zip(_TERMS, _STEPS)),
-            "<".join(f"{t}@{_K_TERM_STEP[t]}" for t in _K_TERMS),
-            len(_K_VALUES),
-            ",".join(f"{t}={n}" for t, n in counts.items()),
-            " ".join(
-                f"k{k}:" + "<".join(f"{term}={ps}" for kk, term, ps, _ in self._k_terms if kk == k)
-                for k in _K_VALUES
-            ),
+            _K_VALUES[0],
+            _K_VALUES[-1],
+            len(self._walk_stamps),
             ",".join(chk_ids),
             ",".join(f"{s}={t}" for s, t in self._stamps),
             self.accesses,

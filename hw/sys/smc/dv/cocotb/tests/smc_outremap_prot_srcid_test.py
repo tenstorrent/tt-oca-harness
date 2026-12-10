@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Output remaps leave AxPROT unchanged; each outbound path leaves with its own AxUSER source ID."""
+"""Each outbound path issues AxPROT 0x1 with its NS bit and leaves with its own AxUSER source ID."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ class smc_outremap_prot_srcid_test(smc_base_test):
         "CHK-PROT-AFTER-REMAPS",
         "CHK-PROT-DIRECT",
         "CHK-PROT-MMODE",
+        "CHK-PROT-MMODE-BIT55-SECURE",
         "CHK-PROT-XVISOR",
         "CHK-SRCID-DIRECT-0X3",
         "CHK-SRCID-MMODE-0XC",
@@ -25,11 +26,11 @@ class smc_outremap_prot_srcid_test(smc_base_test):
         "CHK-TIMEOUT-PATHS",
         "CHK-VALID0-SRCID-MMODE-0XC",
     )
-    min_evidence = 10
+    min_evidence = 11
 
     auto_protocol_vip = False
 
     async def run_scenario(self) -> None:
         seq = smc_outremap_prot_srcid_test_seq("smc_outremap_prot_srcid_test_seq")
         await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
-        assert seq.accesses + seq.jtag_accesses >= 81, "fewer accesses than the required floor"
+        assert seq.accesses + seq.jtag_accesses >= 95, "fewer accesses than the required floor"

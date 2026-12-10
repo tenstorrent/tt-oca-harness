@@ -7,8 +7,10 @@
 
 Every address, reset value, field position and software-access type below comes
 from the generated register map through :mod:`seq_lib.smc_rdl_regmap`, which
-reads the PeakRDL IP-XACT export and cross-checks each address against the
-matching ``smc_reg.py`` symbol. Nothing here is a hand-transcribed address, mask
+takes every field record from ``smc_reg.py`` (the shared ``ocah_regwalk``
+model) and the register paths from the PeakRDL IP-XACT export, joins the two by
+address, and cross-checks each address against the matching ``smc_reg.py``
+symbol. Nothing here is a hand-transcribed address, mask
 or reset word.
 
 Each swept register is driven through one cycle and put back:
@@ -154,8 +156,7 @@ _EXCLUDED: dict[str, str] = {
     ),
     "smc_base_config/LOCAL_BASE": "sw = r; read back by smc_dual_base_addressing_test",
     "smc_base_config/REGION_SIZE": (
-        "the local-alias fold mask is REGION_SIZE-1, so a value that is not a "
-        "power of two misroutes every later access of this sequence"
+        "sw = r; the ignored write is graded by smc_clk_ratio_base_config_test"
     ),
     "smc_cpu_ctrl/RESET_CTRL": (
         "per-core and uncore reset levels plus the four core reset-pulse starts"
@@ -178,6 +179,9 @@ _EXCLUDED: dict[str, str] = {
     "smc_reset_unit/ISOLATE_REQ_REG": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_SMCEN_REG": "driven by smc_reset_unit_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_VIS": "sw = r pin visibility; driven by smc_flr_sanity_test",
+    "smc_reset_unit/ISOLATE_REQ_ACK_CAPTURE": (
+        "sw = r; hardware writes it when the isolation sequence asserts the cool reset"
+    ),
     "smc_reset_unit/ISOLATE_REQ_FLR_COUNTER_VALUE": "driven by smc_flr_sanity_test",
     "smc_reset_unit/ISOLATE_REQ_FLR_RESET_COUNTER_VALUE": "driven by smc_flr_sanity_test",
 }

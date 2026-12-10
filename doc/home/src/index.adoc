@@ -161,8 +161,8 @@ does not instantiate them
 |cocotbext-i3c
 |Antmicro
 |https://github.com/antmicro/cocotbext-i3c[antmicro/cocotbext-i3c]
-|I3C target verification model vendored for the I3C DV testbench; not yet
-exercised by an active test
+|I3C target verification model behind the I3C DV testbench's VIP-target
+tests
 |===
 
 The SMC's Rocket CPU cluster is a further exception: it is generated

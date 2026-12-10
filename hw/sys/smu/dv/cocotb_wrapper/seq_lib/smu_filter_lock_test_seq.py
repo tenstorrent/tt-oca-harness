@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import cocotb
 from cocotb.triggers import RisingEdge
-from ocah_axi_vip import RESP_DECERR, RESP_OKAY, resp_name
+from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
@@ -354,24 +354,24 @@ class smu_filter_lock_test_seq:
             cfg = self.locked_cfg[inst]
             new = (cfg & ~_F_ENTRY) | LOCKED
             r_new = await self._wr(addr, new, f"{inst} config new value")
-            self._cell(f"{inst}.config-write-decerr", addr, r_new)
+            self._cell(f"{inst}.config-write-slverr", addr, r_new)
             r_unlock = await self._wr(addr, cfg, f"{inst} config locked=0")
             self._cell(f"{inst}.unlock-attempt", addr, r_unlock)
             got, rresps = await self._rd(addr, f"{inst} config after rejected writes")
             self._cell(f"{inst}.config-after-reject", addr, rresps, got)
             cfg_obs[inst] = (r_new, r_unlock, rresps, got)
             cfg_exp[inst] = (
-                [RESP_DECERR] * 2,
-                [RESP_DECERR] * 2,
+                [RESP_SLVERR] * 2,
+                [RESP_SLVERR] * 2,
                 [RESP_OKAY] * 2,
                 want[inst]["config"],
             )
             self.parity[inst].append(("S3", r_new, r_unlock, rresps, got >> 63))
         sb.expect_eq(
-            "CHK-LOCK-CONFIG-DECERR rejected and frozen",
+            "CHK-LOCK-CONFIG-SLVERR rejected and frozen",
             cfg_obs,
             cfg_exp,
-            evidence="LOCK_CONFIG_DECERR",
+            evidence="LOCK_CONFIG_SLVERR",
         )
 
         self._mark("S4", "START_ADDR and END_ADDR writes to the locked entry")
@@ -382,21 +382,21 @@ class smu_filter_lock_test_seq:
             for reg, val in (("start", NEW_START), ("end", NEW_END)):
                 addr = self._addr(inst, reg, LOCKED_ENTRY)
                 r = await self._wr(addr, val, f"{inst} {reg} rejected")
-                self._cell(f"{inst}.{reg}-write-decerr", addr, r)
+                self._cell(f"{inst}.{reg}-write-slverr", addr, r)
                 got, rresps = await self._rd(addr, f"{inst} {reg} after rejected write")
                 self._cell(f"{inst}.{reg}-after-reject", addr, rresps, got)
                 obs.append((reg, r, rresps, got))
                 self.parity[inst].append(("S4", reg, r, rresps, got == want[inst][reg]))
             addr_obs[inst] = obs
             addr_exp[inst] = [
-                (reg, [RESP_DECERR] * 2, [RESP_OKAY] * 2, want[inst][reg])
+                (reg, [RESP_SLVERR] * 2, [RESP_OKAY] * 2, want[inst][reg])
                 for reg in ("start", "end")
             ]
         sb.expect_eq(
-            "CHK-LOCK-ADDR-DECERR rejected and frozen",
+            "CHK-LOCK-ADDR-SLVERR rejected and frozen",
             addr_obs,
             addr_exp,
-            evidence="LOCK_ADDR_DECERR",
+            evidence="LOCK_ADDR_SLVERR",
         )
 
         self._mark("S5", "read the three locked registers")

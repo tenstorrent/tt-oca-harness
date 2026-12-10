@@ -8,15 +8,21 @@ CLINT, PLIC, boot ROM interface, the bus side of the debug module and the four
 watchdogs", and (Reset Domains) that the warm reset "drives CPU core/uncore
 reset control, including the cluster's interrupt and timer logic".
 
-With `REGION_SIZE` widened so the CLINT and PLIC windows decode, non-reset
-values are programmed over SEP_IN into `MSIP[0]`, `MTIME`,
-`MTIMECMP[0]`, `PRIORITY[1]`, and watchdog 0's `CTRL`, `COUNT` and `CMP`, and
-read back, so every path is live before the reset. The uncore reset is then
+`REGION_SIZE` is fixed at 16 MiB, so the CLINT and the PLIC lie above the local
+window and answer DECERR on the inbound ports (memmap.adoc). Their registers are
+reached from inside the cluster, through the Debug Module's system bus access
+(cpu.adoc, Debug); watchdog 0 lies inside the window and stays on SEP_IN.
+Non-reset values are programmed into `MSIP[0]`, `MTIME`, `MTIMECMP[0]`,
+`PRIORITY[1]`, and watchdog 0's `CTRL`, `COUNT` and `CMP`, and read back, so
+every path is live before the reset. The uncore reset is then
 pulsed through `RESET_CTRL.uncore_reset_n_n0_scan` in force mode, and in a
 second pass the warm reset is pulsed through the SEP watchdog reset input.
 Every core is held through `RESET_CTRL` before the first programming and
 released only after the last readback, so no core runs ROM code between a
-reset and the reads that grade it. After each release `MSIP[0]` reads its
+reset and the reads that grade it. The Debug Module stays released in
+`RESET_CTRL` through both resets; after each release the sequence checks that
+the uncore is out of reset with no reset applied and attaches to the Debug
+Module again before the system bus reads. After each release `MSIP[0]` reads its
 `clint.rdl` reset word, `MTIME` reads
 its reset word plus at most the ticks the `clk_smc_i` cycles since the release
 allow (`clint.h`: one every 1000 cbus cycles), and the watchdog registers read
@@ -45,6 +51,7 @@ from .smc_addr_map import (
     wdt_u32,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import DMI_SBADDRESS1, OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 
 CHK_UNCORE = "CHK-UNCORE-RESET-CLEARS-CLINT-WDT"
 CHK_WARM = "CHK-WARM-RESET-CLEARS-CLINT-WDT"
@@ -52,6 +59,7 @@ CHK_WARM = "CHK-WARM-RESET-CLEARS-CLINT-WDT"
 RESET_CTRL = smc_addr("SMC_TOP_SMC_CPU_CTRL_RESET_CTRL_BASE_ADDR")
 RESET_TIMEOUT = smc_addr("SMC_TOP_SMC_CPU_CTRL_RESET_TIMEOUT_BASE_ADDR")
 UNCORE_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__UNCORE_RESET_N_N0_SCAN_bm")
+DEBUG_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__DEBUG_RESET_N_N0_SCAN_bm")
 CORE_LEVEL_N = sum(
     cpu_ctrl_u32(f"CPU_CTRL__RESET_CTRL__CORE{i}_RESET_N_N0_SCAN_bm") for i in range(4)
 )
@@ -61,15 +69,14 @@ APPLIED = cpu_ctrl_u32("CPU_CTRL__RESET_TIMEOUT__RESET_APPLIED_bm")
 FORCE_AFTER_32 = (32 << VALUE_BP) | MODE_BM
 
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
-REGION_SIZE_256M = 0x1000_0000
 MSIP0 = smc_indexed_addr("SMC_TOP_SMC_CLUSTER_CLINT_MSIP_BASE_ADDR", 0)
 MTIME = smc_addr("SMC_TOP_SMC_CLUSTER_CLINT_MTIME_BASE_ADDR")
 MTIMECMP0 = smc_indexed_addr("SMC_TOP_SMC_CLUSTER_CLINT_MTIMECMP_BASE_ADDR", 0)
 PRIORITY1 = smc_indexed_addr("SMC_TOP_SMC_CLUSTER_PLIC_PRIORITY_BASE_ADDR", 1)
-WDT0_KEY = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_KEY_BASE_ADDR")
-WDT0_CTRL = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_CTRL_BASE_ADDR")
-WDT0_COUNT = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_COUNT_BASE_ADDR")
-WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR")
+WDT0_KEY = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_KEY_BASE_ADDR")
+WDT0_CTRL = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR")
+WDT0_COUNT = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_COUNT_BASE_ADDR")
+WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR")
 _CLINT_H = _REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "clint.h"
 MSIP_RESET = reg_reset_word(_CLINT_H, "CLINT", "MSIP")
 MTIME_RESET = reg_reset_word(_CLINT_H, "CLINT", "MTIME")
@@ -92,6 +99,27 @@ _LEVEL_BOUND = 256
 _WARM_ASSERT_BOUND = 300
 _WARM_RELEASE_BOUND = 20_000
 _WARM_HOLD_CYCLES = 64
+# System bus accesses: per pass four writes and four read-backs before the reset and four reads
+# after it.
+SBA_ACCESS_FLOOR = 2 * (8 + 4)
+
+
+class _HeldCoreSba(SmcDmSba):
+    """The system bus path of SmcDmSba, re-attached without writing RESET_CTRL.
+
+    `SmcDmSba.open` writes RESET_CTRL with every core released. This leaf holds the cores
+    through both resets, so after a reset it attaches to the Debug Module again (TAP reset,
+    dmactive, `sbaddress1` cleared) and leaves RESET_CTRL as the sequence wrote it.
+    """
+
+    async def reattach(self) -> None:
+        await self._tap.reset_tap()
+        await self._tap.read_idcode(check=True)
+        await self._tap.read_dmstatus()
+        dtmcs = await self._tap.read_dtmcs()
+        self._abits = ((dtmcs >> 4) & 0x3F) or 7
+        self._idle = max((dtmcs >> 12) & 0x7, 5)
+        await self._dmi_write(DMI_SBADDRESS1, 0)
 
 
 class smc_uncore_warm_reset_clears_timers_test_seq(SmcCsrSeq):
@@ -101,28 +129,65 @@ class smc_uncore_warm_reset_clears_timers_test_seq(SmcCsrSeq):
         super().__init__(name)
         self.passes: list[str] = []
         self.released_ps = 0
+        self._sba: _HeldCoreSba | None = None
+        self.reattaches = 0
 
     async def _wdt_wr(self, label: str, addr: int, data: int) -> None:
         await self.csr_write(f"WDT0_KEY_{label}", WDT0_KEY, WDT_MAGIC_KEY)
         await self.csr_write(f"WDT0_{label}", addr, data)
+
+    async def _swrite(self, name: str, addr: int, data: int, length: int = 4) -> None:
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data, length)
+
+    async def _sread(
+        self, name: str, addr: int, length: int = 4, expected: int | None = None
+    ) -> int:
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr, length)
+        if expected is not None:
+            assert value == expected, (
+                f"{name}@0x{addr:08x} read 0x{value:x} expected 0x{expected:x}"
+            )
+        return value
+
+    async def _sba_ready(self, tag: str, held_cores: int) -> None:
+        """After a release: Debug Module and uncore released, no reset applied; re-attach."""
+        ctrl = await self.csr_read(f"RESET_CTRL_{tag}_SBA", RESET_CTRL, length=8)
+        timeout = await self.csr_read(f"RESET_TIMEOUT_{tag}_SBA", RESET_TIMEOUT, length=8)
+        assert ctrl == held_cores and ctrl & DEBUG_N and ctrl & UNCORE_N, (
+            f"{tag}: RESET_CTRL 0x{ctrl:x} after the release, want 0x{held_cores:x} with the "
+            f"Debug Module and the uncore released"
+        )
+        assert not timeout & APPLIED, (
+            f"{tag}: RESET_TIMEOUT 0x{timeout:x}: a reset is still applied after the release"
+        )
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.reattach()
+        self.reattaches += 1
 
     async def _program(self, tag: str) -> str:
         """Program the seven registers and read each back; return the two counting readbacks."""
         assert MSIP_RESET != 1 and MTIME_RESET < MTIME_PATTERN, (
             f"MSIP reset 0x{MSIP_RESET:x} or MTIME reset 0x{MTIME_RESET:x} overlaps its pattern"
         )
-        await self.csr_write(f"MSIP0_{tag}", MSIP0, 1)
-        await self.csr_read(f"MSIP0_{tag}_RB", MSIP0, expected=1)
-        await self.csr_write(f"MTIME_{tag}", MTIME, MTIME_PATTERN, length=8)
-        mtime = await self.csr_read(f"MTIME_{tag}_RB", MTIME, length=8)
-        assert MTIME_PATTERN <= mtime <= MTIME_PATTERN + MTIME_TICK_ALLOWANCE, (
+        await self._swrite(f"MSIP0_{tag}", MSIP0, 1)
+        await self._sread(f"MSIP0_{tag}_RB", MSIP0, expected=1)
+        # A system bus write and read take thousands of cbus cycles, so the ticks MTIME may
+        # take between the write and the read-back are counted from the time they took.
+        written_ps = int(get_sim_time("ps"))
+        await self._swrite(f"MTIME_{tag}", MTIME, MTIME_PATTERN, 8)
+        mtime = await self._sread(f"MTIME_{tag}_RB", MTIME, 8)
+        span = (int(get_sim_time("ps")) - written_ps) // int(self.cfg.smc_clk_period_ns * 1000)
+        mtime_ticks = span // MTIME_TICK_CYCLES + MTIME_TICK_ALLOWANCE
+        assert MTIME_PATTERN <= mtime <= MTIME_PATTERN + mtime_ticks, (
             f"{tag}: MTIME reads 0x{mtime:x}, want 0x{MTIME_PATTERN:x} plus at most "
-            f"{MTIME_TICK_ALLOWANCE} ticks"
+            f"{mtime_ticks} ticks ({span} clk_smc_i cycles from the write to the read-back)"
         )
-        await self.csr_write(f"MTIMECMP0_{tag}", MTIMECMP0, MTIMECMP_PATTERN, length=8)
-        await self.csr_read(f"MTIMECMP0_{tag}_RB", MTIMECMP0, expected=MTIMECMP_PATTERN, length=8)
-        await self.csr_write(f"PRIORITY1_{tag}", PRIORITY1, PRIORITY_PATTERN)
-        await self.csr_read(f"PRIORITY1_{tag}_RB", PRIORITY1, expected=PRIORITY_PATTERN)
+        await self._swrite(f"MTIMECMP0_{tag}", MTIMECMP0, MTIMECMP_PATTERN, 8)
+        await self._sread(f"MTIMECMP0_{tag}_RB", MTIMECMP0, 8, expected=MTIMECMP_PATTERN)
+        await self._swrite(f"PRIORITY1_{tag}", PRIORITY1, PRIORITY_PATTERN)
+        await self._sread(f"PRIORITY1_{tag}_RB", PRIORITY1, expected=PRIORITY_PATTERN)
         await self._wdt_wr(f"CTRL_{tag}", WDT0_CTRL, WDT_CTRL_PATTERN)
         await self.csr_read(f"WDT0_CTRL_{tag}_RB", WDT0_CTRL, expected=WDT_CTRL_PATTERN)
         await self._wdt_wr(f"CMP_{tag}", WDT0_CMP, WDT_CMP_PATTERN)
@@ -141,12 +206,12 @@ class smc_uncore_warm_reset_clears_timers_test_seq(SmcCsrSeq):
 
     async def _readback(self, tag: str, released_ps: int) -> str:
         """Read the seven registers after the release observed at `released_ps`."""
-        msip = await self.csr_read(f"MSIP0_{tag}_POST", MSIP0)
-        mtime = await self.csr_read(f"MTIME_{tag}_POST", MTIME, length=8)
+        msip = await self._sread(f"MSIP0_{tag}_POST", MSIP0)
+        mtime = await self._sread(f"MTIME_{tag}_POST", MTIME, 8)
         elapsed = (int(get_sim_time("ps")) - released_ps) // int(self.cfg.smc_clk_period_ns * 1000)
         mtime_bound = MTIME_RESET + elapsed // MTIME_TICK_CYCLES + MTIME_TICK_ALLOWANCE
-        mtimecmp = await self.csr_read(f"MTIMECMP0_{tag}_POST", MTIMECMP0, length=8)
-        prio = await self.csr_read(f"PRIORITY1_{tag}_POST", PRIORITY1)
+        mtimecmp = await self._sread(f"MTIMECMP0_{tag}_POST", MTIMECMP0, 8)
+        prio = await self._sread(f"PRIORITY1_{tag}_POST", PRIORITY1)
         ctrl = await self.csr_read(f"WDT0_CTRL_{tag}_POST", WDT0_CTRL)
         cmp_ = await self.csr_read(f"WDT0_CMP_{tag}_POST", WDT0_CMP)
         count = await self.csr_read(f"WDT0_COUNT_{tag}_POST", WDT0_COUNT)
@@ -253,15 +318,22 @@ class smc_uncore_warm_reset_clears_timers_test_seq(SmcCsrSeq):
             f"RESET_CTRL 0x{ctrl:x}: the uncore and every core are expected released at idle"
         )
         assert not timeout & APPLIED, f"RESET_TIMEOUT 0x{timeout:x}: a reset is already applied"
+        await self.csr_read("REGION_SIZE_FIXED", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = _HeldCoreSba(self, "smc_uncore_warm_reset_clears_timers_sba")
+        await self._sba.open()
         await self.csr_write("TIMEOUT_FORCE", RESET_TIMEOUT, FORCE_AFTER_32, length=8)
-        await self.csr_write("REGION_SIZE_256M", REGION_SIZE, REGION_SIZE_256M)
-        await self.csr_read("REGION_SIZE_256M_RB", REGION_SIZE, expected=REGION_SIZE_256M)
-        held_cores = ctrl & ~CORE_LEVEL_N
+        ctrl_debug = await self.csr_read("RESET_CTRL_DEBUG_RELEASED", RESET_CTRL, length=8)
+        assert ctrl_debug & DEBUG_N and ctrl_debug & CORE_LEVEL_N == CORE_LEVEL_N, (
+            f"RESET_CTRL 0x{ctrl_debug:x} after the system bus path opened: the Debug Module "
+            f"and every core are expected released"
+        )
+        held_cores = ctrl_debug & ~CORE_LEVEL_N
         await self.csr_write("CORES_HOLD", RESET_CTRL, held_cores, length=8)
         await self._await_level(dut.tb_cpu_core_resets_n, "tb_cpu_core_resets_n", 0, _LEVEL_BOUND)
 
         pre = await self._program("UNCORE")
         pulse = await self._uncore_pulse(held_cores)
+        await self._sba_ready("UNCORE", held_cores)
         post = await self._readback("UNCORE", self.released_ps)
         cocotb.log.info("%s PASS: %s; %s; after the release %s", CHK_UNCORE, pre, pulse, post)
         self.passes.append(CHK_UNCORE)
@@ -269,6 +341,7 @@ class smc_uncore_warm_reset_clears_timers_test_seq(SmcCsrSeq):
         pre = await self._program("WARM")
         pulse = await self._warm_pulse()
         await self.csr_read("RESET_CTRL_AFTER_WARM", RESET_CTRL, length=8, expected=held_cores)
+        await self._sba_ready("WARM", held_cores)
         post = await self._readback("WARM", self.released_ps)
         cocotb.log.info("%s PASS: %s; %s; after the release %s", CHK_WARM, pre, pulse, post)
         self.passes.append(CHK_WARM)
@@ -279,5 +352,22 @@ class smc_uncore_warm_reset_clears_timers_test_seq(SmcCsrSeq):
         )
         await self.csr_write("TIMEOUT_RESTORE", RESET_TIMEOUT, timeout, length=8)
         await self.csr_read("TIMEOUT_RESTORE_RB", RESET_TIMEOUT, length=8, expected=timeout)
-        await self.csr_write("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
-        await self.csr_read("REGION_SIZE_RESTORE_RB", REGION_SIZE, expected=REGION_SIZE_RESET)
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR and self.reattaches == 2, (
+            f"{self._sba.accesses} system bus accesses (floor {SBA_ACCESS_FLOOR}) and "
+            f"{self.reattaches} re-attaches (2 expected)"
+        )
+        cocotb.log.info(
+            "CHK-TIMEOUT-PATHS: system_bus_access bound=%d sbcs reads x%d, at most %d reads, "
+            "last %s; debug_module_bringup %s once and re-attached %d times; level waits bound "
+            "%d/%d/%d clk_smc_i rises",
+            SBBUSY_BOUND,
+            self._sba.accesses,
+            self._sba.max_polls,
+            self._sba.last,
+            OPEN_WAITS,
+            self.reattaches,
+            _LEVEL_BOUND,
+            _WARM_ASSERT_BOUND,
+            _WARM_RELEASE_BOUND,
+        )
