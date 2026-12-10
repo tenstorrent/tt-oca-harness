@@ -294,8 +294,9 @@ chain, and the cluster's outputs.
 register block (idle `clk_smc` cycles between the lock's two read strobes),
 crossed with how the two reads were issued. The lock and the register block's
 copy of it are two flops in series, so gaps 0 and 1 are the read-after-read
-spacings at which the copy can lag the lock; a write between the two reads is
-not told apart here (the grant rules of `smc_cpu_ctrl_mutex_sva` grade every
+spacings at which the copy can lag the lock. Gaps 2 to 7 have no point: no leaf
+issues two reads of one `MUTEX[i]` spaced 2 to 7 cycles apart. A write between
+the two reads is not told apart here (the grant rules of `smc_cpu_ctrl_mutex_sva` grade every
 read). The ID of each read comes from the AR handshake at the cpu_ctrl
 converter's crossbar port, whose two top ID bits name the crossbar input
 (system, SEP_IN, local), not a single manager. A burst over any `MUTEX` word
@@ -305,10 +306,23 @@ queued AR, or a queue overflow, stops those of that mutex.
 [cols="3,4",options="header"]
 |===
 |Points |Records
-|`c_mutex_gap0_same_id`, `c_mutex_gap1_same_id`, `c_mutex_gap2_same_id`, `c_mutex_gap3to7_same_id`, `c_mutex_gap8_same_id` |Gap 0, 1, 2, 3 to 7, 8 or more; both reads with the same AXI ID
-|`c_mutex_gap0_diff_id`, `c_mutex_gap1_diff_id`, `c_mutex_gap2_diff_id`, `c_mutex_gap3to7_diff_id`, `c_mutex_gap8_diff_id` |The same gaps; different IDs through one crossbar input
-|`c_mutex_gap0_two_mgr`, `c_mutex_gap1_two_mgr`, `c_mutex_gap2_two_mgr`, `c_mutex_gap3to7_two_mgr`, `c_mutex_gap8_two_mgr` |The same gaps; reads through two crossbar inputs
+|`c_mutex_gap0_same_id`, `c_mutex_gap1_same_id`, `c_mutex_gap8_same_id` |Gap 0, 1, 8 or more; both reads with the same AXI ID
+|`c_mutex_gap0_diff_id`, `c_mutex_gap1_diff_id`, `c_mutex_gap8_diff_id` |The same gaps; different IDs through one crossbar input
+|`c_mutex_gap0_two_mgr`, `c_mutex_gap1_two_mgr`, `c_mutex_gap8_two_mgr` |The same gaps; reads through two crossbar inputs
 |===
+
+*Stimulus missing* (no leaf issues it, so these cells stay unhit):
+
+* `c_mutex_gap0_diff_id`, `c_mutex_gap1_diff_id`: a group of two outstanding
+  single-beat `MUTEX[i]` reads on SEP_IN with different AXI IDs, decoded back to
+  back or one idle cycle apart.
+* `c_mutex_gap0_two_mgr`, `c_mutex_gap1_two_mgr`: reads of `MUTEX[i]` on two
+  crossbar inputs at once (SEP_IN with SYS_IN or JTAG_IN), decoded back to back or
+  one idle cycle apart.
+* `c_mutex_gap1_same_id`: two outstanding single-beat `MUTEX[i]` reads with one
+  ID, decoded one idle cycle apart.
+* Gaps 2 to 7 (no point): two `MUTEX[i]` reads spaced 2 to 7 cycles apart at the
+  decode, by a group of reads with set timing on one port or reads on two ports.
 
 ==== `smc_int_fcov`
 
