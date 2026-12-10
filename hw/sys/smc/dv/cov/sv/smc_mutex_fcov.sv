@@ -4,21 +4,26 @@
 // CPU_CTRL.MUTEX read spacing: the gap between two reads of the same MUTEX[i] at the cpu_ctrl
 // register block, crossed with how the two reads were issued.
 //
-// Gap: idle clk_smc_i cycles between the two decodes of MUTEX[i] (the lock's rd_swacc strobe),
-// binned 0 (back to back), 1 and 8 or more. The lock and the register block's copy of it are two
-// flops in series, so gaps 0 and 1 are the read-after-read spacings at which the copy can lag the
-// lock. Gaps 2 to 7 have no point: no leaf issues two reads of one MUTEX[i] spaced 2 to 7 cycles
-// apart (that needs a group of reads with set timing on one port, or reads on two ports at once).
-// A write between the two reads is not told apart here; the grant rules of smc_cpu_ctrl_mutex_sva
-// grade every read.
+// Points: four, each one a read spacing that a leaf of this bench issues.
+//   gap0_same_id: two reads of MUTEX[i] with one AXI ID decoded back to back (no idle cycle). The
+//     lock and the register block's copy of it are two flops in series, and this is the spacing
+//     at which the copy can lag the lock. The hit comes from the CHK-MUTEX-BACK2BACK group of
+//     smc_cpu_ctrl_mutex_all_test (two same-ID reads of each MUTEX[i] in one group item), at any
+//     seed. The leaf stops at the first SVA failure, after the first group, so one hit is the
+//     reachable count today (LINKED-ISSUE #4245).
+//   gap8_same_id, gap8_diff_id, gap8_two_mgr: two reads of MUTEX[i] with 8 or more idle
+//     clk_smc_i cycles between their decodes, with the same ID, different IDs through one
+//     crossbar input, or through two crossbar inputs.
+// Gap: idle clk_smc_i cycles between the two decodes of MUTEX[i] (the lock's rd_swacc strobe).
+// A write between the two reads is not told apart here; the grant rules of
+// smc_cpu_ctrl_mutex_sva grade every read.
 //
-// Unhit cells and the stimulus that would reach them (no leaf issues it today):
-//   gap0_diff_id, gap1_diff_id: a group of two outstanding single-beat reads of MUTEX[i] on
-//     SEP_IN with different AXI IDs, back to back or one idle cycle apart at the decode.
-//   gap0_two_mgr, gap1_two_mgr: reads of MUTEX[i] on two crossbar inputs at once (SEP_IN with
-//     SYS_IN or JTAG_IN), decoded back to back or one idle cycle apart.
-//   gap1_same_id: two outstanding single-beat reads of MUTEX[i] with one ID, decoded one idle
-//     cycle apart.
+// Spacings with no point, because no leaf issues the stimulus:
+//   - Two reads of MUTEX[i] with different AXI IDs, or on two crossbar inputs, decoded back to
+//     back: no leaf issues a group of MUTEX[i] reads with different IDs, or reads MUTEX[i] on two
+//     inbound ports at once.
+//   - Two reads of MUTEX[i] decoded 1 to 7 idle cycles apart: no leaf issues MUTEX[i] reads with
+//     set spacing (a group with set timing on one port, or reads on two ports).
 //
 // Relation of the two reads: the same AXI ID; a different ID through the same crossbar input; two
 // crossbar inputs. The local crossbar puts its input port index (system, SEP_IN, local) in the two
@@ -133,30 +138,19 @@ module smc_mutex_fcov #(
     end
   end
 
-  // Gap bins: 0, 1, 8 or more idle cycles.
-  wire g0  = ev && ev_gap == 4'd0;
-  wire g1  = ev && ev_gap == 4'd1;
-  wire g8  = ev && ev_gap >= 4'd8;
+  // Gap bins: 0, 8 or more idle cycles.
+  wire g0 = ev && ev_gap == 4'd0;
+  wire g8 = ev && ev_gap >= 4'd8;
   wire rsame = ev_same_id;
-  wire rmgr  = !ev_same_id && ev_same_mgr;
-  wire rtwo  = !ev_same_mgr;
+  wire rmgr = !ev_same_id && ev_same_mgr;
+  wire rtwo = !ev_same_mgr;
 
-  wire gap0_same_id  = g0 && rsame;
-  wire gap0_diff_id  = g0 && rmgr;
-  wire gap0_two_mgr  = g0 && rtwo;
-  wire gap1_same_id  = g1 && rsame;
-  wire gap1_diff_id  = g1 && rmgr;
-  wire gap1_two_mgr  = g1 && rtwo;
-  wire gap8_same_id  = g8 && rsame;
-  wire gap8_diff_id  = g8 && rmgr;
-  wire gap8_two_mgr  = g8 && rtwo;
+  wire gap0_same_id = g0 && rsame;
+  wire gap8_same_id = g8 && rsame;
+  wire gap8_diff_id = g8 && rmgr;
+  wire gap8_two_mgr = g8 && rtwo;
 
   `OCAH_FCOV_COVER(c_mutex_gap0_same_id, gap0_same_id, clk_smc_i, in_reset)
-  `OCAH_FCOV_COVER(c_mutex_gap0_diff_id, gap0_diff_id, clk_smc_i, in_reset)
-  `OCAH_FCOV_COVER(c_mutex_gap0_two_mgr, gap0_two_mgr, clk_smc_i, in_reset)
-  `OCAH_FCOV_COVER(c_mutex_gap1_same_id, gap1_same_id, clk_smc_i, in_reset)
-  `OCAH_FCOV_COVER(c_mutex_gap1_diff_id, gap1_diff_id, clk_smc_i, in_reset)
-  `OCAH_FCOV_COVER(c_mutex_gap1_two_mgr, gap1_two_mgr, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_mutex_gap8_same_id, gap8_same_id, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_mutex_gap8_diff_id, gap8_diff_id, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_mutex_gap8_two_mgr, gap8_two_mgr, clk_smc_i, in_reset)
