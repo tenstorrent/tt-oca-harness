@@ -39,8 +39,9 @@
 //   wr_answered_e_o      after the release, once per reset epoch;
 //   rd_flushed_e_o,      the primary reset falling with stale reads, or
 //   wr_flushed_e_o       writes, still recorded.
-// The final block prints CHK-SMC-MMIO-EPOCH with the counts, so a run shows
-// whether the rule had anything to judge.
+// Each cluster-only reset prints an INFO-SMC-MMIO-EPOCH line with what it
+// found in flight, and the final block prints CHK-SMC-MMIO-EPOCH with the
+// counts, so a run shows whether the rule had anything to judge.
 //
 // The rule is an `OCAH_SVA_ASSERT: two-state and live on both simulators.
 // CONVENTION: no declaration initializers on always_ff-driven variables.
@@ -242,6 +243,11 @@ module smc_cpu_mmio_epoch_sva #(
     if (cluster_rst_e_o) begin
       n_cluster_rst <= n_cluster_rst + 1;
       if (any_cur_rd || any_cur_wr) n_cluster_rst_busy <= n_cluster_rst_busy + 1;
+      // One line per cluster-only reset, for a bench whose log does not show
+      // the final block's output.
+      $display({"%0t: [%m] INFO-SMC-MMIO-EPOCH: cluster-only reset, in flight rd=%0b",
+                " wr=%0b, already stale rd=%0b wr=%0b"},
+               $time, any_cur_rd, any_cur_wr, any_stale_rd, any_stale_wr);
     end
     if (stale_after_release && (rst_isolate_ni === 1'b1)) begin
       n_stale_beats_released <= n_stale_beats_released + 1;

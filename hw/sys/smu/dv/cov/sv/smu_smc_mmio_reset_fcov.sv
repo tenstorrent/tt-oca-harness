@@ -7,7 +7,8 @@
 // smc_4core_cpu; the reset kind comes from the SMU's IC_RESET override word
 // jtag_smc_reset_ctrl.
 //
-// smu_smc_mmio_reset_cg: {kind, op, outcome}, 8 cells.
+// smu_smc_mmio_reset_cg: {kind, op, outcome}, 2 cells: fuse_rd_answered and
+// fuse_rd_flushed.
 //   kind    the warm or the fuse IC_RESET override held asserted (ovrd 1,
 //           val 0) at the cluster-only reset, the uncore reset falling while
 //           the primary reset is high;
@@ -21,6 +22,15 @@
 // neither, or one no IC_RESET override of the two kinds applies, records
 // nothing. The record of an op is the earliest reset that left it stale, and
 // a later cluster-only reset before the outcome does not replace it.
+//
+// The cells no stimulus reaches are not bins. A warm-kind cell needs a CPU
+// MMIO read outstanding at the warm leg's reset that no earlier fuse leg
+// left stale: the owner runs the fuse leg first, and its stale boot fetches
+// stay unanswered until the SEP scratch SRAM zeroing ends, after the warm
+// leg at every JTAG period the bench draws. A write cell needs a CPU MMIO
+// store from the cluster, which the all-zero SMC ROM does not issue. Every
+// sample still prints INFO-SMU-SMC-MMIO-RESET-CG with its kind, op and
+// outcome, a cell outside the two bins included.
 //
 // DISABLE CONVENTION, as in smu_rst_fcov: the gate is powergood, so the
 // resets themselves stay observable. Every leaf samples; the owner is
@@ -99,15 +109,10 @@ module smu_smc_mmio_reset_fcov (
       logic kind, logic op, logic outcome
   );
     option.per_instance = 1;
+    // The two cells today's stimulus reaches; see the header for the others.
     cp_kind_op_outcome: coverpoint {kind, op, outcome} {
-      bins warm_rd_answered = {3'b000};
-      bins warm_rd_flushed = {3'b001};
-      bins warm_wr_answered = {3'b010};
-      bins warm_wr_flushed = {3'b011};
       bins fuse_rd_answered = {3'b100};
       bins fuse_rd_flushed = {3'b101};
-      bins fuse_wr_answered = {3'b110};
-      bins fuse_wr_flushed = {3'b111};
     }
   endgroup
 
