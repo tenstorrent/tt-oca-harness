@@ -85,9 +85,9 @@ window (a read of the first word past the extent, and a write there in the SPI
 controller and TRNG windows) twice: first with the window closed, then once
 more inside the graded window of this test. Each instance is graded at once
 under CHK-DEADSPACE-REFUSE (code and read word the memory map states for that
-word, no live register moved) or, in the TRNG window, CHK-TRNG-UNOWNED
-(the code and word of the memory-map note); the window closes on the first
-FAIL. The sampler holds the row cells of each probe in the window and samples
+word) or, in the TRNG window, CHK-TRNG-UNOWNED (the code and word of the
+memory-map note), and under CHK-DEADSPACE-NO-ALIAS (no live register moved, no
+read returned a live value); the window closes on the first FAIL. The sampler holds the row cells of each probe in the window and samples
 them only on the pass label ``row_pass`` (1), which the leaf writes after the
 check of that probe passed; it drops them (2) before each probe and on a FAIL.
 CTRL-TRNG-RSP-OFF: the bench TRNG responder is off for these probes.
@@ -314,6 +314,17 @@ _TRNG_RNG_SALT = 0x5452_4E47
 _TRNG_FWD_SALT = 0x4657_4430
 
 
+# Markers of a SepDeadspace.probe() failure line that reports a moved register,
+# a failed re-read of one, or a read word equal to a live register value.
+_ALIAS_MARKS = ("changed live register", "re-read of armed register", " aliases 0x")
+
+
+def _split_hits(hit: list[str]) -> tuple[list[str], list[str]]:
+    """(refusal lines, no-alias lines) of one probe's failure lines."""
+    alias = [line for line in hit if any(m in line for m in _ALIAS_MARKS)]
+    return [line for line in hit if line not in alias], alias
+
+
 def _rname(code) -> str:
     if code is None:
         return "X"
@@ -344,7 +355,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 f"snapshot read: {'; '.join(dead.snapshot_unread)}"
             )
             assert snaps[win.name], (
-                f"{win.name}: watch snapshot is empty; the no-alias checker cannot fail"
+                f"CHK-WINDOW-LIVE FAIL: {win.name} watch snapshot is empty; the no-alias "
+                "checker cannot fail"
             )
             # Readable is what the read-alias compare uses. Armed is what the
             # per-probe change compare can fail on for a stored write: a
@@ -386,12 +398,12 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self._ctrl_trng_alias_armed(cfg, snaps["trng"])
 
         refused = 0
-        aliased = 0
         accepted = 0
         # Probes that answered a code or read word other than the sep.rdl
         # response for the word (SepDeadspace.probe(), "answered code").
         wrong_code = 0
         fails: list[str] = []
+        alias_fails: list[str] = []
         # (op, addr, resp, refused, rdata) of every probe of an adopter window.
         adopter_probes: list[tuple[str, int, int, bool, int | None]] = []
         for item in cfg.probes:
@@ -410,16 +422,18 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     _RESP_NAME.get(dead.last_resp, str(dead.last_resp)),
                     tag,
                 )
-            if hit:
-                fails.extend(hit)
-                if any("changed live" in f for f in hit):
-                    aliased += 1
-                if any("resp=OKAY" in f for f in hit):
+            refuse_hit, alias_hit = _split_hits(hit)
+            for line in alias_hit:
+                self.logger.error("CHK-DEADSPACE-NO-ALIAS FAIL [%s]: %s", tag, line)
+            alias_fails.extend(alias_hit)
+            if refuse_hit:
+                fails.extend(refuse_hit)
+                if any("resp=OKAY" in f for f in refuse_hit):
                     accepted += 1
-                elif any("answered code" in f for f in hit):
+                elif any("answered code" in f for f in refuse_hit):
                     wrong_code += 1
-                for line in hit:
-                    self.logger.error("CHK-DEADSPACE FAIL [%s]: %s", tag, line)
+                for line in refuse_hit:
+                    self.logger.error("CHK-DEADSPACE-REFUSE FAIL [%s]: %s", tag, line)
             else:
                 refused += 1
                 self.logger.info(
@@ -534,32 +548,45 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             len(DEADSPACE_ANCHORS),
             cfg.seed,
         )
-        # Adjudicate refuse/no-alias first and log their verdicts, then the
-        # burst contract, so a burst failure cannot stop the other two
-        # summaries from reaching the log.
+        # Adjudicate refuse and no-alias and log both verdicts before either
+        # raises, then the burst contract.
+        aliased = sum(1 for line in alias_fails if "changed live register" in line)
         if fails:
             self.logger.error(
                 "CHK-DEADSPACE-REFUSE FAIL: %d fail line(s) on %d probes "
-                "(%d accepted OKAY, %d wrong code, %d aliased a live register)",
+                "(%d accepted OKAY, %d wrong code or word, %d other)",
                 len(fails),
                 len(cfg.probes),
                 accepted,
                 wrong_code,
+                len(fails) - accepted - wrong_code,
+            )
+        else:
+            self.logger.info(
+                "CHK-DEADSPACE-REFUSE PASS: all %d dead offsets answered the sep.rdl "
+                "response for the word (TRNG: refused, code graded below)",
+                len(cfg.probes),
+            )
+        if alias_fails:
+            self.logger.error(
+                "CHK-DEADSPACE-NO-ALIAS FAIL: %d fail line(s) on %d probes "
+                "(%d moved a live register)",
+                len(alias_fails),
+                len(cfg.probes),
                 aliased,
             )
-            raise AssertionError(
-                f"CHK-DEADSPACE-REFUSE FAIL: {accepted} probe(s) accepted OKAY, "
-                f"{wrong_code} answered a code or read word other than the sep.rdl one and "
-                f"{aliased} aliased a live register"
+        else:
+            self.logger.info(
+                "CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any "
+                "probe and no read returned a live register value"
             )
-        self.logger.info(
-            "CHK-DEADSPACE-REFUSE PASS: all %d dead offsets answered the sep.rdl "
-            "response for the word (TRNG: refused, code graded below)",
-            len(cfg.probes),
-        )
-        self.logger.info(
-            "CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any probe"
-        )
+        if fails or alias_fails:
+            raise AssertionError(
+                ("CHK-DEADSPACE-REFUSE" if fails else "CHK-DEADSPACE-NO-ALIAS")
+                + f" FAIL: {accepted} probe(s) accepted OKAY, {wrong_code} answered a code "
+                f"or read word other than the sep.rdl one, {len(alias_fails)} no-alias "
+                "line(s)"
+            )
 
         # Refusal and no-alias of the TRNG probes are part of CHK-DEADSPACE-REFUSE
         # / -NO-ALIAS above, which already raised on any OKAY, timeout or alias.
@@ -750,6 +777,16 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self.logger.error("%s FAIL: %s", chk, line)
         raise AssertionError(f"{chk} FAIL: {line}")
 
+    def _grade_no_alias(self, tag: str, alias_hit: list[str], graded: bool) -> None:
+        """CHK-DEADSPACE-NO-ALIAS of one cell probe."""
+        self._grade(
+            not alias_hit,
+            "CHK-DEADSPACE-NO-ALIAS",
+            f"{tag} no live register moved and no read returned a live value"
+            + ("; " + "; ".join(alias_hit) if alias_hit else ""),
+            graded,
+        )
+
     @staticmethod
     async def _label(value: int) -> None:
         """Write the pass label ``row_pass`` for two clk_i edges, then 0."""
@@ -775,7 +812,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 win = cfg.windows[item.window]
                 if graded:
                     await self._label(ROW_PASS_DROP)
-                hit = await dead.probe(win, item, snaps[win.name])
+                hit, alias_hit = _split_hits(await dead.probe(win, item, snaps[win.name]))
                 resp, rdata = dead.last_resp, dead.last_rdata
                 tag = (
                     f"{item.window} {item.op} 0x{item.addr:08x} resp={_rname(resp)} rdata="
@@ -793,6 +830,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         + ("; " + "; ".join(hit) if hit else ""),
                         graded,
                     )
+                    self._grade_no_alias(tag, alias_hit, graded)
                     if graded:
                         await self._label(ROW_PASS_RELEASE)
                     continue
@@ -804,17 +842,19 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     "CHK-DEADSPACE-REFUSE",
                     f"{tag} expected {_rname(exp.resp)}"
                     + ("" if want_rdata is None else f" rdata=0x{want_rdata:08x}")
-                    + f" ({exp.row} {exp.column}), no live register moved"
+                    + f" ({exp.row} {exp.column})"
                     + ("; " + "; ".join(hit) if hit else ""),
                     graded,
                 )
+                self._grade_no_alias(tag, alias_hit, graded)
                 if graded:
                     await self._label(ROW_PASS_RELEASE)
             if graded:
                 close_graded_window(self.logger)
         self.logger.info(
             "CHK-DEADSPACE-REFUSE PASS: %d cell probe(s) in %d window(s) answered the "
-            "memory-map response twice, the second time in the graded window",
+            "memory-map response twice and moved no live register, the second time in the "
+            "graded window",
             len(items),
             len(cfg.windows),
         )
