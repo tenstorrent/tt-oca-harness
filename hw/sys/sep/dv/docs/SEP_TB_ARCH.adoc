@@ -2013,8 +2013,8 @@ not use this record.
 |Approved against
 |`hw/sys/smc/doc/assets/smc-traffic-filters.svg` with blob `05a7a2ac6`,
 `hw/ip/axi_filter/doc/index.adoc` with blob `b5ec812dd` and
-`hw/sys/sep/doc/fabric.adoc` with blob `170262961` (`git hash-object`, which a
-squash merge does not change). Reviewed 2026-11-25; the approver is named in
+`hw/sys/sep/doc/fabric.adoc` with blob `942de980d` (`git hash-object`, which a
+squash merge does not change). Reviewed 2026-12-10; the approver is named in
 the pull request that changed this row.
 
 |Review and expiry
@@ -2047,7 +2047,7 @@ then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_e
 |Source ID carrier
 |`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
 then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
-|`05a7a2ac6`, `b5ec812dd` and `170262961` (a different hash is the review
+|`05a7a2ac6`, `b5ec812dd` and `942de980d` (a different hash is the review
 trigger of the entry), and the `axi_filter_wrap` description names
 AxUSER[3:0].
 |===

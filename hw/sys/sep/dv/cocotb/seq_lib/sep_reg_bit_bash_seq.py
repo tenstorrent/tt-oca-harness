@@ -37,6 +37,8 @@ from collections import defaultdict
 from env.sep_axi_agent import SepAxiOp
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import AXI_BUS_BYTES
+from ocah_regwalk import FieldSpec, RegInst
+from ocah_regwalk import reset_reason as rdl_reset_reason
 from sep_reg_meta import (
     INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
     KM_MAILBOX_SEP,
@@ -50,6 +52,11 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 
 # (block, name) -> reason. name None = every register in the block.
 # kind is consulted by the cfg, not stored here: RESET_EXCLUDE vs WRITE_EXCLUDE.
+# The shared ``ocah_regwalk.reset_reason`` arms run first; these tables hold what
+# those arms do not decide, and ``SepRegBitBashCfg`` raises on a row whose every
+# register the arms already refuse. Some rows name a property the model also
+# carries (``onread`` fields, all-volatile status registers) for which the shared
+# arms have no arm.
 RESET_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("SEP_TOP", None): "top container, not a register block",
     ("PIC", None): "CPU-internal PIC, not on the CPU-LSU splice",
@@ -66,10 +73,6 @@ RESET_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("SEP_CPU_CTRL", "SEP_TEST_CTRL"): "hw-driven straps",
     ("SEP_CPU_CTRL", "SEP_FUSE_SENSE_STATUS"): "hw-driven fuse-sense status",
     ("SEP_CPU_CTRL", "SMC_FUSE_SENSE_STATUS"): "hw-driven fuse-sense status",
-    ("SEP_CPU_CTRL", "TIMEOUT_CLEAR"): "write-only",
-    ("SEP_CPU_CTRL", "TIMEOUT_MODE"): "write-only",
-    ("SEP_CPU_CTRL", "DMA_BUS_ERR_CLEAR"): "write-only",
-    ("SEP_CPU_CTRL", "PERIPH_BUS_ERR_CLEAR"): "write-only",
     ("WDT_TIMER", "WKUP_COUNT_HI"): "hw-driven timer",
     ("WDT_TIMER", "WKUP_COUNT_LO"): "hw-driven timer",
     ("WDT_TIMER", "WDOG_COUNT"): "hw-driven timer",
@@ -92,13 +95,9 @@ def esrc_reset_skip() -> frozenset[str]:
 
 # Name suffixes excluded from reset and write. Each carries a reason.
 RESET_EXCLUDE_SUFFIX: dict[str, str] = {
-    "INTR_TEST": "trigger",
-    "ALERT_TEST": "trigger",
-    "TRIGGER": "trigger",
     "STATUS": "hw-driven",
     "TXDATA": "FIFO",
     "RXDATA": "FIFO",
-    "WRITE_DATA": "FIFO",
     "READ_DATA": "FIFO",
     # `RDATA`, not just `READ_DATA`: entropy_source names its auto-incrementing
     # read ports FIFO_RDATA / BIW_OBS_RDATA / NOISE_OBS_RDATA. A read advances
@@ -107,13 +106,7 @@ RESET_EXCLUDE_SUFFIX: dict[str, str] = {
     # a reset value therefore destroys the state it is checking.
     "RDATA": "FIFO",
     "ERROR_FLAGS": "read-clear",
-    "GENBITS": "FIFO",
     "CMD": "trigger",
-    # spi_controller COMMAND: write-only segment trigger (`sw = w`, `external` in
-    # spi_controller.rdl); reads return 0, so it is neither reset-checkable nor a
-    # storage touch.
-    "COMMAND": "trigger",
-    "CMD_REQ": "trigger",
 }
 
 # Blocks the aggressive complement/all-ones bash may not enter, block-wide.
@@ -411,36 +404,61 @@ def _suffix_reason(name: str) -> str | None:
     return None
 
 
+_NO_RESET_WORD = "no field with an RDL reset; the default is a placeholder"
+
+
 def reset_reason(info: RegInfo) -> str | None:
     """Why a reset read-compare on this register proves nothing, or None.
 
-    The two access-shaped arms come first because they are derived from the
-    RDL, not from a name: a register the RDL declares write-only returns no
-    storage on a read, and a read-only register with no declared reset is
-    driven by hardware, so the generated ``_REG_DEFAULT`` is a field default
-    and not a POR value. Comparing a read against either one measures the
-    generator. Both shapes read back 0 against a default of 0 far more often
-    than not, so leaving them in makes the compare pass without the DUT having
-    demonstrated anything.
+    The RDL arms come first and are the shared ``ocah_regwalk.reset_reason`` on
+    the model instance the row was read from: a register software cannot read
+    returns no storage; a read-only register with no declared reset is driven
+    by hardware; a register whose every storage bit lacks a constant reset has
+    only placeholder zeros to compare against. The shared arm judges the whole
+    register, so the same test runs again on the 32-bit word the row compares:
+    a wider register whose walked word holds only such bits is skipped too. A
+    word with only some such bits stays a row, and ``check_reset`` masks those bits out
+    (``reset_compare_mask``). A hand-built row carries no instance and is plain
+    storage as far as the RDL arms go.
 
-    The third arm applies the same rule bit by bit: a field with no RDL reset
-    has no POR value, and ``_REG_DEFAULT`` holds a 0 placeholder for it. A word
-    whose every storage bit is such a field has nothing to compare, so it is
-    skipped; a word with only some such bits stays a row, and ``check_reset``
-    masks those bits out (``reset_compare_mask``).
+    The hand tables follow, for what the field contract does not state.
     """
-    if info.access.write_only:
-        return "sw=w; a read does not return storage"
-    if info.access.hw_driven:
-        return "sw=r with no declared reset; the export DEFAULT is not a POR value"
+    if info.inst is not None:
+        why = rdl_reset_reason(info.inst)
+        if why is not None:
+            return why
     if info.unreset and (info.mask_all & ~info.unreset) == 0:
-        return "no field with an RDL reset; the export DEFAULT is a placeholder"
+        return _NO_RESET_WORD
     hit = _lookup(RESET_EXCLUDE, info.block, info.name) or _suffix_reason(info.name)
     if hit is not None:
         return hit
     if info.block == "ENTROPY_SOURCE" and info.name in esrc_reset_skip():
         return "hw-owned; read value is not the POR value"
     return None
+
+
+def redundant_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """Hand reset rows whose every register the shared RDL arms already refuse.
+
+    Such a row names nothing the field contract does not state, so it is dead
+    weight that hides which exclusions are still hand-judged. A row that
+    matches no register is not reported. ``SepRegBitBashCfg`` raises on a
+    non-empty answer.
+    """
+    hits: dict[str, list[bool]] = {f"{b}.{n or '*'}": [] for b, n in RESET_EXCLUDE}
+    hits.update({f"*_{suffix}": [] for suffix in RESET_EXCLUDE_SUFFIX})
+    for info in inventory:
+        refused = info.inst is not None and rdl_reset_reason(info.inst) is not None
+        for key in ((info.block, info.name), (info.block, None)):
+            if key in RESET_EXCLUDE:
+                hits[f"{key[0]}.{key[1] or '*'}"].append(refused)
+                break
+        else:
+            for suffix in RESET_EXCLUDE_SUFFIX:
+                if info.name == suffix or info.name.endswith("_" + suffix):
+                    hits[f"*_{suffix}"].append(refused)
+                    break
+    return sorted(row for row, seen in hits.items() if seen and all(seen))
 
 
 def reset_compare_mask(info: RegInfo) -> int:
@@ -535,6 +553,12 @@ class SepRegBitBashCfg:
         if len(gen_enable) != 1:
             raise RuntimeError(f"{GEN_OFF_BLOCK}.{GEN_ENABLE_NAME}: {len(gen_enable)} in export")
         self.gen_enable = gen_enable[0]
+        redundant = redundant_reset_rows(walk.regs)
+        if redundant:
+            raise RuntimeError(
+                "hand reset exclusions the RDL field contract already covers: "
+                + ", ".join(redundant)
+            )
 
         reset_by_block: dict[str, list[RegInfo]] = defaultdict(list)
         write_by_block: dict[str, list[RegInfo]] = defaultdict(list)
@@ -951,27 +975,33 @@ def _selftest() -> None:
     assert write_reason(scratch) is None
     assert write_reason(outbound) == "side-effect: outbound filter drop"
 
-    # The three access-shaped arms. Every RegInfo above carries the default
-    # read-write storage shape, so without these the arms are never taken here
-    # and a change to them shows up only in a simulation.
-    def shaped(access: str, declared_reset: bool) -> RegInfo:
+    # The RDL arms. Every RegInfo above is hand-built with no model instance,
+    # so without these the arms are never taken here and a change to them shows
+    # up only in a simulation. Each probe carries the instance a walked row
+    # carries, with one 32-bit field of the given software access and reset.
+    def probe(block: str, name: str, sw: str, por: int | None, **row) -> RegInfo:
+        spec = FieldSpec("F", 0, 31, sw, "r", "", "", False, False, por)
+        inst = RegInst(block, name, f"{block}_{name}", name, 0, 0, 32, None, (spec,))
+        access = {"r": "read-only", "w": "write-only", "rw": "read-write"}[sw]
         return RegInfo(
-            block="ABR",
-            name="SHAPE_PROBE",
+            block=block,
+            name=name,
             addr=0,
-            reset=0xF,
-            mask=0xFFFF_FFFF,
-            mask_all=0xFFFF_FFFF,
-            access=RegAccess(frozenset({access}), declared_reset),
+            access=RegAccess(frozenset({access}), por is not None),
+            inst=inst,
+            **row,
         )
 
-    write_only = shaped("write-only", True)
-    hw_driven = shaped("read-only", False)
-    read_only = shaped("read-only", True)
+    def shaped(sw: str, por: int | None) -> RegInfo:
+        return probe(
+            "ABR", "SHAPE_PROBE", sw, por, reset=0xF, mask=0xFFFF_FFFF, mask_all=0xFFFF_FFFF
+        )
+
+    write_only = shaped("w", 0xF)
+    hw_driven = shaped("r", None)
+    read_only = shaped("r", 0xF)
     assert reset_reason(write_only) == "sw=w; a read does not return storage"
-    assert reset_reason(hw_driven) == (
-        "sw=r with no declared reset; the export DEFAULT is not a POR value"
-    )
+    assert reset_reason(hw_driven) == "sw=r with no declared reset; hardware drives the value"
     # Read-only WITH a reset stays a reset row, and only the touch refuses it.
     assert reset_reason(read_only) is None
 
@@ -979,22 +1009,59 @@ def _selftest() -> None:
     # a word with some is a reset row compared under a mask that drops those
     # bits and keeps reserved bits.
     def unreset_probe(unreset: int, mask_all: int) -> RegInfo:
-        return RegInfo(
-            block="HMAC",
-            name="UNRESET_PROBE",
-            addr=0,
-            reset=0x4100,
-            mask=mask_all,
-            mask_all=mask_all,
-            unreset=unreset,
+        row = {"reset": 0x4100, "mask": mask_all, "mask_all": mask_all, "unreset": unreset}
+        if unreset == mask_all:
+            return probe("HMAC", "UNRESET_PROBE", "rw", None, **row)
+        fields = (
+            FieldSpec("LO", 0, 1, "rw", "r", "", "", False, False, None),
+            FieldSpec("HI", 8, 23, "rw", "r", "", "", False, False, 0x41),
         )
+        inst = RegInst("HMAC", "UNRESET_PROBE", "HMAC_UNRESET_PROBE", "P", 0, 0, 32, None, fields)
+        return RegInfo(block="HMAC", name="UNRESET_PROBE", addr=0, inst=inst, **row)
 
     all_unreset = unreset_probe(0xFFFF_FFFF, 0xFFFF_FFFF)
     part_unreset = unreset_probe(0x3, 0xFF_FF03)
-    assert reset_reason(all_unreset) == (
-        "no field with an RDL reset; the export DEFAULT is a placeholder"
-    )
+    assert reset_reason(all_unreset) == "no field with an RDL reset; the default is a placeholder"
     assert reset_reason(part_unreset) is None
+    # A 64-bit register whose low word, the one a row compares, has no reset
+    # field while its high word does: the shared arm keeps the register, and the
+    # word arm still skips the row.
+    wide = RegInst(
+        "HMAC",
+        "WIDE_PROBE",
+        "HMAC_WIDE_PROBE",
+        "P",
+        0,
+        0,
+        64,
+        None,
+        (
+            FieldSpec("LO", 0, 31, "rw", "r", "", "", False, False, None),
+            FieldSpec("HI", 32, 63, "rw", "r", "", "", False, False, 0x41),
+        ),
+    )
+    assert rdl_reset_reason(wide) is None
+    wide_row = RegInfo(
+        block="HMAC",
+        name="WIDE_PROBE",
+        addr=0,
+        reset=0,
+        mask=0xFFFF_FFFF,
+        mask_all=0xFFFF_FFFF,
+        unreset=0xFFFF_FFFF,
+        inst=wide,
+    )
+    assert reset_reason(wide_row) == _NO_RESET_WORD
+    # A hand row the RDL arm already covers is reported; one it does not is kept.
+    assert redundant_reset_rows(
+        (probe("WDT_TIMER", "WDOG_COUNT", "w", 0, reset=0, mask=0, mask_all=0),)
+    ) == ["WDT_TIMER.WDOG_COUNT"]
+    assert (
+        redundant_reset_rows(
+            (probe("WDT_TIMER", "WDOG_COUNT", "rw", 0, reset=0, mask=1, mask_all=1),)
+        )
+        == []
+    )
     assert reset_compare_mask(part_unreset) == 0xFFFF_FFFC
     assert reset_compare_mask(scratch) == 0xFFFF_FFFF
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
