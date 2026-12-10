@@ -305,6 +305,36 @@ async def test_integrated_health_failure_counters_and_irq(dut):
 
 
 @cocotb.test()
+async def test_integrated_health_test_off_in_compressor_bypass(dut):
+    tb = EntropySourceTb(dut, "integrated_health_test_off_in_compressor_bypass")
+    await tb.start(disable_dut=False)
+    health_irq = 1
+    total_fails = range(reg.REPCNT_TOTAL_FAILS_REG_ADDR, reg.MARKOV_LO_TOTAL_FAILS_REG_ADDR + 4, 4)
+    await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
+    await _configure_fast_integrated_path(
+        tb,
+        bypass_compressor=False,
+        fifo_enable=False,
+        health_enable=0b111,
+        repetition_limit=1,
+        entropy_constant=0,
+    )
+    # Control: the constant stream fails the 32-bit test while the compressor is in use.
+    await _wait_status_bit(tb, health_irq)
+
+    ctrl = await tb.seq.read(reg.CTRL_REG_ADDR)
+    await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | (1 << 8))
+    await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, 0xFF)
+    await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
+    before = [await tb.seq.read(address) for address in total_fails]
+    # The window is 4 strobes, so this span holds several window wraps.
+    await ClockCycles(dut.clk, 64)
+    assert (await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR) & 0xFF) == 0
+    assert (await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & health_irq) == 0
+    assert [await tb.seq.read(address) for address in total_fails] == before
+
+
+@cocotb.test()
 async def test_integrated_autotune_failure_irq(dut):
     tb = EntropySourceTb(dut, "integrated_autotune_failure_irq")
     await tb.start(disable_dut=False)

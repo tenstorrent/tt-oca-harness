@@ -3145,8 +3145,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEP-SBA-APERTURE-WALK",
             "CHK-SEP-SBA-APERTURE-WALK",
-            "SEP_GLOBAL_BASE_ADDR and SEP_REGION_SIZE walk to all-ones and back through "
-            "windows clear of the SMC window, each step on the ports and by readback",
+            "every SEP_GLOBAL_BASE_ADDR bit walks to 1 and back through 16 MiB windows clear of "
+            "the SMC window while SEP_REGION_SIZE, written twice at each base, stays at its reset "
+            "value, each step on the ports and by readback",
         ),
         (
             "CHK-SEP-SBA-DEMOTE-COLD-RESET",
@@ -3991,7 +3992,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-CSR-RESET-VALUES-S4",
             "CSR_RESET_VALUES_S4",
-            "SYNC_REG reads 0 and ISOLATE_REQ_VIS reads the pin level and 1 on bits 4 and 8",
+            "SYNC_REG reads 0 and ISOLATE_REQ_VIS reads the pin level on bit 0 and cool_reset_cause 0, "
+            "none, before any cool reset",
         ),
         (
             "CHK-CSR-ACCESS-S1",
@@ -4356,7 +4358,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-BOOT-RSTUNIT-VIS",
             "BOOT_RSTUNIT_VIS",
-            "ISOLATE_REQ_VIS bits 4 and 8 read their RDL reset value 1; bit 0 reads the idle pin "
+            "ISOLATE_REQ_VIS cool_reset_cause reads its RDL reset value 0, none; bit 0 reads the idle pin "
             "level 0, which differs from the RDL reset value 1 of this hardware-written field; "
             "logged, not compared",
         ),
@@ -6215,8 +6217,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WARM-RET-EVENT",
             "CHK-WARM-RET-EVENT",
-            "after arming, the second timeout reads 1 and the warm reset probe reads 0 "
-            "within their bounded waits, with both at idle just before arming",
+            "after the CTRL arming write, the second timeout reads 1 no earlier than CMP + "
+            "WDT_TIMEOUT (65552) clk_smu_i cycles after that write began and the warm reset "
+            "probe reads 0 no earlier than that rise, within their bounded waits, with both at "
+            "idle at the last sample before that write",
         ),
         (
             "CHK-WARM-RET-PRIMARY-STAY",

@@ -895,6 +895,14 @@
 `SMC_TB_OUT(logic, tb_flr_sync_ref)
 `SMC_TB_OUT(logic, tb_flr_posedge_ref)
 `SMC_TB_OUT(logic [1:0], tb_flr_counter_state)
+// Isolation acknowledges and the enable mask as the sequencer sees them on
+// clk_ref_i, the cycle in which it asserts the cool reset, whether the hold
+// count on clk_ref_i is not 0, and the recorded cool-reset cause on clk_smc_i.
+`SMC_TB_OUT(logic [31:0], tb_iso_ack_sync_ref)
+`SMC_TB_OUT(logic [31:0], tb_iso_smcen_ref)
+`SMC_TB_OUT(logic, tb_flr_counter_expire)
+`SMC_TB_OUT(logic, tb_flr_hold_count_nonzero)
+`SMC_TB_OUT(logic [1:0], tb_cool_reset_cause)
 
 // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
 // the UART TX lines and one AXI-Lite CDC bridge on its peripheral-clock side.

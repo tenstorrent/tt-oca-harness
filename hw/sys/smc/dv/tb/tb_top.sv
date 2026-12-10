@@ -2142,6 +2142,11 @@ module smc_uvm_top
     assign tb_flr_sync_ref          = `SMC_COOL.isolate_sequence_trigger_sync_ref;
     assign tb_flr_posedge_ref       = `SMC_COOL.isolate_sequence_trigger_sync_ref_posedge;
     assign tb_flr_counter_state     = `SMC_COOL.flr_counter_state;
+    assign tb_iso_ack_sync_ref      = `SMC_COOL.isolate_req_ack_sync_ref;
+    assign tb_iso_smcen_ref         = `SMC_COOL.isolate_req_smcen_ref_clk;
+    assign tb_flr_counter_expire    = `SMC_COOL.flr_counter_expire_nxt;
+    assign tb_flr_hold_count_nonzero = (`SMC_COOL.flr_reset_set_cnt_ref_clk != '0);
+    assign tb_cool_reset_cause      = `SMC_COOL.cool_reset_record_smc.cause;
     `undef SMC_COOL
 
     // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
@@ -2484,6 +2489,12 @@ module smc_uvm_top
         .flr_sync_ref_i            (tb_flr_sync_ref),
         .flr_posedge_ref_i         (tb_flr_posedge_ref),
         .flr_counter_state_i       (tb_flr_counter_state),
+        .isolate_req_ack_sync_ref_i(tb_iso_ack_sync_ref),
+        .isolate_req_smcen_ref_i   (tb_iso_smcen_ref),
+        .flr_counter_expire_i      (tb_flr_counter_expire),
+        .flr_hold_count_nonzero_i  (tb_flr_hold_count_nonzero),
+        .rst_cool_from_flr_ni      (tb_rst_cool_from_flr),
+        .cool_reset_cause_i        (tb_cool_reset_cause),
         .rst_cool_ni               (rst_cool_ni),
         .rst_primary_smc_clk_ni    (rst_primary_smc_clk_no),
         .rst_warm_smc_clk_ni       (tb_rst_warm_smc_clk_n),
@@ -3895,6 +3906,7 @@ module smc_uvm_top
         .mmio_cpu_r_resp_i          (`SMC_RST_SVA_CPU.mmio_axi_cpu_resp.r.resp),
         .flr_posedge_ref_i          (tb_flr_posedge_ref),
         .flr_counter_state_i        (tb_flr_counter_state),
+        .flr_hold_state_i           (`SMC_RST_SVA_COOL.flr_reset_counter_state),
         .flr_cool_reset_ni          (`SMC_RST_SVA_COOL.rst_cool_no),
         .flr_hold_count_ref_i       (`SMC_RST_SVA_COOL.flr_reset_set_cnt_ref_clk),
         .cool_reset_ni              (tb_rst_cool_from_flr),
