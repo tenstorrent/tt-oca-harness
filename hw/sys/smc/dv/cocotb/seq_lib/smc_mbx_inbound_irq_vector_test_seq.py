@@ -5,6 +5,10 @@
 Spec sources: interrupts.adoc SMC indexed interrupt map table, row [319:288] (mailbox channel m
 drives raw bit 288 + m) and PLIC Sources and Contexts (raw bit N is PLIC source N + 1);
 axil_mailbox.rdl IRQEN, IRQS and CTRL; plic.rdl PENDING.
+
+The PLIC lies above the fixed 16 MiB local window and answers DECERR on the inbound ports
+(memmap.adoc), so its registers are read and written from inside the cluster, through the Debug
+Module's system bus access (cpu.adoc, Debug). The mailboxes and CLOCK_GATE_CONTROL stay on SEP_IN.
 """
 
 from __future__ import annotations
@@ -18,13 +22,13 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import _REPO, REGION_SIZE_RESET, _field_mask, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 
 _AXIL_MAILBOX_H = (
     _REPO / "hw" / "ip" / "axi_lite_mailbox_unit" / "regs" / "gen" / "c" / "axil_mailbox.h"
 )
 CLOCK_GATE_CONTROL = smc_addr("SMC_TOP_SMC_BASE_CONFIG_CLOCK_GATE_CONTROL_BASE_ADDR")
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
-REGION_SIZE_256M = 0x1000_0000
 MAILBOX_CG_EN = _field_mask(
     _REPO / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "smc_base_config.h",
     "SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__MAILBOX_CG_EN_bm",
@@ -50,6 +54,14 @@ PLIC = "SMC_TOP_SMC_CLUSTER_PLIC_"
 THRESHOLD0 = smc_addr(PLIC + "CORE0_MEIP_THRESHOLD_BASE_ADDR")
 CLAIM0 = smc_addr(PLIC + "CORE0_MEIP_CLAIM_COMPLETE_BASE_ADDR")
 CLAIM_CAP = 40
+# System bus accesses the sequence issues at least: S1 saves and sets 32 priorities, saves and
+# clears the threshold and reads the two idle PENDING words (68); each of the 8 single and pair
+# groups reads PENDING before and after (4), writes the enables on and off (4) and claims each
+# member, completes it and reads the final 0 claim; all 32 read PENDING before and after (4),
+# then S4 claims 32, completes 32, reads the 0 claim and writes the enables (4 + 65); S5
+# restores 32 priorities and the threshold with its read-back (34).
+_GROUPS = [*((m,) for m in SINGLES), *PAIRS]
+SBA_ACCESS_FLOOR = 68 + sum(8 + 2 * len(g) + 1 for g in _GROUPS) + 4 + 4 + 2 * len(ALL32) + 1 + 34
 _STEPS = ("S1", "S2", "S3", "S4", "S5")
 _CHECKERS = (
     ("CHK-MBXIN-POSITION", "S2"),
@@ -83,6 +95,23 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         self._stamps: list[tuple[str, int]] = []
         self._chk_marks: list[tuple[str, int]] = []
         self._waits: dict[str, list] = {}
+        self._sba: SmcDmSba | None = None
+        self._last_sba = "none"
+
+    async def _plic_read(self, name: str, addr: int, expected: int | None = None) -> int:
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr)
+        self._last_sba = self._sba.last
+        if expected is not None:
+            assert value == expected, (
+                f"{name}@0x{addr:08x} read 0x{value:x} over the system bus, expected 0x{expected:x}"
+            )
+        return value
+
+    async def _plic_write(self, name: str, addr: int, data: int) -> None:
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data)
+        self._last_sba = self._sba.last
 
     def _mark_step(self, step_id: str) -> None:
         self._stamps.append((step_id, int(get_sim_time("ps"))))
@@ -132,7 +161,7 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
     async def _pending(self, tag: str) -> int:
         """PLIC PENDING words 9 and 10 as one value, bit k for source 288 + k."""
         words = [
-            await self.csr_read(
+            await self._plic_read(
                 f"{tag}_PENDING{w}", smc_indexed_addr(PLIC + "PENDING_BASE_ADDR", w)
             )
             for w in PENDING_WORDS
@@ -143,7 +172,7 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         """Context 0 enable words 9 and 10 carry only the members' sources 289 + m."""
         bits = _pending_ids(members)
         for i, w in enumerate(PENDING_WORDS):
-            await self.csr_write(
+            await self._plic_write(
                 f"{tag}_ENABLE{w}",
                 smc_indexed_addr(PLIC + "CORE0_MEIP_ENABLE_BASE_ADDR", w),
                 (bits >> (32 * i)) & 0xFFFF_FFFF,
@@ -155,7 +184,7 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         expected = {RAW_BASE + 1 + m for m in members}
         claimed = []
         for _ in range(CLAIM_CAP):
-            claim = await self.csr_read(f"{tag}_CLAIM{len(claimed)}", CLAIM0)
+            claim = await self._plic_read(f"{tag}_CLAIM{len(claimed)}", CLAIM0)
             if claim == 0:
                 break
             assert claim in expected and claim not in claimed, (
@@ -163,7 +192,7 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
                 f"{sorted(expected - set(claimed))}"
             )
             claimed.append(claim)
-            await self.csr_write(f"{tag}_COMPLETE{claim}", CLAIM0, claim)
+            await self._plic_write(f"{tag}_COMPLETE{claim}", CLAIM0, claim)
         assert set(claimed) == expected, (
             f"{chk}: mailboxes {list(members)}: claims {claimed}, expected every source of "
             f"{sorted(expected)} exactly once"
@@ -236,15 +265,16 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         await self.csr_read(
             "CLOCK_GATE_CONTROL_RB", CLOCK_GATE_CONTROL, expected=cg | MAILBOX_CG_EN
         )
-        await self.csr_write("REGION_SIZE_256M", REGION_SIZE, REGION_SIZE_256M)
-        await self.csr_read("REGION_SIZE_256M_RB", REGION_SIZE, expected=REGION_SIZE_256M)
+        await self.csr_read("REGION_SIZE_FIXED", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, "smc_mbx_inbound_irq_vector_sba")
+        await self._sba.open()
         saved_prio = {}
         for m in ALL32:
             addr = smc_indexed_addr(PLIC + "PRIORITY_BASE_ADDR", RAW_BASE + 1 + m)
-            saved_prio[m] = await self.csr_read(f"PRIORITY{RAW_BASE + 1 + m}_SAVE", addr)
-            await self.csr_write(f"PRIORITY{RAW_BASE + 1 + m}_ONE", addr, 1)
-        saved_threshold = await self.csr_read("THRESHOLD0_SAVE", THRESHOLD0)
-        await self.csr_write("THRESHOLD0_ZERO", THRESHOLD0, 0)
+            saved_prio[m] = await self._plic_read(f"PRIORITY{RAW_BASE + 1 + m}_SAVE", addr)
+            await self._plic_write(f"PRIORITY{RAW_BASE + 1 + m}_ONE", addr, 1)
+        saved_threshold = await self._plic_read("THRESHOLD0_SAVE", THRESHOLD0)
+        await self._plic_write("THRESHOLD0_ZERO", THRESHOLD0, 0)
         idle = await self._pending("S1_idle") & _pending_ids(ALL32)
         assert idle == 0, f"PLIC sources {_ids(idle)} pending before any push"
         self._mark_step("S1")
@@ -313,11 +343,13 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
 
         for m, value in saved_prio.items():
             addr = smc_indexed_addr(PLIC + "PRIORITY_BASE_ADDR", RAW_BASE + 1 + m)
-            await self.csr_write(f"PRIORITY{RAW_BASE + 1 + m}_RESTORE", addr, value)
-        await self.csr_write("THRESHOLD0_RESTORE", THRESHOLD0, saved_threshold)
-        await self.csr_read("THRESHOLD0_RESTORE_RB", THRESHOLD0, expected=saved_threshold)
-        await self.csr_write("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
-        await self.csr_read("REGION_SIZE_RESTORE_RB", REGION_SIZE, expected=REGION_SIZE_RESET)
+            await self._plic_write(f"PRIORITY{RAW_BASE + 1 + m}_RESTORE", addr, value)
+        await self._plic_write("THRESHOLD0_RESTORE", THRESHOLD0, saved_threshold)
+        await self._plic_read("THRESHOLD0_RESTORE_RB", THRESHOLD0, expected=saved_threshold)
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         await self.csr_write("CLOCK_GATE_CONTROL_RESTORE", CLOCK_GATE_CONTROL, cg)
         await self.csr_read("CLOCK_GATE_CONTROL_RESTORED", CLOCK_GATE_CONTROL, expected=cg)
         self._mark_step("S5")
@@ -363,9 +395,10 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-TIMEOUT-PATHS: waits that raise AssertionError on expiry: %s; %d own probe "
             "waits per clk_smc_i rise: %s; SEP_IN CSR accesses (CLOCK_GATE_CONTROL, REGION_SIZE, "
-            "PLIC PRIORITY, THRESHOLD, ENABLE, PENDING, CLAIM_COMPLETE, mailbox IRQEN, WRITE_DATA, "
-            "CTRL, IRQS) x%d bound=%d ns allow_timeout "
-            "False last[%d accesses completed]; clear window, cap %d rises, graded by "
+            "mailbox IRQEN, WRITE_DATA, CTRL, IRQS) x%d bound=%d ns allow_timeout "
+            "False last[%d accesses completed]; system bus accesses (PLIC PRIORITY, THRESHOLD, "
+            "ENABLE, PENDING, CLAIM_COMPLETE) x%d bound=%d sbcs reads each last[at most %d taken, "
+            "%s]; debug module bring-up %s; clear window, cap %d rises, graded by "
             "CHK-MBXIN-CLEAR: %s",
             fuse,
             len(self._waits) - 1,
@@ -373,6 +406,11 @@ class smc_mbx_inbound_irq_vector_test_seq(SmcCsrSeq):
             self.accesses,
             AXI_TIMEOUT_NS,
             self.accesses,
+            self._sba.accesses,
+            SBBUSY_BOUND,
+            self._sba.max_polls,
+            self._last_sba,
+            OPEN_WAITS,
             POLL_CAP,
             obs,
         )

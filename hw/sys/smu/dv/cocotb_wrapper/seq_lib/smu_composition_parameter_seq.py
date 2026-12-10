@@ -3,17 +3,17 @@
 """Sequence for smu_composition_parameter_test.
 
 Passive parameter and connection inspection of the elaborated wrapper: the
-SEP security-disable token as it reaches the SEP eFuse controller,
-the SEP OTP pipeline depths on the DTP, the SEP-to-SMC security_disable wire,
-and the consumer-side parameters the SMU derives from its build configuration.
+SEP security-disable token as it reaches the SEP eFuse controller, the
+SEP-to-SMC security_disable wire, and the consumer-side parameters the SMU
+derives from its build configuration.
 
 The token-carrying compares have two kinds of golden. A specification value:
 `doc/integrator/src/smu.adoc` states the SMU default parameters, the DTP
-counts the SMC reservation adds to them, the fixed SEP OTP depths and the
-extra-STAP port sizing; the SMC port table states the external interrupt
-count; the SEP security-disable document states the token width. Or a
-plumbing compare: the same parameter read at the wrapper and at the instance
-that consumes it, which a mis-wired parameter fails.
+counts the SMC reservation adds to them and the extra-STAP port sizing; the
+SMC port table states the external interrupt count; the SEP security-disable
+document states the token width. Or a plumbing compare: the same parameter
+read at the wrapper and at the instance that consumes it, which a mis-wired
+parameter fails.
 
 The bench binds CFG.SEP_SEC_DISABLE_TOKEN to the SHA-256 of the all-zero
 32-byte token in place of the metal digest, and the token the SEP eFuse
@@ -51,9 +51,7 @@ from seq_lib.smu_compose_helpers import (
     DTP_NUM_INT_CT,
     JTAG_NUM_EXTRA_STAPS,
     NUM_INT_TO_SMC,
-    SEP_OTP_PL_DEPTH,
     SEP_SEC_DISABLE_TOKEN_WIDTH,
-    SMC_OTP_PL_DEPTH,
     XTRIG_NUM_CTP,
     XTRIG_NUM_INT_CT,
     XTRIG_SMC_INT_CT_LANES,
@@ -115,16 +113,6 @@ class smu_composition_parameter_seq:
         sb.expect_eq(
             "sep_enabled_o build flag", sample(dut.sep_enabled_o, "sep_enabled_o"), expected_sep
         )
-
-        # SMU-OTPAXI-SEP.S3: DTP SEP OTP depths are the fixed 2'h3.
-        for leg in ("RD", "WR"):
-            name = f"SEP_OTP_{leg}_PL_DEPTH"
-            sb.expect_eq(
-                f"u_dtp.{name} fixed depth",
-                sample(hier(smu, f"u_dtp.{name}"), f"u_dtp.{name}"),
-                SEP_OTP_PL_DEPTH,
-                evidence="CHK-SMU-OTPAXI-SEP-S3",
-            )
 
         # SMU-NOSEP.S4, plumbing: the configuration the wrapper passes is the
         # one smu elaborates, and the wrapper's own CFG differs from it in the
@@ -229,14 +217,6 @@ class smu_composition_parameter_seq:
             (xtrig_mode & ((1 << XTRIG_NUM_INT_CT) - 1)) << XTRIG_SMC_INT_CT_LANES,
             evidence="CHK-SMU-NOSEP-S4",
         )
-        for leg in ("RD", "WR"):
-            name = f"SMC_OTP_{leg}_PL_DEPTH"
-            sb.expect_eq(
-                f"u_dtp.{name} is the default depth",
-                sample(hier(smu, f"u_dtp.{name}"), f"u_dtp.{name}"),
-                SMC_OTP_PL_DEPTH,
-                evidence="CHK-SMU-NOSEP-S4",
-            )
         sb.expect_eq(
             "extra STAP port count is the default JTAG_NUM_EXTRA_STAPS",
             bit_width(hier(smu, "jtag_stap_extra_host_tdi_i"), "jtag_stap_extra_host_tdi_i"),

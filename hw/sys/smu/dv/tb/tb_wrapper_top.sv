@@ -186,6 +186,9 @@ module smu_wrapper_uvm_top
       dtp_smc_dbg_aw_count_o <= '0;
       dtp_smc_dbg_ar_count_o <= '0;
       dtp_smc_dbg_b_count_o  <= '0;
+      dtp_smc_dbg_r_count_o  <= '0;
+      dtp_smc_dbg_bresp_o    <= '0;
+      dtp_smc_dbg_rresp_o    <= '0;
     end else begin
       if (u_dut.u_smu.dtp_axi_smc_dbg_req.aw_valid &&
                 u_dut.u_smu.dtp_axi_smc_dbg_resp.aw_ready) begin
@@ -197,6 +200,12 @@ module smu_wrapper_uvm_top
       end
       if (u_dut.u_smu.dtp_axi_smc_dbg_resp.b_valid && u_dut.u_smu.dtp_axi_smc_dbg_req.b_ready) begin
         dtp_smc_dbg_b_count_o <= dtp_smc_dbg_b_count_o + 32'd1;
+        dtp_smc_dbg_bresp_o   <= u_dut.u_smu.dtp_axi_smc_dbg_resp.b.resp;
+      end
+      if (u_dut.u_smu.dtp_axi_smc_dbg_resp.r_valid && u_dut.u_smu.dtp_axi_smc_dbg_req.r_ready &&
+                u_dut.u_smu.dtp_axi_smc_dbg_resp.r.last) begin
+        dtp_smc_dbg_r_count_o <= dtp_smc_dbg_r_count_o + 32'd1;
+        dtp_smc_dbg_rresp_o   <= u_dut.u_smu.dtp_axi_smc_dbg_resp.r.resp;
       end
     end
   end
@@ -3532,9 +3541,11 @@ module smu_wrapper_uvm_top
   // wires its top: the one-hot TAP state and decoded instruction the DUT
   // exports, the assertion counters of the DTP's system and power-on
   // resets observed on the DTP instance pins (pwr_on_rst_ni is the SMC
-  // reset unit's powergood_stable; rst_n_i is the primary smc-clock reset),
-  // and the debug-disable vector the SEP lifecycle controller hands the DTP,
-  // which gates the JTAG2AXI bridges the reference models predict.
+  // reset unit's powergood_stable; rst_n_i is the primary smc-clock reset,
+  // and with test_en_i tied 0 also the reset the JTAG2AXI bridges
+  // synchronize), and the debug-disable vector the SEP lifecycle controller
+  // hands the DTP, which gates the JTAG2AXI bridges the reference models
+  // predict.
   logic [31:0] dtp_sys_rst_assert_count = '0;
   logic [31:0] dtp_por_assert_count     = '0;
   always @(negedge u_dut.u_smu.u_dtp.rst_n_i)
@@ -3545,6 +3556,8 @@ module smu_wrapper_uvm_top
   assign u_dtp_tb_if.inst_decoded         = jtag_ptap_inst_decoded;
   assign u_dtp_tb_if.sys_rst_assert_count = dtp_sys_rst_assert_count;
   assign u_dtp_tb_if.por_assert_count     = dtp_por_assert_count;
+  assign u_dtp_tb_if.j2a_rst_n            = u_dut.u_smu.u_dtp.rst_n_i;
+  assign u_dtp_tb_if.j2a_rst_assert_count = dtp_sys_rst_assert_count;
   always @* u_dtp_tb_if.drive_dbg_disable(u_dut.u_smu.sep_dbg_disable);
 
   // Clean-room JTAG protocol SVA checker (ocah_jtag_vip/sva) on the primary

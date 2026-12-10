@@ -822,6 +822,11 @@ module smc_uvm_top
     assign tb_i3c0_sda_oe     = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad[0];
     assign tb_i3c0_sda_out    = u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad[0];
 
+    assign tb_i3c_scl_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_scl_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_scl_to_pad;
+    assign tb_i3c_sda_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad;
+
     for (genvar i = 0; i < smc_config_pkg::NumI3c; i++) begin : gen_i3c_csr_count
         logic [31:0] reads_q;
         logic [31:0] writes_q;
@@ -1523,10 +1528,11 @@ module smc_uvm_top
         .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
-        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up).
-        // scan reset deasserted -- matches smc.sv port names (test_en_i / scan_rst_ni).
+        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
+        // tb_scan_rst_ni (default 1, scan reset deasserted) -- matches smc.sv port
+        // names (test_en_i / scan_rst_ni).
         .test_en_i                  (tb_test_en_i),
-        .scan_rst_ni                (1'b1),
+        .scan_rst_ni                (tb_scan_rst_ni),
         // Without an external BISR/MBIST agent the boot sequencer would wait
         // forever if these stayed low (CPU never fetches ROM) -- same fix as
         // hw/sys/smu/dv/tb/tb_wrapper_top.sv's smu_wrapper instance.
@@ -2136,6 +2142,11 @@ module smc_uvm_top
     assign tb_flr_sync_ref          = `SMC_COOL.isolate_sequence_trigger_sync_ref;
     assign tb_flr_posedge_ref       = `SMC_COOL.isolate_sequence_trigger_sync_ref_posedge;
     assign tb_flr_counter_state     = `SMC_COOL.flr_counter_state;
+    assign tb_iso_ack_sync_ref      = `SMC_COOL.isolate_req_ack_sync_ref;
+    assign tb_iso_smcen_ref         = `SMC_COOL.isolate_req_smcen_ref_clk;
+    assign tb_flr_counter_expire    = `SMC_COOL.flr_counter_expire_nxt;
+    assign tb_flr_hold_count_nonzero = (`SMC_COOL.flr_reset_set_cnt_ref_clk != '0);
+    assign tb_cool_reset_cause      = `SMC_COOL.cool_reset_record_smc.cause;
     `undef SMC_COOL
 
     // Peripherals: ATB per receiver, I2C mode enables, mailbox 0 FIFO levels,
@@ -2478,6 +2489,12 @@ module smc_uvm_top
         .flr_sync_ref_i            (tb_flr_sync_ref),
         .flr_posedge_ref_i         (tb_flr_posedge_ref),
         .flr_counter_state_i       (tb_flr_counter_state),
+        .isolate_req_ack_sync_ref_i(tb_iso_ack_sync_ref),
+        .isolate_req_smcen_ref_i   (tb_iso_smcen_ref),
+        .flr_counter_expire_i      (tb_flr_counter_expire),
+        .flr_hold_count_nonzero_i  (tb_flr_hold_count_nonzero),
+        .rst_cool_from_flr_ni      (tb_rst_cool_from_flr),
+        .cool_reset_cause_i        (tb_cool_reset_cause),
         .rst_cool_ni               (rst_cool_ni),
         .rst_primary_smc_clk_ni    (rst_primary_smc_clk_no),
         .rst_warm_smc_clk_ni       (tb_rst_warm_smc_clk_n),
@@ -3889,6 +3906,7 @@ module smc_uvm_top
         .mmio_cpu_r_resp_i          (`SMC_RST_SVA_CPU.mmio_axi_cpu_resp.r.resp),
         .flr_posedge_ref_i          (tb_flr_posedge_ref),
         .flr_counter_state_i        (tb_flr_counter_state),
+        .flr_hold_state_i           (`SMC_RST_SVA_COOL.flr_reset_counter_state),
         .flr_cool_reset_ni          (`SMC_RST_SVA_COOL.rst_cool_no),
         .flr_hold_count_ref_i       (`SMC_RST_SVA_COOL.flr_reset_set_cnt_ref_clk),
         .cool_reset_ni              (tb_rst_cool_from_flr),
@@ -6244,6 +6262,7 @@ module smc_uvm_top
     // DFT functional mode; open-drain I2C0/I3C0 lines released; CPU JTAG TAP
     // parked (TMS high, reset asserted); UART0 RX idle-high.
     assign tb_test_en_i        = 1'b0;
+    assign tb_scan_rst_ni      = 1'b1;
     assign tb_i2c0_scl_ext_low = 1'b0;
     assign tb_i2c0_sda_ext_low = 1'b0;
     assign tb_i2c1_scl_ext_low = 1'b0;

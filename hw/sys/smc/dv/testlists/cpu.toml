@@ -19,11 +19,14 @@ timeout_sec = 1800
 tags = ["ci"]
 run_modes = ["smoke"]
 
+# Every BEU access is a Debug Module system bus access over JTAG, and each read also reads
+# sbaddress0 back. Measured on LSF with that read-back: 991 and 1228 s. The timeout keeps the
+# slowest measured run at no more than 60% of it, rounded up to 100 s.
 [[tests]]
 name = "smc_beu_csr_access_test"
 module = "smc_beu_csr_access_test"
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2100
 tags = ["ci"]
 run_modes = ["smoke"]
 
@@ -51,19 +54,39 @@ timeout_sec = 1800
 tags = ["ci"]
 run_modes = ["smoke"]
 
+# Every BEU access is a Debug Module system bus access over JTAG, and each read also reads
+# sbaddress0 back. Measured on LSF: 2011, 2407 and 2570 s without that read-back; 2353, 2684 and
+# 2925 s with it.
+# The timeout keeps the slowest measured run at no more than 60% of it, rounded up to 100 s.
 [[tests]]
 name = "smc_beu_register_test"
 module = "smc_beu_register_test"
 seed = 1
-timeout_sec = 1800
+timeout_sec = 4900
 tags = ["ci"]
 run_modes = ["smoke"]
 
+# The PHYS_ADDR walking ones of BEUs 1 to 3, split from smc_beu_register_test: every BEU access
+# is a Debug Module system bus access over JTAG and the four walks together are too long for one
+# CI leaf. Not tagged `ci`; the nightly `hosted` group runs it. Each read also reads sbaddress0
+# back. Measured on LSF with that read-back: 1258 and 1453 s. The timeout keeps the slowest
+# measured run at no more than 60% of it, rounded up to 100 s.
+[[tests]]
+name = "smc_beu_register_phys_walk_test"
+module = "smc_beu_register_phys_walk_test"
+seed = 1
+timeout_sec = 2500
+tags = ["cpu"]
+run_modes = ["smoke"]
+
+# Every PLIC register access is a Debug Module system bus access over JTAG, and each read also reads
+# sbaddress0 back. Measured on LSF with that read-back: 998, 1015 and 1159 s. The timeout keeps
+# the slowest measured run at no more than 60% of it, rounded up to 100 s.
 [[tests]]
 name = "smc_plic_register_test"
 module = "smc_plic_register_test"
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2000
 tags = ["ci"]
 run_modes = ["smoke"]
 

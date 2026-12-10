@@ -263,7 +263,10 @@ observed = ram.read64(0x40)
 | `inject_error(addr, resp, read=True, write=True, rdata=0)` | `None` | One-shot non-OKAY response injection; the errored read beat answers `rdata` |
 | `clear_errors()` | `None` | Clear programmed errors |
 | `enable_backpressure(channels, stall_cycles)` | `None` | Bounded READY stalls on `aw`, `w`, and/or `ar` |
+| `enable_random_backpressure(channels, stalls)` | `None` | READY stalls drawn from a seeded `OcahAxiDelays` stream |
 | `disable_backpressure()` | `None` | Clear READY stalls |
+| `set_response_delay(delays, read=True, write=True)` | `None` | Delay each B or R response by a count or the next draw of a stream |
+| `clear_response_delay()` | `None` | Send every response as soon as it is ready |
 | `arm_w_before_aw()` | `None` | One-shot W-before-AW order for the next write; this responder already accepts W independently of AW |
 | `randomize_resp_user(seed)` | `None` | BUSER and RUSER drawn per beat from `seed` (zero until called) |
 | `backend` | cocotbext-backed RAM | Advanced debug-only access |
@@ -462,9 +465,9 @@ replay of failures.
 
 | Area | This package provides | Outside this package |
 |---|---|---|
-| Transfers | AXI4 single-beat and burst reads and writes (`INCR`, `FIXED`, `WRAP`, up to 256 beats) at any `size` up to the bus width; byte-granular ranges through `write_bytes_result` / `read_bytes_result`; AXI4-Lite single-beat access with a contiguous partial `strb` | An explicit partial or non-contiguous `strb` on the AXI4 master (`check_strb` rejects it); exclusive (`LOCK`) transactions; `QOS`, `CACHE`, `REGION`, and `USER` values other than their idle defaults; bursts in a `pipeline_result` operation, which carries single-beat accesses only |
+| Transfers | AXI4 single-beat and burst reads and writes (`INCR`, `FIXED`, `WRAP`, up to 256 beats) at any `size` up to the bus width; byte-granular ranges through `write_bytes_result` / `read_bytes_result`; AXI4-Lite single-beat access with a contiguous partial `strb`; AXI4 AxCACHE, AxUSER and per-beat WUSER set per access by the master and recorded by the monitor | An explicit partial or non-contiguous `strb` on the AXI4 master (`check_strb` rejects it); exclusive (`LOCK`) transactions; `QOS` and `REGION` values other than their idle defaults; bursts in a `pipeline_result` operation, which carries single-beat accesses only |
 | Responses | `OKAY`, `EXOKAY`, `SLVERR`, `DECERR` on every result; a typed exception or an inspectable `resp` per `raise_on_error`; responders inject a one-shot `SLVERR`/`DECERR` per address and, on AXI4, a one-shot response-ID corruption; the SV-UVM responder also withholds RLAST once at a programmed beat-aligned read address | Persistent error regions on a responder; address policy belongs to the adopter's reference model (`OcahAxiRegionExpectation`); a missing RLAST on the cocotb responders |
-| Backpressure | Responder READY stalls per channel (`enable_backpressure`); master `b_ready_*` / `r_ready_*` delay knobs; every stall bounded and deterministic | Random delays (opt-in, logged as a warning) |
+| Backpressure | Responder READY stalls per channel, fixed (`enable_backpressure`) or drawn from a seeded `OcahAxiDelays` / `ocah_axi_delays` stream (`enable_random_backpressure`); B and R delays on every responder (`set_response_delay`); master `b_ready_*` / `r_ready_*` delay knobs; every stall bounded and repeatable from its seed | Unseeded random delays (`enable_random_delays`, forwarded with a warning) |
 | Outstanding depth | The AXI4 responder serves one request at a time by default; with `max_outstanding=N` it holds up to N writes and N reads, delays each response by a configurable count (`set_response_delay`), keeps same-ID responses in request order while different IDs overtake, and reports its peak occupancy (`outstanding_peak()`); `ocah_axi_slave_outstanding_test` proves the depth, the bound and the per-ID order on the wire harness, and that the errored-beat word, the W-before-AW order, the response USER streams and the reset drop hold at that depth | Read-data interleaving between bursts; an outstanding depth on the AXI4-Lite responder or the SV-UVM responder, which serves one request at a time per direction |
 | Reset | `reset_active_level`, `wait_for_reset()`, idle payload from construction (`init_signals()`), responder channels held in reset until the reset input reads inactive; the responders drive BVALID and RVALID low as the reset asserts and abandon every transfer in flight, so no request taken before the reset is answered; monitors given a `reset` flush in-flight requests while it is active, and an attached `OcahAxiScoreboard` releases their commit slots | A master transaction cut by a mid-flight reset is the DUT bench's scenario; the master neither aborts nor replays it |
 | Timeout | Every blocking operation is bounded (`timeout_ns`, else `DEFAULT_TIMEOUT_NS` or `+OCAH_AXI_TIMEOUT_NS`; `timeout_cycles` on the AXI4-Lite skew, hold, pair and pipeline operations); `allow_timeout=True` returns `RESP_TIMEOUT`, and a `pipeline_result` expiry keeps the results of its completed accesses | — |
@@ -512,3 +515,56 @@ override, user-implemented API wrapper, monitor closing, nested vendor
 interface) are documented in `../ocah_jtag_vip/README.md`
 ("Template Contract") — the reference implementation for all OCAH SV-UVM
 VIPs.
+
+## Response-dependency assertion selftests
+
+The `sva_dependencies` group drives the VIP wire harness directly into
+`ocah_axi_sva`, for AXI4 and AXI4-Lite. It contains two legal controls and
+20 expected-failure controls. The legal controls also belong to `smoke` and
+`all` in the cocotb view and carry the `ci` tag. Fault leaves stay outside
+`smoke` and `all`; `ocah_axi_sva_b_no_request_test` and
+`ocah_axil_sva_r_no_request_test` also carry the `ci` tag, so a run that
+selects by that tag fails them if the checker stops reporting.
+
+Legal controls exercise W-before-AW, READY backpressure, the earliest legal
+response and reset recovery. The AXI4 control also exercises multiple IDs
+and interleaved read bursts. Fault controls present VALID with READY low:
+no accepted request, incomplete write requests, a request accepted on the
+same edge, a response after reset, and an unmatched response ID on AXI4.
+
+```bash
+python3 tools/dv/run_dv.py --dut ocah_axi_vip --framework cocotb --tool vcs \
+    --items sva_dependencies --regress --sim-jobs 2
+```
+
+Each fault leaf uses `expect_fail`: an observed failure grades PASS, and an
+observed pass grades FAIL. This does not establish which assertion fired.
+The runner takes cocotb match evidence from the framework XML, which
+does not carry simulator assertion failures when the Python test passes.
+The negative leaves therefore omit `expect_fail_match`. An unrelated
+failure, including a Python error graded FAIL, can satisfy `expect_fail`.
+
+For each fault run, inspect the actual `[ASSERT FAILED]` reports against
+the tool-specific rule set below. Rule names in the table have the prefix
+`OCAH_AXI_`. VCS can report both failing checks on the same edge; Verilator
+stops at the first assertion failure, so later checks are not reported.
+
+| Fault cases | VCS reports | Verilator reports |
+|---|---|---|
+| AXI4 `b_no_request`, `b_aw_only`, `b_w_only`, `b_same_w`, `b_same_aw`, `b_after_reset` | `B_NOT_BEFORE_AW` and `B_ID_OUTSTANDING` | `B_NOT_BEFORE_AW` |
+| AXI4 `b_wrong_id` | `B_ID_OUTSTANDING` | `B_ID_OUTSTANDING` |
+| AXI4 `r_no_request`, `r_same_ar`, `r_after_reset` | `R_NOT_BEFORE_AR` and `R_ID_OUTSTANDING` | `R_NOT_BEFORE_AR` |
+| AXI4 `r_wrong_id` | `R_ID_OUTSTANDING` | `R_ID_OUTSTANDING` |
+| AXI4-Lite write faults | `B_NOT_BEFORE_AW` | `B_NOT_BEFORE_AW` |
+| AXI4-Lite read faults | `R_NOT_BEFORE_AR` | `R_NOT_BEFORE_AR` |
+
+ID-specific cases do not apply to AXI4-Lite. Legal controls must report no
+assertion failure. For another simulator, establish its failure-reporting
+behavior before applying an allowlist.
+Other assertion reports or Python/build failures require investigation;
+manual log review validates that run, not future regressions.
+These tests validate checker behavior; they do not report defects in a DUT.
+
+`+OCAH_AXI_SVA_CASE=<case>` selects the selftest mode. Unknown case names are
+rejected before stimulus, and the ID-specific modes explicitly reject
+AXI4-Lite. Selecting these leaves under the UVM framework is unsupported.

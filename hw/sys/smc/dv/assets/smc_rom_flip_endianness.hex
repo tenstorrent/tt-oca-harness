@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+// ROM image of smc_rom_flip_endianness_test. Words 0x0, 0x20 and 0x28 (the cold-reset vector and
+// ROM offsets 0x100 and 0x140) hold 0x6f0000000000006f: `jal x0, 0` in the low half and the same
+// four bytes reversed in the high half, so the word reads the same with its eight bytes in either
+// order and a hart that fetches it parks in both ROM endianness settings. The other non-zero
+// words are data no hart executes; no two of their eight bytes are equal, so each differs from
+// its byte-reversed form. They sit next to the vector, at both sides of the middle of the
+// 16384-word ROM and in its last two words.
+@0
+6F0000000000006F
+@1
+0123456789ABCDEF
+@2
+FEDCBA9876543210
+@20
+6F0000000000006F
+@28
+6F0000000000006F
+@1FFF
+1122334455667788
+@2000
+8899AABBCCDDEEFF
+@3FFE
+A1B2C3D4E5F60718
+@3FFF
+0F1E2D3C4B5A6978
