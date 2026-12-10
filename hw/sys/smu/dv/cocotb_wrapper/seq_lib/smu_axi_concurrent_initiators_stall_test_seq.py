@@ -48,9 +48,9 @@ S7 APERTURE_PROGRAMMING: a SEP placement whose end passes 2^56; a placement
    edge where they were; a base reprogram with a read in flight; every register
    restored and read back. SEP_REGION_SIZE is read-only at 16 MiB
    (``sep_cpu_ctrl.rdl``, ``sw = r``; ``hw/sys/sep/doc/fabric.adoc``, "Fabric
-   Topology"), so the legs this step used to run at a programmed size (the
-   32-bit size edge and the size reprogram under an in-flight read) are not
-   reachable and run at the fixed size with the base moved instead.
+   Topology"), so a size edge at 32 bits and a size reprogram under an
+   in-flight read are not reachable: both legs run at the fixed size with the
+   base moved.
 S8 TIMEOUT: every wait is a bound counted in clk_smu_i edges or polls; an
    expiry fails the leaf with the last handshakes and the reset-net sample.
 
@@ -472,14 +472,11 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
         low = await self._dmi_op(SBDATA0_ADDR, 0, DMI_OP_READ, f"{label}_d0")
         return (high << 32) | low
 
-    async def _sep_csr(self, which: str, value: int, label: str) -> None:
+    async def _sep_csr(self, value: int, label: str) -> None:
         """SEP_GLOBAL_BASE_ADDR over the debug system bus; the aperture port settles, bounded.
 
-        ``which`` is "base": SEP_REGION_SIZE is read-only and is offered a value only through
-        ``_sep_size_refused``.
+        SEP_REGION_SIZE is read-only and is offered a value only through ``_sep_size_refused``.
         """
-        if which != "base":
-            raise AssertionError(f"{label}: SEP_REGION_SIZE is read-only, use _sep_size_refused")
         self.sba_count += 1
         await self._sba_write64(SEP_GLOBAL_BASE_ADDR, value, label)
         await self._wait(
@@ -690,7 +687,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             ),
         )
         self._info(f"G4-SETUP: lc_state={_hx(lc)} reset readback={[_hx(v) for v in self.reset_rb]}")
-        await self._sep_csr("base", SEP_IDENT_BASE, "s1_sep_base_ident")
+        await self._sep_csr(SEP_IDENT_BASE, "s1_sep_base_ident")
         self.master = await make_smu_axi_master(dut, dut.clk_smu_i, smc_primary_reset(dut))
         clear_profile(self.master.driver)
         mem = self.cfg.axi_out_mem
@@ -1471,7 +1468,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
 
     async def _s6_reset_sizes(self) -> list:
         self._info("STEP S6: APERTURE_RESET_SIZES")
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s6_sep_base_reset")
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s6_sep_base_reset")
         sep_b, sep_s = self._sep_window()
         smc_b, smc_s = _val(self.dut.smc_global_base_o), _val(self.dut.smc_region_size_o)
         rows = []
@@ -1510,7 +1507,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
         self._info("STEP S7: APERTURE_PROGRAMMING")
         rows = []
         # 57-bit carry: base + size passes 2^56 at the fixed size
-        await self._sep_csr("base", CARRY_BASE, "s7_carry_base")
+        await self._sep_csr(CARRY_BASE, "s7_carry_base")
         b, s = self._sep_window()
         self._info(
             f"G4-S7 carry placement ports base={_hx(b)} size={_hx(s)} end=0x{b + s:x} > 2^56={b + s > ADDR_SPACE}"
@@ -1521,7 +1518,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             rows.append((f"carry 0x{CARRY_PROBE:x} {init}", got, ("sep_in", True)))
         # a placement above 2^32: the last word below base+size and base+size, at the fixed size
         self._raw(SIZE_NOT_DRIVABLE)
-        await self._sep_csr("base", HIGH_BASE, "s7_high_base")
+        await self._sep_csr(HIGH_BASE, "s7_high_base")
         size = SEP_REGION_SIZE_RESET
         edge_probes = (("in", size - 8, "sep_in", "sep_in"), ("edge", size, "ext_out", "DECERR"))
         for n, (where, off, exp_s, exp_e) in enumerate(edge_probes):
@@ -1562,7 +1559,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             XFER_BOUND,
             "AR id=0x7a",
         )
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s7_reprogram_base")
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s7_reprogram_base")
         r_before = [e for e in self.ext.since(mk, "r") if e["rid"] == 0x7A]
         await self._wait("s7_inflight_r", ev.is_set, REPROG_HOLD + XFER_BOUND, "R id=0x7a")
         clear_profile(self.master.driver)
@@ -1574,7 +1571,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
             f"r={[(_rn(e['rresp']), _hx(e['rdata'])) for e in r]}; same address after={after}"
         )
         # restore and read back every register
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s7_restore_base")
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s7_restore_base")
         rb = (
             await self._sba_read64(SEP_GLOBAL_BASE_ADDR, "s7_sep_base_rb"),
             await self._sba_read64(SEP_REGION_SIZE_ADDR, "s7_sep_size_rb"),
@@ -1596,7 +1593,7 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
                 ),
             )
         )
-        self._mark("APERTURE_PROGRAMMING", len(rows), 7)
+        self._mark("APERTURE_PROGRAMMING", len(rows), 11)
         return rows
 
     # ------------------------------------------------------------------ run

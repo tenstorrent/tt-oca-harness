@@ -51,8 +51,8 @@ S7 ZERO_SIZE: 0 is written to SEP_REGION_SIZE, then to REGION_SIZE, then to
    no effect on those bits") and leave the size port and the readback at the
    RDL reset value, and after each the SEP and SMC apertures still decode: a
    system-bus access into the SEP aperture is DECERR on sep_out, and ext_in
-   reaches sep_in and smc_in. The legs this step used to run with an aperture
-   disabled by a zero size are not reachable.
+   reaches sep_in and smc_in. An aperture disabled by a zero size is not
+   reachable.
 S8 TIMEOUT: every wait is bounded in clk_smu_i edges or polls; an expiry fails
    the leaf with the last handshakes and the reset-net sample.
 
@@ -1009,7 +1009,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         self._info(
             f"G4B-SETUP: lc_state={_hx(lc)} halt={halt} SMU window=[{_hx(SMU_BASE)}, +{_hx(SMU_SIZE)})"
         )
-        await self._sep_csr("base", SEP_IDENT_BASE, "s1_sep_base_ident")
+        await self._sep_csr(SEP_IDENT_BASE, "s1_sep_base_ident")
         self.master = await make_smu_axi_master(dut, dut.clk_smu_i, smc_primary_reset(dut))
         clear_profile(self.master.driver)
         mem = self.cfg.axi_out_mem
@@ -1717,12 +1717,12 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         sb = self.sb
         self.term = "DECERR_CELLS"
         self._info("STEP S5: DECERR_CELLS")
-        await self._sep_csr("base", SEP_SELF_BASE, "s5_sep_base_self")
+        await self._sep_csr(SEP_SELF_BASE, "s5_sep_base_self")
         win = self._windows()
         addr = SEP_SELF_BASE + 0x100
         w = await self._sep_access("s5_sep_out_wr", addr, data=0xDEC0_0005)
         r = await self._sep_access("s5_sep_out_rd", addr)
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s5_sep_base_restore")
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s5_sep_base_restore")
         sep_cell = {
             "cell": self._route_of("xbar_sep_out", addr, win),
             "write": (w["route"], w["ids_ok"], w["codes"], w["err"] != 0),
@@ -1826,7 +1826,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         sep_b, sep_s, smc_b, smc_s = place
         if (sep_s, smc_s) != (SEP_REGION_SIZE_RESET, SMC_REGION_SIZE_RESET):
             raise AssertionError(f"{tag}: placement {place} names a size other than the reset one")
-        await self._sep_csr("base", sep_b, f"{tag}_sep_base")
+        await self._sep_csr(sep_b, f"{tag}_sep_base")
         await self._wr32(SMC_GLOBAL_BASE_REG, smc_b, f"{tag}_smc_base")
         await self._wait(
             f"{tag}_smc_ports",
@@ -1942,7 +1942,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
                 want[key] = (exp, True)
                 xid += 1
                 n_req += 1
-        await self._sep_csr("base", SEP_GLOBAL_BASE_RESET, "s7_sep_base_restore")
+        await self._sep_csr(SEP_GLOBAL_BASE_RESET, "s7_sep_base_restore")
         rb = (
             await self._sba_read64(SEP_GLOBAL_BASE_ADDR, "s7_sep_base_rb"),
             await self._sba_read64(SEP_REGION_SIZE_ADDR, "s7_sep_size_rb"),

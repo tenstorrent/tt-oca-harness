@@ -17,8 +17,8 @@ Both aperture sizes are read-only at 16 MiB (``hw/sys/sep/doc/fabric.adoc``,
 "Address Remapping"; ``hw/sys/smc/doc/memmap.adoc``, "Generated Register
 Blocks"), so every edge of this leaf is the edge of a 16 MiB window: the SEP
 window is moved with SEP_GLOBAL_BASE_ADDR alone, the SMC window stays at its
-reset base (GLOBAL_BASE has to be aligned to 16 MiB), and each size the
-contract once programmed is offered to its register and graded as ignored.
+reset base (GLOBAL_BASE has to be aligned to 16 MiB), and each other size
+this leaf offers to a size register is graded as ignored.
 Offset n of the SEP window reaches SEP-local 0x1000_0000 + n.
 
 A burst must not cross a 4 KiB boundary (IHI 0022 A3.4.1). Both SMC edges are
@@ -161,7 +161,10 @@ SMC_END = SMC_B + SMC_SIZE
 # reset_controller.adoc, "sep_reset_no").
 COLD_SEP_PROBE = SEP_GLOBAL_BASE_RESET + (SCRATCH_COLD_LOCAL - SEP_APERTURE_LOCAL_BASE)
 # SMC_B is the SMC local base, the CORE0 watchdog CTRL. KEY unlocks the next write to CTRL, so
-# with KEY written before the S9 write burst a beat leaking into the SMC changes CTRL.
+# with KEY written before the S9 write burst a write that reached CTRL would change it. The burst
+# ends on the last word below SMC_B and no beat addresses CTRL: the unchanged word shows only
+# that no write reached CTRL, and a beat routed to another SMC address is caught by the smc_in
+# counters of the burst, not by this word.
 SMC_WDT_CTRL = (
     SMC_B
     - SMC_APERTURE_LOCAL_BASE
@@ -211,10 +214,6 @@ COUNTS = (
     "smu_axi_out_read_count_o",
 )
 SEP_AW, SEP_AR, SMC_AR, SMC_AW, OUT_W, OUT_R = COUNTS
-# The crossbar subordinate ports alone. SEP-local addresses below SEP SRAM are external to
-# the SEP (sep memory_map.adoc), so an access there may leave the SEP again on its outbound
-# path and reach smu_axi_out as a second transaction.
-INBOUND = (SEP_AW, SEP_AR, SMC_AR, SMC_AW)
 MARKERS = (
     "SETUP_OK",
     "SEP_EDGES",
@@ -483,9 +482,9 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         return t
 
     @staticmethod
-    def _moved(t: dict, *names: str, watch: tuple[str, ...] = COUNTS) -> dict:
-        """The deltas of ``names`` and the sum of the other ``watch`` counter deltas."""
-        rest = [v for n, v in t["d"].items() if n in watch and n not in names]
+    def _moved(t: dict, *names: str) -> dict:
+        """The deltas of ``names`` and the sum of the deltas of every other counter of COUNTS."""
+        rest = [v for n, v in t["d"].items() if n not in names]
         others = "X" if "X" in rest else sum(abs(v) for v in rest)
         return {**{n: t["d"][n] for n in names}, "others": others}
 
@@ -658,8 +657,8 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 [_hx(e["rdata"]) for e in rd_b["r"]],
             ),
             "below_base_read": (self._moved(rd_below), self._resp(rd_below)),
-            "e8_write": (self._moved(wr_e8, SEP_AW, watch=INBOUND), _hx(wr_e8["aw_addr"])),
-            "e8_read": (self._moved(rd_e8, SEP_AR, watch=INBOUND), _hx(rd_e8["tap_addr"])),
+            "e8_write": (self._moved(wr_e8, SEP_AW), _hx(wr_e8["aw_addr"])),
+            "e8_read": (self._moved(rd_e8, SEP_AR), _hx(rd_e8["tap_addr"])),
             "e_read": (self._moved(rd_e), self._resp(rd_e)),
             "e_write": (self._moved(wr_e), self._resp(wr_e)),
             "offered_end_read": (self._moved(rd_off), self._resp(rd_off)),
@@ -739,11 +738,11 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             "CHK-SEP-PAST-END",
             {
                 "placed": placed,
-                "rd_counters": self._moved(rd, SEP_AR, watch=INBOUND),
+                "rd_counters": self._moved(rd, SEP_AR),
                 "rd_tap_addr": _hx(rd["tap_addr"]),
                 "rd_sep_in_ar": rd["sep_in_ar"],
                 "rd_shape": self._rd_shape(rd),
-                "wr_counters": self._moved(wr, SEP_AW, watch=INBOUND),
+                "wr_counters": self._moved(wr, SEP_AW),
                 "wr_aw_addr": _hx(wr["aw_addr"]),
                 "wr_sep_in_aw": wr["sep_in_aw"],
                 "wr_sep_in_w": wr["sep_in_w"],
@@ -765,7 +764,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             },
             "INCR ARLEN/AWLEN 7 from E-16: one AR and one AW at sep_in with the first address, 8 R "
             "beats with RLAST on the last only and RID=ARID, 8 W beats and one B with BID=AWID, no "
-            "other crossbar subordinate counter",
+            "other counter",
         )
         self._ctrl("SEP_PAST_END")
         self.steps["S4"] = True
@@ -800,13 +799,13 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         self._grade(
             "CHK-WRAP-FIXED",
             {
-                "wrap_counters": self._moved(wrap, SEP_AR, watch=INBOUND),
+                "wrap_counters": self._moved(wrap, SEP_AR),
                 "wrap_sep_in_ar": wrap["sep_in_ar"],
                 "wrap_shape": self._rd_shape(wrap),
-                "fixed_rd_counters": self._moved(frd, SEP_AR, watch=INBOUND),
+                "fixed_rd_counters": self._moved(frd, SEP_AR),
                 "fixed_rd_sep_in_ar": frd["sep_in_ar"],
                 "fixed_rd_shape": self._rd_shape(frd),
-                "fixed_wr_counters": self._moved(fwr, SEP_AW, watch=INBOUND),
+                "fixed_wr_counters": self._moved(fwr, SEP_AW),
                 "fixed_wr_sep_in_aw": fwr["sep_in_aw"],
                 "fixed_wr_shape": self._wr_shape(fwr),
                 "fixed_wr_bid": [_hx(e["bid"]) for e in fwr["b"]],
@@ -824,7 +823,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 "fixed_wr_bid": [_hx(0x52)],
             },
             "WRAP ARLEN 15: one AR at sep_in, 16 beats with RLAST on the last only; FIXED read 4 "
-            "beats, FIXED write 4 W beats and one B; no other crossbar subordinate counter",
+            "beats, FIXED write 4 W beats and one B; no other counter",
         )
         self._ctrl("WRAP_FIXED")
         self.steps["S5"] = True
@@ -852,11 +851,11 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             "CHK-CARRY-BURST",
             {
                 "placed": placed,
-                "rd_counters": self._moved(rd, SEP_AR, watch=INBOUND),
+                "rd_counters": self._moved(rd, SEP_AR),
                 "rd_tap_addr": _hx(rd["tap_addr"]),
                 "rd_sep_in_ar": rd["sep_in_ar"],
                 "rd_shape": self._rd_shape(rd),
-                "wr_counters": self._moved(wr, SEP_AW, watch=INBOUND),
+                "wr_counters": self._moved(wr, SEP_AW),
                 "wr_aw_addr": _hx(wr["aw_addr"]),
                 "wr_shape": self._wr_shape(wr),
             },
@@ -922,7 +921,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                     [_hx(e["rid"]) for e in edge["r"]],
                 ),
                 "last_rd": (
-                    self._moved(last, SEP_AR, watch=INBOUND),
+                    self._moved(last, SEP_AR),
                     _hx(last["tap_addr"]),
                     [_hx(e["rid"]) for e in last["r"]],
                 ),
@@ -1034,8 +1033,8 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         live_word = self._word(live_rd)
         self.obs["s9"] = {
             "placed": placed,
-            "w3f8": self._moved(w3f8, SEP_AW, watch=INBOUND),
-            "r3f8": self._moved(r3f8, SEP_AR, watch=INBOUND),
+            "w3f8": self._moved(w3f8, SEP_AW),
+            "r3f8": self._moved(r3f8, SEP_AR),
             "r400": self._moved(r400, SMC_AR),
             "brd": brd,
             "bwr": bwr,
@@ -1094,7 +1093,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 "sep_below_read_smc_base": s9["r400"],
                 "smc_below_placed": placed,
                 "smc_below_read_below_smc_end": self._moved(r7f8, SMC_AR),
-                "smc_below_read_smc_end": self._moved(r800, SEP_AR, watch=INBOUND),
+                "smc_below_read_smc_end": self._moved(r800, SEP_AR),
             },
             {
                 "sep_below_placed": self._placed_want(SEP_B_BELOW),
@@ -1113,10 +1112,10 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
         self._grade(
             "CHK-ADJACENT-BURST",
             {
-                "sep_below_rd_counters": self._moved(brd9, SEP_AR, watch=INBOUND),
+                "sep_below_rd_counters": self._moved(brd9, SEP_AR),
                 "sep_below_rd_sep_in_ar": brd9["sep_in_ar"],
                 "sep_below_rd_shape": self._rd_shape(brd9),
-                "sep_below_wr_counters": self._moved(bwr9, SEP_AW, watch=INBOUND),
+                "sep_below_wr_counters": self._moved(bwr9, SEP_AW),
                 "sep_below_wr_shape": self._wr_shape(bwr9),
                 "smc_wdt_key_resp": s9["key_resp"],
                 "smc_word_same": words[0] is not None and words[0] == words[1],
@@ -1270,7 +1269,7 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             "S11 rst_cold_ni restores both apertures and one ext_in read reaches each window",
             {
                 "ports": tuple(_hx(v) for v in reset_ports.values()),
-                "sep_read": self._moved(sep_rd, SEP_AR, watch=INBOUND),
+                "sep_read": self._moved(sep_rd, SEP_AR),
                 "smc_read": self._moved(smc_rd, SMC_AR),
             },
             {
