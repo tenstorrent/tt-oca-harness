@@ -95,25 +95,6 @@ args = [
 ]
 
 [[tests]]
-# An FLR edge that lands while the cool-reset hold counter is running restarts
-# the pre-reset counter (smc_cool_reset_wrap.sv: flr_counter_state is IDLE
-# during the hold), and when that count outlasts the hold rst_cool_no pulses a
-# second time; clk_rst.adoc states the sequencer is not a queue of overlapping
-# FLR requests. The arm leg measures the single-request pulse first.
-name = "smc_flr_hold_edge_requeue_test"
-module = "smc_flr_hold_edge_requeue_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "an FLR edge inside the cool-reset hold starts a second cool pulse after the first"
-expect_fail_match = "CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after the third edge"
-# The second cool pulse also fires the bench's one-pulse-per-FLR-edge
-# assertion, which on Verilator would stop the run before this leaf's own
-# check line; the plusarg holds that one assertion off here.
-args = ["+smc_flr_requeue_assertoff"]
-
-[[tests]]
 # Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
 # hold is M, and an edge during a running sequence is ignored; reset_unit.rdl
 # names neither the clock nor the offset. The OBS-FLR lines record each
@@ -342,12 +323,11 @@ tests = [
 [[groups]]
 # Filed-defect reproducers; the weekly tier's own row.
 name = "rtl_issue"
-expected_count = 5
+expected_count = 4
 tests = [
     "smc_warm_domain_access_during_reset_test",
     "smc_dfd_cla_clock_halt_release_test",
     "smc_spm_write_cut_by_warm_reset_test",
-    "smc_flr_hold_edge_requeue_test",
     "smc_ecc_dcache_clean_line_sec_beu_test",
 ]
 

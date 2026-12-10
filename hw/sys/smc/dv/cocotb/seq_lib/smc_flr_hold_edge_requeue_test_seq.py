@@ -13,8 +13,9 @@ input again inside the pre-reset count and once more inside the hold, with N lar
 hold left when the third edge lands, and then watches for twice the sequence length after the
 release. All three edges must be seen by the reference-domain synchroniser, the second met with
 the pre-reset counter in COUNT_DOWN and the third with it in IDLE; ``rst_cool_no`` must fall once
-and rise once, the hold must equal the arm leg's, and nothing may fall again in the watched
-window.
+and rise once, the pre-reset count taken from the first edge and the hold must both equal the arm
+leg's, so an edge that restarts the pre-reset count fails, and nothing may fall again in the
+watched window.
 """
 
 from __future__ import annotations
@@ -85,7 +86,7 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
         setting = (
             f"N={FLR_N} M={FLR_M}, second edge driven at clk_ref_i edge {second_at} (inside the "
             f"pre-reset count), third at {third_at} (inside the hold), {_REQUEUE_WATCH_REF} edges "
-            f"watched after the release; the arm leg held {ref_hold}"
+            f"watched after the release; the arm leg counted {ref_pre} and held {ref_hold}"
         )
         seen = [(e, st) for e, st in mon.posedges]
         later = [(e, st) for e, st in seen if e > second_at]
@@ -104,6 +105,11 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
                 f"request's pre-reset count is {ref_pre}; request edges {mon.posedge_text()}"
             )
         pre, hold = self.pulse(f"{CHK} FAIL: {setting}")
+        assert pre == ref_pre, (
+            f"{CHK} FAIL: {setting}; rst_cool_no fell {pre} clk_ref_i edges after the first "
+            f"request edge, where the single request's pre-reset count is {ref_pre}: the edge "
+            f"inside the pre-reset count moved the fall; request edges {mon.posedge_text()}"
+        )
         assert hold == ref_hold, (
             f"{CHK} FAIL: {setting}; the overlap pulse held {hold}; request edges "
             f"{mon.posedge_text()}"

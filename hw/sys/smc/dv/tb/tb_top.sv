@@ -822,6 +822,11 @@ module smc_uvm_top
     assign tb_i3c0_sda_oe     = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad[0];
     assign tb_i3c0_sda_out    = u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad[0];
 
+    assign tb_i3c_scl_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_scl_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_scl_to_pad;
+    assign tb_i3c_sda_dut_low_all = u_dut.u_smc.u_smc_peripherals.i3c_sda_oe_to_pad &
+                                    ~u_dut.u_smc.u_smc_peripherals.i3c_sda_to_pad;
+
     for (genvar i = 0; i < smc_config_pkg::NumI3c; i++) begin : gen_i3c_csr_count
         logic [31:0] reads_q;
         logic [31:0] writes_q;
@@ -3901,6 +3906,7 @@ module smc_uvm_top
         .mmio_cpu_r_resp_i          (`SMC_RST_SVA_CPU.mmio_axi_cpu_resp.r.resp),
         .flr_posedge_ref_i          (tb_flr_posedge_ref),
         .flr_counter_state_i        (tb_flr_counter_state),
+        .flr_hold_state_i           (`SMC_RST_SVA_COOL.flr_reset_counter_state),
         .flr_cool_reset_ni          (`SMC_RST_SVA_COOL.rst_cool_no),
         .flr_hold_count_ref_i       (`SMC_RST_SVA_COOL.flr_reset_set_cnt_ref_clk),
         .cool_reset_ni              (tb_rst_cool_from_flr),

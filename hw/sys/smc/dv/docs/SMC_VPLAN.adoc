@@ -729,7 +729,8 @@ sources)
 |I3C (6 instances)
 |`periphs.adoc` SMC Peripheral Summary, I3C
 |`smc_i3c_to_fabric_test`, `smc_i3c_csr_sweep_core_test`, `smc_i3c_csr_sweep_ext_test`,
-`smc_i3c_dxt_table_test`, `smc_i3c_private_write_test`, `smc_i3c_clock_gate_window_test`
+`smc_i3c_dxt_table_test`, `smc_i3c_private_write_test`, `smc_i3c_clock_gate_window_test`,
+`smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`
 |`smc_map_fcov` (`c_i3c_decode`, `c_i3c_instance_0`, `c_i3c_instance_5`, `c_i3c_count_6`);
 `smc_periph_fcov` (`c_i3c0_scl_falling`, `c_i3c0_sda_driven_by_dut`)
 |`NO`: the I3C window-decode and CCC/IBI rows; DAT/DCT state is `OUT` (<<smc-idle-boundaries>>)
@@ -1335,7 +1336,7 @@ with the latency of the combinational `isolate_req_o` path and the JTAG override
 |`smc_cool_reset_cause_record_test` |3 |`ISOLATE_REQ_VIS.cool_reset_cause` and `ISOLATE_REQ_ACK_CAPTURE` after pin, sequence, warm, JTAG-override and cold resets, with a pin fall and a second trigger edge inside the hold.
 |`smc_isolate_pad_lsio_disable_idle_test` |3 |The pin isolate request reads 0, the idle level, while `DATA_CTRL.lsio_disable` blocks the Isolate Request pad driven high, and follows the pad again once it is cleared.
 |`smc_flr_sequencer_single_pulse_test` |2 |The `BP_COOL_RESET_N_O` pad follows the FLR cool reset open-drain on every sample; `ISOLATE_REQ_VIS` follows the pin with no isolation request.
-|`smc_flr_hold_edge_requeue_test` |3, held out |FLR edges inside the pre-reset count and the hold must give one cool pulse of the single-request width; the hold edge restarts the count and a second pulse follows (#3601).
+|`smc_flr_hold_edge_requeue_test` |3 |Trigger edges inside the pre-reset count and inside the hold are ignored: one cool pulse of the single-request width and none after it.
 |===
 
 ==== CLOCK
@@ -1845,6 +1846,11 @@ not move with `TIMING4.T_BUF`, as the `T_BUF` description states.
 |Testcase |Phase |Objective
 |`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table, and read the Device Characteristic Table, of all six I3C instances through their CSR windows.
 |`smc_i3c_to_fabric_test` |1 |Run the I3C CSR decode smoke through the SMC SEP_IN AXI input.
+|`smc_i3c_entdaa_multi_target_test` |2 |Dynamic address assignment on I3C0 with two targets on the bus: ENTDAA gives them two different
+addresses in arbitration order, the DCT holds what each sent, and each then answers at its own
+address only.
+|`smc_i3c_six_controller_test` |2 |All six I3C controllers inside a transfer at the same time: I3C0 completes a two-target ENTDAA
+while I3C1 to I3C5 each hold a write on their own bus, and none disturbs another.
 |`smc_i3c_clock_gate_window_test` |3 |Each I3C window answers SLVERR with the error pattern while
 i3c_cg_en is set and decodes again once it is cleared.
 |`smc_i3c_csr_sweep_core_test` |3 |Every I3C base, PIO, standby and config register shows its RDL
@@ -20081,8 +20087,8 @@ length, above the pin de-glitch filter; the chapter states no minimum.
 
 '''''
 
-[[sec-615-smc_isolate_ack_exit_test]]
-===== 615 `smc_isolate_ack_exit_test`
+[[sec-625-smc_isolate_ack_exit_test]]
+===== 625 `smc_isolate_ack_exit_test`
 
 *Phase*: 3
 
@@ -20196,8 +20202,8 @@ between legs.
 
 '''''
 
-[[sec-616-smc_cool_reset_cause_record_test]]
-===== 616 `smc_cool_reset_cause_record_test`
+[[sec-626-smc_cool_reset_cause_record_test]]
+===== 626 `smc_cool_reset_cause_record_test`
 
 *Phase*: 3
 
@@ -20253,7 +20259,7 @@ reset or isolation sequence rewrites them, and a cold reset clears them.
 *Test Procedure*:
 
 [arabic]
-. Wait for `tb_fuse_sense_done`; idle the inputs as entry 615 does; read the cause none and the
+. Wait for `tb_fuse_sense_done`; idle the inputs as entry 625 does; read the cause none and the
   capture 0.
 . Drive `rst_cool_ni` low for 64 `clk_ref_i` cycles, wait for the warm smc-clock reset to fall
   and come back, read both registers.
@@ -20476,6 +20482,84 @@ follows the pin without asserting any isolation request.
 `smc_isolate_ack_exit_test` compares them. The reset unit's register block is on the primary
 reset, so `ISOLATE_REQ_VIS` cannot be read while the cool reset is asserted; the bounded read made
 during the 2000-cycle hold is recorded only.
+
+'''''
+
+[[sec-573-smc_flr_hold_edge_requeue_test]]
+===== 573 `smc_flr_hold_edge_requeue_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_flr_hold_edge_requeue_test`
+
+*BFM / Model*: the bench of entry 572 (<<sec-572-smc_flr_sequencer_single_pulse_test>>):
+ocah_axi_vip (AXI) on SEP_IN for the reset unit counters and ISOLATE_REQ_SMC_REG; bench drives
+`tb_top.tb_isolate_sequence_trigger`; bench probes `tb_top.tb_rst_cool_from_flr`,
+`tb_top.tb_flr_posedge_ref`, `tb_top.tb_flr_counter_state` and `tb_top.tb_rst_warm_smc_clk_n`,
+sampled on `clk_ref_i`.
+
+*Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
+`run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: FLR edges raised inside a running cool-reset sequence give one cool pulse of the
+single-request width and nothing after it.
+
+*Test Coverage*:
+
+* The sequencer is not a queue of overlapping trigger edges (`clk_rst.adoc` "Timing and
+  Recovery"), and a trigger edge that arrives before the cool-reset hold ends is ignored
+  (`reset_unit.rdl`, ISOLATE_REQ_FLR_COUNTER_VALUE): with the pre-reset count 64 and the hold
+  count 64, a second edge inside the
+  pre-reset count and a third inside the hold must leave exactly one fall and one rise of
+  `rst_cool_no`, with the arm leg's pre-reset count measured from the first edge and the arm
+  leg's hold, and no further fall in twice the sequence length after the release.
+* Arm leg: one request with the same counters, held high through the same 320-edge watch after
+  the release, gives one pulse and no later fall; its pre-reset count and hold are the reference
+  the overlap leg is held to.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for `tb_fuse_sense_done`; hold the FLR input low, `rst_cool_ni` high and the pin low; read
+  ISOLATE_REQ_PINEN_REG and ISOLATE_REQ_SMC_REG expecting 0; require `tb_rst_cool_from_flr` = 1.
+. Arm: program the counters 64 and 64, raise the FLR input, wait for the cool fall and rise,
+  watch 320 more edges, require one fall and one rise and record the pre-reset count and the
+  hold; drop the FLR input, wait for the warm smc-clock reset to fall and come back, clear
+  ISOLATE_REQ_SMC_REG.
+. Overlap: raise the FLR input; wait for `tb_flr_counter_state` = COUNT_DOWN; 24 edges later drop
+  the input for 8 edges and raise it (second edge, cool still 1); wait for the cool fall; 24
+  edges later drop the input for 8 edges and raise it (third edge, cool still 0); wait for the
+  cool rise; watch 320 more edges; require the three request edges seen by `tb_flr_posedge_ref`,
+  the second met with `tb_flr_counter_state` COUNT_DOWN and the third met with it IDLE before the
+  rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
+  count; require exactly one fall and one rise, the fall as many edges after the first request
+  edge as in the arm leg and the hold equal to the arm leg's; recover as in step 2;
+  write both counters to 0 and read them back.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-FLR-NO-REQUEUE` |After the arm leg's single pulse, the overlap leg must show its three
+  request edges on `tb_flr_posedge_ref`, the second met in COUNT_DOWN and the third in IDLE, then
+  exactly one fall and one rise of `tb_rst_cool_from_flr`, the pre-reset count from the first
+  edge and the hold both equal to the arm leg's, and no fall in the 320 `clk_ref_i` edges watched
+  after the release.
+|===
+
+*Pass Criteria*: `CHK-FLR-NO-REQUEUE` is emitted and the sequence asserts hold: the three
+request edges reach the synchronizer and `rst_cool_no` falls once and rises once, with the arm
+leg's pre-reset count and hold. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: One counter pair (64 and 64) and one position of each extra edge, 24 edges into
+the pre-reset count and 24 edges into the hold; an edge on the last cycle of the hold, or on the
+cycle the hold ends, is not swept.
 
 '''''
 
@@ -44223,6 +44307,112 @@ value under the two-state simulator.
 '''''
 
 
+[[sec-623-smc_i3c_entdaa_multi_target_test]]
+===== 623 `smc_i3c_entdaa_multi_target_test`
+
+*Phase*: 2
+
+*Area*: I3C
+
+*Source Module*: `smc_i3c_entdaa_multi_target_test`
+
+*BFM / Model*: `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the I3C0 bus through `tb_i3c0_sda_ext_low`, sampling `tb_i3c0_scl` and `tb_i3c0_sda` on every `clk_periph_i` rise; the wrapper's SDA pad gate (`tb_i3c0_sda_pp_sel`, `tb_i3c0_sda_oe`, `tb_i3c0_sda_out`) sampled on the same clock; observation on the PIO response queue and the DCT
+
+*Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
+specification states.
+
+*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target, and every transfer the single-build I3C leaves queue ends in an address NACK because nothing answers.
+
+*Test Coverage*:
+
+* I3C0 is brought up as the active controller the way `smc_i3c_private_write_test` does it. DAT entries 0 and 1 are preloaded with dynamic addresses 0x32 and 0x4B, one with each value of the parity bit, and DAT entry 2 with 0x55, which the assignment never hands out.
+* The two targets have Provisional IDs that differ only in their low four bits, so both drive the bus through most of the first round and the open-drain bus decides the arbitration. Each target follows the MIPI I3C Basic specification: it acknowledges `7'h7E` with RnW = 0, enters the procedure on ENTDAA (0x07), acknowledges `7'h7E` with RnW = 1 while it has no address, sends its 48-bit PID, BCR and DCR most significant bit first, goes silent when it reads a 0 where it released a 1, and acknowledges the address it is given only when the odd parity bit is correct.
+* One HCI Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0, `dev_count` 2) is queued. The response must report success, the command's TID and, as the MIPI I3C HCI specification defines for this command, a data length of zero: no requested device is left without an address.
+* The lower Provisional ID must win the first round and take the address of DAT entry 0; the other target must take the address of DAT entry 1; the third `7'h7E` read header must go unanswered. The controller must not pull SDA low on any of the 64 bits a target sends.
+* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_LO` holds the first two PID bytes and `PID_HI` the next four, and `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must hold each target's PID, BCR, DCR and address.
+* A one-byte Immediate Data Transfer to DAT entry 0 must be acknowledged and deliver its byte to the first target only, one to DAT entry 1 to the second target only, each byte with a correct T bit, and one to DAT entry 2 must come back as an address NACK (0x5).
+* The same document states that SDA is driven in both directions while push-pull mode is selected (`sda_oe_o` is `sel_od_pp_o` OR the inverse of `sda_o`). `smc_i3c_private_write_test` grades the same gate on a transfer that ends at the address header. Here the two acknowledged writes go on to a data phase: between the end of the assignment and the last response the SDA output enable must be sampled asserted with the SDA level high while push-pull is selected, and over the whole leaf it must never be asserted with the level high while push-pull is not selected and must equal that OR on every sample.
+
+*Test Procedure*:
+
+[arabic]
+. Check `HC_CONTROL` at reset, bring I3C0 up as the active controller, start the two targets and the pad-gate sampler.
+. Program and read back DAT entries 0 to 2, write the two words of the Address Assignment command, poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT`.
+. Compare the response, the targets' addresses, the assignment rounds and the answered headers, then read DCT entries 0 and 1 and compare every declared field.
+. Queue the three one-byte writes one after another, compare each response and what each target received.
+. Stop the sampler and the targets, compare the pad-gate counts, clear the DAT entries and restore `PIO_CONTROL`, `HC_CONTROL` and `STBY_CR_CONTROL`.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-I3C-ENTDAA-UNIQUE-ADDR` |ENTDAA with `dev_count` 2 answered success with its TID and data length 0; the lower Provisional ID won the first round and holds the address of DAT entry 0, the other target holds that of DAT entry 1, the third round went unanswered, the controller never pulled SDA low on an ID bit, and DCT entries 0 and 1 hold each target's PID, BCR, DCR and address with its odd parity
+|`CHK-I3C-ENTDAA-OWN-ADDR` |A private write to each assigned address was acknowledged and delivered its byte, with a correct T bit, to the target that holds the address and to no other, and a write to an address no target holds reported NACK with its own TID
+|`CHK-I3C-SDA-PP-DRIVE` |During the private writes, after the assignment, the SDA output enable was asserted with the SDA level high on at least one sample with push-pull selected; over the whole leaf it was never asserted with the level high without push-pull and equalled the push-pull select OR the inverse of the SDA level on every sample
+|===
+
+*Pass Criteria*: all three checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Two targets and `dev_count` 2 only: a `dev_count` above or below the number of targets, a target that refuses its address, and a Hot-Join are not driven. The targets do not issue an In-Band Interrupt, serve no read and take no direct CCC. Only DAT and DCT entries 0 to 2 are used; the entries beyond the sixteen that are backed are not part of this leaf.
+
+'''''
+
+[[sec-624-smc_i3c_six_controller_test]]
+===== 624 `smc_i3c_six_controller_test`
+
+*Phase*: 2
+
+*Area*: I3C
+
+*Source Module*: `smc_i3c_six_controller_test`
+
+*BFM / Model*: `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the I3C0 bus; nothing on the I3C1 to I3C5 buses; every instance's open-drain pull at the pad boundary (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`) sampled on every `clk_periph_i` rise; observation on the six PIO response queues and the I3C0 DCT
+
+*Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
+specification states.
+
+*Objective*: All six I3C controllers inside a transfer at the same time. Every other leaf that queues an I3C command has one controller on its bus at a time, and the IP bench instantiates two controllers and compares register isolation only.
+
+*Test Coverage*:
+
+* All six instances are brought up as the active controller. I3C1 to I3C5 get an open-drain SCL high and low time of 1000 core clocks, a stimulus choice within the 20-bit timing registers, so that one address header lasts thousands of peripheral clocks whatever the CSR writes that queue the six commands take.
+* I3C1 to I3C5 each get a one-byte Immediate Data Transfer to a different address (0x50 plus the instance number) with a different TID. Nothing answers on those buses.
+* While those five headers are on the wire, I3C0 runs the complete two-target ENTDAA of `smc_i3c_entdaa_multi_target_test`, with the same compares on the response, the targets, the rounds and the DCT.
+* Per instance the leaf takes the span from the first to the last peripheral clock with SCL pulled low. The six spans must have a common part, and the span of I3C0, its whole ENTDAA, must lie inside the span of each of the other five.
+* The first header each of I3C1 to I3C5 puts on its own bus, decoded from that instance's own pad pulls, must be its own address with RnW = 0. That header must be the only one on the bus, the bus must carry exactly ten SCL low phases (one before each of the nine header bits and one in which SDA is taken low for the STOP), and each response must be an address NACK (0x5) with that instance's own TID. All six controllers must pull SCL low on the same clock at least once.
+
+*Test Procedure*:
+
+[arabic]
+. Bring I3C1 to I3C5 up with the slow open-drain clock and program DAT entry 0 of each; bring I3C0 up and start the two targets and the pad sampler.
+. Write the two command words of I3C1 to I3C5 without waiting for a response.
+. Run the ENTDAA on I3C0 and its compares.
+. Poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT` on I3C1 to I3C5.
+. Stop the sampler, compare the spans, the headers, the SCL low phase counts and the responses, clear the DAT entries and restore the six instances.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-I3C-SIX-OVERLAP` |The spans in which each of the six controllers pulled SCL low have a common part, the span of I3C0, its whole two-target ENTDAA, lies inside the span of each of I3C1 to I3C5, and all six pulled SCL low on the same clock at least once
+|`CHK-I3C-SIX-NO-INTERFERENCE` |With all six controllers busy, I3C0 assigned both targets their addresses and filled DCT entries 0 and 1 correctly, and each of I3C1 to I3C5 put its own address header, and no other, on its own bus, pulled SCL low exactly ten times and answered NACK with its own TID
+|===
+
+*Pass Criteria*: both checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Only I3C0 has a target; the other five transfers end at the address header. The six controllers run one command each; queues with several commands, In-Band Interrupts and the six interrupt lines under concurrent traffic are not driven here (`smc_i3c_irq_route_test` grades the interrupt routing one instance at a time).
+
+'''''
+
+
 [[smc-vplan-area-mailbox]]
 ==== MAILBOX
 
@@ -56674,8 +56864,8 @@ names them for their Phase 3 users.
 |<<smc-vplan-area-reset,RESET>>
 |Reset-protocol assertions, FLR cool reset (`SMC_FLR_ONE_PULSE_PER_EDGE`, `SMC_FLR_HOLD_ZERO_NO_PULSE`, `SMC_FLR_COOL_PAD_PULLS_LOW`, `SMC_FLR_COOL_PAD_UNDRIVEN`)
 |Monitor (`OCAH_SVA_ASSERT`)
-|On `clk_ref`, disabled while `rst_cold_stable_ref_clk_no` is low. A fall of the sequencer's cool reset (`u_smc_cool_reset_wrap.rst_cool_no`, before the JTAG override) sees a pending FLR edge, set by a synchronized edge (`tb_flr_posedge_ref`) arriving with the sequencer idle (`tb_flr_counter_state`), the cool reset high and the reference-domain hold count nonzero, and cleared by the fall, so one edge starts at most one pulse and an edge inside the hold starts none (`clk_rst.adoc` 410-414, the sequencer is not a queue); the hold count latched at the edge the sequencer judged was nonzero (`clk_rst.adoc` 413-414, 418-419), so a count rewritten during the flow does not fire the rule. While the cool-reset-out pad (`BP_COOL_RESET_N_O`, GPIO 64, the `CoolResetOutPad` constant of `tb_top`) is on its LSIO function, `tb_rst_cool_from_flr` low drives its `tb_core2pad_en_o` bit high with its `tb_core2pad_o` bit low, and high leaves the enable low (`clk_rst.adoc` 440-442); a move of the pad zeroes `CHK-RESET-SVA-cool_pad_low`, which the need plusarg of `smc_flr_sequencer_single_pulse_test` reports. Wiring guards: `SMC_FLR_COOL_PAD_PULLS_LOW` and `SMC_FLR_COOL_PAD_UNDRIVEN` pin the pad ring's cool-reset-out drive (enable from the cool reset, data zero) through that pad's GPIO interface; the two FLR rules grade the sequencer. Knob: `+smc_flr_requeue_assertoff` holds `SMC_FLR_ONE_PULSE_PER_EDGE` off in `smc_flr_hold_edge_requeue_test`, the `rtl_issue` holdout whose second pulse the rule reports. `CHK-RESET-SVA-flr_fall` and `CHK-RESET-SVA-cool_pad_low`.
-|Every single-instance test; the pulse is driven by `smc_flr_sequencer_single_pulse_test` (`+smc_reset_sva_need_flr_fall`, `+smc_reset_sva_need_cool_pad_low`), `smc_cool_reset_from_pcie_test`, `smc_cool_reset_pin_flr_overlap_test` and `smc_cool_reset_zero_delay_test`
+|On `clk_ref`, disabled while `rst_cold_stable_ref_clk_no` is low. A fall of the sequencer's cool reset (`u_smc_cool_reset_wrap.rst_cool_no`, before the JTAG override) sees a pending FLR edge, set by a synchronized edge (`tb_flr_posedge_ref`) arriving with the pre-reset counter idle (`tb_flr_counter_state`), the hold counter idle (`u_smc_cool_reset_wrap.flr_reset_counter_state`), the cool reset high and the reference-domain hold count nonzero, and cleared by the fall, so one edge starts at most one pulse and an edge inside the hold, or on the cycle the hold ends, starts none (`clk_rst.adoc` "Timing and Recovery", the sequencer is not a queue of overlapping trigger edges); the hold count latched at the edge the sequencer judged was nonzero (`clk_rst.adoc` "Timing and Recovery", the hold count must be nonzero to start the timed flow), so a count rewritten during the flow does not fire the rule. While the cool-reset-out pad (`BP_COOL_RESET_N_O`, GPIO 64, the `CoolResetOutPad` constant of `tb_top`) is on its LSIO function, `tb_rst_cool_from_flr` low drives its `tb_core2pad_en_o` bit high with its `tb_core2pad_o` bit low, and high leaves the enable low (`clk_rst.adoc` "Isolation Connections"); a move of the pad zeroes `CHK-RESET-SVA-cool_pad_low`, which the need plusarg of `smc_flr_sequencer_single_pulse_test` reports. Wiring guards: `SMC_FLR_COOL_PAD_PULLS_LOW` and `SMC_FLR_COOL_PAD_UNDRIVEN` pin the pad ring's cool-reset-out drive (enable from the cool reset, data zero) through that pad's GPIO interface; the two FLR rules grade the sequencer. `CHK-RESET-SVA-flr_fall` and `CHK-RESET-SVA-cool_pad_low`.
+|Every single-instance test; the pulse is driven by `smc_flr_sequencer_single_pulse_test` (`+smc_reset_sva_need_flr_fall`, `+smc_reset_sva_need_cool_pad_low`), `smc_flr_hold_edge_requeue_test`, `smc_cool_reset_from_pcie_test`, `smc_cool_reset_pin_flr_overlap_test` and `smc_cool_reset_zero_delay_test`
 |===
 
 [[smc-vplan-phase3-added-hooks]]
@@ -57298,7 +57488,6 @@ Every leaf outside `all`, with the issue it reproduces or waits on:
 |#3408 |`smc_warm_domain_access_during_reset_test` |`rtl_issue` |A `SCRATCH_COLD_WARM` read during the warm reset is never answered and hangs the peripheral crossbar after the release; the leaf records the in-reset response and asserts every post-release read completes. Its `+smc_misc_warm_in_reset_assertoff` holds the leg's own-domain AXI-Lite checker off on the warm-reset cycles where the AR it presents on purpose would fire `OCAH_AXI_AR_VALID_RESET_LOW`; every other cycle and every other leaf keep the rule
 |#3390 |`smc_dfd_cla_clock_halt_release_test` |`rtl_issue` |`halt_clock_global_or_o` stays asserted after the clock-halt action drops and `DisableGlobalClockHalt` is set; the leaf asserts it deasserts
 |#3510 |`smc_spm_write_cut_by_warm_reset_test` |`rtl_issue` |An SPM write burst from SEP_IN cut by the watchdog warm reset after its AW handshake receives no B after the release, and later SPM and `CPU_CTRL` writes with its AXI ID bits [2:0] never complete; the leaf arms the path, cuts one burst, and asserts the cut write's B and the two later writes completing OKAY
-|#3601 |`smc_flr_hold_edge_requeue_test` |`rtl_issue` |An FLR edge met while the cool-reset hold counter runs restarts the pre-reset count, and when that count outlasts the hold `rst_cool_no` pulses a second time, where `clk_rst.adoc` states the sequencer is not a queue of overlapping requests; the leaf arms with one request and asserts one pulse of that width for edges inside the count and inside the hold
 |#4212 |`smc_ecc_dcache_clean_line_sec_beu_test` |`rtl_issue` |A one-bit flip in a D-cache data line that a core only loads is met by the core, which fetches the line again, and the core's bus error unit accrues no event, where `cpu.adoc` lists data-cache correctable errors among the reported events with no condition; the leaf shows the refetch with no scratchpad write and asserts event 6
 |#3423 |`smc_flr_counter_timing_obs_test` |`held_out` |The FLR counters' clock and the N+1 pre-delay are not stated; the `OBS-FLR` lines record each (N, M) leg, the CHK line grades liveness only
 |===
@@ -57384,86 +57573,6 @@ the arm leg holds, and the runner grades that as PASS; a run in which the event 
 
 *Scope limit*: One core, one line, data array only. Negative control: `+smc_ecc_control=SKIP_DCACHE_CLEAN_SEC`
 drops the flip and the arm leg fails (no refetch), which does not match `expect_fail_match`.
-
-'''''
-
-[[sec-573-smc_flr_hold_edge_requeue_test]]
-===== 573 `smc_flr_hold_edge_requeue_test`
-
-*Phase*: 3
-
-*Area*: RESET
-
-*Status*: held out (`rtl_issue`, expected to fail)
-
-*Source Module*: `smc_flr_hold_edge_requeue_test`
-
-*BFM / Model*: the bench of entry 572 (<<sec-572-smc_flr_sequencer_single_pulse_test>>):
-ocah_axi_vip (AXI) on SEP_IN for the reset unit counters and ISOLATE_REQ_SMC_REG; bench drives
-`tb_top.tb_isolate_sequence_trigger`; bench probes `tb_top.tb_rst_cool_from_flr`,
-`tb_top.tb_flr_posedge_ref`, `tb_top.tb_flr_counter_state` and `tb_top.tb_rst_warm_smc_clk_n`,
-sampled on `clk_ref_i`.
-
-*Run mode*: one testlist entry in `testlists/holdout.toml`; group `rtl_issue` (the weekly tier's
-own `regress.yml` row), not in `all`, `hosted` or `smoke`; `run_modes` `smoke`; `timeout_sec`
-1800; tag `rtl_issue`, no `ci`; seed 1; `expect_fail` "an FLR edge inside the cool-reset hold
-starts a second cool pulse after the first" and `expect_fail_match`
-`CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after the third edge`; tool Verilator
-(cocotb).
-
-*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
-draws nothing from the seed.
-
-*Objective*: FLR edges raised inside a running cool-reset sequence give one cool pulse of the
-single-request width and nothing after it.
-
-*Test Coverage*:
-
-* The sequencer is not a queue of overlapping FLR requests (`clk_rst.adoc` "Timing and
-  Recovery"): with the pre-reset count 64 and the hold count 64, a second edge inside the
-  pre-reset count and a third inside the hold must leave exactly one fall and one rise of
-  `rst_cool_no`, of the arm leg's hold, with no further fall in twice the sequence length after
-  the release.
-* Arm leg: one request with the same counters, held high through the same 320-edge watch after
-  the release, gives one pulse and no later fall; its pre-reset count and hold are the reference
-  the overlap leg is held to.
-
-*Test Procedure*:
-
-[arabic]
-. Wait for `tb_fuse_sense_done`; hold the FLR input low, `rst_cool_ni` high and the pin low; read
-  ISOLATE_REQ_PINEN_REG and ISOLATE_REQ_SMC_REG expecting 0; require `tb_rst_cool_from_flr` = 1.
-. Arm: program the counters 64 and 64, raise the FLR input, wait for the cool fall and rise,
-  watch 320 more edges, require one fall and one rise and record the pre-reset count and the
-  hold; drop the FLR input, wait for the warm smc-clock reset to fall and come back, clear
-  ISOLATE_REQ_SMC_REG.
-. Overlap: raise the FLR input; wait for `tb_flr_counter_state` = COUNT_DOWN; 24 edges later drop
-  the input for 8 edges and raise it (second edge, cool still 1); wait for the cool fall; 24
-  edges later drop the input for 8 edges and raise it (third edge, cool still 0); wait for the
-  cool rise; watch 320 more edges; require the three request edges seen by `tb_flr_posedge_ref`,
-  the second met with `tb_flr_counter_state` COUNT_DOWN and the third met with it IDLE before the
-  rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
-  count; require exactly one fall and one rise with the arm leg's hold; recover as in step 2;
-  write both counters to 0 and read them back.
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-FLR-NO-REQUEUE` |After the arm leg's single pulse, the overlap leg must show its three
-  request edges on `tb_flr_posedge_ref`, the second met in COUNT_DOWN and the third in IDLE, then
-  exactly one fall and one rise of `tb_rst_cool_from_flr`, the hold equal to the arm leg's, and no
-  fall in the 320 `clk_ref_i` edges watched after the release.
-|===
-
-*Pass Criteria*: Recorded as an expected failure: the third edge, met with `tb_flr_counter_state`
-IDLE during the hold, restarts the pre-reset count and `rst_cool_no` falls a second time after the
-first release. The row grades the FAIL line; an observed PASS is the signal to move the leaf to
-`reset.toml`.
-
-*Scope limit*: One counter pair; the coincidence of the restarted pre-reset expiry with the hold
-expiry is not swept.
 
 '''''
 
@@ -60456,8 +60565,7 @@ and the runner grades the recorded failure as PASS; an observed PASS grades
 `expected_fail_passed`, the signal to move the leaf into its feature testlist.
 Members: `smc_warm_domain_access_during_reset_test` (#3408),
 `smc_dfd_cla_clock_halt_release_test` (#3390),
-`smc_spm_write_cut_by_warm_reset_test` (#3510),
-`smc_flr_hold_edge_requeue_test` (#3601) and
+`smc_spm_write_cut_by_warm_reset_test` (#3510) and
 `smc_ecc_dcache_clean_line_sec_beu_test` (#4212).
 `smc_efuse_read_timeout_status_test` is not a member: a read that hits
 `EFUSE_READ_REQ_TIMEOUT` completes with `EFUSE_READ_CTRL.READ_STATUS` set, so
