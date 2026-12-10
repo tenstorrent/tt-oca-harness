@@ -14,8 +14,8 @@ from smc_base_test import smc_base_test
 class smc_gpio_default_direction_test(smc_base_test):
     """INPUT_BY_DEFAULT per instance on the pad vectors, forced by rst_cold_ni on all 67."""
 
-    required_evidence = ("CHK-GPIO-DEFAULT-DIRECTION-MAP",)
-    min_evidence = 1
+    required_evidence = ("CHK-GPIO-DEFAULT-DIRECTION-MAP", "CHK-GPIO-STRAP-PADS-INPUT")
+    min_evidence = 2
 
     auto_protocol_vip = False
 
