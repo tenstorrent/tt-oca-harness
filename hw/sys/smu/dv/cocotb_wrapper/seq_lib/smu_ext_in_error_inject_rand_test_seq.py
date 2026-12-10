@@ -7,8 +7,10 @@ The crossbar routes a ``smc_out`` or ``sep_out`` request that matches neither ap
 answers an ``ext_in`` request outside both apertures with DECERR because ``ext_in`` is not
 connected to ``ext_out`` (``hw/sys/smu/doc/index.adoc``, "AXI Crossbar"). A request the bench
 responder answers has therefore reached ``ext_out``, and the code it returns is the response of
-that request at its initiator. The SMC fabric JTAG2AXI bridge reports SLVERR as op 1 and DECERR
-as op 2 (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``, ``AXI_SINGLE_OP``). The SEP debug
+that request at its initiator. The SMC fabric JTAG2AXI bridge reports SLVERR and DECERR alike as
+sbcs.sberror 2, which ``seq_lib.smu_jtag_helpers`` returns as J2A_STATUS_DECERR, so a bridge cell
+grades that status and the response code of its access on the bridge's port into the SMC, which
+the bench samples on ``dtp_smc_dbg_bresp_o`` and ``dtp_smc_dbg_rresp_o``. The SEP debug
 module's system bus reports a failed access as a non-zero ``sbcs.sberror`` (RISC-V Debug
 Specification 0.13, ``sbcs``); neither that specification nor a document or RDL in this tree maps
 an AXI SLVERR or DECERR to a value of the field, so a SEP cell grades ``sberror`` non-zero and logs
@@ -108,18 +110,19 @@ from seq_lib.smu_filter_helpers import (
 )
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
+    J2A_OP_READ,
+    J2A_OP_WRITE,
     J2A_STATUS_BUSY,
     J2A_STATUS_DECERR,
-    J2A_STATUS_SLVERR,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
     SMC_DBG_AXSIZE_8B,
-    jtag2axi_single_read,
-    jtag2axi_single_write,
+    jtag2axi_poll,
+    jtag2axi_start,
     make_smu_jtag_tap,
-    require_jtag_tdo_resolved,
+    sample_smc_dbg_responses,
+    smc_dbg_response,
 )
-from seq_lib.smu_lc_export_seq import _ReadCounter
 from seq_lib.smu_sep_sba_fabric_sweep_test_seq import (
     ADDR_MASK,
     OUTBOUND_CFG_SECURE,
@@ -153,8 +156,6 @@ PLACE_MIN_BEATS = 3
 
 SLVERR, DECERR = "SLVERR", "DECERR"
 CODE_RESP = {SLVERR: RESP_SLVERR, DECERR: RESP_DECERR}
-# architecture.adoc AXI_SINGLE_OP op field.
-CODE_J2A = {SLVERR: J2A_STATUS_SLVERR, DECERR: J2A_STATUS_DECERR}
 # RISC-V Debug Specification 0.13, sbcs.sberror: 0 is no error.
 SB_NO_ERROR = 0
 SB_ACCESS_64 = 3
@@ -419,20 +420,15 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
     # JTAG2AXI bridge ------------------------------------------------------------------------
 
     async def _j2a(self, op: str, addr: int, data: int = 0, *, size: int, wstrb: int = 0):
-        tap = _ReadCounter(self.j2a_tap)
-        if op == WRITE:
-            st, rdata = await jtag2axi_single_write(
-                tap, addr, data, wstrb=wstrb, size=size, poll_limit=J2A_POLL_LIMIT
-            )
-        else:
-            st, rdata = await jtag2axi_single_read(tap, addr, size=size, poll_limit=J2A_POLL_LIMIT)
-        require_jtag_tdo_resolved(f"J2A {op} @0x{addr:x}")
+        j2a_op = J2A_OP_WRITE if op == WRITE else J2A_OP_READ
+        access = await jtag2axi_start(self.j2a_tap, j2a_op, addr, data, wstrb=wstrb, size=size)
+        st, rdata, polls = await jtag2axi_poll(self.j2a_tap, access, poll_limit=J2A_POLL_LIMIT)
         self._site(
             "j2a",
             f"{op}@0x{addr:x}",
             J2A_POLL_LIMIT,
             "polls",
-            tap.reads,
+            polls,
             f"op={st}",
             st != J2A_STATUS_BUSY,
         )
@@ -578,21 +574,26 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
             addr, CODE_RESP[code], read=direction == READ, write=direction == WRITE
         )
         armed = self._armed()
+        port = sample_smc_dbg_responses(self.dut)
         result, phases = await self._single_access(cell, direction, cell["ctrl"], "err")
         status = result[0] if direction == READ else result
         consumed = self._armed()
         self.injected.append(code)
         if cell["initiator"] == BRIDGE:
-            want_status = CODE_J2A[code]
+            got = (
+                status,
+                smc_dbg_response(port, sample_smc_dbg_responses(self.dut), read=direction == READ),
+            )
+            want = (J2A_STATUS_DECERR, CODE_RESP[code])
             self._log(
-                f"CHK-EXTERR-RESP {label}: initiator={status} want={want_status} tap={phases} "
+                f"CHK-EXTERR-RESP {label}: (initiator, port)={got} want={want} tap={phases} "
                 f"armed={armed} after={consumed}"
             )
             sb.expect_eq(
-                f"CHK-EXTERR-RESP the responder {code} reaches the bridge as op {want_status} "
-                f"{label}",
-                status,
-                want_status,
+                f"CHK-EXTERR-RESP the responder {code} reaches the bridge port as {code} and the "
+                f"bridge status as sberror 2 {label}",
+                got,
+                want,
                 evidence="CHK-EXTERR-RESP",
             )
         else:
@@ -798,11 +799,13 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
             "smu_xbar_connectivity_matrix_test, logged as the control"
         )
         cell = {"initiator": BRIDGE, "addr": addr}
+        port = sample_smc_dbg_responses(self.dut)
         (status, _), phases = await self._single_access(cell, READ, 0, "inb")
+        port_code = smc_dbg_response(port, sample_smc_dbg_responses(self.dut), read=True)
         consumed = addr not in self.mem.backend.read_errors
         self.mem.clear_errors()
-        got = (armed_after, status, phases, consumed)
-        want = (True, CODE_J2A[code], [(addr, [CODE_RESP[code]])], True)
+        got = (armed_after, status, port_code, phases, consumed)
+        want = (True, J2A_STATUS_DECERR, CODE_RESP[code], [(addr, [CODE_RESP[code]])], True)
         self._log(f"CHK-EXTERR-INBOUND drawn addr=0x{addr:x} code={code}: got={got}")
         sb.expect_eq(
             f"CHK-EXTERR-INBOUND the armed {code} at 0x{addr:x} survives the ext_in read and is "

@@ -231,6 +231,23 @@ proc set_cdc_max_delay_cdc_2phase { inst src_clk dst_clk { delay {} } } {
         [get_nets "$inst/async_*" -quiet] {}
 }
 
+# pulp cdc_2phase_clearable, the v1-named wrapper around cc_cdc_2phase_clearable,
+# with everything inside it: the handshake nets, the acknowledge and request
+# synchronizers, and the four synchronizers of its reset controller. The i_src
+# half, reset controller half included, is on src_clk and the i_dst half on
+# dst_clk.
+proc set_cdc_max_delay_cdc_2phase_clearable { inst src_clk dst_clk } {
+    set inst $inst/i_cc_cdc_2phase_clearable
+    set_cdc_max_delay_cdc_2phase $inst $src_clk $dst_clk
+    foreach { half clk } [list i_src $src_clk i_dst $dst_clk] {
+        set_cdc_max_delay_tc_sync $inst/$half/$half/i_sync $clk
+        foreach side { src dst } {
+            set_cdc_max_delay_tc_sync \
+                $inst/$half/i_cdc_reset_ctrlr_half/i_state_transition_cdc_$side/i_sync $clk
+        }
+    }
+}
+
 ################################################################################
 # GRAY-POINTER ASYNC FIFOS
 ################################################################################

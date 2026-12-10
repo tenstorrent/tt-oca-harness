@@ -10,30 +10,30 @@
 // The scan-network observables live in dtp_scan_if and the cross-trigger
 // pins in dtp_xtrig_if; the primary TAP pins are on the shared ocah_jtag_if.
 //
-// cocotb deposits the clock, the resets, and the stimulus members through
-// hierarchical handles (env/dtp_tb_if.py); SV-UVM sequences reach the same
-// members through the virtual interface, and the harness block in tb_top
-// generates the clock from clk_period_ns.
+// cocotb deposits the clock period, the resets, and the stimulus members
+// through hierarchical handles (env/dtp_tb_if.py); SV-UVM sequences reach the
+// same members through the virtual interface. tb_top generates the clock from
+// clk_period_ns once it is set; cocotb on Verilator drives the clock instead.
 
 interface dtp_tb_if;
 
-  // System-clock period the harness clock generator reads, set by the env
-  // from dtp_env_cfg (the test cfg randomizes it from the runner seed); 0
-  // until the env publishes it.
+  // System-clock period tb_top's clock generator reads, set by the cocotb base
+  // test or the SV-UVM env from its cfg (randomized from the runner seed); 0,
+  // with the generator idle, until it is set.
   int unsigned clk_period_ns = 0;
 
-  // System clock: cocotb drives it with Clock(); the SV-UVM harness toggles
-  // it every half period.
+  // System clock: tb_top toggles it every half period of clk_period_ns, and
+  // cocotb on Verilator drives it with Clock().
   logic clk = 1'b0;
 
   // Driven by the TB (reset sequencing owned by the test/sequence).
   logic por_rst_n;
   logic sys_rst_n;
 
-  // System reset armed on a JTAG2AXI read (driven by the reset-abort
-  // sequences): while bit t is set (0 smc_axi, 1 smc_otp, 2 sep_otp), tb_top
-  // asserts the system reset for sys_rst_on_ar_cycles clocks from the clock
-  // edge that completes bridge t's next AR handshake, once per arming.
+  // System reset armed on a JTAG2AXI read (driven by the sequences): while
+  // bit t is set (0 smc_axi, 1 smc_otp, 2 sep_otp), tb_top asserts the
+  // system reset for sys_rst_on_ar_cycles clocks from the clock edge that
+  // completes bridge t's next AR handshake, once per arming.
   logic [2:0] sys_rst_on_ar_arm    = '0;
   logic [3:0] sys_rst_on_ar_cycles = 4'd1;
 
@@ -48,6 +48,12 @@ interface dtp_tb_if;
   // (DTP_J2A_HOLD_VALID_HELD).
   logic [2:0] j2a_b_hold = '0;
   logic [2:0] j2a_r_hold = '0;
+
+  // JTAG2AXI disable races (driven by the sequences): while bit t is set
+  // (bridge order as sys_rst_on_ar_arm), bridge t's dbg_disable member may
+  // change after a DMI update, so the bridge models take an access that
+  // update starts on either path.
+  logic [2:0] j2a_dis_race = '0;
   // Responses each bridge's B and R queue holds (driven by tb_top).
   logic [2:0] smc_axi_b_held;
   logic [2:0] smc_axi_r_held;
@@ -60,9 +66,30 @@ interface dtp_tb_if;
   // sys_rst_n with the read-armed pulse.
   logic rst_n;
 
-  // DFT scan reset of the DUT (scan_rst_ni, unused by the DUT), held at its
-  // functional value; DFT mode is outside the bench's scope (DTP_VPLAN).
+  // DFT controls of the DUT (driven by the sequences): test_en_i, the
+  // test-mode enable of the JTAG2AXI bridges, and scan_rst_ni, which resets
+  // the bridges while test_en_i is 1. test_en changes only while scan_rst_n
+  // and rst_n are both 1.
+  logic test_en    = 1'b0;
   logic scan_rst_n = 1'b1;
+
+  // The reset the JTAG2AXI bridges synchronize (driven by tb_top): scan_rst_n
+  // while test_en is 1 and rst_n otherwise, and its assertion counter, on
+  // which the bridge models reset every bridge.
+  logic        j2a_rst_n;
+  logic [31:0] j2a_rst_assert_count;
+  // Each bridge's synchronized resets (driven by tb_top from its tdr2axi; bit
+  // order as sys_rst_on_ar_arm): arst_clk_n on clk_i and arst_tck_n on TCK,
+  // and the rising clk_i and TCK edges between the last rise of j2a_rst_n and
+  // the last rise of each.
+  logic [2:0]      j2a_arst_clk_n;
+  logic [2:0]      j2a_arst_tck_n;
+  logic [2:0][7:0] j2a_clk_release_edges;
+  logic [2:0][7:0] j2a_tck_release_edges;
+  // Changes of those resets that no reset rule allows (driven by tb_top): a
+  // fall while the reset they synchronize is 1, and in functional mode a rise
+  // while rst_n is 0 or at a time other than a rising edge of its clock.
+  logic [31:0]     j2a_release_err_count;
 
   // Reset-assertion counters (driven by tb_top): the scoreboard predictors
   // re-baseline the CSR shadow and the TAP instruction on them.
@@ -148,6 +175,15 @@ interface dtp_tb_if;
   logic [31:0] xtrig_axil_awvalid_count;
   logic [31:0] xtrig_axil_wvalid_count;
   logic [31:0] xtrig_axil_arvalid_count;
+  // JTAG2AXI bridge-port response-VALID-high cycle counters (driven by
+  // tb_top): cycles with BVALID or RVALID high at the bridge since rst_n
+  // last released.
+  logic [31:0] smc_axi_bvalid_count;
+  logic [31:0] smc_axi_rvalid_count;
+  logic [31:0] smc_otp_axil_bvalid_count;
+  logic [31:0] smc_otp_axil_rvalid_count;
+  logic [31:0] sep_otp_axil_bvalid_count;
+  logic [31:0] sep_otp_axil_rvalid_count;
   // XTRIG CSR port stall counters (driven by tb_top): cycles with AWVALID,
   // ARVALID, and WVALID held while the CSR port keeps the matching READY low.
   logic [31:0] xtrig_axil_aw_stall_count;
@@ -174,6 +210,12 @@ interface dtp_tb_if;
   logic [31:0] sep_otp_axil_aw_stall_count;
   logic [31:0] sep_otp_axil_w_stall_count;
   logic [31:0] sep_otp_axil_ar_stall_count;
+  // JTAG2AXI bridge-port open-request counters (driven by tb_top): cycles
+  // with AWVALID or ARVALID high while an earlier accepted AW or AR on the
+  // port awaits its B or last R, the closing handshake's cycle excluded.
+  logic [31:0] smc_axi_open_request_count;
+  logic [31:0] smc_otp_axil_open_request_count;
+  logic [31:0] sep_otp_axil_open_request_count;
 
   // XTRIG crossbar demux state behind the CSR port (driven by tb_top from
   // the AXI-Lite demux of the cross-trigger network): the AW lock flag,
@@ -204,49 +246,6 @@ interface dtp_tb_if;
   // Registered BUSY of every external cross-trigger port (driven by tb_top
   // from the CTP busy outputs); STATUS.BUSY reads the same flop.
   logic [dtp_dv_cfg_pkg::NumCtp-1:0] xtrig_ctp_busy;
-
-  // JTAG2AXI bridge state per target for the stall and reset-abort
-  // scenarios, decoded by tb_top from each bridge's TCK-domain AXI state
-  // machine by state name: idle; on the write path (address, data, or
-  // response wait); on the read path (address or data wait). Beside them the
-  // single-op pending flag, the response the state machine takes on the
-  // next TCK edge (beat_done), and a sticky flag set once the bridge's CDC
-  // has run its TCK-side isolate-and-clear; cdc_clear_seen_clear = 1 clears
-  // the sticky flags.
-  logic smc_axi_fsm_idle;
-  logic smc_axi_fsm_write_path;
-  logic smc_axi_fsm_read_path;
-  logic smc_axi_op_pending;
-  logic smc_axi_fsm_beat_done;
-  logic smc_axi_cdc_clear_seen;
-  logic smc_otp_fsm_idle;
-  logic smc_otp_fsm_write_path;
-  logic smc_otp_fsm_read_path;
-  logic smc_otp_op_pending;
-  logic smc_otp_fsm_beat_done;
-  logic smc_otp_cdc_clear_seen;
-  logic sep_otp_fsm_idle;
-  logic sep_otp_fsm_write_path;
-  logic sep_otp_fsm_read_path;
-  logic sep_otp_op_pending;
-  logic sep_otp_fsm_beat_done;
-  logic sep_otp_cdc_clear_seen;
-  logic cdc_clear_seen_clear = 1'b0;
-
-  // Phase of the JTAG2AXI bridges' CDC clear sequences (driven by tb_top
-  // from the smc_axi bridge's AW crossing): the ACLK-side initiator in
-  // CLEAR, WAIT_CLEAR_PHASE_ACK, POST_CLEAR or FINISHED, and the TCK-side
-  // and ACLK-side four-phase receivers in WAIT_DOWNSTREAM_ACK. The three
-  // bridges' controllers share rst_n_i, clk_i, TCK and the TAP's
-  // Test-Logic-Reset, and the CDC jitter model passes data through unless
-  // +cdc_instrumentation_enabled is set, so one crossing's phase is the
-  // phase of every crossing.
-  logic j2a_cdc_aclk_clear;
-  logic j2a_cdc_aclk_wait_clear_phase_ack;
-  logic j2a_cdc_aclk_post_clear;
-  logic j2a_cdc_aclk_finished;
-  logic j2a_cdc_tck_dst_wait_ack;
-  logic j2a_cdc_aclk_dst_wait_ack;
 
   // Debug-TDR observables (driven by tb_top): DEBUG_CONTROL clock-stop /
   // boot-stall outputs and the flattened IC_RESET slice outputs.
@@ -288,12 +287,6 @@ interface dtp_tb_if;
   logic [7:0]  cfg_smc_axi_data_width  = 8'(dtp_dv_cfg_pkg::SmcAxiDataWidth);
   logic [7:0]  cfg_otp_axil_addr_width = 8'(dtp_dv_cfg_pkg::OtpAxilAddrWidth);
   logic [7:0]  cfg_otp_axil_data_width = 8'(dtp_dv_cfg_pkg::OtpAxilDataWidth);
-  logic [7:0]  cfg_smc_otp_rd_pl_depth = 8'(dtp_dv_cfg_pkg::SmcOtpRdPlDepth);
-  logic [7:0]  cfg_smc_otp_wr_pl_depth = 8'(dtp_dv_cfg_pkg::SmcOtpWrPlDepth);
-  logic [7:0]  cfg_sep_otp_rd_pl_depth = 8'(dtp_dv_cfg_pkg::SepOtpRdPlDepth);
-  logic [7:0]  cfg_sep_otp_wr_pl_depth = 8'(dtp_dv_cfg_pkg::SepOtpWrPlDepth);
-  logic [7:0]  cfg_smc_rd_pl_depth     = 8'(dtp_dv_cfg_pkg::SmcRdPlDepth);
-  logic [7:0]  cfg_smc_wr_pl_depth     = 8'(dtp_dv_cfg_pkg::SmcWrPlDepth);
 
   // The build target's boundary-scan enables, which the bypass reference
   // models read.

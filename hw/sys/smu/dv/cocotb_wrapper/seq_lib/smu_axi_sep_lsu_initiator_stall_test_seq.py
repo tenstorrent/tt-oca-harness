@@ -57,6 +57,7 @@ from contextlib import ExitStack
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
+from dtp_types import DMI_LEN, DTP_DMI_SETTLE_TCK
 from env.smu_axi_monitor import expected_decerr
 from ocah_axi_vip import PROT_NONSECURE, AxiTimingProfile, clear_profile
 
@@ -155,18 +156,18 @@ from seq_lib.smu_dtp_sep_ic_reset_effect_test_seq import (
 from seq_lib.smu_filter_helpers import PASS_ALL_END, PASS_RW_CONFIG, SMC_APERTURE_LOCAL_BASE
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
-    DTP_IR_SMC_AXI_SINGLE_OP,
     DTP_IR_TAP_3DCR,
     J2A_OP_READ,
     J2A_OP_WRITE,
     J2A_STATUS_BUSY,
-    J2A_STATUS_SLVERR,
+    J2A_STATUS_DECERR,
     J2A_STATUS_SUCCESS,
     PTAP_3DCR_WIDTH,
-    SMC_DBG_SINGLE_OP_LEN,
-    pack_single_op,
+    Jtag2AxiScanPort,
+    dtp_ir_opcode,
+    jtag2axi_arm,
+    jtag2axi_status,
     ptap_3dcr_value,
-    unpack_single_op,
 )
 from seq_lib.smu_sep_lsu_fabric_test_seq import (
     A0,
@@ -299,6 +300,7 @@ _EXTRA = {
 INITIATORS = ("xbar_sep_out", "xbar_smc_out", "xbar_ext_in")
 TARGETS = ("xbar_sep_in", "xbar_smc_in", "xbar_ext_out")
 TARGET_OF = {"sep_in": "xbar_sep_in", "smc_in": "xbar_smc_in", "ext_out": "xbar_ext_out"}
+SEP_PORTS = ("xbar_sep_out", "sep_to_smc")
 CHECKER_INSTANCE = {name: f"u_{name}_axi_sva" for name, _, _ in LINKS}
 CHECKER_INSTANCE["dtp_dbg"] = "u_dtp_smc_dbg_axi_sva"
 # Links whose initiators issue single-beat transactions only.
@@ -314,9 +316,8 @@ SINGLE_BEAT_LINKS = {
         "SEP-to-SMC initiators"
     ),
     "dtp_dbg": (
-        "hw/ip/jtag/jtag_ptap/doc/architecture.adoc, JTAG2AXI single operation: one "
-        "operation carries one address, one D-bit data word and a size of at most one beat "
-        '("A size above data_size transfers one full D-bit beat")'
+        'hw/ip/jtag/jtag_ptap/doc/architecture.adoc, AXI Transfers: "A bridge has one AXI '
+        'transfer in progress at a time, and each transfer has one beat"'
     ),
 }
 SMC_OUT_SMC_NOT_DRIVABLE = (
@@ -647,30 +648,22 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
     async def _j2a_with_dmi(
         self, op: int, addr: int, data: int, dmi_addr: int, dmi_data: int, *, label: str
     ) -> tuple[int, int]:
-        """One scan updates a JTAG2AXI operation and a DMI write together; both complete."""
-        size = 3
-        wstrb = 0xFF if op == J2A_OP_WRITE else 0
-        raw = pack_single_op(op, addr, data, wstrb=wstrb, size=size)
+        """One scan starts a JTAG2AXI access and updates a DMI write together; both complete."""
+        port = Jtag2AxiScanPort(self._ptap_scan, self.jtag)
         self.j2a_count += 1
+        access, start = await jtag2axi_arm(port, op, addr, data)
         await self._dr(
-            DTP_IR_SMC_AXI_SINGLE_OP,
-            raw,
-            SMC_DBG_SINGLE_OP_LEN,
+            dtp_ir_opcode("SMC_DMI"),
+            start,
+            DMI_LEN,
             f"{label}_issue",
             sep_request=pack_dmi(dmi_addr, dmi_data, op=DMI_OP_WRITE),
-            idle=DMI_IDLE_TCKS,
+            idle=max(DMI_IDLE_TCKS, DTP_DMI_SETTLE_TCK),
         )
         await self._dmi_collect(dmi_addr, f"{label}_dmi")
         used = 0
         while True:
-            captured, _ = await self._dr(
-                DTP_IR_SMC_AXI_SINGLE_OP,
-                0,
-                SMC_DBG_SINGLE_OP_LEN,
-                f"{label}_c{used}",
-                counted=False,
-            )
-            status, rdata = unpack_single_op(captured)
+            status, rdata = await jtag2axi_status(port, access)
             used += 1
             if status != J2A_STATUS_BUSY:
                 break
@@ -898,11 +891,13 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             "out": seen["xbar_ext_out"],
         }
 
-    def _sep_resp(self, mks: dict, addr: int, *, write: bool) -> tuple[str, list[str]]:
-        """The SEP port that carried the one request at addr and the code of its response."""
+    def _link_resp(
+        self, mks: dict, addr: int, *, write: bool, ports: tuple[str, ...] = SEP_PORTS
+    ) -> tuple[str, list[str]]:
+        """The link of ``ports`` that carried the one request at addr and the code of its response."""
         ch, rch = ("aw", "b") if write else ("ar", "r")
         idk, rid, key = ("awid", "bid", "bresp") if write else ("arid", "rid", "rresp")
-        for port in ("xbar_sep_out", "sep_to_smc"):
+        for port in ports:
             reqs = [e for e in self._since(mks, port, ch) if e[f"{ch}addr"] == addr]
             if len(reqs) == 1:
                 resps = [
@@ -912,8 +907,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
                 ]
                 return port, [_rn(e[key]) for e in resps[:1]]
         hits = {
-            port: sum(e[f"{ch}addr"] == addr for e in self._since(mks, port, ch))
-            for port in ("xbar_sep_out", "sep_to_smc")
+            port: sum(e[f"{ch}addr"] == addr for e in self._since(mks, port, ch)) for port in ports
         }
         return f"hits={hits}", []
 
@@ -1375,8 +1369,8 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         mem.disable_backpressure()
         sep_ar = self._since(mks, "xbar_sep_out", "ar")
         sba_resp = {
-            "held_rd": self._sep_resp(mks, held_addr, write=False),
-            "err_wr": self._sep_resp(mks, err_addr, write=True),
+            "held_rd": self._link_resp(mks, held_addr, write=False),
+            "err_wr": self._link_resp(mks, err_addr, write=True),
         }
         held = [e for e in sep_ar if e["araddr"] == held_addr]
         held_r = [
@@ -1399,8 +1393,8 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         rep_spm = await self._probe_finish("s3_spm")
         gw_err, _ = await self._sb(zero_gap, data=0x5BA0_0D0E, label="s3_sba_zero_wr")
         gr_err, _ = await self._sb(zero_gap, label="s3_sba_zero_rd")
-        sba_resp["zero_wr"] = self._sep_resp(mks, zero_gap, write=True)
-        sba_resp["zero_rd"] = self._sep_resp(mks, zero_gap, write=False)
+        sba_resp["zero_wr"] = self._link_resp(mks, zero_gap, write=True)
+        sba_resp["zero_rd"] = self._link_resp(mks, zero_gap, write=False)
         # smc_out: JTAG2AXI full and partial write then read of sep_in and ext_out, and an error
         j2a_rows = {}
         for cell, addr, size, wd in (
@@ -1426,6 +1420,10 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         mem.inject_error(EXT_S3_ERR, 2, read=True, write=False)
         st_er, _ = await self._j2a(J2A_OP_READ, EXT_S3_ERR, label="s3_j2a_err_rd")
         mem.clear_errors()
+        j2a_err_codes = tuple(
+            self._link_resp(mks, EXT_S3_ERR, write=write, ports=("dtp_dbg",))[1]
+            for write in (True, False)
+        )
         # iDMA from the SEP SRAM to ext_out while ext_in interleaves IDs toward both targets
         await self._dma_program(
             [
@@ -1536,7 +1534,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
             "lsu_with_sba_outstanding_on_sep_out": len(lsu_during) > 0,
             "sba_resp": {k: codes for k, (_, codes) in sba_resp.items()},
             "j2a": j2a_rows,
-            "j2a_err": (st_ew, st_er),
+            "j2a_err": (st_ew, st_er, *j2a_err_codes),
             "ext_in_data": data_bad,
             "idma": (done, dst == src_ref, done2, mem.read(EXT_S3_DST2, S3_DMA2_LEN) == src2),
             "wrap": wrap_codes,
@@ -1561,7 +1559,7 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
                 "zero_rd": ["DECERR"],
             },
             "j2a": dict.fromkeys(j2a_rows, (J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, True)),
-            "j2a_err": (J2A_STATUS_SLVERR, J2A_STATUS_SLVERR),
+            "j2a_err": (J2A_STATUS_DECERR, J2A_STATUS_DECERR, ["SLVERR"], ["SLVERR"]),
             "ext_in_data": [],
             "idma": (start_id, True, start2, True),
             "wrap": (["SLVERR"], ["SLVERR"] * 4),

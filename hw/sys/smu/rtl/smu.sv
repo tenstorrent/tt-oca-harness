@@ -295,10 +295,10 @@ module smu #(
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_resp_i,  // Trace-memory sink responses.
 
   input  logic  test_en_i,                      // Scan test mode enable, active-high; forwarded to
-                                                // the SMC and the SEP.
-  input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC and the SEP
-                                                // use it in place of functional resets while
-                                                // test_en_i is high. The DTP does not use it.
+                                                // the DTP, the SMC and the SEP.
+  input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC, the SEP and
+                                                // the DTP's JTAG2AXI bridges use it in place of
+                                                // functional resets while test_en_i is high.
 
   input  logic mem_repair_done_i,               // Memory repair sequence done.
   input  logic mem_repair_success_i,            // Memory repair sequence succeeded.
@@ -602,12 +602,6 @@ module smu #(
     .smc_otp_axil_resp_t       (smc_pkg::smc_axil_32_32_resp_t),
     .sep_otp_axil_req_t        (smc_pkg::smc_axil_32_32_req_t),
     .sep_otp_axil_resp_t       (smc_pkg::smc_axil_32_32_resp_t),
-    .SMC_OTP_RD_PL_DEPTH       (CFG.SMC_OTP_RD_PL_DEPTH),
-    .SMC_OTP_WR_PL_DEPTH       (CFG.SMC_OTP_WR_PL_DEPTH),
-    .SEP_OTP_RD_PL_DEPTH       (2'h3),
-    .SEP_OTP_WR_PL_DEPTH       (2'h3),
-    .SMC_RD_PL_DEPTH           (CFG.SMC_RD_PL_DEPTH),
-    .SMC_WR_PL_DEPTH           (CFG.SMC_WR_PL_DEPTH),
     .xtrig_axil_req_t          (smc_pkg::smc_axil_32_32_req_t),
     .xtrig_axil_resp_t         (smc_pkg::smc_axil_32_32_resp_t)
   ) u_dtp (
@@ -693,6 +687,7 @@ module smu #(
     .xtrig_ctp_ack_out_din_en_o     (xtrig_ctp_ack_out_din_en_o),
 
     // DFT
+    .test_en_i                      (test_en_i),
     .scan_rst_ni                    (scan_rst_ni)
   );
 

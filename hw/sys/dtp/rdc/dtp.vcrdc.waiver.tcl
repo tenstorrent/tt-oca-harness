@@ -4,8 +4,7 @@
 # tclint-disable line-length
 #
 # DTP VC SpyGlass RDC waivers for Tenstorrent-owned RTL and OpenTitan prim_*
-# primitives. PULP axi_cdc_clearable / cc_cdc_fifo_gray_clearable /
-# cc_cdc_reset_ctrlr_half waivers live in dtp.vcrdc.opensource_ip.waiver.tcl.
+# primitives. Third-party IP waivers live in dtp.vcrdc.opensource_ip.waiver.tcl.
 
 # general_waiver.tcl -- DTP RDC waivers
 #
@@ -177,41 +176,20 @@ waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_debug_ctrl_clk_stop_sync} \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 15-05-2026 12:00:00 }
 
 #=======================================================================================================================
-# RDC_CORRUPT_OBSERVED : Tenstorrent-owned jtag2axi RTL interacting with PULP axi_cdc_clearable (Group D)
-#=======================================================================================================================
-# Violations in this group occur in Tenstorrent-owned jtag2axi RTL where the destination flop sits inside
-# jtag2axi but the upstream source is the PULP cc_cdc_reset_ctrlr_half / cc_cdc_fifo_gray_clearable 4-phase clearable
-# handshake.  The TCK-domain command processor and series_*_fifo storage registers are quiescent during reset
-# because the clearable protocol forces the destination side into isolation before any reset-induced state
-# change can affect active logic, and the TCK-domain registers are independently reset by
-# trst_n_combined/tlr_reset.
-#
-# Module-scoped waivers for the PULP primitives themselves (Module == "axi_cdc_clearable" /
-# "cc_cdc_fifo_gray_clearable") live in opensource_ip_waiver.tcl.  The waivers in this
-# section target Module == "jtag2axi" or Module == "prim_fifo_sync" (OpenTitan primitive used by jtag2axi).
+# RDC_CORRUPT_OBSERVED : JTAG2AXI bridges (tdr2axi)
 #=======================================================================================================================
 
-#-----------------------------------------------------------------------------------------------------------------------
-# jtag2axi and prim_fifo_sync: internal FIFO storage (no-reset by design)
-#-----------------------------------------------------------------------------------------------------------------------
+waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_tap_reset_to_dmi_tdr_bridge} \
+    -comment {TAP-side state (TAP controller state, DTMCS and DMI update registers; reset by trst_n_combined or tlr_reset) reaches the TCK-domain registers of dmi_tdr_bridge (state_q, address_q, data_q, error_q; reset by rst_n_i). These registers load only on a DMI or DTMCS Update-DR or Capture-DR, which the TAP state qualifies. tlr_reset comes from a TCK flop, so its assertion is one TCK cycle before the next sample. For TRST, the integration constraint of the PTAP architecture (JTAG2AXI reset section) applies: TRST does not assert or deassert at the rising TCK edge that leaves Update-DR of a DTMCS or DMI register.} \
+    -filter [apply_prefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/*u_tdr2axi/u_dmi_tdr_bridge/*") AND ((DestObject =~ "*u_dmi_tdr_bridge/state_q*") OR (DestObject =~ "*u_dmi_tdr_bridge/address_q*") OR (DestObject =~ "*u_dmi_tdr_bridge/data_q*") OR (DestObject =~ "*u_dmi_tdr_bridge/error_q*"))}] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 20:00:00 }
 
-# prim_fifo_sync read pointer vs storage (smc_otp_jtag2axi series_request_fifo)
-waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_prim_fifo_sync_rptr_storage} \
-    -comment {prim_fifo_sync (smc_otp_jtag2axi series_request_fifo): read pointer rptr_wrap_cnt_q (has reset) is visible at storage array (no reset), both in JTAG_TCK domain. prim_fifo_sync intentionally omits storage reset: pointer reset declares the FIFO empty (rptr==wptr), making all storage entries invalid without clearing them. No stale entry can be read because the occupancy is tracked by pointers alone. Standard FIFO design; no real corruption path.} \
-    -filter [apply_modprefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (Module == "${MODPREFIX}prim_fifo_sync") AND (ContainerInstance =~ "*jtag2axi*") AND (DestObject =~ "*storage*")}] \
-    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 17-05-2026 21:00:00 }
+waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_dbg_disable_sync_to_bridge_select} \
+    -comment {The clk_i synchronizer of a bridge debug-disable bit (reset by pwr_on_rst_ni to 1) reaches the select register of the bridge demultiplexer (reset by rst_n_i to 1). The assertion of pwr_on_rst_ni moves the synchronizer only to 1, the reset value of the select register, and the select register loads only while the bridge has no AW or AR request. In the SMU, a pwr_on_rst_ni assertion (power-good loss) also asserts rst_n_i through the cold and primary resets.} \
+    -filter [apply_prefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (SrcObject =~ "${PREFIX}u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan*") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/security_select_q*")}] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 20:00:00 }
 
-# jtag2axi series_rsp_fifo storage (smc_jtag2axi B-channel response)
-waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_jtag2axi_series_rsp_fifo_storage} \
-    -comment {jtag2axi (smc_jtag2axi): cc_cdc_fifo_gray_clearable B-channel reset controller half (rst_n_i, DTPCLK) reset state reaches TCK-domain series_rsp_fifo storage (no reset). The 4-phase clearable-reset protocol ensures B-channel FIFO is drained before the reset state change affects active logic; storage reset is omitted by design (pointer reset declares FIFO empty). Equivalent to the prim_fifo_sync storage waiver above.} \
-    -filter [apply_modprefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (Module == "${MODPREFIX}jtag2axi") AND (DestObject =~ "*series_rsp_fifo*")}] \
-    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 17-05-2026 21:00:00 }
-
-# jtag2axi series_request_fifo storage (smc_otp_jtag2axi A-channel request)
-waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_jtag2axi_series_request_fifo_storage} \
-    -comment {jtag2axi (smc_otp_jtag2axi): series_request_fifo_din_tclk.addr (no reset, JTAG_TCK) drives series_request_fifo storage (no reset, JTAG_TCK). Both are in the same clock domain. FIFO storage has no reset by design; FIFO pointers are reset on TRST/TLR declaring all entries invalid without requiring storage clearance. Same prim_fifo_sync design rationale as RDC:1701. No cross-domain boundary; no real corruption path.} \
-    -filter [apply_modprefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (Module == "${MODPREFIX}jtag2axi") AND (DestObject =~ "*series_request_fifo*")}] \
-    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 17-05-2026 21:00:00 }
-
-# TCK-side clear-sequence observers in the DTPCLK (rst_n_i) domain
-waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_jtag2axi_tck_clear_seq_observers} -comment {trst_n_combined/tlr_reset-sourced cc_cdc_reset_ctrlr_half state reaching the DTPCLK (rst_n_i) consumers of the clearable-CDC clear sequence inside jtag2axi: the CDC dst spill registers and the abort/drain bookkeeping (dst_clear_pending_q, outstanding/orphan counters, discard flags, u_write_fork state). The sequence arrives through the cc_cdc_4phase synchronizer and only drains or discards transactions a TAP reset abandoned; no payload.} -filter [apply_prefix {(RdcSourceResets:ResetName == "trst_n_combined") AND (SrcObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/u_axi_cdc/*/i_cdc_reset_ctrlr_half/i_state_transition_cdc_src/data_src_q/*") AND (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/*") AND ((RdcDestResets:DestResetInfo:ResetName == "rst_n_i") OR (RdcDestResets:DestResetInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK")) AND ((DestClockInfoList:DestClockInfo:ClockName == "DTPCLK") OR (DestClockInfoList:DestClockInfo:ClockName == "SMUCLK"))}] -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nbetik } -timestamp { 17-09-2026 18:15:09 }
+waive_violation -add {ocah_dtp_RDC_CORRUPT_OBSERVED_bridge_reset_to_dmi_capture} \
+    -comment {The TCK-side response state of tdr2axi (reset by the rst_n_i synchronizer of the bridge) reaches the capture of the DMI and DTMCS scan registers (reset by trst_n_combined and tlr_reset). While the bridge reset is active, the DMI register captures 0 in every field (PTAP architecture, JTAG2AXI reset section). An rst_n_i assertion during a scan can change only the value that this one Capture-DR loads; the next Capture-DR loads a stable value, and after rst_n_i the debugger sets dmcontrol.dmactive again before the next access.} \
+    -filter [apply_prefix {(Tag == "RDC_CORRUPT_OBSERVED") AND (SrcObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*u_tdr2axi/u_dmi_tdr_bridge/*") AND ((DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/u_dmi_scan_reg/u_scan_flop*") OR (DestObject =~ "${PREFIX}u_jtag_intf_unit/u_jtag_ptap/*jtag2axi*/u_dtmcs_scan_reg/u_scan_flop*"))}] \
+    -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { bmelton } -timestamp { 08-12-2026 20:00:00 }
