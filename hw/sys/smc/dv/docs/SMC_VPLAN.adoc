@@ -335,9 +335,11 @@ system bus engine does not start reads `sbbusy` 0 and `sberror` 0 and leaves
 read-back would match its own write. The check proves that a read was started,
 not that `sbdata0` took the bus data. Where that matters, the read must follow an
 access to another word: `smc_region_gated_units_decode_test` reads another
-register between each write and its read-back, and step S4 of the scratchpad leaf
-reads `WORD_A` after the write of `WORD_B`. The scratchpad leaf's S5 narrow reads
-and S6 read back their own write directly, so for them the data path rests on S4.
+register between the write of each flipped word and its read-back, and step S4 of
+the scratchpad leaf reads `WORD_A` after the write of `WORD_B`. The region-gated
+leaf's read-back after restoring the saved word, the scratchpad leaf's S5 narrow
+reads and its S6 read back their own write directly, so for them the data path
+rests on those earlier reads.
 Writes are not checked this way, and sequences that drive `sbcs` themselves do
 not make this check.
 
