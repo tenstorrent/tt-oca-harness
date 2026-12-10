@@ -815,8 +815,9 @@ module sep_system_csr (
 
   logic [31:0] scratch_cold_data[8], scratch_warm_data[8];
 
-  sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  scratch_warm_req, scratch_warm_err_req;
-  sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t scratch_warm_resp, scratch_warm_err_resp;
+  sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t scratch_warm_req, scratch_warm_err_req;
+  sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t
+      scratch_warm_resp, scratch_warm_err_resp;
   logic rst_warm_sync_n;
 
   sep_scratch_reg u_sep_scratch_reg_cold (
