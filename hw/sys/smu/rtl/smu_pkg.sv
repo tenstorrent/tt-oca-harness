@@ -128,8 +128,9 @@ package smu_pkg;
                                          // execute-in-place window; it should cover the shim
                                          // CSR block. Forwarded to the SEP EFUSE_SHIM_SIZE and
                                          // unused when SEP is 0.
-    bit [255:0]  SEP_SEC_DISABLE_TOKEN;  // Expected SEP secure-disable token digest, any
-                                         // value. Each bit selects the tap of one revision
+    bit [255:0]  SEP_SEC_DISABLE_TOKEN;  // Expected SEP secure-disable token digest; a
+                                         // product build must not leave it all zeros or all
+                                         // ones. Each bit selects the tap of one revision
                                          // cell, so a metal ECO can change the digest.
                                          // Forwarded to the SEP and unused when SEP is 0.
     int unsigned EXT_TRNG_NUM_AXIS;      // External TRNG AXI-stream count, one per SEP entropy

@@ -325,20 +325,27 @@ The expected SEC_DIS digest is the `SEP_SEC_DISABLE_TOKEN` parameter of
 (`u_sec_disable_rev`). The default is all zeros, and every `smu_pkg` preset
 keeps that default.
 
-* The adopter must replace the default with the SHA-256 digest of its own
-SEC_DIS token, a full-entropy 256-bit value generated and held in an HSM.
-Leaving the default, or using the digest of any token known outside the HSM
-(such as a testbench token), is a security vulnerability: SEC_DIS forces every
-feature-control bit on, regardless of lifecycle state, on every part built from
-the design. With the all-zero default, the computed digest and its valid bit,
-which have no reset, can power up in a state that matches with no token
-presented.
+* The adopter must replace the default: the digest must not be all zeros or
+all ones. The computed digest and its valid bit have no reset, so they can
+power up in a uniform state that matches such a digest with no token
+presented, and a match opens the life-cycle control as
+ifdef::backend-html5[]
+xref:ocah-docs:sep:security_disable.adoc#security-disable-sec_dis[Security Disable]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+_Security Disable_
+endif::backend-pdf[]
+in the TRM describes.
 
-* We recommend binding the digest in the netlist rather than in RTL: override
-the parameter at synthesis, or set the revision-cell taps at top metal. The RTL
-value then stays a placeholder, and the product digest does not appear in
-repositories, RTL releases or simulation collateral, so fewer people can read
-or change it.
+* Use the SHA-256 digest of the adopter's own SEC_DIS token, a full-entropy
+256-bit value generated and held in an HSM. A digest whose token is known
+outside the HSM, such as a testbench token, gives SEC_DIS to whoever holds that
+token.
+
+* Bind the digest in the netlist rather than in RTL (recommended): override
+the parameter at synthesis, or set the revision-cell taps at top metal. The
+product digest then stays out of repositories, RTL releases and simulation
+collateral, so fewer people can read or change it.
 
 Confirm the bound digest with gate-level simulation of the post-layout netlist:
 a match with the product token shows that the netlist carries its digest, not

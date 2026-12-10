@@ -60,7 +60,7 @@ xref:smu.adoc#sep-integration[SEP Integration]
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
-|Replace the default all-zero SEC_DIS token digest with the digest of the adopter's own HSM-held token
+|Replace the default SEC_DIS token digest with one that is not all zeros or all ones, the digest of the adopter's own HSM-held token
 |Gate-level simulation of the post-layout netlist: a match with the product token
 |xref:smu-sep.adoc#sep-sec-dis-token-digest[SEC_DIS Token Digest]
 
@@ -126,7 +126,7 @@ ifdef::backend-pdf[]
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]
-|Replace the default all-zero SEC_DIS token digest with the digest of the adopter's own HSM-held token
+|Replace the default SEC_DIS token digest with one that is not all zeros or all ones, the digest of the adopter's own HSM-held token
 |Gate-level simulation of the post-layout netlist: a match with the product token
 |<<sep-sec-dis-token-digest,SEC_DIS Token Digest>>
 
