@@ -1493,7 +1493,8 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         await self._wait("s3_wrap_wr", wrap_w.is_set, XFER_BOUND, "B id=0x3c")
         wrap_r = self.master.init_read(wrap, 32, size=3, prot=PROT_NONSECURE, burst=2, arid=0x3D)
         await self._wait("s3_wrap_rd", wrap_r.is_set, XFER_BOUND, "RLAST id=0x3d")
-        with expected_decerr("ext_in", 4):
+        # the two accesses to neither aperture answer DECERR; the zeroer gap answers SLVERR
+        with expected_decerr("ext_in", 2):
             zw = await self._ext("s3_zero_wr", write=True, addr=zero_gap, nbytes=8, xid=0x3E)
             zr = await self._ext("s3_zero_rd", write=False, addr=zero_gap, nbytes=8, xid=0x3F)
             nw = await self._ext(

@@ -5403,6 +5403,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "once at sep_in; OBS-WIDE-SEP-RDATA",
         ),
         (
+            "CHK-SMC-SIZE-HELD",
+            "CHK-SMC-SIZE-HELD",
+            "the SMC REGION_SIZE reads back 0x0100_0000 and the SMC base and size ports keep "
+            "their reset values after 0x400 is offered over JTAG2AXI, both accesses answer OKAY, "
+            "and the read at the SMC base + 0x400 is counted once at smc_in and at no other "
+            "counter",
+        ),
+        (
             "CHK-ADJACENT-SINGLES",
             "CHK-ADJACENT-SINGLES",
             "with adjacent SEP and SMC apertures each edge single is counted at exactly the port "

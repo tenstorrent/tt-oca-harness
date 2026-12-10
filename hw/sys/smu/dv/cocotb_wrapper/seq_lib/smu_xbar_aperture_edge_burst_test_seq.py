@@ -968,8 +968,8 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
             f'"Generated Register Blocks"); read at 0x{SMC_OFFERED_END:x} '
             f"resp={self._resp(probe)}"
         )
-        self._pre(
-            "S8 SEP aperture back and the SMC aperture held at its reset base and 16 MiB",
+        self._grade(
+            "CHK-SMC-SIZE-HELD",
             self.obs["s8"],
             {
                 "sep_placed": self._placed_want(SEP_B0),
@@ -978,6 +978,9 @@ class smu_xbar_aperture_edge_burst_test_seq(smu_xbar_reset_held_target_test_seq)
                 "smc_ports": (_hx(SMC_B), _hx(SMC_SIZE)),
                 "offered_end_read": self._moved_want(**{SMC_AR: 1}),
             },
+            "REGION_SIZE reads back 0x0100_0000 and the SMC base and size ports keep their reset "
+            "values after 0x400 is offered over JTAG2AXI, both accesses answer OKAY, and the read "
+            "at the SMC base + 0x400 is counted once at smc_in and at no other counter",
         )
         self._ctrl("SMC_PHASE_SET")
         self.steps["S8"] = True
