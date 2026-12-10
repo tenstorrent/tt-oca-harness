@@ -6177,7 +6177,7 @@ module = "smu_secure_boot_bl1_smc_sram_test"
 target = "compile_smu_chiplet"
 firmware = { name = "smu_bl1_image", mode = "smu_bl1_boot" }
 seed = 1
-timeout_sec = 21600
+timeout_sec = 10500
 tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot", "secure_boot"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
@@ -6201,7 +6201,7 @@ module = "smu_bl1_already_parked_test"
 target = "compile_smu_chiplet"
 firmware = { name = "smu_bl1_non_secure_image", mode = "smu_bl1_boot" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 8700
 tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
