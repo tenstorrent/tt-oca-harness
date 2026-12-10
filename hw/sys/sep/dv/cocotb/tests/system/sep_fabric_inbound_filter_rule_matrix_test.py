@@ -15,8 +15,8 @@ Walks entries 0 and 7 x two address windows x {rw, read-only, write-only} at
 src_id=0 (match-all), plus entry 0 / window 0 x {rw, r, w} at src_id=5 with a
 matching AXI user and one src-mismatch cell. SepInboundFilterMatrixCfg is the
 single source of truth. CHK-CELL reads each programmed entry back through the
-CPU-LSU (FILTER_CONFIG, START_ADDR, END_ADDR under the RDL ``sw = rw`` mask, at
-the granule write-back of ``hw/ip/axi_filter/doc/index.adoc``) and, on entry 7,
+CPU-LSU (FILTER_CONFIG under FILTER_RW_MASK, START_ADDR and END_ADDR under the
+RDL storage mask at the granule write-back of ``hw/ip/axi_filter/doc/index.adoc``) and, on entry 7,
 requires entry 0 still disabled, so the OKAY/DECERR split is tied to the
 programmed entry and src_id. Stays at sep_debug=0 the whole time and proves
 the per-entry allow-by-rule vs block-by-default policy, not the global
@@ -215,13 +215,12 @@ _REGION_SIZE_RESET = SEP_CPU_CTRL.reset("SEP_REGION_SIZE") & 0xFFFF_FFFF
 _SRC_ID_FIELD = (1 << F_SRC_ID_WIDTH) - 1
 
 
-def _sw_rw_mask(addr: int) -> int:
-    """Union of the ``sw = rw`` field bits of the register at ``addr`` (RDL metadata)."""
-    mask = 0
-    for one in register_fields(addr)[1]:
-        if one.access == "read-write":
-            mask |= one.mask
-    return mask
+def _storage_mask(addr: int) -> int:
+    """Bits 0 through the top field of the register at ``addr`` (RDL metadata).
+
+    The fields plus any gap between them; a gap bit is reserved and reads 0.
+    """
+    return (1 << max(one.lsb + one.width for one in register_fields(addr)[1])) - 1
 
 
 def _granule_readback(start: int, end: int) -> tuple[int, int]:
@@ -257,6 +256,11 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         close_graded_window(self.logger)
         set_lite_split_pass(False, self.logger)
         raise AssertionError(f"{name} FAIL: {detail}")
+
+    def _require(self, name: str, ok: bool, detail: str) -> None:
+        """Raise ``<name> FAIL: <detail>`` through ``_grade`` when ``ok`` is false."""
+        if not ok:
+            self._grade(name, False, detail)
 
     @contextlib.asynccontextmanager
     async def _graded_window(self):
@@ -309,11 +313,15 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             data,
             chk,
         )
-        assert resp == RESP_DECERR, f"{tag}: ext read 0x{addr:08x} resp={resp}, expected DECERR"
+        self._require(
+            chk, resp == RESP_DECERR, f"{tag}: ext read 0x{addr:08x} resp={resp}, expected DECERR"
+        )
         if staged is not None:
-            assert data != staged & 0xFFFF_FFFF, (
+            self._require(
+                chk,
+                data != staged & 0xFFFF_FFFF,
                 f"{tag}: denied ext read 0x{addr:08x} returned the live value "
-                f"0x{data:08x}; the blocked access reached the target"
+                f"0x{data:08x}; the blocked access reached the target",
             )
         return data
 
@@ -741,10 +749,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         await self._assert_ext_deny_read(
             adj,
             chk="CHK-PAGE-BOUND",
-            tag=(
-                f"CHK-PAGE-BOUND FAIL: 0x{adj:08x} is in the page below the granted "
-                f"0x{start_rb:08x}..0x{end_rb:08x}"
-            ),
+            tag=(f"0x{adj:08x} is in the page below the granted 0x{start_rb:08x}..0x{end_rb:08x}"),
         )
         await self.filt.disable_all()
         adj_cell = SepInboundFilterCfg(entry=wcfg.entry, allow_addr=adj, allow_value=0)
@@ -796,10 +801,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             rev,
             chk="CHK-PAGE-BOUND",
             staged=dict(wcfg.staged)[rev],
-            tag=(
-                f"CHK-PAGE-BOUND FAIL: 0x{rev:08x} is in the page above the granted "
-                f"WDT page 0x{adj & ~0xFFF:08x}"
-            ),
+            tag=(f"0x{rev:08x} is in the page above the granted WDT page 0x{adj & ~0xFFF:08x}"),
         )
         self.logger.info(
             "CHK-PAGE-BOUND PASS: grant 0x%08x..0x%08x denies 0x%08x one page "
@@ -1107,33 +1109,33 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
     ) -> tuple[str, int]:
         """Read the programmed entry back through the CPU-LSU frontdoor.
 
-        FILTER_CONFIG low word, START_ADDR and END_ADDR (both words) of
-        ``cell.entry`` must equal the programmed words masked by the RDL
-        ``sw = rw`` field bits, with START/END at their granule read-back. On a
+        FILTER_CONFIG low word of ``cell.entry`` must equal the programmed word
+        under ``FILTER_RW_MASK`` (every bit but the read-only data_bus_width, so
+        a reserved bit must read the 0 programmed there). START_ADDR and
+        END_ADDR (both words) must equal their granule read-back under the RDL
+        storage mask (fields and reserved gap bits). On a
         cell of an entry other than 0, entry 0's FILTER_CONFIG low word must
         still read the 0 that ``disable_all`` wrote, so a write that aliased onto
         entry 0 fails. Raises CHK-CELL FAIL on a mismatch; returns the read-back
         detail for the CHK-CELL line and the read-back src_id.
         """
-        cfg_mask = _sw_rw_mask(cell.cfg_addr) & 0xFFFF_FFFF
-        want_cfg = cell.config_word(read_allowed=read_ok, write_allowed=write_ok) & cfg_mask
+        want_cfg = cell.config_word(read_allowed=read_ok, write_allowed=write_ok) & FILTER_RW_MASK
         cfg_rb = await self.filt.read_cpu(cell.cfg_addr)
         want_start, want_end = _granule_readback(cell.allow_addr, cell.allow_addr)
-        got: list[tuple[str, int, int]] = [("cfg", cfg_rb & cfg_mask, want_cfg)]
+        got: list[tuple[str, int, int]] = [("cfg", cfg_rb & FILTER_RW_MASK, want_cfg)]
         for name, reg, want in (
             ("start", cell.start_addr_reg, want_start),
             ("end", cell.end_addr_reg, want_end),
         ):
-            mask = _sw_rw_mask(reg)
+            mask = _storage_mask(reg)
             lo = await self.filt.read_cpu(reg)
             hi = await self.filt.read_cpu(reg + 4)
             got.append((f"{name}_lo", lo & mask & 0xFFFF_FFFF, want & mask & 0xFFFF_FFFF))
             got.append((f"{name}_hi", hi & (mask >> 32), (want >> 32) & (mask >> 32)))
         if cell.entry != 0:
             e0 = SepInboundFilterCfg(entry=0)
-            e0_mask = _sw_rw_mask(e0.cfg_addr) & 0xFFFF_FFFF
             e0_rb = await self.filt.read_cpu(e0.cfg_addr)
-            got.append(("e0_cfg", e0_rb & e0_mask, 0))
+            got.append(("e0_cfg", e0_rb & FILTER_RW_MASK, 0))
         detail = " ".join(f"{n}=0x{g:08x}/0x{w:08x}" for n, g, w in got)
         detail = f"rb(got/expect) {detail}"
         if any(g != w for _n, g, w in got):
@@ -1246,9 +1248,11 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                     tag=f"cell entry={entry} w{widx} {mode} {src_class}: src mismatch read",
                 )
                 resp = await self._ext_write(addr, 0x5555_AAAA, user=axi_user)
-                assert resp == RESP_DECERR, (
+                self._require(
+                    "CHK-SRC-ID",
+                    resp == RESP_DECERR,
                     f"cell entry={entry} w{widx} {mode} {src_class}: "
-                    f"src mismatch write resp={resp}, expected DECERR"
+                    f"src mismatch write resp={resp}, expected DECERR",
                 )
                 if not src_mismatch_logged:
                     self.logger.info(
@@ -1262,53 +1266,58 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             else:
                 if read_ok:
                     resp, data = await self._ext_read(addr, user=axi_user)
-                    assert resp == RESP_OKAY, (
-                        f"cell entry={entry} w{widx} {mode} {src_class}: "
-                        f"allowed ext read resp={resp}"
-                    )
-                    assert data == val, (
-                        f"cell entry={entry} w{widx} {mode} {src_class}: "
-                        f"ext read 0x{data:08x} != staged 0x{val:08x}"
+                    self._require(
+                        "CHK-ALLOW-RULE",
+                        resp == RESP_OKAY and data == val,
+                        f"cell entry={entry} w{widx} {mode} {src_class}: allowed ext read "
+                        f"0x{addr:08x} resp={resp} rdata=0x{data:08x}, expected "
+                        f"{RESP_OKAY} and staged 0x{val:08x}",
                     )
                     if first:
                         self.logger.info(
-                            "CHK-ALLOW-RULE PASS: ext read 0x%08x -> OKAY, rdata=0x%08x", addr, data
+                            "CHK-ALLOW-RULE PASS: allowed ext read 0x%08x -> OKAY, "
+                            "rdata=0x%08x == staged 0x%08x",
+                            addr,
+                            data,
+                            val,
                         )
                 else:
                     data = await self._assert_ext_deny_read(
                         addr,
-                        chk="CHK-ALLOW-RULE",
+                        chk="CHK-READ-ALLOWED",
                         user=axi_user,
                         staged=val,
                         tag=f"cell entry={entry} w{widx} {mode} {src_class}: read_allowed=0",
                     )
                     if not deny_rule_logged:
                         self.logger.info(
-                            "CHK-ALLOW-RULE PASS: denied ext read 0x%08x -> DECERR, "
-                            "rdata=0x%08x (not the staged value)",
+                            "CHK-READ-ALLOWED PASS: read_allowed=0 ext read 0x%08x -> DECERR, "
+                            "rdata=0x%08x != staged 0x%08x",
                             addr,
                             data,
+                            val,
                         )
                         deny_rule_logged = True
 
                 if write_ok:
                     poke = val ^ 0xFFFF_0000
                     resp = await self._ext_write(addr, poke, user=axi_user)
-                    assert resp == RESP_OKAY, (
-                        f"cell entry={entry} w{widx} {mode} {src_class}: "
-                        f"allowed ext write resp={resp}"
-                    )
                     landed = await self.filt.read_cpu(addr)
-                    assert landed == poke, (
-                        f"cell entry={entry} w{widx} {mode} {src_class}: "
-                        f"ext write did not land (0x{landed:08x})"
+                    self._require(
+                        "CHK-CELL",
+                        resp == RESP_OKAY and landed == poke,
+                        f"cell entry={entry} w{widx} {mode} {src_class}: allowed ext write "
+                        f"0x{addr:08x} resp={resp}, CPU read-back 0x{landed:08x}, expected "
+                        f"{RESP_OKAY} and 0x{poke:08x}",
                     )
                     await self.filt.stage_target(addr, val)
                 else:
                     resp = await self._ext_write(addr, 0x5555_AAAA, user=axi_user)
-                    assert resp == RESP_DECERR, (
+                    self._require(
+                        "CHK-WRITE-ALLOWED",
+                        resp == RESP_DECERR,
                         f"cell entry={entry} w{widx} {mode} {src_class}: "
-                        f"write_allowed=0 got resp={resp}"
+                        f"write_allowed=0 ext write 0x{addr:08x} resp={resp}, expected DECERR",
                     )
                 if src_class == "match" and not src_match_logged:
                     self.logger.info(
@@ -1420,7 +1429,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                 chk="CHK-OWNERSHIP",
                 staged=before,
                 tag=(
-                    f"CHK-OWNERSHIP FAIL: external read of {name} 0x{addr:08x} "
+                    f"external read of {name} 0x{addr:08x} "
                     f"(outside allow 0x{win_start:08x}..0x{win_end:08x})"
                 ),
             )
