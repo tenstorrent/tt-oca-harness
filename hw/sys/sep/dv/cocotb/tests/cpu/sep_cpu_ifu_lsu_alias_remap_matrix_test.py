@@ -40,6 +40,52 @@ ecall; it prints one ``UMODE-LEG`` console record.
   sep-cpu-axprot-table: the value does not follow the privilege mode), at
   least one beat per channel.
 
+Unaligned window base. Any SEP_LOCAL_BASE_ADDR from 0xD000_0000 to
+0xFFFF_FFFF is legal and needs no alignment, and an address X in the window
+reaches X - (base - 0x1000_0000) (hw/sys/sep/doc/cpu.adoc:50-52,59-63). The
+firmware prints one record per leg (fw cpu_alias_remap_test.c header):
+
+* CHK-UBASE-CSR: the firmware writes the legal base bp = 0xD0FF_FFFF and reads
+  back bp (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:184-196, sw=rw,
+  bits 31:0 used).
+* CHK-IFU-UBASE: the CPU calls alias x0 = s0 + 0xC000_0000 with the reset base
+  b0 and alias x1 = s1 + 0xC000_0000 with base b1 = b0 + 1. The first PR-IFU
+  read inside one 8-byte bus word of s0 and of s1 (cpu.adoc:48: 64-bit data),
+  between the console record before UBASE-IFU and the UBASE-IFU record, are a0
+  and a1, and a1 - a0 equals (s1 - s0) - (b1 - b0): the two calls fetch
+  the same code at a shift of s1 - s0, so only the base moves the address.
+  Control (CTRL-UBASE-SLED): the call at b0 returns 10, the value the sled at s0
+  loads (``c.li a0, 10``). The return of the b1 call is logged
+  (OBS-UBASE-IFU-RET): the remapped read starts 7 bytes into an 8-byte word,
+  and AMBA AXI leaves the byte lanes below the start address undefined.
+* CHK-DMA-UBASE: with base b0 + 4 the secure DMA copies 16 bytes from an alias
+  to an SRAM buffer and from SRAM to an alias. Each copy ends DONE without
+  ERROR and every destination word equals its source word, so the alias of
+  phys reaches phys. The destination holds the complement before the copy.
+* CHK-DMA-UBASE1-END: with base b0 + 1 the DMA reads and writes an aligned alias
+  address, so the remapped address is unaligned; each copy ends with DONE or
+  ERROR (STATUS). OBS-UBASE-DMA1 logs the status and the destination words:
+  AMBA AXI leaves the read lanes below the start address undefined, and no
+  text states which bytes an unaligned write with a full strobe updates.
+
+Contention: the secure DMA copies 4 KiB inside the SRAM while the CPU calls a
+counting loop in the SRAM until the DMA is no longer busy.
+
+* CHK-FETCH-CONTEND: every call returns n, so the sum of the results is
+  calls x n (RISC-V ISA: the loop adds 1 to a0 n times).
+* CHK-DMA-CONTEND: the copy ends DONE without ERROR, no destination word
+  differs from the source and the word sums agree (opcode COPY, "Simple
+  copy from source to destination",
+  vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:467-468).
+* CHK-DMA-STATUS-CLEAR: after each DMA run of the UBASE-DMA, UBASE-DMA1 and
+  CONTEND legs the firmware writes 1 to STATUS DONE, ERROR and CHUNK_DONE and
+  reads STATUS back; a bit of the three that was set reads 0 (STATUS is rw1c,
+  vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:606-608). At
+  least one of the three was set before the write.
+* CTRL-FETCH-CONTEND-OVERLAP: at least one call ends with STATUS.BUSY read as
+  1, so the fetches overlap the copy. OBS-FETCH-CONTEND logs the PR-IFU reads
+  inside the loop.
+
 The graded window opens after the CPU is released and closes when the run
 ends. Its points (sep_master_axprot_cg ifu_ar_101, cp_cpu_single_beat ifu_ar)
 hold each IFU read handshake inside the window and sample only when
@@ -58,6 +104,7 @@ from pathlib import Path
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.utils import get_sim_time
 from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_fabric_tap import (
     AXPROT_IFU_AR,
@@ -69,6 +116,7 @@ from env.sep_fabric_tap import (
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_ifu_remap_pass
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
+from seq_lib.sep_dma_ops import ST_CHUNK_DONE, ST_DONE, ST_ERROR
 
 _TEST = "sep_cpu_ifu_lsu_alias_remap_matrix_test"
 _DV_ROOT = str(Path(__file__).resolve().parents[3])
@@ -98,6 +146,31 @@ _UMODE_KEYS = ("mcause", "mpp", "mepc", "ustub", "ntrap", "uaddr", "pre", "load"
 _UMODE_RE = re.compile(
     r"UMODE-LEG" + "".join(rf" {k}=0x(?P<{k}>[0-9a-f]{{8}})" for k in _UMODE_KEYS)
 )
+# Bytes per IFU data beat (hw/sys/sep/doc/cpu.adoc:48, 64-bit data).
+_BUS_BYTES = 8
+# The value the sled loads: c.li a0, 10 (fw cpu_alias_remap_test.c, INSN_SLED).
+_SLED_RET = 10
+_WORDS = 4
+# STATUS bits the firmware writes 1 to after each DMA run (RW1C, dma.hjson STATUS).
+_DMA_W1C = ST_DONE | ST_ERROR | ST_CHUNK_DONE
+
+
+def _record_re(tag: str, keys: tuple[str, ...], prefix: str = "") -> re.Pattern:
+    return re.compile(tag + prefix + "".join(rf" {k}=0x(?P<{k}>[0-9a-f]{{8}})" for k in keys))
+
+
+_UB_IFU_KEYS = ("bp", "brb", "b0", "x0", "s0", "r0", "b1", "x1", "s1", "r1")
+_UB_IFU_RE = _record_re("UBASE-IFU", _UB_IFU_KEYS)
+_UB_DMA_KEYS = ("base", "x", "phys", "st", "stc") + tuple(
+    k for i in range(_WORDS) for k in (f"w{i}", f"e{i}")
+)
+_UB_DMA_RE = _record_re("UBASE-DMA", _UB_DMA_KEYS, r" dir=(?P<dir>rd|wr)")
+_UB1_KEYS = ("base", "x", "st", "stc") + tuple(f"w{i}" for i in range(_WORDS))
+_UB1_RE = _record_re("UBASE-DMA1", _UB1_KEYS, r" dir=(?P<dir>rd|wr)")
+_CONT_KEYS = ("n", "calls", "busy", "sum", "st", "stc", "nbad", "csrc", "cdst")
+_CONT_RE = _record_re("CONTEND", _CONT_KEYS)
+_LOOP_PHYS = _SRAM_BASE + 0x4000  # fw cpu_alias_remap_test.c, LOOP_PHYS
+_LOOP_BYTES = 16
 
 
 @pyuvm.test()
@@ -110,6 +183,13 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         "CHK-IFU-AXPROT",
         "CHK-IFU-SINGLE-BEAT",
         "CHK-LSU-UMODE-AXPROT",
+        "CHK-UBASE-CSR",
+        "CHK-IFU-UBASE",
+        "CHK-DMA-UBASE",
+        "CHK-DMA-UBASE1-END",
+        "CHK-FETCH-CONTEND",
+        "CHK-DMA-CONTEND",
+        "CHK-DMA-STATUS-CLEAR",
     )
 
     def build_phase(self) -> None:
@@ -134,6 +214,15 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         self.sb.expected_line = _BANNER
+        # Arrival time of each console byte, to bound a leg by its records.
+        self._char_t: list[int] = []
+        note_char = self.sb.note_char
+
+        def _note_char(byte: int) -> None:
+            self._char_t.append(get_sim_time("ps"))
+            note_char(byte)
+
+        self.sb.note_char = _note_char
         # CHK-IFU-AXPROT: the AxPROT the core drives on IFU fetches.
         cpu_ifu = SepFabricTap("PR-CPU-IFU").start()
         # CHK-IFU-SINGLE-BEAT: the AxLEN on the IFU AXI port, over the window.
@@ -166,6 +255,181 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         self._check_umode_entry(lsu_xbar)
         for ch in ("ar", "aw"):
             check_axprot(self.logger, "CHK-LSU-UMODE-AXPROT", cpu_lsu, "lsu", ch, AXPROT_LSU)
+        text = self.sb.console_text()
+        bad = []
+        for step in (self._check_ubase_ifu, self._check_ubase_dma, self._check_contend):
+            try:
+                step(text)
+            except AssertionError as exc:
+                bad.append(str(exc))
+        if bad:
+            raise AssertionError("; ".join(bad))
+
+    def _fields(self, found: re.Match, keys: tuple[str, ...]) -> dict[str, int]:
+        return {k: int(found.group(k), 16) for k in keys}
+
+    def _grade(self, chk: str, ok: bool, line: str) -> None:
+        if not ok:
+            msg = f"{chk} FAIL: {line}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("%s PASS: %s", chk, line)
+
+    def _missing(self, what: str) -> None:
+        msg = f"CTRL-MISSING {what}: no record on the firmware console"
+        self.logger.error(msg)
+        raise AssertionError(msg)
+
+    def _one(self, rx: re.Pattern, text: str, what: str) -> re.Match:
+        found = rx.search(text)
+        if found is None:
+            self._missing(what)
+        return found
+
+    def _check_status_clear(self, leg: str, r: dict[str, int]) -> None:
+        """CHK-DMA-STATUS-CLEAR: a written-1 STATUS bit that was set reads back 0."""
+        was_set = r["st"] & _DMA_W1C
+        still = r["stc"] & _DMA_W1C
+        self._grade(
+            "CHK-DMA-STATUS-CLEAR",
+            was_set != 0 and still == 0,
+            f"leg={leg} st={r['st']:#x} stc={r['stc']:#x} w1c={_DMA_W1C:#x} "
+            f"set_before={was_set:#x} set_after={still:#x} "
+            f"expect_after=0 (dma.hjson:606-608 STATUS rw1c)",
+        )
+
+    def _check_ubase_ifu(self, text: str) -> None:
+        """CHK-IFU-UBASE: the first PR-IFU reads at s0 and s1 differ by the shift less the base."""
+        found = self._one(_UB_IFU_RE, text, "UBASE-IFU")
+        r = self._fields(found, _UB_IFU_KEYS)
+        exp_rb = r["bp"]
+        self._grade(
+            "CHK-UBASE-CSR",
+            r["brb"] == exp_rb,
+            f"wrote={r['bp']:#010x} read={r['brb']:#010x} expect={exp_rb:#010x} "
+            f"(sep_cpu_ctrl.rdl:184-196)",
+        )
+        # The leg runs between the end of the record before it and its own record.
+        prev = text.rfind("\n", 0, found.start())
+        t0 = self._char_t[prev] if prev >= 0 else 0
+        t1 = self._char_t[found.start()]
+        ars = [b for b in self._ifu.since(0, "ar") if t0 <= b.t_ps <= t1]
+
+        def first(s: int) -> int | None:
+            hits = [
+                b.addr
+                for b in ars
+                if b.addr is not None and s - _BUS_BYTES <= b.addr < s + _BUS_BYTES
+            ]
+            return hits[0] if hits else None
+
+        a0, a1 = first(r["s0"]), first(r["s1"])
+        base_term = r["b1"] - r["b0"]
+        expect = (r["s1"] - r["s0"]) - base_term
+
+        def fmt(v: int | None) -> str:
+            return "-" if v is None else f"{v:#010x}"
+
+        line = (
+            f"b0={r['b0']:#010x} b1={r['b1']:#010x} x0={r['x0']:#010x} x1={r['x1']:#010x} "
+            f"s0={r['s0']:#010x} s1={r['s1']:#010x} a0={fmt(a0)} a1={fmt(a1)} "
+            f"a1-a0={'-' if a0 is None or a1 is None else a1 - a0} expect={expect} "
+            f"window=[{t0}ps,{t1}ps] (cpu.adoc:50-52,59-63)"
+        )
+        if r["x1"] - r["x0"] != r["s1"] - r["s0"] or r["r0"] != _SLED_RET or a0 is None:
+            msg = (
+                f"CTRL-MISSING CTRL-UBASE-SLED: r0={r['r0']} expect={_SLED_RET} "
+                f"x_shift={r['x1'] - r['x0']:#x} s_shift={r['s1'] - r['s0']:#x} a0={fmt(a0)}"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-UBASE-SLED seen: r0=%d expect=%d a0=%s", r["r0"], _SLED_RET, fmt(a0))
+        self.logger.info(
+            "OBS-UBASE-IFU-RET LOG base=%#010x r1=%#010x (lanes below the start address undefined)",
+            r["b1"],
+            r["r1"],
+        )
+        self._grade("CHK-IFU-UBASE", a1 is not None and a1 - a0 == expect, line)
+
+    def _check_ubase_dma(self, text: str) -> None:
+        """CHK-DMA-UBASE and CHK-DMA-UBASE1-END on the four DMA records."""
+        recs = list(_UB_DMA_RE.finditer(text))
+        if sorted(m.group("dir") for m in recs) != ["rd", "wr"]:
+            self._missing(f"UBASE-DMA rd and wr (found {len(recs)})")
+        for m in recs:
+            r = self._fields(m, _UB_DMA_KEYS)
+            got = [r[f"w{i}"] for i in range(_WORDS)]
+            exp = [r[f"e{i}"] for i in range(_WORDS)]
+            st = r["st"]
+            self._grade(
+                "CHK-DMA-UBASE",
+                bool(st & ST_DONE) and not st & ST_ERROR and got == exp,
+                f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} "
+                f"phys={r['phys']:#010x} st={st:#x} got={[hex(v) for v in got]} "
+                f"expect={[hex(v) for v in exp]} (cpu.adoc:50-52,59-63)",
+            )
+            self._check_status_clear(f"UBASE-DMA/{m.group('dir')}", r)
+        recs1 = list(_UB1_RE.finditer(text))
+        if sorted(m.group("dir") for m in recs1) != ["rd", "wr"]:
+            self._missing(f"UBASE-DMA1 rd and wr (found {len(recs1)})")
+        for m in recs1:
+            r = self._fields(m, _UB1_KEYS)
+            st = r["st"]
+            ended = bool(st & (ST_DONE | ST_ERROR))
+            words = " ".join(f"w{i}={r[f'w{i}']:#010x}" for i in range(_WORDS))
+            self.logger.info(
+                "OBS-UBASE-DMA1 LOG dir=%s base=%#010x x=%#010x st=%#x done=%d error=%d %s",
+                m.group("dir"),
+                r["base"],
+                r["x"],
+                st,
+                int(bool(st & ST_DONE)),
+                int(bool(st & ST_ERROR)),
+                words,
+            )
+            self._grade(
+                "CHK-DMA-UBASE1-END",
+                ended,
+                f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} st={st:#x} "
+                f"ended={int(ended)} expect_ended=1",
+            )
+            self._check_status_clear(f"UBASE-DMA1/{m.group('dir')}", r)
+
+    def _check_contend(self, text: str) -> None:
+        """CHK-FETCH-CONTEND, CHK-DMA-CONTEND and CTRL-FETCH-CONTEND-OVERLAP."""
+        r = self._fields(self._one(_CONT_RE, text, "CONTEND"), _CONT_KEYS)
+        loop_ars = sum(
+            1
+            for b in self._ifu.since(0, "ar")
+            if b.addr is not None and _LOOP_PHYS <= b.addr < _LOOP_PHYS + _LOOP_BYTES
+        )
+        self.logger.info(
+            "OBS-FETCH-CONTEND LOG ifu_ar_in_loop=%d calls=%d busy_calls=%d",
+            loop_ars,
+            r["calls"],
+            r["busy"],
+        )
+        if r["busy"] < 1 or loop_ars < 1:
+            msg = f"CTRL-MISSING CTRL-FETCH-CONTEND-OVERLAP: busy_calls={r['busy']} ifu_ar_in_loop={loop_ars}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info(
+            "CTRL-FETCH-CONTEND-OVERLAP seen: busy_calls=%d ifu_ar_in_loop=%d", r["busy"], loop_ars
+        )
+        expect_sum = (r["calls"] * r["n"]) & 0xFFFF_FFFF
+        self._grade(
+            "CHK-FETCH-CONTEND",
+            r["calls"] >= 1 and r["sum"] == expect_sum,
+            f"n={r['n']} calls={r['calls']} sum={r['sum']} expect={expect_sum}",
+        )
+        st = r["st"]
+        self._grade(
+            "CHK-DMA-CONTEND",
+            bool(st & ST_DONE) and not st & ST_ERROR and r["nbad"] == 0 and r["csrc"] == r["cdst"],
+            f"st={st:#x} nbad={r['nbad']} expect_nbad=0 "
+            f"csrc={r['csrc']:#010x} cdst={r['cdst']:#010x}",
+        )
+        self._check_status_clear("CONTEND", r)
 
     def _check_umode_entry(self, lsu_xbar: SepFabricTap) -> None:
         """CTRL-UMODE-ENTRY: the U-mode leg ran and its load and store reached the crossbar."""

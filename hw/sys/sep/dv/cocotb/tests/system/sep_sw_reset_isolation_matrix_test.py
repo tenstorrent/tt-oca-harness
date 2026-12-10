@@ -21,7 +21,12 @@ and answer as in the memory map while a domain is isolated.
 Leg C (``+sep_swiso_km_key_beat`` only). For each of the five destinations of
 the Key Manager key path, a key-share write that the destination's key path
 accepted before its isolate request rose gets its response before the
-destination reset asserts; the response code is not stated.
+destination reset asserts; the response code is not stated. Before the
+destinations, the Key Manager CPU loads from and stores to an address that no
+row of the Key Manager CPU memory map holds. Each access answers DECERR, which
+the CPU does not see: it sets ``IRQ_STATUS.AXI_DECERR`` and not
+``AXI_SLVERR``. The next access, a read of the KMCSR ``VERSION`` register,
+returns its reset value with neither bit set.
 
 Sources: ``hw/sys/sep/doc/reset_controller.adoc`` (Software Reset Register,
 Isolation and Reset Sequencing, the table of paths isolated before each
@@ -30,7 +35,12 @@ paths drain before the Key Manager or the destination enters software reset);
 ``hw/sys/sep/doc/clk_rst.adoc`` (Reset
 Architecture); ``hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc``
 (``SW_RESET_N``, bits 63:7 with Access "-"); ``hw/sys/sep/regs/sep.rdl:95`` and
-``hw/sys/sep/regs/include/sep_memory_map.rdl:41-42`` (external TRNG window).
+``hw/sys/sep/regs/include/sep_memory_map.rdl:41-42`` (external TRNG window);
+``hw/ip/key_manager/regs/key_manager.rdl:210,232`` (every other address answers
+DECERR); ``hw/ip/key_manager/doc/index.adoc:63`` and
+``hw/ip/key_manager/doc/architecture.adoc:621-622`` (an error sets
+``AXI_SLVERR`` or ``AXI_DECERR`` in ``IRQ_STATUS``); ``km_csr.rdl``
+(``IRQ_STATUS.AXI_DECERR`` sticky, write 1 to clear; ``VERSION`` reset).
 
 Stimulus. All accesses go out on the CPU-LSU master (``s_axi``). Leg A walks a
 drawn partition of the six engine domains (at least one step with two or more
@@ -49,7 +59,10 @@ isolate request rises, and the master holds RREADY low until the request rises.
 When the isolate request of D reads 1, the leaf issues one more 4-byte read
 and one more 4-byte write of the probe of D, so the stage first sees them after
 the rise.
-Leg C runs after leg B with the POKE Key Manager image. For each destination,
+Leg C runs after leg B with the POKE Key Manager image. The image first runs
+one list: a load from ``KM_UNMAPPED_ADDR`` (address bits 31:29 and 27:17 set),
+a store of a drawn word to it, and a load of KMCSR ``VERSION``. Each reporting
+op clears ``AXI_SLVERR`` and ``AXI_DECERR`` before its access. For each destination,
 in an order drawn from its own seeded stream, the image stores the drawn
 non-zero words of KEY_SHARE0 and KEY_SHARE1 (the generated
 ``<engine>_wrapper_key`` addresses; no KEY_CTRL write) after a host sync
@@ -171,6 +184,17 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     a destination with no such attempt fails the leaf. A
                     Key Manager AW that is valid and not ready at the rise is
                     logged only (``INFO-KEY-BEAT-ATTEMPT``).
+  CHK-KM-UNMAPPED-DECERR leg C: the load and the store at ``KM_UNMAPPED_ADDR``
+                    each set ``IRQ_STATUS.AXI_DECERR`` and not ``AXI_SLVERR``.
+                    The loaded word is logged only
+                    (``OBS-KM-UNMAPPED-RDATA``). Control
+                    ``CTRL-KM-UNMAPPED-REACH``: the list completes with three
+                    results, the address is outside every Key Manager CPU map
+                    row, and ``IRQ_STATUS`` reads neither bit after the clear
+                    before each of the three accesses (the clear before the
+                    store and before the ``VERSION`` load follows a DECERR).
+  CHK-KM-UNMAPPED-RECOVER leg C: the ``VERSION`` load after the store
+                    returns the ``VERSION`` reset value and sets neither bit.
 
 Environment choices (logged): the release allowance of CHK-ISO-REL
 (``REL_ALLOW`` clocks) and the bound of every wait.
@@ -270,13 +294,19 @@ KM_KEY_HKA = _mask(("km_hmac", "km_kmac", "km_abr"))
 # Key-share window of each leg C destination, from the generated Key Manager
 # register header: the KEY_SHARE0 words followed by the KEY_SHARE1 words.
 _KM_GEN_PY = Path(__file__).resolve().parents[6] / "ip" / "key_manager" / "regs" / "gen" / "py"
-_KM_REG_SPEC = importlib.util.spec_from_file_location(
-    "swiso_key_manager_reg", _KM_GEN_PY / "key_manager_reg.py"
-)
-if _KM_REG_SPEC is None or _KM_REG_SPEC.loader is None:
-    raise FileNotFoundError(_KM_GEN_PY / "key_manager_reg.py")
-_KM_REG = importlib.util.module_from_spec(_KM_REG_SPEC)
-_KM_REG_SPEC.loader.exec_module(_KM_REG)
+
+
+def _load_km_gen(stem: str):
+    spec = importlib.util.spec_from_file_location(f"swiso_{stem}", _KM_GEN_PY / f"{stem}.py")
+    if spec is None or spec.loader is None:
+        raise FileNotFoundError(_KM_GEN_PY / f"{stem}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_KM_REG = _load_km_gen("key_manager_reg")
+_KM_MAP = _load_km_gen("key_manager_memory_map")
 _KEY_SHARE_PREFIX = {
     "otbn": "OTBN_WRAPPER_KEY_KEY_SHARE",
     "aes": "AES_WRAPPER_KEY_KEY_SHARE",
@@ -304,6 +334,9 @@ KEY_WIN = {d: _key_window(p) for d, p in _KEY_SHARE_PREFIX.items()}
 # the drawn beat, in attempt order.
 KEY_BEAT_DELTAS = (0, 1, -1, 2, -2, 3, -3, 4)
 KEY_BEAT_SALT = 0x4B42_4541
+# Leg C: the Key Manager CPU address with bits 31:29 and 27:17 set.
+KM_UNMAPPED_ADDR = 0xEFFE_0000
+KM_UNMAPPED_SALT = 0x4B55_4E4D
 
 _BY_NAME = {p.name: p for p in PROBES}
 
@@ -888,7 +921,11 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.plan = Plan(self.seed)
         self.key_beat = "sep_swiso_km_key_beat" in cocotb.plusargs
         if self.key_beat:
-            self.required_evidence = type(self).required_evidence + ("CHK-ISO-KEY-DRAIN",)
+            self.required_evidence = type(self).required_evidence + (
+                "CHK-ISO-KEY-DRAIN",
+                "CHK-KM-UNMAPPED-DECERR",
+                "CHK-KM-UNMAPPED-RECOVER",
+            )
         self.logger.info("SEED %s seed=%d", TEST, self.seed)
         for line in self.plan.lines:
             self.logger.info(line)
@@ -1992,6 +2029,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         poke = SepKmPoke(self)
         waited = await poke.wait_boot()
         self.logger.info("INFO-KEY-BEAT-BOOT: POKE start marker after %d cycles", waited)
+        await self._leg_km_unmapped(poke, kp)
         self.isolog.km_on = True
         graded = 0
         for d in order:
@@ -2022,6 +2060,53 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             graded += 1
         self.logger.info("INFO-KEY-BEAT-COUNT: destinations=%d graded=%d", len(order), graded)
+
+    async def _leg_km_unmapped(self, poke, kp) -> None:
+        """Leg C: Key Manager CPU load and store at an address no KM map row holds."""
+        addr = KM_UNMAPPED_ADDR
+        rows = _KM_MAP.VIEWS["km-cpu"]["rows"]
+        owner = [r["label"] for r in rows if r["base"] <= addr <= r["end"]]
+        wdata = SepSeededRng(self.seed ^ KM_UNMAPPED_SALT).getrandbits(32)
+        ver_addr = int(_KM_REG.KMCSR_VERSION_REG_ADDR)
+        ver_want = int(_KM_REG.KM_CSR_VERSION_REG_REG_DEFAULT)
+        self.logger.info(
+            "DRAW legC unmapped addr=0x%08x wdata=0x%08x version_addr=0x%08x",
+            addr,
+            wdata,
+            ver_addr,
+        )
+        res = await poke.run(
+            [kp.rd(addr), kp.wr(addr, wdata), kp.rd(ver_addr)],
+            timeout_cycles=KEY_BEAT_LIST_BOUND,
+        )
+        names = ("ld", "st", "version")
+        flags = [r.flags[0] if r.flags_known else None for r in res]
+        vals = " ".join(
+            f"{n}:pre_slv={f.pre_slv},pre_dec={f.pre_dec},slv={f.slv},dec={f.dec}"
+            if f is not None
+            else f"{n}:flags_unknown"
+            for n, f in zip(names, flags)
+        )
+        self._ctl(
+            "CTRL-KM-UNMAPPED-REACH",
+            len(res) == len(names) and not owner and all(f is not None and f.clean for f in flags),
+            f"addr=0x{addr:08x} map_rows_holding={owner or 'none'} results={len(res)} {vals}",
+        )
+        ld, st, ver = flags
+        self._chk(
+            "CHK-KM-UNMAPPED-DECERR",
+            all(f.dec == 1 and f.slv == 0 for f in (ld, st)),
+            f"addr=0x{addr:08x} wdata=0x{wdata:08x} {vals}; expected dec=1 slv=0 on ld and st",
+        )
+        self.logger.info(
+            "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", addr, res[0].value
+        )
+        self._chk(
+            "CHK-KM-UNMAPPED-RECOVER",
+            res[2].value == ver_want and ver.dec == 0 and ver.slv == 0,
+            f"version 0x{ver_addr:08x}=0x{res[2].value:08x} expected 0x{ver_want:08x} "
+            f"slv={ver.slv} dec={ver.dec} expected 0 and 0",
+        )
 
     async def _key_beat_attempt(self, poke, kp, rng, d: str, k: int, delta: int) -> dict:
         """One leg C attempt on destination ``d``: burst, mid-burst reset, release, record."""

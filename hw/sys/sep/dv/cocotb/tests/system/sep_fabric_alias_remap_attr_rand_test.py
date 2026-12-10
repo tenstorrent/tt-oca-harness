@@ -50,6 +50,34 @@ Checkers:
   CTRL-ALIAS-RAND   stimulus completeness: at least one hit, one miss and one
                    AxCACHE override ran (no DUT claim).
 
+CHK-ALIAS-LOCAL-BASE (``hw/sys/sep/doc/cpu.adoc``, "Firmware can move the
+alias window"; ``hw/sys/sep/doc/fabric.adoc``, the secure DMA master passes a
+local alias remap that rewrites the window at ``SEP_LOCAL_BASE_ADDR`` to
+``0x1000_0000``; ``sep_cpu_ctrl.rdl`` SEP_LOCAL_BASE_ADDR, legal values
+0xD000_0000 to 0xFFFF_FFFF): after the alias regions are restored,
+``SEP_LOCAL_BASE_ADDR`` takes two seeded legal bases that are not 16 MiB
+aligned. Bits [31:24] are drawn from 0xD0 to 0xFE, bits [23:0] of the first base
+are a seeded value r and of the second base r XOR 0xFF_FFFF, so every bit of
+[23:0] moves both ways across the two bases and the restore. For each base the
+LSU reads the register back on its field bits, stages 16 seeded SRAM bytes,
+and fills an 8-byte SRAM destination with the complement of the expected
+bytes. A secure DMA copy of 8 one-byte beats (TRANSFER_WIDTH 1 byte, one GO)
+from ``base + o + s`` (``o`` a seeded 8-byte-aligned SRAM offset, ``s`` a seeded
+byte skew) to the plain destination reaches DONE with ERROR 0, and the LSU
+read of the destination equals staged bytes ``s`` to ``s + 7``: the remap sent
+the source to SEP-local ``0x1000_0000 + o + s``. DONE is then W1C-cleared and
+reads 0. The register is restored to its RDL reset at the end. The LSU
+splice of this run mode joins after the CPU alias remaps, so the DMA master is
+the master whose remap is graded. Bits [31:30] are 1 in every legal base, so
+they do not move. Every graded access and every write whose effect is graded
+carries the VeeR LSU attributes (AxPROT 0b001, SEP source ID, AxREGION address
+bits [31:28], AxCACHE 0xF on a 64-bit access and 0 on a 32-bit one, WUSER = SEP
+source ID on a write): the SRAM staging and destination accesses, the
+SEP_LOCAL_BASE_ADDR writes and read-backs (two 32-bit accesses each), the STATUS
+read after DONE and the STATUS W1C write and read. The secure DMA register
+programming and the bounded DONE poll are set-up traffic and use the bench
+default attributes.
+
 INFO-ALIAS-OUT-CACHE (``chk=CHK-ALIAS-CACHE``): per OKAY probe, the address and
 AxCACHE at the alias remap output, which CHK-ALIAS-CACHE grades, and at PR-OUT,
 which is not graded: ``hw/sys/sep/doc/fabric.adoc`` (Transaction Routing) states
@@ -61,7 +89,15 @@ from __future__ import annotations
 
 import pyuvm
 from env.sep_axi_agent import SepAxiOp
-from env.sep_fabric_common import FILTER_ADDR_MASK, RESP_DECERR, RESP_OKAY, granule8, outbound_ns
+from env.sep_fabric_common import (
+    FILTER_ADDR_MASK,
+    RESP_DECERR,
+    RESP_OKAY,
+    SEP_SOURCE_ID,
+    granule8,
+    lsu_attrs,
+    outbound_ns,
+)
 from env.sep_fabric_common import resp_name as _rname
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
@@ -74,9 +110,11 @@ from sep_reg_meta import (
     SEP_CPU_CTRL,
     SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0,
     sep_reg,
+    sym,
 )
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
+from seq_lib.sep_dma_ops import ST_DONE, STATUS, DmaStatus, SepDmaOps
 from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_ATTRS,
     ALIAS_BASE,
@@ -123,6 +161,42 @@ CLASSES = ("below", "start", "mid", "end_m1", "end", "above")
 # AxPROT[1] with the inverse of address bit 55, so each outbound entry takes the
 # NS of the address it covers.
 PROBE_PROT = 0b010
+
+
+# CHK-ALIAS-LOCAL-BASE. The window at SEP_LOCAL_BASE_ADDR reaches SEP-local
+# 0x1000_0000, the SRAM base (memory_map.adoc, SEP Local Alias row).
+LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
+LOCAL_BASE_MASK = SEP_CPU_CTRL.mask("SEP_LOCAL_BASE_ADDR")
+LOCAL_BASE_RESET = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
+LOCAL_TARGET = 0x1000_0000
+SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
+SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
+LOW24 = 0xFF_FFFF
+# Bits [31:24] of a drawn base: 0xD0 is the legal floor, 0xFE keeps base + o + s + 8
+# below 2^32 for every SRAM offset, so the copy stays inside the window.
+BASE_TOP_LO, BASE_TOP_HI = 0xD0, 0xFE
+_LOCAL_BASE_SALT = 0x4C42_4153
+# Secure DMA: ADDR_SPACE_ID 7 selects the internal host port (dma.adoc), and
+# TRANSFER_WIDTH encoding 0 moves one byte per beat, so any address is aligned.
+DMA_ASID = 0x7
+DMA_WIDTH_BYTE = 0
+COPY_BYTES = 8
+LSU_PROT = 0b001
+
+
+def lsu_kwargs(addr: int, size: int, write: bool = False) -> dict:
+    """SepAxiAccessSeq arguments for one access shaped as the VeeR LSU issues it.
+
+    hw/sys/sep/doc/cpu.adoc:76-92: AxPROT 0b001, SEP's source ID and one beat;
+    the other attributes, WUSER on a write included, come from ``lsu_attrs``.
+    """
+    return {
+        "length": 1 << size,
+        "size": size,
+        "prot": LSU_PROT,
+        "user": SEP_SOURCE_ID,
+        "attrs": lsu_attrs(addr, size, write=write),
+    }
 
 
 def translate(src: int, offset: int) -> int:
@@ -241,7 +315,12 @@ def attrs_word(offset: int, cacheable: int, valid: bool) -> int:
 class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
     """Alias remap boundary classes, AxCACHE override and valid gate."""
 
-    required_evidence = ("CHK-ALIAS-CLASS", "CHK-ALIAS-CACHE", "CHK-ALIAS-OVERLAP")
+    required_evidence = (
+        "CHK-ALIAS-CLASS",
+        "CHK-ALIAS-CACHE",
+        "CHK-ALIAS-OVERLAP",
+        "CHK-ALIAS-LOCAL-BASE",
+    )
 
     async def _probe(
         self, addr: int, *, write: bool, cache: int, expect_okay: bool
@@ -415,6 +494,105 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         if hit:
             self.n_override += 1
 
+    async def _mem64(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
+        """One 64-bit LSU access of SRAM; it must answer OKAY."""
+        seq = SepAxiAccessSeq(
+            f"alias_mem_{op.value}",
+            op=op,
+            addr=addr,
+            wdata=data,
+            **lsu_kwargs(addr, 3, op is SepAxiOp.WRITE),
+        )
+        await self.start_seq(seq)
+        assert seq.resp_code == RESP_OKAY, (
+            f"CHK-ALIAS-LOCAL-BASE FAIL: SRAM {op.value} 0x{addr:08x} resp={_rname(seq.resp_code)}"
+        )
+        return seq.rdata
+
+    async def _lsu32(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
+        """One 32-bit LSU-shaped register access; it must answer OKAY."""
+        seq = SepAxiAccessSeq(
+            f"alias_reg_{op.value}",
+            op=op,
+            addr=addr,
+            wdata=data,
+            **lsu_kwargs(addr, 2, op is SepAxiOp.WRITE),
+        )
+        await self.start_seq(seq)
+        assert seq.resp_code == RESP_OKAY, (
+            f"CHK-ALIAS-LOCAL-BASE FAIL: {op.value} 0x{addr:08x} resp={_rname(seq.resp_code)}"
+        )
+        return seq.rdata & 0xFFFF_FFFF
+
+    async def _local_base_wr(self, v: int) -> None:
+        await self._lsu32(SepAxiOp.WRITE, LOCAL_BASE_REG, v & 0xFFFF_FFFF)
+        await self._lsu32(SepAxiOp.WRITE, LOCAL_BASE_REG + 4, v >> 32)
+
+    async def _local_base_rd(self) -> int:
+        lo = await self._lsu32(SepAxiOp.READ, LOCAL_BASE_REG)
+        return lo | await self._lsu32(SepAxiOp.READ, LOCAL_BASE_REG + 4) << 32
+
+    async def _local_base_leg(self, alias: _AliasRegion) -> None:
+        """CHK-ALIAS-LOCAL-BASE: secure DMA copies through two unaligned local bases."""
+        rng = SepSeededRng(self.random_seed() ^ _LOCAL_BASE_SALT)
+        r = rng.getrandbits(24)
+        ops = SepDmaOps(self)
+        await ops.program_range(SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1, valid=True)
+        await ops.set_asid(DMA_ASID, DMA_ASID)
+        await ops.clean_state()
+        lines = []
+        for low in (r, r ^ LOW24):
+            base = (rng.randrange(BASE_TOP_LO, BASE_TOP_HI + 1) << 24) | low
+            await self._local_base_wr(base)
+            fc = field_compare(await self._local_base_rd(), base, LOCAL_BASE_MASK)
+            assert fc.ok, f"CHK-ALIAS-LOCAL-BASE FAIL: SEP_LOCAL_BASE_ADDR read-back {fc.fields()}"
+            src_off = rng.randrange(0, SRAM_SIZE // 2 - 16, 8)
+            dst_off = rng.randrange(SRAM_SIZE // 2, SRAM_SIZE - 8, 8)
+            skew = rng.randrange(0, 8)
+            staged = rng.getrandbits(128).to_bytes(16, "little")
+            want = int.from_bytes(staged[skew : skew + COPY_BYTES], "little")
+            await self._mem64(
+                SepAxiOp.WRITE, SRAM_BASE + src_off, int.from_bytes(staged[:8], "little")
+            )
+            await self._mem64(
+                SepAxiOp.WRITE, SRAM_BASE + src_off + 8, int.from_bytes(staged[8:], "little")
+            )
+            await self._mem64(SepAxiOp.WRITE, SRAM_BASE + dst_off, want ^ ((1 << 64) - 1))
+            src = base + (SRAM_BASE - LOCAL_TARGET) + src_off + skew
+            assert src + COPY_BYTES <= 1 << 32
+            await ops.program_transfer(
+                src=src,
+                dst=SRAM_BASE + dst_off,
+                total=COPY_BYTES,
+                chunk=COPY_BYTES,
+                width_enc=DMA_WIDTH_BYTE,
+            )
+            await ops.go()
+            await ops.run_to_done(COPY_BYTES, max_go=1, tag=" local-base")
+            done = DmaStatus(await self._lsu32(SepAxiOp.READ, STATUS))
+            got = await self._mem64(SepAxiOp.READ, SRAM_BASE + dst_off)
+            await self._lsu32(SepAxiOp.WRITE, STATUS, ST_DONE)
+            cleared = DmaStatus(await self._lsu32(SepAxiOp.READ, STATUS))
+            line = (
+                f"base=0x{base:08x} src=0x{src:08x} local=0x{SRAM_BASE + src_off + skew:08x} "
+                f"dst=0x{SRAM_BASE + dst_off:08x} {done.fmt()} dst_data=0x{got:016x} "
+                f"expected=0x{want:016x} done_after_w1c={cleared.done}"
+            )
+            assert done.done and not done.error and got == want and not cleared.done, (
+                f"CHK-ALIAS-LOCAL-BASE FAIL: {line}"
+            )
+            lines.append(line)
+        await self._local_base_wr(LOCAL_BASE_RESET)
+        fc = field_compare(await self._local_base_rd(), LOCAL_BASE_RESET, LOCAL_BASE_MASK)
+        assert fc.ok, f"CHK-ALIAS-LOCAL-BASE FAIL: restore read-back {fc.fields()}"
+        assert len(lines) == 2, f"CHK-ALIAS-LOCAL-BASE FAIL: {len(lines)} copies, expected 2"
+        self.logger.info(
+            "CHK-ALIAS-LOCAL-BASE PASS: 2 copies through unaligned SEP_LOCAL_BASE_ADDR values "
+            "reached SEP-local 0x1000_0000 + offset, restore 0x%x read back; [%s]",
+            LOCAL_BASE_RESET,
+            "] [".join(lines),
+        )
+
     async def run_scenario(self) -> None:
         self.tcfg = cfg = _Cfg(self.random_seed())
         self.logger.info("INFO-CFG alias remap attr: %s", cfg.summary())
@@ -509,6 +687,9 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
         await self.tap_in.stop()
         await self.tap_out.stop()
         await self.tap_pr_out.stop()
+
+        # Step 14: secure DMA copies through two unaligned local alias bases.
+        await self._local_base_leg(alias)
 
         assert self.n_cache_in >= 1, "CTRL-ALIAS-CACHE-IN FAIL: no AxCACHE probe ran"
         self.logger.info(

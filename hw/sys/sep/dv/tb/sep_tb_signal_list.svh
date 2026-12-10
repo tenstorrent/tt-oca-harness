@@ -398,6 +398,18 @@
 // beat address. docs/SEP_TB_ARCH.adoc.
 `SEP_TB_IN(logic [2:0], smn_outbound_ready_stall_i)
 `SEP_TB_IN(logic, smn_outbound_rd_addr_data_i)
+// Outbound responder response fields (tb/sep_outbound_mbx.sv), default 0. A
+// bit other than 1 reads 0. smn_outbound_bresp_i is the BRESP of a write burst,
+// sampled at its last W beat. smn_outbound_rresp_i is the RRESP of every beat
+// of a read, sampled at its AR handshake; smn_outbound_rd_slverr_i=1 overrides
+// it with SLVERR. EXOKAY is not a legal code here: no master issues an
+// exclusive access. smn_outbound_rsp_user_i is the BUSER and RUSER of every
+// response while it is VALID. smn_outbound_rdata_xor_i is XORed into the RDATA
+// of every beat.
+`SEP_TB_IN(logic [1:0], smn_outbound_bresp_i)
+`SEP_TB_IN(logic [1:0], smn_outbound_rresp_i)
+`SEP_TB_IN(logic [11:0], smn_outbound_rsp_user_i)
+`SEP_TB_IN(logic [63:0], smn_outbound_rdata_xor_i)
 // DFT pins of sep (top-port drive, docs/SEP_TB_ARCH.adoc). test_en_i other
 // than 1 drives 0 and scan_rst_ni_i other than 0 drives 1, which is the
 // functional mode.
@@ -405,9 +417,11 @@
 `SEP_TB_IN(logic, scan_rst_ni_i)
 // DMI enables of sep (top-port drive). A value other than 1 drives 0, so the
 // debug module ignores the DMI core aperture and the dmi_uncore_* outputs stay
-// idle. The bench holds dmi_uncore_rdata at 0.
+// idle. tb_dmi_uncore_rdata drives the wrapper input dmi_uncore_rdata; a bit
+// other than 1 drives 0.
 `SEP_TB_IN(logic, dmi_core_enable_i)
 `SEP_TB_IN(logic, dmi_uncore_enable_i)
+`SEP_TB_IN(logic [31:0], tb_dmi_uncore_rdata)
 // Core JTAG TAP pins (top-port drive). jtag_bench_own_i other than 1 keeps the
 // pins on the tb_top registers that program_reset_vector_tdr drives (TRST low
 // outside that task). With jtag_bench_own_i = 1 cocotb drives the four pins.
@@ -591,6 +605,12 @@
 // jtag_id_i). Default 0; an undriven or unknown value drives 0.
 `SEP_TB_IN(logic [31:1], jtag_id_i)
 `SEP_TB_IN(logic, i_cpu_run_req_i)  // async run request to the core
+// MPC debug halt/run requests and the CPU halt request of sep_wrapper
+// (mpc_debug_halt_req_i, mpc_debug_run_req_i, cpu_halt_req_i). A value other
+// than 1 drives 0.
+`SEP_TB_IN(logic, tb_mpc_debug_halt_req)
+`SEP_TB_IN(logic, tb_mpc_debug_run_req)
+`SEP_TB_IN(logic, tb_cpu_halt_req)
 `SEP_TB_IN(logic, tcm_load_i)  // strobe: backdoor-load TCM image
 // WDT reset INPUT to the DUT (a real sep primary input). Default-driven 1
 // (deasserted) by sep_base_test for every test; the wdt-reset-path test
@@ -1015,6 +1035,23 @@
 // adapter presents a downstream request. An unsupported access must leave both
 // bits low, because the adapter answers it itself and forwards nothing.
 `SEP_TB_OUT(logic [1:0], tbadp_fwd_o)
+// AxPROT of the vehicle's 64-bit AW and AR requests. A bit other than 1 reads
+// 0, so an undriven pin presents AxPROT 0.
+`SEP_TB_IN(logic [2:0], tbadp_aw_prot_i)
+`SEP_TB_IN(logic [2:0], tbadp_ar_prot_i)
+// Control of the AXI-Lite-32 responder behind the vehicle. A bit other than 1
+// reads 0, which is the always-ready responder answering OKAY with read data
+// 0xA5A5_1234. Bit 0, 1 and 2 of tbadp32_ready_stall_i hold AW READY, W READY
+// and AR READY low while the bit is high. tbadp32_bresp_i and tbadp32_rresp_i
+// are the BRESP and RRESP the responder answers (EXOKAY is not a legal code
+// here). tbadp32_rdata_en_i=1 returns tbadp32_rdata_i as the read data.
+`SEP_TB_IN(logic [2:0], tbadp32_ready_stall_i)
+`SEP_TB_IN(logic [1:0], tbadp32_bresp_i)
+`SEP_TB_IN(logic [1:0], tbadp32_rresp_i)
+`SEP_TB_IN(logic, tbadp32_rdata_en_i)
+`SEP_TB_IN(logic [31:0], tbadp32_rdata_i)
+// {ar.prot, aw.prot} of the vehicle's forwarded AXI-Lite-32 request.
+`SEP_TB_OUT(logic [5:0], tbadp_fwd_prot_o)
 `SEP_TB_OUT(logic, km_entropy_tvalid_o)  // CHK5: post-mux EDN->KM tvalid (entropy_muxed_req[0])
 `SEP_TB_OUT(logic [31:0], km_entropy_tdata_o)  // CHK5: post-mux EDN->KM tdata word
 `SEP_TB_OUT(logic, km_entropy_tready_o)  // CHK5: KM tready (entropy_muxed_rsp[0]) -> real handshake
@@ -1761,6 +1798,14 @@
 `SEP_TB_IN(logic, bh_smc_en_i)
 `SEP_TB_IN(logic [55:0], bh_smc_base_i)
 `SEP_TB_IN(logic [55:0], bh_smc_size_i)
+// BH-SMC responder response fields (tb/sep_smc_route_mem.sv), default 0. A bit
+// other than 1 reads 0. bh_smc_bresp_i is sampled at the AW handshake and
+// bh_smc_rresp_i at the AR handshake; every beat of the burst carries it.
+// EXOKAY is not a legal code here. bh_smc_rsp_user_i is the BUSER and RUSER of
+// every response while it is VALID.
+`SEP_TB_IN(logic [1:0], bh_smc_bresp_i)
+`SEP_TB_IN(logic [1:0], bh_smc_rresp_i)
+`SEP_TB_IN(logic [11:0], bh_smc_rsp_user_i)
 // SMC aperture inputs of the DUT (smc_global_base_addr_i, smc_region_size_i),
 // observation-only. Outside every tb ready/valid cone.
 `SEP_TB_OUT(logic [55:0], smc_base_probe_o)

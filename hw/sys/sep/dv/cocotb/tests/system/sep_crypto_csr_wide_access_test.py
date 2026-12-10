@@ -39,7 +39,8 @@ path would otherwise go uncompared. Every chosen pair is stable in this run:
 six change only on a software write or an operation software starts, and
 OTBN `STATUS` holds `BUSY_SEC_WIPE_INT` because the internal secure wipe after
 reset needs randomness (OTBN theory of operation, "Secure Wipe") and this leaf
-writes no register, so EDN stays disabled.
+writes no register before the sideband leg and no EDN register at all, so EDN
+stays disabled.
 
 Addresses come from the generated register map by symbol, and only one 8-byte
 aligned register pair of each block is touched: an address past a block's
@@ -79,6 +80,31 @@ concurrency itself is measured on the `s_axi` port: each phase counts the AR
 handshakes accepted before the first R handshake and requires all of its reads
 among them, so a path that accepts one read at a time fails the phase.
 
+Sideband leg (after every graded read phase). The SMN inbound master
+(``m_axi``) writes and reads one read-write register of the HMAC, KMAC and AES
+host paths through an inbound filter entry opened over them, each access with
+seeded AxUSER, AxREGION, AxQOS, AxPROT[2] and [0] and AxCACHE (and WUSER on a
+write); the second access of each direction carries the complement of every
+drawn bit (``seq_lib/sep_ext_sideband_seq.py``). The inbound port forwards
+these addresses to the SEP local crossbar (``hw/sys/sep/doc/memory_map.adoc``
+lines 104-113), the filter matches only NS and the source ID
+(``hw/sys/sep/doc/fabric.adoc`` lines 250-252), the filters ignore AxUSER[11:4]
+and WUSER carries no defined attribute
+(``doc/integrator/src/smu-composition.adoc`` lines 205-208), and the crypto
+region refuses only a non-zero AxLEN (``hw/sys/sep/doc/crypto.adoc`` lines
+173-178). So every access answers OKAY and the register reads back the value
+written: HMAC and KMAC ``INTR_ENABLE`` are ``sw = rw``
+(``vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl`` lines 36-52,
+``.../kmac/regs/kmac.rdl`` lines 37-53). AES ``CTRL_AUX_SHADOWED`` is shadowed
+(``.../aes/regs/aes.rdl`` lines 111-127): "two subsequent write operations are
+required to change its content"
+(``vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson`` lines 825-826),
+so the two complementary writes carry the same value, flipping
+``KEY_TOUCH_FORCES_RESEED``, and the readback shows both landed;
+``CTRL_AUX_REGWEN`` resets to 1 (``aes.rdl`` lines 128-136). Every register is
+written back to its entry value from ``s_axi`` afterwards. RANDCFG: the
+sideband sets and the HMAC/KMAC values come from the run seed.
+
 Checkers:
   CHK-WIDE-SPLIT   the 64-bit read equals the two 32-bit reads, at OTBN, HMAC,
                    AES, KMAC and ESRC
@@ -97,6 +123,11 @@ Checkers:
                    whole-beat golden of that aperture's contract -- the same
                    integrity claim as CHK-WIDE-OUTSTANDING, carried to every
                    host path in the table rather than only the entropy source
+  CTRL-WIDE-SIDEBAND  the m_axi pins carried the drawn AW/W/AR fields at each
+                   handshake
+  CHK-WIDE-SIDEBAND-WR  each sideband write answers OKAY and the register then
+                   reads the value written
+  CHK-WIDE-SIDEBAND-RD  each sideband read answers OKAY
 """
 
 from __future__ import annotations
@@ -106,11 +137,14 @@ import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge, with_timeout
 from env.sep_axi_agent import SepAxiOp
 from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import CRYPTO_CONCURRENT_READS
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
-from sep_reg_meta import sym
+from sep_reg_meta import AES, HMAC, KMAC, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
+from seq_lib.sep_ext_sideband_seq import open_ext_window, sideband_access, sideband_pair
+from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter
 
 SIZE_4B = 2
 SIZE_8B = 3
@@ -185,6 +219,15 @@ OUTSTANDING_DEPTH = CRYPTO_CONCURRENT_READS
 # spending the run timeout in one wait.
 OUTSTANDING_TIMEOUT_NS = 20_000
 
+# Sideband leg: one read-write register per host path, and the field of a
+# shadowed register the leg flips.
+SIDEBAND_REGS = (
+    ("hmac", HMAC, "INTR_ENABLE"),
+    ("kmac", KMAC, "INTR_ENABLE"),
+    ("aes", AES, "CTRL_AUX_SHADOWED"),
+)
+AES_AUX_FIELD = "KEY_TOUCH_FORCES_RESEED"
+
 
 async def _ar_accepted_before_r() -> int:
     """AR handshakes on ``s_axi`` before its first R handshake.
@@ -210,6 +253,8 @@ async def _ar_accepted_before_r() -> int:
 @pyuvm.test()
 class sep_crypto_csr_wide_access_test(sep_base_test):
     """64-bit CSR reads across every crypto host path the spec names."""
+
+    required_evidence = ("CHK-WIDE-SIDEBAND-WR", "CHK-WIDE-SIDEBAND-RD")
 
     async def run_scenario(self) -> None:
         await self.bring_up_no_cpu()
@@ -267,6 +312,8 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             len(self.nonzero),
             len(self.full_sensitive),
         )
+
+        await self._sideband_leg()
 
     async def _check_outstanding(self) -> None:
         """Eight concurrent 64-bit reads, distinct ids, distinct addresses.
@@ -401,6 +448,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             f"read @0x{addr:08x} size={size} returned resp={seq.resp_code}, expected OKAY"
         )
         return seq.rdata
+
+    async def _wr(self, addr: int, data: int) -> None:
+        seq = SepAxiAccessSeq("wide_wr", op=SepAxiOp.WRITE, addr=addr, wdata=data, size=SIZE_4B)
+        await self.start_seq(seq)
+        assert seq.resp_ok, f"write @0x{addr:08x} returned resp={seq.resp_code}, expected OKAY"
 
     async def _rd_wide(
         self, addr: int, length: int = 8, size: int = SIZE_8B
@@ -551,3 +603,103 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             wide >> 32,
             hi,
         )
+
+    async def _sideband_leg(self) -> None:
+        """Seeded AW/W/AR sideband from m_axi into HMAC, KMAC and AES."""
+        rng = SepSeededRng(self.random_seed())
+        sets = {
+            n: (sideband_pair(rng, write=True), sideband_pair(rng, write=False))
+            for n, _b, _r in SIDEBAND_REGS
+        }
+        addrs = [blk.addr(reg) for _n, blk, reg in SIDEBAND_REGS]
+        entry = {a: await self._rd(a, SIZE_4B) & WORD_MASK for a in addrs}
+        plan: list[tuple[str, int, list[int]]] = []
+        for (name, blk, reg), addr in zip(SIDEBAND_REGS, addrs, strict=True):
+            if blk is AES:
+                value = entry[addr] ^ blk.field_mask(reg, AES_AUX_FIELD)
+                plan.append((name, addr, [value, value]))
+                continue
+            mask = blk.mask(reg)
+            v_a = entry[addr] & mask
+            while v_a == entry[addr] & mask:
+                v_a = rng.getrandbits(32) & mask
+            keep = entry[addr] & ~mask
+            plan.append((name, addr, [keep | v_a, keep | (~v_a & mask)]))
+        self.logger.info(
+            "sideband leg: %s",
+            " | ".join(
+                f"{n} 0x{a:08x} entry=0x{entry[a]:08x} wdata={[hex(v) for v in vs]} "
+                f"aw={sets[n][0]} ar={sets[n][1]}"
+                for n, a, vs in plan
+            ),
+        )
+
+        await open_ext_window(self, min(addrs), max(addrs) + 3, write=True)
+        lines: list[str] = []
+        n_rd = 0
+        try:
+            for name, addr, values in plan:
+                wr_sets, rd_sets = sets[name]
+                writes: list = []
+                reads: list = []
+                if values[0] == values[1]:
+                    # Shadowed: both writes form one update, then both reads.
+                    for sb, value in zip(wr_sets, values, strict=True):
+                        writes.append(await self._sideband_one("wr", addr, sb, value))
+                    for sb in rd_sets:
+                        reads.append(await self._sideband_one("rd", addr, sb))
+                else:
+                    for wsb, rsb, value in zip(wr_sets, rd_sets, values, strict=True):
+                        writes.append(await self._sideband_one("wr", addr, wsb, value))
+                        reads.append(await self._sideband_one("rd", addr, rsb))
+                for wr, rd, want in zip(writes, reads, values, strict=True):
+                    if rd.rdata != want:
+                        raise AssertionError(
+                            f"CHK-WIDE-SIDEBAND-WR FAIL: {name} {wr.describe()}; then "
+                            f"{rd.describe()}, expected 0x{want:08x}"
+                        )
+                n_rd += len(reads)
+                lines.append(f"{name} " + " ; ".join(a.describe() for a in (*writes, *reads)))
+        finally:
+            await SepInboundFilter(self).disable_all()
+
+        for name, addr, values in plan:
+            await self._wr(addr, entry[addr])
+            if values[0] == values[1]:
+                await self._wr(addr, entry[addr])
+            got = await self._rd(addr, SIZE_4B) & WORD_MASK
+            assert got == entry[addr], (
+                f"{name} 0x{addr:08x} restore read 0x{got:08x}, expected 0x{entry[addr]:08x}"
+            )
+
+        n_wr = 2 * len(plan)
+        self.logger.info(
+            "CTRL-WIDE-SIDEBAND seen: %d writes and %d reads carried the drawn fields at the "
+            "m_axi handshake",
+            n_wr,
+            n_rd,
+        )
+        self.logger.info(
+            "CHK-WIDE-SIDEBAND-WR PASS: %d writes with complementary sideband sets answered "
+            "OKAY and each register read back the value written: %s",
+            n_wr,
+            " | ".join(lines),
+        )
+        self.logger.info(
+            "CHK-WIDE-SIDEBAND-RD PASS: %d reads with complementary sideband sets answered OKAY",
+            n_rd,
+        )
+
+    async def _sideband_one(self, op: str, addr: int, sb: dict[str, int], wdata: int = 0):
+        """One m_axi access; CTRL-WIDE-SIDEBAND and its response check."""
+        acc = await sideband_access(self, op, addr, sb, wdata=wdata)
+        miss = acc.missing()
+        if miss is not None:
+            raise AssertionError(f"CTRL-MISSING WIDE-SIDEBAND: {miss}")
+        if acc.resp != RESP_OKAY:
+            tag = "CHK-WIDE-SIDEBAND-WR" if op == "wr" else "CHK-WIDE-SIDEBAND-RD"
+            raise AssertionError(
+                f"{tag} FAIL: {acc.describe()}, expected OKAY (crypto.adoc:173-178 refuses only "
+                "a non-zero AxLEN; the filter matches only NS and the source ID)"
+            )
+        return acc

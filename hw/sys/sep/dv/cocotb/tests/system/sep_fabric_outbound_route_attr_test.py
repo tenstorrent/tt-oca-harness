@@ -138,6 +138,20 @@ Checkers:
                     memory-map response from ``env/sep_decode_resp.py``), and PR-OUT
                     takes no beat, while enabled pairs cover the AP and STEE
                     region 0 base translations and the untranslated word.
+  CHK-OUT-RDATA     with the outbound responder returning ``{~a, a}`` on every
+                    R beat (``a`` the low 32 bits of the 8-byte-aligned beat
+                    address; the responder contract, ``tb/sep_outbound_mbx.sv``,
+                    ``rd_addr_data_i``), two 8-byte LSU reads of the SMU window
+                    behind the enabled SMU pair answer OKAY, leave once on
+                    PR-OUT (CHK-OUT-CAPTURE) and return that value on all 64
+                    bits: the outbound path carries R data unchanged. The two
+                    words are drawn on their own seeded stream, the second
+                    with address bits 16, 19, 21 and 23 cleared that the first
+                    sets. The reads carry the attributes of a VeeR EL2 load
+                    that is not a side-effect access: AxSIZE 3 at an 8-byte
+                    aligned address, AxCACHE ``0b1111``, AxPROT ``0b001``,
+                    SEP's source ID, AxREGION address bits 31:28, AxQOS 0,
+                    AxLOCK 0.
   CHK-OUT-GAP-ALIAS with alias region 0 over the page ``0x11FF_F000`` and
                     offset ``0x1000``, an LSU read and write of
                     ``0x11FF_F000`` each leave the alias remap once at
@@ -148,6 +162,23 @@ Checkers:
                     with the offset that remaps the page onto ``0x1180_0000``,
                     the same accesses answer OKAY and leave once on PR-OUT at
                     the STEE region 0 translation.
+
+Responder replies (``tb/sep_outbound_mbx.sv`` response pins, a seeded stream of
+their own): with the SMU pair enabled, LSU writes to an SMU word answer SLVERR,
+DECERR and OKAY from the responder in turn, and LSU reads DECERR, SLVERR and
+OKAY, each with a seeded response user and its complement and seeded read data.
+
+  CHK-OUT-RESP-CODE every such access answers the initiator with the code the
+                    responder gave (AMBA IHI 0022 A3.4.4: SLVERR is the
+                    slave's error returned to the originating master, DECERR
+                    the no-slave error; SEP data interfaces are AXI4,
+                    doc/starting/src/guidelines.adoc:24, and no SEP document
+                    changes either code on the outbound path). CTRL-OUT-RESP-REACH: each access leaves on
+                    PR-OUT once.
+  CHK-OUT-RESP-DATA each OKAY read returns the responder's read data.
+  OBS-OUT-RESP-USER the BUSER or RUSER the initiator sees against the one the
+                    responder gave: no document states the response user of
+                    the outbound path.
 
 Logged, not graded: after CHK-OUT-SMU-MOVED a second moved pair, drawn on its
 own seeded stream, has a size that is not a power of two or a power-of-two size
@@ -172,12 +203,17 @@ from env.sep_fabric_common import (
     OUTBOUND_MBX_MAGIC,
     RESP_DECERR,
     RESP_OKAY,
+    RESP_SLVERR,
+    SEP_SOURCE_ID,
     SRC_ID_MASK,
     SepSrcIdGrade,
     draw_src_users,
     granule8,
+    lsu_attrs,
     outbound_ns,
     outbound_user,
+    resp_user,
+    user_text,
 )
 from env.sep_fabric_common import resp_name as _rname
 from env.sep_fabric_tap import SepFabricTap
@@ -198,7 +234,7 @@ from sep_reg_meta import (
     RegBlock,
     sym,
 )
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_ATTRS,
@@ -287,6 +323,14 @@ PAIR_OVL_LOCAL = (24, 25)
 PAIR_OVL_TRANSLATED = (26, 27)
 PAIR_LOWADDR = (28, 29)
 PAIR_AP_ZERO = (30, 31)
+# CHK-OUT-RDATA: its own seeded stream, and the read-data bits the second word
+# clears. The reads are VeeR EL2 loads that are not side-effect accesses: AxSIZE 3
+# at an 8-byte-aligned address, AxCACHE 0b1111, AxPROT 0b001, AxREGION addr[31:28],
+# AxQOS 0, AxLOCK 0
+# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+_RDATA_SALT = 0x5244_4154
+RDATA_FLIP = (1 << 16) | (1 << 19) | (1 << 21) | (1 << 23)
+_LSU_PROT = 0b001
 # The first word of the Reserved range past the STEE window, claimed by no unit.
 GAP_WORD = 0x1200_0000
 # The external row below the local units (memory_map.adoc, "SEP External").
@@ -304,6 +348,15 @@ SMU_MOVED_SIZE = 0x0100_0000
 # a base that is not size-aligned. Both sit in 4 KiB pages above the moved
 # window of CHK-OUT-SMU-MOVED and far below the reset SMU pair.
 _IRREGULAR_SALT = 0x534D_5549
+# The responder-reply leg draws on its own seeded stream, so the other draws
+# keep their values. Its words sit in the SMU pair, clear of ALIAS_PAGE.
+_RESP_SALT = 0x5253_5031
+RESP_PAGE = SMU_MID + 0x2000
+# Responder codes in turn, per direction; each code bit goes 0 -> 1 -> 0.
+# EXOKAY is not legal: no SEP master issues an exclusive access.
+RESP_WR_CODES = (RESP_SLVERR, RESP_DECERR, RESP_OKAY)
+RESP_RD_CODES = (RESP_DECERR, RESP_SLVERR, RESP_OKAY)
+USER12_MASK = 0xFFF
 IRREGULAR_LO = SMU_MOVED_BASE + SMU_MOVED_SIZE
 IRREGULAR_PAGES = 0x1000
 BENCH_SMC_BASE = 0x4000_0000
@@ -511,6 +564,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         "CHK-OUT-EDGE-BASE",
         "CHK-OUT-GAP-DECERR",
         "CHK-OUT-GAP-ALIAS",
+        "CHK-OUT-RDATA",
     )
 
     # ------------------------------------------------------------------ access
@@ -785,6 +839,147 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             )
             self.logger.info("CHK-OUT-ROUTE PASS: %s", line)
         await self._pair_enable(PAIR_SMU, True)
+
+    async def _resp_leg(self) -> None:
+        """Responder codes, response user and read data at the SMU word, pair enabled."""
+        rng = SepSeededRng(self.tcfg.seed ^ _RESP_SALT)
+        user = rng.getrandbits(12)
+        rdata = rng.getrandbits(64)
+        addr = RESP_PAGE + (rng.getrandbits(12) & 0xFF8)
+        self.logger.info(
+            "INFO-OUT-RESP-RAND: addr=0x%x user=0x%03x/0x%03x rdata=0x%016x/0x%016x",
+            addr,
+            user,
+            user ^ USER12_MASK,
+            rdata,
+            rdata ^ ((1 << 64) - 1),
+        )
+        top = cocotb.top
+        # AxPROT bits 0 and 2 seeded, NS 1, which the SMU pair admits.
+        prot = (rng.getrandbits(3) & 0b101) | 0b010
+        lsu_user = self.tcfg.users[0]
+        n = {"code": 0, "data": 0}
+        cells = [(True, c) for c in RESP_WR_CODES] + [(False, c) for c in RESP_RD_CODES]
+        for i, (write, code) in enumerate(cells):
+            u = user ^ (USER12_MASK * (i & 1))
+            x = rdata ^ (((1 << 64) - 1) * (i & 1))
+            top.smn_outbound_bresp_i.value = code
+            top.smn_outbound_rresp_i.value = code
+            top.smn_outbound_rsp_user_i.value = u
+            top.smn_outbound_rdata_xor_i.value = x
+            mark = self.out.mark()
+            cap = cocotb.start_soon(resp_user("b" if write else "r"))
+            seq = await self._lsu(
+                addr,
+                write=write,
+                expect_okay=code == RESP_OKAY,
+                prot=prot,
+                user=lsu_user,
+                wdata=self._resp_wdata(rng) if write else 0,
+            )
+            seen_user = take_handshake(cap)
+            beats = self._addr_beats(mark)
+            self.n_logged += beats
+            d = "W" if write else "R"
+            tag = f"dir={d} addr=0x{addr:x} responder_code={_rname(code)}"
+            assert beats == 1, (
+                f"CTRL-OUT-RESP-REACH FAIL: {tag}: {beats} PR-OUT address beats, expected 1"
+            )
+            self.logger.info("CTRL-OUT-RESP-REACH OK: %s left on PR-OUT once", tag)
+            exp = code
+            assert seq.resp_code == exp, (
+                f"CHK-OUT-RESP-CODE FAIL: {tag} initiator_resp={_rname(seq.resp_code)}, "
+                f"expected {_rname(exp)}: the responder's code reaches the initiator"
+            )
+            n["code"] += 1
+            data_txt = ""
+            if not write and code == RESP_OKAY:
+                exp_data = x
+                got = seq.rdata & ((1 << 64) - 1)
+                assert got == exp_data, (
+                    f"CHK-OUT-RESP-DATA FAIL: {tag} rdata=0x{got:016x}, expected the "
+                    f"responder's 0x{exp_data:016x}"
+                )
+                n["data"] += 1
+                data_txt = f" rdata=0x{got:016x}"
+            self.logger.info(
+                "CHK-OUT-RESP-CODE OK: %s initiator_resp=%s%s", tag, _rname(seq.resp_code), data_txt
+            )
+            self.logger.info(
+                "OBS-OUT-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
+                tag,
+                u,
+                d.lower() if write else "r",
+                user_text(seen_user),
+            )
+        for pin in (
+            "smn_outbound_bresp_i",
+            "smn_outbound_rresp_i",
+            "smn_outbound_rsp_user_i",
+            "smn_outbound_rdata_xor_i",
+        ):
+            getattr(top, pin).value = 0
+        self.logger.info(
+            "CHK-OUT-RESP-CODE PASS: %d SMU accesses answered the responder's code "
+            "(writes SLVERR, DECERR, OKAY; reads DECERR, SLVERR, OKAY)",
+            n["code"],
+        )
+        self.logger.info(
+            "CHK-OUT-RESP-DATA PASS: %d OKAY read(s) returned the responder's read data", n["data"]
+        )
+
+    @staticmethod
+    def _resp_wdata(rng: SepSeededRng) -> int:
+        """Seeded write data with no responder magic word in either lane."""
+        while True:
+            d = rng.getrandbits(64)
+            if (d & 0xFFFF_FFFF) not in _MBX_MAGIC and (d >> 32) not in _MBX_MAGIC:
+                return d
+
+    async def _rdata_leg(self) -> None:
+        """CHK-OUT-RDATA: SMU-window reads return the outbound responder's data unchanged."""
+        rng = SepSeededRng(self.random_seed() ^ _RDATA_SALT)
+        first = SMU_BASE | (rng.randrange(SMU_SIZE >> 3) << 3) | RDATA_FLIP
+        words = (first, first & ~RDATA_FLIP)
+        dut = cocotb.top
+        dut.smn_outbound_rd_addr_data_i.value = 1
+        try:
+            for addr in words:
+                mark = self.out.mark()
+                seq = SepAxiAccessSeq(
+                    "out_rdata",
+                    op=SepAxiOp.READ,
+                    addr=addr,
+                    length=8,
+                    size=3,
+                    prot=_LSU_PROT,
+                    user=SEP_SOURCE_ID,
+                    attrs=lsu_attrs(addr, 3),
+                )
+                await self.start_seq(seq)
+                beats = self.out.since(mark)
+                assert seq.resp_code == RESP_OKAY, (
+                    f"CHK-OUT-RDATA FAIL: addr=0x{addr:x} resp={_rname(seq.resp_code)} "
+                    f"expect=OKAY out_seen={len(beats)}"
+                )
+                self.n_expect += 1
+                self._capture(
+                    "smu",
+                    addr,
+                    addr,
+                    write=False,
+                    prot=_LSU_PROT,
+                    user=SEP_SOURCE_ID,
+                    wdata=0,
+                    beats=beats,
+                )
+                a = addr & 0xFFFF_FFF8
+                want = ((~a & 0xFFFF_FFFF) << 32) | a
+                line = f"addr=0x{addr:x} rdata=0x{seq.rdata:016x} expect=0x{want:016x}"
+                assert seq.rdata == want, f"CHK-OUT-RDATA FAIL: {line}"
+                self.logger.info("CHK-OUT-RDATA PASS: %s", line)
+        finally:
+            dut.smn_outbound_rd_addr_data_i.value = 0
 
     async def _lowaddr_leg(self) -> None:
         """One LSU read and write of a drawn word below 0x1000_0000 behind an enabled pair."""
@@ -1541,6 +1736,8 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         await remap.program(cfg.stee, True)
 
         await self._smu_leg()
+        await self._resp_leg()
+        await self._rdata_leg()
         alias = _Alias(self)
         await alias.program(True)
         await self._bit55_leg("ge4g", SMU_HI_LOCAL, SMU_HI_LOCAL | BIT55, PAIR_SMU_HI)

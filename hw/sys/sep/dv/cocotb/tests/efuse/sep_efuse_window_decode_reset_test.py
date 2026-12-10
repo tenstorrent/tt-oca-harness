@@ -29,7 +29,11 @@ Image: fixed TEST_DEV image of ``env/sep_efuse_plan.py`` (one fixed filter-legal
 disable-vector pair, each 256-bit field its own fixed vector, no lock bit), written
 before the first reset. Draws: ``plan(test, seed)`` (timeout counts, control-register
 patterns, token word orders, past-extent offsets, reserved-span addresses, control
-word w); the word of the pre-sense read from a separate seeded stream.
+word w); the word of the pre-sense read from a separate seeded stream. A third
+stream draws the order of the seven SHIM write states that a cold reset cuts, one
+spare bit that reads 0 in the image in each of eight distinct words (seven cut
+targets and the recovery program), and the number of ``INIT`` samples skipped
+before the ``INIT`` cut. Every seed cuts all seven states.
 
 Checkers:
   CHK-CSR-RESET   the seven interface-control registers read their reset values after
@@ -55,6 +59,30 @@ Checkers:
                   Fuse Sensing and Boot Sequencing); after sense done a read of a
                   second word j, staged with a different value, answers OKAY with the
                   staged word of j.
+  CHK-SHIM-CUT-RESET  after a cold reset that cut a frontdoor program of one spare bit
+                  in one write state of the reference SHIM, and the sense that
+                  follows, ``EFUSE_INTERFACE_CTRL_STATUS``, ``EFUSE_PROGRAM_CTRL`` and
+                  ``EFUSE_PROGRAM_ADDR`` read their reset values
+                  (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl`` reset column; ``efuse_sense_done``
+                  1 after sense done). The go wrote ``program_enable``, ``efuse_data``
+                  and a non-zero address, so a register that keeps its value fails.
+  CHK-SHIM-CUT-OTHERS  after the seven cut programs, every shadow word other than the
+                  seven target words equals the staged image: the cold reset senses
+                  the fuse bank into the shadow registers (``hw/sys/sep/doc/otp_fuse_controller.adoc``,
+                  first paragraph and Fuse Sensing and Boot Sequencing), and a program
+                  addresses only the bit at ``EFUSE_PROGRAM_ADDR``
+                  (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, ``EFUSE_PROGRAM_CTRL`` desc).
+  CHK-SHIM-CUT-WORD  in each target word every bit other than the target bit equals the
+                  staged image: no staged bit is cleared, as the bank is set-once OTP
+                  (``hw/ip/efuse/doc/architecture.adoc``, Architecture and eFuse Bank
+                  Model), and no other bit is set, as a program addresses only the
+                  bit at ``EFUSE_PROGRAM_ADDR`` (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``,
+                  ``EFUSE_PROGRAM_CTRL`` desc).
+  CHK-SHIM-RECOVER  after the seven cuts, one full program of a spare bit in an eighth
+                  word ends with ``program_busy`` 0, ``program_done`` 1 and
+                  ``program_status`` 0 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``;
+                  ``doc/programmer/src/smc-programming.adoc``, program steps), and a
+                  READ command of that word returns the staged word with the bit set.
 
 Control: ``CTRL-LCC-WR-TAP``: the ``FEAT_CTRL`` write reaches the AXI-Lite port of
 the lifecycle register block. The write tap (``lcc_wr_count_probe_o``,
@@ -76,6 +104,17 @@ and the fall. ``rst_ni`` clears the tapped register, so the tap is not read afte
 the fall. ``CTRL-WIN-PRESENSE-REACH``: during the pre-sense JTAG read the same tap
 shows ``pready`` 1 with ``pslverr`` 1 while ``sep_fuse_sense_done_o`` reads 0, so the
 read reached the shadow file and not only the JTAG lifecycle filter.
+``CTRL-SHIM-CUT``: for each cut, the rising-edge sample of the SHIM debug output
+``efuse_debug_bus_o`` (bits 11:8, the write state) before the ``rst_ni`` fall shows
+the target write state with ``rst_ni`` 1 and the go write retired, no rising edge
+lies between that sample and the fall, and the next sample, with ``rst_ni`` low,
+shows the idle write state. ``CTRL-SHIM-CUT-COUNT``: all seven write states from
+``INIT`` to ``READ_BACK_WAIT`` were sampled as cut targets in the leaf.
+``CTRL-SHIM-CUT-ADDR``: before each go, ``EFUSE_PROGRAM_ADDR`` reads back the drawn bit
+address, which is not its reset value, so the reset half of CHK-SHIM-CUT-RESET grades
+a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
+``INIT`` samples before and after the go retired and the ``INIT`` length the other
+cuts sampled.
 
 Log-only: the response and read data past the extent and in the reserved span
 (``OBS-WIN-RESP LOG``), the two read-data registers (``OBS-CSR-DATA LOG``),
@@ -89,6 +128,8 @@ shadow word (``OBS-EFUSE-SUBWORD LOG``: response, data, the word before and afte
 The read data of the pre-sense JTAG read has no stated value (``OBS-WIN-PRESENSE-DATA
 LOG``), and the outcome of the read the reset cut is logged
 (``INFO-WIN-CUT-READ LOG``).
+No source states whether the target bit of a program cut by a cold reset is set in
+the fuse bank; each cut logs the bit after the next sense (``OBS-SHIM-CUT-BIT LOG``).
 The timeout write and readback is re-logged as ``INFO-CSR-RW LOG``; ``CHK-UNMAPPED-LIVE`` of
 ``sep_unmapped_access_policy_test`` grades it.
 The FCOV graded window is closed around these controls.
@@ -125,22 +166,28 @@ from env.sep_efuse_plan import (
     field_n_words,
     field_word,
     plan,
+    program_addr_word,
+    program_ctrl_word,
     read_addr_word,
     read_ctrl_word,
     shadow_addr,
     shadow_sw_writable_offsets,
     shadow_sw_written,
     token_words,
+    zero_bits,
 )
 from env.sep_efuse_test_lib import RST_HOLD, SepEfuseFd, clocks_to_sense, log_line
 from env.sep_fabric_common import RESP_OKAY, RESP_SLVERR
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
+from env.sep_locked_field_irq import SPARE_COUNT, spare_field_name
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import EFUSE_ERR_SLV_RDATA
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_efuse_direct_read_seq import sep_efuse_direct_read_seq
+from seq_lib.sep_efuse_otp_program_seq import sep_efuse_otp_program_once_seq
 
 TEST = T_WINDOW_DECODE
 
@@ -222,6 +269,30 @@ _PRESENSE_SALT = 0x5749_4E52
 _JTAG_TIMEOUT_NS = 50_000
 # Bound of the step 21 sense wait: the bound ``bring_up_no_cpu`` uses.
 _SENSE_BOUND = 20_000
+# Step 22 draws use their own salted stream, so they do not shift the draws of steps 1-21.
+_SHIM_SALT = 0x5348_4D43
+# Write-state field of efuse_debug_bus_o (bits 11:8) and its codes, in the
+# declaration order of the reference SHIM write FSM. They time the cut only; no
+# expected value comes from them.
+_DBG_WR_LSB = 8
+_DBG_WR_MASK = 0xF
+_SHIM_WR_IDLE = 0
+_SHIM_WR_CODE = {
+    "INIT": 1,
+    "SETUP": 2,
+    "ACCESS": 3,
+    "WAIT": 4,
+    "READ_BACK_SETUP": 5,
+    "READ_BACK_ACCESS": 6,
+    "READ_BACK_WAIT": 7,
+}
+# INIT samples the INIT cut may skip after the go write retires: well inside the
+# 0x20-cycle reset value of EFUSE_BANK_INIT_TIME (hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl).
+_SHIM_INIT_SKIP = 8
+# Bound of the wait for the target write state, in clocks.
+_SHIM_CUT_BOUND = 4096
+_PG_BUSY = _IC.field_mask(_PG, "program_busy")
+_PG_DONE = _IC.field_mask(_PG, "program_done")
 
 
 @pyuvm.test()
@@ -235,6 +306,10 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         "CHK-FEAT-RO",
         "CHK-WIN-DECODE",
         "CHK-WIN-PRESENSE-RESET",
+        "CHK-SHIM-CUT-RESET",
+        "CHK-SHIM-CUT-OTHERS",
+        "CHK-SHIM-CUT-WORD",
+        "CHK-SHIM-RECOVER",
     )
 
     async def _rd(self, addr: int, *, ungraded: bool = False) -> tuple[int, bool, int]:
@@ -800,6 +875,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
 
         # Step 21: cold reset on a live shadow-map response, then a pre-sense read.
         await self._reset_on_live_response(p, seed)
+
+        # Step 22: cold resets that cut a program in each SHIM write state.
+        await self._shim_cut_legs(p, seed)
         self.chk.finish()
 
     def _presense_word(self, p, seed: int) -> tuple[int, int, int, int]:
@@ -968,4 +1046,224 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             pre_resp=_RESP.get(pre_resp, pre_resp),
             pre_data=f"0x{pre_data & _WORD:08x}",
             graded=0,
+        )
+
+    def _shim_cut_draws(self, p, seed: int) -> tuple[list[str], list[int], int, int]:
+        """Draw step 22: (state order, seven cut bits, recovery bit, INIT samples to skip).
+
+        Each bit is a spare-field bit that reads 0 in the image, in its own word, so a
+        cut cannot reach the word of another cut or of the recovery program.
+        """
+        rng = SepSeededRng(seed ^ _SHIM_SALT)
+        order = list(_SHIM_WR_CODE)
+        rng.shuffle(order)
+        zeros: dict[int, list[int]] = {}
+        for k in range(SPARE_COUNT):
+            name = spare_field_name(k)
+            for w, b in zero_bits(p.image, name):
+                zeros.setdefault(field_word(name) + w, []).append(b)
+        words = sorted(zeros)
+        if len(words) < len(order) + 1:
+            raise AssertionError(
+                f"SETUP FAIL seed={seed} reason=spare_words_with_zero={len(words)}"
+            )
+        picked: list[int] = []
+        for _ in range(len(order) + 1):
+            picked.append(rng.choice([w for w in words if w not in picked]))
+        bits = [32 * w + rng.choice(zeros[w]) for w in picked]
+        skip = rng.randrange(_SHIM_INIT_SKIP)
+        self._log("INFO-DRAW", name="shim_cut.order", value=",".join(order))
+        self._log("INFO-DRAW", name="shim_cut.bits", value=",".join(str(b) for b in bits[:-1]))
+        self._log("INFO-DRAW", name="shim_cut.recover_bit", value=bits[-1])
+        self._log("INFO-DRAW", name="shim_cut.init_skip", value=skip)
+        return order, bits[:-1], bits[-1], skip
+
+    def _wr_state(self) -> int:
+        return (self.rd(cocotb.top.efuse_debug_bus_o) >> _DBG_WR_LSB) & _DBG_WR_MASK
+
+    async def _shim_cut(self, state: str, bit: int, init_skip: int) -> tuple[bool, int, int]:
+        """One cut: a frontdoor program of ``bit``; ``rst_ni`` falls in write state ``state``.
+
+        The go write runs as a task while a sampler reads the SHIM write state on each
+        rising edge. Once the go has retired and the sample shows ``state`` (for
+        ``INIT``, after ``init_skip`` more ``INIT`` samples), ``rst_ni`` falls at the
+        next falling edge. After the hold and the sense, the three interface registers are graded.
+        Returns (target state sampled, INIT samples before the go retired, INIT
+        samples after it).
+        """
+        dut = cocotb.top
+        code = _SHIM_WR_CODE[state]
+        pa = program_addr_word(bit)
+        await self.fd.wr(PROGRAM_ADDR_ADDR, pa)
+        pa_got = await self.fd.rd(PROGRAM_ADDR_ADDR)
+        self.chk.ctrl(
+            "SHIM-CUT-ADDR",
+            pa_got == pa and pa != _RESET_EXP[_PA],
+            state=state,
+            got=f"0x{pa_got:08x}",
+            exp=f"0x{pa:08x}",
+            reset=f"0x{_RESET_EXP[_PA]:08x}",
+        )
+        go = cocotb.start_soon(self.fd.wr(PROGRAM_CTRL_ADDR, program_ctrl_word()))
+        live = None
+        skipped = 0
+        init_pre = init_post = 0
+        for _ in range(_SHIM_CUT_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            st = self._wr_state()
+            if st == _SHIM_WR_CODE["INIT"]:
+                if go.done():
+                    init_post += 1
+                else:
+                    init_pre += 1
+            if not go.done() or st != code:
+                continue
+            if state == "INIT" and skipped < init_skip:
+                skipped += 1
+                continue
+            live = {"state_sample": self._wr_state(), "rst_ni": self.rd(dut.rst_ni)}
+            break
+        if live is None:
+            await go
+        else:
+            go.result()
+        edges = [0]
+        stop = [False]
+
+        async def _count_edges() -> None:
+            while not stop[0]:
+                await RisingEdge(dut.clk_i)
+                if not stop[0]:
+                    edges[0] += 1
+
+        cocotb.start_soon(_count_edges())
+        await FallingEdge(dut.clk_i)
+        dut.rst_ni.value = 0
+        stop[0] = True
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        post = self._wr_state()
+        self.chk.ctrl(
+            "SHIM-CUT",
+            live is not None and live["rst_ni"] == 1 and edges[0] == 0 and post == _SHIM_WR_IDLE,
+            state=state,
+            bit=bit,
+            state_sample="none" if live is None else live["state_sample"],
+            exp_sample=code,
+            init_skipped=skipped,
+            edges_to_fall=edges[0],
+            state_in_reset=post,
+        )
+        await ClockCycles(dut.clk_i, RST_HOLD)
+        dut.rst_ni.value = 1
+        sense = await clocks_to_sense(self, _SENSE_BOUND, started=True)
+        if sense is None:
+            raise AssertionError(f"sense did not complete within {_SENSE_BOUND} clocks")
+        await ClockCycles(dut.clk_i, 20)
+
+        exp = {name: _RESET_EXP[name] for name in (_STATUS, _PG, _PA)}
+        got = {}
+        for name in exp:
+            v, _ok, _c = await self._rd(_IC.addr(name))
+            got[name] = v & _IC.mask32(name)
+        self.chk.ok(
+            "SHIM-CUT-RESET",
+            got == exp,
+            state=state,
+            got=",".join(f"0x{got[n]:08x}" for n in exp),
+            exp=",".join(f"0x{exp[n]:08x}" for n in exp),
+            regs="STATUS,PROGRAM_CTRL,PROGRAM_ADDR",
+        )
+        return live is not None, init_pre, init_post
+
+    async def _shim_cut_legs(self, p, seed: int) -> None:
+        """Procedure step 22: seven cut programs, the shadow sweep, then one full program.
+
+        The bank keeps whatever a cut left, so the sweep after the last sense grades
+        the words no cut addressed against the image, and in each target word the
+        bits other than the target bit. The target bit itself is logged.
+        """
+        order, bits, rec_bit, init_skip = self._shim_cut_draws(p, seed)
+        sampled = set()
+        init_len = {}
+        for state, bit in zip(order, bits):
+            seen, pre, post = await self._shim_cut(state, bit, init_skip)
+            if seen:
+                sampled.add(state)
+            init_len[state] = (pre, post)
+        cut = init_len.get("INIT", (0, 0))
+        full = [a + b for s, (a, b) in init_len.items() if s != "INIT"]
+        self.chk.info(
+            "SHIM-INIT-MARGIN",
+            init_pre_go=cut[0],
+            init_post_go=cut[1],
+            init_skip=init_skip,
+            init_len_min=min(full) if full else "none",
+            init_left=min(full) - sum(cut) if full else "none",
+        )
+        self.chk.ctrl(
+            "SHIM-CUT-COUNT",
+            sampled == set(_SHIM_WR_CODE),
+            sampled=len(sampled),
+            exp=len(_SHIM_WR_CODE),
+            missing=",".join(s for s in _SHIM_WR_CODE if s not in sampled) or "none",
+        )
+
+        img = p.image.words
+        targets = {b // 32: (s, b) for s, b in zip(order, bits)}
+        mism = []
+        for i in range(NUM_FUSE_WORDS):
+            v, _ok, _c = await self._rd(SHADOW_BASE + 4 * i)
+            if i in targets:
+                state, b = targets[i]
+                m = 1 << (b % 32)
+                exp = img[i] & ~m
+                self.chk.ok(
+                    "SHIM-CUT-WORD",
+                    v & ~m == exp,
+                    state=state,
+                    word=i,
+                    bit=b % 32,
+                    got=f"0x{v & ~m:08x}",
+                    exp=f"0x{exp:08x}",
+                )
+                self.chk.obs(
+                    "SHIM-CUT-BIT",
+                    state=state,
+                    word=i,
+                    bit=b % 32,
+                    staged=(img[i] >> (b % 32)) & 1,
+                    after_sense=(v >> (b % 32)) & 1,
+                    graded=0,
+                )
+            elif v != img[i]:
+                mism.append(f"{i}:0x{v:08x}/0x{img[i]:08x}")
+        self.chk.ok(
+            "SHIM-CUT-OTHERS",
+            not mism,
+            words=NUM_FUSE_WORDS - len(targets),
+            mismatches=len(mism),
+            first=",".join(mism[:4]) or "none",
+        )
+
+        seq = sep_efuse_otp_program_once_seq(rec_bit)
+        await self.start_seq(seq)
+        rd = sep_efuse_direct_read_seq(rec_bit // 32)
+        await self.start_seq(rd)
+        m = 1 << (rec_bit % 32)
+        exp_word = img[rec_bit // 32] | m
+        got_word = rd.rdata & _WORD
+        self.chk.ok(
+            "SHIM-RECOVER",
+            seq.status & _PG_BUSY == 0
+            and seq.status & _PG_DONE
+            and not seq.program_err
+            and got_word == exp_word,
+            bit=rec_bit,
+            program_ctrl=f"0x{seq.status:08x}",
+            program_status=int(seq.program_err),
+            word=rec_bit // 32,
+            got=f"0x{got_word:08x}",
+            exp=f"0x{exp_word:08x}",
         )

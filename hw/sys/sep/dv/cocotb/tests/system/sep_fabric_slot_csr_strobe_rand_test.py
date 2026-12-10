@@ -51,8 +51,15 @@ Checkers:
                    same cell. Every register of the entry then reads its model
                    value, so a write that aliased onto a register fails.
   CHK-SLOT-FINAL   every register of every slot still holds its model value.
+  CHK-SLOT-COLDRST after CHK-SLOT-FINAL, with every filter entry locked and at
+                   least one register away from reset, an rst_ni pulse holds
+                   sep_reset_n low; then every register of every slot reads its
+                   RDL reset, as a 64-bit access and as one 32-bit word, and
+                   every lock reads 0. sep_reset_n resets the system
+                   peripherals (hw/sys/sep/doc/clk_rst.adoc:58), and the slots
+                   are system CSR registers.
 
-Logged, not graded: after the final walk, a read and a write of drawn writable
+Logged, not graded: after the cold-reset leg, a read and a write of drawn writable
 registers of the alias and output-remap slots carry a drawn AxPROT and an
 AxCACHE other than the VIP default 0b0011, on a seeded stream of their own so
 the sweep draws keep their values. No specification states an AxPROT or AxCACHE
@@ -68,6 +75,25 @@ of the written lanes and the whole read of every register of the entry passed;
 the window closes at the first mismatch, which drops it; see
 seq_lib.sep_fabric_slot_csr_strobe_seq. After the first recorded mismatch no
 window opens again.
+
+Lock-race leaf (+sep_slot_leg=lockrace) runs only this leg, on a fresh
+bring-up with every slot at reset:
+  CHK-SLOT-LOCKRACE on the SMN-inbound master (m_axi), through two drawn
+                   inbound entries that admit the filter registers. Per
+                   filter entry, a write to END_ADDR that changes the entry
+                   completes OKAY and lands. Then a 32-bit write that sets
+                   FILTER_CONFIG.locked and, on the same AXI ID, a write of the
+                   FILTER_CONFIG low word that moves group_id (the locked lane
+                   not strobed) and a write that would move START_ADDR: the
+                   lock write's W is held a drawn number of cycles, and the
+                   m_axi pins show both later AWs accepted before it. The lock
+                   write completes OKAY. Same-ID writes take effect in issue
+                   order (AMBA IHI 0022, A6 transaction ordering), so both
+                   later writes are subsequent to it: each completes SLVERR
+                   and the entry is unchanged
+                   (hw/ip/axi_filter/regs/filter_ctrl.rdl:80-84 locked;
+                   hw/ip/axi_filter/doc/index.adoc:155-162). Every register
+                   of the entry then reads its model value.
 
 no_cpu / +skip_fuse_sense.
 """
@@ -95,6 +121,17 @@ _PROT_SALT = 0x5107_9907
 PROT_REGS = 4
 # AxCACHE the VIP drives when a sequence names none (env/sep_axi_agent.py).
 VIP_CACHE = 0b0011
+# +sep_slot_leg value that selects the lock-race leaf.
+LOCKRACE_LEG = "lockrace"
+SWEEP_EVIDENCE = (
+    "CHK-SLOT-RESET",
+    "CHK-SLOT-STROBE",
+    "CHK-SLOT-PIPE",
+    "CHK-SLOT-LOCK",
+    "CHK-SLOT-HOLE",
+    "CHK-SLOT-FINAL",
+    "CHK-SLOT-COLDRST",
+)
 
 
 async def _capture_attrs(channel: str) -> tuple[int, int]:
@@ -115,18 +152,20 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
     """Strobe, size, pipeline and lock sweep over every fabric remap/filter slot.
 
     RANDOMIZED (SepSeededRng): slot and register order, access offsets and
-    sizes, write data, inactive-lane fill, response-channel hold lengths and
-    the W-ahead-of-AW gap. The strobe, lock and pipeline contracts are fixed.
+    sizes, write data, inactive-lane fill, response-channel hold lengths, the
+    W-ahead-of-AW gap, and the lock-race entries, writes and W hold. The
+    strobe, lock, pipeline, cold-reset and lock-race contracts are fixed.
     """
 
-    required_evidence = (
-        "CHK-SLOT-RESET",
-        "CHK-SLOT-STROBE",
-        "CHK-SLOT-PIPE",
-        "CHK-SLOT-LOCK",
-        "CHK-SLOT-HOLE",
-        "CHK-SLOT-FINAL",
-    )
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        if self._leg() == LOCKRACE_LEG:
+            return ("CHK-SLOT-LOCKRACE",)
+        return SWEEP_EVIDENCE
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_slot_leg", "")
 
     async def run_scenario(self) -> None:
         seed = self.random_seed()
@@ -141,7 +180,10 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
             n_regs,
         )
         try:
-            await self._run(sweep, n_regs)
+            if self._leg() == LOCKRACE_LEG:
+                await self._lock_race_leg(sweep)
+            else:
+                await self._run(sweep, n_regs)
         finally:
             close_graded_window(self.logger)
             sweep.restore_w_channel()
@@ -306,7 +348,69 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
             n_regs,
             len(sweep.slots),
         )
+        await self._cold_reset_leg(sweep, n_regs)
         await self._prot_leg(sweep)
+
+    async def _cold_reset_leg(self, sweep: SepFabricSlotCsrStrobe, n_regs: int) -> None:
+        """CHK-SLOT-COLDRST: a cold reset returns every slot register, locks included, to reset."""
+        n_filters = sum(1 for s in sweep.slots if s.is_filter)
+        locked = sum(1 for s in sweep.slots if s.locked)
+        held = sweep.reset_models()
+        assert held and locked == n_filters, (
+            f"CHK-SLOT-COLDRST FAIL: before the reset {len(held)} registers held a value other "
+            f"than reset and {locked} of {n_filters} entries were locked; the reset would "
+            "restore nothing"
+        )
+        rst = await self.pulse_rst_ni()
+        assert rst["sep_reset_n_at_hold_end"] == 0, (
+            "CHK-SLOT-COLDRST FAIL: dbg_sep_reset_n_o read "
+            f"{rst['sep_reset_n_at_hold_end']} at the end of the rst_ni hold; the slot "
+            "registers were never held in reset"
+        )
+        await sweep.reset_walk("CHK-SLOT-COLDRST")
+        self._verdict(sweep, "CHK-SLOT-COLDRST")
+        self.logger.info(
+            "CHK-SLOT-COLDRST PASS: after an rst_ni pulse (sep_reset_n released after %d "
+            "clocks) %d reads over %d registers returned their RDL reset; before it %d "
+            "registers (CHK-SLOT-FINAL readback) held another value and %d of %d filter "
+            "entries were locked",
+            rst["release_clks"],
+            sweep.stats["CHK-SLOT-COLDRST_reads"],
+            n_regs,
+            len(held),
+            locked,
+            n_filters,
+        )
+
+    async def _lock_race_leg(self, sweep: SepFabricSlotCsrStrobe) -> None:
+        """CHK-SLOT-LOCKRACE: writes queued behind the lock write are refused."""
+        chk = "CHK-SLOT-LOCKRACE"
+        await sweep.lock_race_sweep(chk)
+        self._verdict(sweep, chk)
+        st = sweep.stats
+        n_filters = sum(1 for s in sweep.slots if s.is_filter)
+        assert st["race_pairs"] == n_filters and st["race_before"] == n_filters - 2, (
+            f"{chk} FAIL: {st['race_pairs']} lock races and {st['race_before']} writes before "
+            f"the lock; planned {n_filters} and {n_filters - 2}"
+        )
+        obs = sweep.race_obs
+        holds = [o["hold"] for o in obs]
+        leads = [o["lead"] for o in obs]
+        self.logger.info(
+            "%s PASS: %d filter entries locked on m_axi: %d END_ADDR writes before the lock "
+            "answered OKAY and landed; each lock write answered OKAY, and the FILTER_CONFIG "
+            "low-word and START_ADDR writes on the same ID behind it each answered SLVERR and "
+            "left the entry unchanged; the last AW was accepted %d..%d cycles before the lock "
+            "write's W (W held %d..%d cycles); %d reads matched the RDL model",
+            chk,
+            st["race_pairs"],
+            st["race_before"],
+            min(leads),
+            max(leads),
+            min(holds),
+            max(holds),
+            st[f"{chk}_reads"],
+        )
 
     async def _ungraded(self, reg, op: SepAxiOp, data: int, **kw) -> SepAxiAccessSeq:
         """One 8-byte access whose response the leaf logs, not grades."""

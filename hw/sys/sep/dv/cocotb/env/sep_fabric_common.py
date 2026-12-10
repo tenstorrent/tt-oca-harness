@@ -22,6 +22,10 @@
   the issued AxUSER pair that shows the replacement. The grade reads
   AxUSER[3:0] under the "Source ID carrier" record
   (``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``, ``sep-standin-src-id-carrier``).
+* ``lsu_attrs``: the AW/AR attributes of one CPU-LSU access on the no_cpu
+  ``s_axi`` splice.
+* ``lsu_kw``: the driver ``init_read`` / ``init_write`` keyword arguments of
+  one 4-byte CPU-LSU access, built on ``lsu_attrs``.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import cocotb
+from cocotb.triggers import ReadOnly, RisingEdge
 from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0
 
 RESP_OKAY = 0
@@ -46,6 +52,30 @@ FILTER_ADDR_MASK: int = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.field_mask(
 def resp_name(code: int) -> str:
     """Name of an AXI response code; ``none(<code>)`` for any other value."""
     return RESP_NAME.get(code, f"none({code})")
+
+
+async def resp_user(ch: str) -> int | str:
+    """BUSER, or RUSER of the RLAST beat, at the next ``s_axi`` response handshake.
+
+    An unresolvable value (X or Z bits) returns its bit string.
+    """
+    top = cocotb.top
+    valid = getattr(top, f"s_axi_{ch}valid")
+    ready = getattr(top, f"s_axi_{ch}ready")
+    user = getattr(top, f"s_axi_{ch}user")
+    while True:
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        if valid.value == 1 and ready.value == 1 and (ch == "b" or top.s_axi_rlast.value == 1):
+            v = user.value
+            return int(v) if v.is_resolvable else str(v)
+
+
+def user_text(v: int | str | None) -> str:
+    """A captured response user as text: ``none``, 12-bit hex, or the raw bit string."""
+    if v is None:
+        return "none"
+    return f"0x{v:03x}" if isinstance(v, int) else v
 
 
 def granule8(addr: int) -> tuple[int, int]:
@@ -84,6 +114,34 @@ SEP_SOURCE_ID: int = 0xF
 # AxUSER[11:4] are reserved and driven as 0 on the SMU path
 # (doc/integrator/src/smu-composition.adoc:205-206, under the same table).
 USER_RSVD_SHIFT: int = 4
+
+
+def lsu_attrs(addr: int, size: int = 2, *, write: bool = False) -> dict[str, int]:
+    """AxCACHE, AxREGION, AxQOS, AxLOCK (and WUSER on a write) of one CPU-LSU access.
+
+    The VeeR EL2 LSU issues single beats with lock 0 and qos 0
+    (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv
+    lsu_axi_* assigns) and SEP ties its WUSER to ``SEP_SOURCE_ID``
+    (hw/sys/sep/rtl/sep_cpu.sv:520). A side-effect access (AxSIZE <= 2) carries
+    AxCACHE 0 and an 8-byte aligned AxSIZE 3 access 0b1111; AxREGION is
+    address bits [31:28] (hw/sys/sep/doc/cpu.adoc:120-124). The keys are the
+    ``attrs`` keys of the SEP AXI agent sequences.
+    """
+    if size > 3 or (size == 3 and addr % 8):
+        raise ValueError(f"no LSU access has AxSIZE {size} at 0x{addr:08x}")
+    attrs = {"cache": 0xF if size == 3 else 0x0, "region": addr >> 28, "qos": 0, "lock": 0}
+    if write:
+        attrs["wuser"] = SEP_SOURCE_ID
+    return attrs
+
+
+def lsu_kw(addr: int, prot: int, write: bool = False) -> dict:
+    """Driver keyword arguments of one 4-byte CPU-LSU access to ``addr``.
+
+    AxPROT ``prot`` and AxUSER ``SEP_SOURCE_ID``; every other attribute, WUSER
+    on a write included, comes from ``lsu_attrs``.
+    """
+    return {"size": 2, "prot": prot, "user": SEP_SOURCE_ID, **lsu_attrs(addr, write=write)}
 
 
 def outbound_ns(path: str, addr: int) -> int:

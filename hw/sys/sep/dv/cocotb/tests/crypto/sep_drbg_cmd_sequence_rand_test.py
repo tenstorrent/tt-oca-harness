@@ -127,7 +127,13 @@ The 0x9 leg runs after every other check, so its result does not change the
 stimulus of another check. After it come the enable-order leg, then, from one
 clean start, the bus compare replay leg and the counter-wrap leg. The counter-wrap
 leg draws its seed words from its own ``SepSeededRng`` stream (the run seed XOR a
-leg salt), so the plan draws above keep their seed mapping.
+leg salt), so the plan draws above keep their seed mapping. Last come the EDN
+software command leg (from a clean start) and the lane bus leg (no reset), each
+with its own salted stream: the EDN leg draws the clen of its Instantiate (1 to
+12), the clen of its Reseed (1 to 12, so that clen bits 0 and 1 are set in one of
+the two) and the additional-data words of both and of its flag0-True Instantiate;
+the bus leg draws, per lane, the ``INTR_ENABLE`` values of its writes and the
+bytes of the misaligned writes.
 
 Only reserved values whose bits [2:0] are also reserved are drawn. The text
 reserves 0x0 and 0x6 to 0xf of the 4-bit acmd field (theory_of_operation.md:157,
@@ -505,6 +511,83 @@ Graded after the counter-wrap control:
                  allowed ctr_len, and AES-256 under one key is a permutation, so
                  two consecutive blocks of one Generate never repeat
                  (csrng/README.md:34 claims the SP 800-90A CTR_DRBG).
+
+EDN software command leg. EDN is enabled in software port mode, CSRNG
+``RESEED_INTERVAL`` = K (the plan's K; its readback is logged as
+``INFO-EDN-SWCMD-INTERVAL``), and the entropy pool is drained while the leg runs:
+the acknowledge of a Generate waits until its entropy is consumed
+(``vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md``:25).
+Each word goes to ``SW_CMD_REQ`` after ``CMD_REG_RDY`` reads 1, a header also
+after ``CMD_RDY`` reads 1 (``edn/doc/registers.md``:233, :274-284). The commands:
+Instantiate (flag0 False, the drawn clen, additional data), Generate (glen 1),
+Reseed (flag0 False, the drawn clen), Uninstantiate, Instantiate (flag0 True,
+clen 12), K Generates, then Generate K + 1.
+  CTRL-EDN-SWCMD-WORDS  the words on the EDN to CSRNG port
+                 (``edn_csrng_cmd_*``, at valid and ready) are the written words,
+                 headers and additional data, in order.
+  ``INFO-EDN-SWCMD-STS`` logs ``CMD_STS`` at the ack of every command before
+                 Generate K + 1. It is not graded beyond the "not 4" of Generates 1
+                 to K in ``CHK-EDN-RESEED-LIMIT``: as for ``INFO-EDN-STS``, the
+                 success code is stated only for the sequence with
+                 ``AUTO_REQ_MODE`` = true, and this leg runs the software port with
+                 ``AUTO_REQ_MODE`` = false.
+  CHK-EDN-RESEED-LIMIT  Generate K + 1 since the flag0-True Instantiate
+                 acknowledges with ``CMD_STS`` = 4 (RESEED_CNT_EXCEEDED,
+                 ``csrng/doc/registers.md``:269; csrng.adoc ``RESEED_INTERVAL``
+                 :138-146) and CSRNG ``RECOV_ALERT_STS`` bit 15 reads 1 after it
+                 (csrng.adoc :325-328); Generates 1 to K acknowledge with a code
+                 other than 4, and bit 15 reads 0 after Generate K.
+  CHK-EDN-RESEED-EXC  CSRNG ``INTR_STATE.cs_hw_inst_exc`` reads 0 after its clear
+                 before the leg and after Generate K, and 1 after Generate K + 1:
+                 "If the violating command was issued by a HW instance, an
+                 interrupt will be triggered"
+                 (``vendor/lowRISC/opentitan/overlay/regs/csrng/regs/gen/adoc/csrng.adoc``
+                 ``RESEED_INTERVAL`` :145-146; ``CS_HW_INST_EXC`` :48), and EDN is on CSRNG hardware
+                 application port 0 (``hw/ip/drbg/doc/architecture.adoc``:58).
+                 ``HW_EXC_STS`` is logged with it, not graded: no text names it for
+                 this exception.
+At the end of the leg ``RECOV_ALERT_STS`` and ``HW_EXC_STS`` are written 0 and
+``cs_hw_inst_exc`` written 1 (W1C); ``INFO-EDN-SWCMD-RESTORE`` logs the readbacks.
+The EDN port stays held after the refused Generate: the lane bus leg after it
+issues no EDN command, and the leaf ends after the lane bus leg.
+``INFO-EDN-SWCMD-FIPS`` logs the ``pool_edn_fips_o`` tags of the pool handshakes
+during the Generate after the flag0-False Instantiate and during Generate 1 after
+the flag0-True one: no text states which endpoint EDN serves, so a Generate may
+give the pool no word.
+
+Lane bus leg, per DUT lane adapter (CSRNG, EDN), on its ``INTR_ENABLE`` register
+(``hw/ip/drbg/doc/architecture.adoc``:74-91, table "DRBG lane adapter forwarded
+accesses"):
+  CHK-DRBG-LANE-MISALIGNED-RD  a single-byte read at offset 1 and one at offset 2
+                 answer SLVERR with the whole R beat 0 (:87), the adapter took the
+                 AR at its AXI-Lite-64 input (``drbg_<lane>_axil_chan_o``) and
+                 forwarded nothing (``drbg_<lane>_fwd_o`` low and known on every
+                 cycle), and s_axi presented the misaligned address.
+  CHK-DRBG-LANE-MISALIGNED-WR  a 1-byte write at offset 1 and a 2-byte write at
+                 offset 2 answer SLVERR (:81-82, :87), the adapter took AW and W and
+                 forwarded nothing, s_axi presented the misaligned address, and the
+                 register still reads the value written before them.
+  CTRL-DRBG-LANE-PROT  a write with AWPROT 0b100 on the SMN inbound master (m_axi)
+                 reached the adapter: m_axi presented AWPROT 0b100 and the adapter
+                 took the AW. ``OBS-DRBG-LANE-PROT`` logs its response, the
+                 readback, and the response, data and presented ARPROT of a read
+                 with ARPROT 0b100 on m_axi: no text states how the CSRNG and EDN
+                 registers treat an instruction access.
+  CHK-DRBG-LANE-ALIGNED-AFTER  a supported write (4-byte aligned, the lane
+                 strobe) of a value the register does not hold answers OKAY and a
+                 supported read returns it ("A forwarded access returns the
+                 downstream response", :88; ``INTR_ENABLE`` is sw=rw in the RDL).
+ESRC: ``CTRL-ESRC-PROT`` a write with AWPROT 0b100 on m_axi to the entropy source
+``INTR_ENABLE`` completes (no timeout) and m_axi presented AWPROT 0b100;
+``OBS-ESRC-PROT`` logs its response and the readback. The register is then written
+back to the value read before it.
+The AxPROT 0b100 accesses run on m_axi because the CPU-LSU path presents AxPROT
+0b001 only. The inbound path forwards every address below 0x4000_0000 to the SEP
+local crossbar (``hw/sys/sep/doc/memory_map.adoc``:110-111), which holds the
+CSRNG, EDN and entropy source registers. The inbound filter blocks by default and
+matches AxPROT[1] by equality (``hw/ip/axi_filter/doc/index.adoc``:50-62): entries
+0 to 2, programmed from s_axi, each open one of the three registers for single-beat
+secure requests, and every entry is disabled after the leg.
 """
 
 from __future__ import annotations
@@ -514,6 +597,7 @@ from dataclasses import dataclass
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, NextTimeStep, ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
 from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_ctr_drbg_golden import BLOCK_LEN, SepCtrDrbgGolden
@@ -524,14 +608,25 @@ from env.sep_fcov_gate import (
     set_drbg_seq_pass,
     set_open_value_leg_pass,
 )
-from env.sep_reg_meta import CSRNG, EDN, SEP_CPU_CTRL, sym
+from env.sep_reg_meta import CSRNG, EDN, ENTROPY_SOURCE, SEP_CPU_CTRL, sym
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_trial_wait import TrialTimeout, wait_until
 from sep_base_test import sep_base_test
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
+from seq_lib.sep_drbg_adapter_port_seq import AR_VALID, AW_VALID, W_VALID
+from seq_lib.sep_drbg_adapter_refusal_seq import (
+    DUT_LANES,
+    RESP_SLVERR,
+    SIZE_OF_BYTES,
+    FwdWatch,
+    PortWatch,
+    SepDrbgLaneRefusal,
+)
 from seq_lib.sep_drbg_mode_bringup_seq import drbg_bring_up
 from seq_lib.sep_entropy_pool_seq import POOL_POP, RESP_OKAY, SepEntropyPool, pool_level
 from seq_lib.sep_esrc_bringup_seq import SepEsrcConfigSeq, SepEsrcEnableGeneratorsSeq
+from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter, SepInboundFilterCfg
 from seq_lib.sep_irq_aggregator_seq import IRQ_TABLE
 
 TEST = "sep_drbg_cmd_sequence_rand_test"
@@ -708,6 +803,20 @@ VCTR_GLEN = 2
 VCTR_CTR_LENS = (32, BLOCK_LEN)
 # Clocks the open-value leg pass label stays set.
 OV_LABEL_CLOCKS = 2
+# Salts of the EDN software command leg and the lane bus leg streams.
+EDN_SWCMD_SALT = 0x4544_4E43
+LANE_BUS_SALT = 0x4C41_4E45
+# The first additional-data word of the EDN leg Instantiate sets bits [31:24].
+DATA_HI_BYTE = 0xFF00_0000
+# Misaligned offsets into the lane register, and the write width at each: a byte at
+# offset 1, a halfword at offset 2.
+MISALIGNED_WR_BYTES = {1: 1, 2: 2}
+# AxPROT 0b100: instruction access (AMBA IHI0022 A4.7).
+PROT_INSTR = 0b100
+# AxPROT[1]: non-secure access (AMBA IHI0022 A4.7).
+PROT_NS = 0b010
+ESRC_INTR_ENABLE = sym("ENTROPY_SOURCE_INTR_ENABLE_REG_ADDR")
+ESRC_INTR_ENABLE_MASK = ENTROPY_SOURCE.mask("INTR_ENABLE")
 
 
 def cmd_word(acmd: int, *, clen: int = 0, flag0: int = MUBI_FALSE, glen: int = 0) -> int:
@@ -1105,6 +1214,51 @@ class _InstSeedWatch:
                     close_graded_window(self.t.logger)
 
 
+class _EdnWordTap:
+    """Every word handed over on the EDN to CSRNG port (``edn_csrng_cmd_*``), in order.
+
+    A word counts at a clock with valid and ready both 1. ``stop`` ends the record at
+    the next clock edge and waits for the loop.
+    """
+
+    def __init__(self, test) -> None:
+        self.t = test
+        self.words: list[int] = []
+        self._run = True
+        self._task = cocotb.start_soon(self._watch())
+
+    async def _watch(self) -> None:
+        dut = cocotb.top
+        rd = self.t.rd
+        while True:
+            await RisingEdge(dut.clk_i)
+            if not self._run:
+                break
+            await ReadOnly()
+            if rd(dut.edn_csrng_cmd_valid_o, allow_unknown=True) and rd(
+                dut.edn_csrng_cmd_ready_o, allow_unknown=True
+            ):
+                self.words.append(rd(dut.edn_csrng_cmd_bus_o))
+
+    async def stop(self) -> None:
+        self._run = False
+        await self._task
+
+
+async def _capture_ext_prot(channel: str) -> int:
+    """AxPROT of the next ``channel`` ("aw" or "ar") handshake at the m_axi (SMN
+    inbound) port."""
+    dut = cocotb.top
+    valid = getattr(dut, f"m_axi_{channel}valid")
+    ready = getattr(dut, f"m_axi_{channel}ready")
+    prot = getattr(dut, f"m_axi_{channel}prot")
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        if valid.value == 1 and ready.value == 1:
+            return int(prot.value)
+
+
 @pyuvm.test()
 class sep_drbg_cmd_sequence_rand_test(sep_base_test):
     """EDN boot precedence, EDN and CSRNG software handshakes, invalid sequence alert."""
@@ -1147,6 +1301,11 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         "CHK-EDN-INVSEQ-ACK-ERR",
         "CHK-CSRNG-UNINST-STS",
         "CHK-CSRNG-SW-NO-HW-EXC",
+        "CHK-EDN-RESEED-LIMIT",
+        "CHK-EDN-RESEED-EXC",
+        "CHK-DRBG-LANE-MISALIGNED-RD",
+        "CHK-DRBG-LANE-MISALIGNED-WR",
+        "CHK-DRBG-LANE-ALIGNED-AFTER",
     )
 
     async def run_scenario(self) -> None:
@@ -1189,6 +1348,8 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
             await self._enable_order_leg()
             await self._bus_cmp_leg()
             await self._vctr_wrap_leg()
+            await self._edn_swcmd_leg()
+            await self._lane_bus_leg()
             failed = False
         finally:
             if failed:
@@ -3629,3 +3790,388 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
                 match=match,
             )
             await self._leg_cov("csrng_vctr_wrap")
+
+    # --- EDN software command leg ---------------------------------------------------
+    async def _edn_send(self, words: list[int], bound: int, what: str, sent: list[int]) -> int:
+        """Write one command, header then additional data, to EDN ``SW_CMD_REQ``; wait
+        for ``CMD_ACK`` and return ``CMD_STS``. Each written word is appended to
+        ``sent``."""
+        for i, word in enumerate(words):
+            want = ED_STS_REG_RDY | (ED_STS_RDY if i == 0 else 0)
+            await self._wait(EDN_SW_CMD_STS, want, want, bound, f"{what}_rdy{i}")
+            await self.reg._wr(EDN_SW_CMD_REQ, word)
+            sent.append(word)
+        _, sts = await self._wait(EDN_SW_CMD_STS, ED_STS_ACK, ED_STS_ACK, bound, f"{what}_ack")
+        return _field(sts, ED_STS_STS)
+
+    async def _edn_swcmd_leg(self) -> None:
+        """CTRL-EDN-SWCMD-WORDS, CHK-EDN-RESEED-LIMIT and CHK-EDN-RESEED-EXC. The module
+        docstring states the contract."""
+        await self._clean_start("edn_swcmd")
+        r = self.reg
+        k = self.plan.reseed_k
+        rng = SepSeededRng(self.plan.seed ^ EDN_SWCMD_SALT)
+        clen_ins = rng.randrange(1, KAT_CLEN + 1)
+        need = 0x3 & ~clen_ins
+        clen_rsd = rng.choice([c for c in range(1, KAT_CLEN + 1) if c & need == need])
+        ins_data = [rng.getrandbits(32) for _ in range(clen_ins)]
+        ins_data[0] |= DATA_HI_BYTE
+        rsd_data = [rng.getrandbits(32) for _ in range(clen_rsd)]
+        kat_data = [rng.getrandbits(32) for _ in range(KAT_CLEN)]
+        steps = [
+            ("ins_clen", [cmd_word(ACMD_INSTANTIATE, clen=clen_ins), *ins_data]),
+            ("gen_fips", [CMD_GENERATE_1]),
+            ("reseed_clen", [cmd_word(ACMD_RESEED, clen=clen_rsd), *rsd_data]),
+            ("uni", [cmd_word(ACMD_UNINSTANTIATE)]),
+            ("ins_flag0", [cmd_word(ACMD_INSTANTIATE, clen=KAT_CLEN, flag0=MUBI_TRUE), *kat_data]),
+            *((f"gen{i}", [CMD_GENERATE_1]) for i in range(1, k + 1)),
+        ]
+        fips_steps = {"gen_fips": "false", "gen1": "true"}
+        self.chk.info(
+            "EDN-SWCMD-PLAN",
+            k=k,
+            clen_ins=clen_ins,
+            clen_reseed=clen_rsd,
+            ins_data_sha=word_digest(ins_data),
+            reseed_data_sha=word_digest(rsd_data),
+            flag0_data_sha=word_digest(kat_data),
+        )
+        await r._wr(CSRNG_HW_EXC_STS, 0)
+        await r._wr(CSRNG_INTR_STATE, CS_HW_INST_EXC)
+        exc_pre = int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC))
+        await r._wr(CSRNG_RESEED_INTERVAL, k)
+        interval = await r._rd(CSRNG_RESEED_INTERVAL)
+        self.chk.info("EDN-SWCMD-INTERVAL", reseed_interval=interval, written=k)
+        await r._wr(EDN_CTRL, _edn_ctrl(False, False, False, fifo_rst=True))
+        await r._wr(EDN_CTRL, _edn_ctrl(False, False, True))
+        words = _EdnWordTap(self)
+        drain = _PoolDrain(self)
+        sent: list[int] = []
+        sts: dict[str, int] = {}
+        refused = None
+        bit15_k = None
+        bit15 = None
+        exc_k = None
+        exc = None
+        hw_exc = None
+        reason = ""
+        step = ""
+        tap = None
+        try:
+            for step, cmd in steps:
+                tap = _EdnTap(self) if step in fips_steps else None
+                sts[step] = await self._edn_send(cmd, AUTO_CAP, f"swcmd_{step}", sent)
+                if tap is not None:
+                    await tap.stop()
+                    self.chk.info(
+                        "EDN-SWCMD-FIPS",
+                        step=step,
+                        instance_flag0=fips_steps[step],
+                        handshakes=tap.pool_hs,
+                        fips0=tap.pool_fips[0],
+                        fips1=tap.pool_fips[1],
+                        fips_x=tap.pool_fips["x"],
+                        graded="none",
+                    )
+                    tap = None
+            bit15_k = int(bool(await r._rd(CSRNG_RECOV_ALERT_STS) & CS_RESEED_CNT))
+            exc_k = int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC))
+            step = f"gen{k + 1}"
+            refused = await self._edn_send([CMD_GENERATE_1], AUTO_CAP, f"swcmd_{step}", sent)
+            bit15 = int(bool(await r._rd(CSRNG_RECOV_ALERT_STS) & CS_RESEED_CNT))
+            exc = int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC))
+            hw_exc = await r._rd(CSRNG_HW_EXC_STS)
+        except TrialTimeout as tmo:
+            reason = f"timeout:{tmo.what} bound={tmo.bound} step={step}"
+        if tap is not None:
+            await tap.stop()
+        drain.halt()
+        await drain.join()
+        await words.stop()
+        f_words: dict = {
+            "written": len(sent),
+            "port": len(words.words),
+            "first_diff": next(
+                (i for i, (a, b) in enumerate(zip(sent, words.words)) if a != b), "none"
+            ),
+            "clen_ins": clen_ins,
+            "clen_reseed": clen_rsd,
+            "ins_word1": f"0x{ins_data[0]:08x}",
+            **drain.fields(),
+        }
+        if reason:
+            f_words["reason"] = reason
+        self.chk.ctrl("EDN-SWCMD-WORDS", not reason and words.words == sent, **f_words)
+        order = [s for s, _ in steps]
+        f_sts: dict = {
+            "commands": order,
+            "cmd_sts": [sts.get(s, "na") for s in order],
+            "graded": "gen1..K not 4 by CHK-EDN-RESEED-LIMIT",
+        }
+        if reason:
+            f_sts["reason"] = reason
+        self.chk.info("EDN-SWCMD-STS", **f_sts)
+        gens = [sts.get(f"gen{i}") for i in range(1, k + 1)]
+        f_lim: dict = {
+            "k": k,
+            "gen_sts": ["na" if s is None else s for s in gens],
+            "refused_sts": "na" if refused is None else refused,
+            "expected_refused_sts": STS_RESEED_CNT_EXCEEDED,
+            "bit15_after_gen_k": "na" if bit15_k is None else bit15_k,
+            "bit15": "na" if bit15 is None else bit15,
+        }
+        if reason:
+            f_lim["reason"] = reason
+        self.chk.ok(
+            "EDN-RESEED-LIMIT",
+            not reason
+            and all(s is not None and s != STS_RESEED_CNT_EXCEEDED for s in gens)
+            and bit15_k == 0
+            and refused == STS_RESEED_CNT_EXCEEDED
+            and bit15 == 1,
+            **f_lim,
+        )
+
+        f_exc: dict = {
+            "pre": exc_pre,
+            "after_gen_k": "na" if exc_k is None else exc_k,
+            "after_refused": "na" if exc is None else exc,
+            "expected": "0,0,1",
+            "hw_exc_sts": "na" if hw_exc is None else f"0x{hw_exc:x}",
+        }
+        if reason:
+            f_exc["reason"] = reason
+        self.chk.ok(
+            "EDN-RESEED-EXC",
+            not reason and exc_pre == 0 and exc_k == 0 and exc == 1,
+            **f_exc,
+        )
+        await r._wr(CSRNG_RECOV_ALERT_STS, 0)
+        await r._wr(CSRNG_HW_EXC_STS, 0)
+        await r._wr(CSRNG_INTR_STATE, CS_HW_INST_EXC)
+        self.chk.info(
+            "EDN-SWCMD-RESTORE",
+            recov_alert_sts=f"0x{await r._rd(CSRNG_RECOV_ALERT_STS):x}",
+            hw_exc_sts=f"0x{await r._rd(CSRNG_HW_EXC_STS):x}",
+            hw_inst_exc=int(bool(await r._rd(CSRNG_INTR_STATE) & CS_HW_INST_EXC)),
+        )
+
+    # --- lane bus leg ---------------------------------------------------------------
+    async def _lane_rd(self, name: str, addr: int) -> tuple[int, int]:
+        """One 32-bit read on s_axi; returns ``(response code, data)``. The caller
+        grades both."""
+        seq = SepAxiAccessSeq(
+            name,
+            op=SepAxiOp.READ,
+            addr=addr,
+            length=4,
+            size=2,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_seq(seq)
+        return seq.resp_code, seq.rdata & 0xFFFF_FFFF
+
+    async def _prot_read(self, name: str, addr: int) -> tuple[int, int, int | None]:
+        """One 32-bit read with ARPROT 0b100 on m_axi. Returns ``(response code,
+        data, presented ARPROT)``."""
+        cap = cocotb.start_soon(_capture_ext_prot("ar"))
+        seq = SepAxiAccessSeq(
+            name,
+            op=SepAxiOp.READ,
+            addr=addr,
+            length=4,
+            size=2,
+            prot=PROT_INSTR,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_ext_seq(seq)
+        return seq.resp_code, seq.rdata & 0xFFFF_FFFF, take_handshake(cap)
+
+    async def _prot_write(self, name: str, addr: int, data: int, port_sig=None):
+        """One 32-bit write with AWPROT 0b100 on m_axi. Returns ``(sequence, presented
+        AWPROT, adapter input handshakes or None)``."""
+        cap = cocotb.start_soon(_capture_ext_prot("aw"))
+        port = PortWatch(port_sig).start() if port_sig is not None else None
+        seq = SepAxiAccessSeq(
+            name,
+            op=SepAxiOp.WRITE,
+            addr=addr,
+            wdata=data,
+            length=4,
+            size=2,
+            prot=PROT_INSTR,
+            allow_unverified_write_resp=True,
+        )
+        await self.start_ext_seq(seq)
+        await ClockCycles(cocotb.top.clk_i, 1)
+        if port is not None:
+            port.halt()
+        return seq, take_handshake(cap), port
+
+    async def _lane_bus_leg(self) -> None:
+        rng = SepSeededRng(self.plan.seed ^ LANE_BUS_SALT)
+        drv = SepDrbgLaneRefusal(self)
+        # The AxPROT 0b100 accesses go out on m_axi: the CPU-LSU path presents
+        # AxPROT 0b001 only. One single-beat entry per register opens it for
+        # secure requests (AxPROT[1] = 0 matches allow_ns = 0).
+        filt = SepInboundFilter(self)
+        await filt.disable_all()
+        try:
+            regs = [lane.reg_addr for lane in DUT_LANES] + [ESRC_INTR_ENABLE]
+            for entry, addr in enumerate(regs):
+                await filt.program_rule(
+                    SepInboundFilterCfg(entry=entry, allow_addr=addr),
+                    read_allowed=True,
+                    write_allowed=True,
+                    allow_ns=bool(PROT_INSTR & PROT_NS),
+                )
+            for lane in DUT_LANES:
+                await self._lane_bus(lane, drv, rng)
+            await self._esrc_prot()
+        finally:
+            await filt.disable_all()
+
+    async def _lane_bus(self, lane, drv: SepDrbgLaneRefusal, rng: SepSeededRng) -> None:
+        """The lane bus leg on one DUT lane adapter. The module docstring states the
+        contract."""
+        addr = lane.reg_addr
+        vals = [v for v in range(lane.mask + 1) if not v & ~lane.mask]
+        prime = rng.choice([v for v in vals if v])
+        prot_val = rng.choice([v for v in vals if v != prime])
+        after = rng.choice([v for v in vals if v not in (prime, prot_val)])
+        self.chk.info(
+            "DRBG-LANE-PLAN",
+            lane=lane.name,
+            prime=prime,
+            prot_val=prot_val,
+            after=after,
+        )
+        await drv.write32(f"{lane.name}_prime", addr, prime)
+
+        for off in MISALIGNED_WR_BYTES:
+            read, ar, port = await drv.misaligned_read(lane, off)
+            beat = read.beat
+            self.chk.ok(
+                "DRBG-LANE-MISALIGNED-RD",
+                read.resp == RESP_SLVERR
+                and beat == 0
+                and ar is not None
+                and ar["addr"] == addr + off
+                and bool(port.bits & AR_VALID)
+                and not port.unknown
+                and not read.fwd.bits
+                and not read.fwd.unknown,
+                lane=lane.name,
+                offset=off,
+                resp=read.resp,
+                expected_resp=RESP_SLVERR,
+                beat="na" if beat is None else f"0x{beat:016x}",
+                ar_addr="na" if ar is None else f"0x{ar['addr']:08x}",
+                port=port.describe(),
+                fwd=read.fwd.describe(),
+            )
+
+        for off, nbytes in MISALIGNED_WR_BYTES.items():
+            data = rng.getrandbits(8 * nbytes)
+            aw = cocotb.start_soon(capture_addr_handshake("aw"))
+            fwd = FwdWatch(lane.fwd_signal).start()
+            port = PortWatch(lane.port_signal).start()
+            seq = SepAxiAccessSeq(
+                f"{lane.name}_wr_misaligned{off}",
+                op=SepAxiOp.WRITE,
+                addr=addr + off,
+                wdata=data,
+                length=nbytes,
+                size=SIZE_OF_BYTES[nbytes],
+                expect_error=True,
+            )
+            await self.start_seq(seq)
+            await ClockCycles(cocotb.top.clk_i, 1)
+            await fwd.stop()
+            port.halt()
+            presented = take_handshake(aw)
+            rresp, held = await self._lane_rd(f"{lane.name}_rd_after_misaligned{off}", addr)
+            both = AW_VALID | W_VALID
+            self.chk.ok(
+                "DRBG-LANE-MISALIGNED-WR",
+                seq.resp_code == RESP_SLVERR
+                and presented is not None
+                and presented["addr"] == addr + off
+                and port.bits & both == both
+                and not port.unknown
+                and not fwd.bits
+                and not fwd.unknown
+                and rresp == RESP_OKAY
+                and held == prime,
+                lane=lane.name,
+                offset=off,
+                nbytes=nbytes,
+                resp=seq.resp_code,
+                expected_resp=RESP_SLVERR,
+                aw_addr="na" if presented is None else f"0x{presented['addr']:08x}",
+                port=port.describe(),
+                fwd=fwd.describe(),
+                readback=f"0x{held:x}",
+                expected_readback=f"0x{prime:x}",
+            )
+
+        seq, prot, port = await self._prot_write(
+            f"{lane.name}_wr_prot", addr, prot_val, lane.port_signal
+        )
+        self.chk.ctrl(
+            "DRBG-LANE-PROT",
+            prot == PROT_INSTR and bool(port.bits & AW_VALID) and not seq.timed_out,
+            lane=lane.name,
+            awprot="na" if prot is None else prot,
+            expected_awprot=PROT_INSTR,
+            port=port.describe(),
+        )
+        wb_resp, wb_val = await self._lane_rd(f"{lane.name}_rd_after_prot", addr)
+        pr_resp, pr_val, arprot = await self._prot_read(f"{lane.name}_rd_prot", addr)
+        self.chk.obs(
+            "DRBG-LANE-PROT",
+            lane=lane.name,
+            bresp=seq.resp_code,
+            written=f"0x{prot_val:x}",
+            prior=f"0x{prime:x}",
+            readback=f"0x{wb_val:x}",
+            readback_resp=wb_resp,
+            prot_read_resp=pr_resp,
+            prot_read_data=f"0x{pr_val:x}",
+            arprot="na" if arprot is None else arprot,
+        )
+
+        wresp = await drv.write32(f"{lane.name}_wr_after", addr, after)
+        rresp, got = await self._lane_rd(f"{lane.name}_rd_after", addr)
+        self.chk.ok(
+            "DRBG-LANE-ALIGNED-AFTER",
+            wresp == RESP_OKAY and rresp == RESP_OKAY and got == after,
+            lane=lane.name,
+            write_resp=wresp,
+            read_resp=rresp,
+            readback=f"0x{got:x}",
+            expected=f"0x{after:x}",
+            prior=f"0x{wb_val:x}",
+        )
+
+    async def _esrc_prot(self) -> None:
+        """CTRL-ESRC-PROT and OBS-ESRC-PROT, then the register is written back."""
+        orig = await self.reg._rd(ESRC_INTR_ENABLE)
+        value = (orig ^ ESRC_INTR_ENABLE_MASK) & ESRC_INTR_ENABLE_MASK
+        seq, prot, _port = await self._prot_write("esrc_wr_prot", ESRC_INTR_ENABLE, value)
+        self.chk.ctrl(
+            "ESRC-PROT",
+            prot == PROT_INSTR and not seq.timed_out,
+            awprot="na" if prot is None else prot,
+            expected_awprot=PROT_INSTR,
+        )
+        rresp, got = await self._lane_rd("esrc_rd_after_prot", ESRC_INTR_ENABLE)
+        self.chk.obs(
+            "ESRC-PROT",
+            bresp=seq.resp_code,
+            written=f"0x{value:x}",
+            prior=f"0x{orig:x}",
+            readback=f"0x{got:x}",
+            readback_resp=rresp,
+        )
+        await self.reg._wr(ESRC_INTR_ENABLE, orig)

@@ -48,7 +48,7 @@ timeout_sec = 900
 tags = ["fabric", "remap", "filter", "csr", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense"]
+args = ["+skip_fuse_sense", "+axi_sva_need_smn", "+axi_sva_need_smc"]
 
 [[tests]]
 # Strobe, size, back-pressure and lock rules at every slot of the five fabric banks; each
@@ -62,6 +62,19 @@ tags = ["fabric", "remap", "filter", "csr", "strobe", "system", "subsystem", "lo
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
+
+[[tests]]
+# Same module, lock-race leg only: on the SMN-inbound master, per filter entry, writes
+# queued on the lock write's AXI ID behind it are refused SLVERR. RANDCFG.
+name = "sep_fabric_slot_csr_strobe_rand_test_lockrace"
+module = "system.sep_fabric_slot_csr_strobe_rand_test"
+seed = 1
+reseed = 3
+timeout_sec = 1800
+tags = ["fabric", "filter", "csr", "lock", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+sep_slot_leg=lockrace"]
 
 [[tests]]
 # AON timer internals: WKUP timer, WDOG pet and WDOG_REGWEN lock, the watchdog count past
@@ -136,7 +149,9 @@ args = ["+skip_fuse_sense", "+esrc_noise_force"]
 name = "sep_entropy_pool_aperture_test"
 module = "system.sep_entropy_pool_aperture_test"
 seed = 1
-# No reseed: the seed selects only the extra pop count.
+# No reseed: the seed selects the extra pop count, the attribute-leg draws and the
+# backpressure ID rotation. The all-ones and all-zeros accesses and the forced exclusive
+# accesses set every attribute bit both ways on every seed.
 timeout_sec = 1200
 tags = ["entropy", "pool", "interrupt", "system", "subsystem", "sep_spec_log", "sep_ras"]
 run_modes = ["no_cpu"]

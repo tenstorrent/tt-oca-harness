@@ -481,6 +481,10 @@ class sep_base_test(uvm_test):
         # plusarg inside the generic efuse model.
         self._set_if_exists(dut, "i_cpu_run_req_i", 0)
         self._set_if_exists(dut, "tcm_load_i", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_halt_req", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_run_req", 0)
+        self._set_if_exists(dut, "tb_cpu_halt_req", 0)
+        self._set_if_exists(dut, "tb_dmi_uncore_rdata", 0)
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)

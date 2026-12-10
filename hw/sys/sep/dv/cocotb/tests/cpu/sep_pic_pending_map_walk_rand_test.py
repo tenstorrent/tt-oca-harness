@@ -106,6 +106,12 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
 * CHK-EXT-IN       one (two) asserted boundary bits show as one (two) pending
                    sources above 43, the assigned sources stay at their
                    baseline, and the band drops at the release.
+* CHK-EXT-ALL      every bit of ``sep_ext_interrupts_i`` asserted at once
+                   shows as pending on exactly the sources 44 to 255, the
+                   slots the PIC reserves for the boundary inputs
+                   (``hw/sys/sep/doc/interrupts.adoc:33-37,266-268``); the port
+                   is as wide as that band, the assigned sources stay at their
+                   baseline, and the band drops to 0 at the release.
 * CHK-GW-L2E       an event source held at its active level in level mode
                    switches to edge mode with the input asserted; ``meip``
                    reads 1 once the input settles in edge mode, 1 after a
@@ -303,7 +309,9 @@ from env.sep_fcov_gate import set_open_value_leg_pass
 from env.sep_fw_console import SepFwConsole, parse_kv
 from env.sep_pic_map import (
     EXCLUDED_IDLE_SOURCES,
+    FIRST_BOUNDARY_SOURCE,
     MEIP_WORDS,
+    NUM_SOURCES,
     NUM_VEC,
     SRC_CRYPTO_ALERT,
     SRC_DMA_ALERT,
@@ -651,6 +659,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         "CHK-GWCLR-VALUE",
         "CHK-GW-NONVAC",
         "CHK-EXT-IN",
+        "CHK-EXT-ALL",
         "CHK-GW-L2E",
         "CHK-PIC-CRYPTO-ALERT-HOLD",
         "CHK-RAS-CRYPTO_ALERT-EDN-FAULT",
@@ -715,6 +724,8 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         step = int(kv["step"])
         b1, b2, b3 = self.wc.ext
         mask = {0: 1 << b1, 2: (1 << b2) | (1 << b3), 4: 1 << b1}.get(step, 0)
+        if step == 6:
+            mask = (1 << self.wc.ext_width) - 1
         await RisingEdge(self.dut.clk_i)
         self.dut.sep_ext_interrupts_i.value = mask
         self.logger.info("INFO-EXT-DRIVE LOG step=%d mask=0x%x", step, mask)
@@ -1548,6 +1559,19 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 f"bits_asserted={n} above43_pending={len(pend)} assigned_same={int(same)} "
                 f"after_release={len(rel)} ctrl_src24={int(live)} width={self.wc.ext_width}",
             )
+        band = list(range(FIRST_BOUNDARY_SOURCE, NUM_SOURCES))
+        _, on = self._meip("extall")
+        _, off = self._meip("extallr")
+        pend = boundary_pending(on)
+        rel = boundary_pending(off)
+        same = assigned_masked(on) == base_a and assigned_masked(off) == base_a
+        missing = sorted(set(band) - set(pend))
+        self._check(
+            pend == band and not rel and same and self.wc.ext_width == len(band),
+            "CHK-EXT-ALL",
+            f"sources={band[0]}..{band[-1]} pending={len(pend)}/{len(band)} missing={missing[:8]} "
+            f"after_release={len(rel)} assigned_same={int(same)} width={self.wc.ext_width}",
+        )
 
     def _t17_reads(self, line_idx: int, n: int, body: str) -> list[tuple[int, int, int, int]]:
         """The last ``n`` tap copies of meip word 0 before console line ``line_idx``.
@@ -2353,6 +2377,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "CHK-GWCLR-VALUE": 1,
             "CHK-GW-NONVAC": 1,
             "CHK-EXT-IN": 2,
+            "CHK-EXT-ALL": 1,
             "CHK-PIC-CRYPTO-ALERT-HOLD": 2,
             "CHK-RAS-CRYPTO_ALERT-EDN-FAULT": 2,
         }

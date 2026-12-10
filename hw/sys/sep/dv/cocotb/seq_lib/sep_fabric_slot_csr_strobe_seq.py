@@ -47,6 +47,16 @@ the write is discarded. Locked, the write answers SLVERR
 32-byte slot, including the unused word after ``END_ADDR``") and the reads
 still answer the cell. Every register of the entry then reads its model value.
 
+The lock race runs on the SMN-inbound master (``m_axi``), through two inbound
+entries that admit the filter registers. Per entry, a write to ``END_ADDR``
+that changes the entry lands while the entry is unlocked. Then a write that
+sets ``locked`` and, on the same AXI ID, a write of the ``FILTER_CONFIG`` low
+word and a write that would move ``START_ADDR`` are issued together, with the
+lock write's W held until both later AWs have been accepted. Same-ID writes
+take effect in issue order (AMBA IHI 0022, A6 transaction ordering), so both
+are subsequent to the lock write: each completes SLVERR and leaves the entry
+unchanged (``hw/ip/axi_filter/regs/filter_ctrl.rdl:80-84``).
+
 FCOV: when the caller names its owner in ``graded_owner``, the owner window is
 open for one refused ``START_ADDR`` or ``END_ADDR`` write, or one refused write
 of the unused word, and the reads after it at a time
@@ -69,11 +79,13 @@ from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import RESP_CODE, expected_unbacked
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_slot_lock_pass
+from env.sep_filter_model import FilterEntry
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import AxiTimingProfile
 from sep_reg_meta import FieldMeta, indexed_block_count, register_fields, sym
 
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_fabric_filter_bank_seq import config_word
 
 RESP_OKAY = RESP_CODE["OKAY"]
 RESP_SLVERR = RESP_CODE["SLVERR"]
@@ -121,6 +133,17 @@ FORCED_RANGE_SALT = 0x5107_7A5E
 
 # Salt of the stream that draws the unused-word half and data of each entry.
 SLOT_HOLE_SALT = 0x5107_0018
+
+# Salt of the stream that draws the lock-race entries, writes and W holds.
+LOCK_RACE_SALT = 0x5107_10C4
+# One AXI ID for the lock write and the write after it on the SMN-inbound
+# master, so the second write is ordered after the lock write.
+RACE_ID = 1
+# AxPROT of every SMN-inbound access: non-secure data access. The admitting
+# inbound entries set allow_ns.
+RACE_PROT = 0b010
+# Cycles the lock write's W is held after its AW is presented.
+RACE_W_HOLD = (8, 24)
 
 # clk_i edges the owner window stays open after a passing read-back, so the
 # close never falls in the clock of the read-back beat that the sampler counts.
@@ -286,6 +309,7 @@ class SepFabricSlotCsrStrobe:
         self.rng = SepSeededRng(seed)
         self.forced_rng = SepSeededRng(seed ^ FORCED_RANGE_SALT)
         self.hole_rng = SepSeededRng(seed ^ SLOT_HOLE_SALT)
+        self.race_rng = SepSeededRng(seed ^ LOCK_RACE_SALT)
         # Test name whose owner window covers the refused range writes; None
         # keeps the window closed.
         self.graded_owner: str | None = None
@@ -304,6 +328,8 @@ class SepFabricSlotCsrStrobe:
         self.slot_probe_width = 0
         # Per-pair s_axi pin observations of the pipeline sweep.
         self.pipe_obs: list[dict] = []
+        # Per-entry m_axi pin observations of the lock race.
+        self.race_obs: list[dict] = []
 
     # ------------------------------------------------------------------
     # Inactive-lane fill
@@ -420,13 +446,22 @@ class SepFabricSlotCsrStrobe:
     # ------------------------------------------------------------------
     # Phases
     # ------------------------------------------------------------------
-    async def reset_walk(self) -> None:
-        """CHK-SLOT-RESET: every register reads its RDL reset, whole and by word."""
+    async def reset_walk(self, chk: str = "CHK-SLOT-RESET") -> None:
+        """Every register reads its RDL reset, whole and by word, graded under ``chk``."""
         order = list(self.regs)
         self.rng.shuffle(order)
         for reg in order:
-            await self._read(reg, Access(0, 8), "CHK-SLOT-RESET")
-            await self._read(reg, Access(self.rng.choice((0, 4)), 4), "CHK-SLOT-RESET")
+            await self._read(reg, Access(0, 8), chk)
+            await self._read(reg, Access(self.rng.choice((0, 4)), 4), chk)
+
+    def reset_models(self) -> list[RegModel]:
+        """Return every register model and lock to reset; the registers that held another value."""
+        held = [reg for reg in self.regs if reg.value != reg.reset]
+        for reg in self.regs:
+            reg.value = reg.reset
+        for slot in self.slots:
+            slot.locked = False
+        return held
 
     def _plan(self) -> list[Access]:
         """One full write, one write per byte lane, and two random-size writes."""
@@ -861,6 +896,159 @@ class SepFabricSlotCsrStrobe:
         self.rng.shuffle(order)
         for reg in order:
             await self._read(reg, Access(0, 8), "CHK-SLOT-FINAL")
+
+    # ------------------------------------------------------------------
+    # Lock race on the SMN-inbound master
+    # ------------------------------------------------------------------
+    def _ext_write(self, reg: RegModel, acc: Access, data: int):
+        """One SMN-inbound (m_axi) write on ``RACE_ID``; awaitable, response not checked."""
+        return self.test.env.ext_axi_agent.driver.axi.write_bytes_result(
+            reg.addr + acc.offset,
+            (data & ((1 << (8 * acc.nbytes)) - 1)).to_bytes(acc.nbytes, "little"),
+            size=SIZE_OF[acc.nbytes],
+            id=RACE_ID,
+            prot=RACE_PROT,
+            check_response=False,
+        )
+
+    async def _admit(self, slot: SlotModel, lo: int, hi: int, chk: str) -> None:
+        """Program an inbound entry that admits SMN-inbound reads and writes of [lo, hi]."""
+        entry = FilterEntry(
+            start=lo, end=hi, enabled=True, read_allowed=True, write_allowed=True, allow_ns=True
+        )
+        for name, data in (
+            ("START_ADDR", lo),
+            ("END_ADDR", hi),
+            ("FILTER_CONFIG", config_word(entry)),
+        ):
+            reg = slot.regs[name]
+            resp = await self._write(reg, Access(0, 8), data, locked=False)
+            if resp != RESP_OKAY:
+                self.mismatches.append(
+                    f"{chk} {reg.tag} admitting write resp={RESP_NAME.get(resp, resp)} on an "
+                    "unlocked entry"
+                )
+            reg.apply_write(0, 8, data)
+            slot.settle()
+            await self._read(reg, Access(0, 8), chk)
+
+    async def _watch_race(self, obs: dict) -> None:
+        """Record the cycle and address of each AW, and the cycle of each W, handshake on m_axi."""
+        dut = cocotb.top
+        cycle = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            cycle += 1
+            if dut.m_axi_awvalid.value == 1 and dut.m_axi_awready.value == 1:
+                obs["aw"].append((cycle, int(dut.m_axi_awaddr.value)))
+            if dut.m_axi_wvalid.value == 1 and dut.m_axi_wready.value == 1:
+                obs["w"].append(cycle)
+
+    async def _before_lock(self, slot: SlotModel, chk: str) -> None:
+        """A write that moves END_ADDR lands while the entry is unlocked."""
+        end = slot.regs["END_ADDR"]
+        acc, data = self._refused_access(slot, end, self.race_rng)
+        res = await self._ext_write(end, acc, data)
+        if res.resp != RESP_OKAY:
+            self.mismatches.append(
+                f"{chk} {end.tag} +{acc.offset}/{acc.nbytes}B write before the lock resp="
+                f"{RESP_NAME.get(res.resp, res.resp)}, expected OKAY"
+            )
+        end.apply_write(acc.offset, acc.nbytes, data)
+        slot.settle()
+        self.stats["race_before"] += 1
+        await self._read(end, Access(0, 8), chk)
+
+    async def _race(self, slot: SlotModel, chk: str) -> None:
+        """A lock write with W held, and two writes to the entry queued behind it.
+
+        The lock write strobes only the high word of ``FILTER_CONFIG``. Behind
+        it, on the same ``RACE_ID``: a write of the ``FILTER_CONFIG`` low word
+        that moves ``group_id`` (the ``locked`` lane is not strobed), then a
+        write that would move ``START_ADDR``. Same-ID writes take effect in
+        issue order (AMBA IHI 0022, A6 transaction ordering), so both are
+        subsequent to the lock write. The m_axi pins must show both AWs
+        accepted before the lock write's W. ``group_id`` has no effect on SEP
+        (``hw/ip/axi_filter/regs/filter_ctrl.rdl:61-64``), so the admitting
+        entries still admit.
+        """
+        cfg, start = slot.regs["FILTER_CONFIG"], slot.regs["START_ADDR"]
+        lock_acc = Access(4, 4)
+        lock_data = (cfg.value | cfg.field("locked").mask) >> 32
+        grp = cfg.field("group_id")
+        cur = cfg.field_value("group_id")
+        new = (cur + 1 + self.race_rng.randrange((grp.mask >> grp.lsb) - 1)) & (grp.mask >> grp.lsb)
+        cfg_acc = Access(0, 4)
+        cfg_data = ((cfg.value & ~grp.mask) | (new << grp.lsb)) & 0xFFFF_FFFF
+        acc, data = self._refused_access(slot, start, self.race_rng)
+        queued = ((cfg, cfg_acc, cfg_data), (start, acc, data))
+        hold = self.race_rng.randrange(RACE_W_HOLD[0], RACE_W_HOLD[1] + 1)
+        drv = self.test.env.ext_axi_agent.driver.axi.driver
+        obs: dict = {"aw": [], "w": [], "hold": hold}
+        drv.set_timing(AxiTimingProfile(w_delay=hold))
+        watch = cocotb.start_soon(self._watch_race(obs))
+        try:
+            lock_wr = cocotb.start_soon(self._ext_write(cfg, lock_acc, lock_data))
+            tasks = [cocotb.start_soon(self._ext_write(*q)) for q in queued]
+            lock_res = await lock_wr
+            results = [await t for t in tasks]
+        finally:
+            watch.kill()
+            drv.set_timing(AxiTimingProfile())
+        where = f"{chk} {slot.tag} [W hold {hold}]"
+        aw, w = obs["aw"], obs["w"]
+        want_addr = [cfg.addr + lock_acc.offset] + [r.addr + a.offset for r, a, _ in queued]
+        shape = len(aw) >= 3 and w and [x[1] for x in aw[:3]] == want_addr and aw[2][0] < w[0]
+        if not shape:
+            self.mismatches.append(
+                f"{where} m_axi AW handshakes (cycle, addr) {aw[:3]}, first W at "
+                f"{w[0] if w else None}; the writes after the lock were not both accepted "
+                "before the lock write's W"
+            )
+        else:
+            obs["lead"] = w[0] - aw[2][0]
+        if lock_res.resp != RESP_OKAY:
+            self.mismatches.append(
+                f"{where} lock write resp={RESP_NAME.get(lock_res.resp, lock_res.resp)}, "
+                "expected OKAY on an unlocked entry"
+            )
+        cfg.apply_write(lock_acc.offset, lock_acc.nbytes, lock_data)
+        slot.settle()
+        slot.locked = True
+        want = RESP_SLVERR
+        for (reg, a, _), res in zip(queued, results):
+            if res.resp != want:
+                self.mismatches.append(
+                    f"{where} {reg.tag} +{a.offset}/{a.nbytes}B write after the lock write "
+                    f"resp={RESP_NAME.get(res.resp, res.resp)}, expected {RESP_NAME[want]}"
+                )
+        self.stats["race_pairs"] += 1
+        self.race_obs.append(obs)
+        for reg in slot.regs.values():
+            await self._read(reg, Access(0, 8), chk)
+
+    async def lock_race_sweep(self, chk: str = "CHK-SLOT-LOCKRACE") -> None:
+        """Lock every filter entry on m_axi with writes to the entry queued behind the lock.
+
+        Two drawn inbound entries admit the filter registers to m_axi; every
+        other entry first takes a write that moves END_ADDR, then the race.
+        The two admitting entries race last, each while the other admits.
+        """
+        regs = [r for s in self.slots if s.is_filter for r in s.regs.values()]
+        lo = min(r.addr for r in regs)
+        hi = max(r.addr + r.width // 8 for r in regs) - 1
+        inbound = [s for s in self.slots if s.bank == "infilt"]
+        self.race_rng.shuffle(inbound)
+        admit = inbound[:2]
+        for slot in admit:
+            await self._admit(slot, lo, hi, chk)
+        order = [s for s in self.slots if s.is_filter and s not in admit]
+        self.race_rng.shuffle(order)
+        for slot in order:
+            await self._before_lock(slot, chk)
+            await self._race(slot, chk)
+        for slot in admit:
+            await self._race(slot, chk)
 
     def lock_codes(self) -> Counter:
         total: Counter = Counter()

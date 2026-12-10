@@ -15,9 +15,10 @@ Reference Model" and the SEP External row of the address map;
 * The SEP External row answers "Adopter-defined": the adopter's implementation
   answers. A request that leaves on the port gets the response code and read
   data that the port returns, beat for beat. The bench responder
-  (``+sep_ext_port_responder``) answers each access with a seeded reply, OKAY or
-  SLVERR with seeded read data. It never answers DECERR, so a DECERR at the
-  initiator is a response that the fabric makes.
+  (``+sep_ext_port_responder``) answers each access with a seeded reply, OKAY,
+  SLVERR or DECERR, with seeded read data. Only the response-code leg draws
+  DECERR. A DECERR at the initiator with no PR-EXT capture is a response that
+  the fabric makes.
 * A burst that the inbound filter refuses answers DECERR and never reaches the
   local crossbar (``hw/ip/axi_filter/doc/index.adoc``, "Blocked Transactions").
 
@@ -61,17 +62,53 @@ Checks:
   filter into the local crossbar) and no PR-EXT request or reply beat. The
   read returns AxLEN + 1 R beats, and the low word of beat 0 equals the shim
   word of the last LSU read. Every beat of the write carries the SHIM reset
-  value (RDL ``EFUSE_BANK_INIT_TIME.init_time`` reset) in its low word, and the
-  LSU read after it returns that reset value while the read before did not.
+  value (RDL ``EFUSE_BANK_INIT_TIME.init_time`` reset) in its low word, WSTRB
+  0xFF. Beat 0 carries a drawn word in its high word (byte lanes 7:4, offset 4,
+  which ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl`` leaves unmapped: one
+  32-bit register at 0x0), and the later beats carry its inverse. The LSU read
+  before the write does not return the reset value. The LSU read after it
+  returns the reset value or the inverse, never the drawn word, so beat 0
+  reached the register on its low lanes only (AMBA AXI IHI 0022 byte lanes).
+  The later beats may reach other registers
+  (``hw/sys/sep/doc/memory_map.adoc:96-100``), so whether the word after is
+  the inverse is logged only (``OBS-EXT-SHIM-BURST-LATER``).
   The response codes and the later read beats are logged only
   (``OBS-EXT-SHIM-BURST-RESP``): a burst to a register region may answer its
   later beats with errors or alias (``hw/sys/sep/doc/memory_map.adoc:97-100``).
+* CHK-EXT-SHIM-TERM: SI INCR bursts of AxSIZE 3 at the shim window base, a read
+  and a write at a seeded AxLEN 4 to 254 and at AxLEN 255, terminate. Each
+  burst shows one PR-XEXT handshake at the issued address and no PR-EXT
+  request or reply beat (``hw/sys/sep/doc/memory_map.adoc:97-101``: the burst
+  routes on its first address; ``:160-164``: the shim window is forwarded to
+  the eFuse wrapper, not out the port). A read returns AxLEN + 1 R beats with
+  RLAST on the last beat only, and a write returns exactly one B
+  (``hw/sys/sep/doc/fabric.adoc:20-22``: an AXI4 fabric whose
+  ``axi_to_axi_lite`` bridge splits a burst into single transactions; AMBA
+  AXI IHI 0022 A3.4.1 and its write response channel: a read burst is
+  AxLEN + 1 transfers with RLAST on the last, and a write burst gets one
+  write response), each
+  within ``SHIM_TERM_BOUND_NS``. A settle window after the response counts
+  late extra beats. The response codes are logged only
+  (``OBS-EXT-SHIM-TERM-RESP``): no SEP text states the code of a shim burst
+  whose 32-bit halves answer differently. The read data is not graded.
+* CTRL-EXT-SHIM-TERM-ISSUE (key step): the ``m_axi`` port shows exactly one AR
+  or AW handshake per burst with the shim base, the issued AxLEN and AxSIZE 3,
+  and a write shows AxLEN + 1 W beats with WLAST on the last only, so the leaf
+  issued one long burst and not several short ones.
 * CHK-EXT-BURST: an SI INCR write burst (AxLEN 3) and read burst (AxLEN 7)
   through an entry with ``allow_burst`` 1 reach PR-XEXT and PR-EXT with the
   issued AxLEN, AxSIZE and write beats, and the port returns one B, or eight R
   beats with RLAST on the eighth, before the initiator response. With the entry disabled each burst answers DECERR on
   every beat with PR-XEXT and PR-EXT silent: the fabric DECERR, which the port
-  never gives.
+  did not give.
+* CHK-EXT-RESP-CODE: the fabric passes every AXI response code from the port
+  to the initiator unchanged (AMBA AXI IHI 0022, response signaling; the SEP
+  External row is adopter-defined, and no SEP document remaps the code on this
+  path). For each initiator (LSU, SI) and direction, three single beats carry
+  OKAY, SLVERR and DECERR, in seeded order. Each beat passes CHK-EXT-PORT (one
+  PR-EXT request and one port reply beat before the initiator response) and,
+  for the SI, CHK-EXT-REACH. The initiator's BRESP or RRESP equals the drawn
+  code, and an OKAY read returns the drawn port word on the issued byte lanes.
 
 Order: the leaf runs every leg twice with the same draws. Pass 1 runs with
 the FCOV window closed, and every check grades it. Pass 2 runs the same legs
@@ -85,16 +122,34 @@ and the port replies. For each initiator and direction the three single beats
 carry OKAY, SLVERR and one seeded code, in seeded order, so each seed gives
 both codes in both directions. The burst B code and the code and word of each
 burst R beat are seeded. The seed also draws the lane and the byte change of
-each shim byte write and the AxLEN of each shim burst. The initiators,
-directions, address classes and both shim legs are fixed loops.
+each shim byte write and the AxLEN of each shim burst, and then the AxLEN of
+the seeded read and write termination bursts. A salted stream of its own
+draws the high word of the shim write beats. The AxLEN 255 bursts run on
+every seed. The initiators, directions, address classes and both shim legs
+are fixed loops.
+
+Response-code leg: it runs once, after pass 2, with the owner window closed,
+through inbound entry 0 enabled again, and disabled after the leg, also on a
+failure. A second salted stream draws the order of the three codes, and the
+address, AxSIZE, write data and read word of each beat. Its LSU beats carry the attributes the VeeR LSU drives: AxPROT 0b001,
+SEP's source ID in AxUSER, AxREGION ``addr[31:28]``, AxQOS 0, AxLOCK 0, and
+AxCACHE 0, or 0xF for AxSIZE 3, and a write carries SEP's source ID in WUSER.
 """
 
 from __future__ import annotations
 
 import cocotb
 import pyuvm
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, SimTimeoutError, with_timeout
 from env.sep_axi_agent import SepAxiOp
-from env.sep_fabric_common import RESP_DECERR, RESP_NAME, RESP_OKAY, RESP_SLVERR
+from env.sep_fabric_common import (
+    RESP_DECERR,
+    RESP_NAME,
+    RESP_OKAY,
+    RESP_SLVERR,
+    SEP_SOURCE_ID,
+    lsu_attrs,
+)
 from env.sep_fabric_tap import start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, fcov_present, open_graded_window
 from env.sep_filter_model import FilterEntry
@@ -122,15 +177,32 @@ _SHIM_RESET = sym("EFUSE_SHIM_CTRL_EFUSE_BANK_INIT_TIME_REG_DEFAULT")
 SHIM_RESET_BYTE = {EXT_BASE: _SHIM_RESET & 0xFF, SHIM_LAST: (_SHIM_RESET >> 24) & 0xFF}
 # One write beat of a shim burst: the SHIM reset value in the low word.
 SHIM_RESET_BEAT = _SHIM_RESET & 0xFFFF_FFFF
+# The high word of the shim write beats comes from a salted stream of its own, so the
+# draws of _draw keep their values.
+SHIM_HI_SALT = 0x5348_4C4E
 WORD32 = 0xFFFF_FFFF
 BURST_PAGE = EXT_BASE + 0x1000
 PAGE = 0x1000
 # SI requests are non-secure data accesses; the entry takes allow_ns = AxPROT[1].
 SI_PROT = 0b010
+# The VeeR LSU drives AxPROT 0b001 on every access
+# (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv:877-907).
+LSU_PROT = 0b001
 BUS_BYTES = 8
 WORD_MASK = (1 << 64) - 1
-# The codes the bench responder answers; DECERR stays the fabric's own.
+# The codes that the main legs draw for the bench responder.
 PORT_CODES = (RESP_OKAY, RESP_SLVERR)
+# Largest AxLEN of an INCR burst (AMBA AXI IHI 0022 A3.4.1). With AxSIZE 3 the
+# burst spans 2 KiB from the shim base, inside one 4 KiB page.
+SHIM_TERM_MAX_LEN = 255
+# Bound of one termination burst: 512 AXI4-Lite beats behind the downsizer,
+# under the 50 us VIP bound so the leaf names the check that failed.
+SHIM_TERM_BOUND_NS = 30_000
+# Clocks after a termination burst in which a late extra B or R beat is counted.
+SHIM_TERM_SETTLE_CYCLES = 32
+# The response-code leg: every code on B and R, drawn on a salted stream of its own.
+RESP_LEG_CODES = (RESP_OKAY, RESP_SLVERR, RESP_DECERR)
+RESP_LEG_SALT = 0x4558_5243
 
 # Pinned PROD image: DBG_1 bit 0 clear in both disable vectors, SEC_DIS 0.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0E
@@ -140,6 +212,31 @@ _MAX_SENSE_CYCLES = 20_000
 
 class _Csr(SepAxiRegDriver):
     _DRIVER_TAG = "EXTWIN"
+
+
+async def _watch_si_issue(op: SepAxiOp, rec: dict) -> None:
+    """Record the SI request handshakes of ``op`` at the ``m_axi`` port until cancelled.
+
+    ``rec["ax"]`` takes (addr, len, size) per AR or AW handshake, and for a
+    write ``rec["w_last"]`` takes WLAST per W handshake.
+    """
+    top = cocotb.top
+    ch = "aw" if op is SepAxiOp.WRITE else "ar"
+    sig = {n: getattr(top, f"m_axi_{ch}{n}") for n in ("valid", "ready", "addr", "len", "size")}
+    while True:
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        if sig["valid"].value == 1 and sig["ready"].value == 1:
+            rec["ax"].append(tuple(int(sig[n].value) for n in ("addr", "len", "size")))
+        if op is SepAxiOp.WRITE and top.m_axi_wvalid.value == 1 and top.m_axi_wready.value == 1:
+            rec["w_last"].append(int(top.m_axi_wlast.value))
+
+
+def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
+    """AxPROT and AxUSER of a VeeR LSU access at ``addr`` (el2_lsu_bus_buffer.sv:877-907,
+    cited at ``LSU_PROT``); the other attributes come from ``lsu_attrs``.
+    """
+    return {"prot": LSU_PROT, "user": SEP_SOURCE_ID, "attrs": lsu_attrs(addr, size, write=write)}
 
 
 def _strb(addr: int, size: int) -> int:
@@ -183,6 +280,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         "CHK-EXT-BURST",
         "CHK-EXT-SHIM-BYTE",
         "CHK-EXT-SHIM-BURST",
+        "CHK-EXT-SHIM-TERM",
+        "CHK-EXT-RESP-CODE",
     )
 
     async def _access(
@@ -194,9 +293,12 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         *,
         data: int = 0,
         nbeats: int = 1,
+        lsu_shape: bool = False,
     ) -> SepAxiAccessSeq:
         # The caller grades the response code of every access.
-        kw: dict = {}
+        kw: dict = {"prot": SI_PROT if init == "SI" else None}
+        if lsu_shape and init == "LSU":
+            kw.update(_lsu_shape(addr, size, op is SepAxiOp.WRITE))
         if op is SepAxiOp.READ:
             kw["allow_ungraded_read_resp"] = True
         else:
@@ -210,7 +312,6 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             wdata=data,
             length=(1 << size) * nbeats,
             size=size,
-            prot=SI_PROT if init == "SI" else None,
             **kw,
         )
         if init == "SI":
@@ -253,10 +354,11 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         data: int,
         code: int,
         word: int,
+        lsu_shape: bool = False,
     ) -> dict:
         _program(op, (code,), (word,))
         m = self._mark()
-        seq, t_init = await self._timed(init, op, addr, size, data=data)
+        seq, t_init = await self._timed(init, op, addr, size, data=data, lsu_shape=lsu_shape)
         ch = "aw" if op is SepAxiOp.WRITE else "ar"
         return {
             "init": init,
@@ -531,6 +633,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             "resp": seq.resp_code,
             "rdata": seq.rdata,
             "beats": beats,
+            "data": data,
             "xext": [b.addr for b in self._since(m, "PR-XEXT", "aw" if d == "W" else "ar")],
             "xext_all": self._since(m, "PR-XEXT"),
             "ext": ext,
@@ -558,15 +661,15 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         )
         return c
 
-    def _check_shim_burst_common(self, c: dict) -> str:
+    def _check_shim_burst_common(self, c: dict, chk: str = "CHK-EXT-SHIM-BURST") -> str:
         d = "W" if c["op"] is SepAxiOp.WRITE else "R"
         tag = f"dir={d} len={c['len']} issued=0x{c['addr']:08x}"
         assert not c["ext"] and not c["ext_rsp"], (
-            f"CHK-EXT-SHIM-BURST FAIL: {tag} burst left on PR-EXT: "
+            f"{chk} FAIL: {tag} burst left on PR-EXT: "
             + "; ".join(b.fmt() for b in c["ext"] + c["ext_rsp"])
         )
         assert c["xext"] == [c["addr"]] and len(c["xext_all"]) == 1, (
-            f"CHK-EXT-SHIM-BURST FAIL: {tag} PR-XEXT "
+            f"{chk} FAIL: {tag} PR-XEXT "
             f"{[('X' if a is None else hex(a)) for a in c['xext']]} "
             f"(all channels {len(c['xext_all'])}), expected exactly [0x{c['addr']:x}]"
         )
@@ -594,20 +697,168 @@ class sep_fabric_extension_port_window_test(sep_base_test):
 
     def _check_shim_burst_wr(self, c: dict, before: int) -> None:
         tag = self._check_shim_burst_common(c)
-        # Every beat carries the RDL reset of init_time in its low word.
-        assert before != SHIM_RESET_BEAT and c["after"] == SHIM_RESET_BEAT, (
+        # Beat 0 is graded: its low word, the RDL reset of init_time, lands in the
+        # shim register, and its high word (offset 4, unmapped) does not. A later
+        # beat may reach the register (memory_map.adoc:96-100), so the word after
+        # may also be the later beats' high word.
+        hi0 = (c["data"] >> 32) & WORD32
+        hi_later = (c["data"] >> 96) & WORD32
+        self.logger.info(
+            "OBS-EXT-SHIM-BURST-LATER: len=%d later_hi=0x%08x after_is_later_hi=%d",
+            c["len"],
+            hi_later,
+            int(c["after"] == hi_later),
+        )
+        assert before != SHIM_RESET_BEAT and c["after"] in (SHIM_RESET_BEAT, hi_later), (
             f"CHK-EXT-SHIM-BURST FAIL: {tag} shim word before=0x{before:08x} "
-            f"after=0x{c['after']:08x}; expected after=0x{SHIM_RESET_BEAT:08x} (the written "
-            "SHIM reset value) and before != it"
+            f"after=0x{c['after']:08x} beat0_hi=0x{hi0:08x}; expected before != "
+            f"0x{SHIM_RESET_BEAT:08x} (the SHIM reset value) and after = it or "
+            f"0x{hi_later:08x} (the later beats' high word)"
         )
         self.logger.info(
             "CHK-EXT-SHIM-BURST PASS: dir=W len=%d xbar_seen=0x%08X ext_seen=0 "
-            "before=0x%08x wrote_lo=0x%08x after=0x%08x",
+            "before=0x%08x wrote_lo=0x%08x beat0_hi=0x%08x later_hi=0x%08x after=0x%08x",
             c["len"],
             c["xext"][0],
             before,
             SHIM_RESET_BEAT,
+            hi0,
+            hi_later,
             c["after"],
+        )
+
+    async def _shim_term_burst(self, op: SepAxiOp, axlen: int) -> dict:
+        """One SI INCR burst of AxSIZE 3 and ``axlen`` at the shim base, with its settle window."""
+        d = "W" if op is SepAxiOp.WRITE else "R"
+        mon = self.env.ext_axi_monitor
+        issue: dict = {"ax": [], "w_last": []}
+        watch = cocotb.start_soon(_watch_si_issue(op, issue))
+        b_before = mon.b_resps
+        m = self._mark()
+        mon.start_beat_capture()
+        data = 0
+        if op is SepAxiOp.WRITE:
+            # Every beat carries the SHIM reset value in its low word. The shim word
+            # after the burst is not graded: a later beat may reach another register.
+            data = sum(SHIM_RESET_BEAT << (64 * k) for k in range(axlen + 1))
+        bound = SHIM_TERM_BOUND_NS
+        try:
+            seq = await with_timeout(
+                self._access("SI", op, EXT_BASE, 3, data=data, nbeats=axlen + 1), bound, "ns"
+            )
+        except SimTimeoutError as exc:
+            take_handshake(watch)
+            raise AssertionError(
+                f"CHK-EXT-SHIM-TERM FAIL: dir={d} len={axlen}: no response within {bound} ns"
+            ) from exc
+        except Exception as exc:
+            take_handshake(watch)
+            raise AssertionError(
+                f"CHK-EXT-SHIM-TERM FAIL: dir={d} len={axlen}: the access raised "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
+        await ClockCycles(cocotb.top.clk_i, SHIM_TERM_SETTLE_CYCLES)
+        beats = mon.take_beat_capture()
+        lasts = [last for _code, _rid, last in mon.last_beat_detail]
+        take_handshake(watch)
+        ext, ext_rsp = self._ext_silent_since(m)
+        c = {
+            "op": op,
+            "addr": EXT_BASE,
+            "len": axlen,
+            "bound": bound,
+            "ax": issue["ax"],
+            "w_last": issue["w_last"],
+            "beats": beats,
+            "lasts": lasts,
+            "b_seen": mon.b_resps - b_before,
+            "xext": [b.addr for b in self._since(m, "PR-XEXT", "aw" if d == "W" else "ar")],
+            "xext_all": self._since(m, "PR-XEXT"),
+            "ext": ext,
+            "ext_rsp": ext_rsp,
+        }
+        # No SEP text states the code of a shim burst whose 32-bit halves
+        # answer differently; the SHIM codes are adopter-owned.
+        tally = {}
+        for code in beats:
+            name = RESP_NAME.get(code, str(code))
+            tally[name] = tally.get(name, 0) + 1
+        self.logger.info(
+            "OBS-EXT-SHIM-TERM-RESP: dir=%s len=%d init_resp=%s r_beat_codes=%s",
+            d,
+            axlen,
+            RESP_NAME.get(seq.resp_code, seq.resp_code),
+            ",".join(f"{k}:{v}" for k, v in sorted(tally.items())) if tally else "na",
+        )
+        return c
+
+    def _check_shim_term(self, c: dict) -> None:
+        d = "W" if c["op"] is SepAxiOp.WRITE else "R"
+        n = c["len"]
+        # Key step: one burst of the issued shape left the bench master.
+        want_len = n
+        want_ax = [(EXT_BASE, want_len, 3)]
+        n_w = n
+        want_w = [0] * n_w + [1] if d == "W" else []
+        assert c["ax"] == want_ax and c["w_last"] == want_w, (
+            f"CTRL-EXT-SHIM-TERM-ISSUE FAIL: dir={d} len={n} m_axi handshakes "
+            f"{[(hex(a), ln, sz) for a, ln, sz in c['ax']]} w_beats={len(c['w_last'])} "
+            f"wlast_at={[i + 1 for i, v in enumerate(c['w_last']) if v]}; expected "
+            f"[(0x{EXT_BASE:x}, {want_len}, 3)]"
+            + (f" and {n_w + 1} W beats, WLAST on the last" if want_w else "")
+        )
+        self.logger.info(
+            "CTRL-EXT-SHIM-TERM-ISSUE PASS: dir=%s addr=0x%08x issued_len=%d size=3 w_beats=%s",
+            d,
+            c["ax"][0][0],
+            c["ax"][0][1],
+            len(c["w_last"]) if d == "W" else "na",
+        )
+        # memory_map.adoc:97-101 and :160-164: the burst routes on its first
+        # address to the eFuse wrapper and never leaves on the extension port.
+        want_ext = 0
+        seen_ext = len(c["ext"]) + len(c["ext_rsp"])
+        assert seen_ext == want_ext, (
+            f"CHK-EXT-SHIM-TERM FAIL: dir={d} len={n} PR-EXT captures={seen_ext}, expected "
+            f"{want_ext}: " + "; ".join(b.fmt() for b in c["ext"] + c["ext_rsp"])
+        )
+        tag = self._check_shim_burst_common(c, "CHK-EXT-SHIM-TERM")
+        # fabric.adoc:20-22 (AXI4 fabric, the bridge splits a burst into single
+        # transactions) and AMBA AXI IHI 0022 (A3.4.1; one write response per
+        # burst): a read ends with AxLEN + 1 R beats, RLAST on the last only; a
+        # write ends with one B.
+        if d == "R":
+            want_beats = n + 1
+            last_at = want_beats
+            want_lasts = [int(i + 1 == last_at) for i in range(want_beats)]
+            want_rb = 0
+            assert (
+                len(c["beats"]) == want_beats
+                and c["lasts"] == want_lasts
+                and c["b_seen"] == want_rb
+            ), (
+                f"CHK-EXT-SHIM-TERM FAIL: {tag} R beats={len(c['beats'])} "
+                f"rlast_at={[i + 1 for i, v in enumerate(c['lasts']) if v]} b_seen={c['b_seen']}; "
+                f"expected {want_beats} R beats with RLAST on beat {last_at} only and "
+                f"{want_rb} B"
+            )
+            got = f"r_beats={len(c['beats'])} rlast_at={want_beats}"
+        else:
+            want_b = 1
+            assert c["b_seen"] == want_b and not c["beats"], (
+                f"CHK-EXT-SHIM-TERM FAIL: {tag} B seen={c['b_seen']} R beats={len(c['beats'])}; "
+                f"expected exactly {want_b} B and no R beat"
+            )
+            got = f"b_seen={c['b_seen']}"
+        self.logger.info(
+            "CHK-EXT-SHIM-TERM PASS: dir=%s len=%d xbar_seen=0x%08X ext_seen=0 %s bound_ns=%d "
+            "settle_cycles=%d",
+            d,
+            n,
+            c["xext"][0],
+            got,
+            c["bound"],
+            SHIM_TERM_SETTLE_CYCLES,
         )
 
     def _draw(self, rng: SepSeededRng) -> dict:
@@ -652,6 +903,15 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         delta_si = rng.randrange(1, 256)
         shim_rd_len = rng.randrange(1, 4)
         shim_wr_len = rng.randrange(1, 4)
+        # Termination bursts: AxLEN 4 to 254; AxLEN 255 runs on every seed.
+        term_rd_len = rng.randrange(4, SHIM_TERM_MAX_LEN)
+        term_wr_len = rng.randrange(4, SHIM_TERM_MAX_LEN)
+        # A high word equal to the SHIM reset value, or to its inverse (the later
+        # beats), could not tell a beat that reached the register from no write.
+        hi_rng = SepSeededRng(self.random_seed() ^ SHIM_HI_SALT)
+        shim_hi = hi_rng.getrandbits(32)
+        while shim_hi in (SHIM_RESET_BEAT, ~SHIM_RESET_BEAT & WORD32):
+            shim_hi = hi_rng.getrandbits(32)
         self.logger.info(
             "DRAW LOG: mid_raw=0x%08x probes=%s wr_burst=0x%08x rd_burst=0x%08x",
             mid_raw,
@@ -670,13 +930,20 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         )
         self.logger.info(
             "DRAW LOG: shim lane_lsu=%d delta_lsu=0x%02x lane_si=%d delta_si=0x%02x "
-            "rd_len=%d wr_len=%d",
+            "rd_len=%d wr_len=%d wr_hi=0x%08x",
             lane_lsu,
             delta_lsu,
             lane_si,
             delta_si,
             shim_rd_len,
             shim_wr_len,
+            shim_hi,
+        )
+        self.logger.info(
+            "DRAW LOG: shim_term rd_len=%d wr_len=%d max_len=%d",
+            term_rd_len,
+            term_wr_len,
+            SHIM_TERM_MAX_LEN,
         )
         return {
             "probes": probes,
@@ -690,6 +957,13 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             "shim_byte": (("LSU", lane_lsu, delta_lsu), ("SI", lane_si, delta_si)),
             "shim_rd_len": shim_rd_len,
             "shim_wr_len": shim_wr_len,
+            "shim_term": (
+                (SepAxiOp.READ, term_rd_len),
+                (SepAxiOp.READ, SHIM_TERM_MAX_LEN),
+                (SepAxiOp.WRITE, term_wr_len),
+                (SepAxiOp.WRITE, SHIM_TERM_MAX_LEN),
+            ),
+            "shim_wr_hi": shim_hi,
         }
 
     def _open(self, graded: bool) -> None:
@@ -755,15 +1029,21 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         # Step 6a: one-byte shim writes, LSU then SI.
         r["shim_byte"] = [await self._shim_byte_leg(*leg) for leg in p["shim_byte"]]
         # Step 6b: SI read burst, then SI write burst, at the shim window base.
-        # The write carries the SHIM reset value in every beat, so it also
-        # returns the shim word to its reset value.
+        # The write carries the SHIM reset value in the low word of every beat,
+        # so it also returns the shim word to its reset value. The high word
+        # is the drawn word in beat 0 and its inverse in the later beats.
         r["shim_rd"] = await self._shim_burst(SepAxiOp.READ, EXT_BASE, p["shim_rd_len"])
         r["shim_wr"] = await self._shim_burst(
             SepAxiOp.WRITE,
             EXT_BASE,
             p["shim_wr_len"],
-            data=sum(SHIM_RESET_BEAT << (64 * k) for k in range(p["shim_wr_len"] + 1)),
+            data=sum(
+                (SHIM_RESET_BEAT | (p["shim_wr_hi"] ^ (WORD32 if k else 0)) << 32) << (64 * k)
+                for k in range(p["shim_wr_len"] + 1)
+            ),
         )
+        # Step 6c: SI termination bursts at the shim window base.
+        r["shim_term"] = [await self._shim_term_burst(op, n) for op, n in p["shim_term"]]
 
         # Steps 7 and 8: admitted SI bursts.
         _program(SepAxiOp.WRITE, (p["wb_code"],))
@@ -862,6 +1142,9 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         last_word = r["shim_byte"][-1]["post"]
         self._check_shim_burst_rd(r["shim_rd"], last_word)
         self._check_shim_burst_wr(r["shim_wr"], last_word)
+        # CHK-EXT-SHIM-TERM, with its key-step control.
+        for c in r["shim_term"]:
+            self._check_shim_term(c)
 
         # CHK-EXT-BURST, write.
         want_beats = [(wr_burst_data >> (64 * i)) & WORD_MASK for i in range(4)]
@@ -1032,6 +1315,58 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             ",".join(RESP_NAME.get(r, str(r)) for r in rb_beats),
         )
 
+    async def _resp_code_leg(self) -> None:
+        """Step 12: OKAY, SLVERR and DECERR from the port on B and R, for the LSU and the SI."""
+        rng = SepSeededRng(self.random_seed() ^ RESP_LEG_SALT)
+        await self.inf.set_enabled(0, True)
+        cells = []
+        for init in ("SI", "LSU"):
+            for op in (SepAxiOp.READ, SepAxiOp.WRITE):
+                codes = list(RESP_LEG_CODES)
+                rng.shuffle(codes)
+                for code in codes:
+                    size = rng.randrange(0, 4)
+                    addr = rng.randrange(MID_LO, EXT_END + 1) & ~((1 << size) - 1)
+                    data = rng.getrandbits(8 << size) if op is SepAxiOp.WRITE else 0
+                    word = rng.getrandbits(64) if op is SepAxiOp.READ else 0
+                    c = await self._single(
+                        init, op, "resp", addr, size, data, code, word, lsu_shape=True
+                    )
+                    c["want"], c["want_word"] = code, word
+                    cells.append(c)
+        for c in cells:
+            if c["init"] == "SI":
+                self._check_reach(c)
+            self._check_port(c)
+        for c in cells:
+            d = "W" if c["op"] is SepAxiOp.WRITE else "R"
+            tag = f"init={c['init']} dir={d} issued=0x{c['addr']:08x} size={c['size']}"
+            assert c["resp"] == c["want"], (
+                f"CHK-EXT-RESP-CODE FAIL: {tag} init_resp={RESP_NAME.get(c['resp'], c['resp'])}, "
+                f"expected {RESP_NAME[c['want']]}, the drawn port code"
+            )
+            want = got = "na"
+            if c["op"] is SepAxiOp.READ and c["want"] == RESP_OKAY:
+                exp = _lane_word(c["addr"], c["size"], c["want_word"])
+                assert c["rdata"] == exp, (
+                    f"CHK-EXT-RESP-CODE FAIL: {tag} init_rdata=0x{c['rdata']:x}, expected "
+                    f"0x{exp:x}, the drawn port word 0x{c['want_word']:016x} on the issued lanes"
+                )
+                want, got = f"0x{exp:x}", f"0x{c['rdata']:x}"
+            self.logger.info(
+                "CHK-EXT-RESP-CODE PASS: %s port_code=%s init_resp=%s want_rdata=%s init_rdata=%s",
+                tag,
+                RESP_NAME[c["want"]],
+                RESP_NAME.get(c["resp"], c["resp"]),
+                want,
+                got,
+            )
+        self.logger.info(
+            "CHK-EXT-RESP-CODE PASS: beats=%d codes_per_init_dir=%s",
+            len(cells),
+            ",".join(RESP_NAME[x] for x in RESP_LEG_CODES),
+        )
+
     async def run_scenario(self) -> None:
         rng = SepSeededRng(self.random_seed())
         close_graded_window()
@@ -1057,4 +1392,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             except BaseException:
                 close_graded_window(self.logger)
                 raise
+        try:
+            await self._resp_code_leg()
+        finally:
+            await self.inf.set_enabled(0, False)
         await stop_taps(self.taps)

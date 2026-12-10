@@ -100,6 +100,12 @@ module sep_uvm_top
     import sep_crypto_pkg::*;
     import sep_io_pkg::*;
 
+    // A TB input bit other than 1 reads 0, so an undriven responder-control pin
+    // (X or Z on a 4-state simulator) keeps the responder at its default.
+    function automatic logic [63:0] tb_pin_ones(input logic [63:0] v);
+        for (int i = 0; i < 64; i++) tb_pin_ones[i] = (v[i] === 1'b1);
+    endfunction
+
     // ------------------------------------------------------------------
     // DUT-flavor XMR roots. The DUT is `sep_wrapper`, so sep-internal state lives
     // under u_dut.u_sep and the OSS IP integration (memory macros, generic efuse
@@ -597,11 +603,12 @@ module sep_uvm_top
 `endif
         .axil_sep_otp_jtag_resp_o     (j_axil_resp_w),
 
-        // MPC halt/run + CPU run (CPU held off; LSU master driven by the stub)
-        .mpc_debug_halt_req_i         (1'b0),
-        .mpc_debug_run_req_i          (1'b0),
+        // MPC halt/run + CPU halt/run. A halt/run request pin other than 1
+        // drives 0.
+        .mpc_debug_halt_req_i         (tb_mpc_debug_halt_req === 1'b1),
+        .mpc_debug_run_req_i          (tb_mpc_debug_run_req === 1'b1),
         .mpc_reset_run_req_i          (mpc_reset_run_req),
-        .cpu_halt_req_i               (1'b0),
+        .cpu_halt_req_i               (tb_cpu_halt_req === 1'b1),
         .cpu_run_req_i                (i_cpu_run_req_i),
 
         // DFT pins: functional mode (0 and 1) unless a leaf drives them.
@@ -609,14 +616,15 @@ module sep_uvm_top
         .scan_rst_ni                  (scan_rst_ni_i !== 1'b0),
         .ext_boot_seq_done_i          (ext_boot_seq_done_i),
 
-        // DMI enables: 0 unless a leaf drives them. Uncore read data held at 0.
+        // DMI enables: 0 unless a leaf drives them. A bit of the uncore read
+        // data other than 1 drives 0.
         .dmi_core_enable              (dmi_core_enable_i === 1'b1),
         .dmi_uncore_enable            (dmi_uncore_enable_i === 1'b1),
         .dmi_uncore_en                (dmi_uncore_en_o),
         .dmi_uncore_wr_en             (dmi_uncore_wr_en_o),
         .dmi_uncore_addr              (),
         .dmi_uncore_wdata             (),
-        .dmi_uncore_rdata             ('0),
+        .dmi_uncore_rdata             (32'(tb_pin_ones(64'(tb_dmi_uncore_rdata)))),
         .dmi_active                   (dmi_active_probe_o),
 
         .sep_cpu_trace                (cpu_trace_w),
@@ -835,11 +843,14 @@ module sep_uvm_top
         .axi_req_t  (sep_pkg::sep_system_peripherals_internal_axi_req_t),
         .axi_resp_t (sep_pkg::sep_system_peripherals_internal_axi_resp_t)
     ) u_smc_route_mem (
-        .clk_i  (clk_i),
-        .rst_ni (rst_n_int),
-        .en_i   (bh_smc_en),
-        .req_i  (ext_to_smc_req_w),
-        .resp_o (ext_to_smc_resp_w)
+        .clk_i      (clk_i),
+        .rst_ni     (rst_n_int),
+        .en_i       (bh_smc_en),
+        .bresp_i    (2'(tb_pin_ones(64'(bh_smc_bresp_i)))),
+        .rresp_i    (2'(tb_pin_ones(64'(bh_smc_rresp_i)))),
+        .rsp_user_i (12'(tb_pin_ones(64'(bh_smc_rsp_user_i)))),
+        .req_i      (ext_to_smc_req_w),
+        .resp_o     (ext_to_smc_resp_w)
     );
     // No SMC model, so no SEP->SMC traffic to decode. 0 rather than X: a test
     // asserting "no address violations" must not pass on an undriven port, and
@@ -4310,12 +4321,14 @@ module sep_uvm_top
         tbadp_req          = '0;
         tbadp_req.aw_valid = tbadp_aw_valid_i;
         tbadp_req.aw.addr  = tbadp_aw_addr_i;
+        tbadp_req.aw.prot  = 3'(tb_pin_ones(64'(tbadp_aw_prot_i)));
         tbadp_req.w_valid  = tbadp_w_valid_i;
         tbadp_req.w.data   = tbadp_w_data_i;
         tbadp_req.w.strb   = tbadp_w_strb_i;
         tbadp_req.b_ready  = tbadp_b_ready_i;
         tbadp_req.ar_valid = tbadp_ar_valid_i;
         tbadp_req.ar.addr  = tbadp_ar_addr_i;
+        tbadp_req.ar.prot  = 3'(tb_pin_ones(64'(tbadp_ar_prot_i)));
         tbadp_req.r_ready  = tbadp_r_ready_i;
     end
 
@@ -4341,34 +4354,47 @@ module sep_uvm_top
     // A refused access must not drive it; a forwarded one must.
     assign tbadp_fwd_o     = {tbadp_req32.ar_valid,
                               tbadp_req32.aw_valid | tbadp_req32.w_valid};
+    assign tbadp_fwd_prot_o = {tbadp_req32.ar.prot, tbadp_req32.aw.prot};
 
-    // Always-ready axil32 responder: every ready is an unconditional 1'b1.
-    // Not gated on the peer channel's valid: cross-gating the
+    // Axil32 responder. With its control pins at 0 every ready is 1: a ready
+    // is not gated on the peer channel's valid, because cross-gating the
     // readys is the exact shape this vehicle exists to catch, and putting it
     // one hop downstream would make a stall ambiguous about which side
-    // produced it.
+    // produced it. tbadp32_ready_stall_i holds a ready low only while a leaf
+    // drives it. A write is taken when AW and W handshake in the same cycle,
+    // as the adapter presents them; a read when AR handshakes.
+    logic [2:0]  tbadp32_stall;
+    logic [1:0]  tbadp32_bresp, tbadp32_rresp;
+    logic        tbadp32_rdata_en;
+    logic [31:0] tbadp32_rdata;
+    assign tbadp32_stall    = 3'(tb_pin_ones(64'(tbadp32_ready_stall_i)));
+    assign tbadp32_bresp    = 2'(tb_pin_ones(64'(tbadp32_bresp_i)));
+    assign tbadp32_rresp    = 2'(tb_pin_ones(64'(tbadp32_rresp_i)));
+    assign tbadp32_rdata_en = (tbadp32_rdata_en_i === 1'b1);
+    assign tbadp32_rdata    = 32'(tb_pin_ones(64'(tbadp32_rdata_i)));
     logic tbadp32_b_pending_q, tbadp32_r_pending_q;
     always_ff @(posedge clk_i or negedge tbadp_rst_ni_i) begin
         if (!tbadp_rst_ni_i) begin
             tbadp32_b_pending_q <= 1'b0;
             tbadp32_r_pending_q <= 1'b0;
         end else begin
-            tbadp32_b_pending_q <= (tbadp_req32.aw_valid && tbadp_req32.w_valid)
+            tbadp32_b_pending_q <= (tbadp_req32.aw_valid && tbadp_rsp32.aw_ready
+                                    && tbadp_req32.w_valid && tbadp_rsp32.w_ready)
                                    || (tbadp32_b_pending_q && !tbadp_req32.b_ready);
-            tbadp32_r_pending_q <= tbadp_req32.ar_valid
+            tbadp32_r_pending_q <= (tbadp_req32.ar_valid && tbadp_rsp32.ar_ready)
                                    || (tbadp32_r_pending_q && !tbadp_req32.r_ready);
         end
     end
     always_comb begin
         tbadp_rsp32           = '0;
-        tbadp_rsp32.aw_ready  = 1'b1;
-        tbadp_rsp32.w_ready   = 1'b1;
-        tbadp_rsp32.ar_ready  = 1'b1;
+        tbadp_rsp32.aw_ready  = !tbadp32_stall[0];
+        tbadp_rsp32.w_ready   = !tbadp32_stall[1];
+        tbadp_rsp32.ar_ready  = !tbadp32_stall[2];
         tbadp_rsp32.b_valid   = tbadp32_b_pending_q;
-        tbadp_rsp32.b.resp    = axi_pkg::RESP_OKAY;
+        tbadp_rsp32.b.resp    = tbadp32_bresp;
         tbadp_rsp32.r_valid   = tbadp32_r_pending_q;
-        tbadp_rsp32.r.data    = 32'hA5A5_1234;
-        tbadp_rsp32.r.resp    = axi_pkg::RESP_OKAY;
+        tbadp_rsp32.r.data    = tbadp32_rdata_en ? tbadp32_rdata : 32'hA5A5_1234;
+        tbadp_rsp32.r.resp    = tbadp32_rresp;
     end
 
     drbg_axil64_lane_adapter #(
@@ -5783,6 +5809,10 @@ module sep_uvm_top
         .rd_slverr_i     (smn_outbound_rd_slverr_i),
         .ready_stall_i   (smn_outbound_ready_stall_i),
         .rd_addr_data_i  (smn_outbound_rd_addr_data_i),
+        .bresp_i         (2'(tb_pin_ones(64'(smn_outbound_bresp_i)))),
+        .rresp_i         (2'(tb_pin_ones(64'(smn_outbound_rresp_i)))),
+        .rsp_user_i      (12'(tb_pin_ones(64'(smn_outbound_rsp_user_i)))),
+        .rdata_xor_i     (tb_pin_ones(smn_outbound_rdata_xor_i)),
         .fw_done_o       (fw_done_o),
         .fw_pass_o       (fw_pass_o),
         .fw_char_o       (fw_char_o),
@@ -6626,6 +6656,10 @@ module sep_uvm_top
     assign smn_outbound_rd_slverr_i = 1'b0;
     assign smn_outbound_ready_stall_i = '0;
     assign smn_outbound_rd_addr_data_i = 1'b0;
+    assign smn_outbound_bresp_i     = '0;
+    assign smn_outbound_rresp_i     = '0;
+    assign smn_outbound_rsp_user_i  = '0;
+    assign smn_outbound_rdata_xor_i = '0;
     assign rst_vec_i                = '0;
     assign jtag_id_i                = '0;
     assign i_cpu_run_req_i          = 1'b0;

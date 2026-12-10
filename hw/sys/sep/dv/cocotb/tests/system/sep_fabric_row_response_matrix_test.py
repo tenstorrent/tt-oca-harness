@@ -91,6 +91,12 @@ from the SI bus monitor in order), and lands no beat (``hw/sys/sep/doc/crypto.ad
 Single-Beat Access Only); a single beat at the same address answers its 32-bit
 cell.
 
+CHK-ROW-BURST-WRAP: an SI WRAP burst of 2, 4, 8 or 16 64-bit beats to a register
+start in each crypto window, one per direction, answers DECERR on its B response or
+on every R beat, and lands no beat (``hw/sys/sep/doc/crypto.adoc``, Single-Beat
+Access Only: any access whose AxLEN is non-zero). The address handshake on the pins
+carries the WRAP type, AxLEN and start, so the check grades the burst it requested.
+
 CHK-ROW-POOL-W / CHK-ROW-POOL-UNMAPPED: an SI 32-bit write to the entropy pool,
 at a register word and at an unmapped offset, answers SLVERR; an SI 32-bit read
 of an unmapped pool offset answers SLVERR with zero data on the addressed lane
@@ -156,7 +162,8 @@ WSTRB the meaning that a deasserted strobe lane is not updated. The line grades
 only the unstrobed bytes and states the write response and ``landing``:
 ``landed`` after CTRL-REG-SUBWORD-LAND, ``refused`` for a non-OKAY write (no text
 states the word after a refused write, so only the unstrobed bytes are graded), ``no_rw_strobed`` where the strobed bytes hold no ``sw = rw`` bit
-(the Key Manager mailbox interrupt-enable word and ``SW_RESET_N``). Control
+(the Key Manager mailbox, OTBN, HMAC and KMAC interrupt-enable words and
+``SW_RESET_N``). Control
 CTRL-REG-SUBWORD-LAND: on the scratch word and ``SEP_NMI_VEC`` the write answers
 OKAY and the ``sw = rw`` bits of its strobed bytes read back as the written
 complement, so a dropped write is a recorded failure. Control
@@ -209,31 +216,149 @@ last register: the AES block is bridged to TL-UL, not generated from
 SystemRDL, so no line states its response. The straddle cells run after the
 hole and live cells and fill no FCOV bin.
 
+Register-page legs (after the graded window closes; every access is an SI access
+through the external inbound master, the initiator that may issue bursts,
+``hw/sys/sep/doc/fabric.adoc:37-39``). The secure DMA register page and the SPI
+host page each answer the rest of their 4 KiB page with SLVERR and read data
+0xBADCAB1E (``hw/sys/sep/doc/dma.adoc:59-61``,
+``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``).
+
+CHK-ROW-ATTR-WRITE: four SI writes of the complement of the current value to DMA
+``TOTAL_DATA_SIZE`` and to SPI host ``CSID``, with seeded AW attributes and WUSER
+(``SepInboundAttrs``, AxPROT[1] = 1 for entry 0, AxLOCK 0) and then their
+complement, answer OKAY and read back from the LSU as the RDL write result.
+CTRL-ROW-ATTR: the SI handshake carried the drawn attributes. Four SI reads of
+``CSID`` with seeded AR attributes and their complement are graded by CHK-ROW.
+
+CHK-ROW-REGPAGE-BURST-PROTO: every register-page burst (a 256-beat INCR and a
+2- to 16-beat WRAP burst, read and write, in the unbacked rest of each page, and
+one INCR read that starts on a DMA register) returns AxLEN + 1 R beats with RLAST
+on the last only, and RID and BID equal the AxID (IHI 0022 A3.4.1;
+``hw/sys/sep/doc/fabric.adoc:20-23``). OBS-ROW-REGPAGE-BURST: the per-beat
+response codes and read data of every register-page burst are logged, not graded:
+register regions accept single beats only, and the later beats of a burst "may
+be answered with errors or reach other registers"
+(``hw/sys/sep/doc/memory_map.adoc:95-99``). OBS-ROW-REGPAGE-KEEP: for each write
+burst in the unbacked rest, the LSU snapshot of the stable registers of its page
+before and after the burst, and their difference, are logged, not graded.
+
+Target attribute leg (after the register-page legs, window closed). The leg adds inbound entry 2 (entry 0
+with ``allow_ns`` 0) and entries 3 and 4 over the SEP External window (``allow_ns``
+1 and 0), and resets all three after it. Each access draws AxPROT (both NS
+values), AxUSER (all bits; AxUSER[11:4] are reserved and the filters ignore them,
+``doc/integrator/src/smu-composition.adoc:205-208``), AxQOS, AxREGION, AxID and
+WUSER and then inverts them; AxCACHE takes a complementary non-reserved pair and
+AxLOCK is 0. The rounds alternate the two sets, so every field bit moves both ways
+on each target. The leg's filter model (``env/sep_filter_model.py``) gives the
+admission; a blocked access is graded DECERR. CTRL-ROW-ATTR: the SI handshake
+carried the drawn attributes and AxID.
+CHK-ROW-ATTR-WRITE and CHK-ROW extend to one plain read-write register of the
+DMA, timer, OTBN, HMAC, KMAC, CSRNG, EDN, entropy source, eFuse wrapper and ABR
+targets: four drawn-attribute writes land (RDL write result), and four
+drawn-attribute reads return the model value.
+CHK-ROW-ATTR-CELL: drawn-attribute reads and writes of a TRNG window word answer
+DECERR with 0xBADCAB1E (``hw/sys/sep/doc/memory_map.adoc:85-92``, generated map
+note 7), of a Reserved row inside the crypto region answer the generated Reserved
+cell, entropy pool writes of AxSIZE 3, 0, 1 and 2 answer SLVERR
+(``hw/sys/sep/doc/entropy_pool.adoc:38-39``) and an unmapped pool read answers
+SLVERR with zero data (``:47-48``).
+CHK-ROW-EXT-FWD: each drawn-attribute SI access above the eFuse shim word in the
+SEP External window leaves on the extension port once with the issued address;
+its code is adopter-defined and logged (OBS-ROW-EXT-RESP).
+CHK-ROW-EXT-SHIM: drawn-attribute SI writes of the shim word's own value and SI
+reads of it never leave on the extension port, and the SI read and the LSU read
+after each access return the value the LSU read before them
+(``hw/sys/sep/doc/memory_map.adoc:160-166``); codes logged (OBS-ROW-EXT-SHIM-RESP).
+CTRL-ROW-EXT-ADDR29: the local crossbar's ext initiator sees AWADDR[29] set and
+then clear. CTRL-ROW-TGT-RAND: every access of the leg ran.
+
+Target legs (last, window closed). Inbound entry 1 admits secure SI requests
+(AxPROT[1] = 0) to the SEP local region and the external window, entry 2
+admits non-secure ones to the external window; both are disabled at the end.
+The seed draws an attribute set P (AxPROT, AxUSER, AxCACHE, AxQOS, AxREGION,
+WUSER; AxLOCK 0) on its own stream, and each target takes P, its complement
+and P again. AxCACHE takes a value whose complement is also an AXI4 memory type.
+
+CHK-ROW-TGT-W: an SI write of the complement of a register word, with each
+attribute set, answers OKAY and the LSU read-back equals the RDL write result,
+which differs from the word before. The targets are a DMA and a watchdog
+register, the SPI host ``CSID``, a crypto register and the eFuse shim
+``EFUSE_BANK_INIT_TIME`` (``hw/sys/sep/doc/memory_map.adoc:160-165``). The SI
+read after each write is graded by CHK-ROW. CTRL-ROW-ATTR: the SI handshake
+carried the set.
+
+CHK-ROW-TGT-CRYPTO-BURST: WRAP and FIXED SI bursts with each set to a crypto
+register answer DECERR on B or on every R beat, and no snapshot register moves
+(``hw/sys/sep/doc/crypto.adoc:176-179``).
+
+CHK-ROW-TGT-POOL: with each set, SI writes to an entropy pool register word, to
+an unmapped word and of one byte answer SLVERR, and an SI read of an unmapped
+word answers SLVERR with zero data (``hw/sys/sep/doc/entropy_pool.adoc:38-39,
+46-48``), after a 64-bit STATUS probe that answers OKAY.
+
+CHK-ROW-TGT-TRNG: with no TRNG fitted, SI single-beat reads and writes (32-bit
+and 1-byte) with each set answer DECERR (``hw/sys/sep/doc/memory_map.adoc:85-91``).
+CTRL-ROW-TGT-TRNG: the bench TRNG responder is off and each access shows one
+PR-TRNG handshake; its AxPROT is logged.
+
+CHK-ROW-TGT-EXT: SI single beats and INCR (AxLEN n and its complement), WRAP and
+FIXED bursts to the extension port window leave on PR-EXT once with the issued
+address, AxLEN, AxSIZE and AxBURST (``hw/sys/sep/doc/fabric.adoc:149-152,
+168-171``) and the issued AxCACHE (``hw/sys/sep/doc/cpu.adoc:124-125``), and the
+initiator receives the port's response codes beat for beat.
+OBS-ROW-TGT-EXT-ATTR: the port AxUSER and AxPROT against the issued values; no
+text states them.
+
+INFO-ROW-TGT-BURST: INCR, WRAP and FIXED SI bursts with the sets to the
+unbacked top of the DMA, watchdog, SPI host and entropy pool pages (the writes
+carry zeros) and read bursts from the eFuse shim word. No text states their
+response; CHK-SI-ID-ECHO grades their BID and RID.
+
+CHK-ROW-LSU-ID: LSU reads and writes with the LSU tags 1, 2, 3 and 0 to the
+entropy pool and the extension port window answer with BID or RID equal to the
+AxID. Every LSU access of the target legs has the LSU request shape: AxPROT
+0b001, AxUSER the SEP source ID, AxREGION addr[31:28], AxQOS 0, AxLOCK 0, a
+single beat, AxCACHE 0 at AxSIZE <= 2 and 0b1111 at an aligned AxSIZE 3.
+
+CHK-ROW-SRAM-WRAP: four SI WRAP bursts issued together with distinct AxIDs to
+four SRAM windows are refused: each write answers SLVERR and leaves SRAM
+unchanged, and every read beat answers SLVERR
+(``hw/sys/sep/doc/fabric.adoc:62-65``).
+
 Not graded: the Forwarded and adopter-defined rows; the response of a burst to
-a register region outside the crypto region and the SPI host extent (the
-specification states none); any AxSIZE 3 access except the pool ``STATUS``
-probe and the entropy source straddle cell.
+a register region (the specification states none), except a burst to the crypto
+region or across the SPI host extent end; any AxSIZE 3 access except the pool
+``STATUS`` probe and the entropy source straddle cell.
 """
 
 from __future__ import annotations
 
 import binascii
 from collections import Counter
+from dataclasses import replace
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import logical_region
-from env.sep_fabric_common import FILTER_ADDR_MASK, RESP_DECERR, RESP_OKAY, RESP_SLVERR
+from env.sep_fabric_common import (
+    FILTER_ADDR_MASK,
+    RESP_DECERR,
+    RESP_OKAY,
+    RESP_SLVERR,
+    SEP_SOURCE_ID,
+    lsu_attrs,
+)
 from env.sep_fabric_common import RESP_NAME as _RN
+from env.sep_fabric_tap import AXPROT_LSU, start_taps, stop_taps
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
     set_open_value_leg_pass,
     set_row_pass,
 )
-from env.sep_filter_model import FilterEntry
+from env.sep_filter_model import FilterEntry, FilterModel
 from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -256,6 +381,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
 )
 from seq_lib.sep_fabric_deadspace_seq import in_crypto_region
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
+from seq_lib.sep_inbound_attr_seq import PROT_NS, SepInboundAttrs
 from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccFeatCtrlCheckSeq
 from seq_lib.sep_wdt_aon_seq import WDT_CDC_CLKS
 
@@ -331,6 +457,9 @@ KM_SW_RST_N = SEP_RESET_CTRL.field_mask("SW_RESET_N", "km_sw_rst_n")
 # Poll limit for SEP_CTRL.FLUSH to clear; each poll is one SI read.
 KM_FLUSH_POLLS = 32
 AXI_INCR = 1
+AXI_WRAP = 2
+# Legal WRAP burst lengths in beats (IHI 0022 A3.4.1).
+WRAP_BEATS = (2, 4, 8, 16)
 # Request attributes of an SI address handshake that the attribute legs draw.
 # AxPROT[1] stays at SI_PROT[1], so inbound entry 0 admits every draw.
 AX_ATTRS = ("prot", "user", "cache", "qos", "region", "lock")
@@ -338,6 +467,8 @@ AX_ATTRS = ("prot", "user", "cache", "qos", "region", "lock")
 _ATTR_SALT = 0x524F_5741
 # Separates the straddle-cell write data from the cell walk and open-value streams.
 _STRADDLE_SALT = 0x5354_5244
+# Separates the WRAP-burst draws from the cell walk, so the cells keep their seed mapping.
+_WRAP_SALT = 0x5752_4150
 # Straddle cells: an AxSIZE 3 access at the last 32-bit register of a block whose
 # register extent is 4 mod 8, so the upper half lies past that extent.
 # hw/sys/sep/doc/memory_map.adoc:81-83 states SLVERR for a block generated from
@@ -347,6 +478,59 @@ STRADDLE_GRADED = ("esrc",)
 STRADDLE_LOGGED = ("aes",)
 # The inbound entry admits the whole SEP Local region of the CPU logical map.
 _SEP_LOCAL = logical_region("logical:sep_local")
+# Register pages of the attribute and burst legs: (row, base). The secure DMA
+# wrapper and sep_io each pass their register window on and answer the rest of
+# the 4 KiB page with SLVERR and read data 0xBADCAB1E
+# (hw/sys/sep/doc/dma.adoc:59-61, hw/sys/sep/doc/peripheral_subsystem.adoc:43-45).
+REG_PAGES = (("dma", rr.ROW_BASE["dma"]), ("spi_host", SPI_BASE))
+# Attribute-leg targets: plain 32-bit sw = rw registers with no side effect
+# (TOTAL_DATA_SIZE: vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/
+# secure_dma.rdl:168-179; CSID: .../spi_controller/regs/spi_controller.rdl:250-256).
+PAGE_ATTR_REGS = (("dma", sep_reg.SECURE_DMA_TOTAL_DATA_SIZE_REG_ADDR), ("spi_host", SPI_CSID))
+# An AXI burst does not cross a 4 KB boundary (IHI 0022 A3.4.1).
+AXI_PAGE = 0x1000
+AXI_MAX_BEATS = 256
+# Accesses per attribute leg: the drawn attributes, their complement, the drawn
+# attributes and the complement again, so each drawn bit moves both ways.
+ATTR_ROUNDS = 4
+# Separates the register-page legs from every earlier stream of the same seed.
+_REGPAGE_SALT = 0x5250_4147
+# Separates the target attribute leg from every earlier stream of the same seed.
+_ATTR_TARGET_SALT = 0x5441_5247
+# Inbound entries the target attribute leg adds and resets after it: a secure twin
+# of entry 0 (allow_ns matches AxPROT[1] exactly,
+# hw/ip/axi_filter/regs/filter_ctrl.rdl:40-42), and a
+# non-secure and a secure entry over the SEP External window.
+TGT_SEC_ENTRY = 2
+TGT_EXT_ENTRIES = (3, 4)
+EXT_BASE = sep_reg.SEP_EXTERNAL_REG_MAP_BASE_ADDR
+EXT_END = EXT_BASE + sep_reg.SEP_EXTERNAL_REG_MAP_SIZE - 1
+SHIM_WORD = sep_reg.SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_BASE_ADDR
+# Target-leg register writes, one plain sw = rw register with no side effect per
+# local-crossbar target and crypto leg that has one.
+TGT_WRITE_REGS = (
+    ("dma", sep_reg.SECURE_DMA_INTR_ENABLE_REG_ADDR),
+    ("wdt", sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR),
+    ("otbn", sep_reg.OTBN_INTR_ENABLE_REG_ADDR),
+    ("hmac", sep_reg.HMAC_INTR_ENABLE_REG_ADDR),
+    ("kmac", sep_reg.KMAC_INTR_ENABLE_REG_ADDR),
+    ("csrng", sep_reg.CSRNG_INTR_ENABLE_REG_ADDR),
+    ("edn", sep_reg.EDN_INTR_ENABLE_REG_ADDR),
+    ("esrc", sep_reg.ENTROPY_SOURCE_INTR_ENABLE_REG_ADDR),
+    ("efuse", sep_reg.SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR),
+    ("abr", sep_reg.ABR_INTR_BLOCK_RF_NOTIF_INTR_EN_R_REG_ADDR),
+)
+TRNG_BASE = sep_reg.TRNG_REG_MAP_BASE_ADDR
+TRNG_SIZE = sep_reg.TRNG_REG_MAP_SIZE
+# With no adopter TRNG fitted the TRNG window answers DECERR with 0xBADCAB1E
+# (hw/sys/sep/doc/memory_map.adoc:85-92; generated map note 7).
+TRNG_RESP, TRNG_RDATA = RESP_DECERR, 0xBADC_AB1E
+# AXI4 AxCACHE pairs whose two values are both non-reserved and complement each
+# other (IHI 0022 A4.4), so every bit moves both ways.
+CACHE_PAIRS = ((0b0000, 0b1111), (0b1111, 0b0000), (0b0001, 0b1110), (0b1110, 0b0001))
+# Entropy pool write shapes (AxSIZE, byte offset in an 8-byte word): every
+# strobe lane and AxSIZE[1:0] bit moves both ways.
+POOL_WRITE_SHAPES = ((3, 0), (0, 4), (1, 6), (2, 4))
 # Last register word of the rows whose 2-beat SI burst runs one beat past the extent.
 BURST_PAST_ROWS = (
     ("dma", rr.ROW_BASE["dma"]),
@@ -362,6 +546,10 @@ SUBWORD_TARGETS = (
     ("spi_csid", sep_reg.SPI_CONTROLLER_CSID_REG_ADDR, True),
     ("spi_configopts", sep_reg.SPI_CONTROLLER_CONFIGOPTS_REG_ADDR, True),
     ("km_mbox_irq_enable", rr.KM_IRQ_ENABLE, True),
+    ("dma_src_addr_lo", sep_reg.SECURE_DMA_SRC_ADDR_LO_REG_ADDR, True),
+    ("otbn_intr_enable", sep_reg.OTBN_INTR_ENABLE_REG_ADDR, True),
+    ("hmac_intr_enable", sep_reg.HMAC_INTR_ENABLE_REG_ADDR, True),
+    ("kmac_intr_enable", sep_reg.KMAC_INTR_ENABLE_REG_ADDR, True),
     ("otbn_imem", sep_reg.OTBN_IMEM_MEM_BASE_ADDR, True),
     ("efuse_shadow", sep_reg.SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, False),
     (
@@ -389,6 +577,35 @@ OTBN_LOAD_CHECKSUM = sep_reg.OTBN_LOAD_CHECKSUM_REG_ADDR
 # LOAD_CHECKSUM record byte orders: theory_of_operation.md:449-453 fixes the 48b
 # layout, not the order.
 _CKSUM_ORDERS = ("little", "big")
+# Target legs. Inbound entry 0 admits non-secure SI requests to the SEP local
+# region. TGT_SECURE_ENTRY admits secure SI requests (AxPROT[1] = 0) to the SEP
+# local region and the external window, and TGT_EXT_ENTRY admits non-secure SI
+# requests to the external window; the filter matches AxPROT[1] against
+# allow_ns (hw/ip/axi_filter/doc/index.adoc, Match, Then Permit).
+TGT_SECURE_ENTRY = 1
+TGT_EXT_ENTRY = 2
+# A word of the external window above the eFuse shim window, sent out on the AXI
+# extension port (hw/sys/sep/doc/fabric.adoc:168-171), aligned for a 16-beat WRAP.
+EXT_PORT_ADDR = EXT_BASE + 0x100
+SRAM_BASE = sep_reg.SEP_SRAM_MEM_BASE_ADDR
+SRAM_SIZE = sep_reg.SEP_SRAM_MEM_SIZE
+# Start of the unbacked bursts in a register page: above every register extent
+# of the page, with room for 256 beats of 4 bytes before the page ends.
+UNBACKED_OFF = 0x400
+AXI_FIXED = 0
+# AxCACHE values whose complement is also an AXI4 memory type: AxCACHE[3:2]
+# is set only with AxCACHE[1] set (Arm IHI 0022, Memory types).
+TGT_CACHE = (0x0, 0xF, 0x1, 0xE)
+# LSU AXI IDs in an order that moves AxID[1:0] both ways. The configured LSU
+# bus tag is 3 bits (RV_LSU_BUS_TAG,
+# vendor/chipsalliance/Cores-VeeR-EL2/overlay/snapshots/sep/common_defines.vh:47);
+# the leg uses tags 0 to 3.
+TGT_LSU_IDS = (1, 2, 3, 0)
+# Concurrent SI WRAP bursts to SRAM: 4 beats of 8 bytes each, one window each.
+SRAM_WRAP_BURSTS = 4
+SRAM_WRAP_SPAN = 32
+# Separates the target-leg stream from the other streams of the same seed.
+_TGT_SALT = 0x5447_4154
 
 
 def _load_checksum_golden(writes: list[tuple[int, int, int]], order: str) -> int:
@@ -482,6 +699,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-KM-PUSH",
         "CHK-ROW-BURST",
         "CHK-ROW-BURST-CONTROL",
+        "CHK-ROW-BURST-WRAP",
         "CHK-ROW-POOL-W",
         "CHK-ROW-POOL-UNMAPPED",
         "CHK-ROW-SPI-BURST",
@@ -492,6 +710,18 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-OTBN-IMEM-SUBWORD-CRC",
         "CHK-ROW-SIZE3",
         "CHK-REG-SUBWORD-KEEP",
+        "CHK-ROW-ATTR-WRITE",
+        "CHK-ROW-REGPAGE-BURST-PROTO",
+        "CHK-ROW-ATTR-CELL",
+        "CHK-ROW-EXT-FWD",
+        "CHK-ROW-EXT-SHIM",
+        "CHK-ROW-TGT-W",
+        "CHK-ROW-TGT-POOL",
+        "CHK-ROW-TGT-TRNG",
+        "CHK-ROW-TGT-EXT",
+        "CHK-ROW-TGT-CRYPTO-BURST",
+        "CHK-ROW-LSU-ID",
+        "CHK-ROW-SRAM-WRAP",
     )
 
     # ------------------------------------------------------------------ access
@@ -504,10 +734,22 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         wdata: int = 0,
         cache: int | None = None,
         expect: str = "ok",
+        axi_id: int = 0,
+        lsu_shape: bool = False,
     ) -> tuple[int, int]:
         """One LSU access. ``expect``: ``ok`` (OKAY required), ``err`` (graded
-        error; the caller checks the code), ``any`` (logged only)."""
+        error; the caller checks the code), ``any`` (logged only). The BID or RID
+        of the response is kept in ``lsu_resp_id``. ``lsu_shape``: the request
+        carries the attributes the VeeR EL2 LSU drives (``lsu_attrs``), AxPROT
+        ``AXPROT_LSU`` and AxUSER ``SEP_SOURCE_ID``; ``cache`` must then be None."""
         length = 1 << size
+        if lsu_shape:
+            assert cache is None, "lsu_shape derives AxCACHE from AxSIZE"
+            attrs = lsu_attrs(addr, size, write=op is SepAxiOp.WRITE)
+            prot, user = AXPROT_LSU, SEP_SOURCE_ID
+        else:
+            attrs = None if cache is None else {"cache": cache}
+            prot, user = None, 0
         mon = self.env.axi_monitor
         kw = {}
         if expect == "err":
@@ -529,7 +771,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             wdata=wdata & ((1 << (8 * length)) - 1),
             length=length,
             size=size,
-            attrs=None if cache is None else {"cache": cache},
+            prot=prot,
+            user=user,
+            attrs=attrs,
+            axi_id=axi_id,
             **kw,
         )
         try:
@@ -541,6 +786,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             mon.release_expected_decerr(1)
         if expect == "ok" and not seq.resp_ok:
             raise AssertionError(f"LSU {op.value} 0x{addr:08x} answered {_RN.get(seq.resp_code)}")
+        self.lsu_resp_id = seq.resp_id
         return seq.resp_code, seq.rdata
 
     async def _si(
@@ -556,14 +802,16 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         user: int = 0,
         attrs: dict[str, int] | None = None,
         rng: SepSeededRng | None = None,
+        axi_id: int | None = None,
     ) -> SepAxiAccessSeq:
-        """One SI access through inbound entry 0 with a non-zero AxID drawn from
-        ``rng`` (the cell-walk stream when None)."""
+        """One SI access through inbound entry 0 with ``axi_id``, or a non-zero
+        AxID drawn from ``rng`` (the cell-walk stream when None)."""
         length = (1 << size) if length is None else length
         mon = self.env.ext_axi_monitor
         if op is SepAxiOp.READ:
             mon.open_error_rdata_window()
-        axi_id = (rng or self.rng).randrange(1, 64)
+        if axi_id is None:
+            axi_id = (rng or self.rng).randrange(1, 64)
         seq = SepAxiAccessSeq(
             f"row_si_{op.value}_0x{addr:08x}",
             op=op,
@@ -692,11 +940,13 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
     def _expect_reg(self, addr: int) -> int:
         return self.regval.get(addr, rr.word_reset(addr))
 
-    async def _lsu_write_reg(self, addr: int, wdata: int, tag: str) -> tuple[int, int, int]:
+    async def _lsu_write_reg(
+        self, addr: int, wdata: int, tag: str, *, lsu_shape: bool = False
+    ) -> tuple[int, int, int]:
         """In-extent LSU write and read-back; returns (read, expected, mask)."""
-        await self._lsu(SepAxiOp.WRITE, addr, wdata=wdata)
+        await self._lsu(SepAxiOp.WRITE, addr, wdata=wdata, lsu_shape=lsu_shape)
         exp, mask = rr.write_readback(addr, self._expect_reg(addr), wdata)
-        _r, got = await self._lsu(SepAxiOp.READ, addr)
+        _r, got = await self._lsu(SepAxiOp.READ, addr, lsu_shape=lsu_shape)
         self.regval[addr] = exp
         if (got & mask) != (exp & mask):
             raise AssertionError(
@@ -1402,11 +1652,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             self.logger.info("CHK-ROW-KM PASS: %s baseline_ctl %s", line, " ".join(ctl))
         await self._release()
 
-    async def _snapshot(self, key: str) -> dict[int, tuple[int, int]]:
+    async def _snapshot(self, key: str, *, lsu_shape: bool = False) -> dict[int, tuple[int, int]]:
         snap = {}
         for reg in rr.snapshot_regs(key):
             for a in reg.words:
-                _r, v = await self._lsu(SepAxiOp.READ, a)
+                _r, v = await self._lsu(SepAxiOp.READ, a, lsu_shape=lsu_shape)
                 snap[a] = (v & 0xFFFF_FFFF, reg.word_mask(a))
         return snap
 
@@ -1480,6 +1730,68 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                     # burst cell is released only after it passes too.
                     if await self._burst_control(key, kind, start, snap):
                         await self._release()
+                    if kind == "reg":
+                        await self._wrap_burst(key, op, starts)
+
+    async def _wrap_burst(self, key, op, starts) -> None:
+        """CHK-ROW-BURST-WRAP: an SI WRAP burst to a crypto window answers DECERR, lands no beat."""
+        mon = self.env.ext_axi_monitor
+        d = "R" if op is SepAxiOp.READ else "W"
+        want = DECERR
+        # The start is aligned to the 8-byte beat; the burst stays inside its own wrap
+        # container, which lies inside the window.
+        nbeats = self.wrap_rng.choice(WRAP_BEATS)
+        axlen = nbeats - 1
+        start = self.wrap_rng.choice(starts) & ~0x7
+        container = start & ~(8 * nbeats - 1)
+        assert in_crypto_region(container) and in_crypto_region(container + 8 * nbeats - 1)
+        snap = await self._snapshot(key)
+        # Beat i covers the two words that follow the start, wrapped inside the container.
+        wdata = 0
+        first = (start - container) // 4
+        for i in range(2 * nbeats):
+            a = container + 4 * ((first + i) % (2 * nbeats))
+            w = (~snap[a][0]) & 0xFFFF_FFFF if a in snap else self.wrap_rng.getrandbits(32)
+            wdata |= w << (32 * i)
+        ch = "ar" if op is SepAxiOp.READ else "aw"
+        hs = cocotb.start_soon(capture_addr_handshake(ch, prefix="m_axi"))
+        if op is SepAxiOp.READ:
+            mon.start_beat_capture()
+        s = await self._si(
+            op, start, size=3, wdata=wdata, length=8 * nbeats, burst=AXI_WRAP, rng=self.wrap_rng
+        )
+        beats = mon.take_beat_capture() if op is SepAxiOp.READ else []
+        ax = take_handshake(hs)
+        changed = []
+        if op is SepAxiOp.WRITE:
+            after = await self._snapshot(key)
+            changed = [
+                f"0x{a:08x}:0x{v & m:x}->0x{after[a][0] & m:x}"
+                for a, (v, m) in snap.items()
+                if (after[a][0] & m) != (v & m)
+            ]
+            # A write burst has one B response.
+            resp_ok = s.resp_code == want
+            n_dec = 1 if s.resp_code == DECERR else 0
+        else:
+            resp_ok = len(beats) == nbeats and all(b == want for b in beats)
+            n_dec = sum(1 for b in beats if b == DECERR)
+        one_burst = (
+            ax is not None
+            and ax["len"] == axlen
+            and ax["addr"] == start
+            and ax["burst"] == AXI_WRAP
+        )
+        line = (
+            f"init=SI addr=0x{start:08x} burst=WRAP len={axlen} dir={d} "
+            f"resp={_RN.get(s.resp_code)} expect={_RN.get(want)} beats_decerr={n_dec} "
+            f"regs_compared={len(snap) if op is SepAxiOp.WRITE else 0} "
+            f"changed={len(changed)} window={key} ax={ax}"
+        )
+        if resp_ok and not changed and one_burst:
+            self.logger.info("CHK-ROW-BURST-WRAP PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-BURST-WRAP", f"{line} beats={beats} changed={changed[:4]}")
 
     async def _burst_control(self, key, kind, start, snap) -> bool:
         """Step 19: the single beat at the burst start through the same entry."""
@@ -1629,9 +1941,18 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         v = self.rng.randrange(1, top)
         return v + 1 if v >= cur and cur != 0 else v
 
-    async def _spi_burst(
-        self, op: SepAxiOp, start: int, nbeats: int, words: list[int]
+    async def _si_burst(
+        self,
+        op: SepAxiOp,
+        start: int,
+        nbeats: int,
+        words: list[int],
+        *,
+        burst: int = AXI_INCR,
+        attrs: SepInboundAttrs | None = None,
     ) -> tuple[SepAxiAccessSeq, list, dict | None]:
+        """One SI burst of 32-bit beats; ``attrs`` sets its ID, AxPROT, AxUSER
+        and the other request attributes."""
         mon = self.env.ext_axi_monitor
         ch = "ar" if op is SepAxiOp.READ else "aw"
         hs = cocotb.start_soon(capture_addr_handshake(ch, prefix="m_axi"))
@@ -1640,19 +1961,27 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         wdata = 0
         for i, w in enumerate(words):
             wdata |= (w & 0xFFFF_FFFF) << (32 * i)
+        kw = {}
+        if attrs is not None:
+            kw = {
+                "axi_id": attrs.axi_id,
+                "prot": attrs.prot,
+                "user": attrs.user,
+                "attrs": dict(attrs.attrs),
+            }
         s = await self._si(
-            op, start, size=AXI_SIZE_32, wdata=wdata, length=4 * nbeats, burst=AXI_INCR
+            op, start, size=AXI_SIZE_32, wdata=wdata, length=4 * nbeats, burst=burst, **kw
         )
         beats = mon.take_beat_capture() if op is SepAxiOp.READ else []
         return s, beats, take_handshake(hs)
 
     @staticmethod
-    def _shape_ok(ax, start: int, nbeats: int) -> bool:
+    def _shape_ok(ax, start: int, nbeats: int, burst: int = AXI_INCR) -> bool:
         return ax is not None and (ax["addr"], ax["len"], ax["size"], ax["burst"]) == (
             start,
             nbeats - 1,
             AXI_SIZE_32,
-            AXI_INCR,
+            burst,
         )
 
     async def _spi_after(self) -> tuple[bool, list[str]]:
@@ -1670,7 +1999,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         start = SPI_INSIDE_START
         nbeats = (SPI_END - start) // 4
         addrs = [start + 4 * i for i in range(nbeats)]
-        s, beats, ax = await self._spi_burst(SepAxiOp.READ, start, nbeats, [0] * nbeats)
+        s, beats, ax = await self._si_burst(SepAxiOp.READ, start, nbeats, [0] * nbeats)
         got = [(s.rdata >> (32 * i)) & 0xFFFF_FFFF for i in range(nbeats)]
         masks = [rr.reg_by_word()[a].word_mask(a) for a in addrs]
         exp = [self._expect_reg(a) for a in addrs]
@@ -1693,7 +2022,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         words = []
         for a in addrs:
             words.append(0 if a == SPI_ERROR_STATUS else self._new_value(a))
-        s, _b, ax = await self._spi_burst(SepAxiOp.WRITE, start, nbeats, words)
+        s, _b, ax = await self._si_burst(SepAxiOp.WRITE, start, nbeats, words)
         for a, w in zip(addrs, words):
             self.regval[a] = rr.write_readback(a, self._expect_reg(a), w)[0]
         same, diff = await self._spi_after()
@@ -1744,7 +2073,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         )
         self._open()
         await self._begin()
-        s, beats, ax = await self._spi_burst(op, start, nbeats, words)
+        s, beats, ax = await self._si_burst(op, start, nbeats, words)
         self._close()
         shape = self._shape_ok(ax, start, nbeats)
         if op is SepAxiOp.READ:
@@ -1874,12 +2203,15 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         size: int = 2,
         wdata: int = 0,
         wuser: int | None = None,
+        axi_id: int | None = None,
+        rng: SepSeededRng | None = None,
     ) -> tuple[SepAxiAccessSeq, dict[str, int] | None]:
         """One SI access with ``drawn`` attributes; also returns what the SI port
         carried on its address handshake (with the WUSER of the W beat when
-        given), or None when no handshake was seen."""
+        given), or None when no handshake was seen. The AxID comes from ``rng``
+        (the open-value stream when None)."""
         ch = "ar" if op is SepAxiOp.READ else "aw"
-        fields = AX_ATTRS + ("addr", "size")
+        fields = AX_ATTRS + ("addr", "size", "id")
         hs = cocotb.start_soon(_capture_si(ch, fields))
         ws = cocotb.start_soon(_capture_si("w", ("user",))) if wuser is not None else None
         attrs = {k: drawn[k] for k in ("cache", "qos", "region", "lock")}
@@ -1893,7 +2225,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             prot=drawn["prot"],
             user=drawn["user"],
             attrs=attrs,
-            rng=self.leg_rng,
+            rng=rng or self.leg_rng,
+            axi_id=axi_id,
         )
         seen = take_handshake(hs)
         if seen is not None and ws is not None:
@@ -1926,6 +2259,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         *,
         addr: int = 0,
         graded: bool = False,
+        axi_id: int | None = None,
+        rng: SepSeededRng | None = None,
+        lsu_shape: bool = False,
     ) -> bool:
         """SI read of a register word with ``drawn`` attributes between two LSU reads.
 
@@ -1939,11 +2275,14 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             lsu_b = lsu_a = None
         else:
             a, size, mask = reg.addr, 2, reg.word_mask(reg.addr)
-            lsu_b = (await self._lsu(SepAxiOp.READ, a))[1] & mask
-        s, seen = await self._si_attrs(SepAxiOp.READ, a, drawn, size=size)
+            lsu_b = (await self._lsu(SepAxiOp.READ, a, lsu_shape=lsu_shape))[1] & mask
+        s, seen = await self._si_attrs(SepAxiOp.READ, a, drawn, size=size, axi_id=axi_id, rng=rng)
+        want = {**drawn, "addr": a, "size": size}
+        if axi_id is not None:
+            want["id"] = axi_id
         if reg is not None:
-            lsu_a = (await self._lsu(SepAxiOp.READ, a))[1] & mask
-        ctrl = self._attr_ctrl(row, "R", {**drawn, "addr": a, "size": size}, seen)
+            lsu_a = (await self._lsu(SepAxiOp.READ, a, lsu_shape=lsu_shape))[1] & mask
+        ctrl = self._attr_ctrl(row, "R", want, seen)
         if graded:
             exp = self._expect_reg(a) & mask
             got = s.rdata & 0xFFFF_FFFF
@@ -2392,6 +2731,1091 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         else:
             self._fail("CHK-ROW-FABRIC-CSR", line)
 
+    # ---------------------------------------------------------- register pages
+    def _page_draw(self, *, write: bool, beats: int = 1) -> SepInboundAttrs:
+        """Seeded request attributes for one SI access with AxLOCK 0.
+
+        Inbound entry 0 sets ``allow_ns`` = 1, which matches non-secure requests
+        only (``hw/ip/axi_filter/doc/index.adoc``, Match, Then Permit), so AxPROT[1]
+        is set; every other drawn field is not a filter decision input."""
+        a = SepInboundAttrs(self.page_rng, write=write, beats=beats, lock_ok=False)
+        a.prot |= PROT_NS
+        return a
+
+    @staticmethod
+    def _page_flip(drawn: dict[str, int], *, write: bool) -> dict[str, int]:
+        """``drawn`` with AxPROT[0] and [2], AxUSER, AxQOS and AxREGION inverted."""
+        user = cocotb.top.m_axi_awuser if write else cocotb.top.m_axi_aruser
+        return {
+            **drawn,
+            "prot": drawn["prot"] ^ 0b101,
+            "user": drawn["user"] ^ ((1 << len(user)) - 1),
+            "qos": drawn["qos"] ^ 0xF,
+            "region": drawn["region"] ^ 0xF,
+        }
+
+    @staticmethod
+    def _page_reg(addr: int) -> rr.Reg:
+        """A target whose every field bit is sw = rw, so a write fixes the whole word."""
+        reg = rr.reg_by_word()[addr]
+        if not reg.stable or reg.rw_mask(addr) != reg.word_mask(addr):
+            raise RuntimeError(f"0x{addr:08x} ({reg.name}) is not a stable all-rw register")
+        return reg
+
+    async def _page_attr_writes(
+        self,
+        row: str,
+        addr: int,
+        legs: tuple[tuple[dict[str, int], int, int], ...] | None = None,
+        count: str = "attr_write",
+    ) -> None:
+        """CHK-ROW-ATTR-WRITE: SI writes with drawn AW and W attributes land.
+
+        The target field is ``sw = rw`` in its RDL, and the inbound filter
+        matches on the address, AxPROT[1], the source ID in AxUSER[3:0] and AxLEN only
+        (``hw/ip/axi_filter/doc/index.adoc``, Match, Then Permit;
+        ``doc/integrator/src/smu-composition.adoc:205-208``), so no other drawn field
+        changes the access. Each write
+        answers OKAY and the LSU read-back is the RDL write result of the complement
+        of the previous value.
+
+        ``legs``: the (attributes, WUSER, AxID) pair the rounds alternate; the
+        default draws one set and flips it with ``_page_flip`` under one AxID.
+        """
+        reg = self._page_reg(addr)
+        if legs is None:
+            a = self._page_draw(write=True)
+            base = {"prot": a.prot, "user": a.user}
+            base.update({k: a.attrs[k] for k in ("cache", "qos", "region", "lock")})
+            wmask = (1 << len(cocotb.top.m_axi_wuser)) - 1
+            legs = (
+                (base, a.attrs["wuser"], a.axi_id),
+                (self._page_flip(base, write=True), a.attrs["wuser"] ^ wmask, a.axi_id),
+            )
+        for k in range(ATTR_ROUNDS):
+            drawn, wuser, axi_id = legs[k % 2]
+            cur = self._expect_reg(addr)
+            wd = (~cur) & 0xFFFF_FFFF
+            s, seen = await self._si_attrs(
+                SepAxiOp.WRITE, addr, drawn, wdata=wd, wuser=wuser, axi_id=axi_id
+            )
+            want = {**drawn, "addr": addr, "size": AXI_SIZE_32, "wuser": wuser, "id": axi_id}
+            reach = self._attr_ctrl(row, "W", want, seen)
+            exp, mask = rr.write_readback(addr, cur, wd)
+            _r, back = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
+            self.regval[addr] = exp
+            ok = reach and s.resp_code == OKAY and (back & mask) == (exp & mask)
+            line = (
+                f"row={row} reg={reg.name} addr=0x{addr:08x} round={k} attrs=[{_attr_txt(drawn)}] "
+                f"wuser=0x{wuser:x} id=0x{axi_id:x} bresp={_RN.get(s.resp_code)} "
+                f"wdata=0x{wd:08x} before=0x{cur:08x} readback=0x{back & mask:08x} "
+                f"expect=OKAY/0x{exp & mask:08x}"
+            )
+            if ok:
+                self.logger.info("CHK-ROW-ATTR-WRITE PASS: %s", line)
+            else:
+                self._fail("CHK-ROW-ATTR-WRITE", line)
+            self.page_counts[count] += 1
+
+    async def _page_attr_reads(self) -> None:
+        """SI reads of ``CSID`` with drawn AR attributes, graded by CHK-ROW."""
+        reg = self._page_reg(SPI_CSID)
+        a = self._page_draw(write=False)
+        base = {"prot": a.prot, "user": a.user}
+        base.update({k: a.attrs[k] for k in ("cache", "qos", "region", "lock")})
+        legs = (base, self._page_flip(base, write=False))
+        model = self._expect_reg(SPI_CSID)
+        for k in range(ATTR_ROUNDS):
+            await self._attr_read("spi_host", reg, legs[k % 2], graded=True)
+            self.page_counts["attr_read"] += 1
+        self.regval[SPI_CSID] = model
+
+    @staticmethod
+    def _dead_span(base: int) -> tuple[int, int]:
+        """First and end byte of the unbacked rest of the page of the row at ``base``."""
+        row = rr.map_row(base)
+        first = row.base + row.extent
+        end = min(row.end + 1, (row.base & ~(AXI_PAGE - 1)) + AXI_PAGE)
+        if end - first < 4 * AXI_MAX_BEATS:
+            raise RuntimeError(
+                f"{row.unit}: unbacked span 0x{first:08x}..0x{end:08x} holds no "
+                f"{AXI_MAX_BEATS}-beat burst"
+            )
+        return first, end
+
+    async def _page_keep_snapshot(self, row: str) -> dict[int, int]:
+        regs = rr.snapshot_regs("dma") if row == "dma" else self._spi_regs()
+        out = {}
+        for reg in regs:
+            for w in reg.words:
+                _r, v = await self._lsu(SepAxiOp.READ, w, lsu_shape=True)
+                out[w] = v & reg.word_mask(w)
+        return out
+
+    async def _page_burst(
+        self, row: str, op: SepAxiOp, start: int, nbeats: int, burst: int, *, dead: bool
+    ) -> None:
+        """One SI burst of 32-bit beats into a register page.
+
+        CHK-ROW-REGPAGE-BURST-PROTO: a read returns AxLEN + 1 R beats with RLAST
+        on the last beat only, and every RID and the BID equal the AxID (IHI 0022
+        A3.4.1 and the ID rules; ``hw/sys/sep/doc/fabric.adoc:20-23``, the bridge
+        "retains the AXI IDs needed for responses").
+        OBS-ROW-REGPAGE-BURST: the per-beat codes and read data. Register regions
+        accept single beats only and "the later beats of a burst to a register
+        region may be answered with errors or reach other registers"
+        (``hw/sys/sep/doc/memory_map.adoc:95-99``), so no beat value is graded.
+        OBS-ROW-REGPAGE-KEEP (write wholly in the unbacked rest): the LSU
+        snapshot of the stable registers of the page before and after the burst.
+        Only the SI master issues these bursts (``fabric.adoc:37-39``).
+        """
+        write = op is SepAxiOp.WRITE
+        d = "W" if write else "R"
+        kind = "incr" if burst == AXI_INCR else "wrap"
+        addrs = [start + 4 * i for i in range(nbeats)]
+        if (start & ~(AXI_PAGE - 1)) != ((addrs[-1] + 3) & ~(AXI_PAGE - 1)):
+            raise RuntimeError(f"burst at 0x{start:08x} of {nbeats} beats crosses a 4 KB page")
+        a = self._page_draw(write=write, beats=nbeats)
+        words = [self.page_rng.getrandbits(32) for _ in addrs] if write else [0] * nbeats
+        before = await self._page_keep_snapshot(row) if write and dead else None
+        s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
+        detail = list(self.env.ext_axi_monitor.last_beat_detail) if not write else []
+        tag = (
+            f"row={row} dir={d} burst={kind} start=0x{start:08x} len={nbeats - 1} size=2 "
+            f"dead={int(dead)} id=0x{a.axi_id:x} attrs=[{a}]"
+        )
+        self._ctrl(
+            "ROW-REGPAGE-BURST-SHAPE", self._shape_ok(ax, start, nbeats, burst), f"{tag} ax={ax}"
+        )
+        self.page_counts[f"{row}_{kind}_{d}_{'dead' if dead else 'reg'}"] += 1
+
+        exp_id = a.axi_id
+        if write:
+            proto = s.resp_id == exp_id
+            pline = f"{tag} bid={_hex(s.resp_id)} expect_id=0x{exp_id:x}"
+        else:
+            rids = [rid for _c, rid, _l in detail]
+            lasts = [last for _c, _r, last in detail]
+            proto = (
+                len(detail) == nbeats
+                and all(rid == exp_id for rid in rids)
+                and lasts == [0] * (nbeats - 1) + [1]
+            )
+            pline = (
+                f"{tag} beats={len(detail)} expect_beats={nbeats} "
+                f"rid_mismatch={sum(1 for rid in rids if rid != exp_id)} expect_id=0x{exp_id:x} "
+                f"rlast_at={[i for i, last in enumerate(lasts) if last]}"
+            )
+        if proto:
+            self.logger.info("CHK-ROW-REGPAGE-BURST-PROTO PASS: %s", pline)
+        else:
+            self._fail("CHK-ROW-REGPAGE-BURST-PROTO", pline)
+
+        if write:
+            codes = _RN.get(s.resp_code, s.resp_code)
+            data = "na"
+        else:
+            got = [(s.rdata >> (32 * i)) & 0xFFFF_FFFF for i in range(nbeats)]
+            codes = ",".join(str(_RN.get(c, c)) for c in beats)
+            data = ",".join(f"{g:x}" for g in got)
+        self.logger.info(
+            "OBS-ROW-REGPAGE-BURST LOG: %s codes=%s rdata=%s graded=0", tag, codes, data
+        )
+
+        if before is not None:
+            after = await self._page_keep_snapshot(row)
+            diff = [
+                f"0x{w:08x}:0x{v:x}->0x{after[w]:x}" for w, v in before.items() if after[w] != v
+            ]
+            self.logger.info(
+                "OBS-ROW-REGPAGE-KEEP LOG: %s bresp=%s words_compared=%d changed=%d diff=%s "
+                "graded=0",
+                tag,
+                _RN.get(s.resp_code),
+                len(before),
+                len(diff),
+                diff,
+            )
+
+    async def _reg_page_legs(self) -> None:
+        """Attribute writes to the DMA and SPI host register pages, attribute
+        reads of the SPI host page, and long INCR and WRAP bursts into both pages."""
+        rng = self.page_rng
+        for row, addr in PAGE_ATTR_REGS:
+            await self._lsu_write_reg(
+                addr, rng.getrandbits(32) | 1, f"{row} attribute-leg preload", lsu_shape=True
+            )
+            self.logger.info(
+                "CTRL-ROW-ATTR-PRELOAD LOG: row=%s addr=0x%08x model=0x%08x",
+                row,
+                addr,
+                self._expect_reg(addr),
+            )
+            await self._page_attr_writes(row, addr)
+        await self._page_attr_reads()
+        for row, base in REG_PAGES:
+            first, end = self._dead_span(base)
+            for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+                start = first + 4 * rng.randrange(0, (end - first) // 4 - AXI_MAX_BEATS + 1)
+                await self._page_burst(row, op, start, AXI_MAX_BEATS, AXI_INCR, dead=True)
+                nbeats = rng.choice(WRAP_BEATS)
+                win = 4 * nbeats
+                lo = -(-first // win) * win
+                start = lo + win * rng.randrange(0, (end - lo) // win)
+                await self._page_burst(row, op, start, nbeats, AXI_WRAP, dead=True)
+        reg = rng.choice(rr.stable_regs("dma"))
+        room = ((reg.addr & ~(AXI_PAGE - 1)) + AXI_PAGE - reg.addr) // 4
+        nbeats = rng.randrange(2, min(AXI_MAX_BEATS, room) + 1)
+        await self._page_burst("dma", SepAxiOp.READ, reg.addr, nbeats, AXI_INCR, dead=False)
+        want = 2 * len(REG_PAGES) * 2 + 1
+        n_burst = sum(v for k, v in self.page_counts.items() if not k.startswith("attr_"))
+        self._ctrl(
+            "ROW-REGPAGE-RAND",
+            n_burst == want
+            and self.page_counts["attr_write"] == ATTR_ROUNDS * len(PAGE_ATTR_REGS)
+            and self.page_counts["attr_read"] == ATTR_ROUNDS,
+            f"bursts={n_burst} expect={want} counts={dict(sorted(self.page_counts.items()))}",
+        )
+
+    # ------------------------------------------------- target attribute leg
+    def _tgt_legs(self, *, write: bool) -> tuple[tuple[dict[str, int], int, int], ...]:
+        """Two (attributes, WUSER, AxID) sets: a seeded draw and its complement.
+
+        AxPROT, AxUSER, AxQOS, AxREGION, WUSER and AxID are inverted; AxCACHE
+        takes the other value of a complementary non-reserved pair; AxLOCK is 0.
+        The rounds alternate the two sets, so every bit of every field moves both
+        ways on each target. AxPROT[1] takes both values, and the leg's filter
+        entries admit both."""
+        r = self.attr_rng
+        a = SepInboundAttrs(r, write=write, lock_ok=False)
+        ch = "aw" if write else "ar"
+        umask = (1 << len(getattr(cocotb.top, f"m_axi_{ch}user"))) - 1
+        imask = (1 << len(getattr(cocotb.top, f"m_axi_{ch}id"))) - 1
+        wmask = (1 << len(cocotb.top.m_axi_wuser)) - 1
+        c0, c1 = r.choice(CACHE_PAIRS)
+        aid = r.randrange(1, imask)
+        wuser = a.attrs["wuser"] if write else 0
+        d = {
+            "prot": a.prot,
+            "user": a.user,
+            "cache": c0,
+            "qos": a.attrs["qos"],
+            "region": a.attrs["region"],
+            "lock": 0,
+        }
+        f = {
+            "prot": a.prot ^ 0b111,
+            "user": a.user ^ umask,
+            "cache": c1,
+            "qos": a.attrs["qos"] ^ 0xF,
+            "region": a.attrs["region"] ^ 0xF,
+            "lock": 0,
+        }
+        return (d, wuser, aid), (f, wuser ^ wmask, aid ^ imask)
+
+    def _tgt_admit(self, addr: int, write: bool, drawn: dict[str, int]) -> int | None:
+        """The filter verdict of the leg's entries: None when admitted, else DECERR
+        (``hw/ip/axi_filter/doc/index.adoc``, Blocked Transactions)."""
+        v = self.tgt_filter.verdict(
+            addr, write=write, prot1=(drawn["prot"] >> 1) & 1, user=drawn["user"]
+        )
+        return None if v.allowed else DECERR
+
+    async def _attr_entries(self, enable: bool) -> None:
+        """Program (or reset) the leg's secure local entry and the two External entries."""
+        bank = SepFilterBank(self, "in")
+        self.tgt_filter = FilterModel(bank.n, "in")
+        local = FilterEntry(
+            start=_SEP_LOCAL[0],
+            end=_SEP_LOCAL[1],
+            enabled=True,
+            read_allowed=True,
+            write_allowed=True,
+            allow_ns=bool((SI_PROT >> 1) & 1),
+            allow_burst=True,
+        )
+        self.tgt_filter.set(0, local)
+        idxs = (TGT_SEC_ENTRY, *TGT_EXT_ENTRIES)
+        if not enable:
+            for i in idxs:
+                await bank.restore_reset(i)
+            return
+        ents = (
+            replace(local, allow_ns=False),
+            replace(local, start=EXT_BASE, end=EXT_END),
+            replace(local, start=EXT_BASE, end=EXT_END, allow_ns=False),
+        )
+        for i, e in zip(idxs, ents):
+            await bank.program(i, e)
+            self.tgt_filter.set(i, e)
+
+    async def _tgt_access(
+        self,
+        row: str,
+        op: SepAxiOp,
+        addr: int,
+        leg: tuple[dict[str, int], int, int],
+        *,
+        size: int = 2,
+        wdata: int = 0,
+    ) -> tuple[SepAxiAccessSeq, bool]:
+        """One SI access of the leg; returns the sequence and CTRL-ROW-ATTR."""
+        drawn, wuser, aid = leg
+        write = op is SepAxiOp.WRITE
+        s, seen = await self._si_attrs(
+            op,
+            addr,
+            drawn,
+            size=size,
+            wdata=wdata,
+            wuser=wuser if write else None,
+            axi_id=aid,
+        )
+        want = {**drawn, "addr": addr, "size": size, "id": aid}
+        if write:
+            want["wuser"] = wuser
+        return s, self._attr_ctrl(row, "W" if write else "R", want, seen)
+
+    async def _tgt_cell(
+        self,
+        row: str,
+        op: SepAxiOp,
+        addr: int,
+        leg: tuple[dict[str, int], int, int],
+        exp_resp: int,
+        exp_rdata: int | None = None,
+        *,
+        size: int = 2,
+        cite: str,
+    ) -> None:
+        """CHK-ROW-ATTR-CELL: an SI access with drawn attributes to an unbacked or
+        refusing cell answers the cell's code (and read data where stated).
+
+        The cell holds for any request attributes; the leg's filter verdict
+        (DECERR when no entry admits) overrides it."""
+        write = op is SepAxiOp.WRITE
+        n = 1 << size
+        wd = self.attr_rng.getrandbits(8 * n) if write else 0
+        s, reach = await self._tgt_access(row, op, addr, leg, size=size, wdata=wd)
+        blocked = self._tgt_admit(addr, write, leg[0])
+        want_resp = exp_resp if blocked is None else blocked
+        want_data = exp_rdata if blocked is None else None
+        got = s.rdata & ((1 << (8 * min(n, 4))) - 1)
+        ok = reach and s.resp_code == want_resp and (write or want_data is None or got == want_data)
+        line = (
+            f"row={row} dir={'W' if write else 'R'} size={size} addr=0x{addr:08x} "
+            f"id=0x{leg[2]:x} attrs=[{_attr_txt(leg[0])}] resp={_RN.get(s.resp_code)} "
+            f"rdata={'na' if write else f'0x{got:x}'} expect={_RN.get(want_resp)}/"
+            f"{'na' if write or want_data is None else f'0x{want_data:x}'} "
+            f"filter={'admit' if blocked is None else 'block'} src={cite}"
+        )
+        if ok:
+            self.logger.info("CHK-ROW-ATTR-CELL PASS: %s", line)
+        else:
+            self._fail("CHK-ROW-ATTR-CELL", line)
+        self.page_counts["tgt_cell"] += 1
+
+    async def _tgt_reg_reads(self, row: str, addr: int) -> None:
+        """SI reads of a target register with the leg's drawn attributes (CHK-ROW)."""
+        reg = self._page_reg(addr)
+        legs = self._tgt_legs(write=False)
+        model = self._expect_reg(addr)
+        for k in range(ATTR_ROUNDS):
+            drawn, _w, aid = legs[k % 2]
+            if self._tgt_admit(addr, False, drawn) is not None:
+                raise RuntimeError(f"{row}: the leg's entries do not admit 0x{addr:08x}")
+            await self._attr_read(row, reg, drawn, graded=True, axi_id=aid)
+            self.page_counts["tgt_read"] += 1
+        self.regval[addr] = model
+
+    async def _tgt_reg_leg(self) -> None:
+        """Register writes and reads with drawn attributes on every target that has
+        a plain register: CHK-ROW-ATTR-WRITE and CHK-ROW."""
+        for row, addr in TGT_WRITE_REGS:
+            # A watchdog read-back waits for the previous write to land in the
+            # clk_wdt_i domain.
+            saved = self.cfg.axi_timeout_ns
+            if row == "wdt":
+                self.cfg.axi_timeout_ns = max(saved, WDT_CDC_CLKS * self.cfg.wdt_clk_period_ns)
+            try:
+                await self._lsu_write_reg(
+                    addr,
+                    self.attr_rng.getrandbits(32) | 1,
+                    f"{row} target-leg preload",
+                    lsu_shape=True,
+                )
+                legs = self._tgt_legs(write=True)
+                for drawn, _w, _i in legs:
+                    if self._tgt_admit(addr, True, drawn) is not None:
+                        raise RuntimeError(f"{row}: the leg's entries do not admit 0x{addr:08x}")
+                await self._page_attr_writes(row, addr, legs=legs, count="tgt_write")
+                await self._tgt_reg_reads(row, addr)
+            finally:
+                self.cfg.axi_timeout_ns = saved
+
+    async def _tgt_cell_leg(self) -> None:
+        """Drawn-attribute accesses to the TRNG window, a crypto Reserved row and
+        the entropy pool (CHK-ROW-ATTR-CELL)."""
+        r = self.attr_rng
+        trng = TRNG_BASE + 4 * r.randrange(TRNG_SIZE // 4)
+        rsvd_base = r.choice([b for b in rr.RESERVED_BASES if in_crypto_region(b)])
+        rsvd_row = rr.reserved_row(rsvd_base)
+        rsvd = rsvd_base + 4 * r.randrange((rsvd_row.end + 1 - rsvd_base) // 4)
+        pool_past = POOL_BASE + POOL_EXTENT
+        pool_rd = pool_past + 4 * r.randrange((AXI_PAGE - POOL_EXTENT) // 4)
+        pool_wr = POOL_BASE + 8 * r.randrange(AXI_PAGE // 8)
+        for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+            write = op is SepAxiOp.WRITE
+            for row, addr, cite in (
+                ("trng", trng, "memory_map.adoc:85-92"),
+                ("crypto_rsvd", rsvd, "sep_memory_map.rdl Reserved row"),
+            ):
+                cell = rr.expected_cell(addr, "w" if write else "r") if row != "trng" else None
+                exp = (TRNG_RESP, TRNG_RDATA) if cell is None else (cell.resp, cell.rdata)
+                legs = self._tgt_legs(write=write)
+                for k in range(ATTR_ROUNDS):
+                    await self._tgt_cell(row, op, addr, legs[k % 2], *exp, cite=cite)
+        legs = self._tgt_legs(write=True)
+        for k, (size, off) in enumerate(POOL_WRITE_SHAPES):
+            await self._tgt_cell(
+                "pool",
+                SepAxiOp.WRITE,
+                pool_wr + off,
+                legs[k % 2],
+                POOL_WRITE_RESP,
+                size=size,
+                cite="entropy_pool.adoc:38-39",
+            )
+        legs = self._tgt_legs(write=False)
+        for k in range(ATTR_ROUNDS):
+            await self._tgt_cell(
+                "pool",
+                SepAxiOp.READ,
+                pool_rd,
+                legs[k % 2],
+                POOL_UNMAPPED_RESP,
+                POOL_UNMAPPED_RDATA,
+                cite="entropy_pool.adoc:47-48",
+            )
+
+    async def _tgt_ext_leg(self) -> None:
+        """SEP External window and eFuse shim word with drawn attributes.
+
+        CHK-ROW-EXT-FWD: each SI access above the shim leaves on the extension
+        port once with the issued address (``hw/sys/sep/doc/memory_map.adoc``, SEP
+        External row: the adopter's implementation answers; ``fabric.adoc:139-151``,
+        the inbound path forwards addresses below 0x4000_0000 into the local
+        fabric). OBS-ROW-EXT-RESP: the response is adopter-defined, so its code is
+        logged. CHK-ROW-EXT-SHIM: SI accesses to the shim word never leave on the
+        extension port (``hw/sys/sep/doc/memory_map.adoc:160-166``: the shim window
+        is forwarded unchanged to the SHIM). Each SI write flips the lowest
+        ``sw = rw`` bit of the word, and the LSU read after it returns the RDL write
+        result; each SI read and the LSU read after it return the current value. The
+        word values come from the reference SHIM register description
+        (``efuse_shim_ctrl.rdl``), so they grade the bench SHIM model; the routing is
+        the DUT claim. The leg restores the word. OBS-ROW-EXT-SHIM-RESP logs the shim
+        codes."""
+        r = self.attr_rng
+        ext = EXT_BASE + AXI_PAGE + 4 * r.randrange((EXT_END + 1 - EXT_BASE - AXI_PAGE) // 4)
+        for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+            write = op is SepAxiOp.WRITE
+            legs = self._tgt_legs(write=write)
+            for k in range(ATTR_ROUNDS):
+                task, seen = self._watch_handshakes("pr_ext", write=write)
+                try:
+                    s, reach = await self._tgt_access(
+                        "sep_external", op, ext, legs[k % 2], wdata=r.getrandbits(32)
+                    )
+                finally:
+                    task.kill()
+                blocked = self._tgt_admit(ext, write, legs[k % 2][0])
+                want = [] if blocked is not None else [ext]
+                line = (
+                    f"dir={'W' if write else 'R'} addr=0x{ext:08x} id=0x{legs[k % 2][2]:x} "
+                    f"attrs=[{_attr_txt(legs[k % 2][0])}] pr_ext="
+                    f"[{' '.join(f'0x{a:08x}' for a in seen)}] expect="
+                    f"[{' '.join(f'0x{a:08x}' for a in want)}]"
+                )
+                if reach and seen == want:
+                    self.logger.info("CHK-ROW-EXT-FWD PASS: %s", line)
+                else:
+                    self._fail("CHK-ROW-EXT-FWD", line)
+                self.logger.info(
+                    "OBS-ROW-EXT-RESP LOG: %s resp=%s rdata=%s graded=0",
+                    line,
+                    _RN.get(s.resp_code),
+                    "na" if write else f"0x{s.rdata & 0xFFFF_FFFF:08x}",
+                )
+                self.page_counts["tgt_ext"] += 1
+
+        _r, ref = await self._lsu(SepAxiOp.READ, SHIM_WORD, expect="any", lsu_shape=True)
+        ref &= 0xFFFF_FFFF
+        shim = rr.reg_by_word()[SHIM_WORD]
+        rw = shim.rw_mask(SHIM_WORD)
+        cur = ref
+        for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+            write = op is SepAxiOp.WRITE
+            legs = self._tgt_legs(write=write)
+            for k in range(ATTR_ROUNDS):
+                wd = cur ^ (rw & -rw)
+                exp, mask = rr.write_readback(SHIM_WORD, cur, wd) if write else (cur, 0xFFFF_FFFF)
+                task, seen = self._watch_handshakes("pr_ext", write=write)
+                try:
+                    s, reach = await self._tgt_access(
+                        "efuse_shim", op, SHIM_WORD, legs[k % 2], wdata=wd
+                    )
+                finally:
+                    task.kill()
+                _r, after = await self._lsu(SepAxiOp.READ, SHIM_WORD, expect="any", lsu_shape=True)
+                after &= 0xFFFF_FFFF
+                got = s.rdata & 0xFFFF_FFFF
+                want_port = []
+                line = (
+                    f"dir={'W' if write else 'R'} addr=0x{SHIM_WORD:08x} id=0x{legs[k % 2][2]:x} "
+                    f"attrs=[{_attr_txt(legs[k % 2][0])}] pr_ext={len(seen)} "
+                    f"expect_pr_ext={len(want_port)} wdata={f'0x{wd:08x}' if write else 'na'} "
+                    f"before=0x{cur:08x} si_rdata={'na' if write else f'0x{got:08x}'} "
+                    f"lsu_after=0x{after:08x} expect=0x{exp & mask:08x} field_mask=0x{mask:08x}"
+                )
+                ok = (
+                    reach
+                    and seen == want_port
+                    and (after & mask) == (exp & mask)
+                    and (not write or (exp & mask) != (cur & mask))
+                    and (write or (got & mask) == (cur & mask))
+                )
+                cur = after
+                if ok:
+                    self.logger.info("CHK-ROW-EXT-SHIM PASS: %s", line)
+                else:
+                    self._fail("CHK-ROW-EXT-SHIM", line)
+                self.logger.info(
+                    "OBS-ROW-EXT-SHIM-RESP LOG: %s resp=%s graded=0", line, _RN.get(s.resp_code)
+                )
+                self.page_counts["tgt_shim"] += 1
+        await self._lsu_write_reg(SHIM_WORD, ref, "efuse_shim restore", lsu_shape=True)
+
+    async def _target_attr_leg(self) -> None:
+        """Drawn AxPROT (both NS values), AxUSER, AxCACHE, AxQOS, AxREGION, AxID and
+        WUSER on every local-crossbar target and crypto leg the SI reaches.
+
+        The SEP External accesses run first, so the local crossbar's ext initiator
+        sees AWADDR[29] set and then clear (CTRL-ROW-EXT-ADDR29)."""
+        await self._attr_entries(True)
+        task, aw = self.watch_xbar_ext_in(write=True)
+        try:
+            await self._tgt_ext_leg()
+            await self._tgt_cell_leg()
+            await self._tgt_reg_leg()
+        finally:
+            task.kill()
+            await self._attr_entries(False)
+        bit29 = [(a >> 29) & 1 for a in aw]
+        first = bit29.index(1) if 1 in bit29 else None
+        self._ctrl(
+            "ROW-EXT-ADDR29",
+            first is not None and 0 in bit29[first + 1 :],
+            f"xbar_ext_in_aw={len(aw)} first_bit29_set={first} "
+            f"later_bit29_clear={0 in bit29[first + 1 :] if first is not None else False}",
+        )
+        want = {
+            "tgt_write": ATTR_ROUNDS * len(TGT_WRITE_REGS),
+            "tgt_read": ATTR_ROUNDS * len(TGT_WRITE_REGS),
+            "tgt_cell": 2 * 2 * ATTR_ROUNDS + len(POOL_WRITE_SHAPES) + ATTR_ROUNDS,
+            "tgt_ext": 2 * ATTR_ROUNDS,
+            "tgt_shim": 2 * ATTR_ROUNDS,
+        }
+        got = {k: self.page_counts[k] for k in want}
+        self._ctrl("ROW-TGT-RAND", got == want, f"counts={got} expect={want}")
+
+    # ---------------------------------------------------------- target legs
+    def _tgt_vectors(self) -> list[dict[str, int]]:
+        """Attribute sets P, ~P and P, so each bit of each field moves both ways.
+
+        AxLOCK is 0: no SEP text states the response to an exclusive access."""
+        r = self.tgt_rng
+        top = cocotb.top
+        width = {
+            "prot": 3,
+            "user": len(top.m_axi_aruser),
+            "qos": 4,
+            "region": 4,
+            "wuser": len(top.m_axi_wuser),
+        }
+        p = {k: r.getrandbits(w) for k, w in width.items()}
+        n = {k: v ^ ((1 << width[k]) - 1) for k, v in p.items()}
+        p["cache"] = r.choice(TGT_CACHE)
+        n["cache"] = p["cache"] ^ 0xF
+        p["lock"] = n["lock"] = 0
+        return [p, n, dict(p)]
+
+    def _tgt_lens(self) -> tuple[int, int]:
+        """An AxLEN and its complement, both non-zero."""
+        n = self.tgt_rng.randrange(1, 255)
+        return n, n ^ 0xFF
+
+    async def _si_v(
+        self,
+        op: SepAxiOp,
+        addr: int,
+        v: dict[str, int],
+        *,
+        size: int = 2,
+        wdata: int = 0,
+        axlen: int = 0,
+        burst: int | None = None,
+    ) -> SepAxiAccessSeq:
+        """One SI access with the attributes of ``v``; ``axlen`` + 1 beats of ``size``."""
+        attrs = {k: v[k] for k in ("cache", "qos", "region", "lock")}
+        if op is SepAxiOp.WRITE:
+            attrs["wuser"] = v["wuser"]
+        return await self._si(
+            op,
+            addr,
+            size=size,
+            wdata=wdata,
+            length=(axlen + 1) << size,
+            burst=burst,
+            prot=v["prot"],
+            user=v["user"],
+            attrs=attrs,
+            rng=self.tgt_rng,
+        )
+
+    async def _tgt_entries(self, enabled: bool) -> None:
+        """Enable (or disable) the two inbound entries of the target legs."""
+        if not enabled:
+            for idx in (TGT_SECURE_ENTRY, TGT_EXT_ENTRY):
+                await self.tgt_bank.set_enabled(idx, False)
+            return
+        self.tgt_bank = SepFilterBank(self, "in")
+        for idx, start, ns in (
+            (TGT_SECURE_ENTRY, _SEP_LOCAL[0], False),
+            (TGT_EXT_ENTRY, EXT_BASE, True),
+        ):
+            await self.tgt_bank.program(
+                idx,
+                FilterEntry(
+                    start=start,
+                    end=EXT_END,
+                    enabled=True,
+                    read_allowed=True,
+                    write_allowed=True,
+                    allow_ns=ns,
+                    allow_burst=True,
+                ),
+            )
+
+    async def _tgt_reg(self, key: str, reg: rr.Reg, vecs: list[dict[str, int]]) -> None:
+        """CHK-ROW-TGT-W and CHK-ROW: a write and a read of ``reg`` with each vector.
+
+        Each write stores the complement of the word, so every RW field changes;
+        the LSU read after it must show the RDL write result. The read is graded
+        by CHK-ROW as at the default-attribute read."""
+        a = reg.addr
+        _r, first = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+        first &= 0xFFFF_FFFF
+        self.regval[a] = first
+        for i, v in enumerate(vecs):
+            cur = self.regval[a]
+            wd = (~cur) & 0xFFFF_FFFF
+            exp, mask = rr.write_readback(a, cur, wd)
+            drawn = {k: v[k] for k in AX_ATTRS}
+            s, seen = await self._si_attrs(
+                SepAxiOp.WRITE, a, drawn, wdata=wd, wuser=v["wuser"], rng=self.tgt_rng
+            )
+            want = {**drawn, "addr": a, "size": 2, "wuser": v["wuser"]}
+            ctrl = self._attr_ctrl(key, "W", want, seen)
+            _r, got = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
+            self.regval[a] = exp
+            line = (
+                f"row={key} reg={reg.name} vec={i} addr=0x{a:08x} attrs=[{_attr_txt(v)}] "
+                f"bresp={_RN.get(s.resp_code)} wdata=0x{wd:08x} before=0x{cur & mask:08x} "
+                f"lsu_after=0x{got & mask:08x} expect=OKAY/0x{exp & mask:08x} "
+                f"field_mask=0x{mask:08x}"
+            )
+            if (
+                ctrl
+                and s.resp_code == OKAY
+                and (got & mask) == (exp & mask)
+                and (exp & mask) != (cur & mask)
+            ):
+                self.logger.info("CHK-ROW-TGT-W PASS: %s", line)
+            else:
+                self._fail("CHK-ROW-TGT-W", line)
+            await self._attr_read(key, reg, drawn, graded=True, rng=self.tgt_rng, lsu_shape=True)
+        await self._lsu_write_reg(a, first, f"{key} {reg.name} restore", lsu_shape=True)
+
+    async def _tgt_bursts(
+        self, key: str, start: int, vecs: list[dict[str, int]], *, write: bool = True
+    ) -> None:
+        """INFO-ROW-TGT-BURST: INCR, WRAP and FIXED SI bursts from ``start``, the
+        writes carrying zeros. No text states the response of a burst to a register
+        region (hw/sys/sep/doc/memory_map.adoc:96-100); CHK-SI-ID-ECHO grades the
+        BID and RID of each one."""
+        n, ncomp = self._tgt_lens()
+        shapes = ((AXI_INCR, n), (AXI_INCR, ncomp), (AXI_WRAP, 15), (AXI_FIXED, 3))
+        for j, (burst, axlen) in enumerate(shapes):
+            v = vecs[j % 2]
+            for op in (SepAxiOp.READ, SepAxiOp.WRITE) if write else (SepAxiOp.READ,):
+                s = await self._si_v(op, start, v, axlen=axlen, burst=burst)
+                self.logger.info(
+                    "INFO-ROW-TGT-BURST LOG: row=%s dir=%s addr=0x%08x burst=%d len=%d "
+                    "attrs=[%s] resp=%s graded=0",
+                    key,
+                    "R" if op is SepAxiOp.READ else "W",
+                    start,
+                    burst,
+                    axlen,
+                    _attr_txt(v),
+                    _RN.get(s.resp_code),
+                )
+
+    async def _tgt_crypto_bursts(self, key: str, vecs: list[dict[str, int]]) -> None:
+        """CHK-ROW-TGT-CRYPTO-BURST: WRAP and FIXED SI bursts with each vector to a
+        crypto register answer DECERR on B or on every R beat and land no beat
+        (hw/sys/sep/doc/crypto.adoc:176-179)."""
+        mon = self.env.ext_axi_monitor
+        reg = self.tgt_rng.choice(rr.burst_start_regs(key))
+        start = reg.addr
+        for (burst, axlen), v in zip(((AXI_WRAP, 15), (AXI_FIXED, 3), (AXI_WRAP, 1)), vecs):
+            for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+                d = "R" if op is SepAxiOp.READ else "W"
+                snap = await self._snapshot(key, lsu_shape=True)
+                wd = ((~snap[start][0]) & 0xFFFF_FFFF) * sum(
+                    1 << (32 * i) for i in range(axlen + 1)
+                )
+                ch = "ar" if op is SepAxiOp.READ else "aw"
+                hs = cocotb.start_soon(capture_addr_handshake(ch, prefix="m_axi"))
+                if op is SepAxiOp.READ:
+                    mon.start_beat_capture()
+                s = await self._si_v(op, start, v, wdata=wd, axlen=axlen, burst=burst)
+                beats = mon.take_beat_capture() if op is SepAxiOp.READ else []
+                ax = take_handshake(hs)
+                after = await self._snapshot(key, lsu_shape=True)
+                changed = [
+                    f"0x{a:08x}" for a, (x, m) in snap.items() if (after[a][0] & m) != (x & m)
+                ]
+                if op is SepAxiOp.WRITE:
+                    resp_ok = s.resp_code == DECERR
+                else:
+                    resp_ok = len(beats) == axlen + 1 and all(b == DECERR for b in beats)
+                shape = None if ax is None else (ax["addr"], ax["len"], ax["burst"])
+                shape_ok = shape == (start, axlen, burst)
+                line = (
+                    f"row={key} reg={reg.name} dir={d} addr=0x{start:08x} burst={burst} "
+                    f"len={axlen} attrs=[{_attr_txt(v)}] resp={_RN.get(s.resp_code)} "
+                    f"beats={','.join(_RN.get(b, 'X') for b in beats) or 'na'} "
+                    f"regs_compared={len(snap)} changed={changed[:4]} ax={ax}"
+                )
+                if resp_ok and shape_ok and not changed:
+                    self.logger.info("CHK-ROW-TGT-CRYPTO-BURST PASS: %s", line)
+                else:
+                    self._fail("CHK-ROW-TGT-CRYPTO-BURST", line)
+
+    async def _tgt_pool(self, vecs: list[dict[str, int]]) -> None:
+        """CHK-ROW-TGT-POOL: with each vector, SI writes to a register word, to an
+        unmapped word and of one byte answer SLVERR, and an SI read of an unmapped
+        word answers SLVERR with zero data (hw/sys/sep/doc/entropy_pool.adoc:38-39,
+        46-48). Each vector follows a positive probe: one 64-bit SI read of STATUS
+        answers OKAY."""
+        r = self.tgt_rng
+        row = rr.map_row(POOL_BASE)
+        lo = POOL_BASE + POOL_EXTENT
+        for i, v in enumerate(vecs):
+            um = lo + 8 * r.randrange(0, (row.end + 1 - 8 - lo) // 8 + 1)
+            cells = (
+                (SepAxiOp.WRITE, r.choice(POOL_REGS) + 4 * (i % 2), 2),
+                (SepAxiOp.WRITE, um + 4 * (i % 2), 2),
+                (SepAxiOp.WRITE, um + r.randrange(0, 8), 0),
+                (SepAxiOp.READ, um + 4 * (i % 2), 2),
+            )
+            probe = await self._si(SepAxiOp.READ, POOL_STATUS, size=3, rng=r)
+            for op, a, size in cells:
+                d = "R" if op is SepAxiOp.READ else "W"
+                s = await self._si_v(op, a, v, size=size, wdata=r.getrandbits(8 << size))
+                got = s.rdata & ((1 << (8 << size)) - 1)
+                ok = (
+                    probe.resp_code == OKAY
+                    and s.resp_code == SLVERR
+                    and (op is SepAxiOp.WRITE or got == POOL_UNMAPPED_RDATA)
+                )
+                line = (
+                    f"init=SI vec={i} dir={d} size={size} addr=0x{a:08x} "
+                    f"off=0x{a - POOL_BASE:x} attrs=[{_attr_txt(v)}] resp={_RN.get(s.resp_code)} "
+                    f"rdata={'na' if d == 'W' else f'0x{got:x}'} "
+                    f"expect=SLVERR{'' if d == 'W' else '/0x0'} "
+                    f"probe_status_resp={_RN.get(probe.resp_code)}"
+                )
+                if ok:
+                    self.logger.info("CHK-ROW-TGT-POOL PASS: %s", line)
+                else:
+                    self._fail("CHK-ROW-TGT-POOL", line)
+
+    async def _tgt_trng(self, vecs: list[dict[str, int]]) -> None:
+        """CHK-ROW-TGT-TRNG: with no TRNG fitted the TRNG window answers DECERR to
+        single-beat reads and writes (hw/sys/sep/doc/memory_map.adoc:85-91): an SI
+        read, a 32-bit write and a 1-byte write with each vector. Control
+        CTRL-ROW-TGT-TRNG: the bench TRNG responder is off, and each access shows
+        one PR-TRNG address handshake; its AxPROT is logged."""
+        r = self.tgt_rng
+        on = self.rd(cocotb.top.ext_trng_axil_rsp_on_o)
+        off = self._ctrl("ROW-TGT-TRNG", on == 0, f"ext_trng_axil_rsp_on_o={on} expect=0")
+        taps = start_taps("PR-TRNG")
+        tap = taps["PR-TRNG"]
+        try:
+            for i, v in enumerate(vecs):
+                word = TRNG_BASE + 4 * r.randrange(0, TRNG_SIZE // 4)
+                cells = (
+                    (SepAxiOp.WRITE, word, 2),
+                    (SepAxiOp.READ, word, 2),
+                    (SepAxiOp.WRITE, word + r.randrange(0, 4), 0),
+                )
+                for op, a, size in cells:
+                    d = "R" if op is SepAxiOp.READ else "W"
+                    m = tap.mark()
+                    s = await self._si_v(op, a, v, size=size, wdata=r.getrandbits(8 << size))
+                    hs = tap.since(m, "ar" if d == "R" else "aw")
+                    seen = [b.prot for b in hs]
+                    reach = self._ctrl(
+                        "ROW-TGT-TRNG",
+                        len(hs) == 1,
+                        f"addr=0x{a:08x} dir={d} port_beats={len(hs)} expect=1 "
+                        f"port_prot={seen} issued_prot={v['prot']}",
+                    )
+                    line = (
+                        f"init=SI vec={i} dir={d} size={size} addr=0x{a:08x} "
+                        f"attrs=[{_attr_txt(v)}] resp={_RN.get(s.resp_code)} "
+                        f"rdata=0x{s.rdata & 0xFFFF_FFFF:08x} expect=DECERR"
+                    )
+                    if off and reach and s.resp_code == DECERR:
+                        self.logger.info("CHK-ROW-TGT-TRNG PASS: %s", line)
+                    else:
+                        self._fail("CHK-ROW-TGT-TRNG", line)
+        finally:
+            await stop_taps(taps)
+
+    async def _tgt_ext(self, vecs: list[dict[str, int]]) -> None:
+        """CHK-ROW-TGT-EXT: SI single beats and INCR, WRAP and FIXED bursts with
+        each vector to the extension port window. The request leaves on PR-EXT
+        once with the issued address, AxLEN, AxSIZE and AxBURST: the inbound
+        crossbar forwards it with its address truncated and its ID reduced, and
+        the local crossbar sends it out on the extension port
+        (hw/sys/sep/doc/fabric.adoc:149-152, 168-171). AxCACHE is the issued value
+        (hw/sys/sep/doc/cpu.adoc:124-125). No text states AxUSER or AxPROT at the
+        port: OBS-ROW-TGT-EXT-ATTR logs them against the issued values. The
+        initiator receives the response codes the port returns, beat for beat (the
+        SEP External row is adopter-defined, hw/sys/sep/doc/memory_map.adoc)."""
+        r = self.tgt_rng
+        mon = self.env.ext_axi_monitor
+        n, ncomp = self._tgt_lens()
+        shapes = (
+            (AXI_INCR, 0),
+            (AXI_INCR, n),
+            (AXI_INCR, ncomp),
+            (AXI_WRAP, 15),
+            (AXI_FIXED, 3),
+            (AXI_INCR, 0),
+        )
+        taps = start_taps("PR-EXT", "PR-EXT-RSP")
+        req, rsp = taps["PR-EXT"], taps["PR-EXT-RSP"]
+        try:
+            for j, (burst, axlen) in enumerate(shapes):
+                v = vecs[j % 2]
+                for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+                    rd = op is SepAxiOp.READ
+                    m_req, m_rsp = req.mark(), rsp.mark()
+                    if rd:
+                        mon.start_beat_capture()
+                    s = await self._si_v(
+                        op,
+                        EXT_PORT_ADDR,
+                        v,
+                        wdata=r.getrandbits(32 * (axlen + 1)),
+                        axlen=axlen,
+                        burst=burst,
+                    )
+                    beats = mon.take_beat_capture() if rd else [s.resp_code]
+                    ax = req.since(m_req, "ar" if rd else "aw")
+                    port = [b.resp for b in rsp.since(m_rsp, "r" if rd else "b")]
+                    want = {
+                        "addr": EXT_PORT_ADDR,
+                        "cache": v["cache"],
+                        "len": axlen,
+                        "size": 2,
+                        "burst": burst,
+                    }
+                    fwd = len(ax) == 1 and all(ax[0].fields.get(k) == w for k, w in want.items())
+                    self.logger.info(
+                        "OBS-ROW-TGT-EXT-ATTR LOG: dir=%s burst=%d len=%d issued_user=0x%x "
+                        "port_user=%s issued_prot=0x%x port_prot=%s",
+                        "R" if rd else "W",
+                        burst,
+                        axlen,
+                        v["user"],
+                        [_hex(b.fields.get("user")) for b in ax],
+                        v["prot"],
+                        [_hex(b.fields.get("prot")) for b in ax],
+                    )
+                    ok = fwd and len(port) == (axlen + 1 if rd else 1) and list(beats) == port
+                    line = (
+                        f"init=SI dir={'R' if rd else 'W'} burst={burst} len={axlen} "
+                        f"attrs=[{_attr_txt(v)}] port_req={[b.fmt() for b in ax]} "
+                        f"resp={','.join(_RN.get(b, 'X') for b in beats)} "
+                        f"port_resp={','.join(_RN.get(b, 'X') for b in port)}"
+                    )
+                    if ok:
+                        self.logger.info("CHK-ROW-TGT-EXT PASS: %s", line)
+                    else:
+                        self._fail("CHK-ROW-TGT-EXT", line)
+        finally:
+            await stop_taps(taps)
+
+    async def _lsu_id_leg(self) -> None:
+        """CHK-ROW-LSU-ID: LSU reads and writes with the LSU tags 1, 2, 3 and 0 to
+        the entropy pool and to the extension port window answer with BID or RID
+        equal to the AxID (Arm IHI 0022: a response carries the ID of its request;
+        hw/sys/sep/doc/fabric.adoc:22-23). Each access has the LSU request shape
+        (``lsu_attrs``): the 64-bit read carries AxCACHE 0b1111, the 32-bit
+        accesses AxCACHE 0. The response codes are logged."""
+        cells = (
+            ("pool", SepAxiOp.READ, POOL_STATUS, 3),
+            ("pool", SepAxiOp.WRITE, POOL_BASE + POOL_EXTENT, 2),
+            ("ext", SepAxiOp.READ, EXT_PORT_ADDR, 2),
+            ("ext", SepAxiOp.WRITE, EXT_PORT_ADDR, 2),
+        )
+        for row, op, a, size in cells:
+            for k in TGT_LSU_IDS:
+                resp, _ = await self._lsu(op, a, size=size, expect="any", axi_id=k, lsu_shape=True)
+                line = (
+                    f"row={row} dir={'R' if op is SepAxiOp.READ else 'W'} size={size} "
+                    f"addr=0x{a:08x} axid={k} resp_id={self.lsu_resp_id} resp={_RN.get(resp)}"
+                )
+                if self.lsu_resp_id == k:
+                    self.logger.info("CHK-ROW-LSU-ID PASS: %s", line)
+                else:
+                    self._fail("CHK-ROW-LSU-ID", line)
+
+    async def _sram_wrap_leg(self) -> None:
+        """CHK-ROW-SRAM-WRAP: four SI WRAP bursts of four 8-byte beats, issued
+        together with distinct AxIDs to four SRAM windows, are refused: each write
+        answers BRESP=SLVERR and leaves SRAM unchanged, and every read beat answers
+        RRESP=SLVERR (hw/sys/sep/doc/fabric.adoc:62-65). The writes run first. The
+        bursts bypass the sequencer so that they are in flight together; the
+        response IDs they observe are logged."""
+        axi = self.env.ext_axi_agent.driver.axi
+        mon = self.env.ext_axi_monitor
+        r = self.tgt_rng
+        nwin = SRAM_SIZE // SRAM_WRAP_SPAN
+        first = r.randrange(nwin // 2, nwin - SRAM_WRAP_BURSTS)
+        wins = [SRAM_BASE + (first + k) * SRAM_WRAP_SPAN for k in range(SRAM_WRAP_BURSTS)]
+        free = list(range(1, 64))
+        ids = [free.pop(r.randrange(0, len(free))) for _ in wins]
+        words = [w + 8 * j for w in wins for j in range(SRAM_WRAP_SPAN // 8)]
+        before = {}
+        for a in words:
+            _r, before[a] = await self._lsu(SepAxiOp.READ, a, size=3, lsu_shape=True)
+        common = {
+            "size": 3,
+            "burst": AXI_WRAP,
+            "prot": SI_PROT,
+            "check_response": False,
+            "timeout_ns": self.cfg.axi_timeout_ns,
+        }
+        for op in (SepAxiOp.WRITE, SepAxiOp.READ):
+            rd = op is SepAxiOp.READ
+            beats: list[int] = []
+            if rd:
+                mon.open_error_rdata_window()
+                mon.start_beat_capture()
+            try:
+                tasks = []
+                for w, i in zip(wins, ids):
+                    start = w + SRAM_WRAP_SPAN // 2
+                    if rd:
+                        coro = axi.read_bytes_result(start, SRAM_WRAP_SPAN, id=i, **common)
+                    else:
+                        payload = b"".join(
+                            ((~before[w + 8 * j]) & ((1 << 64) - 1)).to_bytes(8, "little")
+                            for j in range(SRAM_WRAP_SPAN // 8)
+                        )
+                        coro = axi.write_bytes_result(start, payload, id=i, **common)
+                    tasks.append(cocotb.start_soon(coro))
+                res = [await t for t in tasks]
+            finally:
+                if rd:
+                    beats = list(mon.take_beat_capture())
+                    mon.close_error_rdata_window()
+            changed = []
+            if not rd:
+                for a in words:
+                    _r, after = await self._lsu(SepAxiOp.READ, a, size=3, lsu_shape=True)
+                    if after != before[a]:
+                        changed.append(f"0x{a:08x}")
+            nbeats = SRAM_WRAP_BURSTS * SRAM_WRAP_SPAN // 8
+            ok = all(x.resp == SLVERR for x in res) and not changed
+            if rd:
+                ok = ok and len(beats) == nbeats and all(b == SLVERR for b in beats)
+            line = (
+                f"init=SI dir={'R' if rd else 'W'} windows={[f'0x{w:08x}' for w in wins]} "
+                f"axid={ids} observed_id={[x.observed_id for x in res]} "
+                f"resp={[_RN.get(x.resp) for x in res]} "
+                f"beats={len(beats) if rd else 'na'} words_compared={len(words)} "
+                f"changed={changed[:4]} expect=SLVERR"
+            )
+            if ok:
+                self.logger.info("CHK-ROW-SRAM-WRAP PASS: %s", line)
+            else:
+                self._fail("CHK-ROW-SRAM-WRAP", line)
+
+    async def _target_legs(self) -> None:
+        """Window closed: SI accesses with drawn attributes and bursts to the
+        targets the SI reaches, LSU tag IDs, and concurrent SRAM WRAP bursts. The
+        legs add two inbound entries and disable them at the end."""
+        r = self.tgt_rng
+        vecs = self._tgt_vectors()
+        ck = r.choice(rr.BURST_ROWS)
+        regs = (
+            ("dma", r.choice(rr.burst_start_regs("dma"))),
+            ("wdt", r.choice(rr.burst_start_regs("wdt"))),
+            ("spi_host", rr.reg_by_word()[SPI_CSID]),
+            (ck, r.choice(rr.burst_start_regs(ck))),
+            ("shim", rr.reg_by_word()[SHIM_WORD]),
+        )
+        self.logger.info(
+            "INFO-ROW-TGT LOG: seed=%d vectors=%s regs=%s",
+            self.random_seed(),
+            " | ".join(_attr_txt(v) for v in vecs),
+            " ".join(f"{k}:{g.name}" for k, g in regs),
+        )
+        saved = self.cfg.axi_timeout_ns
+        # A read of a watchdog register waits for the previous write to land in
+        # the clk_wdt_i domain.
+        self.cfg.axi_timeout_ns = max(saved, WDT_CDC_CLKS * self.cfg.wdt_clk_period_ns)
+        await self._tgt_entries(True)
+        try:
+            for key, page in (
+                ("dma", rr.ROW_BASE["dma"]),
+                ("wdt", rr.ROW_BASE["wdt"]),
+                ("spi_host", SPI_BASE),
+                ("pool", POOL_BASE),
+            ):
+                await self._tgt_bursts(key, page + UNBACKED_OFF, vecs)
+            # Burst writes from the shim word would land beats on SHIM offsets no
+            # text defines, so the shim takes read bursts only.
+            await self._tgt_bursts("shim", SHIM_WORD, vecs, write=False)
+            for key, reg in regs:
+                await self._tgt_reg(key, reg, vecs)
+            await self._tgt_crypto_bursts(ck, vecs)
+            await self._tgt_pool(vecs)
+            await self._tgt_trng(vecs)
+            await self._tgt_ext(vecs)
+            await self._lsu_id_leg()
+            await self._sram_wrap_leg()
+        finally:
+            self.cfg.axi_timeout_ns = saved
+            await self._tgt_entries(False)
+
     async def _graded_legs(self) -> None:
         """Every graded leg; each opens the window only around its graded accesses."""
         self._open()
@@ -2416,6 +3840,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         await self._burst_past_leg()
         await self._fabric_csr_leg()
         await self._subword_leg()
+        await self._reg_page_legs()
+        await self._target_attr_leg()
+        await self._target_legs()
 
     async def run_scenario(self) -> None:
         self.rng = SepSeededRng(self.random_seed())
@@ -2430,6 +3857,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         self.noalias_ctl: set[str] = set()
         self.live_draw: dict[str, tuple[rr.Reg, dict[str, int]]] = {}
         self.leg_rng = SepSeededRng(self.random_seed() ^ _ATTR_SALT)
+        self.page_rng = SepSeededRng(self.random_seed() ^ _REGPAGE_SALT)
+        self.page_counts: Counter = Counter()
+        self.attr_rng = SepSeededRng(self.random_seed() ^ _ATTR_TARGET_SALT)
+        self.wrap_rng = SepSeededRng(self.random_seed() ^ _WRAP_SALT)
+        self.tgt_rng = SepSeededRng(self.random_seed() ^ _TGT_SALT)
+        self.lsu_resp_id: int | None = None
         inventory = self._inventory()
         self.logger.info(
             "INFO-ROW-INVENTORY LOG: seed=%d cells=%d live=%s",

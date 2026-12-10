@@ -2,8 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
 // RV32 M, C, Zba, Zbb and Zbc instruction results, the Zbs illegal-instruction
-// trap, the pmpaddr registers, mrac against a PMP-denied user-mode load, and
-// the minstret delta of a straight-line block.
+// trap, the pmpaddr registers, mrac against a PMP-denied user-mode load, the
+// minstret delta of a straight-line block, the mhpmcounter3-6 counts of a
+// fixed block, the firmware-initiated halt through mpmc, and a spin during
+// which the host drives the MPC debug and the PMU halt and run requests.
 //
 // The host (cocotb/tests/cpu/sep_cpu_isa_pmp_csr_test.py) draws the operands,
 // the 16 pmpaddr values, the four mrac values and the seeded SRAM words, and
@@ -12,9 +14,9 @@
 // readback and trap record, and the host compares them with its table.
 //
 // This file is built for RV32I (fw.mk), so the only M, C, Zba, Zbb, Zbc or Zbs
-// encodings it retires are the explicit instruction words of exec_op() and of
-// the bset step. Each row word is written as data (.word / .half), so the
-// assembler cannot replace it.
+// encodings it retires are the explicit instruction words of exec_op(), of
+// the bset step and of perf_block(). Each such word is written as data
+// (.word / .half), so the assembler cannot replace it.
 //
 // Console lines:
 //   M G <leg> / M C <leg>                  leg markers (sep_console_rec.h)
@@ -26,6 +28,14 @@
 //                                          pmpaddr16 and pmpaddr63 probes (pmpx_probe)
 //   MSECCFG v= traps= MRAC j= v= rb= traps= mcause= mepc= rok= rden= INSTRET r1= r2= pc1=
 //   pc2=
+//   PERF p= e3..e6= c3..c6= h3..h6=        mhpmevent readback and mhpmcounter3-6 after
+//                                          perf_block() (pass p of k_perf_ev; pass 2 holds
+//                                          mhpmcounter5 inhibited)
+//   REQ fwhalt / FWHALT c0= c1= mpmc=
+//                                          mcycle before the mpmc halt write and after
+//                                          the wake-up, and the mpmc readback
+//   REQ halt / HALTSPIN n=                 the spin during which the host drives the MPC
+//                                          and PMU halt and run requests
 
 #include <stdint.h>
 
@@ -65,6 +75,13 @@ volatile uint32_t g_prm[P_WORDS] = {
 #define PMP_R 0x01u
 #define PMP_X 0x04u
 #define PMP_NAPOT 0x18u
+
+// mcountinhibit bits 3-6 (mhpmcounter3-6); bits 0 and 2 (mcycle, minstret) at 0.
+#define HPM_INHIBIT 0x78u
+// mpmc value of the halt write: halt = 1, haltie = 0 (mstatus.mie unchanged).
+#define MPMC_HALT 0x1u
+// Loop iterations of the spin that the host halts and resumes twice.
+#define HALT_SPIN 4000u
 
 #define CSR_READ(n) \
     ({ \
@@ -484,6 +501,94 @@ static void __attribute__((noinline)) instret_block(uint32_t *out) {
 }
 extern char isa_r1[], isa_r2[];
 
+// ---- performance counters ----
+// Event numbers of mhpmevent3-6 for each pass: 9 multiplications, 10 divisions
+// and remainders, 11 loads, 12 stores committed. The second pass rotates them,
+// so every counter counts two events. The third pass writes the reserved event
+// 100 to mhpmevent4 and 1000, above the highest event, to mhpmevent6, and keeps
+// the mcountinhibit bit of mhpmcounter5 set through perf_block().
+static const uint32_t k_perf_ev[3][4] = {
+    {9u, 10u, 11u, 12u}, {12u, 9u, 10u, 11u}, {9u, 100u, 11u, 1000u}};
+static const uint32_t k_perf_inh[3] = {0u, 0u, 0x20u};
+static volatile uint32_t g_perf_buf[2];
+
+// Between the two mcountinhibit writes: 5 mul, 3 div, 7 lw and 6 sw. inh is
+// the mcountinhibit value of the first write (0 enables every counter).
+static void __attribute__((noinline)) perf_block(volatile uint32_t *buf, uint32_t inh) {
+    __asm__ volatile("li a0, 0x12345\n"
+                     "li a1, 7\n"
+                     "li t1, 0x5a\n"
+                     "csrw 0x320, %1\n"
+                     ".rept 5\n .word 0x02b50533\n .endr\n" // mul a0, a0, a1
+                     ".rept 3\n .word 0x02b54533\n .endr\n" // div a0, a0, a1
+                     ".rept 7\n lw t1, 0(%0)\n .endr\n"
+                     ".rept 6\n sw t1, 4(%0)\n .endr\n"
+                     "csrw 0x320, %2\n"
+                     :
+                     : "r"(buf), "r"(inh), "r"(HPM_INHIBIT)
+                     : "a0", "a1", "t1", "memory");
+}
+
+static void perf_pass(uint32_t p) {
+    const uint32_t *ev = k_perf_ev[p];
+    CSR_WRITE(0x320, HPM_INHIBIT);
+    CSR_WRITE(0x323, ev[0]);
+    CSR_WRITE(0x324, ev[1]);
+    CSR_WRITE(0x325, ev[2]);
+    CSR_WRITE(0x326, ev[3]);
+    CSR_WRITE(0xB03, 0u);
+    CSR_WRITE(0xB04, 0u);
+    CSR_WRITE(0xB05, 0u);
+    CSR_WRITE(0xB06, 0u);
+    CSR_WRITE(0xB83, 0u);
+    CSR_WRITE(0xB84, 0u);
+    CSR_WRITE(0xB85, 0u);
+    CSR_WRITE(0xB86, 0u);
+    perf_block(g_perf_buf, k_perf_inh[p]);
+    uint32_t e3 = CSR_READ(0x323), e4 = CSR_READ(0x324);
+    uint32_t e5 = CSR_READ(0x325), e6 = CSR_READ(0x326);
+    uint32_t c3 = CSR_READ(0xB03), c4 = CSR_READ(0xB04);
+    uint32_t c5 = CSR_READ(0xB05), c6 = CSR_READ(0xB06);
+    uint32_t h3 = CSR_READ(0xB83), h4 = CSR_READ(0xB84);
+    uint32_t h5 = CSR_READ(0xB85), h6 = CSR_READ(0xB86);
+    sep_mbx_puts("PERF");
+    rec_hex("p", p);
+    rec_hex("e3", e3);
+    rec_hex("e4", e4);
+    rec_hex("e5", e5);
+    rec_hex("e6", e6);
+    rec_hex("c3", c3);
+    rec_hex("c4", c4);
+    rec_hex("c5", c5);
+    rec_hex("c6", c6);
+    rec_hex("h3", h3);
+    rec_hex("h4", h4);
+    rec_hex("h5", h5);
+    rec_hex("h6", h6);
+    rec_end();
+}
+
+// ---- firmware-initiated halt ----
+// mcycle is read right before the mpmc write and right after it; the host
+// wakes the core with a PMU run request once the trace has been quiet.
+static void fw_halt(void) {
+    uint32_t c0, c1;
+    rec_req("fwhalt");
+    rec_end();
+    __asm__ volatile("csrr %0, mcycle\n"
+                     "csrw 0x7C6, %2\n"
+                     "csrr %1, mcycle\n"
+                     : "=&r"(c0), "=r"(c1)
+                     : "r"(MPMC_HALT)
+                     : "memory");
+    uint32_t mpmc = CSR_READ(0x7C6);
+    sep_mbx_puts("FWHALT");
+    rec_hex("c0", c0);
+    rec_hex("c1", c1);
+    rec_hex("mpmc", mpmc);
+    rec_end();
+}
+
 int main(void) {
     sep_outbound_filter_init();
     sep_mbx_puts("SEP CPU ISA PMP CSR test\n");
@@ -591,6 +696,22 @@ int main(void) {
     rec_hex("r2", g_ir[1]);
     rec_hex("pc1", (uint32_t)(uintptr_t)isa_r1);
     rec_hex("pc2", (uint32_t)(uintptr_t)isa_r2);
+    rec_end();
+
+    rec_mark(0, "perf");
+    perf_pass(0u);
+    perf_pass(1u);
+    perf_pass(2u);
+
+    rec_mark(0, "fwhalt");
+    fw_halt();
+
+    rec_mark(0, "halt");
+    rec_req("halt");
+    rec_end();
+    rec_spin(HALT_SPIN);
+    sep_mbx_puts("HALTSPIN");
+    rec_hex("n", HALT_SPIN);
     rec_end();
 
     rec_mark(0, "end");

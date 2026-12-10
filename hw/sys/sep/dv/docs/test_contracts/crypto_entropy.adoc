@@ -1225,7 +1225,7 @@ rest of the register. Inside the register map, an access to a word that no
 register or memory window owns returns no bus error: the vendored register
 block has no address check (`adams_bridge.adoc:112-113`). The response codes and
 the read data of such a hole word are the default hole response of the SEP
-register description (`hw/sys/sep/regs/include/sep_memory_map.rdl:8,13`,
+register description (`hw/sys/sep/regs/include/sep_memory_map.rdl:11,16`,
 `ocah_hole_resp`: OKAY, read data 0x0), which the `abr` lines (`:51-53`) do not
 override; the "Hole in Extent" cell of the ABR row of the generated SEP memory
 map states the same response.
@@ -1335,7 +1335,8 @@ dropped write, a write on the wrong lane or a zero-extended partial write each
 change a readback.
 
 *Not claimed*: concurrency, which <<sep_abr_pipelined_read_matrix_test>> and
-<<sep_abr_concurrent_rw_test>> own, and `m_axi`. The order of the two 32-bit
+<<sep_abr_concurrent_rw_test>> own, and `m_axi`, except the Phase 4 legs of
+<<sep_abr_access_size_test_p4>>. The order of the two 32-bit
 accesses of a 64-bit access (`adams_bridge.adoc`: low address first): the test
 records only the host `s_axi` pins, and every outcome it grades is the same in
 either order. Unpopulated offsets between
@@ -1500,13 +1501,13 @@ this image's load of that address is not evidence for that contract.
 
 *Area*: Crypto and entropy
 
-*Run mode*: `no_cpu`, `+skip_fuse_sense`, `+esrc_noise_force`, 1 seed per regression, because the seed selects only the extra pop count
+*Run mode*: `no_cpu`, `+skip_fuse_sense`, `+esrc_noise_force`, 1 seed per regression, because the seed selects the extra pop count and the draws of the attribute leg of <<sep_entropy_pool_aperture_test_p4>>, whose first and last access fix every attribute bit
 
 *Source Module*: `sep_entropy_pool_aperture_test`
 
 *BFM / Model*: ocah_axi_vip, entropy golden; the entropy-pool AXI slave handshake tap `entropy_pool_axi_hs_o`, an observation tap of the SEP_TB_ARCH observation-probe list (the valid and ready nets of the five channels of `u_entropy_fifo` on every `clk_i`)
 
-*Randomization*: RANDCFG — extra accepted pops come from the run seed (`SepEntropyPoolCfg`). The alias set and all three unique-dead offsets are walked every seed, so the decode coverage is seed-independent.
+*Randomization*: RANDCFG — extra accepted pops come from the run seed (`SepEntropyPoolCfg`); the attribute draws of <<sep_entropy_pool_aperture_test_p4>> come from `SepSeededRng`. The alias set and all three unique-dead offsets are walked every seed, so the decode coverage is seed-independent. A stream of its own (run seed XOR salt) draws the four write words and the six write offsets.
 
 *Objective*: The fabric entropy pool answers only its three live registers. Occupancy, the live `pool_low` flag and fill-stall status reach software and the interrupt aggregator, `IRQ_CAUSE` reports `pool_low` and `fill_stall` while their `STATUS` flags read 1, queued writes and reads each get exactly one response in order, a pop drains one word, and an empty pop is refused. Writes to each live offset and a representative unmapped offset return SLVERR without changing occupancy. Every mapped high-bit mirror and unique-dead offset walked by the test is refused with zero read data. A 32-bit read of a register's upper word is refused with zero read data and does not pop or disturb the FIFO.
 
@@ -1520,6 +1521,7 @@ this image's load of that address is not evidence for that contract.
 . Wait until the live `pool_low` flag reads 0. Require `fifo_level` greater than 0, `pool_low` 0 and `[36]` 0 at the same read (CHK-POOL-FILL, CHK-POOL-LOW-LOW, CHK-POOL-LOW-EDGE). Log the `IRQ_CAUSE` value (`INFO-POOL-CAUSE-IDLE`).
 . Disable ESRC. Read every high-bit mirror of the three live registers and all three unique-dead offsets, and require SLVERR with RDATA=0 (CHK-UNMAPPED).
 . Disable EDN and pop until the pool is not full with a request outstanding; `pool_edn_req_o` reads 1 (`CTRL-WRITE-ARM PASS: pool_edn_req_o=1 level=<n>`, a 0 fails the leaf). Write STATUS, IRQ_CAUSE, DATA and one unmapped offset with AW and W in the same cycle; require SLVERR and unchanged occupancy (CHK-WRITE-SLVERR).
+. Write data walk. The LSU writes six 64-bit words with all eight strobes, each at an offset drawn from STATUS, IRQ_CAUSE, DATA and the three unique-dead offsets: all-ones, all-zeros, then four seeded words. The seeded words and offsets come from their own stream (the run seed XOR a fixed salt), so the RANDCFG draws keep their values. After each write the LSU reads STATUS. The writes and the STATUS reads carry the VeeR LSU attributes of a 64-bit access: AxPROT 0b001, SEP source ID, AxCACHE 0xF, AxREGION address bits [31:28], AxQOS 0, AxLOCK 0, WUSER = SEP source ID on a write (`hw/sys/sep/doc/cpu.adoc:76-92`, `:120-123`). Each write answers BRESP=SLVERR and leaves fifo_level at the armed level (CHK-WRITE-DATA-WALK). Each write presents its word and strobe 0xFF at the s_axi W handshake (CTRL-WRITE-DATA-WALK).
 . Pause the FIFO drain. Drive the shared write refusal two more ways at STATUS: AW leading and W leading, by arming an `AxiTimingProfile` on the master (CHK-WRITE-ORDER). Hold W and BREADY on the master and issue three writes with ID 0, to STATUS, IRQ_CAUSE and DATA; wait (bounded) until the tap shows an AWVALID with AWREADY low while an earlier write has no B, hold 16 clocks and release W; hold 16 clocks and release BREADY (CTRL-POOL-QUEUED part=write; the B wait clocks at the pool port go to `INFO-POOL-QUEUED-WAIT`). Require the responses of CHK-POOL-QUEUED-RESP part=write, then read `STATUS`: the level is unchanged and the tracker grades one new pair of class `write` (CHK-POOL-LEVEL-STEP). Restart the drain.
 . Poll `STATUS` every 64 clocks until `fill_stall` reads 1, up to the DV ceiling `STALL_POLL_CAP` (65536 clocks), and log the time to the flag (`INFO-POOL-STALL-TIME`). Require `fill_stall` and `[37]` high (CHK-STALL-ASSERT), then read `IRQ_CAUSE` and require `fill_stall` 1 (CHK-POOL-CAUSE-STALL). Hold the stall for `STALL_THRESH` x 3 (12288) more clocks and require `[37]` still high (CHK-STALL-DURATION); log the `IRQ_CAUSE` value again (`INFO-POOL-CAUSE-HELD`). With EDN disabled, so that no word is added, read `IRQ_CAUSE` twice and then `STATUS` once more: the level equals the level that the stall phase armed, and the tracker grades exactly one new pair of class `cause` (CHK-POOL-LEVEL-STEP).
 . Re-enable EDN and ESRC and wait for `[37]` low (CHK-STALL-CLEAR).
@@ -1557,6 +1559,8 @@ this image's load of that address is not evidence for that contract.
 |A write whose AW leads W, and one whose W leads AW, each answer a single BRESP=SLVERR and leave `fifo_level` unchanged. AW and W carry no ordering requirement between them (AMBA IHI 0022 A3.3). The backend presents both in the same cycle, so the split-arrival arms of that handshake need the master armed with an `AxiTimingProfile`; the profile is only a request, so each arm is credited from the order the `s_axi` monitor observed (first AWVALID and WVALID cycle), and the background FIFO drain on the same master is paused while the profile is armed. A slave that assumed same-cycle arrival would wedge or answer twice.
 |CHK-WRITE-SLVERR
 |Writes to STATUS, IRQ_CAUSE, DATA and one unmapped offset return SLVERR and do not change `fifo_level` while the pool is not full (a full FIFO cannot show a refused fill).
+|CHK-WRITE-DATA-WALK
+|The pool is read-only: a write to any offset terminates with BRESP=SLVERR and changes no state (`hw/sys/sep/doc/entropy_pool.adoc:38-39`; `hw/sys/sep/doc/fabric.adoc:59`). Six 64-bit writes (all-ones, all-zeros, four seeded words; offsets seeded over the three live registers and the three unique-dead offsets) each answer SLVERR without timeout, and the STATUS read after each shows fifo_level equal to the armed level. The all-ones and all-zeros words move every write-data bit both ways. A write that answers OKAY or a level move fails. Anchor: the BRESP and the STATUS read. Control: CTRL-WRITE-DATA-WALK, each write shows the issued word and WSTRB 0xFF at the s_axi W handshake, so the graded words reached the DUT port. Evidence: `CHK-WRITE-DATA-WALK PASS: 6 64-bit writes (all-ones, all-zeros, 4 seeded) returned SLVERR, fifo_level unchanged (<level>)` and `CTRL-WRITE-DATA-WALK PASS: 6 64-bit writes showed their word with strobe 0xff at the s_axi W handshake`.
 |CHK-UNMAPPED
 |Every high-bit mirror of a live register, plus all three unique-dead offsets, returns SLVERR with RDATA=0. All three are walked every seed: `0x18` is the unused `[4:3]=11` code and catches a decode class the other two do not, so a seeded pick of one could miss it.
 |CHK-STALL-ASSERT
@@ -5740,5 +5744,388 @@ qualified as `{imem, idx, wdata}` fails.
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
 *Scope limit*: This test grades one program of base instructions on the two completion paths. Big-number instructions, the RND source and error paths are on the no_cpu OTBN tests. The `INSN_CNT` is logged only.
+
+'''''
+
+[[sep_drbg_cmd_sequence_rand_test_edn_swcmd]]
+===== 1.62 `sep_drbg_cmd_sequence_rand_test`: EDN software command
+
+*Phase*: 4
+
+*Area*: Crypto and entropy (CSRNG and EDN)
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+esrc_noise_force`; the leg runs after the counter-wrap leg of <<sep_drbg_cmd_sequence_rand_test>>, from a clean start, in the same leaf and with its seeds; testlist file `testlists/crypto.toml`, groups `cpu_stub` and `all`
+
+*Source Module*: `sep_drbg_cmd_sequence_rand_test`
+
+*BFM / Model*: ocah_axi_vip (CPU-LSU master); the EDN command port probe `edn_csrng_cmd_valid_o`, `edn_csrng_cmd_ready_o` and `edn_csrng_cmd_bus_o` (observation taps, listed in SEP_TB_ARCH); the `pool_edn_*` probes. No force, no inject.
+
+*Randomization*: RAND-REP, reseed 4 (the leaf's reseed, unchanged): over the four seeds K takes both plan values and the drawn clens cover each clen bit. A separate `SepSeededRng` stream, salted from the run seed so that the earlier draws keep their mapping, draws the clen of the Instantiate (1 to 12), the clen of the Reseed (1 to 12, such that bits 0 and 1 of the clen are set in at least one of the two) and the additional-data words of both commands and of the Instantiate with flag0 True. K is the `RESEED_INTERVAL` value of the plan (3 or 4).
+
+*Objective*: EDN in software port mode passes each word that software writes to `SW_CMD_REQ` to CSRNG unchanged, and the Generate beyond the CSRNG `RESEED_INTERVAL` is acknowledged with status 4 and raises the hardware-instance exception interrupt.
+
+*Test Coverage*: the EDN software port with an Instantiate with flag0 False and additional data, a Generate, a Reseed with additional data, an Uninstantiate and an Instantiate with flag0 True and clen 12; K Generates and Generate K + 1.
+
+*Closes*: filled in from the merged coverage report after the run (the EDN to CSRNG command bus bits [7:4] and [31:24], the CSRNG response status bit 2 and the CSRNG response FIPS bit at the DRBG instance).
+
+*Test Procedure*:
+
+[arabic]
+. Run the clean start of <<sep_drbg_cmd_sequence_rand_test>>. Write the CSRNG `HW_EXC_STS` = 0 and `INTR_STATE.cs_hw_inst_exc` = 1 (W1C), and read `INTR_STATE`. Write the CSRNG `RESEED_INTERVAL` = K and log its readback (`INFO-EDN-SWCMD-INTERVAL`). Write the EDN `CTRL` with `CMD_FIFO_RST` true, then with both modes false and `EDN_ENABLE` true. Start the word tap on the EDN command port, and drain the entropy pool for the rest of the leg: CSRNG acknowledges a Generate only after its entropy is consumed (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/programmers_guide.md:25`).
+. Write each word to `SW_CMD_REQ` after `SW_CMD_STS.CMD_REG_RDY` reads 1, and each header also after `CMD_RDY` reads 1 (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/registers.md:233`, `:274-284`). Send, in order: an Instantiate with flag0 False and the drawn clen and data; a Generate (glen 1); a Reseed with flag0 False and the drawn clen and data; an Uninstantiate; an Instantiate with flag0 True, clen 12 and drawn data; K Generates; Generate K + 1. Wait for `CMD_ACK` of each command (bounded) and keep its `CMD_STS` (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/registers.md:260-261`).
+. Read the CSRNG `RECOV_ALERT_STS` and `INTR_STATE` after the acknowledge of Generate K, and those two and `HW_EXC_STS` after that of Generate K + 1.
+. Compare the words that the tap saw at valid and ready with the words written.
+. Write the CSRNG `RECOV_ALERT_STS` = 0, `HW_EXC_STS` = 0 and `INTR_STATE.cs_hw_inst_exc` = 1 (W1C), and log the readbacks (`INFO-EDN-SWCMD-RESTORE`). The EDN port stays held after the refused Generate; the lane bus leg after it issues no EDN command.
+
+*Checkers*:
+
+[cols="2,4,3,3",options="header"]
+|===
+|Checker |Contract |Source |Fail site
+|CTRL-EDN-SWCMD-WORDS
+|The words on the EDN to CSRNG command port, at valid and ready, equal the words written to `SW_CMD_REQ`, headers and additional data, in order. The check proves that the stimulus reached the port.
+|`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/registers.md:233`, `:274-284`
+|`_edn_swcmd_leg`
+|INFO-EDN-SWCMD-STS
+|The `CMD_STS` of every command before Generate K + 1 is logged and not graded beyond the "not 4" of Generates 1 to K in CHK-EDN-RESEED-LIMIT. The success code is stated only for the sequence with `AUTO_REQ_MODE` true, and this leg runs the software port with `AUTO_REQ_MODE` false.
+|`doc/programmer/src/sep-programming.adoc:465-470`
+|none (not graded)
+|CHK-EDN-RESEED-LIMIT
+|Generate K + 1 since the Instantiate with flag0 True acknowledges with `CMD_STS` = 4 (RESEED_CNT_EXCEEDED), and CSRNG `RECOV_ALERT_STS` bit 15 reads 1 after it. Generates 1 to K acknowledge with a code other than 4, and bit 15 reads 0 after Generate K.
+|`vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/registers.md:269`; `vendor/lowRISC/opentitan/overlay/regs/csrng/regs/gen/adoc/csrng.adoc`, `RESEED_INTERVAL` ("the violating command will be acknowledged with a status error") and `RECOV_ALERT_STS` bit 15
+|`_edn_swcmd_leg`
+|CHK-EDN-RESEED-EXC
+|CSRNG `INTR_STATE.cs_hw_inst_exc` reads 0 after its clear before the leg and after Generate K, and 1 after Generate K + 1. `HW_EXC_STS` is logged with it and not graded: no text names it for this exception.
+|`vendor/lowRISC/opentitan/overlay/regs/csrng/regs/gen/adoc/csrng.adoc:145-146`, `RESEED_INTERVAL` ("If the violating command was issued by a HW instance, an interrupt will be triggered") and `:48`, `INTR_STATE.CS_HW_INST_EXC`; EDN is on CSRNG hardware application port 0 (`hw/ip/drbg/doc/architecture.adoc:58`)
+|`_edn_swcmd_leg`
+|INFO-EDN-SWCMD-PLAN
+|The plan of the leg: K, both clens and a digest of each data block.
+|none
+|none (not graded)
+|INFO-EDN-SWCMD-FIPS
+|The `pool_edn_fips_o` tags of the pool handshakes during the Generate after the Instantiate with flag0 False and during Generate 1 after the one with flag0 True, logged and not graded: no text states which endpoint EDN serves, so a Generate may give the pool no word.
+|none
+|none (not graded)
+|===
+
+*Pass Criteria*: every named checker PASSes and UVM_ERROR is 0.
+
+*Scope limit*: The leg does not grade the success code of the software port, the data of any Generate, `HW_EXC_STS`, or the FIPS tag of the pool words.
+
+'''''
+
+[[sep_drbg_cmd_sequence_rand_test_lane_bus]]
+===== 1.63 `sep_drbg_cmd_sequence_rand_test`: lane bus
+
+*Phase*: 4
+
+*Area*: Crypto and entropy (CSRNG and EDN)
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+esrc_noise_force`; the leg runs last in <<sep_drbg_cmd_sequence_rand_test>>, after the EDN software command leg and with no reset between them, in the same leaf and with its seeds; testlist file `testlists/crypto.toml`, groups `cpu_stub` and `all`
+
+*Source Module*: `sep_drbg_cmd_sequence_rand_test`
+
+*BFM / Model*: ocah_axi_vip (CPU-LSU master, and the SMN inbound master `m_axi` for the AxPROT 0b100 accesses); the lane-adapter channel taps `drbg_csrng_axil_chan_o` and `drbg_edn_axil_chan_o` and the forward taps `drbg_csrng_fwd_o` and `drbg_edn_fwd_o` (observation taps, listed in SEP_TB_ARCH). No force, no inject.
+
+*Randomization*: RAND-REP, reseed 4 (the leaf's reseed, unchanged): the leg's cells are fixed (two offsets, two widths, two lanes), so every seed walks all of them, and the seeds vary only the written values. A separate `SepSeededRng` stream, salted from the run seed so that the earlier draws keep their mapping, draws, per lane, the `INTR_ENABLE` values of its writes and the bytes of the misaligned writes.
+
+*Objective*: Each DRBG lane adapter refuses an access that is not 4-byte aligned with SLVERR and sends no downstream request, and forwards an aligned access afterwards.
+
+*Test Coverage*: for the CSRNG and the EDN lane adapter, on `INTR_ENABLE`: reads at offsets 1 and 2; a 1-byte write at offset 1 and a 2-byte write at offset 2; a write and a read with AxPROT 0b100; an aligned write and read. For the entropy source `INTR_ENABLE`: a write with AWPROT 0b100. The AxPROT 0b100 accesses run on the SMN inbound master: the CPU-LSU path presents AxPROT 0b001 only, and the inbound path forwards every address below 0x4000_0000 to the SEP local crossbar (`hw/sys/sep/doc/memory_map.adoc:110-111`).
+
+*Closes*: filled in from the merged coverage report after the run (`u_csrng_axil_adapter` and `u_edn_axil_adapter` in the DRBG: the misaligned write arm, the address and protection registers, and the AWPROT bit of the AXI-Lite request nets).
+
+*Test Procedure*:
+
+[arabic]
+. Disable every inbound filter entry, then program entries 0, 1 and 2 from the CPU-LSU master to open the CSRNG, the EDN and the entropy source `INTR_ENABLE` for single-beat secure reads and writes (`allow_ns` 0: the filter matches AxPROT[1] by equality, `hw/ip/axi_filter/doc/index.adoc:50-62`).
+. For each lane, write `INTR_ENABLE` with a drawn value (the prime) and read it back.
+. Read one byte at offset 1 and at offset 2 of the register. Wait for each response (bounded).
+. Write one byte at offset 1 and two bytes at offset 2 with drawn bytes. Wait for each response (bounded). Read `INTR_ENABLE` with an aligned read.
+. On the SMN inbound master, write `INTR_ENABLE` with AWPROT 0b100; read it back on the CPU-LSU master; read it on the SMN inbound master with ARPROT 0b100. Log the responses, the data and the presented ARPROT.
+. Write `INTR_ENABLE` with a 4-byte aligned write of a drawn value that differs from the register value. Read it back.
+. After both lanes, write the entropy source `INTR_ENABLE` with AWPROT 0b100 on the SMN inbound master (bounded), log the response and the readback, and write back the value read before.
+. Disable every inbound filter entry, also when a step fails.
+
+*Checkers*:
+
+[cols="2,4,3,3",options="header"]
+|===
+|Checker |Contract |Source |Fail site
+|CHK-DRBG-LANE-MISALIGNED-RD
+|A read of one byte at offset 1 and one at offset 2 answer SLVERR with the whole R beat 0. The adapter took the AR at its AXI-Lite-64 input (channel tap), forwarded nothing (the forward tap is low and known on every cycle), and s_axi presented the misaligned address.
+|`hw/ip/drbg/doc/architecture.adoc:83-84`, `:87` ("Any other access returns SLVERR and sends no downstream request. A rejected read returns zero data.")
+|`_lane_bus`
+|CHK-DRBG-LANE-MISALIGNED-WR
+|A 1-byte write at offset 1 and a 2-byte write at offset 2 answer SLVERR. The adapter took the AW and the W and forwarded nothing, s_axi presented the misaligned address, and `INTR_ENABLE` still reads the prime.
+|`architecture.adoc:81-82`, `:87`
+|`_lane_bus`
+|CTRL-DRBG-LANE-PROT
+|The write with AWPROT 0b100 reached the adapter: the SMN inbound master (`m_axi`) presented AWPROT 0b100 at the AW handshake and the adapter took the AW. The check proves that the stimulus reached the adapter.
+|stimulus reach
+|`_lane_bus`
+|OBS-DRBG-LANE-PROT
+|A logged line, not a graded check: the write response, the readback, and the response, data and presented ARPROT of the read with ARPROT 0b100 on `m_axi`. No text states how the CSRNG and EDN registers treat an instruction access.
+|none
+|none (not graded)
+|CHK-DRBG-LANE-ALIGNED-AFTER
+|An aligned write (4-byte aligned, the lane strobe) of a value that the register does not hold answers OKAY, and an aligned read returns it.
+|`architecture.adoc:81-84`, `:88` ("A forwarded access returns the downstream response"); `INTR_ENABLE` is sw=rw in the register description
+|`_lane_bus`
+|CTRL-ESRC-PROT
+|The write with AWPROT 0b100 to the entropy source `INTR_ENABLE` is presented with AWPROT 0b100 at `m_axi` and completes without a timeout. The check proves that the stimulus reached the register.
+|stimulus reach
+|`_esrc_prot`
+|OBS-ESRC-PROT
+|A logged line, not a graded check: the response of that write and the readback. No text states how the entropy source registers treat an instruction access.
+|none
+|none (not graded)
+|INFO-DRBG-LANE-PLAN
+|The drawn values of the leg, per lane.
+|none
+|none (not graded)
+|===
+
+*Pass Criteria*: every named checker PASSes and UVM_ERROR is 0.
+
+*Scope limit*: The leg does not grade the response of any access with AxPROT 0b100, the address bits of the page decode, or bits [1:0] of the 32-bit side of the adapter. A read and a write in the same idle cycle (`architecture.adoc:91`) cannot reach the DUT adapter from the s_axi crossbar, which delivers W one cycle after AW; that case is in the Phase 4 Remainder.
+
+'''''
+
+[[sep_abr_access_size_test_p4]]
+===== 1.64 `sep_abr_access_size_test`: pipelined past-extent, AW/W sideband, read-then-write, WRAP burst and key-vault control legs
+
+*Phase*: 4
+
+*Area*: Crypto and entropy
+
+*Run mode*: `no_cpu`, `+skip_fuse_sense`; the sideband and WRAP burst legs use the external SMN master
+
+*Source Module*: `sep_abr_access_size_test`
+
+*BFM / Model*: ocah_axi_vip (`s_axi` and `m_axi`)
+
+*Randomization*: RANDCFG -- the past-extent addresses (8-byte aligned), IDs and
+write data, the sideband set A and the three counter values come from the run
+seed (`SepAbrAccessSizeCfg`). Set B is the complement of set A in every drawn
+bit on every seed, so each drawn bit is 1 in one write and 0 in the other.
+The words, IDs and data of the read-then-write pairs come from `SepSeededRng`
+over the run seed; the eight pairs (two register families, four gaps) are walked
+on every seed. The WRAP start word (`global_intr_en_r` or `error_intr_en_r`),
+the `m_axi` read and write IDs and the count value written after the write burst
+come from the run seed. The key-vault control values are fixed: every bit of the
+named fields set, then cleared.
+
+*Objective*: Extends <<sep_abr_access_size_test>> with five legs. Pipelined
+past-extent: "Any number of reads and writes may be outstanding on the
+aperture" (`hw/sys/sep/doc/adams_bridge.adoc:81-83`), and the wrapper answers
+every access past the register map with SLVERR and read data `0xBADCAB1E`
+itself, whatever its size (`:87-88`); a 64-bit access is two 32-bit accesses
+(`:68-69`). AW/W sideband: the inbound filter matches only NS and the source
+ID (`hw/sys/sep/doc/fabric.adoc:250-252`), the filters ignore AxUSER[11:4] and
+WUSER carries no defined attribute
+(`doc/integrator/src/smu-composition.adoc:205-208`), and a 32-bit access
+writes one register (`:67`) with no permission check (`:90-91`), so a write
+with any AW/W attributes lands. The port is an AXI4 slave (`:53`), so an
+AWLOCK=1 write with no exclusive read before it answers OKAY (AMBA AXI IHI 0022
+Issue E A7.2.3 and A7.2.5). Read-then-write pairs: a 32-bit read of
+`MLDSA_PUBKEY` followed by a 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY`
+answers OKAY for both, whatever wait states the wrapper inserts between them,
+because the register map has no bus error inside its extent and ABR never
+drives `hresp` to error (`:67`, `:81-83`, `:87`, `:104-105`, `:112`). WRAP
+burst: only the System Interface may issue bursts
+(`hw/sys/sep/doc/fabric.adoc:38-39`), an inbound entry with `allow_burst` set
+admits them (`:261-262`), and the `sep_crypto` demux answers an access whose
+AxLEN is non-zero with DECERR on every beat, whatever its address, with no beat
+reaching an accelerator (`hw/sys/sep/doc/crypto.adoc:173-179`,
+`adams_bridge.adoc:105-110`). Key-vault control: a 32-bit write and read of a
+key-vault control register inside the extent answer OKAY (`:67`, `:104-105`,
+`:112`).
+
+*Test Coverage*: three 64-bit reads and three 64-bit full-strobe writes past
+the register map, several outstanding at once with R, W and B held; two 32-bit
+writes on `m_axi` with complementary seeded AWUSER, WUSER, AWREGION, AWQOS,
+AWPROT[2,0] (NS 1) and AWCACHE[3:2,0] (modifiable 1); one AWLOCK=1 32-bit
+write. Eight read-then-write pairs on `s_axi`: a 32-bit `MLDSA_PUBKEY` read
+with a 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY` started 0 to 3 clocks after
+it, each access also issued alone. One 2-beat AxSIZE=2 WRAP read and one WRAP
+write on `m_axi` over the `global_intr_en_r` / `error_intr_en_r` granule, each
+followed by a single-beat INCR access. On `s_axi`, the entry fields of
+`kv_mldsa_seed_rd_ctrl`, `kv_mlkem_seed_rd_ctrl` and `kv_mlkem_msg_rd_ctrl`,
+and the entry and destination-valid fields of `kv_mlkem_sharedkey_wr_ctrl`,
+written all ones and then zero with the enable bit 0. The legs run after the `x_abr_access` window
+closes and credit no cell.
+
+*Test Procedure*:
+
+[arabic]
+. After CHK-ABR-NAME0-WRITE, with every read-write register still primed,
+issue the three reads straight to the `s_axi` VIP master with RREADY held, wait
+until the fabric takes them, hold 16 clocks and release RREADY.
+. Issue the three writes with W and BREADY held; hold 16 clocks, release W,
+hold 16 clocks, release BREADY. A sampler counts W handshakes on the `s_axi`
+pins while W is held.
+. Read the AHB transfer and error counts into `abr_top` before and after each
+direction, and read every graded register against its primed or captured
+value.
+. Open inbound filter entry 0 over the ABR aperture (`SepAbrBus.open_m_axi_window`,
+NS match, source ID wildcard), and write `error_internal_intr_count_r` twice
+from `m_axi` with set A and set B, reading it back after each; then one AWLOCK=1
+write and a readback. Disable every inbound filter entry afterwards.
+. Issue each read and each write of the pairs alone, then the eight pairs: start
+the read, wait the gap, start the write, and await both.
+. Open inbound filter entry 0 over the ABR aperture with `allow_burst` set
+(NS match, source ID wildcard). Send the WRAP read from `m_axi`, recording the
+AR handshake and every R beat of its ID, then a single-beat read of
+`MLDSA_NAME0`. Read both registers of the granule on `s_axi`, send the WRAP write with the
+complement of each, recording the AW handshake and the W beats, read both
+registers back, then write `error_internal_intr_count_r` with a single beat and
+read it back. Read the AHB transfer count into `abr_top` around each burst.
+Disable every inbound filter entry afterwards.
+. On `s_axi`, read each key-vault control register, write the field bits, read
+back, write 0, read back, and write back the entry value when it is not 0. Every
+`s_axi` access of these two legs carries what the LSU drives to a side-effect
+region: AxPROT `0b001` (`hw/sys/sep/doc/cpu.adoc:83-92`), AxCACHE `0b0000` and
+AxREGION address[31:28] (`:120-123`), and `SepSourceId` in AxUSER (`:48-49`) and,
+on a write, in WUSER (`hw/sys/sep/rtl/sep_cpu.sv:520`).
+. CHK-ABR-SIZE-RESTORE then writes every register with default attributes.
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CTRL-ABR-ERRSLV-PIPE
+|Reach control. On the `s_axi` pins: at least two ARs accepted before the first R beat with R held; at least one AW and no W handshake while W was held; at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. The line logs the outstanding and stall counts.
+|CHK-ABR-ERRSLV-PIPE-RD
+|Each read answers the SEP memory map's past-extent read code (SLVERR) with its read data (`0xBADCAB1E`) in both words, and the AHB transfer count does not move. Source: `adams_bridge.adoc:68-69`, `:81-83`, `:87-88`; `hw/sys/sep/regs/include/sep_memory_map.rdl:38`.
+|CHK-ABR-ERRSLV-PIPE-WR
+|Each write answers the map's past-extent write code (SLVERR), the AHB transfer count does not move, and no graded register moves. Same source.
+|CTRL-ABR-SIDEBAND-AW
+|Reach control. The AW fields (user, region, qos, prot, cache, lock) and WUSER at the `m_axi` handshake equal the draw.
+|CHK-ABR-SIDEBAND-WR
+|Each sideband write answers OKAY and `error_internal_intr_count_r` (`sw = rw`, `integration/rdl/sep/abr_reg.rdl:624-654`) reads back the value written; each value differs from the one the register held before. Source: `adams_bridge.adoc:67`, `:90-91`; `hw/sys/sep/doc/fabric.adoc:250-252`; `doc/integrator/src/smu-composition.adoc:205-208`.
+|CHK-ABR-SIDEBAND-LOCK
+|An AWLOCK=1 32-bit write with no exclusive read before it answers OKAY. Source: `adams_bridge.adoc:53`; AMBA AXI IHI 0022 Issue E A7.2.3 and A7.2.5 (response), A7.2.4 (exclusive-legal address).
+|OBS-ABR-SIDEBAND-LOCK
+|Not graded. Whether the AWLOCK=1 write updates the register depends on an exclusive monitor that no SEP document states. The leaf logs the readback.
+|CHK-ABR-WRSTALL-RD
+|Each 32-bit `MLDSA_PUBKEY` read, alone or with a write in flight, answers OKAY. Source: `adams_bridge.adoc:67`, `:81-83`, `:87`, `:104-105`, `:112`.
+|CHK-ABR-WRSTALL-WR
+|Each 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY` answers OKAY. Same source.
+|CTRL-ABR-WRSTALL-PAIR
+|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat, and the AHB transfer count into `abr_top` rises by at least 2 per pair.
+|OBS-ABR-WRSTALL
+|Not graded. The wait clocks of each pair against the lone read and the lone write; no document states ABR wait states.
+|CHK-ABR-WRAP-RD
+|The WRAP read returns two R beats, each DECERR, RLAST on the second; the AHB transfer count into `abr_top` does not move; the single-beat read of `MLDSA_NAME0` after it answers OKAY with the captured identity. Source: `crypto.adoc:173-179`, `adams_bridge.adoc:105-110`.
+|CHK-ABR-WRAP-WR
+|The WRAP write answers DECERR, the AHB transfer count does not move, and both registers of the granule read back unchanged; the single-beat write of `error_internal_intr_count_r` after it answers OKAY and reads back the value written. Same source; `abr_reg.rdl:624-654` for the counter.
+|CTRL-ABR-WRAP-AX
+|Reach control. AxADDR, AxID, AxBURST (WRAP), AxLEN (1) and AxSIZE (2) at each burst's `m_axi` handshake equal the issued shape and the write burst carries two W beats, checked before the check that grades the burst; each single-beat access after a burst carries AxBURST INCR and AxLEN 0, checked before the check that uses it.
+|CHK-ABR-KV-FIELD-WR
+|Each 32-bit write to a key-vault control register, each read-back and the entry read, with the LSU attributes, answer OKAY. Source: `adams_bridge.adoc:67`, `:104-105`, `:112`.
+|OBS-ABR-KV-FIELD
+|Not graded. Each key-vault control field has a software write enable input (`swwe`, `integration/rdl/sep/kv_def.rdl:45`, `:61`), and no SEP document states when it is set or what `sep_abr_kv_shim` does with the fields while the enable bit is 0. The leaf logs each value written and read back.
+|CHK-ABR-AHB-HRESP
+|Extends the open check over every access of these legs.
+|===
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Not claimed*: that the err slave reaches its write-side full state; whether
+an AWLOCK=1 write lands; AWPROT[1]; the read data and the written words of the
+pairs (`MLKEM_MSG` and `MLDSA_PUBKEY` are external memories, and no document
+states what a read of either returns outside an operation); the read data of
+the WRAP read beats; the read-back of the key-vault control fields and what the
+key-vault shim does with them.
+
+'''''
+
+[[sep_entropy_pool_aperture_test_p4]]
+===== 1.65 `sep_entropy_pool_aperture_test`: attribute and backpressure legs
+
+*Phase*: 4
+
+*Area*: Crypto and entropy
+
+*Run mode*: `no_cpu`, `+skip_fuse_sense`, `+esrc_noise_force`
+
+*Source Module*: `sep_entropy_pool_aperture_test`
+
+*BFM / Model*: ocah_axi_vip on the SMN inbound master (`m_axi`, `ext_axi_agent`) through inbound filter entries 0 (non-secure) and 1 (secure) on the pool page; the entropy-pool AXI slave handshake tap `entropy_pool_axi_hs_o`
+
+*Randomization*: RANDCFG -- AxID (nonzero, the width of the inbound master), AxUSER,
+AxPROT, AxCACHE, AxQOS, AxREGION, WUSER, the AxLOCK of the third and fourth aligned
+single-beat reads, the four IDs of the backpressure rotation and the data of the
+writes come from `SepSeededRng` over the run seed. The first access of each direction
+sets every attribute bit but AxLOCK to 1 and the last sets every attribute bit to 0;
+the first two seeded reads and the top-offset write are exclusive, on every seed.
+
+*Objective*: Extends <<sep_entropy_pool_aperture_test>>. The access policy of the pool
+(`hw/sys/sep/doc/entropy_pool.adoc:31-43`) does not depend on any AXI attribute: a
+write to any offset answers SLVERR and a `STATUS` or `IRQ_CAUSE` read is
+non-destructive, whatever the AxID, AxUSER, AxPROT, AxCACHE, AxQOS, AxREGION or AxLOCK
+of the request. The leg drives the SMN inbound port, which forwards every address
+below `0x4000_0000` to the SEP local crossbar and so reaches the pool
+(`hw/sys/sep/doc/memory_map.adoc:110-112`, `hw/sys/sep/doc/fabric.adoc:67-75`).
+An exclusive access is non-Cacheable (IHI 0022E A7.2.4). A response that waits for its ready is
+held, not dropped (AMBA AXI and ACE Protocol Specification IHI 0022E A3.2.1).
+
+*Test Coverage*: with EDN disabled and the pool level fixed at a non-zero value,
+single and burst accesses with drawn attributes: aligned 64-bit `STATUS` and
+`IRQ_CAUSE` reads, reads at an unaligned address, FIXED, WRAP and INCR bursts in both
+directions (the INCR bursts with a modifiable AxCACHE), writes of size 0, 1 and 3 at
+addresses with bits [1:0] of 1, 2 and 3, a partial write strobe, and a write at the top
+of the 4 KiB window; at least two exclusive reads and one exclusive write, each with AxCACHE[3:2] 0. Then
+writes, and then `STATUS` reads, on a rotation over four seeded nonzero IDs with BREADY (RREADY) held until a response waits at
+the pool port, up to 16 requests.
+
+*Test Procedure*:
+
+[arabic]
+. After the pool is filled, disable EDN and stop the FIFO drain, and read the level.
+Require a level of at least 1 (`CTRL-MISSING POOL-ATTR` otherwise).
+. Disable every inbound filter entry, then open entries 0 (non-secure) and 1 (secure)
+on the pool page for reads, writes and bursts.
+. Present the attribute accesses on the SMN inbound master, the all-ones access first
+and the all-zeros access last in each direction. One `STATUS` read after the leg
+grades the level (CHK-POOL-LEVEL-STEP).
+. Hold BREADY at the inbound master and issue writes on the ID rotation until a B
+waits at the pool port with its ready low or 16 writes are issued; release BREADY and
+collect the responses.
+. Do the same with `STATUS` reads and RREADY.
+. Disable every inbound filter entry, and continue with the existing stall poll.
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CTRL-POOL-ATTR
+|Reach control. Each access of the leg is presented at the SMN inbound master (`m_axi`) with its drawn attributes, every exclusive access there has AxCACHE[3:2] 0, and the walk contains every shape of Test Coverage (read lengths 1 and 3, write lengths 1 to 3, the three burst types in both directions, the modifiable INCR in each direction, a partial strobe, the unaligned and window-top addresses). The level is at least 1 and at least two exclusive reads are issued. A miss fails the leaf (`CTRL-MISSING POOL-ATTR`). The control shows the attributes at the inbound master only; it does not show them at the pool port.
+|CHK-POOL-ATTR-READ
+|A single-beat aligned 64-bit `STATUS` or `IRQ_CAUSE` read answers OKAY, or OKAY or EXOKAY when AxLOCK is 1, and a `STATUS` read returns the fixed `fifo_level`. Source: `entropy_pool.adoc:34`, `:40-41`; IHI 0022E A7.2.5.
+|CHK-POOL-EXCL-SAME
+|Every exclusive read of the leg gets the same response code. Source: IHI 0022E A7.2.5 (a subordinate supports exclusive accesses or it does not).
+|CHK-POOL-ATTR-WRITE
+|Every write shape answers exactly one SLVERR. Source: `entropy_pool.adoc:38-39`; `hw/sys/sep/doc/fabric.adoc:59-60`.
+|CHK-POOL-ID-ECHO
+|RID and BID at the inbound master equal the AxID of the request. Source: IHI 0022E A5.2.
+|CHK-POOL-LEVEL-STEP
+|Extended with the pairs across the attribute leg and each backpressure leg: `fifo_level` is unchanged.
+|CTRL-POOL-BACKPRESSURE
+|Reach control. A B (R) waited at the pool port with its ready low, seen on `entropy_pool_axi_hs_o`, within the 16 requests of the leg. A miss fails the leaf (`CTRL-MISSING POOL-BACKPRESSURE`).
+|CHK-POOL-QUEUED-RESP
+|Extended with the parts `bp-write` and `bp-read` on the inbound master: one B (R) per request on the tap and at the master, no VALID dropped before its ready, every write answers SLVERR, every read answers OKAY, and the level is unchanged.
+|OBS-POOL-ATTR-READ
+|Not graded. The response and read data of the unaligned read and of the FIXED, WRAP and INCR reads of `STATUS` and `IRQ_CAUSE`. No text states them (`memory_map.adoc:97-101` gives only the single-beat rule of register regions).
+|OBS-POOL-EXCL-RESP
+|Not graded. Which of OKAY and EXOKAY the exclusive reads got. No text states whether the pool supports exclusive accesses.
+|===
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Scope limit*: The leg does not show the attributes at the pool port: the toggle holes of the pool port are credited from the merged coverage report, not from `CTRL-POOL-ATTR`. WRAP bursts do not reach the AXI4-Lite side of the bridge, and a FIXED burst reaches it only with a modifiable AxCACHE, so the leg credits no lite-side burst cell from them. It does not grade the response of an unaligned or multi-beat read, nor the response to AxPROT, AxUSER or AxLOCK beyond the rules above. Pool-port AxID bit [2] (and RID/BID bit [2]) is not reached: the inbound ID remapper presents a 2-bit index, so that bit stays 0 on this path.
 
 '''''

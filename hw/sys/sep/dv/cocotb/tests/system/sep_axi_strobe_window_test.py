@@ -27,15 +27,60 @@ compares the read-back with the prime read-back merged with the driven write
 under its strobes, the same compare as CHK-STROBE, so it samples only a merge
 that CHK-STROBE passes. After the first CHK-STROBE FAIL no window opens again.
 The memory-window probes run with the window closed.
+
+AES sub-word store leg. After the CHK-STROBE verdict, with the owner window
+closed and outside the CHK-STROBE lane model, one halfword store goes to AES
+``IV_0`` + 2 (AxSIZE 1) and one aligned 4-byte store to ``IV_0`` follows. Both
+carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:83-92),
+AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:120-122; crt0
+marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:122-123),
+``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49) and in WUSER, which the LSU ties to
+the same value (hw/sys/sep/rtl/sep_cpu.sv:520). The AES host path converts AXI strobes
+into TL-UL byte masks, and the register definition decides which writes it
+permits (fabric.adoc:24-27, aes.adoc:29). A strobe that misses a byte the
+register owns is a partial write: the access receives SLVERR and the block's
+``PERIPH_BUS_ERR_STATUS`` bit latches until the matching
+``PERIPH_BUS_ERR_CLEAR`` bit is written
+(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408). ``IV_0`` is one
+32-bit field (aes.rdl), so the halfword store at +2 is a partial write.
+
+  CTRL-AES-SUBWORD-AW : s_axi presented each store at its drawn address and
+                   AxSIZE, with WSTRB on the addressed byte lanes only.
+  CTRL-AES-SUBWORD-BUSERR-PRE : the AES bit of ``PERIPH_BUS_ERR_STATUS`` reads
+                   0 before the halfword store, so a set bit after it comes
+                   from that store.
+  CTRL-AES-SUBWORD-BUSERR-SET : the AES bit of ``PERIPH_BUS_ERR_STATUS`` is
+                   set after the halfword store, so the clear below has a
+                   latched bit to clear (sep_cpu_ctrl.rdl:403-408).
+  CHK-AES-SUBWORD-STORE : the halfword store answers SLVERR
+                   (sep_cpu_ctrl.rdl:403-408: "The faulting access also
+                   received SLVERR synchronously"). The CTRL and CHK lines are
+                   both logged before either fails the leaf.
+  CHK-AES-SUBWORD-ALIGNED-AFTER : the aligned 4-byte store to ``IV_0`` answers
+                   OKAY: a full-word write of a sw=rw register is permitted.
+  INFO-AES-SUBWORD-IV : ``IV_0`` and AES ``STATUS`` read after the two stores.
+                   Not graded: ``IV_0`` takes a write only while AES is idle
+                   (OpenTitan AES registers text, IV), and this leaf does not
+                   establish idle.
+  CHK-AES-SUBWORD-BUSERR-CLEAR : after a write of ``PERIPH_BUS_ERR_CLEAR.aes``,
+                   the AES bit of ``PERIPH_BUS_ERR_STATUS`` reads 0
+                   (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159).
 """
 
 from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
+from env.sep_axi_agent import SepAxiOp
+from env.sep_decode_resp import RESP_CODE
+from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
+from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
+from sep_reg_meta import AES, SEP_CPU_CTRL
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_axi_strobe_window_seq import (
     SIZE_BYTES,
     SepAxiStrobeWindow,
@@ -47,6 +92,34 @@ TEST = "sep_axi_strobe_window_test"
 # clk_i edges the window stays open after a passing compare, so the close
 # never falls in the clock of the read-back beat that the sampler counts.
 WINDOW_HOLD_CYCLES = 2
+
+RESP_OKAY = RESP_CODE["OKAY"]
+RESP_DECERR = RESP_CODE["DECERR"]
+RESP_SLVERR = RESP_CODE["SLVERR"]
+# Seed salt of the AES sub-word leg: its draw does not shift the
+# SepAxiStrobeWindowCfg stream.
+_AES_SUBWORD_SALT = 0x4145_5332
+_BEAT_BYTES = 8
+
+_AES_IV_0 = AES.addr("IV_0_")
+_AES_STATUS = AES.addr("STATUS")
+# (byte offset in IV_0, bytes) of the sub-word store, then of the aligned store.
+_SUBWORD_STORE = (2, 2)
+_ALIGNED_STORE = (0, 4)
+_PERIPH_ERR_STATUS = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_STATUS")
+_PERIPH_ERR_CLEAR = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_CLEAR")
+_PERIPH_ERR_AES = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_STATUS", "aes")
+_PERIPH_CLEAR_AES = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_CLEAR", "aes")
+_AXSIZE = {1: 0, 2: 1, 4: 2}
+
+
+async def _capture_wstrb() -> int:
+    """WSTRB of the next W handshake on s_axi, sampled at the TB master port."""
+    dut = cocotb.top
+    while True:
+        await RisingEdge(dut.clk_i)
+        if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
+            return int(dut.s_axi_wstrb.value)
 
 
 @pyuvm.test()
@@ -103,6 +176,8 @@ class sep_axi_strobe_window_test(sep_base_test):
             sw.narrow_ok,
         )
 
+        await self._aes_subword(cfg.seed)
+
         # Config report, not a checker: the size axis is the SIZE_BYTES loop, and
         # the module selftest pins its shape at import.
         self.logger.info(
@@ -111,4 +186,163 @@ class sep_axi_strobe_window_test(sep_base_test):
             len(cfg.windows),
             sorted({SIZE_BYTES[w.size] for w in cfg.writes}),
             cfg.seed,
+        )
+
+    async def _lsu(
+        self, op: SepAxiOp, addr: int, length: int, wdata: int = 0, **kw
+    ) -> SepAxiAccessSeq:
+        """One single-beat s_axi access with the LSU AxPROT, AxUSER, AxREGION, WUSER and
+        side-effect AxCACHE of ``lsu_attrs``."""
+        attrs = lsu_attrs(addr, _AXSIZE[length], write=op is SepAxiOp.WRITE)
+        seq = SepAxiAccessSeq(
+            f"aes_subword_{op.value}_0x{addr:08x}_l{length}",
+            op=op,
+            addr=addr,
+            wdata=wdata,
+            length=length,
+            size=_AXSIZE[length],
+            user=SEP_SOURCE_ID,
+            prot=AXPROT_LSU,
+            attrs=attrs,
+            **kw,
+        )
+        await self.start_seq(seq)
+        return seq
+
+    async def _csr_read(self, addr: int) -> int:
+        seq = await self._lsu(SepAxiOp.READ, addr, 4)
+        if not seq.resp_ok:
+            raise AssertionError(f"read @0x{addr:08x} resp={seq.resp_code} not OKAY")
+        return seq.rdata
+
+    async def _presented_store(self, off: int, nbytes: int, data: int, **kw) -> SepAxiAccessSeq:
+        """A store to IV_0 + ``off``; its AW and W are held against the drawn access."""
+        addr = _AES_IV_0 + off
+        aw_task = cocotb.start_soon(capture_addr_handshake("aw"))
+        w_task = cocotb.start_soon(_capture_wstrb())
+        seq = await self._lsu(SepAxiOp.WRITE, addr, nbytes, data, **kw)
+        aw = take_handshake(aw_task)
+        strb = take_handshake(w_task)
+        want_strb = ((1 << nbytes) - 1) << (addr % _BEAT_BYTES)
+        if aw is None or aw["addr"] != addr or aw["size"] != _AXSIZE[nbytes] or strb != want_strb:
+            raise AssertionError(
+                f"CTRL-MISSING AES-SUBWORD-AW: drawn addr=0x{addr:08x} size={_AXSIZE[nbytes]} "
+                f"wstrb=0x{want_strb:02x}, presented aw={aw} wstrb={strb}"
+            )
+        return seq
+
+    async def _aes_subword(self, seed: int) -> None:
+        """AES IV_0 sub-word store, then an aligned store; the module docstring states
+        the contract."""
+        rng = SepSeededRng(seed ^ _AES_SUBWORD_SALT)
+        sub_off, sub_bytes = _SUBWORD_STORE
+        al_off, al_bytes = _ALIGNED_STORE
+        sub_data = rng.getrandbits(8 * sub_bytes)
+        al_data = rng.getrandbits(8 * al_bytes)
+        self.logger.info(
+            "INFO-AES-SUBWORD-PLAN: subword=0x%x@IV_0+%d aligned=0x%08x@IV_0+%d",
+            sub_data,
+            sub_off,
+            al_data,
+            al_off,
+        )
+        pre = await self._csr_read(_PERIPH_ERR_STATUS)
+        if pre & _PERIPH_ERR_AES:
+            raise AssertionError(
+                f"CTRL-MISSING AES-SUBWORD-BUSERR-PRE: PERIPH_BUS_ERR_STATUS=0x{pre:08x} "
+                "before the subword store, expected aes bit 0"
+            )
+        self.logger.info(
+            "CTRL-AES-SUBWORD-BUSERR-PRE seen: PERIPH_BUS_ERR_STATUS=0x%08x before the "
+            "subword store",
+            pre,
+        )
+        mon = self.env.axi_monitor
+        mon.arm_expected_decerr(1)
+        sub = await self._presented_store(
+            sub_off, sub_bytes, sub_data, allow_unverified_write_resp=True
+        )
+        if sub.resp_code != RESP_DECERR:
+            mon.release_expected_decerr(1)
+        after_sub = await self._csr_read(_PERIPH_ERR_STATUS)
+        latched = bool(after_sub & _PERIPH_ERR_AES)
+        refused = sub.resp_code == RESP_SLVERR
+        if latched:
+            self.logger.info(
+                "CTRL-AES-SUBWORD-BUSERR-SET seen: PERIPH_BUS_ERR_STATUS=0x%08x after the "
+                "subword store",
+                after_sub,
+            )
+        else:
+            self.logger.error(
+                "CTRL-MISSING AES-SUBWORD-BUSERR-SET: PERIPH_BUS_ERR_STATUS=0x%08x after the "
+                "subword store, expected aes bit set",
+                after_sub,
+            )
+        if refused:
+            self.logger.info(
+                "CHK-AES-SUBWORD-STORE PASS: %dB store @0x%08x resp=%d",
+                sub_bytes,
+                _AES_IV_0 + sub_off,
+                sub.resp_code,
+            )
+        else:
+            self.logger.error(
+                "CHK-AES-SUBWORD-STORE FAIL: %dB store @0x%08x resp=%d, expected %d",
+                sub_bytes,
+                _AES_IV_0 + sub_off,
+                sub.resp_code,
+                RESP_SLVERR,
+            )
+        if not (latched and refused):
+            raise AssertionError(
+                f"AES subword store @0x{_AES_IV_0 + sub_off:08x}: resp={sub.resp_code} "
+                f"PERIPH_BUS_ERR_STATUS=0x{after_sub:08x}; see the CTRL and CHK lines above"
+            )
+
+        al = await self._presented_store(
+            al_off, al_bytes, al_data, allow_unverified_write_resp=True
+        )
+        self.logger.info(
+            "CTRL-AES-SUBWORD-AW seen: subword addr=0x%08x and aligned addr=0x%08x "
+            "presented at the drawn AxSIZE and byte lanes",
+            _AES_IV_0 + sub_off,
+            _AES_IV_0 + al_off,
+        )
+        if al.resp_code != RESP_OKAY:
+            raise AssertionError(
+                f"CHK-AES-SUBWORD-ALIGNED-AFTER FAIL: {al_bytes}B store of 0x{al_data:08x} "
+                f"@0x{_AES_IV_0 + al_off:08x} resp={al.resp_code}, expected {RESP_OKAY}"
+            )
+        self.logger.info(
+            "CHK-AES-SUBWORD-ALIGNED-AFTER PASS: %dB store @0x%08x resp=%d after the "
+            "subword store resp=%d",
+            al_bytes,
+            _AES_IV_0 + al_off,
+            al.resp_code,
+            sub.resp_code,
+        )
+        iv = await self._csr_read(_AES_IV_0)
+        status = await self._csr_read(_AES_STATUS)
+        self.logger.info(
+            "INFO-AES-SUBWORD-IV: iv_0=0x%08x status=0x%08x written=0x%08x",
+            iv,
+            status,
+            al_data,
+        )
+
+        clr = await self._lsu(SepAxiOp.WRITE, _PERIPH_ERR_CLEAR, 4, _PERIPH_CLEAR_AES)
+        if not clr.resp_ok:
+            raise AssertionError(f"PERIPH_BUS_ERR_CLEAR write resp={clr.resp_code} not OKAY")
+        cleared = await self._csr_read(_PERIPH_ERR_STATUS)
+        if cleared & _PERIPH_ERR_AES:
+            raise AssertionError(
+                f"CHK-AES-SUBWORD-BUSERR-CLEAR FAIL: PERIPH_BUS_ERR_STATUS=0x{cleared:08x} "
+                f"after PERIPH_BUS_ERR_CLEAR.aes (before 0x{after_sub:08x}), expected aes bit 0"
+            )
+        self.logger.info(
+            "CHK-AES-SUBWORD-BUSERR-CLEAR PASS: PERIPH_BUS_ERR_STATUS 0x%08x -> 0x%08x "
+            "after PERIPH_BUS_ERR_CLEAR.aes",
+            after_sub,
+            cleared,
         )

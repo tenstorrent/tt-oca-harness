@@ -10,8 +10,13 @@ field. Every word the field sweep writes is read first, and the value written
 differs from that observed pre-write value, so each readback shows a change of
 DUT state on every seed; the alias START_lo write is also confined to its field.
 The alias-remap REGION_ATTRS valid[63] is plain R/W (clearable), not woset; only
-the filter locked bit is woset (CHK-VALID-RW vs CHK-WOSET). CSR layer only --
-this entry does not prove live remap translation or outbound-filter drop.
+the filter locked bit is woset (CHK-VALID-RW vs CHK-WOSET). Last, every entry of
+both filter banks is locked (CHK-LOCK-ALL) and a cold reset that asserts
+sep_reset_n returns each FILTER_CONFIG to its RDL reset value and accepts writes
+again (CHK-LOCK-RESET). Before the lock, one single-beat LSU read reaches each of
+an AP region, a STEE region and the SMU aperture, and one single-beat write and
+read reach the SMC aperture (CHK-OUT-ONEBEAT, CHK-SMC-ONEBEAT). This entry does
+not prove remap translation or outbound-filter drop.
 
 Distinct from sep_address_map_test (which only reads alias/AP remap words for
 decode reachability -- no field R/W, no 64-bit upper word, no woset, no filter
@@ -23,9 +28,18 @@ Run mode: no_cpu with +skip_fuse_sense.
 
 from __future__ import annotations
 
+import cocotb
 import pyuvm
+from cocotb.triggers import ClockCycles
+from env.sep_axi_agent import SepAxiOp
+from env.sep_bh_smc import drive_bh_smc
+from env.sep_fabric_common import SEP_SOURCE_ID
+from env.sep_fabric_tap import AXPROT_LSU, start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_filter_model import ADDR_MASK
 from sep_base_test import sep_base_test
+from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0, SEP_CPU_CTRL, RegBlock
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_ATTRS,
     ALIAS_ATTRS_MASK,
@@ -49,7 +63,9 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     FILTER_START_ADDR,
     FILTER_STRIDE,
     INFILT_BASE,
+    INFILT_ENTRIES,
     OUTFILT_BASE,
+    OUTFILT_ENTRIES,
     REMAP_ATTRS,
     REMAP_OFFSET_LO_MASK,
     REMAP_RW_HI_MASK,
@@ -61,8 +77,37 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     SepFabricCsrBank,
     SepFabricCsrCfg,
 )
+from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
+from seq_lib.sep_outbound_remap_seq import (
+    AP_REGION_BASE,
+    IDX_START,
+    N_REGIONS,
+    STEE_REGION_BASE,
+)
 
 TEST = "sep_fabric_remap_filter_csr_bank_test"
+
+# FILTER_CONFIG reset value of each filter bank, from that bank's own RDL instance
+# (filter_ctrl.rdl FILTER_CONFIG field resets), as (lo word, hi word).
+_INFILT_CFG_RESET = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.reset("FILTER_CONFIG")
+_OUTFILT_CFG_RESET = RegBlock("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_").reset("FILTER_CONFIG")
+
+# The single-beat outbound accesses before the lock. The SMC aperture is a bench
+# choice: BH-SMC (env/sep_bh_smc.py) answers it, and it sits clear of the SMU
+# window and the AP and STEE regions. The SMU aperture is at its RDL reset.
+SMC_BASE = 0x4000_0000
+SMC_SIZE = 0x0100_0000
+SMC_WORD = SMC_BASE + 0x100
+SMC_MARKER = 0x5A3C_A5C3
+SMU_BASE = SEP_CPU_CTRL.reset("SMU_GLOBAL_BASE_ADDR")
+SMU_SIZE = SEP_CPU_CTRL.reset("SMU_REGION_SIZE")
+SMU_WORD = SMU_BASE + 0x100
+REMAP_ATTRS_RESET = RegBlock("OUTPUT_REMAP").reset("REGION_REGION_ATTRS")
+IN_REGION = 0x100
+SMC_FUSE_STATUS = SEP_CPU_CTRL.addr("SMC_FUSE_SENSE_STATUS")
+SMC_FUSE_DONE = SEP_CPU_CTRL.field_mask("SMC_FUSE_SENSE_STATUS", "smc_fuse_sense_done")
+_FUSE_POLL_MAX = 400
+_FUSE_POLL_GAP = 50
 
 
 @pyuvm.test()
@@ -84,11 +129,16 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         "CHK-BANK-INDEP",
         "CHK-VALID-RW",
         "CHK-WOSET",
+        "CHK-LOCK-ALL",
+        "CHK-LOCK-RESET",
+        "CHK-OUT-ONEBEAT",
+        "CHK-SMC-ONEBEAT",
     )
 
     async def run_scenario(self) -> None:
         self.cfg_csr = SepFabricCsrCfg(self.random_seed())
         self.logger.info("CSR-bank config: %s", self.cfg_csr.summary())
+        drive_bh_smc(SMC_BASE, SMC_SIZE)
         await self.bring_up_no_cpu()
         self.fab = SepFabricCsrBank(self)
 
@@ -103,6 +153,7 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         await self._chk_filter_cfg_and_ro()
         await self._chk_bank_independence()
         await self._chk_woset()
+        await self._chk_lock_all_then_reset()
 
     async def _chk_bank_independence(self) -> None:
         """CHK-BANK-INDEP over every R/W word of every alias and filter entry.
@@ -413,3 +464,296 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             cfg.infilt_lock_entry,
             cfg.outfilt_lock_entry,
         )
+
+    async def _chk_lock_all_then_reset(self) -> None:
+        """CHK-LOCK-ALL + CHK-LOCK-RESET over every entry of both filter banks.
+
+        Sets FILTER_CONFIG.locked on every entry, reads each back locked, then
+        applies a cold reset. FILTER_CONFIG.locked is woset and software cannot
+        clear it (filter_ctrl.rdl FILTER_CONFIG.locked); the filter CSRs are system
+        peripherals on sep_reset_n, which cold reset asserts
+        (hw/sys/sep/doc/clk_rst.adoc, boot-qualified SEP reset row). After the
+        reset every FILTER_CONFIG word reads its RDL reset value, locked=0
+        included, and a write to a formerly locked entry completes OKAY and lands.
+        """
+        cfg = self.cfg_csr
+        lock = 1 << WOSET_HI_BIT
+        entries = [
+            (name, k, base + k * FILTER_STRIDE, reset)
+            for name, base, count, reset in (
+                ("INFILT", INFILT_BASE, INFILT_ENTRIES, _INFILT_CFG_RESET),
+                ("OUTFILT", OUTFILT_BASE, OUTFILT_ENTRIES, _OUTFILT_CFG_RESET),
+            )
+            for k in range(count)
+        ]
+        woset_locked = {("INFILT", cfg.infilt_lock_entry), ("OUTFILT", cfg.outfilt_lock_entry)}
+
+        # The outbound accesses run first: their filter pair must be written
+        # while the entries still accept writes.
+        await self._onebeat_outbound()
+
+        # Lock step. Only the two CHK-WOSET entries may already be locked: every
+        # other entry has reset locked=0 and no earlier leg sets it.
+        found_locked = set()
+        for name, k, entry, _ in entries:
+            hi = entry + FILTER_CONFIG + 4
+            cur = await self.fab.read32(hi)
+            if cur & lock:
+                found_locked.add((name, k))
+            else:
+                await self.fab._wr(hi, cur | lock)
+        fails: list[str] = []
+        if found_locked != woset_locked:
+            fails.append(
+                f"entries locked before this leg {sorted(found_locked)}, expected only the "
+                f"CHK-WOSET entries {sorted(woset_locked)}"
+            )
+        for name, k, entry, reset in entries:
+            lo = await self.fab.read32(entry + FILTER_CONFIG)
+            hi = await self.fab.read32(entry + FILTER_CONFIG + 4)
+            if (hi >> WOSET_HI_BIT) & 1 != 1:
+                fails.append(f"{name} e{k} FILTER_CONFIG hi 0x{hi:08x}: locked != 1")
+            # The reset readback below can only fail if the entry holds a
+            # non-reset value now; the bank walk left one in every entry.
+            if lo & FILTER_CFG_LO_FIELDS == reset & FILTER_CFG_LO_FIELDS:
+                fails.append(
+                    f"{name} e{k} FILTER_CONFIG lo 0x{lo:08x} already equals its reset "
+                    "value before the reset"
+                )
+        assert not fails, "CHK-LOCK-ALL FAIL: " + "; ".join(fails)
+        self.logger.info(
+            "CHK-LOCK-ALL PASS: %d filter entries (%d inbound, %d outbound) read "
+            "FILTER_CONFIG.locked=1; %d newly locked, %d already locked by CHK-WOSET; "
+            "every FILTER_CONFIG lo word differs from its reset value",
+            len(entries),
+            INFILT_ENTRIES,
+            OUTFILT_ENTRIES,
+            len(entries) - len(found_locked),
+            len(found_locked),
+        )
+
+        # Cold reset through rst_ni; sep_reset_n must be low at the hold end.
+        por = await self.pulse_rst_ni()
+        held = por["sep_reset_n_at_hold_end"]
+        assert held == 0, (
+            f"CHK-LOCK-RESET FAIL: dbg_sep_reset_n_o={held} at the end of the rst_ni "
+            "hold, expected 0: cold reset asserts sep_reset_n"
+        )
+        self.logger.info(
+            "CHK-LOCK-RESET cold reset: dbg_sep_reset_n_o=%d at the rst_ni hold end, "
+            "released after %d clocks",
+            held,
+            por["release_clks"],
+        )
+
+        for name, k, entry, reset in entries:
+            lo = await self.fab.read32(entry + FILTER_CONFIG)
+            hi = await self.fab.read32(entry + FILTER_CONFIG + 4)
+            want_lo, want_hi = reset & 0xFFFF_FFFF, reset >> 32
+            if (lo, hi) != (want_lo, want_hi):
+                fails.append(
+                    f"{name} e{k} FILTER_CONFIG read 0x{hi:08x}_{lo:08x}, RDL reset "
+                    f"0x{want_hi:08x}_{want_lo:08x}"
+                )
+        assert not fails, "CHK-LOCK-RESET FAIL: " + "; ".join(fails[:8])
+        self.logger.info(
+            "CHK-LOCK-RESET PASS: after the cold reset all %d filter entries read "
+            "FILTER_CONFIG = RDL reset (inbound 0x%016x, outbound 0x%016x), locked=0",
+            len(entries),
+            _INFILT_CFG_RESET,
+            _OUTFILT_CFG_RESET,
+        )
+
+        # A formerly locked entry accepts a write again: OKAY (the strict write
+        # raises otherwise) and the written fields read back.
+        obs = []
+        for name, base, k in (
+            ("INFILT", INFILT_BASE, cfg.infilt_lock_entry),
+            ("OUTFILT", OUTFILT_BASE, cfg.outfilt_lock_entry),
+        ):
+            pre, wrote, rb = await self.fab.rw_changed(
+                base + k * FILTER_STRIDE + FILTER_CONFIG, cfg.filter_pattern, FILTER_CFG_LO_FIELDS
+            )
+            assert rb & FILTER_CFG_LO_FIELDS == wrote, (
+                f"CHK-LOCK-RESET FAIL: {name} e{k} FILTER_CONFIG lo after the reset: wrote "
+                f"0x{wrote:08x} (pre-write 0x{pre:08x}), read 0x{rb:08x}, expected fields "
+                f"0x{wrote:08x}"
+            )
+            obs.append(f"{name} e{k} 0x{pre:08x}->0x{rb:08x}")
+        self.logger.info(
+            "CHK-LOCK-RESET PASS: formerly locked entries accept a FILTER_CONFIG write "
+            "after the cold reset (OKAY, fields read back): %s",
+            ", ".join(obs),
+        )
+
+    async def _onebeat_lsu(
+        self, op: SepAxiOp, addr: int, wdata: int = 0
+    ) -> tuple[SepAxiAccessSeq, list]:
+        """One single-beat 4-byte LSU access with LSU attributes.
+
+        AxLEN 0, INCR, lock 0, qos 0, AxUSER = SEP's ID, AxREGION = addr[31:28],
+        AxPROT 0b001 (AXPROT_LSU), AxCACHE 0b0000, ID 0. The addresses used lie
+        outside region 12, which crt0 sets side-effect in mrac, so the LSU drives
+        AxCACHE 0b0000 on them (hw/sys/sep/doc/cpu.adoc, LSU AxCACHE). Returns the sequence and the (rresp, rid,
+        rlast) of every R beat the s_axi monitor saw during the access.
+        """
+        mon = self.env.axi_monitor
+        seq = SepAxiAccessSeq(
+            f"onebeat_{op.value}",
+            op=op,
+            addr=addr,
+            wdata=wdata,
+            length=4,
+            size=2,
+            user=SEP_SOURCE_ID,
+            axi_id=0,
+            prot=AXPROT_LSU,
+            attrs={"region": (addr >> 28) & 0xF, "lock": 0, "qos": 0, "cache": 0b0000},
+        )
+        mon.start_beat_capture()
+        await self.start_seq(seq)
+        mon.take_beat_capture()
+        return seq, list(mon.last_beat_detail)
+
+    async def _onebeat_outbound(self) -> None:
+        """CHK-OUT-ONEBEAT + CHK-SMC-ONEBEAT: single-beat accesses on every outbound route.
+
+        Routes (hw/sys/sep/doc/fabric.adoc, "Transaction Routing"): the SMC
+        aperture goes to sep_ext_to_smc_axi_req_o without the outbound filter;
+        the SMU aperture and the AP and STEE regions leave on the SMN outbound
+        port through the outbound filter. One enabled outbound pair over the
+        whole 56-bit range, allow_ns 0 and 1, src_id 0 (wildcard), admits every
+        one of them (hw/ip/axi_filter/doc/index.adoc, "Match, Then Permit").
+        The AP and STEE regions used hold their RDL reset REGION_ATTRS, valid 0,
+        so the address leaves unchanged (output_remap.rdl REGION_ATTRS.valid);
+        the SMU path does not translate. With smn_outbound_rd_addr_data_i = 1
+        the outbound responder returns {~a, a} for the 8-byte-aligned address a
+        (tb/sep_outbound_mbx.sv header), so a 4-byte read of an 8-byte-aligned
+        word returns a[31:0]. BH-SMC returns the bytes written
+        (tb/sep_smc_route_mem.sv header).
+        """
+        cfg = self.cfg_csr
+        dut = cocotb.top
+
+        # Guards: the regions used and the SMU pair hold their RDL reset values.
+        ap_r = (cfg.ap_region + 1) % N_REGIONS
+        stee_r = (cfg.stee_region + 1) % N_REGIONS
+        guard: list[str] = []
+        for name, base, r in (("AP", AP_BASE, ap_r), ("STEE", STEE_BASE, stee_r)):
+            a = base + r * REMAP_STRIDE + REMAP_ATTRS
+            got = await self.fab.read32(a) | (await self.fab.read32(a + 4) << 32)
+            if got != REMAP_ATTRS_RESET:
+                guard.append(f"{name} r{r} REGION_ATTRS 0x{got:016x} != 0x{REMAP_ATTRS_RESET:016x}")
+        smu = (
+            await self.fab.read32(SEP_CPU_CTRL.addr("SMU_GLOBAL_BASE_ADDR")),
+            await self.fab.read32(SEP_CPU_CTRL.addr("SMU_REGION_SIZE")),
+        )
+        if smu != (SMU_BASE & 0xFFFF_FFFF, SMU_SIZE & 0xFFFF_FFFF):
+            guard.append(f"SMU base/size 0x{smu[0]:08x}/0x{smu[1]:08x} != RDL reset")
+        assert not guard, "GUARD-ONEBEAT FAIL: " + "; ".join(guard)
+
+        outf = SepFilterBank(self, "out")
+        pair = tuple(i for i in range(OUTFILT_ENTRIES) if i != cfg.outfilt_lock_entry)[:2]
+        await outf.program_pair(pair, 0, ADDR_MASK)
+
+        for n in range(1, _FUSE_POLL_MAX + 1):
+            if await self.fab.read32(SMC_FUSE_STATUS) & SMC_FUSE_DONE:
+                break
+            await ClockCycles(dut.clk_i, _FUSE_POLL_GAP)
+        else:
+            raise AssertionError(
+                f"GUARD-ONEBEAT FAIL: smc_fuse_sense_done still 0 after {_FUSE_POLL_MAX} reads"
+            )
+
+        dut.smn_outbound_rd_addr_data_i.value = 1
+        await ClockCycles(dut.clk_i, 1)
+        on = self.rd(dut.smn_outbound_rd_addr_data_i)
+        assert on == 1, f"GUARD-ONEBEAT FAIL: smn_outbound_rd_addr_data_i={on}, expected 1"
+        self.logger.info(
+            "GUARD-ONEBEAT PASS: AP r%d and STEE r%d REGION_ATTRS = RDL reset 0x%016x, SMU "
+            "pair at RDL reset, outbound pair e%d/e%d over the 56-bit range, SMC fuse "
+            "sense done after %d reads, smn_outbound_rd_addr_data_i=%d",
+            ap_r,
+            stee_r,
+            REMAP_ATTRS_RESET,
+            pair[0],
+            pair[1],
+            n,
+            on,
+        )
+
+        taps = start_taps("PR-OUT", "PR-SMC")
+        try:
+            obs = []
+            for name, addr in (
+                ("AP", AP_REGION_BASE + ap_r * (1 << IDX_START) + IN_REGION),
+                ("STEE", STEE_REGION_BASE + stee_r * (1 << IDX_START) + IN_REGION),
+                ("SMU", SMU_WORD),
+            ):
+                mark = taps["PR-OUT"].mark()
+                seq, beats = await self._onebeat_lsu(SepAxiOp.READ, addr)
+                ars = taps["PR-OUT"].since(mark, "ar")
+                want = addr & ~0x7 & 0xFFFF_FFFF
+                got = seq.rdata & 0xFFFF_FFFF
+                assert seq.resp_code == RESP_OKAY and got == want and len(ars) == 1, (
+                    f"CHK-OUT-ONEBEAT FAIL: {name} read 0x{addr:08x} resp={seq.resp_code} "
+                    f"(want {RESP_OKAY}) rdata=0x{got:08x} (want 0x{want:08x}) PR-OUT AR "
+                    f"beats={len(ars)} (want 1)"
+                )
+                self._onebeat_rlast(name, beats)
+                obs.append(f"{name} 0x{addr:08x}->0x{got:08x}")
+            self.logger.info(
+                "CHK-OUT-ONEBEAT PASS: single-beat reads answer OKAY with the responder's "
+                "address word and leave once on the SMN outbound port: %s",
+                ", ".join(obs),
+            )
+
+            smc = taps["PR-SMC"]
+            mark = smc.mark()
+            wr, _ = await self._onebeat_lsu(SepAxiOp.WRITE, SMC_WORD, SMC_MARKER)
+            aws, ws = smc.since(mark, "aw"), smc.since(mark, "w")
+            lasts = [b.fields.get("last") for b in ws]
+            assert len(ws) == 1 and lasts[0] == 1, (
+                f"CTRL-ONEBEAT-LAST FAIL: SMC write W beats={len(ws)} WLAST={lasts} on "
+                "sep_ext_to_smc_axi_req_o, expected one beat with WLAST=1"
+            )
+            self.logger.info(
+                "CTRL-ONEBEAT-LAST SMC write: one W beat with WLAST=%d on sep_ext_to_smc_axi_req_o",
+                lasts[0],
+            )
+            mark = smc.mark()
+            rd, beats = await self._onebeat_lsu(SepAxiOp.READ, SMC_WORD)
+            ars = smc.since(mark, "ar")
+            self._onebeat_rlast("SMC", beats)
+            got = rd.rdata & 0xFFFF_FFFF
+            ok = (
+                wr.resp_code == RESP_OKAY
+                and rd.resp_code == RESP_OKAY
+                and len(aws) == 1
+                and len(ars) == 1
+                and got == SMC_MARKER
+            )
+            assert ok, (
+                f"CHK-SMC-ONEBEAT FAIL: write resp={wr.resp_code} read resp={rd.resp_code} "
+                f"(want {RESP_OKAY}), PR-SMC AW={len(aws)} AR={len(ars)} (want 1 each), "
+                f"read 0x{got:08x} (want 0x{SMC_MARKER:08x})"
+            )
+            self.logger.info(
+                "CHK-SMC-ONEBEAT PASS: single-beat write and read of 0x%08x answer OKAY, "
+                "reach sep_ext_to_smc_axi once each, and the read returns the written "
+                "0x%08x",
+                SMC_WORD,
+                got,
+            )
+        finally:
+            dut.smn_outbound_rd_addr_data_i.value = 0
+            await stop_taps(taps)
+
+    def _onebeat_rlast(self, name: str, beats: list) -> None:
+        """CTRL-ONEBEAT-LAST: the single R beat of a read carries RLAST."""
+        lasts = [b[2] for b in beats]
+        assert len(beats) == 1 and lasts[0] == 1, (
+            f"CTRL-ONEBEAT-LAST FAIL: {name} read R beats={len(beats)} RLAST={lasts} on "
+            "s_axi, expected one beat with RLAST=1"
+        )
+        self.logger.info("CTRL-ONEBEAT-LAST %s read: one R beat with RLAST=%d", name, lasts[0])

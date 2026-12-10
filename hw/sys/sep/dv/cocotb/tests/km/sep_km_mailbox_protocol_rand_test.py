@@ -59,6 +59,8 @@ Checkers:
                behind the head, and the absence of the overflow word among
                them, are graded by CHK-KMBOX-OVR-DRAIN in
                sep_km_mailbox_km_side_rand_test
+  Aggregator [14] is the KM mailbox line of sep_internal_interrupts_probe_o
+  (hw/sys/sep/doc/interrupts.adoc:104-106, PIC source 15).
   CHK-IRQ      enabling the two error IRQs raises aggregator [14]; clearing
                the enable drops the pin while IRQ_STATUS stays; W1C drops both
   CHK-FLUSH    CTRL.FLUSH empties the full inbound FIFO, self-clears, and
@@ -77,11 +79,55 @@ Checkers:
   CTRL-SEP-WSEP-UNARMED  each unarmed SEP_WRITE_DATA word (OKAY, depth +1)
                leaves SEP_WRITE_SEPARATOR at 0, so a register that a data
                write sets, or that holds 1 with no arm, fails
+  CHK-MBX-IRQ-SPACE with only inbound_write_space_avail_en set, aggregator
+               [14] reads 0 while the inbound FIFO is full and 1 after the
+               flush empties it, and 0 after the enable is cleared
+               (km_mailbox_sep.rdl IRQ_STATUS: "1 = space available, 0 =
+               full"; architecture.adoc "Mailbox Transport": the enabled
+               sources OR into one interrupt)
+  CHK-MBX-W1C-BIT a write of 0 to SEP_STATUS and SEP_IRQ_STATUS keeps both
+               sticky errors set; a write of 1 to inbound_overflow alone
+               clears it and keeps outbound_underflow in both copies
+  CHK-MBX-IRQ-UFL outbound_underflow alone, with only outbound_underflow_en,
+               raises aggregator [14]; its write-1-to-clear drops it
+  CHK-MBX-BP-FIFO on the external master m_axi, through one inbound-filter
+               entry over the mailbox registers: SEP_WRITE_DATA writes with AW
+               before W, W before AW and both together, BREADY held, then two
+               writes outstanding at once: each is OKAY, inbound_depth steps
+               by one per write, and the inbound head word is the first write
+  CHK-MBX-BP-RD on m_axi: one and then two outstanding empty SEP_READ_DATA
+               reads and a SEP_STATUS read with RREADY held: each OKAY with
+               outbound_underflow_resp=1, outbound_underflow latches
+  CHK-MBX-BP-REG on m_axi: SEP_CTRL and SEP_IRQ_ENABLE written AW-first and
+               W-first with BREADY held, then written again as two
+               outstanding writes, then read with SEP_STATUS and
+               SEP_IRQ_STATUS as four outstanding reads with RREADY held:
+               every response OKAY, every read the written value or the empty
+               golden, aggregator [14] 0
+  CTRL-MBX-BP-SHAPE for every profiled call of the three legs above, the
+               m_axi ports show the accesses outstanding together (two or
+               more for a concurrent call) and the response held with its
+               valid at 1 and its ready at 0 for at least one clock
+  CHK-MBX-RDATA-WR a 32-bit write to SEP_READ_DATA (sw=r) pushes nothing, pops
+               nothing and sets no sticky error: SEP_STATUS and
+               SEP_IRQ_STATUS stay at the empty golden
+
+Logged only: the response of the SEP_READ_DATA write (OBS-MBX-RDATA-WR), the
+read data of the held empty reads (INFO-MBX-BP-RD), and every sub-word or
+unaligned access to SEP_WRITE_DATA+1..3 and SEP_READ_DATA+1..3 with its
+response, data and the STATUS it leaves (OBS-MBX-SUBWORD). No register text
+states the result of a sub-word mailbox access; it is an open spec question.
 
 Randomization: the run seed selects the 16 inbound fill words and the
 overflow word, which differs from every fill word. A separate salted stream of the same seed selects the armed
 subset of the 16 write-separator words: N armed words in [1, 15] at drawn
 positions, so every seed grades at least one armed and one unarmed word.
+A third salted stream selects the backpressure legs: the AW/W order of three
+extra FIFO writes (the first three cover all three orders), each AW/W gap
+(1..4 clocks) and BREADY hold (8..24), the pair hold (16..32), the RREADY
+hold (8..24), the register-write order and gap, the SEP_CTRL response bits
+and SEP_IRQ_ENABLE sticky-source bits written (two different values each),
+and the data of the SEP_READ_DATA write and the sub-word accesses.
 
 Not covered:
   * Inbound entries 2 to 16 after an overrun. KM-INFIFO shows the head word
@@ -106,11 +152,14 @@ from env.sep_chk_log import word_digest
 from env.sep_reg_meta import CHeaderRegBlock, ip_c_header
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
+from seq_lib.sep_km_mailbox_bp_seq import ORDERS, MboxAccess, SepKmMailboxBp, profile_for
 from seq_lib.sep_km_mailbox_seq import (
     KM_CTRL_FLUSH,
     KM_CTRL_INBOUND_OVERFLOW_RESP,
     KM_CTRL_OUTBOUND_UNDERFLOW_RESP,
+    KM_IRQ_EN_FLUSHED_BY_KM,
     KM_IRQ_EN_INBOUND_OVERFLOW,
+    KM_IRQ_EN_INBOUND_SPACE_AVAIL,
     KM_IRQ_EN_OUTBOUND_UNDERFLOW,
     KM_IRQ_INBOUND_OVERFLOW,
     KM_IRQ_INBOUND_SPACE_AVAIL,
@@ -118,7 +167,12 @@ from seq_lib.sep_km_mailbox_seq import (
     KM_MBOX_CTRL,
     KM_MBOX_DEPTH,
     KM_MBOX_IRQ_AGG,
+    KM_MBOX_IRQ_ENABLE,
+    KM_MBOX_IRQ_STATUS,
+    KM_MBOX_READ_DATA,
     KM_MBOX_SIZE,
+    KM_MBOX_STATUS,
+    KM_MBOX_WRITE_DATA,
     KM_MBOX_WRITE_SEPARATOR,
     KM_STATUS_INBOUND_DEPTH_LSB,
     KM_STATUS_INBOUND_DEPTH_MASK,
@@ -141,6 +195,7 @@ from seq_lib.sep_sw_reset_seq import SW_RESET_N_BIT, SepSwReset
 _STICKY_STATUS = (1 << KM_STATUS_INBOUND_OVERFLOW) | (1 << KM_STATUS_OUTBOUND_UNDERFLOW)
 _STICKY_IRQ = (1 << KM_IRQ_INBOUND_OVERFLOW) | (1 << KM_IRQ_OUTBOUND_UNDERFLOW)
 _IRQ_EN_ERR = (1 << KM_IRQ_EN_INBOUND_OVERFLOW) | (1 << KM_IRQ_EN_OUTBOUND_UNDERFLOW)
+_IRQ_EN_SPACE = 1 << KM_IRQ_EN_INBOUND_SPACE_AVAIL
 
 _KMBX_SEP = CHeaderRegBlock(
     "KM_MAILBOX_SEP", ip_c_header("key_manager").with_name("km_mailbox_sep.h")
@@ -150,6 +205,32 @@ _WSEP_ARMED = _WSEP_RESET | _KMBX_SEP.fields("WRITE_SEPARATOR_REG")["SET"]["bm"]
 # The armed-subset draw uses its own stream; fill_words and overflow_word do
 # not depend on it.
 _WSEP_SALT = 0x5753_4550 << 32
+# The backpressure and sub-word legs draw from their own stream as well.
+_BP_SALT = 0x4250_4D42 << 32
+_BP_EXTRA = 3
+# SEP_CTRL response-mode bits and the SEP_IRQ_ENABLE bits of sticky sources
+# (overflow, underflow, flushed_by_km): a drawn 1..3 / 1..7 maps onto them,
+# so the register-block leg never enables a level source.
+_CTRL_RESP_BITS = ((1 << KM_CTRL_INBOUND_OVERFLOW_RESP), (1 << KM_CTRL_OUTBOUND_UNDERFLOW_RESP))
+_EN_STICKY_BITS = (
+    (1 << KM_IRQ_EN_INBOUND_OVERFLOW),
+    (1 << KM_IRQ_EN_OUTBOUND_UNDERFLOW),
+    (1 << KM_IRQ_EN_FLUSHED_BY_KM),
+)
+# Sub-word accesses: (register offset, byte offset inside it, bytes, is a write).
+_SUBWORD = (
+    (KM_MBOX_WRITE_DATA, 1, 1, True),
+    (KM_MBOX_WRITE_DATA, 2, 2, True),
+    (KM_MBOX_WRITE_DATA, 3, 1, True),
+    (KM_MBOX_READ_DATA, 1, 1, False),
+    (KM_MBOX_READ_DATA, 2, 2, False),
+    (KM_MBOX_READ_DATA, 3, 1, False),
+)
+
+
+def _spread(draw: int, bits: tuple[int, ...]) -> int:
+    """Map the low bits of ``draw`` onto the register bits ``bits``."""
+    return sum(b for i, b in enumerate(bits) if draw >> i & 1)
 
 
 def _pack_status(
@@ -211,12 +292,33 @@ class SepKmMboxProtoCfg:
         wsep = SepSeededRng(seed ^ _WSEP_SALT)
         n_armed = wsep.randrange(1, KM_MBOX_DEPTH)
         self.wsep_armed = frozenset(wsep.sample(range(1, KM_MBOX_DEPTH + 1), n_armed))
+        bp = SepSeededRng(seed ^ _BP_SALT)
+        cells = []
+        for order in (*ORDERS, *(bp.choice(ORDERS) for _ in range(_BP_EXTRA))):
+            cells.append((order, bp.randrange(1, 5), bp.randrange(8, 25), bp.getrandbits(32)))
+        self.bp_cells = tuple(cells)
+        self.bp_pair = (bp.getrandbits(32), bp.getrandbits(32))
+        self.bp_b_hold = bp.randrange(16, 33)
+        self.bp_r_hold = bp.randrange(8, 25)
+        self.bp_reg_order = bp.choice(("aw_first", "w_first"))
+        self.bp_reg_depth = bp.randrange(1, 5)
+        # The second value of each register differs from the first, so a write
+        # the outstanding pair loses reads back as the first value.
+        ctrl0, en0 = bp.randrange(1, 4), bp.randrange(1, 8)
+        self.bp_ctrl = (ctrl0, bp.choice([v for v in range(1, 4) if v != ctrl0]))
+        self.bp_en = (en0, bp.choice([v for v in range(1, 8) if v != en0]))
+        self.rdata_wr = bp.getrandbits(32)
+        self.subword = tuple(bp.getrandbits(16) for _ in _SUBWORD)
 
     def summary(self) -> str:
         return (
             f"seed={self.seed} depth={KM_MBOX_DEPTH} "
             f"fill0=0x{self.fill_words[0]:08x} overflow=0x{self.overflow_word:08x} "
-            f"wsep_armed={sorted(self.wsep_armed)}"
+            f"wsep_armed={sorted(self.wsep_armed)} "
+            f"bp_cells={[(o, d, b) for o, d, b, _w in self.bp_cells]} "
+            f"bp_b_hold={self.bp_b_hold} bp_r_hold={self.bp_r_hold} "
+            f"bp_reg={self.bp_reg_order}/{self.bp_reg_depth} "
+            f"bp_ctrl={self.bp_ctrl} bp_en={self.bp_en}"
         )
 
 
@@ -242,6 +344,13 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-IRQ",
             "CHK-FLUSH",
             "CHK-SEP-WSEP",
+            "CHK-MBX-IRQ-SPACE",
+            "CHK-MBX-W1C-BIT",
+            "CHK-MBX-IRQ-UFL",
+            "CHK-MBX-BP-FIFO",
+            "CHK-MBX-BP-RD",
+            "CHK-MBX-BP-REG",
+            "CHK-MBX-RDATA-WR",
         )
 
         await self.bring_up_no_cpu()
@@ -262,6 +371,13 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self._chk_irq()
         await self._chk_flush()
         await self._chk_wsep(cfg)
+        self.bp = SepKmMailboxBp(self)
+        async with self.bp.m_axi_window():
+            await self._chk_bp_fifo(cfg)
+            await self._chk_bp_read(cfg)
+            await self._chk_bp_reg(cfg)
+        await self._chk_rdata_wr(cfg)
+        await self._obs_subword(cfg)
 
     def _mbox_wr_err_count(self) -> int:
         return self.rd(cocotb.top.km_mbox_sep_wr_err_count_o)
@@ -499,6 +615,14 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "with IRQ_STATUS held, W1C clears both"
         )
 
+    async def _agg_after(self, enable: int) -> int:
+        """Write SEP_IRQ_ENABLE, read it back, return aggregator [14]."""
+        await self.mb.write_irq_enable(enable)
+        got = await self.mb.read_irq_enable()
+        if got != enable:
+            raise AssertionError(f"SEP_IRQ_ENABLE read 0x{got:08x}, wrote 0x{enable:08x}")
+        return self._irq_agg()
+
     async def _chk_flush(self) -> None:
         # Latch both sticky errors in both copies, so the flush can be shown to
         # clear neither: overflow by writing to the full inbound FIFO, underflow
@@ -510,31 +634,71 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         sticky = {"inbound_overflow": 1, "outbound_underflow": 1}
         await self._expect_status("CHK-FLUSH setup", inbound_depth=KM_MBOX_DEPTH, **sticky)
         await self._expect_irq("CHK-FLUSH setup", inbound_depth=KM_MBOX_DEPTH, **sticky)
-        await self.mb.write_ctrl(1 << KM_CTRL_FLUSH)
-        for _ in range(16):
-            if (await self.mb.read_ctrl() & (1 << KM_CTRL_FLUSH)) == 0:
-                break
-            await ClockCycles(cocotb.top.clk_i, 1)
-        else:
-            raise AssertionError("CHK-FLUSH FAIL: CTRL.flush did not self-clear")
+        # inbound_write_space_avail is a level: 0 while the inbound FIFO is full.
+        space_full = await self._agg_after(_IRQ_EN_SPACE)
+        await self._flush("CHK-FLUSH")
 
         # Full golden after the flush: inbound empty at depth 0, outbound still
         # empty, and both sticky errors still set in STATUS and IRQ_STATUS.
         await self._expect_status("CHK-FLUSH FAIL", inbound_depth=0, **sticky)
         await self._expect_irq("CHK-FLUSH FAIL", inbound_depth=0, **sticky)
-
-        await self.mb.write_status(
-            (1 << KM_STATUS_INBOUND_OVERFLOW) | (1 << KM_STATUS_OUTBOUND_UNDERFLOW)
+        space_empty = await self._agg_after(_IRQ_EN_SPACE)
+        space_off = await self._agg_after(0)
+        exp_space = (0, 1, 0)
+        got_space = (space_full, space_empty, space_off)
+        assert got_space == exp_space, (
+            f"CHK-MBX-IRQ-SPACE FAIL: aggregator [14] with only inbound_write_space_avail_en "
+            f"(inbound full, inbound empty, enable cleared) = {got_space}, expected {exp_space}"
         )
-        await self.mb.write_irq_status(
-            (1 << KM_IRQ_INBOUND_OVERFLOW) | (1 << KM_IRQ_OUTBOUND_UNDERFLOW)
+        self.logger.info(
+            "CHK-MBX-IRQ-SPACE PASS: with only inbound_write_space_avail_en set, aggregator [14] "
+            "reads %d with the inbound FIFO full and %d after the flush emptied it; %d after "
+            "the enable is cleared (sticky errors set, their enables 0)",
+            *got_space,
         )
-        await self._expect_status("CHK-FLUSH", inbound_depth=0)
-        await self._expect_irq("CHK-FLUSH", inbound_depth=0)
         self.logger.info(
             "CHK-FLUSH PASS: flush emptied the full inbound FIFO, self-cleared, and left "
-            "inbound_overflow and outbound_underflow set in STATUS and IRQ_STATUS until "
-            "W1C (outbound was empty throughout)"
+            "inbound_overflow and outbound_underflow set in STATUS and IRQ_STATUS "
+            "(outbound was empty throughout)"
+        )
+        await self._chk_w1c_bits()
+
+    async def _chk_w1c_bits(self) -> None:
+        # Pre-state: both sticky errors set in STATUS and IRQ_STATUS, inbound empty.
+        both = {"inbound_overflow": 1, "outbound_underflow": 1}
+        await self.mb.write_status(0)
+        await self.mb.write_irq_status(0)
+        await self._expect_status("CHK-MBX-W1C-BIT FAIL (write 0)", inbound_depth=0, **both)
+        await self._expect_irq("CHK-MBX-W1C-BIT FAIL (write 0)", inbound_depth=0, **both)
+        await self.mb.write_status(1 << KM_STATUS_INBOUND_OVERFLOW)
+        await self.mb.write_irq_status(1 << KM_IRQ_INBOUND_OVERFLOW)
+        await self._expect_status(
+            "CHK-MBX-W1C-BIT FAIL (clear overflow)", inbound_depth=0, outbound_underflow=1
+        )
+        await self._expect_irq(
+            "CHK-MBX-W1C-BIT FAIL (clear overflow)", inbound_depth=0, outbound_underflow=1
+        )
+        self.logger.info(
+            "CHK-MBX-W1C-BIT PASS: a write of 0 to SEP_STATUS and SEP_IRQ_STATUS keeps both "
+            "sticky errors; a write of 1 to inbound_overflow alone clears it and keeps "
+            "outbound_underflow in both copies"
+        )
+
+        # outbound_underflow alone, with only its enable: the error term drives [14].
+        ufl_on = await self._agg_after(1 << KM_IRQ_EN_OUTBOUND_UNDERFLOW)
+        await self.mb.write_status(1 << KM_STATUS_OUTBOUND_UNDERFLOW)
+        await self.mb.write_irq_status(1 << KM_IRQ_OUTBOUND_UNDERFLOW)
+        ufl_clr = await self._agg_after(1 << KM_IRQ_EN_OUTBOUND_UNDERFLOW)
+        await self.mb.write_irq_enable(0)
+        await self._expect_status("CHK-MBX-IRQ-UFL FAIL", inbound_depth=0)
+        await self._expect_irq("CHK-MBX-IRQ-UFL FAIL", inbound_depth=0)
+        assert (ufl_on, ufl_clr) == (1, 0), (
+            f"CHK-MBX-IRQ-UFL FAIL: aggregator [14] with only outbound_underflow_en and "
+            f"outbound_underflow set = {ufl_on} (expected 1); after W1C = {ufl_clr} (expected 0)"
+        )
+        self.logger.info(
+            "CHK-MBX-IRQ-UFL PASS: outbound_underflow alone with only its enable raises "
+            "aggregator [14] (1); its W1C drops it (0); STATUS and IRQ_STATUS read clean"
         )
 
     async def _expect_wsep(self, record: str, where: str, exp: int) -> int:
@@ -612,4 +776,232 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             n_unarmed,
             _vals("unarmed_after"),
             _WSEP_RESET,
+        )
+
+    async def _flush(self, where: str) -> None:
+        await self.mb.write_ctrl(1 << KM_CTRL_FLUSH)
+        for _ in range(16):
+            if (await self.mb.read_ctrl() & (1 << KM_CTRL_FLUSH)) == 0:
+                return
+            await ClockCycles(cocotb.top.clk_i, 1)
+        raise AssertionError(f"{where} FAIL: CTRL.flush did not self-clear")
+
+    def _ctrl_shape(self, leg: str, *, out: int, held: str, hold: int) -> None:
+        """CTRL-MBX-BP-SHAPE: the call put ``out`` accesses outstanding at once
+        and held the ``held`` ready ("b" or "r") at 0 for at least one sample
+        with its valid at 1, as seen on the m_axi ports."""
+        s = self.bp.shape
+        got_out = s.w_out if held == "b" else s.r_out
+        got_held = s.b_held if held == "b" else s.r_held
+        ok = s.unknown == 0 and got_out >= out and got_held >= 1
+        assert ok, (
+            f"CTRL-MBX-BP-SHAPE FAIL: {leg}: {s.text()}; expected {out} outstanding, "
+            f"{held.upper()}READY held at least 1 sample (drawn hold {hold}), no unknown sample"
+        )
+        self.logger.info("CTRL-MBX-BP-SHAPE PASS: %s %s drawn_hold=%d", leg, s.text(), hold)
+
+    async def _chk_bp_fifo(self, cfg: SepKmMboxProtoCfg) -> None:
+        # Pre-state from _chk_wsep: inbound full, stickies clear, SEP_CTRL 0.
+        await self._flush("CHK-MBX-BP-FIFO setup")
+        await self._expect_status("CHK-MBX-BP-FIFO setup", inbound_depth=0)
+        for i, (order, depth, hold, word) in enumerate(cfg.bp_cells, start=1):
+            resp = await self.bp.write(
+                KM_MBOX_WRITE_DATA, word, profile_for(order, depth, b_ready=hold)
+            )
+            assert resp == RESP_OKAY, (
+                f"CHK-MBX-BP-FIFO FAIL: write {i} ({order}, {depth} clocks, BREADY held "
+                f"{hold}) resp={resp}, expected OKAY"
+            )
+            self._ctrl_shape(f"BP-FIFO write {i}", out=1, held="b", hold=hold)
+            await self._expect_status("CHK-MBX-BP-FIFO FAIL", inbound_depth=i)
+        n = len(cfg.bp_cells)
+        res = await self.bp.concurrent(
+            [MboxAccess(KM_MBOX_WRITE_DATA, w) for w in cfg.bp_pair],
+            profile_for("aw_first", 1, b_ready=cfg.bp_b_hold),
+        )
+        self._ctrl_shape("BP-FIFO pair", out=2, held="b", hold=cfg.bp_b_hold)
+        got = [(r.resp, r.timed_out) for r in res]
+        assert got == [(RESP_OKAY, False)] * 2, (
+            f"CHK-MBX-BP-FIFO FAIL: two outstanding SEP_WRITE_DATA writes returned {got}, "
+            "expected OKAY each with no timeout"
+        )
+        await self._expect_status("CHK-MBX-BP-FIFO FAIL", inbound_depth=n + 2)
+        head = self.rd_known(cocotb.top.km_infifo_head_o)
+        exp_head = cfg.bp_cells[0][3]
+        assert head == exp_head, (
+            f"CHK-MBX-BP-FIFO FAIL: inbound head word 0x{head:08x}, expected the first "
+            f"write 0x{exp_head:08x}"
+        )
+        self.logger.info(
+            "CHK-MBX-BP-FIFO PASS: %d SEP_WRITE_DATA writes with AW/W orders %s and BREADY "
+            "held, then 2 outstanding writes with BREADY held %d clocks: each OKAY, "
+            "inbound_depth stepped to %d, head word 0x%08x (first write)",
+            n,
+            [o for o, _d, _b, _w in cfg.bp_cells],
+            cfg.bp_b_hold,
+            n + 2,
+            head,
+        )
+        await self._flush("CHK-MBX-BP-FIFO teardown")
+        await self._expect_status("CHK-MBX-BP-FIFO FAIL", inbound_depth=0)
+
+    async def _chk_bp_read(self, cfg: SepKmMboxProtoCfg) -> None:
+        # SEP_CTRL.outbound_underflow_resp=1 (km_mailbox_sep.rdl: 1=OKAY) keeps the
+        # empty reads OKAY, so the held R beats carry a known response.
+        await self.mb.write_ctrl(1 << KM_CTRL_OUTBOUND_UNDERFLOW_RESP)
+        prof = profile_for("same", 0, r_ready=cfg.bp_r_hold)
+        resp, data = await self.bp.read(KM_MBOX_READ_DATA, prof)
+        self._ctrl_shape("BP-RD single", out=1, held="r", hold=cfg.bp_r_hold)
+        res = await self.bp.concurrent(
+            [
+                MboxAccess(KM_MBOX_READ_DATA),
+                MboxAccess(KM_MBOX_READ_DATA),
+                MboxAccess(KM_MBOX_STATUS),
+            ],
+            prof,
+        )
+        self._ctrl_shape("BP-RD three", out=2, held="r", hold=cfg.bp_r_hold)
+        got = [(resp, False)] + [(r.resp, r.timed_out) for r in res]
+        assert got == [(RESP_OKAY, False)] * 4, (
+            f"CHK-MBX-BP-RD FAIL: empty SEP_READ_DATA reads and a SEP_STATUS read with RREADY "
+            f"held {cfg.bp_r_hold} clocks returned {got}, expected OKAY each with no timeout "
+            "(outbound_underflow_resp=1)"
+        )
+        await self._expect_status("CHK-MBX-BP-RD FAIL", inbound_depth=0, outbound_underflow=1)
+        await self._expect_irq("CHK-MBX-BP-RD FAIL", inbound_depth=0, outbound_underflow=1)
+        self.logger.info(
+            "CHK-MBX-BP-RD PASS: 1 then 2 outstanding empty SEP_READ_DATA reads and a "
+            "SEP_STATUS read, RREADY held %d clocks: each OKAY with outbound_underflow_resp=1; "
+            "outbound_underflow latched in STATUS and IRQ_STATUS",
+            cfg.bp_r_hold,
+        )
+        self.logger.info(
+            "INFO-MBX-BP-RD read data 0x%08x, 0x%08x, 0x%08x; outstanding SEP_STATUS 0x%08x",
+            data,
+            res[0].data,
+            res[1].data,
+            res[2].data,
+        )
+        await self.mb.write_ctrl(0)
+        await self.mb.write_status(1 << KM_STATUS_OUTBOUND_UNDERFLOW)
+        await self.mb.write_irq_status(1 << KM_IRQ_OUTBOUND_UNDERFLOW)
+        await self._expect_status("CHK-MBX-BP-RD FAIL", inbound_depth=0)
+        await self._expect_irq("CHK-MBX-BP-RD FAIL", inbound_depth=0)
+
+    async def _chk_bp_reg(self, cfg: SepKmMboxProtoCfg) -> None:
+        ctrl = [_spread(d, _CTRL_RESP_BITS) for d in cfg.bp_ctrl]
+        en = [_spread(d, _EN_STICKY_BITS) for d in cfg.bp_en]
+        other = "w_first" if cfg.bp_reg_order == "aw_first" else "aw_first"
+        hold = cfg.bp_b_hold
+        r1 = await self.bp.write(
+            KM_MBOX_CTRL, ctrl[0], profile_for(cfg.bp_reg_order, cfg.bp_reg_depth, b_ready=hold)
+        )
+        self._ctrl_shape("BP-REG SEP_CTRL", out=1, held="b", hold=hold)
+        r2 = await self.bp.write(
+            KM_MBOX_IRQ_ENABLE, en[0], profile_for(other, cfg.bp_reg_depth, b_ready=hold)
+        )
+        self._ctrl_shape("BP-REG SEP_IRQ_ENABLE", out=1, held="b", hold=hold)
+        first = (await self.mb.read_ctrl(), await self.mb.read_irq_enable())
+        wr = await self.bp.concurrent(
+            [MboxAccess(KM_MBOX_CTRL, ctrl[1]), MboxAccess(KM_MBOX_IRQ_ENABLE, en[1])],
+            profile_for("same", 0, b_ready=hold),
+        )
+        self._ctrl_shape("BP-REG write pair", out=2, held="b", hold=hold)
+        rd = await self.bp.concurrent(
+            [
+                MboxAccess(KM_MBOX_CTRL),
+                MboxAccess(KM_MBOX_IRQ_ENABLE),
+                MboxAccess(KM_MBOX_STATUS),
+                MboxAccess(KM_MBOX_IRQ_STATUS),
+            ],
+            profile_for("same", 0, r_ready=cfg.bp_r_hold),
+        )
+        self._ctrl_shape("BP-REG read four", out=2, held="r", hold=cfg.bp_r_hold)
+        agg = self._irq_agg()
+        resps = [r1, r2] + [r.resp for r in wr + rd]
+        stuck = any(r.timed_out for r in wr + rd)
+        exp = (ctrl[1], en[1], _pack_status(inbound_depth=0), _pack_irq(inbound_depth=0))
+        vals = tuple(r.data for r in rd)
+        ok = (
+            resps == [RESP_OKAY] * len(resps)
+            and not stuck
+            and first == (ctrl[0], en[0])
+            and vals == exp
+            and agg == 0
+        )
+        assert ok, (
+            f"CHK-MBX-BP-REG FAIL: resps={resps} stuck={stuck}; after the ordered writes "
+            f"SEP_CTRL/SEP_IRQ_ENABLE = {[hex(v) for v in first]} (expected "
+            f"{[hex(ctrl[0]), hex(en[0])]}); outstanding reads of SEP_CTRL, SEP_IRQ_ENABLE, "
+            f"SEP_STATUS, SEP_IRQ_STATUS = {[hex(v) for v in vals]} (expected "
+            f"{[hex(v) for v in exp]}); aggregator [14]={agg} (expected 0, no sticky set)"
+        )
+        self.logger.info(
+            "CHK-MBX-BP-REG PASS: SEP_CTRL write (%s) and SEP_IRQ_ENABLE write (%s), %d clocks "
+            "apart, BREADY held %d: read 0x%08x / 0x%08x; then 2 outstanding writes "
+            "(0x%08x, 0x%08x) and 4 outstanding reads with RREADY held %d: all OKAY, reads "
+            "match the written values and the empty STATUS/IRQ_STATUS golden; aggregator 0",
+            cfg.bp_reg_order,
+            other,
+            cfg.bp_reg_depth,
+            hold,
+            *first,
+            ctrl[1],
+            en[1],
+            cfg.bp_r_hold,
+        )
+        await self.mb.write_ctrl(0)
+        await self.mb.write_irq_enable(0)
+
+    async def _chk_rdata_wr(self, cfg: SepKmMboxProtoCfg) -> None:
+        # SEP_READ_DATA is sw=r (km_mailbox_sep.rdl). No register text states the
+        # response to a write, so only its effect is graded: no FIFO pop, no push,
+        # no sticky error. The response is logged.
+        mon = self.env.axi_monitor
+        mon.arm_expected_decerr(1)
+        resp, _ = await self.bp.ungraded(KM_MBOX_READ_DATA, 4, cfg.rdata_wr)
+        if resp != RESP_DECERR:
+            mon.release_expected_decerr(1)
+        await self._expect_status("CHK-MBX-RDATA-WR FAIL", inbound_depth=0)
+        await self._expect_irq("CHK-MBX-RDATA-WR FAIL", inbound_depth=0)
+        self.logger.info(
+            "CHK-MBX-RDATA-WR PASS: a 32-bit write of 0x%08x to SEP_READ_DATA (sw=r) left "
+            "SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no push, no pop, no sticky",
+            cfg.rdata_wr,
+        )
+        self.logger.info("OBS-MBX-RDATA-WR resp=%d", resp)
+
+    async def _obs_subword(self, cfg: SepKmMboxProtoCfg) -> None:
+        # No register text states the result of a sub-word or unaligned access to
+        # SEP_WRITE_DATA or SEP_READ_DATA (spec question). Each access is logged
+        # with the STATUS it leaves; nothing is graded.
+        mon = self.env.axi_monitor
+        for (reg, off, nbytes, is_wr), val in zip(_SUBWORD, cfg.subword, strict=True):
+            mon.arm_expected_decerr(1)
+            data = val & ((1 << (8 * nbytes)) - 1) if is_wr else None
+            resp, rdata = await self.bp.ungraded(reg + off, nbytes, data)
+            if resp != RESP_DECERR:
+                mon.release_expected_decerr(1)
+            status = await self.mb.read_status()
+            irq = await self.mb.read_irq_status()
+            self.logger.info(
+                "OBS-MBX-SUBWORD %s %s+%d bytes=%d data=0x%x resp=%d rdata=0x%x "
+                "STATUS=0x%08x IRQ_STATUS=0x%08x head=0x%x",
+                "write" if is_wr else "read",
+                "SEP_WRITE_DATA" if reg == KM_MBOX_WRITE_DATA else "SEP_READ_DATA",
+                off,
+                nbytes,
+                data if is_wr else 0,
+                resp,
+                rdata,
+                status,
+                irq,
+                self.rd(cocotb.top.km_infifo_head_o, allow_unknown=True),
+            )
+        await self._flush("OBS-MBX-SUBWORD teardown")
+        await self.mb.write_status(
+            (1 << KM_STATUS_INBOUND_OVERFLOW) | (1 << KM_STATUS_OUTBOUND_UNDERFLOW)
+        )
+        await self.mb.write_irq_status(
+            (1 << KM_IRQ_INBOUND_OVERFLOW) | (1 << KM_IRQ_OUTBOUND_UNDERFLOW)
         )

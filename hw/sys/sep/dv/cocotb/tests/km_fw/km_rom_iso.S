@@ -13,11 +13,13 @@
 # whether its path is live or isolated; the image only issues the store and
 # reports what IRQ_STATUS says about it. One leg per inbound mailbox word:
 #
-#   word != 0  the word is a KM bus address (a destination key aperture).
+#   word != 0  bits [31:2] are a KM bus word address (a destination key
+#              aperture); bit 0 selects the access: 0 a store of 0, 1 a load.
 #              The image W1Cs the two AXI error bits of IRQ_STATUS, reads
-#              IRQ_STATUS back, stores 0 to the address, polls IRQ_STATUS a
+#              IRQ_STATUS back, issues the access, polls IRQ_STATUS a
 #              bounded number of times for an AXI error bit, reads IRQ_STATUS
-#              once more and publishes the result.
+#              once more and publishes the result. A load first stores the
+#              loaded word to KM SRAM word1 (0 for a store leg).
 #   word == 0  the image publishes the park marker and spins on one jump
 #              instruction, so it issues no data access while the host resets
 #              the Key Manager.
@@ -60,13 +62,14 @@
     .globl _start
 _start:
     # x1  mailbox base
-    # x2  store address of the current leg
+    # x2  access address of the current leg
     # x5  leg sequence number
     # x7  IRQ_STATUS error bits before the store
     # x8  IRQ_STATUS error bits after the store
     # x9  IRQ_STATUS
     # x10 KM SRAM base
-    # x6,x11-x14 scratch
+    # x14 access select (1 = load)
+    # x6,x11-x13 scratch
     li    x1, KEY_MANAGER_MAILBOX_KM_BASE_ADDR
     li    x9, KEY_MANAGER_KMCSR_IRQ_STATUS_BASE_ADDR
     li    x10, KM_SRAM_BASE
@@ -75,14 +78,22 @@ _start:
 next_leg:
     jal   x13, wait_mbox
     beqz  x6, park
-    addi  x2, x6, 0
+    andi  x14, x6, 1               # access select
+    andi  x2, x6, -4               # word address
 
     addi  x6, x0, AXI_ERR_BITS
     sw    x6, 0(x9)                # W1C both AXI error bits
     lw    x7, 0(x9)
     andi  x7, x7, AXI_ERR_BITS
 
+    addi  x11, x0, 0
+    bnez  x14, do_load
     sw    x0, 0(x2)                # the store under test
+    j     poll_start
+do_load:
+    lw    x11, 0(x2)               # the load under test
+poll_start:
+    sw    x11, 4(x10)              # KM SRAM word1: loaded word, 0 for a store
 
     addi  x12, x0, POLL_LIMIT
 poll_loop:

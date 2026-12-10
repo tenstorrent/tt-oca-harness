@@ -27,10 +27,46 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     of 0 keep it; its own W1C clears only it; bits [31:12] read 0
   CHK-CSR-SET       IRQ_SET sets exactly the mask bits
   CHK-CSR-SET-READ  a read of the write-only IRQ_SET returns 0
+  CHK-CSR-W1S-ZERO  a write of 0 to BOOT_STATUS, SRAM_EXEC_MODE and IRQ_ENTRY_LOCK
+                    while the field reads 0 answers OKAY and the field stays 0
+                    (``km_csr.rdl``, ``woset``: writing 0 has no effect). Control
+                    CTRL-CSR-W1S-ZERO-PRE: the field reads 0 before the write
+  CHK-CSR-W1S-LANE  a byte store to lane 1 (data 0x01 on every lane, WSTRB 0x2) of
+                    BOOT_STATUS and IRQ_ENTRY_LOCK with the field set leaves it at 1
+                    and never answers DECERR: lanes merged, whole word written and
+                    SLVERR with no change (IHI 0022 Issue H.c, B1.1, "Write
+                    strobes") all keep the bit. Control CTRL-CSR-W1S-LANE-SET: the
+                    field reads 1 before the store
   CHK-CSR-RO        a write of the complement to CTRL, DEBUG, OTP_LIFE_CYCLE and
                     OTP_DEMOTION_STATE (sw = r) leaves the readback unchanged.
                     Control CTRL-CSR-RO-WR: the write op completed, and the same
                     value written next to the RW SOFT_RST_CODE reads back
+  CHK-CSR-RO-SWEEP  a write of the complement to each other sw = r word (VUART_RX,
+                    VUART_STATUS, TB_CMD_RESULT and the 112 OTP readout words)
+                    leaves its readback unchanged, in batches of 16. Control
+                    CTRL-CSR-RO-SWEEP-WR: every write op of a batch completed, and
+                    the batch's last complement written to SOFT_RST_CODE reads back
+  CHK-KMCSR-TB-WR   a write of a drawn value to TB_RESULT, TB_SIGNATURE, TB_ERRCODE,
+                    TB_SUBTEST and TB_CMD_ARG (sw = rw, hw = r) reads back that
+                    value; a write of the drawn byte with DATA_VALID and the
+                    reserved bits set to VUART_TX reads back the byte alone
+                    (DATA_VALID "cleared by hardware after one cycle", RSVD sw = r,
+                    ``km_csr.rdl``). Control CTRL-KMCSR-TB-WR: every write op
+                    completed and each value differs from the RDL reset
+  CHK-KMCSR-SUBWORD  a byte or halfword store (WSTRB a subset of the lanes, the
+                    data replicated on every lane) to IRQ_ENABLE, SCRAMBLER_CTRL
+                    and RECOVERABLE_ERR ends in an outcome AXI allows (IHI 0022
+                    Issue H.c, B1.1, "Write strobes"): OKAY with the strobed
+                    lanes merged or the whole word written; on SLVERR either of
+                    those or the register unchanged; never DECERR. A store to
+                    IRQ_SET (data with AXI_SLVERR and AXI_DECERR at 0) leaves
+                    IRQ_STATUS at one of the same outcomes from 0, so an OKAY
+                    store that sets no bit fails. IRQ_ENABLE and IRQ_SET stores
+                    use lanes 0 to 3; the others use lanes 1 to 3 with the
+                    lane-0 field bits of the data at 0. The exact value is
+                    OBS-KMCSR-SUBWORD, since no KM register text states it.
+                    Control CTRL-KMCSR-SUBWORD-LIVE: at least one store has an
+                    allowed set that excludes the unchanged value
   CHK-CSR-ENABLE    the CPU IRQ line 3 handler enters once when S AND E is non-zero and
                     never when it is zero; a masked bit still sets
   CHK-CSR-ENTRY     IRQ_ENTRY_ADDR resets to 0x10, takes any value while unlocked, keeps
@@ -67,7 +103,7 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
   INFO-KMCSR-READ-RESP  the error flags of each read of a virtual UART or testbench
                     word (no TT text states the response code of these reads)
   CHK-KMCSR-RESET-READ  VUART_TX, TB_RESULT, TB_SIGNATURE, TB_ERRCODE, TB_SUBTEST and
-                    TB_CMD_ARG (sw = rw, hw = r, no writer in this leaf) read their
+                    TB_CMD_ARG (sw = rw, hw = r, not yet written) read their
                     RDL reset
   CHK-KMCSR-VUART-STATUS  each VUART_STATUS field reads its golden
                     (``hw/ip/key_manager/regs/km_csr.rdl:955-994``): TX_READY 1,
@@ -99,7 +135,9 @@ every PARK and records a missed W as a missing control.
 Logged only (no register text states them): ``INFO-KMCSR-ACCESS``, the AXI
 response of the IRQ_SET read and of each read-only register write, and the
 data of the hardware-driven virtual UART and testbench words other than
-VUART_STATUS.
+VUART_STATUS; ``OBS-KMCSR-TB-HW``, the readback of TB_CMD and TB_CMD_STATUS
+after a write of a drawn value (the hardware writes both in every clock
+without a software write).
 """
 
 from __future__ import annotations
@@ -268,11 +306,16 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         "CHK-CSR-STATUS",
         "CHK-CSR-SET",
         "CHK-CSR-SET-READ",
+        "CHK-CSR-W1S-ZERO",
+        "CHK-CSR-W1S-LANE",
         "CHK-CSR-ENABLE",
         "CHK-CSR-ENTRY",
         "CHK-CSR-SCR",
         "CHK-CSR-DEBUG",
         "CHK-CSR-RO",
+        "CHK-CSR-RO-SWEEP",
+        "CHK-KMCSR-TB-WR",
+        "CHK-KMCSR-SUBWORD",
         "CHK-SRAM-SIZE",
         "CHK-SRAM-LOCK",
         "CHK-SRAM-DROP",
@@ -353,6 +396,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
 
         open_graded_window(TEST, self.logger)
         await self._csr_reset_reads()
+        await self._w1s_zero()
         await self._csr_version()
         await self._irq_walk()
         close_graded_window(self.logger)
@@ -363,6 +407,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         await self._irq_enable_cases()
         await self._scrambler()
         await self._irq_entry()
+        await self._w1s_lane()
         await self._park_w(0, "before SRAM size walk")
         await self._entry_after_park()
         await self._sram_size()
@@ -700,7 +745,161 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 rdata=_h(rd.value),
                 golden=_h(before),
             )
+        await self._ro_sweep()
+        await self._tb_writes()
+        await self._subword()
         await self._run([self._raw_clear_irq()])
+
+    async def _ro_sweep(self) -> None:
+        """Write the complement to each other read-only word; each readback is unchanged."""
+        for i in range(0, len(pl.RO_SWEEP), pl.RO_BATCH):
+            batch = pl.RO_SWEEP[i : i + pl.RO_BATCH]
+            pre = await self._run([kp.rd(a, raw=True) for _, a in batch])
+            before = [r.value for r in pre]
+            wr_vals = [~b & pl.WORD_MASK for b in before]
+            ops = []
+            for (_, a), v in zip(batch, wr_vals, strict=True):
+                ops += [kp.wr(a, v), kp.rd(a, raw=True)]
+            twin_val = next(v for v in reversed(wr_vals) if v != pl.SOFT_RST_CODE)
+            ops += [
+                kp.wr(pl.A_SOFT_RST, twin_val, raw=True),
+                kp.rd(pl.A_SOFT_RST, raw=True),
+                kp.wr(pl.A_SOFT_RST, 0, raw=True),
+            ]
+            res = await self._run(ops)
+            wrs, rds = res[0 : 2 * len(batch) : 2], res[1 : 2 * len(batch) : 2]
+            self.chk.ctrl(
+                "CSR-RO-SWEEP-WR",
+                all(w.flags_known for w in wrs) and res[-2].value == twin_val,
+                first=batch[0][0],
+                regs=len(batch),
+                twin_soft_rst_code=_h(res[-2].value),
+            )
+            for (reg, _), b, v, w, r in zip(batch, before, wr_vals, wrs, rds, strict=True):
+                self.chk.info(
+                    "KMCSR-ACCESS",
+                    reg=reg,
+                    op="wr",
+                    axi_slverr=w.slv,
+                    axi_decerr=w.dec,
+                    chk="CHK-CSR-RO-SWEEP",
+                )
+                self.chk.ok(
+                    "CSR-RO-SWEEP",
+                    r.known and r.value == b,
+                    reg=reg,
+                    wr_val=_h(v),
+                    rdata=_h(r.value),
+                    golden=_h(b),
+                )
+
+    async def _subword(self) -> None:
+        """Sub-word stores: the response and the value are ones AXI allows; values logged.
+
+        No KM register text states how a sub-word store lands. AXI lets the
+        slave merge the strobed lanes, write the whole bus word, or answer an
+        error (``kp.stb_outcomes``). The exact value is an OBS line.
+        """
+        cases = [("IRQ_ENABLE", pl.A_IRQ_ENABLE, pl.IRQ_EN_FIELDS, c) for c in pl.SUBWORD_ALL]
+        cases += [
+            ("SCRAMBLER_CTRL", pl.A_SCR_CTRL, pl.SCR_CTRL_FIELDS, c) for c in pl.SUBWORD_SCR_CTRL
+        ]
+        cases += [("RECOVERABLE_ERR", pl.A_RECOV, pl.RECOV_FIELDS, c) for c in pl.SUBWORD_RECOV]
+        await self._run([self._raw_clear_irq()])
+        live = 0
+        for reg, a, fields, (off, size, val) in cases:
+            before, st, after = await self._run(
+                [
+                    kp.rd(a, raw=True),
+                    kp.stb(a + off, val, size),
+                    kp.rd(a, raw=True),
+                ]
+            )
+            live += self._grade_store(reg, off, size, val, fields, before, st, after)
+        await self._run([kp.wr(pl.A_IRQ_ENABLE, 0, raw=True)])
+        set_fields = pl.IRQ_FIELDS & ~(pl.IRQ_SLVERR | pl.IRQ_DECERR)
+        for off, size, val in pl.SUBWORD_IRQ_SET:
+            _clr, st, after = await self._run(
+                [
+                    self._raw_clear_irq(),
+                    kp.stb(pl.A_IRQ_SET + off, val, size),
+                    kp.rd(pl.A_IRQ_STATUS, raw=True),
+                ]
+            )
+            live += self._grade_store("IRQ_SET", off, size, val, set_fields, None, st, after)
+        self.chk.ctrl("KMCSR-SUBWORD-LIVE", live > 0, stores_that_must_change=live)
+
+    def _grade_store(self, reg, off, size, val, fields, before, st, after) -> int:
+        """CHK-KMCSR-SUBWORD on one store: an AXI-allowed outcome; OBS the exact value.
+
+        ``before`` None is the W1S IRQ_SET store, graded on IRQ_STATUS from 0.
+        Returns 1 when the allowed set excludes the unchanged value.
+        """
+        b = 0 if before is None else before.value & fields
+        merged, full = kp.stb_outcomes(b, off, size, val, fields)
+        got = after.value & fields
+        known = after.known and (before is None or before.known) and st.flags_known
+        slv, dec = (st.slv, st.dec) if known else (None, None)
+        allowed = (b, merged, full) if slv else (merged, full)
+        self.chk.ok(
+            "KMCSR-SUBWORD",
+            known and not dec and got in allowed,
+            reg=reg,
+            offset=off,
+            size=size,
+            slverr=slv,
+            decerr=dec,
+            allowed=",".join(_h(v) for v in allowed),
+            rdata=_h(got),
+        )
+        self.chk.obs(
+            "KMCSR-SUBWORD",
+            reg=reg,
+            offset=off,
+            size=size,
+            before=_h(b),
+            rdata=_h(after.value),
+            lanes_merged=_h(merged),
+            whole_word=_h(full),
+        )
+        return int(b not in allowed)
+
+    async def _tb_writes(self) -> None:
+        """Write the software testbench words and VUART_TX; log the hardware-written ones."""
+        p = self.plan
+        tx_wr = p.vuart_byte | pl.VUART_TX_RSVD | pl.VUART_TX_VALID
+        cells = [(reg, a, p.tb_values[reg]) for reg, a in pl.TB_RW]
+        cells.append(("VUART_TX", pl.A_VUART_TX, tx_wr))
+        hw = [(reg, a, p.tb_values[reg]) for reg, a in pl.TB_HW]
+        ops = []
+        for _, a, v in cells + hw:
+            ops += [kp.wr(a, v), kp.rd(a, raw=True)]
+        res = await self._run(ops)
+        wrs, rds = res[0::2], res[1::2]
+        golden = {reg: v for reg, _, v in cells} | {"VUART_TX": p.vuart_byte}
+        resets = {reg: pl.KM_CSR.reset(f"{reg}_REG") for reg, _, _ in cells}
+        self.chk.ctrl(
+            "KMCSR-TB-WR",
+            all(w.flags_known for w in wrs)
+            and all(golden[reg] != resets[reg] for reg, _, _ in cells),
+            regs=len(cells) + len(hw),
+        )
+        for (reg, _, v), r in zip(cells, rds, strict=True):
+            self.chk.ok(
+                "KMCSR-TB-WR",
+                r.known and r.value == golden[reg],
+                reg=reg,
+                wr_val=_h(v),
+                rdata=_h(r.value),
+                golden=_h(golden[reg]),
+            )
+        for (reg, _, v), r in zip(hw, rds[len(cells) :], strict=True):
+            self.chk.obs(
+                "KMCSR-TB-HW",
+                reg=reg,
+                wr_val=_h(v),
+                rdata=_h(r.value) if r.known else "X",
+            )
 
     def _grade_vuart_status(self, slot: int) -> None:
         """Grade each VUART_STATUS field of result slot ``slot``.
@@ -909,6 +1108,69 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             ]
         )
         self.entry_res = [x.value for x in r[1::2]]
+
+    async def _w1s_zero(self) -> None:
+        """A write of 0 to each write-one-to-set field while it reads 0."""
+        regs = (
+            ("BOOT_STATUS", pl.A_BOOT, pl.CBD_BIT),
+            ("SRAM_EXEC_MODE", pl.A_EXEC_MODE, pl.EXEC_EN_BIT),
+            ("IRQ_ENTRY_LOCK", pl.A_ENTRY_LOCK, pl.ENTRY_LOCK_BIT),
+        )
+        ops: list[kp.PokeOp] = []
+        for _n, a, _b in regs:
+            ops += [kp.rd(a), kp.wr(a, 0), kp.rd(a)]
+        r = await self._run(ops)
+        for i, (name, _a, bit) in enumerate(regs):
+            pre, wr, post = r[3 * i : 3 * i + 3]
+            self.chk.ctrl(
+                "CSR-W1S-ZERO-PRE", pre.known and not pre.value & bit, reg=name, pre=_h(pre.value)
+            )
+            self.chk.ok(
+                "CSR-W1S-ZERO",
+                wr.flags_known
+                and (wr.slv, wr.dec) == (0, 0)
+                and post.known
+                and not post.value & bit,
+                reg=name,
+                after=_h(post.value & bit),
+                wr_slv=wr.slv if wr.flags_known else "X",
+                wr_dec=wr.dec if wr.flags_known else "X",
+            )
+
+    async def _w1s_lane(self) -> None:
+        """A byte store to lane 1 of a set write-one-to-set field: lane 0 is not strobed.
+
+        Every outcome AXI allows (lanes merged, whole word written, or SLVERR with
+        the register unchanged) keeps the bit at 1, because the bus word has bit 0 set.
+        """
+        r = await self._run(
+            [
+                kp.wr(pl.A_BOOT, pl.CBD_BIT),
+                kp.rd(pl.A_BOOT),
+                kp.stb(pl.A_BOOT + 1, 0x01, 1),
+                kp.rd(pl.A_BOOT),
+                kp.rd(pl.A_ENTRY_LOCK),
+                kp.stb(pl.A_ENTRY_LOCK + 1, 0x01, 1),
+                kp.rd(pl.A_ENTRY_LOCK),
+            ]
+        )
+        for name, bit, pre, st, post in (
+            ("BOOT_STATUS", pl.CBD_BIT, r[1], r[2], r[3]),
+            ("IRQ_ENTRY_LOCK", pl.ENTRY_LOCK_BIT, r[4], r[5], r[6]),
+        ):
+            self.chk.ctrl(
+                "CSR-W1S-LANE-SET", pre.known and bool(pre.value & bit), reg=name, pre=_h(pre.value)
+            )
+            self.chk.ok(
+                "CSR-W1S-LANE",
+                st.flags_known and st.dec == 0 and post.known and bool(post.value & bit),
+                reg=name,
+                lane_mask=_h(kp.stb_lane_mask(1, 1)),
+                bus_word=_h(kp.stb_bus_word(0x01, 1)),
+                after=_h(post.value & bit),
+                st_slv=st.slv if st.flags_known else "X",
+                st_dec=st.dec if st.flags_known else "X",
+            )
 
     async def _entry_after_park(self) -> None:
         r = await self._run([kp.rd(pl.A_ENTRY), kp.rd(pl.A_ENTRY_LOCK)])

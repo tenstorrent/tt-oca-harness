@@ -32,6 +32,13 @@ Checks (anchor):
                   a store of the first word and a store of one drawn word
                   answer DECERR (response class only) (POKE result +
                   IRQ_STATUS)
+  CHK-XBAR-HIADDR a KM load and a KM store at a drawn address with bits [31:29]
+                  and [27:17] set, above the last row of the KM CPU map and
+                  outside the VROM window, answer DECERR (response class only):
+                  "Every other address | Reserved/Unmapped | DECERR" and
+                  "Unmapped addresses return DECERR response"
+                  (``hw/ip/key_manager/regs/key_manager.rdl``, memory-map
+                  summary and access notes) (POKE result + IRQ_STATUS)
   CHK-XBAR-EFUSE  eFuse window offsets past the registers of its three maps
                   answer SLVERR with the read data of their row (0x0 past the
                   control and token registers, 0xBADCAB1E past the shadow
@@ -313,6 +320,13 @@ KM_RSV_ROM_GROWTH = _ROW["reserved_4000"]["base"]
 # The generated KM map has no VROM row, so the bounds are the spec text.
 KM_VROM_BASE = 0x1000_0000
 KM_VROM_SIZE = 0x1_0000
+# High unmapped addresses: every bit in [31:29] and [27:17] is 1, so the address
+# lies above the last row of the KM CPU map and outside the VROM window. The
+# draws come from their own stream, so the other draws of a seed do not move.
+KM_HIADDR_BITS = 0xEFFE_0000
+_HIADDR_SALT = 0x4849_4144 << 32
+if KM_HIADDR_BITS <= max(r["end"] for r in _ROWS) or (KM_HIADDR_BITS >> 16 == KM_VROM_BASE >> 16):
+    raise RuntimeError("KM_HIADDR_BITS is inside the KM CPU map or the VROM window")
 
 # --- eFuse interface registers (efuse_interface_ctrl.adoc, efuse_mmr) ---------
 
@@ -513,6 +527,19 @@ def _vrom_cells(rng: SepSeededRng, draws: dict[str, int]) -> list[Cell]:
         Cell("vrom", KM_VROM_BASE, "first", "CHK-XBAR-RSV", "wr", "DECERR"),
         Cell("vrom", drawn, "drawn", "CHK-XBAR-RSV", "wr", "DECERR"),
     ]
+
+
+def _hiaddr_cells(rng: SepSeededRng) -> list[Cell]:
+    """A load and a store at drawn high unmapped addresses (response class only).
+
+    The low 17 bits and bit 28 are drawn; no spec text states the read data of
+    a DECERR load outside the map rows.
+    """
+    out = []
+    for d in ("rd", "wr"):
+        addr = KM_HIADDR_BITS | (rng.getrandbits(1) << 28) | (rng.getrandbits(17) & ~3)
+        out.append(Cell("hiaddr", addr, "drawn", "CHK-XBAR-HIADDR", d, "DECERR"))
+    return out
 
 
 # --- test -----------------------------------------------------------------------
@@ -842,11 +869,16 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         share_wr = await self._share_write_read(rng)
         size = await self._size_boundaries(rng)
         vrom = await self._vrom_walk(rng)
+        hi_rng = SepSeededRng(seed ^ _HIADDR_SALT)
+        hi_cells = _hiaddr_cells(hi_rng)
+        for cell in hi_cells:
+            self._draw(f"hiaddr.{cell.d}", cell.addr)
+        hiaddr = await self._cells_walk(hi_cells, hi_rng)
         clean = await self._run(
             [kp.rd(KM_MBX_STATUS), kp.rd(KM_DRBG_STATUS), kp.rd(KM_ROM_BASE), kp.rd(KM_SRAM_BASE)]
         )
         rd1 = await self._efw_reads(rng, model, tm=0, bus=True)
-        self._grade_walk(seed, walk, size, vrom, clean, rd1, share_wr)
+        self._grade_walk(seed, walk, size, vrom + hiaddr, clean, rd1, share_wr)
         self._grade_forward(seed, fwd)
         self._grade_efw_rd(seed, rd1, tm=0, tm_seen=tm0)
         self._grade_remap(rd1)
@@ -1126,13 +1158,19 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         cells = _vrom_cells(rng, draws)
         for name, value in draws.items():
             self._draw(name, value)
+        return await self._cells_walk(cells, rng)
+
+    async def _cells_walk(
+        self, cells: list[Cell], rng: SepSeededRng
+    ) -> list[tuple[Cell, kp.PokeResult]]:
+        """One POKE access per cell; a store writes a drawn non-zero word."""
         ops: list[kp.PokeOp] = []
         for cell in cells:
             if cell.d == "rd":
                 ops.append(kp.rd(cell.addr))
             else:
                 data = rng.randrange(1, 1 << WORD_BITS)
-                self._draw(f"vrom.wdata.0x{cell.addr:08x}", data)
+                self._draw(f"{cell.win}.wdata.0x{cell.addr:08x}", data)
                 ops.append(kp.wr(cell.addr, data))
         res = await self._run(ops, allow_unknown=True)
         return list(zip(cells, res, strict=True))
@@ -1225,7 +1263,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         seed: int,
         walk: _Walk,
         size: list[kp.PokeResult],
-        vrom: list[tuple[Cell, kp.PokeResult]],
+        unmapped: list[tuple[Cell, kp.PokeResult]],
         clean: list[kp.PokeResult],
         rd1: list[dict],
         share_wr: list[tuple[str, int, kp.PokeResult, kp.PokeResult]],
@@ -1252,6 +1290,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             "CHK-XBAR": [],
             "CHK-XBAR-RSV": [],
             "CHK-XBAR-EFUSE": [],
+            "CHK-XBAR-HIADDR": [],
             "CHK-XBAR-SIZE": [],
             "CHK-XBAR-SHARE-ZERO": [],
         }
@@ -1260,7 +1299,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         first_last_clean = 0
         first_last_logged = 0
         vrom_graded = {"rd": 0, "wr": 0}
-        for cell, res in walk.cells + vrom:
+        for cell, res in walk.cells + unmapped:
             d = cell.d
             rd_txt = f"0x{res.value:08x}" if res.known else "X"
             tag = f"win={cell.win} off=0x{cell.addr:05x} kind={cell.kind} dir={d}"
