@@ -494,7 +494,8 @@ module, DMA and zeroer gates have no canonical scenario
 |Function-level reset
 |`clk_rst.adoc` Function Level Reset and Isolation
 |`smc_flr_sanity_test`, `smc_flr_isolation_sources_test`, `smc_cool_reset_pin_flr_overlap_test`,
-`smc_isolate_pinen_cold_test`, `smc_flr_sequencer_single_pulse_test`
+`smc_isolate_pinen_cold_test`, `smc_isolate_pad_lsio_disable_idle_test`,
+`smc_flr_sequencer_single_pulse_test`
 |`smc_iso_fcov` (`c_flr_isolate_enabled`, `c_flr_isolate_disabled`); `smc_reset_fcov`
 (`c_reset_op_flr_pf_active`, `c_reset_op_cool_from_flr`)
 |`YES`: `smc_flr_sanity_test`
@@ -1281,7 +1282,7 @@ of 1 to bit 0 and sets with a zero hold count.
 |`smc_cpu_reset_source_test` |3 |SW core0 level reset reaches core 0's cluster reset without a drain; no FLR isolate_req_o.
 |`smc_axi_partial_reset_open_txn_test` |3 |AXI transactions open across a core-only reset and a watchdog-entered warm reset: the held-core boundary keeps carrying traffic, the warm reset holds for 32 reference clock cycles after the watchdog input releases, every link answers after each release, and every `ocah_axi_sva` instance of the bench stays silent, two of them on the link's own partial reset.
 |`smc_spm_access_core_reset_test` |3 |Scratchpad reads and writes over SEP_IN complete while each core, then every core, is held in reset.
-|`smc_beu_access_core_reset_test` |3 |A core's BEU answers SEP_IN with SLVERR, not a hang, while that core is held in reset; the other cores' BEUs still answer.
+|`smc_beu_access_core_reset_test` |3 |A core's BEU answers a Debug Module system bus access with an error, not a hang, while that core is held in reset; the other cores' BEUs still answer.
 |`smc_flr_sanity_test` |1 |Run the SMC OSS FLR post-release sanity scenario.
 |`smc_gpio_boot_stall_test` |2 |Pad-57 boot stall hold/release/sticky lockout.
 |`smc_irq_during_powergood_glitch_test` |3 |SMC OSS PyUVM IRQ-during-powergood-glitch test.
@@ -1329,6 +1330,7 @@ cold hold after GPIO wrap 0 had its output enabled, and `ss_reset_ctrl_o[5]` fol
 with the latency of the combinational `isolate_req_o` path and the JTAG override within one
 `clk_smc_i`.
 |`smc_isolate_pinen_cold_test` |2 |`ISOLATE_REQ_PINEN_REG` and the pin request hold across a cold pulse with the isolation pin high and the register clears across one with the pin low.
+|`smc_isolate_pad_lsio_disable_idle_test` |3 |The pin isolate request reads 0, the idle level, while `DATA_CTRL.lsio_disable` blocks the Isolate Request pad driven high, and follows the pad again once it is cleared.
 |`smc_flr_sequencer_single_pulse_test` |2 |The `BP_COOL_RESET_N_O` pad follows the FLR cool reset open-drain on every sample; `ISOLATE_REQ_VIS` follows the pin with no isolation request.
 |`smc_flr_hold_edge_requeue_test` |3, held out |FLR edges inside the pre-reset count and the hold must give one cool pulse of the single-request width; the hold edge restarts the count and a second pulse follows (#3601).
 |===
@@ -1489,8 +1491,9 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_reference_counter_test` |2 |64-bit refclk counter rate check; not the OCTS timer.
 |`smc_spm_mem_boundary_test` |3 |SPM first/next/last 64-bit word write/readback via SEP_IN AXI.
 |`smc_spm_bank_walk_test` |3 |Scratchpad entry 0 and every power-of-two entry of every bank, co-resident 64-bit write/readback via SEP_IN AXI.
-|`smc_beu_csr_access_test` |3 |BEU CSRs answer DECERR at the reset aperture, exact once widened.
+|`smc_beu_csr_access_test` |3 |BEU CSRs answer DECERR on SEP_IN at the fixed 16 MiB aperture and are exact through the Debug Module system bus.
 |`smc_beu_register_test` |2 |BEU reset values, bit storage, CAUSE and PHYS_ADDR on four instances.
+|`smc_beu_register_phys_walk_test` |2 |PHYS_ADDR of BEUs 1 to 3 holds each walking one and all ones with the other instances unchanged.
 |`smc_clint_register_test` |2 |CLINT MSIP, MTIMECMP and MTIME register behaviour with probe checks.
 |`smc_cpu_boot_regs_read_test` |3 |Boot-time register reads against reset values over SEP_IN.
 |`smc_cpu_boot_release_sequence_test` |2 |CPU reset release against fuse sense, ext boot and isolate.
@@ -1902,6 +1905,7 @@ states.
 |`smc_uart_log_engine_reg_rw_test` |3 |Run UART/log-engine register write/readback/restore checks.
 |`smc_uart_loopback_test` |2 |AXI-program UART0 THR and capture the byte on pad12 TX.
 |`smc_uart_pad_mux_enable_test` |3 |UART0 THR frame on pad 12 with CTRL.UART_EN set, held at 0 with it cleared, and the frame again after it is set.
+|`smc_uart_pad_bus_idle_test` |3 |UART1 to UART3 pad select, driver and data bits with CTRL.UART_EN clear and set, the idle receive and CTS inputs with it clear, and pads 52 and 58 to 61 undriven at reset.
 |`smc_uart_sanity_test` |1 |UART pad-cross byte exchange on pairs 0→3 and 1→2.
 |`smc_uart_spi_log_engine_test` |1 |Run the UART/log-engine representative CSR precheck.
 |`smc_uart_fifo_control_depth_test` |3 |UART0 FIFO enable change, depth, trigger fields and read order.
@@ -8421,9 +8425,11 @@ The hold is a level reset through `RESET_CTRL`; a core pulse and a debug hart re
 *Source Module*: `smc_wdt_plic_source_ids_test`
 
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (the four watchdog blocks
-`SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{0..3}_WDT_*`: `KEY`, `CMP`, `CTRL`, `COUNT`; PLIC `PRIORITY[329..332]`,
-`CORE0_MEIP_ENABLE[10]`, `CORE0_MEIP_THRESHOLD`, `CORE0_MEIP_CLAIM_COMPLETE`; `REGION_SIZE` widened
-to `0x1000_0000`); bench probes `tb_top.tb_plic_pending_329`, `tb_plic_pending_330`,
+`SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{0..3}_WDT_*`: `KEY`, `CMP`, `CTRL`, `COUNT`; `REGION_SIZE` read
+at its fixed 16 MiB reset); the CPU Debug Module's system bus access over the JTAG TAP
+(`seq_lib/smc_dm_sba_utils.py`) for PLIC `PRIORITY[329..332]`, `CORE0_MEIP_ENABLE[10]`,
+`CORE0_MEIP_THRESHOLD` and `CORE0_MEIP_CLAIM_COMPLETE`, which lie above the 16 MiB local window and
+answer DECERR on the inbound ports; bench probes `tb_top.tb_plic_pending_329`, `tb_plic_pending_330`,
 `tb_plic_pending_331` and `tb_plic_pending_332` (PLIC pending bits of sources 329 to 332),
 `tb_cpu_interrupts` (328 bits) and `tb_fuse_sense_done`, all sampled on `clk_smc_i`; no bench pin is
 driven.
@@ -8453,7 +8459,8 @@ draws nothing from the seed.
 [arabic]
 . Check the four pending probes exist, wait for `tb_fuse_sense_done`, require the raw vector 328
   bits wide and all four probes 0.
-. Write `REGION_SIZE` `0x1000_0000` and read it back; save `PRIORITY[329..332]`, context 0
+. Read `REGION_SIZE` at its 16 MiB reset and open the Debug Module system bus path; over it save
+  `PRIORITY[329..332]`, context 0
   `ENABLE[10]` and `THRESHOLD`; write `PRIORITY[329..332]` 1 and `THRESHOLD` 0; require the idle
   claim 0.
 . For each core N in 0 to 3: snapshot the four probes and the raw vector, require probe 329 + N at
@@ -8462,8 +8469,9 @@ draws nothing from the seed.
   at 1 at some rise; clear and disarm the watchdog, read `CTRL` and require `wdogip0` 0; enable
   only source 329 + N on context 0, read `CLAIM_COMPLETE` and require 329 + N, write it back as the
   completion, require probe 329 + N at 0 and at 0 on each of 16 rises, and disable the source.
-. Restore `PRIORITY[329..332]`, `ENABLE[10]`, `THRESHOLD` and `REGION_SIZE` with read-backs; require
-  the step stamps and checker lines in order and print the ordered fence.
+. Restore `PRIORITY[329..332]`, `ENABLE[10]` and `THRESHOLD` with read-backs over the system bus,
+  read `REGION_SIZE` at its reset and require at least 40 system bus accesses; require the step
+  stamps and checker lines in order and print the ordered fence.
 
 *Checkers*:
 
@@ -8477,7 +8485,8 @@ draws nothing from the seed.
 |`CHK-NONVAC` |Ordered fence: step stamps S1 to S4 strictly increasing and the two checker lines
   printed in step order, each after its step
 |`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the four pending-rise windows,
-  the four quiet windows and the SEP_IN access bound); an expiry fails the run
+  the four quiet windows, the SEP_IN access bound, the system bus `sbbusy` bound and the Debug
+  Module bring-up waits); an expiry fails the run
 |===
 
 *Pass Criteria*: all three checkers hold and every sequence assert holds, four cores claimed.
@@ -20069,6 +20078,84 @@ length, above the pin de-glitch filter; the chapter states no minimum.
 
 '''''
 
+[[sec-622-smc_isolate_pad_lsio_disable_idle_test]]
+===== 622 `smc_isolate_pad_lsio_disable_idle_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_isolate_pad_lsio_disable_idle_test`
+
+*BFM / Model*: SEP_IN AXI sequencer writing and reading `ISOLATE_REQ_PINEN_REG` (bit 3) and the
+`DATA_CTRL` of the Isolate Request pad (`lsio_disable`, `lsio_enable`); the pad driven through
+`tb_gpio_ext_drive_en` and `tb_gpio_ext_drive_value`; `tb_isolate_req_o` bit 3 read on `clk_smc_i`
+rises.
+
+*Run mode*: one testlist entry in `testlists/reset.toml`; group `all`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool VCS (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: The pin-based isolate request, once its pad is taken away by `DATA_CTRL.lsio_disable`,
+reads the idle level of the pad's LSIO input, 0, whatever the pad carries.
+
+*Test Coverage*:
+
+* `clk_rst.adoc` (Isolation Controls: pin-based isolation is the isolation pin gated by
+  `ISOLATE_REQ_PINEN_REG`): with bit 3 set, `tb_isolate_req_o[3]` reads 1 with the pad high and 0
+  with it low.
+* `hw/ip/gpio/doc/architecture.adoc` (Data and Direction Ownership: `lsio_disable` gates both forms
+  of LSIO selection; `DATA_CTRL.lsio_enable` reports the hardware request after the disable gate;
+  the LSIO return path carries `LSIO_PAD2CORE_IDLE` while no LSIO selection is active) and
+  `hw/sys/smc/doc/periphs.adoc` (Peripheral Parameter Settings: `LSIO_PAD2CORE_IDLE` is 0 on the
+  pads other than the UART RX and CTS, I2C and I3C pads): with `lsio_disable` written 1 and the pad
+  still driven high, `lsio_enable` reads 0 and `tb_isolate_req_o[3]` reads 0 within 128 rises and
+  on the 64 that follow; with `lsio_disable` cleared `lsio_enable` reads 1 and the request reads 1
+  again.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for the fuse sense, drive the pad low and require `tb_isolate_req_o[3]` 0 on 64 rises. Read
+  the pad's `DATA_CTRL` (requiring `lsio_disable` 0) and `ISOLATE_REQ_PINEN_REG` as the restore
+  values; write `ISOLATE_REQ_PINEN_REG` bit 3 and read it back.
+. Drive the pad high; require the request 1 within 128 rises and on 64 more; read `DATA_CTRL`
+  requiring `lsio_enable` 1 and `lsio_disable` 0.
+. Error injection. Point: `DATA_CTRL.lsio_disable` of the Isolate Request pad. Kind: the pad
+  function blocked while it asserts its request. Expected response: `lsio_disable` reads 1 and
+  `lsio_enable` 0; the request reads 0 within 128 rises and on 64 more, with the bench still
+  driving the pad high; print `CHK-ISOLATE-PAD-LSIO-DISABLE-IDLE`.
+. Write the saved `DATA_CTRL` back, requiring `lsio_enable` 1 and `lsio_disable` 0; require the
+  request 1 within 128 rises and on 64 more; drive the pad low and require the request 0; print
+  `CHK-ISOLATE-PAD-LSIO-FOLLOWS`. Write the saved `ISOLATE_REQ_PINEN_REG`, read it back and release
+  the pad.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ISOLATE-PAD-LSIO-DISABLE-IDLE` |With `ISOLATE_REQ_PINEN_REG[3]` 1, the pad driven high and
+  the pad's `DATA_CTRL` read back with `lsio_disable` 1 and `lsio_enable` 0,
+  `tb_isolate_req_o[3]` reads 0 within 128 `clk_smc_i` rises and on each of the next 64; a request
+  that stays or returns to 1 fails
+|`CHK-ISOLATE-PAD-LSIO-FOLLOWS` |With `lsio_disable` 0 and `lsio_enable` read back 1, the request
+  reads 1 within 128 rises of the pad going high and holds 64 rises, before the block and again
+  after `lsio_disable` is cleared, and reads 0 within 128 rises of the pad going low
+|===
+
+*Pass Criteria*: both checkers hold after their compares and both legs complete. Enrolled in:
+`all`.
+
+*Scope limit*: Only subsystem bit 3 of the pin enable is used. The Boot Stall pad has no such
+leg: the warm register domain answers only after the stall has released, so `DATA_CTRL` cannot
+be written while the stall holds, and the stall does not assert again before the next primary
+reset (`smc_gpio_boot_stall_test`). Not in `hosted`: the leaf has no Verilator run yet.
+
+'''''
+
 [[sec-572-smc_flr_sequencer_single_pulse_test]]
 ===== 572 `smc_flr_sequencer_single_pulse_test`
 
@@ -20706,9 +20793,10 @@ traffic.
 
 *Source Module*: `smc_uncore_warm_reset_clears_timers_test`
 
-*BFM / Model*: ocah_axi_vip (AXI, SEP_IN) on the CLINT (`MSIP[0]`, `MTIME`, `MTIMECMP[0]`), the PLIC
-(`PRIORITY[1]`), watchdog 0 (`KEY`, `CTRL`, `CMP`, `COUNT`), the CPU control registers `RESET_CTRL`
-and `RESET_TIMEOUT` (8-byte accesses) and `SMC_BASE_CONFIG.REGION_SIZE`; `tb_sep_wdt_reset_n`
+*BFM / Model*: the Debug Module's system bus access over JTAG (`seq_lib/smc_dm_sba_utils.py`) on the
+CLINT (`MSIP[0]`, `MTIME`, `MTIMECMP[0]`) and the PLIC (`PRIORITY[1]`); ocah_axi_vip (AXI, SEP_IN)
+on watchdog 0 (`KEY`, `CTRL`, `CMP`, `COUNT`), the CPU control registers `RESET_CTRL` and
+`RESET_TIMEOUT` (8-byte accesses) and `SMC_BASE_CONFIG.REGION_SIZE`; `tb_sep_wdt_reset_n`
 driven; observation on `tb_cpu_uncore_reset_n`, `tb_cpu_core_resets_n` and `tb_rst_warm_smc_clk_n`
 sampled on `clk_smc_i`
 
@@ -20726,15 +20814,19 @@ reset state.
 
 * `hw/sys/smc/doc/clk_rst.adoc` (SMC Reset Distribution): "`cluster_uncore_reset_n` resets the
   uncore of the generated cluster: its buses, coherence manager, CLINT, PLIC, boot ROM interface,
-  the bus side of the debug module and the four watchdogs." With `REGION_SIZE` widened so the
-  CLINT and PLIC windows decode, `MSIP[0]` is written 1, `MTIME` 0x1000_0000_0000, `MTIMECMP[0]` and
+  the bus side of the debug module and the four watchdogs." `REGION_SIZE` is fixed at 16 MiB, so
+  the CLINT and the PLIC are reached through the Debug Module's system bus access and watchdog 0
+  over SEP_IN. `MSIP[0]` is written 1, `MTIME` 0x1000_0000_0000, `MTIMECMP[0]` and
   `PRIORITY[1]` non-reset patterns, and watchdog 0's `CTRL`, `CMP` and `COUNT` values that differ
-  from their `wdt.rdl` reset words; each is read back, so every path is live before the reset.
+  from their `wdt.rdl` reset words; each is read back (`MTIME` within the ticks the cycles between
+  its write and read-back allow), so every path is live before the reset.
   `RESET_TIMEOUT` is in force mode after 32 cycles and every core is held through `RESET_CTRL`
   from before the first programming until after the last readback, so no core runs ROM code
   between a reset and the reads that grade it. `RESET_CTRL.uncore_reset_n_n0_scan` is written 0
   and `tb_cpu_uncore_reset_n` must read 0, then the bit is written 1 and the probe must read 1 with
-  every core still held. After that `MSIP[0]` must read its `clint.rdl` reset word, `MTIME` its
+  every core still held. `RESET_CTRL` must read the held word with the Debug Module and the uncore
+  released and `RESET_TIMEOUT.reset_applied` clear, and the sequence attaches to the Debug Module
+  again. After that `MSIP[0]` must read its `clint.rdl` reset word, `MTIME` its
   reset word plus at most the ticks the `clk_smc_i` cycles since the release allow (one every 1000
   cbus cycles), and `CTRL`, `CMP` and `COUNT` their reset words.
 * `clk_rst.adoc` (Reset Domains): "Warm reset drives CPU core/uncore reset control, including the
@@ -20742,7 +20834,8 @@ reset state.
   is driven low, `tb_rst_warm_smc_clk_n` must read 0 within 300 `clk_smc_i` rises and
   `tb_cpu_uncore_reset_n` 0 within 8 more, the input is held low 64 cycles and released, the warm
   reset must read 1 within 20000 rises, the uncore must read released with every core still held,
-  `RESET_CTRL` must read the held word, and the same post-reset compares hold.
+  `RESET_CTRL` must read the held word, the Debug Module is attached again as above, and the same
+  post-reset compares hold.
 * `MTIMECMP[0]` and `PRIORITY[1]` are read after each reset and printed: the generated CLINT and
   PLIC carry no reset on those registers, so the values are recorded and not compared. The PLIC
   has no software-visible register with a reset, so the PLIC half of the sentence is not graded.
@@ -20750,13 +20843,15 @@ reset state.
 *Test Procedure*:
 
 [arabic]
-. Wait for fuse sense, read `RESET_CTRL` and `RESET_TIMEOUT` idle, program force mode, widen
-  `REGION_SIZE`, hold every core.
+. Wait for fuse sense, read `RESET_CTRL` and `RESET_TIMEOUT` idle, read `REGION_SIZE` at its
+  16 MiB reset, open the system bus path (Debug Module released), program force mode, hold every
+  core.
 . Program and read back the seven registers; pulse the uncore reset through `RESET_CTRL`; read the
   seven registers back and compare the five with a reset.
 . Program and read back the seven registers again; pulse the warm reset through the SEP watchdog
   reset input; read `RESET_CTRL` and the seven registers back and compare the same five.
-. Release every core, restore `RESET_TIMEOUT` and `REGION_SIZE` and read them back.
+. Release every core, restore `RESET_TIMEOUT` and read it back, read `REGION_SIZE` at its reset,
+  require at least 24 system bus accesses and two re-attaches, and print the bounded waits.
 
 *Checkers*:
 
@@ -26086,8 +26181,9 @@ mismatched signature is injected; the signature check runs only as its positive 
 
 *Source Module*: `smc_beu_csr_access_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`, 8-byte reads and writes, 4-byte
-REGION_SIZE accesses); the SEP_IN grouped-access item that issues a read and a write as one
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`, 8-byte BEU reads, 4-byte
+REGION_SIZE accesses); the Debug Module system bus access over JTAG (`seq_lib/smc_dm_sba_utils.py`,
+8-byte BEU register reads and writes); the SEP_IN grouped-access item that issues a read and a write as one
 outstanding group; `env.axi_monitor.expected_decerr_addrs` (the core 0 BEU base, the core 3 BEU
 base and the core 0 ENABLE address are registered as expected DECERR); bench probes
 `tb_top.tb_fuse_sense_done`, `clk_smc` and the passive `s_axi_arvalid`/`s_axi_arready`,
@@ -26102,13 +26198,15 @@ LOCAL_ENABLE); ENABLE bits 1, 2, 5, 6, 7 (defined) and bits 0, 3, 4 (reserved).
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: BEU CSRs answer DECERR at the reset aperture, exact once widened.
+*Objective*: BEU CSRs answer DECERR on SEP_IN at the fixed 16 MiB aperture and are exact through the
+Debug Module system bus.
 
 *Test Coverage*:
 
-* REGION_SIZE aperture: `fabric.adoc` makes `REGION_SIZE` reset to `0x0100_0000` (16 MiB) and
-  `memmap.adoc` places the bus-error units beyond that reset aperture, so a BEU access answers
-  DECERR until `REGION_SIZE` is widened to `0x1000_0000`.
+* REGION_SIZE aperture: `smc_base_config.rdl` makes `REGION_SIZE` read-only at `0x0100_0000`
+  (16 MiB) and `memmap.adoc` places the bus-error units beyond that aperture, so a BEU access on
+  SEP_IN answers DECERR, also after a write of `0x1000_0000` to `REGION_SIZE`. The register checks
+  reach the BEUs through the Debug Module system bus access (`cpu.adoc`, Debug).
 * BEU registers at `0xC801_0000 + N * 0x1000` for cores 0 to 3 (`cpu.adoc` "Bus Error Reporting";
   `bus_error_unit.rdl`): ENABLE reset `0xE6`, PLIC_ENABLE and LOCAL_ENABLE storage on bits 1, 2, 5,
   6, 7, 3-bit CAUSE, 56-bit PHYS_ADDR, ACCRUED_ENABLE set and clear.
@@ -26116,9 +26214,10 @@ draws nothing from the seed.
   other three cores' registers unchanged.
 * Reserved ENABLE-family bits 0, 3, 4: the RDL declares them software-writable; the read-back is
   printed against that expectation and not compared (the specification does not state the value).
-* Back-to-back ENABLE writes and a BEU access in flight together with a REGION_SIZE write back to
-  its reset value: the overlap is measured, the REGION_SIZE write must answer OKAY and the access
-  after each group is required to answer DECERR.
+* Consecutive ENABLE writes (each a separate system bus access, thousands of cycles apart, so not
+  a back-to-back bus burst), and a SEP_IN BEU access in flight together with a REGION_SIZE write:
+  the overlap is measured, the REGION_SIZE write must answer OKAY, the BEU access in the group and
+  the access after each group must answer DECERR, and REGION_SIZE keeps its reset value.
 
 *Test Procedure*:
 
@@ -26128,8 +26227,10 @@ draws nothing from the seed.
 . Error injection. Point: the BEU base addresses of core 0 and of core 3, registered as expected
   DECERR with the AXI monitor. Kind: a read of each BEU base while `REGION_SIZE` is at its reset
   aperture, beyond which the bus-error units lie. Expected response: both reads answer DECERR.
-. Write `REGION_SIZE` = `0x1000_0000`, read it back, then read ENABLE of cores 0 to 3; all four
-  must answer OKAY.
+. Write `REGION_SIZE` = `0x1000_0000` and require it to read back `0x0100_0000`; read core 0
+  ENABLE on SEP_IN and require DECERR; open the Debug Module system bus path, then read ENABLE of
+  cores 0 to 3 through it; all four must end with `sberror` 0. Every BEU register access below
+  goes through that path.
 . Read ENABLE of each core and compare with `0xE6`; read every register of every core as the base
   value; on core 0 write a walking one over bits 1, 2, 5, 6, 7 of PLIC_ENABLE and of LOCAL_ENABLE,
   read each back under the defined-bit mask, and restore both registers to 0.
@@ -26149,9 +26250,10 @@ draws nothing from the seed.
   reset value while a BEU access is outstanding. Kind: a BEU ENABLE read, and in a second group a
   BEU ENABLE write, each issued together with a `REGION_SIZE` write of the reset value as one
   outstanding group, followed by an ENABLE read at the reset aperture. Expected response: at least
-  two accesses outstanding at once in each group, and the ENABLE read after each group answers
-  DECERR. Write `REGION_SIZE` = `0x1000_0000` before the first group and widen again before the
-  second; read `REGION_SIZE` at the end and compare with the reset value.
+  two accesses outstanding at once in each group, the grouped BEU access and the ENABLE read after
+  each group answer DECERR, and the REGION_SIZE write answers OKAY. Write `REGION_SIZE` =
+  `0x1000_0000` before each group and require it to read back `0x0100_0000`; read `REGION_SIZE` at
+  the end and compare with the reset value.
 . Read `REGION_SIZE` and compare with its reset value, print the bounded waits and require the
   steps to complete in order with strictly increasing time stamps and the checker lines in order.
 
@@ -26162,8 +26264,9 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-BEU-DECERR-RESET` |With REGION_SIZE at its reset, the core 0 and core 3 BEU base reads must
   answer DECERR.
-|`CHK-BEU-WIDENED-REACH` |With REGION_SIZE widened to `0x1000_0000`, the ENABLE register of cores 0
-  to 3 must answer OKAY.
+|`CHK-BEU-SBA-REACH` |After a write of `0x1000_0000`, REGION_SIZE must read `0x0100_0000` and core 0
+  ENABLE must still answer DECERR on SEP_IN; through the Debug Module system bus the ENABLE register
+  of cores 0 to 3 must answer with `sberror` 0.
 |`CHK-BEU-ENABLE-RESET` |ENABLE must read `0xE6` in each of the four BEUs, and PLIC_ENABLE and
   LOCAL_ENABLE of core 0 must read back each walking one written on bits 1, 2, 5, 6, 7.
 |`CHK-BEU-CAUSE-PHYS` |CAUSE of core 0 must read back every value 0 to 7 written, and PHYS_ADDR
@@ -26174,26 +26277,29 @@ draws nothing from the seed.
   back on the written core and leave every register of the other three cores unchanged.
 |`CHK-BEU-RESERVED-BITS` |Measures and prints the read-back of reserved bits 0, 3, 4 of the four
   ENABLE-family registers against the all-ones expectation without comparing it.
-|`CHK-BEU-ENABLE-B2B` |ENABLE of core 0 must read `0xE6` after back-to-back writes `0x00` then
+|`CHK-BEU-ENABLE-B2B` |ENABLE of core 0 must read `0xE6` after consecutive writes `0x00` then
   `0xE6`, `0x00` after `0xE6` then `0x00`, and `0xE6` after the restore.
-|`CHK-BEU-INFLIGHT` |A BEU read and then a BEU write issued together with a REGION_SIZE write must
-  overlap with at least two accesses outstanding, and the BEU access after each group must answer
-  DECERR; the responses of the grouped accesses themselves (OKAY or DECERR) are printed.
+|`CHK-BEU-INFLIGHT` |A SEP_IN BEU read and then a BEU write issued together with a REGION_SIZE
+  write must overlap with at least two accesses outstanding; the grouped BEU access and the BEU
+  access after each group must answer DECERR and the REGION_SIZE write OKAY.
 |`CHK-NONVAC` |The eleven steps must stamp in order with strictly increasing time and the ten
   checker lines must print in step order, so a truncated run fails.
-|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done and the SEP_IN access and
-  group bounds) with the last access of each; an access that exceeds its bound fails the run.
+|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the SEP_IN access and group
+  bounds, the system bus `sbbusy` bound and the Debug Module bring-up waits) with the access
+  counts; an access that exceeds its bound fails the run, and fewer system bus accesses than the
+  scenario's floor fail it.
 |===
 
-*Pass Criteria*: Every checker above is emitted and the sequence asserts hold: DECERR at the reset
-aperture, OKAY and exact read-back once widened, ENABLE reset `0xE6`, other cores unchanged,
-overlap of at least two outstanding accesses, DECERR after each group, `REGION_SIZE` back to
-`0x0100_0000`. `CHK-BEU-RESERVED-BITS` records the reserved-bit read-back without comparing it.
+*Pass Criteria*: Every checker above is emitted and the sequence asserts hold: DECERR on SEP_IN at
+the fixed aperture, also after the ignored `0x1000_0000` write, `sberror` 0 and exact read-back
+through the system bus, ENABLE reset `0xE6`, other cores unchanged, overlap of at least two
+outstanding accesses, DECERR for the grouped and the following BEU access, `REGION_SIZE` at
+`0x0100_0000` throughout. `CHK-BEU-RESERVED-BITS` records the reserved-bit read-back without comparing it.
 
 *Scope limit*: The read-back of the reserved ENABLE-family bits 0, 3, 4 after a write of ones is
 printed against the all-ones expectation and not compared, because the specification does not state
-the value. The responses of the grouped accesses themselves in the in-flight step (OKAY or DECERR)
-are printed.
+the value. No BEU register access reaches the BEUs over SEP_IN, so the register checks do not cover
+the inbound AXI path into the cluster.
 
 '''''
 
@@ -26206,14 +26312,14 @@ are printed.
 
 *Source Module*: `smc_beu_register_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`, 8-byte BEU accesses, 4-byte
-REGION_SIZE accesses); bench probe `tb_top.tb_fuse_sense_done`; the SMC `REGION_SIZE` CSR widened to
-`0x1000_0000`; the six registers (CAUSE, PHYS_ADDR, ENABLE, PLIC_ENABLE, ACCRUED_ENABLE,
+*BFM / Model*: the Debug Module system bus access over JTAG (`seq_lib/smc_dm_sba_utils.py`, 8-byte
+BEU accesses); ocah_axi_vip (AXI) on SEP_IN for the `REGION_SIZE` reads and the Debug Module reset
+release; bench probe `tb_top.tb_fuse_sense_done`; the six registers (CAUSE, PHYS_ADDR, ENABLE, PLIC_ENABLE, ACCRUED_ENABLE,
 LOCAL_ENABLE) of each of the four per-core BEU blocks; ENABLE-family bits 1, 2, 5, 6, 7 (defined)
 and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
-`timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+`timeout_sec` 3600 (689 system bus accesses over JTAG); tags `ci`; seed 1; tool Verilator (cocotb).
 
 *Randomization*: RAND-NONE: directed, the leaf walks the whole cell set in one run.
 
@@ -26225,38 +26331,51 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
   LOCAL_ENABLE, ACCRUED_ENABLE and CAUSE 0; PHYS_ADDR has no reset value and is printed.
 * Defined bits 1, 2, 5, 6, 7 of ENABLE, PLIC_ENABLE and LOCAL_ENABLE store a written one, per
   instance, with the other three instances unchanged (`bus_error_unit.rdl`, `interrupts.adoc`
-  "Bus Error Unit Interrupts").
+  "Bus Error Unit Interrupts"): after every write to BEU 0; for BEUs 1 to 3 after the writes of
+  ENABLE bits 1 and 2 (the others hold `0xE6`, and each defined bit is 0 in one of the two writes)
+  and after the all-ones write of PLIC_ENABLE and LOCAL_ENABLE (the others hold 0).
 * ACCRUED_ENABLE replaces its value on each write and clears on a write of 0.
 * CAUSE reads back the written values 0, 1, 2, 3, 5, 6, 7 on every instance (3-bit field in
   `bus_error_unit.rdl`); the read-back after writing 4 is printed.
 * PHYS_ADDR (56-bit field) stores a distinct value per instance, each walking one over bits
-  [55:0] and all ones, with the other instances unchanged.
-* The BEUs are reached only after `REGION_SIZE` is widened to `0x1000_0000` (`fabric.adoc`,
-  `memmap.adoc`); `REGION_SIZE` is restored to `0x0100_0000` at the end.
+  [55:0] and all ones on BEU 0, and all ones on BEUs 1 to 3, with the other instances unchanged:
+  after every write to BEU 0, and for every BEU after the complement of its distinct value and
+  after its distinct value written back; each bit of a write that also lands on another instance
+  differs from that instance's bit at one of the two. The walking ones of BEUs 1 to 3 are in
+  `smc_beu_register_phys_walk_test`.
+* The BEUs lie above the fixed 16 MiB `REGION_SIZE` aperture (`smc_base_config.rdl`, `memmap.adoc`),
+  so they are reached through the Debug Module system bus access (`cpu.adoc`, Debug);
+  `REGION_SIZE` reads `0x0100_0000` before and after.
 * Reserved bits and the CAUSE value 4 read-back are measured and printed (the specification does not state the value).
 
 *Test Procedure*:
 
 [arabic]
 . Wait for `tb_fuse_sense_done` (bound 200000 `clk_smc_i` cycles).
-. Write `REGION_SIZE` = `0x1000_0000` and read it back.
+. Read `REGION_SIZE` and compare with `0x0100_0000`; open the Debug Module system bus path. Every
+  BEU access below goes through it.
 . For each of the four BEUs read ENABLE and compare with `0xE6`; read PLIC_ENABLE, LOCAL_ENABLE,
   ACCRUED_ENABLE and CAUSE and compare with 0; read and save PHYS_ADDR without comparing it.
 . For ENABLE, PLIC_ENABLE and LOCAL_ENABLE of each BEU, write each defined bit alone and compare
-  the read-back under the defined-bit mask, after each write reading the same register of the
-  other three BEUs and comparing with their last values; write all ones, require the defined bits
-  set and record the reserved-bit read-back; restore ENABLE to `0xE6` and the others to 0.
+  the read-back under the defined-bit mask; on BEU 0 read the same register of the other three
+  BEUs after each write and compare with their last values, and on BEUs 1 to 3 do the same after
+  the ENABLE writes of bits 1 and 2; write all ones, require the defined bits set and record the
+  reserved-bit read-back; on BEUs 1 to 3 then read the same register of the other three BEUs and
+  compare with their last values; restore ENABLE to `0xE6` and the others to 0.
 . Write `0x22` to ACCRUED_ENABLE of BEU 0 and read `0x22`; write `0x84` and read `0x84`; write 0
   and read 0.
 . Write each CAUSE value 0, 1, 2, 3, 5, 6, 7 to every BEU and compare the read-back; write 4 to
   every BEU and print the read-back; write 0 to every BEU and read 0.
 . Write a distinct 56-bit value (`0x0012_3456_789A_BC00` OR the BEU index) to PHYS_ADDR of each
-  BEU and read all four back; then on each BEU write each of the 56 walking ones and all ones
-  (`0x00FF_FFFF_FFFF_FFFF`), compare the read-back, and compare the PHYS_ADDR of the other three
-  BEUs with their last values.
-. Restore each saved PHYS_ADDR word and compare the read-back; write `REGION_SIZE` back to its
-  reset and compare the read-back; print the bounded waits and require the steps and checker lines
-  in order with strictly increasing time stamps.
+  BEU and read all four back; then on BEU 0 write each of the 56 walking ones and all ones
+  (`0x00FF_FFFF_FFFF_FFFF`), and on BEUs 1 to 3 all ones, and compare the read-back; on BEU 0 compare the PHYS_ADDR of the other
+  three BEUs with their last values after each write; after each BEU's sweep write the complement
+  of its distinct value (over bits [55:0]), read it, and compare the PHYS_ADDR of the other three
+  BEUs with their last values; then write its distinct value back, read it, and compare them
+  again.
+. Restore each saved PHYS_ADDR word and compare the read-back; read `REGION_SIZE` and compare with
+  its reset; require exactly the scenario's 689 system bus accesses; print the bounded waits and
+  require the steps and checker lines in order with strictly increasing time stamps.
 
 *Checkers*:
 
@@ -26268,30 +26387,121 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
   initializes to zero under 2-state simulation); the PHYS_ADDR reset read is measured and printed
   only.
 |`CHK-BEUREG-BITS` |Each defined bit (1, 2, 5, 6, 7) written alone to ENABLE, PLIC_ENABLE and
-  LOCAL_ENABLE must read back as written on each BEU with the other three unchanged; the
+  LOCAL_ENABLE must read back as written on each BEU with the other three unchanged at the
+  compare points of the procedure; the
   reserved-bit read-back is measured and printed without comparing it.
 |`CHK-BEUREG-ACCRUED` |BEU 0 ACCRUED_ENABLE must read `0x22` after writing `0x22`, `0x84` after
   writing `0x84` (replaced, not merged) and 0 after writing 0.
 |`CHK-BEUREG-CAUSE` |CAUSE must read back each written value 0, 1, 2, 3, 5, 6, 7 on every BEU and 0
   after the re-arm write; the read-back of 4 is measured and printed without comparing it.
-|`CHK-BEUREG-PHYS` |PHYS_ADDR of each BEU must read back its distinct value, all 56 walking ones
-  and `0x00FF_FFFF_FFFF_FFFF` exactly, with the other instances unchanged.
+|`CHK-BEUREG-PHYS` |PHYS_ADDR of each BEU must read back its distinct value and
+  `0x00FF_FFFF_FFFF_FFFF`, and of BEU 0 all 56 walking ones, exactly, with the other instances unchanged at the compare points of
+  the procedure.
 |`CHK-NONVAC` |The eight steps must stamp in order with strictly increasing time and the six
   checker lines must print in step order, so a truncated run fails.
-|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done and the SEP_IN access bound)
-  with the last access of each; an access that exceeds its bound fails the run.
+|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the SEP_IN access bound, the
+  system bus `sbbusy` bound and the Debug Module bring-up waits) with the access counts; an access
+  that exceeds its bound fails the run, and fewer system bus accesses than the scenario's floor fail
+  it.
 |===
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold: ENABLE reset
 `0xE6`, other registers 0, defined bits and PHYS_ADDR patterns exact, CAUSE values exact,
-ACCRUED_ENABLE replaced, `REGION_SIZE` back to `0x0100_0000`. The reserved-bit, CAUSE 4 and
+ACCRUED_ENABLE replaced, `REGION_SIZE` at `0x0100_0000` before and after. The reserved-bit, CAUSE 4 and
 PHYS_ADDR reset reads are recorded without comparison.
 
-*Scope limit*: The PHYS_ADDR reset read, the reserved-bit read-back after a write of all ones and
+*Scope limit*: Every BEU access is a Debug Module system bus access over JTAG, about 2.7 s of
+simulator wall time each, so only BEU 0 compares the other instances after every write; for BEUs 1
+to 3 a write that also lands on another instance is caught at the next compare point named above,
+not at the write itself. The PHYS_ADDR walking ones of BEUs 1 to 3 run in `smc_beu_register_phys_walk_test`,
+outside the `ci` tag. The PHYS_ADDR reset read, the reserved-bit read-back after a write of all ones and
 the CAUSE read-back after writing 4 are measured and printed and not compared, because the
 specification does not state the values. The 0 reads of the reset check cannot tell a reset value
 from a bench that initializes to zero under 2-state simulation.
 
+
+'''''
+
+[[sec-617-smc_beu_register_phys_walk_test]]
+===== 617 `smc_beu_register_phys_walk_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Source Module*: `smc_beu_register_phys_walk_test`
+
+*BFM / Model*: the Debug Module system bus access over JTAG (`seq_lib/smc_dm_sba_utils.py`, 8-byte
+PHYS_ADDR accesses); ocah_axi_vip (AXI) on SEP_IN for the `REGION_SIZE` reads and the Debug Module
+reset release; bench probe `tb_top.tb_fuse_sense_done`; PHYS_ADDR bits [55:0] of the four per-core
+BEU blocks.
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 2200 (392 system bus accesses over JTAG); tags `cpu` (not `ci`); seed 1; tool
+Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, the leaf walks the whole cell set in one run.
+
+*Objective*: PHYS_ADDR of BEUs 1 to 3 holds each walking one and all ones with the other instances
+unchanged.
+
+*Test Coverage*:
+
+* PHYS_ADDR (56-bit field, `bus_error_unit.rdl`) of BEUs 1 to 3 stores each walking one over bits
+  [55:0] and all ones exactly. `smc_beu_register_test` runs the same walk on BEU 0; the two leaves
+  are split because every BEU access is a Debug Module system bus access over JTAG.
+* After each BEU's sweep the complement of its distinct value (`0x0012_3456_789A_BC00` OR the BEU
+  index, complemented over bits [55:0]) and then its distinct value are written back, and after
+  each the PHYS_ADDR of the other three instances is compared with their last values. Where two
+  distinct values hold the same bit the complement differs from it, and where they differ the
+  distinct value does, so each bit of a sweep write that also lands on another instance fails at
+  one of the two compare points.
+* The BEUs lie above the fixed 16 MiB `REGION_SIZE` aperture (`smc_base_config.rdl`, `memmap.adoc`)
+  and are reached through the Debug Module system bus access (`cpu.adoc`, Debug).
+
+*Test Procedure*:
+
+[arabic]
+. Wait for `tb_fuse_sense_done` (bound 200000 `clk_smc_i` cycles).
+. Read `REGION_SIZE` and compare with `0x0100_0000`; open the Debug Module system bus path. Every
+  BEU access below goes through it.
+. Read and save PHYS_ADDR of each BEU without comparing it; write each BEU's distinct value and read
+  all four back.
+. On BEUs 1 to 3 in turn write each of the 56 walking ones and all ones (`0x00FF_FFFF_FFFF_FFFF`)
+  and compare the read-back; then write the complement of the BEU's distinct value, read it, and
+  compare the PHYS_ADDR of the other three BEUs with their last values; then write its distinct
+  value back, read it, and compare them again.
+. Restore each saved PHYS_ADDR word and compare the read-back; read `REGION_SIZE` and compare with
+  its reset; require exactly the scenario's 392 system bus accesses; print the bounded waits and
+  require the steps and checker lines in order with strictly increasing time stamps.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-BEUPHYS-DISTINCT` |PHYS_ADDR of each BEU must read back its distinct value; the value before
+  (no reset value) is measured and printed only.
+|`CHK-BEUPHYS-WALK` |PHYS_ADDR of BEUs 1 to 3 must read back all 56 walking ones and
+  `0x00FF_FFFF_FFFF_FFFF` exactly; after each BEU's sweep the complement of its distinct value
+  and its distinct value must read back, and after each the other three instances their last
+  values.
+|`CHK-NONVAC` |The five steps must stamp in order with strictly increasing time and the three
+  checker lines must print in step order, so a truncated run fails.
+|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the SEP_IN access bound, the
+  system bus `sbbusy` bound and the Debug Module bring-up waits) with the access counts; an access
+  that exceeds its bound fails the run, and a system bus access count other than the scenario's
+  fails it.
+|===
+
+*Pass Criteria*: Every checker above is emitted and the sequence asserts hold: distinct values,
+walking ones and all ones exact on BEUs 1 to 3, the other instances unchanged at both compare
+points after each sweep,
+PHYS_ADDR restored, `REGION_SIZE` at `0x0100_0000` before and after.
+
+*Scope limit*: A write that also lands on another instance is caught after the sweep that issued
+it, not at the write itself. The other BEU registers and the PHYS_ADDR walk of BEU 0 are in
+`smc_beu_register_test`.
 '''''
 
 [[sec-432-smc_clint_register_test]]
@@ -27466,10 +27676,12 @@ that leaves the latch set are measured and printed and not compared.
 
 *Source Module*: `smc_plic_register_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`; 4-byte reads and writes); bench
-probes `tb_top.tb_plic_priority_low`, `tb_top.tb_plic_pending_low`, `tb_top.tb_plic_enables0_w0`,
-`tb_top.tb_plic_threshold0`, `tb_top.tb_plic_claim0` (bit n of the vector probes is source n + 1)
-and `tb_top.tb_fuse_sense_done`; the SMC `REGION_SIZE` CSR widened to `0x1000_0000`; PLIC
+*BFM / Model*: the CPU Debug Module's system bus access, driven over the CPU JTAG TAP
+(`SmcJtagTap`, `seq_lib/smc_dm_sba_utils.py`; 4-byte PLIC reads and writes); ocah_axi_vip (AXI) on
+SEP_IN (`env.sys_axi_agent`) for the Debug Module reset release in CPU_CTRL `RESET_CTRL` and the
+`REGION_SIZE` reads; bench probes `tb_top.tb_plic_priority_low`, `tb_top.tb_plic_pending_low`,
+`tb_top.tb_plic_enables0_w0`, `tb_top.tb_plic_threshold0`, `tb_top.tb_plic_claim0` (bit n of the
+vector probes is source n + 1) and `tb_top.tb_fuse_sense_done`; PLIC
 PRIORITY[1, 2, 328, 329, 332, 333, 336], PENDING[0..10], ENABLE words 0 and 10 of contexts 0, 3,
 4 and 7 (CORE0_MEIP, CORE3_MEIP, CORE0_SEIP, CORE3_SEIP), THRESHOLD of those four contexts and
 CLAIM_COMPLETE of contexts 0 to 7.
@@ -27495,8 +27707,10 @@ draws nothing from the seed.
 * THRESHOLD is a 3-bit read-write field with maximum value 7 (`plic.rdl`): each value reads back
   per context with the other contexts unchanged, and `tb_plic_threshold0` follows context 0.
 * With no source pending every CLAIM_COMPLETE reads 0 and `tb_plic_claim0` is 0.
-* The PLIC is reached only after `REGION_SIZE` is widened to `0x1000_0000` (`memmap.adoc`,
-  `fabric.adoc`); `REGION_SIZE` and all touched registers are restored.
+* The PLIC lies above the fixed 16 MiB local window, so the inbound ports do not reach it
+  (`memmap.adoc`); its registers are read and written from inside the cluster through the Debug
+  Module's system bus access (`cpu.adoc`). `REGION_SIZE` reads `0x0100_0000` before and after, all
+  touched registers are restored, and `RESET_CTRL` is left with the Debug Module reset released.
 * The reset values of PRIORITY and THRESHOLD and the live pending content are measured and
   printed (the specification does not state the value).
 
@@ -27504,7 +27718,8 @@ draws nothing from the seed.
 
 [arabic]
 . Wait for `tb_fuse_sense_done` (bound 200000 `clk_smc_i` cycles).
-. Write `REGION_SIZE` = `0x1000_0000` and read it back.
+. Read `REGION_SIZE` expecting `0x0100_0000`; release the Debug Module reset, bring the TAP up and
+  use system bus accesses for every PLIC access below.
 . For each probed source save PRIORITY[k]; write each value 0 to 7 and compare the read-back;
   for sources 1 and 2 require `tb_plic_priority_low` bit (k - 1) to equal bit 0 of the value;
   restore and compare.
@@ -27520,8 +27735,9 @@ draws nothing from the seed.
   `tb_plic_threshold0`; restore and compare.
 . Read PENDING[0..10] and require all 0 and `tb_plic_pending_low` 0; read CLAIM_COMPLETE of
   contexts 0 to 7 and require 0 for each and `tb_plic_claim0` 0.
-. Restore `REGION_SIZE` and compare the read-back; print the bounded waits and require the eight
-  steps and six checker lines in order with strictly increasing time stamps.
+. Read `REGION_SIZE` expecting `0x0100_0000`; require at least 370 system bus accesses; print the
+  bounded waits and require the eight steps and six checker lines in order with strictly
+  increasing time stamps.
 
 *Checkers*:
 
@@ -27544,13 +27760,15 @@ draws nothing from the seed.
   from a bench that initializes to zero under 2-state simulation).
 |`CHK-NONVAC` |The eight steps must stamp in order with strictly increasing time and the six
   checker lines must print in step order, so a truncated run fails.
-|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done and the SEP_IN access bound)
-  with the last access; an access that exceeds its bound fails the run.
+|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the SEP_IN access bound, the
+  system bus `sbbusy` bound of 16 `sbcs` reads per access with the most reads taken, and the Debug
+  Module bring-up waits) with the last access; an access that exceeds its bound fails the run.
 |===
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold: exact read-back of
 PRIORITY, ENABLE and THRESHOLD, PENDING read-only, the probes agreeing with the registers, CLAIM
-reading 0 with nothing pending, and `REGION_SIZE` back to `0x0100_0000`. The reset values of
+reading 0 with nothing pending, `REGION_SIZE` at `0x0100_0000` and at least 370 system bus
+accesses. The reset values of
 PRIORITY and THRESHOLD and the pending content are recorded without comparison.
 
 *Scope limit*: The reset values of PRIORITY and THRESHOLD and the live pending content are measured
@@ -27841,9 +28059,10 @@ request can block that manager's own `RESET_CTRL` write.
 
 *Source Module*: `smc_clint_plic_reset_retention_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (4-byte MSIP, PLIC `PRIORITY[1]`, `PRIORITY[336]`,
-`CORE0_MEIP_ENABLE[0]`, `CORE3_SEIP_ENABLE[10]`, `CORE0_MEIP_THRESHOLD`, `CORE3_SEIP_THRESHOLD`
-and `REGION_SIZE` accesses, 8-byte MTIMECMP and MTIME accesses); the reset agent
+*BFM / Model*: the Debug Module's system bus access over JTAG (`seq_lib/smc_dm_sba_utils.py`;
+4-byte MSIP, PLIC `PRIORITY[1]`, `PRIORITY[336]`, `CORE0_MEIP_ENABLE[0]`, `CORE3_SEIP_ENABLE[10]`,
+`CORE0_MEIP_THRESHOLD`, `CORE3_SEIP_THRESHOLD` accesses, 8-byte MTIMECMP and MTIME accesses);
+ocah_axi_vip (AXI) on SEP_IN for the `REGION_SIZE` reads and the Debug Module release; the reset agent
 (`env.reset_agent`, `rst_cool_ni` low then high); bench probes `tb_top.tb_clint_mtime`,
 `tb_clint_mtimecmp0`, `tb_clint_mtimecmp1`, `tb_clint_msip`, `tb_plic_priority_low`,
 `tb_plic_enables0_w0`, `tb_plic_threshold0`, `tb_plic_pending_low` (bit 0, PLIC source 1),
@@ -27868,7 +28087,7 @@ priority, enable and threshold words survive a cool reset.
   one tick plus the measured read latency.
 * The timer resets to 0 (`interrupts.adoc`, CLINT; `clint.rdl`): after MTIME is loaded with
   `0x0000_0001_0000_0000`, `tb_clint_mtime` reads 0 at every sampled rise while the warm reset the
-  cool reset causes is low, and MTIME read over SEP_IN after the release is at most the rises since
+  cool reset causes is low, and MTIME read through the system bus after the release is at most the rises since
   the release over 1000 plus one.
 * The compare registers have no reset (`interrupts.adoc`, CLINT; `clint.rdl`, MTIMECMP): four
   distinct 64-bit words written to MTIMECMP[0..3] read back unchanged after the cool reset, and the
@@ -27887,10 +28106,11 @@ priority, enable and threshold words survive a cool reset.
 
 [arabic]
 . Check the probes exist, start the `clk_smc_i` rise counter, wait for `tb_fuse_sense_done`.
-. Write `REGION_SIZE` `0x1000_0000` and read it back; save MSIP[0..3], MTIMECMP[0..3], the two
+. Read `REGION_SIZE` at its fixed 16 MiB and open the Debug Module system bus path (the CLINT and
+  the PLIC lie above the inbound window); save MSIP[0..3], MTIMECMP[0..3], the two
   PRIORITY words, the two ENABLE words and the two THRESHOLD words.
 . Sample `tb_clint_mtime` on every rise until it has changed five times (bound 6000 rises), require
-  each change to be +1 and each of the four periods to be 1000 rises; read MTIME, wait 2500 rises,
+  each change to be +1 and each of the four periods to be 1000 rises; read MTIME, wait 20000 rises,
   read MTIME again, and require the read difference times 1000 to be within 1000 plus the read
   latency of the rise difference between the two read completions.
 . Write MSIP[0] 1, the four MTIMECMP words, the PLIC words and MTIME `0x0000_0001_0000_0000`, each
@@ -27899,13 +28119,15 @@ priority, enable and threshold words survive a cool reset.
   `tb_rst_warm_smc_clk_n` 0; sample the probes at 4 rises and require `tb_clint_mtime` 0,
   `tb_clint_msip` 0 and the source 1 pending bit 0 with the MTIMECMP and PLIC probes holding their
   written words; drop input 0; drive `rst_cool_ni` high; wait (bound 4000 edges) for both reset
-  observables at 1, require the source 1 pending bit 0, wait for the fuse sense, widen
-  `REGION_SIZE` again and read MTIME, requiring it at most the rises since the release over 1000
+  observables at 1, require the source 1 pending bit 0, wait for the fuse sense, read
+  `REGION_SIZE` at its reset, open the system bus path again (the cool reset held the Debug
+  Module) and read MTIME, requiring it at most the rises since the release over 1000
   plus one.
 . Read MSIP[0] and require 0; read MTIMECMP[0..3] and require the written words.
 . Read the PLIC words and require the written values.
-. Restore MSIP, MTIMECMP, the PLIC words and `REGION_SIZE` with read-backs, stop the counter, print
-  the bounded waits and require the steps and checker lines in order.
+. Restore MSIP, MTIMECMP and the PLIC words with read-backs, read `REGION_SIZE` at its reset, stop
+  the counter, require at least 80 system bus accesses, print the bounded waits and require the
+  steps and checker lines in order.
 
 *Checkers*:
 
@@ -27926,7 +28148,8 @@ priority, enable and threshold words survive a cool reset.
 |`CHK-NONVAC` |The eight steps must stamp in order with strictly increasing time and the five
   checker lines must print in step order
 |`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done twice, the tick window, the
-  source 1 pending wait, the four reset handshakes and the SEP_IN access bound); an expiry fails
+  source 1 pending wait, the four reset handshakes, the SEP_IN access bound and the system bus
+  `sbbusy` bound and Debug Module bring-up waits); an expiry fails
   the run
 |===
 
@@ -38210,9 +38433,11 @@ SEP_IN accesses are issued. Enrolled in: `all`, `hosted`.
 
 *BFM / Model*: SEP_IN AXI driver (no external VIP), 8-byte accesses to the 32 inbound mailbox
 instances (`IRQEN` bit `wtirq`, `WRITE_DATA`, `CTRL` bits `wflush` and `rflush`, `IRQS` bits
-`wtirq`, `rtirq` and `eirq`), `CLOCK_GATE_CONTROL` (`mailbox_cg_en`), `REGION_SIZE` widened to
-`0x1000_0000`, PLIC `PRIORITY[289..320]`, `CORE0_MEIP_THRESHOLD`, `CORE0_MEIP_ENABLE[9..10]`,
-`CORE0_MEIP_CLAIM_COMPLETE` and 4-byte reads of PLIC `PENDING` words 9 and 10; observed raw bits
+`wtirq`, `rtirq` and `eirq`), `CLOCK_GATE_CONTROL` (`mailbox_cg_en`) and `REGION_SIZE` read at its
+fixed 16 MiB reset; the CPU Debug Module's system bus access over the JTAG TAP
+(`seq_lib/smc_dm_sba_utils.py`) for PLIC `PRIORITY[289..320]`, `CORE0_MEIP_THRESHOLD`,
+`CORE0_MEIP_ENABLE[9..10]`, `CORE0_MEIP_CLAIM_COMPLETE` and 4-byte reads of PLIC `PENDING` words 9
+and 10, which lie above the 16 MiB local window and answer DECERR on the inbound ports; observed raw bits
 319 to 288 of
 `tb_top.tb_cpu_interrupts` and `tb_top.tb_mailbox_interrupts` on `clk_smc_i`; fuse sense signals
 `tb_fuse_sense_done`, `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n`; no bench pin is driven.
@@ -38247,8 +38472,8 @@ draws nothing from the seed.
 
 [arabic]
 . Wait for the fuse sense to finish, require raw bits 319 to 288 and `tb_mailbox_interrupts` to read
-  0, read `CLOCK_GATE_CONTROL`, set the mailbox clock enable and read it back, write `REGION_SIZE`
-  `0x1000_0000` and read it back.
+  0, read `CLOCK_GATE_CONTROL`, set the mailbox clock enable and read it back, read `REGION_SIZE` at
+  its 16 MiB reset and open the Debug Module system bus path for the PLIC accesses.
 . For each of mailboxes 0, 1, 15, 16, 30 and 31 read `PENDING` words 9 and 10 and require source
   289 + m clear, write `IRQEN.wtirq`, write `WRITE_DATA`, wait up to 128 rises for the expected raw
   bit, require raw bits 319 to 288 and `tb_mailbox_interrupts` to equal exactly `1 << m`, read
@@ -38263,9 +38488,9 @@ draws nothing from the seed.
   and require both vectors to read all ones but bit 5, flush and acknowledge all 32 mailboxes, wait
   up to 128 rises for raw bits 319 to 288 and `tb_mailbox_interrupts` to read 0, then claim and
   complete sources 289 to 320 on context 0 once each until the claim reads 0.
-. Restore `PRIORITY[289..320]`, `THRESHOLD`, `REGION_SIZE` and `CLOCK_GATE_CONTROL` with
-  read-backs, check the ordered step stamps S1 to S5 and the three checker lines, then log the
-  bounded waits.
+. Restore `PRIORITY[289..320]` and `THRESHOLD` over the system bus and `CLOCK_GATE_CONTROL` with
+  read-backs, read `REGION_SIZE` at its reset, require at least 267 system bus accesses, check the
+  ordered step stamps S1 to S5 and the three checker lines, then log the bounded waits.
 
 *Checkers*:
 
@@ -38812,10 +39037,12 @@ This entry consolidates the cells of `smc_hang_sep_threshold_test`,
 
 *Source Module*: `smc_plic_gateway_claim_test`
 
-*BFM / Model*: SEP_IN AXI driver (no external VIP): PLIC `PRIORITY[1]`, `PRIORITY[289]`,
+*BFM / Model*: the CPU Debug Module's system bus access, driven over the CPU JTAG TAP
+(`SmcJtagTap`, `seq_lib/smc_dm_sba_utils.py`): PLIC `PRIORITY[1]`, `PRIORITY[289]`,
 `CORE0_MEIP_ENABLE[0]`, `CORE0_MEIP_ENABLE[9]`, `CORE0_MEIP_THRESHOLD`, `CORE0_MEIP_CLAIM_COMPLETE`
-and `PENDING[9]`, inbound mailbox 0 (`IRQEN`, `WRITE_DATA`, `CTRL`, `IRQS`, 8-byte),
-`CLOCK_GATE_CONTROL` and `REGION_SIZE` widened to `0x1000_0000`; bench input
+and `PENDING[9]`; SEP_IN AXI driver (no external VIP): inbound mailbox 0 (`IRQEN`, `WRITE_DATA`,
+`CTRL`, `IRQS`, 8-byte), `CLOCK_GATE_CONTROL`, the Debug Module reset release in CPU_CTRL
+`RESET_CTRL` and `REGION_SIZE` reads; bench input
 `tb_top.tb_ext_interrupt_0_i` (raw bit 0, PLIC source 1); observed `tb_plic_pending_low` bit 0,
 `tb_plic_meip` bit 0 and `tb_cpu_interrupts` bits 0 and 288 on `clk_smc_i`; `tb_fuse_sense_done`.
 
@@ -38851,14 +39078,19 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
 [arabic]
 . Wait for `tb_fuse_sense_done`, drive input 0 low, require the pending bit of source 1 and raw bit 0
   at 0.
-. Write `REGION_SIZE` `0x1000_0000` and read it back, set the mailbox clock enable, save the PLIC
-  words, write `PRIORITY[1]` 7, `PRIORITY[289]` 7, enable only source 1 on context 0, `THRESHOLD`
+. Read `REGION_SIZE` expecting `0x0100_0000`; release the Debug Module reset, bring the TAP up and
+  use system bus accesses for every PLIC access below (the PLIC lies above the fixed 16 MiB local
+  window, `memmap.adoc`); set the mailbox clock enable, save the PLIC words, write `PRIORITY[1]` 7, `PRIORITY[289]` 7, enable only source 1 on context 0, `THRESHOLD`
   0, and require the idle claim 0.
 . Drive input 0 high; wait up to 64 rises for the pending bit and up to 64 for MEIP, read the claim
-  and require 1, require the pending bit 0 and wait up to 64 rises for MEIP 0; pulse input 0
+  and require 1, require the pending bit 0 and require MEIP 0 within 64 rises of the PLIC's
+  context 0 claim strobe (`tb_plic_claim0`, watched from before the system bus read is issued,
+  since the read returns over JTAG thousands of rises later); pulse input 0
   low/high eight times holding each level 8 rises, then hold it high 64 rises, requiring the
-  pending bit 0 at every rise and exactly eight rising edges of raw bit 0; write the completion 1,
-  wait up to 64 rises for the pending bit and for MEIP, read the claim and require 1.
+  pending bit 0 at every rise and exactly eight rising edges of raw bit 0; write the completion 1
+  and require the pending bit within 64 rises of the PLIC's completion strobe
+  (`tb_plic_complete0`, watched the same way) and MEIP within 64 rises after it; read the claim
+  and require 1.
 . Pulse eight more times ending low, write the completion, require the pending bit 0 for 128 rises
   and the claim 0.
 . Enable source 289; write mailbox 0 `IRQEN.wtirq` and push `WRITE_DATA`; wait up to 128 rises for
@@ -38867,8 +39099,9 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
   the claim and require 289; flush and acknowledge `IRQS`; wait up to 128 rises for raw bit 288 at
   0; write the completion 289; require `IRQS.wtirq` and `PENDING[9]` bit 1 clear and the claim 0;
   write `IRQEN` 0.
-. Restore the PLIC words, `CLOCK_GATE_CONTROL` and `REGION_SIZE` with read-backs; print the bounded
-  waits and require the steps and checker lines in order.
+. Restore the PLIC words and `CLOCK_GATE_CONTROL`, read back `THRESHOLD`, read `REGION_SIZE`
+  expecting `0x0100_0000` and require at least 31 system bus accesses; print the bounded waits and
+  require the steps and checker lines in order.
 
 *Checkers*:
 
@@ -38876,8 +39109,9 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
 |===
 |Checker |Description
 |`CHK-PLIC-REPEND-AFTER-COMPLETE` |With input 0 held high, source 1 must pend within 64 rises with
-  MEIP rising, claim as 1 with MEIP falling, stay unpending through the pulses, and after the
-  completion pend again within 64 rises with MEIP rising and claim as 1 again
+  MEIP rising, claim as 1 with MEIP falling within 64 rises of the PLIC's claim strobe, stay
+  unpending through the pulses, and pend again within 64 rises of the completion strobe with MEIP
+  rising and claim as 1 again
 |`CHK-PLIC-GATEWAY-ONE-IN-FLIGHT` |While a claim of source 1 is open, sixteen rising edges of raw
   bit 0 must leave the pending bit at 0 at every rise; after the completion with the input low the
   pending bit must stay 0 for 128 rises and the claim must read 0
@@ -38885,14 +39119,15 @@ high, and leaves the mailbox sticky status to its own write-one-to-clear.
   still be set and the source must pend and claim again; only the write-one-to-clear must clear it
 |`CHK-NONVAC` |The six steps must stamp in order with strictly increasing time and the four
   checker lines must print in step order
-|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the pending and raw-bit waits
-  and the SEP_IN access bound); an expiry fails the run
+|`CHK-TIMEOUT-PATHS` |Lists the bounded waits taken (fuse sense done, the pending and raw-bit waits,
+  the SEP_IN access bound, the system bus `sbbusy` bound of 16 `sbcs` reads per access and the
+  Debug Module bring-up waits); an expiry fails the run
 |===
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold. Enrolled in: `all`,
 `hosted`.
 
-*Scope limit*: Context 0 only, claimed over SEP_IN; no firmware takes the interrupt, so delivery
+*Scope limit*: Context 0 only, claimed through the Debug Module's system bus access; no firmware takes the interrupt, so delivery
 ends at the PLIC's context 0 MEIP output.
 
 '''''
@@ -46820,6 +47055,131 @@ observed by this leaf.
 
 '''''
 
+[[sec-621-smc_uart_pad_bus_idle_test]]
+===== 621 `smc_uart_pad_bus_idle_test`
+
+*Phase*: 3
+
+*Area*: UART
+
+*Source Module*: `smc_uart_pad_bus_idle_test`
+
+*BFM / Model*: SEP_IN AXI sequencer writing and reading `CTRL.UART_EN` of wrappers 0 to 3, the
+`LCR`, `DLL`, `DLM`, `MCR`, `FCR`, `MSR` and `LSR` of UART1, UART2 and UART3, and
+`CLOCK_GATE_CONTROL` (`UART_CG_EN`); the bench pad buses `tb_lsio_interface_select`,
+`tb_core2pad_en_o` and `tb_core2pad_o` read on `clk_smc_i` rises; the RX and CTS pads of the three
+instances driven through `tb_gpio_ext_drive_en` and `tb_gpio_ext_drive_value`. No UART VIP is bound.
+
+*Run mode*: one testlist entry in `testlists/uart.toml`; group `all`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`, `uart`; seed 1; tool VCS (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: The pads of UART1, UART2 and UART3 are released while `CTRL.UART_EN` of the instance
+is clear and carry the UART while it is set, each instance moves only its own four pads, and a
+UART without its pads sees the serial idle level on its receive and CTS inputs. Pads 52 and 58 to
+61 have no LSIO owner and no enabled driver at reset.
+
+*Test Coverage*:
+
+* `uart_log_engine_ctrl.rdl` `CTRL.UART_EN` (the LSIO request of the RX, TX, RTS and CTS pads of
+  the instance, reset 0) and `hw/ip/gpio/doc/architecture.adoc` (Data and Direction Ownership: a
+  hardware LSIO request outranks the register sources; with no owner the controller gives output
+  data 0 and TX disabled): with `UART_EN` clear and `MCR.RTS` set, `tb_lsio_interface_select` of
+  the four pads and `tb_core2pad_en_o` of the TX and RTS pads read 0 on 64 `clk_smc_i` cycles, and
+  again, with `MCR.RTS` clear, after `UART_EN` is cleared at the end of the instance
+  (`ocah_gpio_table`: `UART[n].RX`, `.TX`, `.RTS`, `.CTS` on pads 11 + 4n to 14 + 4n).
+* `uart_log_engine_ctrl.rdl` `CTRL.UART_EN` and `hw/sys/smc/doc/periphs.adoc` (Peripheral Parameter
+  Settings: `LSIO_PAD2CORE_IDLE` is 1 on the UART RX and CTS pads): with `UART_EN` clear `MSR.CTS`
+  reads 0 with the CTS pad low and with it high, and the RX pad held low for 40 bit times sets
+  neither `LSR.DR` nor `LSR.BI`.
+* With `UART_EN` set the four pads are LSIO selected, the TX pad driver is enabled and carries 1,
+  and the RTS pad driver is enabled and carries the inverted `MCR.RTS` (`uart_16550_main.rdl`
+  `MCR.RTS`): 0 with the bit set, 1 with it clear.
+* While one instance is selected, no pad of the three other instances (UART0 included) is LSIO
+  selected and none of their TX and RTS drivers is enabled, on 64 cycles.
+* `uart_16550_main.rdl` `LCR.SET_BREAK` ("forces the `tx_o` output to `0`"): the TX pad data reads
+  0 with the bit set and 1 again with it clear.
+* `uart_16550_main.rdl` `MSR.CTS`: with `UART_EN` set it reads 1 with the CTS pad low and 0 with
+  it high.
+* `uart_16550_main.rdl` `LSR.BI` (the receive input at 0 for an entire frame's time) and `LSR.DR`:
+  with `UART_EN` set the same low level on the RX pad sets both, the positive control of the idle
+  input compare.
+* `ocah_gpio_table` pads 52 (Thermal Emergency N), 58 (OCCP Interface) and 59 to 61 (PWM[0] to
+  PWM[2]); `hw/sys/smc/doc/periphs.adoc` (PWM Registers: `CTRL.PAD_EN` resets to 0 and a pad whose
+  bit is clear is ordinary software GPIO) and `hw/ip/gpio/doc/architecture.adoc` (no owner: TX
+  disabled): before any write the five pads read `tb_lsio_interface_select` 0 and
+  `tb_core2pad_en_o` 0 on 64 cycles.
+
+*Test Procedure*:
+
+[arabic]
+. Require `tb_lsio_interface_select` and `tb_core2pad_en_o` of pads 52 and 58 to 61 at 0 on 64
+  `clk_smc_i` cycles. Read `CLOCK_GATE_CONTROL` and clear `UART_CG_EN`; read `CTRL` of the four
+  wrappers as the restore values and write `UART_EN` 0 to each, read back; program UART1 to UART3
+  with divisor 1 and 8N1 through `LCR.DLAB`, `DLL` and `DLM`; stamp S1.
+. For instance n = 1, 2, 3, with `UART_EN` clear: drive the RX and CTS pads high, write `MCR.RTS`
+  1 and require the six pad bits (select of the four pads, driver of TX and RTS) at 0 on 64 cycles.
+  Drive the CTS pad low and, 64 cycles later, read `MSR` twice; drive it high and read again;
+  require `CTS` 0 both times. Reset the receive FIFO, require `LSR.DR` and `LSR.BI` 0, hold the RX
+  pad low for 40 bit times and read `LSR`, requiring `DR` and `BI` 0; drive the pad high and reset
+  the FIFO.
+. Error injection. Point: `CTRL.UART_EN` of instance n. Kind: the LSIO request raised. Expected
+  response: within 64 cycles the four pads are selected, the TX driver is on with data 1 and the
+  RTS driver is on with data 0; the pads of the other instances stay unselected with their TX and
+  RTS drivers off on 64 cycles. Write `MCR.RTS` 0 and require the RTS pad data 1. Write
+  `LCR.SET_BREAK` 1 and require the TX pad data 0, clear it and require 1. Drive the CTS pad low
+  and require `MSR.CTS` 1 within 64 reads, high and require 0. Reset the receive FIFO, hold the RX
+  pad low for 40 bit times and require `LSR.BI` and `LSR.DR` set; drive the pad high and reset the
+  FIFO.
+. Write `UART_EN` 0, read it back, require the six pad bits at 0 within 64 cycles and on the 64
+  that follow, release the RX and CTS pads; stamp U1, U2 or U3.
+. Write the saved `CTRL` values and `CLOCK_GATE_CONTROL`, wait two `clk_smc_i` cycles, stamp S9,
+  check the ordered fence and the observation counts and print the checker lines and `CHK-NONVAC`.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-GPIO-UNDRIVEN-DEFAULT-PADS` |Before any write, `tb_lsio_interface_select` and
+  `tb_core2pad_en_o` of pads 52, 58, 59, 60 and 61 read 0 on all 64 cycles; a selected pad or an
+  enabled driver fails
+|`CHK-UART-PADBUS-RELEASED` |For UART1, UART2 and UART3 with `UART_EN` read back 0, the select
+  bits of the four pads and the driver enables of the TX and RTS pads read 0 on all 64 cycles:
+  with `MCR.RTS` 1 before the instance is selected, and with `MCR.RTS` 0 after `UART_EN` is
+  cleared again
+|`CHK-UART-PADBUS-INPUT-IDLE` |For each instance with `UART_EN` 0, `MSR.CTS` reads 0 with the CTS
+  pad low and with it high, and `LSR.DR` and `LSR.BI` read 0 after the RX pad was low for 40 bit
+  times; an `MSR.CTS` of 1 or a set `DR` or `BI` fails
+|`CHK-UART-PADBUS-SELECTED` |For each instance with `UART_EN` read back 1 and `MCR.RTS` 1, within
+  64 cycles the four select bits read 1, the TX pad reads driver 1 and data 1 and the RTS pad
+  reads driver 1 and data 0
+|`CHK-UART-PADBUS-ISOLATED` |While one instance is selected, the 12 select bits of the pads of the
+  other three instances and the driver enables of their TX and RTS pads read 0 on all 64 cycles
+|`CHK-UART-PADBUS-RTS` |For each selected instance the RTS pad data reads 1 within 64 cycles of
+  `MCR.RTS` written 0, with the driver still enabled
+|`CHK-UART-PADBUS-TX` |For each selected instance the TX pad data reads 0 within 64 cycles of
+  `LCR.SET_BREAK` written 1 and 1 within 64 cycles of it written 0, with the driver enabled
+|`CHK-UART-PADBUS-CTS` |For each selected instance `MSR.CTS` reads 1 with the CTS pad low and 0
+  with it high within 64 reads each
+|`CHK-UART-PADBUS-RX` |For each selected instance `LSR.BI` and `LSR.DR` read 1 after the RX pad
+  was low for 40 bit times
+|`CHK-NONVAC` |Steps S1, U1, U2, U3 and S9 ran in order with strictly increasing simulation-time
+  stamps, and every checker line carries one observation per graded instance (two for
+  `CHK-UART-PADBUS-RELEASED`, one in all for `CHK-GPIO-UNDRIVEN-DEFAULT-PADS`)
+|===
+
+*Pass Criteria*: all checkers hold after their compares. Enrolled in: `all`.
+
+*Scope limit*: The pad buses are read at the bench observation points, before the pad cells; the
+TX path is graded at idle and under `LCR.SET_BREAK`, not with a frame (`smc_uart_sanity_test`
+carries bytes across the pads of the four instances). The idle level of the I2C and I3C inputs
+with their pads deselected is not observed. Not in `hosted`: the leaf has no Verilator run yet.
+
+'''''
+
 [[sec-530-smc_log_engine_region_size_test]]
 ===== 530 `smc_log_engine_region_size_test`
 
@@ -53043,7 +53403,7 @@ are not claimed.
 
 *Source Module*: `smc_beu_access_core_reset_test`
 
-*BFM / Model*: ocah_axi_vip (AXI, SEP_IN); observation on `tb_cpu_core_resets_n`
+*BFM / Model*: the Debug Module system bus access over JTAG (`seq_lib/smc_dm_sba_utils.py`) for the BEU accesses; ocah_axi_vip (AXI, SEP_IN) for `RESET_CTRL` and `REGION_SIZE`; observation on `tb_cpu_core_resets_n`
 
 *Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
 `run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `cpu`; seed 1; tool Verilator (cocotb).
@@ -53051,32 +53411,32 @@ are not claimed.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: A core's bus error unit answers SEP_IN with SLVERR, not a hang, while the core is held in reset.
+*Objective*: A core's bus error unit answers a Debug Module system bus access with an error, not a hang, while the core is held in reset.
 
 *Test Coverage*:
 
-* Each core's BEU sits in that core's tile, in the core's reset domain. The cluster denies an access to a tile held in reset, and its AXI frontend port returns a denied access as SLVERR.
-* `REGION_SIZE` is widened to 256 MiB so SEP_IN reaches the BEU window. With every core released, every BEU `ENABLE` reads its reset value 0xE6 with OKAY.
-* Each core is held alone through `RESET_CTRL.coreN_reset_n_n0_scan`, confirmed on `tb_cpu_core_resets_n`. A read and a write of that core's BEU `ENABLE` must each complete with exactly SLVERR, and the next core's BEU `ENABLE` must still read 0xE6 with OKAY. After the release, the core's BEU `ENABLE` must read 0xE6 with OKAY again. A hang fails on the bench's AXI timeout.
+* Each core's BEU sits in that core's tile, in the core's reset domain. While a core is held in reset the cluster denies accesses to its tile with an error response (`cpu.adoc`, Core and Uncore Reset).
+* `REGION_SIZE` is read-only at 16 MiB and the BEU window lies above it (`smc_base_config.rdl`, `memmap.adoc`), so the BEUs are reached through the Debug Module system bus access, which uses the cluster's interconnect and reset conditions (`cpu.adoc`, Debug). Opening it releases the Debug Module reset; `RESET_CTRL` is read back and every core must still be released. With every core released, every BEU `ENABLE` reads its reset value 0xE6 with `sberror` 0.
+* Each core is held alone through `RESET_CTRL.coreN_reset_n_n0_scan`, confirmed on `tb_cpu_core_resets_n`. A read and a write of that core's BEU `ENABLE` must each end with `sberror` 7 (RISC-V External Debug Support 0.13.2, section 3.12.22: "other", the code of an access the bus answered with an error), and the next core's BEU `ENABLE` must still read 0xE6 with `sberror` 0. After the release, the core's BEU `ENABLE` must read 0xE6 with `sberror` 0 again. A hang fails on the `sbbusy` bound.
 
 *Test Procedure*:
 
 [arabic]
-. Check that `RESET_CTRL` has every core released, widen `REGION_SIZE` to 256 MiB, and read every BEU `ENABLE`.
+. Check that `RESET_CTRL` has every core released, read `REGION_SIZE` at 16 MiB, open the Debug Module system bus path, read `RESET_CTRL` back with every core released, and read every BEU `ENABLE`.
 . For each core: write its reset bit low and wait for `tb_cpu_core_resets_n` to show the hold, read and write its BEU `ENABLE`, read the next core's BEU `ENABLE`, release, wait for the reset to deassert, and read its BEU `ENABLE` again.
-. Restore `REGION_SIZE` and read back `REGION_SIZE` and `RESET_CTRL`.
+. Read back `REGION_SIZE` and `RESET_CTRL`, require exactly 20 system bus accesses and print the bounded waits.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-BEU-ACCESS-CORES-RELEASED` |With every core released, BEU 0 to 3 `ENABLE` read 0xE6 with OKAY
-|`CHK-BEU-ACCESS-CORE-RESET-CORE0` |With core 0 held in reset, a read and a write of BEU 0 `ENABLE` each completed with SLVERR, and BEU 1 `ENABLE` read 0xE6 with OKAY
+|`CHK-BEU-ACCESS-CORES-RELEASED` |With every core released, BEU 0 to 3 `ENABLE` read 0xE6 with `sberror` 0
+|`CHK-BEU-ACCESS-CORE-RESET-CORE0` |With core 0 held in reset, a read and a write of BEU 0 `ENABLE` each ended with `sberror` 7, and BEU 1 `ENABLE` read 0xE6 with `sberror` 0
 |`CHK-BEU-ACCESS-CORE-RESET-CORE1` |As above for core 1, with BEU 2 still answering
 |`CHK-BEU-ACCESS-CORE-RESET-CORE2` |As above for core 2, with BEU 3 still answering
 |`CHK-BEU-ACCESS-CORE-RESET-CORE3` |As above for core 3, with BEU 0 still answering
-|`CHK-BEU-ACCESS-CORE-RELEASED-CORE0` |After core 0 was released, BEU 0 `ENABLE` read 0xE6 with OKAY
+|`CHK-BEU-ACCESS-CORE-RELEASED-CORE0` |After core 0 was released, BEU 0 `ENABLE` read 0xE6 with `sberror` 0
 |`CHK-BEU-ACCESS-CORE-RELEASED-CORE1` |As above for core 1
 |`CHK-BEU-ACCESS-CORE-RELEASED-CORE2` |As above for core 2
 |`CHK-BEU-ACCESS-CORE-RELEASED-CORE3` |As above for core 3
@@ -53084,7 +53444,7 @@ draws nothing from the seed.
 
 *Pass Criteria*: all nine checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `reset`.
 
-*Scope limit*: BEU registers other than `ENABLE`, and BEU error reporting, are not claimed.
+*Scope limit*: BEU registers other than `ENABLE`, and BEU error reporting, are not claimed. The AXI front-port response to a denied BEU access is not claimed: `smc_base_config.rdl` makes `REGION_SIZE` `sw=r` with a 16 MiB constant, and the BEU window at `BASE + 0x801_0000` lies above it, so no inbound port reaches a BEU.
 
 '''''
 
@@ -54148,6 +54508,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_isolate_pad_lsio_disable_idle_test`
+|<<smc-vplan-area-reset,RESET>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
 |`smc_flr_sequencer_single_pulse_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
@@ -55105,6 +55469,10 @@ entry's `*Randomization*` field.
 |RAND-NONE
 |none; directed, the cells are the stated reset values and access classes of the register description.
 |`smc_uart_pad_mux_enable_test`
+|<<smc-vplan-area-uart,UART>>
+|RAND-NONE
+|none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.
+|`smc_uart_pad_bus_idle_test`
 |<<smc-vplan-area-uart,UART>>
 |RAND-NONE
 |none; directed, every stimulus value is pinned by the entry and the sequence draws nothing from the seed.

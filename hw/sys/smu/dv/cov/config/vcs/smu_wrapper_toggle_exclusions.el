@@ -173,5 +173,8 @@ Toggle sep_lockstep_ctrl_i.disable_corruption_detection "logic sep_lockstep_ctrl
 Toggle sep_lockstep_status_o.corruption_detected "logic sep_lockstep_status_o.corruption_detected"
 Toggle sep_ext_interrupts_i "net sep_ext_interrupts_i[211:0]"
 
-ANNOTATION: "SMU-WRAPPER-TGL-REGISTER-WIDTH: sep_cpu_ctrl SEP_REGION_SIZE carries its size in bits [31:0] and reserves [63:32] (the generated register description), so the 56-bit port is that field zero-extended and bits [55:32] cannot move. Bits [31:0] stay graded. Retired by SEP_REGION_SIZE.size widening past bit 31."
+ANNOTATION: "SMU-WRAPPER-TGL-REGISTER-WIDTH: sep_cpu_ctrl SEP_REGION_SIZE carries its size in bits [31:0] and reserves [63:32] (the generated register description), so the 56-bit port is that field zero-extended and bits [55:32] cannot move. Retired by SEP_REGION_SIZE.size widening past bit 31."
 Toggle sep_region_size_o [55:32] "logic sep_region_size_o[55:0]"
+
+ANNOTATION: "SMU-WRAPPER-TGL-REGISTER-FIXED: sep_cpu_ctrl SEP_REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl; hw/sys/sep/doc/fabric.adoc, Address Remapping: read-only at 16 MiB), so bits [31:0] of the port are a constant and no stimulus moves them. Retired by SEP_REGION_SIZE.size becoming software-writable."
+Toggle sep_region_size_o [31:0] "logic sep_region_size_o[55:0]"

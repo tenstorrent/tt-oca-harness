@@ -6,7 +6,13 @@ Sources: hw/sys/smc/doc/interrupts.adoc (CLINT: "The timer resets to 0 and advan
 cluster's periodic tick, once per 1000 CPU-cluster cbus cycles", "The compare registers have no
 reset"; Interrupt Control: "The PLIC priority, enable and threshold registers are not reset by
 hardware"), hw/sys/smc/regs/blocks/clint/clint.rdl, hw/sys/smc/regs/blocks/plic/plic.rdl,
-hw/sys/smc/doc/clk_rst.adoc (cool reset).
+hw/sys/smc/doc/clk_rst.adoc (cool reset), hw/sys/smc/doc/memmap.adoc (the CLINT and the PLIC lie
+above the fixed 16 MiB local window), hw/sys/smc/doc/cpu.adoc (Debug Module system bus access).
+
+The CLINT and the PLIC are not reachable from the inbound AXI ports, so their registers are read
+and written from inside the cluster, through the Debug Module's system bus access. The cool reset
+also resets the Debug Module release in RESET_CTRL, so the system bus path is opened again after
+the release.
 
 The CPU cluster runs on clk_smc_i, so one cbus cycle is one clk_smc_i rise and the tick period
 is measured in rises of that clock. The cool reset pin lowers the warm reset the cluster's
@@ -23,16 +29,18 @@ from env.smc_reset_item import SmcResetItem, SmcResetOp
 
 from .smc_addr_map import REGION_SIZE_RESET, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 from .smc_reset_seq_base import SmcResetSeqBase
 
 CORES = 4
 TICK_RISES = 1000
 TICKS_MEASURED = 4
 TICK_BOUND_RISES = TICK_RISES * (TICKS_MEASURED + 2)
-BRACKET_RISES = 2500
+# A system bus read takes several thousand clk_smc_i rises, which enter the bracket tolerance as
+# read latency; the bracket is long enough that the tolerance stays near a quarter of the ticks.
+BRACKET_RISES = 20_000
 RESET_HOLD_SAMPLES = 4
 PENDING_RISE_BOUND = 64
-REGION_SIZE_256M = 0x1000_0000
 COOL_ASSERT_BOUND_REF = 400
 COOL_RECOVER_BOUND_REF = 4000
 MTIME_LOAD_VALUE = 0x0000_0001_0000_0000
@@ -40,6 +48,9 @@ MTIMECMP_PATTERN = 0xC0DE_0000_0000_0A00
 PRIORITY_SOURCES = {1: 5, 336: 3}
 ENABLE_WORDS = {(0, 0): 0x5A5A_5A5A, (7, 10): 0x0001_2345}
 THRESHOLDS = {0: 6, 7: 2}
+# System bus accesses the sequence issues: S2 saves 14, S3 two MTIME reads, S4 writes and
+# read-backs 22 plus the MTIME load and its read 2, S5 one MTIME read, S6 5, S7 6, S8 restores 28.
+SBA_ACCESS_FLOOR = 14 + 2 + 24 + 1 + 5 + 6 + 28
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 MTIME_ADDR = smc_addr("SMC_TOP_SMC_CLUSTER_CLINT_MTIME_BASE_ADDR")
 PLIC = "SMC_TOP_SMC_CLUSTER_PLIC_"
@@ -88,6 +99,9 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._chk_order: list[tuple[str, int]] = []
         self._waits: list[str] = []
         self._rises = 0
+        self._sba: SmcDmSba | None = None
+        self._sba_opens: list[SmcDmSba] = []
+        self._last_access = "none"
 
     async def _dispatch_reset_item(self, item: SmcResetItem) -> None:
         await self.dispatch_reset(item)
@@ -154,18 +168,35 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
         )
         return [b - a for a, b in zip(changes, changes[1:])]
 
+    async def _sread(self, name: str, addr: int, length: int = 4) -> int:
+        """Read a CLINT or PLIC register through the Debug Module's system bus access."""
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr, length)
+        self._last_access = self._sba.last
+        return value
+
+    async def _swrite(self, name: str, addr: int, data: int, length: int = 4) -> None:
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data, length)
+        self._last_access = self._sba.last
+
     async def _read(self, name: str, addr: int, length: int = 4) -> tuple[int, int, int]:
         """Read and return (value, rises before the access, rises after it)."""
         before = self._rises
-        value = await self.csr_read(name, addr, length=length)
+        value = await self._sread(name, addr, length)
         return value, before, self._rises
 
     async def _write_rb(self, name: str, addr: int, data: int, length: int = 4) -> None:
-        await self.csr_write(name, addr, data, length=length)
-        await self.csr_read(f"{name}_RB", addr, expected=data, length=length)
+        await self._swrite(name, addr, data, length)
+        got = await self._sread(f"{name}_RB", addr, length)
+        assert got == data, f"{name}_RB@0x{addr:08x} read 0x{got:x} expected 0x{data:x}"
 
-    async def _widen(self, tag: str) -> None:
-        await self._write_rb(f"REGION_SIZE_256M_{tag}", REGION_SIZE, REGION_SIZE_256M)
+    async def _open_sba(self, tag: str) -> None:
+        """REGION_SIZE reads its fixed 16 MiB; open the Debug Module system bus path."""
+        await self.csr_read(f"REGION_SIZE_FIXED_{tag}", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, f"smc_clint_plic_reset_retention_sba_{tag.lower()}")
+        await self._sba.open()
+        self._sba_opens.append(self._sba)
 
     async def body(self) -> None:
         dut = cocotb.top
@@ -192,21 +223,20 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._stamp("S1")
 
         # S2
-        await self._widen("PRE")
-        saved_msip = [await self.csr_read(f"MSIP{n}_SAVE", _msip_addr(n)) for n in range(CORES)]
+        await self._open_sba("PRE")
+        saved_msip = [await self._sread(f"MSIP{n}_SAVE", _msip_addr(n)) for n in range(CORES)]
         saved_cmp = [
-            await self.csr_read(f"MTIMECMP{n}_SAVE", _mtimecmp_addr(n), length=8)
-            for n in range(CORES)
+            await self._sread(f"MTIMECMP{n}_SAVE", _mtimecmp_addr(n), 8) for n in range(CORES)
         ]
         saved_prio = {
-            k: await self.csr_read(f"PRIORITY{k}_SAVE", _priority_addr(k)) for k in PRIORITY_SOURCES
+            k: await self._sread(f"PRIORITY{k}_SAVE", _priority_addr(k)) for k in PRIORITY_SOURCES
         }
         saved_en = {
-            (c, w): await self.csr_read(f"ENABLE{c}_{w}_SAVE", _enable_addr(c, w))
+            (c, w): await self._sread(f"ENABLE{c}_{w}_SAVE", _enable_addr(c, w))
             for c, w in ENABLE_WORDS
         }
         saved_th = {
-            c: await self.csr_read(f"THRESHOLD{c}_SAVE", _threshold_addr(c)) for c in THRESHOLDS
+            c: await self._sread(f"THRESHOLD{c}_SAVE", _threshold_addr(c)) for c in THRESHOLDS
         }
         self._stamp("S2")
 
@@ -250,8 +280,8 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
             await self._write_rb(f"ENABLE{c}_{w}_PATTERN", _enable_addr(c, w), value)
         for c, value in THRESHOLDS.items():
             await self._write_rb(f"THRESHOLD{c}_PATTERN", _threshold_addr(c), value)
-        await self.csr_write("MTIME_LOAD", MTIME_ADDR, MTIME_LOAD_VALUE, length=8)
-        loaded = await self.csr_read("MTIME_LOADED", MTIME_ADDR, length=8)
+        await self._swrite("MTIME_LOAD", MTIME_ADDR, MTIME_LOAD_VALUE, 8)
+        loaded = await self._sread("MTIME_LOADED", MTIME_ADDR, 8)
         assert loaded >= MTIME_LOAD_VALUE, (
             f"MTIME read 0x{loaded:x} after loading 0x{MTIME_LOAD_VALUE:x}"
         )
@@ -322,7 +352,7 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "with input 0 low, expected the reset to have cleared it"
         )
         await self.wait_fuse_sense_done()
-        await self._widen("POST")
+        await self._open_sba("POST")
         mtime_after, _, after_rises = await self._read("MTIME_AFTER_RESET", MTIME_ADDR, 8)
         ceiling = (after_rises - release_rises) // TICK_RISES + 1
         assert mtime_after <= ceiling, (
@@ -336,18 +366,18 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"MTIME loaded with 0x{MTIME_LOAD_VALUE:x} (read 0x{loaded:x}) and MSIP[0] set before "
             f"the cool reset; under the warm reset tb_clint_mtime read "
             f"{[hex(s[0]) for s in in_reset]} and tb_clint_msip {[s[1] for s in in_reset]} at "
-            f"{RESET_HOLD_SAMPLES} rises; MTIME read 0x{mtime_after:x} over SEP_IN "
+            f"{RESET_HOLD_SAMPLES} rises; MTIME read 0x{mtime_after:x} through the system bus "
             f"{after_rises - release_rises} rises after the release, ceiling {ceiling}",
         )
 
         # S6
-        msip0 = await self.csr_read("MSIP0_AFTER_RESET", _msip_addr(0))
+        msip0 = await self._sread("MSIP0_AFTER_RESET", _msip_addr(0))
         assert msip0 == 0, (
             f"CHK-CLINT-MTIMECMP-RETAIN: MSIP[0] read 0x{msip0:x} after the cool reset, expected "
             "the clint.rdl reset 0 (positive control)"
         )
         cmp_after = [
-            await self.csr_read(f"MTIMECMP{n}_AFTER_RESET", _mtimecmp_addr(n), length=8)
+            await self._sread(f"MTIMECMP{n}_AFTER_RESET", _mtimecmp_addr(n), 8)
             for n in range(CORES)
         ]
         assert cmp_after == patterns, (
@@ -365,15 +395,15 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
 
         # S7
         prio_after = {
-            k: await self.csr_read(f"PRIORITY{k}_AFTER_RESET", _priority_addr(k))
+            k: await self._sread(f"PRIORITY{k}_AFTER_RESET", _priority_addr(k))
             for k in PRIORITY_SOURCES
         }
         en_after = {
-            (c, w): await self.csr_read(f"ENABLE{c}_{w}_AFTER_RESET", _enable_addr(c, w))
+            (c, w): await self._sread(f"ENABLE{c}_{w}_AFTER_RESET", _enable_addr(c, w))
             for c, w in ENABLE_WORDS
         }
         th_after = {
-            c: await self.csr_read(f"THRESHOLD{c}_AFTER_RESET", _threshold_addr(c))
+            c: await self._sread(f"THRESHOLD{c}_AFTER_RESET", _threshold_addr(c))
             for c in THRESHOLDS
         }
         assert (prio_after, en_after, th_after) == (PRIORITY_SOURCES, ENABLE_WORDS, THRESHOLDS), (
@@ -404,15 +434,23 @@ class smc_clint_plic_reset_retention_test_seq(SmcResetSeqBase, SmcCsrSeq):
             await self._write_rb(f"ENABLE{c}_{w}_RESTORE", _enable_addr(c, w), value)
         for c, value in saved_th.items():
             await self._write_rb(f"THRESHOLD{c}_RESTORE", _threshold_addr(c), value)
-        await self._write_rb("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
         counter.cancel()
+        sba_accesses = sum(s.accesses for s in self._sba_opens)
+        sba_polls = max(s.max_polls for s in self._sba_opens)
+        assert sba_accesses >= SBA_ACCESS_FLOOR, (
+            f"{sba_accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         self._stamp("S8")
         self.assert_all_reachable(self.accesses, "CLINT and PLIC")
         self._chk(
             "CHK-TIMEOUT-PATHS",
             f"fuse sense wait bound 200000 clk_smc_i rises twice (AssertionError on expiry); "
             f"{len(self._waits)} bounded waits: {'; '.join(self._waits)}; SEP_IN accesses "
-            f"x{self.accesses} bound={self.cfg.axi_timeout_ns} ns allow_timeout False",
+            f"x{self.accesses} bound={self.cfg.axi_timeout_ns} ns allow_timeout False; "
+            f"system_bus_access bound={SBBUSY_BOUND} sbcs reads x{sba_accesses} over "
+            f"{len(self._sba_opens)} opens, at most {sba_polls} reads, last {self._last_access}; "
+            f"debug_module_bringup {OPEN_WAITS} x{len(self._sba_opens)}",
         )
         self._fence()
 

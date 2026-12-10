@@ -73,7 +73,7 @@ bring it back are recorded there.
 [cols="2,1,1,1,3",options="header",]
 |===
 |Module |Phase 1 points |Phase 2 points |SEP=0 only |Covergroups
-|`smu_xbar_fcov` |112 |3 |0 |`cg_sep_window`, `cg_axi_in_resp` (`u_cg_bresp`, `u_cg_rresp`), `cg_map_window`, `smu_outstanding_cg`; VCS only: `cg_xbar_route` (`u_cg_route_wr`, `u_cg_route_rd`), `cg_xbar_depth` (`u_cg_depth_wr`, `u_cg_depth_rd`), `cg_xbar_id_return` (`u_cg_id_return_wr`, `u_cg_id_return_rd`)
+|`smu_xbar_fcov` |107 |2 |0 |`cg_axi_in_resp` (`u_cg_bresp`, `u_cg_rresp`), `smu_outstanding_cg`; VCS only: `cg_xbar_route` (`u_cg_route_wr`, `u_cg_route_rd`), `cg_xbar_depth` (`u_cg_depth_wr`, `u_cg_depth_rd`), `cg_xbar_id_return` (`u_cg_id_return_wr`, `u_cg_id_return_rd`)
 |`smu_boot_fcov` |21 |0 |0 |`cg_boot_stall`, `cg_lifecycle`
 |`smu_rst_fcov` |17 |0 |0 |`cg_block_release`, `smu_secure_tm_window_cg`
 |`smu_dbg_fcov` |13 |0 |0 |`cg_dbg_disable_slice`
@@ -86,14 +86,14 @@ bring it back are recorded there.
 |`smu_lc_fcov` |3 |0 |3 |`cg_lc_at_release`, `cg_lc_state_at_release` (SEP=0 only)
 |`smu_clk_fcov` |3 |0 |0 |`cg_tel_rate`, `cg_wdt_rate`
 |`smu_clkstop_fcov` |3 |0 |0 |`cg_clk_stop_sources`
-|Total |197 |3 |4 |25 covergroups, 29 instances
+|Total |192 |2 |4 |23 covergroups, 27 instances
 |===
 
-The counts are the `OCAH_FCOV_COVER` invocations in each file. The three
+The counts are the `OCAH_FCOV_COVER` invocations in each file. The two
 Phase 2 points sit behind `ifdef SMU_FCOV_PHASE2`, which no configuration
 defines. The four SEP=0 points and `cg_lc_state_at_release` sit in `g_nosep`
-generate blocks, which the wrapper's single target does not elaborate, so 197
-points enter the database, with 22 covergroup instances on Verilator and 28
+generate blocks, which the wrapper's single target does not elaborate, so 192
+points enter the database, with 20 covergroup instances on Verilator and 26
 in urg.
 
 === Collection
@@ -223,20 +223,15 @@ bucket and both ID return orders.
 [cols="2,5",options="header",]
 |===
 |Point / covergroup |What it sees
-|`c_map_smc_base_programmed`, `c_map_smc_size_programmed` |`smc_global_base_o` / `smc_region_size_o` move after reset
-|`c_map_smc_size_reprogrammed` |`smc_region_size_o` moves a second time
-|`g_sep.c_map_sep_base_programmed`, `g_sep.c_map_sep_size_programmed` |`sep_global_base_o` / `sep_region_size_o` move after reset
-|`g_sep.c_map_sep_size_reprogrammed` |`sep_region_size_o` moves a second time
-|`g_sep.c_map_sep_size_zero` |`sep_region_size_o` programmed to zero: the SEP aperture disabled
+|`c_map_smc_base_programmed` |`smc_global_base_o` moves after reset. `smc_region_size_o` has no point: `smc_base_config` REGION_SIZE is read-only at 16 MiB (`hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl`), so the port is a constant
+|`g_sep.c_map_sep_base_programmed` |`sep_global_base_o` moves after reset. `sep_region_size_o` has no point: SEP_REGION_SIZE is read-only at 16 MiB (`hw/sys/sep/doc/fabric.adoc`, "Address Remapping"), so the port is a constant
 |`c_axi_in_aw_accept`, `c_axi_in_aw_stall`, `c_axi_in_ar_accept`, `c_axi_in_ar_stall` |An inbound address phase accepted, and one held with ready low
 |`c_axi_in_w_last`, `c_axi_in_r_last` |The last beat of an inbound write and read
 |`c_axi_in_{b,r}resp_{okay,slverr,decerr}` |An inbound write and read answered with each legal response
 |`c_route_inbound_not_forwarded` |The inbound write count advances without the outbound one
 |`c_axil_external_active` |The external AXI-Lite window inside the wrapper is active
 |`c_no_route_ext_in_to_ext_out` |An inbound write answered with no outbound address phase since it was accepted
-|`cg_sep_window` |The SEP window unprogrammed, programmed, and programmed to zero
 |`cg_axi_in_resp` |OKAY, SLVERR and DECERR on the inbound B and R channels. EXOKAY is ignored: no subordinate behind the crossbar has an exclusive monitor
-|`cg_map_window` |The SMC window unprogrammed and programmed. The zero window is ignored: `smc_base_config` requires a non-zero power of two
 |`g_sep.c_route_sep_out_to_smc_in_{wr,rd}`, `g_sep.c_route_sep_out_to_ext_out_{wr,rd}`, `g_sep.c_route_smc_out_to_sep_in_{wr,rd}`, `g_sep.c_route_smc_out_to_ext_out_{wr,rd}`, `g_sep.c_route_ext_in_to_sep_in_{wr,rd}`, `g_sep.c_route_ext_in_to_smc_in_{wr,rd}` |A write or read address phase accepted on the initiator port, whose address and initiator the routing table send to the named target port, followed, after the arming cycle, by an address phase of the same channel on that target port and by the B or RLAST carrying the same ID back on the initiator port. The address phase arms the cell only when, on that channel, nothing is outstanding on the initiator port or on the target port, the other two initiator ports have nothing outstanding and no address phase in that cycle; an address phase on either of them before the target handshake disqualifies the cell. Outstanding is AW (AR) handshakes minus B (RLAST) handshakes on the port
 |`g_sep.c_route_decerr_sep_out_sep_{wr,rd}`, `g_sep.c_route_decerr_smc_out_smc_{wr,rd}`, `g_sep.c_route_decerr_ext_in_neither_{wr,rd}` |A write or read address phase the routing table answers with DECERR (`sep_out` in the SEP aperture, `smc_out` in the SMC aperture, `ext_in` in neither) answered on the initiator port with BRESP DECERR, or RRESP DECERR on the RLAST beat. Each aperture is [base, base + size) in a 57-bit sum and a zero size disables it; an address in both apertures arms no cell
 |`g_sep.c_depth_<port>_{wr,rd}_{1,2_4,5_8,gt8}`, for `sep_out`, `smc_out`, `ext_in`, `sep_in`, `smc_in` and `ext_out` |An AW (AR) handshake on the port with 1, 2 to 4, 5 to 8 or more than 8 writes (reads) outstanding on it, itself included: AW (AR) handshakes minus B (RLAST) handshakes on that port
@@ -494,11 +489,10 @@ policy entry names them.
 |===
 |Point |Why it is not a legal operating mode of this bench |What brings it back
 |`c_axi_in_bresp_exokay`, `c_axi_in_rresp_exokay` |EXOKAY answers an exclusive access, and no subordinate behind the crossbar has an exclusive monitor: every AXI interconnect in the SEP and SMC is built without atomics and the memory adapters tie exokay off. `smu_axi_in_attribute_sweep_test` checks that an AxLOCK=1 access is answered OKAY |A subordinate behind the SMU crossbar with an exclusive monitor
-|`c_map_smc_size_zero` |A zero SMC REGION_SIZE is illegal: `smc_base_config` requires a non-zero power of two, and zero leaves no reachable local aperture. The crossbar disables the window (`smu_xbar_zero_aperture_test` drives it over the SEP debug bus), but the state is outside the register's contract |A specification change that makes a zero SMC window a legal state
 |===
 
 The covergroups carry the same facts as ignored bins: `cg_axi_in_resp`
-ignores EXOKAY and `cg_map_window` ignores the zero SMC window. The ignored
+ignores EXOKAY. The ignored
 bins of `cg_lifecycle`, `cg_lc_at_release`, `cg_block_release`,
 `cg_tel_rate`, `cg_wdt_rate`, `cg_dbg_disable_slice` and `cg_smn_ids`, and the
 pairings `cg_alias_path` has no bin for, are values the design, the routing or
@@ -739,7 +733,7 @@ Every group quotes the draw of its owning entry in its `*Class*` line and carrie
 
 ==== Existing covergroups that gain an owner
 
-A row names an existing `cov/sv` covergroup whose sampled values an owner's draw moves; a group whose sampler reads values no Phase 3 draw changes, or whose bins a Phase 3 draw reaches only where the fixed leaves already do, has no row; these are, the list being complete, the window state of `cg_sep_window`, the override pair of `cg_ic_reset_ext`, the clock edge counts of `cg_tel_rate` and `cg_wdt_rate`, the lifecycle word and demote lanes of `cg_lifecycle` and the demote lanes of `cg_lc_at_release` (which the fixed-image leaves already reach), the SEP-absent lifecycle word of `cg_lc_state_at_release`, which the wrapper's target does not elaborate, the four block resets of `cg_block_release` at the primary release (one cross cell fixed by the release order the sampler documents, reached at power-on by every leaf and after a mid-run cool or cold reset by `smu_isolation_retention_test` and `smu_smc_cold_boot_release_order_test`; a drawn reset kind, pattern or in-flight operation moves no sampled value), and the bins of `cg_alias_path`, `cg_axi_in_resp`, `cg_dbg_disable_slice`, `cg_boot_stall`, `cg_clk_stop_sources` and `cg_map_window` (the drawn REGION_SIZE of `smu_smc_unmapped_response_test` moves `smc_region_size_i`, which the sampler reads, into the programmed bin that `smu_base_config_corners_test` already reaches), which the Phase 3 draws reach only where the fixed leaves already do.
+A row names an existing `cov/sv` covergroup whose sampled values an owner's draw moves; a group whose sampler reads values no Phase 3 draw changes, or whose bins a Phase 3 draw reaches only where the fixed leaves already do, has no row; these are, the list being complete, the override pair of `cg_ic_reset_ext`, the clock edge counts of `cg_tel_rate` and `cg_wdt_rate`, the lifecycle word and demote lanes of `cg_lifecycle` and the demote lanes of `cg_lc_at_release` (which the fixed-image leaves already reach), the SEP-absent lifecycle word of `cg_lc_state_at_release`, which the wrapper's target does not elaborate, the four block resets of `cg_block_release` at the primary release (one cross cell fixed by the release order the sampler documents, reached at power-on by every leaf and after a mid-run cool or cold reset by `smu_isolation_retention_test` and `smu_smc_cold_boot_release_order_test`; a drawn reset kind, pattern or in-flight operation moves no sampled value), and the bins of `cg_alias_path`, `cg_axi_in_resp`, `cg_dbg_disable_slice`, `cg_boot_stall` and `cg_clk_stop_sources`, which the Phase 3 draws reach only where the fixed leaves already do.
 
 [cols="2,3,5",options="header"]
 |===
@@ -758,7 +752,7 @@ which leaf lights each point is a property of a run and is measured in
 [cols=",",options="header",]
 |===
 |VPLAN group |Coverage
-|FABRIC |`smu_xbar_fcov` window programming and reprogramming, the inbound AXI handshake, all four response encodings, inbound traffic not forwarded outbound, and the crossbar routing cells, outstanding depth and ID return order on its six ports; `smu_alias_fcov` the SEP-to-SMC dedicated port; `smu_ext_fcov` the external AXI boundary; `smu_filter_fcov` the three traffic filters' terms and verdicts; `smu_remap_fcov` the alias and output remap windows and attributes
+|FABRIC |`smu_xbar_fcov` aperture base programming, the inbound AXI handshake, all four response encodings, inbound traffic not forwarded outbound, and the crossbar routing cells, outstanding depth and ID return order on its six ports; `smu_alias_fcov` the SEP-to-SMC dedicated port; `smu_ext_fcov` the external AXI boundary; `smu_filter_fcov` the three traffic filters' terms and verdicts; `smu_remap_fcov` the alias and output remap windows and attributes
 |RESET |`smu_rst_fcov` cold-reset assertion and release, per-domain order and powergood; `smu_boot_fcov` reset-release edges, boot-stall sources and release, and SRAM auto-init; `smu_ext_fcov` the external boot-sequence gate; `smu_dtp_fcov` on the DFT boot-stall leaves
 |MISC |`smu_clkstop_fcov` clock-stop request and grant; `smu_clk_fcov` the clock mirrors `tb/tb_wrapper_top.sv` exposes; `smu_dtp_fcov` XTRIG mode and the CTM path; `smu_dbg_fcov` the debug bridges a race leaf drives
 |JTAG |`smu_dbg_fcov` JTAG2AXI debug paths, security-disable and TAP state; `smu_dtp_fcov` the scan and STAP ports; `smu_boot_fcov` the JTAG boot-stall source

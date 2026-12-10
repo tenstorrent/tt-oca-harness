@@ -39,7 +39,7 @@ S6:  ARID 0x31 read and AWID 0x32 write at SEP global 0x0000_4000, a SEP SRAM
      SEP_GLOBAL_BASE_ADDR to its reset value 0x0; 20000 cycles.
 S7:  the slice is scanned back, the aperture re-programmed if the hold reset
      it, a 20000-cycle window, then a fresh SEP SRAM write and read.
-S8:  rst_cold_ni as in smu_xbar_zero_aperture_test, the S1 programming again,
+S8:  rst_cold_ni driven by this sequence, the S1 programming again,
      then a fresh SEP SRAM write, its read-back and a VERSION_LO read.
 Hold B
 S9:  the S2 read orphan only, then the S3 hold.
@@ -687,7 +687,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         raise AssertionError(f"TIMEOUT {label}: bound={BEAT_BOUND} cycles; {last}")
 
     async def _cold_reset(self, tag: str = "S11") -> None:
-        """rst_cold_ni as smu_xbar_zero_aperture_test drives it, each wait bounded."""
+        """Pulse rst_cold_ni, each wait bounded."""
         dut = self.dut
         dut.rst_cold_ni.value = 0
         dut.jtag_trst.value = 0

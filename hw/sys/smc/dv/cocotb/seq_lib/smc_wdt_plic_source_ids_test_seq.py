@@ -11,6 +11,11 @@ Each core's watchdog is armed over SEP_IN so its first-stage `wdogip0` sets. The
 the one that rises is the armed core's, the other three keep their entry level and the raw
 328-bit vector does not move. The PLIC then claims the source on context 0, and the claim word
 is the software-visible ID the chapter states.
+
+The PLIC lies above the fixed 16 MiB local window and answers DECERR on the inbound ports
+(hw/sys/smc/doc/memmap.adoc), so its registers are read and written from inside the cluster,
+through the Debug Module's system bus access (hw/sys/smc/doc/cpu.adoc, Debug). The watchdog
+registers stay on SEP_IN.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from cocotb.utils import get_sim_time
 
 from .smc_addr_map import _REPO, REGION_SIZE_RESET, _field_mask, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 
 WDT_MAGIC_KEY = 0x51F15E
 WDT_CMP_ARM = 0x0040
@@ -36,10 +42,14 @@ WDT_FIRST_ID = 329
 RAW_VECTOR_WIDTH = 328
 WINDOW = 64
 QUIET_RISES = 16
-REGION_SIZE_256M = 0x1000_0000
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 PLIC = "SMC_TOP_SMC_CLUSTER_PLIC_"
 CTX0 = "CORE0_MEIP"
+# System bus accesses the sequence issues at least: S2 saves and sets the four priorities 8,
+# saves the enable word, saves and clears the threshold and reads the idle claim 4; S3 per core
+# an enable write, a claim read, a completion and an enable clear 16; S4 restores with
+# read-backs 12.
+SBA_ACCESS_FLOOR = 8 + 4 + 16 + 12
 STEPS = ("S1", "S2", "S3", "S4")
 CHK_ORDER = (
     ("CHK-WDT-PLIC-ID-329-332", "S3"),
@@ -71,6 +81,23 @@ class smc_wdt_plic_source_ids_test_seq(SmcCsrSeq):
         self.chk_seen: set[str] = set()
         self._stamps: list[tuple[str, int]] = []
         self._chk_order: list[tuple[str, int]] = []
+        self._sba: SmcDmSba | None = None
+        self._last_sba = "none"
+
+    async def _plic_read(self, name: str, addr: int, expected: int | None = None) -> int:
+        assert self._sba is not None, "system bus path not open"
+        value = await self._sba.read(name, addr)
+        self._last_sba = self._sba.last
+        if expected is not None:
+            assert value == expected, (
+                f"{name}@0x{addr:08x} read 0x{value:x} over the system bus, expected 0x{expected:x}"
+            )
+        return value
+
+    async def _plic_write(self, name: str, addr: int, data: int) -> None:
+        assert self._sba is not None, "system bus path not open"
+        await self._sba.write(name, addr, data)
+        self._last_sba = self._sba.last
 
     def _stamp(self, step: str) -> None:
         self._stamps.append((step, int(get_sim_time("ps"))))
@@ -146,17 +173,20 @@ class smc_wdt_plic_source_ids_test_seq(SmcCsrSeq):
         self._stamp("S1")
 
         # S2
-        await self.csr_write("REGION_SIZE_256M", REGION_SIZE, REGION_SIZE_256M)
-        await self.csr_read("REGION_SIZE_256M_RB", REGION_SIZE, expected=REGION_SIZE_256M)
+        await self.csr_read("REGION_SIZE_FIXED", REGION_SIZE, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, "smc_wdt_plic_source_ids_sba")
+        await self._sba.open()
         saved_prio = {}
         for n in range(CORES):
-            saved_prio[n] = await self.csr_read(f"PRIORITY{329 + n}_SAVE", _priority_addr(329 + n))
-            await self.csr_write(f"PRIORITY{329 + n}_ONE", _priority_addr(329 + n), 1)
+            saved_prio[n] = await self._plic_read(
+                f"PRIORITY{329 + n}_SAVE", _priority_addr(329 + n)
+            )
+            await self._plic_write(f"PRIORITY{329 + n}_ONE", _priority_addr(329 + n), 1)
         word = WDT_FIRST_ID // 32
-        saved_enable = await self.csr_read(f"ENABLE0_{word}_SAVE", _enable_addr(word))
-        saved_threshold = await self.csr_read("THRESHOLD0_SAVE", THRESHOLD0)
-        await self.csr_write("THRESHOLD0_ZERO", THRESHOLD0, 0)
-        idle_claim = await self.csr_read("CLAIM0_IDLE", CLAIM0)
+        saved_enable = await self._plic_read(f"ENABLE0_{word}_SAVE", _enable_addr(word))
+        saved_threshold = await self._plic_read("THRESHOLD0_SAVE", THRESHOLD0)
+        await self._plic_write("THRESHOLD0_ZERO", THRESHOLD0, 0)
+        idle_claim = await self._plic_read("CLAIM0_IDLE", CLAIM0)
         assert idle_claim == 0, f"CLAIM_COMPLETE read 0x{idle_claim:x} with nothing pending"
         self._stamp("S2")
 
@@ -178,15 +208,15 @@ class smc_wdt_plic_source_ids_test_seq(SmcCsrSeq):
                 f"CHK-WDT-PLIC-ID-329-332: core {core} CTRL.wdogip0 still set after the clear "
                 f"(CTRL 0x{ctrl:x})"
             )
-            await self.csr_write(
+            await self._plic_write(
                 f"ENABLE0_{word}_SOURCE{source}", _enable_addr(word), 1 << (source % 32)
             )
-            claim = await self.csr_read(f"CLAIM0_CORE{core}", CLAIM0)
+            claim = await self._plic_read(f"CLAIM0_CORE{core}", CLAIM0)
             assert claim == source, (
                 f"CHK-WDT-PLIC-ID-329-332: context 0 claim read {claim} after core {core} armed, "
                 f"expected PLIC ID {source}"
             )
-            await self.csr_write(f"COMPLETE0_CORE{core}", CLAIM0, source)
+            await self._plic_write(f"COMPLETE0_CORE{core}", CLAIM0, source)
             after = self._pending()
             for q in range(1, QUIET_RISES + 1):
                 await RisingEdge(dut.clk_smc_i)
@@ -195,7 +225,7 @@ class smc_wdt_plic_source_ids_test_seq(SmcCsrSeq):
                     f"CHK-WDT-PLIC-ID-329-332: tb_plic_pending_{source} read 1 at rise {q} after "
                     f"the completion of core {core} with wdogip0 cleared (probes {quiet})"
                 )
-            await self.csr_write(f"ENABLE0_{word}_NONE{core}", _enable_addr(word), 0)
+            await self._plic_write(f"ENABLE0_{word}_NONE{core}", _enable_addr(word), 0)
             assert after[core] == 0, (
                 f"CHK-WDT-PLIC-ID-329-332: tb_plic_pending_{source} still 1 after the claim of "
                 f"core {core} (probes {after})"
@@ -216,26 +246,33 @@ class smc_wdt_plic_source_ids_test_seq(SmcCsrSeq):
 
         # S4
         for n in range(CORES):
-            await self.csr_write(
+            await self._plic_write(
                 f"PRIORITY{329 + n}_RESTORE", _priority_addr(329 + n), saved_prio[n]
             )
-            await self.csr_read(
+            await self._plic_read(
                 f"PRIORITY{329 + n}_RESTORE_RB", _priority_addr(329 + n), expected=saved_prio[n]
             )
-        await self.csr_write(f"ENABLE0_{word}_RESTORE", _enable_addr(word), saved_enable)
-        await self.csr_read(f"ENABLE0_{word}_RESTORE_RB", _enable_addr(word), expected=saved_enable)
-        await self.csr_write("THRESHOLD0_RESTORE", THRESHOLD0, saved_threshold)
-        await self.csr_read("THRESHOLD0_RESTORE_RB", THRESHOLD0, expected=saved_threshold)
-        await self.csr_write("REGION_SIZE_RESTORE", REGION_SIZE, REGION_SIZE_RESET)
-        await self.csr_read("REGION_SIZE_RESTORE_RB", REGION_SIZE, expected=REGION_SIZE_RESET)
+        await self._plic_write(f"ENABLE0_{word}_RESTORE", _enable_addr(word), saved_enable)
+        await self._plic_read(
+            f"ENABLE0_{word}_RESTORE_RB", _enable_addr(word), expected=saved_enable
+        )
+        await self._plic_write("THRESHOLD0_RESTORE", THRESHOLD0, saved_threshold)
+        await self._plic_read("THRESHOLD0_RESTORE_RB", THRESHOLD0, expected=saved_threshold)
+        await self.csr_read("REGION_SIZE_END", REGION_SIZE, expected=REGION_SIZE_RESET)
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
         self._stamp("S4")
         self.assert_all_reachable(self.accesses, "WDT and PLIC")
         self._chk(
             "CHK-TIMEOUT-PATHS",
             f"fuse sense wait bound 200000 clk_smc_i rises (AssertionError on expiry); "
             f"{CORES} pending-rise windows of {WINDOW} rises each (AssertionError when the probe "
-            f"never rises) and {CORES} quiet windows of {QUIET_RISES} rises; SEP_IN accesses x{self.accesses} bound={self.cfg.axi_timeout_ns} ns "
-            f"allow_timeout False",
+            f"never rises) and {CORES} quiet windows of {QUIET_RISES} rises; SEP_IN accesses "
+            f"x{self.accesses} bound={self.cfg.axi_timeout_ns} ns allow_timeout False; system bus "
+            f"accesses x{self._sba.accesses} bound={SBBUSY_BOUND} sbcs reads each (at most "
+            f"{self._sba.max_polls} taken, last {self._last_sba}); debug module bring-up "
+            f"{OPEN_WAITS}",
         )
         self._fence()
 
