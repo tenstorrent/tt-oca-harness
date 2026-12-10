@@ -8,16 +8,16 @@
 // Protocol, as defined by the SEP-side firmware; the patterns and addresses
 // below must match it:
 //
-//   SEP   opens its filter windows, the inbound one over SEP cold scratch,
-//         and checks access to SMC scratch, then
+//   SEP   opens the route from the SMC into SEP cold scratch, opens its
+//         filter windows and checks access to SMC scratch, then
 //   SEP   -> SMC scratch = SEP_READY
 //   SMC   -> SEP cold scratch = SMC_TO_SEP
 //   SEP   -> SMC scratch = SEP_ACK
 //   SMC   -> SEP cold scratch = SMC_DONE
 //   SEP   parks in its pass loop.
 //
-// The SEP writes SEP_READY only after it opens its inbound filter, so this side
-// never writes into the SEP before the filter admits it. The SMC output fabric passes
+// The SEP writes SEP_READY only after it opens the route, so this side never
+// writes into the SEP before the route exists. The SMC output fabric passes
 // traffic by default, so this side programs no filters of its own.
 
 #include <stdint.h>
@@ -27,10 +27,11 @@
 #define SMC_SCRATCH(n) (SMC_SCRATCH_BASE + ((n)*SMC_SCRATCH_STRIDE))
 
 #define SMC_SCRATCH12 SMC_SCRATCH(12)
-// SEP cold scratch 0 (SEP-local 0x1080_2000) through the SEP aperture: the aperture base is
-// at its reset value 0 and offset n reaches SEP-local 0x1000_0000 + n
-// (hw/sys/sep/doc/fabric.adoc).
-#define SEP_COLD_SCRATCH0 ((uintptr_t)0x00802000u)
+// SEP cold scratch word 0 (SEP-local 0x1080_2000) through the SEP aperture: the
+// SEP side places the aperture at 0x5000_0000, and offset n of the aperture
+// reaches SEP-local 0x1000_0000 + n (sep_cpu_ctrl.rdl, SEP_REGION_SIZE).
+#define SEP_APERTURE_GLOBAL_BASE ((uintptr_t)0x50000000u)
+#define SEP_COLD_SCRATCH0 (SEP_APERTURE_GLOBAL_BASE + (uintptr_t)0x00802000u)
 
 #define SEP_READY_PATTERN 0x51EAD001u
 #define SEP_TO_SMC_ACK_PATTERN 0x5E9ACCE5u

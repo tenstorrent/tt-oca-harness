@@ -26,18 +26,18 @@ S6: a SEP read outside the SMC window takes the crossbar. SEP traffic that is
     secure reads and writes, a system-bus write and read of that page each
     cross ``smu_axi_out`` once at the address given, and the read returns the
     written word from the bench responder.
-S7: every bit of the SEP aperture base moves both ways and the size does not
-    move. SEP_GLOBAL_BASE_ADDR.addr is a read-write field of the width the
-    generated description gives; an aligned base is recommended, not required.
-    SEP_REGION_SIZE is read-only at ``0x0100_0000`` (16 MiB,
-    ``hw/sys/sep/doc/fabric.adoc``). The walk writes two bases that together
-    set every base bit and then the reset base, and at each step first writes
-    SEP_REGION_SIZE (all-ones, 1, then 0). Every window is the fixed 16 MiB,
-    does not run past the top of the base field and is disjoint from the SMC
-    window read off ``smc_global_base_o`` / ``smc_region_size_o`` (the
-    crossbar decodes both rules at once). Each step is checked on the ports
-    and by a 64-bit system-bus readback: the base follows the write, the size
-    stays at its RDL reset value, and the walk ends at the RDL reset values.
+S7: every bit of the SEP aperture base moves both ways and the size holds.
+    SEP_GLOBAL_BASE_ADDR.addr is a read-write field of the width the generated
+    description gives, with no alignment rule, and SEP_REGION_SIZE.size is
+    read-only at 16 MiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``).
+    The walk moves the base through the 0xAA.. pattern with the bits below the
+    size clear, the 0x55.. pattern with those bits set, the last 16 MiB of the
+    address space and 4 GiB, every window disjoint from the SMC window read off
+    ``smc_global_base_o`` / ``smc_region_size_o`` (the crossbar decodes both
+    rules at once), and at each base writes SEP_REGION_SIZE with 1 and with its
+    all-ones value. Each step is checked on the ports and by a 64-bit
+    system-bus readback: the base is the one written and the size is the RDL
+    reset value after either write. The walk ends at the RDL reset values.
 S8: a cold reset undoes the demotion. Firmware can only set a demote bit (the
     field is write-one-to-set, ``sep_lifecycle_ctrl`` DEMOTE_1/DEMOTE_2), and
     SEP cold reset clears all four demote registers
@@ -341,39 +341,39 @@ class smu_dtp_sep_dm_sba_test_seq(smu_dtp_sep_dm_dmi_test_seq):
         return size != 0 and (base + size <= smc_base or smc_base + smc_size <= base)
 
     async def _aperture_walk(self, jtag, sb) -> None:
-        # Base values in order, each paired with the word written to the read-only
-        # SEP_REGION_SIZE at that step. The two non-reset bases together set every bit
-        # of the base field, and the 16 MiB window stays above 4 GiB, below the top of
-        # the field and off the live SMC window at each of them.
-        window = SEP_REGION_SIZE_RESET
-        above_4g = SEP_SIZE_ONES + 1
-        steps = [
-            (SEP_BASE_ONES & ~(2 * window - 1), SEP_SIZE_ONES),
-            (above_4g | (2 * window - 1), 1),
-            (SEP_GLOBAL_BASE_RESET, 0),
+        # SEP_REGION_SIZE is read-only, so every window is 16 MiB wide. The bases set every
+        # base bit in one step and clear it in another: the two patterns are complements above
+        # the size, and the bits below it are set only under the second pattern.
+        fixed = SEP_REGION_SIZE_RESET
+        pattern_a = 0xAA_AAAA_AAAA_AAAA & SEP_BASE_ONES & ~(fixed - 1)
+        pattern_b = (0x55_5555_5555_5555 & SEP_BASE_ONES) | (fixed - 1)
+        bases = [
+            pattern_a,
+            pattern_b,
+            SEP_BASE_ONES + 1 - fixed,
+            SEP_SIZE_ONES + 1,
+            SEP_GLOBAL_BASE_RESET,
         ]
-        if (steps[0][0] | steps[1][0]) != SEP_BASE_ONES:
-            raise AssertionError("the walk bases do not set every SEP_GLOBAL_BASE_ADDR bit")
         observed, want = [], []
-        for base, size_write in steps:
-            if base + window > SEP_BASE_ONES + 1 or not self._disjoint_from_smc(base, window):
+        for base in bases:
+            if base + fixed > SEP_BASE_ONES + 1 or not self._disjoint_from_smc(base, fixed):
                 raise AssertionError(
-                    f"walk window base=0x{base:x} size=0x{window:x} wraps or meets the SMC window"
+                    f"walk window base=0x{base:x} size=0x{fixed:x} leaves the address space "
+                    "or meets the SMC window"
                 )
-            await self._sba_write64(jtag, SEP_REGION_SIZE_ADDR, size_write)
             await self._sba_write64(jtag, SEP_GLOBAL_BASE_ADDR, base)
-            port_base = await self._port_settles("sep_global_base_o", base)
-            port_size = await self._port_settles("sep_region_size_o", window)
-            rb_base = await self._sba_read64(jtag, SEP_GLOBAL_BASE_ADDR)
-            rb_size = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
-            observed.append((port_base, port_size, rb_base, rb_size))
-            want.append((base, window, base, window))
+            for offered in (1, SEP_SIZE_ONES):
+                await self._sba_write64(jtag, SEP_REGION_SIZE_ADDR, offered)
+                port_base = await self._port_settles("sep_global_base_o", base)
+                rb_base = await self._sba_read64(jtag, SEP_GLOBAL_BASE_ADDR)
+                rb_size = await self._sba_read64(jtag, SEP_REGION_SIZE_ADDR)
+                # Sampled after the two system-bus reads, long after a write that took
+                # would have reached the port.
+                port_size = sample(self.dut.sep_region_size_o, "sep_region_size_o")
+                observed.append((port_base, port_size, rb_base, rb_size))
+                want.append((base, fixed, base, fixed))
         self._log(
-            "CHK-SEP-SBA-APERTURE-WALK "
-            + " ".join(
-                f"(0x{b:x},0x{z:x},size_write=0x{w:x})"
-                for (b, z, _, _), (_, w) in zip(observed, steps, strict=True)
-            )
+            "CHK-SEP-SBA-APERTURE-WALK " + " ".join(f"(0x{b:x},0x{z:x})" for b, z, _, _ in observed)
         )
         sb.expect_eq(
             "CHK-SEP-SBA-APERTURE-WALK",

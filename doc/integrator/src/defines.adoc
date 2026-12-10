@@ -504,16 +504,23 @@ its header, not with a command-line `+define+`.
 The snapshot enables user mode (`RV_USER_MODE`), Smepmp (`RV_SMEPMP`) and the
 AXI4 bus interface (`RV_BUILD_AXI4`). It leaves `RV_BUILD_AHB_LITE`,
 `RV_ASSERT_ON`, `RV_FPGA_OPTIMIZE`, `RV_PHYSICAL`, `RV_CLOCKGATE`,
-`RV_LOCKSTEP_ENABLE` and `RV_LOCKSTEP_REGFILE_ENABLE` unset.
+`RV_DCCM_WR_READBACK`, `RV_LOCKSTEP_ENABLE` and `RV_LOCKSTEP_REGFILE_ENABLE`
+unset. With `RV_DCCM_WR_READBACK`, `sep_cpu` reports a DCCM write read-back
+mismatch as a DCCM uncorrectable ECC error, on `sep_ras_o.dccm_ecc_ue`
+and on the DCCM double-bit bit of the debug bus.
 
 `RV_LOCKSTEP_ENABLE` also changes SEP RTL. With it, `sep_cpu` connects
-`lockstep_ctrl_i` and `lockstep_status_o` to the lockstep ports of
-`el2_veer_wrapper`. Without it, `sep_cpu` ignores `lockstep_ctrl_i` and holds
-`lockstep_status_o` at zero. The `sep_cpu` port list is the same either way.
+`lockstep_ctrl_i` and `lockstep_status_o` to the multibit-encoded lockstep
+ports of `el2_veer_wrapper`, and reports any status other than the encoded
+false value as a detected corruption. Without it, `sep_cpu` ignores
+`lockstep_ctrl_i` and holds `lockstep_status_o` at zero. The `sep_cpu` port
+list is the same either way.
 
 The `sep_el2` Bender target sets `TECH_SPECIFIC_EC_RV_ICG`, so `beh_lib.sv`
 uses the snapshot's `user_clock_gate` cell rather than its own behavioural
-clock gate.
+clock gate. It also sets `TECH_SPECIFIC_EC_RV_TMR`, so `beh_lib.sv` does not
+define its behavioural `tmr` voter. Only the core's triple-modular-redundancy
+complex instantiates a voter, and the target does not compile that complex.
 
 The core also reads `GTLSIM`, which zero-initializes its RAM models for
 gate-level simulation, and `DUMP_BTB_ON`, which prints branch predictor

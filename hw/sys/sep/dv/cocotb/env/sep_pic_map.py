@@ -199,7 +199,7 @@ def winner(raws: dict[int, int], priord: int) -> int:
     ``raws`` maps source to raw ``meipl``. Every source must be usable. On equal
     effective priorities the source with the lowest ID wins: the PIC selects
     "the highest-priority request with the lowest interrupt source ID" (VeeR EL2
-    PRM section 8.3.3; the manual is cited at ``hw/sys/sep/doc/cpu.adoc:22-23``).
+    PRM section 9.3.3; the manual is cited at ``hw/sys/sep/doc/cpu.adoc:22-23``).
     """
     if not raws:
         raise ValueError("winner of an empty set")

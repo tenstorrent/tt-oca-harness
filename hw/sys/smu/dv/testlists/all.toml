@@ -1972,6 +1972,32 @@ args = [
 ]
 
 [[tests]]
+# isolate_req_ack_i at the SMU boundary: the bench answers isolate_req_o on
+# the enabled lanes and the isolation sequence asserts the SMC cool reset with
+# the acknowledge; with one lane unanswered it waits for the timeout and
+# ISOLATE_REQ_ACK_CAPTURE names the lane.
+name = "smu_isolation_ack_exit_test"
+module = "smu_isolation_ack_exit_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["no_sep", "reset", "smc", "isolation"]
+run_modes = ["sep_rtl"]
+args = [
+  "+rom_hex=smc_rom_default.hex",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: downstream of the fuse-reset release, which the boot_stall leaves prove.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+[[tests]]
 name = "smu_ndm_reset_handshake_test"
 module = "smu_ndm_reset_handshake_test"
 target = "compile_smu_chiplet"
@@ -2678,6 +2704,30 @@ args = [
 ]
 
 [[tests]]
+name = "smu_dtp_jtag_chain_length_test"
+module = "smu_dtp_jtag_chain_length_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["depth", "dtp", "smc", "sep", "jtag", "stap"]
+run_modes = ["sep_rtl"]
+args = [
+  "+rom_hex=smc_rom_default.hex",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_hex=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  # TEST_DEV: the lifecycle posture that leaves every debug path open, so no
+  # STAP of the chain is gated by dbg_disable.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+]
+
+[[tests]]
 name = "smu_sep_stap_hold_reset_test"
 module = "smu_sep_stap_hold_reset_test"
 target = "compile_smu_chiplet"
@@ -3379,7 +3429,7 @@ args = [
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
   # stimulus, and it is also the OTP content the JTAG OTP path reads back.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
@@ -3405,7 +3455,7 @@ args = [
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
   # stimulus, the legal TEST_DEV pair the fault is applied to.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
@@ -3572,7 +3622,7 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
@@ -4303,6 +4353,7 @@ tests = [
   "smu_dtp_otp_smc_map_rw_test",
   "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
+  "smu_dtp_jtag_chain_length_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
   "smu_sep_sba_peripheral_test",
@@ -4441,6 +4492,7 @@ tests = [
   "smu_jtag_ic_reset_layout_caps_test",
   "smu_jtag_trst_por_reset_test",
   "smu_isolation_retention_test",
+  "smu_isolation_ack_exit_test",
   "smu_ndm_reset_handshake_test",
   "smu_reset_csr_access_test",
   "smu_dtp_sysreset_stop_clks_test",
@@ -4527,7 +4579,7 @@ tests = [
   "smu_lc_disable_vector_matrix_prod_sip_sys_test",
   "smu_lc_disable_vector_matrix_prod_all_test",
 ]
-expected_count = 179
+expected_count = 180
 
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
@@ -4618,6 +4670,7 @@ tests = [
   "smu_dtp_otp_smc_map_rw_test",
   "smu_dtp_otp_smc_series_error_test",
   "smu_dtp_sep_dm_dmi_test",
+  "smu_dtp_jtag_chain_length_test",
   "smu_dtp_sep_dm_sba_test",
   "smu_sep_sba_fabric_sweep_test",
   "smu_sep_sba_peripheral_test",
@@ -4652,6 +4705,7 @@ tests = [
   "smu_smc_rom_boot_min_pass_test",
   "smu_smc_reset_ctrl_test",
   "smu_isolation_retention_test",
+  "smu_isolation_ack_exit_test",
   "smu_ndm_reset_handshake_test",
   "smu_reset_csr_access_test",
   "smu_dtp_sysreset_stop_clks_test",
@@ -4787,7 +4841,7 @@ tests = [
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 226
+expected_count = 228
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.

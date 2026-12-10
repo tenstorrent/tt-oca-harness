@@ -8,7 +8,7 @@ filter entries -- is its own register block behind its own AXI-Lite port, so a
 strobe, lock or back-pressure rule has to hold at each slot, not at one.
 
 The expected value of every register comes from a per-register model built
-from the generated IP-XACT (``sep_reg_meta.register_fields``): each field's
+from the generated register header (``sep_reg_meta.register_fields``): each field's
 access, reset and write-once-set flag. Bits outside every field are reserved and
 read 0. Nothing is taken from the RTL.
 
@@ -267,6 +267,16 @@ def random_access(rng: SepSeededRng) -> Access:
     return Access(rng.randrange(0, 8, nbytes), nbytes)
 
 
+def covering_access(rng: SepSeededRng, acc: Access) -> Access:
+    """A random aligned read that contains every byte lane of ``acc``."""
+    shapes = []
+    for nbytes in (1, 2, 4, 8):
+        offset = acc.offset // nbytes * nbytes
+        if offset + nbytes >= acc.offset + acc.nbytes:
+            shapes.append(Access(offset, nbytes))
+    return rng.choice(shapes)
+
+
 class SepFabricSlotCsrStrobe:
     """Drives the sweep and grades every readback against the RDL model."""
 
@@ -347,7 +357,7 @@ class SepFabricSlotCsrStrobe:
     # ------------------------------------------------------------------
     # Accesses
     # ------------------------------------------------------------------
-    async def _read(self, reg: RegModel, acc: Access, chk: str) -> None:
+    async def _read(self, reg: RegModel, acc: Access, chk: str) -> int | None:
         exp = reg.expect(acc.offset, acc.nbytes)
         seq = SepAxiAccessSeq(
             f"slot_rd_{reg.bank}{reg.slot}",
@@ -365,11 +375,13 @@ class SepFabricSlotCsrStrobe:
                 f"{chk} {reg.tag} +{acc.offset}/{acc.nbytes}B read resp="
                 f"{RESP_NAME.get(seq.resp_code, seq.resp_code)}"
             )
-        elif got != exp:
+            return None
+        if got != exp:
             self.mismatches.append(
                 f"{chk} {reg.tag} +{acc.offset}/{acc.nbytes}B read 0x{got:0{2 * acc.nbytes}x}"
                 f" != model 0x{exp:0{2 * acc.nbytes}x}"
             )
+        return got
 
     async def _write(
         self,
@@ -492,7 +504,7 @@ class SepFabricSlotCsrStrobe:
                     slot.settle()
                     self.stats["strobe_writes"] += 1
                     self.stats["strobe_writes_moved"] += reg.value != before
-                    await self._read(reg, random_access(self.rng), "CHK-SLOT-STROBE")
+                    await self._read(reg, covering_access(self.rng, acc), "CHK-SLOT-STROBE")
                 await self._read(reg, Access(0, 8), "CHK-SLOT-STROBE")
 
     async def _watch_pair(self, obs: dict) -> None:
@@ -759,8 +771,8 @@ class SepFabricSlotCsrStrobe:
                 )
             cfg.apply_write(acc.offset, acc.nbytes, data)
             slot.settle()
-            slot.locked = True
-            await self._read(cfg, Access(0, 8), "CHK-SLOT-LOCK")
+            got = await self._read(cfg, Access(0, 8), "CHK-SLOT-LOCK")
+            slot.locked = got is not None and bool(got & lock.mask)
             for _ in range(writes_per_entry):
                 reg = self.rng.choice(list(slot.regs.values()))
                 code, _ = await self._refused_write(slot, reg, self.rng)

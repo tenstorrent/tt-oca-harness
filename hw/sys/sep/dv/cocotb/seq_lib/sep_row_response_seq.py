@@ -8,10 +8,11 @@ Every expected value comes from generated sources, never from the DUT:
   each row's aperture, Decoded Extent and the Hole in Extent and Past Extent
   cells for a 32-bit access (``doc/trm/src/memory_map.adoc``, Decode Response
   Codes);
-* ``hw/sys/sep/regs/gen/ipxact/sep.xml`` (through ``env.sep_reg_meta``): the
-  register allocation of each extent, the field layout, the field access, the
-  RDL reset values, and the ``volatile`` and ``readAction`` attributes;
-* ``hw/sys/sep/regs/gen/py/sep_reg.py``: the memory windows of a unit
+* ``hw/sys/sep/regs/gen/py/sep_reg.py`` (through ``env.sep_reg_meta`` and the
+  shared ``ocah_regwalk`` model): the register allocation of each extent, the
+  field layout, the field access, the RDL reset values, and the ``volatile``
+  and ``onread`` properties;
+* the same header, read directly: the memory windows of a unit
   (``<UNIT>_<NAME>_MEM_BASE_ADDR`` / ``_SIZE``).
 
 A hole is a 32-bit word of a decoded extent that no register and no memory
@@ -36,17 +37,13 @@ from functools import lru_cache
 
 from env.sep_decode_resp import MapRow, expected_unbacked, logical_region, sep_map_rows
 from sep_reg_meta import (
-    _IPXACT_NS,
     HMAC,
     KM_MAILBOX_SEP,
     SEP_RESET_CTRL,
-    ipxact_num,
     iter_addrs,
-    iter_ipxact_registers,
+    iter_register_fields,
     sep_reg,
 )
-
-NS = _IPXACT_NS
 
 # Row keys and the base address of their row in the generated table.
 ROW_BASE = {
@@ -214,28 +211,26 @@ class Reg:
 
 @lru_cache(maxsize=1)
 def all_regs() -> tuple[Reg, ...]:
-    """Every register of the generated IP-XACT, with its field attributes."""
+    """Every register of the generated register header, with its field attributes."""
     names = {addr: name for _block, name, addr in iter_addrs()}
     regs = []
-    for addr, width, nodes in iter_ipxact_registers():
-        fields = []
-        for f in nodes:
-            rst = f.find(f"{NS}resets/{NS}reset/{NS}value")
-            fields.append(
-                Field(
-                    f.findtext(NS + "name") or "",
-                    ipxact_num(f.findtext(NS + "bitOffset")) or 0,
-                    ipxact_num(f.findtext(NS + "bitWidth")) or 1,
-                    f.findtext(NS + "access") or "read-write",
-                    None if rst is None else ipxact_num(rst.text),
-                    (f.findtext(NS + "volatile") or "") == "true",
-                    f.find(NS + "readAction") is not None,
-                    (f.findtext(NS + "modifiedWriteValue") or "") in ("oneToClear", "oneToSet"),
-                )
+    for addr, width, metas in iter_register_fields():
+        fields = [
+            Field(
+                f.name,
+                f.lsb,
+                f.width,
+                f.access,
+                f.reset,
+                f.volatile,
+                f.read_action,
+                f.write_modifier in ("oneToClear", "oneToSet"),
             )
+            for f in metas
+        ]
         regs.append(Reg(addr, width, names.get(addr, f"0x{addr:08x}"), tuple(fields)))
     if not regs:
-        raise RuntimeError("the generated IP-XACT yielded no registers")
+        raise RuntimeError("the generated register header yielded no registers")
     return tuple(sorted(regs, key=lambda r: r.addr))
 
 

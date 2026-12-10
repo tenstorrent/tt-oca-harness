@@ -485,6 +485,21 @@ module smc_uvm_top
         end
     end
 
+    // rst_telemetry_ni follows the cold reset, and a test holds it low on its
+    // own with tb_rst_telemetry_hold. Only a known 1 holds it, so a test that
+    // does not drive the knob sees the port exactly as the cold reset.
+    wire rst_telemetry_n_tb = rst_cold_n_int && !(tb_rst_telemetry_hold === 1'b1);
+    assign tb_rst_telemetry_n = rst_telemetry_n_tb;
+
+    // ext_debug_bus_i idles at 0. Only a known 1 on a tb_ext_debug_bus bit
+    // drives that bit of the port high, so an undriven knob leaves the bus 0.
+    logic [511:0] ext_debug_bus_tb;
+    always_comb begin
+        for (int unsigned i = 0; i < 512; i++) begin
+            ext_debug_bus_tb[i] = (tb_ext_debug_bus[i] === 1'b1);
+        end
+    end
+
     logic rst_cool_n_int = 1'b0;
     logic rst_cool_n_driven = 1'b0;
     always @(rst_cool_ni) begin
@@ -1291,7 +1306,10 @@ module smc_uvm_top
         .ecc_inject_dbe_i     (smc_uvm_top.tb_cpu_ecc_inject_dbe),
         .ecc_poke_en_i        (smc_uvm_top.tb_cpu_ecc_poke_en),
         .ecc_poke_entry_i     (smc_uvm_top.tb_cpu_ecc_poke_entry),
-        .ecc_poke_mask_i      (smc_uvm_top.tb_cpu_ecc_poke_mask)
+        .ecc_poke_mask_i      (smc_uvm_top.tb_cpu_ecc_poke_mask),
+        .ecc_poke_target_i    (smc_uvm_top.tb_cpu_ecc_poke_target),
+        .ecc_poke_bank_i      (smc_uvm_top.tb_cpu_ecc_poke_bank),
+        .ecc_poke_bit_i       (smc_uvm_top.tb_cpu_ecc_poke_bit)
     );
 
     // Cluster DED from the CPU (smc_4core_cpu.sv flops
@@ -1319,6 +1337,7 @@ module smc_uvm_top
     assign tb_cpu_fw_mailbox          = `CPU_MEM_DV.fw_mailbox_q;
     assign tb_cpu_fw_mailbox_valid    = `CPU_MEM_DV.fw_mailbox_valid_q;
     assign cpu_scratch0_inject_fire   = `CPU_MEM_DV.scratch0_inject_fire_q;
+    assign tb_cpu_ecc_poke_codeword_bits = `CPU_MEM_DV.ecc_poke_codeword_bits;
     `undef CPU_MEM_DV
 
     // Scratch macro peek. The bank selector is a mux over constant generate
@@ -1457,7 +1476,7 @@ module smc_uvm_top
         // Telemetry ATB: clock/reset async write domain; receiver 0 driven by
         // tb_telemetry0_* (U4-6); receivers 1/2 remain quiet.
         .clk_telemetry_i            (clk_smc),
-        .rst_telemetry_ni           (rst_cold_n_int),
+        .rst_telemetry_ni           (rst_telemetry_n_tb),
         .telemetry_atdata_i         (tb_telemetry_atdata),
         .telemetry_atid_i           (tb_telemetry_atid),
         .telemetry_atready_o       (tb_telemetry_atready),
@@ -1503,11 +1522,12 @@ module smc_uvm_top
         .xtrigger_ss_i              ('0),
         .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
-        .ext_debug_bus_i            ('0),
-        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up).
-        // scan reset deasserted -- matches smc.sv port names (test_en_i / scan_rst_ni).
+        .ext_debug_bus_i            (ext_debug_bus_tb),
+        // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
+        // tb_scan_rst_ni (default 1, scan reset deasserted) -- matches smc.sv port
+        // names (test_en_i / scan_rst_ni).
         .test_en_i                  (tb_test_en_i),
-        .scan_rst_ni                (1'b1),
+        .scan_rst_ni                (tb_scan_rst_ni),
         // Without an external BISR/MBIST agent the boot sequencer would wait
         // forever if these stayed low (CPU never fetches ROM) -- same fix as
         // hw/sys/smu/dv/tb/tb_wrapper_top.sv's smu_wrapper instance.
@@ -2785,7 +2805,7 @@ module smc_uvm_top
         .powergood_i                (powergood_i),
         .rst_cold_ni                (rst_cold_ni),
         .ext_boot_seq_done_i        (ext_boot_seq_done),
-        .rst_telemetry_ni           (rst_cold_n_int),
+        .rst_telemetry_ni           (rst_telemetry_n_tb),
         .powergood_stable_i         (powergood_stable_o),
         .rst_cold_stable_ref_clk_ni (rst_cold_stable_ref_clk_no),
         .rst_primary_smc_clk_ni     (rst_primary_smc_clk_no),
@@ -5883,7 +5903,10 @@ module smc_uvm_top
         .ecc_inject_dbe_i     (1'b0),
         .ecc_poke_en_i        (1'b0),
         .ecc_poke_entry_i     (32'd0),
-        .ecc_poke_mask_i      (2'd0)
+        .ecc_poke_mask_i      (2'd0),
+        .ecc_poke_target_i    (3'd0),
+        .ecc_poke_bank_i      (6'd0),
+        .ecc_poke_bit_i       (8'd0)
     );
 
     for (genvar b = 0; b < ScratchNumBanks; b++) begin : gen_peek_bank
@@ -6222,6 +6245,7 @@ module smc_uvm_top
     // DFT functional mode; open-drain I2C0/I3C0 lines released; CPU JTAG TAP
     // parked (TMS high, reset asserted); UART0 RX idle-high.
     assign tb_test_en_i        = 1'b0;
+    assign tb_scan_rst_ni      = 1'b1;
     assign tb_i2c0_scl_ext_low = 1'b0;
     assign tb_i2c0_sda_ext_low = 1'b0;
     assign tb_i2c1_scl_ext_low = 1'b0;
@@ -6233,6 +6257,10 @@ module smc_uvm_top
     assign tb_cpu_jtag_tdi     = 1'b0;
     assign tb_cpu_jtag_reset   = 1'b1;
     assign tb_uart0_rx_ext_drive = 1'b1;
+
+    // Telemetry reset follows the cold reset; external debug bus idle at 0.
+    assign tb_rst_telemetry_hold = 1'b0;
+    assign tb_ext_debug_bus      = '0;
 
     // Telemetry ATB receivers quiet with AFREADY high.
     assign tb_telemetry0_atdata  = '0;
@@ -6296,6 +6324,9 @@ module smc_uvm_top
     assign tb_cpu_ecc_poke_en      = 1'b0;
     assign tb_cpu_ecc_poke_entry   = '0;
     assign tb_cpu_ecc_poke_mask    = '0;
+    assign tb_cpu_ecc_poke_target  = '0;
+    assign tb_cpu_ecc_poke_bank    = '0;
+    assign tb_cpu_ecc_poke_bit     = '0;
     assign tb_cpu_scratch_peek_offset = '0;
     assign tb_dfd_fault_inject     = 1'b0;
 
