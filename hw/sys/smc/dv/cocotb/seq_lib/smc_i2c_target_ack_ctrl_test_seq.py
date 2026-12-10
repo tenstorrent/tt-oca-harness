@@ -193,8 +193,17 @@ class smc_i2c_target_ack_ctrl_test_seq(SmcCsrSeq):
         # each reload covers exactly ACCEPT_CHUNK more. A payload of several
         # chunks therefore has to stop the target once per chunk.
         expected_rounds = len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK
-        for _ in range(expected_rounds):
+        for hold in range(expected_rounds):
             await self._await_ack_ctrl_stretch("ACCEPT", task)
+            # The master has the address ACK and the ACKs of the bytes released so far;
+            # the byte the target holds on has none yet. A reload that releases more or
+            # fewer than ACCEPT_CHUNK bytes moves this count.
+            acked = len(self.accept_acks)
+            assert acked == 1 + hold * ACCEPT_CHUNK, (
+                f"ACCEPT: at hold {hold} the master holds {acked} ACK bits, not the "
+                f"{1 + hold * ACCEPT_CHUNK} (the address and {hold * ACCEPT_CHUNK} data "
+                f"bytes) that {hold} reloads of {ACCEPT_CHUNK} release"
+            )
             self.stretch_rounds += 1
             await self.csr_write("I2C0_ACK_CTRL_NBYTES", I2C0_TARGET_ACK_CTRL, ACCEPT_CHUNK)
             read = await self.csr_read("I2C0_ACK_CTRL_NBYTES_RB", I2C0_TARGET_ACK_CTRL)
@@ -249,17 +258,12 @@ class smc_i2c_target_ack_ctrl_test_seq(SmcCsrSeq):
         assert [e[1] for e in self.accepted[:-1]] == [e[1] for e in wanted[:-1]], (
             f"ACCEPT: the acquired bytes do not match the transfer: {self.accepted}"
         )
-        assert self.stretch_rounds == len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK, (
-            f"ACCEPT: the target stretched {self.stretch_rounds} times for "
-            f"{len(ACCEPT_PAYLOAD)} bytes reloaded {ACCEPT_CHUNK} at a time, not the "
-            f"{len(ACCEPT_PAYLOAD) // ACCEPT_CHUNK} a counter that decrements per byte "
-            f"would give"
-        )
         cocotb.log.info(
             "CHK-I2C-TGT-ACK-CTRL-ACCEPT: with ACK Control Mode enabled and the acquisition "
             "FIFO proven to have room, the target held the bus %d times -- once per %d bytes "
             "of the %d-byte payload -- and each reload of TARGET_ACK_CTRL.NBYTES released it "
-            "for exactly that many more. Every byte was acknowledged and acquired in order",
+            "for exactly that many more, counted in the ACK bits the master held at each "
+            "hold. Every byte was acknowledged and acquired in order",
             self.stretch_rounds,
             ACCEPT_CHUNK,
             len(ACCEPT_PAYLOAD),
