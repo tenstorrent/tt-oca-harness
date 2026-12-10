@@ -496,10 +496,15 @@ release is the event that check fails on
 prints `INFO-SMU-SMC-MMIO-RESET-CG` with `outcome=answered`. Owner:
 `smu_ic_reset_smc_multi_domain_test`. Its in-flight reads are the line
 fetches the four harts issue to 0x0 after trapping on the all-zero SMC ROM
-the leaf stages (its testlist entry gives no `+smc_rom_image`). At a JTAG
-period of 48 ns the owner fails on the check and samples nothing; the goal
-cell is hit at the 32 ns and 40 ns draws, where the cool leg's primary
-reset clears the stale reads.
+the leaf stages (its testlist entry gives no `+smc_rom_image`). The bench
+draws the JTAG period per seed from 32, 40 and 48 ns (`randomize_timing`),
+and a regression gives the owner a random seed, so the goal cell is not hit
+at every seed. At 48 ns the owner fails on the check and samples nothing
+(LINKED-ISSUE #4254). At 32 ns and 40 ns the cool leg's primary reset clears
+the stale reads and the cell is hit; no run at either period left the cell
+unhit without failing. The runs behind this are three seeds at 32 ns, four
+at 40 ns and three at 48 ns; the seeds were picked by their JTAG draw, and
+their other timing draws were not swept.
 
 [cols="2,5",options="header",]
 |===
